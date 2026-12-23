@@ -974,31 +974,18 @@ public static partial class EdbModel
             }
         }
 
-<<<<<<< HEAD
-        /// <summary>Line spring properties (section 2's eighth list) with a U3 stiffness alone, as SAFE 20.1 saved its own
-        /// CPM-LS1 (U3 in field 10, Ehab's line-spring.FDB, 2026-12-14). A record whose other stiffness fields are set is
-        /// left out as before: which of them is U1, U2 or R1 no save shows yet.</summary>
-        void LineSprings()
-        {
-            var all = Records(s2, 11).Where(r => r.Class == "LineSpringProperty" && r.Format == 3 && D(r, 7) == 0 && D(r, 9) == 0 && D(r, 11) == 0).ToList();
-=======
         /// <summary>Line spring properties (section 2's eighth list): U1, U2, U3 and R1 other than 0, as SAFE 20.1 saved its
         /// own CPM-LS1 and CPM-LS2 (fields 8 to 11, Ehab's line-spring.FDB and line-spring2.FDB, 2026-12-14).</summary>
         void LineSprings()
         {
             var all = Records(s2, 11).Where(r => r.Class == "LineSpringProperty" && r.Format == 3).ToList();
->>>>>>> origin/main
             if (all.Count == 0) return;
             Heading("LINE SPRING PROPERTIES");
             foreach (var r in all)
             {
                 var words = new List<string> { "LINESPRING", Q(r.Field("Name")!.Text) };
-<<<<<<< HEAD
-                if (D(r, 10) != 0) words.AddRange(["U3", N(D(r, 10))]);
-=======
                 foreach (var u in new[] { "U1", "U2", "U3", "R1" })
                     if (r.Field(u)!.Double != 0) words.AddRange([u, N(r.Field(u)!.Double)]);
->>>>>>> origin/main
                 Line([.. words]);
             }
         }
