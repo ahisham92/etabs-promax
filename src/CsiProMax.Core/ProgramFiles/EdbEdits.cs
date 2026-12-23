@@ -2135,7 +2135,8 @@ public sealed partial class EdbEdits
         if (IsSafe20 && top == bottom) { AddFrameTemperatureLoad(frame, pattern, top); return; }
         AddFrameTemperatureLoad(frame, pattern, 0);
         SafeTopAndBottom(FindFrame(frame).Field("TemperatureLoads")!.Items![^1], top, bottom);
-        if (IsSafe20) NotProven($"temperature on frame {frame}");
+        // Every frame temperature in Ahmed's SAFE 22.7 files has the two the same (22), so which one is the top is not shown.
+        if (IsSafe20 || top != bottom) NotProven($"temperature gradient on frame {frame}");
     }
 
     void SafeTopAndBottom(Value load, double top, double bottom)
