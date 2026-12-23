@@ -165,7 +165,8 @@ public static class SapFunctions
         var (x, y) = PointFields(full);
         foreach (var k in parameters.Keys)
             if (!fields.Contains(k, StringComparer.Ordinal) || k == "Name" || k == x || k == y) throw new ArgumentException($"The table \"{full}\" has no field \"{k}\" to set (its fields: {string.Join(", ", fields)}).");
-        if (points.Count == 0) throw new ArgumentException($"The function {name} has no points.");
+        var alone = points.Count == 0 && ProgramFiles.SapFunctionRecords.Of(full) is { HasPoints: false }; // SAP2000 works out this one's curve
+        if (points.Count == 0 && !alone) throw new ArgumentException($"The function {name} has no points.");
         Remove(m, name);
         var rows = new List<Dictionary<string, string>>();
         for (var i = 0; i < points.Count; i++)
@@ -176,6 +177,7 @@ public static class SapFunctions
             if (i > 0 && parameters.TryGetValue("FuncDamp", out var damp) && damp.Length > 0) r["FuncDamp"] = damp;
             rows.Add(fields.Where(r.ContainsKey).ToDictionary(f => f, f => r[f], StringComparer.Ordinal));
         }
+        if (alone) rows.Add(fields.Where(f => f == "Name" || (parameters.TryGetValue(f, out var v) && v.Length > 0)).ToDictionary(f => f, f => f == "Name" ? name : parameters[f], StringComparer.Ordinal));
         m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
         var list = m.DefinitionTables.TryGetValue(full, out var have) ? have : m.DefinitionTables[full] = [];
         list.AddRange(rows);

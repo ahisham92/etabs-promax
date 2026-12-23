@@ -121,6 +121,12 @@ public static class AssignTables
                 .Where(r => r.Values.Any(v => v.Length > 0)).ToList();
             if (clean.Count == 0) a.Tables.Remove(name);
             else a.Tables[name] = clean;
+            // A joint has one set of springs in SAP2000: the row is all of it, in place of the spring read from the file and of the other kind.
+            if (name.StartsWith("Joint Spring Assignments", StringComparison.OrdinalIgnoreCase))
+            {
+                PropertyDefs.Put(a.Extra, "SPRINGPROP", null);
+                if (clean.Count > 0) foreach (var other in a.Tables.Keys.Where(k => k != name && k.StartsWith("Joint Spring Assignments", StringComparison.OrdinalIgnoreCase)).ToList()) a.Tables.Remove(other);
+            }
         }
         if (a.Tables is { Count: 0 }) a.Tables = null;
     }

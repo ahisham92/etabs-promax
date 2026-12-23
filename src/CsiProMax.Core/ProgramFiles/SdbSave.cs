@@ -626,6 +626,9 @@ public static partial class SdbSave
             if (t.TryGetValue(t1, out var angles)) t[t1] = [.. angles.Where(r => D(r, "Angle") != 0).Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = S(r, kind), ["Angle"] = S(r, "Angle") })];
             if (t.TryGetValue(t2, out var advanced)) t[t2] = [.. advanced.Select(r => SdbEdits.PlainAxesRow(kind, r))];
         }
+        // SAP2000 says SemiRigid=No for every diaphragm once one is semi-rigid, and nothing before (Q4a, Q4b): No and nothing are the same.
+        if (t.TryGetValue("CONSTRAINT DEFINITIONS - DIAPHRAGM", out var diaphragms) && diaphragms.Exists(r => r.ContainsKey("SemiRigid") && !Yes(r, "SemiRigid")))
+            t["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = [.. diaphragms.Select(r => Yes(r, "SemiRigid") ? r : new Dictionary<string, string>(r.Where(kv => !kv.Key.Equals("SemiRigid", StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase))];
         // A strain load says the same, and its value under Strain or Curvature, whichever its component is.
         if (t.TryGetValue("FRAME LOADS - STRAIN", out var strained))
             t["FRAME LOADS - STRAIN"] = [.. strained.Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["LoadPat"] = S(r, "LoadPat"), ["Component"] = S(r, "Component"),
@@ -666,8 +669,18 @@ public static partial class SdbSave
                 break;
             case "AREA LOADS - UNIFORM TO FRAME": Default(("CoordSys", S(c, "Dir") is "1" or "2" or "3" ? "Local" : "GLOBAL"), ("Dir", "Gravity"), ("DistType", "Two way")); break;
             default:
-                Default(("Type", "Simple"), ("SimpleType", "Tension and Compression"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
-                if (S(c, "Dir1Type") == "Normal To Face") Default(("NormalDir", "Inward"));
+                // SAP2000 keeps only what the spring's type and direction use.
+                Default(("Type", "Simple"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
+                if (S(c, "Type") == "Link Property") Default(("Axis2Angle", "0")); else Default(("Stiffness", "0"), ("SimpleType", "Tension and Compression"));
+                foreach (var k in S(c, "Type") == "Link Property" ? ["Stiffness", "SimpleType"] : new[] { "LinkProp", "Axis2Angle" }) c.Remove(k);
+                switch (S(c, "Dir1Type"))
+                {
+                    case "Normal To Face": Default(("NormalDir", "Inward")); break;
+                    case "User Vector": Default(("CoordSys", "Local"), ("VecX", "0"), ("VecY", "0"), ("VecZ", "0")); break;
+                }
+                if (S(c, "Dir1Type") != "Object Axes") c.Remove("Dir");
+                if (S(c, "Dir1Type") != "Normal To Face") c.Remove("NormalDir");
+                if (S(c, "Dir1Type") != "User Vector") foreach (var k in new[] { "CoordSys", "VecX", "VecY", "VecZ" }) c.Remove(k);
                 break;
         }
         return c;
@@ -1050,7 +1063,7 @@ public static partial class SdbSave
         // add_beams, add_walls on the pile model): keyed by the object where no definition key comes first.
         // A solid property is keyed by its own name before its material: a new one of a material the file has gets
         // SAP2000's colour Green (define_table_rows CPM-SOLID on P01 and D19011, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
-        string[] keys = ["SectionName", "Section", "Case", "Name", "SolidProp", "Material", "MassSource", "Link", "Frame", "Area"];
+        string[] keys = ["SectionName", "Section", "Case", "Name", "SolidProp", "CableSect", "TendonSect", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -1356,7 +1369,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
         [SdbEdits.PanelZoneTable] = ["DoublerPl", "MajorStiff", "MinorStiff", "PZLink", "PZAxesAngle"],
@@ -2142,11 +2155,6 @@ public static partial class SdbSave
             }
         }
         JointAssignSteps(was, now, Do, No, Handled);
-        Each("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED", "Joint", r =>
-        {
-            var j = S(r, "Joint"); var v = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
-            Do($"joint {j}: springs {string.Join(" ", v.Select(N))}", e => e.AddJointSprings(j, v)); return null;
-        });
         ConstraintSteps(was, now, owned, Do, Delete, No, Handled);
         // A joint may be in several constraints: one row per joint and constraint, so rows are matched whole.
         {
@@ -2306,34 +2314,6 @@ public static partial class SdbSave
                     e => e.SetEdgeReleases(area, [.. rows.Select(r => ((int)D(r, "Edge"), S(r, "ReleasedDOF"), D(r, S(r, "StiffRot").Length > 0 ? "StiffRot" : "StiffTrans")))]));
             }
         }
-        // An area's gravity, temperature and uniform-to-frame loads and its springs (Q1e, Q1f, Q1g and Q1l of P01, 2026-12-23): new ones go
-        // after the last of their list; when one is changed or taken off, the area's are taken out and the ones it keeps put back.
-        foreach (var (table, list, what) in AreaRecords)
-        {
-            var (gone, added) = Diff(T(was, table), T(now, table));
-            foreach (var area in gone.Concat(added).Select(r => S(r, "Area")).Distinct(StringComparer.Ordinal))
-            {
-                var (off, on) = (gone.Where(r => S(r, "Area") == area).ToList(), added.Where(r => S(r, "Area") == area).ToList());
-                foreach (var r in off.Concat(on)) Handled(table, r);
-                if (off.Count > 0 && owned.Contains(("Area", area)) && on.Count == 0) continue;
-                var rows = off.Count > 0 ? T(now, table).Where(r => S(r, "Area") == area).ToList() : on;
-                Do($"area {area}: {(rows.Count == 0 ? $"take off its {what}s" : string.Join(", ", rows.Select(r => $"{what} {string.Join(" ", r.Where(kv => kv.Key != "Area" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e =>
-                {
-                    if (off.Count > 0) e.ClearAreaList(area, list);
-                    foreach (var r in rows)
-                        switch (list)
-                        {
-                            case "AreaGravityLoads": e.AddAreaGravity(area, S(r, "LoadPat"), D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"), S(r, "CoordSys")); break;
-                            case "AreaTemperatureLoads":
-                                e.AddAreaTemperature(area, S(r, "LoadPat"), D(r, S(r, "Type") == "Gradient" ? "TempGrad3" : "Temp"), S(r, "Type"), S(r, "JtPattern")); break;
-                            case "AreaUniformToFrameLoads":
-                                e.AddAreaToFrame(area, S(r, "LoadPat"), D(r, "UnifLoad"), Directions.TryGetValue(S(r, "Dir"), out var dir) ? dir : throw new InvalidDataException($"area {area}: a uniform to frame load along {S(r, "Dir")}"), S(r, "DistType"), S(r, "CoordSys")); break;
-                            default: e.AddAreaSpring(area, r); break;
-                        }
-                });
-            }
-        }
-
         // Rebar sizes, user functions and mass sources the Engine added (button test, Ahmed 2026-12-05: no refusals).
         Dictionary<string, List<Dictionary<string, string>>> Groups(Dictionary<string, List<Dictionary<string, string>>> t, string table, string key) =>
             (t.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -3465,6 +3445,35 @@ public static partial class SdbSave
                 foreach (var (t, rows) in was.Where(kv => kv.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)))
                     foreach (var x in rows.Where(x => S(x, "Link") == name)) Handled(t, x);
                 Delete($"delete link property {name}", e => e.DeleteLinkProperty(name));
+            }
+        }
+
+        // An area's gravity, temperature and uniform-to-frame loads and its springs (Q1e, Q1f, Q1g and Q1l of P01, 2026-12-23): new ones go
+        // after the last of their list; when one is changed or taken off, the area's are taken out and the ones it keeps put back. After the link
+        // properties, which a spring may name.
+        foreach (var (table, list, what) in AreaRecords)
+        {
+            var (gone, added) = Diff(T(was, table), T(now, table));
+            foreach (var area in gone.Concat(added).Select(r => S(r, "Area")).Distinct(StringComparer.Ordinal))
+            {
+                var (off, on) = (gone.Where(r => S(r, "Area") == area).ToList(), added.Where(r => S(r, "Area") == area).ToList());
+                foreach (var r in off.Concat(on)) Handled(table, r);
+                if (off.Count > 0 && owned.Contains(("Area", area)) && on.Count == 0) continue;
+                var rows = off.Count > 0 ? T(now, table).Where(r => S(r, "Area") == area).ToList() : on;
+                Do($"area {area}: {(rows.Count == 0 ? $"take off its {what}s" : string.Join(", ", rows.Select(r => $"{what} {string.Join(" ", r.Where(kv => kv.Key != "Area" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e =>
+                {
+                    if (off.Count > 0) e.ClearAreaList(area, list);
+                    foreach (var r in rows)
+                        switch (list)
+                        {
+                            case "AreaGravityLoads": e.AddAreaGravity(area, S(r, "LoadPat"), D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"), S(r, "CoordSys")); break;
+                            case "AreaTemperatureLoads":
+                                e.AddAreaTemperature(area, S(r, "LoadPat"), D(r, S(r, "Type") == "Gradient" ? "TempGrad3" : "Temp"), S(r, "Type"), S(r, "JtPattern")); break;
+                            case "AreaUniformToFrameLoads":
+                                e.AddAreaToFrame(area, S(r, "LoadPat"), D(r, "UnifLoad"), Directions.TryGetValue(S(r, "Dir"), out var dir) ? dir : throw new InvalidDataException($"area {area}: a uniform to frame load along {S(r, "Dir")}"), S(r, "DistType"), S(r, "CoordSys")); break;
+                            default: e.AddAreaSpring(area, r); break;
+                        }
+                });
             }
         }
 

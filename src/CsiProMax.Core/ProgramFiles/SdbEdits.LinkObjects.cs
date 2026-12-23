@@ -189,7 +189,11 @@ public sealed partial class SdbEdits
         var links = root.Field("Links")?.Items ?? [];
         if (links.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"deleting {what} in a model whose links are of a record not seen");
         if (links.FirstOrDefault(l => l.Items![field].Number == place) is { } user) throw Refused($"deleting {what}, which link {user.Items![0].Text} has");
+        // A spring on a face of an area or solid names a link property by its place too, -1 for none.
+        var springs = field == 3 ? new[] { "AreaSprings", "SolidSprings" }.SelectMany(k => root.Field(k)?.Items ?? []).Select(r => r.Field("LinkProp")!).ToList() : [];
+        if (springs.Any(p => p.Number == place)) throw Refused($"deleting {what}, which a spring on an area or a solid has");
         if (field == 3) PanelZonesAfterLink(place, what);
+        foreach (var p in springs) if (p.Number > place) p.Number--;
         foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
     }
 

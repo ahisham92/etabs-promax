@@ -345,8 +345,8 @@ FrameRebarRatio@1: x22 L(d):UserRatio   # Q3f: frame 214, user rebar ratio for c
 TYPanelZone@1: b i:Point i:Connect i:AxesFrom d:Angle x9 i:Source d:Doubler d:Major d:Minor i:LinkProperty   # Q3c, Q3c2, Q4p (2026-12-23): source 1 the column, 2 with a doubler plate, 3 springs, 4 a link property; connects 1 beams, 2 braces; axes 1 the column's, 2 at the angle
 TYELEMTEMP@1: b i:Object i:Kind d:Temp i:JtPattern   # Q1i: area 62, 20 degrees; kind 3 for an area
 TYSMass@1: b i:Area d:MassPerArea
-TYFMass@1: b i:Frame d:MassPerLen   # Q3a: frames 214 and 215, 0.05 and 0.06
 TYShMesh@1: b i:Area i:Type i:Number1 i:Number2 d:Max1 d:Max2 b:PtsFromLine b:PtsFromPt b:ExtendLines d:RotAngle d:GenMaxSize i:MeshGroup b:SubMesh d:SubMeshSize b:LocalEdge b:LocalFace b:SuppEdge b:SuppFace   # Q1m2: type 1 number of elements, 2 maximum size; 3 points on edges, 4 cookie cut lines, 5 cookie cut points, 6 general and the fields only those use follow the API's order (not proven)
+TYFMass@1: b i:Frame d:MassPerLen   # Q3a: frames 214 and 215, 0.05 and 0.06
 TYFSLoad@1: b i:Frame i:Pattern i:Component d:Value i:JtPattern   # component 1 Strain11 to 6 Curvature3
 TYShUFLoad@1: b i:CoordSys i:Area i:Pattern i i:Direction d:Value i:DistType i   # direction 10 Gravity, 4 X; 1 one way, 2 two way
 TYFFixity@1: b i:Frame M(d):Springs   # X1c (2026-12-22): frame 214 with springs on M2 and M3 at both ends; springs I and J of P V2 V3 T M2 M3

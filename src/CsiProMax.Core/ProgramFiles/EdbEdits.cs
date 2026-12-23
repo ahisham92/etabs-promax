@@ -222,7 +222,11 @@ public sealed partial class EdbEdits
         int pi = (int)fi[JNumber].Number, pj = (int)fj[JNumber].Number;
         var bays = Bays();
         if (bays.Any(b => b.Items![4].Number == pj && b.Items[5].Number == pi && b.Items[6].Number == 0))
-            throw Refused("a beam drawn the other way along a bay that exists already");
+        {
+            // ETABS keeps a beam turned the other way on a line of its own (X01, X02: one new line), so one drawn that way gets one too.
+            if (IsSafe20) throw Refused("a beam drawn the other way along a bay that exists already");
+            NotProvenInEtabs($"beam {name} drawn the other way along a line another beam has");
+        }
         var bay = bays.FindIndex(b => b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == 0) + 1;
         if (bay == 0)
         {
@@ -3235,6 +3239,7 @@ public sealed partial class EdbEdits
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
         var frameZ = new List<(Value Frame, List<Value> Ends)>();
+        var raised = new List<Value>();
         foreach (var frame in frames)
         {
             // A SAFE file's frames (format 14 in SAFE 20.1, 16 in SAFE 22.7) and areas (28 and the like) keep the joints,
@@ -3245,6 +3250,12 @@ public sealed partial class EdbEdits
             var f = frame.Items!;
             var ends = f[FJoints].Items!.Select(e => (int)e.Number).ToList();
             var curve = f[FCurve];
+            // A curved beam goes up or down whole with its story: each point of its curve by the same change (2026-12-23).
+            if (ends.Count == 2 && Is(curve, "CurveData", 1) && curve.Items![0].Number != 0 && curve.Items[6].Items is { Count: > 2 } bent && z[ends[0] - 1] - Old(ends[0]) == z[ends[1] - 1] - Old(ends[1]))
+            {
+                if (Moves(joints[ends[0] - 1])) { raised.AddRange(bent); NotProvenInEtabs($"curved beam {f[FName].Text} moved with its story"); }
+                continue;
+            }
             if (ends.Count != 2 || !Is(curve, "CurveData", 1) || curve.Items![6].Items is not { Count: 2 } zs) throw Refused($"frame {f[FName].Text}, which is not a straight frame between two joints");
             if (zs[0].Double != Old(ends[0]) || zs[1].Double != Old(ends[1])) throw Refused($"frame {f[FName].Text}, whose ends are not at its joints' heights");
             var (xi, yi, xj, yj) = (joints[ends[0] - 1].Items![JX].Double, joints[ends[0] - 1].Items![JY].Double, joints[ends[1] - 1].Items![JX].Double, joints[ends[1] - 1].Items![JY].Double);
@@ -3263,6 +3274,11 @@ public sealed partial class EdbEdits
                 if (shell.Items[SKind].Number != WallKind || shell.Items[SAxes].Items is not { Count: 9 } ax || ax[6].Double != 0) throw Refused($"area {shell.Items[SName].Text}, which spans the story and is not an upright wall");
                 stretchedWalls.Add(shell);
             }
+            // A curved edge rises whole with its two corners, a wall's top edge above the one that stays.
+            if (shell.Items[SCurves].Items is { } edges && edges.Count == corners.Count)
+                for (var k = 0; k < edges.Count; k++)
+                    if (Is(edges[k], "CurveData", 1) && edges[k].Items![0].Number != 0 && edges[k].Items![6].Items is { Count: > 2 } arc
+                        && Moves(joints[corners[k] - 1]) && Moves(joints[corners[(k + 1) % corners.Count] - 1])) raised.AddRange(arc);
         }
 
         // An automatic wind load keeps its top story's elevation (field 17); ETABS 23.2 moved it with the story (404 to
@@ -3290,6 +3306,7 @@ public sealed partial class EdbEdits
         foreach (var s in stories.Take(number)) SetDouble(s.Field("Elevation")!, s.Field("Elevation")!.Double + delta);
         if (baseDelta is null) SetDouble(record.Field("Height")!, height);
         for (var i = 0; i < joints.Count; i++) if (Moves(joints[i])) SetDouble(joints[i].Items![JZ], z[i]);
+        foreach (var v in raised) SetDouble(v, v.Double + delta);
         foreach (var (frame, ends) in frameZ)
         {
             var f = frame.Items!;
@@ -4163,6 +4180,9 @@ public sealed partial class EdbEdits
 
     /// <summary>The stories of the model's one tower, top first, as joints and frames number them (1-based).</summary>
     List<Value> Stories() => StoriesOf(Model);
+
+    /// <summary>A story's elevation in the file as it stands, or null when it has no such story yet.</summary>
+    public double? LevelOf(string story) => Stories().Find(s => s.Field("Name")?.Text == story)?.Field("Elevation")?.Double;
 
     static List<Value> StoriesOf(ProgramModel model)
     {

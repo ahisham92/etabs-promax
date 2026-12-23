@@ -21,18 +21,17 @@ public static partial class SdbSave
                 if (had.TryGetValue(name, out var old)) { handled(table, old); if (Row(old) == Row(r)) continue; }
                 var (axis, system, levels) = (hasAxis ? S(r, "Axis") is { Length: > 0 } a ? a : "Z" : "", S(r, "CoordSys"), Yes(r, "MultiLevel"));
                 if (hasAxis && !SdbEdits.DiaphragmAxes.Contains(axis, StringComparer.OrdinalIgnoreCase)) { no($"{what} {name} about axis {axis}"); continue; }
-                if (Yes(r, "SemiRigid")) { no($"{what} {name}, semi-rigid: no save shows where its record keeps that"); continue; }
                 var on = dofs.Length == 0 ? new bool[6] : [.. dofs.Select(d => Yes(r, d))];
                 var tolerance = kind == "Weld" && S(r, "Tolerance").Length > 0 ? D(r, "Tolerance") : 0;
                 // One the file has under another kind is that one changed, its joints staying in it.
                 var change = old is not null || In(was, name);
                 if (!change) owned.Add(("Name", name));
-                var says = $"{what} {name}{(axis is "" or "Z" ? "" : " about " + axis)}{(system is "" or "GLOBAL" ? "" : " in " + system)}{(levels ? ", one for each level" : "")}";
+                var says = $"{what} {name}{(axis is "" or "Z" ? "" : " about " + axis)}{(system is "" or "GLOBAL" ? "" : " in " + system)}{(levels ? ", one for each level" : "")}{(Yes(r, "SemiRigid") ? ", semi-rigid" : "")}";
                 step(change ? says + " changed" : "add " + says, e =>
                 {
-                    if (change || number > 2) e.SetConstraint(name, kind, axis, system, on, levels, tolerance);
+                    if (change || number > 2) e.SetConstraint(name, kind, axis, system, on, levels, tolerance, Yes(r, "SemiRigid"));
                     else if (kind == "Body") e.AddBody(name, on, system);
-                    else e.AddDiaphragm(name, axis, system, levels);
+                    else e.AddDiaphragm(name, axis, system, levels, Yes(r, "SemiRigid"));
                 });
             }
             foreach (var (name, r) in had.Where(kv => !has.ContainsKey(kv.Key)))

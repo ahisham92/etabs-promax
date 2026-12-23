@@ -21,7 +21,7 @@ static class SafeDefineMenuTests
                 "[\"Shell Uniform Load Sets...\", \"m:dt:Shell Uniform Load Sets\"]", "[\"Table Named Sets...\", \"m:etdTableSets\"]" })
                 Check(menu.Contains(w, StringComparison.Ordinal), "SAFE's Define menu lacks " + w);
             foreach (var w in new[] { "if (program === \"safe\") return hmEtabsPatterns();", "if (program === \"safe\") return hmEtabsCases();", "if (program === \"safe\") return hmEtabsCombos();",
-                "if (program === \"safe\") return hmEtabsSprings(kind);", "if (program === \"safe\") return hmEtabsRebarSizes(dd.rebar_sizes || []);", "if (program === \"safe\") dfInto(d, \"#lfR\");",
+                "if (program === \"safe\") return hmEtabsSprings(kind);", "if (program === \"safe\") return hmEtabsRebarSizes(dd.rebar_sizes || []);", "\n  dfInto(d, \"#lfR\");\n  const list = q(d, \"#hmList\");",
                 "if (program === \"safe\") return hmSapMass(a, again);", "if (program === \"etabs\" || program === \"safe\") {", "if (program === \"safe\") rows.filter(r => r.fixed).forEach(r => r.name = r.was = \"ALL\");" })
                 Check(html.Contains(w, StringComparison.Ordinal), "a SAFE Define list form is not ETABS's: " + w);
         });

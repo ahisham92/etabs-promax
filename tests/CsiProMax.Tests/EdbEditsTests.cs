@@ -353,7 +353,9 @@ static partial class EdbEditsTests
             Check(Connected(List(back, 4, 0)[0]) == ("2 2 2 3", "1 5 8 1"), "joint 1: the frame among the frames, before the area");
             Check(List(back, 4, 0)[0].Items![14].Number == 4 && List(back, 4, 0)[4].Items![14].Number == 5, "the joints' counts");
             Refused(() => new EdbEdits(back).AddFrame("1", "7", "BM300x500"), "between two levels", "a column");
-            Refused(() => new EdbEdits(back).AddFrame("2", "1", "BM300x500"), "the other way", "a beam reversed on a bay");
+            var turned = new EdbEdits(back);
+            turned.AddFrame("2", "1", "BM300x500"); // on a line of its own, said not proven (2026-12-23)
+            Check(turned.Unproven.Any(u => u.Contains("the other way", StringComparison.Ordinal)), "a beam drawn the other way along a line is said not proven");
             Refused(() => new EdbEdits(back).AddFrame("1", "2", "W12"), "no frame section W12", "a section the model has not");
         });
 

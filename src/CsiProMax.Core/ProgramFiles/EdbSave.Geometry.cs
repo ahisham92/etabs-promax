@@ -58,6 +58,14 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>A curve the file has, its points only up or down with their story: the story's own step takes them along
+    /// (EdbEdits.MoveStories; define_stories with curved beams on 00-base, every option in a row, 2026-12-23).</summary>
+    static bool LevelMoved(StructuralModel was, CurveData c) =>
+        (was.Curves ?? []).LastOrDefault(o => (o.Kind, o.Label, o.Story, o.Edge) == (c.Kind, c.Label, c.Story, c.Edge)) is { } o
+        && o.Type == c.Type && o.Points.Count == c.Points.Count && o.Extra.SequenceEqual(c.Extra)
+        && o.Points.Zip(c.Points).All(p => Math.Abs(p.First[0] - p.Second[0]) <= 1e-6 && Math.Abs(p.First[1] - p.Second[1]) <= 1e-6)
+        && o.Points.Zip(c.Points).Any(p => Math.Abs(p.First[2] - p.Second[2]) > 1e-9);
+
     /// <summary>A beam's curve the Engine no longer has, the beam still there: made straight (EdbEdits.SetFrameStraight).</summary>
     static bool StraightenableCurve(StructuralModel now, CurveData c) =>
         c.Kind == "line" && EdbEdits.CurveTypes.ContainsKey(c.Type) && now.Lines.Find(l => l.Label == c.Label) is { Kind: LineKind.Beam }
@@ -126,11 +134,14 @@ public static partial class EdbSave
         foreach (var (key, c) in b)
         {
             if (a.TryGetValue(key, out var old) && Text(old) == Text(c)) continue;
+            if (LevelMoved(was, c)) continue;
             if (!a.ContainsKey(key) && (WritableCurve(now, c) || WritableAreaCurve(now, c))) continue; // CurvePlan / AreaCurvePlan write it
             var what = c.Kind == "line" ? $"{Kind("line", c.Label)} {c.Label} at {c.Story}" : $"edge {c.Edge} of {Kind("area", c.Label)} {c.Label} at {c.Story}";
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
         }
-        foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key) && !StraightenableCurve(now, x.Value)))
+        // A curve goes with its beam, floor or wall, as the hinges of a deleted frame do.
+        bool Stands(CurveData c) => c.Kind == "line" ? now.LineAssigns.Any(x => x.Label == c.Label && x.Story == c.Story) : now.AreaAssigns.Any(x => x.Label == c.Label && x.Story == c.Story);
+        foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key) && Stands(x.Value) && !StraightenableCurve(now, x.Value)))
             said.Add($"straightening {(c.Kind == "line" ? $"{c.Label} at {c.Story}" : $"edge {c.Edge} of {c.Label} at {c.Story}")} is not written into the .EDB by the Engine yet: {noCurve}");
 
         static string MeshKey(UserMesh u) => u.Label + "|" + u.Story;

@@ -845,8 +845,8 @@ public static partial class EdbModel
                             Line(["SHELLPROP", name, "AUTOSELECTWALLSECTION", .. members.Skip(i).Take(8).Select(m => ShellName(m.Number))]);
                         continue;
                     }
-                    // SAFE 20.1's walls (format 8) keep it at 39 (its own save of CPM-W8, 8 thick, Ehab 2026-12-06).
-                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 && program.Trim() == "SAFE" ? D(s, 39) : D(s, 40);
+                    // Format 8 keeps it at 39 (ETABS 20.2's Default: 12 in; SAFE 20.1's own save of CPM-W8, 8 thick, Ehab 2026-12-06).
+                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 ? D(s, 39) : D(s, 40);
                     if (kind == 2)
                     {
                         // The deck's own record: its type in field 1 (1 filled, 2 unfilled, 3 solid slab: ETABS 23.2's saves
