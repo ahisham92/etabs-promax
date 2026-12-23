@@ -1437,8 +1437,13 @@ public sealed partial class EdbEdits
         loadCase.Field("RunState")!.Number = 0;
         c[53].Number = 0; c[54].Number = 0;
         loadCase.Field("CaseIndex")!.Number = cases.Count;
+        // The case of a Pattern Live - Auto pattern: ETABS's own (LC0, 2026-12-23) is of type 4, with the pattern's place
+        // counted from 0 in field 56, field 7 at 0 and the initial conditions preset.
+        if (type == PatternLiveAuto) (loadCase.Field("Type")!.Number, c[MultiStepPattern].Number, c[7].Number, c[8].Number) = (MultiStepStaticType, patterns.Count - 1, 0, -1);
         cases.Add(loadCase);
     }
+
+    const int PatternLiveAuto = 36, MultiStepStaticType = 4, MultiStepPattern = 56;
 
     /// <summary>Adds a uniform gravity load along the whole of a frame, in the file's force per length (the series:
     /// 5 kN/m on beam 31 in pattern LL2, kept as 5 N/mm). Other directions and partial loads are not proven.</summary>
