@@ -30607,7 +30607,7 @@ SAP_RS["ASCE 7-22"] = {
   title: "ASCE 7-22 Function Definition",
   layout: "side",
   items: [
-    {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
+    {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal"], def: "Horizontal"}, // SAP2000's list has no Vertical (Q9b, 2026-12-23); ETABS's has
     {k: "SpecType", label: "Spectrum Type", choices: ["Design Spectrum", "MCER Spectrum"], def: "Design Spectrum"},
     {k: "SiteClass", label: "Site Class", choices: ["A", "B", "BC", "C", "CD", "D", "DE", "E", "Default"], def: "Default"},
     {k: "Sds", label: "Short-Period Design Accel, Sds", def: "2.29"},
