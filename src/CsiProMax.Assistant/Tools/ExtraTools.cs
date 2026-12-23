@@ -100,8 +100,8 @@ public static class ExtraTools
                 return new JsonObject { ["moving_case"] = c.Name, ["assignments"] = c.Assignments.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the moving load case {a.Text("name")}"),
         new("define_strip",
-            "Adds, changes or deletes a design strip for ETABS or SAFE slab design (Draw > Draw Design Strips, with Design > Concrete Slab Design > Strip Overwrites): on a story (default: the one with the most slab), layer A or B, through points [[x, y], ...] on the slab, with its width to the left and right; design_type Column, Middle or No Design; design (default true), ignore_pt, rebar_material and llrf (live load reduction factor, default 1). It goes into the .e2k as ETABS writes strips, and into the .f2k beside the grid strips (replacing a grid strip of the same name).", // ETABS itself
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width_left":{"type":"number"},"width_right":{"type":"number"},"design_type":{"type":"string","enum":["Column","Middle","No Design"]},"design":{"type":"boolean"},"ignore_pt":{"type":"boolean"},"rebar_material":{"type":"string"},"llrf":{"type":"number"}""" + Del + "}}",
+            "Adds, changes or deletes a design strip for ETABS or SAFE slab design (Draw > Draw Design Strips, with Design > Concrete Slab Design > Strip Overwrites): on a story (default: the one with the most slab), layer A or B, through points [[x, y], ...] on the slab, with its width to the left and right (end_width_left and end_width_right at its end, when they are not the start's); design_type Column, Middle or No Design; design (default true), ignore_pt, rebar_material and llrf (live load reduction factor, default 1). It goes into the .e2k as ETABS writes strips, and into the .f2k beside the grid strips (replacing a grid strip of the same name).", // ETABS itself
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width_left":{"type":"number"},"width_right":{"type":"number"},"end_width_left":{"type":"number"},"end_width_right":{"type":"number"},"design_type":{"type":"string","enum":["Column","Middle","No Design"]},"design":{"type":"boolean"},"ignore_pt":{"type":"boolean"},"rebar_material":{"type":"string"},"llrf":{"type":"number"}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
                 var name = a.Need("name");
@@ -110,7 +110,8 @@ public static class ExtraTools
                 var story = a.Text("story");
                 if (story.Length == 0) story = SlabDefs.Strips(m).Find(x => x.Name == name && x.Story.Length > 0)?.Story ?? F2k.F2kWriter.BusiestStory(m);
                 var s = SlabDefs.SetStrip(m, name, story, a.Text("layer", "A"), points, a.Number("width_left", 0), a.Number("width_right", 0),
-                    a.Text("design_type", "Column"), a.Flag("design", true), a.Flag("ignore_pt"), a.Text("rebar_material"), a.Number("llrf", 1));
+                    a.Text("design_type", "Column"), a.Flag("design", true), a.Flag("ignore_pt"), a.Text("rebar_material"), a.Number("llrf", 1),
+                    Has(a, "end_width_left") ? a.Number("end_width_left") : null, Has(a, "end_width_right") ? a.Number("end_width_right") : null);
                 return new JsonObject { ["strip"] = s.Name, ["story"] = s.Story, ["layer"] = s.Layer, ["points"] = s.Plan.Count, ["design_type"] = s.DesignType };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the strip {a.Text("name")}"),
         new("define_tendon_section",
@@ -260,7 +261,7 @@ public static class ExtraTools
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"from":{"type":"array","items":{"type":"number"}},"to":{"type":"array","items":{"type":"number"}},""" +
             """ "width_left":{"type":"number"},"width_right":{"type":"number"},"vertical_offset":{"type":"number"},"layer":{"type":"string"},"bar_size":{"type":"string"},"material":{"type":"string"},""" +
             """ "total_bars":{"type":"integer"},"max_spacing":{"type":"number"}""" + Del + "}}",
-            Ask.Changes, (a, e) => e is OfflineEtabs { Model: var em } && SlabRebarRefusal(em) is { } why ? throw new ToolInputException(why) : Core(e, m =>
+            Ask.Changes, (a, e) => Core(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { SlabDefs.DeleteSlabRebar(m, name); return new JsonObject { ["deleted"] = name }; }
@@ -275,6 +276,19 @@ public static class ExtraTools
                     ["note"] = SlabTables.RebarRefused,
                 };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the slab rebar {a.Text("name")}"),
+        new("draw_panel_object",
+            "Draws, changes or deletes one of the Draw menu's line strain gauges (kind line_gauge: two joints), quad strain gauges (quad_gauge: four joints), slab panels (slab_panel: its corners in plan) or support lines (support_line: its points in plan), " +
+            "by points [x, y] on the story, or [x, y, z] for a gauge that runs up a wall. property: a gauge's property (define_table_rows, 'Line Gauge Property Definitions' or 'Quad Gauge Property Definitions'); angle: a line gauge's local axis angle. No name takes the next free one. " +
+            "A gauge goes into the program's own file; a slab panel or support line is kept with the Engine's model and shown in its views, and the save names it, because no file shows where the program keeps them yet.",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["line_gauge","quad_gauge","slab_panel","support_line"]},"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"property":{"type":"string"},"angle":{"type":"number"}""" + Del + "}}",
+            Ask.Changes, (a, e) => Core(e, m =>
+            {
+                var kind = PanelObjects.Of(a.Need("kind"));
+                if (kind.PropertyTable is not null && m.Target == ProgramOptions.Safe) throw new ArgumentException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no strain gauges.");
+                if (a.Flag("delete")) { PanelObjects.Delete(m, kind, a.Need("name")); return new JsonObject { ["deleted"] = a.Text("name") }; }
+                var o = PanelObjects.Set(m, kind, a.Text("name"), a.Need("story"), a.Items("points").Select(p => p.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList(), a.Text("property"), a.Number("angle", 0));
+                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = "Not proven: kept with the Engine's model, not written into the program's own file yet." };
+            }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the {a.Text("kind").Replace('_', ' ')} {a.Text("name")}".TrimEnd()),
         new("extra_definitions",
             "What the joint constraint, moving load, design strip, tendon, punching and opening forms show: the constraint types, axes and standard vehicles, and the model's constraints (with their joints), lanes, vehicles, vehicle classes, moving load cases, strips, tendon sections, tendons (with each tendon's 3D shape), punching overwrites, openings, slab line releases and slab rebar.",
             """{"type":"object","properties":{}}""", Ask.Never, (_, e) => Definitions(Offline(e).Model)),
@@ -291,19 +305,6 @@ public static class ExtraTools
         if (Offline(e).Model.Target is ProgramOptions.Etabs or "")
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no joint constraints or moving loads: they are {StructuralModel.TargetName(ProgramOptions.Sap2000)}'s. Make the model for it first (set_model_program).");
         return Core(e, work);
-    }
-
-    /// <summary>
-    /// Why slab rebar is refused on this model, or null. A model opened from ETABS's own .EDB is saved back into it, and no
-    /// save of ETABS's own shows a slab rebar record (its tables took none either: SlabTables.RebarRefused), so the rebar
-    /// stayed in the Engine and the save said "already holds the model" (every-option rerun 2026-12-15 on 00-base:
-    /// draw_slab_rebar delete, a silent drop). Refused by name there; the .f2k and SAFE's own file still take it.
-    /// </summary>
-    public static string? SlabRebarRefusal(StructuralModel m)
-    {
-        if (m.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe || m.OpenedFrom?.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) != true) return null;
-        var name = StructuralModel.TargetName(ProgramOptions.Etabs);
-        return $"Slab rebar is not written into {name}'s own .EDB by the Engine: no save of {name}'s own shows a slab rebar record, and its tables took none. Draw it in SAFE (export the floor with its .f2k) or in {name} itself.";
     }
 
     private static JsonNode Core(ICsiLink e, Func<StructuralModel, JsonNode> work)
@@ -349,6 +350,7 @@ public static class ExtraTools
             ["strips"] = new JsonArray(SlabDefs.Strips(m).Select(s => (JsonNode)new JsonObject
             {
                 ["name"] = s.Name, ["story"] = s.Story, ["layer"] = s.Layer, ["width_left"] = s.WidthLeft, ["width_right"] = s.WidthRight,
+                ["end_width_left"] = s.AtEndLeft, ["end_width_right"] = s.AtEndRight,
                 ["design_type"] = s.DesignType, ["design"] = s.Design, ["ignore_pt"] = s.IgnorePT, ["rebar_material"] = s.RebarMaterial, ["llrf"] = s.Llrf,
                 ["points"] = new JsonArray(s.Plan.Select(p => (JsonNode)new JsonArray(p[0], p[1])).ToArray()),
             }).ToArray()),
@@ -401,6 +403,11 @@ public static class ExtraTools
                 ["name"] = r.Line, ["story"] = r.Story, ["shear_left"] = r.ShearLeft, ["moment_left"] = r.MomentLeft, ["shear_right"] = r.ShearRight, ["moment_right"] = r.MomentRight,
                 ["points"] = SlabDefs.NullLines(m).Find(l => l.Name == r.Line) is { } l ? new JsonArray(new JsonArray(l.I[0], l.I[1]), new JsonArray(l.J[0], l.J[1])) : null,
             }).ToArray()),
+            ["panel_objects"] = new JsonArray(PanelObjects.Kinds.SelectMany(k => PanelObjects.All(m, k).Select(o => (JsonNode)new JsonObject
+            {
+                ["kind"] = k.Key, ["name"] = o.Name, ["story"] = o.Story, ["property"] = o.Property, ["angle"] = o.Angle,
+                ["points"] = new JsonArray(o.Points.Select(p => (JsonNode)new JsonArray(p[0], p[1], p[2])).ToArray()),
+            })).ToArray()),
             ["slab_rebar"] = new JsonArray(SlabDefs.SlabRebars(m).Select(b => (JsonNode)new JsonObject
             {
                 ["name"] = b.Name, ["story"] = b.Story, ["from"] = new JsonArray(b.From[0], b.From[1]), ["to"] = new JsonArray(b.To[0], b.To[1]), ["width_left"] = b.WidthLeft, ["width_right"] = b.WidthRight,

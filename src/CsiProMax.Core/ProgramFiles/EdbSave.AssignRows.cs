@@ -36,7 +36,7 @@ public static partial class EdbSave
         var view = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in tables)
         {
-            if (!IsEtabsAssignTable(table) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsEtabsAssignTable(table) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
             if (LlrfRows(table, rows)) continue;
             view[table] = rows;
         }
@@ -187,6 +187,20 @@ public static partial class EdbSave
             }
             Do($"{label}: include in analysis mesh {(inNow ? "Yes" : "No")}", e => e.SetJointInFloorMesh(unique, inNow));
         }
+        // The size of a joint's force for punching shear, one per load pattern; again where the save writes the force anew.
+        var (forcesWas, forcesNow) = (EdbModel.ForcePatterns(before), EdbModel.ForcePatterns(now));
+        foreach (var a in now.PointAssigns)
+        {
+            var (sizesWas, sizesNow) = (EdbModel.ForceSizes(wasJoints.GetValueOrDefault((a.Point, a.Story)), forcesWas), EdbModel.ForceSizes(a, forcesNow));
+            foreach (var pattern in sizesWas.Keys.Union(sizesNow.Keys).Where(forcesNow[(a.Point, a.Story)].Contains))
+            {
+                var (x, y) = sizesNow.GetValueOrDefault(pattern);
+                var label = $"joint {a.Point} at {a.Story}";
+                if (sizesWas.GetValueOrDefault(pattern) == (x, y) && !edits.Contains($"{label}: force in {pattern}")) continue;
+                var (key, known) = ((a.Point, a.Story), names.Joints.GetValueOrDefault((a.Point, a.Story)));
+                Do($"{label}: load size {EdbModel.N(x)} by {EdbModel.N(y)} in {pattern}", e => e.SetJointForceSize(known ?? DrawnJoint(e, now, key.Point, key.Story), pattern, x, y));
+            }
+        }
         foreach (var a in now.PointAssigns)
         {
             var (was, row) = (M(wasJoints.GetValueOrDefault((a.Point, a.Story)), EdbModel.JointMassTable), M(a, EdbModel.JointMassTable));
@@ -200,6 +214,11 @@ public static partial class EdbSave
             Do($"{label}: added mass {string.Join(" ", masses.Select(EdbModel.N))}", e => e.SetJointMass(unique, masses));
         }
     }
+
+    /// <summary>The joint this save has drawn at a point and story, by where it is.</summary>
+    static string DrawnJoint(EdbEdits e, StructuralModel now, string point, string story) =>
+        now.Point(point) is { } at && now.StoryIndex(story) is >= 0 and var index && e.JointAt(at.X, at.Y, now.Elevation(index), at.Below) is { } joint ? joint
+            : throw new InvalidDataException($"Not changed without the program: the load size of joint {point} at {story}, a joint the save did not draw");
 
     static bool Value(Dictionary<string, string> row, string key, out double value)
     {
@@ -225,6 +244,15 @@ public static partial class EdbSave
             [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion]);
         Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
+        var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
+        var (forcesBack, forcesOurs) = (EdbModel.ForcePatterns(back), EdbModel.ForcePatterns(target));
+        foreach (var a in target.PointAssigns)
+        {
+            var (ours, file) = (EdbModel.ForceSizes(a, forcesOurs), EdbModel.ForceSizes(theirSizes.GetValueOrDefault((a.Point, a.Story)), forcesBack));
+            if (ours.Count != file.Count || ours.Any(o => !file.TryGetValue(o.Key, out var f) || !Near(f.X, o.Value.X) || !Near(f.Y, o.Value.Y)))
+                said.Add($"read back: joint {a.Point} at {a.Story} load sizes are {string.Join(" ", file)}, the Engine's {string.Join(" ", ours)}");
+        }
+        static bool Near(double x, double y) => Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y));
         return said.Take(10);
     }
 }

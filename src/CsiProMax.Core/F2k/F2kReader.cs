@@ -370,7 +370,8 @@ public static class F2kReader
             {
                 SlabDefs.SetStrip(m, g.Key, floorStory, S(first, "Layer", "A") is "B" ? "B" : "A", plan, D(first, "Start Width Left"), D(first, "Start Width Right"),
                     ow is null ? "Column" : S(ow, "Strip Design Type", "Column Strip"), ow is null || S(ow, "Design?", "Yes") == "Yes", ow is not null && S(ow, "Ignote PT?", S(ow, "Ignore PT?")) == "Yes",
-                    ow is null ? "" : S(ow, "Rebar Material"), ow is null ? 1 : D(ow, "LLRF", 1));
+                    ow is null ? "" : S(ow, "Rebar Material"), ow is null ? 1 : D(ow, "LLRF", 1),
+                    S(g.Last(), "End Width Left").Length > 0 ? D(g.Last(), "End Width Left") : null, S(g.Last(), "End Width Right").Length > 0 ? D(g.Last(), "End Width Right") : null);
             }
             catch (ArgumentException ex) { notes.Add($"Design strip {g.Key}: {ex.Message}"); }
         }
