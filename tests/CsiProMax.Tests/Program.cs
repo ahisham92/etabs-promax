@@ -1341,6 +1341,7 @@ foreach (var (name, body) in EdbStoryDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDefinitionChangeTests.All()) Test(name, body);
 foreach (var (name, body) in FunctionInputsTests.All()) Test(name, body);
 foreach (var (name, body) in SpectrumFormCurveTests.All()) Test(name, body);
+foreach (var (name, body) in EdbFunctionCodesTests.All()) Test(name, body);
 foreach (var (name, body) in OpenFormsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFrameReleaseTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);
