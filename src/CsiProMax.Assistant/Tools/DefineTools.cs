@@ -156,6 +156,14 @@ public static class DefineTools
     {
         var link = Offline(e);
         var table = a.Need("table");
+        // What SAFE's forms set that no save of SAFE shows a place for (Ahmed 2026-12-23): kept by the Engine, said at each save.
+        if (SafeKept.Full(table) is { } kept)
+        {
+            if (link.Model.Target != ProgramOptions.Safe) throw new ToolInputException($"'{kept}' is for a {StructuralModel.TargetName(ProgramOptions.Safe)} model only.");
+            using var given = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(a.GetProperty("rows").GetRawText()) } }.ToJsonString());
+            var set = PropertyTools.AssignRows(given.RootElement)![table];
+            return Core(() => link.Edit(m => { SafeKept.Set(m, kept, a.Text("name"), set); return (JsonNode)new JsonObject { ["table"] = kept, ["name"] = a.Text("name"), ["rows"] = set.Count, ["not_proven"] = true }; }));
+        }
         // A SAFE model takes none of what SAFE has not (hinges, nonlinear links, functions, auto lateral loads, response
         // spectrum or history cases, load sets): Ahmed 2026-12-17, the SAFE every-command test.
         if (ToolPrograms.SafeTableRefusal(link.Model.Target, DefineTables.FullName(table) ?? table) is { } noSafe) throw new ToolInputException(noSafe);
@@ -238,6 +246,13 @@ public static class DefineTools
                     ["file_rows"] = new JsonArray((m.Kept?.GetValueOrDefault("model|SAFE SOURCE|" + t.ToUpperInvariant()) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
                 };
             }
+        if (m.Target == ProgramOptions.Safe)
+            foreach (var (t, fields) in SafeKept.Tables)
+                tables[SafeKept.Prefix + t] = new JsonObject
+                {
+                    ["fields"] = new JsonArray(fields.Where(x => x.Length > 0).Select(x => (JsonNode)new JsonArray(x, x)).ToArray()),
+                    ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(SafeKept.Prefix + t) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
+                };
         // SAP2000's own load tables (Define > Load Patterns, Load Cases, Load Combinations) the model has rows of.
         if (m.Target == ProgramOptions.Sap2000)
             foreach (var (name, rows) in (m.DefinitionTables ?? []).Where(t => SapLoadTables.Has(t.Key)))

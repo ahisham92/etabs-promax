@@ -618,7 +618,8 @@ public static class EtabsTableRows
                 bars.Add((E2kText.Unquote(w[1]), area));
                 add("Reinforcing Bar Sizes", new() { ["Name"] = E2kText.Unquote(w[1]), ["Diameter"] = N(dia), ["Area"] = N(area) });
             }
-        string? Bar(string? area) => E2kText.TryNumber(area, out var a) ? bars.Find(b => b.Area == a).Name : null;
+        // A section's bar area can be said with more digits than the bar's own (SAFE 20.1: 0.20000000298023224 for 0.200000002980232).
+        string? Bar(string? area) => E2kText.TryNumber(area, out var a) ? bars.Find(b => b.Area == a).Name ?? bars.Find(b => Math.Abs(b.Area - a) <= 1e-9 * Math.Abs(a)).Name : null;
 
         // ---- concrete reinforcing of frame sections ----
         foreach (var (name, d) in ByName(Raw(m, "CONCRETE SECTIONS"), "CONCRETESECTION"))

@@ -98,6 +98,23 @@ public static class SafeTables
         Define(m, Bare(full), name.Trim(), clean);
     }
 
+    /// <summary>A pattern's row of the shared Load Pattern Definitions table (LoadPat, DesignType, SelfWtMult only) made the
+    /// model's pattern; false when it says more or the model can't take it.</summary>
+    internal static bool DefinePattern(StructuralModel m, string name, Dictionary<string, string> row)
+    {
+        string? type = null, weight = null;
+        foreach (var (k, v) in row)
+            if (k.Equals("DesignType", StringComparison.OrdinalIgnoreCase)) type = v;
+            else if (k.Equals("SelfWtMult", StringComparison.OrdinalIgnoreCase)) weight = v;
+            else if (!k.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
+        var own = new Dictionary<string, string>();
+        if (type is { Length: > 0 }) own["Type"] = type;
+        if (weight is { Length: > 0 }) own["Self Weight Multiplier"] = weight;
+        if (own.Count == 0) return false;
+        Define(m, "Load Pattern Definitions", name, [own]);
+        return m.LoadPatterns.Find(p => p.Name == name) is { } made && (type is null || made.Type.Equals(type, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// A load pattern or combination set through SAFE's own form rows is also the model's pattern or combination, as
     /// define_load_pattern and define_combination make them (a row the model can't take, such as a load it has no case of,

@@ -1475,7 +1475,7 @@ public static class EngineRun
             var r = sap is not null
                 ? Same(sap)
                 : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
-            if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(r.Edits, program.Name)}"]);
+            if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(r.Edits, program.Name, r.Unproven)}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
@@ -1484,8 +1484,8 @@ public static class EngineRun
         }
     }
 
-    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused) Same(CsiProMax.ProgramFiles.EdbSave.Result r) => (r.Written, r.Edits, r.Refused);
-    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused) Same(CsiProMax.ProgramFiles.SdbSave.Result r) => (r.Written, r.Edits, r.Refused);
+    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, IReadOnlyList<string>? Unproven) Same(CsiProMax.ProgramFiles.EdbSave.Result r) => (r.Written, r.Edits, r.Refused, r.Unproven);
+    private static (bool Written, IReadOnlyList<string> Edits, IReadOnlyList<string> Refused, IReadOnlyList<string>? Unproven) Same(CsiProMax.ProgramFiles.SdbSave.Result r) => (r.Written, r.Edits, r.Refused, null);
 
     /// <summary>Copies the engineer's file to the run copy's name (the engineer's file is only read); null when it cannot.</summary>
     internal static string? SeedCopy(string source, string copy)

@@ -11,8 +11,8 @@ namespace CsiProMax.ProgramFiles;
 /// default, as P1-P8 list only the point set; and the user perimeter's corners (P8). A value no save shows is written as
 /// its number, so it never reads as another word. ETABS 20.0's PunchResult@1 is read the same way at its own places
 /// (EdbEdits.PunchPlaces, Ehab's U2a-U2c); there only the values those saves show have their words. SAFE 20.1's
-/// is read at the places of Ehab's SAFE saves (EdbEdits.SetSafe20Punching);
-/// Stud Rails and Radial, which none of them shows, stay numbers there.
+/// is read at the places of Ehab's SAFE saves (EdbEdits.SetSafe20Punching),
+/// with ETABS's numbers for Stud Rails and Radial, which none of them shows. // ETABS itself
 /// </summary>
 public static partial class EdbModel
 {
@@ -52,9 +52,9 @@ public static partial class EdbModel
                 if (perimeterType == 2) words.AddRange(["USERXDIM", N(D(perimeter, 8)), "USERYDIM", N(D(perimeter, 9))]);
                 words.AddRange(["EFFDEPTH", Q(depth == 0 ? "Auto" : depth == 1 && !etabs20 ? "User" : depth.ToString(CultureInfo.InvariantCulture))]);
                 if (depth == 1) words.AddRange(["USERDEPTH", N(BitConverter.ToDouble(perimeter.Items.Skip(16).Take(8).Select(b => (byte)b.Number).ToArray()))]);
-                words.AddRange(["REINFTYPE", Q(Safe20 && reinf == 2 ? "2" : Say(PunchingReinforcements, reinf, 0, 2))]);
+                words.AddRange(["REINFTYPE", Q(Say(PunchingReinforcements, reinf, 0, 2))]);
                 if (reinf != 0)
-                    words.AddRange(["REINFPAT", Q(Safe20 && openings.Items[15].Number != 0 ? openings.Items[15].Number.ToString(CultureInfo.InvariantCulture) : Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, Safe20 ? EdbEdits.Safe20PunchSpacing : 42))]);
+                    words.AddRange(["REINFPAT", Q(Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, Safe20 ? EdbEdits.Safe20PunchSpacing : 42))]);
                 general.Add([.. words]);
                 if (perimeterType != 1) continue;
                 var pf = perimeter.Items;

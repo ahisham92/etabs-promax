@@ -389,7 +389,7 @@ static class EngineCoverageTests
         var started = false;
         var reloadBeforeNext = false;
         var away = false;
-        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "export_pack", "save_model_s2k", "save_safe_file"];
+        string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "write_picture_file", "export_pack", "save_model_s2k", "save_safe_file"];
         ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
         ctx.AfterTool = (name, tool) =>
         {
@@ -405,11 +405,17 @@ static class EngineCoverageTests
             if (tool.Ask == Ask.Never || exports.Contains(name) || name is "set_detailing_rules" or "set_model_program" or "save_model" or "save_model_as" or "open_model_file") return;
             if (!ToolPrograms.Has("safe", name)) return;
             var now = Text();
+            // The model's own tables brought back into it with what it has kept: nothing may change (ModelerFieldSteps.Tables).
+            if (now == last && (name is "import_tables_file" or "import_tables_excel")) { Row(name, "answered", "the model's own tables read back change nothing"); return; }
             if (now == last) { Row(name, "FAILED", "not tested: the step changed nothing in the Engine model"); return; }
             try
             {
                 var said = engine.SaveIntoOpenedFile() ?? "";
-                if (said.Contains("already holds", StringComparison.Ordinal)) Row(name, "FAILED", "silent drop: the Engine model changed but nothing was written");
+                // Table rows that say what the file's own records say already (SAFE's cracking options at their own values): said,
+                // so no silent drop, as the ETABS harness counts them (EdbSaveTests).
+                if (said.Contains(OfflineEtabs.HeldSaid, StringComparison.Ordinal)) Row(name, "answered", said);
+                else if (said.Contains("already holds", StringComparison.Ordinal)) Row(name, "FAILED", "silent drop: the Engine model changed but nothing was written: " + said
+                    + " DIFF +" + string.Join(" | ", now.Split('\n').Except(last.Split('\n')).Take(6)));
                 else Row(name, "WRITTEN", said);
                 last = Text();
             }
