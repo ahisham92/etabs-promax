@@ -34,7 +34,7 @@ public sealed partial class EdbEdits
         f[SBayList].Number = OpeningBayKind;
         f[SOpening].Number = 1;
         f[SProperty].Number = 0;
-        NotProven($"floor {area} made an opening");
+        NotProvenIn227($"floor {area} made an opening");
         Changed();
     }
 

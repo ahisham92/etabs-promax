@@ -403,6 +403,10 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
     /// another model or program in its place).</summary>
     public Action<string>? BeforeTool { get; set; }
 
+    /// <summary>Puts the names of a real model into a step's input before the tool gets it: the steps say "Dead" and "Live",
+    /// which a real model may name otherwise ("01 - SW", Ahmed's SAFE 22.7 files, 2026-12-23).</summary>
+    public Func<string, string>? InputNames { get; set; }
+
     /// <summary>Whether the offered tool of this name only reads the model (Ask.Never), so a test that saves after each
     /// change can leave the model as the Engine holds it for it.</summary>
     public bool OnlyReads(string name) => _tools.TryGetValue(name, out var tool) && tool.Ask == Ask.Never;
@@ -426,7 +430,7 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
         _run.Add(name);
         Calls?.Add((name, json, ToolPrograms.TargetOf(Link)));
         BeforeTool?.Invoke(name);
-        using var document = JsonDocument.Parse(json);
+        using var document = JsonDocument.Parse(InputNames?.Invoke(json) ?? json);
         JsonNode answer;
         try { answer = tool.Invoke(document.RootElement.Clone(), Link); }
         catch (Exception ex) when (ex is ToolInputException or EtabsException && NamesAnotherProgram(ex.Message) is { } other)

@@ -876,7 +876,7 @@ public sealed partial class EdbEdits
             }
             SetDouble(shell.Field("Angle")!, 0);
             // SAFE 20.1 keeps the releases later in its record (EdgeReleases) and has no floor of three corners in any save.
-            NotProven($"floor {name} of three corners");
+            NotProvenIn227($"floor {name} of three corners");
             if ((IsSafe20 ? EdgeReleases(shell) : f.ElementAtOrDefault(110)?.Items) is { Count: 4 } releases && releases[3].Items is { Count: 3 } r)
             {
                 r[1] = new Value { Kind = r[1].Kind, Name = r[1].Name };
@@ -1981,7 +1981,7 @@ public sealed partial class EdbEdits
         // Dead load off and could not put the new one on beside the Live one (every-option test, Ehab 2026-12-14).
         var others = loads.Items ?? [];
         // A second one in the same pattern goes after the first, as ETABS 23.2 keeps two loads of one pattern on a frame (E2).
-        if ((IsSafe20 || IsSafe227) && others.All(l => Is(l, "ShellUniformLoad", 1))) { if (others.Any(l => l.Items![3].Number == patternIndex)) NotProven($"second uniform load of one pattern on area {area}"); }
+        if ((IsSafe20 || IsSafe227) && others.All(l => Is(l, "ShellUniformLoad", 1))) { if (others.Any(l => l.Items![3].Number == patternIndex)) NotProvenIn227($"second uniform load of one pattern on area {area}"); }
         else if (others.Count > 0)
             throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
         var load = Blank("ShellUniformLoad", 1);
@@ -2074,7 +2074,7 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a uniform temperature change on an area (129 of series 3: 25 degrees on slab 1 in Dead). Only one on
     /// an area that had none is proven.</summary>
-    public void AddAreaTemperatureLoad(string area, string pattern, double temperature, double gradient = 0)
+    public void AddAreaTemperatureLoad(string area, string pattern, double temperature)
     {
         var record = FindArea(area);
         var loads = record.Items![ShellField(record, STemperatureLoads)];
@@ -2085,15 +2085,32 @@ public sealed partial class EdbEdits
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
         load.Items[5].Number = 1;
         SetDouble(load.Field("T")!, temperature);
-        // The gradient through the slab: taken as the number after T (0 in every save), which no save shows.
-        if (gradient != 0)
-        {
-            if (!IsSafe20 && !IsSafe227) throw Refused($"a temperature gradient on area {area}");
-            SetDouble(load.Items[load.Items.IndexOf(load.Field("T")!) + 1], gradient);
-            NotProven($"temperature gradient on area {area}");
-        }
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
         loads.Items = [load];
+        Changed();
+    }
+
+    /// <summary>SAFE's temperature change on a floor, at its top and its bottom (EdbSave.SafeTemperatures.cs).</summary>
+    public void AddSafeAreaTemperature(string area, string pattern, double top, double bottom)
+    {
+        AddAreaTemperatureLoad(area, pattern, 0);
+        var record = FindArea(area);
+        SafeTopAndBottom(record.Items![ShellField(record, STemperatureLoads)].Items![^1], top, bottom);
+    }
+
+    /// <summary>The same on a beam or column. SAFE 22.7's own files show it; SAFE 20.1's record is taken as the same.</summary>
+    public void AddSafeFrameTemperature(string frame, string pattern, double top, double bottom)
+    {
+        AddFrameTemperatureLoad(frame, pattern, 0);
+        SafeTopAndBottom(FindFrame(frame).Field("TemperatureLoads")!.Items![^1], top, bottom);
+        if (IsSafe20) NotProven($"temperature on frame {frame}");
+    }
+
+    void SafeTopAndBottom(Value load, double top, double bottom)
+    {
+        if (!IsSafe20 && !IsSafe227 || load.Format != 2) throw Refused("a top and a bottom temperature");
+        SetDouble(load.Items![^3], top);
+        SetDouble(load.Items[^2], bottom);
         Changed();
     }
 
@@ -3048,7 +3065,7 @@ public sealed partial class EdbEdits
     /// has one already gets a second record after it, of the same pattern too, as ETABS 23.2 keeps both (tonight's E2,
     /// 2026-12-14: B5 at Story2 with 20 in Dead, then 7 added in Dead with Add, holds two records 20 and 7; the 0.4.115
     /// every-option test refused assign_object_loads how=add "a second temperature load").</summary>
-    public void AddFrameTemperatureLoad(string frame, string pattern, double temperature, double gradient = 0)
+    public void AddFrameTemperatureLoad(string frame, string pattern, double temperature)
     {
         var record = FindFrame(frame);
         var loads = record.Field("TemperatureLoads") ?? throw NoTemplate("a frame's list of temperature loads");
@@ -3059,13 +3076,6 @@ public sealed partial class EdbEdits
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
         f[4].Number = 1;
         SetDouble(load.Field("T")!, temperature);
-        // The gradient along local 2: taken as the number after T, as a slab's is, which no save shows (Ahmed 2026-12-23).
-        if (gradient != 0)
-        {
-            if (!IsSafe20) throw Refused($"a temperature gradient on frame {frame}");
-            SetDouble(f[f.IndexOf(load.Field("T")!) + 1], gradient);
-            NotProven($"temperature gradient on frame {frame}");
-        }
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
         if (loads.Items is { Count: > 0 } have) have.Add(load); else loads.Items = [load];
         Changed();
@@ -3691,7 +3701,7 @@ public sealed partial class EdbEdits
             SetDouble(offJ, offsetJ / length);
             var (ratioI, rigid) = (BitConverter.GetBytes(offsetI / length), BitConverter.GetBytes(rigidFactor));
             for (var k = 0; k < 8; k++) { f[at + k].Number = ratioI[k]; f[at + 9 + k].Number = rigid[k]; }
-            NotProven($"end offsets on frame {frame}");
+            NotProvenIn227($"end offsets on frame {frame}");
             Changed();
             return;
         }
@@ -3845,7 +3855,7 @@ public sealed partial class EdbEdits
     {
         var record = FindFrame(frame);
         if (count is < 2 or > 1000) throw Refused($"{count} output stations");
-        NotProven($"output stations of frame {frame}");
+        NotProvenIn227($"output stations of frame {frame}");
         var f = record.Items!;
         f[FStations].Number = count;
         f[FStationsByLength].Number = 0;
@@ -4230,7 +4240,7 @@ public sealed partial class EdbEdits
         {
             if (NewLabel is { Length: > 0 } wanted && columnBays[line - 1].Items![1].Text != wanted) throw Refused($"column label {wanted} on column line {columnBays[line - 1].Items![1].Text}");
             NewLabel = null;
-            NotProven($"column {name} on a column line that has one on another story");
+            NotProvenIn227($"column {name} on a column line that has one on another story");
         }
         var frameNumber = frames.Count + 1;
         var ends = new List<int>();

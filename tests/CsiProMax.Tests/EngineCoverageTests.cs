@@ -390,6 +390,15 @@ static class EngineCoverageTests
         var reloadBeforeNext = false;
         var away = false;
         string[] exports = ["export_e2k", "export_tables_file", "export_tables_excel", "write_export_file", "write_report_file", "write_picture_file", "export_pack", "save_model_s2k", "save_safe_file", "save_model_settings"];
+        // The steps' own "Dead" and "Live" are the real model's dead and live patterns where it names them otherwise.
+        ctx.InputNames = json =>
+        {
+            if (!started || engine.Model.Target != "safe") return json;
+            foreach (var type in new[] { "Dead", "Live" })
+                if (!engine.Model.LoadPatterns.Exists(p => p.Name == type) && engine.Model.LoadPatterns.Find(p => p.Type == type) is { } own)
+                    json = System.Text.RegularExpressions.Regex.Replace(json, @"(?<!""type""\s*:\s*)(\\?)""" + type + @"\\?""", x => x.Groups[1].Value + "\"" + own.Name + x.Groups[1].Value + "\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return json;
+        };
         ctx.BeforeTool = _ => { if (reloadBeforeNext) { reloadBeforeNext = false; Reload(); } };
         ctx.AfterTool = (name, tool) =>
         {
@@ -427,6 +436,9 @@ static class EngineCoverageTests
                     var a = last.Split('\n'); var b = now.Split('\n'); var sa = new HashSet<string>(a); var sb = new HashSet<string>(b);
                     dd = " DIFF -" + string.Join(" | ", a.Where(x => !sb.Contains(x)).Take(4)) + " +" + string.Join(" | ", b.Where(x => !sa.Contains(x)).Take(4));
                 }
+                // The file and the Engine's model of a refusal, to look at it on its own.
+                File.Copy(work, Path.Combine(reportFolder, $"refused-{rows.Count}-{name}.FDB"), overwrite: true);
+                File.WriteAllText(Path.Combine(reportFolder, $"refused-{rows.Count}-{name}.json"), now);
                 Row(name, "FAILED", "refused: " + ex.Message + dd); reloadBeforeNext = true;
             }
         };
