@@ -4641,8 +4641,8 @@ public sealed partial class SdbEdits
     /// 1, the depth in T3, every other dimension and property 0 but I33 = the analysis I33 and J = I22 = a thousandth of it,
     /// the centre field 40 0, the bridge flags, field 74 and fields 77 to 79 0, no tendon layout, notional size 1) and a joist
     /// record in the joist list (material, type 1 Standard, depth, unit weight, analysis I33, colour, the shortest and longest
-    /// span and the capacity per span). The section record keeps the copied section's material place, as JST1 kept FSEC1's;
-    /// the joist record holds the joist's own.</summary>
+    /// span and the capacity per span). The section record holds the material SAP2000 exports for the
+    /// joist (30 saves, 2026-12-23).</summary>
     public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960,
         (double MomCap, double ShearCap, double MinSpan, double MaxSpan)? envelope = null)
     {
@@ -4665,6 +4665,7 @@ public sealed partial class SdbEdits
         SetText(section.Field("Notes")!, "");
         SetText(section.Field("LibraryFile")!, "");
         SetText(section.Field("FileSection")!, "");
+        section.Field("Material")!.Number = mat + 1; // the material SAP2000 exports for the joist (30 saves, 2026-12-23)
         f[6].Number = 1;
         section.Field("Shape")!.Number = 15;
         // T2 stays the copied section's (JST1 kept FSEC1's 0.127); every other size and property is 0.
@@ -4687,7 +4688,10 @@ public sealed partial class SdbEdits
         var joist = Blank("JOISTDATAARRAY", 1);
         var j = joist.Items!;
         SetText(joist.Field("Name")!, name);
-        joist.Field("Material")!.Number = mat + 1;
+        // 5 in all 30 saves, each a joist of A992Fy50: not its place among the materials (1), but its place among their names in order.
+        var byName = List("Materials").Select(m => m.Field("Name")!.Text).Order(StringComparer.OrdinalIgnoreCase).ToList().IndexOf(List("Materials")[mat].Field("Name")!.Text) + 1;
+        joist.Field("Material")!.Number = byName;
+        if (byName != 5 || !material.Equals("A992Fy50", StringComparison.OrdinalIgnoreCase)) NotProven($"steel joist {name} of {material}: the material number in the joist's own record");
         // Envelope (P4 CPM-JENV): type 2, its capacities and spans, no capacity list (NumCapacities 0).
         joist.Field("JoistType")!.Number = envelope is null ? 1 : 2;
         SetDouble(joist.Field("Depth")!, depth);
