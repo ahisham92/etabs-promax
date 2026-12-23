@@ -3996,6 +3996,7 @@ public sealed partial class SdbEdits
         var sections = List("FrameSections");
         var listed = (root.Field("AutoSelectLists")?.Items ?? []).Where(x => x.Field("AutoSection")!.Number == list).Select(x => (int)x.Field("Section")!.Number - 1).ToList();
         if (listed.Count == 0) throw Refused($"auto select list {sections[list - 1].Field("Name")?.Text}, which has no sections");
+        if (listed.Count % 2 == 0) NotProven($"the Median section of auto select list {sections[list - 1].Field("Name")?.Text}, which has an even number of sections");
         return listed.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((listed.Count - 1) / 2);
     }
 
@@ -4013,6 +4014,7 @@ public sealed partial class SdbEdits
         if (start is not null && !sectionsOf.Contains(start)) throw Refused($"auto select list {name} starting from {start}, which is not in it");
         if (Model.Layouts.Of("AUTOARRAY", 1, Model.Version) is null || root.Field("AutoSelectLists") is not { } lists) throw NoTemplate("an auto select list");
         var median = places.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((places.Count - 1) / 2);
+        if (start is null && places.Count % 2 == 0) NotProven($"the Median section of auto select list {name}, which has an even number of sections");
         var section = Clone(sections[median]);
         var f = section.Items!;
         if (!Is(section, "SECTIONARRAY", 7) || f[56] is not { Kind: Kind.Double } first || f[57].Items is not null) throw NoTemplate("a frame section record of the shape SAP2000 26.3 saved");
