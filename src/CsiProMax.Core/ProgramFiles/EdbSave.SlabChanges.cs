@@ -13,15 +13,16 @@ public static partial class EdbSave
     /// of that thickness has them (19 of series 2; a drop panel keeps every thickness the drop's, H12), the modelling type
     /// at field 6 (H13: 1 ShellThin, 2 ShellThick), the material and modifiers as on a new property. A change of property
     /// type (slab to wall), to a ribbed slab or to another modelling type is left to the read-back comparison, which names it.</summary>
-    static void SlabPropertyChanges(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    static void SlabPropertyChanges(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No, bool safe20)
     {
         string[] changeable = ["MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", .. AreaModifierKeys];
         foreach (var sp in now.ShellSections)
         {
+            if (!safe20 && was.ShellSections.Find(w => w.Name == sp.Name) is { } had && ShellReshape(had, sp, Do, No)) continue;
             // A slab made a wall of one thickness (EdbEdits.SetSlabToWall, tonight's E2 CPM-S2W), then its material and
             // modifiers as for a slab.
             if (was.ShellSections.Find(w => w.Name == sp.Name) is { } slab && slab.Get("PROPTYPE") == "Slab" && sp.Get("PROPTYPE") == "Wall"
-                && slab.Get("SLABTYPE") is "Slab" or "Drop" or "Stiff" or "Mat" or "Footing" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Number("WALLTHICKNESS") is { } wt && wt > 0
+                && (slab.Get("SLABTYPE") is "Slab" or "Drop" or "Stiff" or "Mat" or "Footing" || !safe20 && slab.Get("SLABTYPE") is "Ribbed" or "Waffle") && (sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" || !safe20 && sp.Get("MODELINGTYPE") == "Membrane") && sp.Number("WALLTHICKNESS") is { } wt && wt > 0
                 && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", "NOTIONALUSERVALUE", .. AreaModifierKeys]).Length == 0 && sp.Get("NOTIONALUSERVALUE") == slab.Get("NOTIONALUSERVALUE"))
             {
                 var (wn, wm) = (sp.Name, sp.Get("MODELINGTYPE")!);
