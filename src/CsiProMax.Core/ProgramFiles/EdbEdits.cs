@@ -3043,6 +3043,12 @@ public sealed partial class EdbEdits
             throw NoTemplate("a diaphragm of format 1");
         if (diaphragms.Any(d => d.Field("Name")!.Text == name)) throw Refused($"a second diaphragm named {name}");
         var stories = Stories();
+        // The base keeps the entries of a diaphragm ETABS deleted (RN3, 2026-12-23), so it may have some to spare: the new one takes the first.
+        if (stories.Count > 1 && stories[^1] is { Items: { } based } && Enumerable.Range(StoryDiaphragmFirst, StoryDiaphragms - StoryDiaphragmFirst + 1).All(k => based[k].Items?.Count > diaphragms.Count))
+        {
+            stories = stories.SkipLast(1).ToList();
+            NotProvenInEtabs($"diaphragm {name} added after one was deleted");
+        }
         foreach (var story in stories)
         {
             if (!Is(story, "Story", 3)) throw Refused($"story {story.Field("Name")?.Text} of format {story.Format}; the series had format 3");
@@ -4176,7 +4182,12 @@ public sealed partial class EdbEdits
     }
     // SAFE 20.1's section 3 holds eight lists, as ETABS 19.04's, and keeps its floor bays in the seventh (its own save 03
     // of a slab, Ehab 2026-12-06), where ETABS 23.2 has them in the eighth.
-    List<Value> FloorBays() => List(BaysSection, IsSafe20 ? Safe20FloorBayList : FloorBayList, "floor bays");
+    List<Value> FloorBays()
+    {
+        // The last floor's delete takes ETABS's list out; a floor drawn again in the same save starts it again.
+        if (!IsSafe20 && Model.Section(BaysSection).Items is { } lists && lists.Count > FloorBayList && lists[FloorBayList] is { Kind: Kind.List, Items: null } none) none.Items = [];
+        return List(BaysSection, IsSafe20 ? Safe20FloorBayList : FloorBayList, "floor bays");
+    }
     const int Safe20FloorBayList = 6;
 
     /// <summary>The stories of the model's one tower, top first, as joints and frames number them (1-based).</summary>
