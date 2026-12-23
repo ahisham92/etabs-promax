@@ -59,6 +59,7 @@ public sealed partial class EdbEdits
         LeaveAlone();
         frames.RemoveAt(number - 1);
         RenumberInGroups(groups, "NLines", number);
+        RenumberLoadOwners(frames, number);
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
@@ -131,6 +132,7 @@ public sealed partial class EdbEdits
         LeaveAlone();
         shells.RemoveAt(number - 1);
         deletedAreas++;
+        RenumberLoadOwners(shells, number);
         RenumberInGroups(groups, "NAreas", number);
         // Each wall section's list of the areas that use it (field 10) is renumbered (R11).
         foreach (var w in Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("WallSection")))
@@ -297,6 +299,7 @@ public sealed partial class EdbEdits
         RenumberTendonJoints(joints, number);
         orphanPoints.Add((int)joints[number - 1].Items![JNumber].Number);
         joints.RemoveAt(number - 1);
+        RenumberLoadOwners(joints, number);
         // A link's joints are numbered as a frame's (tonight's E3, 2026-12-14: joints after CPM-K4's went down two, and
         // so did the strips' and the links').
         foreach (var r in frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(a => a.Items![SJoints].Items ?? [])).Concat(StripJoints()).Concat(LinkJoints()))
@@ -327,6 +330,20 @@ public sealed partial class EdbEdits
                                 if (v.Number == number) v.Number = 0;
                                 else if (v.Number > number) v.Number--;
             }
+    }
+
+    /// <summary>Where a load record keeps the number of the object it is on (its place in the joint, frame or area list).</summary>
+    static readonly Dictionary<string, int> LoadOwner = new(StringComparer.Ordinal)
+        { ["JointForceLoad"] = 1, ["TemperatureLoad"] = 1, ["FrameDistributedLoad"] = 2, ["FrameConcentratedLoad"] = 2, ["ShellUniformLoad"] = 2 };
+
+    /// <summary>SAFE's loads name the object they are on by its number, so an object after the one deleted has its loads'
+    /// number go down one with its own. They kept the old number, that of the next object (floor F1 deleted from SAFE 20.1's
+    /// RC-PN: the loads of the 16 other floors, real-file fault hunt 2026-12-23). A 0 (SAFE 22.7 has them) stays.</summary>
+    void RenumberLoadOwners(List<Value> objects, int number)
+    {
+        if (!IsSafe20 && !IsSafe227) return;
+        foreach (var load in objects.Skip(number - 1).SelectMany(o => o.Items ?? []).SelectMany(f => f.Items ?? []))
+            if (load.Class is { } c && LoadOwner.TryGetValue(c, out var at) && load.Items is { } f && f.Count > at && f[at].Number > number) f[at].Number--;
     }
 
     /// <summary>A group's list after its count field (NPoints, NLines, NAreas): the number leaves it, later ones go down one.</summary>

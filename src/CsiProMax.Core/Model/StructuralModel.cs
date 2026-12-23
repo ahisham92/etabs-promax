@@ -359,6 +359,8 @@ public sealed class OpenedFromFile
     public string Path { get; set; } = "";
     public DateTime WrittenUtc { get; set; }
     public string Stamp { get; set; } = "";
+    /// <summary>A SAFE model's stamp without the rows the Engine keeps beside the .FDB (SafeKept); "" when not known.</summary>
+    public string Rest { get; set; } = "";
 }
 
 /// <summary>The program file a model was opened from, kept packed (gzip, base64): the original tables, and the

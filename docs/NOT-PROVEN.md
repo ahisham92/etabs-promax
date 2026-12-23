@@ -105,6 +105,8 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Tendons: another slab depth, other spans, no jacking | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
 | A trapezoid of a size SAFE was not seen to make | The closest torsion rule found: ETABS's mesh with about 90 elements, plus the area times the square of the centroid's distance from mid-depth. It is 0.06%, 0.12% and 0.06% off SAFE's own constant on its three saves (ETABS's own rule: 1.3%, 3.9% and 1.0%) | Two more sizes |
 | Steel I, trapezoid and circle in a model that is not in inches; a steel I with very thin parts | The rules of Ehab's saves, which hold a section's proportions only: the same numbers typed in kN and m give his values | One of each in a metric SAFE model |
+| Slab rebar in a file of more than one story | Ehab's slab rebar saves, all of one story: its story is taken as counted from the bottom, though a tendon's and a joint's are counted from the top | One drawn on the lower of two stories |
+| Tendons and slab rebar moved with their story (a height changed, a story added or deleted below) | The elevations their records hold | One tendon and one slab rebar, the story's height changed |
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
 | Display colours, table sets | ETABS's records | One of each |
@@ -261,7 +263,8 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth; Add to Existing sums into one load | The gradient's sign and record; one record or two after Add to Existing |
 
 What the .FDB has no known record for stays with the Engine: in the .f2k, and in a file beside the .FDB
-(`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again. Every save names these items and says to set
+(`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again while the .FDB
+is the one the Engine saved; changed since, the values are copied to `<name>.FDB.not-proven.aside.json` and the open says so. Every save names these items and says to set
 them in SAFE before relying on them. The .f2k tables of line springs and temperatures use the field names of SAFE's area
 springs and ETABS's temperature tables; no .f2k of SAFE's with one is at hand.
 
@@ -275,6 +278,9 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | --- | --- | --- |
 | New beams and columns | ETABS's new frame: automatic end offsets, insertion point 8 (beams) and 10 (columns), one station every 0.5 m | One of each drawn in SAFE 22.7 |
 | New floors, walls, openings, mats and footings, decks | ETABS's saves | One of each |
+| The first modal case; the loads of a deleted load pattern | ETABS's Modal of a new model; SAFE 20.1's delete of a used pattern | One of each |
+| A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature | One beam with 20 at the top and 10 at the bottom |
+| Output stations of a copied frame other than three or every 0.5 m | ETABS 23.2's save of a beam with at least 5 | One beam and one column with each |
 | A concrete circle | Six circles of a real model saved by ETABS 22.7, 0.8 to 1.5 m | A circle made in SAFE 22.7 |
 | A wall reversed; a wall property's thickness or modelling type changed | ETABS 23.2's G03 and E6 for the wall; the thicknesses a new wall property gets for the property | Reverse Wall Local 3 Axis on one wall, and one wall property made thicker, in SAFE 22.7 |
 | Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |

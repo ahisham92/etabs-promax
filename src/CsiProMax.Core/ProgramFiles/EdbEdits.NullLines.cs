@@ -74,6 +74,8 @@ public sealed partial class EdbEdits
         // R26: field 11 is 7, no insertion offsets (fields 31-46, the bytes of the I and J offsets), cardinal point 10.
         f[11].Number = 7;
         for (var k = 31; k <= 46; k++) f[k].Number = 0;
+        // SAFE 20.1's Frame@14 has the J offset as one number (field 39), so its rigid zone factor is fields 40 to 47 (SetEndOffsets).
+        if (frame.Format == Safe20Frame) for (var k = 39; k <= 47; k++) Zero(f[k]);
         frame.Field("CardinalPoint")!.Number = 10;
         if (f[FAt(FAutoMesh)].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = 0;
         if (f[FStationsByLength].Number == 1)
