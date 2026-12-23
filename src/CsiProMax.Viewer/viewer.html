@@ -31139,7 +31139,10 @@ SAP_RS["EuroCode8 1994"] = {
 };
 
 // A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
-const EC8_OWN = v => ["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1";
+const EC8_OWN = v => (["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1") && !EC8_COUNTRY(v);
+// Three ETABS has itself and lets no one change (F119, F120, F122, G107 to G110, 2026-12-23): [S, TB, TC, TD], type 1.
+const EC8_COUNTRY = v => v._etabs && v.Direction !== "Vertical" && v.SpecType !== "2" && {"Norway B": [1.3, 0.1, 0.25, 1.5],
+  "Portugal B": [1.35 - 0.35 / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1), 0.1, 0.6, 2], "Singapore D": [2.5, 0.9, 1.6, 4.6]}[v.Country + " " + v.GroundType];
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
@@ -31169,6 +31172,7 @@ SAP_RS["EuroCode8 2004"] = {
       a = ag * avg; S = 1; TB = 0.05; TC = 0.15; TD = 1.0;
     }
     let beta = 0.2;
+    if (EC8_COUNTRY(v)) [S, TB, TC, TD] = EC8_COUNTRY(v);
     if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
     // The lower bound is beta ag for the vertical spectrum too: the programs do not take avg there (ETABS's F126; TCVN's F376).
     const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * ag) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * ag);
@@ -31661,7 +31665,9 @@ SAP_RS["KDS 41 17 00:2019"] = {
   calc(v) {
     // S = Z x I, Z = 0.11 (I) / 0.07 (II), I = 2.0 (2400-yr return period).
     // ETABS's list has User too, where S is typed.
-    const S = v.SeismicZone === "User" ? RS.n(v.S) : ({I: 0.11, II: 0.07}[v.SeismicZone] ?? 0.11) * 2.0, TL = 5, sc = v.SiteClass;
+    const S = v.SeismicZone === "User" ? RS.n(v.S) : ({I: 0.11, II: 0.07}[v.SeismicZone] ?? 0.11) * 2.0, sc = v.SiteClass;
+    // The form's 5 s; a function ETABS's own table made has 8 s in its record, and ETABS turns there (F227 to F244, G231 to G246).
+    const TL = v._etabs && RS.n(v.TL) > 0 ? RS.n(v.TL) : 5;
     // KDS 41 17 00 Tables 4.2-1 / 4.2-2 at S <= 0.1, 0.2, 0.3.
     const FA = {S1: [1.12, 1.12, 1.12], S2: [1.4, 1.4, 1.3], S3: [1.7, 1.5, 1.3], S4: [1.6, 1.4, 1.2], S5: [1.8, 1.3, 1.3]};
     const FV = {S1: [0.84, 0.84, 0.84], S2: [1.5, 1.4, 1.3], S3: [1.7, 1.6, 1.5], S4: [2.2, 2.0, 1.8], S5: [3.0, 2.7, 2.4]};
@@ -31682,13 +31688,14 @@ SAP_RS["KDS 41 17 00:2019"] = {
 
 // ---- Mexico CFE-93 / CFE-2008 (identical forms in the pictures) ----
 function CFE_CALC(v) {
-  // CFE Manual de Diseno por Sismo 1993, Tabla 3.1: [a0, c, Ta, Tb, r]. Soil II of the four zones, and I and III of zone B, are as
-  // ETABS's own points (F245 to F275, 2026-12-23); I and III of A, C and D are not proven.
+  // CFE Manual de Diseno por Sismo 1993, Tabla 3.1: [a0, c, Ta, Tb, r]. All twelve are as
+  // ETABS's own points (F245 to F275 and G257 to G298, 2026-12-23): it has an a0 and a Ta of 0.2 or 0.6 s for soil I and III of zones C and D
+  // too, where the Engine had the plateau from 0 s on until then.
   const T = {
     A: {I: [0.02, 0.08, 0.2, 0.6, 1 / 2], II: [0.04, 0.16, 0.3, 1.5, 0.67], III: [0.05, 0.20, 0.6, 2.9, 1]},
     B: {I: [0.04, 0.14, 0.2, 0.6, 1 / 2], II: [0.08, 0.30, 0.3, 1.5, 0.67], III: [0.10, 0.36, 0.6, 2.9, 1]},
-    C: {I: [0.36, 0.36, 0.0, 0.6, 1 / 2], II: [0.13, 0.50, 0.3, 1.4, 0.67], III: [0.64, 0.64, 0.0, 1.9, 1]},
-    D: {I: [0.50, 0.50, 0.0, 0.6, 1 / 2], II: [0.17, 0.68, 0.3, 1.2, 0.67], III: [0.86, 0.86, 0.0, 1.7, 1]},
+    C: {I: [0.09, 0.36, 0.2, 0.6, 1 / 2], II: [0.13, 0.50, 0.3, 1.4, 0.67], III: [0.16, 0.64, 0.6, 1.9, 1]},
+    D: {I: [0.13, 0.50, 0.2, 0.6, 1 / 2], II: [0.17, 0.68, 0.3, 1.2, 0.67], III: [0.21, 0.86, 0.6, 1.7, 1]},
   };
   const [a0b, cb, Ta, Tb, r] = T[v.Zone][v.SoilType];
   const g = v.Classification === "1" ? 1.5 : 1, a0 = a0b * g, c = cb * g;
@@ -32101,8 +32108,10 @@ SAP_RS["SP 14.13330.2014"] = {
   ],
   calc(v) {
     if (/^Bridge/.test(v.StructDir)) return sapNoCurve;
+    // Table 1 has no value past 9 (a site of its own study), and ETABS's own function is nought there (G391, G392): no spectrum, as the form says.
+    if (v.Seismicity === "9" && (v.SoilCat === "III" || v.SoilCat === "IV")) return {set: {}, pts: []};
     // S = K0 K1 A beta Kpsi (in g), A = 1/2/4 m/s2 for 7/8/9; beta >= 0.8. Soil I takes the seismicity one lower and III and IV one
-    // higher (table 1), so I at 7, or II at 6, gives no load: ETABS's F360 to F373, all at 7 but for II. III and IV at 9 are not proven.
+    // higher (table 1), so I at 7, or II at 6, gives no load: ETABS's F360 to F373, all at 7 but for II.
     const III = v.SoilCat === "III" || v.SoilCat === "IV";
     const A = ({7: 1, 8: 2, 9: 4, 10: 8}[+v.Seismicity + (v.SoilCat === "I" ? -1 : III ? 1 : 0)] ?? 0) / 9.80665;
     const nl = III && (v.Seismicity === "8" || v.Seismicity === "9") && v.NonlinSoil === "Yes" ? RS.n(v.ASoil) : 1;
@@ -32482,10 +32491,11 @@ ET_RS["SNiP KR 20-02:2018"] = etRs("SNIP KR 20-02:2018", "Response Spectrum Func
   {k: "Beta", label: "Lower Bound Factor, Beta", def: "0.2"}, {k: "q", label: "Behavior Factor, q", def: "3"}], {legend: "Define Function", greyOff: ["AgvOverg", "k"],
   calc(v) {
     const ag = RS.n(v.AgOverg), q = RS.n(v.q), beta = RS.n(v.Beta);
-    // Tc by soil type: II and III are ETABS's (F355, F359), I is a guess; k is read for II only. The vertical spectrum turns at
-    // 0.45 s and falls by the power 0.2; its height is 3% above ETABS's one save of it (F357, 2026-12-23) and not proven.
-    const vert = v.Direction === "Vertical", [Th, k] = {I: [0.4, 0.3], II: [0.72, 0.45], III: [0.96, 0.6]}[v.SoilType] || [NaN, NaN], Tc = vert ? 0.45 : Th;
-    const agv = 0.8 * ag, a = v.Direction === "Vertical" ? agv : ag;
+    // Tc by soil type: II and III are ETABS's (F355, F359), I is a guess. The vertical spectrum turns at 0.45 s (0.35 s for
+    // soil III) and falls by the power 0.2, and agv is 0.9 ag at 1 g and 0.8 ag at 0.4 g (F357, G365 to G369, 2026-12-23); 0.9 between
+    // them is the safe side, not proven. ETABS's own height does not follow ag, so this one is kept as points.
+    const vert = v.Direction === "Vertical", [Th, k] = {I: [0.4, 0.3], II: [0.72, 0.45], III: [0.96, 0.6]}[v.SoilType] || [NaN, NaN], Tc = vert ? (v.SoilType === "III" ? 0.35 : 0.45) : Th;
+    const agv = (vert && ag > 0.4 + 1e-9 ? 0.9 : 0.8) * ag, a = v.Direction === "Vertical" ? agv : ag;
     const sa = t => Math.max(2.5 * a / q * (t > Tc ? Math.pow(Tc / t, vert ? 0.2 : 1) : 1), beta * a);
     // ETABS lists 0, Tc, then ten equal steps from Tc to 5 s (0.428 s for soil II); 6 to 10 s by whole seconds is a guess.
     const grid = [0, Tc, ...RS.range(Tc, 5, (5 - Tc) / 10).slice(1), 6, 7, 8, 9, 10];
