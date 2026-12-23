@@ -24,7 +24,7 @@ public static partial class EdbSave
             && (row.GetValueOrDefault("BarSizeCorn") is not { } corner || corner == row.GetValueOrDefault("BarSizeLong"));
     }
 
-    static void ColumnBarPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    static void ColumnBarPlan(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, Action<string, Action<EdbEdits>> Do)
     {
         foreach (var f in now.FrameSections)
         {
@@ -32,6 +32,8 @@ public static partial class EdbSave
             if (sizes.Count == 0) continue;
             var old = was.FrameSections.Find(w => w.Name == f.Name) is { } w ? DefineTables.BarSizes(w) : new Dictionary<string, string>();
             if (old.Count == sizes.Count && old.All(kv => sizes.GetValueOrDefault(kv.Key) == kv.Value)) continue;
+            // The bars the file's own section has already: nothing to write.
+            if (names.ColumnBars.GetValueOrDefault(f.Name) is { } held && sizes.All(kv => Array.IndexOf(DefineTables.ColumnBarSizeFields, kv.Key) is var at and >= 0 && held[at] == kv.Value)) continue;
             var (name, given) = (f.Name, new Dictionary<string, string>(sizes));
             Do($"section {name}: bar sizes {string.Join(", ", given.Select(kv => kv.Key + " " + kv.Value))}", e => e.SetColumnBarSizes(name, given));
         }
