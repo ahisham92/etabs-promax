@@ -1,4 +1,5 @@
 using System.Globalization;
+using CsiProMax.E2k;
 using CsiProMax.Model;
 
 namespace CsiProMax.ProgramFiles;
@@ -88,6 +89,18 @@ public static partial class EdbModel
             var points = model.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
             foreach (var j in joints)
             {
+                // The size of each force for punching shear: fields 7 and 8 (EdbEdits.SetJointForceSize).
+                var sizes = (j.Items![EdbEdits.JForces].Items ?? []).Where(l => l is { Class: "JointForceLoad", Items: { Count: 10 } i } && (i[7].Double != 0 || i[8].Double != 0) && i[2].Number > 0 && i[2].Number <= patterns.Count)
+                    .Select(l => new Dictionary<string, string> { ["LoadPattern"] = patterns[(int)l.Items![2].Number - 1], ["XDim"] = N(l.Items[7].Double), ["YDim"] = N(l.Items[8].Double) }).ToList();
+                if (sizes.Count > 0)
+                {
+                    if (!points.TryGetValue(Where(j), out var held))
+                    {
+                        var (point, story) = Where(j);
+                        model.PointAssigns.Add(points[(point, story)] = held = new PointAssign { Point = point, Story = story });
+                    }
+                    AssignTables.Set(held, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.JointForceSize] = sizes });
+                }
                 if (j.Field("Mass") is not { Class: "JointMass", Items: { Count: 5 } m } || m[2].Items is not { Count: 6 } v) continue;
                 // A joint the text says nothing of has no assignment to hold the row: both sides of a save read it the
                 // same way, so it is never taken for a change.
@@ -107,6 +120,26 @@ public static partial class EdbModel
         if (m[5] != 0) row["MMIZ"] = N(m[5]);
         return row;
     }
+
+    /// <summary>The sizes of a joint's forces by load pattern, 0 by 0 left out, and so is a size in a pattern the joint has
+    /// no force in: it is part of the force (EdbEdits.SetJointForceSize).</summary>
+    public static Dictionary<string, (double X, double Y)> ForceSizes(PointAssign? a, ILookup<(string, string), string> forces)
+    {
+        var sizes = new Dictionary<string, (double, double)>(StringComparer.Ordinal);
+        if (a?.Tables is null || !a.Tables.TryGetValue(AssignTables.JointForceSize, out var rows)) return sizes;
+        foreach (var r in rows)
+        {
+            var pattern = r.GetValueOrDefault("LoadPattern") ?? "";
+            Num(r.GetValueOrDefault("XDim"), out var x);
+            Num(r.GetValueOrDefault("YDim"), out var y);
+            if ((x != 0 || y != 0) && forces[(a.Point, a.Story)].Contains(pattern)) sizes[pattern] = (x, y);
+        }
+        return sizes;
+    }
+
+    /// <summary>The load patterns each joint has a force in.</summary>
+    public static ILookup<(string, string), string> ForcePatterns(StructuralModel m) =>
+        m.PointLoads.Where(l => E2kText.Value(l.Tokens, "TYPE") == "FORCE").ToLookup(l => (l.Object, l.Story), l => l.Pattern);
 
     static bool Num(string? text, out double value) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 

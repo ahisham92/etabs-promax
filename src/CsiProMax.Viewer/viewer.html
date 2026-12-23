@@ -1031,7 +1031,7 @@ function load(pack, keep) {
   supportOf = new Map(supports.map(s => [s.name, s]));
   // Post-tensioning tendons (their 3D profile) and design strips (centre line and width), drawn over the slabs as the programs do.
   tendons = (m.tendons || []).map(t => ({name: String(t[0]), story: t[1], pts: t[2] || []}));
-  dstrips = (m.strips || []).map(s => ({name: String(s[0]), layer: s[1], wl: s[2], wr: s[3], pts: s[4] || []}));
+  dstrips = (m.strips || []).map(s => ({name: String(s[0]), layer: s[1], wl: s[2], wr: s[3], pts: s[4] || [], el: s[5] ?? s[2], er: s[6] ?? s[3]}));
   openings = (m.openings || []).map(o => ({name: String(o[0]), pts: o[1] || []}));
   slabLines = (m.slab_lines || []).map(o => ({name: String(o[0]), pts: o[1] || [], what: String(o[2] || ""), wl: +o[3] || 0, wr: +o[4] || 0}));
   lo = [1e30, 1e30, 1e30]; hi = [-1e30, -1e30, -1e30];
@@ -3116,8 +3116,11 @@ function drawPT(p, g, to, T) {
     if (s.pts.length < 2 || !near(s.pts, tol() * 10)) continue;
     const c = s.layer === "B" ? "#d9822b" : "#2f9e44";
     const off = (q, i, w) => { const a = s.pts[Math.max(0, i - 1)], b = s.pts[Math.min(s.pts.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [q[0] - dy / l * w, q[1] + dx / l * w, q[2]]; };
+    // The widths go from the start's to the end's evenly along the strip.
+    const run = [0]; for (let i = 1; i < s.pts.length; i++) run.push(run[i - 1] + Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1]));
+    const wide = (i, a, b) => a + (b - a) * (run[run.length - 1] ? run[i] / run[run.length - 1] : 0);
     g.strokeStyle = c; g.setLineDash([6, 4]); line(s.pts); g.setLineDash([]);
-    g.globalAlpha = 0.85; line(s.pts.map((q, i) => off(q, i, s.wl)).concat(s.pts.map((q, i) => off(q, i, -s.wr)).reverse()), true); g.globalAlpha = 1;
+    g.globalAlpha = 0.85; line(s.pts.map((q, i) => off(q, i, wide(i, s.wl, s.el))).concat(s.pts.map((q, i) => off(q, i, -wide(i, s.wr, s.er))).reverse()), true); g.globalAlpha = 1;
     if (opt.names || opt.dsNames) { const [x, y, , ok] = to(s.pts[0]); if (ok) { g.fillStyle = c; g.fillText(s.name, x + 3, y - 3); } }
   }
   // Openings: their outline crossed corner to corner, as ETABS draws an opening in a floor.
@@ -23874,8 +23877,8 @@ async function hmEtabsSpring(kind, pd, sp, copy, after) {
   const safeArea = program === "safe" && kind === "area";
   // SAFE 20.1's Line Spring Property Data (Define/Line Spring Property Data): Vertical and Rotational, 1000 lb/in/in and
   // 1000 lb/rad for a new one, and one Nonlinear Option (Vertical Only) with Elasto-Plastic. Vertical is the line's local
-  // 2, as ETABS's own default line spring is vertical there; no SAFE save shows it, nor the elasto-plastic values, which
-  // the Engine keeps (not proven, Ahmed 2026-12-23).
+  // 2, as ETABS's own default line spring is vertical there; no SAFE save shows it, nor where the elasto-plastic
+  // values stand (Core EdbSafeValues, not proven, Ahmed 2026-12-23).
   const safeLine = program === "safe" && kind === "line", epKept = safeLine && sp ? await safeKeptRow("Spring Property Definitions - Line Springs", sp.name) : {};
   const u = hmU(), W = etSprWords[kind], x = Object.assign({}, (sp && sp.extras) || {}), names = pd.springs.filter(s => s.kind === kind).map(s => s.name);
   if (epKept["Nonlinear Option for U2"]) Object.assign(x, epKept, {NonlinOpt2: "Elasto-Plastic"});
@@ -24748,10 +24751,11 @@ async function hmExtras(what, direct) {
         <fieldset><legend>Lanes</legend>${xd.lanes.map(l => `<label style="margin-right:10px"><input type="checkbox" data-l="${esc(l.name)}" ${a.lanes.includes(l.name) ? "checked" : ""}> ${esc(l.name)}</label>`).join("") || '<span class="kv">Define a lane first.</span>'}</fieldset>`,
         [["OK", d => submit(d, "define_moving_case", {name: q(d, "#xN").value.trim(), assignments: [{class: q(d, "#xC").value, lanes: [...d.querySelectorAll("[data-l]:checked")].map(x => x.dataset.l), scale: fnum(d, "#xK"), min_loaded: parseInt(q(d, "#xMin").value) || 0, max_loaded: parseInt(q(d, "#xMax").value) || 0}]}, after), true], ["Cancel"]], {width: 460}); }},
     strips: {title: "Define Design Strips", list: xd.strips, tool: "define_strip", form: (c, after) =>
-      dialog("Design Strip Data", `<div class="g2"><span>Strip Name</span><input id="xN" value="${esc(c ? c.name : "CSA" + (xd.strips.length + 1))}" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c && c.story ? c.story : xd.slab_story)}</select><span>Layer</span><select id="xY">${opts(["A", "B"], c ? c.layer : "A")}</select><span>Width to the left, ${u.l}</span><input id="xWL" type="number" step="any" value="${c ? c.width_left : 1}"><span>Width to the right, ${u.l}</span><input id="xWR" type="number" step="any" value="${c ? c.width_right : 1}"></div>
+      dialog("Design Strip Data", `<div class="g2"><span>Strip Name</span><input id="xN" value="${esc(c ? c.name : "CSA" + (xd.strips.length + 1))}" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c && c.story ? c.story : xd.slab_story)}</select><span>Layer</span><select id="xY">${opts(["A", "B"], c ? c.layer : "A")}</select><span>Width to the left, ${u.l}</span><input id="xWL" type="number" step="any" value="${c ? c.width_left : 1}"><span>Width to the right, ${u.l}</span><input id="xWR" type="number" step="any" value="${c ? c.width_right : 1}"><span>End width to the left, ${u.l}</span><input id="xEL" type="number" step="any" placeholder="as at the start" value="${c && c.end_width_left !== c.width_left ? c.end_width_left : ""}"><span>End width to the right, ${u.l}</span><input id="xER" type="number" step="any" placeholder="as at the start" value="${c && c.end_width_right !== c.width_right ? c.end_width_right : ""}"></div>
         <fieldset><legend>Through the points (x y, one per line)</legend><textarea id="xP" rows="4" style="width:100%">${c ? c.points.map(p => p.join(" ")).join("\n") : "0 0\n6 0"}</textarea></fieldset>
         <fieldset><legend>Strip design overwrites</legend><div class="g2"><span>Strip design type</span><select id="xDT">${opts(["Column", "Middle", "No Design"], c ? c.design_type : "Column")}</select><span>Design</span><input id="xDo" type="checkbox" ${!c || c.design ? "checked" : ""}><span>Ignore PT</span><input id="xIg" type="checkbox" ${c && c.ignore_pt ? "checked" : ""}><span>Rebar material</span><select id="xRM">${opts([["", "First rebar material"]].concat(xd.rebar_materials.map(r => [r, r])), c ? c.rebar_material : "")}</select><span>LLRF</span><input id="xLL" type="number" step="any" value="${c ? c.llrf : 1}"></div></fieldset>`,
         [["OK", d => submit(d, "define_strip", {name: q(d, "#xN").value.trim(), story: q(d, "#xSt").value, layer: q(d, "#xY").value, width_left: fnum(d, "#xWL"), width_right: fnum(d, "#xWR"),
+          end_width_left: q(d, "#xEL").value.trim() ? fnum(d, "#xEL") : fnum(d, "#xWL"), end_width_right: q(d, "#xER").value.trim() ? fnum(d, "#xER") : fnum(d, "#xWR"),
           design_type: q(d, "#xDT").value, design: q(d, "#xDo").checked, ignore_pt: q(d, "#xIg").checked, rebar_material: q(d, "#xRM").value, llrf: fnum(d, "#xLL"),
           points: q(d, "#xP").value.split("\n").map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(p => p.length === 2 && p.every(isFinite))}, after), true], ["Cancel"]], {width: 460})},
     tendonsections: {title: "Define Tendon Sections", list: xd.tendon_sections, tool: "define_tendon_section", form: (c, after) =>
@@ -42042,8 +42046,7 @@ function edxStackLines(w, at, ang) {
 // rebar from its start to its end. They go in by draw_tendon, draw_slab_rebar and define_strip. The pictured defaults
 // are a U.S. model's (24 in rebar widths, -2 in offset, 72 in strip widths); a metric model gets the same lengths in its
 // units. The Strip Design Type list and the slab rebar's Maximum Spacing row are not pictured (Column Strip and Total
-// Number Bars are). What the tools have no field for is refused by name: a strip whose end widths differ
-// from its start widths. "End With Left" is SAFE's own spelling.
+// Number Bars are). "End With Left" is SAFE's own spelling.
 const safeDrawKinds = ["stendon", "srebar", "sstrip"];
 const safeDrawS = {tProp: "", tLayer: "A", tOffX: 0, tOffY: 0, rLayer: "A", rSize: "", rMat: "", rWL: null, rWR: null, rOff: null, rSpec: "Total Number Bars", rBars: 4, rSpace: null,
   sLayer: "A", sType: "Column Strip", sWL: null, sWR: null, sEWL: null, sEWR: null};
@@ -42110,9 +42113,8 @@ async function safeDrawDone(p) {
     return hmExtras("tendons", {seed: {name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, layer: S.tLayer, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
       spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {}});
   }
-  if (Math.abs(S.sEWL - S.sWL) > 1e-9 || Math.abs(S.sEWR - S.sWR) > 1e-9) return hmSay("A strip whose end widths differ from its start widths is not written yet (the Engine keeps one width each side), so nothing was drawn.", true);
   const type = {"Column Strip": "Column", "Middle Strip": "Middle", "No Design": "No Design"}[S.sType];
-  const j = await hmRun("define_strip", {name: safeNextName((xd.strips || []).map(x => x.name), "Strip"), story: st[0], layer: S.sLayer, points: pts, width_left: S.sWL, width_right: S.sWR, design_type: type});
+  const j = await hmRun("define_strip", {name: safeNextName((xd.strips || []).map(x => x.name), "Strip"), story: st[0], layer: S.sLayer, points: pts, width_left: S.sWL, width_right: S.sWR, end_width_left: S.sEWL, end_width_right: S.sEWR, design_type: type});
   if (j.ok) safeDrawXd = null;
 }
 // Properties of Object's Top Story and Bottom Story (ETABS 23.2: the whole building when the stack is placed).
