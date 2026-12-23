@@ -512,7 +512,7 @@ public static partial class SdbSave
         return new Result(true, edits, [], back) { NotProven = writer.Unproven };
     }
 
-    /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set.</summary>
+    /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set, each temperature's its own (DB-TD-ST).</summary>
     static void YieldStresses(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
         // A material given at several temperatures has a row for each here and in its strengths, in the same order: each row
@@ -1470,6 +1470,9 @@ public static partial class SdbSave
         void DoMaterial(string what, Action<SdbEdits> step) { materials.Add((what, step)); edits.Add(what); }
         void DoSection(string what, Action<SdbEdits> step, string? unproven = null) { sections.Add((what, unproven is null ? step : e => { step(e); e.SectionNotProven(unproven); })); edits.Add(what); }
         void Delete(string what, Action<SdbEdits> step) { deletes.Add((what, step)); edits.Add(what); }
+        // Coordinate systems go after everything else: what was in one is out of it by then, or deleted.
+        var goneSystems = new List<(string, Action<SdbEdits>)>();
+        var goneSystemNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // A row of the file changed in some of its fields: written where the reader takes each from (SdbEdits.ChangeRow), refused with this name
         // when the Engine's row leaves a field out or the file has no place for one.
         void Change(string table, Dictionary<string, string> old, Dictionary<string, string> r, string what)
@@ -1586,6 +1589,15 @@ public static partial class SdbSave
                 return own.Select((g, n) => new SdbEdits.GeneralLine(S(g, "GridID"), D(g, "X1"), D(g, "Y1"), D(g, "X2"), D(g, "Y2"), !S(g, "PrimaryGrid").Equals("No", StringComparison.OrdinalIgnoreCase),
                     Color(S(g, "LineColor") is { Length: > 0 } lc ? lc : given[n % 3]), D(g, "BubbleSize"), Yes(g, "SwitchBub"), !S(g, "Visible").Equals("No", StringComparison.OrdinalIgnoreCase), Arc(g) ? (D(g, "XC"), D(g, "YC")) : null, Yes(g, "ColorByUser"))).ToList();
             }
+            // One the Engine deleted, with its grid lines (Define > Coordinate Systems/Grids > Delete System).
+            foreach (var (name, r) in had.Where(kv => kv.Key != "GLOBAL" && !ByKey(now, "COORDINATE SYSTEMS", "Name").ContainsKey(kv.Key)))
+            {
+                Handled("COORDINATE SYSTEMS", r);
+                foreach (var t in new[] { "GRID LINES", "GENERAL GRIDS" }) foreach (var g in T(was, t).Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled(t, g);
+                goneSystemNames.Add(name);
+                goneSystems.Add(($"delete coordinate system {name}", e => e.DeleteCoordinateSystem(name)));
+                edits.Add($"delete coordinate system {name}");
+            }
             static bool IsGeneral(Dictionary<string, string> r) => S(r, "Type").Equals("General", StringComparison.OrdinalIgnoreCase);
             static double Origin(Dictionary<string, string> x, string k) => S(x, k).Length == 0 ? 0 : D(x, k);
             // A Cartesian or cylindrical system the file has, moved or turned (DD7: cylindrical CSYS2 to 2, 3, 0 and 30 degrees about Z).
@@ -1641,6 +1653,7 @@ public static partial class SdbSave
             foreach (var r in T(now, table)) foreach (var (k, v) in r) if (k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && !wasJoints.ContainsKey(v)) usedByNew.Add(v);
         var nowJoints = ByKey(now, "JOINT COORDINATES", "Joint");
         static (double, double, double) Xyz(Dictionary<string, string> r) => r.ContainsKey("GlobalX") ? (D(r, "GlobalX"), D(r, "GlobalY"), D(r, "GlobalZ")) : (D(r, "XorR"), D(r, "Y"), D(r, "Z"));
+        static Dictionary<string, string> Beside(Dictionary<string, string> r) => r.Where(kv => !kv.Key.StartsWith("Global", StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
         foreach (var (name, r) in nowJoints)
         {
             Handled("JOINT COORDINATES", r);
@@ -1650,7 +1663,8 @@ public static partial class SdbSave
             Handled("JOINT COORDINATES", old);
             var (x0, y0, z0) = Xyz(old);
             if (x != x0 || y != y0 || z != z0) Do($"move joint {name} by ({N(x - x0)}, {N(y - y0)}, {N(z - z0)})", e => e.MoveJoint(name, x - x0, y - y0, z - z0));
-            else if (Row(old) != Row(r)) Change("JOINT COORDINATES", old, r, $"joint {name}");
+            // Its place in GLOBAL said beside its numbers or not is no change: one whose system was deleted says it once only (C2b).
+            else if (Beside(old) is var o0 && Beside(r) is var r0 && Row(o0) != Row(r0)) Change("JOINT COORDINATES", o0, r0, $"joint {name}");
         }
 
         // Frames and their sections.
@@ -3375,7 +3389,7 @@ public static partial class SdbSave
             }
             // A system's first line carries its bubble size: the rows with a line before them differ only there.
             // A line gone from the Engine's table, as the Grids form deletes it (sap-cmd C06): SdbEdits.DeleteGridLine.
-            foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key)))
+            foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key) && !goneSystemNames.Contains(S(kv.Value, "CoordSys"))))
             {
                 Handled("GRID LINES", old);
                 var (cs, axis, id, at) = (S(old, "CoordSys"), S(old, "AxisDir"), S(old, "GridID"), D(old, S(old, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"));
@@ -3942,6 +3956,7 @@ public static partial class SdbSave
         }
         plan.InsertRange(0, materials.Concat(sections));
         plan.AddRange(deletes);
+        plan.AddRange(goneSystems);
         return plan;
     }
 
