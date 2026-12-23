@@ -113,7 +113,14 @@ public sealed partial class EdbEdits
         SetPunchCorners(perimeter.Items!, p.Perimeter, etabs20);
         SetPunchOpenings(perimeter.Items!, openings.Items!, p.Openings);
         if (etabs20 && PunchNew(p)) NotProvenInEtabs("a punching opening, rounded corner or null segment in an ETABS 20 file"); // ETABS itself
-        var own = perimeter.Items!;
+        SetPunchSize(perimeter.Items!, p, etabs20);
+        SetPunchReinforcement(openings.Items!, results.Items![PunchSpacing], p);
+        Changed();
+    }
+
+    /// <summary>The specified support size and the user effective depth in a PunchPerimeter (ETABS 23.2's P7 and U1).</summary>
+    static void SetPunchSize(List<Value> own, Punching p, bool etabs20)
+    {
         if (p.Size is { } size)
         {
             SetDouble(own[8], size.X);
@@ -129,8 +136,6 @@ public sealed partial class EdbEdits
             SetPunchBytes(own, 16, (uint)bits);
             SetPunchBytes(own, 20, (uint)(bits >> 32));
         }
-        SetPunchReinforcement(openings.Items!, results.Items![PunchSpacing], p);
-        Changed();
     }
 
     /// <summary>The user perimeter's corners in a PunchPerimeter's lists, or none (the program's own perimeter).</summary>
@@ -203,13 +208,16 @@ public sealed partial class EdbEdits
             throw Refused($"the punching overwrite of joint {joint}, whose punching record is not SAFE's");
         // SAFE 22.7's PunchResult@3 has the location and perimeter type where ETABS 23.2's has them.
         var at = PunchPlaces(result.Format);
-        if (perimeter.Items![15].Number != 0 || result.Items![at.PerimeterType].Number > 1 || p.Depth is not null || p.Size is not null)
-            throw Refused($"the punching overwrite of joint {joint}, which has a user effective depth or support size");
+        // The same PunchPerimeter@1 as ETABS 23.2's, whose own saves show a specified support size (P7) and a user effective depth
+        // (U1) in it. No save of SAFE has either, so they are said to be not proven (Ahmed 2026-12-23: build them, do not wait).
+        if (p.Size is not null) NotProven("a punching check's specified support size");
+        if (p.Depth is not null) NotProven("a punching check's user effective depth");
         f[JPunchCheck].Number = p.Check;
         result.Items![at.Location].Number = p.Location;
-        result.Items![at.PerimeterType].Number = p.Perimeter is null ? 0 : 1;
-        SetPunchCorners(perimeter.Items, p.Perimeter, etabs20: false);
-        SetPunchOpenings(perimeter.Items, openings.Items!, p.Openings);
+        result.Items![at.PerimeterType].Number = p.Perimeter is not null ? 1 : p.Size is not null ? 2 : 0;
+        SetPunchCorners(perimeter.Items!, p.Perimeter, etabs20: false);
+        SetPunchSize(perimeter.Items!, p, etabs20: false);
+        SetPunchOpenings(perimeter.Items!, openings.Items!, p.Openings);
         if (PunchNew(p)) NotProven("a punching opening, rounded corner or null segment");
         SetPunchReinforcement(openings.Items!, results.Items[Safe20PunchSpacing], p);
         Changed();

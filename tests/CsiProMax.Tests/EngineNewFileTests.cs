@@ -69,6 +69,14 @@ static class EngineNewFileTests
         return node.ToJsonString();
     }
 
+    /// <summary>Where two models' JSON first differs, the file's words and then the Engine's.</summary>
+    static string FirstDifference(string file, string engine)
+    {
+        var at = file.Zip(engine).TakeWhile(x => x.First == x.Second).Count();
+        string Around(string s) => s[Math.Max(0, at - 200)..Math.Min(s.Length, at + 200)];
+        return $"file: {Around(file)}\nEngine: {Around(engine)}";
+    }
+
     static FieldContextHolder Context(OfflineEtabs engine, string target, string folder)
     {
         var program = target switch { "sap2000" => CsiProgram.Sap2000, "safe" => CsiProgram.Safe, _ => CsiProgram.Etabs };
@@ -181,7 +189,7 @@ static class EngineNewFileTests
                         engine.SaveAsProgramFile(path);
                         Check(Directory.GetFiles(dir).Count(f => ProgramFile.Takes(f)) == 1, "work files were left: " + string.Join(", ", Directory.GetFiles(dir)));
                         var back = ProgramModelOpen.Open(path).Model;
-                        Check(Same(back) == Same(engine.ForSave), "the file read back is not the Engine's model: " + engine.LastSave);
+                        Check(Same(back) == Same(engine.ForSave), "the file read back is not the Engine's model: " + engine.LastSave + "\n" + FirstDifference(Same(back), Same(engine.ForSave)));
                         // File > Open lists the program's file and opens it as the same model.
                         var other = new OfflineEtabs();
                         Context(other, target, dir).Ctx.Call("open_model_file", "{\"path\":" + System.Text.Json.JsonSerializer.Serialize(path) + "}");
