@@ -27,13 +27,13 @@ static class SolvedResultsTests
     ];
 
     /// <summary>The model's files in a folder of their own, with the program that answers from what ETABS gave.</summary>
-    static void With(Action<string, ETABSv1.SolvedFake, ICsiLink> work)
+    static void With(Action<string, ETABSv1.SolvedFake, ICsiLink> work, string sample = "m5")
     {
         var folder = Path.Combine(Path.GetTempPath(), "cpm-solved-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-m5.zip"), folder);
-            File.WriteAllBytes(Path.Combine(folder, "m5.EDB"), new byte[16]);
+            ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples", $"solved-{sample}.zip"), folder);
+            File.WriteAllBytes(Path.Combine(folder, sample + ".EDB"), new byte[16]);
             var fake = new ETABSv1.SolvedFake(File.ReadLines(Path.Combine(folder, "program.txt")));
             work(folder, fake, new KiloNewtons(new WrappedApi(new MemoryEtabs(), new EtabsApi(fake.Model, typeof(ETABSv1.cSolvedSapModel)))));
         }
@@ -48,10 +48,10 @@ static class SolvedResultsTests
     static NumericResults.Writer Writer(string folder) => new(Path.Combine(folder, "results"), "S", Cases, _ => { }) { YModel = Path.Combine(folder, "m5.EDB") };
 
     /// <summary>The largest difference of a load case's rows from ETABS's, each column against its largest value; angles left out.</summary>
-    static double Worst(string folder, ETABSv1.SolvedFake fake, string call, string loadCase, out bool worked)
+    static double Worst(string folder, ETABSv1.SolvedFake fake, string call, string loadCase, out bool worked, string[]? cases = null)
     {
         var results = Path.Combine(folder, "results");
-        var at = Array.IndexOf(Cases, loadCase);
+        var at = Array.IndexOf(cases ?? Cases, loadCase);
         var here = worked = !NumericResults.InFolder(results, call, at);
         var mine = NumericResults.Load(results, call, at);
         var (fields, rows) = fake.Rows(call, [loadCase]);
@@ -118,6 +118,23 @@ static class SolvedResultsTests
                     for (var i = 0; i < rows.Count; i++) Check(Math.Abs(v[12 * i] - ETABSv1.SolvedFake.Number(rows[i][Array.IndexOf(fields, name)])) < 1e-9, $"{call} of mode 1, row {i + 1}: {name}");
             }
         }));
+
+        yield return ("results worked out at once: SAP2000 26.3's own joint, frame and shell results of a small model are the ones worked out from its files (Ahmed 2026-12-23: ETABS, then SAP2000)", () => With((folder, fake, link) =>
+        {
+            string[] cases = ["DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA"];
+            var w = new NumericResults.Writer(Path.Combine(folder, "results"), "S", cases, _ => { }) { YModel = Path.Combine(folder, "s5.sdb") };
+            var calls = Calls.Where(c => c != "AreaStrainShell").ToArray(); // SAP2000's capture has no strains
+            var served = w.Fast(link, calls);
+            Check(served.Order().SequenceEqual(calls.Order()), "every call is ready: " + string.Join(", ", served) + "; " + string.Join("; ", w.SolvedNotes));
+            w.Prove(link, true); w.Prove(link, false);
+            Check(w.SolvedNotes.All(n => n.Contains("row by row")), string.Join("; ", w.SolvedNotes));
+            foreach (var call in calls)
+                foreach (var c in cases.Take(4))
+                {
+                    var off = Worst(folder, fake, call, c, out _, cases);
+                    Check(off < 1e-9, $"{call} {c}: off by {off:0.0e0} of the largest");
+                }
+        }, "s5"));
 
         yield return ("results worked out at once: ETABS's own combinations of the small model, linear and envelope, are built the same from them (Ahmed 2026-11-29: 'must be 100% identical')", () => With((folder, fake, link) =>
         {
@@ -257,7 +274,7 @@ namespace ETABSv1
 
         public int GetLoads(string Name, ref int NumberLoads, ref string[] LoadType, ref string[] LoadName, ref double[] SF)
         {
-            if (Name is not ("Dead" or "Live" or "PX")) return 1;
+            if (Name is "Modal" or "MODAL" or "P-DELTA") return 1;
             NumberLoads = 1; LoadType = ["Load"]; LoadName = [Name]; SF = [1];
             return 0;
         }

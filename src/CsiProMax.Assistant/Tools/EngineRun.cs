@@ -610,7 +610,8 @@ public static class EngineRun
                     numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
                     // Structa's reader): checked against one load case read through the API first (YJointResults).
-                    if (program.Key == "etabs" && YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
+                    // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
+                    if (program.Key is "etabs" or "sap2000" && YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
                     try
                     {
                         var served = numeric.Fast(window.Link, wantedCalls);

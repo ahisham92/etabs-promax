@@ -88,7 +88,7 @@ internal sealed class SolvedResults
 
     private SolvedResults(EtabsY.EtabsResults y, SolvedMembers m, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, double force, double length)
     {
-        _y = y; _m = m; _folder = folder; _cases = [.. cases]; _loads = loads; _force = force; _length = length;
+        _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         for (var k = 0; k < m.Frames.Count; k++)
         {
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
@@ -97,6 +97,15 @@ internal sealed class SolvedResults
         foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern);
         _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
         _heatFrames = _heatFramePatterns.Count > 0; _heatShells = _heatShellPatterns.Count > 0;
+    }
+
+    /// <summary>Whether SAP2000 wrote the files: it has no tie between a wall's corner and the frame that ends at it, as ETABS has.</summary>
+    private readonly bool _sap;
+
+    private static bool IsSap(string log)
+    {
+        try { return File.Exists(log) && File.ReadLines(log).FirstOrDefault(l => l.Trim().Length > 0)?.TrimStart().StartsWith("SAP2000", StringComparison.OrdinalIgnoreCase) == true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The flattest shell elements, the flattest first.</summary>
@@ -535,7 +544,7 @@ internal sealed class SolvedResults
         }
         var factors = Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
         var (frames, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
-        var shells = new SolvedShells(_m);
+        var shells = new SolvedShells(_m, ties: !_sap);
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
         {
