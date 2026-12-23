@@ -123,7 +123,16 @@ public static partial class EdbSave
         var file = ProgramFile.Read(source);
         if (!EdbEdits.Writes(file.Program))
             return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
-        var (text, names) = EdbModel.E2kWithNames(file);
+        // A definition of SAFE's renamed while something uses it: in place, before the rest (EdbSave.SafeRenames.cs).
+        return file.Program.StartsWith("SAFE", StringComparison.Ordinal) && (file.Version.Trim() == "19.16" || Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file)))
+            ? SaveWithRenames(file, target, output, shapes) : Save(file, target, output, shapes, [], source: source);
+    }
+
+    /// <summary>The save of a file already read. <paramref name="inPlace"/>: SAFE's definitions renamed in it already.
+    /// <paramref name="source"/>: the file's path, given for ETABS, whose own renames read it again.</summary>
+    static Result Save(ProgramFile file, StructuralModel target, string output, byte[]? shapes, IReadOnlyList<SafeRename> inPlace, (string Text, EdbModel.ObjectNames Names)? read = null, string source = "")
+    {
+        var (text, names) = read ?? EdbModel.E2kWithNames(file);
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         TakeColumnBars(before, names.ColumnBars);
@@ -137,7 +146,7 @@ public static partial class EdbSave
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
         var refused = new List<string>();
-        var edits = new List<string>();
+        var edits = inPlace.Select(r => r.What).ToList();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
@@ -503,7 +512,7 @@ public static partial class EdbSave
         // corner moved, an area's corners in the other order) left the file as it was and was called "nothing to save"
         // (0.4.113 every-command test, silent drops; Ehab 2026-12-07). The file as it is goes through the same read-back
         // proof below, and any difference left is named instead of dropped.
-        var nothingPlanned = plan.Count == 0;
+        var nothingPlanned = plan.Count == 0 && inPlace.Count == 0;
 
         ProgramModel model;
         try
@@ -518,6 +527,7 @@ public static partial class EdbSave
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
+        foreach (var r in inPlace) writer.SayNotProven(r.What); // no save of SAFE's own shows one
         foreach (var (what, step) in plan)
         {
             var known = writer.Unproven.Count;
@@ -535,6 +545,7 @@ public static partial class EdbSave
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key)], safe227);
+        if (safe20 || safe227) StripEndsAlone(before, target, names, writer); // EdbSave.LoneJoints.cs
         RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
@@ -1047,8 +1058,9 @@ public static partial class EdbSave
         // A beam's end moved under its own label: SAFE 20.1's own point move (safe20-edits5/01) without its relabel
         // (align_joints, reshape_object's beam end on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
         + @"|^move point .+, beam .+ keeps its label$"
-        // A grid line moved: the place in its record that a new grid line's is written to (add grid line above).
-        + @"|^move grid line "
+        // A joint's force taken off, one of several or the last: its record out of the joint's own list, as an area's and a
+        // frame's load is above, and no list where none is left, as every joint of RC-PN with no force has it.
+        + @"|^joint .+ at .+: force off in "
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
         // A label a deleted bay freed, taken by the new bay drawn in the same save (move_objects dz: the beam deleted at its
         // story and drawn again lower under its label): the new bay's label field put back from its stand-in, the same bay
@@ -1129,6 +1141,9 @@ public static partial class EdbSave
         @"^display colours: |^add linear link |^add table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // ETABS's own saves of the same records (E8 project information and log, E6 case order, the small sample's dimension
         // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
+        // A grid line moved, or its bubble's side and the line shown or hidden: the places in its record a new grid line's go
+        // to, which SAFE keeps as ETABS does. No save of SAFE shows either changed.
+        + @"|^move grid line |^grid line .+: bubble "
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
         + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom ",
