@@ -192,6 +192,8 @@ static class EngineCases
             if (Environment.GetEnvironmentVariable("CPM_CASES_DRY") == "1") return "CHANGED";
             var said = engine.SaveIntoOpenedFile() ?? "";
             if (said.Contains("already holds", StringComparison.Ordinal)) throw new Exception("silent drop: the Engine model changed but nothing was written: " + said + "; changed: " + Changed(before, now));
+            // CPM_CASES_KEEP=folder: the saved model is kept there, for the program itself to open (Ahmed's PC, 2026-12-23).
+            if (Environment.GetEnvironmentVariable("CPM_CASES_KEEP") is { Length: > 0 } into) File.Copy(work, Path.Combine(into, Path.GetFileName(work)), true);
             return said;
         }
         finally

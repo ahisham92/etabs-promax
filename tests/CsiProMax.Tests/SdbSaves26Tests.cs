@@ -861,14 +861,43 @@ static partial class SdbSaves26Tests
         // cables on a slope (X9) and the wind choices no save had (X12). The rows read are SAP2000's own export of the file, and those rows
         // saved into the file it was made from give its records.
         if (File.Exists(Path.Combine(folder, "X10a.sdb"))) yield return ("sdb xsaves: a group deleted leaves a lane and moving load results on their own (CPM_SAP_SAVES26)", () => GroupBeforeAUsedOneGoes(folder));
+        foreach (var save in new[] { "Y6b", "Y6c" }.Where(s => File.Exists(Path.Combine(folder, s + ".sdb"))))
+            yield return ($"sdb xsaves: {save}'s ASCE 7-22 and NBCC 2020 winds are the window's records (CPM_SAP_SAVES26)", () => WindOfTheWindow(folder, save));
         foreach (var (onto, from) in new[] { ("P01", "X1a"), ("P01", "X1a2"), ("P01", "X1a3"), ("P01", "X1a4"), ("P01", "X1a5"), ("P01", "X1a6"), ("P01", "X1c"), ("P1", "X2a"), ("P1", "X2b"), ("S14b", "X3a"), ("S14b", "X3b"), ("S14b", "X3c"),
                      ("X3c", "X3d"), ("S14c", "X4a"), ("X4a", "X4b"), ("X4a", "X4c"), ("X4a", "X4d"), ("S08", "X5a"), ("S08", "X5b"), ("S08", "X5e"), ("P1", "X7"), ("X7", "X7b"), ("X7b", "X7"), ("X8a", "X8b"), ("X8a", "X8c"),
-                     ("X8a", "X8d"), ("X8e1", "X8e2"), ("X8a", "X8f"), ("X8a", "X8g"), ("P1", "X8h"), ("X8a", "X8i"), ("P01", "X9a"), ("X9a", "X9b"), ("X9a", "X9c"), ("P12", "X12a"), ("P12", "X12b"), ("P1", "X12c"), ("W4", "X10a"), ("W4", "X10b"), ("X10a", "X10b") })
+                     ("X8a", "X8d"), ("X8e1", "X8e2"), ("X8a", "X8f"), ("X8a", "X8g"), ("P1", "X8h"), ("X8a", "X8i"), ("P01", "X9a"), ("X9a", "X9b"), ("X9a", "X9c"), ("P12", "X12a"), ("P12", "X12b"), ("P1", "X12c"), ("W4", "X10a"), ("W4", "X10b"), ("X10a", "X10b"),
+                     // The Y saves (2026-12-23): hinges on frames (Y1), a curvature hinge's own moment factor (Y2), a link deleted, a term between two directions and a stiffness
+                     // modifier (Y3), cables on a slope in every way (Y4), rotations held alone (Y5), the last winds (Y6), moving load results for a group (Y7), a seismic pattern deleted (Y8).
+                     ("Y1p", "Y1a"), ("Y1a", "Y1b"), ("Y1a", "Y1c"), ("W14a2", "Y1d"), ("Y1d", "Y1e"), ("S14b", "Y2a"), ("S14b", "Y2b"), ("X4a", "Y3a"), ("S14c", "Y3b"), ("X4a", "Y3c"),
+                     ("X9a", "Y4a"), ("X9a", "Y4b"), ("X9a", "Y4c"), ("X9a", "Y4d"), ("X9a", "Y4e"), ("X9a", "Y4e2"), ("X9a", "Y4f"), ("X9a", "Y4g"), ("P01", "Y5a"), ("P01", "Y5b"), ("P01", "Y5c"), ("P12", "Y6a"),
+                     ("W4", "Y7a"), ("W4", "Y7b"), ("W4", "Y7c"), ("W4", "Y7d"), ("W4", "Y7e"), ("P1", "Y8a"), ("P1", "Y8b"), ("P1", "Y8c") })
         {
             if (!File.Exists(Path.Combine(folder, from + ".sdb"))) continue;
             yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));
             yield return ($"sdb xsaves: {onto} changed into {from} gives its rows and records (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
         }
+    }
+
+    /// <summary>ASCE 7-22's and NBCC 2020's winds put on P12's patterns, against the record SAP2000's window saved (Y6b and Y6c, 2026-12-23): in those
+    /// saves the other codes' Create All Cases became a pattern each, so only these two are compared.</summary>
+    static void WindOfTheWindow(string folder, string save)
+    {
+        var (mine, sap) = (ProgramModel.Open(Path.Combine(folder, "P12.sdb")), ProgramModel.Open(Path.Combine(folder, save + ".sdb")));
+        var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text);
+        var e = new SdbEdits(mine);
+        var bad = new List<string>();
+        foreach (var (table, code) in new[] { ("AUTO WIND - ASCE 7-22", 36), ("AUTO WIND - NBCC 2020", 35) })
+        {
+            var r = rows[table].Single();
+            e.SetAutoWindRow(r["LoadPat"], table, r);
+            byte[][] Blocks(ProgramModel m) { var w = m.Section(1).Field("AutoWindLoads")!.Items!.Single(w => w.Items![0].Number == code); return [w.Items![2].Bytes, w.Items[3].Items![11].Bytes, w.Items[4].Items![4].Bytes]; }
+            var (a, b) = (Blocks(mine), Blocks(sap));
+            for (var k = 0; k < 3; k++)
+                for (var n = 0; n < a[k].Length; n++)
+                    // Not the record's own number (2 to 5), who made it (22) or the pressure SP 20 alone uses (572).
+                    if (a[k][n] != b[k][n] && !(k == 0 && n is (>= 2 and < 6) or 22) && !(k == 1 && n is >= 572 and < 580)) bad.Add($"{table} {string.Join(" ", r.Select(x => x.Key + "=" + x.Value))}: block {k} byte {n}: {a[k][n]:X2}, not {b[k][n]:X2}");
+        }
+        if (bad.Count > 0) throw new Exception(string.Join("; ", bad.Take(12)));
     }
 
     /// <summary>X10a with a group before CPM-LG deleted: the lane and the moving load reactions still name CPM-LG, which cannot go itself.</summary>
@@ -975,11 +1004,11 @@ static partial class SdbSaves26Tests
             Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
             var source = Path.Combine(folder, from + ".sdb");
             // SAP2000 gave P1's own coordinate system its three lines at nought when it opened the file: not the change.
-            Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
+            Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "Y1p" && t.TryGetValue("GRID LINES", out var lines)) lines.Clear(); if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
             var r = SdbSave.Save(Path.Combine(folder, onto + ".sdb"), Lines(Read(source)), output);
             if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
             // SAP2000's own catenary stops at 1e-7; and it drops the concrete overwrites of P1's curved frames when it opens the file.
-            string Rows(string sdb) => XRows(Lines(Read(sdb)).Where(t => !(onto == "P1" && t.Key.StartsWith("OVERWRITES", StringComparison.Ordinal))), (t, f) => t == "CABLE SHAPE DATA" && f is "SagMax" || f.StartsWith("Tension", StringComparison.Ordinal));
+            string Rows(string sdb) => XRows(Lines(Read(sdb)).Where(t => !(onto == "P1" && t.Key.StartsWith("OVERWRITES", StringComparison.Ordinal))), (t, f) => t == "CABLE SHAPE DATA" && (f is "SagMax" || from is "Y4c" or "Y4d" or "Y4e2" && f.StartsWith("UnDef", StringComparison.Ordinal)) || f.StartsWith("Tension", StringComparison.Ordinal));
             Equal("saved", Rows(source), Rows(output));
             var found = new List<string>();
             Differ(ProgramModel.Open(output).Section(1), ProgramModel.Open(source).Section(1), "", found);
@@ -1002,7 +1031,10 @@ static partial class SdbSaves26Tests
         if (ByItself().IsMatch(path) || Bytes(a) == Bytes(b)) return;
         if (a.Items is null || b.Items is null || a.Items.Count != b.Items.Count)
         {
-            if (a.Kind == RecordLayouts.Kind.Double && b.Kind == RecordLayouts.Kind.Double && Math.Abs(a.Double - b.Double) < 2e-6) return;
+            if (a.Kind == RecordLayouts.Kind.Double && b.Kind == RecordLayouts.Kind.Double && Math.Abs(a.Double - b.Double) < Math.Max(2e-6, 2e-7 * Math.Abs(b.Double))) return;
+            // A cable's shape on a slope is worked out step by step: its two numbers agree to what SAP2000's own steps leave (Y4c, Y4d).
+            if (a.Bytes is { Length: 49 } c && b.Bytes is { Length: 49 } d && path.StartsWith("/Frames/", StringComparison.Ordinal) && c.AsSpan(0, 33).SequenceEqual(d.AsSpan(0, 33))
+                && new[] { 33, 41 }.All(k => BitConverter.ToDouble(c, k) is var u && BitConverter.ToDouble(d, k) is var v && Math.Abs(u - v) <= 2e-7 * Math.Abs(v))) return;
             if (a.Bytes is { Length: > 40 } x && b.Bytes is { } y && x.Length == y.Length) { if (string.Join(",", Enumerable.Range(0, x.Length).Where(i => x[i] != y[i] && !(path.StartsWith("/AutoWindLoads/", StringComparison.Ordinal) && (path.EndsWith("/2", StringComparison.Ordinal) ? i == 22 : i is >= 572 and < 580 or >= 363 and < 371)) && !(path.StartsWith("/BR/HingeProperties/", StringComparison.Ordinal) && x[i] is 2 or 3 or 4 && y[i] is 2 or 3 or 4)).Take(12).Select(i => $"{i}:{x[i]}>{y[i]}")) is { Length: > 0 } at) found.Add($"{path} bytes {at}"); return; }
             found.Add($"{path} {(a.Items is null ? $"{a.Text}{a.Number}/{a.Double} to {b.Text}{b.Number}/{b.Double} {Convert.ToHexString(a.Bytes ?? [])[..Math.Min(40, 2 * (a.Bytes?.Length ?? 0))]}" : $"{a.Items.Count} to {b.Items?.Count}")}");
             return;

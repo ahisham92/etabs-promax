@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using StructureExtras = CsiProMax.Model.StructureExtras;
 using System.Text;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
@@ -43,6 +44,12 @@ public sealed partial class SdbEdits
     public ProgramModel Model { get; }
     readonly ProgramModel? shapes;
     readonly Value root;
+
+    /// <summary>What was written the way the nearest SAP2000 save does it, with no save of its own (Ahmed 2026-12-23: do not wait for every
+    /// save). The Engine names these when it saves, and a list of them is not counted as proven.</summary>
+    public IReadOnlyList<string> Unproven => unproven;
+    readonly List<string> unproven = [];
+    void NotProven(string what) { if (!unproven.Contains(what)) unproven.Add(what); }
 
     /// <summary>The file format these rules were learnt on: SAP2000 26.3 writes "26.22".</summary>
     public const int ProvenVersion = 2622;
@@ -125,8 +132,34 @@ public sealed partial class SdbEdits
     /// <returns>The record path written.</returns>
     public string SetField(string table, int row, string field, string text)
     {
-        if (!ProvenFields.TryGetValue(table, out var proven) || !proven.Contains(field, StringComparer.OrdinalIgnoreCase))
-            throw Refused($"{table} {field}: no SAP2000 save has shown this field changed alone yet");
+        if (!Proven(table, field)) throw Refused($"{table} {field}: no SAP2000 save has shown this field changed alone yet");
+        return PutField(table, row, field, text);
+    }
+
+    static bool Proven(string table, string field) => ProvenFields.TryGetValue(table, out var proven) && proven.Contains(field, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Changes fields of one row of SAP2000's table text in the places the reader has for them, also where no save has shown the
+    /// field changed alone (Ahmed 2026-12-23: try what has no save): those are named as not proven. The rest of
+    /// <see cref="SetField"/>'s rules stand, so a value with no single place, or one that changes anything else, is refused.</summary>
+    /// <param name="was">The row as it is.</param>
+    public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to)
+    {
+        Unlocked();
+        var rows = CsiTables.CsiTableText.Parse(Tables().Text).GetValueOrDefault(table.ToUpperInvariant()) ?? throw Refused($"the table {table}: it is not read from the file yet");
+        var keys = was.Where(k => k.Key != "GUID" && k.Value.Length > 0).ToList();
+        var name = keys.Count > 0 ? $"{keys[0].Key} {keys[0].Value}" : "its row";
+        // The row with every field of the old one; else the only one of its first field, the name of what the row is for.
+        var row = rows.FindIndex(r => keys.All(k => !r.TryGetValue(k.Key, out var v) || Same(v, k.Value)) && keys.Take(1).All(k => r.ContainsKey(k.Key)));
+        if (row < 0) throw new InvalidDataException($"{table} has no row of {name} as it was.");
+        foreach (var (field, text) in to)
+        {
+            PutField(table, row, field, text);
+            if (!Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
+        }
+    }
+
+    string PutField(string table, int row, string field, string text)
+    {
         var before = Tables();
         var source = before.Sources.FirstOrDefault(s => s.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && s.Row == row
             && s.Field.Equals(field, StringComparison.OrdinalIgnoreCase))
@@ -383,12 +416,12 @@ public sealed partial class SdbEdits
     /// own underground section templates with holes and trucks: 96 rollers and 12 of the two others in three saves). The other
     /// mixes are its saves X1a to X1a6 of P1 (2026-12-22), and the code goes by the translations: all three with every rotation
     /// 32, all three otherwise 33 (111101, 111001), U3 alone 35 with rotations too (001110), one or two that hold U1 or U2 31
-    /// (100000, 010000, 110000). Rotations with no translation were not in a save.</summary>
+    /// (100000, 010000, 110000). Rotations alone (Y5a to Y5c, 2026-12-23): all three 34, one or two 31.</summary>
     static long? RestraintCode(bool[] r) => (r[0], r[1], r[2]) switch
     {
         (true, true, true) => r[3] && r[4] && r[5] ? 32 : 33,
         (false, false, true) => 35,
-        (false, false, false) => null,
+        (false, false, false) => r[3] && r[4] && r[5] ? 34 : r[3] || r[4] || r[5] ? 31 : null,
         _ => 31,
     };
 
@@ -411,7 +444,7 @@ public sealed partial class SdbEdits
                 // big-test D03 (D19011 joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
                 // and code.
                 var had = list[(int)place - 1];
-                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint of rotations only; the code SAP2000 keeps for it is not in a save");
+                var code2 = RestraintCode(restrained) ?? throw Refused("a restraint that holds nothing");
                 var sw = had.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
                 for (var i = 0; i < 6; i++) sw[i].Number = restrained[i] ? 1 : 0;
                 had.Items![3].Number = code2;
@@ -425,7 +458,7 @@ public sealed partial class SdbEdits
             return;
         }
         if (!restrained.Any(x => x)) return;
-        var code = RestraintCode(restrained) ?? throw Refused("a restraint of rotations only; the code SAP2000 keeps for it is not in a save");
+        var code = RestraintCode(restrained) ?? throw Refused("a restraint that holds nothing");
         var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? Shapes("Restraints").LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
         var record = Clone(template);
         record.Field("Point")!.Number = points.IndexOf(p) + 1;
@@ -1076,10 +1109,14 @@ public sealed partial class SdbEdits
         Unlocked();
         var f = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
         var block = f.Items![FAngle];
-        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"frame {frame}'s local axes, which are turned already");
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes[8] != 0) throw Refused($"frame {frame}'s local axes, which are advanced ones");
         var b = (byte[])block.Bytes.Clone();
+        // One turned already turns by the difference (Ahmed 2026-12-23: try what has no save).
+        var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
+        if (had != 0) NotProven($"frame {frame} turned from {N(had)} to {N(degrees)} degrees");
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
+        degrees -= had;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
         foreach (var at in new[] { FAxes, FAxes2 })
         {
@@ -1103,8 +1140,10 @@ public sealed partial class SdbEdits
         var areas = List("Areas");
         var a = Find(areas, AName, area, "area", "S_AREAOBJECTS", 8);
         var block = a.Items![AAngle];
-        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes.Any(x => x != 0)) throw Refused($"area {area}'s local axes, which are turned already");
+        if (block.Kind != Kind.Raw || block.Bytes.Length != 9 || block.Bytes[8] != 0) throw Refused($"area {area}'s local axes, which are advanced ones");
         var b = (byte[])block.Bytes.Clone();
+        var had = BinaryPrimitives.ReadDoubleLittleEndian(b);
+        if (had != 0) NotProven($"area {area} turned from {N(had)} to {N(degrees)} degrees");
         BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(0), degrees);
         block.Bytes = b;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
@@ -1222,17 +1261,18 @@ public sealed partial class SdbEdits
 
     /// <summary>SAP2000's code of each shell type in a SHELLSECTIONARRAY@1 record (its Type field) and its DrillDOF
     /// (field 28), from SAP2000's P15a (pc-captures/sap-forms/P15, 2026-12-15: CPM-PLATE, CPM-STHK, CPM-MEMB, CPM-STHK2 made
-    /// by PropArea.SetShell_1 beside P01's Shell-Thin SLAB 350 MM). Plate-Thin is in no save, so it is left out.</summary>
+    /// by PropArea.SetShell_1 beside P01's Shell-Thin SLAB 350 MM). Plate-Thin is DB-S3Y and DB-S3N's; Shell-Thin, Shell-Thick and
+    /// Membrane without the drilling freedom are DB-S1N, DB-S2N and DB-S5N's, with 0 there (2026-12-23).</summary>
     public static readonly IReadOnlyDictionary<string, (int Code, int Drill)> ShellTypes = new Dictionary<string, (int, int)>
     {
-        ["Shell-Thin"] = (4, 1), ["Shell-Thick"] = (1, 1), ["Membrane"] = (2, 1), ["Plate-Thick"] = (3, 0), ["Shell-Layered"] = (7, 0), // its layers: SetShellLayers (S09)
+        ["Shell-Thin"] = (4, 1), ["Shell-Thick"] = (1, 1), ["Membrane"] = (2, 1), ["Plate-Thin"] = (6, 0), ["Plate-Thick"] = (3, 0), ["Shell-Layered"] = (7, 0), // its layers: SetShellLayers (S09)
     };
 
     /// <summary>Adds a shell section after the last one, a copy of another of any learnt shell type given the new type
     /// (null: the copy's own), membrane and bending thicknesses, colour and material, as PropArea.SetShell_1 does (P15a:
     /// only Name, GUID and notes cleared, Material, Type, the two thicknesses, Color and DrillDOF differ from the copy). No
     /// colour keeps the copy's.</summary>
-    public void AddShellSection(string name, string like, string? type, double thickness, double bendThick, long? color, string? material = null)
+    public void AddShellSection(string name, string like, string? type, double thickness, double bendThick, long? color, string? material = null, bool? drill = null)
     {
         var shells = List("ShellSections");
         if (shells.Any(x => x.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has an area section {name}.");
@@ -1244,13 +1284,14 @@ public sealed partial class SdbEdits
         SetDouble(copy.Field("BendThick")!, bendThick);
         if (type is not null)
         {
-            var (code, drill) = ShellTypes.TryGetValue(type, out var t) ? t : throw Refused($"a {type} shell section (no SAP2000 26.3 save shows one made)");
-            if (code != template.Field("Type")!.Number && !ShellTypes.Values.Any(x => x.Code == template.Field("Type")!.Number && x.Drill == template.Field("DrillDOF")!.Number))
+            var (code, drilling) = ShellTypes.TryGetValue(type, out var t) ? t : throw Refused($"a {type} shell section (no SAP2000 26.3 save shows one made)");
+            if (code != template.Field("Type")!.Number && !ShellTypes.Values.Any(x => x.Code == template.Field("Type")!.Number && x.Drill >= template.Field("DrillDOF")!.Number))
                 throw Refused($"a {type} shell section like {like}, whose shell type code {template.Field("Type")!.Number} is not learnt");
             copy.Field("Type")!.Number = code;
-            copy.Field("DrillDOF")!.Number = drill;
+            copy.Field("DrillDOF")!.Number = drilling;
             if (code != 7 && copy.Field("Layers") is { Items: not null } layers) { layers.Items = null; layers.Rows = layers.Columns = 0; copy.Field("NumLayers")!.Number = 0; }
         }
+        if (drill is { } on && copy.Field("Type")!.Number is 4 or 1 or 2) copy.Field("DrillDOF")!.Number = on ? 1 : 0;
         SetMaterialOf(copy, material);
         SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (D19011 Q11)
         SetText(copy.Field("Notes")!, ""); // nor notes (P15a)
@@ -1636,6 +1677,7 @@ public sealed partial class SdbEdits
         var c = systems.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no coordinate system {name}.");
         if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
         if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
+        if (List("Constraints").FirstOrDefault(x => ConstraintRest(x).Length > 0 && ConstraintSystemOf(x) == systems.Count) is { } user) throw Refused($"deleting {name}, the system of constraint {user.Field("Name")?.Text}");
         systems.RemoveAt(systems.Count - 1);
         Recount("CoordSystems");
     }
@@ -1902,7 +1944,8 @@ public sealed partial class SdbEdits
 
     /// <summary>Adds a moving load case of one or more lane assignments (P17c one, P23b one over six lanes; P23c, P23d
     /// two and three), as the one-assignment summary above says.</summary>
-    public void AddMovingCase(string name, IReadOnlyList<MovingAssignment> assignments)
+    /// <param name="multiLane">Its MultiLane scale factors for one lane loaded, two and so on; null for SAP2000's 1 (others are in no save).</param>
+    public void AddMovingCase(string name, IReadOnlyList<MovingAssignment> assignments, IReadOnlyList<double>? multiLane = null)
     {
         Unlocked();
         var allLanes = root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [];
@@ -1923,6 +1966,8 @@ public sealed partial class SdbEdits
         moving.Items = records;
         Count(moving);
         foreach (var f in factors) { f.Items![1].Number = 1; SetDouble(f.Items[2], 1); }
+        for (var k = 0; k < factors.Count && k < (multiLane?.Count ?? 0); k++) SetDouble(factors[k].Items![2], multiLane![k]);
+        if (multiLane?.Any(v => v != 1) == true) NotProven($"moving load case {name} with MultiLane scale factors {string.Join(", ", multiLane.Select(N))}");
         var bytes = CaseBytes(loadCase);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType), 9);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), 2);
@@ -1941,6 +1986,16 @@ public sealed partial class SdbEdits
         num.Number = records.Count;
         list.Items = records;
         Count(list);
+    }
+
+    /// <summary>Gives a moving load case other MultiLane scale factors, for one lane loaded, two and so on.</summary>
+    public void SetMultiLaneFactors(string name, IReadOnlyList<double> multiLane)
+    {
+        Unlocked();
+        var c = List("LoadCases").FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
+        if (!IsMovingCase(c) || c.Field("LaneFactors")?.Items is not { } factors || factors.Count != multiLane.Count) throw Refused($"{multiLane.Count} MultiLane scale factors in load case {name}");
+        for (var k = 0; k < factors.Count; k++) SetDouble(factors[k].Items![2], multiLane[k]);
+        NotProven($"moving load case {name} with MultiLane scale factors {string.Join(", ", multiLane.Select(N))}");
     }
 
     /// <summary>Each design limit state's case list that lists every case (sap-kinds-am N01: the pile's two limit states;
@@ -2618,11 +2673,9 @@ public sealed partial class SdbEdits
     /// D12 (replace=False on an area with no load in that pattern) is the same record as a first load.</summary>
     public void AddAreaLoad(string area, string pattern, double value, long direction = Gravity, string system = "GLOBAL")
     {
-        if (direction is not (1 or 2 or 3 or 4 or 5 or 6 or Gravity or 11))
-            throw Refused($"an area load in direction {direction}; the saves showed local 1 to 3, global 4 to 6, gravity (10) and projected gravity (11)");
-        var local = direction is 1 or 2 or 3;
-        if (!local && !system.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
-            throw Refused($"an area load in coordinate system {system}; only the global system was in the saves");
+        // Local 1 to 3, global 4 to 6, gravity (10) and projected gravity (11) were in the saves.
+        if (direction is < 1 or > 11) throw Refused($"an area load in direction {direction}");
+        if (direction is 7 or 8 or 9 || !IsGlobal(system)) NotProven($"the load on area {area} in {pattern}: {LoadWay(direction, system)}");
         Unlocked();
         var areas = List("Areas");
         var patterns = List("LoadPatterns");
@@ -2630,8 +2683,8 @@ public sealed partial class SdbEdits
         var p = patterns.FindIndex(x => x.Field("Name")?.Text == pattern);
         if (p < 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         var loads = List("AreaUniformLoads", create: true);
-        if (loads.Any(l => l.Field("Area")?.Number == areas.IndexOf(a) + 1 && l.Field("LoadPattern")?.Number == p + 1))
-            throw Refused($"a second uniform load on area {area} in {pattern}; SAP2000 replaces or adds to one, which the saves did not show");
+        // A second load of an area in one pattern: a record of its own, as a frame's further line load is (big-test pile P15).
+        if (loads.Any(l => l.Field("Area")?.Number == areas.IndexOf(a) + 1 && l.Field("LoadPattern")?.Number == p + 1)) NotProven($"a second uniform load on area {area} in {pattern}");
         static bool Fits(Value l) => Is(l, "TYShULoad", 1);
         var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("AreaUniformLoads")?.Items ?? []).LastOrDefault(Fits)
             ?? throw NoTemplate("an area load (give a file that has one)");
@@ -2640,7 +2693,7 @@ public sealed partial class SdbEdits
         load.Field("LoadPattern")!.Number = p + 1;
         load.Field("Direction")!.Number = direction;
         // Field 1 is the system: 1 the global one (pile model; D07, D08, D11, D12, C10), -1 the area's own (D09, D10, v051).
-        load.Items![1].Number = local ? -1 : 1;
+        load.Items![1].Number = LoadSystem(direction, system);
         SetDouble(load.Field("Value")!, value);
         loads.Add(load);
         Recount("AreaUniformLoads");
@@ -2697,7 +2750,7 @@ public sealed partial class SdbEdits
     {
         var list = List(listName, create: true);
         if (!atEnd && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
-            throw Refused($"{what} for an object at or before one already listed; the order SAP2000 keeps was not in the saves");
+            NotProven($"{what} on an object before one that has its own already, put at the end of the list as joint forces are");
         list.Add(record);
         Recount(listName);
     }
@@ -2714,7 +2767,7 @@ public sealed partial class SdbEdits
 
     /// <summary>A joint force in the global system, as PointObj.SetLoadForce does (x052: joint 14 in DEAD, F1 10, F3 -20,
     /// M3 5): the six values, and fields 5 to 7 as 0, 1, 0, as the save had them.</summary>
-    public void AddJointForce(string joint, string pattern, double[] values)
+    public void AddJointForce(string joint, string pattern, double[] values, string system = "GLOBAL")
     {
         if (values.Length != 6) throw new ArgumentException("A joint force is six values: F1 F2 F3 M1 M2 M3.");
         Unlocked();
@@ -2724,7 +2777,8 @@ public sealed partial class SdbEdits
         r.Field("Point")!.Number = place;
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         SetDoubles(r.Field("Values")!, values);
-        r.Items[6].Number = 1;
+        r.Items[6].Number = LoadSystem(4, system);
+        if (!IsGlobal(system)) NotProven($"the force on joint {joint} in {pattern}: in {system}");
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
         // big-test D02 (D19011 joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
@@ -2732,7 +2786,7 @@ public sealed partial class SdbEdits
 
     /// <summary>A joint ground displacement in the global system, as PointObj.SetLoadDispl does (P1, pc-captures/tonight
     /// 2026-12-14: joint 52 DEAD U3 -0.01): the six values, and the eight bytes after them as the save had them.</summary>
-    public void AddJointGroundDisplacement(string joint, string pattern, double[] values)
+    public void AddJointGroundDisplacement(string joint, string pattern, double[] values, string system = "GLOBAL")
     {
         if (values.Length != 6) throw new ArgumentException("A ground displacement is six values: U1 U2 U3 R1 R2 R3.");
         Unlocked();
@@ -2742,13 +2796,15 @@ public sealed partial class SdbEdits
         r.Field("Point")!.Number = place;
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         SetDoubles(r.Field("Values")!, values);
-        r.Items[^1].Bytes = [1, 0, 0, 0, 0, 0, 0, 0];
+        // The system, 1 for the global one, then 0, as a frame gravity load has them.
+        r.Items[^1].Bytes = [.. BitConverter.GetBytes((int)LoadSystem(4, system)), 0, 0, 0, 0];
+        if (!IsGlobal(system)) NotProven($"the ground displacement of joint {joint} in {pattern}: in {system}");
         Append("JointGroundDisplacements", r, "Point", place, "a joint ground displacement");
     }
 
     /// <summary>A frame gravity load in the global system, as FrameObj.SetLoadGravity does (P1: frame 213 DEAD,
     /// MultiplierZ -1): the system field 1 and the next int 0, as the save had them.</summary>
-    public void AddFrameGravity(string frame, string pattern, double x, double y, double z)
+    public void AddFrameGravity(string frame, string pattern, double x, double y, double z, string system = "GLOBAL")
     {
         Unlocked();
         var r = Blank("TYGLoad", 1);
@@ -2756,12 +2812,29 @@ public sealed partial class SdbEdits
         var place = FramePlace(frame);
         r.Field("Frame")!.Number = place;
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
-        r.Field("CoordSys")!.Number = 1;
+        r.Field("CoordSys")!.Number = LoadSystem(4, system);
+        // Its fields were put right by NP3 and by the other loads' order; SAP2000 has not opened one in this order yet.
+        if (PatternPlace1(pattern) != 1 || !IsGlobal(system)) NotProven($"the gravity load on frame {frame} in {pattern}{(IsGlobal(system) ? "" : " in " + system)}");
         SetDouble(r.Field("X")!, x);
         SetDouble(r.Field("Y")!, y);
         SetDouble(r.Field("Z")!, z);
         Append("FrameGravityLoads", r, "Frame", place, "a frame gravity load");
     }
+
+    static bool IsGlobal(string system) => system.Length == 0 || system.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A load's coordinate system as its record keeps it: -1 the object's own axes (directions 1 to 3), else the system's place in
+    /// the model's list, 1 for the global one.</summary>
+    long LoadSystem(long direction, string system)
+    {
+        if (direction is >= 1 and <= 3) return -1;
+        if (IsGlobal(system)) return 1;
+        var at = List("CoordSystems").FindIndex(c => c.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true);
+        return at >= 0 ? at + 1 : throw new InvalidDataException($"The model has no coordinate system {system}.");
+    }
+
+    static string LoadWay(long direction, string system) => (direction switch { 1 or 2 or 3 => $"along local axis {direction}", 4 or 7 => "along X", 5 or 8 => "along Y", 6 or 9 => "along Z", _ => "gravity" })
+        + (direction is 7 or 8 or 9 or 11 ? ", projected" : "") + (direction <= 3 || IsGlobal(system) ? "" : " of " + system);
 
     /// <summary>The joint force record of a joint in a pattern, in the global system, with these six values (as the file's
     /// table gives them), or a refusal naming it.</summary>
@@ -2865,13 +2938,16 @@ public sealed partial class SdbEdits
     /// (x057: frame 31 in DEAD, 20 down (gravity, 10) at 0.5). The reader's layout splits the doubles 4 bytes off, so the
     /// distance and value are written by their place in the bytes after field 7: the distance at 4, the value at 12. With
     /// the reader's corrected layout (PR 471) they are written by name.</summary>
-    /// <remarks>A point moment, and a force or moment along global X, Y or Z, are the same record with field 4 a moment (2)
+    /// <remarks>A point moment, and a force or moment along global X, Y or Z, are the same record with field 6 a moment (2)
     /// and field 7 the direction: derived from the frame line load record, whose force/moment field and direction numbers
     /// sap-vars v049/v050 show (moment 2; X 4, Y 5), and read back by SdbModel as Type=Moment (0.4.113 SAP2000 report bug 3,
     /// Ehab 2026-12-07; proved by the save's read-back on P01 and D19011).</remarks>
-    public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity, bool moment = false)
+    public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity, bool moment = false, string system = "GLOBAL")
     {
-        if (direction is not (4 or 5 or 6 or Gravity)) throw Refused($"a frame point load in direction {direction}; only global X, Y, Z and gravity are derived from the saves");
+        if (direction is < 1 or > 11) throw Refused($"a frame point load in direction {direction}");
+        // SAP2000 has no projected point load: it opened one (NP3, 2026-12-23) and named its direction "Force".
+        if (direction is 7 or 8 or 9 or 11) throw new ArgumentException("A frame point load has no projected direction in SAP2000.");
+        if (!IsGlobal(system)) NotProven($"the point load on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         if (relativeDistance is < 0 or > 1) throw new ArgumentException("A relative distance is from 0 to 1.");
         Unlocked();
         var r = Blank("TYFCLoad", 2);
@@ -2880,11 +2956,12 @@ public sealed partial class SdbEdits
         if (f.Count != 14 || f[12].Kind != Kind.Raw || (!named && f[8..12].Any(x => x.Kind != Kind.Double)))
             throw Refused("a frame point load record of a shape not seen");
         f[0].Number = 1;
-        f[1].Number = PatternPlace1(pattern);
+        // As a frame line load has them: x057 has 1 in all three (GLOBAL, DEAD, force), and NP1, opened by SAP2000 with other values, told them apart (2026-12-23).
+        f[1].Number = LoadSystem(direction, system); // 1: the global system
         var place = FramePlace(frame);
         r.Field("Frame")!.Number = place;
-        f[4].Number = moment ? 2 : 1; // a force (1) or a moment (2)
-        f[6].Number = 1; // the global system
+        f[4].Number = PatternPlace1(pattern);
+        f[6].Number = moment ? 2 : 1; // a force (1) or a moment (2)
         f[7].Number = direction;
         if (named)
         {
@@ -2971,21 +3048,44 @@ public sealed partial class SdbEdits
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
     internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
+    /// <summary>SAP2000's code of a diaphragm's axis (DD1, 2026-12-23: DXGLOBAL 1, DYGLOBAL 2, DZGLOBAL 3, DAutoGLOBAL 4).</summary>
+    internal static readonly string[] DiaphragmAxes = ["X", "Y", "Z", "Auto"];
+
+    /// <summary>The place of a constraint's coordinate system in the bytes after its switches (1 GLOBAL, then the systems in
+    /// their order: DD1's DXCSYS1 2, DXCSYS2 3), and of a diaphragm's "assign a different diaphragm to each level" (DMULTI).</summary>
+    internal const int ConstraintSystem = 18, ConstraintMultiLevel = 58;
+
+    /// <summary>A constraint's coordinate system, by its place.</summary>
+    internal static long ConstraintSystemOf(Value c) => BitConverter.ToInt32(ConstraintRest(c), ConstraintSystem);
+
+    int SystemPlace(string? system) => system is null or "" ? 1 : List("CoordSystems").FindIndex(v => v.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true) is >= 0 and var at ? at + 1
+        : throw new InvalidDataException($"The model has no coordinate system {system}.");
+
     /// <summary>Adds a diaphragm constraint about global Z, as ConstraintDef.SetDiaphragm does (x055: D1): type 2, axis 3,
     /// six zero switches. Joints are put in it with <see cref="AddToConstraint"/>.</summary>
-    public void AddDiaphragm(string name)
+    public void AddDiaphragm(string name) => AddDiaphragm(name, "Z", null, false);
+
+    /// <summary>Adds a diaphragm constraint about an axis (X, Y, Z or Auto) of a coordinate system, one for each level or not,
+    /// as the Constraint Definitions - Diaphragm table saved DD1's thirteen (2026-12-23).</summary>
+    public void AddDiaphragm(string name, string axis, string? system, bool multiLevel)
     {
+        var code = Array.FindIndex(DiaphragmAxes, a => a.Equals(axis, StringComparison.OrdinalIgnoreCase)) + 1;
+        if (code == 0) throw Refused($"diaphragm {name} about axis {axis}");
+        var place = SystemPlace(system);
         Unlocked();
         var list = List("Constraints", create: true);
         if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a constraint {name}.");
         var c = Blank("CONSTRAINTARRAY", 2);
         SetText(c.Field("Name")!, name);
         c.Field("Type")!.Number = 2;
-        c.Field("Axis")!.Number = 3;
+        c.Field("Axis")!.Number = code;
         var switches = c.Items![3];
         switches.Items = Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte }).ToList();
         switches.Rows = 1; switches.Columns = 6;
-        SetConstraintRest(c, DiaphragmZ);
+        var rest = (byte[])DiaphragmZ.Clone();
+        BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
+        rest[ConstraintMultiLevel] = (byte)(multiLevel ? 1 : 0);
+        SetConstraintRest(c, rest);
         list.Add(c);
         Recount("Constraints");
     }
@@ -3100,7 +3200,54 @@ public sealed partial class SdbEdits
     /// 17 for Negative, which SAP2000 calls Bottom too, 0 for Positive or Top) and the analysis cut's rotation about Z (A), Y (B) or X (C), in degrees.</summary>
     public sealed record SdbCut(string Name, string Group, int Type = 1, double DesignAngle = 0, bool DefaultLoc = true,
         double X = 0, double Y = 0, double Z = 0, double A = 0, double B = 0, double C = 0, IReadOnlyList<double[]>? Quad = null,
-        bool Advanced = false, bool Negative = false);
+        bool Advanced = false, bool Negative = false, CutOwnAxes? Axes = null);
+
+    /// <summary>A cut's advanced local axes other than SAP2000's defaults: the local plane (31, 12...) and its two vectors, each a choice
+    /// (1 Coord Dir, 2 Two Joints, 3 User Vector), its two directions (1 X, 2 Y, 3 Z, negative the other way) or joint places, and its vector.
+    /// S11 shows the defaults only; the places of the rest are read from that record's own fields (Ahmed 2026-12-23: try what has no save).</summary>
+    public sealed record CutOwnAxes(int Plane, (int Choice, long One, long Two, double[] Vector) Axis, (int Choice, long One, long Two, double[] Vector) InPlane, string Say);
+
+    static readonly string[] AxisChoices = ["Coord Dir", "Two Joints", "User Vector"];
+
+    /// <summary>The advanced axes of a "Section Cuts 2" row, null when they are SAP2000's defaults.</summary>
+    public CutOwnAxes? OwnAxes(IReadOnlyDictionary<string, string> row)
+    {
+        string V(string k) => row.TryGetValue(k, out var v) ? v.Trim() : "";
+        int Way(string w) => w.TrimStart('+', '-').ToUpperInvariant() switch { "X" => 1, "Y" => 2, "Z" => 3, _ => 0 } * (w.StartsWith('-') ? -1 : 1);
+        double Num(string k) => double.TryParse(V(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
+        long Joint(string k) => V(k) is "" or "None" ? 0 : PointPlace(V(k));
+        (int, long, long, double[]) One(string option, string d1, string d2, string pre)
+        {
+            var choice = Math.Max(0, Array.FindIndex(AxisChoices, c => c.Equals(V(option), StringComparison.OrdinalIgnoreCase))) + 1;
+            return choice switch { 2 => (2, Joint(pre + "VecJt1"), Joint(pre + "VecJt2"), new double[3]), 3 => (3, 0, 0, [Num(pre + "VecX"), Num(pre + "VecY"), Num(pre + "VecZ")]), _ => (1, Way(V(d1)), Way(V(d2)), new double[3]) };
+        }
+        var plane = int.TryParse(V("LocalPlane"), out var p) ? p : 31;
+        var (axis, inPlane) = (One("AxOption1", "AxCoordDir", "", "Ax"), One("PlOption1", "CoordDir1", "CoordDir2", "Pl"));
+        if (V("AxCoordSys") is { Length: > 0 } s1 && !s1.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || V("PlCoordSys") is { Length: > 0 } s2 && !s2.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+            throw Refused($"a section cut's advanced local axes in {V("AxCoordSys")}, {V("PlCoordSys")}");
+        if (plane == 31 && axis is (1, 3, 0, _) && inPlane is (1, 1, 2, _)) return null;
+        return new(plane, axis, inPlane, string.Join(" ", row.Where(k => k.Key is not ("SectionCut" or "GUID") && k.Value is not ("" or "0" or "None")).Select(k => k.Value)));
+    }
+
+    /// <summary>The "Section Cuts 2" row a cut's record says, SAP2000's defaults (S11) or others; null when it has no advanced axes.</summary>
+    internal static Dictionary<string, string>? AxesRow(Value c, Func<long, string> joint)
+    {
+        var end = c.Items![4].Bytes.AsSpan(49);
+        if (BitConverter.ToInt32(end) != -1 || c.Field("Vector1")?.Items is not { Count: 8 } a || c.Field("Vector2")?.Items is not { Count: 8 } b || a[0].Number is < 1 or > 3 || b[0].Number is < 1 or > 3 || a[1].Number != 1 || b[1].Number != 1) return null;
+        static string Way(long n) => (n < 0 ? "-" : "") + (Math.Abs(n) switch { 1 => "X", 2 => "Y", 3 => "Z", _ => "" });
+        static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+        var row = StructureExtras.CutAxesDefault.ToDictionary(k => k.Key, k => k.Value);
+        row["LocalPlane"] = BitConverter.ToInt32(end[4..]).ToString(CultureInfo.InvariantCulture);
+        foreach (var (v, pre, option) in new[] { (a, "Ax", "AxOption1"), (b, "Pl", "PlOption1") })
+        {
+            row[option] = AxisChoices[v[0].Number - 1];
+            if (v[0].Number == 2) (row[pre + "VecJt1"], row[pre + "VecJt2"]) = (joint(v[2].Number), joint(v[3].Number));
+            else if (v[0].Number == 3) for (var k = 0; k < 3; k++) row[pre + "Vec" + "XYZ"[k]] = N(v[5 + k].Double);
+            else if (pre == "Ax") row["AxCoordDir"] = Way(v[2].Number);
+            else (row["CoordDir1"], row["CoordDir2"]) = (Way(v[2].Number), Way(v[3].Number));
+        }
+        return row;
+    }
 
     /// <summary>Adds a section cut by a group as the Section Cuts 1 - General import saves it (P15f, pile P01, 2026-12-15:
     /// cuts SC4-SC21). The 88-byte block: byte 2 0 (by group), bytes 6-9 the group's place, 10-13 the result type
@@ -3113,9 +3260,7 @@ public sealed partial class SdbEdits
     {
         var (name, group) = (cut.Name, cut.Group);
         if (cut.Type is < 1 or > 4) throw Refused($"section cut {name} of result type {cut.Type}");
-        if (new[] { cut.A, cut.B, cut.C }.Count(a => a != 0) > 1) throw Refused($"section cut {name} turned about two axes; P15f showed one at a time");
         if (cut.Type != 1 && (cut.A != 0 || cut.B != 0 || cut.C != 0)) throw Refused($"design section cut {name} with analysis angles");
-        if (cut.Type is 3 or 4 && cut.DesignAngle != 0) throw Refused($"a spandrel or slab section cut {name} at a design angle; P15f showed a wall one only");
         Unlocked();
         var g = List("Groups").FindIndex(x => x.Field("Name")?.Text == group);
         if (g < 0) throw new InvalidDataException($"The model has no group {group}.");
@@ -3125,16 +3270,18 @@ public sealed partial class SdbEdits
         // 6-9, NumQuads 1, one SECTIONCUTQUADARRAY of its four corners' X, Y and Z, the default location and unit axes.
         // S11 (2026-12-22, SC-2Q) has two: NumQuads 2 and two SECTIONCUTQUADARRAY, the rest the same. Only that was in the
         // saves: quadrilaterals of four corners, analysis results at the default place, not turned.
-        if (cut.Quad is { } quad && (quad.Count == 0 || quad.Count % 4 != 0 || quad.Any(p => p.Length != 3) || cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0, Advanced: false }))
-            throw Refused($"section cut {name} by quadrilaterals other than ones of four corners for analysis results at the default place; P15f and S11 showed that only");
+        if (cut.Quad is { } quad && (quad.Count == 0 || quad.Count % 4 != 0 || quad.Any(p => p.Length != 3))) throw Refused($"section cut {name} by quadrilaterals other than ones of four corners");
+        if (cut is { Quad: not null } and not { Type: 1, Advanced: false }) NotProven($"section cut {name} by quadrilaterals, for design or with advanced axes");
         // Advanced local axes as SAP2000 26.3 saved SC-ADV (S11): its defaults, axis 1 to coordinate Z and plane 31 to X and Y.
         if (cut.Advanced && cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 })
-            throw Refused($"section cut {name} with advanced local axes on a design cut, a user location or a turned cut; S11 showed an analysis cut at the default place only");
+            NotProven($"section cut {name} with advanced local axes on a design cut, a user location or a turned cut");
+        if (cut.Axes is { } own) NotProven($"section cut {name} with advanced local axes other than SAP2000's defaults ({own.Say})");
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
         var block = (byte[])CutByGroup.Clone();
         if (cut.Quad is not null) { block[2] = 1; BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(26), cut.Quad.Count / 4); }
         if (cut.Advanced) CutAdvancedEnd.CopyTo(block, 80);
+        if (cut.Axes is { } plane) BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(84), plane.Plane);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), g + 1);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(10), cut.Type);
         BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(18), cut.DesignAngle);
@@ -3149,6 +3296,12 @@ public sealed partial class SdbEdits
             var vec = Blank("TYVectorSpecification", 1);
             vec.Items![1].Number = 1;
             if (cut.Advanced) for (var k = 0; k < 4; k++) vec.Items[k].Number = (v == "Vector1" ? CutAdvancedAxis : CutAdvancedPlane)[k];
+            if (cut.Axes is { } axes)
+            {
+                var (choice, one, two, vector) = v == "Vector1" ? axes.Axis : axes.InPlane;
+                (vec.Items[0].Number, vec.Items[2].Number, vec.Items[3].Number) = (choice, one, two);
+                for (var k = 0; k < 3; k++) SetDouble(vec.Items[5 + k], vector[k]);
+            }
             c.Items![c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
         }
         if (cut.Quad is { } corners)
@@ -3163,16 +3316,16 @@ public sealed partial class SdbEdits
             quads.Rows = 1;
             quads.Columns = quads.Items.Count;
         }
-        SetBytes(c.Items![^1], 0, cut.Quad is not null || cut.Advanced ? CutTailWindow : cut is { Type: 1, DefaultLoc: true, X: 0, Y: 0, Z: 0, A: 0, B: 0, C: 0 } ? CutTail : CutAxes(cut));
+        SetBytes(c.Items![^1], 0, (cut.Quad is not null || cut.Advanced) && cut is { Type: 1, A: 0, B: 0, C: 0 } ? CutTailWindow : cut is { Type: 1, DefaultLoc: true, X: 0, Y: 0, Z: 0, A: 0, B: 0, C: 0 } ? CutTail : CutAxes(cut));
         list.Add(c);
         Recount("SectionCuts");
     }
 
     /// <summary>A cut's 88 bytes before its vectors as one block, for a cut by a group: the 26 bytes, NumQuads, an empty
-    /// quadrilateral list (one 0 byte) and the 57 after it (x062, P15f). Empty for a cut by quadrilaterals.</summary>
+    /// quadrilateral list (one 0 byte) and the 57 after it (x062, P15f). One by quadrilaterals gives the same block, its list apart.</summary>
     internal static byte[] CutBlock(Value c)
     {
-        if (c.Items is not { Count: > 4 } || c.Field("Quads") is { Items.Count: > 0 }) return [];
+        if (c.Items is not { Count: > 4 }) return [];
         var block = new byte[88];
         c.Items[1].Bytes.AsSpan(0, 26).CopyTo(block);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(26), (int)c.Field("NumQuads")!.Number);
@@ -3194,7 +3347,14 @@ public sealed partial class SdbEdits
         static (double C, double S) Turn(double deg) => (Math.Cos(deg * Math.PI / 180), Math.Sin(deg * Math.PI / 180));
         double[] m;
         if (cut.Type == 2) { var (c, s) = Turn(cut.DesignAngle); m = [0, c, 0.0 - s, 0, s, c, 1, 0, 0]; }
+        else if (cut.Type is 3 or 4 && cut.DesignAngle != 0) { var (c, s) = Turn(cut.DesignAngle); m = [c, 0, s, s, 0, 0.0 - c, 0, 1, 0]; } // about Z, as a wall's
         else if (cut.Type is 3 or 4) m = [1, -0.0, 0, 0, 0, -1, 0, 1, 0];
+        else if (new[] { cut.A, cut.B, cut.C }.Count(a => a != 0) > 1)
+        {
+            // A about Z, then B about the turned Y, then C about the turned X, as SAP2000's local axes angles go.
+            var ((ca, sa), (cb, sb), (cc, sc)) = (Turn(cut.A), Turn(cut.B), Turn(cut.C));
+            m = [ca * cb, ca * sb * sc - sa * cc, ca * sb * cc + sa * sc, sa * cb, sa * sb * sc + ca * cc, sa * sb * cc - ca * sc, 0.0 - sb, cb * sc, cb * cc];
+        }
         else if (cut.A != 0) { var (c, s) = Turn(cut.A); m = [c, 0.0 - s, 0, s, c, 0, 0, 0, 1]; }
         else if (cut.B != 0) { var (c, s) = Turn(cut.B); m = [c, 0, s, 0, 1, 0, 0.0 - s, 0, c]; }
         else if (cut.C != 0) { var (c, s) = Turn(cut.C); m = [1, 0, 0, 0, c, 0.0 - s, 0, s, c]; }
@@ -3353,13 +3513,16 @@ public sealed partial class SdbEdits
         // turned frame, or a frame whose orientation code might change is refused: none was in the saves.
         var frames = new List<Value>();
         var shells = new List<Value>();
+        var (links, solids) = (new List<Value>(), new List<Value>());
         var types = f[JTypes].Items ?? [];
         for (var k = 0; k < types.Count; k++)
         {
             var at = (int)f[JObjects].Items![k].Number;
             if (types[k].Number == FrameObject) frames.Add(Item(List("Frames"), at, "frame"));
             else if (types[k].Number == AreaObject) shells.Add(Item(List("Areas"), at, "area"));
-            else throw Refused($"moving joint {name}, which has an object other than a frame or an area connected");
+            else if (types[k].Number == LinkObject) links.Add(Item(List("Links"), at, "link"));
+            else if (types[k].Number == SolidObject) solids.Add(Item(List("Solids"), at, "solid"));
+            else throw Refused($"moving joint {name}, which has an object other than a frame, an area, a link or a solid connected");
         }
         // Areas (D19011 D09): each flat area's centre, perimeter, area and axes are worked out again (AreaGeometry). A
         // warped area (its corners off one plane) or a turned one is refused: SAP2000's working for those is not matched.
@@ -3370,9 +3533,16 @@ public sealed partial class SdbEdits
             var corners = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint")).ToList();
             var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
-            if (a.Items[AAngle].Bytes.Any(b => b != 0)) throw Refused($"moving joint {name}, which turned area {a.Items[AName].Text} is on");
             var shape = AreaGeometry(after) ?? throw NoTemplate($"area {a.Items[AName].Text}'s corners");
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
+            // A turned area's axes turn about its new axis 3 by its own angle (SetAreaLocalAngle); no save moved one.
+            if (!level && BinaryPrimitives.ReadDoubleLittleEndian(a.Items[AAngle].Bytes) is var turn && a.Items[AAngle].Bytes.Any(b => b != 0) && shape.Axes is { Length: 9 } m0)
+            {
+                if (a.Items[AAngle].Bytes[8] != 0) throw Refused($"moving joint {name}, which area {a.Items[AName].Text} with advanced local axes is on");
+                double c = Math.Cos(turn * Math.PI / 180), s = Math.Sin(turn * Math.PI / 180);
+                shape = shape with { Axes = [.. Enumerable.Range(0, 9).Select(k => (k % 3) switch { 0 => c * m0[k] + s * m0[k + 1], 1 => c * m0[k] - s * m0[k - 1], _ => m0[k] })] };
+                NotProven($"joint {name} moved with turned area {a.Items[AName].Text}");
+            }
             reshaped.Add((a, level ? shape with { Axes = null } : shape));
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
@@ -3397,7 +3567,15 @@ public sealed partial class SdbEdits
                 var (wi, wj) = (Was(FJointI), Was(FJointJ));
                 double wx = wj.X - wi.X, wy = wj.Y - wi.Y, wz = wj.Z - wi.Z; var wl = Math.Sqrt(wx * wx + wy * wy + wz * wz);
                 if (length <= 0 || wl <= 0 || Math.Abs(ex / length - wx / wl) > 1e-12 || Math.Abs(ey / length - wy / wl) > 1e-12 || Math.Abs(ez / length - wz / wl) > 1e-12)
-                    throw Refused($"moving joint {name}, which turned frame {frameName} is connected to, so that the frame turns");
+                {
+                    // It turns with its joint: its new axes, axis 2 and 3 turned about axis 1 by its own angle (SetFrameLocalAngle).
+                    if (g[FAngle].Bytes[8] != 0 || length <= 0) throw Refused($"moving joint {name}, which frame {frameName} with advanced local axes is connected to");
+                    var turn = BinaryPrimitives.ReadDoubleLittleEndian(g[FAngle].Bytes) * Math.PI / 180;
+                    var (m, c, s) = (FrameAxes(ex, ey, ez), Math.Cos(turn), Math.Sin(turn));
+                    moved.Add((fr, length, [.. Enumerable.Range(0, 9).Select(k => (k % 3) switch { 1 => c * m[k] + s * m[k + 1], 2 => c * m[k] - s * m[k - 1], _ => m[k] })]));
+                    NotProven($"joint {name} moved with turned frame {frameName}");
+                    continue;
+                }
                 lengthOnly.Add((fr, length));
                 continue;
             }
@@ -3407,6 +3585,25 @@ public sealed partial class SdbEdits
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
         SetPlace(f, x, y, z);
+        // A link's length and axes, and a solid's joint volumes and centre, as a new one's (AddLink, AddSolid); no save moved one.
+        foreach (var link in links)
+        {
+            var g = link.Items!;
+            var ends = g[2].Items!.Where(j => j.Number > 0).Select(j => Item(points, (int)j.Number, "joint").Items!).ToList();
+            if (ends.Count < 2 || ends[0] == ends[1]) continue;
+            double lx = ends[1][JX].Double - ends[0][JX].Double, ly = ends[1][JY].Double - ends[0][JY].Double, lz = ends[1][JZ].Double - ends[0][JZ].Double;
+            SetDouble(g[6], Math.Sqrt(lx * lx + ly * ly + lz * lz));
+            SetAxes(g[15], FrameAxes(lx, ly, lz));
+            SetAxes(g[16], FrameAxes(lx, ly, lz));
+            NotProven($"joint {name} moved with link {g[0].Text}");
+        }
+        foreach (var solid in solids)
+        {
+            var (volumes, centre) = SolidGeometry(solid.Field("Joints")!.Items!.Select(j => Item(points, (int)j.Number, "joint").Items!).Select(p => new[] { p[JX].Double, p[JY].Double, p[JZ].Double }).ToArray());
+            SetDoubles(solid.Field("Weights")!, volumes);
+            SetDoubles(solid.Field("Centre")!, centre);
+            NotProven($"joint {name} moved with solid {solid.Field("Name")!.Text}");
+        }
         foreach (var (fr, length) in lengthOnly) { SetDouble(fr.Items![FLength], length); SetDouble(fr.Items[FLength2], length); }
         foreach (var (fr, length, axes) in moved)
         {
@@ -3678,6 +3875,32 @@ public sealed partial class SdbEdits
         SetAxes(f[FAxes2], axes);
     }
 
+    /// <summary>Puts a frame on other joints: its two joints, the frames each joint lists, its lengths and its axes, as a new frame has them;
+    /// everything else of it stays. No save shows it (Ahmed 2026-12-23: try what has no save).</summary>
+    public void SetFrameJoints(string frame, string jointI, string jointJ)
+    {
+        Unlocked();
+        var (points, frames) = (List("Points"), List("Frames"));
+        var record = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var f = record.Items!;
+        var (i, j) = (Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3), Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3));
+        if (i == j) throw Refused($"frame {frame} from a joint to itself");
+        if (f[FAngle].Bytes.Any(b => b != 0)) throw Refused($"frame {frame} put on other joints while its local axes are turned");
+        var place = frames.IndexOf(record) + 1;
+        foreach (var at in new[] { FJointI, FJointJ }) Disconnect(Item(points, (int)f[at].Number, "joint"), FrameObject, place);
+        (f[FJointI].Number, f[FJointJ].Number) = (points.IndexOf(i) + 1, points.IndexOf(j) + 1);
+        Connect(i, FrameObject, place);
+        Connect(j, FrameObject, place);
+        double dx = j.Items![JX].Double - i.Items![JX].Double, dy = j.Items[JY].Double - i.Items[JY].Double, dz = j.Items[JZ].Double - i.Items[JZ].Double;
+        var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        SetDouble(f[FLength], length);
+        SetDouble(f[FLength2], length);
+        var axes = FrameAxes(dx, dy, dz);
+        SetAxes(f[FAxes], axes);
+        SetAxes(f[FAxes2], axes);
+        NotProven($"frame {frame} put on joints {jointI} and {jointJ}");
+    }
+
     /// <summary>Reverses an area's joints, as SAP2000 does it by AreaObj.Delete then AddByPoint with the joints in reverse
     /// order (D19011 N09, 2026-12-05): the area goes to the end of the list under the same name and section, and its
     /// corners stay even when it was all they had.</summary>
@@ -3690,7 +3913,8 @@ public sealed partial class SdbEdits
         var record = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
         var a = record.Items!;
         var joints = (a[AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint").Items![JName].Text!).ToList();
-        if (corners is not null && (corners.Count != joints.Count || corners.Except(joints).Any())) throw new ArgumentException($"Area {name}'s new corners are not its own.");
+        // Other corners than its own: the area is taken off and put back on them in the same way (no save shows it).
+        if (corners is not null && (corners.Count != joints.Count || corners.Except(joints).Any())) NotProven($"area {name} put on joints {string.Join(", ", corners)}");
         var order = corners?.ToList() ?? Enumerable.Reverse(joints).ToList();
         var section = Item(List("ShellSections"), (int)a[ASection].Number, "area section").Field("Name")!.Text!;
         // Its uniform loads stay with it (the Engine keeps them; pile area 62), moved to its new place at the end.
@@ -4107,8 +4331,9 @@ public sealed partial class SdbEdits
     /// <summary>Adds a tendon section, as PropTendon.SetProp(name, material, 1, area) does (sdb-buttons-2 Q12 on the pile
     /// model, 2026-12-05: "BTN TENDON", A416Gr270, modelled as loads, 0.0001): no GUID or note, the material's place, the
     /// area, fields 5 to 7 1, 1, 2, eight modifiers of 1, the colour (Gray8Dark 8421504 by default), then 1, 0, 0. The list
-    /// is made when the model has none.</summary>
-    public void AddTendonSection(string name, string material, double area, long color = 8421504)
+    /// is made when the model has none. Fields 5 to 7 are Specify (1 area, 0 diameter), the model option (1 loads, 2 elements) and the
+    /// prestress type (1 prestress, 2 post tension), told apart by DB-T1 to DB-T4 (2026-12-23), as are the modifiers.</summary>
+    public void AddTendonSection(string name, string material, double area, long color = 8421504, bool elements = false, bool postTension = true, bool byDiameter = false, IReadOnlyList<double>? modifiers = null)
     {
         Unlocked();
         if (area <= 0) throw new ArgumentException("A tendon's area is more than 0.");
@@ -4131,10 +4356,10 @@ public sealed partial class SdbEdits
         SetText(t.Field("Notes")!, "");
         t.Field("Material")!.Number = mat + 1;
         SetDouble(t.Field("Area")!, area);
-        f[5].Number = 1;
-        f[6].Number = 1;
-        f[7].Number = 2;
-        SetDoubles(f[8], [1, 1, 1, 1, 1, 1, 1, 1]);
+        f[5].Number = byDiameter ? 0 : 1;
+        f[6].Number = elements ? 2 : 1;
+        f[7].Number = postTension ? 2 : 1;
+        SetDoubles(f[8], EightModifiers(modifiers));
         t.Field("Color")!.Number = color;
         f[11].Number = 1;
         list.Items.Add(t);
@@ -4565,10 +4790,10 @@ public sealed partial class SdbEdits
                 Collect(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
         foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
-        foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32) places.Add(f[at]);
         places.AddRange(StagedPatterns());
@@ -4648,11 +4873,11 @@ public sealed partial class SdbEdits
                 Renumber(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
-        // Joint forces name their pattern in "Pattern"; frame point loads in their 2nd field, temperature loads in their 3rd.
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
+        // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
         foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
-        foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32 && f[at].Number >= 2) f[at].Number++;
         foreach (var p in StagedPatterns()) if (p.Number >= 2) p.Number++;
@@ -4803,10 +5028,12 @@ public sealed partial class SdbEdits
     /// is copied from a line load in one of those directions in the model, or in the shapes file when the model has none:
     /// SAP2000 writes the same fields around the direction for all three (the series' gravity load and the real pile
     /// model's X loads).</summary>
-    public void AddFrameLoad(string frame, string pattern, double valueA, double? valueB = null, double relA = 0, double relB = 1, long direction = Gravity, bool moment = false)
+    public void AddFrameLoad(string frame, string pattern, double valueA, double? valueB = null, double relA = 0, double relB = 1, long direction = Gravity, bool moment = false, string system = "GLOBAL")
     {
-        if (moment ? direction != 2 : direction is not (4 or 5 or Gravity))
-            throw Refused($"a line {(moment ? "moment" : "load")} in direction {direction}; only forces in global X (4), Y (5) and gravity (10) and a moment about local 2 were in the files");
+        // Forces in global X (4), Y (5), Z (6, big test D19011) and gravity (10) and a moment about local 2 were in the files. The other
+        // directions have the numbers the area loads have (sap-cmd2 D07 to D12), and another system its place in the model's list.
+        if (direction is < 1 or > 11) throw Refused($"a line {(moment ? "moment" : "load")} in direction {direction}");
+        if (!IsGlobal(system)) NotProven($"the line {(moment ? "moment" : "load")} on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         Unlocked();
         var frames = List("Frames");
         var patterns = List("LoadPatterns");
@@ -4817,7 +5044,7 @@ public sealed partial class SdbEdits
         var loads = List("FrameDistributedLoads", create: true);
         // big-test pile P15: a further load on a frame that has some in the same pattern (SetLoadDistributed with Replace
         // False) is added at the end of the list, as any other line load is.
-        static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is 2 or 4 or 5 or Gravity;
+        static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is >= 1 and <= 11;
         var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits);
         Value load;
         if (template is not null) load = Fresh(template);
@@ -4832,7 +5059,7 @@ public sealed partial class SdbEdits
         load.Field("LoadPattern")!.Number = p + 1;
         load.Field("Direction")!.Number = direction;
         // Field 1 is the system (1 global, -1 the frame's own) and field 5 a force (1) or a moment (2): sap-vars v049, v050.
-        load.Items![1].Number = direction <= 3 ? -1 : 1;
+        load.Items![1].Number = LoadSystem(direction, system);
         load.Items![5].Number = moment ? 2 : 1;
         SetDouble(load.Field("RelDistA")!, relA);
         SetDouble(load.Field("RelDistB")!, relB);
