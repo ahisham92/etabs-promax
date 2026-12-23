@@ -1565,13 +1565,7 @@ public sealed partial class SdbEdits
                 if (types![k].Number == kind && numbers![k].Number > place) numbers[k].Number--;
         }
         FoundationsAfter(kind, place);
-        // An area's springs name it by place as a solid's do (sap2000-objects part 3 02: 30 springs under a footing).
-        if (kind == AreaObject && root.Field("AreaSprings") is { Items: { } springs } sl)
-        {
-            springs.RemoveAll(r => r.Field("Solid")?.Number == place);
-            foreach (var r in springs) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
-            if (springs.Count == 0) { sl.Items = null; sl.Rows = sl.Columns = 0; } else Count(sl);
-        }
+        // An area's springs name it by place as a solid's do (sap2000-objects part 3 02: 30 springs under a footing), and so do its loads.
         if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (D19011 D07)
         else if (kind == AreaObject) AreaGone(place);
         foreach (var g in root.Field("Groups")?.Items ?? [])
@@ -3358,7 +3352,7 @@ public sealed partial class SdbEdits
         if (pressures.Exists(v => v.Number == p + 1)) throw Refused($"deleting joint pattern {name}, which a surface pressure uses");
         foreach (var v in pressures) if (v.Number > p + 1) v.Number--;
         // A temperature load names its joint pattern by place (C1i).
-        foreach (var l in root.Field("FrameTemperatureLoads")?.Items ?? [])
+        foreach (var l in (root.Field("FrameTemperatureLoads")?.Items ?? []).Concat(root.Field("AreaTemperatureLoads")?.Items ?? []))
             if (Is(l, "TYTLoad", 1) && BitConverter.ToInt32(l.Items![6].Bytes, 0) is var by && by > p)
                 if (by == p + 1) throw Refused($"deleting joint pattern {name}, which a temperature load uses");
                 else BitConverter.GetBytes(by - 1).CopyTo(l.Items[6].Bytes, 0);
@@ -5109,9 +5103,9 @@ public sealed partial class SdbEdits
             }
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
-        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32) places.Add(f[at]);
         places.AddRange(StagedPatterns());
@@ -5193,9 +5187,9 @@ public sealed partial class SdbEdits
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "AreaGravityLoads", "AreaUniformToFrameLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
-        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2), ("AreaTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32 && f[at].Number >= 2) f[at].Number++;
         foreach (var p in StagedPatterns()) if (p.Number >= 2) p.Number++;
@@ -5589,10 +5583,10 @@ public sealed partial class SdbEdits
     /// records name objects in this field.</summary>
     void DropAndShift(string field, long place, Func<Value, bool>? onDropped = null)
     {
-        foreach (var list in ListsWithField(root, field).ToList())
+        // An area's and a link's gravity and temperature records are a frame's, with the area's or the link's place in the field called Frame.
+        var others = AreaLists.Where(x => x.Area == field).Select(x => x.List).Concat(LinkLoadLists.Where(x => x.Link == field).Select(x => x.List)).ToHashSet();
+        foreach (var list in ListsWithField(root, field).Where(l => l.Name is null || !others.Contains(l.Name)).ToList())
         {
-            // A link's or an area's gravity load, and an area's temperature load, are a frame's records with that object's place in their Frame field (C2f, Q1e, Q1f).
-            if (field == "Frame" && list.Name is "LinkGravityLoads" or "AreaGravityLoads" or "AreaTemperatureLoads") continue;
             var items = list.Items!;
             foreach (var r in items.Where(r => r.Field(field)!.Number == place).ToList()) { onDropped?.Invoke(r); items.Remove(r); }
             foreach (var r in items) if (r.Field(field)!.Number > place) r.Field(field)!.Number--;

@@ -281,6 +281,14 @@ public static partial class S2kReader
                 });
         foreach (var r in Use("AREA ADDED MASS ASSIGNMENTS"))
             if (areaAssignsByName.TryGetValue(S(r, "Area"), out var aa) && S(r, "MassPerArea").Length > 0) AreaRow(aa, "Area Assignments - Additional Mass", new() { ["AddedMass"] = S(r, "MassPerArea") });
+        // An edge release is a row for each direction an edge lets go (it stayed off the area until 2026-12-23, so none could be taken off).
+        foreach (var r in Use("AREA EDGE RELEASE ASSIGNMENTS"))
+            if (areaAssignsByName.TryGetValue(S(r, "Area"), out var aa))
+            {
+                var row = r.Where(kv => !kv.Key.Equals("Area", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+                aa.Tables ??= [];
+                (aa.Tables.TryGetValue("Area Edge Release Assignments", out var rows) ? rows : aa.Tables["Area Edge Release Assignments"] = []).Add(row);
+            }
         foreach (var r in Use("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL"))
             if (areaAssignsByName.TryGetValue(S(r, "Area"), out var aa) && S(r, "Angle").Length > 0) AreaRow(aa, "Area Assignments - Local Axes", new() { ["Angle"] = S(r, "Angle") });
 

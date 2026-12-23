@@ -246,6 +246,7 @@ public static class SdbModel
             FrameLoads();
             FramePointAndTemperatureLoads();
             AreaLoads();
+            OtherAreaLoads();
             Functions();
             Groups();
             Constraints();
@@ -2006,6 +2007,19 @@ public static class SdbModel
                     Add(la, "Angle", N(turned), from + ".17 bytes 0-7 (x051)");
                 }
                 AdvancedAxes("Area", a, from + ".17 byte 8, .18 and .19");
+                // A record an edge: whether it lets anything go, which of the five, and their springs (Q3b, 2026-12-23).
+                var edges = a.Field("EdgeReleases")?.Items ?? [];
+                for (var k = 0; k < edges.Count; k++)
+                    if (edges[k].Items is [{ Number: not 0 }, { Items: { } let }, { Items: { } springs }])
+                        for (var d = 0; d < let.Count && d < springs.Count && d < SdbEdits.EdgeReleases.Length; d++)
+                        {
+                            if (let[d].Number == 0) continue;
+                            var er = Row("AREA EDGE RELEASE ASSIGNMENTS");
+                            Add(er, "Area", name, from + ".Name");
+                            Add(er, "Edge", (k + 1).ToString(CultureInfo.InvariantCulture), $"{from}.EdgeReleases[{k}]");
+                            Add(er, "ReleasedDOF", SdbEdits.EdgeReleases[d].Name, $"{from}.EdgeReleases[{k}].1[{d}]");
+                            Add(er, SdbEdits.EdgeReleases[d].Spring, N(springs[d].Double), $"{from}.EdgeReleases[{k}].2[{d}]");
+                        }
 
                 var s = Row("AREA SECTION ASSIGNMENTS");
                 Add(s, "Area", name, from + ".Name");
@@ -3033,6 +3047,48 @@ public static class SdbModel
                 Add(row, "Face", Word("Surface pressure face", l.Field("Face")!.Number, (-1, "Bottom")), from + ".Face");
                 Add(row, "Pressure", N(l.Field("Pressure")!.Double), from + ".Pressure");
                 Add(row, "JtPattern", l.Field("JointPattern")!.Number is > 0 and var by ? Name(List(model, "JointPatterns"), by, "A surface pressure's joint pattern") : "None", from + ".JointPattern -> JointPatterns");
+            }
+        }
+
+        /// <summary>Areas' gravity, temperature and uniform-to-frame loads (Q1e, Q1f and Q1g of P01, 2026-12-23).</summary>
+        void OtherAreaLoads()
+        {
+            List<(string Key, string Value, string From)> Start(string table, long area, long pattern, string from)
+            {
+                var row = Row(table);
+                Add(row, "Area", Object(areas, area, "Loaded area"), from + " -> Areas");
+                Add(row, "LoadPat", Name(patterns, pattern, "An area load's pattern"), from + " -> LoadPatterns");
+                return row;
+            }
+            var gravity = model.Field("AreaGravityLoads")?.Items ?? [];
+            for (var i = 0; i < gravity.Count; i++)
+            {
+                var (l, from) = (gravity[i], $"AreaGravityLoads[{i}]");
+                var row = Start("AREA LOADS - GRAVITY", l.Field("Frame")!.Number, l.Field("Pattern")!.Number, from);
+                Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "An area gravity load's coordinate system"), from + ".CoordSys -> CoordSystems");
+                foreach (var k in new[] { "X", "Y", "Z" }) Add(row, "Multiplier" + k, N(l.Field(k)!.Double), $"{from}.{k}");
+            }
+            var temps = model.Field("AreaTemperatureLoads")?.Items ?? [];
+            for (var i = 0; i < temps.Count; i++)
+            {
+                var (f, from) = (temps[i].Items!, $"AreaTemperatureLoads[{i}]");
+                var row = Start("AREA LOADS - TEMPERATURE", temps[i].Field("Frame")!.Number, f[2].Number, from);
+                var kind = (int)f[4].Number;
+                var (type, field) = SdbEdits.AreaTemperature(kind) ?? (Word("Area temperature load type", kind)!, "Temp");
+                Add(row, "Type", type, from + ".4");
+                Add(row, field, N(f[5].Double), from + ".5");
+                var by = BitConverter.ToInt32(f[6].Bytes, 0);
+                Add(row, "JtPattern", by > 0 ? Name(List(model, "JointPatterns"), by, "An area temperature load's joint pattern") : "None", from + ".6 bytes 0-3 -> JointPatterns");
+            }
+            var shared = model.Field("AreaUniformToFrameLoads")?.Items ?? [];
+            for (var i = 0; i < shared.Count; i++)
+            {
+                var (l, from) = (shared[i], $"AreaUniformToFrameLoads[{i}]");
+                var row = Start("AREA LOADS - UNIFORM TO FRAME", l.Field("Area")!.Number, l.Field("Pattern")!.Number, from);
+                Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A uniform to frame load's coordinate system"), from + ".CoordSys -> CoordSystems");
+                Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions), from + ".Direction");
+                Add(row, "UnifLoad", N(l.Field("Value")!.Double), from + ".Value");
+                Add(row, "DistType", SdbEdits.ToFrameWays.ElementAtOrDefault((int)l.Field("DistType")!.Number - 1) ?? Word("Uniform to frame distribution", l.Field("DistType")!.Number), from + ".DistType");
             }
         }
 

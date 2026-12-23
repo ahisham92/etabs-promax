@@ -16,6 +16,33 @@ static partial class SdbSaves26Tests
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is not { Length: > 0 } folder) yield break;
+        // Q1 (2026-12-23): one kind of area load or spring a save, each on the save before it, by SAP2000's own tables.
+        foreach (var (before, after, list, add) in new (string, string, string, Action<SdbEdits>)[]
+        {
+            ("Q1d", "Q1e", "AreaGravityLoads", e => e.AddAreaGravity("63", "Q-P", 0.1, 0.2, -1.3)),
+            ("Q1e", "Q1f", "AreaTemperatureLoads", e => e.AddAreaTemperature("63", "Q-P", 15, "Temperature", "None")),
+            ("Q1f", "Q1g", "AreaUniformToFrameLoads", e => { e.AddAreaToFrame("63", "Q-P", 2, 10, "Two way"); e.AddAreaToFrame("64", "DEAD", 3, 4, "One way"); }),
+            ("Q1k", "Q1l", "AreaSprings", e =>
+            {
+                e.AddAreaSpring("62", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "15.5", ["SimpleType"] = "Compression Only", ["Face"] = "Bottom", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Inward" });
+                e.AddAreaSpring("63", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "16.5", ["SimpleType"] = "Tension and Compression", ["Face"] = "Top", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Outward" });
+            }),
+        })
+            if (File.Exists(Path.Combine(folder, before + ".sdb")) && File.Exists(Path.Combine(folder, after + ".sdb")))
+                yield return ($"sdb saves26: {list} added to {before} are {after}'s records (CPM_SAP_SAVES26)", () =>
+                {
+                    var (ours, sap) = (ProgramModel.Open(Path.Combine(folder, before + ".sdb")), ProgramModel.Open(Path.Combine(folder, after + ".sdb")));
+                    if (ours.Section(1).Field(list)!.Items is { Count: > 0 }) throw new Exception($"{before} has some already");
+                    add(new SdbEdits(ours));
+                    static string Said(Value v) => v.Items is { } items ? "[" + string.Join(",", items.Select(Said)) + "]" : v.Bytes is { Length: > 0 } b ? Convert.ToHexString(b) : v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var (mine, theirs) = (Said(ours.Section(1).Field(list)!), Said(sap.Section(1).Field(list)!));
+                    if (mine != theirs) throw new Exception($"{list}: {mine}\nSAP2000: {theirs}");
+                    // And read back, the row SAP2000's own text export has.
+                    var table = list switch { "AreaGravityLoads" => "AREA LOADS - GRAVITY", "AreaTemperatureLoads" => "AREA LOADS - TEMPERATURE", "AreaUniformToFrameLoads" => "AREA LOADS - UNIFORM TO FRAME", _ => "AREA SPRING ASSIGNMENTS" };
+                    string Rows(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text)[table].Select(r => string.Join(" ", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
+                    var export = Path.Combine(folder, after + ".$2k");
+                    if (File.Exists(export) && Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, after + ".sdb"))).Text) is var read && Rows(File.ReadAllText(export)) is var said && read != said) throw new Exception($"{table} read: {read}\nSAP2000: {said}");
+                });
         // DA (2026-12-23): two channels of one size, the second with Include Shear Center Offset in Analysis off, and two angles with
         // legs of two thicknesses, made by SAP2000's table on P01.
         if (File.Exists(Path.Combine(folder, "DA.sdb")))
