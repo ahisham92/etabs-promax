@@ -4261,10 +4261,15 @@ function dialog(title, body, buttons, opts) {
   d.style.left = Math.max(8, (innerWidth - r.width) / 2 + (opts.float ? dlgTop : 0)) + "px"; d.style.top = Math.max(8, (innerHeight - r.height) / 2.6 + (opts.float ? dlgTop : 0)) + "px";
   if (at) { d.style.left = at.left; d.style.top = at.top; }
   const close = () => { d.remove(); if (veil) veil.remove(); document.removeEventListener("keydown", key); };
-  const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !opts.float && e.target.tagName !== "TEXTAREA" && buttons && buttons[0]) { e.preventDefault(); if (buttons[0][1](d) !== false) close(); } };
+  // A button whose work takes a moment (it answers with a promise) keeps the form open until it is done: closing at once lost
+  // the reason a refused OK gives (found on SAP2000's hinge form, 2026-12-23).
+  let busy = false;
+  const press = i => { const [, f, stays] = buttons[i]; if (busy) return; const r = f ? f(d) : true;
+    if (r && typeof r.then === "function") { busy = true; r.then(v => { if (v !== false && !stays) close(); }).finally(() => { busy = false; }); } else if (r !== false && !stays) close(); };
+  const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !opts.float && e.target.tagName !== "TEXTAREA" && buttons && buttons[0]) { e.preventDefault(); press(0); } };
   if (!opts.float) document.addEventListener("keydown", key);
   d.querySelector(".dt .x").onclick = close;
-  d.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { const f = buttons[+b.dataset.b][1]; if (!f || f(d) !== false) { if (!buttons[+b.dataset.b][2]) close(); } });
+  d.querySelectorAll("[data-b]").forEach(b => b.onclick = () => press(+b.dataset.b));
   const dt = d.querySelector(".dt");
   dt.addEventListener("pointerdown", e => { if (e.target.closest(".x")) return; const sx = e.clientX - d.offsetLeft, sy = e.clientY - d.offsetTop; dt.setPointerCapture(e.pointerId); dt.onpointermove = m => { d.style.left = Math.max(0, m.clientX - sx) + "px"; d.style.top = Math.max(0, m.clientY - sy) + "px"; }; dt.onpointerup = () => dt.onpointermove = null; });
   d.querySelectorAll(".itabs button").forEach(b => b.onclick = () => { d.querySelectorAll(".itabs button").forEach(x => x.classList.toggle("on", x === b)); d.querySelectorAll(".ipage").forEach(x => x.classList.toggle("on", x.dataset.page === b.dataset.page)); });
@@ -16309,17 +16314,33 @@ const sapHinges = [["Deformation Controlled (P, V, T, M)", ["01", "02", "03", "0
 const sapHingeTypes = ["Axial P", "Shear V2", "Shear V3", "Torsion T", "Moment M2", "Moment M3", "Interacting P-M2", "Interacting P-M3", "Interacting M2-M3", "Interacting P-M2-M3", "Fiber P-M2-M3", "Fiber P-M3", "Parametric Concrete P-M2-M3", "Parametric Steel P-M2-M3"];
 // The types whose SAP2000 26.3 data forms are pictured (Add New 4 to 14, 2026-12-17; P-M2, P-M3, Fiber P-M3 2026-12-22, p3-*.png).
 const sapHingePictured = ["Interacting P-M2", "Interacting P-M3", "Interacting P-M2-M3", "Interacting M2-M3", "Fiber P-M2-M3", "Fiber P-M3", "Parametric Concrete P-M2-M3", "Parametric Steel P-M2-M3"];
-// Why OK on Hinge Property Data is refused for this type, or "": a pictured interacting, fiber or parametric hinge on any
-// model (no SAP2000 save shows its records), and on a SAP2000 .SDB anything but the Deformation Controlled Moment M3 hinge
-// that SdbEdits.AddDefaultHingeM3 writes (P9's CPM-H9).
-function sapHingeRefused(type, beh) {
-  if (beh === "Deformation Controlled" && sapHingePictured.includes(type)) return `${type} hinge: no SAP2000 save shows its records yet, so the Engine does not write it.`;
-  if (/\.sdb$/i.test((hm.state && hm.state.file) || "") && !(beh === "Deformation Controlled" && type === "Moment M3"))
-    return `${beh === "Force Controlled" ? "Force Controlled " : ""}${type} hinge: only SAP2000's Deformation Controlled Moment M3 hinge is written into a .SDB (no SAP2000 save shows the others' records yet).`;
-  return "";
+// SAP2000's own rows of a new hinge of each other type with its Steel defaults, as its saves S10 (2026-12-22) and P1 have them:
+// the same as SdbEdits.HingeKinds (a test compares them), so a hinge left at its defaults goes into the .SDB too. S10's Fiber P-M3
+// was made by table and is blank, so it is not here.
+const sapHingeKindRows = {
+  "Interacting P-M2": {"06": ["DOFType='Interacting P-M2' FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE='To Zero' PMSym=Yes"], "07": ["AxForce=0 Angle=0"], "08": ["AxForce=0 Angle=0 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=0 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=0 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=0 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=0 FDPoint=E MomRatio=0.2 RCRatio=8"], "09": ["AxForce=0 Angle=0 ACPoint=IO AC=2", "AxForce=0 Angle=0 ACPoint=LS AC=4", "AxForce=0 Angle=0 ACPoint=CP AC=6"], "11": ["DOFType='Interacting P-M2' IntType='Steel: ASCE 41-13' PCurve=Elastic-Plastic"]},
+  "Interacting P-M3": {"06": ["DOFType='Interacting P-M3' FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE='To Zero' PMSym=Yes"], "07": ["AxForce=0 Angle=90"], "08": ["AxForce=0 Angle=90 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=90 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=90 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=90 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=90 FDPoint=E MomRatio=0.2 RCRatio=8"], "09": ["AxForce=0 Angle=90 ACPoint=IO AC=2", "AxForce=0 Angle=90 ACPoint=LS AC=4", "AxForce=0 Angle=90 ACPoint=CP AC=6"], "11": ["DOFType='Interacting P-M3' IntType='Steel: ASCE 41-13' PCurve=Elastic-Plastic"]},
+  "Interacting M2-M3": {"06": ["DOFType='Interacting M2-M3' FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE='To Zero' PMMorMMSym=Circular"], "07": ["Angle=0"], "08": ["AxForce=0 Angle=0 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=0 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=0 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=0 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=0 FDPoint=E MomRatio=0.2 RCRatio=8"], "09": ["AxForce=0 Angle=0 ACPoint=IO AC=2", "AxForce=0 Angle=0 ACPoint=LS AC=4", "AxForce=0 Angle=0 ACPoint=CP AC=6"], "11": ["DOFType='Interacting M2-M3' IntType='Steel: ASCE 41-13' PForM2M3=0"]},
+  "Interacting P-M2-M3": {"06": ["DOFType='Interacting P-M2-M3' FDType=Moment-Rot LengthType=Relative SSRelLen=0.1 SFType=Yield BeyondE='To Zero' PMMorMMSym=Circular"], "07": ["AxForce=0 Angle=0"], "08": ["AxForce=0 Angle=0 FDPoint=A MomRatio=0 RCRatio=0", "AxForce=0 Angle=0 FDPoint=B MomRatio=1 RCRatio=0", "AxForce=0 Angle=0 FDPoint=C MomRatio=1.25 RCRatio=6", "AxForce=0 Angle=0 FDPoint=D MomRatio=0.2 RCRatio=6", "AxForce=0 Angle=0 FDPoint=E MomRatio=0.2 RCRatio=8"], "09": ["AxForce=0 Angle=0 ACPoint=IO AC=2", "AxForce=0 Angle=0 ACPoint=LS AC=4", "AxForce=0 Angle=0 ACPoint=CP AC=6"], "11": ["DOFType='Interacting P-M2-M3' IntType='Steel: ASCE 41-13' PCurve=Elastic-Plastic"]},
+  "Parametric Steel P-M2-M3": {"19a": ["FDType=Moment-Rot UseYldForce=Yes UseYldDispl=Yes"], "19b": ["AlphaT2=2 AlphaC2=2 AlphaT3=2 AlphaC3=2 Beta=1.1 Gamma=1.4"], "19c": ["CurveShape=EPP StrngthLoss=None DETens=9 DEComp=9 DEBend2=9 DEBend3=9"], "19d": ["CycDegType=None"], "19e": ["DefCapType='Independent of P' IOInd=2 LSInd=4 CPInd=6 RatioAxis2=1"]},
+  "Parametric Concrete P-M2-M3": {"18a": ["FDType=Moment-Rot UseYldForce=Yes DispSFTens=1 DispSFComp=1 DispSFBd2MR=1 DispSFBd3MR=1"], "18b": ["AlphaT2=2 AlphaC2=2 AlphaT3=2 AlphaC3=2 Beta=1.1 Gamma=1.4"], "18c": ["CurveShape=EPP StrngthLoss=No FBalance=0.25 DETens=9 DEComp=9 DEBend2=9 DEBend3=9"], "18d": ["CycDegType=None"], "18e": ["DefCapType='Independent of P and V' IOInd=2 LSInd=4 CPInd=6 RatioAxis2=1"]},
+  "Force Controlled Interacting P-M2-M3": {"10": ["DOFType='Interacting P-M2-M3' CapFactor=1 DropLoad=No IO=0.5 LS=0.8 CP=1"], "11": ["DOFType='Interacting P-M2-M3' IntType='Conc: ACI 318-02' PCurve=Elastic-Plastic"]},
+  "Axial P": {"02": ["DOFType='Axial P' Symmetric=Yes BeyondE='To Zero' FDType=Force-Displ UseYldForce=Yes UseYldDispl=Yes LengthType=Relative SSRelLen=0.1 HysType=Isotropic"], "03": ["FDPoint=-E Force=-0.2 Displ=-8", "FDPoint=-D Force=-0.2 Displ=-6", "FDPoint=-C Force=-1.25 Displ=-6", "FDPoint=-B Force=-1 Displ=0", "FDPoint=A Force=0 Displ=0", "FDPoint=B Force=1 Displ=0", "FDPoint=C Force=1.25 Displ=6", "FDPoint=D Force=0.2 Displ=6", "FDPoint=E Force=0.2 Displ=8"], "04": ["ACPoint=IO ACPos=2 ACNeg=-2", "ACPoint=LS ACPos=4 ACNeg=-4", "ACPoint=CP ACPos=6 ACNeg=-6"]},
+  "Force Controlled Moment M3": {"05": ["DOFType='Moment M3' Symmetric=Yes DropLoad=Yes MaxType=Ratio RatioPos=1 IOPos=0.5 LSPos=0.8 CPPos=1"]},
+  "Fiber P-M2-M3": {"13": ["HingeType='Fiber P-M2-M3' DefType='From Section' LengthType=Relative SSRelLen=0.1"]}};
+const sapHingeKind = (type, beh) => (beh === "Force Controlled" ? "Force Controlled " : "") + type;
+const sapHingeKindOwn = kind => Object.fromEntries(Object.entries(sapHingeKindRows[kind]).map(([key, rows]) => [key, rows.map(r => Object.fromEntries([...r.matchAll(/(\w+)=(?:'([^']*)'|(\S+))/g)].map(m => [m[1], m[2] ?? m[3]])))]));
+// Why OK on Hinge Property Data is refused for this type, or "": an interacting, fiber or parametric hinge with values other
+// than SAP2000's defaults on any model, and on a SAP2000 .SDB any other hinge that is neither a Moment M3 one nor at its
+// defaults: no SAP2000 save shows where those values go.
+function sapHingeRefused(type, beh, plain) {
+  if (plain) return "";
+  const pictured = beh === "Deformation Controlled" && sapHingePictured.includes(type), kind = sapHingeKind(type, beh), why = `${kind} hinge: no SAP2000 save shows its records${sapHingeKindRows[kind] ? " with other values than SAP2000's Steel defaults" : ""} yet, so the Engine does not write it.`;
+  return pictured || /\.sdb$/i.test((hm.state && hm.state.file) || "") && !(beh === "Deformation Controlled" && type === "Moment M3") ? why : "";
 }
 // A non-interacting hinge's DOF is its type ("Moment M3"), as P9's .$2k gives CPM-H9 (2026-12-14).
-const sapHingeDof = t => /^(Axial|Shear|Torsion|Moment) /.test(t) ? t : t.replace(/^Interacting /, "");
+// S10 (2026-12-22) says "Interacting P-M2" in full; the Engine wrote "P-M2" before, which is still read.
+const sapHingeDof = t => t, sapHingeDofOld = t => t.replace(/^Interacting /, "");
 const sapHingePts = ["-E", "-D", "-C", "-B", "A", "B", "C", "D", "E"];   // P9: SAP2000's point names
 const sapHingeHys = ["Isotropic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading"];
 const sapHingeDefaults = {Steel: {pts: [[-0.2, -8], [-0.2, -6], [-1.25, -6], [-1, 0], [0, 0], [1, 0], [1.25, 6], [0.2, 6], [0.2, 8]], ac: [2, 4, 6]},
@@ -16327,7 +16348,10 @@ const sapHingeDefaults = {Steel: {pts: [[-0.2, -8], [-0.2, -6], [-1.25, -6], [-1
 async function hmSapHingeProps() {
   const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}};
   const T = n => ((dd.tables[sapHingeTable(n)] || {}).rows || []);
-  const over = T("01");
+  // SAP2000 26.3 writes no Hinges Def 01 (S10's .$2k), so a file's hinges are listed from their other tables.
+  const over = [...T("01")];
+  for (const key of Object.keys(sapHingeNames)) if (key !== "01") for (const r of T(key)) if (r.HingeName && !over.some(x => x.HingeName === r.HingeName))
+    over.push({HingeName: r.HingeName, AssignHinge: r.AssignHinge || "No", DOFType: r.DOFType || r.HingeType || (/^18/.test(key) ? "Parametric Concrete P-M2-M3" : /^19/.test(key) ? "Parametric Steel P-M2-M3" : ""), Behavior: key === "05" || key === "10" ? "Force Controlled" : "Deformation Controlled"});
   const again = () => { document.querySelectorAll(".dlg").forEach(x => x.close && x.close()); hmSapHingeProps(); };
   let showGen = false, details = false;
   const shown = () => over.filter(r => showGen || !/^y/i.test(r.AssignHinge || "")).map(r => r.HingeName);
@@ -16353,8 +16377,8 @@ async function hmSapHingeProps() {
   function one(n, copy, use) {
     const o = n ? over.find(r => r.HingeName === n) || {} : {};
     let k = 1; while (over.some(r => r.HingeName === "FH" + k)) k++;
-    const t0 = sapHingeTypes.find(t => sapHingeDof(t) === o.DOFType || t === o.DOFType) || "Axial P", force = /^force/i.test(o.Behavior || "");
-    const own = {}, pic = {};
+    const t0 = sapHingeTypes.find(t => t === o.DOFType || sapHingeDofOld(t) === o.DOFType) || "Axial P", force = /^force/i.test(o.Behavior || "");
+    const own = {}, pic = {}; let touched = false;
     for (const key of Object.keys(sapHingeNames)) { const rs = T(key).filter(r => r.HingeName === n); if (rs.length) own[key] = rs.map(r => Object.assign({}, r)); }
     const h = dialog("Hinge Property Data", `<fieldset style="margin:0 0 6px"><legend>Hinge Property Name</legend><input id="hN" style="width:100%" value="${esc(!n ? "FH" + k : copy ? n + " copy" : n)}" ${n && !copy ? "disabled" : ""}></fieldset>
       <fieldset style="margin:0"><legend>Hinge Type</legend><label style="display:block"><input type="radio" name="hB" value="Force Controlled" ${force ? "checked" : ""}> Force Controlled  (Brittle)</label><label style="display:block"><input type="radio" name="hB" value="Deformation Controlled" ${force ? "" : "checked"}> Deformation Controlled  (Ductile)</label>
@@ -16363,11 +16387,14 @@ async function hmSapHingeProps() {
         const nm = q(h, "#hN").value.trim(); if (!nm) { formError(h, "Give it a name."); return false; }
         if ((!n || copy) && over.some(r => r.HingeName === nm)) { formError(h, "There is one named " + nm + " already."); return false; }
         const type = q(h, "#hT").value, beh = q(h, "[name=hB]:checked").value, dof = /^(Fiber|Parametric)/.test(type) ? type : sapHingeDof(type);
-        // The pictured interacting, fiber and parametric forms keep their values in the form only: no SAP2000 save shows
-        // those types' records, so they are refused by name. On a .SDB only SAP2000's default Moment M3 hinge (P9 CPM-H9) is
-        // written; the other types are refused here, before any row is changed (Ahmed: exact or refused, 2026-12-14).
-        const why = sapHingeRefused(type, beh);
+        // A type left at SAP2000's defaults gets SAP2000's own rows (S10). The pictured interacting, fiber and parametric forms
+        // keep changed values in the form only: no SAP2000 save shows them, so they are refused by name here, before any row
+        // is changed (Ahmed: exact or refused, 2026-12-14). A hinge of the file opened and left alone stays as it is.
+        const kind = sapHingeKind(type, beh), keys = keysOf(type, beh), had = keys.some(k => own[k]), sameType = n && o.DOFType && (t0 === type) && force === (beh === "Force Controlled");
+        if (sameType && had && !touched) { if (!copy) return again(); }
+        const plain = !touched && (sameType && had || use === "Steel" && !!sapHingeKindRows[kind]), why = sapHingeRefused(type, beh, plain);
         if (why) { formError(h, why); return false; }
+        if (plain && !(sameType && had) && !(type === "Moment M3" && beh !== "Force Controlled")) { keys.forEach(k => delete own[k]); Object.assign(own, sapHingeKindOwn(kind)); }
         const keep = ["01", "15", "16", "17", ...keysOf(type, beh)]; Object.keys(own).forEach(x => { if (!keep.includes(x)) delete own[x]; });
         seed(type, beh);
         own["01"] = [{AssignHinge: "No", DOFType: dof, Behavior: beh}];
@@ -16380,8 +16407,11 @@ async function hmSapHingeProps() {
       }], ["Cancel"]], {width: 300});
     const paintT = () => { const f = q(h, "[name=hB]:checked").value === "Force Controlled", list = f ? sapHingeTypes.slice(0, 10) : sapHingeTypes, v = q(h, "#hT").value || t0; q(h, "#hT").innerHTML = opts(list, list.includes(v) ? v : list[0]); };
     h.querySelectorAll("[name=hB]").forEach(r => r.onchange = paintT); paintT();
+    // A value typed or a row added in the hinge's own forms: it is no longer at SAP2000's defaults.
+    const mark = e => { if (!h.isConnected) { ["change", "click"].forEach(k => document.removeEventListener(k, mark, true)); return; } const x = e.target.closest && e.target.closest(".dlg"); if (x && x !== h && x !== d && (e.type === "change" || e.target.closest("button") && /add|delete|insert|clean|reset|default|calc|import|paste/i.test(e.target.closest("button").textContent))) touched = true; };
+    ["change", "click"].forEach(k => document.addEventListener(k, mark, true));
     function keysOf(type, beh) {
-      return beh === "Force Controlled" ? (/^Interacting/.test(type) ? ["10"] : ["05"]) : /^Interacting/.test(type) ? ["06", "07", "08", "09", "11", "12"] : /^Fiber/.test(type) ? ["13", "14"]
+      return beh === "Force Controlled" ? (/^Interacting/.test(type) ? ["10", "11", "12"] : ["05"]) : /^Interacting/.test(type) ? ["06", "07", "08", "09", "11", "12"] : /^Fiber/.test(type) ? ["13", "14"]
         : /^Parametric Concrete/.test(type) ? ["18a", "18b", "18c", "18d", "18e"] : /^Parametric Steel/.test(type) ? ["19a", "19b", "19c", "19d", "19e"] : ["02", "03", "04"];
     }
     // A new hinge's first rows: the defaults the Default For Added Hinges choice gives.
@@ -16389,7 +16419,7 @@ async function hmSapHingeProps() {
       const def = sapHingeDefaults[use === "Concrete" ? "Concrete" : "Steel"];
       if (beh === "Deformation Controlled" && !/^(Interacting|Fiber|Parametric)/.test(type)) {
         if (own["02"] && own["02"].length) return;
-        own["02"] = [{Symmetric: "Yes", BeyondE: "To Zero", FDType: /^(Moment|Torsion)/.test(type) ? "Moment-Rot" : "Force-Displacement", UseYldForce: use === "User Defined" ? "No" : "Yes", UseYldDispl: use === "Steel" ? "Yes" : "No", LengthType: "Absolute", SSAbsLen: "1", HysType: "Isotropic"}];
+        own["02"] = [{Symmetric: "Yes", BeyondE: "To Zero", FDType: /^(Moment|Torsion)/.test(type) ? "Moment-Rot" : "Force-Displ", UseYldForce: use === "User Defined" ? "No" : "Yes", UseYldDispl: use === "Steel" ? "Yes" : "No", LengthType: "Absolute", SSAbsLen: "1", HysType: "Isotropic"}];
         own["03"] = sapHingePts.map((p, i) => ({FDPoint: p, Force: String(def.pts[i][0]), Displ: String(def.pts[i][1])}));
         own["04"] = ["IO", "LS", "CP"].map((p, i) => ({ACPoint: p, ACPos: String(def.ac[i]), ACNeg: String(-def.ac[i])}));
       }
@@ -16620,7 +16650,7 @@ function hmSapHingeDeform(name, type, own) {
   const g = own["02"][0], mom = /^(Moment|Torsion)/.test(type), pts = sapHingePts.map(p => { const r = own["03"].find(x => x.FDPoint === p) || {}; return [+(r.Force || 0), +(r.Displ || 0)]; });
   const ac = ["IO", "LS", "CP"].map(p => { const r = own["04"].find(x => x.ACPoint === p) || {}; return [+(r.ACPos || 0), +(r.ACNeg || 0)]; });
   const col = {"-E": "#e00", "-D": "#e0e", "-C": "#0dd", "-B": "#0c0", A: "#fff", B: "#0c0", C: "#0dd", D: "#e0e", E: "#e00"};
-  const ssType = mom ? ["Moment - Rotation", "Moment - Curvature"] : ["Force - Displacement", "Stress - Strain"], ssVal = mom ? ["Moment-Rot", "Moment-Curvature"] : ["Force-Displacement", "Stress-Strain"];
+  const ssType = mom ? ["Moment - Rotation", "Moment - Curvature"] : ["Force - Displacement", "Stress - Strain"], ssVal = mom ? ["Moment-Rot", "Moment-Curve"] : ["Force-Displ", "Stress-Strain"];
   const sf = (k, v) => `<input id="${k}" type="number" step="any" style="width:70px" value="${esc(v ?? "")}">`;
   const pre = mom ? "MR" : "FD";
   const d = dialog(`Frame Hinge Property Data for ${esc(name)} - ${esc(type)}`, `<div class="menubar" style="margin:-4px 0 4px"><span id="hEd" style="padding:2px 6px;cursor:default">Edit</span></div><div style="display:flex;gap:10px"><div style="flex:1">

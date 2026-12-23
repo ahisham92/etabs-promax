@@ -43,9 +43,22 @@ static class SapHingeFormTests
                 "Cold Formed C Section", "Cold Formed Hat Section", "Cold Formed Z Section", "Angle of Lip (Gamma)", "Built Up Hybrid I-Section", "Include Top Plate", "Include Bottom Plate",
                 "Precast Concrete I / Bulb Tee Girder", "Precast Concrete U Girder", "[\"Cover Plated I\", \"Cover\"]",
                 // OK refuses by name what no SAP2000 save shows.
-                "const why = sapHingeRefused(type, beh);", "hinge: no SAP2000 save shows its records yet, so the Engine does not write it.", "only SAP2000's Deformation Controlled Moment M3 hinge is written into a .SDB",
+                "why = sapHingeRefused(type, beh, plain);", "yet, so the Engine does not write it.",
             })
                 if (!html.Contains(w, StringComparison.Ordinal)) throw new Exception("the hinge forms lack " + w);
+        });
+        yield return ("sap2000 hinge form: each other hinge type left at its defaults gives the rows the .SDB is written with (S10, P1)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var at = html.IndexOf("const sapHingeKindRows = {", StringComparison.Ordinal) + "const sapHingeKindRows = ".Length;
+            using var js = JsonDocument.Parse(html[at..(html.IndexOf("};", at, StringComparison.Ordinal) + 1)]);
+            foreach (var kind in SdbEdits.HingeKinds.Where(k => k.What != "Fiber P-M3"))   // S10's was made by table and is blank
+            {
+                var tables = js.RootElement.GetProperty(kind.What);
+                Check(tables.EnumerateObject().Count() == kind.Tables.Length, kind.What + ": the form has other tables");
+                foreach (var (table, rows) in kind.Tables)
+                    Check(tables.GetProperty(table.Split(' ')[2].ToLowerInvariant()).EnumerateArray().Select(r => r.GetString()!.Replace('\'', '"')).SequenceEqual(rows), $"{kind.What}: the form's {table} rows are not the .SDB's");
+            }
         });
         foreach (var model in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -57,6 +70,24 @@ static class SapHingeFormTests
                 Saved(e);
                 Check(Rows(work, "HINGES DEF 01 - OVERVIEW", "CPM-FH1").Single().GetValueOrDefault("DOFType") is { } dof && dof.Contains("M3", StringComparison.Ordinal), "the hinge's overview row is not read back");
                 Check(Rows(work, "HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", "CPM-FH1").Count == 9, "the hinge's nine points are not read back");
+            }));
+            // The rows OK sends for these types: the overview, then the type's own tables with AssignHinge and, where the table names one, its type.
+            yield return ($"sap2000 hinge form: OK on each other hinge type at its defaults saves into {name}, read back from the .SDB", () => Copy(model, work =>
+            {
+                var e = Open(work);
+                var kinds = SdbEdits.HingeKinds.Where(k => k.What != "Fiber P-M3").ToArray();
+                for (var i = 0; i < kinds.Length; i++)
+                {
+                    var force = kinds[i].What.StartsWith("Force Controlled ", StringComparison.Ordinal);
+                    var dof = force ? kinds[i].What["Force Controlled ".Length..] : kinds[i].What;
+                    Call(e, "define_table_rows", new { table = "Hinges Def 01 - Overview", name = "CPM-K" + i, rows = new[] { new { AssignHinge = "No", DOFType = dof, Behavior = force ? "Force Controlled" : "Deformation Controlled" } } });
+                    foreach (var (table, rows) in kinds[i].Tables)
+                        Call(e, "define_table_rows", new { table, name = "CPM-K" + i, rows = rows.Select(r => { var c = CsiProMax.CsiTables.CsiTableText.Parse("TABLE:  \"T\"\n   " + r + "\n")["T"][0]; var d = new Dictionary<string, string>(c) { ["AssignHinge"] = "No" }; if (d.ContainsKey("DOFType")) d["DOFType"] = dof; return d; }) });
+                }
+                Saved(e);
+                for (var i = 0; i < kinds.Length; i++)
+                    foreach (var (table, rows) in kinds[i].Tables)
+                        Check(Rows(work, table, "CPM-K" + i).Count == rows.Length, $"{kinds[i].What}: {table} is not read back");
             }));
             yield return ($"sap2000 hinge form: Modify/Show Property with a changed point is refused by name on {name}, the .SDB unchanged", () => Copy(model, work =>
             {
