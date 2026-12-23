@@ -14850,16 +14850,17 @@ function safeTemperature(shell, defs, u) {
       const pat = hm.pattern = q(d, "#lP").value, how = q(d, "[name=lO]:checked").value, top = +(q(d, "#tTop").value.trim() || 0), bot = +(q(d, "#tBot").value.trim() || 0);
       if (!isFinite(top) || !isFinite(bot)) { formError(d, "The temperatures are numbers."); return false; }
       const kind = shell ? "shell_temperature" : "frame_temperature";
-      if (how !== "add") if (!await etaLoadCall({kind, pattern: pat, objects: n, how: "delete", values: {}})) return false;
-      if (how === "delete" || !top && !bot) return true;
-      if (top === bot) return etaLoadCall({kind, pattern: pat, objects: n, how, values: {temperature: top}});
-      const pd = (await hmRun("property_definitions", {}, true)).result || {}, by = new Map();
-      for (const x of n) {
+      // The depths first: an object without one is refused before any load it has is taken off.
+      const by = new Map(), grad = how !== "delete" && top !== bot, pd = grad ? (await hmRun("property_definitions", {}, true)).result || {} : {};
+      if (grad) for (const x of n) {
         const o = [...sel].map(objOf).find(z => z && z.name === x), s = o && (shell ? pd.shell_sections : pd.frame_sections || []).find(z => z.name === o.section);
         const t = s && +(shell ? s.overall_depth || s.thickness : (s.dims || {}).D || (s.dims || {}).d || s.depth);
         if (!(t > 0)) { formError(d, `${x} has no section depth, so a top and a bottom temperature cannot be set on it.`); return false; }
         by.set(t, [...(by.get(t) || []), x]);
       }
+      if (how !== "add") if (!await etaLoadCall({kind, pattern: pat, objects: n, how: "delete", values: {}})) return false;
+      if (how === "delete" || !top && !bot) return true;
+      if (!grad) return etaLoadCall({kind, pattern: pat, objects: n, how, values: {temperature: top}});
       for (const [t, list] of by) if (!await etaLoadCall({kind, pattern: pat, objects: list, how, values: {temperature: (top + bot) / 2, gradient: +((top - bot) / t).toPrecision(10)}})) return false;
       return true;
     }), {width: 560});
@@ -23828,7 +23829,7 @@ function hmSpring(kind, sp, after) {
   const unit = k => kind === "point" ? (k[0] === "U" ? `${u.f}/${u.l}` : `${u.f}-${u.l}/rad`) : kind === "line" ? (k[0] === "U" ? `${u.f}/${u.l}/${u.l}` : `${u.f}-${u.l}/rad/${u.l}`) : `${u.f}/${u.l}/${u.l}²`;
   const label = k => ({UX: "UX Translation", UY: "UY Translation", UZ: "UZ Translation", RX: "RX Rotation", RY: "RY Rotation", RZ: "RZ Rotation", U1: "U1 Translation", U2: "U2 Translation", U3: "U3 Translation", R1: "R1 Rotation"})[k];
   const nl = [["None", "Linear"], ["Compression Only", "Compression Only"], ["Tension Only", "Tension Only"]];
-  const nlKeys = {point: [["NonlinOpt", "Nonlinear Option for U2"]], line: [["NonlinOpt2", "Nonlinear Option for U2"], ["NonlinOpt3", "Nonlinear Option for U3"]], area: [["NonlinOpt3", "Nonlinear Option for U3"]]}[kind];
+  const nlKeys = {point: [["NonlinOpt", "Nonlinear Option"]], line: [["NonlinOpt2", "Nonlinear Option for U2"], ["NonlinOpt3", "Nonlinear Option for U3"]], area: [["NonlinOpt3", "Nonlinear Option for U3"]]}[kind];
   const T = {point: "Point", line: "Line", area: "Area"}[kind];
   const d = dialog(T + " Spring Property Data", `<div class="g2"><span>Property Name</span><input id="kN" value="${esc(sp ? sp.name : kind[0].toUpperCase() + "Spr1")}" ${sp ? "disabled" : ""}></div>
     <fieldset><legend>Stiffness Options</legend><label style="display:block"><input type="radio" name="kO" checked> User Specified</label>${kind === "point" ? `<label style="display:block"><input type="radio" name="kO" disabled> Based on Soil Profile and Footing Dimensions</label>` : ""}<label style="display:block"><input type="radio" name="kO" disabled> Link Property</label></fieldset>
