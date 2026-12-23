@@ -1040,6 +1040,7 @@ foreach (var (name, body) in StripWidthsTests.All()) Test(name, body);
 foreach (var (name, body) in SafeBlankTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FloorOnJointsTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ColumnOnPointTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20JointOpenedAgainTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ShellPropertyTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ManyCornerFloorTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20ReverseBeamTests.All()) Test(name, body);
