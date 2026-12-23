@@ -772,13 +772,22 @@ public sealed class ComEtabs : ICsiLink, IDisposable
     /// </summary>
     private TableData? Paged(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
     {
-        if (!CaseTable(key) || !LargeModel()) return null;
+        // the modal tables have a row or two a mode, never too many for one read: looked at first and then read, "Modal
+        // Direction Factors" was asked for twice and took 268 s for its 30 rows (timed run of 2026-12-23)
+        if (key.StartsWith("Modal", StringComparison.OrdinalIgnoreCase) || !CaseTable(key) || !LargeModel()) return null;
         var parts = Parts(cases, combos);
         if (parts.Count <= 1) return null;
         var first = ReadTableNow(key, parts[0].IsCase ? [parts[0].Name] : [], parts[0].IsCase ? [] : [parts[0].Name]);
         if (!PagesNeeded(first.Rows.Count, Math.Max(first.Fields.Count, 1), parts.Count)) return null;
-        return ReadParts(key, parts, first);
+        return ReadParts(key, parts, first, first.Rows.Count * Math.Max(first.Fields.Count, 1) * (long)CasesAtOnce <= PageAboveCells ? CasesAtOnce : 1);
     }
+
+    /// <summary>
+    /// The load cases of a large model's table asked for in one read. One at a time, "Diaphragm Forces" took 11 s a case
+    /// however few its rows, and 18 of 109 load cases were read in the time one table may take (timed run of 2026-12-23);
+    /// five together are well within the 3 minutes the program is waited for even at that rate. Combinations stay one at a time.
+    /// </summary>
+    private const int CasesAtOnce = 5;
 
     /// <summary>Whether a table whose first case has <paramref name="rows"/> rows is to be read a case at a time.</summary>
     internal static bool PagesNeeded(long rows, int fields, int parts) => rows * fields * parts > PageAboveCells;
@@ -809,14 +818,16 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         return said;
     }
 
-    private TableData ReadParts(string key, List<(string Name, bool IsCase)> parts, TableData? first = null)
+    private TableData ReadParts(string key, List<(string Name, bool IsCase)> parts, TableData? first = null, int atOnce = 1)
     {
-        string[]? fields = first?.Fields.ToArray();
-        var rows = new List<string[]>(first?.Rows ?? []);
+        var all = new TablePieces();
+        if (first is not null) all.Add(first);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var read = first is null ? 0 : 1;
-        foreach (var (one, isCase) in parts.Skip(read))
+        while (read < parts.Count)
         {
+            var isCase = parts[read].IsCase;
+            var some = parts.Skip(read).Take(isCase ? atOnce : 1).TakeWhile(p => p.IsCase == isCase).Select(p => p.Name).ToList();
             // The pack's whole results budget (Pack.ResultsBudget) ends a table read a case at a time too.
             if (watch.Elapsed > PagedTableBudget || Tools.Pack.PastBudget())
             {
@@ -826,19 +837,18 @@ public sealed class ComEtabs : ICsiLink, IDisposable
                 break;
             }
             TableData page;
-            try { page = ReadTableNow(key, isCase ? [one] : [], isCase ? [] : [one]); }
-            catch (EtabsException ex) when (rows.Count > 0)
+            try { page = ReadTableNow(key, isCase ? some : [], isCase ? [] : some); }
+            catch (EtabsException ex) when (all.Rows > 0)
             {
                 // The rows read so far are kept: one case that fails never empties the whole table.
-                _cuts.Enqueue($"'{key}' stopped at {one} ({read} of {parts.Count} load cases and combinations read): {ex.Message}");
+                _cuts.Enqueue($"'{key}' stopped at {some[0]} ({read} of {parts.Count} load cases and combinations read): {ex.Message}");
                 break;
             }
-            if (page.Fields.Count > 0) fields ??= page.Fields.ToArray();
-            rows.AddRange(page.Rows);
-            read++;
+            all.Add(page);
+            read += some.Count;
         }
-        LastRead = $"{Program.Name}'s '{key}' in {read} of {parts.Count} pieces (a load case or combination each), {rows.Count:N0} rows";
-        return new TableData(fields ?? [], rows);
+        LastRead = $"{Program.Name}'s '{key}' in {read} of {parts.Count} pieces (load cases and combinations), {all.Rows:N0} rows";
+        return all.Whole();
     }
 
     /// <summary>
