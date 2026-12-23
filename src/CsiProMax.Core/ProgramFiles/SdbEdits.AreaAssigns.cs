@@ -26,11 +26,15 @@ public sealed partial class SdbEdits
         (AreaMeshTable, "automatic mesh"), (AreaEdgeTable, "edge constraint"), (AreaCreepTable, "rebar ratio for creep"),
     ];
 
+    // The frame's two of the same kinds (Q3e, Q3f, 2026-12-23): the same list of material temperatures, and a creep record of its own.
+    public const string FrameTemperatureTable = "FRAME MATERIAL TEMPERATURES", FrameCreepTable = "FRAME REBAR RATIO FOR CREEP ANALYSIS ASSIGNMENTS";
+    public static readonly (string Table, string What)[] FrameAssignTables = [(FrameTemperatureTable, "material temperature"), (FrameCreepTable, "rebar ratio for creep")];
+
     /// <summary>MeshType's words as SAP2000's field list gives them, in the API's order from 1.</summary>
     public static readonly string[] MeshTypes = ["Number of Elements", "Maximum Size", "Points On Edges", "Cookie Cut Lines", "Cookie Cut Points", "General"];
 
-    /// <summary>The kind an area has in the material temperatures' list (Q1i).</summary>
-    public const long TemperatureArea = 3;
+    /// <summary>The kind a frame and an area have in the material temperatures' list (Q3e, Q1i).</summary>
+    public const long TemperatureFrame = 2, TemperatureArea = 3;
 
     /// <summary>The lists whose records name an area by place in a field Area.</summary>
     static readonly string[] AreaLists = ["AreaUniformLoads", "AreaModifiers", "AreaMasses", "AreaMeshes"];
@@ -51,13 +55,13 @@ public sealed partial class SdbEdits
         switch (table)
         {
             case AreaMassTable:
-                TakeOff("AreaMasses", x => x.Field("Area")!.Number == place, D("MassPerArea") != 0 ? Mass() : null);
+                PutOne("AreaMasses", x => x.Field("Area")!.Number == place, D("MassPerArea") != 0 ? Mass() : null);
                 break;
             case AreaTemperatureTable:
-                TakeOff("MaterialTemperatures", x => x.Field("Object")!.Number == place && x.Field("Kind")!.Number == TemperatureArea, r is null ? null : Temperature());
+                SetMaterialTemperature($"area {area}", TemperatureArea, place, r is null ? null : D("Temp"), S("JtPattern"));
                 break;
             case AreaMeshTable:
-                TakeOff("AreaMeshes", x => x.Field("Area")!.Number == place, S("MeshType") is "" or "None" ? null : Mesh());
+                PutOne("AreaMeshes", x => x.Field("Area")!.Number == place, S("MeshType") is "" or "None" ? null : Mesh());
                 break;
             case AreaEdgeTable:
                 SetInt(a.Items![AEdgeThick], 0, Yes("Constrained") ? -1 : 0);
@@ -83,17 +87,6 @@ public sealed partial class SdbEdits
             v.Items![0].Number = 1;
             v.Field("Area")!.Number = place;
             SetDouble(v.Field("MassPerArea")!, D("MassPerArea"));
-            return v;
-        }
-        Value Temperature()
-        {
-            var v = Blank("TYELEMTEMP", 1);
-            v.Items![0].Number = 1;
-            v.Field("Object")!.Number = place;
-            v.Field("Kind")!.Number = TemperatureArea;
-            SetDouble(v.Field("Temp")!, D("Temp"));
-            v.Field("JtPattern")!.Number = Pattern(S("JtPattern"));
-            if (v.Field("JtPattern")!.Number > 0) NotProven($"area {area}'s material temperature by joint pattern {S("JtPattern")}");
             return v;
         }
         Value Mesh()
@@ -123,23 +116,6 @@ public sealed partial class SdbEdits
             foreach (var k in new[] { "LocalEdge", "LocalFace", "SuppEdge", "SuppFace" }) v.Field(k)!.Number = Yes(k) ? 1 : 0;
             return v;
         }
-        long Pattern(string name)
-        {
-            if (name is "" or "None") return 0;
-            var at = List("JointPatterns").FindIndex(x => x.Field("Name")?.Text is { } n && n.Equals(name, StringComparison.OrdinalIgnoreCase)) + 1;
-            return at > 0 ? at : throw new InvalidDataException($"The model has no joint pattern {name}.");
-        }
-        // One record an area: a changed one stays in its place, a new one goes to the end.
-        void TakeOff(string listName, Func<Value, bool> its, Value? put)
-        {
-            if (put is null && root.Field(listName)?.Items is null) return;
-            var list = List(listName, create: true);
-            var at = list.FindIndex(x => its(x));
-            if (at >= 0 && put is not null) { list[at] = put; return; }
-            if (at >= 0) list.RemoveAt(at);
-            if (put is not null) list.Add(put);
-            Recounted(root.Field(listName)!);
-        }
         void Overwrite(string field, int how, int at, int values)
         {
             var word = S(field + "Over");
@@ -156,7 +132,7 @@ public sealed partial class SdbEdits
             }
             else if (word.Equals("Pattern", StringComparison.OrdinalIgnoreCase))
             {
-                (kind, by, factor) = (1, Pattern(S(field + "Pat")), D(field + "PatSF"));
+                (kind, by, factor) = (1, JointPatternPlace(S(field + "Pat")), D(field + "PatSF"));
                 if (by == 0) throw new ArgumentException($"area {area}: {field}Over Pattern needs a joint pattern.");
                 NotProven($"area {area}'s {(field == "Thick" ? "thickness" : "joint offsets")} by joint pattern {S(field + "Pat")}");
             }
@@ -170,6 +146,58 @@ public sealed partial class SdbEdits
         }
     }
 
+    /// <summary>Gives a frame what its row of one of <see cref="FrameAssignTables"/> says; no row takes it off.</summary>
+    public void SetFrameAssign(string table, string frame, Dictionary<string, string>? r)
+    {
+        Unlocked();
+        var place = FramePlace(frame);
+        string S(string key) => r is not null && r.TryGetValue(key, out var v) ? v.Trim() : "";
+        if (table == FrameTemperatureTable) { SetMaterialTemperature($"frame {frame}", TemperatureFrame, place, r is null ? null : S("Temp").Length > 0 ? Parsed(S("Temp")) : 0, S("JtPattern")); return; }
+        var record = List("Frames")[place - 1];
+        // From design is a frame with no record of its own.
+        if (r is null || S("IsUser").Equals("No", StringComparison.OrdinalIgnoreCase)) { SetCreepRatio(record, null); return; }
+        var ratio = S("UserRatio").Length > 0 ? Parsed(S("UserRatio")) : 0;
+        if (ratio is <= 0 or >= 1) throw Refused($"a rebar ratio of {N(ratio)}");
+        var ratios = Blank("FrameRebarRatio", 1);
+        SetBytes(ratios.Items![0], 0, [1, 0, 0, 0, 0, 1]);
+        SetDoubles(ratios.Items[1], [ratio, 0, 0, 0, 0, 0]);
+        SetCreepRatio(record, ratios);
+    }
+
+    void SetMaterialTemperature(string what, long kind, int place, double? temperature, string pattern)
+    {
+        Value? v = null;
+        if (temperature is { } t)
+        {
+            v = Blank("TYELEMTEMP", 1);
+            v.Items![0].Number = 1;
+            v.Field("Object")!.Number = place;
+            v.Field("Kind")!.Number = kind;
+            SetDouble(v.Field("Temp")!, t);
+            v.Field("JtPattern")!.Number = JointPatternPlace(pattern);
+        }
+        PutOne("MaterialTemperatures", x => x.Field("Object")!.Number == place && x.Field("Kind")!.Number == kind, v);
+    }
+
+    long JointPatternPlace(string name)
+    {
+        if (name is "" or "None") return 0;
+        var at = List("JointPatterns").FindIndex(x => x.Field("Name")?.Text is { } n && n.Equals(name, StringComparison.OrdinalIgnoreCase)) + 1;
+        return at > 0 ? at : throw new InvalidDataException($"The model has no joint pattern {name}.");
+    }
+
+    /// <summary>One record an object: a changed one stays in its place, a new one goes to the end, none takes it off.</summary>
+    void PutOne(string listName, Func<Value, bool> its, Value? put)
+    {
+        if (put is null && root.Field(listName)?.Items is null) return;
+        var list = List(listName, create: true);
+        var at = list.FindIndex(x => its(x));
+        if (at >= 0 && put is not null) { list[at] = put; return; }
+        if (at >= 0) list.RemoveAt(at);
+        if (put is not null) list.Add(put);
+        Recounted(root.Field(listName)!);
+    }
+
     static void SetInt(Value raw, int at, int value)
     {
         var b = new byte[4];
@@ -179,11 +207,11 @@ public sealed partial class SdbEdits
 
     static double Parsed(string text) => double.Parse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>The area's rebar ratio record, or none.</summary>
+    /// <summary>The rebar ratio record of an area or a frame, or none.</summary>
     static void SetCreepRatio(Value area, Value? ratio)
     {
         var at = area.Items!.FindIndex(x => x.Name == "RebarRatio");
-        if (at < 0) throw NoTemplate("an area's rebar ratio for creep");
+        if (at < 0) throw NoTemplate("a rebar ratio for creep");
         area.Items[at] = new Value { Kind = Kind.Record, Name = "RebarRatio", Class = ratio?.Class, Format = ratio?.Format ?? 0, Items = ratio?.Items };
     }
 
@@ -212,14 +240,18 @@ public sealed partial class SdbEdits
     void AreaGone(long place)
     {
         foreach (var name in AreaLists) Drop(name, "Area", _ => true);
-        Drop("MaterialTemperatures", "Object", x => x.Field("Kind")!.Number == TemperatureArea);
-        void Drop(string name, string field, Func<Value, bool> of)
-        {
-            if (root.Field(name) is not { Items: { Count: > 0 } items } list) return;
-            items.RemoveAll(x => of(x) && x.Field(field)?.Number == place);
-            foreach (var x in items) if (of(x) && x.Field(field) is { } at && at.Number > place) at.Number--;
-            Recounted(list);
-        }
+        TemperatureGone(TemperatureArea, place);
+        void Drop(string name, string field, Func<Value, bool> of) => DropOf(name, field, place, of);
+    }
+
+    void TemperatureGone(long kind, long place) => DropOf("MaterialTemperatures", "Object", place, x => x.Field("Kind")!.Number == kind);
+
+    void DropOf(string name, string field, long place, Func<Value, bool> of)
+    {
+        if (root.Field(name) is not { Items: { Count: > 0 } items } list) return;
+        items.RemoveAll(x => of(x) && x.Field(field)?.Number == place);
+        foreach (var x in items) if (of(x) && x.Field(field) is { } at && at.Number > place) at.Number--;
+        Recounted(list);
     }
 
     /// <summary>What an area has of its own beside its record (loads, modifiers, mass, mesh, temperature) and in it (overwrites, edge
