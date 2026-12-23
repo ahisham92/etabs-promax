@@ -246,6 +246,8 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Reducible Live, Snow, Temperature, Roof Live and Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (4, 7, 10, 11, 12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
+| A design code changed: AISC 360-10 and 360-16, ACI 318-14 and 318-19, AISI-ASD96 and AISI-16 | D19011's and P01's own preference records, which differ in a few bytes only | One file before and after its steel, concrete and cold formed codes are changed |
+| A new steel's strain hardening and acceptance strains | The steel record of a changed material | A new steel with values other than SAP2000's defaults |
 | The number of modes of the model's own modal case changed | The modal case's own record | MODAL saved with another Max Number of Modes |
 
 ## SAFE forms built without a picture or a save
