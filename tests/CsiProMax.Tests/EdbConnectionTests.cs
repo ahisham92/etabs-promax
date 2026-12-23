@@ -91,12 +91,18 @@ static class EdbConnectionTests
                 File.Delete(output);
             });
 
-        const string sweep = "/mnt/project-files/pc-captures/tonight/results/SWEEP17/sweep17mm.csv";
-        if (File.Exists(small) && File.Exists(sweep))
-            yield return ("edb steel sizes: SWEEP17's 479 sizes are ETABS's own, but for five odd steel I shapes (needs the capture)", () =>
+        // sweep17mm.csv is in millimetres. sweep17m.csv was read in metres from a file that is N-mm inside, so ETABS worked its last 2,243 sizes out in
+        // millimetres too (it goes by the file's own units, not the ones a value is read in): both are checked in the same N-mm model (2026-12-23),
+        // every fifth one of the second file (all 2,243 agreed that day; the whole file takes three minutes). Its first 137 were made in a file in metres and are in the list as such.
+        foreach (var (file, size, sizes, odd) in new[] { ("sweep17mm.csv", 1.0, 479, "IX001 IX002 IX003 IX004 IX011"), ("sweep17m.csv", 1000.0, 448, "") })
+        {
+            var sweep = "/mnt/project-files/pc-captures/tonight/results/SWEEP17/" + file;
+            if (!File.Exists(small) || !File.Exists(sweep)) continue;
+            yield return ($"edb steel sizes: {sizes} sizes of {file} are ETABS's own, but for {(odd == "" ? "none" : "five odd steel I shapes")} (needs the capture)", () =>
             {
-                var output = Path.Combine(Path.GetTempPath(), "cpm-sweep17.EDB");
-                var rows = File.ReadLines(sweep).Skip(1).Select(l => l.Split(',')).Where(c => c.Length > 20).ToList();
+                var output = Path.Combine(Path.GetTempPath(), "cpm-sweep17-" + file + ".EDB");
+                string Mm(string metres) => (Math.Round(double.Parse(metres, System.Globalization.CultureInfo.InvariantCulture) * size, 6)).ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                var rows = File.ReadLines(sweep).Skip(1).Select(l => l.Split(',')).Where((c, i) => c.Length > 20 && (size == 1 || i >= 137 && i % 5 == 0)).ToList();
                 var model = EdbSave.Open(small);
                 foreach (var c in rows)
                 {
@@ -104,8 +110,8 @@ static class EdbConnectionTests
                     var shape = c[1] switch { "Angle" => "Steel Angle", "Trapezoid" => "Concrete Trapezoid", _ => "Steel I/Wide Flange" };
                     model.FrameSections.Add(new CsiProMax.Model.FrameSection
                     {
-                        Name = "Q-" + c[0], Lines = [["MATERIAL", steel ? "\"A992Fy50\"" : "\"4000Psi\"", "SHAPE", $"\"{shape}\"", "D", c[2], "B", c[3], .. steel ? new[] { "TF", c[4], "TW", c[5] } : ["BB", c[4]]]],
-                        Tables = c[1] == "IF" ? new(StringComparer.OrdinalIgnoreCase) { ["Frame Section Property Definitions - Steel I/Wide Flange"] = [new(StringComparer.OrdinalIgnoreCase) { ["FilletRad"] = c[6] }] } : null,
+                        Name = "Q-" + c[0], Lines = [["MATERIAL", steel ? "\"A992Fy50\"" : "\"4000Psi\"", "SHAPE", $"\"{shape}\"", "D", Mm(c[2]), "B", Mm(c[3]), .. steel ? new[] { "TF", Mm(c[4]), "TW", Mm(c[5]) } : ["BB", Mm(c[4])]]],
+                        Tables = c[1] == "IF" ? new(StringComparer.OrdinalIgnoreCase) { ["Frame Section Property Definitions - Steel I/Wide Flange"] = [new(StringComparer.OrdinalIgnoreCase) { ["FilletRad"] = Mm(c[6]) }] } : null,
                     });
                 }
                 var r = EdbSave.Save(small, model, output);
@@ -113,10 +119,29 @@ static class EdbConnectionTests
                 var sections = ProgramModel.ReadOnly(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!.ToDictionary(x => x.Field("Name")!.Text!);
                 var off = new List<string>();
                 foreach (var c in rows)
-                    foreach (var (col, field, close) in new[] { (10, 33, 1e-9), (11, 39, 1e-9), (12, 40, 1e-9), (13, 35, 3e-9), (14, 37, 1e-9), (15, 36, 1e-9), (18, 46, 1e-9), (19, 45, 1e-9) })
-                        if (Math.Abs(sections["Q-" + c[0]].Items![field].Double / double.Parse(c[col], System.Globalization.CultureInfo.InvariantCulture) - 1) > close) off.Add(c[0]);
-                Check(string.Join(" ", off) == "IX001 IX002 IX003 IX004 IX011", "off: " + string.Join(" ", off));
+                    foreach (var (col, field, power, close) in new[] { (10, 33, 2, 1e-9), (11, 39, 2, 1e-9), (12, 40, 2, 1e-9), (13, 35, 4, 3e-9), (14, 37, 4, 1e-9), (15, 36, 4, 1e-9), (18, 46, 3, 1e-9), (19, 45, 3, 1e-9) })
+                        if (Math.Abs(sections["Q-" + c[0]].Items![field].Double / (double.Parse(c[col], System.Globalization.CultureInfo.InvariantCulture) * Math.Pow(size, power)) - 1) > close) off.Add(c[0]);
+                Check(rows.Count == sizes && string.Join(" ", off.Distinct()) == odd, $"{rows.Count} sizes, off: " + string.Join(" ", off.Distinct()));
                 File.Delete(output);
+            });
+        }
+
+        yield return ("edb steel sizes: the metre list holds ETABS's own sizes of SWEEP18, and not the six trapezoids whose plastic axis was not read", () =>
+        {
+            // 0.4 x 0.5 / 0.3 (BZ1092) with ETABS's own, 0.6 x 0.6 / 0.2 (BZ1113) left out.
+            Check(EdbEdits.TrapezoidUnknown(0.4, 0.5, 0.3, 1) is null, "0.4 x 0.5 / 0.3 is not listed");
+            Check(EdbEdits.TrapezoidUnknown(0.6, 0.6, 0.2, 1) is not null, "0.6 x 0.6 / 0.2 is listed without its plastic axis");
+        });
+
+        const string e9 = "/mnt/project-files/pc-captures/tonight/results/E9/E9.EDB";
+        if (File.Exists(e9))
+            yield return ("edb section designer: a file with a drawn reference line opens, its two points read (needs the capture)", () =>
+            {
+                // Refused whole until 2026-12-23: the record's last six bytes, all 0 on every other shape, are its count and points.
+                var shapes = ProgramModel.ReadOnly(ProgramFile.Read(e9)).Section(2).All("S_SDRefObject").ToList();
+                var line = shapes.Single(x => x.Field("NumPoints")!.Number == 2);
+                Check(Math.Abs(line.Field("X")!.Items![1].Double + 343.875) < 1e-3 && Math.Abs(line.Field("Y")!.Items![1].Double + 331.77887) < 1e-3, "its second point");
+                Check(EdbSave.Open(e9).FrameSections.Any(f => f.Name == "BM300x600" && f.Shape == "SD Section"), "BM300x600 is not read");
             });
 
         if (File.Exists(small))
