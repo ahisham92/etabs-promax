@@ -128,7 +128,7 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var place = LinkPlace(link);
-        var r = SixPartLoad(place, pattern, values, places);
+        var r = SixPartLoad(place, pattern, values, places, 1);
         Append(places is null ? "LinkDeformationLoads" : "LinkTargetForceLoads", r, "Link", place, "a link load", atEnd: true);
     }
 

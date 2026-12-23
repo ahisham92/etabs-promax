@@ -2736,8 +2736,8 @@ public static class SdbModel
                 var known = kind >= 1 && kind <= SdbEdits.StrainComponents.Length;
                 Add(row, "Component", known ? SdbEdits.StrainComponents[kind - 1] : Word("Frame strain load component", kind), from + ".Component");
                 Add(row, kind > 3 ? "Curvature" : "Strain", N(l.Field("Value")!.Double), from + ".Value");
-                var by = l.Field("JointPattern")!.Number;
-                Add(row, "JtPattern", by > 0 ? Name(List(model, "JointPatterns"), by, "A frame strain load's joint pattern") : "None", from + ".JointPattern -> JointPatterns");
+                var by = l.Field("JtPattern")!.Number;
+                Add(row, "JtPattern", by > 0 ? Name(List(model, "JointPatterns"), by, "A frame strain load's joint pattern") : "None", from + ".JtPattern -> JointPatterns");
             }
             SixPartLoads("FrameDeformationLoads", "FRAME LOADS - DEFORMATION", SdbEdits.DeformationNames, Start);
             SixPartLoads("FrameTargetForceLoads", "FRAME LOADS - TARGET FORCE", SdbEdits.TargetForceNames, Start);

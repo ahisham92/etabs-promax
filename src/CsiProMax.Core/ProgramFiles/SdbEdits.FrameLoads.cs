@@ -1,8 +1,8 @@
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>Assign > Frame Loads > Strain, Deformation and Target Force in SAP2000's own file (Ahmed 2026-12-23: every ordinary kind
-/// written). Each kind has a list of its own beside the temperature loads; deformations and target forces are the records a link has
-/// (C2f), with the frame's place where a link has the link's.</summary>
+/// written; SAP2000 26.3's saves Q1b, Q1c and Q1d: frame 214 in Q-P and frame 215 in DEAD). Each kind has a list of its own beside the
+/// temperature loads; deformations and target forces are the records a link has (C2f), with the frame's place where a link has the link's.</summary>
 public sealed partial class SdbEdits
 {
     /// <summary>The components of a frame strain load by their number from 1, in SAP2000's own words.</summary>
@@ -23,14 +23,14 @@ public sealed partial class SdbEdits
         var by = 0;
         if (jointPattern is { Length: > 0 } && !jointPattern.Equals("None", StringComparison.OrdinalIgnoreCase)
             && (by = List("JointPatterns").FindIndex(x => x.Field("Name")?.Text == jointPattern) + 1) == 0) throw new InvalidDataException($"The model has no joint pattern {jointPattern}.");
-        var r = Blank("TYStrainLoad", 1);
+        var r = Blank("TYFSLoad", 1);
         r.Items![0].Number = 1;
         var place = FramePlace(frame);
         r.Field("Frame")!.Number = place;
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         r.Field("Component")!.Number = kind;
         SetDouble(r.Field("Value")!, value);
-        r.Field("JointPattern")!.Number = by;
+        r.Field("JtPattern")!.Number = by;
         Append("FrameStrainLoads", r, "Frame", place, "a frame strain load");
     }
 
@@ -42,11 +42,12 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var place = FramePlace(frame);
-        Append(places is null ? "FrameDeformationLoads" : "FrameTargetForceLoads", SixPartLoad(place, pattern, values, places), "Link", place, places is null ? "a frame deformation load" : "a frame target force");
+        Append(places is null ? "FrameDeformationLoads" : "FrameTargetForceLoads", SixPartLoad(place, pattern, values, places, 0.5), "Link", place, places is null ? "a frame deformation load" : "a frame target force");
     }
 
     /// <summary>A deformation or target force record for the object at a place (C2f's links, 2026-12-23).</summary>
-    Value SixPartLoad(int place, string pattern, IReadOnlyList<double?> values, IReadOnlyList<double>? places)
+    /// <param name="unused">The relative distance of a force the load does not have: 1 on a link (C2f), 0.5 on a frame (Q1d).</param>
+    Value SixPartLoad(int place, string pattern, IReadOnlyList<double?> values, IReadOnlyList<double>? places, double unused)
     {
         if (values.Count != 6 || places is { Count: not 6 }) throw new ArgumentException("A deformation or target force load has six values.");
         var r = Blank(places is null ? "TYDefLoad" : "TYTFLoad", 1);
@@ -57,8 +58,7 @@ public sealed partial class SdbEdits
         include.Items = [.. values.Select(v => new Value { Kind = RecordLayouts.Kind.Byte, Number = v is null ? 0 : 1 })];
         Count(include);
         SetDoubles(r.Field("Values")!, [.. values.Select(v => v ?? 0)]);
-        // A force the load does not have keeps a relative distance of 1 (C2f).
-        if (places is not null) SetDoubles(r.Field("RelLoc")!, [.. places.Select((p, i) => values[i] is null ? 1 : p)]);
+        if (places is not null) SetDoubles(r.Field("RelLoc")!, [.. places.Select((p, i) => values[i] is null ? unused : p)]);
         return r;
     }
 
