@@ -490,7 +490,7 @@ static class SdbModelTests
             Check(layouts.Of("S_SteelPreferences", 10)![1].Size == 1206, "the steel preferences end where the overwrites' present byte starts");
             Check(layouts.Of("S_BridgeDesignPreferences", 6)!.Count(f => f.Kind == RecordLayouts.Kind.Text) == 5, "the bridge record's name inside");
             var point = layouts.Of("TYFCLoad", 2)!;
-            Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null, "a frame point load's distance and value");
+            Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null && point[1].Name == "CoordSystem" && point[4].Name == "LoadPattern" && point[6].Name == "Type", "a frame point load's fields, in a frame line load's order");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });

@@ -2930,7 +2930,7 @@ public sealed partial class SdbEdits
     /// (x057: frame 31 in DEAD, 20 down (gravity, 10) at 0.5). The reader's layout splits the doubles 4 bytes off, so the
     /// distance and value are written by their place in the bytes after field 7: the distance at 4, the value at 12. With
     /// the reader's corrected layout (PR 471) they are written by name.</summary>
-    /// <remarks>A point moment, and a force or moment along global X, Y or Z, are the same record with field 4 a moment (2)
+    /// <remarks>A point moment, and a force or moment along global X, Y or Z, are the same record with field 6 a moment (2)
     /// and field 7 the direction: derived from the frame line load record, whose force/moment field and direction numbers
     /// sap-vars v049/v050 show (moment 2; X 4, Y 5), and read back by SdbModel as Type=Moment (0.4.113 SAP2000 report bug 3,
     /// Ehab 2026-12-07; proved by the save's read-back on P01 and D19011).</remarks>
@@ -2946,11 +2946,12 @@ public sealed partial class SdbEdits
         if (f.Count != 14 || f[12].Kind != Kind.Raw || (!named && f[8..12].Any(x => x.Kind != Kind.Double)))
             throw Refused("a frame point load record of a shape not seen");
         f[0].Number = 1;
-        f[1].Number = PatternPlace1(pattern);
+        // As a frame line load has them: x057 has 1 in all three (GLOBAL, DEAD, force), and NP1, opened by SAP2000 with other values, told them apart (2026-12-23).
+        f[1].Number = LoadSystem(direction, system); // 1: the global system
         var place = FramePlace(frame);
         r.Field("Frame")!.Number = place;
-        f[4].Number = moment ? 2 : 1; // a force (1) or a moment (2)
-        f[6].Number = LoadSystem(direction, system); // 1: the global system
+        f[4].Number = PatternPlace1(pattern);
+        f[6].Number = moment ? 2 : 1; // a force (1) or a moment (2)
         f[7].Number = direction;
         if (named)
         {
@@ -4631,10 +4632,10 @@ public sealed partial class SdbEdits
                 Collect(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
         foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
-        foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32) places.Add(f[at]);
         places.AddRange(StagedPatterns());
@@ -4714,11 +4715,11 @@ public sealed partial class SdbEdits
                 Renumber(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
-        // Joint forces name their pattern in "Pattern"; frame point loads in their 2nd field, temperature loads in their 3rd.
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
+        // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
         foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
-        foreach (var (list, at) in new[] { ("FramePointLoads", 1), ("FrameTemperatureLoads", 2) })
+        foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
                 if (l.Items is { } f && f.Count > at && f[at].Kind is Kind.Int32 && f[at].Number >= 2) f[at].Number++;
         foreach (var p in StagedPatterns()) if (p.Number >= 2) p.Number++;
