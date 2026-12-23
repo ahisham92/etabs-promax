@@ -1,0 +1,288 @@
+ApplicationStart ret 0 after 157 s
+
+==== A. AISC LRFD-93 SFD Ex002.sdb
+A1 OpenFile ret 0; cases: Ultimate
+  L A1 after open: GetAllTables ret 0, 1556 tables, 1500 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=True
+      GetAvailableTables ret 0, 56 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+A2
+  GetTableForEditingArray('Material Properties 01 - General') ret 0, version 1, 8 fields, 3 rows
+  SetTableForEditingArray('Material Properties 01 - General') ret 0 (3 rows)
+  L A2 after SetTableForEditingArray: GetAllTables ret 0, 1556 tables, 1500 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=True
+      GetAvailableTables ret 0, 56 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+A3
+  ApplyEditedTables(true) ret 0: fatal 0, errors 0, warnings 0, info 0
+      import log: ********** DATABASE IMPORT DEFINITION DATA **********
+        
+        SAP2000 Version 24.0.0 Interactive Database Import
+        Import Type and Options:  
+             Elements Deleted from DB:  
+             Other Items Deleted from DB:  
+             Elements with Same Name in Model and DB:  
+             Other Items with Same Name in Model and DB:  
+             Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+             Link Elements in the Same Location:  Allow duplicates in the same location
+             Items With Same Name in a DB Table:  Overwrite previous item
+             Import Control for Errors:  Abort import after 20 errors
+             Import Control for Warnings:  Abort import after 200 warnings
+        
+        Import started at 
+        Import completed at 9:59:42 AM
+        Number of errors:  0
+        Number of warnings:  0
+        Number of informational messages:  0
+        
+        
+        ********** DATABASE IMPORT SUMMARY LOG **********
+        
+        Material Properties 01 - General Table:  3 of 3 records successfully read
+        
+        
+        
+        ********** DATABASE IMPORT DETAILED LOG **********
+        
+        Material Properties 01 - General Table:  3 of 3 records successfully read
+  L A3 after ApplyEditedTables: GetAllTables ret 0, 1556 tables, 1500 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=True
+      GetAvailableTables ret 0, 56 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+A4 L changed at 2 or 3: no
+A5
+  RunAnalysis ret 0; GetModelIsLocked True
+  GetCaseStatus ret 0: Ultimate=4   (1 not run, 2 could not start, 3 not finished, 4 finished)
+  L A5 after RunAnalysis: GetAllTables ret 0, 1556 tables, 1487 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=False
+      GetAvailableTables ret 0, 69 tables; 'Load Case Definitions' in the list; 'Base Reactions' in the list
+A6
+  GetTableForDisplayArray('Base Reactions', all fields, 'All') ret 0, 1 rows
+      fields: OutputCase, CaseType, GlobalFX, GlobalFY, GlobalFZ, GlobalMX, GlobalMY, GlobalMZ, GlobalX, GlobalY, GlobalZ, XCentroidFX, YCentroidFX, ZCentroidFX, XCentroidFY, YCentroidFY, ZCentroidFY, XCentroidFZ, YCentroidFZ, ZCentroidFZ
+      row 1: OutputCase=COMB1, CaseType=Combination, GlobalFX=0, GlobalFY=0, GlobalFZ=1400, GlobalMX=-4800, GlobalMY=-1680, GlobalMZ=0, GlobalX=0, GlobalY=0, GlobalZ=0, XCentroidFX=0, YCentroidFX=0, ZCentroidFX=0, XCentroidFY=0, YCentroidFY=0, ZCentroidFY=0, XCentroidFZ=0, YCentroidFZ=0, ZCentroidFZ=0
+  DeselectAllCasesAndCombosForOutput ret 0
+  SetCaseSelectedForOutput('Ultimate') ret 0
+  Results.BaseReact ret 0, 1 results; first: Ultimate Fz=1400
+A7 Frame Section Properties 01 - General
+  SetModelIsLocked(false) ret 0
+  L A7 before: GetAllTables ret 0, 1556 tables, 1497 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=True
+      GetAvailableTables ret 0, 59 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+  GetTableForEditingArray('Frame Section Properties 01 - General') ret 0, version 2, 52 fields, 1 rows
+  SetTableForEditingArray('Frame Section Properties 01 - General') ret 0 (1 rows)
+  L A7 after SetTableForEditingArray: GetAllTables ret 0, 1556 tables, 1497 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=True
+      GetAvailableTables ret 0, 59 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+  ApplyEditedTables(true) ret 1: fatal 0, errors 0, warnings 0, info 0
+      import log: 
+  L A7 after ApplyEditedTables: GetAllTables ret 0, 1268 tables, 1210 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 58 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+  L changed: YES
+  RunAnalysis ret 0; GetModelIsLocked True
+  GetCaseStatus ret 0: Ultimate=4   (1 not run, 2 could not start, 3 not finished, 4 finished)
+  L A7 after RunAnalysis: GetAllTables ret 0, 186 tables, 179 with IsEmpty=true; 'Load Case Definitions' NOT in the list; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 7 tables; 'Load Case Definitions' NOT in the list; 'Base Reactions' NOT in the list
+  GetTableForDisplayArray('Base Reactions', all fields, 'All') ret 1, 0 rows
+      fields: 
+  DeselectAllCasesAndCombosForOutput ret 0
+  SetCaseSelectedForOutput('Ultimate') ret 0
+  Results.BaseReact ret 0, 1 results; first: Ultimate Fz=1400
+A7 Auto Combination Option Data 01 - General
+  SetModelIsLocked(false) ret 0
+  L A7 before: GetAllTables ret 0, 1268 tables, 1210 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 58 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+  GetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0, version 1, 2 fields, 1 rows
+  SetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0 (1 rows)
+  L A7 after SetTableForEditingArray: GetAllTables ret 0, 1268 tables, 1210 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 58 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+  ApplyEditedTables(true) ret 1: fatal 0, errors 0, warnings 0, info 0
+      import log: 
+  L A7 after ApplyEditedTables: GetAllTables ret 0, 1268 tables, 1210 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 58 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+  L changed: no
+  RunAnalysis ret 0; GetModelIsLocked True
+  GetCaseStatus ret 0: Ultimate=4   (1 not run, 2 could not start, 3 not finished, 4 finished)
+  L A7 after RunAnalysis: GetAllTables ret 0, 186 tables, 179 with IsEmpty=true; 'Load Case Definitions' NOT in the list; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 7 tables; 'Load Case Definitions' NOT in the list; 'Base Reactions' NOT in the list
+  GetTableForDisplayArray('Base Reactions', all fields, 'All') ret 1, 0 rows
+      fields: 
+  DeselectAllCasesAndCombosForOutput ret 0
+  SetCaseSelectedForOutput('Ultimate') ret 0
+  Results.BaseReact ret 0, 1 results; first: Ultimate Fz=1400
+A8 File.Save ret 0
+  (same SAP2000) InitializeNewModel ret 0; OpenFile ret 0
+  L A8 after reopen, before run: GetAllTables ret 0, 1268 tables, 1210 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 58 tables; 'Load Case Definitions' in the list; 'Base Reactions' NOT in the list
+  RunAnalysis ret 0; GetModelIsLocked True
+  GetCaseStatus ret 0: Ultimate=4   (1 not run, 2 could not start, 3 not finished, 4 finished)
+  L A8 after reopen and RunAnalysis: GetAllTables ret 0, 186 tables, 179 with IsEmpty=true; 'Load Case Definitions' NOT in the list; 'Base Reactions' NOT in the list
+      GetAvailableTables ret 0, 7 tables; 'Load Case Definitions' NOT in the list; 'Base Reactions' NOT in the list
+  GetTableForDisplayArray('Base Reactions', all fields, 'All') ret 1, 0 rows
+  DeselectAllCasesAndCombosForOutput ret 0
+  SetCaseSelectedForOutput('Ultimate') ret 0
+  Results.BaseReact ret 0, 1 results; first: Ultimate Fz=1400
+ApplicationExit(false) ret 0
+ApplicationStart ret 0 after 147 s
+
+==== A8 again in a newly started SAP2000: AISC LRFD-93 SFD Ex002.sdb
+  OpenFile ret 0
+  L after open: GetAllTables ret 0, 1556 tables, 1487 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=False
+      GetAvailableTables ret 0, 69 tables; 'Load Case Definitions' in the list; 'Base Reactions' in the list
+  RunAnalysis ret 0; GetModelIsLocked True
+  GetCaseStatus ret 0: Ultimate=4   (1 not run, 2 could not start, 3 not finished, 4 finished)
+  L after RunAnalysis: GetAllTables ret 0, 1556 tables, 1487 with IsEmpty=true; 'Load Case Definitions' in the list, IsEmpty=False; 'Base Reactions' in the list, IsEmpty=False
+      GetAvailableTables ret 0, 69 tables; 'Load Case Definitions' in the list; 'Base Reactions' in the list
+  GetTableForDisplayArray('Base Reactions', all fields, 'All') ret 0, 1 rows
+      fields: OutputCase, CaseType, GlobalFX, GlobalFY, GlobalFZ, GlobalMX, GlobalMY, GlobalMZ, GlobalX, GlobalY, GlobalZ, XCentroidFX, YCentroidFX, ZCentroidFX, XCentroidFY, YCentroidFY, ZCentroidFY, XCentroidFZ, YCentroidFZ, ZCentroidFZ
+      row 1: OutputCase=Ultimate, CaseType=LinStatic, GlobalFX=0, GlobalFY=0, GlobalFZ=1400, GlobalMX=-4800, GlobalMY=-1680, GlobalMZ=0, GlobalX=0, GlobalY=0, GlobalZ=0, XCentroidFX=0, YCentroidFX=0, ZCentroidFX=0, XCentroidFY=0, YCentroidFY=0, ZCentroidFY=0, XCentroidFZ=0, YCentroidFZ=0, ZCentroidFZ=0
+  DeselectAllCasesAndCombosForOutput ret 0
+  SetCaseSelectedForOutput('Ultimate') ret 0
+  Results.BaseReact ret 0, 1 results; first: Ultimate Fz=1400
+
+==== B. TS 500-2000(R2018) CFD Ex001.sdb
+B1 OpenFile ret 0; GetPresentUnits kN_m_C; GetDatabaseUnits kN_m_C
+  as opened
+  GetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0, version 1, 8 fields, 1 rows
+      fields: WaveChar, WaveType, KinFactor, SWaterDepth, WaveHeight, WavePeriod, WaveTheory, TheoryOrd
+      row 1: WaveChar=Default, WaveType=From Theory, KinFactor=1, SWaterDepth=45, WaveHeight=18, WavePeriod=12, WaveTheory=Linear, TheoryOrd=
+B2
+  GetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0, version 1, 8 fields, 1 rows
+  setting SWaterDepth=1800, WaveHeight=720
+  SetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0 (1 rows)
+  ApplyEditedTables(true) ret 0: fatal 0, errors 0, warnings 0, info 0
+      import log: ********** DATABASE IMPORT DEFINITION DATA **********
+        
+        SAP2000 Version 24.0.0 Interactive Database Import
+        Import Type and Options:  
+             Elements Deleted from DB:  
+             Other Items Deleted from DB:  
+             Elements with Same Name in Model and DB:  
+             Other Items with Same Name in Model and DB:  
+             Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+             Link Elements in the Same Location:  Allow duplicates in the same location
+             Items With Same Name in a DB Table:  Overwrite previous item
+             Import Control for Errors:  Abort import after 20 errors
+             Import Control for Warnings:  Abort import after 200 warnings
+        
+        Import started at 
+        Import completed at 10:02:56 AM
+        Number of errors:  0
+        Number of warnings:  0
+        Number of informational messages:  0
+        
+        
+        ********** DATABASE IMPORT SUMMARY LOG **********
+        
+        
+        
+        
+        ********** DATABASE IMPORT DETAILED LOG **********
+  read back
+  GetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0, version 1, 8 fields, 1 rows
+      fields: WaveChar, WaveType, KinFactor, SWaterDepth, WaveHeight, WavePeriod, WaveTheory, TheoryOrd
+      row 1: WaveChar=Default, WaveType=From Theory, KinFactor=1, SWaterDepth=45, WaveHeight=18, WavePeriod=12, WaveTheory=Linear, TheoryOrd=
+  GetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0, version 1, 8 fields, 1 rows
+  setting SWaterDepth=45, WaveHeight=18
+  SetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0 (1 rows)
+  ApplyEditedTables(true) ret 0: fatal 0, errors 0, warnings 0, info 0
+      import log: ********** DATABASE IMPORT DEFINITION DATA **********
+        
+        SAP2000 Version 24.0.0 Interactive Database Import
+        Import Type and Options:  
+             Elements Deleted from DB:  
+             Other Items Deleted from DB:  
+             Elements with Same Name in Model and DB:  
+             Other Items with Same Name in Model and DB:  
+             Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+             Link Elements in the Same Location:  Allow duplicates in the same location
+             Items With Same Name in a DB Table:  Overwrite previous item
+             Import Control for Errors:  Abort import after 20 errors
+             Import Control for Warnings:  Abort import after 200 warnings
+        
+        Import started at 
+        Import completed at 10:02:57 AM
+        Number of errors:  0
+        Number of warnings:  0
+        Number of informational messages:  0
+        
+        
+        ********** DATABASE IMPORT SUMMARY LOG **********
+        
+        
+        
+        
+        ********** DATABASE IMPORT DETAILED LOG **********
+  read back
+  GetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0, version 1, 8 fields, 1 rows
+      fields: WaveChar, WaveType, KinFactor, SWaterDepth, WaveHeight, WavePeriod, WaveTheory, TheoryOrd
+      row 1: WaveChar=Default, WaveType=From Theory, KinFactor=1, SWaterDepth=45, WaveHeight=18, WavePeriod=12, WaveTheory=Linear, TheoryOrd=
+B3 File.Save ret 0; InitializeNewModel ret 0; OpenFile ret 0; GetPresentUnits kN_m_C
+  after save, close, open
+  GetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0, version 1, 8 fields, 1 rows
+      fields: WaveChar, WaveType, KinFactor, SWaterDepth, WaveHeight, WavePeriod, WaveTheory, TheoryOrd
+      row 1: WaveChar=Default, WaveType=From Theory, KinFactor=1, SWaterDepth=45, WaveHeight=18, WavePeriod=12, WaveTheory=Linear, TheoryOrd=
+  RunAnalysis ret 0
+  after RunAnalysis
+  GetTableForEditingArray('Auto Wave 3 - Wave Characteristics - General') ret 0, version 1, 8 fields, 1 rows
+      fields: WaveChar, WaveType, KinFactor, SWaterDepth, WaveHeight, WavePeriod, WaveTheory, TheoryOrd
+      row 1: WaveChar=Default, WaveType=From Theory, KinFactor=1, SWaterDepth=45, WaveHeight=18, WavePeriod=12, WaveTheory=Linear, TheoryOrd=
+
+==== C. AA 2015 AFD Ex008.sdb
+C1 OpenFile ret 0
+  as opened
+  GetTableForDisplayArray('Auto Combination Option Data 01 - General', all fields, 'All') ret 0, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=No
+  GetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0, version 1, 2 fields, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=No
+C2
+  GetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0, version 1, 2 fields, 1 rows
+  SetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0 (1 rows)
+  ApplyEditedTables(true) ret 0: fatal 0, errors 0, warnings 0, info 0
+      import log: ********** DATABASE IMPORT DEFINITION DATA **********
+        
+        SAP2000 Version 24.0.0 Interactive Database Import
+        Import Type and Options:  
+             Elements Deleted from DB:  
+             Other Items Deleted from DB:  
+             Elements with Same Name in Model and DB:  
+             Other Items with Same Name in Model and DB:  
+             Elements (Except Links) in the Same Location:  Allow duplicates in the same location
+             Link Elements in the Same Location:  Allow duplicates in the same location
+             Items With Same Name in a DB Table:  Overwrite previous item
+             Import Control for Errors:  Abort import after 20 errors
+             Import Control for Warnings:  Abort import after 200 warnings
+        
+        Import started at 
+        Import completed at 10:03:15 AM
+        Number of errors:  0
+        Number of warnings:  0
+        Number of informational messages:  0
+        
+        
+        ********** DATABASE IMPORT SUMMARY LOG **********
+        
+        Auto Combination Option Data 01 - General Table:  1 of 1 records successfully read
+        
+        
+        
+        ********** DATABASE IMPORT DETAILED LOG **********
+        
+        Auto Combination Option Data 01 - General Table:  1 of 1 records successfully read
+  after applying the same row(s)
+  GetTableForDisplayArray('Auto Combination Option Data 01 - General', all fields, 'All') ret 0, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=No
+  GetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0, version 1, 2 fields, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=No
+C3 DesignAluminum.SetComboAutoGenerate(false) ret 0
+  after (false)
+  GetTableForDisplayArray('Auto Combination Option Data 01 - General', all fields, 'All') ret 0, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=No
+  GetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0, version 1, 2 fields, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=No
+   DesignAluminum.SetComboAutoGenerate(true) ret 0
+  after (true)
+  GetTableForDisplayArray('Auto Combination Option Data 01 - General', all fields, 'All') ret 0, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=Yes
+  GetTableForEditingArray('Auto Combination Option Data 01 - General') ret 0, version 1, 2 fields, 1 rows
+      fields: DesignType, AutoGen
+      row 1: DesignType=Aluminum, AutoGen=Yes
+ApplicationExit(false) ret 0
+finished
