@@ -90,6 +90,16 @@ public static class SdbModel
     /// <summary>The table text of a model section already read by the SAP2000 layouts.</summary>
     public static Result S2k(Value model, string program, string version) => new Writer(model, program, version).Write();
 
+    /// <summary>The same tables as rows, with no text made of them: for a writer that reads the file back after every value it
+    /// tries (SdbEdits.SetField), where making the text and reading it again was most of a save's time (one field changed on P01
+    /// took 22 seconds, 2026-12-23).</summary>
+    internal static Dictionary<string, List<List<(string Key, string Value, string From)>>> Rows(Value model, string program, string version, out Func<string, IReadOnlyList<(long Code, string Word)>?> words)
+    {
+        var w = new Writer(model, program, version);
+        words = w.Words;
+        return w.AllRows();
+    }
+
     /// <summary>The words SAP2000 writes for a colour, for the colours an export has shown (Windows colour numbers:
     /// red in the low byte). A colour not here is left out, with a note.</summary>
     internal static readonly Dictionary<long, string> Colors = new()
@@ -123,7 +133,7 @@ public static class SdbModel
         List<(string Key, string Value, string From)> Row(string table)
         {
             if (!tables.TryGetValue(table, out var t)) tables[table] = t = new Table(table);
-            var row = new List<(string, string, string)>();
+            var row = new List<(string, string, string)>(t.Rows.Count > 0 ? Math.Max(4, t.Rows[^1].Count) : 4);
             t.Rows.Add(row);
             return row;
         }
@@ -182,7 +192,16 @@ public static class SdbModel
             lastWords = null;
         }
 
-        public Result Write()
+        /// <summary>The words of the code read from a place, null when that place has no list of them.</summary>
+        public IReadOnlyList<(long Code, string Word)>? Words(string from) => words.GetValueOrDefault(from);
+
+        public Dictionary<string, List<List<(string Key, string Value, string From)>>> AllRows()
+        {
+            Fill();
+            return tables.ToDictionary(t => t.Key.ToUpperInvariant(), t => t.Value.Rows, StringComparer.OrdinalIgnoreCase);
+        }
+
+        void Fill()
         {
             points = List(model, "Points");
             frames = List(model, "Frames");
@@ -255,7 +274,11 @@ public static class SdbModel
             Waves();
             Dimensions();
             Database();
+        }
 
+        public Result Write()
+        {
+            Fill();
             var text = new StringBuilder();
             var sources = new List<Source>();
             text.Append("File written by CSI ProMax from ").Append(program).Append(' ').Append(version).Append(" model file\r\n\r\n");
