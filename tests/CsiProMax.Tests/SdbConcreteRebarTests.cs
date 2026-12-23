@@ -155,12 +155,12 @@ static class SdbConcreteRebarTests
             string At(string f) => Path.Combine(folder, f);
             static string Joist(ProgramModel m, string name, params int[] but) { var j = m.Section(1).Field("Joists")!.Items!.Single(x => x.Field("Name")!.Text == name); return string.Join("|", j.Items!.Select((v, i) => but.Contains(i) || v.Items is not null ? "" : v.Kind == Kind.Text ? v.Text : v.Double.ToString("G14", CultureInfo.InvariantCulture))); }
             const double w = 0.0073999999999999995, i33 = 1.1999999999999997E-05, cap = 0.8178123861623813;
-            // SAP2000 leaves a Standard joist's capacities (count, item 14) in the record of one made Envelope; its export has none (J1).
+            // SAP2000 leaves a Standard joist's capacities (items 14 and 15) in the record of one made Envelope; its export has none (J1).
             // Item 5 is the weight over the material's density: SAP2000 fills it later itself and saves it as 0 at first (P1, C1b).
             var (c1b, j1) = (ProgramModel.Open(At("C1b.sdb")), ProgramModel.Open(At("J1.sdb")));
             var e = new SdbEdits(c1b);
             e.ChangeJoist("JST1", n => e.AddJoistSection(n, "A992Fy50", 0.3, w, i33, [], envelope: (2.4079406146399998, 1.0886217599999999, 3.6576, 7.3152)));
-            Check(Joist(c1b, "JST1", 5, 14) == Joist(j1, "JST1", 5, 14), Joist(c1b, "JST1") + " not " + Joist(j1, "JST1"));
+            Check(Joist(c1b, "JST1", 5, 14, 15) == Joist(j1, "JST1", 5, 14, 15), Joist(c1b, "JST1") + " not " + Joist(j1, "JST1"));
             // A Standard joist's unused spans, moment and shear are what SAP2000 starts a new one with (J1b): not in its tables.
             var (c, j1b) = (ProgramModel.Open(At("C1b.sdb")), ProgramModel.Open(At("J1b.sdb")));
             e = new SdbEdits(c);

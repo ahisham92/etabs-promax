@@ -214,9 +214,11 @@ history in the frequency domain are refused by name: no save shows where the fil
 
 ## SAP2000's concrete rebar and steel joists (.SDB)
 
-Proven on 2026-12-23 by SAP2000 26.3's own saves (DC, DC2, DJ, P1, J1, J1b, J2), byte for byte: a column's bars along the sides or in a circle,
+Proven on 2026-12-23 by SAP2000 26.3's own saves (DC, DC2, DJ, P1), byte for byte: a column's bars along the sides or in a circle,
 with ties or a spiral, on a rectangle, a circle and a trapezoid; a beam's covers and four areas on a rectangle,
-a circle and a trapezoid; the two joist types, a joist changed and one deleted.
+a circle and a trapezoid; the two joist types. J1, J1b and J2 give
+the same values for a joist changed, one deleted and that circle and trapezoid; a changed joist differs only in what SAP2000 leaves behind or works out itself
+(the old capacity rows, unused spans, the weight over the density).
 SAP2000 itself refuses a column's rebar on a tube, a pipe and a tee, and bars along the sides of a round column; it gives bars along the
 sides ties when a spiral is asked, and reads any joist type but Standard and Envelope as Envelope. The Engine does the same.
 
