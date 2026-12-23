@@ -430,7 +430,7 @@ table.hmgrid td{padding:0 2px}
 #pobj .dt .x{width:34px;height:23px;border:0;background:none;border-radius:0;font-size:12px;color:var(--ink);cursor:default}
 #pobj .dt .x:hover{background:#e81123;color:#fff}
 #pobj .g2{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;align-items:center}
-footer select{font-size:11.5px}
+footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>select{margin:0;flex:none;align-self:center;padding-right:18px!important}
 .swatch{display:inline-block;width:14px;height:12px;border:1px solid rgba(0,0,0,.3);vertical-align:-2px;margin-right:4px}
 /* The chat (only in a page CSI ProMax serves on this PC with its AI chat on): Sketch ProMax's chat look, not ETABS's */
 #chat{--c-bg:#f2f0e8;--c-surface:#e7e4da;--c-border:#ded9cc;--c-field:#fff;--c-line:#7d786b;--c-ink:#1e1d1a;--c-mute:#5f5c55;--c-accent:#1c63bc;--c-accent2:#1958a8;--c-on:#fff;--c-bad:#c42020;padding:0;flex-direction:column;background:var(--c-bg);color:var(--c-ink);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
@@ -481,6 +481,7 @@ footer select{font-size:11.5px}
 .dlg:not(.wpf)::after{content:"";position:absolute;inset:35px 5px 5px;border:1px solid var(--fgroup);pointer-events:none}
 .dlg .db{padding-top:14px}
 .dlg .df{gap:22px}
+.dlg label.kv,.dlg span.kv,.dlg .gu .un{color:var(--ink);font-size:inherit}
 .dlg fieldset{border-radius:0}
 /* The forms that stay open while objects are picked. */
 .dlg.tool{border-radius:0}
@@ -523,7 +524,7 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 .dlg .itabs button.on{background:var(--chrome2);border-color:var(--fgroup);font-weight:400}
 /* SAP2000's Assign forms: grey square buttons and boxes, black captions, black ticks. */
 .dlg.wpf{font:12px/1.35 "Segoe UI",Tahoma,sans-serif}
-.dlg.wpf legend{color:var(--ink)}
+.dlg .db legend{color:var(--group)}.dlg.wpf .db legend{color:var(--ink)}
 .dlg.wpf fieldset{border-color:#d5dfe5;border-radius:3px}
 .dlg.wpf :where(button:not(.x,.pgx)),.dlg.wpf .df button,.dlg.wpf .df button.primary{background:#ddd;border:1px solid #707070;border-radius:0;color:#000}
 .dlg.wpf button:hover:not(:disabled,.x){background:#bee6fd;border-color:#3c7fb1}
@@ -1166,7 +1167,7 @@ function load(pack, keep) {
   const progName = {etabs: "ETABS", sap2000: "SAP2000", safe: "SAFE"}[program];
   $("app").textContent = "CSI ProMax Engine · " + progName;
   programLook();
-  $("meta").textContent = [man.model || "Model", man.etabs ? (/modeler/i.test(man.etabs) ? man.etabs : (man.program || "ETABS") + " " + man.etabs) : "", !window.cpmLive && man.created ? "packed " + String(man.created).replace("T", " ").slice(0, 16) : "", man.by && /sample/i.test(man.by) ? man.by : ""].filter(Boolean).join(" · ");
+  $("meta").textContent = [man.model || "Model", man.etabs && !/modeler/i.test(man.etabs) ? ((man.program || "ETABS") + " " + man.etabs) : "", !window.cpmLive && man.created ? "packed " + String(man.created).replace("T", " ").slice(0, 16) : "", man.by && /sample/i.test(man.by) ? man.by : ""].filter(Boolean).join(" · ");
   document.title = (man.model || "Model") + " · " + $("app").textContent;
   unitsText = u.force && u.length ? u.force + ", " + u.length + (u.temperature ? ", " + u.temperature : "") : "";
   if (!keep) dispU = null;
@@ -2918,7 +2919,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if (!see || contourOn) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, 1, 1, p.mode === "3d" && T.ground ? (program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, 1, 1, p.mode === "3d" && T.ground ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
@@ -4415,7 +4416,11 @@ function dialog(title, body, buttons, opts) {
   const d = document.createElement("div"); d.className = "dlg" + (opts.float ? " float" : "") + (opts.info ? " info" : "") + formLook(title);
   d.innerHTML = `<div class="dt"><b>${esc(title)}</b><button class="x" title="Close">&#10005;</button></div><div class="db">${body}</div>` + (buttons && buttons.length ? `<div class="df">${buttons.map((b, i) => `<button data-b="${i}" class="${i === 0 ? "primary" : ""}">${esc(b[0])}</button>`).join("")}</div>` : "");
   document.body.appendChild(d);
-  if (opts.width) d.style.width = opts.width + "px";
+  if (opts.width) {
+    d.style.width = opts.width + "px";
+    // A form a little too narrow for its own words grows to them; a long table keeps its scroll bar.
+    const db = d.querySelector(".db"), more = db.scrollWidth - db.clientWidth; if (more > 0 && more < 80) d.style.width = opts.width + more + "px";
+  }
   const r = d.getBoundingClientRect(); dlgTop = (dlgTop + 24) % 120;
   d.style.left = Math.max(8, (innerWidth - r.width) / 2 + (opts.float ? dlgTop : 0)) + "px"; d.style.top = Math.max(8, (innerHeight - r.height) / 2.6 + (opts.float ? dlgTop : 0)) + "px";
   if (at) { d.style.left = at.left; d.style.top = at.top; }
@@ -6303,7 +6308,9 @@ function wireDesignCard(el) {
 // ---- model explorer ----
 // The Model Explorer as ETABS has it (Ahmed 2026-11-26, "CSI ProMax Engine"): Model, Display, Tables and Reports tabs;
 // the Model tree in ETABS's order: Project, Structure Layout, Properties, Structural Objects, Groups, Loads, Named
-// Output Items, Named Plots.
+// Output Items, Named Plots. SAP2000's has its own names and only the Model and Display tabs (pictured with SAP2000
+// 26.3's forms 2026-11-27): Project, Coordinate Systems, Properties, Foundations, Other Definitions, Structural Objects,
+// Groups, Loads, Named Output Items. What its nodes open to isn't pictured, so they hold the Define menu's own forms.
 let xTab = "model";
 function buildTree() {
   const open = new Set(qsa("#tree details[open]").map(d => d.dataset.k)), first = !qsa("#tree details").length;
@@ -6322,16 +6329,19 @@ function buildTree() {
   const tableRows = name => { const t = P.tables[name]; return t && t.rows ? t.rows : []; }, firstCol = name => [...new Set(tableRows(name).map(r => String(r[0])))];
   const groups = (m.groups || []).map(g => typeof g === "string" ? g : g.name).concat(firstCol("Group Definitions")).filter((g, i, a) => g && a.indexOf(g) === i);
   const cuts = firstCol("Section Cut Definitions"), joints = jointsCount();
-  const tw = theWords();
+  const tw = theWords(), sap = program === "sap2000";
+  const forms = list => list.map(([t, a]) => `<div class="leaf go" data-act="${a}">${t}</div>`).join("");
   const model = node("model", "Model", null,
     node("project", "Project", null, `<div class="leaf">Program<span class="n">${esc(progLabel(program) + (man.etabs && !/modeler/i.test(man.etabs) ? " " + man.etabs : ""))}</span></div><div class="leaf">Units<span class="n">${esc(unitsText)}</span></div><div class="leaf">${esc(tw.analysed)}</div>`) +
-    node("layout", "Structure Layout", null,
-      node("stories", program === "sap2000" ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
-      node("grids", gridsGuessed ? "Column lines" : program === "sap2000" ? "Grid Systems" : "Grids", grids.X.length + grids.Y.length + (grids.G || []).length, lines("X") + lines("Y") + (grids.G || []).map(g => `<div class="leaf">${esc(g.label)}</div>`).join("")), true) +
+    node("layout", sap ? "Coordinate Systems" : "Structure Layout", null,
+      node("stories", sap ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
+      node("grids", gridsGuessed ? "Column lines" : sap ? "Grid Systems" : "Grids", grids.X.length + grids.Y.length + (grids.G || []).length, lines("X") + lines("Y") + (grids.G || []).map(g => `<div class="leaf">${esc(g.label)}</div>`).join("")), true) +
     node("props", "Properties", null,
       node("mat", "Materials", (m.materials || []).length, plain(m.materials || [])) +
       node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames)) +
       node("asec", program === "sap2000" ? "Area Sections" : program === "safe" ? "Slab Properties" : "Slab and Wall Sections", as.length, secLeaves("a", as, areas))) +
+    (sap ? node("found", "Foundations", null, forms([["Foundation Properties", "m:sapFoundProps"]])) +
+      node("other", "Other Definitions", null, forms([["Joint Constraints", "m:ex:constraints"], ["Mass Source", "m:mass"]])) : "") +
     node("objects", "Structural Objects", frames.length + areas.length + joints, (kindLeaves || `<div class="leaf kv">nothing drawn yet</div>`) + `<div class="leaf go" data-act="selJoints">Joints<span class="n">${joints}</span></div><div class="leaf go" data-act="selSupports">Supports<span class="n">${supports.length}</span></div>`, true) +
     node("groups", "Groups", groups.length, plain(groups)) +
     node("loads", "Loads", null,
@@ -6339,7 +6349,7 @@ function buildTree() {
       node("cases", "Load Cases", (m.load_cases || []).length, plain(m.load_cases || [])) +
       node("combos", "Load Combinations", (m.combinations || []).length, plain(m.combinations || []))) +
     node("named", "Named Output Items", cuts.length, cuts.length ? cuts.map(c => `<div class="leaf go" data-table="Section Cut Definitions">Section Cut ${esc(c)}</div>`).join("") : `<div class="leaf kv">none</div>`) +
-    node("plots", "Named Plots", null, `<div class="leaf go" data-act="dlg:storyPlot">Story Response Plots</div><div class="leaf go" data-act="xy:history">Plot Functions</div>`), true);
+    (sap ? "" : node("plots", "Named Plots", null, forms([["Story Response Plots", "dlg:storyPlot"], ["Plot Functions", "xy:history"]]))), true);
   // Display: what the Display menu shows, one click each. Tables: by ETABS's three kinds. Reports: ETABS's Reports
   // tree (File > Create Report, its block below), the Engine's own summaries under Engine Extras; the summaries alone in
   // SAP2000 and SAFE.
@@ -6349,7 +6359,7 @@ function buildTree() {
   const all = Object.keys(P.tables).sort(), leaf = t => `<div class="leaf go" data-table="${esc(t)}">${esc(t)}</div>`;
   const tablesHtml = [["model", "Model Definition"], ["results", "Analysis Results"], ["design", "Design Results"]].map(([k, title]) => { const list = all.filter(t => kindOf(t) === k); return node("t" + k, title, list.length, list.map(leaf).join("") || `<div class="leaf kv">none</div>`, true); }).join("");
   const reports = [["dlg:coverage", "Results Coverage"], ["dlg:designSummary", "Summary of Design Results"], ["inst", "Check Model for Instabilities"]].concat(P.tables["Model Checks"] ? [["table:Model Checks", "Model Checks"]] : []);
-  $("tree").innerHTML = `<div class="xtabs">${[["model", "Model"], ["display", "Display"], ...(program === "sap2000" ? [] : [["tables", "Tables"], ["reports", "Reports"]])].map(([k, t]) => `<button data-x="${k}" class="${xTab === k ? "on" : ""}">${t}</button>`).join("")}</div>
+  $("tree").innerHTML = `<div class="xtabs">${[["model", "Model"], ["display", "Display"], ["tables", "Tables"], ["reports", "Reports"]].slice(0, sap ? 2 : 4).map(([k, t]) => `<button data-x="${k}" class="${xTab === k ? "on" : ""}">${t}</button>`).join("")}</div>
     <div class="xpage" data-x="model" ${xTab === "model" ? "" : "hidden"}>${model}</div>
     <div class="xpage" data-x="display" ${xTab === "display" ? "" : "hidden"}>${display || `<div class="leaf kv">nothing to display</div>`}</div>
     <div class="xpage" data-x="tables" ${xTab === "tables" ? "" : "hidden"}>${node("tabs", "Tables", all.length, tablesHtml, true)}</div>
