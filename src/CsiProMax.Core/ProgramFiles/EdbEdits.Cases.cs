@@ -200,7 +200,13 @@ public sealed partial class EdbEdits
             Changed();
             return;
         }
-        if (type is AbsoluteAddCombo or SrssCombo) throw Refused($"an {(type == SrssCombo ? "SRSS" : "absolute add")} combination in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
+        if (type is AbsoluteAddCombo or SrssCombo && IsSafe227)
+        {
+            // The type is the number SAFE 20.1 and SAFE 22.7 both keep; the flags after it stay as a linear add's.
+            f[4].Number = type;
+            NotProven($"{(type == SrssCombo ? "SRSS" : "absolute add")} combination {name}");
+        }
+        else if (type is AbsoluteAddCombo or SrssCombo) throw Refused($"an {(type == SrssCombo ? "SRSS" : "absolute add")} combination in {Model.File.Program.Trim()}'s own file (learnt for SAFE 20.1 only)");
         f[36].Number = envelope ? 0 : 1;
         f[40].Number = envelope ? 1 : 0;
         f[42].Number = loads.Any(l => l.Combo) || envelope ? 0 : 1;
@@ -261,7 +267,7 @@ public sealed partial class EdbEdits
         // Field 12 holds 1 in every hyperstatic case saved, each of scale 1: taken as the scale, which no save shows changed.
         if (scale != 1)
         {
-            if (!IsSafe20) throw Refused($"a hyperstatic case of scale {N(scale)}; ETABS's saves show 1"); // ETABS itself
+            if (!IsSafe20 && !IsSafe227) throw Refused($"a hyperstatic case of scale {N(scale)}; ETABS's saves show 1"); // ETABS itself
             SetDouble(c[12], scale);
             NotProven($"hyperstatic case {name} with scale {N(scale)}");
         }

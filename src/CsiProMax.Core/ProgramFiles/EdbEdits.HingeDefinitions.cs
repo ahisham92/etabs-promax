@@ -90,7 +90,7 @@ public sealed partial class EdbEdits
     {
         var line = SeedRecords.Value.FirstOrDefault(l => l.Record == record && l.Key == key);
         if (line.Hex is null) throw NoTemplate($"a saved {record} ({key})");
-        return Model.Layouts.ReadRecord(Convert.FromHexString(line.Hex), Model.Version);
+        return Model.Layouts.ReadRecord(Convert.FromHexString(line.Hex), IsSafe227 && key != "SAFE20" ? 2305 : Model.Version);
     }
 
     static readonly Lazy<List<(string Record, string Key, string Hex)>> SeedRecords = new(() =>
