@@ -95,6 +95,37 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         ? _own is { } own && own.Revision == Revision ? ModelFile.FromJson(own.Json) : ModelUnits.Convert(Model, u)
         : Model;
 
+    /// <summary>
+    /// The model as ETABS's own .e2k says it. What the Engine's forms keep as rows (a code load's SEISMIC and WIND lines, the
+    /// live load reduction, a splice story, a combination's notes, a joint's panel zone) has no line in the Engine's text: an
+    /// exported .e2k had the code load as joint forces and the old live load reduction (every-command run on 00-base,
+    /// 2026-12-23). The .EDB holds them in ETABS's words, so a model opened from an .EDB is read from it, its unsaved
+    /// changes first written into a copy. A model the writer refuses is given as the Engine holds it, as before.
+    /// </summary>
+    public StructuralModel ForText()
+    {
+        var model = ForSave;
+        if (Model.OpenedFrom is not { Path.Length: > 0 } from || Model.Target is not ("etabs" or "") || !from.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(from.Path)) return model;
+        // Changed by someone else since it was read: not this model's file any more.
+        if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return model;
+        var copy = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cpm-text-" + Guid.NewGuid().ToString("N") + ".EDB");
+        try
+        {
+            StructuralModel? said;
+            if (SavedUnits is null && from.Stamp == ModelFile.Stamp(Model)) said = CsiProMax.ProgramFiles.EdbSave.Open(from.Path);
+            else
+            {
+                var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ModelFile.FromJson(ModelFile.ToJson(model)), copy, blankShapes);
+                said = r.Written ? r.Saved : null;
+            }
+            if (said is null) return model;
+            (said.Target, said.ProgramVersion) = (model.Target, model.ProgramVersion);
+            return said;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException) { return model; }
+        finally { try { File.Delete(copy); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
     // The model in its own units as it was when it was first shown in others, while nothing has changed since: saved
     // and put back word for word (a number of 17 digits converted there and back keeps 15).
     private (string Json, int Revision)? _own;
@@ -629,15 +660,24 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 if (Model.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
                     && saved.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
                     mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
-        // A floor made an opening keeps none of the floor's own assignments in the file (its mesh, diaphragm and restraint):
-        // the model takes what the file says of it, so the next save does not read them as a change (SAFE 20.1, 2026-12-23).
-        if (own == CsiProgram.Safe && saved is not null)
-            foreach (var a in Model.AreaAssigns.Where(SlabDefs.IsOpening))
-                if (saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f && SlabDefs.IsOpening(f))
+        // A floor made an opening keeps none of the floor's own assignments in the file (its mesh, diaphragm and restraint),
+        // and an area drawn with no section is an area without them: the model takes what the file says of it, so the next
+        // save does not read them as a change (SAFE 20.1, 2026-12-23; ETABS the same day, every-option run on 00-base:
+        // the save after quick_area_around_point with section None was refused, "area F7 at Story2: other assignments").
+        if (!sap && saved is not null)
+            foreach (var a in Model.AreaAssigns)
+                if (saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
+                    && (SlabDefs.IsOpening(a) && SlabDefs.IsOpening(f)
+                        || a.Section == "None" && f.Section == "None" && saved.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Null && Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor))
                 {
                     a.Extra = f.Extra.Select(x => x.ToList()).ToList();
                     (a.Section, a.Diaphragm) = (f.Section, f.Diaphragm);
                 }
+        // The no-section area's own kind, once every story of it is taken.
+        if (!sap && saved is not null)
+            foreach (var area in Model.Areas.Where(x => x.Kind == AreaKind.Floor))
+                if (saved.Areas.Find(x => x.Label == area.Label)?.Kind == AreaKind.Null && Model.AreaAssigns.Where(a => a.Label == area.Label).All(a => a.Section == "None"))
+                    area.Kind = AreaKind.Null;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
