@@ -189,6 +189,12 @@ static class EdbEveryOptionTests
             var first = setup.Count > 0 ? 1 : 0;
             cases = cases.Where((_, i) => i < first || (i - first) % parts0 == part).ToList();
         }
+        // CPM_EVERY_OPTION_DONE=<a live report>: the cases it has rows for are left out, so a stopped part goes on where it was.
+        if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_DONE") is { Length: > 0 } doneFile)
+        {
+            var done = File.ReadAllLines(doneFile).Select(l => l.Split('\t')[0]).Where(n => !n.StartsWith("test setup", StringComparison.Ordinal)).ToHashSet();
+            cases = cases.Where(c => !done.Contains(c.Name)).ToList();
+        }
         // CPM_EVERY_OPTION_REOPEN=1: after each written case the .EDB is opened again as the Engine opens any file, and its
         // text must hold every line the Engine's model has, and no other: LOST rows name what differs (Ahmed 2026-12-23).
         var reopen = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_REOPEN") == "1";
@@ -201,15 +207,11 @@ static class EdbEveryOptionTests
                 file.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
                 // The model shown in other units differs in every number: only that the file opens is told then.
                 if (file.Model.Units.Length != engine.Model.Units.Length || file.Model.Units.Force != engine.Model.Units.Force) { Row(name, "REOPENED", "opens again (shown in other units, not compared)"); return; }
-                var ours = CsiProMax.E2k.E2kWriter.Write(engine.Model); var theirs = CsiProMax.E2k.E2kWriter.Write(file.Model);
-                if (ours == theirs) { Row(name, "REOPENED", "the same model"); return; }
-                // The order of the lines and the blanks at their ends say nothing about the model: the lines are counted.
-                static Dictionary<string, int> Lines(string text) => text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).GroupBy(l => l).ToDictionary(g => g.Key, g => g.Count());
-                static List<string> Only(Dictionary<string, int> here, Dictionary<string, int> there) => here.Where(l => l.Value > there.GetValueOrDefault(l.Key)).Select(l => l.Key).ToList();
-                var (mine, its) = (Lines(ours), Lines(theirs));
-                var (lost, extra) = (Only(mine, its), Only(its, mine));
-                if (lost.Count + extra.Count == 0) { Row(name, "REOPENED", "the same lines, in another order"); return; }
-                Row(name, "LOST", $"{lost.Count} only in the Engine: {string.Join(" / ", lost.Take(4))} ## {extra.Count} only in the file: {string.Join(" / ", extra.Take(4))}");
+                // Compared as the save compares its own read-back (words in any order), here on the file opened anew. A joint on
+                // its own has no line in ETABS's text (EdbSave: USERJOINT), so its line is the Engine's only.
+                var differ = CsiProMax.ProgramFiles.EdbSave.Differences(file.Model, engine.Model)
+                    .Where(d => !(d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(d, @"POINTASSIGN\s+""[^""]*""\s+""[^""]*""\s+USERJOINT\s+""Yes""\s*$"))).ToList();
+                Row(name, differ.Count == 0 ? "REOPENED" : "LOST", differ.Count == 0 ? "the same model" : $"{differ.Count} lines differ: {string.Join(" / ", differ.Take(4))}");
             }
             catch (Exception ex) { Row(name, "LOST", "does not open again: " + ex.Message); }
         }
