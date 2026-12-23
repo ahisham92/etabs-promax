@@ -42,6 +42,8 @@ public sealed class StructuralModel
     public List<UserMesh>? UserMeshes { get; set; }
     /// <summary>Reference points and planes (REFERENCEPOINT, REFERENCEPLANE in $ GRIDS); null when there are none.</summary>
     public List<ReferencePoint>? ReferencePoints { get; set; }
+    /// <summary>Grid lines at an angle (GENGRID in $ GRIDS); null when there are none.</summary>
+    public List<GeneralGridLine>? GeneralGrids { get; set; }
     public List<ReferencePlane>? ReferencePlanes { get; set; }
     /// <summary>$ DIMENSION LINES: ETABS's default line per grid system and the lines drawn by the user; null when there are none.</summary>
     public List<DimensionLine>? DimensionLines { get; set; }
