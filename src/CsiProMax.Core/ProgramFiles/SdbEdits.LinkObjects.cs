@@ -48,7 +48,7 @@ public sealed partial class SdbEdits
         list.Add(link);
         Recount("Links");
         Connect(i, LinkObject, list.Count);
-        if (i != j) Connect(j, LinkObject, list.Count);
+        Connect(j, LinkObject, list.Count); // a one-joint link is listed twice at its joint (C2f LS)
         return name;
     }
 
@@ -156,10 +156,12 @@ public sealed partial class SdbEdits
         if (place < links.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
             throw Refused($"deleting link {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
         var joints = l.Items![2].Items!.Select(j => j.Number).Where(j => j > 0).Distinct().ToList();
-        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+        // A one-joint link is listed twice at its joint, once in a file of an Engine before 2026-12-23.
+        int Listed(long j) { var p = Item(points, (int)j, "joint").Items!; return (p[JTypes].Items ?? []).Where((t, k) => t.Number == LinkObject && p[JObjects].Items![k].Number == place).Count(); }
+        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == Listed(j)
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
-        foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
+        foreach (var j in joints) for (var n = Listed(j); n > 0; n--) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
         foreach (var (loads, field) in LinkLoadLists)
         {
             ClearLinkLoads(name, loads);

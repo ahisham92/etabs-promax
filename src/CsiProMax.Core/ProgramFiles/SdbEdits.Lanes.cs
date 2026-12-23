@@ -44,8 +44,9 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Adds a cable section given by its area, as PropCable.SetProp(name, material, area) does (C01). The
-    /// list is made when the model has none.</summary>
-    public void AddCableSection(string name, string material, double area, long color = 255)
+    /// list is made when the model has none. Its modifiers, and a section given by its diameter in the form (field 5 is 0), are DB's
+    /// DB-CB1 and DB-CB3 (2026-12-23).</summary>
+    public void AddCableSection(string name, string material, double area, long color = 255, IReadOnlyList<double>? modifiers = null, bool byDiameter = false)
     {
         Unlocked();
         if (area <= 0) throw new ArgumentException("A cable's area is more than 0.");
@@ -64,6 +65,8 @@ public sealed partial class SdbEdits
         SetText(c.Field("Name")!, name);
         c.Field("Material")!.Number = mat + 1;
         SetDouble(c.Field("Area")!, area);
+        c.Items![5].Number = byDiameter ? 0 : 1;
+        SetDoubles(c.Field("Modifiers")!, EightModifiers(modifiers));
         c.Field("Color")!.Number = color;
         list.Items.Add(c);
         Count(list);

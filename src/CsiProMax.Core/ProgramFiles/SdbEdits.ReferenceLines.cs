@@ -95,9 +95,207 @@ public sealed partial class SdbEdits
         Count(holder);
     }
 
+    /// <summary>A plan point of a general reference line: where it is in the line's own system, and the radius of the Circular
+    /// Curve that rounds the corner there (0 for none).</summary>
+    public sealed record ReferencePlanPoint(double X, double Y, double Radius = 0);
+
+    /// <summary>An elevation point of a general reference line: its length along the plan line and its Z, and the Highway Curve
+    /// there (its length and radius; 0 for none).</summary>
+    public sealed record ReferenceElevationPoint(double S, double Z, double CurveLength = 0, double Radius = 0);
+
+    /// <summary>Adds a general reference line, or gives one the file has other points, as SAP2000 26.3's General Reference Line
+    /// tables did on S09b (DD2 and DD3, Ahmed's PC 2026-12-23):
+    /// <list type="bullet">
+    /// <item>GR1, in another system: the system's place in field 2 and in field 8 of its developed elevation; the points stay
+    /// in the system's own axes.</item>
+    /// <item>GR2, elevation points that are not at the plan points: the drawing points are every length either list has, X and
+    /// Y found along the plan line and Z along the elevation one, and the developed elevation goes through them.</item>
+    /// <item>GR6, a Circular Curve of radius 4 at a corner: the plan line leaves the corner's two sides at the tangent points
+    /// and turns between them in steps of DiscAngle (90 degrees at 5: 18 steps); the point keeps kind 1 and the radius.</item>
+    /// <item>GR1 and GR6, a plan line shorter than the last elevation point's length: a plan point is added straight on, to
+    /// that length. GR2 and GR3, a plan line longer: the last elevation point is given twice.</item>
+    /// <item>GR2 changed in DD3 (its second plan point from 10, 0 to 10, 4): the line keeps its place and its developed
+    /// elevation's, and both are built again.</item>
+    /// </list>
+    /// A curve's points are SAP2000's to 1e-12, not to the last bit. A Highway Curve in elevation is written as the parabola
+    /// between its two grades, of the curve's length; the one SAP2000 saved for the table's row (GR30) has points that are not on
+    /// the line, so the save says not proven, as it does for a hidden line.</summary>
+    public void SetReferenceLine(string name, string system, IReadOnlyList<ReferencePlanPoint> plan, IReadOnlyList<ReferenceElevationPoint> elevation,
+        double discLength, double discAngle, long? color, bool visible)
+    {
+        Unlocked();
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A general reference line has a name.");
+        if (!(discLength > 0) || !(discAngle > 0)) throw new ArgumentException("A general reference line's DiscLength and DiscAngle are more than 0.");
+        if (plan.Count < 2 || elevation.Count < 2) throw new ArgumentException("A general reference line has two plan points and two elevation points or more.");
+        if (elevation.Zip(elevation.Skip(1)).Any(e => e.Second.S < e.First.S)) throw new ArgumentException("A general reference line's elevation points are in order along it.");
+        var systems = List("CoordSystems");
+        var place = systems.FindIndex(c => c.Field("Name")?.Text.Equals(system.Length == 0 ? "GLOBAL" : system, StringComparison.OrdinalIgnoreCase) == true);
+        if (place < 0) throw new InvalidDataException($"The model has no coordinate system {system}.");
+        var holder = root.Field("GeneralReferenceLines") ?? throw NoTemplate("the general reference lines' place");
+        var elevations = List("DevelopedElevations", create: true);
+        var at = (holder.Items ?? []).FindIndex(x => x.Field("Name")?.Text == name);
+        if (at < 0 && elevations.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a general reference line named as the developed elevation {name}");
+        if (!visible) NotProven($"general reference line {name} hidden: only shown ones were in the saves");
+
+        // The plan line: the points, each rounded corner as its arc.
+        var planPoints = plan.ToList();
+        var elevationPoints = elevation.ToList();
+        List<(double X, double Y, double S)> Walk()
+        {
+            var walk = new List<(double X, double Y, double S)> { (planPoints[0].X, planPoints[0].Y, 0) };
+            void To(double x, double y)
+            {
+                var step = Math.Sqrt(Math.Pow(x - walk[^1].X, 2) + Math.Pow(y - walk[^1].Y, 2));
+                if (step > 0) walk.Add((x, y, walk[^1].S + step));
+            }
+            for (var k = 1; k < planPoints.Count; k++)
+            {
+                var p = planPoints[k];
+                if (!(p.Radius > 0) || k == planPoints.Count - 1) { To(p.X, p.Y); continue; }
+                var (a, b) = (planPoints[k - 1], planPoints[k + 1]);
+                var (l1, l2) = (Math.Sqrt(Math.Pow(p.X - a.X, 2) + Math.Pow(p.Y - a.Y, 2)), Math.Sqrt(Math.Pow(b.X - p.X, 2) + Math.Pow(b.Y - p.Y, 2)));
+                if (l1 <= 0 || l2 <= 0) throw new ArgumentException("A general reference line's points are apart.");
+                var (ux, uy, vx, vy) = ((p.X - a.X) / l1, (p.Y - a.Y) / l1, (b.X - p.X) / l2, (b.Y - p.Y) / l2);
+                var cross = ux * vy - uy * vx;
+                var turn = Math.Atan2(Math.Abs(cross), ux * vx + uy * vy);
+                if (turn < 1e-12) { To(p.X, p.Y); continue; }
+                // The tangent length, as SAP2000 has it (GR6: 4 / tan 45 = 4.000000000000001, the curve starting at 5.999999999999999).
+                var tangent = p.Radius / Math.Tan((Math.PI - turn) / 2);
+                if (tangent > l1 * (1 + 1e-9) || tangent > l2 * (1 + 1e-9)) throw new InvalidDataException($"General reference line {name}'s curve of radius {N(p.Radius)} does not fit between its points.");
+                var side = cross > 0 ? 1 : -1;
+                var (sx, sy) = (p.X - tangent * ux, p.Y - tangent * uy);
+                var (cx, cy) = (Math.Round(sx - side * uy * p.Radius, 12), Math.Round(sy + side * ux * p.Radius, 12));
+                var (rx, ry) = (side * uy, -side * ux); // from the centre to the curve's start
+                To(sx, sy);
+                var start = walk[^1].S;
+                var steps = Math.Max(1, (int)Math.Ceiling(turn * 180 / Math.PI / discAngle - 1e-9));
+                for (var n = 1; n <= steps; n++)
+                {
+                    var angle = turn * n / steps;
+                    var (x, y) = n == steps ? (p.X + tangent * vx, p.Y + tangent * vy) : (cx + p.Radius * (rx * Math.Cos(angle) + ux * Math.Sin(angle)), cy + p.Radius * (ry * Math.Cos(angle) + uy * Math.Sin(angle)));
+                    walk.Add((x, y, start + p.Radius * angle));
+                }
+            }
+            return walk;
+        }
+        var line = Walk();
+        if (line.Count < 2) throw new ArgumentException("A general reference line's points are apart.");
+        var (length, last) = (line[^1].S, elevationPoints[^1]);
+        if (last.S > length * (1 + 1e-9))
+        {
+            // A plan line that stops short goes straight on to the last elevation point's length (GR1, GR6).
+            var (p, q) = (line[^2], line[^1]);
+            var more = last.S - length;
+            planPoints.Add(new(q.X + more * (q.X - p.X) / (q.S - p.S), q.Y + more * (q.Y - p.Y) / (q.S - p.S)));
+            line = Walk();
+            line[^1] = (line[^1].X, line[^1].Y, last.S);
+        }
+        else if (last.S < length * (1 - 1e-9) && !(elevationPoints[^2].S == last.S && elevationPoints[^2].Z == last.Z))
+            elevationPoints.Add(new(last.S, last.Z)); // GR2, GR3: the last point twice
+        length = line[^1].S;
+
+        // The elevation line: the points, each Highway Curve as its parabola.
+        var profile = new List<(double S, double Z)> { (elevationPoints[0].S, elevationPoints[0].Z) };
+        for (var k = 1; k < elevationPoints.Count; k++)
+        {
+            var e = elevationPoints[k];
+            if (!(e.CurveLength > 0) || k == elevationPoints.Count - 1) { profile.Add((e.S, e.Z)); continue; }
+            NotProven($"general reference line {name}'s Highway Curve at {N(e.S)}: written as the parabola between its two grades");
+            var (a, b) = (elevationPoints[k - 1], elevationPoints[k + 1]);
+            if (e.S - e.CurveLength / 2 < a.S - 1e-9 || e.S + e.CurveLength / 2 > b.S + 1e-9 || !(e.S > a.S) || !(b.S > e.S)) throw new InvalidDataException($"General reference line {name}'s curve of length {N(e.CurveLength)} does not fit between its points.");
+            var (g1, g2) = ((e.Z - a.Z) / (e.S - a.S), (b.Z - e.Z) / (b.S - e.S));
+            var steps = Math.Max(2, (int)Math.Ceiling(e.CurveLength / discLength - 1e-9));
+            var (s0, z0) = (e.S - e.CurveLength / 2, e.Z - g1 * e.CurveLength / 2);
+            for (var n = 0; n <= steps; n++)
+            {
+                var x = e.CurveLength * n / steps;
+                profile.Add((s0 + x, z0 + g1 * x + (g2 - g1) * x * x / (2 * e.CurveLength)));
+            }
+        }
+        double X(double s, bool y)
+        {
+            for (var k = 1; k < line.Count; k++)
+                if (s <= line[k].S || k == line.Count - 1)
+                {
+                    var (p, q) = (line[k - 1], line[k]);
+                    if (s == p.S) return y ? p.Y : p.X;
+                    if (s >= q.S) return y ? q.Y : q.X;
+                    return y ? p.Y + (s - p.S) / (q.S - p.S) * (q.Y - p.Y) : p.X + (s - p.S) / (q.S - p.S) * (q.X - p.X);
+                }
+            return 0;
+        }
+        double Z(double s)
+        {
+            if (s <= profile[0].S) return profile[0].Z;
+            for (var k = 1; k < profile.Count; k++)
+                if (s <= profile[k].S)
+                {
+                    var (p, q) = (profile[k - 1], profile[k]);
+                    return s == q.S || q.S == p.S ? q.Z : p.Z + (s - p.S) / (q.S - p.S) * (q.Z - p.Z);
+                }
+            return profile[^1].Z;
+        }
+        // The drawing points: every length either line has a point at, once.
+        var lengths = new List<double>();
+        foreach (var v in line.Select(p => p.S).Concat(profile.Select(p => p.S).Where(v => v < length)).OrderBy(v => v))
+            if (lengths.Count == 0 || v - lengths[^1] > 1e-9 * Math.Max(1, length)) lengths.Add(v);
+        lengths[^1] = length;
+        var drawing = lengths.Select(v => (X: X(v, false), Y: X(v, true), Z: Z(v), S: v)).ToList();
+
+        var fresh = at < 0;
+        Value e2;
+        if (fresh)
+        {
+            e2 = Model.Layouts.ReadRecord(ReferenceElevationSeed, Model.Version);
+            SetText(e2.Field("Name")!, name);
+            elevations.Add(e2);
+            Recount("DevelopedElevations");
+        }
+        else
+        {
+            var was = (int)holder.Items![at].Items![3].Number;
+            if (was < 1 || was > elevations.Count || elevations[was - 1].Field("Name")?.Text != name) throw Refused($"general reference line {name}, whose developed elevation is not at its place");
+            e2 = elevations[was - 1];
+        }
+        SetDoubles(e2.Field("X")!, drawing.Select(p => p.X).ToList());
+        SetDoubles(e2.Field("Y")!, drawing.Select(p => p.Y).ToList());
+        e2.Items![7].Number = drawing.Count;
+        e2.Items[8].Number = place + 1;
+        var first = Math.Sqrt(Math.Pow(drawing[1].X - drawing[0].X, 2) + Math.Pow(drawing[1].Y - drawing[0].Y, 2));
+        if (e2.Items[11].Items is { Count: 3 } along && first > 0) { SetDouble(along[0], (drawing[1].X - drawing[0].X) / first); SetDouble(along[1], (drawing[1].Y - drawing[0].Y) / first); }
+
+        var l = Model.Layouts.ReadRecord(ReferenceLineSeed, Model.Version);
+        SetText(l.Field("Name")!, name);
+        l.Items![2].Number = place + 1;
+        l.Items[3].Number = fresh ? elevations.Count : holder.Items![at].Items![3].Number;
+        void Put<T>(string list, string count, IReadOnlyList<T> points, Action<Value, T> set)
+        {
+            var field = l.Field(list)!;
+            var seed = field.Items![0];
+            field.Items = points.Select(pt => { var v = Clone(seed); set(v, pt); return v; }).ToList();
+            Count(field);
+            l.Field(count)!.Number = points.Count;
+        }
+        void Four(Value v, double x, double y, double z, double s) { SetDouble(v.Field("X")!, x); SetDouble(v.Field("Y")!, y); SetDouble(v.Field("Z")!, z); SetDouble(v.Field("S")!, s); }
+        Put("PlanPoints", "NumPlan", planPoints, (v, p) => { Four(v, p.X, p.Y, 0, 0); if (p.Radius > 0) { v.Field("CurveType")!.Number = 1; SetDouble(v.Field("Radius")!, p.Radius); } });
+        Put("ElevationPoints", "NumElevation", elevationPoints, (v, p) => { Four(v, 0, 0, p.Z, p.S); if (p.CurveLength > 0) { v.Field("CurveType")!.Number = 2; SetDouble(v.Field("CurveLength")!, p.CurveLength); SetDouble(v.Field("Radius")!, p.Radius); } });
+        Put("PlanDisc", "NumPlanDisc", line, (v, p) => Four(v, p.X, p.Y, 0, p.S));
+        Put("ElevationDisc", "NumElevationDisc", profile, (v, p) => Four(v, 0, 0, p.Z, p.S));
+        Put("DrawingPoints", "NumDrawing", drawing, (v, p) => Four(v, p.X, p.Y, p.Z, p.S));
+        SetDouble(l.Field("DiscLength")!, discLength);
+        SetDouble(l.Field("DiscAngle")!, discAngle);
+        if (color is { } c) l.Field("Color")!.Number = c;
+        l.Field("Visible")!.Number = visible ? 1 : 0;
+        SetDouble(l.Field("Length")!, length);
+        holder.Items ??= [];
+        if (fresh) { holder.Items.Add(l); e2.Items[3].Number = holder.Items.Count; } else holder.Items[at] = l;
+        Count(holder);
+    }
+
     /// <summary>Deletes a general reference line and its developed elevation (R02: the file went back to the bytes it had
-    /// before the line, the list no longer there). Only the last line, whose elevation is the last, is taken off: the
-    /// places the other lines keep were not seen changing.</summary>
+    /// before the line, the list no longer there). A line that is not the last (DD4 of DD3, 2026-12-23: GR1, the first of 29,
+    /// deleted by the tables): the lines after it keep one place less for their developed elevation, and those elevations
+    /// one line number less.</summary>
     public void DeleteReferenceLine(string name)
     {
         Unlocked();
@@ -107,9 +305,13 @@ public sealed partial class SdbEdits
         if (at < 0) throw new InvalidDataException($"The model has no general reference line {name}.");
         var elevations = List("DevelopedElevations");
         var place = (int)lines[at].Items![3].Number;
-        if (at != lines.Count - 1 || place != elevations.Count || elevations[^1].Field("Name")?.Text != name)
-            throw Refused($"deleting general reference line {name}, which is not the last line with the last developed elevation");
-        elevations.RemoveAt(elevations.Count - 1);
+        if (place < 1 || place > elevations.Count || elevations[place - 1].Field("Name")?.Text != name)
+            throw Refused($"deleting general reference line {name}, whose developed elevation is not at its place");
+        if (elevations.Skip(place).Any(e => e.Items![9].Number != 4) || lines.Skip(at + 1).Any(l => l.Items![3].Number <= place) || lines.Take(at).Any(l => l.Items![3].Number >= place))
+            throw Refused($"deleting general reference line {name}: a developed elevation after its own is not a later reference line's, which the saves did not show");
+        elevations.RemoveAt(place - 1);
+        foreach (var e in elevations.Skip(place - 1)) e.Items![3].Number--;
+        foreach (var l in lines.Skip(at + 1)) l.Items![3].Number--;
         // A model whose only developed elevation was the line's goes back to having none.
         if (elevations.Count == 0) { var holderE = root.Field("DevelopedElevations")!; holderE.Items = null; holderE.Rows = holderE.Columns = 0; }
         else Recount("DevelopedElevations");
