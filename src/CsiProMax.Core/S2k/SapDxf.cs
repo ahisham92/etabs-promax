@@ -154,7 +154,7 @@ public static class SapDxf
 
     /// <summary>A shell's outline as 3D faces: three or four corners as they are, more cut into triangles by its ears, so an
     /// outline that turns inwards keeps its shape.</summary>
-    static List<double[][]> Split(List<double[]> p)
+    internal static List<double[][]> Split(List<double[]> p)
     {
         if (p.Count <= 4) return [[.. p]];
         // The plane it is flattest in: the largest part of its normal is left out.

@@ -38,6 +38,8 @@ static class SapFileExportTests
         END TABLE DATA
         """;
 
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("sap2000 files: a number is written as in SAP2000's SASSI House file", () =>
@@ -57,6 +59,25 @@ static class SapFileExportTests
             try { SassiHouse.Write(S2kReader.Read(Small.Replace("AutoMesh=No", "AutoMesh=Yes")).Model); }
             catch (InvalidDataException x) when (x.Message == SassiHouse.AutoMesh) { return; }
             throw new Exception("a meshed frame was written");
+        });
+
+        yield return ("sap2000 files: SASSI has the solids as element type 1, a shell of five corners as triangles, and names what it leaves out", () =>
+        {
+            var made = SassiHouse.Write(S2kReader.Read(SapFilesWindowsTests.Small.Replace("END TABLE DATA", """
+                TABLE:  "FRAME AUTO MESH ASSIGNMENTS"
+                   Frame=1   AutoMesh=No   AtJoints=Yes   AtFrames=No   NumSegments=0   MaxLength=0   MaxDegrees=0
+                   Frame=2   AutoMesh=No   AtJoints=Yes   AtFrames=No   NumSegments=0   MaxLength=0   MaxDegrees=0
+
+                TABLE:  "CONNECTIVITY - CABLE"
+                   Cable=1   JointI=5   JointJ=8
+
+                END TABLE DATA
+                """)).Model);
+            var lines = made.Text.Split("\r\n");
+            // Joint 1 is the last node (10), joint 8 node 3: round the bottom face, then round the top one, and material 1.
+            Check(made.Solids == 1 && lines.Contains("    1   10    9    7    8    6    5    3    4    1"), made.Text);
+            Check(made.Shells == 3 && lines.Contains("    3    3    2   -1") && made.Beams == 2, $"{made.Shells} shells, {made.Beams} beams");
+            Check(made.Notes[0].StartsWith("NOT IN THE FILE: 1 cable.", StringComparison.Ordinal), made.Notes[0]);
         });
 
         yield return ("sap2000 files: the table keys are SAP2000 26.3's own list first, each with its version and fields", () =>

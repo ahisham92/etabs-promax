@@ -20,7 +20,7 @@ static class SapFilesWindowsTests
 
     /// <summary>A joint, a frame, an area, a solid and a link that are all named 1, an area of six corners that turns
     /// inwards, and two load patterns.</summary>
-    const string Small = """
+    internal const string Small = """
         TABLE:  "PROGRAM CONTROL"
            ProgramName=SAP2000   Version=26.3.0   CurrUnits="KN, m, C"
 
@@ -205,6 +205,30 @@ static class SapFilesWindowsTests
             Run(ModelerTools.All, "new_model", fresh, new { title = "p", program = "sap2000", template = "sap_pipes_plates", sap = new { type = "Straight Pipe", origin = new[] { 0.0, 0, 3, 0, 0, 0 } } });
             var pipe = CsiTableText.Parse(S2kWriter.WriteOwn(fresh.Model).Text);
             Check(pipe["JOINT COORDINATES"].All(x => V(x, "Z") > 2.8 && V(x, "Z") < 3.2) && fresh.Model.DefinitionTables!["Coordinate Systems"].Exists(x => x["Name"] == "CSYS1"), "the new pipe stands at Z 3, its grid in CSYS1");
+        });
+
+        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are those of SAP2000's help", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-saprep");
+            try
+            {
+                var path = Path.Combine(folder.FullName, "other.s2k"); File.WriteAllText(path, Small);
+                var link = new OfflineEtabs(ModelEdit.New("x"));
+                var names = Run(TableTools.All, "model_tables", link, new { file = path })["tables"]!.AsArray().Select(t => $"{t!["name"]} {t["rows"]}").ToList();
+                Check(names.Exists(n => n.Equals("CONNECTIVITY - FRAME 2", StringComparison.OrdinalIgnoreCase)), string.Join(", ", names));
+                var rows = Run(TableTools.All, "model_tables", link, new { file = path, rows = new[] { "CONNECTIVITY - FRAME" } })["tables"]!.AsArray();
+                Check(rows.Count == 1 && rows[0]!["rows"]!.AsArray().Count == 2 && (string)rows[0]!["fields"]![0]! == "Frame", rows.ToJsonString());
+                string? why = null; File.WriteAllText(Path.Combine(folder.FullName, "a.mdb"), "x");
+                try { Run(TableTools.All, "model_tables", link, new { file = Path.Combine(folder.FullName, "a.mdb") }); } catch (ToolInputException x) { why = x.Message; }
+                Check(why?.Contains(".mdb") == true, $"an .mdb is refused by name ({why})");
+            }
+            finally { folder.Delete(true); }
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var form = html[html.IndexOf("function sapReportWriter()", StringComparison.Ordinal)..html.IndexOf("async function sapCreateReport", StringComparison.Ordinal)];
+            foreach (var w in new[] { "Create Custom Report", "Find Existing DB File...", "Convert Excel File...", "Convert Text File...", "Create New DB File...", "Send data directly to printer", "Add Selected DB Table(s) to Report", "Page Break", "Blank Line(s)...",
+                "After Selected Item", "At End of List", "Report Setup...", "Apply Formats...", "Save Formats...", "Default Formats", "Clear Filters Only", "Clear Sorts Only", "Save Named Report...", "Open Named Report...", "Change Source DB...", "Create Report...",
+                "Report Item - Section", "Report Item - Text", "Report Item - Picture", "Report Item - Blank Lines", "Report Item - Page Setup", "Report Item - Font", "Report Item - Cover Page", "Report Item - Filename", "Modify/Show Database Table Format" })
+                Check(form.Contains(w, StringComparison.Ordinal), "Create Custom Report lacks " + w);
         });
 
         yield return ("sap2000 files and windows: the File menu's captures, .dxf and pipe refuse nothing any more", () =>

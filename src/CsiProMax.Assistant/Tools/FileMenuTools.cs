@@ -45,7 +45,7 @@ public static class FileMenuTools
             """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k","sassi","dxf"]},"tables":{"type":"array","items":{"type":"string"}},"layers":{"type":"object","description":"dxf: Joint, Frame, Link, Area, Solid and Text to a layer name each (JOINTS, FRAMES, NLLINKS, SHELLS, SOLIDS, TEXT when not given).","additionalProperties":{"type":"string"}},"view":{"type":"object","description":"dxf: the 2D view exported: at (a point of its plane), right and up (its directions), near (how far from it an object may be), all in the units shown, and labels (the object types whose labels it shows).","properties":{"at":{"type":"array","items":{"type":"number"}},"right":{"type":"array","items":{"type":"number"}},"up":{"type":"array","items":{"type":"number"}},"near":{"type":"number"},"labels":{"type":"array","items":{"type":"string"}}}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
-            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml; File > Print Tables and Create Report: .rtf, .html, .txt) at 'path'. Only those file types. 'open' true opens an .rtf once written.",
+            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml; File > Print Tables and Create Report: .rtf, .html, .txt) at 'path'. Only those file types. 'open' true opens an .rtf, .txt or .html once written.",
             """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"},"open":{"type":"boolean"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("write_picture_file",
@@ -327,7 +327,7 @@ public static class FileMenuTools
             try { house = CsiProMax.S2k.SassiHouse.Write(o.ForSave); } catch (InvalidDataException x) { throw new ToolInputException(x.Message); }
             var to = FilePath(a, ".txt");
             Write(to, p => File.WriteAllText(p, house.Text, new UTF8Encoding(false)));
-            return new JsonObject { ["saved"] = to, ["nodes"] = house.Nodes, ["beams"] = house.Beams, ["shells"] = house.Shells, ["notes"] = new JsonArray(house.Notes.Select(n => (JsonNode)n).ToArray()) };
+            return new JsonObject { ["saved"] = to, ["nodes"] = house.Nodes, ["beams"] = house.Beams, ["shells"] = house.Shells, ["solids"] = house.Solids, ["notes"] = new JsonArray(house.Notes.Select(n => (JsonNode)n).ToArray()) };
         }
         if (a.Text("format").Equals("dxf", StringComparison.OrdinalIgnoreCase)) return ExportDxf(a, o);
         var xml = a.Text("format").Equals("xml", StringComparison.OrdinalIgnoreCase);
@@ -421,8 +421,8 @@ public static class FileMenuTools
         if (ext == ".dwg") Write(path, p => DxfToDwg(text, p));
         else Write(path, p => File.WriteAllText(p, text, new UTF8Encoding(false)));
         var answer = new JsonObject { ["saved"] = path, ["bytes"] = new FileInfo(path).Length };
-        // Documentation to Word's "Open Word File after Documentation is Created": a document only.
-        if (ext == ".rtf" && Open(path, a) is { } opened) answer["opened"] = opened;
+        // Documentation to Word's "Open Word File after Documentation is Created", and Advanced Report Writer's: a document only.
+        if (ext is ".rtf" or ".txt" or ".html" && Open(path, a) is { } opened) answer["opened"] = opened;
         return answer;
     }
 
