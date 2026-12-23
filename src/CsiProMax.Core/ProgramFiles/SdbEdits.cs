@@ -4104,6 +4104,7 @@ public sealed partial class SdbEdits
         if (overwrite > 0)
             foreach (var other in frames)
                 if (other.Items![FOverwrite].Number == procedure && other.Items[FMesh].Number > overwrite) other.Items[FMesh].Number--;
+        GeneratedHingesAfter(name, place, hinges[place - 1]);
         frames.RemoveAt(place - 1);
         Recount("Frames");
         hinges.RemoveAt(place - 1);
