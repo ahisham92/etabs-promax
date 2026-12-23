@@ -760,6 +760,13 @@ public static partial class EdbSave
         foreach (var f in list.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).ToList())
             if (list.FirstOrDefault(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && SameButDigits(f["only in the file: ".Length..], d["only in the Engine: ".Length..])) is { } match)
             { list.Remove(f); list.Remove(match); }
+        // A joint with SAFE's user joint mark and nothing else has no line in the file's text, so the Engine never knew the
+        // mark. The first restraint gives it a line, which then says USERJOINT "Yes" too: the mark was the file's before the
+        // save and stays (P0155 061520, joint 520 pinned, 2026-12-23).
+        foreach (var f in list.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).ToList())
+            if (E2kText.Tokenize(f["only in the file: ".Length..]) is ["POINTASSIGN", _, _, _, .., "USERJOINT", "\"Yes\""] marked
+                && list.FirstOrDefault(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]).SequenceEqual(marked.Take(marked.Count - 2))) is { } plain)
+            { list.Remove(f); list.Remove(plain); }
         return list;
     }
 
