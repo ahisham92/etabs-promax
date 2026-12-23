@@ -14,6 +14,9 @@ public static partial class EdbSave
     public static List<string> NotProven(IEnumerable<string> edits) =>
         [.. edits.Where(e => e.EndsWith(NotProvenMark, StringComparison.Ordinal)).Select(e => e[..^NotProvenMark.Length])];
 
+    /// <summary>A section size outside what ETABS was seen to follow: written by the same rules, with why it is not proven.</summary>
+    static string SizeNotProven(string? why) => why is null ? "" : $" ({why}){NotProvenMark}";
+
     /// <summary>What a save says about them; "" when every step is proven.</summary>
     public static string NotProvenSaid(IEnumerable<string> edits, string program)
     {

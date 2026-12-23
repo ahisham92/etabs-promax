@@ -7744,7 +7744,7 @@ async function etgPunching() {
   const reinf = {None: "No", Ties: "Rebar Ties", "Stud Rails": "Stud Rails"}, back = {No: "None", "Rebar Ties": "Ties", "Stud Rails": "Stud Rails"};
   const row = (label, ctl, spec) => `<span>${label}</span>${ctl}${spec ? `<button type="button" disabled>Specify...</button>` : "<span></span>"}`;
   const d = dialog("Punching Shear Design Overwrites", `<fieldset><legend>Punching Shear Design Overwrite Options</legend><div style="display:grid;grid-template-columns:180px 180px 80px;gap:5px 8px;align-items:center;padding:4px 8px">
-    ${row("Check Punching Shear", `<select id="ppC">${opts(program === "safe" ? ["Program Determined", "No"] : ["Program Determined", "Yes", "No"], had ? had.check : "Program Determined")}</select>`)}
+    ${row("Check Punching Shear", `<select id="ppC">${opts(["Program Determined", "No"], had ? had.check : "Program Determined")}</select>`)}
     ${row("Location Type (See Tooltip)", `<select id="ppL" title="Auto lets the program decide; Edge 1-4 and Corner 1-4 name the slab edge or corner by the column's local axes">${opts(["Auto", "Interior", "Edge 1", "Edge 2", "Edge 3", "Edge 4", "Corner 1", "Corner 2", "Corner 3", "Corner 4"], had ? had.location : "Auto")}</select>`)}
     ${row("Perimeter", `<select id="ppP">${opts(["Auto", "Specified Perimeter", "Specified Support/Load Size"], had && had.perimeter && had.perimeter.length ? "Specified Perimeter" : "Auto")}</select>`, true)}
     ${row("Effective Depth", `<select id="ppE">${opts(["Auto", "User"], "Auto")}</select>`)}

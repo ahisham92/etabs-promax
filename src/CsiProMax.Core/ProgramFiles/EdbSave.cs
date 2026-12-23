@@ -135,6 +135,7 @@ public static partial class EdbSave
         LlrfWords(target);
         LayerLines(target);
         TrapezoidLines(before, target);
+        ConnectionHeld(file, before, target);
         PipeWalls(target);
         if (safe20) Safe20CircleBars(before, target);
         NonprismaticLines(before, target);
@@ -1277,10 +1278,12 @@ public static partial class EdbSave
         // Copies to a section designer section are written after every new section, as one may copy a section new in the
         // same save (every-button test 2026-12-06: CPM-ANGLE made, then Copy to SD Section on it).
         var sdCopies = new List<(string Name, string Source, List<double> Mods)>();
+        var sdDrawn = new HashSet<string>(StringComparer.Ordinal);
         var lengthM = ModelUnits.LengthM(was.Units.Length) ?? 1;
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
+            if (SdOneRectangle(now, f) is not null) { sdDrawn.Add(f.Name); continue; }
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
             // A nonprismatic section from its NONPRISMATICSECTION lines (NonprismaticLines), as ETABS 23.2 saved V02 and V02b
             // of the big test (every-button test 2026-12-06). ETABS's placeholder sizes in the record were saved in metres.
@@ -1329,9 +1332,10 @@ public static partial class EdbSave
             if (f.Shape == "Steel Angle" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } angleLike)
             {
                 if (f.Number("D") is not { } ad || f.Number("B") is not { } ab || f.Number("TF") is not { } atf || f.Number("TW") is not { } atw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
-                if (EdbEdits.AngleUnknown(ad, ab, atf, atw, lengthM) is { } angleUnknown) { refused.Add($"frame section {f.Name}: {angleUnknown}"); continue; }
+                if (!(atf > 0 && atw > 0 && atf < ad && atw < ab)) { No($"frame section {f.Name} ({f.Shape} of these sizes)"); continue; }
+                var angleSaid = SizeNotProven(EdbEdits.AngleUnknown(ad, ab, atf, atw, lengthM));
                 var angleMods = FrameModifiers(f.Lines);
-                Do($"add steel angle {f.Name} {N(ad)} x {N(ab)} x {N(atf)} like {angleLike.Name}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw, lengthM); e.SetFrameSectionModifiers(f.Name, angleMods); });
+                Do($"add steel angle {f.Name} {N(ad)} x {N(ab)} x {N(atf)} like {angleLike.Name}{angleSaid}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw, lengthM); e.SetFrameSectionModifiers(f.Name, angleMods); });
                 continue;
             }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
@@ -1345,10 +1349,11 @@ public static partial class EdbSave
                 var unequal = !sp && (f.Get("BB") is not null || f.Get("TFB") is not null);
                 if (sd is not { } dd || sb is not { } bb || stw is not { } tww || double.IsNaN(stf) || unequal) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                 var smods = FrameModifiers(f.Lines);
-                // Its fillet radius, when ETABS's own values for it are known (NotesPlan refuses the others by name).
+                if (!(tww > 0 && (sp ? 2 * tww < dd : stf > 0 && 2 * stf < dd && tww < bb))) { No($"frame section {f.Name} ({f.Shape} of these sizes)"); continue; }
+                // Its fillet radius, when ETABS's own values for it are known (NotesPlan writes the others after it).
                 var fillet = !sp && RowFillets(now).TryGetValue(f.Name, out var fr) && EdbEdits.FilletKnown(lengthM, dd, bb, stf, tww, fr.R) ? fr.R : 0;
-                if ((sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : fillet > 0 ? null : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM)) is { } steelUnknown) { refused.Add($"frame section {f.Name}: {steelUnknown}"); continue; }
-                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM, fillet); e.SetFrameSectionModifiers(f.Name, smods); });
+                var steelSaid = SizeNotProven(sp ? EdbEdits.PipeUnknown(dd, tww, lengthM) : fillet > 0 ? null : EdbEdits.SteelIUnknown(dd, bb, stf, tww, lengthM));
+                Do($"add {(sp ? "steel pipe" : "steel I")} {f.Name} {N(dd)} x {N(sp ? tww : bb)} like {anyLike.Name}{steelSaid}", e => { e.AddSteelSection(f.Name, anyLike.Name, f.Material, sp, dd, bb, stf, tww, lengthM, fillet); e.SetFrameSectionModifiers(f.Name, smods); });
                 continue;
             }
             // From a rectangle of the same material and the same kind of rebar (beam or column), so the copy's other values are
@@ -1379,9 +1384,10 @@ public static partial class EdbSave
                 var columns = was.FrameSections.Where(w => Rect(w) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
                 var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
                 if (column is null) { No($"frame section {f.Name} (a trapezoid, and the file has no concrete column rectangle to copy)"); continue; }
-                if (EdbEdits.TrapezoidUnknown(td, tb, tbb, lengthM) is { } trapezoidUnknown) { refused.Add($"frame section {f.Name}: {trapezoidUnknown}"); continue; }
+                if (!(td > 0 && tb > 0 && tbb > 0)) { No($"frame section {f.Name} ({f.Shape} of these sizes)"); continue; }
+                var trapezoidSaid = SizeNotProven(EdbEdits.TrapezoidUnknown(td, tb, tbb, lengthM));
                 var trapezoidMods = FrameModifiers(f.Lines);
-                Do($"add trapezoid section {f.Name} {N(td)} x {N(tb)} / {N(tbb)} like {column.Name}", e =>
+                Do($"add trapezoid section {f.Name} {N(td)} x {N(tb)} / {N(tbb)} like {column.Name}{trapezoidSaid}", e =>
                 {
                     e.AddTrapezoidSection(f.Name, column.Name, td, tb, tbb, lengthM);
                     if (column.Material != f.Material) e.SetSectionMaterial(f.Name, f.Material, frame: true);
@@ -1412,11 +1418,28 @@ public static partial class EdbSave
         }
         // Copy to SD Section on a steel angle, I or pipe, as ETABS 23.2 saved it (V03, V03b of the big test, 2026-12-06).
         foreach (var (sdName, sdSource, sdMods) in sdCopies)
-            if (was.FrameSections.Find(w => w.Name == sdSource)?.Shape == "Concrete Rectangular")
+            if (SdColumnSource(now, now.FrameSections.First(x => x.Name == sdName)) is not null)
+                Do($"copy frame section {sdSource} with its column bars to section designer section {sdName}", e => { e.CopyConcreteColumnToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
+            else if (now.FrameSections.Find(w => w.Name == sdSource)?.Shape == "Concrete Rectangular")
                 Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyConcreteToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
             else
                 Do($"copy frame section {sdSource} to section designer section {sdName}", e => { e.CopyToSdSection(sdName, sdSource); e.SetFrameSectionModifiers(sdName, sdMods); });
         var sdWritten = sdCopies.Select(c => E2kText.Quote(c.Name)).ToHashSet(StringComparer.Ordinal);
+        // Drawn from its lines: one concrete rectangle at the origin (W11 of FINALSAVES2).
+        foreach (var f in now.FrameSections.Where(f => sdDrawn.Contains(f.Name)))
+        {
+            if (SdOneRectangle(now, f) is not { } r) continue;
+            var (fn, fm) = (f.Name, FrameModifiers(f.Lines));
+            var like = was.FrameSections.Where(Rectangle).OrderBy(c => outlined(c.Name) ? 0 : 1).FirstOrDefault()?.Name;
+            if (like is null) { No($"frame section {fn} (SD Section: the file has no concrete rectangle to copy)"); continue; }
+            Do($"draw section designer section {fn} {N(r.D)} x {N(r.B)}{(r.Design || r.B > r.D ? NotProvenMark : "")}", e =>
+            {
+                e.AddSdConcreteRectangle(fn, like, r.Material, r.D, r.B, r.Design, lengthM);
+                e.SetFrameSectionModifiers(fn, fm);
+            });
+            sdWritten.Add(E2kText.Quote(fn));
+        }
+        static bool Rectangle(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
         // Convert to SD Section of a concrete rectangle with beam rebar, as ETABS 23.2 saved E2 (EdbEdits.SdConcrete.cs).
         foreach (var sdConvert in SdConcreteConverts(was, now))
         {
@@ -3379,8 +3402,13 @@ public static partial class EdbSave
                     said.Add($"{what}' Application to Columns \"All Forces/Components\" with no reduction method is not written into the .EDB by the Engine yet: the program's own saves show it with a method (F1, X05)");
                 continue;
             }
-            // Beam-Beam Partial Depth's bolt spacing alone is written (U2, EdbSave.Llrf ConnectionPlan).
-            if (key == ConnectionKept && BoltSpacingOnly(before, target) is not null) continue;
+            // Every row with a known place is written (EdbSave.Connection.cs); the others are named.
+            if (key == ConnectionKept)
+            {
+                if (ConnectionUnwritten(before, target) is { Count: > 0 } left)
+                    said.Add($"{what}: {string.Join("; ", left)} not written into the .EDB by the Engine: no save of ETABS's own shows where the file keeps {(left.Count == 1 ? "it" : "them")}");
+                continue;
+            }
             said.Add($"a change to {what} is not written into the .EDB by the Engine yet: no save of ETABS's own shows that form's record for it");
         }
         return said;
@@ -3415,7 +3443,9 @@ public static partial class EdbSave
     /// </summary>
     static string? SdCopySource(StructuralModel m, FrameSection f)
     {
-        if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not [var header, var shape]) return null;
+        if (f.Shape != "SD Section") return null;
+        if (SdColumnSource(m, f) is { } column) return column;
+        if (SectionDesigner.Lines(m, f.Name) is not [var header, var shape]) return null;
         if (SameWords(header, FrameTableShapes.SdConcreteHeader)) return SdConcreteSource(m, f, shape);
         if (!SameWords(header, FrameTableShapes.SdHeader)) return null;
         var color = PropertyDefs.FrameExtras(f).GetValueOrDefault("Color");
@@ -3559,6 +3589,9 @@ public static partial class EdbSave
                 ? rows.All(r => said.Any(t => TextHolds(t, r)))
                 : (a.TryGetValue(key, out var was) ? System.Text.Json.JsonSerializer.Deserialize<List<Dictionary<string, string>>>(was) ?? [] : []).All(r => !said.Any(t => TextHolds(t, r)));
             if (held) continue;
+            // A drawn rectangle's form row (its Design Type, Concrete Column) says no more than its SDSECTION lines, which are written.
+            if (table == "SD Section" && kind == "frame section" && target.FrameSections.Find(f => f.Name == name) is { } drawn && SdOneRectangle(target, drawn) is not null
+                && rows.All(r => r.All(kv => kv.Key is "Name" or "Material" || kv is { Key: "DesignType", Value: "Concrete Column" }))) continue;
             if (!lost.TryGetValue((kind, table), out var names)) lost[(kind, table)] = names = [];
             names.Add(name);
         }

@@ -1,0 +1,105 @@
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Steel Connection Design preferences written into the .EDB (Ahmed 2026-12-23): the form's own defaults, in inches, are
+/// what every place holds in a file in inches, and each place's 25 mm for the inch in a file in mm. That is the evidence
+/// for the places; only the bolt spacing of U2 is proven (EdbLlrfTests).
+/// </summary>
+static class EdbConnectionTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    // The form's defaults as its pictures show them (field/reference-forms/etabs/Design/70-84).
+    static readonly (string Item, string Value)[] Beam = [("Consider Eccentricity", "Yes"), ("Length, Leh", "1.5"), ("Length, Lev", "1.25"), ("Bolt Spacing, S", "3"), ("Pref. Number of Bolts, n", "4"),
+        ("Length, a", "2.5"), ("Plate Offset, b", "0"), ("Bolt Size", "7/8"), ("Weld Material", "E70XX"), ("Weld Thickness, [1/16]D", "4"), ("Plate Thickness, T", "0.375"), ("Offset, Gt", "1"), ("Coping Depth, dct", "2"), ("Coping Depth, dcb", "2"), ("Offset, G", "0.5")];
+    static readonly (string Item, string Value)[] Column = [("Bolt Column Gap, g", "3"), ("Length, Leh", "1.5"), ("Length, Lev", "1.25"), ("Bolt Spacing, S", "3"), ("Pref. Number of Bolts, n", "4"), ("Length, a", "2"),
+        ("Bolt Size", "7/8"), ("Weld Material", "E70XX"), ("Weld Thickness, [1/16]D", "4"), ("Plate Thickness, T", "0.5"), ("Offset, G", "0.5"), ("Number of Bolt Column, N", "1 column")];
+    static readonly (string Item, string Value)[] Footing = [("Plate Thickness, T", "1"), ("Min Width, Nmin", "10"), ("Min Height, Bmin", "10"), ("Anchor Rod Size", "1"), ("Embedment Length, hef", "20"), ("Width Increment, dN", "1"),
+        ("Height Increment, dB", "1"), ("Max Width, Nmax", "100"), ("Max Height, Bmax", "100"), ("Offset, Leh", "2.5"), ("Offset, Lev", "2.5"), ("Offset, a", "2"), ("Offset, b", "2"), ("Bolts Clearance, c", "1.5"),
+        ("Bolt Size", "7/8"), ("Weld Material", "E70XX"), ("Weld Thickness, [1/16]D", "6")];
+
+    static IEnumerable<(string Group, string Item, string Value)> All0() =>
+        new[] { "Partial Depth", "Partial Depth with Top", "Full Depth", "Horizontal" }.SelectMany(t => Beam.Select(r => ("Beam-Beam|" + t, r.Item, r.Value)))
+        .Concat(new[] { "Shear Major", "Shear Minor", "Moment Major", "Moment Minor" }.SelectMany(t => Column.Select(r => ($"Beam-Column|Beam Column {t} Axis", r.Item, r.Value))))
+        .Concat(Footing.Select(r => ("Column-Footing", r.Item, r.Value)))
+        .Concat([("Beam-Column|Beam Column Shear Major Axis", "Consider Eccentricity", "Yes"), ("", "Design Code", "AISC 360-22"), ("Schedule", "Horizontal", "10"), ("Schedule", "Partial", "30")]);
+
+    static List<string> Items(ProgramModel m) => m.Section(10).Field("AutoDB")!.Field("Model")!.Items!.Take(878)
+        .Select((v, k) => $"{k} {v.Name} {(v.Name is "Guid" ? "" : v.Items is not null ? "list" : Convert.ToHexString(v.Bytes))}").ToList();
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("edb connection preferences: what has no known place is named, not guessed", () =>
+        {
+            foreach (var (g, i, v) in All0()) Check(EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} {v} not known");
+            foreach (var (g, i, v) in new[] { ("Beam-Beam|Full Depth", "Bolt Types", "A490-N"), ("Beam-Beam|Full Depth", "Hole Types", "OVS"), ("Column-Footing", "Anchor Rod Heads and Nuts", "Heavy Hex"), ("Schedule", "Default Mode", "Horizontal"), ("Combinations", "C1", "Yes") })
+                Check(!EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} guessed");
+        });
+
+        // ETABS's own file in inches (its 23.2 save of an ETABS 2016 example): the form's defaults set on it change nothing.
+        const string inches = "/mnt/project-files/edb-older-versions/older-pairs/etabs16.0-Example01-saved-23.2.EDB";
+        if (File.Exists(inches))
+            yield return ("edb connection preferences: the form's defaults are what ETABS's own file in inches holds at every place (needs the capture)", () =>
+            {
+                var m = ProgramModel.ReadOnly(ProgramFile.Read(inches));
+                var was = Items(m);
+                var edits = new EdbEdits(m);
+                foreach (var (g, i, v) in All0()) edits.SetConnectionPreference(g, i, v, 0.0254);
+                var off = was.Zip(Items(m)).Where(p => p.First != p.Second).Select(p => p.First + " / " + p.Second).ToList();
+                Check(off.Count == 0, string.Join("; ", off.Take(8)));
+            });
+
+        const string small = "/tmp/models/etabs-small-00-base.EDB";
+        if (File.Exists(small))
+            yield return ("edb connection preferences: every row is written, said as not proven, and changes its own place only (needs the model)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-conn-all.EDB");
+                var model = EdbSave.Open(small);
+                model.Kept ??= new(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, string> Row(string g, string i, string v) => new(StringComparer.Ordinal) { ["Group"] = g, ["Item"] = i, ["Value"] = v };
+                model.Kept["model|STEEL CONNECTION PREFERENCES"] = [Row("", "Design Code", "AISC 360-16"), Row("Beam-Column|Beam Column Moment Minor Axis", "Length, a", "4"), Row("Column-Footing", "Pedestal Material", "4000Psi"), Row("Beam-Beam|Partial Depth", "Plate Material", "A992Fy50")];
+                var r = EdbSave.Save(small, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                // The two materials are what the file holds already: no change.
+                Check(EdbSave.NotProven(r.Edits).Count == 2, string.Join("; ", r.Edits));
+                var (a, b) = (Items(ProgramModel.ReadOnly(ProgramFile.Read(small))), Items(ProgramModel.ReadOnly(ProgramFile.Read(output))));
+                var changed = a.Zip(b).Select((p, k) => (p, k)).Where(x => x.p.First != x.p.Second).Select(x => x.k).ToList();
+                int[] expected = [420, 457, 501, 544, 587, 590, 709, 724, 751, 766, 793, 808, 835, 850];
+                Check(changed.SequenceEqual(expected), "changed: " + string.Join(", ", changed));
+                // Saved again with the same rows kept: nothing is written or named a second time.
+                var again = EdbSave.Open(output);
+                again.Kept = model.Kept;
+                var r2 = EdbSave.Save(output, again, output + ".2.EDB");
+                Check(r2.Edits.Count == 0, "named again: " + string.Join("; ", r2.Edits));
+                File.Delete(output + ".2.EDB");
+                File.Delete(output);
+            });
+
+        if (File.Exists(small))
+            yield return ("edb steel sizes: odd sizes are written by the rules, said as not proven, and read back whole (needs the model)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-odd-sizes.EDB");
+                var model = EdbSave.Open(small);
+                (string Name, string Shape, string Dims)[] odd =
+                [
+                    ("O-THIN", "Steel I/Wide Flange", "D 420 B 1000 TF 5 TW 20"), ("O-ANGLE2", "Steel Angle", "D 100 B 100 TF 10 TW 3.25"), ("O-ANGLE20", "Steel Angle", "D 20 B 20 TF 3 TW 3"),
+                    ("O-TRAP", "Concrete Trapezoid", "D 600 B 300 BB 310"), ("O-TRAPWIDE", "Concrete Trapezoid", "D 300 B 900 BB 700"), ("O-PLAIN", "Steel I/Wide Flange", "D 500 B 200 TF 16 TW 10"),
+                ];
+                foreach (var (n, shape, dims) in odd)
+                    model.FrameSections.Add(new CsiProMax.Model.FrameSection { Name = n, Lines = [["MATERIAL", shape.StartsWith("Steel", StringComparison.Ordinal) ? "\"A992Fy50\"" : "\"4000Psi\"", "SHAPE", $"\"{shape}\"", .. dims.Split(' ')]] });
+                var r = EdbSave.Save(small, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                var said = EdbSave.NotProven(r.Edits);
+                Check(said.Count == 5 && !said.Any(x => x.Contains("O-PLAIN")), string.Join("; ", said));
+                var sections = ProgramModel.ReadOnly(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!;
+                foreach (var (n, _, _) in odd)
+                {
+                    var f = sections.Find(x => x.Field("Name")!.Text == n)!.Items!;
+                    // Area, J, I33, I22, As2, As3 are all there; a shear area is under the area, J under the polar moment.
+                    foreach (var k in new[] { 33, 35, 36, 37, 39, 40 }) Check(double.IsFinite(f[k].Double) && f[k].Double > 0, $"{n} field {k}: {f[k].Double}");
+                    Check(f[39].Double < f[33].Double && f[40].Double < f[33].Double && f[35].Double < f[36].Double + f[37].Double, n + ": shear areas or J out of bounds");
+                }
+                File.Delete(output);
+            });
+    }
+}
