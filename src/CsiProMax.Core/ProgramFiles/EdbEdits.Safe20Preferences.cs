@@ -39,11 +39,20 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Sets the design code of the slabs and beams: one choice in SAFE's form, kept in both records.</summary>
+    /// <summary>The codes of the form's list these two versions have not got yet, by CSI's release notes (csiamerica.com, read
+    /// 2026-12-23): CSA A23.3-19 came in SAFE 20.3, ACI 318-25 in 23.0, KDS 14 20 00:2022 in 23.2. The 2023 Eurocode came in
+    /// ETABS 23.2, and SAFE's notes name none. // ETABS itself</summary>
+    static readonly string[] AfterSafe22Codes = ["ACI 318-25", "Eurocode 2-2023", "KDS 14 20 00:2022"], AfterSafe20Codes = [.. AfterSafe22Codes, "CSA A233-19"];
+
+    /// <summary>Sets the design code of the slabs and beams: one choice in SAFE's form, kept in both records. SAFE 20.1's own save
+    /// of a changed code (slab-pref-code) changed the two names and no factor, as each code's own values stand beside each
+    /// other in the record, so another code of the form's list is its name too: said to be not proven (Ahmed 2026-12-23).</summary>
     public void SetSafe20DesignCode(string code)
     {
         var (slab, frame) = Safe20DesignPreferences();
-        if (!Safe20DesignCodes.Contains(code) || !Safe20DesignCodes.Contains(slab.Items![0].Text)) throw Refused($"the design code {slab.Items![0].Text} to {code}; SAFE 20.1's saves show {string.Join(" and ", Safe20DesignCodes)}");
+        if (!CsiProMax.Model.ProgramForms.Codes(CsiProMax.Model.ProgramOptions.Safe, "slab").Contains(code)) throw Refused($"the design code {code}, which SAFE's slab design has not got");
+        if ((IsSafe20 ? AfterSafe20Codes : AfterSafe22Codes).Contains(code)) throw Refused($"the design code {code}, which is newer than SAFE {(IsSafe20 ? "20.1" : "22.7")}");
+        if (IsSafe227 || !Safe20DesignCodes.Contains(code) || !Safe20DesignCodes.Contains(slab.Items![0].Text)) NotProven($"the design code {slab.Items![0].Text} changed to {code}");
         SetText(slab.Items![0], code);
         SetText(frame.Items![0], code);
         Changed();

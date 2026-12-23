@@ -69,6 +69,18 @@ static class Safe20PreferenceTests
             var ratio = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinCompRat"] = "0.001" }), output);
             Check(ratio.Written && (ratio.Unproven ?? []).Any(x => x.Contains("least compression rebar", StringComparison.Ordinal)), "MinCompRat: " + string.Join(" | ", ratio.Refused.Concat(ratio.Unproven ?? [])));
             File.Delete(output);
+            // Another code of the form's list, and back: the ACI factors stay in the file meanwhile.
+            var british = Save(m => ProgramForms.SetCode(m, "slab", "BS 8110-97"), output);
+            Check(british.Written && (british.Unproven ?? []).Any(x => x.Contains("BS 8110-97", StringComparison.Ordinal)), "BS 8110-97: " + string.Join(" | ", british.Refused.Concat(british.Unproven ?? [])));
+            var m2 = EdbSave.Open(output);
+            Check(ProgramForms.Code(m2, "slab") == "BS 8110-97", "the code reads back as " + ProgramForms.Code(m2, "slab"));
+            ProgramForms.SetCode(m2, "slab", "ACI 318-19");
+            var home = EdbSave.Save(output, m2, output + ".2");
+            Check(home.Written && ProgramFileDiff.Of(ProgramModel.Open(output + ".2"), ProgramModel.Open(start), new HashSet<int> { 1, 6, 9, 10, 11 }).Count == 0, "back to ACI 318-19: " + string.Join(" | ", home.Refused));
+            File.Delete(output); File.Delete(output + ".2");
+            var newer = Save(m => ProgramForms.SetCode(m, "slab", "ACI 318-25"), output);
+            Check(!newer.Written && newer.Refused.Any(x => x.Contains("newer than SAFE 20.1", StringComparison.Ordinal)), "SAFE 20.1 took ACI 318-25");
+            File.Delete(output);
             var same = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinTenRat"] = "0.0018" }), output);
             Check(same.Refused.Count == 0 && !same.Written && same.Held?.Contains(Cracking) == true, "the file's own ratio: " + string.Join(" | ", same.Refused));
         });

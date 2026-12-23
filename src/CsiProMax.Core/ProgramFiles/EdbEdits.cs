@@ -2146,7 +2146,8 @@ public sealed partial class EdbEdits
         if (IsSafe20 && top == bottom) { AddFrameTemperatureLoad(frame, pattern, top); return; }
         AddFrameTemperatureLoad(frame, pattern, 0);
         SafeTopAndBottom(FindFrame(frame).Field("TemperatureLoads")!.Items![^1], top, bottom);
-        if (IsSafe20) NotProven($"temperature on frame {frame}");
+        // Every frame temperature in Ahmed's SAFE 22.7 files has the two the same (22), so which one is the top is not shown.
+        if (IsSafe20 || top != bottom) NotProven($"temperature gradient on frame {frame}");
     }
 
     void SafeTopAndBottom(Value load, double top, double bottom)
@@ -3528,6 +3529,7 @@ public sealed partial class EdbEdits
     void NoReleaseOrPier(Value frame)
     {
         NoAssignmentsOfCopied(frame);
+        if (IsSafeFile) EdbSafeValues.NoOverwrites(frame);
         if (IsSafe227) Safe227NewFrame(frame);
         if (frame.Items![LabelsAt(frame)].Items is { Count: 6 } slots)
             foreach (var k in new[] { 0, 1, FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
@@ -4329,7 +4331,7 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             // A new joint's punching record holds no design yet: the base joint's, which has none, with its field 197 of
             // item 46 at 0, as SAFE 20.1 saved them (safe20-edits3/01).
-            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); }
+            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); NoSafePunching(joint); }
             if (f[JPunch].Items is { Count: 51 } fresh && fresh[46].Items is { Count: > 197 } p46 && p46[197].Kind is Kind.Byte or Kind.Int32) p46[197].Number = 0;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;
@@ -4364,6 +4366,9 @@ public sealed partial class EdbEdits
         SetText(g[FName], name);
         g[FBay].Number = line == 0 ? columnBays.Count : line;
         g[FStory].Number = top;
+        // On a story added on top the copied column's first story flag is 0: SAFE 20.1 set it on the new column when it saved
+        // our file again (safe20-not-proven-saved.FDB, Ehab 2026-12-23).
+        if (top == 1 && g[FAt(127)].Items is { Count: > 0 } storyFlags) storyFlags[0].Number = 1;
         SetInts(g[FJoints], ends[0], ends[1]);
         GiveSection(g, sectionIndex);
         SetDouble(g[FLength], zTop - zBottom);
@@ -4631,6 +4636,8 @@ public sealed partial class EdbEdits
     {
         var copy = template.Clone();
         NewGuids(copy);
+        EdbSafeValues.NoDropPanel(copy); // a new section of SAFE's never takes the drop panel or design flange of the one copied
+        if (copy.Class == "Joint") NoSafePunching(copy);
         return copy;
     }
 

@@ -184,6 +184,7 @@ public static class PropertyDefs
                 foreach (var r in rows)
                     if (r.TryGetValue("Material", out var mn) && mn == was) r["Material"] = name;
             SafeKept.MaterialNow(m, was, name);
+            SafeRenameFollow.Now(m, "material", was, name);
         }
         return mat;
     }
@@ -247,6 +248,8 @@ public static class PropertyDefs
             throw new ArgumentException("The web is wider than the section.");
         var line = new List<string> { "MATERIAL", Quote(material), "SHAPE", Quote(def.Name) };
         foreach (var k in def.Dims) if (dims.TryGetValue(k, out var v)) line.AddRange([k, Number(v)]);
+        // A SAFE section's own notional size stays, as a slab's does (every section of Ahmed's SAFE 22.7 file has one, 2026-12-23).
+        if (m.Target == "safe" && old?.Get("NOTIONALUSERVALUE") is { } notional) line.AddRange(["NOTIONALUSERVALUE", notional]);
         var sec = old ?? new FrameSection();
         if (old is null) m.FrameSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && FrameModifiers.Contains(l[0])).ToList() ?? [];

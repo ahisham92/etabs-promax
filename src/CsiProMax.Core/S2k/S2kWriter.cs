@@ -349,7 +349,9 @@ public static class S2kWriter
             if (PropertyDefs.Value(x.Extra, "SPRINGPROP") is { } sp) notes.Add($"Area {name} has the area spring {sp}: assign it in SAP2000 (Assign > Area > Area Springs).");
             // Edge releases: SAP2000's own rows, or ETABS's (a row per edge, Yes for each released direction) a row per direction.
             foreach (var r in x.Tables?.GetValueOrDefault("Area Edge Release Assignments") ?? [])
-                edgeReleases.Add(Row(("Area", name), ("Edge", r.GetValueOrDefault("Edge", "1")), ("ReleasedDOF", r.GetValueOrDefault("ReleasedDOF", "Moment")), ("StiffTrans", r.GetValueOrDefault("StiffTrans", "0")), ("StiffRot", r.GetValueOrDefault("StiffRot", "0"))));
+                edgeReleases.Add([.. Row(("Area", name), ("Edge", r.GetValueOrDefault("Edge", "1")), ("ReleasedDOF", r.GetValueOrDefault("ReleasedDOF", "Moment"))),
+                    // SAP2000 says only the spring of the direction's own kind.
+                    .. new[] { "StiffTrans", "StiffRot" }.Where(k => r.ContainsKey(k) || !r.ContainsKey("StiffTrans") && !r.ContainsKey("StiffRot")).Select(k => (k, r.GetValueOrDefault(k, "0")))]);
             foreach (var r in x.Tables?.GetValueOrDefault("Area Assignments - Edge Releases") ?? [])
                 foreach (var (released, spring, dof, rot) in new[] { ("RInShear", "SInShear", "In-plane", false), ("RDirForce", "SDirForce", "Direct", false), ("ROutShear", "SOutShear", "Out-of-plane", false), ("RBending", "SBending", "Moment", true), ("RTwisting", "STwisting", "Twisting", true) })
                     if (r.GetValueOrDefault(released) == "Yes")

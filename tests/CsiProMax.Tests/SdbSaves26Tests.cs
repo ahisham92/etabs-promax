@@ -16,6 +16,33 @@ static partial class SdbSaves26Tests
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is not { Length: > 0 } folder) yield break;
+        // Q1 (2026-12-23): one kind of area load or spring a save, each on the save before it, by SAP2000's own tables.
+        foreach (var (before, after, list, add) in new (string, string, string, Action<SdbEdits>)[]
+        {
+            ("Q1d", "Q1e", "AreaGravityLoads", e => e.AddAreaGravity("63", "Q-P", 0.1, 0.2, -1.3)),
+            ("Q1e", "Q1f", "AreaTemperatureLoads", e => e.AddAreaTemperature("63", "Q-P", 15, "Temperature", "None")),
+            ("Q1f", "Q1g", "AreaUniformToFrameLoads", e => { e.AddAreaToFrame("63", "Q-P", 2, 10, "Two way"); e.AddAreaToFrame("64", "DEAD", 3, 4, "One way"); }),
+            ("Q1k", "Q1l", "AreaSprings", e =>
+            {
+                e.AddAreaSpring("62", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "15.5", ["SimpleType"] = "Compression Only", ["Face"] = "Bottom", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Inward" });
+                e.AddAreaSpring("63", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "16.5", ["SimpleType"] = "Tension and Compression", ["Face"] = "Top", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Outward" });
+            }),
+        })
+            if (File.Exists(Path.Combine(folder, before + ".sdb")) && File.Exists(Path.Combine(folder, after + ".sdb")))
+                yield return ($"sdb saves26: {list} added to {before} are {after}'s records (CPM_SAP_SAVES26)", () =>
+                {
+                    var (ours, sap) = (ProgramModel.Open(Path.Combine(folder, before + ".sdb")), ProgramModel.Open(Path.Combine(folder, after + ".sdb")));
+                    if (ours.Section(1).Field(list)!.Items is { Count: > 0 }) throw new Exception($"{before} has some already");
+                    add(new SdbEdits(ours));
+                    static string Said(Value v) => v.Items is { } items ? "[" + string.Join(",", items.Select(Said)) + "]" : v.Bytes is { Length: > 0 } b ? Convert.ToHexString(b) : v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var (mine, theirs) = (Said(ours.Section(1).Field(list)!), Said(sap.Section(1).Field(list)!));
+                    if (mine != theirs) throw new Exception($"{list}: {mine}\nSAP2000: {theirs}");
+                    // And read back, the row SAP2000's own text export has.
+                    var table = list switch { "AreaGravityLoads" => "AREA LOADS - GRAVITY", "AreaTemperatureLoads" => "AREA LOADS - TEMPERATURE", "AreaUniformToFrameLoads" => "AREA LOADS - UNIFORM TO FRAME", _ => "AREA SPRING ASSIGNMENTS" };
+                    string Rows(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text)[table].Select(r => string.Join(" ", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
+                    var export = Path.Combine(folder, after + ".$2k");
+                    if (File.Exists(export) && Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, after + ".sdb"))).Text) is var read && Rows(File.ReadAllText(export)) is var said && read != said) throw new Exception($"{table} read: {read}\nSAP2000: {said}");
+                });
         // DA (2026-12-23): two channels of one size, the second with Include Shear Center Offset in Analysis off, and two angles with
         // legs of two thicknesses, made by SAP2000's table on P01.
         if (File.Exists(Path.Combine(folder, "DA.sdb")))
@@ -72,6 +99,44 @@ static partial class SdbSaves26Tests
                         Compare(r["SectionName"] + " (no pipe to copy) ", Section(seeded, "CPM " + r["SectionName"]).Field(k)!, own.Field(k)!, k, wrong);
                 }
                 if (wrong.Count > 0) throw new Exception(string.Join("; ", wrong));
+            });
+        // Q2 (2026-12-23): 278 functions of 63 of SAP2000's function tables, each with values and list choices of its own.
+        if (File.Exists(Path.Combine(folder, "Q2.sdb")))
+            yield return ("sdb saves26: every code's spectrum and generated history reads as Q2 exports it, and the ones added to P01 are Q2's records (CPM_SAP_SAVES26)", () =>
+            {
+                static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r
+                    // A Chinese bridge code's direction is not in an import, so no save showed its choices.
+                    .Where(x => x.Value.Length > 0 && !(table.Contains("JTG", StringComparison.Ordinal) && x.Key == "Direction"))
+                    // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
+                    .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+                static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
+                    .ToDictionary(t => t.Key, t => t.Value.Select(r => Row(t.Key, r)).Where(r => r["Name"].StartsWith('Q')).ToList(), StringComparer.OrdinalIgnoreCase);
+                static string Said(string v) => double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x.ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : v;
+                static List<string> Lines(Dictionary<string, List<Dictionary<string, string>>> t) => [.. t.SelectMany(kv => kv.Value.Select(r => kv.Key + " " + string.Join(";", r
+                    .OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + Said(x.Value))))).Order(StringComparer.Ordinal)];
+                var file = ProgramFile.Read(Path.Combine(folder, "Q2.sdb"));
+                var theirs = Functions(File.ReadAllText(Path.Combine(folder, "Q2.$2k")));
+                var (a, b) = (Lines(theirs), Lines(Functions(SdbModel.S2k(file).Text)));
+                var wrong = a.Except(b).Take(8).Select(x => "SAP2000: " + x).Concat(b.Except(a).Take(8).Select(x => "read: " + x)).ToList();
+                var made = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+                var edit = new SdbEdits(made);
+                foreach (var (table, rows) in theirs)
+                    foreach (var g in rows.GroupBy(r => r["Name"]))
+                    {
+                        double[] Of(string k) => [.. g.Select(r => r.TryGetValue(k, out var v) ? double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) : 0)];
+                        edit.SetCodedFunction(g.Key, SapFunctionRecords.Of(table)!, g.First(), Of("Time"), Of("Value"), table.Contains("SPECTRUM", StringComparison.Ordinal) ? 0.05 : null);
+                    }
+                static Dictionary<string, Value> Records(ProgramModel m) => m.Section(1).Field("Functions")!.Items!.Where(f => f.Field("Name")!.Text.StartsWith('Q')).ToDictionary(f => f.Field("Name")!.Text);
+                // What SAP2000's own row leaves out (a behaviour factor of an elastic spectrum) keeps whatever was there.
+                var given = theirs.SelectMany(t => t.Value.GroupBy(r => r["Name"]).Select(g => (g.Key, Left: SapFunctionRecords.Of(t.Key)!.Places.Where(p => !g.First().ContainsKey(p.Column)).SelectMany(p => Enumerable.Range(p.At, p.Kind == 'd' ? 8 : 4)).ToHashSet()))).ToDictionary(x => x.Key, x => x.Left);
+                var (mine, sap) = (Records(made), Records(ProgramModel.Open(file)));
+                foreach (var (name, record) in sap)
+                {
+                    var (x, y) = (SapFunctionRecords.Run(mine[name]), SapFunctionRecords.Run(record));
+                    var at = Enumerable.Range(0, Math.Min(x.Length, y.Length)).Where(i => x[i] != y[i] && !given[name].Contains(i)).ToList();
+                    if (at.Count > 0) wrong.Add($"{name}: {at.Count} bytes, at {string.Join(" ", at.Take(12))}");
+                }
+                if (wrong.Count > 0) throw new Exception($"{wrong.Count}: " + string.Join("\n", wrong.Take(40)));
             });
         yield return ("sdb saves26: a new linear static case where the limit states list every case is S12a byte for byte (CPM_SAP_SAVES26)", () =>
             Same(folder, "P01", "S12a", e => e.AddOwnStaticCase("LS-NEW", [("Bollard", 1)]), Case));
@@ -1158,8 +1223,8 @@ static partial class SdbSaves26Tests
                      // modifier (Y3), cables on a slope in every way (Y4), rotations held alone (Y5), the last winds (Y6), moving load results for a group (Y7), a seismic pattern deleted (Y8).
                      ("Y1p", "Y1a"), ("Y1a", "Y1b"), ("Y1a", "Y1c"), ("W14a2", "Y1d"), ("Y1d", "Y1e"), ("S14b", "Y2a"), ("S14b", "Y2b"), ("X4a", "Y3a"), ("S14c", "Y3b"), ("X4a", "Y3c"),
                      ("X9a", "Y4a"), ("X9a", "Y4b"), ("X9a", "Y4c"), ("X9a", "Y4d"), ("X9a", "Y4e"), ("X9a", "Y4e2"), ("X9a", "Y4f"), ("X9a", "Y4g"), ("P01", "Y5a"), ("P01", "Y5b"), ("P01", "Y5c"), ("P12", "Y6a"),
-                     // A joint's added mass by weight, local axes, merge number and joint pattern values (2026-12-23), each put on and taken off again.
-                     ("Q1o", "Q1p"), ("Q1p", "Q1q"), ("Q1q", "Q1r"), ("Q1r", "Q1s"), ("Q1p", "Q1o"), ("Q1q", "Q1p"), ("Q1r", "Q1q"), ("Q1s", "Q1r"),
+                     // A joint's added mass by weight, local axes, merge number, joint pattern values and panel zone (2026-12-23), each put on and taken off again.
+                     ("Q1o", "Q1p"), ("Q1p", "Q1q"), ("Q1q", "Q1r"), ("Q1r", "Q1s"), ("Q1p", "Q1o"), ("Q1q", "Q1p"), ("Q1r", "Q1q"), ("Q1s", "Q1r"), ("Q3b", "Q3c"), ("Q3c", "Q3b"), ("Q3c", "Q4p"), ("Q4p", "Q3c"),
                      ("W4", "Y7a"), ("W4", "Y7b"), ("W4", "Y7c"), ("W4", "Y7d"), ("W4", "Y7e"), ("P1", "Y8a"), ("P1", "Y8b"), ("P1", "Y8c"),
                      // The C saves (2026-12-23), items 19 to 35 of the list of what the Engine refused. C1: NBCC95's Ds, China's, IRC 6's and a user's exposure width winds,
                      // temperatures, a history in the frequency domain, spectra in another system and rotating, a nonlinear case with no modal one, a hyperstatic case,

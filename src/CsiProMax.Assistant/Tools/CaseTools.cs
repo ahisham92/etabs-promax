@@ -341,6 +341,7 @@ public static class CaseTools
             var wasOff = was is not null && was != c.Name && !RunCases.Runs(m, was);
             AnalysisDefs.SetCase(m, c, was);
             if (was is not null) SafeKept.RenameCase(m, was, c.Name);
+            SafeRenameFollow.Now(m, "case", was, c.Name);
             if (wasOff) RunCases.Set(m, c.Name, false); // a renamed case keeps its Set Load Cases to Run choice
             return (JsonNode)new JsonObject { ["done"] = $"The {AnalysisDefs.CaseType(m.LoadCases.First(x => x.Name == c.Name))} case {c.Name}, {loads.Count} load{(loads.Count == 1 ? "" : "s")}." };
         }));

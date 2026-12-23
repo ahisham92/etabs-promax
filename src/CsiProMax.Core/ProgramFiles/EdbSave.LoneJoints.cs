@@ -50,4 +50,24 @@ public static partial class EdbSave
             step($"joint {point} at {story}: taken out (nothing stands on it)", e => e.RemoveLoneJoint(unique, again));
         }
     }
+
+    /// <summary>The joints a strip this save took off stood on, in SAFE's own file: a joint SAFE made for the strip goes with
+    /// it, as one it made for a beam does (its save 16; both ends of a strip SAFE drew are such joints, strip-new.FDB), so a
+    /// strip added, saved, deleted and saved again leaves the file as before it (real-file fault hunt, 2026-12-23). Done after
+    /// every other step, so an end something new stands on stays. One the Engine keeps anything on stays too.</summary>
+    static void StripEndsAlone(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names, EdbEdits e)
+    {
+        static IEnumerable<(string Strip, string Point, string Story)> Ends(StructuralModel m) => m.Passthrough.SelectMany(r => r.Lines)
+            .Where(l => l.TrimStart().StartsWith("STRIP ", StringComparison.Ordinal)).Select(CsiProMax.E2k.E2kText.Tokenize)
+            .Where(t => t.Count > 2 && CsiProMax.E2k.E2kText.Value(t, "POINT") is not null && CsiProMax.E2k.E2kText.Value(t, "STORY") is not null)
+            .Select(t => (t[1], CsiProMax.E2k.E2kText.Value(t, "POINT")!, CsiProMax.E2k.E2kText.Value(t, "STORY")!));
+        var kept = Ends(now).ToList();
+        foreach (var (point, story) in Ends(before).Where(x => !kept.Exists(k => k.Strip == x.Strip)).Select(x => (x.Point, x.Story)).Distinct())
+        {
+            if (!names.Joints.TryGetValue((point, story), out var unique) || now.PointLoads.Exists(l => l.Object == point && l.Story == story)
+                || now.PointAssigns.Exists(a => a.Point == point && a.Story == story && (a.Restraint is { Length: > 0 } || a.Extra.Count > 0))
+                || now.Passthrough.Exists(r => r.Lines.Exists(l => l.Contains(" POINT " + CsiProMax.E2k.E2kText.Quote(point) + " ", StringComparison.Ordinal)))) continue;
+            e.RemoveStripEnd(unique);
+        }
+    }
 }
