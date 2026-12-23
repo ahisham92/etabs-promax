@@ -1981,7 +1981,14 @@ public static partial class SdbSave
         {
             const string table = "PROJECT INFORMATION";
             var a = ByKey(was, table, "Item");
-            foreach (var (item, r) in ByKey(now, table, "Item"))
+            // The user's own rows are written as one list, when any of them changed, came or went (PI2).
+            List<Dictionary<string, string>> Own(Dictionary<string, List<Dictionary<string, string>>> t) =>
+                (t.GetValueOrDefault(table) ?? []).Where(r => !ProjectInformation.SapItems.Contains(S(r, "Item"), StringComparer.OrdinalIgnoreCase)).ToList();
+            var (ownWas, ownNow) = (Own(was), Own(now));
+            foreach (var r in ownWas.Concat(ownNow)) Handled(table, r);
+            if (now.ContainsKey(table) && !ownWas.Select(Row).SequenceEqual(ownNow.Select(Row)))
+                Do("project information rows of the user's own", e => e.SetProjectInfoOwn(ownNow.Select(r => (S(r, "Item"), S(r, "Data"))).ToList()));
+            foreach (var (item, r) in ByKey(now, table, "Item").Where(kv => !ownNow.Contains(kv.Value)))
             {
                 var old = a.GetValueOrDefault(item);
                 Handled(table, r); if (old is not null) Handled(table, old);
