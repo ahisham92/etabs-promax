@@ -27,7 +27,7 @@ public static class CaseTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_function",
-            "Adds or changes a response spectrum or time history function (Define > Functions). from 'points': the [x, y] pairs given (period and Sa in g, or time and value). from 'code': a code's spectrum (ASCE 7, IBC, Eurocode 8, ECP 201, IS 1893, UBC 97, NBCC, with the inputs lateral_codes lists for it). from 'sine', 'cosine' or 'ramp': a time history wave of the given period, cycles, amplitude and steps (a ramp with ramp_time and max_time: up to the amplitude at ramp_time, held to max_time). 'sawtooth' (period, ramp_time, cycles, amplitude), 'triangular' (period, cycles, amplitude), 'periodic' (points of one cycle, repeated cycles times). 'file': points read from a file by the form (file, header_lines, prefix_chars, ... kept with it). preview true returns the points and changes nothing (the form's Function Graph and Convert to User Defined).",
+            "Adds or changes a response spectrum or time history function (Define > Functions). from 'points': the [x, y] pairs given (period and Sa in g, or time and value). from 'code': a code's spectrum (ASCE 7, IBC, Eurocode 8, ECP 201, IS 1893, UBC 97, NBCC, with the inputs lateral_codes lists for it; Italian NTC 2008 and 2018 with PGA, F0, TcStar of the site, SpecType, SoilType, Topography, hOverH, Xi, q). from 'sine', 'cosine' or 'ramp': a time history wave of the given period, cycles, amplitude and steps (a ramp with ramp_time and max_time: up to the amplitude at ramp_time, held to max_time). 'sawtooth' (period, ramp_time, cycles, amplitude), 'triangular' (period, cycles, amplitude), 'periodic' (points of one cycle, repeated cycles times). 'file': points read from a file by the form (file, header_lines, prefix_chars, ... kept with it). preview true returns the points and changes nothing (the form's Function Graph and Convert to User Defined).",
             """
             {"type":"object","required":["name","kind"],"properties":{
               "name":{"type":"string"},"was":{"type":"string"},"kind":{"type":"string","enum":["spectrum","history","psd","steady"],"description":"psd (power spectral density) and steady (steady state) are SAP2000's own: points [frequency, value], with sap_table."},
@@ -219,6 +219,10 @@ public static class CaseTools
             foreach (var x in ev.EnumerateObject()) etabsValues[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
         if (etabsTable.Length > 0 && etabsValues.Keys.FirstOrDefault(k => !EtabsFunctions.Tables[etabsTable].Contains(k, StringComparer.Ordinal) || k == "Name" || k == EtabsFunctions.PointFields(etabsTable).X || k == EtabsFunctions.PointFields(etabsTable).Y) is { } badField)
             throw new ToolInputException($"The table \"{etabsTable}\" has no field \"{badField}\" to set (its fields: {string.Join(", ", EtabsFunctions.Tables[etabsTable])}).");
+        // A function given by its code or wave goes to ETABS as that code or wave (coordinator 2026-12-23); its own form says its table itself.
+        var etabsForm = etabsTable.Length == 0 && sapTable.Length == 0 && link.Model.Target == "etabs";
+        var curveNote = "";
+        List<(double, double)>? ownPoints = null;
         if (kind is "psd" or "steady" && from is not ("points" or "file")) throw new ToolInputException("A power spectral density or steady state function is from points or a file.");
         List<(double, double)> points;
         if (from == "code")
@@ -228,12 +232,34 @@ public static class CaseTools
             if (a.TryGetProperty("values", out var v) && v.ValueKind == JsonValueKind.Object)
                 foreach (var x in v.EnumerateObject()) values[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
             points = Core(() => LateralLoads.SpectrumPoints(a.Need("code"), values, a.Number("last_period", 8)));
+            // A curve no save or picture of a program shows is said so (docs/NOT-PROVEN.md).
+            if (LateralCodes.Find(LateralCodes.Seismic, a.Need("code"))?.Name == "NBCC 2020") curveNote = " " + LateralLoads.Nbcc2020NotProven;
+            // On an ETABS model the function is the code's own, with its inputs, in the form ETABS has for it.
+            if (etabsForm && Core(() => EtabsFunctionInputs.OfCode(a.Need("code"), values)) is { } own)
+            {
+                (etabsTable, etabsValues) = (own.Table, own.Values);
+                if (own.Factor != 1)
+                {
+                    points = [.. points.Select(p => (p.Item1, Math.Round(p.Item2 * own.Factor, 6)))];
+                    curveNote += $" ETABS's form of {a.Need("code")} gives {(own.Table.EndsWith("2002", StringComparison.Ordinal) ? "Z Sa/g" : "Z/2 I/R Sa/g")}, so scale the load case by g only."; // ETABS itself
+                }
+            }
         }
-        else points = Points(a, kind, from);
+        else
+        {
+            points = Points(a, kind, from);
+            var period = a.Number("period", 1);
+            if (etabsForm && kind == "history" && EtabsFunctionInputs.OfWave(from, period, a.Number("cycles", 1), a.Number("amplitude", 1), a.Whole("steps_per_cycle", 16),
+                    a.Number("ramp_time", from == "sawtooth" ? period / 8 : 1), a.TryGetProperty("ramp_time", out _) ? a.Number("max_time", 2) : null) is { } wave)
+            {
+                (etabsTable, etabsValues) = wave;
+                if (from == "periodic") ownPoints = Points(a, kind, "points"); // one cycle, as its table keeps it
+            }
+        }
         if (a.Flag("preview"))
         {
             if (points.Count == 0) throw new ToolInputException("The function has no points.");
-            return new JsonObject { ["points"] = new JsonArray(points.Select(p => (JsonNode)Pair(p)).ToArray()) };
+            return new JsonObject { ["points"] = new JsonArray(points.Select(p => (JsonNode)Pair(p)).ToArray()), ["note"] = curveNote.Length > 0 ? curveNote.Trim() : null };
         }
         if (kind is "psd" or "steady")
         {
@@ -305,12 +331,12 @@ public static class CaseTools
             if (etabsTable.Length > 0)
             {
                 if (kind == "spectrum" && !etabsValues.ContainsKey("DampRatio") && EtabsFunctions.Tables[etabsTable].Contains("DampRatio")) etabsValues["DampRatio"] = f.Damping.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-                var rowPoints = points;
+                var rowPoints = ownPoints ?? points;
                 if (a.TryGetProperty("etabs_points", out var ep) && ep.ValueKind == JsonValueKind.Array)
                     rowPoints = ep.EnumerateArray().Select(x => x.EnumerateArray().Select(y => y.GetDouble()).ToArray()).Where(x => x.Length == 2).Select(x => (x[0], x[1])).ToList();
                 EtabsFunctions.Set(m, etabsTable, name, etabsValues, rowPoints);
             }
-            return (JsonNode)new JsonObject { ["done"] = $"The {kind} function {name}, {points.Count} points.", ["points"] = points.Count, ["first"] = Pair(points[0]), ["last"] = Pair(points[^1]) };
+            return (JsonNode)new JsonObject { ["done"] = $"The {kind} function {name}, {points.Count} points.{curveNote}", ["points"] = points.Count, ["first"] = Pair(points[0]), ["last"] = Pair(points[^1]) };
         }));
     }
 

@@ -5,14 +5,15 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// A link property the file has, changed (2026-12-23: the writer refused every change to one, 9 of the 212 single changes).
 /// The changed link is made with the step that adds a new one and takes the old one's place, name and GUID (PutInPlaceOf).
-/// What the Engine's lines do not say stays as the file has it: SAP2000's own saves P15a and P15b changed only the values the
-/// form changed, and its link record holds the same fields. No ETABS save shows a changed link yet.
+/// What the Engine's lines do not say stays as the file has it. ETABS's own saves of changed links are the same records (LC1
+/// and LC2, 2026-12-23): only the values given move, and one given another type holds nothing of the old type.
 /// </summary>
 public sealed partial class EdbEdits
 {
     /// <summary>The fields a link's type and directions fill: type, effective stiffness and damping, nonlinear stiffness, fixed
-    /// directions, the two matrices, the type's values, the active and nonlinear flags, and a multilinear link's points.</summary>
-    static readonly int[] LinkTypeFields = [3, 9, 10, 11, 12, 13, 14, 15, 17, 18, 28, 29];
+    /// directions, the two matrices, the type's values, the active and nonlinear flags, the hysteresis types, and a multilinear
+    /// link's points.</summary>
+    static readonly int[] LinkTypeFields = [3, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 28, 29];
 
     /// <summary>
     /// Changes link <paramref name="name"/> to what <paramref name="asNow"/> adds. <paramref name="asWas"/> adds the link the
@@ -55,7 +56,18 @@ public sealed partial class EdbEdits
             for (var i = 0; i <= j; i++, k++)
                 if (made.Items[17].Items![i].Number == 0 || made.Items[17].Items![j].Number == 0) { SetDouble(made.Items[13].Items![k], 0); SetDouble(made.Items[14].Items![k], 0); }
         PutInPlaceOf(list, name, "link property");
-        NotProvenInEtabs($"link property {name} changed");
+    }
+
+    /// <summary>A friction isolator given by its effective stiffness only: U1 is made nonlinear with that stiffness, because with U1
+    /// linear ETABS could not build the analysis model (probe on Ehab's PC, 2026-12-14; PropertyDefs.LinksForEtabs says the same in
+    /// the .e2k).</summary>
+    public void SetFrictionAxial(string name)
+    {
+        var f = PropertyList("Links", "the link property list").First(l => l.Field("Name")?.Text == name).Items!;
+        if (f[3].Number != 7 || f[17].Items![0].Number == 0) return;
+        f[18].Items![0].Number = 1;
+        SetDouble(f[11].Items![0], f[9].Items![0].Double);
+        Changed();
     }
 
     /// <summary>The file's value where the change does not touch it, the new one where it does, list item by list item.</summary>

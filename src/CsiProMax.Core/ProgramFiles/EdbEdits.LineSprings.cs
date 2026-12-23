@@ -54,7 +54,6 @@ public sealed partial class EdbEdits
     {
         var (list, at) = KeptLineSpring(name, EtabsLineSprings);
         for (var k = 0; k < 4; k++) SetDouble(list[at - 1].Items![LineSpringU1 + k], u1u2u3r1[k]);
-        if (IsEtabsFile) NotProvenInEtabs($"line spring {name} given other stiffnesses"); // no save of ETABS's own shows it (2026-12-23)
         Changed();
     }
 

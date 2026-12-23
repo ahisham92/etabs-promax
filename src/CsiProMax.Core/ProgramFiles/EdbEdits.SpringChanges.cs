@@ -3,7 +3,7 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// A point or area spring property the file has, given other stiffnesses (2026-12-23: the writer had only the steps that add,
 /// rename and delete one). The numbers are the ones a new spring is given (AddPointSpring, AddAreaSpring), written in their
-/// place; everything else of the record stays. No save of ETABS's own shows this change yet.
+/// place; everything else of the record stays, as in ETABS's own save of the change (LC1, 2026-12-23).
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -17,7 +17,6 @@ public sealed partial class EdbEdits
         if (Stiffness(spring)?.Items is not { Count: 21 } terms) throw Refused($"the stiffness of point spring {name}, which is kept by links");
         for (var k = 0; k < 6; k++) SetDouble(terms[k * (k + 3) / 2], stiffness[k]);
         Changed();
-        NotProvenInEtabs($"point spring {name} given other stiffnesses");
     }
 
     /// <summary>Gives an area spring other stiffnesses U1, U2 and U3 per unit area.</summary>
@@ -30,6 +29,5 @@ public sealed partial class EdbEdits
         if (spring.Format == 6 && spring.Items![15].Double == spring.Field("U3")?.Double) SetDouble(spring.Items[15], u1u2u3[2]);
         for (var k = 0; k < 3; k++) SetDouble(spring.Field(fields[k]) ?? throw NoTemplate("an area spring's stiffness"), u1u2u3[k]);
         Changed();
-        NotProvenInEtabs($"area spring {name} given other stiffnesses");
     }
 }
