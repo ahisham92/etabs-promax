@@ -62,10 +62,11 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
             // Strain gauges: opened without them, the next save took them for deleted and took them off the file (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeGauges(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakePanels(model, records); // slab panels the file itself holds
             CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
             var keptAside = "";
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
-            var panels = PanelsKept.Read(model, path); // slab panels and support lines, kept beside the file
+            var panels = PanelsKept.Read(model, path, CsiProMax.ProgramFiles.EdbEdits.PanelPlaces(records)); // slab panels and support lines, kept beside the file
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model), Rest = SafeKept.RestStamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
