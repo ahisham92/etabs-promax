@@ -16,7 +16,7 @@ public sealed partial class EdbEdits
         if (!IsSafe20) { DeleteLastGroup(name); return; }
         var groups = List(GroupsSection, 0, "groups");
         var group = groups.FirstOrDefault(g => g.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
-        if (groups.Any(g => !Is(g, "Group", 5) || g.Items!.Count <= 45)) throw Refused($"deleting group {name} from groups of another format than SAFE 20.1's 5");
+        if (groups.Any(g => !Is(g, "Group", 5) || g.Items!.Count <= 45)) throw Refused($"deleting group {name} from groups of another format than SAFE's");
         if (group.Field("IsAll")?.Number == 1) throw Refused($"deleting group {name}, the group of everything");
         if (groups.IndexOf(group) != groups.Count - 1) throw Refused($"deleting group {name}, which has groups after it (SAFE 20.1's own save deleted the last group)");
         groups.Remove(group);
@@ -33,10 +33,10 @@ public sealed partial class EdbEdits
     /// </summary>
     public void RenameGroup(string from, string to)
     {
-        if (!IsSafe20) throw Refused($"renaming group {from}: group renames are written only into SAFE 20.1's own file yet");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"renaming group {from}: group renames are written only into SAFE 20.1's own file yet");
         var groups = List(GroupsSection, 0, "groups");
         var group = groups.FirstOrDefault(g => g.Field("Name")?.Text == from) ?? throw new InvalidDataException($"The model has no group {from}.");
-        if (!Is(group, "Group", 5)) throw Refused($"renaming group {from}, a group record of another format than SAFE 20.1's 5");
+        if (!Is(group, "Group", IsSafe227 ? 7 : 5)) throw Refused($"renaming group {from}, a group record of another format than SAFE's");
         if (group.Field("IsAll")?.Number == 1) throw Refused($"renaming group {from}, the group of everything");
         if (string.IsNullOrWhiteSpace(to) || groups.Any(g => string.Equals(g.Field("Name")?.Text, to, StringComparison.OrdinalIgnoreCase)))
             throw Refused($"renaming group {from} to {to}: that name is empty or another group has it");

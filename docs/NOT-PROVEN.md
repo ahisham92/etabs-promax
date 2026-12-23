@@ -53,4 +53,17 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 
 Not known: SAFE's rule for a trapezoid's torsion constant.
 
-SAFE 22.7's own file takes far fewer changes than SAFE 20.1's: on a real metric model 38 of 99 commands (2026-12-23).
+## SAFE 22.7's own file (.FDB)
+
+SAFE 22.7 keeps 230 of its 233 records as ETABS 22.7 does, and the other three (frames, areas, groups) without a few zeros that
+ETABS 23.2 added, so ETABS's steps are written into its file. No save of SAFE 22.7 shows any of them: the save names every change
+it makes in such a file as not proven, except those SAFE 22.7 was seen to make. What to look at first when someone opens one:
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| New beams and columns | ETABS's new frame: automatic end offsets, insertion point 8 (beams) and 10 (columns), one station every 0.5 m | One of each drawn in SAFE 22.7 |
+| New floors, walls, openings, mats and footings, decks | ETABS's saves | One of each |
+| A concrete circle | Six circles of a real model saved by ETABS 22.7, 0.8 to 1.5 m | A circle made in SAFE 22.7 |
+| Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
+| SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
+| Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |

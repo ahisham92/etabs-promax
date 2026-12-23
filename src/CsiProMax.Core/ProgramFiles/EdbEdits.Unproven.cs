@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -17,7 +18,54 @@ public sealed partial class EdbEdits
 
     void NotProven(string what)
     {
-        if (IsSafe20 && !unproven.Contains(what)) unproven.Add(what);
+        if ((IsSafe20 || IsSafe227) && !unproven.Contains(what)) unproven.Add(what);
+    }
+
+    /// <summary>A SAFE 22.7 file (format 23.01), which takes ETABS 23.2's steps (Safe227Records).</summary>
+    internal bool IsSafe227 => Safe227Records.Is(Model.File.Program, Model.Version);
+
+    /// <summary>New sections and slab properties whose notional size the Engine was given no value for keep the program's
+    /// own (automatic), not the user value of the section they were copied from: every section of Ahmed's SAFE 22.7
+    /// models has a user value of 1. <paramref name="definitions"/> are their lines' first two words.</summary>
+    internal void Safe227AutoNotional(IReadOnlyCollection<string> definitions)
+    {
+        foreach (var (cls, word) in new[] { ("FrameSection", "FRAMESECTION "), ("ShellProperty", "SHELLPROP ") })
+            foreach (var record in Model.Section(PropertiesSection).Items!.Where(l => l.Items is { Count: > 0 } i && i[0].Class == cls).SelectMany(l => l.Items!))
+                if (record.Field("Name")?.Text is { } name && definitions.Contains(word + E2kText.Quote(name)) && record.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[0].Number == 1)
+                    time[0].Number = 0;
+    }
+
+    /// <summary>What a new frame in a SAFE 22.7 file keeps of its own instead of the frame it was copied from, as the program
+    /// gives one: automatic end offsets, the insertion point of its kind (top centre for a beam, centroid for the rest) with the
+    /// stiffness not transformed, and a beam's output stations every 0.5 m (24 in). Every frame of Ahmed's SAFE 22.7 models
+    /// has offsets of 0 typed in, a transformed stiffness and three stations.</summary>
+    void Safe227NewFrame(Value frame)
+    {
+        var f = frame.Items!;
+        var auto = frame.Field("AutoOffset")!;
+        auto.Number = 1;
+        for (var k = 1; k <= 24; k++) Zero(f[f.IndexOf(auto) + k]);
+        var cardinal = frame.Field("CardinalPoint")!;
+        var beam = f[FKind].Number == BeamKind;
+        cardinal.Number = beam ? 8 : 10;
+        f[f.IndexOf(cardinal) + 1].Number = 0;
+        frame.Field("StationBySpacing")!.Number = beam ? 1 : 0;
+        frame.Field("MinNumSta")!.Number = 3;
+        // Length units by their place in EdbModel.LengthUnits: IN 1, FT 2, MICRON 3, MM 4, CM 5, M 6.
+        if (beam) SetDouble(frame.Field("MaxStaSpacing")!, Model.Section(1).Items![1].Items![1].Number switch { 1 => 24, 2 => 2, 3 => 500000, 4 => 500, 5 => 50, _ => 0.5 });
+    }
+
+    /// <summary>A new frame that copies one of SAFE 22.7's own: its end offsets typed, its insertion point as the file words it
+    /// (0 in a column that has none), the stiffness transform and its stations.</summary>
+    internal void Safe227CopiedFrame(string frame, (double I, double J, double Rigid) offsets, double? cardinal, bool transform, bool bySpacing)
+    {
+        SetEndOffsets(frame, offsets.I, offsets.J, offsets.Rigid);
+        var record = FindFrame(frame);
+        var point = record.Field("CardinalPoint")!;
+        point.Number = (long)(cardinal ?? 10);
+        record.Items![record.Items.IndexOf(point) + 1].Number = transform ? 1 : 0;
+        record.Field("StationBySpacing")!.Number = bySpacing ? 1 : 0;
+        Changed();
     }
 
     internal void SayNotProven(string what) => NotProven(what);
@@ -42,7 +90,7 @@ public sealed partial class EdbEdits
     /// <param name="order">For each new corner, the old corner (from 0) it was.</param>
     public void ReverseFloor(string area, IReadOnlyList<int> order)
     {
-        if (!IsSafe20) throw Refused($"reversing floor {area}; no save of ETABS's own shows a floor reversed"); // ETABS itself
+        if (!IsSafe20 && !IsSafe227) throw Refused($"reversing floor {area}; no save of ETABS's own shows a floor reversed"); // ETABS itself
         var shells = List(ObjectsSection, ShellList, "areas");
         var joints = List(ObjectsSection, JointList, "joints");
         var shell = FindArea(area);

@@ -26,7 +26,7 @@ public static partial class EdbModel
     {
         void PunchingOverwrites()
         {
-            if (!program.StartsWith("ETABS", StringComparison.Ordinal) && !Safe20) return; // ETABS itself: SAFE 22.7 and 23 keep their punching record otherwise
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal) && !Safe20 && !Safe227) return; // ETABS itself: SAFE 23 keeps their punching record otherwise
             var general = new List<string[]>();
             var corners = new List<string[]>();
             foreach (var j in joints)
@@ -37,8 +37,8 @@ public static partial class EdbModel
                 var at = EdbEdits.PunchPlaces(result.Format);
                 // SAFE 20.1's PunchResult@1 has its location and perimeter type at ETABS 20.0's places, but it keeps the user
                 // perimeter, the reinforcement and its spacing in PunchResults itself (EdbEdits.SetSafe20Punching, Ehab's saves).
-                if (Safe20 && results.Items.Count <= EdbEdits.Safe20PunchSpacing) continue;
-                var (own, rebars) = Safe20 ? (results.Items[EdbEdits.Safe20PunchPerimeter], results.Items[EdbEdits.Safe20PunchOpenings]) : (result.Items![at.Perimeter], result.Items[at.Openings]);
+                if ((Safe20 || Safe227) && results.Items.Count <= EdbEdits.Safe20PunchSpacing) continue;
+                var (own, rebars) = Safe20 || Safe227 ? (results.Items[EdbEdits.Safe20PunchPerimeter], results.Items[EdbEdits.Safe20PunchOpenings]) : (result.Items![at.Perimeter], result.Items[at.Openings]);
                 if (own is not { Class: "PunchPerimeter", Format: 1 } perimeter || rebars is not { Class: "PunchOpenings", Format: 1 } openings) continue;
                 var r = result.Items!;
                 var etabs20 = result.Format == 1 && !Safe20;

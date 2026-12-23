@@ -16,7 +16,7 @@ public sealed partial class EdbEdits
 
     public void SetSafe20TendonLoad(string name, string story, int strands, double stress, SlabDefs.TendonLoss loss)
     {
-        if (!IsSafe20) throw Refused($"tendon {name} changed in place in a file other than SAFE 20.1's");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"tendon {name} changed in place in a file other than SAFE's own");
         var storyPlace = Stories().FindIndex(s => s.Field("Name")!.Text == story) + 1;
         var tendon = List(ObjectsSection, Safe20TendonList, "tendons").FirstOrDefault(t => t.Class == "S_TendonObject" && t.Field("Name")?.Text == name && t.Field("Story")?.Number == storyPlace)
             ?? throw Refused($"tendon {name} at {story}, which the file has not got");
@@ -100,7 +100,7 @@ public sealed partial class EdbEdits
     /// its low point, 6 on to its second inflection (B) and 2 to its end; a parabola, with no inflections, 7 and 8.</summary>
     public void DrawSafe20Tendon(SlabDefs.Tendon t, IReadOnlyList<string> joints, Units units, double slab, string? unlike)
     {
-        if (!IsSafe20) throw Refused($"tendon {t.Name} drawn in a file other than SAFE 20.1's");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"tendon {t.Name} drawn in a file other than SAFE's own");
         var story = Stories().FindIndex(s => s.Field("Name")!.Text == t.Story) + 1;
         if (story == 0) throw new InvalidDataException($"The model has no story {t.Story}.");
         var list = Model.Section(ObjectsSection).Items![Safe20TendonList];
@@ -212,7 +212,7 @@ public sealed partial class EdbEdits
         var storyPlace = Stories().FindIndex(s => s.Field("Name")!.Text == story) + 1;
         var tendon = List(ObjectsSection, Safe20TendonList, "tendons").FirstOrDefault(t => Is(t, "S_TendonObject", 3) && t.Field("Name")?.Text == name && t.Field("Story")?.Number == storyPlace)
             ?? throw Refused($"tendon {name} at {story}, which the file has not got");
-        if (!IsSafe20 || tendon.Field("Load")?.Field("Detailed")?.Items is not { Count: > 11 } d) throw Refused($"tendon {name}'s layer");
+        if (!IsSafe20 && !IsSafe227 || tendon.Field("Load")?.Field("Detailed")?.Items is not { Count: > 11 } d) throw Refused($"tendon {name}'s layer");
         var place = Array.IndexOf(SlabDefs.TendonLayers, layer);
         if (place < 0) throw Refused($"tendon {name} on layer {layer}");
         if (d[11].Number == place) return;
