@@ -14,44 +14,34 @@ public static partial class EdbSave
 {
     const string FunctionsHeading = "FUNCTIONS";
 
-    /// <summary>The text lines of each function the Engine has rows of a known code or type for, in ETABS's words.</summary>
+    /// <summary>True when the model has a function of a code or a generated time history, so its values are read from the file.</summary>
+    static bool HoldsCodeFunctions(StructuralModel m) => (m.Passthrough.Find(x => x.Heading == FunctionsHeading)?.Lines ?? []).Any(l => E2kText.Tokenize(l) is var t
+        && (E2kText.Value(t, "SPECTYPE") ?? E2kText.Value(t, "HISTTYPE")) is { } kind && kind != "USER");
+
+    /// <summary>The text lines of each function the Engine has rows of a code or type for, in ETABS's words. One its record has no known place for (a site by
+    /// latitude and longitude, R, D and I of TSC-2018) stays the user points it is.</summary>
     static void CodeFunctions(StructuralModel m)
     {
         var s = m.Passthrough.Find(x => x.Heading == FunctionsHeading);
         if (s is null || m.DefinitionTables is null) return;
-        foreach (var (table, code) in EdbEdits.FunctionCodes)
-            foreach (var name in (m.DefinitionTables.GetValueOrDefault(table) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0).Distinct().ToList())
+        foreach (var shape in EtabsFunctionRecords.All)
+            foreach (var name in (m.DefinitionTables.GetValueOrDefault(shape.Table) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0).Distinct().ToList())
             {
                 var at = s.Lines.FindIndex(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "FUNCTION" && E2kText.Unquote(t[1]) == name);
                 if (at < 0) continue;
-                var lines = CodedLines(name, table, code, EtabsFunctions.Parameters(m, table, name), EtabsFunctions.Points(m, table, name));
+                var lines = CodedLines(name, shape, EtabsFunctions.Parameters(m, shape.Table, name), EtabsFunctions.Points(m, shape.Table, name));
                 if (lines is null) continue;
                 s.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "FUNCTION" && E2kText.Unquote(t[1]) == name);
                 s.Lines.InsertRange(Math.Min(at, s.Lines.Count), lines);
             }
     }
 
-    static List<string>? CodedLines(string name, string table, EdbEdits.FunctionCode code, Dictionary<string, string> v, List<(double X, double Y)> points)
+    static List<string>? CodedLines(string name, EtabsFunctionRecords.Shape shape, Dictionary<string, string> v, List<(double X, double Y)> points)
     {
-        string? N(string key) => v.TryGetValue(key, out var x) && E2kText.TryNumber(x, out var d) ? E2kText.Number(d) : null;
+        if (EtabsFunctionRecords.Completed(shape, v) is not { } row) return null;
         var q = E2kText.Quote(name);
-        string[]? words = code.Words switch
-        {
-            "SINE" => ["HISTTYPE", "\"SINE\"", "P", N("Period")!, "STEPS", N("StepsPerCyc")!, "NCYC", N("NumCycles")!, "A", N("Amplitude")!],
-            "RAMP" => ["HISTTYPE", "\"RAMP\"", "RAMPTIME", N("RampTime")!, "A", N("Amplitude")!, "MAXTIME", N("MaxTime")!],
-            "TRIANGULAR" => ["HISTTYPE", "\"TRIANGULAR\"", "P", N("Period")!, "NCYC", N("NumCycles")!, "A", N("Amplitude")!],
-            "USERPERIODIC" => ["HISTTYPE", "\"USERPERIODIC\"", "NCYC", N("NumCycles")!],
-            "UBC97" => ["SPECTYPE", "\"UBC97\"", "CA", N("Ca")!, "CV", N("Cv")!],
-            "ASCE716" => ["SPECTYPE", "\"ASCE716\"", "SS", N("Ss")!, "S1", N("S1")!, "TL", N("TL")!, "SITECLASS", v.GetValueOrDefault("SiteClass") ?? ""],
-            "EUROCODE8-2004" => v.GetValueOrDefault("Direction") == "Vertical"
-                ? ["SPECTYPE", "\"EUROCODE8-2004\"", "COUNTRY", E2kText.Quote(v.GetValueOrDefault("Country") ?? ""), "DIRECTION", "\"Vertical\"", "AG", N("Ag")!, "SPECTRUMTYPE", E2kText.Quote(v.GetValueOrDefault("SpecType") ?? ""), "ACCRATIO", N("AvgOverAg")!, "Q", N("q")!]
-                : ["SPECTYPE", "\"EUROCODE8-2004\"", "COUNTRY", E2kText.Quote(v.GetValueOrDefault("Country") ?? ""), "DIRECTION", "\"Horizontal\"", "AG", N("Ag")!, "SPECTRUMTYPE", E2kText.Quote(v.GetValueOrDefault("SpecType") ?? ""), "GROUNDTYPE", E2kText.Quote(v.GetValueOrDefault("GroundType") ?? ""), "Q", N("q")!],
-            _ => null,
-        };
-        if (words is null || words.Any(w => w is null)) return null;
-        var head = code.Type == EdbEdits.HistoryFunction ? new[] { "FUNCTION", q, "FUNCTYPE", "\"HISTORY\"" } : ["FUNCTION", q, "FUNCTYPE", "\"SPECTRUM\"", "DAMPRATIO", N("DampRatio") ?? "0.05"];
-        var lines = new List<string> { "  " + string.Join("  ", head.Concat(words)) };
-        if (code.Words == "USERPERIODIC")
+        var lines = new List<string> { "  " + string.Join("  ", new[] { "FUNCTION", q }.Concat(EtabsFunctionRecords.Words(shape, row, E2kText.TryNumber(v.GetValueOrDefault("DampRatio"), out var d) ? d : 0.05))) };
+        if (shape.HasPoints)
             lines.Add("  " + string.Join("  ", "FUNCTION", q, "TIMEVAL", E2kText.Quote(string.Join("  ", points.Select(p => E2kText.Number(p.X) + "  " + E2kText.Number(p.Y))))));
         return lines;
     }
@@ -102,6 +92,8 @@ public static partial class EdbSave
             if (renamed.Contains(name)) continue;
             var had = a.TryGetValue(name, out var old);
             if (had && Key(old) == Key(f)) continue;
+            // A line of an older Engine says the same function in fewer words (no Fa and Fv, "Code47" alone): no change without rows of its own.
+            if (had && f.Words.All(w => old.Words.GetValueOrDefault(w.Key) == w.Value) && f.Points.SequenceEqual(old.Points) && EtabsFunctions.Find(now, name) is null) continue;
             var type = f.Words.GetValueOrDefault("FUNCTYPE") switch { "SPECTRUM" => EdbEdits.SpectrumFunction, "HISTORY" => EdbEdits.HistoryFunction, "POWERSPECDENSITY" => EdbEdits.PsdFunction, "STEADYSTATE" => EdbEdits.SteadyFunction, _ => 0 };
             var sub = f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE") ?? f.Words.GetValueOrDefault("PSDTYPE") ?? f.Words.GetValueOrDefault("SSTYPE") ?? "";
             if (type == 0) { No($"the function {name} of type {f.Words.GetValueOrDefault("FUNCTYPE")}"); continue; }
@@ -110,10 +102,13 @@ public static partial class EdbSave
                 if ((type is EdbEdits.PsdFunction or EdbEdits.SteadyFunction) && f.Words.GetValueOrDefault("FREQUNIT") != "HZ") { No($"the function {name} in {f.Words.GetValueOrDefault("FREQUNIT")}"); continue; }
                 double? damp = type == EdbEdits.SpectrumFunction && E2kText.TryNumber(f.Words.GetValueOrDefault("DAMPRATIO"), out var dr) ? dr : null;
                 var points = f.Points;
-                Do($"{(had ? "set" : "add")} function {name}", e => e.SetUserFunction(name, type, points, damp, had));
+                // A code's function with a value the file has no known place for: the same curve, and the engineer reads that its code is not kept.
+                string? why = null;
+                if (EtabsFunctions.Find(now, name) is { } coded && EtabsFunctionRecords.Of(coded) is { } shape) EtabsFunctionRecords.Completed(shape, EtabsFunctions.Parameters(now, coded, name), out why);
+                Do($"{(had ? "set" : "add")} function {name}{(why is null ? "" : $" as User Defined points: {why}")}", e => e.SetUserFunction(name, type, points, damp, had));
                 continue;
             }
-            var table = EdbEdits.FunctionCodes.FirstOrDefault(c => c.Value.Type == type && c.Value.Words == sub).Key;
+            var table = EtabsFunctionRecords.All.FirstOrDefault(c => c.Type == type && c.Word == sub)?.Table;
             if (table is null || EtabsFunctions.Rows(now, table, name).Count == 0) { No($"the function {name} ({sub})"); continue; }
             var values = EtabsFunctions.Parameters(now, table, name);
             var pts = f.Points;
