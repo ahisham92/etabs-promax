@@ -313,6 +313,26 @@ public static partial class SdbSave
         foreach (var table in engine.Keys.Where(t => t.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase)).ToList())
             if (SdbWind.Find(table) is { } code)
                 engine[table] = engine[table].Select(r => SdbWind.AsExported(code, r) ?? r).ToList();
+        // A bridge wind has its skew angles whether its row was typed in or saved: SAP2000's own six (SdbWind.Skew), the only ones a record gets.
+        var patternsOfAngles = (engine.GetValueOrDefault(SdbWind.AnglesTable) ?? []).Select(r => S(r, "LoadPat")).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in engine.Where(kv => SdbWind.Find(kv.Key) is { Bridge: true } && kv.Key.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).Select(r => S(r, "LoadPat")).Where(n => !patternsOfAngles.Contains(n)).Distinct().ToList())
+        {
+            if (!engine.TryGetValue(SdbWind.AnglesTable, out var angles)) engine[SdbWind.AnglesTable] = angles = [];
+            for (var i = 0; i < SdbWind.Skew[0].Length; i++)
+            {
+                var r = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["LoadPat"] = name };
+                if (i == 0) foreach (var k in new[] { "SymTran", "SymLong", "UserDef" }) r[k] = "No";
+                foreach (var (k, list) in new[] { ("Angle", 0), ("TranCoeff", 1), ("LongCoeff", 2) }) r[k] = N(SdbWind.Skew[list][i]);
+                angles.Add(r);
+            }
+        }
+        // NBCC 1995's row as SAP2000 exports it: what it leaves out at the code's defaults, and the length Ds of an Other structure (1).
+        if (SdbSeismic.Find("NBCC95") is { } nbcc && engine.TryGetValue(SdbSeismic.TableOf(nbcc), out var canada))
+            foreach (var r in canada)
+            {
+                foreach (var (k, v) in nbcc.Defaults) if (S(r, k).Length == 0) r[k] = v;
+                if (S(r, "StructType") == "Other" && S(r, "Ds").Length == 0) r["Ds"] = "1";
+            }
         // A user seismic load says where it acts: the centre of mass with SAP2000's 0.05, or the point given (X7, X7b).
         foreach (var r in engine.GetValueOrDefault(SdbSeismic.UserTable) ?? [])
         {
@@ -324,7 +344,7 @@ public static partial class SdbSave
         }
         // A diaphragm of the Engine becomes one constraint for each level it is on, "D1_Z3": where there is one, D1 means it.
         var constraints = (engine.GetValueOrDefault("CONSTRAINT DEFINITIONS - DIAPHRAGM") ?? []).Select(r => S(r, "Name")).ToList();
-        foreach (var r in (engine.GetValueOrDefault("AUTO WIND - USER") ?? []).Concat(engine.GetValueOrDefault(SdbSeismic.UserTable) ?? []))
+        foreach (var r in (engine.GetValueOrDefault("AUTO WIND - USER") ?? []).Concat(engine.GetValueOrDefault(SdbSeismic.UserTable) ?? []).Concat(engine.GetValueOrDefault(SdbWind.ExposureTable) ?? []))
             if (S(r, "Diaphragm") is { Length: > 0 } d && !constraints.Contains(d) && constraints.Where(c => c.StartsWith(d + "_", StringComparison.Ordinal)).ToList() is [var level]) r["Diaphragm"] = level;
         if (engine.TryGetValue("LOAD PATTERN DEFINITIONS", out var patterns))
             engine["LOAD PATTERN DEFINITIONS"] = patterns.Select(r => S(r, "DesignType").Equals("Wind", StringComparison.OrdinalIgnoreCase) && SdbWind.Find(S(r, "AutoLoad")) is { } code && code.Word != S(r, "AutoLoad")

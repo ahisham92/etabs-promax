@@ -456,9 +456,11 @@ public static class ModelTables
                 var (row, text, number) = rows[0];
                 var name = r.Need(row, text, "BSName");
                 if (m.Stories.Skip(1).Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException($"{r.Name}: '{name}' is also a story's name.");
+                var levels = SlabDefs.StoryLevels(m);
                 Rename(m, m.Stories[0].Name, name);
                 m.Stories[0].Name = name;
                 m.Stories[0].Elevation = r.NeedNumber(row, number, "BSElev");
+                SlabDefs.TendonsFollowStories(m, levels);
                 return 1;
             }
             case Stories:
@@ -469,6 +471,7 @@ public static class ModelTables
                 if (list.FirstOrDefault(x => x.Name.Equals(m.Stories[0].Name, StringComparison.OrdinalIgnoreCase)) is { Name: not null } clash && clash.Row > 0)
                     throw new ArgumentException($"{r.Name}, row {clash.Row}: '{clash.Name}' is the base level's name.");
                 if (list.FirstOrDefault(x => x.Height <= 0) is { Row: > 0 } flat) throw new ArgumentException($"{r.Name}, row {flat.Row}: the height is above 0.");
+                var levels = SlabDefs.StoryLevels(m);
                 // Top first, as the programs list them; the model keeps them bottom first.
                 var kept = new List<Story> { m.Stories[0] };
                 for (var i = list.Count - 1; i >= 0; i--)
@@ -481,6 +484,7 @@ public static class ModelTables
                 foreach (var gone in m.Stories.Skip(1).Where(s => !kept.Contains(s)))
                     notes.Add($"Story {gone.Name} is not in {r.Name}, so it was removed with what was on it.");
                 m.Stories = kept;
+                SlabDefs.TendonsFollowStories(m, levels);
                 return list.Count;
             }
             case Grids:

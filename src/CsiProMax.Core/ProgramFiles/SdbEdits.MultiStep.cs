@@ -36,6 +36,7 @@ public sealed partial class SdbEdits
         var past = Array.FindIndex(ExtrapolateWords, w => w.Equals(s.Extrapolate, StringComparison.OrdinalIgnoreCase));
         if (past < 0) throw Refused($"a multi-step load with Extrapolate {s.Extrapolate}");
         if (s.Start < 1 || s.User && (s.First < 1 || s.Last < s.First)) throw Refused($"a multi-step load of steps {s.First} to {s.Last} from output step {s.Start}");
+        if (past != 1) NotProven($"a multi-step load with Extrapolate {ExtrapolateWords[past]}: only Last Step was in a save");
         tail.Bytes = (byte[])tail.Bytes.Clone();
         int[] values = [s.User ? 1 : 0, s.User ? s.First : 1, s.User ? s.Last : 1, s.Start, past];
         for (var k = 0; k < 5; k++) BinaryPrimitives.WriteInt32LittleEndian(tail.Bytes.AsSpan(StepFields + 4 * k), values[k]);

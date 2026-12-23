@@ -267,7 +267,7 @@ public static class ModelerTools
         t.RibSpacing = N("rib_spacing", t.RibSpacing); t.RibDirection = S("rib_direction", "X");
         t.SecondaryBeams = B("secondary_beams", true); t.SecondaryDirection = S("secondary_direction", "X");
         t.SecondaryMaxSpacing = q.TryGetProperty("secondary_max_spacing", out var ms) && ms.ValueKind == JsonValueKind.Number ? ms.GetDouble() : null;
-        t.SecondaryNumber = q.TryGetProperty("secondary_number", out var sn) && sn.ValueKind == JsonValueKind.Number ? sn.GetInt32() : null;
+        t.SecondaryNumber = q.TryGetProperty("secondary_number", out var sn) && sn.ValueKind == JsonValueKind.Number ? sn.TryGetInt32(out var whole) ? whole : throw new ToolInputException("'secondary_number' is a whole number.") : null;
         if (t.SecondaryMaxSpacing is null && t.SecondaryNumber is null) t.SecondaryMaxSpacing = 3;
         t.MomentFrame = S("moment_frame", "intersecting");
         t.VierendeelWidth = N("vierendeel_width", t.VierendeelWidth); t.PanelsBefore = (int)N("panels_before", 3); t.PanelsAfter = (int)N("panels_after", 3);

@@ -188,7 +188,7 @@ public sealed partial class EdbEdits
         f[9].Number = c.Quad is null ? 0 : 1;
         f[11].Number = c.At is null ? 1 : 0;
         if (c.At is { } at) { SetDouble(f[12], at.X); SetDouble(f[13], at.Y); SetDouble(f[14], at.Z); }
-        if (c.TurnZ != 0 && c.Quad is null) NotProven($"section cut {c.Name} turned about Z");
+        if (c.TurnZ != 0 && c.Quad is null) NotProvenIn227($"section cut {c.Name} turned about Z");
         if (c.TurnY != 0 || c.TurnX != 0)
         {
             if (c.Design || c.Quad is not null || c.At is null) throw Refused($"section cut {c.Name} turned about Y or X other than as an analysis cut by a group at a user place (FS10, FS11)");

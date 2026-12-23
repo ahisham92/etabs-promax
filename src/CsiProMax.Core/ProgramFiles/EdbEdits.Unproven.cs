@@ -21,18 +21,31 @@ public sealed partial class EdbEdits
         if ((IsSafe20 || IsSafe227) && !unproven.Contains(what)) unproven.Add(what);
     }
 
+    /// <summary>The same for a change SAFE 20.1 has read from our own file since (Ehab 2026-12-23, issue 784: 30 of the 33 changes
+    /// of safe20-not-proven.FDB came back as they were made): said on a SAFE 22.7 file only, which nobody has opened yet.</summary>
+    void NotProvenIn227(string what)
+    {
+        if (IsSafe227) NotProven(what);
+    }
+
     /// <summary>A SAFE 22.7 file (format 23.01), which takes ETABS 23.2's steps (Safe227Records).</summary>
     internal bool IsSafe227 => Safe227Records.Is(Model.File.Program, Model.Version);
 
     /// <summary>New sections and slab properties whose notional size the Engine was given no value for keep the program's
     /// own (automatic), not the user value of the section they were copied from: every section of Ahmed's SAFE 22.7
-    /// models has a user value of 1. <paramref name="definitions"/> are their lines' first two words.</summary>
-    internal void Safe227AutoNotional(IReadOnlyCollection<string> definitions)
+    /// models has a user value of 1, and so has every section of ETABS's Example01 (2026-12-23: a new steel I there was refused
+    /// for it). <paramref name="definitions"/> are their lines' first two words.</summary>
+    internal void AutoNotional(IReadOnlyCollection<string> definitions, bool keepValue)
     {
         foreach (var (cls, word) in new[] { ("FrameSection", "FRAMESECTION "), ("ShellProperty", "SHELLPROP ") })
             foreach (var record in Model.Section(PropertiesSection).Items!.Where(l => l.Items is { Count: > 0 } i && i[0].Class == cls).SelectMany(l => l.Items!))
                 if (record.Field("Name")?.Text is { } name && definitions.Contains(word + E2kText.Quote(name)) && record.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[0].Number == 1)
+                {
                     time[0].Number = 0;
+                    // ETABS's own automatic value: a rectangle's area over half its way round, 1 on a steel section or a trapezoid.
+                    if (!keepValue && cls == "FrameSection" && record.Format == 19 && record.Field("Shape")!.Number is not SdShape and var shape)
+                        SetDouble(time[1], shape == RectangleShape && record.Field("T3")!.Double is var d && record.Field("T2")!.Double is var b ? d * b / (d + b) : 1);
+                }
     }
 
     /// <summary>What a new frame in a SAFE 22.7 file keeps of its own instead of the frame it was copied from, as the program
@@ -55,16 +68,50 @@ public sealed partial class EdbEdits
         if (beam) SetDouble(frame.Field("MaxStaSpacing")!, Model.Section(1).Items![1].Items![1].Number switch { 1 => 24, 2 => 2, 3 => 500000, 4 => 500, 5 => 50, _ => 0.5 });
     }
 
+    /// <summary>A new frame in SAFE 20.1's file has nothing assigned, whatever the column it was copied from has: no added mass,
+    /// partial fixity, joint offsets or line spring, automatic end offsets, and the insertion point and stations of RC-PN's own
+    /// columns, which have nothing assigned (cardinal point 10, not mirrored, three stations).</summary>
+    void Safe20NewFrame(Value frame)
+    {
+        var f = frame.Items!;
+        foreach (var record in new[] { frame.Field("Mass"), frame.Field("Fixity"), f[FAt(FOffset)] })
+            if (record is { Class: not null }) f[f.IndexOf(record)] = new Value { Kind = record.Kind, Name = record.Name };
+        f[FLineSpring].Number = 0;
+        frame.Field("AutoOffset")!.Number = 1;
+        for (var k = 31; k <= 47; k++) Zero(f[k]);
+        var cardinal = frame.Field("CardinalPoint")!;
+        cardinal.Number = 10;
+        f[f.IndexOf(cardinal) + 1].Number = 0;
+        f[MirrorAt(frame)].Number = 0;
+        f[FStations].Number = f[FMinStations].Number = 3;
+        f[FStationsByLength].Number = 0;
+    }
+
     /// <summary>A new frame that copies one of SAFE 22.7's own: its end offsets typed, its insertion point as the file words it
-    /// (0 in a column that has none), the stiffness transform and its stations.</summary>
-    internal void Safe227CopiedFrame(string frame, (double I, double J, double Rigid) offsets, double? cardinal, bool transform, bool bySpacing)
+    /// (0 in a column that has none) and the stiffness transform; its stations are Safe227Stations.</summary>
+    internal void Safe227CopiedFrame(string frame, (double I, double J, double Rigid) offsets, double? cardinal, bool transform)
     {
         SetEndOffsets(frame, offsets.I, offsets.J, offsets.Rigid);
         var record = FindFrame(frame);
         var point = record.Field("CardinalPoint")!;
         point.Number = (long)(cardinal ?? 10);
         record.Items![record.Items.IndexOf(point) + 1].Number = transform ? 1 : 0;
-        record.Field("StationBySpacing")!.Number = bySpacing ? 1 : 0;
+        Changed();
+    }
+
+    /// <summary>A new frame's output stations as the frame it copies has them: at a maximum spacing (a column too), or at a
+    /// least number (3 in every frame of Ahmed's models, which a new frame starts with).</summary>
+    internal void Safe227Stations(string frame, double? spacing, double? least)
+    {
+        var record = FindFrame(frame);
+        var now = record.Field("MinNumSta")!.Number;
+        if (spacing is { } s) SetNewFrameStationSpacing(frame, s);
+        else if (least is { } n && n != now)
+        {
+            if (n != Math.Floor(n)) throw Refused($"{N(n)} output stations");
+            SetMinimumStations(frame, (int)n);
+        }
+        else record.Field("StationBySpacing")!.Number = 0;
         Changed();
     }
 
@@ -128,6 +175,6 @@ public sealed partial class EdbEdits
         FloorShape(f, joints);
         foreach (var k in new[] { 0, 2, 3, 5, 6, 8 }) SetDouble(axes[k], 0 - axes[k].Double);
         Changed();
-        NotProven($"floor {area} reversed");
+        NotProvenIn227($"floor {area} reversed");
     }
 }

@@ -348,7 +348,27 @@ public static class StructureTools
     // ---- section cuts ----
 
     public static List<(string Name, string Group)> Cuts(StructuralModel m) =>
-        Lines(m, CutHeading).Where(t => t[0] == "SECTIONCUT").Select(t => (Unquote(t[1]), Unquote(Value(t, "GROUP") ?? "\"\""))).ToList();
+        // One for each cut: a quadrilateral cut of ETABS's own has four QUADPOINT lines more, which listed it five times (2026-12-23).
+        Lines(m, CutHeading).Where(t => t[0] == "SECTIONCUT" && t.Count > 2 && t[2] != "QUADPOINT").Select(t => (Unquote(t[1]), Unquote(Value(t, "GROUP") ?? "\"\""))).ToList();
+
+    /// <summary>A cut's Section Cut Data fields: the Engine's own row or, for a cut read from ETABS's file, what its lines say
+    /// (SC1's SCut1 and SCut2, 2026-12-23), so the form shows it as it was saved.</summary>
+    public static Dictionary<string, string> CutOptions(StructuralModel m, string name)
+    {
+        var row = StructureExtras.Get(m, StructureExtras.CutTable, name);
+        if (row.Count > 0) return new(row);
+        var lines = m.Passthrough.Where(r => r.Heading == CutHeading).SelectMany(r => r.Lines).Where(l => Tokenize(l) is { Count: > 4 } t && t[0] == "SECTIONCUT" && Unquote(t[1]) == name).Select(l => l.Trim()).ToList();
+        if (lines.Count == 0 || CsiProMax.ProgramFiles.EdbSectionCuts.Parse(name, lines) is not { } c) return [];
+        var at = c.At ?? (0, 0, 0);
+        var o = new Dictionary<string, string>
+        {
+            ["ResultType"] = c.Design ? "Design" : "Analysis", ["ResultLoc"] = c.At is null ? "Default" : "User", ["LocX"] = Number(at.X), ["LocY"] = Number(at.Y), ["LocZ"] = Number(at.Z),
+            ["RotAboutZ"] = Number(c.TurnZ), ["RotAboutY"] = Number(c.TurnY), ["RotAboutX"] = Number(c.TurnX),
+        };
+        if (c.Quad is { } q) { o["DefinedBy"] = "Quadrilateral"; o["Quads"] = string.Join(";", q.Select(p => string.Join(",", p.Select(Number)))); o["ElemSide"] = c.Negative ? "Negative" : "Positive"; }
+        if (c.Design) { o["DesignType"] = c.Axes; o["DesignAngle"] = Number(c.Angle); }
+        return o;
+    }
 
     private static JsonNode DefineCut(JsonElement a, ICsiLink e)
     {
@@ -432,7 +452,7 @@ public static class StructureTools
         ["section_cuts"] = new JsonArray(Cuts(m).Select(c => (JsonNode)new JsonObject
         {
             ["name"] = c.Name, ["group"] = c.Group,
-            ["options"] = new JsonObject(StructureExtras.Get(m, StructureExtras.CutTable, c.Name).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            ["options"] = new JsonObject(CutOptions(m, c.Name).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
         }).ToArray()),
         ["colors"] = new JsonArray(Colors.Select(c => (JsonNode)c).ToArray()),
     };

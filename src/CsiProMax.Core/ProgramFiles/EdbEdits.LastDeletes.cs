@@ -12,8 +12,22 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    public void DeleteRebarSize(string name) =>
-        DeleteLastOf(Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar size list"), name, "rebar size");
+    public void DeleteRebarSize(string name)
+    {
+        var properties = Model.Section(PropertiesSection);
+        var list = properties.Field("Rebars")?.Items ?? throw NoTemplate("the rebar size list");
+        // A column names its bars by place and its text line gives their areas only, and a section designer section the text
+        // does not say (Caltrans) names them too: the plan's look through the text misses both (2026-12-23).
+        var at = list.FindIndex(b => b.Field("Name")?.Text == name) + 1;
+        foreach (var s in properties.Field("FrameSections")?.Items ?? [])
+            if (s.Field("Concrete") is { Class: "ConcreteProperties", Format: 6, Items: { Count: > 22 } c } && c[3].Number == 1 && s.Items![8].Number is RectangleShape or 9 or TrapezoidShape
+                && new[] { 17, 18, 19 }.Any(k => c[k].Number == at)) throw Refused($"deleting rebar size {name}, which column section {s.Field("Name")?.Text} has");
+        foreach (var sd in properties.Field("SDSections")?.Items ?? [])
+            if (BarPlaces(sd).Contains(at)) throw Refused($"deleting rebar size {name}, which a shape of section designer section {sd.Field("Name")?.Text} has");
+        DeleteLastOf(list, name, "rebar size");
+
+        static IEnumerable<long> BarPlaces(Value v) => v is { Class: "S_SDRebar", Items: { Count: > 1 } bar } ? [bar[1].Number] : (v.Items ?? []).SelectMany(BarPlaces);
+    }
 
     public void DeleteTendonSection(string name) => DeleteLastOf(PropertyList("Tendons", "the tendon section list"), name, "tendon section");
 

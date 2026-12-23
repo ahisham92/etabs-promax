@@ -1,3 +1,4 @@
+using CsiProMax.Model;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
@@ -27,7 +28,7 @@ public sealed partial class EdbEdits
         if (code == 0) throw Refused($"deck {name} of type {v.Type}");
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         if (shells.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second slab, deck or wall property named {name}");
-        var sibling = like is null && IsSafe227 ? SeedRecord("ShellProperty@10", "deck") : shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no deck property {like}.");
+        var sibling = like is null && IsSafe227 ? FirstDeck(shells) : shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no deck property {like}.");
         // SAFE 20.1's decks are of format 8 with the same deck record (its RC-PN file's Deck1, a filled deck); a new one gets
         // 0 at field 43, which SAFE fills in, as in SAFE 20.1's own saves of a new slab and wall (Ahmed 2026-12-17).
         var safe20 = IsSafe20 && Is(sibling, "ShellProperty", 8);
@@ -66,5 +67,33 @@ public sealed partial class EdbEdits
         if (safe20) copy.Items![43].Number = 0;
         shells.Add(copy);
         Changed();
+    }
+
+    /// <summary>ETABS's own Deck1 as the first deck of a SAFE 22.7 file: the seed is in lb and in, so its lengths, stresses and
+    /// weights are put in this file's units, and its materials, which are places in that model's list, are ones of this file
+    /// (a value the deck's type does not use stays as it is here).</summary>
+    Value FirstDeck(List<Value> shells)
+    {
+        var copy = SeedRecord("ShellProperty@10", "deck");
+        var units = Model.Section(1).Items![1].Items!;
+        static string Word(string[] list, long n) => n > 0 && n < list.Length ? list[n] : throw Refused("a first deck in a file whose units are not known");
+        var (from, to) = (new Units { Force = "LB", Length = "IN" }, new Units { Force = Word(EdbModel.ForceUnits, units[2].Number), Length = Word(EdbModel.LengthUnits, units[1].Number) });
+        void Scale(Value record, ModelUnits.Dim dim, params int[] fields)
+        {
+            foreach (var k in fields) SetDouble(record.Items![k], ModelUnits.Round(record.Items[k].Double * ModelUnits.Factor(dim, from, to)));
+        }
+        var deck = copy.Field("Deck")!;
+        Scale(copy, ModelUnits.Dim.Len, 27, 28, 29, 30, 31, 32, 34, 35, 36, 41);
+        Scale(deck, ModelUnits.Dim.Len, 6, 7, 8, 9, 10, 11, 14, 15, 16);
+        Scale(deck, ModelUnits.Dim.Stress, 12, 17, 18); // 18 is the sheet's weight per area, force / length2 as a stress is
+        // The composite wall values no deck uses: as this file's own slabs and walls have them, with their materials.
+        if (shells.FirstOrDefault(s => Is(s, "ShellProperty", 10))?.Items![50] is { Class: "CompositeWallData" } own) copy.Items![50] = Fresh(own);
+        var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        int First(long type) => materials.FindIndex(m => m.Field("Type")?.Number == type) + 1;
+        var (concrete, steel) = (First(ConcreteType), First(SteelType));
+        if (Math.Max(concrete, steel) == 0) throw NoTemplate("a concrete or steel material for a deck");
+        copy.Items![ShellPropertyMaterial].Number = concrete > 0 ? concrete : steel;
+        deck.Items![5].Number = steel > 0 ? steel : concrete; // a sheet may be a concrete (FS07)
+        return copy;
     }
 }

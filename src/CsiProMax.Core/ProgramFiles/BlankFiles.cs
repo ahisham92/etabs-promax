@@ -122,12 +122,12 @@ public static class BlankFiles
     /// the same labels (the file's slab F1 was otherwise read as the Engine's F1 changed, Ehab 2026-12-07). Its stories are
     /// made as many as the Engine's (<paramref name="engine"/>): the Engine's extra ones added on top, or the file's top
     /// ones deleted, each as the program saved such an edit, so the second write is the stories renamed in place and given
-    /// the Engine's heights (ETABS: SAP2000's file has no stories, SAFE's one level is kept as it is).
+    /// the Engine's heights (ETABS and SAFE, whose New Model has a story above the datum: SAP2000's file has no stories).
     /// </summary>
     public static StructuralModel FirstWrite(StructuralModel file, StructuralModel engine)
     {
         NoObjects(file);
-        if (file.Target is "etabs" or "" && engine.Target is "etabs" or "" && engine.Stories.Count >= 2 && file.Stories.Count >= 2)
+        if (file.Target is "etabs" or "safe" or "" && engine.Target is "etabs" or "safe" or "" && engine.Stories.Count >= 2 && file.Stories.Count >= 2)
         {
             if (engine.Stories.Count > file.Stories.Count)
                 foreach (var st in engine.Stories.Skip(file.Stories.Count))
@@ -141,6 +141,32 @@ public static class BlankFiles
             else if (engine.Stories.Count < file.Stories.Count) file.Stories.RemoveRange(engine.Stories.Count, file.Stories.Count - engine.Stories.Count);
         }
         return file;
+    }
+
+    /// <summary>
+    /// Whether a story of the new model has the name the start file gives another place (SAFE's New Model with Model Datum
+    /// Name "Ground" and Name of Story Above "Story1", the file's name for the datum): the writer reads that as stories
+    /// reordered, so the file's stories get names of their own first, in a write between the two. Changes <paramref name="file"/>.
+    /// </summary>
+    public static bool FreeStoryNames(StructuralModel file, StructuralModel engine)
+    {
+        var n = file.Stories.Count;
+        if (n != engine.Stories.Count || !Enumerable.Range(0, n).Any(i => file.Stories[i].Name != engine.Stories[i].Name && (file.Stories.Exists(x => x.Name == engine.Stories[i].Name) || engine.Stories.Exists(x => x.Name == file.Stories[i].Name)))) return false;
+        for (var i = 0; i < n; i++)
+        {
+            var name = "Level " + i;
+            while (file.Stories.Exists(x => x.Name == name) || engine.Stories.Exists(x => x.Name == name)) name += "*";
+            Rename(file, i, name);
+        }
+        return true;
+    }
+
+    /// <summary>Renames a story of a model with no objects: only another story's "similar to" can name it.</summary>
+    private static void Rename(StructuralModel m, int at, string name)
+    {
+        var old = m.Stories[at].Name;
+        m.Stories[at].Name = name;
+        foreach (var s in m.Stories.Where(s => StoryGridOptions.SimilarTo(s) == old)) StoryGridOptions.SetMaster(s, StoryGridOptions.IsMaster(s), name);
     }
 
     /// <summary>
@@ -187,6 +213,13 @@ public static class BlankFiles
         foreach (var tables in new[] { m.Kept, m.DefinitionTables })
             if (tables is not null)
                 foreach (var key in tables.Keys.ToList()) { tables[key].RemoveAll(Objects); if (tables[key].Count == 0) tables.Remove(key); }
+        if (m.Target == "sap2000")
+        {
+            // A group keeps its name and color but not its objects: a new frame 213 would be in the group the file's own 213 was in.
+            foreach (var g in m.Passthrough.Where(x => x.Heading == GroupDefs.Heading))
+                g.Lines.RemoveAll(l => E2k.E2kText.Tokenize(l) is { Count: >= 4 } t && t[0] == "GROUP" && t[2] is "POINT" or "LINE" or "AREA");
+            if (m.Source is { Original.Length: > 0 } source) CsiTables.SourceTables.WithoutObjects(source);
+        }
         foreach (var strip in SlabDefs.Strips(m).Select(x => x.Name).Distinct().ToList()) SlabDefs.DeleteStrip(m, strip);
     }
 }

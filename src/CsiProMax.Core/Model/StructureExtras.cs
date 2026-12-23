@@ -122,5 +122,5 @@ public static class StructureExtras
     /// <summary>The section cuts the .e2k keeps (SECTIONCUT "name" GROUP "group").</summary>
     public static List<(string Name, string Group)> Cuts(StructuralModel m) =>
         m.Passthrough.Where(r => r.Heading == "SECTION CUTS").SelectMany(r => r.Lines).Select(Tokenize)
-            .Where(t => t.Count >= 2 && t[0] == "SECTIONCUT").Select(t => (Unquote(t[1]), Value(t, "GROUP") ?? "")).ToList();
+            .Where(t => t.Count >= 2 && t[0] == "SECTIONCUT" && t.ElementAtOrDefault(2) != "QUADPOINT").Select(t => (Unquote(t[1]), Value(t, "GROUP") ?? "")).ToList();
 }

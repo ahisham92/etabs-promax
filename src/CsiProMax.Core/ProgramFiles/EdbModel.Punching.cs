@@ -49,9 +49,9 @@ public static partial class EdbModel
                 string Say(string[] list, long n, params long[] shown) => etabs20 && !shown.Contains(n) ? n.ToString(CultureInfo.InvariantCulture) : Word(list, n);
                 var words = new List<string> { "PUNCHINGSHEAROVERWRITES", Q(p), Q(s), "CHECK", Q(Say(PunchingChecks, check, 0)), "LOCTYPE", Q(Say(PunchingLocations, location, 0, 2)),
                     "PERIMETER", Q(Say(PunchingPerimeters, perimeterType, 0, 1)) };
-                if (perimeterType == 2) words.AddRange(["USERXDIM", N(D(perimeter, 8)), "USERYDIM", N(D(perimeter, 9))]);
+                if (perimeterType == 2) words.AddRange(["USERXDIM", N(D(perimeter, 8)), "USERYDIM", N(D(perimeter, 9)), "USERANGLE", N(EdbEdits.PunchAngle(perimeter.Items))]);
                 words.AddRange(["EFFDEPTH", Q(depth == 0 ? "Auto" : depth == 1 && !etabs20 ? "User" : depth.ToString(CultureInfo.InvariantCulture))]);
-                if (depth == 1) words.AddRange(["USERDEPTH", N(BitConverter.ToDouble(perimeter.Items.Skip(16).Take(8).Select(b => (byte)b.Number).ToArray()))]);
+                if (depth == 1) words.AddRange(["USERDEPTH", N(EdbEdits.PunchDepth(perimeter.Items))]);
                 words.AddRange(["REINFTYPE", Q(Say(PunchingReinforcements, reinf, 0, 2))]);
                 if (reinf != 0)
                     words.AddRange(["REINFPAT", Q(Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, Safe20 || Safe227 ? EdbEdits.Safe20PunchSpacing : 42))]);

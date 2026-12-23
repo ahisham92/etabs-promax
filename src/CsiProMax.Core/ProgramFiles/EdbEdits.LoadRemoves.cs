@@ -22,12 +22,12 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Takes a frame's temperature load in a pattern off.</summary>
-    public void RemoveFrameTemperatureLoad(string frame, string pattern, double temperature)
+    public void RemoveFrameTemperatureLoad(string frame, string pattern, double temperature, (double Top, double Bottom)? safe = null)
     {
         var record = FindFrame(frame);
         var p = PatternIndex(pattern);
         RemoveLoad(record.Field("TemperatureLoads") ?? throw NoTemplate("a frame's list of temperature loads"), $"frame {frame}'s temperature in {pattern}",
-            l => l.Class == "TemperatureLoad" && l.Field("LoadPattern")!.Number == p && Same(l.Field("T")!.Double, temperature));
+            l => l.Class == "TemperatureLoad" && l.Field("LoadPattern")!.Number == p && SameTemperature(l, temperature, safe));
     }
 
     /// <summary>Takes a frame's distributed load off: its pattern, force or moment, direction code (as
@@ -63,13 +63,17 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Takes an area's temperature load off.</summary>
-    public void RemoveAreaTemperatureLoad(string area, string pattern, double temperature)
+    public void RemoveAreaTemperatureLoad(string area, string pattern, double temperature, (double Top, double Bottom)? safe = null)
     {
         var record = FindArea(area);
         var p = PatternIndex(pattern);
         RemoveLoad(record.Items![ShellField(record, STemperatureLoads)], $"area {area}'s temperature in {pattern}",
-            l => l.Class == "ShellTemperatureLoad" && l.Field("LoadPattern")!.Number == p && Same(l.Field("T")!.Double, temperature));
+            l => l.Class == "ShellTemperatureLoad" && l.Field("LoadPattern")!.Number == p && SameTemperature(l, temperature, safe));
     }
+
+    // SAFE's file has the top and the bottom temperature (EdbSave.SafeTemperatures.cs), ETABS's the one temperature.
+    bool SameTemperature(Value load, double temperature, (double Top, double Bottom)? safe) => (IsSafe20 || IsSafe227) && load.Format == 2 && safe is { } s
+        ? EdbModel.SafeTopAndBottom(load) is var (top, bottom) && Same(top, s.Top) && Same(bottom, s.Bottom) : Same(load.Field("T")!.Double, temperature);
 
     void RemoveLoad(Value list, string what, Func<Value, bool> match)
     {

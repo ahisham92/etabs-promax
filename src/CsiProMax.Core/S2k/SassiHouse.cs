@@ -50,6 +50,19 @@ public static class SassiHouse
         // No card of these is known: the file goes out without them, and says so first, as it changes the structure.
         var without = new[] { ("CONNECTIVITY - CABLE", "cable"), ("CONNECTIVITY - TENDON", "tendon"), ("CONNECTIVITY - LINK", "link") }.Select(x => (x.Item2, T(x.Item1).Count)).Where(x => x.Count > 0).ToList();
         if (without.Count > 0) notes.Add($"NOT IN THE FILE: {string.Join(", ", without.Select(x => $"{x.Count} {x.Item1}{(x.Count > 1 ? "s" : "")}"))}. Add them in SASSI before the run.");
+        // Nor of these assignments, which change the stiffness or the mass of the structure too.
+        static bool Every(Dictionary<string, string> r, double value) => r.Skip(1).All(x => !double.TryParse(x.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v == value);
+        var assigned = new (string Table, string Words, Func<Dictionary<string, string>, bool> Plain)[]
+        {
+            ("JOINT SPRING ASSIGNMENTS", "joint springs", r => Every(r, 0)), ("FRAME SPRING ASSIGNMENTS", "frame springs", _ => false), ("AREA SPRING ASSIGNMENTS", "area springs", _ => false),
+            ("JOINT CONSTRAINT ASSIGNMENTS", "joint constraints", _ => false), ("JOINT LOCAL AXES ASSIGNMENTS", "joint local axes", r => Every(r, 0) && !Yes(r, "AdvanceAxes")),
+            ("JOINT ADDED MASS ASSIGNMENTS", "joint masses", r => Every(r, 0)), ("FRAME ADDED MASS ASSIGNMENTS", "frame masses", r => Every(r, 0)), ("AREA ADDED MASS ASSIGNMENTS", "area masses", r => Every(r, 0)),
+            ("FRAME RELEASE ASSIGNMENTS 1", "frame releases", r => !r.Any(x => x.Value.Equals("Yes", StringComparison.OrdinalIgnoreCase))), ("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "frame end offsets", r => D(r, "Offset1") == 0 && D(r, "Offset2") == 0 && !S(r, "LengthType").StartsWith("Auto", StringComparison.OrdinalIgnoreCase)),
+            ("FRAME INSERTION POINT ASSIGNMENTS", "frame insertion points", r => S(r, "CardinalPt").StartsWith("10", StringComparison.Ordinal) && r.All(x => !x.Key.StartsWith("JtOffset", StringComparison.OrdinalIgnoreCase) || D(r, x.Key) == 0)),
+            ("FRAME PROPERTY MODIFIERS", "frame property modifiers", r => Every(r, 1)), ("AREA STIFFNESS MODIFIERS", "area stiffness modifiers", r => Every(r, 1)),
+            ("AREA OVERWRITES - THICKNESS", "area thickness overwrites", _ => false), ("AREA OVERWRITES - JOINT OFFSETS", "area joint offsets", _ => false), ("AREA EDGE RELEASE ASSIGNMENTS", "area edge releases", _ => false),
+        }.Select(x => (x.Words, Count: t.Where(y => y.Key.StartsWith(x.Table, StringComparison.OrdinalIgnoreCase)).SelectMany(y => y.Value).Count(r => !x.Plain(r)))).Where(x => x.Count > 0).ToList();
+        if (assigned.Count > 0) notes.Add($"NOT IN THE FILE, as no SAP2000 file shows how they are written: {string.Join(", ", assigned.Select(x => $"{x.Words} ({x.Count})"))}. Add them in SASSI before the run.");
         if (frames.Exists(r => Yes(r, "IsCurved"))) notes.Add("A curved frame is a straight beam between its ends.");
         // A frame without a row of its own is meshed at a run, as SAP2000's new frames are.
         var mesh = T("FRAME AUTO MESH ASSIGNMENTS").GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => g.First());
