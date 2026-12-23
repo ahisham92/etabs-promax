@@ -320,8 +320,10 @@ internal static class NumericResults
             foreach (var c in Solved.Calls)
             {
                 if (first && IsShell(c) && c != "AreaForceShell") continue;
+                var had = !Solved.Checks(c).Any(); // proven by an earlier run of this same analysis, or by the first part of this one
                 Check(main, c, only: null);
-                Rest(main, c);
+                // the flat elements take a call each, so they wait until the story results are shown; the view says so meanwhile
+                if (!first && (!had || !Solved.HasRest(c))) Rest(main, c);
                 Solved.Save();
             }
             foreach (var c in _calls.Where(c => Solved.Calls.Contains(c) == false && !InFolder(folder, c, 0)).ToList()) _calls.Remove(c);
@@ -341,7 +343,7 @@ internal static class NumericResults
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 if (!InFolder(folder, call, at)) { GiveUp(main, call, $"it did not give {cases[at]} to check it on ({why ?? _diskFull ?? "no answer"})"); break; }
                 var differs = Solved.Prove(call, kind, cases[at], Load(folder, call, at));
-                TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}{(Solved.Rest(call) is { Count: > 0 } rest ? $" but {string.Join(", ", rest)}" : "")} ({watch.ElapsedMilliseconds} ms)");
+                TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}{(Solved.Rest(call) is { Count: > 0 } rest ? $" but {string.Join(", ", rest.Take(12))}{(rest.Count > 12 ? ", ..." : "")}" : "")} ({watch.ElapsedMilliseconds} ms)");
                 SolvedNotes.Add(differs is null ? $"{call} ({kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{call} ({kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[at]} is not the same ({differs}).");
                 // ETABS gives the shell strains without names, a thousand times its own table's, and only the first mode of
                 // the modes: the worked out rows, which are whole, are shown instead
@@ -369,6 +371,7 @@ internal static class NumericResults
             var at = Enumerable.Range(0, cases.Count).Where(i => Solved.Has(call, cases[i])).ToList();
             var parts = at.ToDictionary(i => i, _ => new List<(string, Read)>());
             string? why = null;
+            var read = new List<string>();
             foreach (var e in elements)
             {
                 if (_rest.Elapsed > RestTime) { why = "not read in the time given"; break; }
@@ -377,15 +380,25 @@ internal static class NumericResults
                     var names = at.Select(i => cases[i]).ToList();
                     var split = Split(Call(main, call, names, [], e, 1), names);
                     foreach (var i in at) parts[i].Add((e, split[cases[i]]));
+                    read.Add(e);
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException)
                 { why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message; break; }
             }
             _rest.Stop();
-            if (why is null) foreach (var (i, p) in parts) Solved.KeepRest(call, i, p);
-            else Solved.Differ(call, $"elements {string.Join(", ", elements)} differ from {main.Program.Name}'s ({why})");
-            TraceLine($"{call}: elements {string.Join(", ", elements)} {(why is null ? $"read from {main.Program.Name} for {at.Count} load cases" : why)} ({_rest.ElapsedMilliseconds} ms so far)");
-            SolvedNotes.Add($"{call}: elements {string.Join(", ", elements)} {(why is null ? $"are read from {main.Program.Name}: what was worked out for them is not the same" : $"differ from {main.Program.Name}'s and could not be read from it ({why})")}.");
+            string Said(IReadOnlyList<string> of) => $"{of.Count} element{(of.Count == 1 ? "" : "s")} ({string.Join(", ", of.Take(8))}{(of.Count > 8 ? ", ..." : "")})";
+            if (read.Count > 0)
+            {
+                foreach (var (i, p) in parts) Solved.KeepRest(call, i, p);
+                SolvedNotes.Add($"{call}: {Said(read)} too flat to work out to every digit, or found to differ, {(read.Count == 1 ? "is" : "are")} read from {main.Program.Name}.");
+            }
+            if (why is not null)
+            {
+                var left = elements.Except(read).ToList();
+                Solved.Differ(call, $"{Said(left)} can differ from {main.Program.Name}'s in the last digits and {(left.Count == 1 ? "was" : "were")} not read from it ({why})");
+                SolvedNotes.Add($"{call}: {Said(left)} can differ from {main.Program.Name}'s in the last digits and could not be read from it ({why}).");
+            }
+            TraceLine($"{call}: {read.Count} of {elements.Count} elements read from {main.Program.Name} for {at.Count} load cases ({_rest.ElapsedMilliseconds} ms so far{(why is null ? "" : "; " + why)})");
         }
 
         /// <summary>

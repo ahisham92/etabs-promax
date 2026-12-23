@@ -186,6 +186,7 @@ static class SolvedResultsTests
             w.Prove(link, true); w.Prove(link, false);
             Check(w.Solved.Rest("AreaForceShell").SequenceEqual(["2-3"]), "the element is named: " + string.Join(", ", w.Solved.Rest("AreaForceShell")));
             Check(w.SolvedNotes.Any(n => n.Contains("2-3") && n.Contains("read from")), string.Join("; ", w.SolvedNotes));
+            Check(fake.Asked.Count(q => q.Name == "2-3") == 1, "it is asked once, for every load case together");
             w.Probe(link, Calls);
             w.Finish(link, []);
             foreach (var c in Worked)
