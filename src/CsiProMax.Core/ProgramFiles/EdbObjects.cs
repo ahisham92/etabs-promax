@@ -139,7 +139,9 @@ public static partial class EdbModel
         {
             foreach (var f in frames)
             {
-                if (f.Items is not { Count: > 130 } items || items[129].Items is not { Count: 2 } shear || items[130].Items is not { Count: 2 } moment) continue;
+                // SAFE 20.1's Frame@14 has the two 8 places earlier (EdbEdits.FAt).
+                var at = Safe20 ? 121 : 129;
+                if (f.Items is not { Count: > 130 } items || items[at].Items is not { Count: 2 } shear || items[at + 1].Items is not { Count: 2 } moment) continue;
                 if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
                 var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
                 if (model.LineAssigns.Find(a => a.Label == label && a.Story == story) is not { } assign) continue;
@@ -397,6 +399,8 @@ public static partial class EdbModel
                         var length = f.Field("Length")!.Double;
                         var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
                         words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
+                        // SAFE 20.1's Frame@14: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets).
+                        if (SafeFile && f.Format == 14 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
                     }
                     else if (auto.Number == 0)
                     {
@@ -419,7 +423,7 @@ public static partial class EdbModel
                     var cardinal = f.Field("CardinalPoint")!.Number;
                     if (cardinal != 10) words.AddRange(["CARDINALPT", Whole(cardinal)]);
                     // The flag beside the cardinal point (field 61): 1 transforms the stiffness for the offsets.
-                    if (I(f, 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
+                    if (I(f, SafeFile && f.Format == 14 ? 53 : 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
                     // The sixth slot: the pier label's place in the lower half, the spandrel label's in the upper (R33, SP1).
@@ -445,7 +449,7 @@ public static partial class EdbModel
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
-                if (!SafeFile && f.Format == 17 && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
+                if (f.Format == (SafeFile ? 14 : 17) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
                 // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
                 if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
@@ -625,7 +629,9 @@ public static partial class EdbModel
                 if (LoadSet(s) is var set && set > 0)
                     Line("AREALOAD", area, story, "TYPE", Q("UNIFLOADSET"), Q(Name(loadSets, set)));
                 foreach (var l in Children(s, "ShellTemperatureLoad"))
-                    Line("AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                    Line(["AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
+                        // SAFE 20.1: the number after T is taken as the gradient (EdbEdits.AddAreaTemperatureLoad, not proven in SAFE).
+                        , .. Safe20 && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]);
                 foreach (var l in Children(s, "ShellUniformLoad"))
                     if (Direction(l.Field("Dir")!.Number) is { } dir)
                         Line("AREALOAD", area, story, "TYPE", Q("UNIFF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "FVAL", N(l.Field("Load")!.Double));
