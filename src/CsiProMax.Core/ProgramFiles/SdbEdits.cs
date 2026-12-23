@@ -1999,6 +1999,58 @@ public sealed partial class SdbEdits
                     }
     }
 
+    readonly List<string> casesAside = [];
+
+    /// <summary>The cases set aside whose new record was not made.</summary>
+    public IReadOnlyList<string> CasesAside => casesAside;
+
+    /// <summary>A load case about to be given another type steps aside: the new case takes its name, then its place
+    /// (<see cref="PutCasesInPlace"/>). One another case starts from, or takes as its modal or base case, is refused: what that case may take
+    /// depends on the type.</summary>
+    public void SetCaseAside(string name)
+    {
+        Unlocked();
+        var cases = List("LoadCases");
+        var place = cases.FindIndex(v => v.Field("Name")?.Text == name) + 1;
+        if (place == 0) throw new InvalidDataException($"The model has no load case {name}.");
+        if (!Is(cases[place - 1], "ANALYSISCASEARRAY", 9)) throw Refused($"case {name} given another type, a {cases[place - 1].Class} of format {cases[place - 1].Format}");
+        if (cases.Find(o => o != cases[place - 1] && o.Items is { Count: > 6 } oi && oi[6] is { Kind: Kind.Raw, Bytes.Length: >= 12 } six
+                && new[] { 0, 4, 8 }.Any(at => BinaryPrimitives.ReadInt32LittleEndian(six.Bytes.AsSpan(at)) == place)) is { } user)
+            throw Refused($"load case {name} given another type while case {user.Field("Name")?.Text} starts from it or takes it as its modal or base case");
+        SetText(cases[place - 1].Field("Name")!, "\u0001" + name);
+        casesAside.Add(name);
+    }
+
+    /// <summary>Each new case whose name a case set aside had, last in the list, in that case's place: combinations, stages and design limit
+    /// states name a case by place, so they stay on it. No save shows a case's type changed, so it is named not proven (2026-12-23).</summary>
+    public void PutCasesInPlace()
+    {
+        foreach (var name in casesAside.ToList())
+        {
+            var cases = List("LoadCases");
+            var made = cases.FindIndex(v => v.Field("Name")?.Text == name);
+            if (made < 0) continue;
+            var at = cases.FindIndex(v => v.Field("Name")?.Text == "\u0001" + name);
+            if (at < 0 || made != cases.Count - 1) throw Refused($"load case {name} given another type");
+            var record = cases[made];
+            // The new case's own entry in the limit states that list every case takes the old one's place too.
+            foreach (var state in (root.Field("ComboOptions")?.Items ?? []).SelectMany(o => o.Field("LimitStates")?.Items ?? []))
+                if (state.Field("CaseSelection") is { Items: { } list } selection && state.Items is { Count: > 2 } sf && list.Count == cases.Count)
+                {
+                    list[at] = list[^1];
+                    list.RemoveAt(list.Count - 1);
+                    sf[2].Number = list.Count;
+                    Count(selection);
+                }
+            cases.RemoveAt(made);
+            cases[at] = record;
+            Recount("LoadCases");
+            BinaryPrimitives.WriteInt32LittleEndian(CaseBytes(record).AsSpan(CasePlace), at);
+            casesAside.Remove(name);
+            NotProven($"load case {name} given another type");
+        }
+    }
+
     /// <summary>Every combination's entries that name a load case (CLARRAY field 0 is 0 for a case, 1 for a combination;
     /// sap-writer x029).</summary>
     IEnumerable<Value> CaseEntries() =>
