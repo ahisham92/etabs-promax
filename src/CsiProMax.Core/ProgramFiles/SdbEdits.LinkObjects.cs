@@ -48,7 +48,7 @@ public sealed partial class SdbEdits
         list.Add(link);
         Recount("Links");
         Connect(i, LinkObject, list.Count);
-        if (i != j) Connect(j, LinkObject, list.Count);
+        Connect(j, LinkObject, list.Count); // a one-joint link is listed twice at its joint (C2f LS)
         return name;
     }
 
@@ -88,6 +88,60 @@ public sealed partial class SdbEdits
         SetDouble(link.Items![5], modifier);
     }
 
+    /// <summary>The lists of the links' loads with the field that names the link by place (C2f, 2026-12-23).</summary>
+    static readonly (string List, string Link)[] LinkLoadLists = [("LinkGravityLoads", "Frame"), ("LinkDeformationLoads", "Link"), ("LinkTargetForceLoads", "Link")];
+
+    int LinkPlace(string name) => List("Links").FindIndex(l => l.Items is { Count: > 0 } f && f[0].Text == name) is >= 0 and var at ? at + 1 : throw new InvalidDataException($"The model has no link {name}.");
+
+    /// <summary>Takes a link's loads of one kind out, as every other load goes: its records from their list.</summary>
+    public void ClearLinkLoads(string name, string kind)
+    {
+        Unlocked();
+        var (list, field) = LinkLoadLists.First(x => x.List == kind);
+        var place = LinkPlace(name);
+        if (root.Field(list) is not { Items: { } loads } holder || loads.RemoveAll(l => l.Field(field)?.Number == place) == 0) return;
+        if (loads.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+    }
+
+    /// <summary>A link's gravity load, as LinkObj.SetLoadGravity gives it (C2f: LB in DEAD, 0.1, 0.2 and -1.3): a frame's gravity record with
+    /// the link's place, in a list of its own.</summary>
+    public void AddLinkGravity(string link, string pattern, double x, double y, double z, string system = "GLOBAL")
+    {
+        Unlocked();
+        var r = Blank("TYGLoad", 1);
+        r.Items![0].Number = 1;
+        var place = LinkPlace(link);
+        r.Field("Frame")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        r.Field("CoordSys")!.Number = LoadSystem(4, system);
+        SetDouble(r.Field("X")!, x);
+        SetDouble(r.Field("Y")!, y);
+        SetDouble(r.Field("Z")!, z);
+        Append("LinkGravityLoads", r, "Frame", place, "a link gravity load", atEnd: true);
+    }
+
+    /// <summary>A link's deformation load (C2f: LA in DEAD, U1 0.011, U3 0.013, R3 0.016) or target force (LB, P 5.1, V3 0, M3 0.6 at half its
+    /// length): which of the six it has, their values and, for a target force, where along the link each is.</summary>
+    /// <param name="values">Six values, null for one the load does not have.</param>
+    /// <param name="places">A target force's relative distances; null for a deformation load.</param>
+    public void AddLinkDeformation(string link, string pattern, IReadOnlyList<double?> values, IReadOnlyList<double>? places = null)
+    {
+        Unlocked();
+        if (values.Count != 6 || places is { Count: not 6 }) throw new ArgumentException("A link's load has six values.");
+        var r = Blank(places is null ? "TYDefLoad" : "TYTFLoad", 1);
+        r.Items![0].Number = 1;
+        var place = LinkPlace(link);
+        r.Field("Link")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        var include = r.Field("Include")!;
+        include.Items = [.. values.Select(v => new Value { Kind = RecordLayouts.Kind.Byte, Number = v is null ? 0 : 1 })];
+        Count(include);
+        SetDoubles(r.Field("Values")!, [.. values.Select(v => v ?? 0)]);
+        // A force the load does not have keeps a relative distance of 1 (C2f).
+        if (places is not null) SetDoubles(r.Field("RelLoc")!, [.. places.Select((p, i) => values[i] is null ? 1 : p)]);
+        Append(places is null ? "LinkDeformationLoads" : "LinkTargetForceLoads", r, "Link", place, "a link load", atEnd: true);
+    }
+
     /// <summary>Deletes a link between two joints, as LinkObj.Delete does (Y3a of X4a, 2026-12-23: L1, the first of two): its joints
     /// no longer list it, a joint made with it and left with nothing connected goes too, as with a solid (X8d), and the later links' places
     /// in their joints move down one.</summary>
@@ -103,11 +157,19 @@ public sealed partial class SdbEdits
             throw Refused($"deleting link {name} while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
         StagedObjectGoes(6, place, $"link {name}");
         var joints = l.Items![2].Items!.Select(j => j.Number).Where(j => j > 0).Distinct().ToList();
-        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+        // A one-joint link is listed twice at its joint, once in a file of an Engine before 2026-12-23.
+        int Listed(long j) { var p = Item(points, (int)j, "joint").Items!; return (p[JTypes].Items ?? []).Where((t, k) => t.Number == LinkObject && p[JObjects].Items![k].Number == place).Count(); }
+        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == Listed(j)
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
-        foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
+        foreach (var j in joints) for (var n = Listed(j); n > 0; n--) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
+        foreach (var (loads, field) in LinkLoadLists)
+        {
+            ClearLinkLoads(name, loads);
+            foreach (var r in root.Field(loads)?.Items ?? []) if (r.Field(field) is { } n && n.Number > place) n.Number--;
+        }
         links.RemoveAt(place - 1);
+        FoundationsAfter(LinkObject, place);
         foreach (var p in points)
             for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
                 if (p.Items[JTypes].Items![k].Number == LinkObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
@@ -136,9 +198,12 @@ public sealed partial class SdbEdits
         if (f[2].Items is not [{ Number: > 0 }, { Number: > 0 }, { Number: 0 }]) return false;
         var copy = Clone(link);
         var seed = RecordReaderSeed();
-        foreach (var k in new[] { 0, 1, 2, 3, 4, 5, 6, 15, 16 }) copy.Items![k] = seed.Items![k];
+        foreach (var k in new[] { 0, 1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16 }) copy.Items![k] = seed.Items![k];
         // The first of field 10's marks is 1 as drawn and 0 once SAP2000 has saved the opened file again (X4b and X4d of X4a, 2026-12-22): the same link.
         if (copy.Items![10].Items is [{ Number: 0 or 1 }, ..] marks && seed.Items![10].Items is [var mark, ..]) marks[0] = mark;
+        // The link a drawn foundation made keeps a 2 and the foundation's place at the end (sap2000-objects part 3 02-04); SAP2000's
+        // export shows it as any other link.
+        if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } tail && BitConverter.ToInt32(tail.Bytes, FoundationOfLink - 4) == 2) tail.Bytes.AsSpan(FoundationOfLink - 4).Clear();
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         RecordReader.Write(copy, a);

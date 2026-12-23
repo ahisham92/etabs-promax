@@ -1,0 +1,94 @@
+using System.Buffers.Binary;
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>SAP2000's own vehicles other than P1's HL-93K, and a vehicle changed from one kind to another (Ahmed 2026-12-23: "No way for
+/// things you can't do"). SAP2000 26.3 itself keeps such a vehicle as a general one: it turned the HL-93K of P1 and the permit load P5 of P17a, both
+/// from its Vehicles 1 table, into general vehicles with their loads when it opened those files (P2, P17b). The Engine writes the
+/// others that way from the start, with the loads of the code, so no number of a vehicle type is guessed.</summary>
+public sealed partial class SdbEdits
+{
+    /// <summary>A standard vehicle: whether it is for every response or only for negative moments at supports and interior reactions,
+    /// and its loads in kip and feet (uniform in kip/ft), front to back.</summary>
+    sealed record StandardVehicle(string Type, bool OtherResponses, VehicleLoad[] Loads);
+
+    // AASHTO LRFD 3.6.1.2 (design truck 8, 32, 32 kip at 14 ft and 14 to 30 ft; tandem 25, 25 kip at 4 ft; lane load 0.64 kip/ft; 3.6.1.3.1: 90% of
+    // two trucks 50 ft apart or more with 14 ft between the 32 kip axles, and of the lane load), AASHTO Standard Specifications 3.7.4 and 3.7.6 (H15, H20,
+    // HS15, HS20) and Caltrans's permit loads (26 kip, then 48 kip at 18 ft each; P17a's P5 has two of them).
+    static readonly StandardVehicle[] StandardVehicles =
+    [
+        new("HL-93K", true, [Lead(8, 0.64), Fixed(32, 14, 0.64), Between(32, 14, 30, 0.64), Trail(0.64)]),
+        new("HL-93M", true, [Lead(25, 0.64), Fixed(25, 4, 0.64), Trail(0.64)]),
+        new("HL-93S", false, [Lead(7.2, 0.576), Fixed(28.8, 14, 0.576), Fixed(28.8, 14, 0.576), Between(7.2, 50, 0, 0.576), Fixed(28.8, 14, 0.576), Fixed(28.8, 14, 0.576), Trail(0.576)]),
+        new("P5", true, Permit(2)), new("P7", true, Permit(3)), new("P9", true, Permit(4)), new("P11", true, Permit(5)), new("P13", true, Permit(6)),
+        new("HS20-44", true, [Lead(8), Fixed(32, 14), Between(32, 14, 30)]), new("HS15-44", true, [Lead(6), Fixed(24, 14), Between(24, 14, 30)]),
+        new("H20-44", true, [Lead(8), Fixed(32, 14)]), new("H15-44", true, [Lead(6), Fixed(24, 14)]),
+    ];
+
+    static VehicleLoad Lead(double axle, double uniform = 0) => new("Leading Load", uniform, axle, 0, 0);
+    static VehicleLoad Fixed(double axle, double at, double uniform = 0) => new("Fixed Length", uniform, axle, at, at);
+    static VehicleLoad Between(double axle, double min, double max, double uniform = 0) => new("Variable Length", uniform, axle, min, max);
+    static VehicleLoad Trail(double uniform) => new("Trailing Load", uniform, 0, 0, 0);
+    static VehicleLoad[] Permit(int groups) => [Lead(26), .. Enumerable.Repeat(Fixed(48, 18), groups)];
+
+    /// <summary>The loads of a standard vehicle in the model's units (Tonf and m, the only ones the reader knows: SdbModel.Units), times its
+    /// scale; null when it is none of SAP2000's the Engine knows.</summary>
+    internal static List<VehicleLoad>? StandardVehicleLoads(string type, double scale, long units)
+    {
+        const double kip = 0.4535924, foot = 0.3048; // P1 and P17a: 8 kip is 3.6287392 there
+        if (units != VehicleUnits || StandardVehicles.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is not { } s) return null;
+        return s.Loads.Select(l => new VehicleLoad(l.Type, l.Uniform * scale * kip / foot, l.Axle * scale * kip, l.Min * foot, l.Max * foot)).ToList();
+    }
+
+    /// <summary>Whether the file can keep a vehicle as SAP2000's own: P1's HL-93K at scale 1.</summary>
+    internal static bool KeptAsStandard(string type, double scale) => type == "HL-93K" && Math.Abs(scale - 1) < 1e-12;
+
+    /// <summary>Turns a vehicle the model has into P1's HL-93K, its name, its place and the classes that hold it staying.</summary>
+    public void MakeStandardVehicle(string name)
+    {
+        Unlocked();
+        if (root.Field("StartUp")?.Items?[0].Number != VehicleUnits) throw Refused($"vehicle {name} in a model whose units are not Tonf, m (the save's), since its axle loads are kept in the model's units");
+        var vehicles = root.Field("BridgeMisc")?.Field("Vehicles")?.Items;
+        var at = vehicles?.FindIndex(x => x.Field("Name")?.Text == name) ?? -1;
+        if (at < 0) throw new InvalidDataException($"The file has no vehicle {name}.");
+        var v = Model.Layouts.ReadRecord(VehicleSeed, Model.Version);
+        SetText(v.Field("Name")!, name);
+        vehicles![at] = v;
+        NotProven($"vehicle {name} changed to SAP2000's HL-93K");
+    }
+
+    /// <summary>One of SAP2000's own vehicles, new or in place of one the model has, as the general vehicle SAP2000 makes of one (P2, P17b).</summary>
+    public void SetConvertedVehicle(string name, string type, double scale, IReadOnlyList<VehicleLoad> loads)
+    {
+        SetGeneralVehicle(name, loads, false, true);
+        if (StandardVehicles.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is { OtherResponses: false })
+            VehicleHead(root.Field("BridgeMisc")!.Field("Vehicles")!.Items!.Find(x => x.Field("Name")?.Text == name)!, false);
+        NotProven($"vehicle {name}: SAP2000's {type}{(scale == 1 ? "" : $" times {N(scale)}")}, kept as a general vehicle with its loads from the code");
+    }
+
+    /// <summary>The widths SAP2000's own vehicles have (P1 and P17a: 3, 2, 3.048 and 1.8288): a lane load of 10 ft and wheels 6 ft apart.</summary>
+    static void OwnWidths(Value axle)
+    {
+        axle.Items![3].Number = 3; axle.Items[4].Number = 2;
+        if (axle.Field("LoadType")!.Number == 3) SetDouble(axle.Field("MaxDistance")!, axle.Field("MinDistance")!.Double); // a fixed length is there twice (P1, P17a)
+        SetDouble(axle.Items[5], 3.048); SetDouble(axle.Items[6], 1.8288000000000002);
+    }
+
+    /// <summary>A general vehicle's number (1, bytes 1 to 4 after its type: P2, where P1's HL-93K has 8) and its three uses (bytes 17 to 19): negative
+    /// moments at supports, interior reactions, other responses, in the order of SAP2000's form.</summary>
+    static void VehicleHead(Value v, bool other)
+    {
+        if (v.Items![2] is not { Kind: Kind.Raw, Bytes.Length: 63 } head || head.Bytes[17] > 1 || head.Bytes[18] > 1 || head.Bytes[19] > 1) throw NoTemplate("a vehicle record of the shape SAP2000 26.3 saved");
+        head.Bytes = (byte[])head.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(head.Bytes.AsSpan(1), 1);
+        head.Bytes[17] = head.Bytes[18] = 1; head.Bytes[19] = (byte)(other ? 1 : 0);
+    }
+
+    /// <summary>A vehicle of SAP2000's own made general before its loads change, as SAP2000 did with P1's HL-93K (P2): its type and number.</summary>
+    static void MakeGeneral(Value v)
+    {
+        SetText(v.Field("Type")!, "GEN");
+        VehicleHead(v, true);
+    }
+}
