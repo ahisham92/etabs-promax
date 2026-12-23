@@ -16,7 +16,10 @@ namespace CsiProMax.ProgramFiles;
 /// <item><c>L(...)</c> a list: a byte (0 none), a 4-byte count, the items. <c>N(...)</c> a list without the byte.
 /// <c>M(...)</c> a table: a byte (0 none), rows, columns, rows times columns items. <c>Z(...)</c> fields that are there
 /// only when a byte before them is 1. <c>Y(...)</c> right after a <c>Z(...)</c>: fields that are there only when
-/// that byte is 0, with no byte of their own (a record that holds either a list or one item written inline).</item>
+/// that byte is 0, with no byte of their own (a record that holds either a list or one item written inline); right after
+/// an <c>i</c>: fields that are there only when that number is not 0 (a beam's web openings after their count).
+/// <c>Q(...)</c> a value the user may have overwritten: the 4-byte number -1 when not, 0 and then the fields when so
+/// (a composite beam's design overwrites). <c>Q()</c> is one no save has shown filled: a file that has it is refused.</item>
 /// <item><c>xN</c> N bytes kept exactly as read, for settings whose meaning is not needed yet. <c>r</c> the bytes up
 /// to the next record of a class these layouts know, kept exactly as read (a few display and import settings whose
 /// length changes in a way not learnt yet); such bytes are never changed, only written back.</item>
@@ -47,7 +50,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, FirstOfList, RestOfList, RawWithLists, RawPastRecord }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
 
@@ -154,7 +157,7 @@ public sealed class RecordLayouts
                 tokens.Add(")"); tokens.Add(spec[(i + 1)..stop]); i = stop; continue;
             }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
-            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' or 'Q' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
             if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
             {
                 var open = spec.IndexOf('(', i);
@@ -199,7 +202,7 @@ public sealed class RecordLayouts
                 fields.Add(new Field(Kind.Named, t[1..]));
                 continue;
             }
-            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(")
+            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(" or "Q(")
             {
                 var inner = Sequence(tokens, ref at, ")");
                 if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
@@ -208,7 +211,7 @@ public sealed class RecordLayouts
                 if (at < tokens.Count && tokens[at].StartsWith(':')) groupName = tokens[at++][1..];
                 fields.Add(new Field(t switch
                 {
-                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "E(" => Kind.RestOfList, _ => Kind.Group,
+                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "Q(" => Kind.Overwritten, "E(" => Kind.RestOfList, _ => Kind.Group,
                 }, groupName, Items: inner, Size: t == "R(" ? inner.Sum(BlockSize) : 0));
                 continue;
             }

@@ -620,6 +620,8 @@ public static class SlabDefs
         /// Strip Object Connectivity table's too).</summary>
         public double? EndLeft { get; init; }
         public double? EndRight { get; init; }
+        /// <summary>The covers to the bars' centre when the user gives them (Cover Type User Specified), or null for From Preferences.</summary>
+        public (double Top, double Bottom)? Covers { get; init; }
         public double AtEndLeft => EndLeft ?? WidthLeft;
         public double AtEndRight => EndRight ?? WidthRight;
 
@@ -661,7 +663,8 @@ public static class SlabDefs
                 ow is null || !string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase),
                 ow is not null && string.Equals(Value(ow, "IGNOREPT"), "Yes", StringComparison.OrdinalIgnoreCase),
                 ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1))
-            { EndLeft = el == wl ? null : el, EndRight = er == wr ? null : er });
+            { EndLeft = el == wl ? null : el, EndRight = er == wr ? null : er,
+                Covers = ow is not null && Value(ow, "COVERTYPE") == "User" ? (D(ow, "COVERTOP"), D(ow, "COVERBOT")) : null });
         }
         foreach (var s in m.Extras?.Strips ?? [])
             if (!list.Exists(x => x.Name == s.Name)) list.Add(new Strip(s.Name, "", s.Layer, s.Points, s.WidthLeft, s.WidthRight));
@@ -673,9 +676,10 @@ public static class SlabDefs
     /// <summary>Adds or replaces a design strip on a story (ETABS and SAFE: Draw > Draw Design Strips), with its strip
     /// design overwrites (Design > Concrete Slab Design > Strip Overwrites).</summary>
     public static Strip SetStrip(StructuralModel m, string name, string story, string layer, IReadOnlyList<double[]> points, double left, double right,
-        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1, double? endLeft = null, double? endRight = null)
+        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1, double? endLeft = null, double? endRight = null, (double Top, double Bottom)? covers = null)
     {
         Named(name, "strip");
+        if (covers is var (ctop, cbottom) && !(ctop >= 0 && cbottom >= 0 && double.IsFinite(ctop) && double.IsFinite(cbottom))) throw new ArgumentException("The strip's covers are 0 or more.");
         var (el, er) = (endLeft ?? left, endRight ?? right);
         layer = layer.Trim().ToUpperInvariant() is "A" or "B" ? layer.Trim().ToUpperInvariant() : throw new ArgumentException("The strip layer is A or B.");
         var si = m.StoryIndex(story);
@@ -723,7 +727,7 @@ public static class SlabDefs
         // and REBARMAT next (tonight's E2, 2026-12-14).
         if (design) ow.AddRange(["IGNOREPT", Quote(ignorePT ? "Yes" : "No")]);
         if (rebar.Length > 0) ow.AddRange(["REBARMAT", Quote(rebar)]);
-        ow.AddRange(["COVERTYPE", Quote("Preferences")]);
+        ow.AddRange(covers is var (above, below) ? ["COVERTYPE", Quote("User"), "COVERTOP", N(above), "COVERBOT", N(below)] : ["COVERTYPE", Quote("Preferences")]);
         var o = Section(m, StripOverwrites).Lines;
         o.Insert(oAt >= 0 && oAt <= o.Count ? oAt : o.Count, Line(ow));
         return Strips(m).First(s => s.Name == name);

@@ -249,6 +249,8 @@ public static class EtabsDesignRows
             if (Value([rest], "IGNOREPT") is { } ipt && Words.TryGetValue(ipt, out var ii)) r["IgnorePT"] = ii;
             if (Value([rest], "REBARMAT") is { } mat) r["RebarMat"] = mat;
             if (Value([rest], "COVERTYPE") is { } ct && CoverTypes.TryGetValue(ct, out var cc)) r["CoverType"] = cc;
+            if (Number([rest], "COVERTOP") is { } above) r["TopCov"] = above;
+            if (Number([rest], "COVERBOT") is { } below) r["BotCov"] = below;
             if (Number([rest], "RLLF") is { } llrf) r["LLRF"] = llrf;
             Add("Concrete Slab Design Overwrites - Strip Based", r);
         }
@@ -370,7 +372,7 @@ public static class EtabsDesignRows
     /// <summary>PIERDATA DESIGNCHECK: "DESIGN" shows as Design; "CHECK" shows as Program Determined in both models' tables.</summary>
     private static readonly Dictionary<string, string> DesignCheck = new(StringComparer.OrdinalIgnoreCase) { ["DESIGN"] = "Design", ["CHECK"] = "Program Determined" };
     private static readonly Dictionary<string, string> StripTypes = new(StringComparer.OrdinalIgnoreCase) { ["Column"] = "Column Strip" };
-    private static readonly Dictionary<string, string> CoverTypes = new(StringComparer.OrdinalIgnoreCase) { ["Preferences"] = "From Preferences" };
+    private static readonly Dictionary<string, string> CoverTypes = new(StringComparer.OrdinalIgnoreCase) { ["Preferences"] = "From Preferences", ["User"] = "User Specified" };
     private static readonly Dictionary<string, string> FrameTypes = new(StringComparer.OrdinalIgnoreCase) { ["INTERMEDIATE"] = "Sway Intermediate" };
     private static readonly Dictionary<string, string> EffDepth = new(StringComparer.OrdinalIgnoreCase) { ["User"] = "Specified", ["Auto"] = "Auto" };
 
