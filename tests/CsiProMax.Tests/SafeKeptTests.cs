@@ -400,10 +400,10 @@ static class SafeKeptTests
                 var work = Path.Combine(dir, "a.FDB");
                 File.Copy(Path.Combine(folder, "safe20-RC-PN-asis.FDB"), work); File.SetAttributes(work, FileAttributes.Normal);
                 var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
-                // A line spring's colour: the one thing left of these that the .FDB is not known to hold.
+                // A line spring's colour by a word the program does not have: the one thing left of these that the .FDB cannot hold.
                 void Colour(string colour) => Run(engine, "define_spring", new { kind = "line", name = "KC", values = new { U2 = 1.0, R1 = 1.0 }, extras = new { Color = colour } });
                 // The file beside cannot be written (a folder has its name): the save goes on, says so, and can be done again.
-                Colour("Cyan");
+                Colour("Sea");
                 Directory.CreateDirectory(SafeKept.FileFor(work));
                 Run(engine, "define_spring", new { kind = "line", name = "LK", values = new { U2 = 1.0, R1 = 1.0 } });
                 var said = engine.SaveIntoOpenedFile() ?? "";
@@ -415,11 +415,11 @@ static class SafeKeptTests
                 Run(engine, "define_spring", new { kind = "line", name = "LK2", values = new { U2 = 1.0, R1 = 1.0 } });
                 engine.SaveIntoOpenedFile();
                 var again = ProgramModelOpen.ReadItself(work)!;
-                Check(SafeKept.All(again.Model).Any(x => x.Name == "KC" && x.Row["Color"] == "Cyan") && again.Notes.Count == 1, "the rows are not back after a save of something else: " + string.Join("; ", again.Notes));
+                Check(SafeKept.All(again.Model).Any(x => x.Name == "KC" && x.Row["Color"] == "Sea") && again.Notes.Count == 1, "the rows are not back after a save of something else: " + string.Join("; ", again.Notes));
                 // A change that neither file takes, with a kept one: refused as it is alone.
                 engine.Edit(m => (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["CPM test table"] = [new() { ["Name"] = "x" }]);
                 var alone = Fails(() => engine.SaveIntoOpenedFile());
-                Colour("Red");
+                Colour("Brick");
                 var both = Fails(() => engine.SaveIntoOpenedFile());
                 Check(alone.Length > 0 && both == alone, $"the kept change hid the other: '{alone}' / '{both}'");
                 // Changed by another program since: said when it is opened.
