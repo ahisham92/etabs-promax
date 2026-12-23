@@ -31,7 +31,7 @@ public sealed class SapLink : ICsiLink, IDisposable
     private static T Say<T>(Func<T> call)
     {
         try { return call(); }
-        catch (EtabsException ex) { throw new EtabsException(Reword(ex.Message)); }
+        catch (EtabsException ex) { throw new EtabsException(Reword(ex.Message)) { AnalysisAnswer = ex.AnalysisAnswer }; }
     }
 
     private static void Say(Action call) => Say(() => { call(); return true; });
