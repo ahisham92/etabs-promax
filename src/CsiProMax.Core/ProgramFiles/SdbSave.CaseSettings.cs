@@ -219,7 +219,7 @@ public static partial class SdbSave
                     Fill(x, ("ObjType", "Group"));
                     var operation = S(x, "Operation").ToUpperInvariant();
                     if (operation == "ADD STRUCTURE") Fill(x, ("Age", "0")); else Drop(x, "Age");
-                    if (operation == "LOAD OBJECTS") Fill(x, ("LoadType", "Load pattern"), ("LoadSF", "1")); else Drop(x, "LoadType", "LoadName", "LoadSF");
+                    if (operation is "LOAD OBJECTS" or "LOAD OBJECTS IF ADDED") Fill(x, ("LoadType", "Load pattern"), ("LoadSF", "1")); else Drop(x, "LoadType", "LoadName", "LoadSF");
                 }
                 continue;
             }
@@ -261,9 +261,9 @@ public static partial class SdbSave
         {
             var at = $"stage {S(o, "Stage")}: {S(o, "Operation")} {S(o, "ObjName")}";
             if (o.FirstOrDefault(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "Stage" or "Operation" or "ObjType" or "ObjName" or "Age" or "LoadType" or "LoadName" or "LoadSF" or "GUID")) is { Key: not null } f) odd ??= $"{f.Key} {f.Value} in {at}";
-            if (S(o, "Operation").ToUpperInvariant() is not ("ADD STRUCTURE" or "REMOVE STRUCTURE" or "LOAD OBJECTS")) odd ??= $"{at} (Add Structure, Remove Structure and Load Objects are in SAP2000's saves)";
-            if (S(o, "ObjType").ToUpperInvariant() is not ("GROUP" or "FRAME" or "AREA")) odd ??= $"{at}, a {S(o, "ObjType")} (groups, frames and areas are in SAP2000's saves)";
-            if (S(o, "Operation").Equals("Load Objects", StringComparison.OrdinalIgnoreCase) && !S(o, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) odd ??= $"{at} with load type {S(o, "LoadType")}";
+            if (S(o, "Operation").ToUpperInvariant() is not ("ADD STRUCTURE" or "REMOVE STRUCTURE" or "LOAD OBJECTS" or "LOAD OBJECTS IF ADDED")) odd ??= $"{at} (Add Structure, Remove Structure, Load Objects and Load Objects If Added are SAP2000's)";
+            if (S(o, "ObjType").ToUpperInvariant() is not ("GROUP" or "FRAME" or "AREA" or "CABLE" or "TENDON" or "SOLID" or "LINK")) odd ??= $"{at}, a {S(o, "ObjType")}";
+            if (S(o, "Operation").StartsWith("Load Objects", StringComparison.OrdinalIgnoreCase) && !S(o, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase)) odd ??= $"{at} with load type {S(o, "LoadType")}";
         }
         wrong = odd is null ? null : odd + (odd.StartsWith("no ", StringComparison.Ordinal) ? "" : " (no SAP2000 26.3 save has it)");
         return [.. stages.Select(x => new SdbEdits.Stage(D(x, "Duration"),
