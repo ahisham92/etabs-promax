@@ -12,7 +12,7 @@ public sealed partial class EdbEdits
     bool IsEtabsFile => Model.File.Program.StartsWith("ETABS", StringComparison.Ordinal); // ETABS itself
 
     /// <summary>ETABS 23.2's file: frames are Frame@17, the format of FS20's, so its line spring list is the one FS20 shows.</summary>
-    bool EtabsLineSprings => IsEtabsFile && List(ObjectsSection, FrameList, "frames").All(f => f.Format == 17);
+    bool EtabsLineSprings => (IsEtabsFile || IsSafe227) && List(ObjectsSection, FrameList, "frames").All(f => f.Format == 17);
 
     /// <summary>Assigns a line spring property to a frame, or takes it off (null), as ETABS 23.2 saved
     /// FrameObj.SetSpringAssignment("31", "CPM-LS9") (FS20): the property's 1-based place in field 25 of its Frame@17.

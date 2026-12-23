@@ -245,11 +245,11 @@ public sealed partial class EdbEdits
     /// own file is proven.</summary>
     public void RemovePatternLoads(string pattern)
     {
-        if (!IsSafe20) throw Refused($"taking the loads of pattern {pattern} off their objects; it is proven on SAFE 20.1's own file");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"taking the loads of pattern {pattern} off their objects; it is proven on SAFE 20.1's own file");
         var at = List(LoadsSection, LoadPatternList, "load patterns").FindIndex(p => p.Items![0].Text == pattern) + 1;
         if (at == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         var lists = new List<Value>();
-        foreach (var f in ItemsAt(ObjectsSection, FrameList)) if (f.Items is { } fi && f.Format == Safe20Frame) lists.AddRange(LoadListsAt(f).Select(k => fi[k]));
+        foreach (var f in ItemsAt(ObjectsSection, FrameList)) if (f.Items is { } fi && f.Format == FrameFormat) lists.AddRange(LoadListsAt(f).Select(k => fi[k]));
         foreach (var a in ItemsAt(ObjectsSection, ShellList)) if (a.Items is { } ai) lists.AddRange(new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }.Select(k => ai[ShellField(a, k)]));
         foreach (var j in ItemsAt(ObjectsSection, JointList)) if (j.Items is { Count: > JForces } ji) lists.Add(ji[JForces]);
         foreach (var list in lists)

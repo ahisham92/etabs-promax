@@ -48,7 +48,8 @@ public static partial class EdbSave
                 continue;
             }
             if (was.ShellSections.Find(w => w.Name == sp.Name) is not { } old || old.Get("PROPTYPE") != "Slab" || sp.Get("PROPTYPE") != "Slab") continue;
-            if (old.Get("SLABTYPE") is not ("Slab" or "Drop") || sp.Get("SLABTYPE") is not ("Slab" or "Drop")) continue;
+            if ((old.Get("SLABTYPE") is not ("Slab" or "Drop") || sp.Get("SLABTYPE") is not ("Slab" or "Drop"))
+                && !(old.Get("SLABTYPE") is "Stiff" or "Mat" or "Footing" && sp.Get("SLABTYPE") == old.Get("SLABTYPE"))) continue;
             if (old.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick" or "Membrane") || sp.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick" or "Membrane")) continue;
             if (WithoutKeys(sp.Lines, changeable) != WithoutKeys(old.Lines, changeable)) continue;
             if (sp.Number("SLABTHICKNESS") is not { } t || old.Number("SLABTHICKNESS") is not { } t0 || t <= 0) continue;
