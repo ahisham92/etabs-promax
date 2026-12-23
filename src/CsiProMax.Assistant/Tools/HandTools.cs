@@ -78,6 +78,14 @@ public static class HandTools
 
     // ---- what the forms show ----
 
+    // SAFE's temperature forms show the model's own unit, F or C.
+    static JsonObject UnitsOf(StructuralModel m)
+    {
+        var units = new JsonObject { ["force"] = m.Units.Force, ["length"] = m.Units.Length };
+        if (m.Target == ProgramOptions.Safe) units["temperature"] = m.Units.Temperature;
+        return units;
+    }
+
     public static JsonObject Definitions(StructuralModel m)
     {
         var used = m.LineAssigns.Select(a => a.Section).Concat(m.LineAssigns.SelectMany(a => a.Seconds ?? []).Select(b => b.Section)).Concat(m.AreaAssigns.Select(a => a.Section)).Where(s => s is not null).GroupBy(s => s!).ToDictionary(g => g.Key, g => g.Count());
@@ -85,7 +93,7 @@ public static class HandTools
         bool IsBeam(string name) => concrete.Any(l => l.Contains("\"" + name + "\"", StringComparison.Ordinal) && l.Contains("\"Beam\"", StringComparison.Ordinal));
         return new JsonObject
         {
-            ["units"] = new JsonObject { ["force"] = m.Units.Force, ["length"] = m.Units.Length },
+            ["units"] = UnitsOf(m),
             ["base"] = new JsonObject { ["name"] = m.Stories[0].Name, ["elevation"] = m.Stories[0].Elevation },
             ["stories"] = new JsonArray(m.Stories.Skip(1).Select((s, i) =>
             {

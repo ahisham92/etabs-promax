@@ -215,6 +215,76 @@ static class SafeKeptTests
             }
             finally { Directory.Delete(dir, true); }
         });
+
+        // The forms check of 2026-12-23 on the real page (SAFE 20.1's Load Case Data, overwrites, temperature loads).
+        yield return ("safe kept 12-23: a load case's floor cracking follows its new name, goes with it, and leaves with a changed type", () =>
+        {
+            var link = New("flat_slab", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            var m = link.Model;
+            void Case(string name, string type = "Nonlinear Static", string was = "") => Run(link, "define_load_case", new { name, was, type, loads = new[] { new { pattern = "Dead", factor = 1.0 } } });
+            string Rows() => string.Join(", ", (link.Model.DefinitionTables?.GetValueOrDefault(SafeKept.Prefix + SafeKept.CrackedCase) ?? []).Select(r => r["Name"]));
+            void Crack(string name) => Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.CrackedCase, name, rows = new[] { new Dictionary<string, string> { ["Cracking Analysis"] = "Cracked (Short Term)", ["Maximum Iterations"] = "30" } } });
+            Case("A"); Crack("A");
+            Case("B", was: "A");
+            Check(Rows() == "B", "a renamed case lost its floor cracking: " + Rows());
+            Case("A");
+            Check(Rows() == "B", "a new case took the old name's floor cracking: " + Rows());
+            Case("B", "Linear Static");
+            Check(Rows() == "", "a linear case keeps floor cracking: " + Rows());
+            Crack("A"); Run(link, "delete_definition", new { kind = "load_case", name = "A" });
+            Check(Rows() == "", "a deleted case leaves its floor cracking for the next of its name: " + Rows());
+        });
+        yield return ("safe kept 12-23: a case given nothing new keeps the file's own lines", () =>
+        {
+            var link = New("flat_slab", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            void Case(string program, double factor)
+            {
+                link.Model.Target = program;
+                Run(link, "define_load_case", new { name = "N", type = "Nonlinear Static", loads = new[] { new { pattern = "Dead", factor } } });
+            }
+            Case("safe", 1);
+            var c = link.Model.LoadCases.Find(x => x.Name == "N")!;
+            c.Lines.Add(["RESULTSSAVED", "\"Final\""]);
+            Case("safe", 1);
+            Check(link.Model.LoadCases.Find(x => x.Name == "N")!.Lines.Exists(l => l[0] == "RESULTSSAVED"), "an unchanged case lost the file's lines, so the .FDB refuses the save");
+            Case("safe", 1.5);
+            Check(AnalysisDefs.ReadCase(link.Model.LoadCases.Find(x => x.Name == "N")!).Loads.Single().Factor == 1.5, "a changed load is not taken");
+        });
+        yield return ("safe kept 12-23: beam overwrites are set on several beams in one step and go with a deleted beam", () =>
+        {
+            var link = New("flat_slab_perimeter_beams", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            var beams = link.Model.LineAssigns.Where(a => link.Model.Line(a.Label)!.Kind == LineKind.Beam).Take(2).Select(a => a.Label + "@" + a.Story).ToArray();
+            var before = link.Revision;
+            Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.BeamOverwrites, name = beams[0], names = beams, rows = new[] { new { LLRF = "0.8" } } });
+            Check(link.Revision == before + 1 && SafeKept.Of(link.Model).Count(x => x.Row["LLRF"] == "0.8") == 2, "two beams are not set in one step");
+            Run(link, "delete_objects", new { frames = new[] { beams[0] } });
+            Check(link.Model.DefinitionTables![SafeKept.Prefix + SafeKept.BeamOverwrites].Single()["Unique Name"] == beams[1], "a deleted beam leaves its overwrites for the next beam of its name");
+        });
+        yield return ("safe kept 12-23: Add to Existing Temperature sums, each object has its own gradient, and a gradient changes with the units", () =>
+        {
+            var link = New("flat_slab_perimeter_beams", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            var o = link.Model.LineAssigns.Where(a => link.Model.Line(a.Label)!.Kind == LineKind.Beam).Take(2).Select(a => a.Label + "@" + a.Story).ToArray();
+            string Temp(int i) => string.Join(" + ", link.Model.LineLoads.Where(l => l.Object + "@" + l.Story == o[i] && E2kText.Value(l.Tokens, "TYPE") == "TEMP").Select(l => E2kText.Value(l.Tokens, "T") + "/" + (E2kText.Value(l.Tokens, "TEMPGRAD") ?? "0")));
+            void Load(string how, double t, params double[] g) => Run(link, "assign_object_loads", g.Length > 0 ? new { kind = "frame_temperature", pattern = "Dead", objects = o, how, values = new { temperature = t }, gradients = g } : (object)new { kind = "frame_temperature", pattern = "Dead", objects = o, how, values = new { temperature = t } });
+            Load("replace", 15, 10, 20);
+            Check(Temp(0) == "15/10" && Temp(1) == "15/20", "each beam's own gradient: " + Temp(0) + ", " + Temp(1));
+            Load("add", 4);
+            Check(Temp(0) == "19/10" && Temp(1) == "19/20", "added to: " + Temp(0) + ", " + Temp(1));
+            Check(Fails(() => Load("replace", 1, 5)).Contains("one number for each object", StringComparison.Ordinal), "a gradient short was taken");
+            var inches = ModelUnits.Convert(link.Model, new CsiProMax.Model.Units { Force = "LB", Length = "IN", Temperature = "F" });
+            var l0 = inches.LineLoads.First(l => l.Object + "@" + l.Story == o[0] && E2kText.Value(l.Tokens, "TYPE") == "TEMP").Tokens;
+            Check(E2kText.TryNumber(E2kText.Value(l0, "TEMPGRAD"), out var g) && Near(g, 10 * 1.8 * 0.0254), "10 C/m is not 0.4572 F/in: " + string.Join(" ", l0));
+            Load("add", -19, -10, -20);
+            Check(Temp(0) == "" && Temp(1) == "", "loads that cancel are still there: " + Temp(0) + ", " + Temp(1));
+        });
+        yield return ("safe kept 12-23: Load Case Data, Floor Cracking and Temperature check before they change anything", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "program === \"safe\" && args ? [] : Object.entries(etabsCaseRows(st))", "const more = safeCaseNotHeld(st); if (more.length) return formError(d,",
+                "const bad = key === \"safe-floor-cracking\" ? safeCrackRow(st) : null; if (typeof bad === \"string\")", "return etaLoadCall({kind, pattern: pat, objects: n, how, values: {temperature: (top + bot) / 2}, gradients});",
+                "(st.v._FloorCrack || hadCrack)" })
+                Check(html.Contains(w, StringComparison.Ordinal), "a SAFE form changes the model before it is checked, or not at all: " + w);
+        });
     }
 
     /// <summary>What the forms keep follows its item (checked on the Engine's page against SAFE 20.1's RC-PN, 2026-12-23).</summary>
