@@ -336,6 +336,46 @@ static class SolvedResultsTests
             Check(V2("C").SequenceEqual([-9.0, -11, -9, -11, 12, 8]), "with one that has a largest and a smallest: " + string.Join(", ", V2("C")));
         });
 
+        yield return ("results worked out at once: the view puts a combination's rows under the load case's own fields, and leaves out an answer from before the run's newer results", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            int from = html.IndexOf("const later = {names", StringComparison.Ordinal), to = html.IndexOf("// Whether what a view shows for a load case", StringComparison.Ordinal);
+            Check(from > 0 && to > from, "the later results are where they were");
+            // The viewer's own functions, run when node is on the PATH (GitHub's runners have it).
+            var js = "const src = " + System.Text.Json.JsonSerializer.Serialize(html[from..to]) + ";\n" + """
+                const replies=[];
+                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>x;const isShellTable=()=>false;let seen=[];
+                const readDisplacements=()=>{},readForces=()=>{},readReactions=()=>{},readShells=()=>{},syncResults=()=>{},draw=()=>{},panes=[];let pointsDirty,colourDirty;const res={};
+                const enginePost=()=>new Promise(r=>replies.push(r));${src}
+                return {ask:laterAsk,reset:p=>{P=p;laterReset();},P:()=>P,later};`)(replies);
+                (async()=>{
+                 const wait=()=>new Promise(r=>setTimeout(r,5));
+                 const pack=()=>({manifest:{deferred:['F']},tables:{}});
+                 run.reset(pack());run.ask(['F'],'Dead');
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','StepNum','P'],text:'B1\tDead\t0\t5'}},cases:['Dead'],notes:[],seconds:0});await wait();
+                 run.ask(['F'],'C');
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tC\t7'}},cases:['C'],notes:[],seconds:0});await wait();
+                 console.log(JSON.stringify(run.P().tables.F.rows));
+                 run.reset(pack());run.ask(['F'],'Dead');run.reset(pack());
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tDead\t5'}},cases:['Dead'],notes:['not proven yet'],seconds:0});await wait();
+                 console.log(JSON.stringify(run.P().tables));
+                })();
+                """;
+            var file = Path.Combine(Path.GetTempPath(), "cpm-later-" + Guid.NewGuid().ToString("N")[..8] + ".js");
+            File.WriteAllText(file, js);
+            try
+            {
+                System.Diagnostics.Process? node;
+                try { node = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node", $"\"{file}\"") { RedirectStandardOutput = true, UseShellExecute = false }); }
+                catch (System.ComponentModel.Win32Exception) { return; } // no node here
+                var said = node!.StandardOutput.ReadToEnd().Trim().Split('\n');
+                node.WaitForExit();
+                Check(said.Length == 2 && said[0].Trim() == """[["B1","Dead","0","5"],["B1","C","","7"]]""", "the combination's P is under P: " + said[0]);
+                Check(said[1].Trim() == "{}", "an answer of before the newer results is left out: " + said[1]);
+            }
+            finally { File.Delete(file); }
+        });
+
         yield return ("results worked out at once: the run shows them first, and the Engine says when they are not proven yet", () =>
         {
             var root = SourceText.Root();
