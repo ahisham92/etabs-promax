@@ -58,7 +58,10 @@ public sealed class SolvedMembers
     /// <summary>The frame elements of the model's own frames (the ties ETABS makes along mesh edges are left out), with their place in the file.</summary>
     public List<(int Index, Frame Frame)> Frames { get; } = [];
     public List<Shell> Shells { get; } = [];
-    /// <summary>Whether one of the model's own frames ends at each joint.</summary>
+    /// <summary>
+    /// Whether a frame ends at each joint: one of the model's own, or one of the ties ETABS makes along mesh edges, which
+    /// hold a wall's corner as well (Ahmed's large model, 2026-12-23: 4,741 wall elements differed until they counted).
+    /// </summary>
     public bool[] Framed { get; private set; } = [];
 
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D;
@@ -114,10 +117,13 @@ public sealed class SolvedMembers
         foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));
 
         var frames = Of(TagFrame);
-        for (var k = 0; k < frames.Count; k++)
-            if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) Frames.Add((k, f));
         Framed = new bool[joints.Count];
-        foreach (var (_, f) in Frames) { Framed[f.I] = true; Framed[f.J] = true; }
+        for (var k = 0; k < frames.Count; k++)
+        {
+            if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) { Frames.Add((k, f)); Framed[f.I] = true; Framed[f.J] = true; continue; }
+            var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
+            if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
+        }
         foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
     }
 
