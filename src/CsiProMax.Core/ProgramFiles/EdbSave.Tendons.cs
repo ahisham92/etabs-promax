@@ -19,9 +19,12 @@ public static partial class EdbSave
 
     static void TendonPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No, bool safe20 = false)
     {
-        var before = SlabDefs.Tendons(was).ToDictionary(t => (t.Name, t.Story), TendonKey);
+        // The file's tendons as the story steps leave them, raised with their stories (EdbEdits.TendonAndRebarHeights).
+        double Up(string story) => (was.StoryIndex(story), now.StoryIndex(story)) is var (a, b) && a >= 0 && b >= 0 && Math.Abs(now.Elevation(b) - was.Elevation(a)) is var by and > 1e-9 ? now.Elevation(b) - was.Elevation(a) : 0;
+        var held = SlabDefs.Tendons(was).Select(t => SlabDefs.Raised(t, Up(t.Story))).ToList();
+        var before = held.ToDictionary(t => (t.Name, t.Story), TendonKey);
         var after = SlabDefs.Tendons(now);
-        foreach (var t in SlabDefs.Tendons(was).Where(t => !after.Exists(a => a.Name == t.Name && a.Story == t.Story)))
+        foreach (var t in held.Where(t => !after.Exists(a => a.Name == t.Name && a.Story == t.Story)))
         {
             // A tendon deleted, as ETABS 23.2 saved W06 (EdbEdits.TendonDelete.cs).
             var (tn, ts) = (t.Name, t.Story);
@@ -33,7 +36,7 @@ public static partial class EdbSave
             var label = $"tendon {t.Name} at {t.Story}";
             // SAFE 20.1: a tendon whose strands, jacking stress or losses alone changed is written in place, as SAFE 20.1
             // saved tendon-2 and tendon-loss (EdbEdits.SetSafe20TendonLoad); anything else about it goes the ETABS way below.
-            if (safe20 && key is not null && SlabDefs.Tendons(was).Find(o => o.Name == t.Name && o.Story == t.Story) is { Jack: not null } old && t.Jack is { } jk && t.Loss is { } ls
+            if (safe20 && key is not null && held.Find(o => o.Name == t.Name && o.Story == t.Story) is { Jack: not null } old && t.Jack is { } jk && t.Loss is { } ls
                 && TendonKey(old with { Strands = t.Strands, Jack = old.Jack with { Stress = jk.Stress }, Loss = ls, Layer = t.Layer }) == TendonKey(t))
             {
                 var (tn, ts, n, st, layer) = (t.Name, t.Story, t.Strands, jk.Stress, t.Layer);

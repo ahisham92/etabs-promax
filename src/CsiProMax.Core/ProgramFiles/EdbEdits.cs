@@ -1988,6 +1988,9 @@ public sealed partial class EdbEdits
         var f = load.Items!;
         f[0].Number = 1;
         f[1].Number = 1;
+        // The area's own place in the area list, as every uniform load SAFE itself wrote has it (all 34 of its RC-PN example
+        // and all 22 of a SAFE 22.7 file; real-file fault hunt, 2026-12-23: a changed floor load was written with 0).
+        if (IsSafe20 || IsSafe227) f[2].Number = List(ObjectsSection, ShellList, "areas").IndexOf(record) + 1;
         f[3].Number = patternIndex;
         f[5].Number = 6;
         SetDouble(f[6], -value);
@@ -2026,7 +2029,7 @@ public sealed partial class EdbEdits
         // SAFE 20.1's slab properties are of format 8 (its own save of SLAB made 9 thick, safe20-edits4/13).
         if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
         var fields = new[] { "MembraneThickness", "BendingThickness", "SlabThickness" };
-        // A stiff slab, mat or footing keeps its first two at 0 (AddSlabPropertyOfType).
+        // SAFE 22.7's own stiff slabs hold their thickness in all three; one the Engine wrote before 2026-12-23 may hold 0 in the first two.
         if (IsSafe227) fields = [.. fields.Where(f => p.Field(f)!.Double != 0)];
         if (fields.Select(f => p.Field(f)!.Double).Distinct().Count() != 1) throw Refused($"a new thickness for {name}, whose membrane, bending and slab thicknesses differ");
         foreach (var field in fields) SetDouble(p.Field(field)!, thickness);
@@ -3219,6 +3222,7 @@ public sealed partial class EdbEdits
         // An automatic wind load keeps its top story's elevation (field 17); ETABS 23.2 moved it with the story (404 to
         // 405 of series 4: 6500 to 7000 when Story2 went from 3.5 m to 4 m).
         var moved = stories.Take(number).Select(s => s.Field("Elevation")!.Double).ToHashSet();
+        Raise(TendonAndRebarHeights(n => n <= number, moved), delta);
         var winds = Model.Section(LoadsSection).Items is { Count: > AutoWindList } loads ? loads[AutoWindList].Items ?? [] : [];
         foreach (var w in winds)
             if (w.Items is { Count: > WTopElevation } wf && wf[WTopElevation].Kind == Kind.Double && moved.Contains(wf[WTopElevation].Double))
@@ -4291,6 +4295,7 @@ public sealed partial class EdbEdits
         var frame = template.Clone();
         NewGuids(frame);
         NoReleaseOrPier(frame); // the column copied can be a template's released one
+        Safe20NewFrame(frame);
         var g = frame.Items!;
         SetText(g[FName], name);
         g[FBay].Number = line == 0 ? columnBays.Count : line;
@@ -4318,6 +4323,7 @@ public sealed partial class EdbEdits
             && f.Items[FJoints].Items?.Count == 2 && f.Items[Safe20FramePointLoads].Items is null && f.Items[Safe20FrameLoads].Items is null && f.Items[FModifier - 8].Class is null);
         if (column is null) return null;
         var beam = column.Clone();
+        Safe20NewFrame(beam);
         var f = beam.Items!;
         f[FKind].Number = BeamKind;
         f[FKind + 1].Number = 2;

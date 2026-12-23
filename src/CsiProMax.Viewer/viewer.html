@@ -23969,7 +23969,7 @@ function hmSpring(kind, sp, after) {
   const unit = k => kind === "point" ? (k[0] === "U" ? `${u.f}/${u.l}` : `${u.f}-${u.l}/rad`) : kind === "line" ? (k[0] === "U" ? `${u.f}/${u.l}/${u.l}` : `${u.f}-${u.l}/rad/${u.l}`) : `${u.f}/${u.l}/${u.l}²`;
   const label = k => ({UX: "UX Translation", UY: "UY Translation", UZ: "UZ Translation", RX: "RX Rotation", RY: "RY Rotation", RZ: "RZ Rotation", U1: "U1 Translation", U2: "U2 Translation", U3: "U3 Translation", R1: "R1 Rotation"})[k];
   const nl = [["None", "Linear"], ["Compression Only", "Compression Only"], ["Tension Only", "Tension Only"]];
-  const nlKeys = {point: [["NonlinOpt", "Nonlinear Option for U2"]], line: [["NonlinOpt2", "Nonlinear Option for U2"], ["NonlinOpt3", "Nonlinear Option for U3"]], area: [["NonlinOpt3", "Nonlinear Option for U3"]]}[kind];
+  const nlKeys = {point: [["NonlinOpt", "Nonlinear Option"]], line: [["NonlinOpt2", "Nonlinear Option for U2"], ["NonlinOpt3", "Nonlinear Option for U3"]], area: [["NonlinOpt3", "Nonlinear Option for U3"]]}[kind];
   const T = {point: "Point", line: "Line", area: "Area"}[kind];
   const d = dialog(T + " Spring Property Data", `<div class="g2"><span>Property Name</span><input id="kN" value="${esc(sp ? sp.name : kind[0].toUpperCase() + "Spr1")}" ${sp ? "disabled" : ""}></div>
     <fieldset><legend>Stiffness Options</legend><label style="display:block"><input type="radio" name="kO" checked> User Specified</label>${kind === "point" ? `<label style="display:block"><input type="radio" name="kO" disabled> Based on Soil Profile and Footing Dimensions</label>` : ""}<label style="display:block"><input type="radio" name="kO" disabled> Link Property</label></fieldset>
