@@ -138,6 +138,25 @@ static class EdbOwnDefinitionTests
             }
             finally { File.Delete(one); File.Delete(two); }
         });
+        yield return ("own definitions: a beam's end moved and its story raised before one save (00-base)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var m = EdbSave.Open(source);
+                var top = m.Stories[^1].Name;
+                var line = m.Lines.First(l => l.Kind == LineKind.Beam && m.LineAssigns.Exists(a => a.Label == l.Label && a.Story == top));
+                var i = m.Point(line.PointI)!;
+                var name = m.Points.Select(p => int.TryParse(p.Name, out var n) ? n : 0).Max() + 1;
+                m.Points.Add(new PlanPoint { Name = name.ToString(), X = i.X - 700, Y = i.Y - 300 });
+                line.PointI = name.ToString();
+                m.Stories[^1].Height += 100;
+                var r = EdbSave.Save(source, m, output);
+                Check(!r.Refused.Any(x => x.Contains("not a story level", StringComparison.Ordinal)), "refused: " + string.Join(" | ", r.Refused));
+                Check(r.Written, "written: " + string.Join(" | ", r.Refused));
+            }
+            finally { File.Delete(output); }
+        });
         yield return ("own definitions: an auto select list no member takes is deleted with its members' lines (00-base)", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
