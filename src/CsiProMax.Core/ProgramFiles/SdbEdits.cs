@@ -1751,7 +1751,13 @@ public sealed partial class SdbEdits
         sections.Remove(s);
         Recount("FrameSections");
         // A steel joist's own record goes with it.
-        if (root.Field("Joists") is { Items: { } joists } && joists.RemoveAll(j => j.Field("Name")?.Text == name) > 0) { Recount("Joists"); NotProven($"steel joist {name} deleted"); }
+        if (root.Field("Joists") is { Items: { } joists } && joists.FindIndex(j => j.Field("Name")?.Text == name) is >= 0 and var gone)
+        {
+            joists.RemoveAt(gone);
+            Recount("Joists");
+            foreach (var left in sections.Where(v => v.Field("Shape")!.Number == 15 && v.Items![6].Number > gone + 1)) left.Items![6].Number--;
+            NotProven($"steel joist {name} deleted");
+        }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
     }
@@ -4626,13 +4632,12 @@ public sealed partial class SdbEdits
     /// <summary>One span of a steel joist's capacity table (SAP2000's table 11).</summary>
     public readonly record struct JoistCapacity(double SpanLength, double TLCap, double LLDeflCap, double I33);
 
-    /// <summary>Adds a Standard steel joist, as Define > Frame Sections > Steel Joist saved JST1 in SAP2000 26.3 (P1,
-    /// 2026-12-14, beside the steel I FSEC1). Two records: a section record (a copy of a steel section with shape 15, field 6
-    /// 1, the depth in T3, every other dimension and property 0 but I33 = the analysis I33 and J = I22 = a thousandth of it,
-    /// the centre field 40 0, the bridge flags, field 74 and fields 77 to 79 0, no tendon layout, notional size 1) and a joist
-    /// record in the joist list (material, type 1 Standard, depth, unit weight, analysis I33, colour, the shortest and longest
-    /// span and the capacity per span). The section record keeps the copied section's material place, as JST1 kept FSEC1's;
-    /// the joist record holds the joist's own.</summary>
+    /// <summary>Adds a steel joist, as Define > Frame Sections > Steel Joist saved JST1 (Standard, P1) and CPM-JENV (Envelope, P4)
+    /// in SAP2000 26.3 (2026-12-14), and DJ seven in one file (2026-12-23). Two records: a section record (a copy of a steel
+    /// section with shape 15, the joist's material, field 6 its place in the joist list, the depth in T3, every other dimension
+    /// and property 0 but I33 = the analysis I33 and J = I22 = a thousandth of it, the centre field 40 0, the bridge flags,
+    /// field 74 and fields 77 to 79 0, no tendon layout, notional size 1) and a joist record in the joist list (type 1 Standard
+    /// or 2 Envelope, depth, unit weight, analysis I33, colour, the spans and the capacities).</summary>
     public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960,
         (double MomCap, double ShearCap, double MinSpan, double MaxSpan)? envelope = null)
     {
@@ -4657,7 +4662,8 @@ public sealed partial class SdbEdits
         SetText(section.Field("Notes")!, "");
         SetText(section.Field("LibraryFile")!, "");
         SetText(section.Field("FileSection")!, "");
-        f[6].Number = 1;
+        section.Field("Material")!.Number = mat + 1;
+        f[6].Number = (root.Field("Joists")?.Items?.Count ?? 0) + 1; // the joist's place in the joist list (DJ: 1 to 7)
         section.Field("Shape")!.Number = 15;
         // T2 stays the copied section's (JST1 kept FSEC1's 0.127); every other size and property is 0.
         for (var at = 11; at <= 54; at++) if (at != 12 && f[at].Kind == Kind.Double) SetDouble(f[at], 0);
@@ -4679,7 +4685,9 @@ public sealed partial class SdbEdits
         var joist = Blank("JOISTDATAARRAY", 1);
         var j = joist.Items!;
         SetText(joist.Field("Name")!, name);
-        joist.Field("Material")!.Number = mat + 1;
+        // The material's place among the materials in name order (5 in P1, P4 and DJ, A992Fy50 last of P01's; SAP2000 leaves it
+        // when materials are added, P10, and reads the section record's).
+        j[1].Number = List("Materials").Select(m => m.Field("Name")!.Text).Order(StringComparer.OrdinalIgnoreCase).ToList().IndexOf(material) + 1;
         // Envelope (P4 CPM-JENV): type 2, its capacities and spans, no capacity list (NumCapacities 0).
         joist.Field("JoistType")!.Number = envelope is null ? 1 : 2;
         SetDouble(joist.Field("Depth")!, depth);
@@ -4738,6 +4746,7 @@ public sealed partial class SdbEdits
         var made = sections.First(s => s.Field("Name")?.Text == name);
         SetText(made.Items![1], guid);
         SetText(made.Field("Notes")!, notes);
+        made.Items[6].Number = at + 1;
         var joist = joists[^1];
         joists.RemoveAt(joists.Count - 1);
         SetText(joist.Field("Name")!, name);
