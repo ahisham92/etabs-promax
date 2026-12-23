@@ -120,7 +120,9 @@ public static partial class EdbSave
             if (last < 0) continue;
             for (var i = 0; i <= last; i++) plan[i] = (Said(plan[i].What), plan[i].Step);
             for (var i = 0; i < edits.Count; i++) edits[i] = Said(edits[i]);
-            var what = $"frame section {name}: made {target.FrameSections.Find(f => f.Name == name)?.Shape}{NotProvenMark}";
+            // A tee or L is ETABS's own record (TEEL's TL2 and TL4, 2026-12-23); what is not seen in one is said by its own step.
+            var shape = target.FrameSections.Find(f => f.Name == name)?.Shape;
+            var what = $"frame section {name}: made {shape}{(shape is "Concrete Tee" or "Concrete L" ? "" : NotProvenMark)}";
             plan.Insert(last + 1, (what, e => e.PutSectionInPlace(name)));
             edits.Add(what);
         }
