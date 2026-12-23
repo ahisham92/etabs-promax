@@ -396,9 +396,10 @@ internal static class NumericResults
         private void Rest(ICsiLink main, string call)
         {
             var elements = Solved!.Rest(call);
-            if (elements.Count == 0) return;
-            _rest.Start();
             var at = Enumerable.Range(0, cases.Count).Where(i => Solved.Has(call, cases[i])).ToList();
+            // a call whose every load case is the program's own has no elements left to read
+            if (elements.Count == 0 || at.Count == 0) return;
+            _rest.Start();
             var parts = at.ToDictionary(i => i, _ => new List<(string, Read)>());
             string? why = null;
             var read = new List<string>();

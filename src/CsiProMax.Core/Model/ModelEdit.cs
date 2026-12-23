@@ -336,7 +336,11 @@ public static class ModelEdit
         "Seismic (Drift)", "Wind", "Snow", "Construction", "Prestress-Final", "Prestress-Transfer", "Temperature", "Other",
     ];
 
-    /// <summary>A load pattern and the linear static load case that runs it, as ETABS makes them together.
+    /// <summary>The type of the case ETABS makes with a Pattern Live - Auto pattern, one step for each loading of it.</summary>
+    public const string MultiStepStatic = "Linear Multi-step Static";
+
+    /// <summary>A load pattern and the linear static load case that runs it, as ETABS makes them together (a multi-step one
+    /// for a Pattern Live - Auto pattern, ETABS's own save LC0, 2026-12-23).
     /// <paramref name="type"/> is one of <see cref="LoadPatternTypes"/>.</summary>
     public static LoadPattern AddLoadPattern(this StructuralModel m, string name, string type, double selfWeight = 0)
     {
@@ -351,7 +355,8 @@ public static class ModelEdit
         m.LoadCases.Add(new LoadCase
         {
             Name = name,
-            Lines = [["TYPE", "\"Linear Static\"", "INITCOND", "\"PRESET\""], ["LOADPAT", E2kText.Quote(name), "SF", "1"]],
+            Lines = type == "Pattern Live - Auto" ? [["TYPE", E2kText.Quote(MultiStepStatic)], ["LOADPAT", E2kText.Quote(name)]]
+                : [["TYPE", "\"Linear Static\"", "INITCOND", "\"PRESET\""], ["LOADPAT", E2kText.Quote(name), "SF", "1"]],
         });
         return pattern;
     }

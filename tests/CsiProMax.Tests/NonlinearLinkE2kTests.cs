@@ -22,6 +22,11 @@ static class NonlinearLinkE2kTests
             Check(etabs.Contains("LINKPROP \"CPM-LFRI\" DOF \"U2\" KE 50 CE 2"), "U2 with its damping: " + string.Join(" | ", etabs));
             Check(!etabs.Any(l => l.Contains("CPM-LFRI") && l.Contains("STIFF")), "no STIFF line left for the isolator");
             Check(etabs.Contains("LINKPROP \"CPM-LLIN\" U1STIFF 1000") && etabs.Contains("LINKPROP \"CPM-LLIN\" U1DAMP 5"), "the linear link as before");
+            // ETABS 23.2's own word for the damper, both ways (I01 and GP4, 2026-12-23).
+            Check(PropertyDefs.LinksForEtabs(["  LINKPROP \"D\" TYPE \"DAMPER\""]).Single().Contains("\"DAMPER - EXPONENTIAL\""), "a damper in ETABS's word");
+            var damper = new StructuralModel();
+            damper.Passthrough.Add(new RawSection { Heading = PropertyDefs.LinkHeading, Lines = ["  LINKPROP \"D\" TYPE \"DAMPER - EXPONENTIAL\""] });
+            Check(PropertyDefs.Links(damper).Single().Type == "DAMPER", "ETABS's damper is the Engine's");
             Check(PropertyDefs.LinksForEtabs(PropertyDefs.LinksForEtabs(raw)).SequenceEqual(PropertyDefs.LinksForEtabs(raw)), "a second pass changes nothing");
         });
         yield return ("links: ETABS's own DOF \"U1\" KE line reads back as the direction's effective stiffness and damping", () =>
