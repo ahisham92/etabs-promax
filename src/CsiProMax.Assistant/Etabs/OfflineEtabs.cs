@@ -747,31 +747,6 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         { return $". The Engine's file beside it, {System.IO.Path.GetFileName(SafeKept.FileFor(path))}, was not written ({ex.Message.TrimEnd('.')}), so those values are only in the open model: save again"; }
     }
 
-    /// <summary>True when the model says what the file says, only in another order or spacing: an insertion point or a slab
-    /// design code set to the value it had already. Such a save was refused as a change the file has no place for (Ahmed's
-    /// P0155 062530, SAFE every-option rerun 2026-12-23); there is nothing to save.</summary>
-    private bool SaysTheSame(string path)
-    {
-        if (ProgramModelOpen.ReadItself(path) is not { } read) return false;
-        static string Plain(StructuralModel model)
-        {
-            var m = ModelFile.FromJson(ModelFile.ToJson(model));
-            m.OpenedFrom = null;
-            if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
-            if (m.Kept is { Count: 0 }) m.Kept = null;
-            // An assignment's keyword and value pairs, on one line or several.
-            static List<List<string>> Pairs(List<List<string>> lines) => lines.All(l => l.Count % 2 == 0)
-                ? lines.SelectMany(l => l.Chunk(2)).Select(p => p.ToList()).OrderBy(p => string.Join(" ", p), StringComparer.Ordinal).ToList() : lines;
-            foreach (var a in m.LineAssigns) a.Extra = Pairs(a.Extra);
-            foreach (var a in m.AreaAssigns) a.Extra = Pairs(a.Extra);
-            foreach (var a in m.PointAssigns) a.Extra = Pairs(a.Extra);
-            foreach (var p in m.Passthrough) p.Lines = p.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).ToList();
-            m.Passthrough.RemoveAll(p => p.Lines.Count == 0);
-            return ModelFile.ToJson(m);
-        }
-        return Plain(Model) == Plain(read.Model);
-    }
-
     /// <summary>The file the model saves to: its program's own file (.EDB, .SDB, .FDB) when it was opened from or saved as
     /// one, else its text file; "" for a model never saved.</summary>
     public string FilePath => Path.Length > 0 ? Path : Model.OpenedFrom?.Path ?? "";
