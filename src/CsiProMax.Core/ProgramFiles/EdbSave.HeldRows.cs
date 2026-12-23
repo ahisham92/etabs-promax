@@ -22,7 +22,7 @@ public static partial class EdbSave
         static string Key(Dictionary<string, string> r) => string.Join("\u0001", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value));
         foreach (var table in a.Keys.Union(b.Keys, StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.Ordinal))
         {
-            if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table) || EtabsDetailingTables.IsEngineOnly(table)) continue;
+            if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table) || EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue;
             var was = (a.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? []).Select(Key).ToList();
             var now = b.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
             var changed = now.Where(r => !was.Remove(Key(r))).ToList();
