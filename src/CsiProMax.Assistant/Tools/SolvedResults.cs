@@ -689,7 +689,7 @@ internal sealed class SolvedResults
     /// The program's rows against the ones worked out: the same names in the same order, and each value within
     /// <see cref="Same"/> of its column's largest. Null when they are, with the elements that differ in
     /// <paramref name="off"/>. The angles are not compared (where a value is nearly the same all round, its direction is
-    /// rounding); they come from values that are. ETABS 23.2 gives the shell strains without their names and a thousand
+    /// rounding); they come from values that are. ETABS 23.2 gives the shell strains a thousand
     /// times its own strain table's: a factor of ten to some power over all of them is allowed for that call.
     /// </summary>
     internal static string? Compare(NumericResults.Read api, NumericResults.Read mine, List<string> off, out double times)
@@ -701,7 +701,7 @@ internal sealed class SolvedResults
         {
             if (name == "LoadCase") continue;
             var a = api.Texts.FirstOrDefault(t => t.Name == name).Values;
-            // ETABS 23.2 gives the shell strains without their names: none at all (null, seen live 2026-12-23) or empty ones
+            // shell strains given without their names (none at all, or empty ones) are held row by row by their values
             if (name != "StepType" && mine.Numbers.Any(n => n.Name == "E11Top") && (a is null || a.All(string.IsNullOrEmpty))) continue;
             if (a is null || a.Length < api.Rows) return $"the program gave no {name}";
             for (var i = 0; i < api.Rows; i++)
@@ -713,7 +713,7 @@ internal sealed class SolvedResults
         var elm = mine.Texts.First(t => t.Name == "Elm").Values;
         var bad = new HashSet<string>(StringComparer.Ordinal);
         var columns = mine.Numbers.Where(n => n.Name != "StepNum" && !n.Name.Contains("Angle", StringComparison.Ordinal)).Select(n => (n.Name, B: n.Values, A: api.Numbers.FirstOrDefault(x => x.Name == n.Name).Values)).ToList();
-        if (columns.FirstOrDefault(c => c.A is null).Name is { } none) return $"the program gave no {none}";
+        if (columns.FirstOrDefault(c => c.A is null).Name is { } none) return $"the program gave no {none}, but {string.Join(", ", api.Texts.Select(t => t.Name).Concat(api.Numbers.Select(n => n.Name)))}";
         var biggest = columns.Select(c => c.A.Max(Math.Abs)).ToList();
         var all = biggest.Max();
         if (columns.Any(c => c.Name == "E11Top") && all > 0)

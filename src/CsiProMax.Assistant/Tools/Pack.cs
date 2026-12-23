@@ -378,7 +378,9 @@ public static class Pack
             model["wall_labels"] = DesignResults.WallLabels(e, known, notes);
         else if (e is OfflineEtabs) model["wall_labels"] = DesignResults.WallLabels(e, [], notes);
 
-        var content = new JsonObject { ["manifest"] = manifest, ["model"] = model, ["checks"] = checks, ["comments"] = comments ?? [], ["tables"] = tables };
+        // The comments and checks are copied in: a run writes several packs with the same ones, and a node can only be in one
+        // ("The node already has a parent" stopped the timed Run of a small model on Ahmed's PC, 2026-12-23).
+        var content = new JsonObject { ["manifest"] = manifest, ["model"] = model, ["checks"] = checks?.DeepClone(), ["comments"] = comments?.DeepClone() ?? new JsonArray(), ["tables"] = tables };
         // What stops the analysis, as the checker found it when the pack was made: the Viewer lists and marks it.
         if (instabilities && !quick && frames.Count + areas.Count <= StabilityPackLimit)
         {
