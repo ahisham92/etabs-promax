@@ -3253,7 +3253,7 @@ public static partial class EdbSave
             if (points.Exists(p => !names.Joints.ContainsKey((p, story)) && now.Point(p) is null)) continue;
             List<string> Joints(EdbEdits e) => points.Select(p => JointOf(e, p) ?? throw new InvalidDataException($"The model has no joint {p} at {story}.")).ToList();
             if (!moved) Do($"add strip {sname} on {story}{StripMark(widths)}", e => e.AddStrip(sname, Joints(e), widths));
-            else if (overwrites is null || StripDesign(overwrites) is not { } design || E2kText.Value(overwrites, "COVERTYPE") is not "Preferences" || E2kText.Value(overwrites, "LAYER") is not ("A" or "B")
+            else if (overwrites is null || StripDesign(overwrites) is not { } design || !StripCovers(overwrites, out var covers) || E2kText.Value(overwrites, "LAYER") is not ("A" or "B")
                 || Number(overwrites, "RLLF") is not { } reduction || E2kText.Value(overwrites, "REBARMAT") is not { } bars) continue;
             else
             {
@@ -3262,7 +3262,7 @@ public static partial class EdbSave
                     var guid = e.StripGuid(sname);
                     e.RemoveStrip(sname);
                     e.AddStrip(sname, Joints(e), widths);
-                    e.SetStripOverwrites(sname, E2kText.Value(overwrites, "LAYER") == "B", reduction, bars, design.Type, design.Design, design.IgnorePT);
+                    e.SetStripOverwrites(sname, E2kText.Value(overwrites, "LAYER") == "B", reduction, bars, design.Type, design.Design, design.IgnorePT, covers);
                     e.SetStripGuid(sname, guid);
                 });
                 foreach (var d in lineDiffs.Where(d => E2kText.Tokenize(d[(d.IndexOf(": ", StringComparison.Ordinal) + 2)..]) is ["STRIP", var n, ..] && n == byStrip.Key)) takenLines.Add(d);
@@ -3288,16 +3288,16 @@ public static partial class EdbSave
         // A strip's design overwrites (Concrete Slab Design Overwrites - Strip Based): its layer, live load reduction
         // factor and rebar material, the values the saves show (edits3 199: RLLF 1 -> 0.8 in field 37; the run copy's FY
         // 550 and 00-base's A615Gr60 in field 14; the 23.2 save of A36's 114 layer B strips: field 2 = 2). Design type
-        // Column, design Yes, PT not ignored and covers from the preferences are the only values any save holds, so
+        // Column, design Yes and PT not ignored were the only values any save held (more since: StripDesign, StripCovers), so
         // another one stays unwritten and the read back names it (0.4.115 every-option test: define_strip layer=B,
         // rebar_material, llrf).
         foreach (var ow in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "SLABSTRIPDESIGNOVERWRITES").ToList())
         {
             var w = ow.Words;
-            if (StripDesign(w) is not { } sd || E2kText.Value(w, "COVERTYPE") is not "Preferences" || E2kText.Value(w, "LAYER") is not ("A" or "B")
+            if (StripDesign(w) is not { } sd || !StripCovers(w, out var covers) || E2kText.Value(w, "LAYER") is not ("A" or "B")
                 || Number(w, "RLLF") is not { } rllf || E2kText.Value(w, "REBARMAT") is not { } mat) continue;
             var (sname, layerB, material) = (Uq(w[1]), E2kText.Value(w, "LAYER") == "B", mat);
-            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, {sd.Type}, design {(sd.Design ? "Yes" : "No")}{(sd.IgnorePT ? ", Ignore PT" : "")}, LLRF {N(rllf)}, rebar {material})", e => e.SetStripOverwrites(sname, layerB, rllf, material, sd.Type, sd.Design, sd.IgnorePT));
+            Do($"strip {sname}: design overwrites (layer {(layerB ? "B" : "A")}, {sd.Type}, design {(sd.Design ? "Yes" : "No")}{(sd.IgnorePT ? ", Ignore PT" : "")}, LLRF {N(rllf)}, rebar {material}{(covers is var (ct, cb) ? $", covers {N(ct)} and {N(cb)}" : "")})", e => e.SetStripOverwrites(sname, layerB, rllf, material, sd.Type, sd.Design, sd.IgnorePT, covers));
             takenLines.Add(ow.Text);
             foreach (var old in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is [ "SLABSTRIPDESIGNOVERWRITES", var n, .. ] && n == w[1])) takenLines.Add(old);
         }
@@ -3823,7 +3823,7 @@ public static partial class EdbSave
             var added = Unmatched(now, was);
             if (gone.Count == 0 && added.Count == 0) continue;
             // Steel preferences and pier overwrites are written from their rows (DesignPrefPlan) and read back field by field.
-            if (DesignPrefTable(table) && b.ContainsKey(table)) continue;
+            if (DesignPrefTable(table) && (b.ContainsKey(table) || WallTable(table))) continue;
             if (safe20 && table.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase) && now is [var all])
             {
                 var written = Safe20FactorChanges(before, target).Select(c => SlabPreferenceTable + c.Code + c.Key).ToHashSet();

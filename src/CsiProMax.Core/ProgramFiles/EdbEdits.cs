@@ -2200,7 +2200,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    const int SpandrelList = 10;
+    internal const int SpandrelList = 10;
 
     /// <summary>A material's modal damping ratio (149b of series 3: 4000Psi to 0.05, the rest kept).</summary>
     public void SetMaterialModalDamping(string material, double ratio)
@@ -3426,7 +3426,8 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    const int PierList = 9, FLabels = 64, FPierSlot = 5;
+    internal const int PierList = 9;
+    const int FLabels = 64, FPierSlot = 5;
 
     /// <summary>Releases a beam's major moment (M3) at its I end, its J end or both, with no partial fixity: the program
     /// keeps the ends in the upper half of the third of field 64's eight-byte slots, 1 for I, 2 for J, 3 for both (16 of
@@ -4158,7 +4159,9 @@ public sealed partial class EdbEdits
                 case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
                 case Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
                 // An optional value that is not there (the program writes 0), as a section designer shape's steel record has (V03).
-                case Kind.Present: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
+                case Kind.Present or Kind.Overwritten: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
+                // The fields after a count of 0 are not there (a beam without web openings).
+                case Kind.Otherwise when list.Count > 0 && list[^1].Kind == Kind.Int32: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
                 default: throw NoTemplate($"a blank field of kind {f.Kind}");
             }
         }
@@ -4688,6 +4691,7 @@ public sealed partial class EdbEdits
         NewGuids(copy);
         EdbSafeValues.NoDropPanel(copy); // a new section of SAFE's never takes the drop panel or design flange of the one copied
         if (copy.Class == "Joint") NoSafePunching(copy);
+        if (copy.Class == "Frame") NoOverwrites(copy); // DesignOverwrites.cs
         return copy;
     }
 

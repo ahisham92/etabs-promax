@@ -91,6 +91,7 @@ public sealed partial class EdbEdits
             throw Refused($"deleting section designer section {name}, whose shapes no save showed deleted");
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
             if (f.Items is { Count: > FSection } fi && (fi[FSection].Number == at || AutoListOf(f) == at)) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
+        if (DesignSectionNumbers().Any(d => d.Number == -at)) throw Refused($"deleting frame section {name}, which is a frame's own design section (its design overwrites)");
         foreach (var f in list)
             if (f.Field("AutoSelectList")?.Items?.Any(m => m.Number == at) == true) throw Refused($"deleting frame section {name}, which auto select list {f.Field("Name")?.Text} takes");
         // Before the end of the list: every frame on a later section moves down one (E2 of 2026-12-05, ETABS 23.2 deleting
@@ -99,6 +100,7 @@ public sealed partial class EdbEdits
         // F2 of 2026-12-05: auto select list AUTO1 holding S2 went from 131 to 130 too.
         RemoveLast(list, at, name, "frame section", () =>
         {
+            foreach (var d in DesignSectionNumbers()) if (Math.Abs(d.Number) > at) d.Number -= Math.Sign(d.Number);
             foreach (var f in list)
             {
                 foreach (var m in f.Field("AutoSelectList")?.Items ?? [])

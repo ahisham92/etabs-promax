@@ -514,21 +514,39 @@ public sealed partial class EdbEdits
     /// <summary>A strip's design overwrites: layer A or B (field 2 = 1 or 2), its live load reduction factor (field 37;
     /// edits3 199 set 0.8) and its rebar material (field 14, its place in the material list from 1). A layer B strip's
     /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of A36 as ETABS
-    /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm).</summary>
+    /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm). Covers the user gives are
+    /// field 15 at 1 with fields 19 and 20 as given (OW04, OW11 and OW18, 2026-12-23: 45.07 and 46.44); 0 is From Preferences.</summary>
     public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial) => SetStripOverwrites(name, layerB, llrf, rebarMaterial, "Column", true);
 
-    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT = false)
+    public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial, string designType, bool design, bool ignorePT = false, (double Top, double Bottom)? covers = null)
     {
         var strips = List(ObjectsSection, StripList, "strips");
         var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
         var f = strip.Items!;
+        if (covers is not null && (IsSafe20 || IsSafe227)) throw Refused($"strip {name}'s user specified covers");
         if (IsSafe20 && f.Count <= 42) { SetSafe20StripOverwrites(f, name, layerB, llrf, rebarMaterial, designType, design, ignorePT); return; }
         if (f.Count <= 37 || f[2].Number is not (1 or 2)) throw Refused($"strip {name}, whose layer field no save showed");
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var at = materials.FindIndex(m => m.Field("Name")?.Text == rebarMaterial);
         if (at < 0) throw new InvalidDataException($"The file has no material {rebarMaterial}.");
         var layer = layerB ? 2 : 1;
-        if (f[2].Number != layer)
+        if (f[15].Number is not (0 or 1)) throw Refused($"strip {name}, whose cover type no save showed");
+        var had = f[15].Number == 1;
+        if (covers is null && had)
+        {
+            var (top, bottom) = StripCovers();
+            SetDouble(f[19], top); SetDouble(f[20], bottom);
+            f[2].Number = 1; // layer A's covers; the step below puts layer B's a bar lower
+            f[15].Number = 0;
+            NotProvenInEtabs($"strip {name}'s covers back to the preferences");
+        }
+        if (covers is var (userTop, userBottom))
+        {
+            SetDouble(f[19], userTop); SetDouble(f[20], userBottom);
+            f[15].Number = 1;
+            f[2].Number = layer;
+        }
+        else if (f[2].Number != layer)
         {
             var pref = Model.Section(8).Field("ConcreteSlab")?.Items ?? throw NoTemplate("the concrete slab design preferences");
             var rebars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar sizes");
