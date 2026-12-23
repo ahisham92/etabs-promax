@@ -54,7 +54,7 @@ public static partial class EdbSave
                 && from.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" or "Membrane"
                 && from.Number("WALLTHICKNESS") is { } t1 && sp.Number("WALLTHICKNESS") is { } t2 && t2 > 0)
             {
-                string[] keys = ["MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", NotionalWord, .. AreaModifierKeys];
+                string[] keys = ["MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", NotionalWord, RigidZoneWord, .. AreaModifierKeys];
                 if (WithoutKeys(sp.Lines, keys) != WithoutKeys(from.Lines, keys)) continue;
                 var pn = sp.Name;
                 if (t2 != t1) Do($"wall property {pn} thickness {N(t2)}", e => e.SetWallThickness(pn, t2));

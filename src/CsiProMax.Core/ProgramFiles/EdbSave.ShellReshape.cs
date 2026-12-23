@@ -13,7 +13,7 @@ public static partial class EdbSave
         var (kind, n) = (sp.Get("PROPTYPE"), sp.Name);
         if (old.Get("PROPTYPE") != kind) return false;
         // The notional size is a step of its own (SectionChangePlan).
-        string[] apart = [NotionalWord, .. AreaModifierKeys];
+        string[] apart = [NotionalWord, RigidZoneWord, .. AreaModifierKeys];
         var (from, to) = (WithoutKeys(old.Lines, apart), WithoutKeys(sp.Lines, apart));
         if (from == to && kind != "Deck") return false; // the modifiers alone
         void Rest(string what)
@@ -36,7 +36,7 @@ public static partial class EdbSave
         if (Layered(sp))
         {
             if (LayersOf(sp, No, changed: true) is not { } layers) return true;
-            Do($"{kind.ToLowerInvariant()} property {n} of {layers.Count} layers", e => e.SetShellLayers(n, slabType, layers));
+            Do($"{kind.ToLowerInvariant()} property {n} of {layers.Count} layers", e => { LayeredRibs(sp)?.Invoke(e); e.SetShellLayers(n, slabType, layers); });
             Rest($"{kind.ToLowerInvariant()} property {n}");
             return true;
         }
