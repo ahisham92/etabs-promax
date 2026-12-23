@@ -306,6 +306,41 @@ static class SapFilesWindowsTests
         });
 
         yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are SAP2000's own as pictured", () =>
+        yield return ("sap2000 files and windows: a new model started from a file keeps none of its objects' joints, group members or overwrite rows", () =>
+        {
+            const string last = "           Joint=10   CoordSys=GLOBAL   CoordType=Cartesian   XorR=1   Y=2   Z=0\n";
+            string Row(string text) => "           " + text + "\n";
+            var small = Small.Replace("\r\n", "\n", StringComparison.Ordinal);
+            Check(small.Contains(last.Trim(), StringComparison.Ordinal), "the small model changed");
+            // A cable on joints of its own, a group of a frame and a joint, and a frame's overwrites all left to the program.
+            var text = small.Replace(last.Trim(), last.Trim() + "\n" + Row("Joint=101   CoordSys=GLOBAL   CoordType=Cartesian   XorR=9   Y=9   Z=0") + Row("Joint=102   CoordSys=GLOBAL   CoordType=Cartesian   XorR=12   Y=9   Z=0") + "\n"
+                + "TABLE:  \"CONNECTIVITY - CABLE\"\n" + Row("Cable=C1   JointI=101   JointJ=102") + "\n"
+                + "TABLE:  \"JOINT RESTRAINT ASSIGNMENTS\"\n" + Row("Joint=101   U1=Yes   U2=Yes   U3=Yes   R1=No   R2=No   R3=No") + "\n"
+                + "TABLE:  \"GROUPS 1 - DEFINITIONS\"\n" + Row("GroupName=G1   Selection=Yes   Color=Red") + "\n"
+                + "TABLE:  \"GROUPS 2 - ASSIGNMENTS\"\n" + Row("GroupName=G1   ObjectType=Frame   ObjectLabel=1") + Row("GroupName=G1   ObjectType=Joint   ObjectLabel=5") + Row("GroupName=G1   ObjectType=Cable   ObjectLabel=C1") + "\n"
+                + "TABLE:  \"OVERWRITES - CONCRETE DESIGN - ACI 318-19\"\n" + Row("Frame=1   DesignSect=\"Program Determined\"   FrameType=\"Program Determined\"   RLLF=0   XLMajor=0"), StringComparison.Ordinal);
+            var m = S2kReader.Read(text, "small").Model; m.Target = "sap2000";
+            CsiProMax.ProgramFiles.BlankFiles.Empty(m, "New");
+            Check(GroupDefs.Groups(m) is [{ Name: "G1", Members.Count: 0 }], $"the group kept {GroupDefs.Groups(m).Sum(g => g.Members.Count)} objects");
+            var t = CsiProMax.ProgramFiles.SdbSave.Tables(m);
+            foreach (var table in new[] { "JOINT COORDINATES", "CONNECTIVITY - FRAME", "CONNECTIVITY - AREA", "CONNECTIVITY - CABLE", "JOINT RESTRAINT ASSIGNMENTS", "GROUPS 2 - ASSIGNMENTS", "OVERWRITES - CONCRETE DESIGN - ACI 318-19" })
+                Check(!t.TryGetValue(table, out var rows) || rows.Count == 0, $"{table}: {(rows is { Count: > 0 } ? string.Join(" ", rows[0].Select(x => x.Key + "=" + x.Value)) : "")}");
+            Check(t["LOAD PATTERN DEFINITIONS"].Count == 2 && t["GROUPS 1 - DEFINITIONS"].Exists(r => r["GroupName"] == "G1") && t["FRAME SECTION PROPERTIES 01 - GENERAL"].Exists(r => r["SectionName"] == "B40x60"), "a definition went with the objects");
+
+            // SAP2000's own files with a cable (X9a) and solids (X8d) of their own joints.
+            var saves = Environment.GetEnvironmentVariable("CPM_SAP_SAVES26");
+            if (string.IsNullOrEmpty(saves)) return;
+            foreach (var name in new[] { "X9a", "X8d" })
+            {
+                var made = new OfflineEtabs(ModelEdit.New("x"));
+                Run(ModelerTools.All, "new_model", made, new { title = "New", program = "sap2000", template = "sap_3d_frames", start_from = Path.Combine(saves, name + ".sdb"), sap = new { type = "Open Frame Building" } });
+                var ends = CsiProMax.ProgramFiles.SdbSave.Tables(made.Model);
+                var used = ends["CONNECTIVITY - FRAME"].SelectMany(r => new[] { r["JointI"], r["JointJ"] }).ToHashSet();
+                Check(ends["JOINT COORDINATES"].Find(r => !used.Contains(r["Joint"])) is null, $"{name}: a joint no frame of the new model has: {ends["JOINT COORDINATES"].Count} joints for {used.Count}");
+            }
+        });
+
+        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are those of SAP2000's help", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-saprep");
             try
