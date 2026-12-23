@@ -81,7 +81,8 @@ public sealed class RecordLayouts
     {
         var one = new RecordLayouts();
         foreach (var (key, fields) in layouts) one.layouts[key] = fields;
-        one.sections[0] = Fields("o");
+        // A record named by a GUID starts with that GUID's length, not with a flag byte (FrameDesign@1).
+        one.sections[0] = Fields(data.Length > 0 && data[0] == 36 ? "g" : "o");
         return new RecordReader(data, one, version).ReadSection(0, 0, data.Length).Items![0];
     }
 
