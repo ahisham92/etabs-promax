@@ -283,9 +283,12 @@ static class SdbButtonTests
             }
             catch (Exception ex)
             {
-                var all = SdbSave.Save(work, engine.ForSave, Path.ChangeExtension(work, ".refused.sdb"));
+                // The save itself may stop on the model (two cases named alike on D19011, 2026-12-23): that is a row too, not the end of the run.
+                IReadOnlyList<string> all;
+                try { all = SdbSave.Save(work, engine.ForSave, Path.ChangeExtension(work, ".refused.sdb")).Refused; }
+                catch (Exception stopped) { all = ["the save stopped: " + stopped.Message]; }
                 File.Delete(Path.ChangeExtension(work, ".refused.sdb"));
-                Row(names, "REFUSED", all.Refused.Count > 0 ? string.Join(" || ", all.Refused) + Others() : ex.Message.Replace('\n', ' ') + Others());
+                Row(names, "REFUSED", all.Count > 0 ? string.Join(" || ", all) + Others() : ex.Message.Replace('\n', ' ') + Others());
                 // The file before the refused save and the Engine's model, to repeat it on its own (CPM_SAP_COMMANDS_KEEP=1).
                 if (Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_KEEP") == "1")
                 {

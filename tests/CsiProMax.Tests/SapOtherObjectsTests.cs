@@ -58,6 +58,16 @@ static class SapOtherObjectsTests
         // Ehab's SAP2000 24 field test (issue 802, 2026-12-15): the Modeler's .s2k had TENDON SECTION DEFINITIONS and
         // LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR twice, and what stood only in the second one (the tendon section
         // CPM-TEN, the Rubber Isolator CPM-SLRUB) did not come back from SAP2000 24. Each table is written once now.
+        yield return ("sap tendon: a new shape that shares points with the old one keeps its points in order in the file (2026-12-23)", () =>
+        {
+            const string Head = "File x was saved\r\n\r\nTABLE:  \"TENDON LAYOUT DATA 02 - SEGMENTS\"\r\n";
+            static string Text(params (string Type, string X)[] p) => Head + string.Concat(p.Select(x => $"   Tendon=1   SegType=\"{x.Type}\"   XGlobal={x.X}   YGlobal=0   ZGlobal=5\r\n")) + "\r\nEND TABLE DATA\r\n";
+            var was = Text(("Start of Tendon", "0"), ("Linear", "5"), ("Linear", "10"));
+            var now = Text(("Start of Tendon", "0"), ("Linear", "2"), ("Linear", "5"), ("Linear", "8"), ("Linear", "10"));
+            var made = CsiProMax.CsiTables.SourceTables.Merge(CsiProMax.CsiTables.SourceTables.Capture("sap2000", was, was), now, ["TENDON LAYOUT DATA 02 - SEGMENTS"]);
+            var at = System.Text.RegularExpressions.Regex.Matches(made, @"XGlobal=(\S+)").Select(m => m.Groups[1].Value);
+            Check(string.Join(",", at) == "0,2,5,8,10", "the tendon's points in the file: " + string.Join(",", at));
+        });
         yield return ("SAP2000 24 objects: a table written twice goes into the .s2k once, its rows in the order written", () =>
         {
             var tables = new List<string>

@@ -24,22 +24,58 @@ namespace CsiProMax.CsiTables;
 /// </summary>
 public static class SourceTables
 {
+    /// <summary>The tables whose rows are read one after the other: a tendon's points from its start to its end.</summary>
+    private static readonly HashSet<string> InOrder = new(StringComparer.OrdinalIgnoreCase) { "TENDON LAYOUT DATA 02 - SEGMENTS" };
+
     /// <summary>The source to keep in the model: the file's text and what the writer made of the model read from it.</summary>
     public static ModelSource Capture(string program, string original, string written) =>
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
+
+    /// <summary>
+    /// The kept file without its objects, for a new model started from it (2026-12-23). The writer's base never had the joints of
+    /// cables, tendons, solids and links or of nothing at all, nor a frame's rows that only say the defaults, so taking the objects out of the model
+    /// left those rows in what is written: the joints of X9a's cable stayed in the new model, which the Modeler does not show.
+    /// </summary>
+    public static void WithoutObjects(ModelSource source)
+    {
+        var tables = Read(Unpack(source.Original));
+        HashSet<string> Named(string table, string field) => RowsOf(tables, table).Select(r => r.Get(field) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> Ends(params string[] kinds) => kinds.SelectMany(k => RowsOf(tables, "CONNECTIVITY - " + k)).SelectMany(r => r.Pairs.Where(p => JointField.IsMatch(p.Key)).Select(p => p.Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (frames, areas) = (Named("CONNECTIVITY - FRAME", "Frame"), Named("CONNECTIVITY - AREA", "Area"));
+        // A joint a frame or area has too is in the base, and goes with it.
+        var joints = Named("JOINT COORDINATES", "Joint");
+        joints.ExceptWith(Ends("FRAME", "AREA"));
+        string[] definitions = ["SectionName", "Section", "Case", "Name", "Material", "MassSource"];
+        bool Of(Table t, Row r) =>
+            t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? false
+            : t.Name.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) ? (r.Get("ObjectType") ?? "").ToUpperInvariant() is "CABLE" or "TENDON" or "SOLID" or "LINK" || (r.Get("ObjectType") ?? "").Equals("Joint", StringComparison.OrdinalIgnoreCase) && joints.Contains(r.Get("ObjectLabel") ?? "")
+            : !definitions.Any(d => r.Get(d) is not null) && (r.Get("Joint") is { } j && joints.Contains(j) || r.Get("Frame") is { } f && frames.Contains(f) || r.Get("Area") is { } a && areas.Contains(a));
+        var text = new StringBuilder();
+        foreach (var t in tables)
+        {
+            t.Rows.RemoveAll(r => Of(t, r));
+            if (t.Rows.Count == 0) continue;
+            text.Append(t.Heading).Append("\r\n");
+            foreach (var r in t.Rows) text.Append(r.Raw ?? Line(r.Pairs)).Append("\r\n");
+            text.Append("\r\n");
+        }
+        source.Original = Pack(text.Append("END TABLE DATA\r\n").ToString());
+    }
 
     /// <summary>
     /// The file to write: the original tables with the changes from the base to <paramref name="written"/> put in.
     /// The first line (what wrote the file) is <paramref name="written"/>'s.
     /// </summary>
     /// <param name="asFiled">Tables written as the file had them (kept tables): their names are the file's already.</param>
-    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null)
+    /// <param name="diaphragms">The floors' diaphragms the model has now (SAP2000), by the file's names; null: not looked at.</param>
+    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null, IReadOnlySet<string>? diaphragms = null)
     {
         var filed = new HashSet<string>(asFiled ?? [], StringComparer.OrdinalIgnoreCase);
         var original = Read(Unpack(source.Original));
         WholeAreas(original);
         var baseTables = Read(Unpack(source.Written));
         var now = Read(written);
+        if (diaphragms is not null) DropDiaphragms(original, baseTables, diaphragms);
 
         // Names: the writer's to the file's, by where the objects are; then the writer's own names nothing maps
         // (new objects) that the file gives to another object, made unique.
@@ -80,8 +116,24 @@ public static class SourceTables
         {
             b.TryGetValue(t.Name, out var tb);
             n.TryGetValue(t.Name, out var tn);
+            // Rows that count by their order: a kept table has all the file's fields, so it is written as the model has it now. Put in
+            // row by row, a tendon's end stood in the middle of its new shape when the old one shared a point with it (2026-12-23).
+            if (InOrder.Contains(t.Name) && filed.Contains(t.Name) && tn is not null)
+            {
+                output.Add(t.Rows.Select(Sig).SequenceEqual(tn.Rows.Select(Sig)) ? t : t with { Rows = tn.Rows });
+                continue;
+            }
             if (SameRows(tb, tn)) { output.Add(t); continue; }
             var merged = MergeTable(t, tb, tn);
+            // A material no longer temperature dependent has one row without a Temp, not the file's rows at its temperatures.
+            if (t.Name.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase) && merged.Rows.Exists(r => r.Get("Temp") is not null) && n.TryGetValue("MATERIAL PROPERTIES 01 - GENERAL", out var materials))
+            {
+                var plain = materials.Rows.Where(r => r.Get("TempDepend") == "No").Select(r => r.Get("Material")).ToHashSet();
+                var seen = merged.Rows.Where(r => r.Get("Temp") is null).Select(r => r.Get("Material")).ToHashSet();
+                merged.Rows.RemoveAll(r => r.Get("Temp") is not null && plain.Contains(r.Get("Material")) && (t.Name.Contains(" 01T ", StringComparison.Ordinal) || !seen.Add(r.Get("Material"))));
+                for (var i = 0; i < merged.Rows.Count; i++)
+                    if (merged.Rows[i].Get("Temp") is not null && plain.Contains(merged.Rows[i].Get("Material"))) merged.Rows[i] = new Row([.. merged.Rows[i].Pairs.Where(x => x.Key != "Temp")], null);
+            }
             if (merged.Rows.Count > 0) output.Add(merged);
         }
         // Tables the file did not have: what the writer adds since the base, after the table it writes before them.
@@ -108,6 +160,21 @@ public static class SourceTables
             text.Append("\r\n");
         }
         return text.Append("END TABLE DATA\r\n").ToString();
+    }
+
+    /// <summary>A diaphragm of the file with joints that the model no longer has as its floors' one (changed in Define >
+    /// Joint Constraints into a constraint of its own, or deleted) loses the file's rows. The writer names a floor's
+    /// diaphragm by its story too (D1_Z1), so its rows never paired with the file's D1 and the old axis stayed (C1f,
+    /// 2026-12-23).</summary>
+    private static void DropDiaphragms(List<Table> original, List<Table> baseTables, IReadOnlySet<string> have)
+    {
+        const string table = "CONSTRAINT DEFINITIONS - DIAPHRAGM";
+        var joints = RowsOf(original, "JOINT CONSTRAINT ASSIGNMENTS");
+        var own = RowsOf(baseTables, table).Select(r => r.Get("Name")).ToHashSet();
+        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && joints.Exists(j => j.Get("Constraint") == n)).ToHashSet();
+        if (gone.Count == 0) return;
+        RowsOf(original, table).RemoveAll(r => gone.Contains(r.Get("Name")));
+        joints.RemoveAll(r => gone.Contains(r.Get("Constraint")));
     }
 
     /// <summary>SAP2000 writes an area of more than four joints as rows of four, the later ones with only its name: here one

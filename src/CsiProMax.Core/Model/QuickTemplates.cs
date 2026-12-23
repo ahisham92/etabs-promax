@@ -286,6 +286,7 @@ public static class QuickTemplates
         if (kind == "flat_slab_perimeter_beams")
         {
             Positive(t.BeamXDepth, "The X-direction beam depth"); Positive(t.BeamYDepth, "The Y-direction beam depth");
+            Positive(t.BeamXWidth, "The X-direction beam width"); Positive(t.BeamYWidth, "The Y-direction beam width");
             if (t.Use.TryGetValue("beam", out var b) && !string.IsNullOrWhiteSpace(b)) beamX = beamY = b;
             else
             {
@@ -295,7 +296,7 @@ public static class QuickTemplates
         }
         else if (kind == "two_way_or_ribbed_slab")
         {
-            Positive(t.BeamXDepth, "The transverse beam depth");
+            Positive(t.BeamXDepth, "The transverse beam depth"); Positive(t.BeamXWidth, "The transverse beam width");
             beamX = beamY = Sec(m, t, "beam", "ConcBm", () => m.AddRectangularSection("ConcBm", conc, t.BeamXDepth, t.BeamXWidth, beam: true));
         }
 
@@ -409,7 +410,9 @@ public static class QuickTemplates
         var steel = m.Materials.FirstOrDefault(x => x.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name;
         // A new model's own tendon material in ETABS and SAFE: A416 Grade 270, 28500, 245.1 and 270 ksi (their own files).
         steel ??= PropertyDefs.SetMaterial(m, "A416Gr270", null, "Tendon", "Grade 270", new Dictionary<string, double> { ["WEIGHTPERVOLUME"] = 76.97286, ["E"] = 196500614, ["A"] = 1.17e-5, ["FY"] = 1689905, ["FU"] = 1861584 }).Name;
-        SlabDefs.SetTendonSection(m, "Tendon1", steel, pt.StrandArea);
+        // A new SAFE model has SAFE's own Tendon1 (0.153 in²) already: it stays as it is, so nothing of it changes in the .FDB.
+        if (!SlabDefs.TendonSectionList(m).Exists(x => x.Name == "Tendon1" && Math.Abs(x.StrandArea / pt.StrandArea - 1) < 0.001))
+            SlabDefs.SetTendonSection(m, "Tendon1", steel, pt.StrandArea);
         Pattern(m, "PT-TRANSFER", "Prestress-Transfer"); Pattern(m, "PT-FINAL", "Prestress-Final");
         SlabDefs.SetHyperstatic(m, "PT-FINAL-HP", "PT-FINAL");
         var jack = new SlabDefs.TendonJack("PT-TRANSFER", "PT-FINAL", pt.JackStress, "I");

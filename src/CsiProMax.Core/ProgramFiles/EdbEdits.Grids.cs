@@ -305,6 +305,8 @@ public sealed partial class EdbEdits
         foreach (var f in frames) { if (f.Items![FStory].Number >= number) f.Items[FStory].Number++; if (k == 0 && f.Items[FAt(127)].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var n in TendonStories().Concat(GaugeStories())) if (n.Number >= number) n.Number++;
+        // Slab rebar keeps its story counted from the bottom, the base 0 (EdbEdits.SlabRebar.cs).
+        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number >= stories.Count - k) n.Number++;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number >= number) n.Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
@@ -350,7 +352,7 @@ public sealed partial class EdbEdits
         }
         SetDouble(story.Field("Elevation")!, underElevation + height);
         BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
-        NotProven($"story {name} added");
+        NotProvenIn227($"story {name} added");
         Changed();
     }
 
@@ -358,6 +360,47 @@ public sealed partial class EdbEdits
     /// above it (a tendon on Story1 read as on no story once a story was put on top, 2026-12-23).</summary>
     IEnumerable<Value> TendonStories() => (Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } all ? all[EdbModel.TendonList].Items ?? [] : [])
         .Select(t => t.Field("Story")).OfType<Value>();
+
+    IEnumerable<Value> SlabRebars() => (Model.Section(ObjectsSection).Items is { Count: > SlabRebarList } all ? all[SlabRebarList].Items ?? [] : [])
+        .Where(r => r.Class == SlabRebarClass && r.Items?.Count == 23);
+
+    /// <summary>The heights a tendon and a slab rebar keep of their own, which go up and down with their story (they stayed behind
+    /// until 2026-12-23): a tendon's plan curves, its spans' ends and low point (and the slab's middle SAFE keeps beside them) and
+    /// its drawing points, all elevations (EdbEdits.Tendons.cs, EdbEdits.Safe20Tendons.cs); a slab rebar's two ends, its story's
+    /// elevation (EdbEdits.SlabRebar.cs). A record without them where they are known to be is refused by name.</summary>
+    /// <param name="moves">Whether the story of this number, from the top, moves.</param>
+    /// <param name="levels">The elevations of the stories that move, before they do.</param>
+    List<Value> TendonAndRebarHeights(Func<long, bool> moves, ICollection<double> levels)
+    {
+        var found = new List<Value>();
+        var tendons = Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } all ? all[EdbModel.TendonList].Items ?? [] : [];
+        foreach (var t in tendons)
+        {
+            if (t.Field("Story") is not { } story || !moves(story.Number)) continue;
+            List<Value> z = [.. (t.Field("Curves")?.Items ?? []).SelectMany(c => c.Items?.ElementAtOrDefault(6)?.Items ?? [])];
+            var plan = z.Count;
+            foreach (var s in t.Field("Spans")?.Items ?? [])
+            {
+                foreach (var field in new[] { "ZL", "ZC", "ZR" }) z.Add(s.Field(field) ?? throw NoTemplate($"tendon {t.Field("Name")?.Text}'s span heights"));
+                if (IsSafe20 || IsSafe227) z.Add(s.Items!.ElementAtOrDefault(8) ?? throw NoTemplate($"tendon {t.Field("Name")?.Text}'s span heights"));
+            }
+            foreach (var p in t.Field("Drawing")?.Items ?? []) z.Add(p.Field("Z") ?? throw NoTemplate($"tendon {t.Field("Name")?.Text}'s drawing points"));
+            if (plan == 0 || z.Exists(v => v.Kind != Kind.Double)) throw NoTemplate($"tendon {t.Field("Name")?.Text}'s heights");
+            found.AddRange(z);
+            NotProven($"the height of tendon {t.Field("Name")?.Text} moved with its story");
+        }
+        foreach (var r in SlabRebars())
+        {
+            if (r.Items![7].Items is not { Count: > 0 } z || z.Exists(v => v.Kind != Kind.Double)) throw NoTemplate($"slab rebar {r.Items[1].Text}'s heights");
+            if (!levels.Any(l => Math.Abs(l - z[0].Double) < 1e-6)) continue;
+            found.AddRange(z);
+            NotProven($"the height of slab rebar {r.Items[1].Text} moved with its story");
+        }
+        return found;
+    }
+
+    /// <summary>Raises them, rounded as the model's tendon lines are, so 3.6 and 0.3 are 3.9 in both.</summary>
+    static void Raise(List<Value> heights, double delta) { foreach (var z in heights) SetDouble(z, Math.Round(z.Double + delta, 9)); }
 
     /// <summary>Deletes the top story once the objects on it are gone, as ETABS 23.2 saved S04 of Ahmed's run copy (Edit
     /// Stories > Delete Story > Delete Existing Structure at Story, ROOF-TOC): the story record and its level guide go, the
@@ -412,6 +455,7 @@ public sealed partial class EdbEdits
             if (!of.All(Passes)) throw Refused($"deleting story {name}, which line {bay.Field("Name")?.Text} runs past on one story and not on another");
             bay.Items![6].Number--;
         }
+        if (height != 0) Raise(TendonAndRebarHeights(n => n < number, stories.Take(k).Select(st => st.Field("Elevation")!.Double).ToList()), -height);
         if (lone.Count > 0)
         {
             var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
@@ -469,6 +513,7 @@ public sealed partial class EdbEdits
         foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (k == 0 && f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (k == 0 && sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var n in TendonStories().Concat(GaugeStories())) if (n.Number > number) n.Number--;
+        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number > stories.Count - number) n.Number--;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
         // An auto load whose bottom story is the deleted one starts at the story above it, as the Engine's does (StorySpans.Keep); one
         // whose top it was ends at the story under it (S04), which takes its number.

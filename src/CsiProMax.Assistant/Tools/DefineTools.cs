@@ -35,7 +35,7 @@ public static class DefineTools
             Ask.Changes, FrameRebar, a => $"Rebar of {a.Text("section")}"),
         new("define_table_rows",
             "Define items kept as rows of the program's own definition tables (definition_data lists every table and its fields): generalized displacements, shell uniform load sets, auto construction sequence, walking vibrations, panel zone properties, frame release definitions, slab and wall layers, wall auto select lists, every hinge definition and SAP2000's cable sections (table Cable Section Definitions: Material, Specify Area, Area). Sets the rows of one definition by name; rows [] deletes it.",
-            """{"type":"object","required":["table","name","rows"],"properties":{"table":{"type":"string"},"name":{"type":"string"},"rows":{"type":"array","items":{"type":"object"}}}}""",
+            """{"type":"object","required":["table","name","rows"],"properties":{"table":{"type":"string"},"name":{"type":"string"},"names":{"type":"array","items":{"type":"string"},"description":"Several items given the same row in one step; only for a table named SAFE not proven."},"rows":{"type":"array","items":{"type":"object"}}}}""",
             Ask.Changes, TableRows, a => $"{a.Text("table")}: {a.Text("name")}"),
         new("program_forms",
             "Analyze, Design and Options menu forms of the model's program, with the program's own items: each design (Steel Frame, Concrete Frame, Composite Beam, Shear Wall, Concrete Slab, ...) with its code and the codes it has, the Analyze options (active degrees of freedom, SAPFire solver, mesh settings, nonlinear hinges, cracking), and the Options menu forms (Preferences: dimensions/tolerances and graphics; Colors: display and output; Miscellaneous Options). With 'table' it gives that form's items (field, the name the program shows, value; blank = the program's default). With 'code' it gives the preferences form of that design's code.",
@@ -162,7 +162,8 @@ public static class DefineTools
             if (link.Model.Target != ProgramOptions.Safe) throw new ToolInputException($"'{kept}' is for a {StructuralModel.TargetName(ProgramOptions.Safe)} model only.");
             using var given = JsonDocument.Parse(new JsonObject { ["tables"] = new JsonObject { [table] = JsonNode.Parse(a.GetProperty("rows").GetRawText()) } }.ToJsonString());
             var set = PropertyTools.AssignRows(given.RootElement)![table];
-            return Core(() => link.Edit(m => { SafeKept.Set(m, kept, a.Text("name"), set); return (JsonNode)new JsonObject { ["table"] = kept, ["name"] = a.Text("name"), ["rows"] = set.Count, ["not_proven"] = true }; }));
+            var names = a.Texts("names") is { Count: > 0 } several ? several.ToList() : [a.Text("name")];
+            return Core(() => link.Edit(m => { foreach (var n in names) SafeKept.Set(m, kept, n, set); return (JsonNode)new JsonObject { ["table"] = kept, ["name"] = a.Text("name"), ["rows"] = set.Count, ["not_proven"] = true }; }));
         }
         // A SAFE model takes none of what SAFE has not (hinges, nonlinear links, functions, auto lateral loads, response
         // spectrum or history cases, load sets): Ahmed 2026-12-17, the SAFE every-command test.

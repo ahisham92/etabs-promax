@@ -188,6 +188,12 @@ static class PanelObjectTests
                     Check(Said(own) == Said(text) && Said(own).Contains("QG1") || Said(own).Contains("QRS"), Said(own) + " / " + Said(text));
                     Check(EdbSave.Save(At($"{ga}.EDB"), own, Temp()) is { Edits.Count: 0, Refused.Count: 0 }, "an untouched save");
                 });
+                yield return ($"panel objects: {ga} opened as the Engine opens it holds its gauges, and a save back takes none out", () =>
+                {
+                    var own = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(At($"{ga}.EDB"))!.Model;
+                    Check(Said(own) == Said(EdbSave.Open(At($"{ga}.EDB"))), Said(own));
+                    Check(EdbSave.Save(At($"{ga}.EDB"), own, Temp()) is { Edits.Count: 0, Refused.Count: 0 }, "an untouched save");
+                });
                 yield return ($"panel objects: {ga}'s gauges drawn in the Engine on the same model give ETABS's own records", () =>
                 {
                     var output = Temp();

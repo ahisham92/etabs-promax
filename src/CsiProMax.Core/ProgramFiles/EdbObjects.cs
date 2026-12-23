@@ -14,6 +14,11 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public static partial class EdbModel
 {
+    /// <summary>The change at the top and at the bottom in a temperature load of SAFE's file: its last two numbers, or the one in T
+    /// when both are 0, as SAFE 20.1 saved a frame's temperature set by its API (frame-temp.FDB, 2026-12-14).</summary>
+    internal static (double Top, double Bottom) SafeTopAndBottom(Value load) =>
+        (load.Items![^3].Double, load.Items[^2].Double) is var (top, bottom) && top == 0 && bottom == 0 && load.Field("T")!.Double is var t ? (t, t) : (top, bottom);
+
     /// <summary>Where each item of the text file comes from: the heading, the line's first word, the item's word, the
     /// record class and its field (a name from the layouts, or a place), and how the value is turned. A writer of the
     /// .edb reads this the other way round.</summary>
@@ -129,12 +134,7 @@ public static partial class EdbModel
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
             var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
-            var bars = s2.Field("Rebars")?.Items ?? [];
-            var columnBars = new Dictionary<string, string?[]>(StringComparer.Ordinal);
-            foreach (var x in s2.Field("FrameSections")?.Items ?? [])
-                if (x.Field("Name")?.Text is { } section && x.Field("Concrete") is { Class: "ConcreteProperties", Items: { Count: > 22 } c } && c[3].Number == 1)
-                    columnBars.TryAdd(section, [.. Enumerable.Range(17, 3).Select(i => c[i].Number is > 0 and var n && n <= bars.Count ? bars[(int)n - 1].Field("Name")?.Text : null)]);
-            return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = columnBars };
+            return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
         }
 
         /// <summary>Puts on their story the user's joints nothing is connected to. The program's text has no line for one, so a
@@ -602,8 +602,7 @@ public static partial class EdbModel
             {
                 var (line, story) = (Q(LineName(f)), Q(Story(f.Field("Story")!.Number)));
                 foreach (var l in Children(f, "TemperatureLoad"))
-                    Line(["LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
-                        , .. Safe20 && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]); // as the slab's below
+                    Line(["LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), .. TemperatureWords(l)]);
                 // Point loads (FrameConcentratedLoad): a force or moment, its direction, relative distance and value.
                 foreach (var l in Children(f, "FrameConcentratedLoad"))
                 {
@@ -642,6 +641,10 @@ public static partial class EdbModel
             }
         }
 
+        // SAFE keeps the change at the top and at the bottom (EdbSave.SafeTemperatures.cs), ETABS one temperature.
+        List<string> TemperatureWords(Value l) => (Safe20 || Safe227) && l.Format == 2 && SafeTopAndBottom(l) is var (top, bottom)
+            ? EdbSave.SafeTemperatureWords(top, bottom) : ["T", N(l.Field("T")!.Double)];
+
         void ShellLoads()
         {
             Heading("SHELL OBJECT LOADS");
@@ -651,9 +654,7 @@ public static partial class EdbModel
                 if (LoadSet(s) is var set && set > 0)
                     Line("AREALOAD", area, story, "TYPE", Q("UNIFLOADSET"), Q(Name(loadSets, set)));
                 foreach (var l in Children(s, "ShellTemperatureLoad"))
-                    Line(["AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
-                        // SAFE 20.1: the number after T is taken as the gradient (EdbEdits.AddAreaTemperatureLoad, not proven in SAFE).
-                        , .. (Safe20 || Safe227) && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]);
+                    Line(["AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), .. TemperatureWords(l)]);
                 foreach (var l in Children(s, "ShellUniformLoad"))
                     if (Direction(l.Field("Dir")!.Number) is { } dir)
                         Line("AREALOAD", area, story, "TYPE", Q("UNIFF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "FVAL", N(l.Field("Load")!.Double));

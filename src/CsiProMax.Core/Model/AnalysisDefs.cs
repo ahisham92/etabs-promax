@@ -207,7 +207,10 @@ public static class AnalysisDefs
         if (existing is null) m.LoadCases.Add(new LoadCase { Name = c.Name, Lines = lines });
         else
         {
-            existing.Name = c.Name; existing.Lines = lines;
+            // SAFE's Load Case Data with nothing of the case changed (its floor cracking, its name) leaves the file's own lines
+            // (load application, results saved, the solution's values) as they are, so the case can still be saved.
+            var same = m.Target == ProgramOptions.Safe && SameCase(ReadCase(existing), c with { Type = type });
+            existing.Name = c.Name; if (!same) existing.Lines = lines;
             SapLoadTables.Rename(m, "case", old, c.Name);
             EtabsLoadTables.Rename(m, "case", old, c.Name);
             if (c.Name != old) ProgramFiles.EdbPerformanceChecks.RenameCase(m, old, c.Name);
@@ -217,6 +220,15 @@ public static class AnalysisDefs
                         if (line.Count >= 2 && line[0] == "LOADCASE" && Unquote(line[1]) == old) line[1] = Quote(c.Name);
         }
     }
+
+    /// <summary>True when two cases of a type SAFE has say the same: type, start, loads, and the options of that type.</summary>
+    static bool SameCase(CaseDef a, CaseDef b) => a.Type == b.Type && (a.InitialCase ?? "") == (b.InitialCase ?? "") && a.Loads.Select(l => (l.Kind, l.Name, l.Factor)).SequenceEqual(b.Loads.Select(l => (l.Kind, l.Name, l.Factor))) && a.Type switch
+    {
+        "Linear Static" => true,
+        "Nonlinear Static" => a.Geometric.Equals(b.Geometric, StringComparison.OrdinalIgnoreCase),
+        "Modal - Eigen" or "Modal - Ritz" => a.MaxModes == b.MaxModes && a.MinModes == b.MinModes,
+        _ => false,
+    };
 
     /// <summary>A case as its parts, for the forms and the other programs' files.</summary>
     public static CaseDef ReadCase(LoadCase c)
