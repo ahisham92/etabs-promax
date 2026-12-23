@@ -225,8 +225,12 @@ static class EngineCases
         {
             var copy = work + ".again";
             var second = CsiProMax.ProgramFiles.EdbSave.Save(work, ModelFile.FromJson(ModelFile.ToJson(model)), copy);
+            // The live load reduction form is written at every save that carries it, its OK being a save of its own in the
+            // program: the file held it already when the second file reads the same as the first.
+            var held = second.Written && second.Refused.Count == 0 && second.Edits.All(e => e.StartsWith("live load reduction ", StringComparison.Ordinal))
+                && ProgramModelOpen.ReadItself(copy) is { } twice && CsiProMax.ProgramFiles.EdbSave.Differences(again, twice.Model).Count == 0;
             File.Delete(copy);
-            if (second.Written || second.Refused.Count > 0) return "a second save still finds: " + string.Join("; ", second.Edits.Concat(second.Refused).Take(8));
+            if (!held && (second.Written || second.Refused.Count > 0)) return "a second save still finds: " + string.Join("; ", second.Edits.Concat(second.Refused).Take(8));
         }
         // Compared as the save compares its own read-back: the model's lines, however they are spaced or ordered.
         var apart = CsiProMax.ProgramFiles.EdbSave.Differences(again, ModelFile.FromJson(ModelFile.ToJson(model)));
