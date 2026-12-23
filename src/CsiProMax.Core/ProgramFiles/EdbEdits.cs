@@ -2100,14 +2100,20 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         var loads = record.Items![ShellField(record, STemperatureLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of temperature loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second temperature load on area {area}; the series added one to an area with none");
+        // A second record after the first, as a frame's: ETABS 23.2 keeps both (AddFrameTemperatureLoad). No save shows it on
+        // an area, so it is said (P0155 061520: floor F32 has a temperature load already, 2026-12-23).
+        if (loads.Items?.Count > 0)
+        {
+            if (!IsSafe20 && !IsSafe227) throw Refused($"a second temperature load on area {area}; the series added one to an area with none");
+            NotProven($"second temperature load on area {area}");
+        }
         var load = Blank("ShellTemperatureLoad", 2);
         load.Items![0].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
         load.Items[5].Number = 1;
         SetDouble(load.Field("T")!, temperature);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        if (loads.Items is { Count: > 0 } have) have.Add(load); else loads.Items = [load];
         Changed();
     }
 
