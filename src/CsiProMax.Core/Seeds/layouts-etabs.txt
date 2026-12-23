@@ -305,7 +305,7 @@ WallOverwrite@10: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d
 WallOverwrite@5: s:Name i i:StoryNumber i:PierNumber b i:Colour d*5 i i d d i d d i i i i i d i i d i i i i L(i) L(i) L(d)*12 i L(d)*8 d d d*4 d d d*4 i d d i i d:EdgeSpacing d:ClearCover i d i d d i i i i d d d i i
 ChineseSpecialData@4: s i b i i b i*2 b*3 d i*6 d i*6 b
 ChineseStoryModifyData@2: i*5 L(i) i*5
-ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i*2 b*2
+ConcreteSlabPreferences@16: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i b d*9 b i*2 b i b i*2   # after the slab type: user stresses, then the two transfer tensions (3, 3) and seven more; Ignore Pu, the lambdas and the flexural rebar at the end (2026-12-23)
 ConcreteSlabPreferences@14: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*8 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2   # the middle of format 16, the end of format 13 (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
 ConcreteSlabPreferences@8: s:Code d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*15 i d*35 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*11 b*3

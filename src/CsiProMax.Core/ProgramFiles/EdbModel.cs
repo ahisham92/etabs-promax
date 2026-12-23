@@ -219,6 +219,7 @@ public static partial class EdbModel
             PerformanceChecks();
             TableSets();
             SteelPreference();
+            DesignCodes(); // DesignCodes.cs
             Safe20SlabPreferences(); // EdbModel.Safe20Preferences.cs
             StripOverwrites();
             PunchingOverwrites(); // EdbModel.Punching.cs
@@ -1208,7 +1209,12 @@ public static partial class EdbModel
             var p = s8.All("SteelPreferences").ToList();
             if (p.Count != 1 || p[0].Format != 15) return;
             Heading("STEEL DESIGN PREFERENCES");
-            Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
+            {
+                Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
+                return;
+            }
+            PreferenceLinesOf("steel", "STEELPREFERENCE", p[0].Field("Code")!.Text); // DesignPreferences.cs
         }
 
         // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----
