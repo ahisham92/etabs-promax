@@ -10,6 +10,10 @@ namespace CsiProMax.ProgramFiles;
 /// - The record's own names: SteelCode, Material (the plate), WeldElectrode, Concrete (the pedestal).
 /// - The defaults of 135 files against the form's pictures (field/reference-forms/etabs/Design/70-84): a file in inches
 ///   holds the form's own numbers (1.5, 1.25, 3, 2.5, 7/8 ...), and one in mm or m 25 mm for each inch. Not proven.
+/// The whole numbers just before a name (1, 3, 4) are the record's own version numbers, not a preference: with the first
+/// one changed ETABS 23.2 says "Error opening connection design data" and puts every block back to its defaults (NP02,
+/// 2026-12-23). So a place is never counted back from a name, and Number of Bolt Column, N is named, not written, until a
+/// save shows where it is.
 /// Bolt Types, Hole Types, the anchor rods' material and heads, the schedule's Default Mode and the Combinations are the
 /// same in every file and have no name, so nothing shows where they are.
 /// </summary>
@@ -25,8 +29,8 @@ public sealed partial class EdbEdits
     };
 
     // How a row's value is kept: a length; the 1/16 weld number, which the file scales as a length of 25 mm to the inch
-    // (4 is 100 mm, 6 is 150 mm); a plain number; a word; Yes/No; the number a word starts with ("2 columns").
-    enum ConnectionAs { Length, Weld, Number, Word, YesNo, Count }
+    // (4 is 100 mm, 6 is 150 mm); a plain number; a word; Yes/No.
+    enum ConnectionAs { Length, Weld, Number, Word, YesNo }
 
     static (int At, ConnectionAs As)? ConnectionPlace(string group, string item)
     {
@@ -57,7 +61,7 @@ public sealed partial class EdbEdits
             "Length, a" => (31, ConnectionAs.Length), "Pref. Number of Bolts, n" => (33, ConnectionAs.Number),
             "Plate Offset, b" when beam => (32, ConnectionAs.Length), "Offset, Gt" when beam => (34, ConnectionAs.Length), "Coping Depth, dct" when beam => (35, ConnectionAs.Length),
             "Coping Depth, dcb" when beam => (36, ConnectionAs.Length), "Consider Eccentricity" when beam => (37, ConnectionAs.YesNo),
-            "Bolt Column Gap, g" when column => (36, ConnectionAs.Length), "Number of Bolt Column, N" when column => (-4, ConnectionAs.Count),
+            "Bolt Column Gap, g" when column => (36, ConnectionAs.Length),
             "Consider Eccentricity" when group.EndsWith("Shear Major Axis", StringComparison.Ordinal) => (38, ConnectionAs.YesNo),
             _ => null,
         };
@@ -73,7 +77,6 @@ public sealed partial class EdbEdits
         {
             ConnectionAs.Word => value.Length > 0,
             ConnectionAs.YesNo => value is "Yes" or "No",
-            ConnectionAs.Count => value is "1 column" or "2 columns",
             _ => E2kText.TryNumber(value, out var n) && n >= 0 && (n > 0 || item is "Plate Offset, b"),
         };
     }
@@ -92,8 +95,8 @@ public sealed partial class EdbEdits
         if (group == "Schedule") return f.FindIndex(v => v.Name == "DepthOption") is var option and >= 0 ? f[option + (item == "Horizontal" ? 1 : 2)] : null;
         if (ConnectionPlace(group, item) is not { } place) return null;
         var name = f.FindIndex(v => v.Name == "ConnectionName" && v.Text == ConnectionBlocks[group]);
-        if (name < 4 || name + place.At >= f.Count) return null;
-        var kind = place.As switch { ConnectionAs.Word => Kind.Text, ConnectionAs.YesNo => Kind.Byte, ConnectionAs.Count => Kind.Int32, _ => Kind.Double };
+        if (name < 0 || name + place.At >= f.Count) return null;
+        var kind = place.As switch { ConnectionAs.Word => Kind.Text, ConnectionAs.YesNo => Kind.Byte, _ => Kind.Double };
         return f[name + place.At] is { } field && field.Kind == kind ? field : null;
     }
 
@@ -108,7 +111,6 @@ public sealed partial class EdbEdits
         {
             ConnectionAs.Word => (value, 0),
             ConnectionAs.YesNo => ("", value == "Yes" ? 1 : 0),
-            ConnectionAs.Count => ("", value[0] - '0'),
             ConnectionAs.Length => ("", Length()),
             ConnectionAs.Weld => ("", Math.Abs(lengthM - 0.0254) < 1e-9 ? number : Math.Round(number * 0.025 / lengthM, 9)),
             _ => ("", number),

@@ -13,7 +13,7 @@ static class EdbConnectionTests
     static readonly (string Item, string Value)[] Beam = [("Consider Eccentricity", "Yes"), ("Length, Leh", "1.5"), ("Length, Lev", "1.25"), ("Bolt Spacing, S", "3"), ("Pref. Number of Bolts, n", "4"),
         ("Length, a", "2.5"), ("Plate Offset, b", "0"), ("Bolt Size", "7/8"), ("Weld Material", "E70XX"), ("Weld Thickness, [1/16]D", "4"), ("Plate Thickness, T", "0.375"), ("Offset, Gt", "1"), ("Coping Depth, dct", "2"), ("Coping Depth, dcb", "2"), ("Offset, G", "0.5")];
     static readonly (string Item, string Value)[] Column = [("Bolt Column Gap, g", "3"), ("Length, Leh", "1.5"), ("Length, Lev", "1.25"), ("Bolt Spacing, S", "3"), ("Pref. Number of Bolts, n", "4"), ("Length, a", "2"),
-        ("Bolt Size", "7/8"), ("Weld Material", "E70XX"), ("Weld Thickness, [1/16]D", "4"), ("Plate Thickness, T", "0.5"), ("Offset, G", "0.5"), ("Number of Bolt Column, N", "1 column")];
+        ("Bolt Size", "7/8"), ("Weld Material", "E70XX"), ("Weld Thickness, [1/16]D", "4"), ("Plate Thickness, T", "0.5"), ("Offset, G", "0.5")];
     static readonly (string Item, string Value)[] Footing = [("Plate Thickness, T", "1"), ("Min Width, Nmin", "10"), ("Min Height, Bmin", "10"), ("Anchor Rod Size", "1"), ("Embedment Length, hef", "20"), ("Width Increment, dN", "1"),
         ("Height Increment, dB", "1"), ("Max Width, Nmax", "100"), ("Max Height, Bmax", "100"), ("Offset, Leh", "2.5"), ("Offset, Lev", "2.5"), ("Offset, a", "2"), ("Offset, b", "2"), ("Bolts Clearance, c", "1.5"),
         ("Bolt Size", "7/8"), ("Weld Material", "E70XX"), ("Weld Thickness, [1/16]D", "6")];
@@ -32,7 +32,7 @@ static class EdbConnectionTests
         yield return ("edb connection preferences: what has no known place is named, not guessed", () =>
         {
             foreach (var (g, i, v) in All0()) Check(EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} {v} not known");
-            foreach (var (g, i, v) in new[] { ("Beam-Beam|Full Depth", "Bolt Types", "A490-N"), ("Beam-Beam|Full Depth", "Hole Types", "OVS"), ("Column-Footing", "Anchor Rod Heads and Nuts", "Heavy Hex"), ("Schedule", "Default Mode", "Horizontal"), ("Combinations", "C1", "Yes") })
+            foreach (var (g, i, v) in new[] { ("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N", "2 columns"), ("Beam-Beam|Full Depth", "Bolt Types", "A490-N"), ("Beam-Beam|Full Depth", "Hole Types", "OVS"), ("Column-Footing", "Anchor Rod Heads and Nuts", "Heavy Hex"), ("Schedule", "Default Mode", "Horizontal"), ("Combinations", "C1", "Yes") })
                 Check(!EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} guessed");
         });
 
@@ -51,6 +51,22 @@ static class EdbConnectionTests
 
         const string small = "/tmp/models/etabs-small-00-base.EDB";
         if (File.Exists(small))
+            yield return ("edb connection preferences: no row changes the record's version numbers, which ETABS refuses to open (needs the model)", () =>
+            {
+                // ETABS 23.2, 2026-12-23: "Error opening connection design data" when the number 4 places before a name went 1 -> 2.
+                var m = ProgramModel.Open(small);
+                static string Versions(ProgramModel m)
+                {
+                    var f = m.Section(10).Field("AutoDB")!.Field("Model")!.Items!;
+                    return string.Join(" ", f.Select((v, k) => (v, k)).Where(x => x.v.Name == "ConnectionName").SelectMany(x => f.Skip(x.k - 4).Take(3)).Select(v => v.Number));
+                }
+                var was = Versions(m);
+                var edits = new EdbEdits(m);
+                foreach (var (g, i, v) in All0().Where(r => r.Group.Length > 0))
+                    edits.SetConnectionPreference(g, i, CsiProMax.E2k.E2kText.TryNumber(v, out var n) ? CsiProMax.E2k.E2kText.Number(n + 1) : v == "Yes" ? "No" : v, 0.001);
+                Check(Versions(m) == was, was + " -> " + Versions(m));
+            });
+        if (File.Exists(small))
             yield return ("edb connection preferences: every row is written, said as not proven, and changes its own place only (needs the model)", () =>
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-conn-all.EDB");
@@ -61,7 +77,7 @@ static class EdbConnectionTests
                 var r = EdbSave.Save(small, model, output);
                 Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
                 // The two materials are what the file holds already: no change.
-                Check(EdbSave.NotProven(r.Edits).Count == 2, string.Join("; ", r.Edits));
+                Check(EdbSave.NotProven(r.Edits).Count == 1, string.Join("; ", r.Edits));
                 var (a, b) = (Items(ProgramModel.ReadOnly(ProgramFile.Read(small))), Items(ProgramModel.ReadOnly(ProgramFile.Read(output))));
                 var changed = a.Zip(b).Select((p, k) => (p, k)).Where(x => x.p.First != x.p.Second).Select(x => x.k).ToList();
                 int[] expected = [420, 457, 501, 544, 587, 590, 709, 724, 751, 766, 793, 808, 835, 850];
