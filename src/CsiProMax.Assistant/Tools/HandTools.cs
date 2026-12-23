@@ -22,8 +22,8 @@ public static class HandTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_stories",
-            "Sets the model's stories, bottom first (the base level is kept), as Story Data shows them: each with a name and a height, master story or similar to one, splice story with its splice height, and its colour; 'was' for a story that is renamed or kept. Objects on a story left out are deleted with it.",
-            """{"type":"object","required":["stories"],"properties":{"base_name":{"type":"string"},"base_elevation":{"type":"number"},"stories":{"type":"array","items":{"type":"object","required":["name","height"],"properties":{"name":{"type":"string"},"height":{"type":"number"},"was":{"type":"string"},"master":{"type":"boolean","description":"Master Story."},"similar_to":{"type":"string","description":"Similar To: a master story, or None."},"splice":{"type":"boolean","description":"Splice Story."},"splice_height":{"type":"number"},"color":{"type":"string","description":"Story Color, a name or #rrggbb."}}}}}}""",
+            "Sets the model's stories, bottom first (the base level is kept), as Story Data shows them: each with a name and a height, master story or similar to one, splice story with its splice height, and its colour; 'was' for a story that is renamed or kept. Objects on a story left out are deleted with it (Delete Existing Structure at Story), unless it is named in 'keep_structure' (Keep Existing Structure at Story): then they stay where they are, on the story above, whose height must be given with the deleted story's height in it, so that no other story moves.",
+            """{"type":"object","required":["stories"],"properties":{"base_name":{"type":"string"},"base_elevation":{"type":"number"},"keep_structure":{"type":"array","items":{"type":"string"},"description":"Stories left out whose objects stay, on the story above (building models with stories only)."},"stories":{"type":"array","items":{"type":"object","required":["name","height"],"properties":{"name":{"type":"string"},"height":{"type":"number"},"was":{"type":"string"},"master":{"type":"boolean","description":"Master Story."},"similar_to":{"type":"string","description":"Similar To: a master story, or None."},"splice":{"type":"boolean","description":"Splice Story."},"splice_height":{"type":"number"},"color":{"type":"string","description":"Story Color, a name or #rrggbb."}}}}}}""",
             Ask.Changes, DefineStories, a => "Change the story data"),
         new("define_grids",
             "Sets the model's grid lines as Grid System Data shows them: each with its Grid ID (label), direction (X: a line at x = coordinate; Y: a line at y = coordinate), ordinate, visible and bubble location; the system's name and bubble size. Lines left out are deleted.",
@@ -168,18 +168,22 @@ public static class HandTools
         if (rows.FirstOrDefault(r => r.Height <= 0) is { Name.Length: > 0 } flat) throw new ToolInputException($"Story '{flat.Name}' needs a height above 0.");
         if (link.Model.Target == ProgramOptions.Sap2000) SapStoryFields(link.Model, a);
         if (link.Model.Target == ProgramOptions.Safe) SafeStoryFields(link.Model, a);
+        var keep = Kept(link.Model, a, rows);
         return link.Edit(m =>
         {
             var oldBase = m.Stories[0];
+            // Lowest first, as the save does them (EdbSave.KeptStories.cs).
+            var stay = m.Stories.Select(s => s.Name).Where(keep.Contains).ToList().Select(n => CsiProMax.Model.StoryKeep.Apply(m, n)!).ToList();
             var kept = rows.Where(r => r.Was is not null).Select(r => r.Was!).ToHashSet(StringComparer.Ordinal);
             var gone = m.Stories.Skip(1).Select(s => s.Name).Where(n => !kept.Contains(n)).ToHashSet(StringComparer.Ordinal);
             var rename = rows.Where(r => r.Was is not null && r.Was != r.Name).ToDictionary(r => r.Was!, r => r.Name, StringComparer.Ordinal);
             if (baseName != oldBase.Name) rename[oldBase.Name] = baseName;
             // What stood on a story that is gone goes with it, as it does in ETABS.
             var bottomFirst = m.Stories.Select(s => s.Name).ToList();
+            var supports = gone.Count == 0 ? 0 : CsiProMax.Model.StorySpans.DropJoints(m, gone);
             foreach (var g in gone)
                 if (bottomFirst.Take(bottomFirst.IndexOf(g)).LastOrDefault(n => !gone.Contains(n)) is { } under)
-                    CsiProMax.Model.StorySpans.KeepJoints(m, g, under);
+                    CsiProMax.Model.StorySpans.KeepJoints(m, g, under, gone);
             var standing = CsiProMax.Model.StorySpans.PointsOn(m, gone);
             var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
             m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
@@ -223,8 +227,35 @@ public static class HandTools
             PanelObjects.FollowStories(m, levels, rename, gone);
             CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
             StoryGridOptions.SetSplices(m, splices);
-            return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
+            return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : "")
+                + string.Concat(stay.Select(s => $"; {s.Gone} deleted and its {s.Objects} objects kept where they are, on the story above it, under new labels"))
+                + (supports > 0 ? $"; {supports} supports went with the objects that stood on them, as {Csi.Name} does it: assign supports to what stands there now" : ""));
         });
+    }
+
+    /// <summary>The stories deleted with Keep Existing Structure at Story (ETABS 23.2's saves ST2K and ST3K, 2026-12-23). A story with none
+    /// above it is refused: what ETABS does with its objects no save shows. So is a height for the story above that leaves the
+    /// deleted one's out: the stories above would come down onto what is kept.</summary>
+    private static HashSet<string> Kept(StructuralModel m, JsonElement a, List<(string Name, double Height, string? Was)> rows)
+    {
+        var keep = a.TryGetProperty("keep_structure", out var k) && k.ValueKind == JsonValueKind.Array ? k.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : [];
+        if (keep.Count == 0) return keep;
+        if (m.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe) throw new ToolInputException($"{StructuralModel.TargetName(m.Target)} has no Keep Existing Structure at Story: leave keep_structure out.");
+        var names = m.Stories.Select(s => s.Name).ToList();
+        foreach (var n in keep)
+        {
+            var at = names.IndexOf(n);
+            if (at < 1) throw new ToolInputException($"The model has no story '{n}' above the base to delete.");
+            if (rows.Exists(r => r.Was == n)) throw new ToolInputException($"Story '{n}' is in keep_structure, so it is deleted: leave it out of stories.");
+            var up = at + 1;
+            while (up < names.Count && keep.Contains(names[up])) up++;
+            if (up >= names.Count) throw new ToolInputException($"No story stands above '{n}' to keep its objects on. Move them to another story first, or delete them with it.");
+            var above = rows.FindIndex(r => r.Was == names[up]);
+            if (above < 0) throw new ToolInputException($"The objects of '{n}' go to '{names[up]}', which is deleted too. Delete one of the two first.");
+            var (was, sum) = (m.Stories[up].Height, Enumerable.Range(at, up - at + 1).Sum(i => m.Stories[i].Height));
+            if (Math.Abs(rows[above].Height - was) < 1e-9) throw new ToolInputException($"'{names[up]}' takes the height of '{n}' when its structure is kept: give it the height {N(sum)}.");
+        }
+        return keep;
     }
 
     /// <summary>

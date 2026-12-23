@@ -159,7 +159,9 @@ public static class AnalysisDefs
                 if (!functions.TryGetValue(l.Function, out var k)) throw new ArgumentException($"There is no function '{l.Function}'. Define it first (Define > Functions).");
                 if (k != need) throw new ArgumentException($"{l.Function} is a {k} function; a {type} case needs a {need} function.");
             }
-            if (spectrum && l.Kind != "accel") throw new ArgumentException("A response spectrum case takes accelerations (U1, U2, U3).");
+            // SAP2000 alone has a spectrum of load patterns too: its Displacement Inertia Loading, for the whole case (DIL2, 2026-12-23).
+            if (spectrum && l.Kind != "accel" && m.Target != ProgramOptions.Sap2000) throw new ArgumentException("A response spectrum case takes accelerations (U1, U2, U3).");
+            if (spectrum && l.Kind != c.Loads[0].Kind) throw new ArgumentException("A response spectrum case takes accelerations or load patterns (Displacement Inertia Loading), not both.");
         }
         if ((spectrum || type is "Linear Modal History" or "Nonlinear Modal History (FNA)") && !m.LoadCases.Exists(x => x.Name == c.ModalCase && CaseType(x).StartsWith("Modal")))
             throw new ArgumentException($"There is no modal case '{c.ModalCase}' for {c.Name} to use.");

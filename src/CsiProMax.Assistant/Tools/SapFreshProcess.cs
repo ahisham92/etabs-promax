@@ -30,12 +30,13 @@ internal static class SapFreshProcess
     public static T Apply<T>(ICsiLink link, string file, Func<ICsiLink, T> work)
     {
         var program = link.Program;
+        OpenForms.Check(link, $"let go of {Path.GetFileName(file)}");
         try { link.Raw($"let go of {Path.GetFileName(file)} for a second {program.Name}", m => m.File.NewBlank()); }
         catch (EtabsException) { /* the second SAP2000 may still open it */ }
         try { return Run(program, file, work); }
         finally
         {
-            var back = (bool)link.Raw($"open {Path.GetFileName(file)} again", m => { try { return Convert.ToInt32(m.File.OpenFile(file)) == 0; } catch (Exception) { return false; } })!;
+            var back = link.OpenForm() is null && (bool)link.Raw($"open {Path.GetFileName(file)} again", m => { try { return Convert.ToInt32(m.File.OpenFile(file)) == 0; } catch (Exception) { return false; } })!;
             try { link.Refresh(); } catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { /* the next call reads it */ }
             if (!back) throw new EtabsException($"{program.Name} did not open {Path.GetFileName(file)} again: open it yourself (File > Open), without saving the model first.");
         }
