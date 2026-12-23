@@ -609,7 +609,7 @@ public static partial class EdbSave
         var massGone = ends.Count == 0 ? [] : target.PointAssigns.Where(a => ends.Contains(a.Point) && EdbModel.MeaningOf(a, EdbModel.JointMassTable).Count > 0 && !joints.Value.ContainsKey((a.Point, a.Story)))
             .Select(a => $"POINTASSIGN {E2kText.Quote(a.Point)} {E2kText.Quote(a.Story)}").ToList();
         if (massGone.Count > 0) DropLoneJoints(target, massGone);
-        refused.AddRange(AssignRowsReadBack(back, target, before));
+        refused.AddRange(AssignRowsReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(SafeShapesReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
@@ -2002,7 +2002,7 @@ public static partial class EdbSave
                         return newJoints[(p.Name, nstory)] = j;
                     }
                     var (n1, n2) = (End(np1), End(np2));
-                    e.NewLabel = nlab; newFrames[(nlab, nstory)] = e.AddNullLine(n1, n2); e.NewLabel = null;
+                    e.NewLabel = nlab; newFrames[(nlab, nstory)] = e.OwnMesh(e.AddNullLine(n1, n2)); e.NewLabel = null;
                 });
                 continue;
             }
@@ -2022,7 +2022,7 @@ public static partial class EdbSave
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; e.NewPointName = pointName;
-                    var made = newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
+                    var made = newFrames[(lab, story)] = e.OwnMesh(e.AddColumn(p.X, p.Y, zb, zt, section));
                     e.NewLabel = null; e.NewPointName = null;
                     // Its joints, for a beam of the same save that ends on them (every-button run, CPM-Roof 2026-12-05).
                     if (e.LastColumnJoints is [var jb, var jt]) { newJoints.TryAdd((p.Name, below), jb); newJoints.TryAdd((p.Name, story), jt); }
@@ -2047,7 +2047,7 @@ public static partial class EdbSave
                 var beamSpacing = Number(a.Extra, "MAXSTASPC");
                 Do($"{label}: {section}", e =>
                 {
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddFrame(ji, jj, section)); e.NewLabel = null;
                     NewFrameSpacing(e, made, beamSpacing);
                     if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
                     // No CARDINALPT in the Engine is 10, centroid: a copied beam that had one drawn at 8 goes back (replicate after a
@@ -2081,7 +2081,7 @@ public static partial class EdbSave
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddFrame(a1, a2, section)); e.NewLabel = null;
                     NewFrameSpacing(e, made, newSpacing);
                     if ((int)(newCardinal ?? 10) is var cp && e.CardinalPointOf(made) != cp) e.SetDrawnCardinalPoint(made, cp);
                     if (newOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
@@ -2110,7 +2110,7 @@ public static partial class EdbSave
                         return newJoints[(p.Name, st)] = j;
                     }
                     var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddBrace(j1, j2, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddBrace(j1, j2, section)); e.NewLabel = null;
                     if (braceAngle != 0) e.SetFrameAngle(made, braceAngle);
                 });
                 continue;
