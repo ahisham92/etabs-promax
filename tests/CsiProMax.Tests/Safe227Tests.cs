@@ -111,7 +111,7 @@ static class Safe227Tests
 
             var concrete = start.Materials.First(m => m.IsConcrete).Name;
             var circle = Saved(path, m => m.FrameSections.Add(new FrameSection { Name = "CPM-CIR",
-                Lines = [["MATERIAL", CsiProMax.E2k.E2kText.Quote(concrete), "SHAPE", "\"Concrete Circle\"", "D", "1"]] }), "circle CPM-CIR");
+                Lines = [["MATERIAL", CsiProMax.E2k.E2kText.Quote(concrete), "SHAPE", "\"Concrete Circle\"", "D", "1"]] }), "circle section CPM-CIR");
             Check(circle.FrameSections.Find(f => f.Name == "CPM-CIR")?.Shape == "Concrete Circle", "the circle reads otherwise");
 
             var rebar = start.Materials.First(m => m.Type == "Rebar").Name;
