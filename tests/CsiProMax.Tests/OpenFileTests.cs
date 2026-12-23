@@ -35,6 +35,7 @@ static class OpenFileTests
             m.AddLoadPattern("SDL", "Super Dead");
             m.AddCombo("1.2D+1.6L", ("Dead", 1.2), ("Live", 1.6));
             m.Target = "sap2000";
+            var savedAt = E2kWriter.SavedAt;
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             var path = Temp(".s2k");
             try
@@ -53,7 +54,7 @@ static class OpenFileTests
                 Check(!edited.Exact && edited.Model.LoadPatterns.Exists(p => p.Name == "SDL2"), "an edited file is read from its tables");
                 Equal("", OfflineEtabs.SavesTo(path, edited), "a file read from its tables opens as a copy: saving never writes over it");
             }
-            finally { File.Delete(path); E2kWriter.SavedAt = null; }
+            finally { File.Delete(path); E2kWriter.SavedAt = savedAt; }
         });
 
         yield return ("open: a SAP2000 file read from its tables keeps groups, constraints, springs, links, hinges, mass source and moving loads", () =>
@@ -146,6 +147,7 @@ static class OpenFileTests
         {
             var m = LargeModelTests.Large();
             m.Target = "safe";
+            var savedAt = E2kWriter.SavedAt;
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             try
             {
@@ -164,7 +166,7 @@ static class OpenFileTests
             Equal(written["COLUMN OBJECT CONNECTIVITY"].Count, Physical.Frames(back).Count(f => f.Kind == LineKind.Column), "the columns under and over the floor");
             Equal("safe", back.Target, "made for SAFE");
             }
-            finally { E2kWriter.SavedAt = null; }
+            finally { E2kWriter.SavedAt = savedAt; }
         });
 
         yield return ("open: SAFE 20 and 23's own .f2k files open in the Modeler with their slabs, columns, supports, loads, cases, combinations, tendons and strips", () =>
@@ -238,6 +240,7 @@ static class OpenFileTests
             var before = TableTools.SheetRows;
             TableTools.SheetRows = 10;
             var path = Temp(".xlsx");
+            var savedAt = E2kWriter.SavedAt;
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             try
             {
@@ -252,7 +255,7 @@ static class OpenFileTests
                 ModelTables.Import(fromExcel, read);
                 Equal(E2kWriter.Write(m), E2kWriter.Write(fromExcel), "the model from the split workbook is the same model");
             }
-            finally { TableTools.SheetRows = before; File.Delete(path); E2kWriter.SavedAt = null; }
+            finally { TableTools.SheetRows = before; File.Delete(path); E2kWriter.SavedAt = savedAt; }
         });
     }
 }
