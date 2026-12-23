@@ -4406,8 +4406,6 @@ public sealed partial class SdbEdits
             foreach (var x in constrained) Down(x.Field("Point"));
             if (constrained.Count == 0) { cl.Items = null; cl.Rows = cl.Columns = 0; } else Count(cl);
         }
-
-        }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
         JointAssignsAfter(place);
