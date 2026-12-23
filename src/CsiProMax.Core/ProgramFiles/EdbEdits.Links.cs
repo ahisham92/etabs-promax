@@ -1,3 +1,4 @@
+using CsiProMax.Model;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -136,14 +137,14 @@ public sealed partial class EdbEdits
     /// field 41 0 for unsymmetric, its six values in the direction's Acceptance record. I01 showed F1 alone, so another
     /// direction's criteria, symmetric criteria and the U3 shear distance are refused.
     /// </summary>
-    public void AddLinearLinkFromRows(string name, string like, LinearLink s)
+    public void AddLinearLinkFromRows(string name, string? like, LinearLink s)
     {
         if (s.Status.Length != 6 || s.Status.Any(x => x is < 0 or > 2) || s.Stiff.Length != 21 || s.Damp.Length != 21) throw Refused("a linear link without its six directions and its matrices");
         if (s.Status.All(x => x == 0)) throw Refused("a linear link with no active direction");
         if (s.Accept.Any(a => a.Dof != 0 || a.Values.Length != 6)) throw Refused("force acceptance criteria other than F1's six values; ETABS's save (I01) showed F1 alone");
         if (s.Stiff.Concat(s.Damp).Any(x => !double.IsFinite(x)) || s.DJ2 < 0) throw Refused("a linear link value that is not a number");
-        var list = PropertyList("Links", "the link property list");
-        var copy = CopyNamed(list, name, like, "link property", "LinkProperty", 8);
+        var list = like is null && Model.Section(PropertiesSection).Field("Links") is { Kind: Kind.List } none ? none.Items ??= [] : PropertyList("Links", "the link property list");
+        var copy = like is null ? FirstSafeLink(list, name) : CopyNamed(list, name, like, "link property", "LinkProperty", 8);
         var f = copy.Items!;
         if (f[3].Number != 1) throw Refused($"a link like {like}, which is not linear");
         if (f[12].Items!.Any(x => x.Number != 0)) throw Refused($"a link like {like}, which has fixed directions");
@@ -173,6 +174,18 @@ public sealed partial class EdbEdits
         f[LinkColour].Number = BatchHLinkColour;
         list.Add(copy);
         Changed();
+    }
+
+    /// <summary>The program's own Link1, for a SAFE file that has no link property: SAFE 20.1's example and P0155 061520
+    /// (SAFE 22.7) both hold it, alike but for the values the rows give (2026-12-23).</summary>
+    Value FirstSafeLink(List<Value> list, string name)
+    {
+        if (!IsSafe20 && !IsSafe227) throw NoTemplate("a linear link");
+        if (list.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second link property named {name}");
+        var first = BlankFiles.For(ProgramOptions.Safe) is { } bytes ? ProgramModel.Open(ProgramFile.Read(bytes)).Section(PropertiesSection).Field("Links")?.Items?.FirstOrDefault(p => Is(p, "LinkProperty", 8) && p.Items![3].Number == 1) : null;
+        var copy = Fresh(first ?? throw NoTemplate("a linear link"));
+        SetText(copy.Field("Name")!, name);
+        return copy;
     }
 
     /// <summary>The length for line springs and area for area springs (Factors For Line and Area Springs) in fields 34 and

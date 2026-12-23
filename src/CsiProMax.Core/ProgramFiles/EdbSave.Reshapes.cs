@@ -18,10 +18,9 @@ public static partial class EdbSave
         {
             if (was.Areas.Find(x => x.Label == a.Label) is not { } w || w.Kind != a.Kind) continue;
             var stories = now.AreaAssigns.Where(x => x.Label == a.Label && names.Areas.ContainsKey((a.Label, x.Story))).Select(x => x.Story).ToList();
-            if (stories.Count == 0 || w.PointNames.SequenceEqual(a.PointNames) && w.StoriesBelow.SequenceEqual(a.StoriesBelow)) continue;
-            if (ReshapedCorner(was, now, a) is not null || LoneCorner(was, now, a) is not null || WallEnd(was, now, a) is not null || safe20 && (FloorReversed(was, now, a) is not null || LoneCorners(was, now, a) is { Count: > 1 })) continue; // ReshapePlan writes it (G01r, FS14, X04)
+            if (stories.Count == 0 || !Unreshapable(was, now, w, a, safe20)) continue;
             var on = string.Join(", ", stories);
-            var reversed = w.PointNames.Count == a.PointNames.Count && w.PointNames.Order(StringComparer.Ordinal).SequenceEqual(a.PointNames.Order(StringComparer.Ordinal));
+            var reversed = SameCorners(w, a);
             said.Add(reversed
                 ? $"reversing {(a.Kind == AreaKind.Wall ? "wall" : "area")} {a.Label} at {on} (its corners the other way round) is not written into the .EDB by the Engine yet: no save of the program's own shows an area reversed"
                 : $"reshaping {(a.Kind == AreaKind.Wall ? "wall" : "area")} {a.Label} at {on} (its corners {string.Join(" ", w.PointNames)} now {string.Join(" ", a.PointNames)}) is not written into the .EDB by the Engine yet: {(a.Kind == AreaKind.Wall
@@ -30,6 +29,15 @@ public static partial class EdbSave
         }
         return said;
     }
+
+    /// <summary>True when an area's corners changed in a way ReshapePlan has no step for (G01r, FS14, X04 are its steps).</summary>
+    static bool Unreshapable(StructuralModel was, StructuralModel now, AreaObject w, AreaObject a, bool safe) =>
+        !(w.PointNames.SequenceEqual(a.PointNames) && w.StoriesBelow.SequenceEqual(a.StoriesBelow))
+        && ReshapedCorner(was, now, a) is null && LoneCorner(was, now, a) is null && WallEnd(was, now, a) is null
+        && !(safe && (FloorReversed(was, now, a) is not null || LoneCorners(was, now, a) is { Count: > 1 }));
+
+    static bool SameCorners(AreaObject w, AreaObject a) =>
+        w.PointNames.Count == a.PointNames.Count && w.PointNames.Order(StringComparer.Ordinal).SequenceEqual(a.PointNames.Order(StringComparer.Ordinal));
 
     /// <summary>A flat four-corner floor of one story whose one corner went to a new plan point that nothing else uses,
     /// while its old point is still used by another object: the reshape G01r shows (EdbEdits.ReshapeFloorCorner).</summary>

@@ -253,17 +253,24 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Adds a hyperstatic case of a linear static case, as ETABS 23.2 saved CPM-PTF-HP on CPM-PTF (request 12, H01).</summary>
-    public void AddHyperstaticCase(string name, string baseCase, double scale = 1)
+    public void AddHyperstaticCase(string name, string baseCase, double scale = 1, bool restraints = false)
     {
         var cases = List(LoadsSection, LoadCaseList, "load cases");
         var at = cases.FindIndex(c => c.Items![0].Text == baseCase);
         if (at < 0) throw new InvalidDataException($"The model has no load case {baseCase}.");
         var (_, c) = NewCase(name, HyperstaticType, []);
         // No loads (the list itself absent), the base case's place from 1 in field 10, scale 1 and "Springs" as ETABS's
-        // defaults (fields 12 and 16 of the template), case kind 34; ETABS marks the base case's RunState 10002.
+        // defaults (fields 12 and 11 of the template), case kind 34; ETABS marks the base case's RunState 10002.
         c[18].Items = null;
         c[CaseInitial].Number = 0;
         c[10].Number = at + 1;
+        // On Restraints: 1 in field 11 (SAFE 20.1's case-hyper-restraints.FDB).
+        c[11].Number = restraints ? 1 : 0;
+        if (restraints)
+        {
+            if (!IsSafe20 && !IsSafe227) throw Refused("a hyperstatic case on restraints; ETABS's saves show springs"); // ETABS itself
+            NotProvenIn227($"hyperstatic case {name} on restraints");
+        }
         // Field 12 holds 1 in every hyperstatic case saved, each of scale 1: taken as the scale, which no save shows changed.
         if (scale != 1)
         {
@@ -272,8 +279,8 @@ public sealed partial class EdbEdits
             NotProvenIn227($"hyperstatic case {name} with scale {N(scale)}");
         }
         c[46].Field("CaseKind")!.Number = HyperstaticCaseKind;
-        // SAFE 20.1 keeps Springs as 0 in field 16 (ETABS 23.2: 1): its API save case-hyper.FDB, read by its own Load Case
-        // Definitions - Hyperstatic table as Springs (Ehab, issue 784, 2026-12-15).
+        // SAFE 20.1 leaves field 16 at 0 on a case it has not saved before (its API save case-hyper.FDB) and turns it to 1 at
+        // the next save (safe20-not-proven-saved.FDB, Ehab 2026-12-23).
         // SAFE 20.1 left its base case's RunState at 0 there.
         if (IsSafe20) c[16].Bytes = new byte[8];
         else cases[at].Field("RunState")!.Number = 10002;
