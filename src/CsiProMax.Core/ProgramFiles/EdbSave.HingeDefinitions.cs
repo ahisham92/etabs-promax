@@ -143,12 +143,38 @@ public static partial class EdbSave
         };
     }
 
+    /// <summary>Why the writer does not know a hinge's rows, or null when it does.</summary>
+    static string? HingeWhy(StructuralModel m, string table, string name)
+    {
+        string? why;
+        if (EdbEdits.HingeDofTables.ContainsKey(table)) return HingeFromRows(m, name, out why) is null ? why ?? "its rows" : null;
+        if (EdbEdits.ParametricHingeTables.ContainsKey(table)) return ParametricHingeFromRows(m, name, out why) is null ? why ?? "its rows" : null;
+        if (EdbEdits.InteractingHingeTables.ContainsKey(table)) return InteractingHingeFromRows(m, name, out why) is null ? why ?? "its rows" : null;
+        if (EdbEdits.ForceControlledTables.ContainsKey(table)) return ForceControlledFromRows(m, name, out why) is null ? why ?? "its rows" : null;
+        return FiberHingeTables.ContainsKey(table) && FiberHingeFromRows(m, name, out why) is null ? why ?? "its rows" : null;
+    }
+
+    static string HingeRows(StructuralModel m, IEnumerable<string> tables, string name) => string.Join("\n", tables.SelectMany(t => (m.DefinitionTables?.GetValueOrDefault(t) ?? []).Where(r => r.GetValueOrDefault("Name") == name)
+        .Select(r => t + ": " + string.Join("|", r.Where(kv => kv.Value.Length > 0 && !kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))));
+
+    /// <summary>True when the file has the hinge and the Engine's rows of it say something else.</summary>
+    static bool HingeChanged(StructuralModel before, StructuralModel target, IEnumerable<string> tables, string name) =>
+        HingeRows(before, tables, name) != HingeRows(target, tables, name);
+
+    /// <summary>The step of a hinge from its rows: added, or, one the file has, made anew and put in its place, so the frames that
+    /// have it keep it (Ahmed 2026-12-23, every change to what the model has).</summary>
+    static void HingeStep(StructuralModel was, IEnumerable<string> tables, string name, string what, Action<string, Action<EdbEdits>> Do, Action<EdbEdits, string> add)
+    {
+        if (!tables.Any(t => was.DefinitionTables?.GetValueOrDefault(t)?.Exists(r => r.GetValueOrDefault("Name") == name) == true)) Do($"add {what} {name}", e => add(e, name));
+        else Do($"change {what} {name}", e => { add(e, EdbEdits.Passing(name)); e.PutHingeInPlaceOf(name); });
+    }
+
     /// <summary>The hinge definitions a save writes from their rows: names only the Engine's model has rows of, that parse.</summary>
     static HashSet<string> RowHinges(StructuralModel before, StructuralModel target)
     {
         IEnumerable<string> Names(StructuralModel m) => EdbEdits.HingeDofTables.Keys.SelectMany(t => m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0);
         var had = Names(before).ToHashSet(StringComparer.Ordinal);
-        return Names(target).Where(n => !had.Contains(n)).Distinct().Where(n => HingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
+        return Names(target).Where(n => !had.Contains(n) || HingeChanged(before, target, EdbEdits.HingeDofTables.Keys, n)).Distinct().Where(n => HingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
     }
 
     static void HingeDefinitionPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
@@ -156,7 +182,7 @@ public static partial class EdbSave
         foreach (var name in RowHinges(was, now).Order(StringComparer.Ordinal))
         {
             var h = HingeFromRows(now, name, out _)!;
-            Do($"add hinge definition {name}", e => e.AddUserHinge(name, h));
+            HingeStep(was, EdbEdits.HingeDofTables.Keys, name, "hinge definition", Do, (e, name) => e.AddUserHinge(name, h));
         }
     }
 
@@ -192,7 +218,9 @@ public static partial class EdbSave
                 var had = before.DefinitionTables?.GetValueOrDefault(table)?.Select(r => r.GetValueOrDefault("Name") ?? "").ToHashSet(StringComparer.Ordinal) ?? [];
                 foreach (var name in tables[table].Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0 && inFile.Contains(n) && !had.Contains(n)).Distinct().ToList())
                 {
-                    var same = !differ([name], opened).Any();
+                    // What the writer cannot say of a row is a difference too: it was taken as the file's own, and the change lost in silence
+                    // (the single-change list, 2026-12-23: an interaction surface's scale factor and number of curves).
+                    var same = HingeWhy(target, table, name) is null && !differ([name], opened).Any();
                     before.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
                     if (!before.DefinitionTables.TryGetValue(table, out var rows)) before.DefinitionTables[table] = rows = [];
                     if (same) rows.AddRange(tables[table].Where(r => r.GetValueOrDefault("Name") == name).Select(r => new Dictionary<string, string>(r)));

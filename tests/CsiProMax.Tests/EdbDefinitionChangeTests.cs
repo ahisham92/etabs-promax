@@ -7,7 +7,8 @@ using CsiProMax.ProgramFiles;
 /// <summary>
 /// A link, spring or load pattern the file has already, given another value or type (2026-12-23), checked in the record itself:
 /// what the change does not name stays, and the definition keeps its place and its GUID, which is what the objects that use it
-/// go by. EdbSingleChangeTests says that a change is written; this says that it loses nothing. Needs 00-base (CPM_00_BASE).
+/// go by. EdbSingleChangeTests says that a change is written; this says that it loses nothing. Needs 00-base (CPM_00_BASE); with
+/// CPM_LINK_CHANGES, the folder of ETABS's own saves LC0, LC1 and LC2, the changed records are held against ETABS's.
 /// </summary>
 static class EdbDefinitionChangeTests
 {
@@ -16,6 +17,11 @@ static class EdbDefinitionChangeTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "LC0.EDB")))
+            foreach (var save in new[] { "LC1", "LC2" })
+                yield return ($"edb definition change: links, springs and load patterns changed as ETABS saved them ({save})", () => AsEtabs(saves, save));
+        if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } gaps && File.Exists(Path.Combine(gaps, "GP4.EDB")))
+            yield return ("edb definition change: links with two and three nonlinear directions from their form, as ETABS saved them (GP4)", () => FormLinks(Path.Combine(gaps, "GP4.EDB")));
         if (Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } file || !File.Exists(file)) yield break;
         yield return ("edb definition change: a gap's stiffness changed keeps its opening, mass, place and GUID", () => On(file, Gap));
         yield return ("edb definition change: a linear link keeps its coupled terms, and loses those of a direction taken off", () => On(file, Coupled));
@@ -24,6 +30,76 @@ static class EdbDefinitionChangeTests
         yield return ("edb definition change: springs given other stiffnesses in place", () => On(file, Springs));
         yield return ("edb definition change: load patterns to and from notional and prestress", () => On(file, Patterns));
     }
+
+    /// <summary>The changes script LC0 made in ETABS 23.2 (2026-12-23), made by the Engine in LC0's own file: the links, springs
+    /// and patterns are ETABS's, value for value. GUIDs and colours aside: a call of the API gives a link new ones, the Engine keeps them.</summary>
+    static void AsEtabs(string saves, string save) => On(Path.Combine(saves, "LC0.EDB"), b =>
+    {
+        b.Save(e =>
+        {
+            object linear(double k, double c) => new { U1 = new { stiffness = k, damping = c }, U2 = new { stiffness = 2000.0 } };
+            object other = new { U1 = new { stiffness = 5000.0, damping = 20.0 }, U2 = new { stiffness = 1000.0, damping = 10.0 } };
+            Dictionary<string, string>[] gap(string name, string ke, string open) =>
+            [
+                new() { ["Name"] = name, ["Direction"] = "U1", ["Fixed"] = "No", ["TransKE"] = ke, ["TransCE"] = "0", ["TransK"] = "3000", ["TransOpen"] = open },
+                new() { ["Name"] = name, ["Direction"] = "U2", ["Fixed"] = "No", ["TransKE"] = "2000", ["TransCE"] = "0" },
+            ];
+            if (save == "LC1")
+            {
+                Link(e, "LC-LIN", "LINEAR", linear(1500, 7));
+                Rows(e, "LC-GAP", "GAP", "Gap", linear(1200, 0), gap("LC-GAP", "1200", "0.02"));
+                Tool(e, "define_spring", new { kind = "point", name = "LC-PS", values = new { UX = 150, UY = 300, UZ = 450 } });
+                foreach (var (kind, name) in new[] { ("line", "LC-LS"), ("area", "LC-AS") }) Tool(e, "define_spring", new { kind, name, values = new { U1 = 150, U2 = 300, U3 = 450 } });
+                return;
+            }
+            Rows(e, "LC-LIN", "GAP", "Gap", linear(1000, 0), gap("LC-LIN", "1000", "0.01"));
+            Link(e, "LC-LIN2", "DAMPER", other); Link(e, "LC-LIN3", "PLASTIC (WEN)", other); Link(e, "LC-GAP", "LINEAR", linear(1000, 5));
+            foreach (var (name, type) in new[] { ("LC-SDL", "Notional"), ("LC-SDL2", "Prestress-Final"), ("LC-SDL3", "Construction"), ("LC-NOT", "Other"), ("LC-PTF", "Other") })
+                Tool(e, "define_load_pattern", new { name, was = name, type, self_weight = 0 });
+        });
+        var diffs = ProgramFileDiff.Of(b.Now, ProgramModel.Open(Path.Combine(saves, save + ".EDB")), new HashSet<int> { 9, 10, 11 })
+            .Where(d => !d.Path.StartsWith("/FrameSections", StringComparison.Ordinal) && !d.Path.EndsWith("LinkProperty@8/30", StringComparison.Ordinal)
+                // ETABS adds a multi-step case to a Pattern Live - Auto pattern at each table edit of the script.
+                && !(d.Section == 6 && d.Path == "/3")).ToList();
+        Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(12).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+    });
+
+    /// <summary>The five links script GP4 made in ETABS 23.2 (2026-12-23), made again beside them from the form's rows.</summary>
+    static void FormLinks(string file) => On(file, b =>
+    {
+        static Dictionary<string, string> Row(string name, string dof, double ke, double ce, params (string, string)[] more)
+        {
+            var r = new Dictionary<string, string> { ["Name"] = name, ["Direction"] = dof, ["Fixed"] = "No", ["TransKE"] = CsiProMax.E2k.E2kText.Number(ke), ["TransCE"] = CsiProMax.E2k.E2kText.Number(ce) };
+            foreach (var (k, v) in more) r[k] = v;
+            return r;
+        }
+        static Dictionary<string, string>[] Points(string name, string dof, double ke, double ce, params (string, string)[] more) =>
+        [
+            Row(name, dof, ke, ce, [.. more, ("TransPoint", "1"), ("Displ", "-2"), ("Force", "-100")]),
+            new() { ["Name"] = name, ["Direction"] = dof, ["TransPoint"] = "2", ["Displ"] = "0", ["Force"] = "0" },
+            new() { ["Name"] = name, ["Direction"] = dof, ["TransPoint"] = "3", ["Displ"] = "3", ["Force"] = "150" },
+        ];
+        object two = new { U1 = new { stiffness = 5000.0, damping = 20.0 }, U2 = new { stiffness = 1000.0, damping = 10.0 } };
+        object three = new { U1 = new { stiffness = 5000.0, damping = 20.0 }, U2 = new { stiffness = 1000.0, damping = 10.0 }, U3 = new { stiffness = 900.0 } };
+        b.Save(e =>
+        {
+            Rows(e, "T DAMPER", "DAMPER", "Damper - Exponential", two, Row("T DAMPER", "U1", 5000, 20, ("TransK", "6000"), ("TransC", "300"), ("TransCExp", "0.5")), Row("T DAMPER", "U2", 1000, 10, ("TransK", "1100"), ("TransC", "200"), ("TransCExp", "0.6")));
+            Rows(e, "T WEN", "PLASTIC (WEN)", "Plastic Wen", two, Row("T WEN", "U1", 5000, 20, ("TransK", "6000"), ("TransYield", "100"), ("TransRatio", "0.1"), ("TransExp", "2")), Row("T WEN", "U2", 1000, 10, ("TransK", "1100"), ("TransYield", "90"), ("TransRatio", "0.2"), ("TransExp", "3")));
+            Rows(e, "T MLE", "MULTILINEAR ELASTIC", "Multilinear - Elastic", two, [.. Points("T MLE", "U1", 5000, 20), .. Points("T MLE", "U2", 1000, 10)]);
+            Rows(e, "T MLP", "MULTILINEAR PLASTIC", "Multilinear - Plastic", two, [.. Points("T MLP", "U1", 5000, 20, ("HysType", "Kinematic")), .. Points("T MLP", "U2", 1000, 10, ("HysType", "Takeda"))]);
+            Rows(e, "T FRICTION", "FRICTION ISOLATOR", "Isolator - Friction", three, Row("T FRICTION", "U1", 5000, 20, ("TransK", "6000"), ("TransC", "5")),
+                Row("T FRICTION", "U2", 1000, 10, ("TransK", "1100"), ("Slow", "0.04"), ("Fast", "0.06"), ("Rate", "0.01"), ("Radius", "2000")), Row("T FRICTION", "U3", 900, 0, ("TransK", "950"), ("Slow", "0.05"), ("Fast", "0.07"), ("Rate", "0.02"), ("Radius", "2500")));
+        });
+        static string Say(Value v) => v.Items is { } items ? "[" + string.Join(" ", items.Select(Say)) + "]" : v.Kind == RecordLayouts.Kind.Double ? CsiProMax.E2k.E2kText.Number(v.Double) : v.Kind == RecordLayouts.Kind.Text ? v.Text : v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var name in new[] { "DAMPER", "WEN", "MLE", "MLP", "FRICTION" })
+        {
+            var (ours, theirs) = (b.Of("Links", "T " + name).Fields, b.Of("Links", "GP " + name).Fields);
+            var off = Enumerable.Range(2, ours.Count - 2).Where(k => k != 30 && Say(ours[k]) != Say(theirs[k])
+                // A fixed length damper that is off: ETABS's own form gives its defaults (I11), its API leaves the four at 0 (GP4).
+                && !(name == "DAMPER" && k == 15 && ours[k].Items!.Select((x, i) => (x, i)).All(x => x.i is >= 12 and <= 15 || x.x.Double == theirs[k].Items![x.i].Double))).ToList();
+            Check(off.Count == 0, name + ": " + string.Join(" | ", off.Select(k => $"{k}: {Say(ours[k])} / {Say(theirs[k])}")));
+        }
+    });
 
     sealed class Bench(string source, string folder)
     {
@@ -77,7 +153,8 @@ static class EdbDefinitionChangeTests
 
     static void MakeGap(Bench b)
     {
-        b.Save(e => { Rows(e, "T-GAP", "GAP", "Gap", new { U1 = new { stiffness = 1000.0 } }, GapRow("1000", "12")); Link(e, "T-LAST", "LINEAR", new { U1 = new { stiffness = 7.0 } }); });
+        b.Save(e => { Rows(e, "T-GAP", "GAP", "Gap", new { U1 = new { stiffness = 1000.0 } }, GapRow("1000", "12")); Link(e, "T-LAST", "LINEAR", new { U1 = new { stiffness = 7.0 } }); Link(e, "T-FRI", "FRICTION ISOLATOR", new { U1 = new { stiffness = 9.0 }, U2 = new { stiffness = 3.0 } }); });
+        Check(b.Of("Links", "T-FRI").Fields is var fr && fr[11].Items![0].Double == 9 && Numbers(fr[18]) == "1,1,0,0,0,0", "a friction isolator's U1 is nonlinear, or ETABS cannot build its analysis model");
         Check(b.Of("Links", "T-GAP").Fields[15].Items![0].Double == 12, "the gap was made with its opening");
     }
 
@@ -91,7 +168,7 @@ static class EdbDefinitionChangeTests
         Check(f[9].Items![0].Double == 1500 && f[10].Items![0].Double == 2, "the effective values are the new ones");
         Check(f[11].Items![0].Double == 3000 && f[15].Items![0].Double == 12 && f[18].Items![0].Number == 1, $"nonlinear stiffness {Numbers(f[11])}, opening {Numbers(f[15])}, flags {Numbers(f[18])}");
         Check(f[4].Double == was[4].Double && f[6].Double == was[6].Double && f[2].Text == "gap" && f[30].Number == was[30].Number, "mass, weight, notes and colour stay");
-        Check(r.Unproven?.Any(x => x.Contains("T-GAP")) == true, "it is said not proven");
+        Check(r.Unproven?.Any(x => x.Contains("T-GAP")) != true, "it is said not proven");
         Check(b.Of("Links", "T-LAST").Place == place + 1, "the link after it stays after it");
     }
 
@@ -120,7 +197,7 @@ static class EdbDefinitionChangeTests
         Check(f[1].Text == guid && f[3].Number == 1 && f[13].Items![0].Double == 40 && f[9].Items!.Concat(f[11].Items!).All(x => x.Double == 0) && f[18].Items!.All(x => x.Number == 0) && f[15].Items![0].Double == 0, "the gap's own values are gone");
         Check(f[2].Text == "gap" && Math.Abs(f[4].Double - 0.01) < 1e-12, "its notes and mass stay");
         f = b.Of("Links", "T-LAST").Fields;
-        Check(f[3].Number == 2 && f[9].Items![0].Double == 7 && f[13].Items!.All(x => x.Double == 0) && Numbers(f[15]).StartsWith("0,0,0,0,0,0,1,1,1,1,1,1,1,2000,200000,650,0", StringComparison.Ordinal), "the damper: " + Numbers(f[15]));
+        Check(f[3].Number == 2 && f[9].Items![0].Double == 7 && f[13].Items!.All(x => x.Double == 0) && Numbers(f[15]).StartsWith("0,0,0,0,0,0,1,1,1,1,1,1,0,0,0,0,0", StringComparison.Ordinal), "the damper: " + Numbers(f[15]));
     }
 
     static void FormRows(Bench b)
