@@ -4,9 +4,8 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// What the Engine keeps with the model as table rows of another program or of its own forms, and that no save of the
-/// program's own shows in its file: slab rebar drawn with draw_slab_rebar (ETABS 23.2 Plus has no slab design, so no
-/// save shows a slab rebar record; tonight's README, 2026-12-14) and SAP2000's own cables, tendons, solids and links with
-/// their tables (draw_sap_object on a model kept for SAP2000 first). A change to either left the file as it was and
+/// program's own shows in its file: SAP2000's own cables,
+/// tendons, solids and links with their tables (draw_sap_object on a model kept for SAP2000 first). A change to either left the file as it was and
 /// was said as "already holds the model", or went out with the other changes of the save as if written: a silent drop
 /// (every-option rerun of 2026-12-15 on 00-base: draw_slab_rebar delete, draw_sap_object kind=link). Each is refused by
 /// name instead.
@@ -14,7 +13,7 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbSave
 {
     /// <summary>The refusals of changes to kept rows the .EDB has no record for, by name.</summary>
-    public static List<string> KeptExtraRefusals(StructuralModel before, StructuralModel target, bool safe20 = false)
+    public static List<string> KeptExtraRefusals(StructuralModel before, StructuralModel target)
     {
         var said = new List<string>();
         static List<Dictionary<string, string>> Rows(StructuralModel m, string key) => m.Kept?.GetValueOrDefault(key) ?? [];
@@ -27,11 +26,6 @@ public static partial class EdbSave
         }
         static string List(List<string> names) => names.Count == 0 ? "" : " (" + string.Join(", ", names.Take(4)) + (names.Count > 4 ? $" and {names.Count - 4} more" : "") + ")";
 
-        var (r0, r1) = (Rows(before, SlabDefs.SlabRebarKept), Rows(target, SlabDefs.SlabRebarKept));
-        // SAFE 20.1's own file takes slab rebar (EdbSave.SlabRebar.cs, Ehab's saves of 2026-12-21).
-        if (!safe20 && Text(r0) != Text(r1))
-            said.Add($"slab rebar drawn, changed or deleted{List(Names(r0, r1, "Name"))} is not written into the .EDB by the Engine yet: no save of the program's own shows a slab rebar record");
-
         var sapKeys = (before.Kept?.Keys ?? Enumerable.Empty<string>()).Concat(target.Kept?.Keys ?? Enumerable.Empty<string>())
             .Where(k => k.StartsWith("sap2000|", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal).ToList();
         foreach (var key in sapKeys)
@@ -41,5 +35,15 @@ public static partial class EdbSave
             said.Add($"a change to SAP2000's own {key[8..]} rows{List(Names(a, b, "Link", "Cable", "Tendon", "Solid", "Frame", "Name"))} is not written into the .EDB: the program's file has no place for SAP2000's own objects and tables");
         }
         return said;
+    }
+
+    /// <summary>What the model holds that no file we have shows a place for in the program's own: slab panels and support
+    /// lines (PanelObjects, Ahmed 2026-12-23; the strain gauges are written, EdbSave.Gauges.cs). They don't stop a save, which says
+    /// each time that they are not in the file; "" with none.</summary>
+    public static string EngineOnlySaid(StructuralModel m)
+    {
+        var said = PanelObjects.Kinds.Where(k => k.Plan).Select(k => (k.Word, Names: PanelObjects.All(m, k).Select(o => o.Name).ToList())).Where(x => x.Names.Count > 0)
+            .Select(x => $"{x.Word}{(x.Names.Count > 1 ? "s" : "")} {string.Join(", ", x.Names.Take(4))}{(x.Names.Count > 4 ? $" and {x.Names.Count - 4} more" : "")}").ToList();
+        return said.Count == 0 ? "" : $". Not in the file, only in the Engine while the model is open (no file shows where the program keeps them): {string.Join("; ", said)}";
     }
 }

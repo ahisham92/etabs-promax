@@ -3670,8 +3670,10 @@ public static partial class SdbSave
         },
     };
 
-    /// <summary>The stage, multi-step, steady state and power spectral density tables: every field stays, to be written or refused.</summary>
-    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, MultiStepTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+    /// <summary>The stage, multi-step, steady state, power spectral density and proportional damping tables: every field stays, to be written or refused.</summary>
+    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, MultiStepTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase))
+        // The columns a damping row has go by how it is given: a file with frequencies has none for periods or ratios (2026-12-23).
+        || table.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) && table.EndsWith("PROPORTIONAL DAMPING", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Every row the tables give for a load case, by table.</summary>
     static List<(string Table, Dictionary<string, string> Row)> NonlinearRows(Dictionary<string, List<Dictionary<string, string>>> now, string name) =>
