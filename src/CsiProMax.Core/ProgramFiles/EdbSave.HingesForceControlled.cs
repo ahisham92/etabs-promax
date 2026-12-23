@@ -63,7 +63,7 @@ public static partial class EdbSave
     static HashSet<string> RowForceControlled(StructuralModel before, StructuralModel target)
     {
         var had = ForceControlledNames(before).ToHashSet(StringComparer.Ordinal);
-        return ForceControlledNames(target).Where(n => !had.Contains(n)).Distinct().Where(n => ForceControlledFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
+        return ForceControlledNames(target).Where(n => !had.Contains(n) || HingeChanged(before, target, EdbEdits.ForceControlledTables.Keys, n)).Distinct().Where(n => ForceControlledFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
     }
 
     static void ForceControlledPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
@@ -71,7 +71,7 @@ public static partial class EdbSave
         foreach (var name in RowForceControlled(was, now).Order(StringComparer.Ordinal))
         {
             var (table, value) = ForceControlledFromRows(now, name, out _)!.Value;
-            Do($"add force-controlled hinge definition {name}", e => e.AddForceControlledHinge(table, name, value));
+            HingeStep(was, EdbEdits.ForceControlledTables.Keys, name, "force-controlled hinge definition", Do, (e, name) => e.AddForceControlledHinge(table, name, value));
         }
     }
 
@@ -84,7 +84,7 @@ public static partial class EdbSave
         var edits = new EdbEdits(file);
         foreach (var name in hinges.Order(StringComparer.Ordinal))
         {
-            var (table, value) = ForceControlledFromRows(target, name, out _)!.Value;
+            if (ForceControlledFromRows(target, name, out var why) is not var (table, value)) { yield return $"force-controlled hinge definition {name}: {why}"; continue; }
             var rec = list.FirstOrDefault(h => h.Field("Name")?.Text == name);
             if (rec is null) { yield return $"force-controlled hinge definition {name} is not in the file"; continue; }
             if (!SameRecord(rec, edits.ForceControlledRecord(table, name, value)))
