@@ -25,6 +25,8 @@ public static partial class EdbSave
     /// <summary>The words of an object's lines that <paramref name="keys"/> name, each with its value, replaced by <paramref name="now"/>.</summary>
     static void PutWords(List<List<string>> extra, IReadOnlyCollection<string> keys, params string[] now)
     {
+        // Words said already stay where they are, so an object nobody changed keeps its lines as they were read.
+        if (extra.SelectMany(l => Enumerable.Range(0, Math.Max(0, l.Count - 1)).Where(i => keys.Contains(l[i])).SelectMany(i => new[] { l[i], l[i + 1] })).SequenceEqual(now)) return;
         foreach (var line in extra)
             for (var i = 0; i + 1 < line.Count; i++)
                 if (keys.Contains(line[i])) { line.RemoveRange(i, 2); i--; }
