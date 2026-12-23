@@ -203,17 +203,17 @@ static class SafeKeptTests
                 var (area, line, plastic, crack, plate) = (StructureExtras.SpringTable("area"), StructureExtras.SpringTable("line"), SafeKept.Prefix + SafeKept.LineSprings, SafeKept.Prefix + SafeKept.CrackedCase, SafeKept.Prefix + SafeKept.Modeling);
                 foreach (var (table, name, field, value) in new[] { (area, "AC", "NonlinOpt3", "Compression Only"), (area, "AC", "Notes", "soil report 3"), (area, "AP", "NonlinOpt3", "Elasto-Plastic"), (area, "AP", "Compression Strength", "0.03"), (area, "AP", "Tension Strength", "0.01"),
                     (line, "LT", "NonlinOpt2", "Tension Only"), (line, "LT", "NonlinOpt3", "Compression Only"), (line, "LT", "Notes", "wall below"), (plastic, "LP", "Tension Stiffness", "4"), (crack, "Cracked", "Maximum Iterations", "40"),
-                    (crack, "Cracked", "Creep Coefficient", "2.2"), (crack, "Cracked", "Aging Coefficient", "0.7"), (plate, "", "Two Dimensional Only", "Yes") })
+                    (crack, "Cracked", "Creep Coefficient", "2.2"), (crack, "Cracked", "Aging Coefficient", "0.7"), (crack, "Cracked", "Creep and Shrinkage Option", "User Specified"), (plate, "", "Two Dimensional Only", "Yes") })
                     Check(At(table, name, field) == value, $"{name} {field} came back as {At(table, name, field) ?? "nothing"}, not {value}");
-                // Changed, and taken off; how creep comes from the material has no known place, so that alone is kept beside.
+                // Changed, and taken off; creep from the materials has its own place too, with the age.
                 Spring("area", "AC", new { NonlinOpt3 = "None", Notes = "" });
                 Row(SafeKept.LineSprings, "LP", null); Row(SafeKept.Modeling, "", null);
                 Row(SafeKept.CrackedCase, "Cracked", new() { ["Cracking Analysis"] = "Cracked (Long Term)", ["Creep and Shrinkage Option"] = "From Material Properties", ["Age"] = "3650", ["Aging Coefficient"] = "0.7", ["Relative Convergence Tolerance"] = "0.01", ["Maximum Iterations"] = "40" });
                 said = engine.SaveIntoOpenedFile() ?? "";
-                Check(said.Contains("Cracked's creep and shrinkage from the material properties", StringComparison.Ordinal), "the creep option is not said: " + said);
+                Check(!File.Exists(SafeKept.FileFor(work)) && !said.Contains("Not in SAFE's own file", StringComparison.Ordinal) && said.Contains("load case Cracked: floor cracking", StringComparison.Ordinal), "creep from the materials is kept beside the file, or not said: " + said);
                 back = ProgramModelOpen.ReadItself(work)!.Model;
                 Check(At(area, "AC", "NonlinOpt3") is null && At(plastic, "LP", "Tension Stiffness") is null && At(plate, "", "Two Dimensional Only") is null, "a value taken off is still in the file");
-                Check(At(crack, "Cracked", "Age") == "3650" && At(crack, "Cracked", "Aging Coefficient") == "0.7", "the case's kept part is not put back with the file's");
+                Check(At(crack, "Cracked", "Creep and Shrinkage Option") == "From Material Properties" && At(crack, "Cracked", "Age") == "3650" && At(crack, "Cracked", "Aging Coefficient") == "0.7", "creep from the materials and its age are not in the file");
             }
             finally { Directory.Delete(dir, true); }
         });
