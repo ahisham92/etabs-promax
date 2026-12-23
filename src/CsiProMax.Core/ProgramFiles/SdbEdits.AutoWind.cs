@@ -187,8 +187,9 @@ static class SdbWind
         var rows = new List<(string, List<(string, string)>)>();
         if (!code.User) rows.Add((TableOf(code), fields));
         // The ten lists by diaphragm: its place, its width across X (0 for a single joint), X, Y, its height, a zero, FX, FY, MZ, the height that is its own.
-        var count = ex[1].Items?.Count ?? 0;
-        if (ex[0].Number != count || ex.Skip(1).Take(10).Any(l => (l.Items?.Count ?? 0) != count)) return null;
+        // One that says it lists none may still hold the numbers of a diaphragm that was deleted (DGD, 2026-12-23): SAP2000 shows none of them.
+        var count = ex[0].Number == 0 ? 0 : ex[1].Items?.Count ?? 0;
+        if (count > 0 && (ex[0].Number != count || ex.Skip(1).Take(10).Any(l => (l.Items?.Count ?? 0) != count))) return null;
         for (var i = 0; i < count; i++)
         {
             if (diaphragm((int)ex[1].Items![i].Number) is not { } name) return null;
@@ -480,7 +481,7 @@ public sealed partial class SdbEdits
         // Widths that were the user's own and are the diaphragms' again are worked out anew.
         if (had is not null && loads[at - 1].Items![2].Bytes[UserWidthAt] == 1 && g[UserWidthAt] == 0 && !c.User) { had = null; ListDiaphragms(ex, zs.Max() - zs.Min()); }
         if (had is not null)
-            for (var i = 1; i <= 10; i++) ex[i] = i is 7 or 8 or 9 && !c.User ? Zeros(had[i]) : Clone(had[i]);
+            for (var i = 1; i <= 10 && had[0].Number > 0; i++) ex[i] = i is 7 or 8 or 9 && !c.User ? Zeros(had[i]) : Clone(had[i]);
         else if (g[UserWidthAt] == 0 && !c.User) ListDiaphragms(ex, zs.Max() - zs.Min());
         if (widths is { Count: > 0 }) PutWidths(pattern, ex, widths, zs.Max() - zs.Min());
         if (forces is { Count: > 0 }) PutUserWind(pattern, ex, forces, zs.Max() - zs.Min());
@@ -547,7 +548,12 @@ public sealed partial class SdbEdits
         Unlocked();
         var zs = List("Points").Select(p => p.Field("Z")!.Double).ToList();
         foreach (var w in root.Field("AutoWindLoads")?.Items ?? [])
-            if (w.Items is { Count: 5 } f && f[3].Items is { Count: 12 } ex) ListDiaphragms(ex, zs.Max() - zs.Min());
+            if (w.Items is { Count: 5 } f && f[3].Items is { Count: 12 } ex)
+            {
+                // What a deleted diaphragm left in a wind that lists none goes first (DGD, 2026-12-23).
+                if (ex[0].Number == 0) foreach (var l in ex.Skip(1).Take(10)) { l.Items = null; l.Rows = l.Columns = 0; }
+                ListDiaphragms(ex, zs.Max() - zs.Min());
+            }
     }
 
     /// <summary>The middle of a diaphragm's joints in plan.</summary>

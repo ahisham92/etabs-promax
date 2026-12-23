@@ -167,6 +167,28 @@ static class SapFormsRoundB
                 Check((joint1.Field("X")!.Double, joint1.Field("Y")!.Double, joint1.Field("Z")!.Double) == (4, 5, 6) && after["JOINT COORDINATES"].Single(j => j["Joint"] == "IN1")["CoordSys"] == "GLOBAL", "the joint given in CSYS1 moved");
             });
         }
+        // Q8 on Ahmed's PC (2026-12-23): SAP2000's own save before and after CoordSys.Delete and ConstraintDef.Delete. The windows and the display flags it
+        // writes again on opening are left out.
+        foreach (var (before, afterwards, what, delete) in new (string, string, string, Action<SdbEdits>)[] { ("CB", "CD", "coordinate system CSYS1, before CSYS2 with a record of each kind in it,", e => e.DeleteCoordinateSystem("CSYS1")),
+            ("DGB", "DGD", "diaphragm D1, which auto winds use, before another", e => e.DeleteConstraint("D1")) })
+            if (File.Exists(Path.Combine(folder, before + ".sdb")) && File.Exists(Path.Combine(folder, afterwards + ".sdb")))
+                yield return ($"SAP2000 forms B: {what} deleted gives SAP2000's own save, {afterwards} (CPM_SAP_SAVES26)", () =>
+                {
+                    // Left as SAP2000 has them, which is not kept the same: it leaves a joint of its own system (IN2, whose place was 3) at a place that is
+                    // gone, so its export says GLOBAL, where the Engine keeps it in CSYS2; and it leaves the old diaphragm's numbers in a wind load that
+                    // says it lists none, where the Engine empties the lists. What each wind and seismic load says is compared below.
+                    static bool Left(string l) => System.Text.RegularExpressions.Regex.IsMatch(l, @"^(Points\[\d+\]\.(2[01]\[\d+\]|28) |AutoWindLoads\[\d+\]\.Exposure\.(Diaphragms|[2-9]|X|Y|TribHeight)(\[\d+\])? )");
+                    static List<string> Lines(ProgramModel m) => [.. SdbEditsTests.Flatten(m.Section(1)).Where(l => !l.StartsWith("Windows", StringComparison.Ordinal) && !SdbEditsTests.FlagLine(l) && !Left(l))];
+                    static List<string> Loads(ProgramModel m) => [.. CsiTableText.Parse(SdbModel.S2k(m.Section(1), m.File.Program, m.File.Version).Text).Where(t => t.Key.StartsWith("AUTO ", StringComparison.Ordinal) || t.Key.StartsWith("CONSTRAINT", StringComparison.Ordinal))
+                        .SelectMany(t => t.Value.Select(r => t.Key + ": " + string.Join(" ", r.Select(f => f.Key + "=" + f.Value))))];
+                    var ours = ProgramModel.Open(Path.Combine(folder, before + ".sdb"));
+                    delete(new SdbEdits(ours));
+                    var theirs = ProgramModel.Open(Path.Combine(folder, afterwards + ".sdb"));
+                    var diff = SdbEditsTests.Differences(Lines(theirs), Lines(ours), 40);
+                    Check(diff.Length == 0, diff);
+                    diff = SdbEditsTests.Differences(Loads(theirs), Loads(ours));
+                    Check(diff.Length == 0, diff);
+                });
         if (File.Exists(Path.Combine(folder, "C2b.sdb")))
             yield return ("SAP2000 forms B: a joint given in a coordinate system that is deleted reaches the .SDB in GLOBAL, where it was (CPM_SAP_SAVES26)", () =>
             {
