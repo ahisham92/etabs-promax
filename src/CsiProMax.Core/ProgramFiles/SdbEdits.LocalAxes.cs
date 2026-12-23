@@ -59,7 +59,9 @@ public sealed partial class SdbEdits
         {
             if (V(pre + "CoordSys") is { Length: > 0 } s && !s.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes in coordinate system {s}");
             var choice = V(pre + "Option1") is { Length: > 0 } o ? Array.FindIndex(AxisChoices, c => c.Equals(o, StringComparison.OrdinalIgnoreCase)) + 1 : 1;
-            AxisVector Directions(int by) => new(by, V(d1).Length > 0 ? Way(V(d1)) : d.One, d2 is not null && V(d2).Length > 0 ? Way(V(d2)) : d.Two,
+            var first = V(d1).Length > 0 ? Way(V(d1)) : d.One;
+            // A link's axis has one direction in the row; the record's second is X, or Y where the first is X (C2f LS).
+            AxisVector Directions(int by) => new(by, first, d2 is null ? Math.Abs(first) == 1 ? 2 : 1 : V(d2).Length > 0 ? Way(V(d2)) : d.Two,
                 [.. new[] { "VecX", "VecY", "VecZ" }.Select((k, i) => V(pre + k).Length > 0 ? Num(pre + k) : by == 3 ? 0 : d.Xyz[i])]);
             return choice switch
             {

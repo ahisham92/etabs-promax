@@ -10,6 +10,10 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>The mass a unit weight has in the file's units, from the first material that has both, or null.</summary>
+    static double? MassPerWeight(List<Value> materials) =>
+        materials.Find(x => x.Field("WeightPerVolume") is { Double: > 0 } && x.Field("MassPerVolume") is { Double: > 0 }) is { } like ? like.Field("MassPerVolume")!.Double / like.Field("WeightPerVolume")!.Double : null;
+
     /// <summary>Gives a material the Engine's grade, weight per volume (mass kept at the file's own ratio of mass to
     /// weight), and isotropic E, U and A, in all three directions, with G = E / 2(1 + U), as R15 holds them.</summary>
     public void SetMaterialValues(string name, string? grade, double? weight, double? e, double? u, double? a)
@@ -21,8 +25,9 @@ public sealed partial class EdbEdits
         if (weight is { } w)
         {
             var (mass, was) = (m.Field("MassPerVolume")!, m.Field("WeightPerVolume")!);
-            if (was.Double <= 0) throw Refused($"a weight on material {name}, whose weight is 0");
-            SetDouble(mass, mass.Double / was.Double * w);
+            // A material copied from a weightless one takes the file's mass to weight from another that has both.
+            var ratio = was.Double > 0 ? mass.Double / was.Double : MassPerWeight(materials) ?? throw Refused($"a weight on material {name}, in a file whose materials all weigh 0");
+            SetDouble(mass, ratio * w);
             SetDouble(was, w);
         }
         var temperatures = m.Field("Temperatures")?.Items;
@@ -211,6 +216,8 @@ public sealed partial class EdbEdits
         // SAFE 20.1's reader gives its slabs AUTOMESH, and SAFE 20.1 itself gave a new slab 0 there (its own save 03,
         // Ehab 2026-12-06), as the default mesh.
         if (shell.Format == Safe20Shell && type == "AUTOMESH") type = "DEFAULT";
+        // SAFE 22.7's floors all read AUTOMESH, by their WallMesh of -2 whatever field 40 holds (its project files).
+        if (IsSafe227 && type == "AUTOMESH") { shell.Field("WallMesh")!.Number = -2; Changed(); return; }
         shell.Items![SFloorMesh].Number = type switch
         {
             null => 5,

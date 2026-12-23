@@ -52,8 +52,8 @@ public sealed partial class EdbEdits
         {
             if (w < 0) throw Refused($"a weight of {N(w)}");
             var (mass, was) = (m.Field("MassPerVolume")!, m.Field("WeightPerVolume")!);
-            if (was.Double <= 0 && w > 0) throw Refused($"a weight on material {name}, whose weight is 0");
-            SetDouble(mass, was.Double > 0 ? mass.Double / was.Double * w : 0);
+            var ratio = w == 0 ? 0 : was.Double > 0 ? mass.Double / was.Double : MassPerWeight(materials) ?? throw Refused($"a weight on material {name}, in a file whose materials all weigh 0");
+            SetDouble(mass, ratio * w);
             SetDouble(was, w);
         }
         var temperatures = m.Field("Temperatures")?.Items;
@@ -126,7 +126,7 @@ public sealed partial class EdbEdits
     {
         // SAFE 20.1 keeps a stiff slab (2) with membrane and bending thickness 0 (its own slab-stiff.FDB, Ehab 2026-12-22).
         // SAFE 20.1 also keeps a mat (5) and a footing (6) so (its saves of CPM-M30 and CPM-F24, safe20-edits5, Ehab 2026-12-06).
-        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Stiff" when IsSafe20 => 2, "Ribbed" => 3, "Mat" when IsSafe20 => 5, "Footing" when IsSafe20 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
+        var type = slabType switch { "Slab" => 0, "Drop" => 1, "Stiff" when IsSafe20 || IsSafe227 => 2, "Ribbed" => 3, "Mat" when IsSafe20 || IsSafe227 => 5, "Footing" when IsSafe20 || IsSafe227 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
         var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" when type == 0 => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick, and Membrane for a plain slab") };
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
         if ((type == 3) != (ribs is not null)) throw Refused(type == 3 ? "a ribbed slab without its ribs" : "ribs on a slab that is not ribbed");

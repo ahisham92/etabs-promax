@@ -68,7 +68,8 @@ public sealed partial class SdbEdits
     public void AddGridLine(string system, string axis, string id, double coordinate, bool primary, long color, bool visible, bool? bubbleAtStart)
     {
         var cs = GridSystem(system);
-        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, "Z" => 2, _ => throw Refused($"a {axis} grid line; only X, Y and Z lines were in the saves") };
+        if (axis.ToUpperInvariant() is "R" or "T") { AddCylindricalLine(cs, system, axis.ToUpperInvariant() == "R" ? 0 : 1, id, coordinate, primary, color, visible, bubbleAtStart); return; }
+        var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, "Z" => 2, _ => throw Refused($"a {axis} grid line; only X, Y, Z, R and T lines were in the saves") };
         if (a == 2) { AddZGridLine(cs, system, id, coordinate, primary, color, visible, bubbleAtStart); return; }
         var holders = new[] { cs.Field("XGrids")!, cs.Field("YGrids")! };
         List<Value> Lines(int k) => (holders[k].Items ?? []).Where(g => g.Class is not null).ToList();
@@ -116,6 +117,7 @@ public sealed partial class SdbEdits
     public void DeleteGridLine(string system, string axis, string id, double coordinate)
     {
         var cs = GridSystem(system);
+        if (axis.ToUpperInvariant() is "R" or "T") { DeleteCylindricalLine(cs, system, axis.ToUpperInvariant() == "R" ? 0 : 1, id, coordinate); return; }
         var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => throw Refused($"deleting a {axis} grid line; only an X line deleted was in the saves") };
         var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
         var lines = holder.Items ?? [];
@@ -129,6 +131,78 @@ public sealed partial class SdbEdits
         Count(holder);
         cs.Items![2 + a].Number = lines.Count(l => l.Class is not null);
         if (!alone) RebuildPlanLines(cs, auto);
+    }
+
+    /// <summary>Adds an R or T line (axis 0 or 1; T at an angle in degrees) to a cylindrical system the file has, as SAP2000 26.3's
+    /// Grid Lines table did on S09b's CSYS2 (DD5, Ahmed's PC 2026-12-23: RNEW at 31 and TNEW at 100): a copy of the axis' last
+    /// line with its label, place and looks, put in order, and the count of that axis one more. The plan lines the system
+    /// has (its arcs "R=6 - 1" and rays "T=30") stay as they are: the table gives a new line none.</summary>
+    void AddCylindricalLine(Value cs, string system, int a, string id, double at, bool primary, long color, bool visible, bool? bubbleAtStart)
+    {
+        if (cs.Items![1].Number != 2) throw new InvalidDataException($"{system} is not a cylindrical system: it has no {(a == 0 ? "R" : "T")} lines.");
+        var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
+        var lines = holder.Items ?? [];
+        var last = lines.LastOrDefault(l => l.Class is not null) ?? throw NoTemplate($"{(a == 0 ? "an R" : "a T")} grid line in {system}");
+        if (lines.Any(l => l.Class is not null && l.Field("Coordinate")!.Double == at)) throw new InvalidDataException($"{system} already has {(a == 0 ? "an R" : "a T")} grid line at {N(at)}.");
+        var g = Clone(last);
+        SetText(g.Field("GridID")!, id);
+        SetDouble(g.Field("Coordinate")!, at);
+        g.Items![11].Number = primary ? 1 : 2;
+        g.Field("Color")!.Number = color;
+        g.Items[19].Number = visible ? 1 : 0;
+        // The bubble's end is kept twice (DD5: TNEW at Start has 1 in fields 15 and 16, RNEW at End 0 and 2).
+        if (bubbleAtStart is { } start) { g.Items[15].Number = start ? 1 : 0; g.Items[16].Number = start ? 1 : 2; }
+        var place = lines.FindIndex(l => l.Class is not null && l.Field("Coordinate")!.Double > at);
+        if (place >= 0) lines.Insert(place, g); else lines.Add(g);
+        Count(holder);
+        cs.Items[2 + a].Number = lines.Count(l => l.Class is not null);
+    }
+
+    /// <summary>Deletes an R or T line of a cylindrical system, as SAP2000 26.3's table did (DD6 of DD5, 2026-12-23: RNEW gone):
+    /// the line goes and its axis' count goes down. That line had no plan line; one with plan lines takes them with it
+    /// (its arcs "R=6 - n" or its ray "T=30"), which no save shows yet, so the save says not proven.</summary>
+    void DeleteCylindricalLine(Value cs, string system, int a, string id, double at)
+    {
+        if (cs.Items![1].Number != 2) throw new InvalidDataException($"{system} is not a cylindrical system: it has no {(a == 0 ? "R" : "T")} lines.");
+        var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
+        var lines = holder.Items ?? [];
+        var g = lines.FirstOrDefault(l => l.Class is not null && l.Field("Coordinate")!.Double == at && l.Field("GridID")!.Text == id)
+            ?? throw new InvalidDataException($"{system} has no {(a == 0 ? "R" : "T")} grid line {id} at {N(at)}.");
+        if (lines.Count(l => l.Class is not null) < 2) throw Refused($"deleting the last {(a == 0 ? "R" : "T")} grid line of {system}, which the saves did not show");
+        lines.Remove(g);
+        Count(holder);
+        cs.Items[2 + a].Number = lines.Count(l => l.Class is not null);
+        var plan = cs.Field("GeneralGrids")?.Items;
+        var label = (a == 0 ? "R=" : "T=") + Label(at);
+        if (plan is null || plan.RemoveAll(p => p.Class is not null && (a == 0 ? p.Field("GridID")!.Text.StartsWith(label + " - ", StringComparison.Ordinal) : p.Field("GridID")!.Text == label)) == 0) return;
+        cs.Items[30].Number = plan.Count(p => p.Class is not null);
+        NotProven($"deleting {(a == 0 ? "R" : "T")} grid line {id} of {system}, which has plan lines: only a line without one was in the saves");
+    }
+
+    /// <summary>Moves or turns a system the file has, as SAP2000 26.3's Coordinate Systems table did with S09b's cylindrical
+    /// CSYS2 (DD7, Ahmed's PC 2026-12-23: origin 2, 3, 0 and 30 degrees about Z): its origin, its three angles and its turn
+    /// matrix; its lines are kept in its own axes and the joints in global ones, so nothing else in the file changed. A
+    /// Cartesian or general system keeps the same record, but none was moved in a save, so the save says not proven.</summary>
+    public void PlaceCoordinateSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX)
+    {
+        var systems = List("CoordSystems");
+        var c = GridSystem(name);
+        if (systems.IndexOf(c) == 0) throw Refused("moving or turning the global system");
+        var f = c.Items!;
+        if (f[1].Number != 2) NotProven($"{(f[1].Number == 3 ? "general" : "Cartesian")} system {name} moved or turned: only a cylindrical one was in the saves");
+        SetDouble(c.Field("X")!, x);
+        SetDouble(c.Field("Y")!, y);
+        SetDouble(c.Field("Z")!, z);
+        SetDouble(f[11], aboutX);
+        SetDouble(f[12], aboutY);
+        SetDouble(f[13], aboutZ);
+        var m = Turn(aboutZ, aboutY, aboutX);
+        var table = f[29].Items ?? throw Refused("a coordinate system with no turn matrix");
+        for (var i = 0; i < 9; i++) SetDouble(table[i], m[i] + 0.0);
+        // A joint defined in it stays where it is in GLOBAL, so its three numbers in the system are worked out again.
+        var place = systems.IndexOf(c) + 1;
+        foreach (var j in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == place).Select(p => p.Items!))
+            SetPlace(j, j[JX].Double, j[JY].Double, j[JZ].Double);
     }
 
     /// <summary>The X and Y lines of a system without a plan line of their own, when every plan line there is belongs to another line.</summary>

@@ -785,6 +785,7 @@ static partial class SdbSaves26Tests
         // curves changed (X2), hinges (X3), links (X4), stages (X5), seismic User Loads (X7), definitions deleted that were not the last (X8),
         // cables on a slope (X9) and the wind choices no save had (X12). The rows read are SAP2000's own export of the file, and those rows
         // saved into the file it was made from give its records.
+        if (File.Exists(Path.Combine(folder, "FD04.sdb"))) yield return ("sdb xsaves: a foundation property deleted leaves the foundations drawn on theirs (CPM_SAP_SAVES26)", () => FoundationPropertyGoes(folder));
         if (File.Exists(Path.Combine(folder, "X10a.sdb"))) yield return ("sdb xsaves: a group deleted leaves a lane and moving load results on their own (CPM_SAP_SAVES26)", () => GroupBeforeAUsedOneGoes(folder));
         foreach (var save in new[] { "Y6b", "Y6c" }.Where(s => File.Exists(Path.Combine(folder, s + ".sdb"))))
             yield return ($"sdb xsaves: {save}'s ASCE 7-22 and NBCC 2020 winds are the window's records (CPM_SAP_SAVES26)", () => WindOfTheWindow(folder, save));
@@ -828,6 +829,32 @@ static partial class SdbSaves26Tests
                     if (a[k][n] != b[k][n] && !(k == 0 && n is (>= 2 and < 6) or 22) && !(k == 1 && n is >= 572 and < 580)) bad.Add($"{table} {string.Join(" ", r.Select(x => x.Key + "=" + x.Value))}: block {k} byte {n}: {a[k][n]:X2}, not {b[k][n]:X2}");
         }
         if (bad.Count > 0) throw new Exception(string.Join("; ", bad.Take(12)));
+    }
+
+    /// <summary>FD04 (three foundations drawn: ISO3x2, Isolated Footing and STRIP3) with Combined Footing, which none has, deleted: each keeps its own,
+    /// in the file read back too, and one that is used cannot go (Ahmed 2026-12-23).</summary>
+    static void FoundationPropertyGoes(string folder)
+    {
+        var mine = ProgramModel.Open(Path.Combine(folder, "FD04.sdb"));
+        static string Drawn(ProgramModel m)
+        {
+            var properties = m.Section(1).Field("BridgeMisc")!.Field("FoundationProperties")!.Items!;
+            return string.Join(";", m.Section(1).Field("FoundationAssemblies")!.Items!.Select(a => a.Field("Name")!.Text + "=" + properties[(int)a.Field("Property")!.Number - 1].Field("Name")!.Text));
+        }
+        var before = Drawn(mine);
+        Equal("drawn", "FNASM1=ISO3x2;FNASM2=Isolated Footing;FNASM3=STRIP3", before);
+        var e = new SdbEdits(mine);
+        e.DeleteFoundationProperty("Combined Footing");
+        if (!e.Unproven.Any(x => x.Contains("Combined Footing", StringComparison.Ordinal))) throw new Exception("not named as not proven");
+        var output = Path.Combine(Path.GetTempPath(), "cpm-fd-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+        try
+        {
+            File.WriteAllBytes(output, mine.Write());
+            Equal("read back", before, Drawn(ProgramModel.Open(output)));
+        }
+        finally { File.Delete(output); }
+        try { e.DeleteFoundationProperty("STRIP3"); } catch (Exception x) when (x.Message.Contains("FNASM3")) { return; }
+        throw new Exception("STRIP3, which FNASM3 has, went");
     }
 
     /// <summary>X10a with a group before CPM-LG deleted: the lane and the moving load reactions still name CPM-LG, which cannot go itself.</summary>
@@ -962,9 +989,13 @@ static partial class SdbSaves26Tests
             if (made.Count > 0) found.RemoveAll(x => !x.StartsWith("/AutoWindLoads", StringComparison.Ordinal) && !x.StartsWith("/AutoSeismicLoads", StringComparison.Ordinal));
             // The number SAP2000 gives an auto load's record runs on with every save it makes, so it is not the change (C1a to C1g).
             found.RemoveAll(x => AutoLoadNumber().IsMatch(x));
+            // A Chinese wind on no tower keeps a building depth it does not use (41 on P1).
+            if (from is ['C', '1', _]) found.RemoveAll(x => x.EndsWith("/Exposure/11 bytes 333:0>128,334:0>68,335:0>64", StringComparison.Ordinal));
+            // C2g and C2i: the library steel of the section, and what the frame's hinge keeps of a length no row gives (6 and 0.3 on P12, 0 and 1 here).
+            if (from is "C2g" or "C2i") found.RemoveAll(x => x.StartsWith("/Materials/5/", StringComparison.Ordinal) || x.Contains("/Hinges/") && x.Contains(" bytes 8:6>0,48:51>0,"));
             // P1 has an HL-93K of an older form, which SAP2000 made a general vehicle when it opened the file.
             if (onto == "P1") found.RemoveAll(x => x.StartsWith("/BridgeMisc/Vehicles/", StringComparison.Ordinal));
-            if (found.Count > 0) throw new Exception($"records: {found.Count} differ: " + string.Join(" | ", found.Take(6)));
+            if (found.Count > 0) throw new Exception($"records: {found.Count} differ: " + string.Join(" | ", found.Take(12)));
         }
         finally { File.Delete(output); }
     }

@@ -185,7 +185,7 @@ public sealed partial class SdbEdits
     /// (P12, pc-captures/sap-forms 2026-12-14: CPM-H10 at 0.05 on the steel I frames CPM-F1 to CPM-F9 of P01). SAP2000 adds
     /// one S_Hinge to the frame's hinge record, with the hinge it generates for the frame, and generates that hinge at the
     /// end of the list of hinge properties: the property's record named frame + "H1", its yield moment and rotation used
-    /// (bytes 37 and 38 of the record 0) and given, and three whole numbers at its end (the hinge's number on its frame, 1, then 2 and the frame's place from 1; Y1a, whose property was the second, has 1 too).
+    /// (bytes 37 and 38 of the record 0) and given, and three whole numbers at its end (1, 2 and the frame's place from 1; every hinge has 1, a frame's second and third too, C2g 2026-12-23).
     /// The generated values fit all 9 P12 frames to the last bit: moment SF = EffFy Z33 (the material's expected yield
     /// stress, 1.1 Fy for A992), rotation SF = M L / (6 (E I33)), L the frame's length, the same on both sides.
     /// A property whose scale factors are given gives them to the generated hinge as they are, on a section of any kind (Y1a,
@@ -207,11 +207,10 @@ public sealed partial class SdbEdits
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var assign = hinges[place - 1];
         var had = assign.Field("Hinges")!.Items?.Count ?? 0;
-        // A frame's second hinge and later ones: generated names H2, H3 and the hinge's number on its frame go on from the first's,
+        // A frame's second hinge and later ones: generated names H2, H3 go on from the first's (C2g, 2026-12-23: two on B2, three on B3),
         // and the frame keeps one S_Hinge and one result per hinge, in the order they were given.
         if (!Is(assign, "S_FrameHingeAssign", 2) || (had == 0 ? assign.Field("DistType")!.Number is not (0 or 1) : assign.Field("DistType")!.Number != 5 || assign.Field("Results")!.Items?.Count != had))
             throw Refused($"a hinge on frame {frame}, whose hinges are not user defined");
-        if (had > 0) NotProven($"several hinges on frame {frame}");
         // The generated hinge: the property's record, renamed, its yield values given.
         var generated = Clone(prop);
         var name = frame + "H" + (had + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -272,7 +271,7 @@ public sealed partial class SdbEdits
     {
         var props = HingeProperties();
         var g = generated.Items![^1].Bytes;
-        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7391), (assign.Field("Hinges")!.Items?.Count ?? 0) + 1);
+        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7391), 1);
         BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7395), 2);
         BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7399), place);
         props.Add(generated);
@@ -291,7 +290,7 @@ public sealed partial class SdbEdits
         // The kind of the section's material: 1 on P12's steel frames, 2 on Y1a's concrete one.
         if (OnConcrete(place) && item.Field("ASCE4113")?.Items?[0].Bytes is { Length: 162 } asce) asce[113] = 2;
         assign.Field("DistType")!.Number = 5;
-        assign.Field("Generated")!.Number = 1;
+        assign.Field("Generated")!.Number = (assign.Field("Hinges")!.Items?.Count ?? 0) + 1;
         SetList(assign.Field("Hinges")!, [.. assign.Field("Hinges")!.Items ?? [], item]);
         var result = Blank("S_FrameHingeResult", 3);
         SetList(assign.Field("Results")!, [.. assign.Field("Results")!.Items ?? [], result]);
