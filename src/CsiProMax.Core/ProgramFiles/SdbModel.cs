@@ -2548,6 +2548,14 @@ public static class SdbModel
                     var l = loads[k]; var lf = $"{from}.Loads[{k}]";
                     var r = Row("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS");
                     Add(r, "Case", name, from + ".Name");
+                    if (l.Field("LoadType")!.Number == 5) // Displacement Inertia Loading: a load pattern, with no direction (DIL2, 2026-12-23).
+                    {
+                        Add(r, "LoadName", Name(List(model, "LoadPatterns"), l.Field("LoadPattern")!.Number, $"RS case {name}'s load pattern"), lf + ".LoadPattern -> LoadPatterns");
+                        Add(r, "Function", Name(functions, BitConverter.ToInt32(At(l, 3).Bytes, 0), $"RS case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
+                        Add(r, "Angle", N(At(l, 6).Double), lf + ".6");
+                        Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                        continue;
+                    }
                     Add(r, "LoadName", Word($"RS case {name} direction", l.Field("LoadPattern")!.Number, AccelWays), lf + ".LoadPattern");
                     Add(r, "CoordSys", LoadSystem(At(l, 5).Number, $"RS case {name}'s coordinate system"), lf + ".5 -> CoordSystems (C1k)");
                     Add(r, "Function", Name(functions, BitConverter.ToInt32(At(l, 3).Bytes, 0), $"RS case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
