@@ -725,7 +725,7 @@ public static partial class EdbSave
             // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
             // point at that story (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
             // The overwrite is the joint's, so what stands on the same plan point at another story does not keep it (ETABS's FS26).
-            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !StandsAt(m, t[1].Trim('"'), t[2].Trim('"')),
+            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !stands(t[1].Trim('"'), t[2].Trim('"')),
             "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
             _ => false,
         };
