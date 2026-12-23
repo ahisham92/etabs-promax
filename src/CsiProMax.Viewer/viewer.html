@@ -589,6 +589,22 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 #tree .leaf.cur{font-weight:400}
 /* SAP2000's window tabs: blue on the active window, rounded, plain letters. */
 :root[data-program=sap2000] .pane .ptitle>span,:root[data-program=sap2000] #explorer>.dock>span{border-radius:4px 4px 0 0}
+/* Properties of Object while drawing. ETABS: a property sheet under a tab, white with a grey strip down its left side.
+   SAP2000 (picture of 2026-12-23): a ruled grid, names on grey, values centred on white. The arrow of a list shows
+   only on the row the pointer is on. */
+#pobj{min-width:300px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+#pobj .g2{gap:0;padding:2px 0 3px!important;background:linear-gradient(90deg,var(--form) 22px,var(--field) 22px)}
+#pobj .g2 span:not([style*=contents]){padding:0 10px 0 26px;line-height:19px;white-space:nowrap}
+#pobj .g2 b{padding:0 4px;line-height:19px}
+#pobj .g2 :is(select,input:not([type=checkbox])){width:100%!important;height:19px;box-sizing:border-box;border:0;border-radius:0;background-color:transparent;padding:0 4px;box-shadow:none;outline:0;color:var(--ink)}
+#pobj .g2 select:not(:hover,:focus){background-image:none}
+#pobj .g2 :is(select,input):focus{background-color:var(--field);box-shadow:inset 0 0 0 1px var(--w-acc)}
+#pobj .g2 :disabled{color:var(--w-dis)}
+:root[data-program=sap2000] #pobj{min-width:264px}
+:root[data-program=sap2000] #pobj .g2{margin:0 1px 1px;padding:0!important;border:2px solid #6b6b6b;background:var(--field);grid-template-columns:45% 1fr}
+:root[data-program=sap2000] #pobj .g2>*,:root[data-program=sap2000] #pobj .g2 span[style*=contents]>*{border-bottom:1px solid #8c8c8c;height:19px;line-height:18px}
+:root[data-program=sap2000] #pobj .g2 span:not([style*=contents]){padding:0 4px;background:var(--form);border-right:1px solid #8c8c8c}
+:root[data-program=sap2000] #pobj .g2 :is(select,input,b){text-align:center;text-align-last:center}
 :root[data-program=sap2000] .pane.act .ptitle>span{background:var(--w-tab);font-weight:400;box-shadow:none;border-color:#8f969c}
 /* The pointers. Windows's arrow over everything, never a hand; in Draw mode its Alternate Select arrow, which stands
    upright (ETABS User's Guide, "Select mode" and "Draw mode"). A page cannot name that one, so it is drawn here. */
@@ -10073,7 +10089,7 @@ function sapGrlBox(box) {
 // goes on the objects drawn (sapPobjAfter; the cable and tendon offset moves their points before they are drawn).
 hm.sapPobj = {frame: {release: "Continuous", angle: 0, offN: 0}, cable: {offN: 0}, tendon: {angle: 0, offN: 0}};
 const sapPobjNum = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
-const sapPobjShow = v => Number.isInteger(v) ? v + "." : String(v); // SAP2000 writes 0 as "0."
+const sapPobjShow = v => Number.isInteger(v) ? v + "." : String(v); // SAP2000 writes 0 as "0.", which a number box shows as nothing: its boxes are plain ones
 async function sapObjBox(box) {
   const k = drawKind();
   if (k === "sgrl") return sapGrlBox(box);
@@ -10082,8 +10098,8 @@ async function sapObjBox(box) {
   const list = type === "frame" ? (await drawSection("beam")).list : await sapProps(type), now = type === "frame" ? hm.sec.beam : (hm.sapProp || {})[type];
   const P = line ? hm.sapPobj[type] : null, L = esc(hmU().l);
   const rel = `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, (P || {}).release || "Continuous")}</select>`;
-  const ang = `<span>Local Axis Rotation</span><input id="pobjAN" type="number" step="any" value="${sapPobjShow((P || {}).angle || 0)}">`;
-  const off = `<span title="${L}">XY Plane Offset Normal</span><input id="pobjON" type="number" step="any" value="${sapPobjShow((P || {}).offN || 0)}">`;
+  const ang = `<span>Local Axis Rotation</span><input id="pobjAN" inputmode="decimal" value="${sapPobjShow((P || {}).angle || 0)}">`;
+  const off = `<span title="${L}">XY Plane Offset Normal</span><input id="pobjON" inputmode="decimal" value="${sapPobjShow((P || {}).offN || 0)}">`;
   const ctl = `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>`;
   const extra = !line ? "" : type === "frame" ? rel + ang + off + ctl : type === "cable" ? off + ctl : ang + off + ctl;
   box.hidden = false;
@@ -41526,7 +41542,7 @@ async function showObjBox() {
     ${drawKind() === "qbrace" ? `<span>Bracing Type</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>` : ""}
     ${drawKind() === "qsec" ? `<span>No. of Beams</span><input id="pobjN" type="number" min="1" max="20" value="${hm.secN}"><span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X"], ["Y", "Parallel to Y"]], hm.secDir)}</select>` : ""}
     ${drawKind() === "circ" ? `<span>Sides</span><input id="pobjC" type="number" min="8" max="72" value="${hm.circN}">` : ""}
-    <span>Stories</span><select id="pobjW">${opts([["one", "One Story"], ["all", "All Stories"], ["similar", "Similar Stories"]], hm.similar)}</select>
+    ${program === "sap2000" ? "" : `<span>Stories</span><select id="pobjW">${opts([["one", "One Story"], ["all", "All Stories"], ["similar", "Similar Stories"]], hm.similar)}</select>`}
     ${program === "etabs" ? `<span title="The plane the 3-D view draws on (Define > Engine Extras > Work Planes)">Work Plane</span><select id="pobjP">${opts([["", "World"], ...workPlanes().map(w => [w.name, w.name])], wpOf(hm.wp) ? hm.wp : "")}</select>` : ""}</div>
     ${s.list.length || kind === "joint" ? "" : `<p class="kv" style="padding:0 8px 6px">No ${kind === "slab" ? "slab" : kind} section yet: Define > ${kind === "slab" || kind === "wall" ? "Slab and Wall Sections" : "Frame Sections"}.</p>`}`;
   if (q(box, "#pobjS")) q(box, "#pobjS").onchange = e => hm.sec[kind] = e.target.value;
@@ -41534,7 +41550,7 @@ async function showObjBox() {
   if (q(box, "#pobjN")) q(box, "#pobjN").onchange = e => { hm.secN = Math.max(1, Math.min(20, Math.round(+e.target.value) || 3)); e.target.value = hm.secN; $("hint").textContent = hintText(); };
   if (q(box, "#pobjD")) q(box, "#pobjD").onchange = e => { hm.secDir = e.target.value; $("hint").textContent = hintText(); };
   if (q(box, "#pobjC")) q(box, "#pobjC").onchange = e => { hm.circN = Math.max(8, Math.min(72, Math.round(+e.target.value) || 24)); e.target.value = hm.circN; };
-  q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
+  if (q(box, "#pobjW")) q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
   if (q(box, "#pobjP")) q(box, "#pobjP").onchange = e => wpSet(e.target.value);
   if (q(box, "#pobjLT")) q(box, "#pobjLT").onchange = e => { hm.lineType = e.target.value; hm.chain = []; e.target.blur(); draw(); };
   if (q(box, "#pobjDC")) q(box, "#pobjDC").onchange = e => { e.target.blur(); ctlPick(e.target.value, true); }; // blurred, so the keys work again

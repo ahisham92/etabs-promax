@@ -54,5 +54,12 @@ static class EngineLookTests
                 last = here;
             }
         });
+
+        yield return ("engine look: Properties of Object is a sheet in ETABS and a ruled grid in SAP2000, which has no stories", () =>
+        {
+            Check(page.Contains("#pobj .g2{gap:0") && page.Contains(":root[data-program=sap2000] #pobj .g2{"), "the box has lost its own look");
+            Check(!Regex.IsMatch(page, "type=\"number\"[^>]*sapPobjShow"), "a number box shows SAP2000's \"0.\" as nothing");
+            Check(page.Contains("${program === \"sap2000\" ? \"\" : `<span>Stories</span>"), "SAP2000's box asks for stories");
+        });
     }
 }
