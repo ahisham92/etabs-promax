@@ -81,6 +81,7 @@ public static class SourceTables
         var baseTables = Read(Unpack(source.Written));
         var now = Read(written);
         if (diaphragms is not null) DropDiaphragms(original, baseTables, now, diaphragms);
+        LeaveGoneSystems(original, baseTables, now);
 
         // Names: the writer's to the file's, by where the objects are; then the writer's own names nothing maps
         // (new objects) that the file gives to another object, made unique.
@@ -182,6 +183,27 @@ public static class SourceTables
         if (gone.Count == 0) return;
         RowsOf(original, table).RemoveAll(r => gone.Contains(r.Get("Name")));
         joints.RemoveAll(r => gone.Contains(r.Get("Constraint")));
+    }
+
+    /// <summary>A joint the file gives in a coordinate system the model no longer has is given in GLOBAL, at the same place: SAP2000's own delete
+    /// leaves it there (SdbEdits.DeleteCoordinateSystem), and a row naming a system that is gone reaches no file (C2b's CSYS1 with J-CS1, 2026-12-23).</summary>
+    private static void LeaveGoneSystems(List<Table> original, List<Table> baseTables, List<Table> now)
+    {
+        const string table = "COORDINATE SYSTEMS";
+        var have = RowsOf(now, table).Select(r => r.Get("Name")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var gone = RowsOf(baseTables, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (gone.Count == 0) return;
+        static Dictionary<string, string> Fields(Row r) => r.Pairs.GroupBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Last().Value, StringComparer.OrdinalIgnoreCase);
+        var systems = RowsOf(original, table).Select(Fields).ToList();
+        var joints = RowsOf(original, "JOINT COORDINATES");
+        for (var i = 0; i < joints.Count; i++)
+        {
+            if (!gone.Contains(joints[i].Get("CoordSys")) || S2k.SapJointSystem.ToGlobal(Fields(joints[i]), systems) is not var (x, y, z)) continue;
+            var (a, b, c) = (E2k.E2kText.Number(x), E2k.E2kText.Number(y), E2k.E2kText.Number(z));
+            joints[i] = new Row([("Joint", joints[i].Get("Joint")!), ("CoordSys", "GLOBAL"), ("CoordType", "Cartesian"), ("XorR", a), ("Y", b), ("Z", c),
+                .. joints[i].Pairs.Where(p => p.Key.ToUpperInvariant() is not ("JOINT" or "COORDSYS" or "COORDTYPE" or "XORR" or "X" or "Y" or "T" or "Z" or "GLOBALX" or "GLOBALY" or "GLOBALZ")),
+                .. joints[i].Get("GlobalX") is null ? Array.Empty<(string, string)>() : [("GlobalX", a), ("GlobalY", b), ("GlobalZ", c)]], null);
+        }
     }
 
     /// <summary>SAP2000 writes an area of more than four joints as rows of four, the later ones with only its name: here one

@@ -132,9 +132,14 @@ static class SdbSeismic
         "2" => f[2].Kind == Kind.Raw && f[2].Bytes.Length == 71 && f[7].Kind == Kind.Raw ? [.. f[2].Bytes, .. new byte[7], .. f[7].Bytes] : null,
         "10" => f[15].Bytes,
         // User Loads' own block (X7, 2026-12-22): 51 zero bytes in every other code's record.
-        "User" => f.FirstOrDefault(v => v.Name == "User")?.Items is [{ Number: 0 }, { Items: null }, { Items: null }, { Items: null }, { Number: 0 }, { Items: null }, { Items: null }, { Items: null }, { Kind: Kind.Raw } rest] ? [.. new byte[11], .. rest.Bytes] : null,
+        "User" => f.FirstOrDefault(v => v.Name == "User")?.Items is { Count: 9 } u && NoUserLoads(u) ? [.. new byte[11], .. u[8].Bytes] : null,
         _ => f.FirstOrDefault(v => v.Name == name)?.Items is [{ Kind: Kind.Raw } raw] ? raw.Bytes : null,
     };
+
+    /// <summary>User Loads' block with no loads: its seven lists are empty, or hold one zero each once a diaphragm of the model was deleted
+    /// (DGD, 2026-12-23: SAP2000 leaves that in every auto seismic load, whatever its code).</summary>
+    internal static bool NoUserLoads(List<Value> u) => u[0].Number == 0 && u[8].Kind == Kind.Raw
+        && u.Skip(1).Take(7).All(l => l.Items is null || l.Items is [var one] && (one.Kind == Kind.Double ? one.Double == 0 : one.Number == 0));
 
     /// <summary>A record's row in SAP2000's own words, or null when a byte of it is one no save explains (the reader then
     /// names the load instead of showing half of it).</summary>
@@ -239,7 +244,7 @@ static class SdbSeismic
                 if (b[i] != saved[i] && !(name == "2" && (i is >= 2 and < 6 or >= 47 and < 71) || name == "ASCE716" && i == AtCentreOfMass && b[i] <= 1)) return null;
         }
         var count = (int)u[0].Number;
-        if (new[] { 1, 2, 3, 5, 6, 7 }.Any(k => (u[k].Items?.Count ?? 0) != count) || u[4].Number != 0 || u[8].Bytes.Any(x => x != 0)) return null;
+        if (!NoUserLoads(u) && (new[] { 1, 2, 3, 5, 6, 7 }.Any(k => (u[k].Items?.Count ?? 0) != count) || u[4].Items is not null) || u[8].Bytes.Any(x => x != 0)) return null;
         static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
         var mass = Block(f, "ASCE716")![AtCentreOfMass] == 1;
         var rows = new List<List<(string, string)>>();
