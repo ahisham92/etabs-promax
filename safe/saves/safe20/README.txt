@@ -189,3 +189,21 @@ safe20-RC-PN-asis.FDB with the one change, no analysis, then File > Save As. Rea
   Note on the three slab-pref files: pressing OK in the preferences form also changes the Concrete Frame Design
   Preferences row against the base: Design4BCCR No to Yes, SDC B to D, PhiCompSpir 0.75 to 0.65. In slab-pref.FDB
   its PhiShrTor is 0.7 as well.
+- sec-trapezoid-3.FDB:      Frame Sections, Add New Property, Concrete Trapezoid, Depth 24, Width Top 20, Width Bottom 18
+                            (left as it came), name FSec1. OK, OK. The form gave Display Color blue this time.
+- sec-circle-2.FDB:         the same, Concrete Circle, Diameter 12 in. OK, OK.
+- sec-steel-i-2.FDB:        the same, Steel I/Wide Flange (A992Fy50). The form came with Total Depth 18, Top Flange
+                            10 x 1, Web 0.5, Bottom Flange 10 x 1, Fillet 0. Typed: Bottom Flange Width 14, Bottom Flange
+                            Thickness 1.5. Modify/Show Notes: "field check", OK. OK, OK.
+- slab-rebar-spacing-3.FDB: Draw > Slab Rebar, Specification Type Max. Bar Spacing, Max. Bar Spacing 7 in, the rest as
+                            it came (#5, A615Gr60, widths 24 and 24, offset -2, layer A), two clicks in the B-C bay,
+                            Enter, Esc. Read back: TotalBars=7 (48 in / 7 in), ends (7.3152, 3.5052) and
+                            (14.6293, 3.6329) m, so the second click did not land at the same Y as the first.
+- strip-layer.FDB:          strip CSA5 (Select > Select > Labels > Strip Labels), Design > Concrete Slab/Beam Design >
+                            View/Revise Slab Flexural Design Overwrites > Strip Based, Strip Layer A to B. OK.
+                            The Strip Layer list: None, A, B.
+- strip-none-crossed:       not in SAFE 20.1. The Strip Design Type list has only Column Strip and Middle Strip.
+                            (None is a choice of Strip Layer, not of Strip Design Type.)
+- strip-rebar:              not possible on this model: the Rebar Material list offers only A615Gr60.
+- tendon-layer-b.FDB:       Draw > Tendons, Tendon Layer B in Properties of Object (the list: Other, A, B), the rest as
+                            it came (Tendon1, offsets 0, Straight Line), two clicks from grid A to grid D, Enter, Esc.
