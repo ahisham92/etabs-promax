@@ -11,7 +11,7 @@ public static partial class EdbSave
     /// <summary>Puts a SAFE 20.1 file's slab rebar objects into the model read from it.</summary>
     public static void TakeSlabRebars(StructuralModel model, ProgramModel records)
     {
-        if (!EdbEdits.IsSafe20File(records)) return;
+        if (!EdbEdits.IsSafe20File(records) && !Safe227Records.Is(records.File.Program, records.Version)) return;
         // Read as SAFE's model, which takes SAFE's own negative vertical offset (the file read for a save has no target yet).
         var was = model.Target;
         model.Target = ProgramOptions.Safe;

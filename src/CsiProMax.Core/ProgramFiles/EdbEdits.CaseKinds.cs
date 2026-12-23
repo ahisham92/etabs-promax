@@ -14,6 +14,14 @@ public sealed partial class EdbEdits
     /// <summary>Nonlinearity type 512 for P-Delta plus large displacements (FS06's CPM-NLG2; P-Delta alone is 256).</summary>
     const int LargeDisplacementNonlinearity = 512;
 
+    /// <summary>ETABS's Modal of a new model (Seeds/records-etabs.txt) with this file's mass source: for a SAFE 22.7 file with no modal case.</summary>
+    Value FirstEigen(List<Value> cases)
+    {
+        var record = Fresh(SeedRecord("LoadCase@13", "eigen"));
+        if (cases.FirstOrDefault()?.Field("MassSourceGuid") is { } source) SetText(record.Field("MassSourceGuid")!, source.Text);
+        return record;
+    }
+
     /// <summary>A Modal - Eigen case in ETABS's own file, as ETABS 23.2 saved CPM-MOD (FS02, ModalEigen.SetCase and
     /// SetNumberModes 12 1): the file's own Modal - Eigen case (type 6) with a new name and GUID, no design name, field 7
     /// 0 and field 8 (initial conditions) 0 for NONE, fields 61 and 62 0, not run, and its place as the case index; the
@@ -26,7 +34,8 @@ public sealed partial class EdbEdits
         var template = cases.FirstOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == EigenType && !c.Items![0].Text.StartsWith('~')
                 && c.Items.Count > 62 && c.Items[29].Class == "SolutionControl");
         // A model with Ritz modal cases only (Ahmed's run copy): the Eigen record made from the Ritz one (EdbEdits.EigenFromRitz.cs).
-        var record = template is null ? EigenFromRitz(cases) : Fresh(template);
+        // A SAFE 22.7 model with no modal case at all: ETABS's own Modal of a new model, with this file's mass source.
+        var record = template is not null ? Fresh(template) : IsSafe227 && cases.All(c => c.Field("Type")!.Number != RitzType) ? FirstEigen(cases) : EigenFromRitz(cases);
         var c = record.Items!;
         SetText(c[0], name);
         SetText(c[4], "");

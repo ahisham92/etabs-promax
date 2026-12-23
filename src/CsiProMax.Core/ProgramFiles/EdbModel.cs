@@ -41,7 +41,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
     }
@@ -56,7 +56,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) }.Write();
     }
@@ -75,6 +75,8 @@ public static partial class EdbModel
         public Dictionary<string, string?[]> ColumnBars { get; init; } = [];
         /// <summary>The file is SAFE 20.1's own (format 19.16): steps proven on its saves only, such as a group renamed in place.</summary>
         public bool Safe20 { get; init; }
+        /// <summary>The file is SAFE 22.7's own (format 23.01), written with ETABS 23.2's steps (Safe227Records).</summary>
+        public bool Safe227 { get; init; }
     }
 
     /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
@@ -87,7 +89,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
         var text = writer.Write();

@@ -51,11 +51,11 @@ public sealed partial class EdbEdits
     /// <summary>Adds a slab rebar object, or changes the one of that name in place (its GUID kept).</summary>
     public void SetSafe20SlabRebar(StructuralModel m, SlabDefs.SlabRebar b)
     {
-        if (!IsSafe20) throw Refused($"slab rebar {b.Name} in a file other than SAFE 20.1's");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"slab rebar {b.Name} in a file other than SAFE's own");
         if (Safe20SlabRebarRefusal(m, b) is { } why) throw Refused(why);
         var lengthM = ModelUnits.LengthM(m.Units.Length) ?? 0.0254;
         var inches = Math.Abs(lengthM - 0.0254) < 1e-9;
-        if (!inches) NotProven($"slab rebar {b.Name} in a file whose length unit is not the inch");
+        if (!inches || IsSafe227) NotProven($"slab rebar {b.Name} {(inches ? "in SAFE 22.7's file" : "in a file whose length unit is not the inch")}");
         var list = Model.Section(ObjectsSection).Items![SlabRebarList];
         var items = list.Items ?? [];
         var record = items.FirstOrDefault(r => r.Class == SlabRebarClass && r.Items?[1].Text == b.Name);

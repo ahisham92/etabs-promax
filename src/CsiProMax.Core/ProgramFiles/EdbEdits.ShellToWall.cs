@@ -51,4 +51,13 @@ public sealed partial class EdbEdits
         SetText(p.Field("Guid")!, Guid.NewGuid().ToString("D"));
         Changed();
     }
+
+    /// <summary>A new wall's modelling type: field 6, 1 ShellThin and 2 ShellThick, as in <see cref="SetSlabToWall"/>.</summary>
+    public void SetWallModeling(string name, string modeling)
+    {
+        var p = SlabRecord(name);
+        if (p.Items![4].Number != 3) throw NoTemplate($"the wall kind field of {name}");
+        p.Items[6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"a wall of modelling type {modeling}") };
+        Changed();
+    }
 }
