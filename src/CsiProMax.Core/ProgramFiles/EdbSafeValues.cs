@@ -12,6 +12,10 @@ namespace CsiProMax.ProgramFiles;
 ///   Real SAFE 22.7 rafts hold 0, 1 and 2 there, and a file whose own table says None for every spring holds 0. Taken in
 ///   the order of the form: None, Compression Only, Tension Only, Elasto-Plastic. The four elasto-plastic values are the
 ///   record's four last numbers, all 1 in a new spring; the notes are its Notes.
+/// - a point spring's nonlinear option and its four elasto-plastic values: the five fields after its first period, in the order
+///   of the program's own table (soil profile, footing, period, option, the four values). Every file holds 0 there, and its
+///   table or .e2k says None. A spring made of links has none.
+/// - a spring's colour: the Color field of its record.
 /// - a slab's effective thicknesses 1, 2 and 12: the three thicknesses after the waffle ribs (8 in or 0.2 m in every
 ///   property, whatever its own thickness), and Orthotropic the yes/no after them.
 /// - a case's floor cracking: its CrackSec record, which holds the form's own defaults (30 iterations, 0.005, creep 2,
@@ -74,11 +78,22 @@ public static class EdbSafeValues
             if (first is > 0 and < 4 && !(line && first == 3)) row[line ? "NonlinOpt2" : "NonlinOpt3"] = Options[first];
             if (second is > 0 and < 3) row["NonlinOpt3"] = Options[second];
             if (!line && first == 3) Values(row);
-            if (f[2].Kind == Kind.Text && f[2].Text is { Length: > 0 } notes) row["Notes"] = notes;
+            Look(s, row);
             if (row.Count > 0) rows.Add(new(StructureExtras.SpringTable(line ? "line" : "area"), name, Named(row, name)));
             if (!line || first != 3) continue;
             row = Named(new() { [OptionU2] = Options[3] }, name); Values(row);
             rows.Add(new(LineSprings, name, row));
+        }
+        foreach (var s in properties.All("PointSpringProperty"))
+        {
+            var row = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (PointOption(s) is { } p && p[PointNonlinear].Number is > 0 and < 4 and var option)
+            {
+                row["NonlinOpt"] = Options[option];
+                if (option == 3) for (var i = 0; i < 4; i++) row[Plastic[i]] = E2kText.Number(p[PointNonlinear + 1 + i].Double);
+            }
+            Look(s, row);
+            if (row.Count > 0) rows.Add(new(PointTable, s.Items![0].Text, Named(row, s.Items[0].Text)));
         }
         foreach (var s in properties.All("ShellProperty"))
             if (Flag(s) is { } flag && s.Items![flag].Number != 0)
@@ -132,6 +147,26 @@ public static class EdbSafeValues
         return rows;
     }
 
+    static readonly string PointTable = StructureExtras.SpringTable("point");
+    /// <summary>A point spring's fields when it is kept by its stiffness: the stiffnesses, two numbers, the soil profile and footing, the first period, then the option.</summary>
+    internal static List<Value>? PointOption(Value spring) => spring is { Class: "PointSpringProperty", Format: 4 or 5, Items.Count: > 7 } && spring.Items[7].Items is { Count: > PointNonlinear + 4 } p
+        && p[PointNonlinear].Kind == Kind.Int32 && Enumerable.Range(PointNonlinear + 1, 4).All(i => p[i].Kind == Kind.Double) ? p : null;
+    internal const int PointNonlinear = 5;
+
+    /// <summary>A spring's notes and colour.</summary>
+    static void Look(Value spring, Dictionary<string, string> row)
+    {
+        if (spring.Items![2].Kind == Kind.Text && spring.Items[2].Text is { Length: > 0 } notes && notes != "~NothingString~") row["Notes"] = notes;
+        if (spring.Field("Color") is { } c) row["Color"] = ColourWord((int)c.Number);
+    }
+    static string ColourWord(int number) => EdbModel.ColourNames.GetValueOrDefault(number) ?? number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>The number of a colour given by name or number; null for a word the program does not have.</summary>
+    internal static int? Colour(string? word) => word switch
+    {
+        null or "" => null, "Gray" => 8421504, _ when int.TryParse(word, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n) => n,
+        _ => EdbModel.ColourNames.Where(kv => kv.Value.Equals(word, StringComparison.OrdinalIgnoreCase)).Select(kv => (int?)kv.Key).FirstOrDefault(),
+    };
+
     /// <summary>The file's rows put into the model just read from it, in the same units.</summary>
     public static void Take(StructuralModel m, ProgramModel file)
     {
@@ -176,9 +211,10 @@ public static class EdbSafeValues
             else if (table == Slabs) { if (target.ShellSections.Exists(s => s.Name == name)) yield return ($"slab property {name}: orthotropic thicknesses", e => e.SetOrthotropic(name, b)); }
             else if (table == CrackedCase) { if (target.LoadCases.Exists(c => c.Name == name)) yield return ($"load case {name}: floor cracking analysis{(CrackKind(b.GetValueOrDefault("Cracking Analysis")) == 2 && CreepOption(b) == 0 ? ", long term" : "")}", e => e.SetFloorCracking(name, b)); }
             else if (!PropertyDefs.Springs(target).Exists(s => s.Name == name)) continue;
+            else if (table == PointTable) yield return ($"point spring {name}: nonlinear option, colour and notes", e => e.SetPointSpringOptions(name, b));
             else if (table == LineSprings) yield return ($"line spring {name}: elasto-plastic values", e => e.SetSpringOptions(name, true, b, plastic: true));
             else
-                yield return ($"{(table == StructureExtras.SpringTable("line") ? "line" : "area")} spring {name}: nonlinear option and notes", e => e.SetSpringOptions(name, table == StructureExtras.SpringTable("line"), b, plastic: false));
+                yield return ($"{(table == StructureExtras.SpringTable("line") ? "line" : "area")} spring {name}: nonlinear option, colour and notes", e => e.SetSpringOptions(name, table == StructureExtras.SpringTable("line"), b, plastic: false));
         }
     }
 
@@ -208,9 +244,12 @@ public static class EdbSafeValues
                 Modeling => new[] { Plate, Rigid, Offsets }.Where(f => all.GetValueOrDefault(f) == "Yes").ToArray(),
                 _ when table == Beams || table.StartsWith(Sections, StringComparison.Ordinal) => Meant(table, all),
                 _ when !SafeKept.Own(table) => [],
-                _ => all.GetValueOrDefault("NonlinOpt3") == Options[3] ? ["NonlinOpt3", "Notes", .. Plastic] : (string[])["NonlinOpt2", "NonlinOpt3", "Notes"],
+                _ when table == PointTable => all.GetValueOrDefault("NonlinOpt") == Options[3] ? ["NonlinOpt", "Notes", "Color", .. Plastic] : ["NonlinOpt", "Notes", "Color"],
+                _ => all.GetValueOrDefault("NonlinOpt3") == Options[3] ? ["NonlinOpt3", "Notes", "Color", .. Plastic] : (string[])["NonlinOpt2", "NonlinOpt3", "Notes", "Color"],
             };
             var row = fields.Where(f => all.GetValueOrDefault(f) is { Length: > 0 } v && !(f.StartsWith("NonlinOpt", StringComparison.Ordinal) && !Options.Skip(1).Contains(v))).ToDictionary(f => f, f => all[f], StringComparer.Ordinal);
+            // Every colour in the file's own word.
+            if (SafeKept.Own(table) && row.TryGetValue("Color", out var colour)) { if (Colour(colour) is { } n) row["Color"] = ColourWord(n); else row.Remove("Color"); }
             // A value left out of a row is the form's own default; the file always says it.
             if (row.Count > 0) yield return new(table, name, row);
         }
@@ -218,7 +257,7 @@ public static class EdbSafeValues
 
     /// <summary>The file says every value the model gives (it may say more: a default the model left out).</summary>
     static bool Same(Dictionary<string, string>? file, Dictionary<string, string>? model) =>
-        model is null ? file is null : file is not null && model.All(kv => Equal(file.GetValueOrDefault(kv.Key), kv.Value)) && file.All(kv => model.ContainsKey(kv.Key) || !(kv.Key is "Notes" or "NonlinOpt2" or "NonlinOpt3" or CoverType || kv.Key == Llrf && kv.Value != "1"
+        model is null ? file is null || file.Keys.All(k => k is "Name" or "Color") : file is not null && model.All(kv => Equal(file.GetValueOrDefault(kv.Key), kv.Value)) && file.All(kv => model.ContainsKey(kv.Key) || !(kv.Key is "Notes" or "NonlinOpt" or "NonlinOpt2" or "NonlinOpt3" or CoverType || kv.Key == Llrf && kv.Value != "1"
             || kv.Value == "Yes" && kv.Key is DropOn or CapitalOn or IgnorePt or Plate or Rigid or Offsets));
 
     /// <summary>The fields of a section's or beam's form that say something: not the sizes of what is off, nor a default.</summary>
@@ -406,12 +445,38 @@ public sealed partial class EdbEdits
             // A line spring's elasto-plastic option has a row of its own, so this one leaves it.
             if (!line || Now() != 3) Set(EdbSafeValues.Option(row.GetValueOrDefault(line ? "NonlinOpt2" : "NonlinOpt3")));
             if (line) f[7].Number = EdbSafeValues.Option(row.GetValueOrDefault("NonlinOpt3"));
-            var notes = row.GetValueOrDefault("Notes") ?? "";
-            if (f[2].Kind == Kind.Text) SetText(f[2], notes); else if (notes.Length > 0) throw Refused($"the notes of spring {name}");
+            SetSpringLook(s, name, row);
         }
         for (var i = 0; i < 4; i++)
             if (E2kText.TryNumber(row.GetValueOrDefault(EdbSafeValues.PlasticFields[i]), out var v)) SetDouble(f[at + i], v);
         Changed();
+    }
+
+    /// <summary>A point spring's nonlinear option, colour and notes (<see cref="EdbSafeValues"/>).</summary>
+    public void SetPointSpringOptions(string name, IReadOnlyDictionary<string, string> row)
+    {
+        var s = Model.Section(PropertiesSection).All("PointSpringProperty").FirstOrDefault(p => p.Items?[0].Text == name) ?? throw NoTemplate($"spring {name}");
+        var option = EdbSafeValues.Option(row.GetValueOrDefault("NonlinOpt"));
+        if (EdbSafeValues.PointOption(s) is { } p)
+        {
+            p[EdbSafeValues.PointNonlinear].Number = option;
+            for (var i = 0; i < 4; i++)
+                if (E2kText.TryNumber(row.GetValueOrDefault(EdbSafeValues.PlasticFields[i]), out var v)) SetDouble(p[EdbSafeValues.PointNonlinear + 1 + i], v);
+        }
+        else if (option > 0) throw Refused($"a nonlinear option of point spring {name}, which is made of links");
+        SetSpringLook(s, name, row);
+        Changed();
+    }
+
+    /// <summary>A spring's notes, and its colour where one is given.</summary>
+    void SetSpringLook(Value spring, string name, IReadOnlyDictionary<string, string> row)
+    {
+        var (f, notes) = (spring.Items!, row.GetValueOrDefault("Notes") ?? "");
+        // A spring made in the same save has its empty notes as one byte, the same byte as an empty text.
+        if (f[2] is { Kind: Kind.Byte, Number: 0 } && notes.Length > 0) f[2] = new Value { Kind = Kind.Text, Name = "Notes" };
+        if (f[2].Kind == Kind.Text) { if (notes.Length > 0 || f[2].Text != "~NothingString~") SetText(f[2], notes); }
+        else if (notes.Length > 0) throw Refused($"the notes of spring {name}");
+        if (EdbSafeValues.Colour(row.GetValueOrDefault("Color")) is { } colour) spring.Field("Color")!.Number = colour;
     }
 
     /// <summary>A slab property's orthotropic option and its three effective thicknesses (<see cref="EdbSafeValues"/>).</summary>
