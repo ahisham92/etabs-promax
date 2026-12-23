@@ -55,8 +55,8 @@ public static partial class EdbModel
             {
                 if (StripOf(s) is not { } strip) continue;
                 var f = s.Items!;
-                // The design values of every captured strip (N07-N12 and the strip series): fields 2, 3, 4, 7, 9-12, 31 and
-                // 35 at 1, field 8 at 0. Another value's word is not known yet, so such a strip has no line here.
+                // The design values of every captured strip (N07-N12 and the strip series): fields 2, 3, 7, 9-12, 31 and
+                // 35 at 1, field 8 at 0, and field 4 the number of segments (ETABS's bent strip STB1 has 2, 2026-12-23). Another value's word is not known yet, so such a strip has no line here.
                 // Field 2 is the layer, 1 A or 2 B (A36's 114 layer B strips as ETABS 23.2 saved them).
                 // Field 3 is the design type (1 Column, 2 Middle: tonight's E2 CPM-ST2) and field 35 the design (0 No: E2
                 // CPM-ST3, whose line has no IGNOREPT word).
@@ -67,7 +67,7 @@ public static partial class EdbModel
                 // 1 to 0.5, nothing else of the record changed); ETABS's in 35, 36 and 37 with field 31 at 1.
                 var safe20 = program.Trim() == "SAFE" && f.Count <= 42;
                 var (doDesign, ignorePT, llrf) = safe20 ? (29, 30, 31) : (35, 36, 37);
-                if (new[] { 4, 7, 9, 10, 11, 12 }.Concat(safe20 ? [] : new[] { 31 }).Any(k => f[k].Number != 1) || f[3].Number is not (0 or 1 or 2) || f[doDesign].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
+                if (f[4].Number != (f[5].Items?.Count ?? 0) || new[] { 7, 9, 10, 11, 12 }.Concat(safe20 ? [] : new[] { 31 }).Any(k => f[k].Number != 1) || f[3].Number is not (0 or 1 or 2) || f[doDesign].Number is not (0 or 1) || f[2].Number is not (1 or 2) || f[8].Number != 0) continue;
                 var design = f[doDesign].Number == 1;
                 // SAFE 20.1 keeps Design at 1 on a strip made None (Ehab's strip-nocross-nodesign, 2026-12-14): its line has no
                 // DESIGNTYPE word and DESIGN "Yes".

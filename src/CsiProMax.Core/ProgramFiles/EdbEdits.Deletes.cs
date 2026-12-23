@@ -55,8 +55,9 @@ public sealed partial class EdbEdits
         var bay = (int)f[FBay].Number;
         var shared = frames.Any(o => o != frame && ListOf(o) == bayList && o.Items![FBay].Number == bay);
         // Its ends that stay list it no more (as the last-frame delete of the series, and the area delete of R11).
-        foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], FrameObject, number);
+        foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], FrameObject, ListedNumber(frame, number));
         LeaveAlone();
+        KeepListedNumbers(frames, number);
         frames.RemoveAt(number - 1);
         RenumberInGroups(groups, "NLines", number);
         RenumberLoadOwners(frames, number);
@@ -77,6 +78,9 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    List<Value>? wallSections; // DeleteAreaAnywhere's, of the model as it was after this many changes
+    int changes, wallSectionsAt;
+
     /// <summary>Deletes a floor, wall or opening anywhere in the area list, as ETABS 23.2 did with F57 (area 1 of 1380,
     /// in groups All and Drop, R11) and F664 (R12): later areas move up one, groups drop it, its bay goes when no other
     /// area of the same bay list uses it, and corners nothing else uses go as the beam's ends did.</summary>
@@ -88,6 +92,8 @@ public sealed partial class EdbEdits
         var shell = Find(shells, SName, name, "area", "Shell", ShellFormat);
         var number = shells.IndexOf(shell) + 1;
         var a = shell.Items!;
+        // A release the Engine cannot read is not in its model, so nothing brings it back: said, never lost without a word.
+        if (EdgesReleased(shell).Other is { Count: > 0 } lost) NoSaveShows($"area {name} deleted with a release on edge {string.Join(", ", lost)} that the Engine cannot read yet, so an undo or a new drawing leaves it out");
         foreach (var o in shells) if (!Is(o, "Shell", ShellFormat)) throw Refused($"area {o.Items![SName].Text} of format {o.Format}");
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
@@ -115,7 +121,10 @@ public sealed partial class EdbEdits
         var safe20 = IsSafe20;
         // SAFE 20.1 keeps them one list earlier: openings 7, walls 5, floors 6 (its saves 03, 04 and 12 of safe20-edits3).
         // A sloping wall (Kind 2, R41) is in the wall bay list too: its bay number moves up with the other walls'.
-        int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind || f[SKind].Number == 2 && f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
+        // ETABS's own word for the list is field 12: a floor of no section (W13) and a cladding panel stand on a null-area bay,
+        // though their kind is a floor's and a wall's. Taken for a floor's, the bay of quick area F12 moved onto cladding A13 when
+        // a floor was deleted (00-base, every option in a row, 2026-12-23).
+        int ListOf(List<Value> f) => !safe20 && f[SBayList].Number == NullAreaBayKind ? NullAreaBayList : (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind || f[SKind].Number == 2 && f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
         var bayList = ListOf(a);
         // A sloping wall (kind 2 on a wall's bay) goes as ETABS's own does (R41), not proven in SAFE (Ahmed 2026-12-23).
         var sloping = safe20 && a[SOpening].Number == 0 && a[SKind].Number == 2 && a[SBayList].Number == WallBayKind;
@@ -128,14 +137,18 @@ public sealed partial class EdbEdits
         var shared = shells.Any(o => o != shell && ListOf(o.Items!) == bayList && o.Items![SBay].Number == bay);
         // Unlike a beam's delete, ETABS takes the area out of its other corners' connection lists (R11: joints 920-924),
         // leaving the later area numbers there as they were.
-        foreach (var c in corners.Where(c => !orphans.Contains(c))) { DisconnectIfListed(joints[c - 1], AreaObject, number); cornersOfDeletedAreas.Add(joints[c - 1]); }
+        foreach (var c in corners.Where(c => !orphans.Contains(c))) { DisconnectIfListed(joints[c - 1], AreaObject, ListedNumber(shell, number)); cornersOfDeletedAreas.Add(joints[c - 1]); }
         LeaveAlone();
+        KeepListedNumbers(shells, number);
         shells.RemoveAt(number - 1);
         deletedAreas++;
         RenumberLoadOwners(shells, number);
         RenumberInGroups(groups, "NAreas", number);
         // Each wall section's list of the areas that use it (field 10) is renumbered (R11).
-        foreach (var w in Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("WallSection")))
+        // They are looked for once for a run of area deletes: the whole model read through for each of a story's 480 areas was minutes
+        // of a story delete on the run copy (2026-12-23). Any other edit in between (Changed) has them looked for again.
+        if (wallSections is null || wallSectionsAt != changes) wallSections = Enumerable.Range(1, Model.SectionCount).SelectMany(n => Model.Section(n).All("WallSection")).ToList();
+        foreach (var w in wallSections)
             if (w.Format == 3 && w.Items!.Count > 10 && w.Items[10].Items is { } users)
             {
                 users.RemoveAll(u => u.Number == number);
@@ -153,11 +166,13 @@ public sealed partial class EdbEdits
             bays.RemoveAt(bay - 1);
             foreach (var o in shells) if (ListOf(o.Items!) == bayList && o.Items![SBay].Number > bay) o.Items[SBay].Number--;
             // SAFE 20.1 writes a bay list it emptied as no list (its own save of the wall deleted, safe20-edits3/12).
-            if (safe20 && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
+            // ETABS 23.2 keeps no floor bay list either once its last floor is gone (its own STS2, 2026-12-23).
+            if ((safe20 || bayList == FloorBayList) && bays.Count == 0) Model.Section(BaysSection).Items![bayList].Items = null;
         }
         foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
         DropOrphanPoints(joints);
         Changed();
+        wallSectionsAt = changes;
     }
 
     void DropOrphanPoints(List<Value> joints)
@@ -252,6 +267,20 @@ public sealed partial class EdbEdits
             joint.Items![JConnected].Number = 0;
         }
         keptAlone.Clear();
+    }
+
+    /// <summary>The number the joints list a frame or area under, where an earlier delete of this save moved it up its own
+    /// list: the joints' lists keep the numbers from before (R10, R11). Looked for under its new number, the second column of
+    /// a deleted story was not found, and the joints below went on listing it, where ETABS 23.2 takes every one out (its own
+    /// save STS2 of a story deleted above a design strip, 2026-12-23).</summary>
+    readonly Dictionary<Value, int> listedAs = [];
+
+    int ListedNumber(Value o, int number) => listedAs.GetValueOrDefault(o, number);
+
+    /// <summary>Called before object <paramref name="number"/> leaves its list: keeps the numbers the joints list the later ones under.</summary>
+    void KeepListedNumbers(List<Value> objects, int number)
+    {
+        for (var k = number; k < objects.Count; k++) listedAs.TryAdd(objects[k], k + 1);
     }
 
     /// <summary>A real model's joints do not always list every object at them (run copy 2026-12-05: joint 899 and frame

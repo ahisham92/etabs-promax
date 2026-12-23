@@ -67,6 +67,19 @@ public sealed partial class SdbEdits
         link.Items![3].Number = prop + 1;
     }
 
+    /// <summary>Turns a link round (Assign > Link/Support > Reverse Connectivity): its two joints change places and its axes are worked out
+    /// again, as SAP2000 saved a frame turned round (ReverseFrame); each joint keeps the link in its list, and the link its property and
+    /// loads. No save shows a link reversed (form check 2026-12-23), so the save says so.</summary>
+    public void ReverseLink(string name, double angle, IReadOnlyDictionary<string, string>? advanced)
+    {
+        Unlocked();
+        var link = Find(List("Links"), 0, name, "link", "S_NLLINKOBJECTS", 3);
+        var joints = link.Items![2].Items!;
+        (joints[0].Number, joints[1].Number) = (joints[1].Number, joints[0].Number);
+        SetLocalAxes("Link", name, angle, advanced);
+        NotProven($"link {name} reversed");
+    }
+
     /// <summary>Gives a link a frequency dependent property by name, or none (null): its 1-based place in that list in field 4,
     /// 0 for none (X4c of X4a, 2026-12-22: FD1 given to L1, nothing else changed).</summary>
     public void SetLinkFdProperty(string name, string? property)
@@ -176,7 +189,11 @@ public sealed partial class SdbEdits
         var links = root.Field("Links")?.Items ?? [];
         if (links.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"deleting {what} in a model whose links are of a record not seen");
         if (links.FirstOrDefault(l => l.Items![field].Number == place) is { } user) throw Refused($"deleting {what}, which link {user.Items![0].Text} has");
+        // A spring on a face of an area or solid names a link property by its place too.
+        var springs = field == 3 ? new[] { "AreaSprings", "SolidSprings" }.SelectMany(k => root.Field(k)?.Items ?? []).Where(ByLink).Select(r => r.Items![SpringLink]).ToList() : [];
+        if (springs.Any(p => p.Number == place)) throw Refused($"deleting {what}, which a spring on an area or a solid has");
         if (field == 3) PanelZonesAfterLink(place, what);
+        foreach (var p in springs) if (p.Number > place) p.Number--;
         foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
     }
 

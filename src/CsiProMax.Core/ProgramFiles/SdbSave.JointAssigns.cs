@@ -72,6 +72,16 @@ public static partial class SdbSave
             var six = SdbEdits.MassFields(weight).Select(k => D(r, k)).ToArray();
             Do($"{what} {string.Join(" ", six.Select(N))}", e => e.SetJointMass(joint, weight, local, six));
         }
+        // Uncoupled and coupled springs share a list the same way.
+        var springs = new[] { SdbEdits.SpringTable, SdbEdits.CoupledSpringTable }.SelectMany(Changes).OrderBy(c => c.Row is not null).ToList();
+        foreach (var (joint, r) in springs)
+        {
+            if (r is null) { if (!springs.Exists(c => c.Joint == joint && c.Row is not null)) Do($"joint {joint}: springs taken off", e => e.SetJointSprings(joint, false, null)); continue; }
+            var local = S(r, "CoordSys").Equals("Local", StringComparison.OrdinalIgnoreCase);
+            if (!local && S(r, "CoordSys") is { Length: > 0 } system && !system.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"joint {joint}: springs in coordinate system {system}"); continue; }
+            var all = SdbEdits.SpringFields.Select(k => S(r, k).Length == 0 ? 0 : D(r, k)).ToArray();
+            Do($"joint {joint}: springs {string.Join(" ", SdbEdits.SpringFields.Zip(all).Where(x => x.Second != 0).Select(x => $"{x.First} {N(x.Second)}"))}", e => e.SetJointSprings(joint, local, all));
+        }
         foreach (var (joint, r) in Changes(SdbEdits.JointAxesTable))
         {
             if (r is not null && Yes(r, "AdvanceAxes")) { No($"joint {joint}: advanced local axes"); continue; }

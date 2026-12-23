@@ -32,9 +32,9 @@ public sealed class JointConstraint
     /// <summary>Diaphragm: SAP2000's Semi-rigid option, and a different diaphragm for each Z level (MultiLevel).</summary>
     public bool SemiRigid { get; set; }
     public bool MultiLevel { get; set; }
-    public List<string> Joints { get; set; } = [];
-    /// <summary>The coordinate system it is in, "" for GLOBAL (SAP2000's CoordSys; Ahmed 2026-12-23).</summary>
+    /// <summary>The coordinate system the axis and degrees of freedom are in; empty is GLOBAL. A local constraint has none.</summary>
     public string CoordSys { get; set; } = "";
+    public List<string> Joints { get; set; } = [];
 }
 
 /// <summary>A lane (Define > Moving Loads > Lanes) along frames (label@story), at an offset from them, of a width.</summary>
@@ -189,7 +189,7 @@ public static class ExtrasDefs
 
     // ---- joint constraints ----
 
-    public static JointConstraint SetConstraint(StructuralModel m, string name, string type, string? axis, IReadOnlyList<string>? dofs, double tolerance)
+    public static JointConstraint SetConstraint(StructuralModel m, string name, string type, string? axis, IReadOnlyList<string>? dofs, double tolerance, string? system = null)
     {
         Name(name, "constraint");
         OwnDiaphragm(m, name);
@@ -205,7 +205,14 @@ public static class ExtrasDefs
         }
         if (type == "Weld") { Positive(tolerance, "weld tolerance", false); c.Tolerance = tolerance; }
         var x = Of(m);
-        c.Joints = x.Constraints.Find(o => o.Name == name)?.Joints ?? [];
+        var had = x.Constraints.Find(o => o.Name == name);
+        // The system given, or the one it has: a constraint of a file in a system of its own was written GLOBAL once
+        // changed (form check 2026-12-23).
+        system ??= had?.CoordSys ?? "";
+        if (type != "Local" && system.Length > 0 && !system.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+            c.CoordSys = (m.DefinitionTables?.GetValueOrDefault("Coordinate Systems") ?? []).Select(r => r.GetValueOrDefault("Name")).FirstOrDefault(n => n is not null && n.Equals(system, StringComparison.OrdinalIgnoreCase))
+                ?? throw new ArgumentException($"There is no coordinate system '{system}'. Define it first.");
+        c.Joints = had?.Joints ?? [];
         Replace(x.Constraints, o => o.Name, c);
         return c;
     }

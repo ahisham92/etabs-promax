@@ -1496,9 +1496,10 @@ static class TesterBugTests
                 if (program == CsiProgram.Sap2000)
                 {
                     var written = LiveBridge.Text(back);
+                    var savedAt = CsiProMax.S2k.S2kWriter.SavedAt;
                     CsiProMax.S2k.S2kWriter.SavedAt = DateTime.Now.AddSeconds(3);
                     try { Check(LiveBridge.Same(written, LiveBridge.Text(back)), "SAP2000: the same model written three seconds later counts as changed"); }
-                    finally { CsiProMax.S2k.S2kWriter.SavedAt = null; }
+                    finally { CsiProMax.S2k.S2kWriter.SavedAt = savedAt; }
                 }
                 Check(back.Stories.Count >= 1, program.Name + ": no story read back from the program's text");
             }

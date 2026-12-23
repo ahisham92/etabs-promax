@@ -9,6 +9,19 @@ public sealed partial class SdbEdits
     /// (1 yes, 0 no) over the list's six bytes and the first 18 of the bytes after it (P1: 1 1 0 0 0 1).</summary>
     internal static readonly byte[] BodyRest = Convert.FromHexString("0100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
+    /// <summary>Puts a constraint in another coordinate system: its place in the list of systems, as DD1's constraints in
+    /// GLOBAL, CSYS1 and CSYS2 have it (2026-12-23).</summary>
+    public void SetConstraintSystem(string name, string? system)
+    {
+        var place = SystemPlace(system);
+        Unlocked();
+        var c = List("Constraints").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no constraint {name}.");
+        var rest = ConstraintRest(c).ToArray();
+        if (rest.Length < ConstraintSystem + 4) throw Refused($"the coordinate system of constraint {name}, kept in a block not seen");
+        BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
+        SetConstraintRest(c, rest);
+    }
+
     /// <summary>Adds a body constraint with the degrees of freedom UX, UY, UZ, RX, RY, RZ given, in GLOBAL as P1 shows it or in
     /// another system (DD1's BCSYS1 and BCSYS2, 2026-12-23: the system's place where GLOBAL has 1).</summary>
     public void AddBody(string name, bool[] dofs, string? system = null)

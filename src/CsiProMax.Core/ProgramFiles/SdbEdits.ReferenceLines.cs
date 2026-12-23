@@ -334,6 +334,21 @@ public sealed partial class SdbEdits
         foreach (var i in new[] { 18, 19, 20 }) SetDouble(cs.Items[i], 1);
     }
 
+    /// <summary>Gives a general reference line another name, and its developed elevation, which has the line's own name.</summary>
+    public void RenameReferenceLine(string old, string name)
+    {
+        Unlocked();
+        var lines = root.Field("GeneralReferenceLines")?.Items ?? [];
+        var line = lines.Find(l => l.Field("Name")?.Text == old) ?? throw new InvalidDataException($"The model has no general reference line {old}.");
+        if (lines.Exists(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a general reference line {name}.");
+        var elevations = List("DevelopedElevations");
+        var place = (int)line.Items![3].Number;
+        if (place < 1 || place > elevations.Count || elevations[place - 1].Field("Name")?.Text != old)
+            throw Refused($"renaming general reference line {old}, whose developed elevation is not at its place");
+        SetText(line.Field("Name")!, name);
+        SetText(elevations[place - 1].Field("Name")!, name);
+    }
+
     /// <summary>Deletes a general reference line and its developed elevation (R02: the file went back to the bytes it had
     /// before the line, the list no longer there). A line that is not the last (DD4 of DD3, 2026-12-23: GR1, the first of 29,
     /// deleted by the tables): the lines after it keep one place less for their developed elevation, and those elevations

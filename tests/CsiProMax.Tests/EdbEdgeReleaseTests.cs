@@ -35,6 +35,27 @@ static partial class EdbEditsTests
             var edges = List(again, 4, 2)[0].Items![EdgeList].Items!;
             Check(edges[0].Items![0].Number == 1 && Numbers(edges[0].Items[1].Items![0]) == "0 0 1 0 0" && Numbers(edges[1].Items![1].Items![0]) == "0 0 0 0 0", "E1's bytes: flag 1, third DOF 1, edge 2 untouched");
             Refused(() => new EdbEdits(again).SetEdgeMomentRelease("1", 5), "which has 4 edges", "an edge the area has not got");
+            // Taken off, the record is the one it was.
+            new EdbEdits(again).SetEdgeMomentRelease("1", 1, false);
+            var off = List(again, 4, 2)[0].Items![EdgeList].Items![0];
+            Check(EdbEdits.EdgeMomentReleasesOf(again, "1").Count == 0 && off.Items![0].Number == 0 && Numbers(off.Items[1].Items![0]) == "0 0 0 0 0", "the release taken off leaves nothing of it");
+        });
+
+        yield return ("EDB edits: a release of a kind no save shows is not read as a moment release, and its delete says it is lost", () =>
+        {
+            var m = Open(Model());
+            var shell = List(m, 4, 2)[0];
+            shell.Items![EdgeList].Items = [EdgeRecord(), EdgeRecord(), EdgeRecord(), EdgeRecord()];
+            var second = shell.Items[EdgeList].Items![1];
+            second.Items![0].Number = 1;
+            second.Items[1].Items![0].Items![0].Number = 1; // another direction
+            second.Items[1].Items![0].Items![2].Number = 1; // and the moment
+            var file = Open(m.Write());
+            Check(EdbEdits.EdgeMomentReleasesOf(file, "1").Count == 0, "read as a moment release alone");
+            var e = new EdbEdits(file);
+            Refused(() => e.SetEdgeMomentRelease("1", 2), "no save has shown", "written over a release the Engine cannot read");
+            e.DeleteArea("1");
+            Check(e.Unproven.Any(u => u.Contains("deleted with a release on edge 2", StringComparison.Ordinal)), "the delete does not say that the release is lost");
         });
 
         yield return ("EDB edits (E1): ETABS's own E1 holds CPM-F2's edge 1 moment release as the edit writes it", () =>

@@ -42,13 +42,19 @@ public sealed partial class EdbEdits
     /// only: the SAFE every-option test on Ehab's RC-PN changed 4000Psi's Fc, weight and E (Ahmed 2026-12-17).</summary>
     public void ChangeConcreteStrength(string name, double fc)
     {
-        if (!IsSafe20 && !IsSafe227) throw Refused($"changing the strength of concrete {name} outside SAFE's own file");
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var m = materials.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
         if (!Is(m, "MaterialProperty", 3) || m.Field("Type")!.Number != 2 || m.Field("Concrete") is not { Class: "MaterialPropertyConcrete", Format: 11 } concrete)
             throw Refused($"material {name}, which is not a concrete of the proven format");
         if (fc <= 0) throw Refused($"a concrete strength of {N(fc)}");
         SetDouble(concrete.Field("Fc")!, fc);
+        ClearStrengthCurves(name);
+    }
+
+    /// <summary>A material's stress-strain curves emptied, as a new one's are, for the program to work them out again.</summary>
+    public void ClearStrengthCurves(string name)
+    {
+        var m = Model.Section(PropertiesSection).Field("Materials")?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
         foreach (var curve in m.Field("SSCurves")?.Items ?? [])
         {
             if (!Is(curve, "StressStrainCurve", 7) && !Is(curve, "StressStrainCurve", 5)) throw NoTemplate("a stress-strain curve of format 5 or 7");

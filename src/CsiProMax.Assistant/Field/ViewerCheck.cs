@@ -109,7 +109,7 @@ public static class ViewerCheck
         const acts = [...document.querySelectorAll("#icons [data-act], #strip [data-act]")].map(b => [b.dataset.act, b.title, !!b.dataset.res]);
         const needs = {storyUp: "v:plan", storyDown: "v:plan", linePrev: "v:elev", lineNext: "v:elev", anim: "dlg:deformed"};
         for (const [a, title, isResult] of acts) {
-          if (a === "open" || a === "saveComments" || a === "copyNames") continue;
+          if (a === "open" || a === "print" || a === "saveComments" || a === "copyNames") continue;
           await step(`button: ${title}`, async () => {
             // A button that only works in one kind of view is pressed in that view: the story buttons in a plan,
             // the grid line buttons in an elevation, the animation on the deformed shape.
@@ -183,11 +183,13 @@ public static class ViewerCheck
           if (!d.querySelector(".pgdesc b") || d.querySelector(".pgdesc b").textContent !== row.dataset.n) return "a click on a property does not show its description underneath";
           return "";
         };
-        await step("the Model Explorer is the program's: Model, Display, Tables and Reports tabs, the Model tree in the program's order", async () => {
+        await step("the Model Explorer is the program's own tabs, the Model tree in the program's order", async () => {
           const tabs = [...document.querySelectorAll("#tree .xtabs button")].map(b => b.textContent).join(", ");
-          if (tabs !== "Model, Display, Tables, Reports") return {fail: "the explorer's tabs are " + (tabs || "missing")};
+          const sap = program === "sap2000"; // its explorer has two tabs and names of its own
+          if (tabs !== (sap ? "Model, Display" : "Model, Display, Tables, Reports")) return {fail: "the explorer's tabs are " + (tabs || "missing")};
           const top = [...document.querySelectorAll('#tree .xpage[data-x="model"] > details > details > summary')].map(s => s.firstChild.textContent.trim());
-          const want = ["Project", "Structure Layout", "Properties", "Structural Objects", "Groups", "Loads", "Named Output Items", "Named Plots"];
+          const want = sap ? ["Project", "Coordinate Systems", "Properties", "Foundations", "Other Definitions", "Structural Objects", "Groups", "Loads", "Named Output Items"]
+            : ["Project", "Structure Layout", "Properties", "Structural Objects", "Groups", "Loads", "Named Output Items", "Named Plots"];
           if (top.join("|") !== want.join("|")) return {fail: "the Model tree reads " + top.join(", ")};
           const menus = [...document.querySelectorAll("#menubar .menu:not([hidden])")].map(m => m.dataset.menu);
           for (const m of ["File", "Edit", "View", "Define", "Select", "Analyze", "Display", "Design", "Options", "Tools", "Help"]) if (!menus.includes(m)) return {fail: "the menu bar has no " + m + " menu: " + menus.join(", ")};

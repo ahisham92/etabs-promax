@@ -73,11 +73,15 @@ public sealed partial class EdbEdits
         if (PerformanceChecks().Find(c => c.Field("Group")?.Number == at) is { } check) throw Refused($"deleting group {name}, which performance check {check.Field("Name")!.Text} takes");
         // A group before others (Ahmed's run copy, CORES of 23, 2026-12-23): what names a later one by its place is moved down
         // one, as ETABS does for the other definitions (E1-E4, F1-F5): section cuts, performance checks and the stages of
-        // staged construction cases. No save shows it for groups, so the save says it is not proven.
+        // staged construction cases. ETABS 23.2 took RN-GA out before RN-GB and changed nothing else (RN3, 2026-12-23), with nothing
+        // naming either; where something does, the save says it is not proven.
         var stages = List(LoadsSection, LoadCaseList, "load cases").SelectMany(c => c.All("Stage")).Where(s => s.Items is { Count: > 7 }).ToList();
         IEnumerable<Value> StageGroups() => stages.SelectMany(s => (s.Items![6].Items ?? []).Zip(s.Items[7].Items ?? [])).Where(x => x.First.Number == 0).Select(x => x.Second);
         if (StageGroups().Any(v => v.Number == at)) throw Refused($"deleting group {name}, which a staged construction case takes");
+        var moved = (Model.Section(GroupsSection).Field("SectionCuts")?.Items ?? []).Any(cut => cut.Items is { Count: > 5 } c && c[5].Number > at)
+            || PerformanceChecks().Any(c => c.Field("Group")?.Number > at) || StageGroups().Any(v => v.Number > at);
         groups.Remove(group);
+        if (moved) NotProvenInEtabs($"group {name} deleted before one a section cut, a performance check or a stage takes");
         foreach (var cut in Model.Section(GroupsSection).Field("SectionCuts")?.Items ?? []) if (cut.Items is { Count: > 5 } c && c[5].Number > at) c[5].Number--;
         foreach (var c in PerformanceChecks()) if (c.Field("Group") is { } g && g.Number > at) g.Number--;
         foreach (var v in StageGroups().ToList()) if (v.Number > at) v.Number--;

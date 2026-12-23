@@ -31,6 +31,7 @@ public static partial class EdbModel
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
+        writer.PutSafeShapes(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -501,6 +502,7 @@ public static partial class EdbModel
                     continue;
                 }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
+                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe]); continue; }
                 if (Text(f.Field("FileSection")) is { } fromFile)
                 {
                     words.AddRange(["SHAPE", Q(fromFile)]);
@@ -595,7 +597,7 @@ public static partial class EdbModel
             foreach (var f in Records(s2, 2))
             {
                 var c = f.Field("Concrete");
-                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9)) continue;
+                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f)) continue;
                 var name = Q(f.Field("Name")!.Text);
                 var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
                 if (I(c, 3) == 1)
@@ -845,8 +847,8 @@ public static partial class EdbModel
                             Line(["SHELLPROP", name, "AUTOSELECTWALLSECTION", .. members.Skip(i).Take(8).Select(m => ShellName(m.Number))]);
                         continue;
                     }
-                    // SAFE 20.1's walls (format 8) keep it at 39 (its own save of CPM-W8, 8 thick, Ehab 2026-12-06).
-                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 && program.Trim() == "SAFE" ? D(s, 39) : D(s, 40);
+                    // Format 8 keeps it at 39 (ETABS 20.2's Default: 12 in; SAFE 20.1's own save of CPM-W8, 8 thick, Ehab 2026-12-06).
+                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 ? D(s, 39) : D(s, 40);
                     if (kind == 2)
                     {
                         // The deck's own record: its type in field 1 (1 filled, 2 unfilled, 3 solid slab: ETABS 23.2's saves
@@ -1699,8 +1701,10 @@ public static partial class EdbModel
                         break;
                     case 7:
                         Line("LOADCASE", name, "TYPE", Q(I(c, 6) == 1 ? "Modal - Ritz" : "Modal - Eigen"), "INITCOND", init);
-                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
-                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "UX", "UY", "UZ"], l.Field("LoadName")!.Number)));
+                        // On a load pattern too, as ETABS 23.2's own text says it (edits3/178-modal-Ritz-Dead).
+                        foreach (var l in loads)
+                            if (l.Field("LoadType")!.Number == 2) Line("LOADCASE", name, "ACCEL", Q(Word(["", "UX", "UY", "UZ"], l.Field("LoadName")!.Number)));
+                            else if (l.Field("LoadType")!.Number == 1) Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)));
                         var control = c.Items!.FirstOrDefault(v => v.Class == "SolutionControl");
                         if (control is not null) Line("LOADCASE", name, "MAXMODES", N(control.Field("MaxModes")!.Number), "MINMODES", N(control.Field("MinModes")!.Number));
                         break;
@@ -1825,8 +1829,10 @@ public static partial class EdbModel
                     switch (ops[k].Number)
                     {
                         case 1: Line([.. words, Q("Add Structure"), .. target, "AGE", N(ages[k].Double)]); break;
-                        case 4 when loadTypes[k].Number == 1:
-                            Line([.. words, Q("Load Objects"), .. target, "LOADTYPE", Q("Load Pattern"), "LOADNAME", Q(Name(patterns, loadNames[k].Number)), "SF", N(factors[k].Double)]);
+                        // 2 and 3 are SAP2000's own (SdbEdits.Stages.cs) and are written for SAFE only (EdbEdits.SafeCases.cs).
+                        case 2 when program.Trim() == "SAFE": Line([.. words, Q("Remove Structure"), .. target]); break;
+                        case 4 or 3 when loadTypes[k].Number == 1 && (ops[k].Number == 4 || program.Trim() == "SAFE"):
+                            Line([.. words, Q(ops[k].Number == 4 ? "Load Objects" : "Load Objects If Added"), .. target, "LOADTYPE", Q("Load Pattern"), "LOADNAME", Q(Name(patterns, loadNames[k].Number)), "SF", N(factors[k].Double)]);
                             break;
                     }
                 }
