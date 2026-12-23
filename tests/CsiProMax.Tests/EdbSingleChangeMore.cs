@@ -340,9 +340,16 @@ static class EdbSingleChangeMore
                     var changed = rows.Select(r => new Dictionary<string, string>(r)).ToList();
                     changed[at][key] = other;
                     var symmetric = rows[0].GetValueOrDefault("IsSymmetric") == "Yes" && key != "IsSymmetric";
+                    // The form shows no negative factor of a symmetric hinge either; and ETABS keeps no mark for one that is not symmetric but in
+                    // its values (GP9a), so that change comes with a value of the negative side.
+                    if (symmetric && key is "FDNegForSF" or "FDNegDispSF") continue;
+                    if (symmetric && key is "FDPosForSF" or "FDPosDispSF" && changed[at].ContainsKey(key.Replace("Pos", "Neg"))) changed[at][key.Replace("Pos", "Neg")] = other;
+                    if (key == "IsSymmetric" && other == "No" && changed[at].TryGetValue("CPNeg", out var cp) && Other(cp) is { } further) changed[at]["CPNeg"] = further;
                     if (symmetric && (key.EndsWith("Neg", StringComparison.Ordinal) || rows[at].GetValueOrDefault("Point")?.EndsWith('-') == true && key is "Force" or "Displ")) continue;
                     if (symmetric && key.EndsWith("Pos", StringComparison.Ordinal) && changed[at].ContainsKey(key[..^3] + "Neg")) changed[at][key[..^3] + "Neg"] = "-" + other;
                     if (symmetric && key is "Force" or "Displ" && changed.Find(r => r.GetValueOrDefault("Point") == rows[at]["Point"] + "-") is { } mirror) mirror[key] = "-" + other;
+                    // ETABS takes a degrading energy factor above 0 and up to 1 (its own words, GP9a of 2026-12-23).
+                    if (key is "DegTensf0" or "DegTensf1" or "DegTensf2") changed[at][key] = other = "0.9";
                     if (rows[0].GetValueOrDefault("DegSym") == "Yes" && key.StartsWith("DegComp", StringComparison.Ordinal)) continue;
                     if (rows[0].GetValueOrDefault("DegSym") == "Yes" && key.StartsWith("DegTens", StringComparison.Ordinal)) changed[at][key.Replace("Tens", "Comp")] = other;
                     if (key == "UseYldForce") foreach (var k in new[] { "FDPosForSF", "FDNegForSF" }) if (other == "No") changed[0][k] = "0.0001"; else changed[0].Remove(k);
