@@ -1525,7 +1525,9 @@ static partial class EdbEditsTests
             var ubc = RunOf(f[4], 12, 14);
             Check(f[4].Items![4].Number == 3 && BitConverter.ToDouble(ubc, 2) == 0.4 && BitConverter.ToDouble(ubc, 10) == 0.5, "UBC 97: code 3, Ca and Cv at I04's places");
             Check(f[5].Items![4].Number == 1 && f[5].Field("DampRatio")!.Double == 0.04 && f[5].Field("NPoints")!.Number == 3, "the user spectrum, its damping and points");
-            Refused(() => new EdbEdits(again).SetCodedFunction("CPM-SAW", "Functions - Time History - Sawtooth", new Dictionary<string, string>()), "Sawtooth", "a type no save showed");
+            Refused(() => new EdbEdits(again).SetCodedFunction("CPM-SAW", "Functions - Time History - Sawtooth", new Dictionary<string, string>()), "has no Period", "a sawtooth without its values");
+            edits.SetUserFunction("CPM-UBC", 1, [(0, 0.2), (1, 0.3)], 0.05, replace: true);
+            Check(EtabsFunctionRecords.Shaped(back.Section(6).Items![9].Items![4]) is null && EdbEdits.PointsOf(back.Section(6).Items![9].Items![4]).Count == 2, "a code's spectrum given points is a user function");
             Refused(() => new EdbEdits(again).SetUserFunction("CPM-RS", 1, [(0, 1), (1, 1)]), "a second function named CPM-RS", "a name used already");
         });
 

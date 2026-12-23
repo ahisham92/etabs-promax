@@ -32381,7 +32381,7 @@ const ET_RS = {
     {k: "Fs", s: "FS", label: "Type of Seismic Source, Fs"}, {k: "Dh", label: "Horizontal Distance to Seismic Source, Dh"}, {k: "TS", label: "Type of Earthquake, TS"},
     {k: "Fa", label: "Site Coefficient, Fa", def: "1"}, {k: "Fv", label: "Site Coefficient, Fv"}, {k: "R", label: "Response Modification Factor, R", def: "8"}], {legend: "Define Function"}),
   "IS 1893:2016": etRs("IS1893 2016", "Response Spectrum Function Definition - IS 1893:2016", "B", "IS 1893-2016", [
-    {k: "Zone", s: "SeismicZone", label: "Seismic Zone"}, {k: "Z", label: "Seismic Zone Factor, Z"}, {k: "I", label: "Importance Factor , I", def: "1"}, {k: "SoilType", label: "Soil Type"},
+    {k: "Zone", s: "SeismicZone", label: "Seismic Zone"}, {k: "Z", nf: true, out: true, label: "Seismic Zone Factor, Z"}, {k: "I", label: "Importance Factor , I", def: "1"}, {k: "SoilType", label: "Soil Type"},
     {k: "R", label: "Response Reduction Factor, R", def: "5"}]),
   "IS1893:2002": etRs("IS1893 2002", "Response Spectrum Function Definition - IS 1893:2002", "B", "IS1893 2002", [{k: "Z", label: "Seismic Zone Factor, Z"}, {k: "SoilType", label: "Soil Type"}]),
   "Italian NTC2008": null, "Italian NTC2018": null,

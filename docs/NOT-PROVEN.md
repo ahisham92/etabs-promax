@@ -23,7 +23,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A load pattern changed to or from Pattern Live - Auto: its load case stays as it is | ETABS's own new one (LC0), with a multi-step case; it added another such case at each table edit (LC2) | The type changed in the Load Patterns form, saved |
 | A material deleted that comes before one that bars, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's and a slab's material (RN3, RN9): the place came down one | A material deleted in ETABS from a model whose bars and deck use a later one |
 | A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
-| A slab or wall in use changed to layers or back, and layers on a drop, stiff, mat or footing slab | A new layered slab and wall of ETABS's own (L10 to L12), put on the property that is there | The same changed in ETABS (script GP8), saved |
+| A layered slab or wall in use changed back to one thickness | ETABS's own layers put on one (GP8), the other way | The same changed back in ETABS, saved |
 | A constant modal damping ratio on a direct integration time history (linear or nonlinear) in ETABS | The two fields a modal history and FNA keep it in (GP3b, 2026-12-23): kind 4 and the ratio. ETABS's own direct histories there have none (0 and 0) | Load Case Data > Modal Damping, Constant 0.03 on a direct integration case, saved |
 | A load pattern on a time function in an ETABS time history, instead of an acceleration | An acceleration's load on a function (C04, GP3b), of the load type a pattern has in every other case | A linear modal history of Dead on a function, saved |
 | P-Delta or large displacements on an ETABS nonlinear direct integration history | The field a nonlinear static case keeps it in (CPM-NLS, FS06) | Such a case with P-Delta, saved |
@@ -64,7 +64,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A pier or spandrel label changed on a frame, a pier label taken off a wall, a diaphragm changed on a joint | The place each object's own label is kept in, by the labels it has; 0 is what an object with none holds | Each changed and taken off, saved |
 | Floor cracking taken off a frame or an area; an area's joint offsets in its own axes | An object never considered, which has no such record (AS1a); the frame's own axes word, and the area's record in global axes (AS1a) | Assign > Shell > Floor Cracking set back to No; joint offsets given in Local, saved |
 
-Still not written: thickness overwrites by corner in SAFE 20.1 (its area record shows no place for their kind), slab rib locations, an area's Rigid Diaphragm and Mass Only mesh and a frame's Include in Mesh (AS1 did not take the first two; no save shows the third), layers on a SAFE 20.1 slab or wall (its file has shown no layer record), a ribbed or waffle slab of layers, and a wall's automatic rigid zone (script GP8 asks ETABS for both of the last two), nor a SAFE beam or column section's: every section of every file seen has No, so which of its many zero bytes it is cannot be told, and a wrong one would change something else; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+Still not written: thickness overwrites by corner in SAFE 20.1 (its area record shows no place for their kind), slab rib locations, an area's Rigid Diaphragm and Mass Only mesh and a frame's Include in Mesh (AS1 did not take the first two; no save shows the third), layers on a SAFE 20.1 slab or wall (its file has shown no layer record); an automatic rigid zone of a SAFE wall, or of a beam or column section: every section of every file seen has No, so which of its many zero bytes it is cannot be told, and a wrong one would change something else; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
@@ -476,9 +476,31 @@ What would prove it, from any PC with SAFE (20.1, and 22 or 23):
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not. With a proof, `SolvedResults.EachCase` goes back to one check of each kind.
+
+## Spectra and time functions by code (ETABS)
+
+ETABS 23.2's own saves FN1 to FN4 (2026-12-23) hold 471 functions of every table it has, and the Engine writes each of them the same
+byte for byte (`EdbFunctionCodesTests`). What they do not show:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
 | KBC 2016's Fv on ETABS with Ss under 0.3: the form takes Fv from the table's column of Ss, at most 0.3, as ETABS does | ETABS's F219 to F226, all with Ss 0.58, where Fv is the column of 0.3 and not S1's 0.25; SAP2000 takes S1's | A KBC 2016 function with Ss 0.15 and one with S1 0.4, site class SD |
 | Mexico CFE-93 and CFE-2008: soil I and III in zones A, C and D | The code's own table; soil II of every zone and all three of zone B are ETABS's (F245 to F275) | One function of each |
 | SP 14.13330.2014: soil I at 8 and 9, soil III and IV at 8 and 9 (one step of seismicity lower or higher), and the nonlinear soil factor | ETABS's soil I, III and IV at 7 and soil II at 6 to 9 (F360 to F373) | Those functions |
 | SNiP KR 20-02:2018: Tc of soil I, and the height of the vertical spectrum (3% above ETABS's one) | ETABS's soils II and III (F355 to F359); the vertical's turn at 0.45 s and its fall are ETABS's | A vertical function with ag 1 and one with ag 0.4, soil I and II |
 | Eurocode 8-2004, vertical: ETABS's one save of it (F126) has a plateau 1.2 times the code's (S of ground B), and the form keeps to the code's S = 1 | EN 1998-1, 3.2.2.5 (5) | A vertical function made in ETABS's own form |
 | KDS 41 17 00: the long period | SAP2000's TL of 5 s, which its form and file show; ETABS's functions made by its table turn at 8 s (F227 to F244) | A function made in ETABS's own form |
+| NCh2369 and Peru E.030 zones 1 and 2; NCh433 zones 2 and 3; Peru 2014 zones 1, 3 and 4; TSC-2007 zones 2 to 4; Venezuela zones 1, 2 and 4 to 7; NSR-10 groups 1 to 3; Guatemala's distance of 2 km or less | The list's order, with the numbers of the choices ETABS saved | One function with each |
+| Site class SF of KBC, S6 of KDS and ZF of TSC-2018 | The list's order | One function with each, with its own Fa and Fv |
+| Eurocode 8-2004: spectrum type 2; Singapore's ground types C and S1 | The list's order (type 1, and Singapore's D as 2, are ETABS's) | One function with each |
+| NCh2369: where its damping is kept | SAP2000's record | A function with a damping of 0.03 set in ETABS's form |
+| KBC 2016: site class SC and SD with rock less than 20 m down | SAP2000's function for SC | One of each |
+
+These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site by latitude and
+longitude, zip code or island; a site class F without its own coefficients; ASCE 7-22's vertical spectrum; Eurocode 8 for other countries than CEN Default
+(Norway, Portugal and Singapore too, unless S, Tb, Tc and Td are given); the Italian 3274's SLD levels; KDS's zone User; Mexico CFE-2008 with I 0.9 or
+0.7; Peru 2014's A1 and A2; SNiP's soil I; TSC-2018 with an R, D or I; Venezuela's factors 0.65 and 0.85. A function of each made in ETABS's own form
+would show it.
+
+ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
+Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.
