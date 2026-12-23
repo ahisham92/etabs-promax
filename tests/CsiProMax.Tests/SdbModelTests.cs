@@ -353,7 +353,7 @@ static class SdbModelTests
             b1.Items[34] = Raw(turned);
             b1.Items[29] = List("Releases", Int(0), Int(0), Int(0), Int(1), Int(1), Int(3));
             model.Items.Add(new Value { Kind = Kind.Group, Items = [List("JointForceLoads", Rec("TYJFLoad", 1, 9, null, (0, Byte(1)), (1, Int(2, "Point")), (2, Int(1, "Pattern")), (3, Int(0, "CoordSys")),
-                (4, List("Values", Dbl(10), Dbl(0), Dbl(-20), Dbl(0), Dbl(0), Dbl(5))), (8, Txt("g-jl", "Guid"))))] });
+                (4, List("Values", Dbl(10), Dbl(0), Dbl(-20), Dbl(0), Dbl(0), Dbl(5))), (6, Int(1)), (8, Txt("g-jl", "Guid"))))] });
             t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
             Check(Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "B1"), ("CardinalPt", "8 (top center)")) && Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "C1"), ("CardinalPt", "10 (centroid)")), "insertion points, every frame once one differs");
             Check(Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "B1"), ("LengthI", "1"), ("LengthJ", "0")) && Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "C1"), ("LengthI", "0")), "end offsets as lengths");
