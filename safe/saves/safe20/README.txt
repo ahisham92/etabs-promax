@@ -207,3 +207,18 @@ safe20-RC-PN-asis.FDB with the one change, no analysis, then File > Save As. Rea
 - strip-rebar:              not possible on this model: the Rebar Material list offers only A615Gr60.
 - tendon-layer-b.FDB:       Draw > Tendons, Tendon Layer B in Properties of Object (the list: Other, A, B), the rest as
                             it came (Tendon1, offsets 0, Straight Line), two clicks from grid A to grid D, Enter, Esc.
+- last-values-1.FDB:        six changes on RC-PN in SAFE's own window, no run (Ahmed's list on #784, 23 December):
+                            1. DROP: Concrete Rectangular 36 x 24 (as it came), Drop Panel/Column Capital Dimensions, only
+                               Include Automatic Drop Panel Over Column: 2-Axis 101, 3-Axis 103, Slab Property COL.
+                            2. CAP: the same section, only Include Automatic Column Capital: 41, 43, Height 13.
+                            3. TEE1: Concrete Tee, sizes as they came, Beam Section, Design Property Data: Flange Dimensions
+                               User Specified, Flange Width 47, Slab depth 7. TEE2: Automatic from Slab Property.
+                            4. Load case CRACK: Nonlinear Static, Dead x 1, Floor Cracking Analysis: Cracked (Long Term),
+                               parameters from Material Properties, Age 777, Aging Coefficient 0.77, Tolerance 0.006,
+                               Maximum Iterations 33.
+                            5. Draw > Draw Beam/Column/Brace Objects > Draw Beam/Column/Brace, TEE1, near B2 to near C2.
+                               It is frame 17, from (282, 288) to (570, 288): each end is 6 in left of the column centre.
+                               Design > Concrete Slab/Beam Design > View/Revise Beam Design Overwrites: Specified to Center
+                               of Steel, Top Cover 2.1, Bottom Cover 2.3, Reduced Live Load Factor 0.83, Ignore PT ticked.
+                            6. Analyze > Advanced Modeling Options: only Add Rigid Diaphragm Constraint ticked.
+- last-values-2.FDB:        file 1 plus Ignore Vertical Offsets in Non P/T Models ticked in the same form.
