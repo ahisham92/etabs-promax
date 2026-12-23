@@ -1832,9 +1832,11 @@ public static partial class SdbSave
         {
             Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
             if (ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - DIAPHRAGM", old, r, $"diaphragm {name}"); continue; }
-            if (S(r, "Axis") != "Z" || Yes(r, "MultiLevel")) { No($"diaphragm {name} ({Row(r)})"); continue; }
+            // Any axis, in any system, one for each level or not (DD1, 2026-12-23).
+            var (axis, system, levels) = (S(r, "Axis") is { Length: > 0 } ax ? ax : "Z", S(r, "CoordSys"), Yes(r, "MultiLevel"));
+            if (!SdbEdits.DiaphragmAxes.Contains(axis, StringComparer.OrdinalIgnoreCase)) { No($"diaphragm {name} about axis {axis}"); continue; }
             owned.Add(("Name", name));
-            Do($"add diaphragm {name}", e => e.AddDiaphragm(name));
+            Do($"add diaphragm {name}{(axis == "Z" ? "" : " about " + axis)}{(system is "" or "GLOBAL" ? "" : " in " + system)}{(levels ? ", one for each level" : "")}", e => e.AddDiaphragm(name, axis, system, levels));
         }
         foreach (var (name, r) in ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
         {
@@ -1848,10 +1850,9 @@ public static partial class SdbSave
         {
             Handled("CONSTRAINT DEFINITIONS - BODY", r);
             if (ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - BODY", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - BODY", old, r, $"body constraint {name}"); continue; }
-            if (S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) { No($"body constraint {name} in {cs} (the save had GLOBAL)"); continue; }
             var bodyDofs = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Yes(r, k)).ToArray();
             owned.Add(("Name", name));
-            Do($"add body constraint {name}", e => e.AddBody(name, bodyDofs));
+            Do($"add body constraint {name}", e => e.AddBody(name, bodyDofs, S(r, "CoordSys")));
         }
         foreach (var (name, r) in ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name"))
         {

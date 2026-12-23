@@ -112,7 +112,7 @@ public sealed partial class SdbEdits
 
     static void SetConstraintRest(Value c, ReadOnlySpan<byte> rest)
     {
-        if (c.Items is not { Count: 13 } i || rest.Length != 74 || rest[32..58].ContainsAnyExcept((byte)0) || rest[59] != 0) throw NoTemplate("a constraint record of the shape SAP2000 26.3 saved");
+        if (c.Items is not { Count: 13 } i || rest.Length != 74 || rest[32..58].ContainsAnyExcept((byte)0) || rest[59] != 0 || rest[58] > 1) throw NoTemplate("a constraint record of the shape SAP2000 26.3 saved");
         i[4].Bytes = rest[..32].ToArray();
         i[10].Number = rest[58];
         i[12].Bytes = rest[60..].ToArray();
