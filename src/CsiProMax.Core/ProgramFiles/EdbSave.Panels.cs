@@ -1,0 +1,72 @@
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Slab panels and support lines in the program's own file where that file shows their record (EdbEdits.Panels.cs, 2026-12-23):
+/// read into the model the Engine opens, written as steps said to be not proven, and read back. In any other file nothing
+/// here writes a byte, and PanelsKept keeps them beside it.
+/// </summary>
+public static partial class EdbSave
+{
+    static bool HoldsPanels(ProgramFile file) => EdbEdits.PanelRecords.Any(r => r.List is not null || file.Data.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(r.Class)) >= 0);
+
+    /// <summary>The kinds the file at <paramref name="path"/> holds itself; it is only read for a model that has any.</summary>
+    public static IReadOnlySet<string> PanelPlaces(StructuralModel model, string path)
+    {
+        if (!PanelsKept.Lines(model).Any() || !File.Exists(path) || ProgramFile.Read(path) is not { } file || !HoldsPanels(file)) return new HashSet<string>();
+        return EdbEdits.PanelPlaces(ProgramModel.Open(file));
+    }
+
+    /// <summary>Puts the file's own slab panels and support lines into the model read from it.</summary>
+    public static void TakePanels(StructuralModel model, ProgramModel records)
+    {
+        if (!HoldsPanels(records.File)) return;
+        foreach (var p in EdbEdits.Panels(records, model))
+            try { PanelObjects.Set(model, PanelObjects.Of(p.Kind), p.Name, p.Story, p.Points, "", 0); }
+            catch (ArgumentException) { } // a record the Engine can't keep is left in the file as it is
+    }
+
+    static string PanelKey(string kind, string name, string story, IEnumerable<double[]> points) =>
+        $"{PanelObjects.Of(kind).Word} {name} on {story}: {string.Join("; ", points.Select(p => $"{E2kText.Number(Math.Round(p[0], 5) + 0.0)},{E2kText.Number(Math.Round(p[1], 5) + 0.0)}"))}";
+
+    static string PanelKey(string kind, PanelObjects.Item o) => PanelKey(kind, o.Name, o.Story, o.Points);
+
+    static void PanelPlan(StructuralModel before, StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
+    {
+        if (!HoldsPanels(file)) return;
+        foreach (var key in EdbEdits.PanelPlaces(ProgramModel.Open(file)))
+        {
+            var kind = PanelObjects.Of(key);
+            var (was, now) = (PanelObjects.All(before, kind), PanelObjects.All(target, kind));
+            // A deleted one goes before the save's other steps, so its story can go after it.
+            foreach (var o in was.Where(o => !now.Exists(n => n.Name == o.Name)))
+            {
+                var what = $"{kind.Word} {o.Name} deleted";
+                plan.Insert(0, (what, e => e.DeletePanel(key, o.Name)));
+                edits.Add(what);
+            }
+            foreach (var o in now)
+            {
+                var had = was.Find(w => w.Name == o.Name);
+                if (had is not null && PanelKey(key, had) == PanelKey(key, o)) continue;
+                var what = $"{kind.Word} {o.Name} {(had is null ? "drawn" : "changed")}{NotProvenMark}";
+                plan.Add((what, e => e.SetPanel(target, key, o)));
+                edits.Add(what);
+            }
+        }
+    }
+
+    /// <summary>The written file's slab panels and support lines against the Engine's, for the kinds the file has a place for.</summary>
+    static IEnumerable<string> PanelDifferences(StructuralModel target, byte[] written)
+    {
+        var file = ProgramFile.Read(written);
+        if (!HoldsPanels(file)) yield break;
+        var records = ProgramModel.Open(file);
+        var places = EdbEdits.PanelPlaces(records);
+        var back = EdbEdits.Panels(records, target).Select(p => PanelKey(p.Kind, p.Name, p.Story, p.Points)).Order(StringComparer.Ordinal).ToList();
+        var want = places.SelectMany(k => PanelObjects.All(target, PanelObjects.Of(k)).Select(o => PanelKey(k, o))).Order(StringComparer.Ordinal).ToList();
+        if (!back.SequenceEqual(want)) yield return $"slab panels and support lines: the file reads back {string.Join(" / ", back)}, the Engine has {string.Join(" / ", want)}";
+    }
+}

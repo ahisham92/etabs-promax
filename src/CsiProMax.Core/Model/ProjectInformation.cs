@@ -43,6 +43,54 @@ public static class ProjectInformation
         ("Model Information", "Issue Number", "IssueNum"),
     ];
 
+    /// <summary>SAP2000 26.3's own Project Information List, in its order: the item as the form shows it (a star: "Item is
+    /// used on Report cover page") and as its table names it (picture project-information.jpg and save PI1 of
+    /// 2026-12-23, Ahmed's PC). The rows are the model's own "Project Information" table, one row an item.</summary>
+    public static readonly IReadOnlyList<string> SapLabels =
+        ["Company Name*", "Client Name*", "Project Name*", "Project Number*", "Model Name*", "Model Description", "Revision Number*",
+            "Frame Type", "Engineer", "Checker", "Supervisor", "Issue Code", "Design Code"];
+
+    /// <summary>The items' names in SAP2000's table and in its file's order (S_ProjectInfo's first thirteen texts, PI1).</summary>
+    public static readonly IReadOnlyList<string> SapItems = SapLabels.Select(l => l.TrimEnd('*')).ToList();
+
+    private static List<Dictionary<string, string>> SapRows(StructuralModel m) => m.Kept?.GetValueOrDefault(SapOtherObjects.KeptKey(Table)) ?? [];
+
+    /// <summary>A SAP2000 model's project information, by item; an item with nothing typed is "".</summary>
+    public static Dictionary<string, string> ReadSap(StructuralModel m)
+    {
+        var rows = SapRows(m);
+        return SapItems.ToDictionary(i => i, i => rows.Find(r => r.GetValueOrDefault("Item") == i)?.GetValueOrDefault("Data") ?? "", StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The rows the user added to a SAP2000 model's list (Add Row), in their order: item and text.</summary>
+    public static List<(string Item, string Data)> SapOwn(StructuralModel m) =>
+        SapRows(m).Where(r => !SapItems.Contains(r.GetValueOrDefault("Item") ?? "", StringComparer.OrdinalIgnoreCase)).Select(r => (r.GetValueOrDefault("Item") ?? "", r.GetValueOrDefault("Data") ?? "")).ToList();
+
+    /// <summary>Sets the items given of a SAP2000 model; the others keep their values. An emptied item keeps its row with no
+    /// data, as SAP2000 exports it. <paramref name="own"/>, when given, replaces the rows the user added.</summary>
+    public static void SetSap(StructuralModel m, IReadOnlyDictionary<string, string> values, IReadOnlyList<(string Item, string Data)>? own = null)
+    {
+        var added = own?.Select(r => (Item: r.Item.Trim(), Data: r.Data.Trim())).ToList() ?? SapOwn(m);
+        foreach (var (item, data) in added)
+        {
+            if (item.Length == 0) throw new ArgumentException("An added row needs an item name.");
+            if (SapItems.Contains(item, StringComparer.OrdinalIgnoreCase) || added.Count(x => x.Item.Equals(item, StringComparison.OrdinalIgnoreCase)) > 1) throw new ArgumentException($"The list has the item '{item}' already.");
+            if ((item + data).IndexOfAny(['\r', '\n']) >= 0) throw new ArgumentException($"{item} is one line of text.");
+        }
+        var now = ReadSap(m);
+        foreach (var (name, value) in values)
+        {
+            var item = SapItems.FirstOrDefault(i => i.Equals(name.Trim().TrimEnd('*'), StringComparison.OrdinalIgnoreCase))
+                ?? throw new ArgumentException($"'{name}' is not a Project Information item. The items: {string.Join(", ", SapItems)}.");
+            if ((value ?? "").Contains('\n') || (value ?? "").Contains('\r')) throw new ArgumentException($"{item} is one line of text.");
+            now[item] = (value ?? "").Trim();
+        }
+        m.Kept ??= new();
+        m.Kept[SapOtherObjects.KeptKey(Table)] = SapItems.Select(i => (Item: i, Data: now[i])).Concat(added).Select(r => r.Data.Length > 0
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Item"] = r.Item, ["Data"] = r.Data }
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Item"] = r.Item }).ToList();
+    }
+
     /// <summary>The fields the text file's PROJECTINFO line carries, by its words, in the form's order (ETABS 23.2's
     /// E8-1 export of 2026-12-14: CLIENTNAME, PROJECTNAME, ENGINEER and MODELDESCRIPTION, beside COMPANYNAME and MODELNAME).</summary>
     public static readonly IReadOnlyList<KeyValuePair<string, string>> TextWords =
