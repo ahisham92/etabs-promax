@@ -37,7 +37,8 @@ public static partial class EdbSave
         // no curve of the fiber's own (I02 and K02: "Item SSC1 not recognized; default value assumed", read back blank):
         // it is written as that default (Ahmed 2026-12-06). Any other curve name is still refused: no save shows one taken.
         if (rows.FirstOrDefault(r => !DefaultCurve(r.GetValueOrDefault("SSCurve"))) is { } own) { why = $"a fiber's own stress-strain curve (SSCurve {own["SSCurve"]}; ETABS 23.2 took only SSC1, as its default, in I02 and K02)"; return null; }
-        double? rel = null;
+        double? length = null;
+        var (absolute, section) = (false, false);
         if (dof == 12)
         {
             if (new[] { "FiberOpt", "LengthType", "SSAbsLen", "SSRelLen", "Coord3" }.FirstOrDefault(k => V(k).Length > 0) is { } k12) { why = $"{k12} on a P-M3 fiber hinge (its table has none)"; return null; }
@@ -45,10 +46,18 @@ public static partial class EdbSave
         else
         {
             var opt = V("FiberOpt");
-            if (!(opt.Equals("User", StringComparison.OrdinalIgnoreCase) || opt.Equals("User Defined", StringComparison.OrdinalIgnoreCase))) { why = $"fiber option {(opt.Length == 0 ? "not said" : opt)} (K02 showed only user fibers)"; return null; }
-            if (!V("LengthType").Equals("Relative", StringComparison.OrdinalIgnoreCase) || V("SSAbsLen").Length > 0) { why = "a hinge length that is not relative (K02 showed only a relative one)"; return null; }
-            if (!E2kText.TryNumber(V("SSRelLen"), out var l)) { why = "the relative length not given"; return null; }
-            rel = l;
+            section = DefaultFibers(opt);
+            if (!section && !UserFibers(opt)) { why = $"fiber option {(opt.Length == 0 ? "not said" : opt)} (the form has User Defined and Default From Frame Section)"; return null; }
+            absolute = V("LengthType").Equals("Absolute", StringComparison.OrdinalIgnoreCase);
+            if (!absolute && !V("LengthType").Equals("Relative", StringComparison.OrdinalIgnoreCase)) { why = $"hinge length type {V("LengthType")} (Relative or Absolute)"; return null; }
+            if (!E2kText.TryNumber(V(absolute ? "SSAbsLen" : "SSRelLen"), out var l) || !(l > 0)) { why = $"{(absolute ? "SSAbsLen" : "SSRelLen")}, the hinge length, not given as a number above 0"; return null; }
+            length = l;
+            // The fibers of the frame's own section: the hinge has none to give.
+            if (section)
+            {
+                if (new[] { "Area", "Coord2", "Coord3", "Material" }.FirstOrDefault(k => V(k).Length > 0) is { } own2) { why = $"{own2} on a hinge that takes its fibers from the frame section"; return null; }
+                return new EdbEdits.FiberHinge(dof, length, [], absolute, true);
+            }
         }
         var fibers = new List<(int At, (string, double, double, double) Fiber)>();
         for (var i = 0; i < rows.Count; i++)
@@ -64,8 +73,11 @@ public static partial class EdbSave
         }
         if (fibers.Select(f => f.At).Distinct().Count() != fibers.Count) { why = "two fibers with one number"; return null; }
         if (m.Materials.Count > 0 && fibers.Select(f => f.Fiber.Item1).FirstOrDefault(n => !m.Materials.Exists(x => x.Name == n)) is { } missing) { why = $"a fiber in material {missing}, which the model does not have"; return null; }
-        return new EdbEdits.FiberHinge(dof, rel, fibers.OrderBy(f => f.At).Select(f => f.Fiber).ToList());
+        return new EdbEdits.FiberHinge(dof, length, fibers.OrderBy(f => f.At).Select(f => f.Fiber).ToList(), absolute);
     }
+
+    static bool UserFibers(string v) => v.Equals("User", StringComparison.OrdinalIgnoreCase) || v.Equals("User Defined", StringComparison.OrdinalIgnoreCase);
+    static bool DefaultFibers(string v) => v.Equals("Default", StringComparison.OrdinalIgnoreCase) || v.Equals("Default From Frame Section", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A fiber's SSCurve that ETABS 23.2 keeps as no curve of its own: blank, or SSC1 (I02, K02).</summary>
     static bool DefaultCurve(string? v) => (v ?? "").Trim() is var t && (t.Length == 0 || t.Equals("SSC1", StringComparison.OrdinalIgnoreCase));
@@ -96,7 +108,7 @@ public static partial class EdbSave
         var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
         static string N(double x) => E2kText.Number(x);
         static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || E2kText.TryNumber(a, out var x) && E2kText.TryNumber(b, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(y))
-            || a == "User" && b.Equals("User Defined", StringComparison.OrdinalIgnoreCase) || a.Length == 0 && DefaultCurve(b);
+            || a == "User" && UserFibers(b) || a == "Default" && DefaultFibers(b) || a.Length == 0 && DefaultCurve(b);
         foreach (var name in hinges.Order(StringComparer.Ordinal))
         {
             var rec = list.FirstOrDefault(h => h.Field("Name")?.Text == name);
@@ -114,11 +126,29 @@ public static partial class EdbSave
                 if (table.Value == 11)
                 {
                     row["Coord3"] = N(f.Field("Coord3")!.Double);
-                    (row["FiberOpt"], row["LengthType"], row["SSRelLen"]) = ("User", "Relative", N(rec.Field("Nonlinear")!.Items![10].Double));
+                    Head(row);
                 }
                 return row;
             }).ToList();
             var rows = target.DefinitionTables![table.Key].Where(r => r.GetValueOrDefault("Name") == name).ToList();
+            // A length that does not apply, which the form shows beside the one that does, is not in the file.
+            var other = rows.Any(r => (r.GetValueOrDefault("LengthType") ?? "").Equals("Absolute", StringComparison.OrdinalIgnoreCase)) ? "SSRelLen" : "SSAbsLen";
+            rows = rows.Select(r => r.Where(kv => kv.Key != other).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
+            if (table.Value == 11 && rec.Field("FiberHinge")!.Items![0].Number == 1)
+            {
+                back = [Head(new() { ["Name"] = name })];
+                rows = rows.Where(r => r.Any(kv => kv.Value.Length > 0 && kv.Key is not ("Name" or "GUID" or "FiberNum" or "SSCurve"))).ToList();
+            }
+
+            Dictionary<string, string> Head(Dictionary<string, string> row)
+            {
+                var n = rec.Field("Nonlinear")!.Items!;
+                var absolute = n[11].Number == 0;
+                row["FiberOpt"] = rec.Field("FiberHinge")!.Items![0].Number == 1 ? "Default" : "User";
+                row["LengthType"] = absolute ? "Absolute" : "Relative";
+                row[absolute ? "SSAbsLen" : "SSRelLen"] = N(n[10].Double);
+                return row;
+            }
             if (rows.Count != back.Count) { yield return $"hinge definition {name}: {back.Count} fibers in the file, {rows.Count} rows in the Engine"; continue; }
             foreach (var row in rows)
                 if (!back.Any(b => row.All(kv => kv.Value.Length == 0 || kv.Key.Equals("GUID", StringComparison.OrdinalIgnoreCase) || b.TryGetValue(kv.Key, out var v) && Same(v, kv.Value))))

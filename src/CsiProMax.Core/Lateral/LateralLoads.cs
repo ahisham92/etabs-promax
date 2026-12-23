@@ -319,7 +319,7 @@ public static class LateralLoads
             {
                 var site = a.Text("SiteClass");
                 // ASCE 7-22 has no Ss parameter (SDS and SD1 come from the USGS geodatabase), so Ss is optional here.
-                double ss = a.Opt("Ss") ?? 0, s1 = a.Num("S1"), rr = a.Num("R"), ie = a.Num("I"), tl = a.Num("TL");
+                double ss = a.Opt("Ss") ?? 0, s1 = a.Num("S1"), rr = a.Num("R"), ie = a.Num("I"), tl = Asce.LongPeriod(a);
                 var (fa, fv, sds, sd1) = Asce.Design(a, site, ss, s1);
                 if (user && a.Text("CuCap").Equals("Yes", StringComparison.OrdinalIgnoreCase)) t = Math.Min(t, Asce.Cu(sd1) * ta);
                 var cs = sds / (rr / ie);
@@ -390,7 +390,7 @@ public static class LateralLoads
                 }
                 double z = a.Num("Z"), ie = a.Num("I"), rr = a.Num("R");
                 // 7.6.1: the equivalent static method takes Sa/g at its plateau for T below 0.1 s (no ramp to 1.0 at T = 0).
-                var sa = Is.Sa(Math.Max(t, 0.1), soil);
+                var sa = Is.Sa(Math.Max(t, 0.1), soil, a.Code.Name.Contains("2016"));
                 var ah = z / 2 * ie / rr * sa;
                 if (a.Code.Name.Contains("2016")) ah = Math.Max(ah, z switch { <= 0.10 => 0.007, <= 0.16 => 0.011, <= 0.24 => 0.016, _ => 0.024 });
                 r["T"] = t; r["Sa/g"] = sa; r["Ah"] = ah; r["Cs"] = ah;
@@ -602,7 +602,7 @@ public static class LateralLoads
             case "asce7":
             {
                 var site = a.Text("SiteClass");
-                double ss = a.Opt("Ss") ?? 0, s1 = a.Num("S1"), tl = a.Num("TL");
+                double ss = a.Opt("Ss") ?? 0, s1 = a.Num("S1"), tl = Asce.LongPeriod(a);
                 var (_, _, sds, sd1) = Asce.Design(a, site, ss, s1);
                 double ts = sd1 / sds, t0 = 0.2 * ts;
                 marks.AddRange([t0, ts, tl]);
@@ -621,7 +621,7 @@ public static class LateralLoads
             {
                 var soil = a.Text("Soil");
                 marks.AddRange([0.1, 0.4, 0.55, 0.67, 4]);
-                sa = t => Is.Sa(t, soil);
+                sa = t => Is.Sa(t, soil, a.Code.Name.Contains("2016"));
                 break;
             }
             case "ubc97":
@@ -641,7 +641,7 @@ public static class LateralLoads
                 var v = new[] { a.Num("Sa02"), a.Num("Sa05"), a.Num("Sa10"), a.Num("Sa20"), a.Num("Sa50"), a.Num("Sa100") };
                 // NBCC 2005 and 2010, 4.1.8.4.(7): straight lines to S(2.0), then half of it from 4 s on; they have no S(5.0) or S(10.0).
                 // 2015, 4.1.8.4.(9): straight lines, up to 0.2 s the larger of S(0.2) and S(0.5). 2020: the same, but log-log between the
-                // periods, which the program's own form shows from 0.2 to 0.5 s only (Nbcc2020NotProven). All four gave one curve until 2026-12-23.
+                // periods, as ETABS's own points show to 10 s (FN, 2026-12-23). All four gave one curve until 2026-12-23.
                 if (code.Name.EndsWith("2005", StringComparison.Ordinal) || code.Name.EndsWith("2010", StringComparison.Ordinal))
                 {
                     if (new[] { "Sa50", "Sa100" }.Any(k => values.Any(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)))) throw new ArgumentException($"{code.Name} has no S(5.0) or S(10.0): from 4 s on it is half of S(2.0). Leave them out.");
@@ -674,9 +674,6 @@ public static class LateralLoads
 
     public static readonly string[] NtcCodes = ["Italian NTC 2008", "Italian NTC 2018"];
 
-    /// <summary>What an answer says of a NBCC 2020 spectrum until a save with the program's own points is compared (2026-12-23).</summary>
-    public const string Nbcc2020NotProven = "Not proven: between S(0.5), S(1.0), S(2.0), S(5.0) and S(10.0) the NBCC 2020 curve is log-log, which the program's own form shows only from 0.2 to 0.5 s. Compare the points with the program's own NBCC 2020 function before you rely on them.";
-
     /// <summary>The inputs of an Italian NTC spectrum, by the names of ETABS's own function table, with its form's values.</summary>
     public static readonly IReadOnlyDictionary<string, string> NtcInputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -687,7 +684,7 @@ public static class LateralLoads
     /// The spectrum of NTC 2008 and NTC 2018, 3.2.3.2 (the same in both), in g, from the site's own PGA (ag/g), F0 and Tc*. The Engine
     /// gave Eurocode 8's curve for these two until 2026-12-23: its inputs (ag, ground type) are not the Italian code's, so they are
     /// refused here. Ss and Cc of table 3.2.V (3.2.IV in 2018), St of 3.2.VI (3.2.V), Tc = Cc Tc*, Tb = Tc/3, Td = 4 ag + 1.6; vertical
-    /// 1.35 F0 √ag with 0.05, 0.15 and 1.0 s; design 1/q in place of η, at least 0.2 ag. The picture of the program's own form shows these values.
+    /// 1.35 F0 √ag with 0.05, 0.15 and 1.0 s, starting from 1/(η F0) as 3.2.10 has it (F0, not Fv: until 2026-12-23 the value at 0 s was 1/(1.35 √ag) times too large); design 1/q in place of η, at least 0.2 ag, vertical too (3.2.3.5; until 2026-12-23 the vertical one had no such floor). The picture of the program's own form shows these values.
     /// </summary>
     static List<(double T, double Sa)> NtcPoints(string code, Dictionary<string, string> values, double last)
     {
@@ -701,13 +698,10 @@ public static class LateralLoads
         if (ag <= 0 || f0 <= 0 || star <= 0 || q <= 0) throw new ArgumentException($"{code}: PGA, F0, TcStar and q must be more than 0.");
         string soil = W("SoilType").ToUpperInvariant(), top = W("Topography").ToUpperInvariant(), type = W("SpecType");
         var x0 = f0 * ag;
-        var (ss, cc) = soil switch
+        var ss = soil switch
         {
-            "A" => (1.0, 1.0),
-            "B" => (Math.Clamp(1.40 - 0.40 * x0, 1.00, 1.20), 1.10 * Math.Pow(star, -0.20)),
-            "C" => (Math.Clamp(1.70 - 0.60 * x0, 1.00, 1.50), 1.05 * Math.Pow(star, -0.33)),
-            "D" => (Math.Clamp(2.40 - 1.50 * x0, 0.90, 1.80), 1.25 * Math.Pow(star, -0.50)),
-            "E" => (Math.Clamp(2.00 - 1.10 * x0, 1.00, 1.60), 1.15 * Math.Pow(star, -0.40)),
+            "A" => 1.0, "B" => Math.Clamp(1.40 - 0.40 * x0, 1.00, 1.20), "C" => Math.Clamp(1.70 - 0.60 * x0, 1.00, 1.50),
+            "D" => Math.Clamp(2.40 - 1.50 * x0, 0.90, 1.80), "E" => Math.Clamp(2.00 - 1.10 * x0, 1.00, 1.60),
             _ => throw new ArgumentException($"{code}: soil type {soil}; it is A, B, C, D or E."),
         };
         var st = 1 + (top switch { "T1" => 0, "T2" or "T3" => 0.2, "T4" => 0.4, _ => throw new ArgumentException($"{code}: topography {top}; it is T1, T2, T3 or T4.") }) * Math.Clamp(N("hOverH"), 0, 1);
@@ -716,16 +710,28 @@ public static class LateralLoads
             "ELASTIC HORIZONTAL" => (false, false), "ELASTIC VERTICAL" => (false, true), "DESIGN HORIZONTAL" => (true, false), "DESIGN VERTICAL" => (true, true),
             _ => throw new ArgumentException($"{code}: spectrum type {type}; it is Elastic Horizontal, Elastic Vertical, Design Horizontal or Design Vertical."),
         };
-        var tc = vertical ? 0.15 : cc * star;
-        var tb = vertical ? 0.05 : tc / 3;
-        var td = vertical ? 1.0 : 4 * ag + 1.6;
+        var (tb, tc, td) = NtcPeriods(vertical, soil, ag, star);
         var f = vertical ? 1.35 * f0 * Math.Sqrt(ag) : f0;
         var eta = design ? 1 / q : Math.Max(Math.Sqrt(10 / (5 + xi)), 0.55);
         var s = vertical ? st : ss * st;
         var flat = ag * s * eta * f;
-        double Se(double t) => t < tb ? flat * (t / tb + (1 - t / tb) / (eta * f)) : t < tc ? flat : t < td ? flat * tc / t : flat * tc * td / (t * t);
-        return Sampled(t => design && !vertical ? Math.Max(Se(t), 0.2 * ag) : Se(t), [tb, tc, td], last);
+        double Se(double t) => t < tb ? flat * (t / tb + (1 - t / tb) / (eta * f0)) : t < tc ? flat : t < td ? flat * tc / t : flat * tc * td / (t * t);
+        return Sampled(t => design ? Math.Max(Se(t), 0.2 * ag) : Se(t), [tb, tc, td], last);
     }
+
+    /// <summary>Tb, Tc and Td of NTC 2008 and 2018: Cc of table 3.2.V (3.2.IV in 2018) times Tc*, a third of it, 4 ag + 1.6; vertical 0.05, 0.15 and 1.0 s.</summary>
+    internal static (double Tb, double Tc, double Td) NtcPeriods(bool vertical, string soil, double ag, double star)
+    {
+        if (vertical) return (0.05, 0.15, 1.0);
+        var tc = star * soil.ToUpperInvariant() switch
+        {
+            "B" => 1.10 * Math.Pow(star, -0.20), "C" => 1.05 * Math.Pow(star, -0.33), "D" => 1.25 * Math.Pow(star, -0.50), "E" => 1.15 * Math.Pow(star, -0.40), _ => 1.0,
+        };
+        return (tc / 3, tc, 4 * ag + 1.6);
+    }
+
+    /// <summary>S, TB, TC and TD of Eurocode 8's recommended spectra, by ground type (EN 1998-1 tables 3.2 and 3.3).</summary>
+    internal static (double S, double Tb, double Tc, double Td) Eurocode8Ground(string ground, bool type2) => Ec8.Table(ground, type2);
 
     // ---- code tables ----
 
@@ -749,6 +755,10 @@ public static class LateralLoads
             var sd1 = a.Opt("SD1") ?? 2.0 / 3 * (fv = a.Opt("Fv") ?? SiteCoefficients.Fv(code, site, s1)).Value * s1;
             return (fa, fv, sds, sd1);
         }
+
+        /// <summary>TL, and none for KBC: its spectrum goes on as SD1/T (ETABS's own KBC 2016 points to 10 s, and no TL in its form). Until
+        /// 2026-12-23 KBC 2016 was given ASCE 7's 8 s.</summary>
+        public static double LongPeriod(In a) => a.Code.Name.StartsWith("KBC", StringComparison.OrdinalIgnoreCase) ? double.PositiveInfinity : a.Num("TL");
 
         public static double Cu(double sd1) => sd1 >= 0.4 ? 1.4 : sd1 >= 0.3 ? 1.4 : sd1 >= 0.2 ? 1.5 - (sd1 - 0.2) : sd1 >= 0.15 ? 1.6 - (sd1 - 0.15) * 2 : sd1 >= 0.1 ? 1.7 - (sd1 - 0.1) * 2 : 1.7;
     }
@@ -798,14 +808,16 @@ public static class LateralLoads
 
     private static class Is
     {
-        /// <summary>Sa/g of IS 1893 (Part 1) 2016, figure 2, for 5% damping.</summary>
-        public static double Sa(double t, string soil)
+        /// <summary>Sa/g of IS 1893 (Part 1), 6.4.2 and figure 2, for 5% damping. Past 4 s the 2016 edition prints 0.25, 0.34 and 0.42 for soil
+        /// I, II and III; 0.42 is not 1.67 / 4, which soil III was given until 2026-12-23 (0.6% low; ETABS's own points show 0.42). The 2002
+        /// edition stops at 4 s, and ETABS goes on with the value there.</summary>
+        public static double Sa(double t, string soil, bool edition2016)
         {
             var (flat, c) = soil.ToUpperInvariant() switch { "I" => (0.4, 1.0), "III" => (0.67, 1.67), _ => (0.55, 1.36) };
             if (t < 0.1) return 1 + 15 * t;
             if (t <= flat) return 2.5;
             if (t <= 4) return c / t;
-            return c / 4;
+            return edition2016 && soil.Equals("III", StringComparison.OrdinalIgnoreCase) ? 0.42 : c / 4;
         }
 
         private static readonly double[] Heights = [10, 15, 20, 30, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500];

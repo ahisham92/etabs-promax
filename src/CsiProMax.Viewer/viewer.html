@@ -13130,7 +13130,8 @@ async function hmAssignTable(table, as, title0) {
   const now = ((pd.objects || [])[0] || {}).tables || {};
   let rows = (now[table] || []).map(r => ({...r})); if (!rows.length) rows = [{}];
   const tool = kind === "Joint" ? "assign_joint_data" : kind === "Frame" ? "assign_frame_data" : "assign_shell_data";
-  const cell = (k, v) => asgYesNo.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : asgChoices[k] ? `<select data-k="${k}">${opts(["", ...asgChoices[k]], v || "")}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
+  const picks = def.choices || {}; // a design overwrite's own lists, as the program has them
+  const cell = (k, v) => picks[k] ? `<select data-k="${k}">${opts(v && !picks[k].includes(v) ? [v, ...picks[k]] : picks[k], v || picks[k][0])}</select>` : asgYesNo.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : asgChoices[k] ? `<select data-k="${k}">${opts(["", ...asgChoices[k]], v || "")}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const title = title0 ? title0 : table.includes(" - ") ? "Assign " + ({Frame: "Frame", Area: "Shell", Joint: "Joint"})[kind] + " " + table.split(" - ").slice(1).join(" - ") : ({"Area Edge Release Assignments": "Assign Area Edge Releases", "Joint Panel Zone Assignments": "Assign Joint Panel Zone"})[table] || table;
   const d = dialog(title, `<div id="atB"></div>${def.many ? `<button id="atAdd" style="margin-top:6px">Add</button>` : ""}<p class="kv">${names.length} selected. The values are as the program's own table holds them, in the model's units; empty values take the table off.</p>`,
     [["OK", d => { read(); return submit(d, tool, {objects: names, tables: {[table]: rows.filter(r => Object.values(r).some(v => v !== ""))}}); }, true], ["Cancel"]], {width: def.many ? 760 : 460});
@@ -30656,6 +30657,8 @@ async function hmSapMatched(f, after, a, io) {
 const RS = {
   // A form value as a number (blank or text -> NaN).
   n: x => { const v = parseFloat(String(x ?? "").trim()); return isFinite(v) ? v : NaN; },
+  // A list's value without the word before it: ETABS keeps "3" and "4" where SAP2000 keeps "Zone 3" and "Group 4".
+  of: x => String(x ?? "").replace(/^(Zone|Group)\s+/, ""),
   // Linear interpolation in rows [[x, y], ...] sorted by x, clamped at the ends.
   interp: (rows, x) => {
     if (x <= rows[0][0]) return rows[0][1];
@@ -30673,7 +30676,8 @@ const RS = {
   show: x => isFinite(x) ? String(+(+x).toPrecision(4)) : "",
 };
 // Every code of SAP2000 26.3's Response Spectrum type list: its form (Parameters as SAP2000 lists them, which boxes it
-// greys, the calculated boxes) and its spectrum, each checked against SAP2000's own Define Function list in the pictures.
+// greys, the calculated boxes) and its spectrum, each checked against SAP2000's own Define Function list in the pictures and,
+// for the codes ETABS has too, against the points of ETABS's own functions, about ten of each code (FN1 to FN4, 2026-12-23).
 const SAP_RS = {};
 // Example entry (ASCE 7-16), checked against Define/RS/05 ASCE 7-16.jpg.
 SAP_RS["ASCE 7-16"] = {
@@ -30837,7 +30841,7 @@ SAP_RS["ASCE 7-22"] = {
   ],
   calc(v) {
     // MCER spectrum = 1.5 x design spectrum (SMS = 1.5 SDS, SM1 = 1.5 SD1), computed from the Sds / Sd1 boxes.
-    const mce = v.SpecType === "MCER Spectrum", Sms = 1.5 * RS.n(v.Sds), Sm1 = 1.5 * RS.n(v.Sd1);
+    const mce = /^MCE/.test(v.SpecType), Sms = 1.5 * RS.n(v.Sds), Sm1 = 1.5 * RS.n(v.Sd1);
     const S0 = mce ? Sms : RS.n(v.Sds), S1 = mce ? Sm1 : RS.n(v.Sd1), TL = RS.n(v.TL);
     if (v.Direction === "Vertical") {
       // ASCE 7 11.9: SaMv with Cv from Table 11.9-1 (SMS); design = 2/3 SaMv. SMS = 1.5 SDS for the design spectrum.
@@ -30896,7 +30900,7 @@ SAP_RS["Chile Norma NCh2369-2003"] = {
   calc(v) {
     // NCh2369-2003 5.4: Sa = 2.75 A0 I / R (T'/T)^n (0.05/xi)^0.4 <= Cmax I (Table 5.7); Sa(0) = Cmin = 0.25 A0 I.
     const R = RS.n(v.R), xi = RS.n(v.Si);
-    const A0 = {"Zone 1": 0.2, "Zone 2": 0.3, "Zone 3": 0.4}[v.Zone] ?? 0.4;
+    const A0 = {1: 0.2, 2: 0.3, 3: 0.4}[RS.of(v.Zone)] ?? 0.4;
     const I = {C1: 1.2, C2: 1.0, C3: 0.8}[v.Category] ?? 1;
     const [Tp, n] = {I: [0.20, 1.00], II: [0.35, 1.33], III: [0.62, 1.80], IV: [1.35, 1.80]}[v.SoilType] || [0.62, 1.8];
     const CM = [[0.79, 0.68, 0.55], [0.60, 0.49, 0.42], [0.40, 0.34, 0.28], [0.32, 0.27, 0.22], [0.26, 0.22, 0.18]];
@@ -30916,15 +30920,17 @@ SAP_RS["Chile Norma NCh433+DS61"] = {
   layout: "side",
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 1"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3", "4", "5"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], def: "2"},
     {k: "Category", label: "Occupation Category", choices: ["1", "2", "3", "4"], def: "1"},
   ],
   calc(v) {
-    // NCh433 + DS61: Sa = S A0 alpha I, alpha = (1 + 4.5 (T/T0)^p) / (1 + (T/T0)^3); elastic (no R*).
-    const A0 = {"Zone 1": 0.2, "Zone 2": 0.3, "Zone 3": 0.4}[v.Zone] ?? 0.2;
-    const [S, T0, p] = {1: [0.90, 0.15, 2.0], 2: [1.00, 0.30, 1.5], 3: [1.05, 0.40, 1.6], 4: [1.20, 0.75, 1.0], 5: [1.30, 1.20, 1.0]}[v.SoilType] || [1, 0.3, 1.5];
+    // Sa = A0 alpha I, alpha = (1 + 4.5 (T/T0)^p) / (1 + (T/T0)^3); elastic (no R*). The programs have the four soils of NCh433's own
+    // table and leave its soil factor S out: ETABS's points (F044 to F056) give A0 I at 0 s for every soil. DS61's five soils and
+    // their S, used here until 2026-12-23, were 10% low for soil 1 and 38% low to 77% high for 3 and 4.
+    const A0 = {1: 0.2, 2: 0.3, 3: 0.4}[RS.of(v.Zone)] ?? 0.2;
+    const [T0, p] = {1: [0.15, 2.0], 2: [0.30, 1.5], 3: [0.75, 1.0], 4: [1.20, 1.0]}[v.SoilType] || [0.3, 1.5];
     const I = {1: 0.6, 2: 1.0, 3: 1.2, 4: 1.2}[v.Category] ?? 1;
-    const sa = t => { const r = t / T0; return S * A0 * I * (1 + 4.5 * Math.pow(r, p)) / (1 + r * r * r); };
+    const sa = t => { const r = t / T0; return A0 * I * (1 + 4.5 * Math.pow(r, p)) / (1 + r * r * r); };
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, ...RS.range(2, 4, 0.5), ...RS.range(5, 10, 1)];
     return {set: {}, pts: RS.curve(sa, grid)};
   },
@@ -30950,7 +30956,8 @@ SAP_RS["Chinese 2010"] = {
     const e2 = Math.max(0.55, 1 + (0.05 - z) / (0.08 + 1.6 * z));
     const a = T => T < 0.1 ? am * (0.45 + (10 * e2 - 4.5) * T) : T <= Tg ? e2 * am : T <= 5 * Tg ? Math.pow(Tg / T, g) * e2 * am : (e2 * Math.pow(0.2, g) - e1 * (T - 5 * Tg)) * am;
     const sa = T => a(T * f);
-    const grid = [0, 0.1, Tg, ...RS.range(0.05, 6, 0.05).filter(t => t > Tg + 1e-9)];
+    // The corners stand at the periods the factor PTDF moves them to, as ETABS lists them (F057 to F063); at Tg itself the plateau was cut.
+    const grid = [0, 0.1 / f, Tg / f, 5 * Tg / f, ...RS.range(0.05, 6, 0.05).filter(t => t > Tg / f + 1e-9)];
     return {set: {}, pts: RS.curve(sa, grid)};
   },
   notes: "SI list (6, 7, 7(0.15g), 8, 8(0.30g), 9 intensities) is from knowledge; only '8 (0.20g)' is visible. SI is informational here (AlphaMax is the input the curve uses, as the picture shows it editable). PTDF is applied as a multiplier on the period (T' = PTDF*T) - a guess, it has no effect at the shown value 1. Grid past 0.65 s (0.05 s steps to 6 s) is a guess. Damping adjustment per GB 50011-2010 eq. 5.1.5 using the Function Damping Ratio.",
@@ -30996,7 +31003,7 @@ SAP_RS["Colombia NSR-10"] = {
   ],
   calc(v) {
     const Aa = RS.n(v.Aa), Av = RS.n(v.Av), Fa = RS.n(v.Fa), Fv = RS.n(v.Fv);
-    const I = {"Group 1": 1.0, "Group 2": 1.1, "Group 3": 1.25, "Group 4": 1.5}[v.GroupUse] ?? 1;
+    const I = {1: 1.0, 2: 1.1, 3: 1.25, 4: 1.5}[RS.of(v.GroupUse)] ?? 1;
     const TC = 0.48 * Av * Fv / (Aa * Fa), TL = 2.4 * Fv;
     const sa = T => T <= TC ? 2.5 * Aa * Fa * I : T <= TL ? 1.2 * Av * Fv * I / T : 1.2 * Av * Fv * TL * I / (T * T);
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, ...RS.range(2, 5, 0.5), 6, 7, 8, 9, 10];
@@ -31017,16 +31024,18 @@ SAP_RS["Costa Rica Seismic Code 2010"] = {
     {k: "OSFactor", label: "Overstrength Factor", def: "2."},
   ],
   calc(v) {
-    // CSCR-2010 Table 2.3 effective peak acceleration aef.
-    const AEF = {II: {S1: 0.20, S2: 0.24, S3: 0.28, S4: 0.24}, III: {S1: 0.30, S2: 0.33, S3: 0.36, S4: 0.33}, IV: {S1: 0.40, S2: 0.40, S3: 0.44, S4: 0.36}};
-    const aef = (AEF[v.Zone] || AEF.III)[v.SoilType] ?? 0.33;
-    const I = {"Group A": 1.5, "Group B": 1.25, "Group C": 1.0, "Group D": 1.0, "Group E": 0.75}[v.Occupancy] ?? 1;
+    // CSCR-2010 table 2.3, aef, and the elastic velocity corner of figures 2.2 to 2.11, both by zone and soil. The corner is Cv / (2.5 aef),
+    // with UBC 97's Cv for 0.2, 0.3 and 0.4; ETABS's own points (F069 to F084) show it in zone II S2, III S1 to S4 and IV S2.
+    const AEF = {II: {S1: 0.20, S2: 0.24, S3: 0.28, S4: 0.34}, III: {S1: 0.30, S2: 0.33, S3: 0.36, S4: 0.36}, IV: {S1: 0.40, S2: 0.40, S3: 0.44, S4: 0.36}};
+    const CV = {II: {S1: 0.20, S2: 0.32, S3: 0.40, S4: 0.64}, III: {S1: 0.30, S2: 0.45, S3: 0.54, S4: 0.84}, IV: {S1: 0.40, S2: 0.56, S3: 0.64, S4: 0.96}};
+    const aef = (AEF[v.Zone] || AEF.III)[v.SoilType] ?? 0.33, Tc = ((CV[v.Zone] || CV.III)[v.SoilType] ?? 0.45) / (2.5 * aef);
+    const I = {A: 1.25, B: 1.25, C: 1.0, D: 1.0, E: 0.75}[RS.of(v.Occupancy)] ?? 1; // ETABS's group A is 1.25 (F076)
     const mu = RS.n(v.Overstrength), SR = RS.n(v.OSFactor);
-    // Elastic Newmark-Hall shape: plateau amplification and acceleration/velocity and velocity/displacement corners per soil (guess).
-    const Amp = 2.5, Tc = {S1: 0.4, S2: 0.6, S3: 0.8, S4: 1.2}[v.SoilType] ?? 0.6, Td = 2.5;
-    const T1 = 1 / 33, T2 = 1 / 8, Rp = Math.sqrt(2 * mu - 1);
-    const plat = Amp / Rp, Tv = Tc * Rp / mu; // inelastic plateau meets velocity branch (Amp*Tc/T)/mu at Tv
-    const fed = T => T <= T1 ? 1 : T <= T2 ? Math.exp(Math.log(plat) * Math.log(T / T1) / Math.log(T2 / T1)) : T <= Tv ? plat : T <= Td ? Amp * Tc / (T * mu) : Amp * Tc * Td / (T * T * mu);
+    // FED: 1 to 1/33 s, a log-log line to the plateau 2.5 / sqrt(2 mu - 1) at 1/8 s, then 1/T from Tv and 1/T^2 from Td, both a part of Tc
+    // that falls with the ductility (read from ETABS's points, which it works from three-decimal FED values).
+    const MU = [1, 1.5, 2, 3, 4, 6], at = row => RS.interp(MU.map((m, k) => [m, row[k]]), mu);
+    const T1 = 1 / 33, T2 = 1 / 8, plat = 2.5 / Math.sqrt(2 * mu - 1), Tv = Tc * at([1, 0.89, 0.826, 0.749, 0.702, 0.644]), Td = Tc * at([6.55, 6.511, 6.308, 5.692, 5.185, 4.469]);
+    const fed = T => T <= T1 ? 1 : T <= T2 ? Math.exp(Math.log(plat) * Math.log(T / T1) / Math.log(T2 / T1)) : T <= Tv ? plat : T <= Td ? plat * Tv / T : plat * Tv * Td / (T * T);
     const sa = T => aef * I * fed(T) / SR;
     const grid = [0, 0.02, 0.03, T1, ...RS.range(0.04, 0.3, 0.01), ...RS.range(0.35, 1, 0.05), ...RS.range(1.1, 4, 0.1), ...RS.range(4.5, 10, 0.5)];
     return {set: {}, pts: RS.curve(sa, grid)};
@@ -31043,16 +31052,17 @@ SAP_RS["Dominican Republic R-001"] = {
     {k: "S1", label: "Sorted Spectral Long Period, S1", def: "0.75"},
     {k: "Fa", label: "Soil Factor for Short Period, Fa", def: "1.2"},
     {k: "Fv", label: "Soil Factor for Long Period, Fv", def: "1.5"},
-    {k: "Location", label: "Location in Near Field", choices: ["FCC", "DCC"], etChoices: ["FCA", "FCB", "FCC"], def: "FCC"},
+    {k: "Location", label: "Location in Near Field", choices: ["FCC", "DCC"], def: "FCC"},
     {k: "Classification", label: "Classification by Use of Structure", choices: ["1", "2", "3", "4", "5"], etChoices: ["1", "2", "3", "4"], def: "4"},
     {k: "R", label: "Response Modification Factor, R", def: "5.5"},
   ],
   calc(v) {
     if (v.Classification === "5") return sapNoCurve;
     const Ss = RS.n(v.Ss), S1 = RS.n(v.S1), Fa = RS.n(v.Fa), Fv = RS.n(v.Fv), R = RS.n(v.R);
-    const I = {"1": 1.5, "2": 1.3, "3": 1.2, "4": 1.0}[v.Classification] ?? 1;
-    const SDS = 2 / 3 * Fa * Ss, SD1 = 2 / 3 * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
-    const el = T => T < T0 ? SDS * (0.4 + 0.6 * T / T0) : T <= Ts ? SDS : SD1 / T;
+    const I = {"1": 1.5, "2": 1.4, "3": 1.2, "4": 1.0}[v.Classification] ?? 1;
+    // Near a fault (DCC) ETABS leaves the 2/3 out and starts at the plateau (F089, 2026-12-23).
+    const near = v.Location === "DCC", k = near ? 1 : 2 / 3, SDS = k * Fa * Ss, SD1 = k * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
+    const el = T => T < T0 && !near ? SDS * (0.4 + 0.6 * T / T0) : T <= Ts ? SDS : SD1 / T;
     const sa = T => Math.max(el(T) * I / R, 0.03);
     const grid = [...RS.range(0, 0.2, 0.05), ...RS.range(0.3, 1, 0.1), ...RS.range(1.2, 3, 0.2), ...RS.range(3.5, 10, 0.5)];
     return {set: {}, pts: RS.curve(sa, grid)};
@@ -31100,12 +31110,12 @@ SAP_RS["Ecuador Norma NEC-SE-DS 2015"] = {
   ],
   calc(v) {
     const Z = RS.n(v.Zone), eta = RS.n(v.Coeff), Fa = RS.n(v.Fa), Fd = RS.n(v.Fd), Fs = RS.n(v.FS), I = RS.n(v.I), R = RS.n(v.R);
-    const Tc = 0.55 * Fs * Fd / Fa, r = v.SoilType === "E" ? 1.5 : 1;
+    const Tc = 0.55 * Fs * Fd / Fa, r = v.SoilType === "D" || v.SoilType === "E" ? 1.5 : 1;
     const sa = T => (T <= Tc ? eta * Z * Fa : eta * Z * Fa * Math.pow(Tc / T, r)) * I / R;
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, ...RS.range(2, 5, 0.5), 6, 7, 8, 9, 10];
     return {set: {}, pts: RS.curve(sa, grid)};
   },
-  notes: "NEC-SE-DS 2015 3.3.1: Sa = eta*Z*Fa up to Tc = 0.55FsFd/Fa, then eta*Z*Fa*(Tc/T)^r (r = 1.5 for soil E, 1 otherwise), times I/R; all visible rows match. No TL branch (TL = 2.4Fd is for displacement spectra). Soil Type list A..F from knowledge. Label 'Fctor' is spelled as shown. Grid past 1.5 s is a guess.",
+  notes: "NEC-SE-DS 2015 3.3.1: Sa = eta*Z*Fa up to Tc = 0.55FsFd/Fa, then eta*Z*Fa*(Tc/T)^r (r = 1.5 for soils D and E, 1 otherwise), times I/R; all visible rows match. No TL branch (TL = 2.4Fd is for displacement spectra). Soil Type list A..F from knowledge. Label 'Fctor' is spelled as shown. Grid past 1.5 s is a guess.",
 };
 
 SAP_RS["EuroCode8 1994"] = {
@@ -31161,7 +31171,8 @@ SAP_RS["EuroCode8 2004"] = {
     }
     let beta = 0.2;
     if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
-    const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * a) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * a);
+    // The lower bound is beta ag for the vertical spectrum too: the programs do not take avg there (ETABS's F126; TCVN's F376).
+    const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * ag) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * ag);
     const grid = [0, ...RS.range(0.05, TB, 0.05), TB, TC, ...RS.range(0.25, 10, 0.25).filter(t => t > TC + 1e-9)];
     return {set: {SoilFact: S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta}, pts: RS.curve(sa, grid)};
   },
@@ -31376,9 +31387,9 @@ SAP_RS["IS 1893-2016"] = {
     const Z = {II: 0.10, III: 0.16, IV: 0.24, V: 0.36}[v.SeismicZone] ?? 0.36, I = RS.n(v.I), R = RS.n(v.R);
     const f = Z / 2 * I / R;
     const sag = (soil, t) => {
-      // IS 1893 Sa/g (5% damping), soil I/II/III; constant beyond 4 s.
+      // IS 1893 Sa/g (5% damping), soil I/II/III; past 4 s 6.4.2 prints 0.25, 0.34 and 0.42 (0.42 is not 1.67 / 4).
       const [Tc, c] = {I: [0.4, 1.0], II: [0.55, 1.36], III: [0.67, 1.67]}[soil] || [0.55, 1.36];
-      return t < 0.1 ? 1 + 15 * t : t <= Tc ? 2.5 : c / Math.min(t, 4);
+      return t < 0.1 ? 1 + 15 * t : t <= Tc ? 2.5 : t <= 4 ? c / t : {I: 0.25, III: 0.42}[soil] || 0.34;
     };
     const Tc = {I: 0.4, II: 0.55, III: 0.67}[v.SoilType] || 0.55;
     const grid = [0, 0.1, Tc, ...RS.range(0.2, 10, 0.2).filter(t => t >= Tc + 0.2 - 1e-9), 4];
@@ -31430,8 +31441,9 @@ SAP_RS["Italian 3274"] = {
     const soil = {A: [1.0, 0.15, 0.4, 2.0], B: [1.25, 0.15, 0.5, 2.0], C: [1.25, 0.15, 0.5, 2.0], D: [1.35, 0.2, 0.8, 2.0], E: [1.25, 0.15, 0.5, 2.0]};
     let [S, TB, TC, TD] = soil[v.SoilType] || soil.C, amp = 2.5, a0 = ag * S;
     if (dir === "V") { S = 1.0; TB = 0.05; TC = 0.15; TD = 1.0; amp = 3.0; a0 = 0.9 * ag; }
+    // Vertical: q is 1.5 for a building and 1 for a bridge, whatever the structure factor says (3.2.5; ETABS's F204 to F210).
     // SLU: design spectrum with q (floor 0.2 ag horizontal); SLD: elastic spectrum / 2.5; Elastic: the elastic one.
-    const div = lvl === "SLD" ? 2.5 : lvl === "Elastic" ? 1 : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
+    const div = lvl === "SLD" ? 2.5 : /^EL/i.test(lvl) ? 1 : dir === "V" ? (st === "Bridge" ? 1 : 1.5) : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
     const floor = lvl === "SLU" && dir === "H" ? 0.2 * ag : 0;
     const sa = t => Math.max(t < TB ? start + (plat - start) * t / TB : t <= TC ? plat : t <= TD ? plat * TC / t : plat * TC * TD / (t * t), t < TB ? 0 : floor);
     const grid = [0, TB, TC, ...RS.range(0.1, 4, 0.1).filter(t => t >= TC + 0.1 - 1e-9), TD, ...RS.range(4.5, 10, 0.5)];
@@ -31497,8 +31509,9 @@ function NTC_CALC(v, minVR) {
   const xi = isFinite(RS.n(v.Damping)) ? RS.n(v.Damping) : 5;
   const eta = design ? 1 / RS.n(v.BehaviorFactor) : Math.max(Math.sqrt(10 / (5 + xi)), 0.55);
   const A = ag * S * eta * F;
-  const se = t => t < Tb ? A * (t / Tb + (1 / (eta * F)) * (1 - t / Tb)) : t < Tc ? A : t < Td ? A * Tc / t : A * Tc * Td / (t * t);
-  const sa = t => design && !vert ? Math.max(se(t), 0.2 * ag) : se(t);
+  const se = t => t < Tb ? A * (t / Tb + (1 / (eta * F0)) * (1 - t / Tb)) : t < Tc ? A : t < Td ? A * Tc / t : A * Tc * Td / (t * t);
+  // The start is 1 / (eta F0) and the design spectrum is at least 0.2 ag, vertical too (3.2.10, 3.2.3.5; ETABS's F167, F168, F189, F190).
+  const sa = t => design ? Math.max(se(t), 0.2 * ag) : se(t);
   const grid = [0, Tb, Tc, Td, ...RS.range(0, 4 - Tc, 0.1).map(d => Tc + d).filter(t => t <= 4 + 1e-9), 4];
   return {set: {agOverg: ag, F0, Tcs, Tb, Tc, Td}, pts: RS.curve(sa, grid)};
 }
@@ -31578,17 +31591,21 @@ SAP_RS["JTG/T B02-2013"] = {
 
 // ---- Korean KBC 2009 / KBC 2016 ----
 function KBC_FAFV(sc, Ss, S1) {
-  // KBC 2009 Tables 0306.3.3 / 0306.3.4.
-  const FA = {SA: [0.8, 0.8, 0.8, 0.8, 0.8], SB: [1, 1, 1, 1, 1], SC: [1.2, 1.2, 1.1, 1.0, 1.0], SD: [1.6, 1.4, 1.2, 1.1, 1.0], SE: [2.5, 1.7, 1.2, 0.9, 0.9]};
+  // KBC 2009 Tables 0306.3.3 / 0306.3.4; Fa of SE is 1.9 and 1.3 at 0.5 and 0.75 (ETABS's F217 and F225, SAP2000's Q156).
+  const FA = {SA: [0.8, 0.8, 0.8, 0.8, 0.8], SB: [1, 1, 1, 1, 1], SC: [1.2, 1.2, 1.1, 1.0, 1.0], SD: [1.6, 1.4, 1.2, 1.1, 1.0], SE: [2.5, 1.9, 1.3, 0.9, 0.9]};
   const FV = {SA: [0.8, 0.8, 0.8, 0.8, 0.8], SB: [1, 1, 1, 1, 1], SC: [1.7, 1.6, 1.5, 1.4, 1.3], SD: [2.4, 2.0, 1.8, 1.6, 1.5], SE: [3.5, 3.2, 2.8, 2.4, 2.4]};
   return [RS.interp([0.25, 0.5, 0.75, 1, 1.25].map((x, i) => [x, FA[sc][i]]), Ss), RS.interp([0.1, 0.2, 0.3, 0.4, 0.5].map((x, i) => [x, FV[sc][i]]), S1)];
 }
-function KBC_CALC(v, TL) {
+// SC on rock less than 20 m down: 1.4 to 1.3, as SAP2000's own Q154 (2026-12-23). The other soils do not change with the depth in its saves.
+const KBC_SHALLOW = (Ss, S1) => [RS.interp([[0.5, 1.4], [0.75, 1.3]], Ss), RS.interp([[0.2, 1.4], [0.3, 1.3]], S1)];
+// ETABS takes Fv of KBC 2016 from the column of 0.3, where SAP2000 (and the code) take S1's own: 3 to 7% lower at S1 0.25 (F223 to F225).
+// Its saves all have Ss 0.58, so what it does under Ss 0.3 is not proven.
+function KBC_CALC(v, is2016) {
   const Ss = RS.n(v.Ss), S1 = RS.n(v.S1), sc = v.SiteClass;
   const user = x => isFinite(RS.n(x)) && RS.n(x) > 0 ? RS.n(x) : 1;
-  const [Fa, Fv] = sc === "SF" ? [user(v.Fa), user(v.Fv)] : KBC_FAFV(sc, Ss, S1);
+  const [Fa, Fv] = sc === "SF" ? [user(v.Fa), user(v.Fv)] : is2016 && sc === "SC" && v.SoilDepth === "< 20 m" ? KBC_SHALLOW(Ss, S1) : KBC_FAFV(sc, Ss, is2016 && v._etabs ? Math.min(Ss, 0.3) : S1);
   const SDS = 2 / 3 * Fa * Ss, SD1 = 2 / 3 * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
-  const sa = t => t < T0 ? SDS * (0.4 + 0.6 * t / T0) : t <= Ts ? SDS : t <= TL ? SD1 / t : SD1 * TL / (t * t);
+  const sa = t => t < T0 ? SDS * (0.4 + 0.6 * t / T0) : t <= Ts ? SDS : SD1 / t; // no long period: 1/T to 10 s in both editions
   return {set: {Fa, Fv, SDS, SD1}, pts: RS.curve(sa, [0, T0, Ts, ...RS.range(0.2, 10, 0.2).filter(t => t >= Ts + 0.2)])};
 }
 function KBC_ITEMS(extra) {
@@ -31611,15 +31628,15 @@ SAP_RS["KBC 2016"] = {
   title: "Response Spectrum KBC 2016 Function Definition",
   layout: "side",
   items: KBC_ITEMS([{k: "SoilDepth", label: "The depth to the common rock", indent: true, choices: [">= 20 m", "< 20 m"], def: ">= 20 m"}]),
-  calc(v) { return KBC_CALC(v, 5); },
-  notes: "Depth-to-rock list: only '>= 20 m' is visible, '< 20 m' is a guess (value texts too); it does not change Fa/Fv here (KBC 2009 tables used for all) - unsure how SAP2000 uses it. Site class list SA-SF from the code; SF makes Fa/Fv editable. Long-period branch SD1*TL/T^2 with TL = 5 s assumed (beyond the visible rows). Period grid past 1.4 s is a guess.",
+  calc(v) { return KBC_CALC(v, true); },
+  notes: "Period grid past 1.4 s is a guess.",
 };
 SAP_RS["Korean KBC 2009"] = {
   table: "Function - Response Spectrum - Korean KBC 2009",
   title: "Response Spectrum Korean KBC 2009 Function Definition",
   layout: "side",
   items: KBC_ITEMS([]),
-  calc(v) { return KBC_CALC(v, Infinity); },
+  calc(v) { return KBC_CALC(v, false); },
   notes: "Site class list SA-SF from the code (picture shows SB); SF makes Fa/Fv editable. No long-period branch in KBC 2009. Period grid past 1.4 s is a guess.",
 };
 
@@ -31629,8 +31646,8 @@ SAP_RS["KDS 41 17 00:2019"] = {
   title: "Response Spectrum KDS 41 17 00:2019 Function Definition",
   layout: "side",
   items: [
-    {k: "SeismicZone", label: "Seismic Zone, Z", indent: true, choices: ["I", "II"], def: "I"},
-    {k: "S", label: "Effective Ground Accel, S", indent: true, out: true, def: "0.22"},
+    {k: "SeismicZone", label: "Seismic Zone, Z", indent: true, choices: ["I", "II"], etChoices: ["I", "II", "User"], def: "I"},
+    {k: "S", label: "Effective Ground Accel, S", indent: true, out: true, def: "0.22", en: v => v.SeismicZone === "User"},
     {k: "TL", label: "Long-Period Transition Period", indent: true, out: true, def: "5."},
     {k: "SWave", check: true, label: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true, def: "Yes"},
     {sep: true},
@@ -31644,7 +31661,8 @@ SAP_RS["KDS 41 17 00:2019"] = {
   ],
   calc(v) {
     // S = Z x I, Z = 0.11 (I) / 0.07 (II), I = 2.0 (2400-yr return period).
-    const S = ({I: 0.11, II: 0.07}[v.SeismicZone] ?? 0.11) * 2.0, TL = 5, sc = v.SiteClass;
+    // ETABS's list has User too, where S is typed.
+    const S = v.SeismicZone === "User" ? RS.n(v.S) : ({I: 0.11, II: 0.07}[v.SeismicZone] ?? 0.11) * 2.0, TL = 5, sc = v.SiteClass;
     // KDS 41 17 00 Tables 4.2-1 / 4.2-2 at S <= 0.1, 0.2, 0.3.
     const FA = {S1: [1.12, 1.12, 1.12], S2: [1.4, 1.4, 1.3], S3: [1.7, 1.5, 1.3], S4: [1.6, 1.4, 1.2], S5: [1.8, 1.3, 1.3]};
     const FV = {S1: [0.84, 0.84, 0.84], S2: [1.5, 1.4, 1.3], S3: [1.7, 1.6, 1.5], S4: [2.2, 2.0, 1.8], S5: [3.0, 2.7, 2.4]};
@@ -31665,12 +31683,13 @@ SAP_RS["KDS 41 17 00:2019"] = {
 
 // ---- Mexico CFE-93 / CFE-2008 (identical forms in the pictures) ----
 function CFE_CALC(v) {
-  // CFE Manual de Diseno por Sismo 1993, Tabla 3.1: [a0, c, Ta, Tb, r].
+  // CFE Manual de Diseno por Sismo 1993, Tabla 3.1: [a0, c, Ta, Tb, r]. Soil II of the four zones, and I and III of zone B, are as
+  // ETABS's own points (F245 to F275, 2026-12-23); I and III of A, C and D are not proven.
   const T = {
-    A: {I: [0.02, 0.08, 0.2, 0.6, 1 / 2], II: [0.04, 0.16, 0.3, 1.5, 2 / 3], III: [0.05, 0.20, 0.6, 2.9, 1]},
-    B: {I: [0.04, 0.14, 0.2, 0.6, 1 / 2], II: [0.08, 0.30, 0.3, 1.5, 2 / 3], III: [0.10, 0.36, 0.6, 2.9, 1]},
-    C: {I: [0.36, 0.36, 0.0, 0.6, 1 / 2], II: [0.64, 0.64, 0.0, 1.4, 2 / 3], III: [0.64, 0.64, 0.0, 1.9, 1]},
-    D: {I: [0.50, 0.50, 0.0, 0.6, 1 / 2], II: [0.86, 0.86, 0.0, 1.2, 2 / 3], III: [0.86, 0.86, 0.0, 1.7, 1]},
+    A: {I: [0.02, 0.08, 0.2, 0.6, 1 / 2], II: [0.04, 0.16, 0.3, 1.5, 0.67], III: [0.05, 0.20, 0.6, 2.9, 1]},
+    B: {I: [0.04, 0.14, 0.2, 0.6, 1 / 2], II: [0.08, 0.30, 0.3, 1.5, 0.67], III: [0.10, 0.36, 0.6, 2.9, 1]},
+    C: {I: [0.36, 0.36, 0.0, 0.6, 1 / 2], II: [0.13, 0.50, 0.3, 1.4, 0.67], III: [0.64, 0.64, 0.0, 1.9, 1]},
+    D: {I: [0.50, 0.50, 0.0, 0.6, 1 / 2], II: [0.17, 0.68, 0.3, 1.2, 0.67], III: [0.86, 0.86, 0.0, 1.7, 1]},
   };
   const [a0b, cb, Ta, Tb, r] = T[v.Zone][v.SoilType];
   const g = v.Classification === "1" ? 1.5 : 1, a0 = a0b * g, c = cb * g;
@@ -31726,7 +31745,7 @@ SAP_RS["Mexico NTC-2004"] = {
     // NTC-DS 2004 (Mexico City) Table 3.1: c, a0, Ta, Tb, r.
     const Z = {I: [0.16, 0.04, 0.2, 1.35, 1.0], II: [0.32, 0.08, 0.2, 1.35, 1.33], IIIa: [0.40, 0.10, 0.53, 1.8, 2.0],
       IIIb: [0.45, 0.11, 0.85, 3.0, 2.0], IIIc: [0.40, 0.10, 1.25, 4.2, 2.0], IIId: [0.30, 0.10, 0.85, 4.2, 2.0]};
-    const [c0, a00, Ta, Tb, r] = Z[v.Zone] || Z.II;
+    const [c0, a00, Ta, Tb, r] = Z[String(v.Zone).replace(/^(III)([A-D])$/, (m, a, b) => a + b.toLowerCase())] || Z.II;
     const gf = v.Group === "A" ? 1.5 : 1.0, c = c0 * gf, a0 = a00 * gf;
     const Q = RS.n(v.Behavior), cor = RS.n(v.Correction);
     const a = t => t < Ta ? a0 + (c - a0) * t / Ta : t <= Tb ? c : c * Math.pow(Tb / t, r);
@@ -31790,14 +31809,14 @@ SAP_RS["NBCC 2015"] = {
     {k: "F10", label: "Site Coefficient, F(10.0)", indent: true, out: true, en: v => v.SiteClass === "F"},
   ],
   calc(v) {
-    // NBCC 2015 Tables 4.1.8.4.B-G, by PGAref = 0.1 .. 0.5.
+    // NBCC 2015 Tables 4.1.8.4.B-G, by PGAref = 0.1 .. 0.5. F(10) of D and F(5) of E at 0.5 are ETABS's own (F306, F307: 1.31 and 1.74).
     const T = {
       F02: {A: [0.69, 0.69, 0.69, 0.69, 0.69], B: [0.77, 0.77, 0.77, 0.77, 0.77], C: [1, 1, 1, 1, 1], D: [1.24, 1.09, 1.00, 0.94, 0.90], E: [1.64, 1.24, 1.05, 0.93, 0.85]},
       F05: {A: [0.57, 0.57, 0.57, 0.57, 0.57], B: [0.65, 0.65, 0.65, 0.65, 0.65], C: [1, 1, 1, 1, 1], D: [1.47, 1.30, 1.20, 1.14, 1.10], E: [2.47, 1.80, 1.48, 1.30, 1.17]},
       F1: {A: [0.57, 0.57, 0.57, 0.57, 0.57], B: [0.63, 0.63, 0.63, 0.63, 0.63], C: [1, 1, 1, 1, 1], D: [1.55, 1.39, 1.31, 1.25, 1.21], E: [2.81, 2.08, 1.74, 1.53, 1.39]},
       F2: {A: [0.58, 0.58, 0.58, 0.58, 0.58], B: [0.63, 0.63, 0.63, 0.63, 0.63], C: [1, 1, 1, 1, 1], D: [1.57, 1.44, 1.36, 1.31, 1.27], E: [2.90, 2.24, 1.92, 1.72, 1.58]},
-      F5: {A: [0.61, 0.61, 0.61, 0.61, 0.61], B: [0.64, 0.64, 0.64, 0.64, 0.64], C: [1, 1, 1, 1, 1], D: [1.58, 1.48, 1.41, 1.37, 1.34], E: [2.93, 2.40, 2.14, 1.96, 1.84]},
-      F10: {A: [0.67, 0.67, 0.67, 0.67, 0.67], B: [0.69, 0.69, 0.69, 0.69, 0.69], C: [1, 1, 1, 1, 1], D: [1.49, 1.41, 1.37, 1.34, 1.32], E: [2.52, 2.18, 2.00, 1.88, 1.79]},
+      F5: {A: [0.61, 0.61, 0.61, 0.61, 0.61], B: [0.64, 0.64, 0.64, 0.64, 0.64], C: [1, 1, 1, 1, 1], D: [1.58, 1.48, 1.41, 1.37, 1.34], E: [2.93, 2.40, 2.14, 1.96, 1.74]},
+      F10: {A: [0.67, 0.67, 0.67, 0.67, 0.67], B: [0.69, 0.69, 0.69, 0.69, 0.69], C: [1, 1, 1, 1, 1], D: [1.49, 1.41, 1.37, 1.34, 1.31], E: [2.52, 2.18, 2.00, 1.88, 1.79]},
     };
     const sc = v.SiteClass, PGA = RS.n(v.PGA), S = {};
     for (const k of ["Sa02", "Sa05", "Sa1", "Sa2", "Sa5", "Sa10"]) S[k] = RS.n(v[k]);
@@ -31974,16 +31993,14 @@ SAP_RS["NZS 4203"] = {
     const f = RS.n(v.ScaleFactor), c = v.SoilCat;
     // NZS 4203:1992 Table 4.6.1, basic seismic hazard acceleration coefficient Ch(T,1) (mu = 1).
     const T = {
-      A: [[0, 0.42], [0.13, 0.8], [0.2, 0.8], [0.3, 0.8], [0.4, 0.69], [0.5, 0.59], [0.6, 0.52], [0.7, 0.46], [0.8, 0.42], [0.9, 0.38], [1, 0.34], [1.5, 0.24], [2, 0.18], [2.5, 0.15], [3, 0.12], [3.5, 0.1], [4, 0.09]],
-      B: [[0, 0.42], [0.13, 0.8], [0.2, 0.8], [0.45, 0.8], [0.5, 0.77], [0.6, 0.71], [0.7, 0.65], [0.8, 0.6], [0.9, 0.55], [1, 0.51], [1.5, 0.35], [2, 0.26], [2.5, 0.21], [3, 0.17], [3.5, 0.14], [4, 0.13]],
-      C: [[0, 0.42], [0.13, 0.8], [0.2, 0.8], [0.6, 0.8], [0.7, 0.76], [0.8, 0.71], [0.9, 0.66], [1, 0.62], [1.5, 0.45], [2, 0.35], [2.5, 0.28], [3, 0.24], [3.5, 0.21], [4, 0.18]],
+      A: [[0, 0.4], [0.09, 0.68], [0.2, 0.68], [0.45, 0.68], [0.5, 0.63], [0.6, 0.55], [0.7, 0.48], [0.8, 0.42], [0.9, 0.37], [1, 0.33], [1.5, 0.23], [2, 0.17], [2.5, 0.13], [3, 0.11], [4, 0.083]],
+      B: [[0, 0.42], [0.13, 0.8], [0.2, 0.8], [0.45, 0.8], [0.5, 0.77], [0.6, 0.71], [0.7, 0.65], [0.8, 0.6], [0.9, 0.55], [1, 0.5], [1.5, 0.33], [2, 0.25], [2.5, 0.2], [3, 0.17], [4, 0.13]],
+      C: [[0, 0.42], [0.1, 0.72], [0.2, 1], [0.45, 1], [0.5, 1], [0.6, 1], [0.7, 0.94], [0.8, 0.88], [0.9, 0.81], [1, 0.75], [1.5, 0.52], [2, 0.38], [2.5, 0.3], [3, 0.25], [4, 0.19]],
     }[c] || [[0, 0]];
     return {set: {}, pts: RS.curve(t => f * RS.interp(T, t), T.map(r => r[0]))};
   },
   notes: "Layout 'top' (Parameters + Define Function on top, graph full width below). Only category B rows are visible in the picture " +
-    "(0:0.42, 0.13:0.8, 0.2:0.8, 0.45:0.8, 0.5:0.77, 0.6:0.71, 0.7:0.65, 0.8:0.6) and they are matched. Ch(T,1) values for B past 0.8 s and all " +
-    "of categories A and C are from memory of NZS 4203:1992 Table 4.6.1 and are NOT verified (A/C plateau ends and decay values are guesses; the " +
-    "ramp end 0.13 s is taken from the picture for all categories). Category list A/B/C from knowledge. Curve ends at 4 s (end of the code table).",
+    "The table is the one ETABS's own points show for the three categories (F324 to F327, 2026-12-23). Curve ends at 4 s (end of the code table).",
 };
 
 SAP_RS["Peru Norma E.030"] = {
@@ -31993,16 +32010,16 @@ SAP_RS["Peru Norma E.030"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 3"},
     {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], def: "C"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], def: "2"},
     {k: "Configuration", label: "Structural Configuration", choices: ["Regular", "Irregular"], def: "Regular"},
     {k: "R", label: "Response Modification Factor, R", def: "7."},
   ],
   calc(v) {
-    if (v.SoilType === "4") return sapNoCurve;
     // NTE E.030 (2003): Sa = Z U C S g / R, C = 2.5 (Tp/T) <= 2.5; irregular structures use 3/4 R (SAP2000's graph applies no C/R >= 0.125 floor).
-    const Z = {"Zone 1": 0.15, "Zone 2": 0.3, "Zone 3": 0.4}[v.Zone];
+    const Z = {1: 0.15, 2: 0.3, 3: 0.4}[RS.of(v.Zone)];
     const U = {A: 1.5, B: 1.3, C: 1.0}[v.Category];
-    const [S, Tp] = {"1": [1.0, 0.4], "2": [1.2, 0.6], "3": [1.4, 0.9]}[v.SoilType] || [NaN, NaN];
+    const [S, Tp] = {"1": [1.0, 0.4], "2": [1.2, 0.6], "3": [1.4, 0.9], "4": [1.4, 0.9]}[v.SoilType] || [NaN, NaN];
+    // Soil 4 is the site's own study; the programs take soil 3's values for it (ETABS's F337, 2026-12-23).
     const R = RS.n(v.R) * (v.Configuration === "Irregular" ? 0.75 : 1);
     const sa = t => { const C = t <= Tp ? 2.5 : 2.5 * Tp / t; return Z * U * S * C / R; };
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10];
@@ -32026,7 +32043,7 @@ SAP_RS["Peru NTE E.030 2014"] = {
   ],
   calc(v) {
     // E.030 2014/2016: Sa = Z U C S g / R, R = R0 Ia Ip; C = 2.5 (T<Tp), 2.5 Tp/T (Tp<T<TL), 2.5 Tp TL / T^2.
-    const zi = {"Zone 1": 0, "Zone 2": 1, "Zone 3": 2, "Zone 4": 3}[v.Zone];
+    const zi = {1: 0, 2: 1, 3: 2, 4: 3}[RS.of(v.Zone)];
     const Z = [0.1, 0.25, 0.35, 0.45][zi];
     const U = {A: 1.5, A1: 1.5, A2: 1.5, B: 1.3, C: 1.0}[v.Category];
     const Stab = {S0: [0.8, 0.8, 0.8, 0.8], S1: [1, 1, 1, 1], S2: [1.6, 1.2, 1.15, 1.05], S3: [2.0, 1.4, 1.2, 1.1]};
@@ -32052,12 +32069,12 @@ SAP_RS["SI 413"] = {
     {k: "SoilType", label: "Soil Type", choices: ["S1", "S2", "S3", "S4"], def: "S3"},
   ],
   calc(v) {
-    // Sa = Z I Ra / K; Ra = 1.25 S / T^(2/3) <= 2.5 (2.0 for S3/S4 with Z >= 0.3); linear from 1.0 at T=0 to 0.1 s.
+    // Sa = Z I Ra / K; Ra = 1.25 S / T^(2/3) <= 2.5 (2.0 with Z >= 0.3, for every soil: ETABS's F350 to F354); linear from 1.0 at T=0 to 0.1 s.
     const Z = RS.n(v.Z), I = RS.n(v.I), K = RS.n(v.K);
     const S = {S1: 1.0, S2: 1.2, S3: 1.5, S4: 2.0}[v.SoilType];
-    const cap = (v.SoilType === "S3" || v.SoilType === "S4") && Z >= 0.3 ? 2.0 : 2.5;
-    // Plateau ends as SAP2000 tabulates them (rounded crossovers of 1.25 S / T^(2/3) with the cap).
-    const Tc = cap === 2.5 ? {S1: 0.35, S2: 0.46, S3: 0.65, S4: 0.72}[v.SoilType] : {S3: 0.91, S4: 1.39}[v.SoilType];
+    const cap = Z >= 0.3 ? 2.0 : 2.5;
+    // S1 leaves the lower plateau at the higher one's end, 0.35 s, and so steps up to the curve (F352). Plateau ends as SAP2000 tabulates them (rounded crossovers of 1.25 S / T^(2/3) with the cap).
+    const Tc = cap === 2.5 ? {S1: 0.35, S2: 0.46, S3: 0.65, S4: 0.72}[v.SoilType] : {S1: 0.35, S2: 0.46, S3: 0.91, S4: 1.39}[v.SoilType];
     const ra = t => t <= Tc ? cap : 1.25 * S / Math.pow(t, 2 / 3);
     const sa = t => Z * I / K * (t < 0.1 ? 1 + (ra(0.1) - 1) * t / 0.1 : ra(t));
     const grid = [0, 0.1, 0.15, 0.35, 0.46, 0.65, Tc, 0.91, 1, 1.39, 2, 2.5, 3, 4, 5, 6, 8, 10];
@@ -32084,15 +32101,14 @@ SAP_RS["SP 14.13330.2014"] = {
       en: v => v.SoilCat === "III" && (v.Seismicity === "8" || v.Seismicity === "9") && v.NonlinSoil === "Yes"},
   ],
   calc(v) {
-    if (/^Bridge/.test(v.StructDir) || v.Seismicity === "6" || v.SoilCat === "IV") return sapNoCurve;
-    // S = K0 K1 A beta Kpsi (in g), A = 1/2/4 m/s2 for 7/8/9; beta >= 0.8.
-    const A = {"7": 1, "8": 2, "9": 4}[v.Seismicity] / 9.81;
-    const III = v.SoilCat === "III";
+    if (/^Bridge/.test(v.StructDir)) return sapNoCurve;
+    // S = K0 K1 A beta Kpsi (in g), A = 1/2/4 m/s2 for 7/8/9; beta >= 0.8. Soil I takes the seismicity one lower and III and IV one
+    // higher (table 1), so I at 7, or II at 6, gives no load: ETABS's F360 to F373, all at 7 but for II. III and IV at 9 are not proven.
+    const III = v.SoilCat === "III" || v.SoilCat === "IV";
+    const A = ({7: 1, 8: 2, 9: 4, 10: 8}[+v.Seismicity + (v.SoilCat === "I" ? -1 : III ? 1 : 0)] ?? 0) / 9.80665;
     const nl = III && (v.Seismicity === "8" || v.Seismicity === "9") && v.NonlinSoil === "Yes" ? RS.n(v.ASoil) : 1;
-    const vert = v.StructDir === "Building Vert" ? 0.75 : 1;
-    const beta = t => Math.max(0.8, III
-      ? (t <= 0.1 ? 1 + 12 * t : t <= 0.8 ? 2.2 : 2.2 * Math.sqrt(0.8 / t))
-      : (t <= 0.1 ? 1 + 15 * t : t <= 0.4 ? 2.5 : 2.5 * Math.sqrt(0.4 / t)));
+    const vert = v.StructDir === "Building Vert" ? 0.75 : 1, end = III ? 0.8 : 0.4;
+    const beta = t => Math.max(0.8, t <= 0.1 ? 1 + 15 * t : t <= end ? 2.5 : 2.5 * Math.sqrt(end / t));
     const k = RS.n(v.K0Factor) * RS.n(v.K1Factor) * RS.n(v.KPsiFactor) * A * vert;
     const sa = t => k * (t === 0 ? 1 : beta(t) * nl);
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10];
@@ -32135,8 +32151,8 @@ SAP_RS["TCVN 9386:2012"] = {
     }
     const sa = t => t <= Tb ? a * S * (2 / 3 + t / Tb * (2.5 / q - 2 / 3))
       : t <= Tc ? a * S * 2.5 / q
-      : t <= Td ? Math.max(a * S * 2.5 / q * Tc / t, beta * a)
-      : Math.max(a * S * 2.5 / q * Tc * Td / (t * t), beta * a);
+      : t <= Td ? Math.max(a * S * 2.5 / q * Tc / t, beta * ag)
+      : Math.max(a * S * 2.5 / q * Tc * Td / (t * t), beta * ag);
     const grid = [0, Tb / 3, 2 * Tb / 3, Tb, Tc, ...RS.range(0.25, 4, 0.25).filter(t => t > Tc + 1e-9), ...RS.range(4.5, 10, 0.5)];
     const set = {SoilFact: S, Tb, Tc, Td, LBFact: beta};
     set.AvgOverAg = vert ? avg : "";
@@ -32160,7 +32176,7 @@ SAP_RS["TSC 2007"] = {
   ],
   calc(v) {
     // TSC 2007: Sa = A0 I S(T) / Ra(T); S = 1 + 1.5 T/TA, 2.5, 2.5 (TB/T)^0.8; Ra = 1.5 + (R - 1.5) T/TA for T <= TA, else R.
-    const A0 = {"Zone 1": 0.4, "Zone 2": 0.3, "Zone 3": 0.2, "Zone 4": 0.1}[v.SeismicZone];
+    const A0 = {1: 0.4, 2: 0.3, 3: 0.2, 4: 0.1}[RS.of(v.SeismicZone)];
     const [TA, TB] = {Z1: [0.1, 0.3], Z2: [0.15, 0.4], Z3: [0.15, 0.6], Z4: [0.2, 0.9]}[v.SiteClass] || [NaN, NaN];
     const I = RS.n(v.TSC07I), R = RS.n(v.TSC07R);
     const s = t => t <= TA ? 1 + 1.5 * t / TA : t <= TB ? 2.5 : 2.5 * Math.pow(TB / t, 0.8);
@@ -32265,16 +32281,15 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5", "Zone 6", "Zone 7"], def: "Zone 3"},
     {k: "Form", label: "Spectral form", choices: ["1", "2", "3", "4"], def: "2"},
     {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], etChoices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
-    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], etChoices: ["A", "B1", "B2"], def: "B2"},
+    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], def: "B2"},
     {k: "R", label: "Response Modification Factor, R", def: "2."},
   ],
   calc(v) {
-    if (v.Classification === "C") return sapNoCurve;
     // COVENIN 1756-2001 sec. 7.2: Ad = alpha phi beta A0 / R (T+ <= T <= T*), (T*/T)^p beyond;
     // below T+: alpha phi A0 [1 + T/T+ (beta - 1)] / [1 + (T/T+)^c (R - 1)], c = (R/beta)^(1/4).
-    const A0 = {"Zone 1": 0.1, "Zone 2": 0.15, "Zone 3": 0.2, "Zone 4": 0.25, "Zone 5": 0.3, "Zone 6": 0.35, "Zone 7": 0.4}[v.Zone];
+    const A0 = {1: 0.1, 2: 0.15, 3: 0.2, 4: 0.25, 5: 0.3, 6: 0.35, 7: 0.4}[RS.of(v.Zone)];
     const [beta, Ts, p] = {"1": [2.4, 0.4, 1], "2": [2.6, 0.7, 1], "3": [2.8, 1.0, 1], "4": [3.0, 1.3, 0.8]}[v.Form] || [NaN, NaN, NaN];
-    const phi = RS.n(v.Correction), alpha = {A: 1.3, B1: 1.15, B2: 1.0}[v.Classification], R = RS.n(v.R);
+    const phi = RS.n(v.Correction), alpha = {A: 1.3, B1: 1.15, B2: 1.0, C: 1.0}[v.Classification], R = RS.n(v.R);
     const Tp = Math.min(R < 5 ? 0.1 * (R - 1) : 0.4, Ts), c = Math.pow(R / beta, 0.25);
     const sa = t => t < Tp ? alpha * phi * A0 * (1 + t / Tp * (beta - 1)) / (1 + Math.pow(t / Tp, c) * (R - 1))
       : t <= Ts ? alpha * phi * beta * A0 / R : alpha * phi * beta * A0 / R * Math.pow(Ts / t, p);
@@ -32330,7 +32345,9 @@ const ET_RS = {
   "ASCE7-22": etRs("ASCE7-22", "Response Spectrum ASCE 7-22 Function Definition", "W", "ASCE 7-22", [
     {k: "Direction", label: "Spectrum Direction", choices: [["Horizontal", "Horizonal"], ["Vertical", "Vertical"]]}, {k: "Type", s: "SpecType", label: "Spectrum Type"},
     {k: "SDS", s: "Sds", label: "Short-Period Design Spectral Accel, Sds"}, {k: "SD1", s: "Sd1", label: "1 sec Design Spectral Accel, Sd1"}, {k: "TL", label: "Long-Period Transition Period", def: "8"},
-    {k: "SiteClass", label: "Site Class"}, {k: "SMS", s: "Sms", hidden: true}, {k: "SM1", s: "Sm1", hidden: true}], {okLeft: true}),
+    {k: "SiteClass", label: "Site Class"}, {k: "SMS", s: "Sms", hidden: true}, {k: "SM1", s: "Sm1", hidden: true}], {okLeft: true,
+    // A MCE_R function keeps SMS and SM1 and no SDS and SD1: the two boxes start from them.
+    load: x => ({...x, SDS: x.SDS || (x.SMS ? String(RS.n(x.SMS) / 1.5) : undefined), SD1: x.SD1 || (x.SM1 ? String(RS.n(x.SM1) / 1.5) : undefined)})}),
   "Chile Norma NCh2369-2003": etRs("Chile Norma NCh2369-2003", "Response Spectrum Function -  Chile Norma NCh2369-2003", "A", "Chile Norma NCh2369-2003", [
     {blank: true}, {k: "R", label: "Response Modification Factor, R", def: "5"}, {k: "DampParam", s: "Si", label: "Damping Ratio, ξ"}, {k: "BuildCat", s: "Category", label: "Building Category"},
     {k: "Zone", label: "Seismic Zone"}, {k: "SoilType", label: "Soil Type"}], {legend: "Define Function"}),
@@ -32466,10 +32483,11 @@ ET_RS["SNiP KR 20-02:2018"] = etRs("SNIP KR 20-02:2018", "Response Spectrum Func
   {k: "Beta", label: "Lower Bound Factor, Beta", def: "0.2"}, {k: "q", label: "Behavior Factor, q", def: "3"}], {legend: "Define Function", greyOff: ["AgvOverg", "k"],
   calc(v) {
     const ag = RS.n(v.AgOverg), q = RS.n(v.q), beta = RS.n(v.Beta);
-    // Tc and k by soil type: II read from ETABS; I and III are guesses until a picture of them.
-    const [Tc, k] = {I: [0.4, 0.3], II: [0.72, 0.45], III: [1.0, 0.6]}[v.SoilType] || [NaN, NaN];
+    // Tc by soil type: II and III are ETABS's (F355, F359), I is a guess; k is read for II only. The vertical spectrum turns at
+    // 0.45 s and falls by the power 0.2; its height is 3% above ETABS's one save of it (F357, 2026-12-23) and not proven.
+    const vert = v.Direction === "Vertical", [Th, k] = {I: [0.4, 0.3], II: [0.72, 0.45], III: [0.96, 0.6]}[v.SoilType] || [NaN, NaN], Tc = vert ? 0.45 : Th;
     const agv = 0.8 * ag, a = v.Direction === "Vertical" ? agv : ag;
-    const sa = t => Math.max(2.5 * a / q * Math.min(1, t > 0 ? Tc / t : 1), beta * a);
+    const sa = t => Math.max(2.5 * a / q * (t > Tc ? Math.pow(Tc / t, vert ? 0.2 : 1) : 1), beta * a);
     // ETABS lists 0, Tc, then ten equal steps from Tc to 5 s (0.428 s for soil II); 6 to 10 s by whole seconds is a guess.
     const grid = [0, Tc, ...RS.range(Tc, 5, (5 - Tc) / 10).slice(1), 6, 7, 8, 9, 10];
     return {set: {AgvOverg: agv, k, Tc}, pts: RS.curve(sa, grid)};
@@ -32498,6 +32516,7 @@ function etRsItems(code) {
 function etToSap(code, v) {
   const S = ET_RS[code], sap = S.sap ? SAP_RS[S.sap] : null, out = {};
   if (sap) for (const i of sap.items) if (i.k) out[i.k] = String(i.def ?? "");
+  out._etabs = true; // the few places where the two programs work a curve out differently
   for (const i of S._items || S.items) if (i.k && !i.nf && v[i.k] !== undefined) { const x = v[i.k]; out[i.s || i.k] = i.map && i.map[x] !== undefined ? i.map[x] : x; }
   return out;
 }
@@ -32661,7 +32680,7 @@ const etOkCancel = (center) => `<div style="display:flex;justify-content:${cente
 // the points ETABS makes from them (its list is read-only), the Function Graph and Plot Options, Convert to User Defined.
 async function hmEtabsCode(code, f, after) {
   const S = ET_RS[code]; if (!S) return hmSay(`There is no ${code} form.`, true);
-  const items = etRsItems(code), vals = f && f.etabs_values || {}, src = f && f.source || {}, name = f ? f.name : await etNewName(), damp = f ? f.damping : 0.05;
+  const items = etRsItems(code), vals = (S.load || (x => x))(f && f.etabs_values || {}), src = f && f.source || {}, name = f ? f.name : await etNewName(), damp = f ? f.damping : 0.05;
   const v0 = {}; for (const i of items) if (i.k) v0[i.k] = i.nf ? (src["e:" + i.k] ?? (i.choices ? (Array.isArray(i.choices[0]) ? i.choices[0][0] : i.choices[0]) : i.def)) : vals[i.k] ?? (i.def ?? "");
   const item = i => {
     if (i.hidden) return "";

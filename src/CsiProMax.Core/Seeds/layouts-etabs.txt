@@ -166,7 +166,7 @@ G_702F2BE7_E157_4099_9E09_3EC88D7942C2@1: i i s:Guid d d b i b d d b d d d d d d
 G_ABD88D05_F1AC_46A6_BD9C_A0544B7F2F7F@1: i i s:Guid b d*7
 G_87E9C3F0_CB5B_4C73_9973_933A6C55B9F6@2: i i s:Guid d*6
 G_0BD9375E_3F92_468C_87F5_BD475D10D38C@1: i i s:Guid i d*16
-HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d b i:CurveType L(o):Curves N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)   # the curves' hysteresis after all of them (I02 of batch I: CPM-FH-PM2 has three curves); CurveType 1, 2 for moment-curvature (J01: J-M3-CURV)
+HingeNonlinearProperty@5: b b i:NPoints i b:IsSymmetric b d d d d d b i:CurveType L(o):Curves b (i:MomentSymmetry (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting):Hysteresis   # a byte, the moment curves' symmetry (0 circular or a symmetric PM2, 1 doubly symmetric or a PM2 that is not, 2 none: GP9c of 2026-12-23; the byte and it were read as a count of 1, so ETABS's files with another symmetry or a force controlled hinge did not open) and the curves' hysteresis after all of them (I02 of batch I: CPM-FH-PM2 has three curves); CurveType 1, 2 for moment-curvature (J01: J-M3-CURV)
 HingeNonlinearProperty.19.14@5: b b i:NPoints i b:IsSymmetric b d d d d d b i:CurveType L(o):Curves i (b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)   # ETABS 20.0: the number before the hysteresis is a setting, not a count: 1 in all 362 hinges of the ETABS 20 saves (three curves or one), 0 after a table edit of a force-controlled or interacting hinge (edits 83-85), and the hysteresis is there once either way. ETABS 20.0 only: the hinge writers take the hysteresis from the list form ETABS 23.2 saves (Ehab 2026-12-14)
 HingeSSCurve@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)
 HingeSSCurve<HingeNonlinearProperty@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d)   # inside a nonlinear property the hysteresis is the property's (I02)
@@ -254,8 +254,8 @@ HingeProperty@3: s:Guid s:Name i i o:Nonlinear o:Interaction1 o:Interaction2 o:I
 HingeInteractionSurface@1: i i:NCurves i:NPoints b b b M(d) M(d) M(d) d*9 i d
 FiberHinge@1: i b i i:NFibers L(o):Fibers   # I02 of batch I: CPM-FH-F3 (first 0, two fibers); a hinge without fibers has 1 and an empty list
 FiberFiber@1: i:Material i d:Area d:Coord2 d:Coord3 i b   # I02: material 2 (4000Psi), area 400 mm2, at -200 and 200 mm
-HingeParametricPM2M3Concrete@2: b d*8 d*4 d d b i d*15 i d*6 d*5 i d*17
-HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d b i b b b d*21 i d*6 d*5 i d*9
+HingeParametricPM2M3Concrete@2: b d*8 d*4 d d i b d*15 i d*6 d*5 i d*17   # the shape (1 elastic perfectly plastic, 3 trilinear), then the strength loss: GP9b of 2026-12-23
+HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d i b b b b d*21 i d*6 d*5 i d*9
 HingeCurveData@1: b
 CrackSec@4: i i d d d d d b b d d b b
 Stage@1: d:Duration s:Comment b:Output s:Name i:NOperations L(i) L(i) L(i) L(d) L(i) L(i) L(d)
@@ -454,7 +454,13 @@ ShellEdgeRelease@1: b Z(N(b) L(b) d d d d b b b) Y(b)
 ShellTemperatureLoad@2: b i:Shell i:LoadPattern i i i i d:T d d s:Guid
 ShellNonUniformLoad@2: b i:Shell i:LoadPattern i i d:A d:B d:C d:D i:Dir i:Restriction s:Guid
 Shell@30: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57 g:SlabDesign
-G_62d90d52_de5c_423a_a7b1_ed30a2599826@1: (i i i s:Guid s:Guid)*2   # a frame's auto mesh record: two items of three numbers and two GUIDs (one per frame in L04-A05 CHP-0014 and Boutique WSP-0003) (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
+# A frame's composite beam design record, kept where its auto mesh ends: a wrapper round the record of the values. ETABS makes it at
+# the first save after the beam was drawn (GP10b, ETABS 23.2, 2026-12-23: 120, 120, 360, 240 and 240, the deflection limits); without it the
+# file did not open. In models saved by ETABS 21.2 it ends after its two GUIDs (L04-A05 CHP-0014 and Boutique WSP-0003, Ehab 2026-12-14).
+G_62d90d52_de5c_423a_a7b1_ed30a2599826@1: i i i s:Guid g
+G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@3: i i s:Guid s:Guid d*7 i*4 d*3 i d*2 i*8 d*10 i d*4 i d*17 i d*3 i d*8 i*4 d*6 i*3 d*4 i d*13 i*3 d i d i*2 d*17 i d*4 i d*3 i d*4 i d i d i*2 g
+G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@2: i i s:Guid s:Guid
+G_c7ca06fe_8519_42d1_b95f_15cf00ffcf38@1: i i s:Guid s:Guid
 G_45fd7830_79d6_4613_8ba5_bbc84ba41b9b@1: i s:Guid b g
 G_19f8b16d_8238_4c68_9c16_2ab5e4ecb4e3@1: i s:Guid i i i d d d d i i b
 Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57
