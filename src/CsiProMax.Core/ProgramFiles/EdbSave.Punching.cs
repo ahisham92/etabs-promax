@@ -58,6 +58,15 @@ public static partial class EdbSave
         return null;
     }
 
+    /// <summary>Whether a frame, an area, a tendon or a joint of its own stands on the plan point at the story.</summary>
+    static bool OnStory(StructuralModel m, string point, string story)
+    {
+        var lines = m.Lines.Where(l => l.PointI == point || l.PointJ == point).Select(l => l.Label).ToHashSet(StringComparer.Ordinal);
+        var areas = m.Areas.Where(a => a.PointNames.Contains(point)).Select(a => a.Label).ToHashSet(StringComparer.Ordinal);
+        return m.LineAssigns.Any(a => a.Story == story && lines.Contains(a.Label)) || m.AreaAssigns.Any(a => a.Story == story && areas.Contains(a.Label))
+            || SlabDefs.Tendons(m).Any(t => t.Story == story && t.Points.Contains(point)) || m.PointAssigns.Any(a => a.Story == story && a.Point == point);
+    }
+
     /// <summary>The points whose punching overwrite the Engine set, changed or deleted: each written or refused by name.
     /// The read-back proves the lines.</summary>
     static void PunchingPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No)
@@ -74,7 +83,17 @@ public static partial class EdbSave
             if (after.GetValueOrDefault(key) is { } text && E2kText.Tokenize(text.Split("\n")[0]) is var t && (t.Contains("USERXDIM") || t.Contains("USERDEPTH")))
             { No(what + " (a specified support size or effective depth)"); continue; }
             if (PunchingOf(p, out var edit) is { } why) { No($"{what} ({why})"); continue; }
-            if (joint(point, story) is not { } unique) { No(what + " (the file has no joint there)"); continue; }
+            if (joint(point, story) is not { } unique)
+            {
+                // A joint this same save draws (a tendon's end, a new floor's corner, a new column's top): found once it is
+                // made (every-command run on the run copy, 2026-12-23: an overwrite at a new tendon's first point was refused
+                // when both went into one save).
+                if (p is null || now.Point(point) is not { } at || now.StoryIndex(story) is not (var k and >= 0) || !OnStory(now, point, story))
+                { No(what + " (the file has no joint there)"); continue; }
+                var z = now.Elevation(k);
+                Do($"set {what}", e => e.SetPunching(e.JointAt(at.X, at.Y, z, at.Below) ?? throw new NotSupportedException($"point {point} at {story} was not made in this save"), edit));
+                continue;
+            }
             Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(unique, edit));
         }
     }
