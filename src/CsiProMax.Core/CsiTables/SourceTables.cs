@@ -24,9 +24,43 @@ namespace CsiProMax.CsiTables;
 /// </summary>
 public static class SourceTables
 {
+    /// <summary>The tables whose rows are read one after the other: a tendon's points from its start to its end.</summary>
+    private static readonly HashSet<string> InOrder = new(StringComparer.OrdinalIgnoreCase) { "TENDON LAYOUT DATA 02 - SEGMENTS" };
+
     /// <summary>The source to keep in the model: the file's text and what the writer made of the model read from it.</summary>
     public static ModelSource Capture(string program, string original, string written) =>
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
+
+    /// <summary>
+    /// The kept file without its objects, for a new model started from it (2026-12-23). The writer's base never had the joints of
+    /// cables, tendons, solids and links or of nothing at all, nor a frame's rows that only say the defaults, so taking the objects out of the model
+    /// left those rows in what is written: the joints of X9a's cable stayed in the new model, which the Modeler does not show.
+    /// </summary>
+    public static void WithoutObjects(ModelSource source)
+    {
+        var tables = Read(Unpack(source.Original));
+        HashSet<string> Named(string table, string field) => RowsOf(tables, table).Select(r => r.Get(field) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> Ends(params string[] kinds) => kinds.SelectMany(k => RowsOf(tables, "CONNECTIVITY - " + k)).SelectMany(r => r.Pairs.Where(p => JointField.IsMatch(p.Key)).Select(p => p.Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (frames, areas) = (Named("CONNECTIVITY - FRAME", "Frame"), Named("CONNECTIVITY - AREA", "Area"));
+        // A joint a frame or area has too is in the base, and goes with it.
+        var joints = Named("JOINT COORDINATES", "Joint");
+        joints.ExceptWith(Ends("FRAME", "AREA"));
+        string[] definitions = ["SectionName", "Section", "Case", "Name", "Material", "MassSource"];
+        bool Of(Table t, Row r) =>
+            t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? false
+            : t.Name.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) ? (r.Get("ObjectType") ?? "").ToUpperInvariant() is "CABLE" or "TENDON" or "SOLID" or "LINK" || (r.Get("ObjectType") ?? "").Equals("Joint", StringComparison.OrdinalIgnoreCase) && joints.Contains(r.Get("ObjectLabel") ?? "")
+            : !definitions.Any(d => r.Get(d) is not null) && (r.Get("Joint") is { } j && joints.Contains(j) || r.Get("Frame") is { } f && frames.Contains(f) || r.Get("Area") is { } a && areas.Contains(a));
+        var text = new StringBuilder();
+        foreach (var t in tables)
+        {
+            t.Rows.RemoveAll(r => Of(t, r));
+            if (t.Rows.Count == 0) continue;
+            text.Append(t.Heading).Append("\r\n");
+            foreach (var r in t.Rows) text.Append(r.Raw ?? Line(r.Pairs)).Append("\r\n");
+            text.Append("\r\n");
+        }
+        source.Original = Pack(text.Append("END TABLE DATA\r\n").ToString());
+    }
 
     /// <summary>
     /// The file to write: the original tables with the changes from the base to <paramref name="written"/> put in.
@@ -82,6 +116,13 @@ public static class SourceTables
         {
             b.TryGetValue(t.Name, out var tb);
             n.TryGetValue(t.Name, out var tn);
+            // Rows that count by their order: a kept table has all the file's fields, so it is written as the model has it now. Put in
+            // row by row, a tendon's end stood in the middle of its new shape when the old one shared a point with it (2026-12-23).
+            if (InOrder.Contains(t.Name) && filed.Contains(t.Name) && tn is not null)
+            {
+                output.Add(t.Rows.Select(Sig).SequenceEqual(tn.Rows.Select(Sig)) ? t : t with { Rows = tn.Rows });
+                continue;
+            }
             if (SameRows(tb, tn)) { output.Add(t); continue; }
             var merged = MergeTable(t, tb, tn);
             // A material no longer temperature dependent has one row without a Temp, not the file's rows at its temperatures.

@@ -282,6 +282,7 @@ public static class S2kWriter
         foreach (var x in m.LineAssigns)
         {
             if (!frameNames.TryGetValue((x.Label, x.Story), out var name)) continue;
+            foreach (var second in x.Seconds ?? []) notes.Add($"Frame {name} has a second frame on its line ({second.Section ?? "no section"}), which was left out: draw it in SAP2000 if it is meant.");
             // Design > ... > View/Revise Overwrites: SAP2000's own overwrite tables, a row per frame.
             foreach (var (owTable, owRows) in (x.Tables ?? []).Where(t => ProgramForms.IsSapOverwrite(t.Key) && t.Value.Count > 0))
                 (overwrites.TryGetValue(owTable, out var owList) ? owList : overwrites[owTable] = []).Add(new[] { ("Frame", name) }.Concat(ProgramForms.OverwriteCatalog(ProgramOptions.Sap2000)[owTable].Where(f => owRows[0].ContainsKey(f.Key)).Select(f => (f.Key, owRows[0][f.Key]))).ToList());
@@ -525,7 +526,7 @@ public static class S2kWriter
         foreach (var c in m.Extras?.Constraints ?? [])
         {
             var row = new List<(string, string)> { ("Name", c.Name) };
-            if (c.Type != "Local") row.Add(("CoordSys", c.CoordSys is { Length: > 0 } system ? system : "GLOBAL"));
+            if (c.Type != "Local") row.Add(("CoordSys", c.CoordSys.Length > 0 ? c.CoordSys : "GLOBAL"));
             if (ExtrasDefs.HasAxis(c.Type)) row.Add(("Axis", c.Axis));
             if (c.Type == "Diaphragm") { row.Add(("MultiLevel", c.MultiLevel ? "Yes" : "No")); if (c.SemiRigid) row.Add(("SemiRigid", "Yes")); }
             if (ExtrasDefs.HasDofs(c.Type))
@@ -607,7 +608,7 @@ public static class S2kWriter
         if (quadRows.Count > 0) Add(tables, "SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", quadRows);
 
         // Loads.
-        var patternTypes = m.LoadPatterns.ToDictionary(p => p.Name, p => DesignType(p.Type), StringComparer.OrdinalIgnoreCase);
+        var patternTypes = m.LoadPatterns.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => DesignType(g.First().Type), StringComparer.OrdinalIgnoreCase);
         Add(tables, "LOAD PATTERN DEFINITIONS", m.LoadPatterns.Select(p => Row(("LoadPat", p.Name), ("DesignType", DesignType(p.Type)), ("SelfWtMult", N(p.SelfWeight)))));
 
         var frameLoads = new List<IReadOnlyList<(string, string)>>();
@@ -1150,7 +1151,7 @@ public static class S2kWriter
     private static void Combinations(StructuralModel m, List<string> tables, List<string> notes)
     {
         var combos = m.Combos.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var cases = m.LoadCases.ToDictionary(c => c.Name, c => Get(c.Lines, "TYPE") ?? "", StringComparer.OrdinalIgnoreCase);
+        var cases = m.LoadCases.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => Get(g.First().Lines, "TYPE") ?? "", StringComparer.OrdinalIgnoreCase);
         var rows = new List<IReadOnlyList<(string, string)>>();
         foreach (var c in m.Combos)
         {

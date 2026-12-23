@@ -17,7 +17,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A tendon with no jacking: in a model without a transfer and a final prestress pattern (it loads nothing), and in any model not in kN and m | W07, where ETABS gave such a tendon its own jacking and fixed losses in kN and m: the same stresses turned into the file's units, and no load pattern where there is none | One tendon drawn in a new model in N and mm with no prestress patterns, saved: its load patterns, jacking stress, losses and minimum radius |
 | Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
 
-Still not written: a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
@@ -66,6 +66,8 @@ What to open in ETABS first:
 2. GA5: an .e2k of ours with one of each. ETABS should open it with no "Line Ignored" box.
 3. One save of ETABS Ultimate with one of each, its .e2k, and pictures of their Properties of Object boxes. This is what puts them into the .EDB.
 
+A design strip through three points or more is refused in the .EDB too: every strip we have has two (2026-12-23).
+
 ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
 are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
 points, their X and Y, and the joints in it). Which list is which, and the names of the records, are in no file, and a wrong name
@@ -94,39 +96,64 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Frames: added mass, partial fixity, insertion point, end offsets, output stations, line spring | ETABS's Frame record, whose fields SAFE keeps 8 places earlier from field 127 on | One beam with each, set in SAFE |
-| A brace, a column drawn between two points, a column above another one, a beam's end moved to another joint, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
-| Column sections: bar sizes | ETABS's column bar record. The bars drawn in the section follow its cover, ties, bar size and counts, as on every column of Ehab's saves and of the ETABS and SAFE 22.7 files | A column section with other longitudinal and tie bars |
-| A story added | ETABS's S01 and S02 | A second story in a SAFE model |
-| Floors: three corners, a corner moved, reversed, made an opening | Floors of 4 to 49 corners in SAFE files; ETABS's G03, E5, FS17 | A triangle, Reshape, Reverse (if SAFE has it) and Opening on one floor |
-| A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
-| A null line and its slab line release | ETABS's R27 to R29 | One drawn in SAFE |
-| Punching: Stud Rails, the Radial pattern, Edge 2 to 4 and Corner 2 to 4 | ETABS 20.0 and 23.2 (P5, U2c), the same PunchOpenings record; the places counted on from Ehab's Edge 1 and Corner 1 | `punch-reinf-2`, `punch-edge-3`, `punch-corner-3` |
-| Slab design preferences other than phi shear, Clear Cover Top and the code; the cracking option MinCompRat | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
-| Design strips: None, Column or Middle where the strips crossing are not all marked, another rebar material, a column beside the strip's line | Ehab's strips | A strip crossing two unmarked ones, made Column |
-| Tendons: another slab depth or place, no jacking, layer Other | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
+| A column drawn between two points, a column on the plan point of one over several stories, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
+| Column sections: bar sizes | ETABS's column bar record. The bars drawn in the section follow its cover, ties, bar size and counts (bars that do not fit are left as drawn), as on every column of Ehab's saves and of the ETABS and SAFE 22.7 files | A column section with other longitudinal and tie bars |
+| A second temperature load on a floor that has one | ETABS keeps a frame's second temperature as a record after the first (E2, 2026-12-14) | A floor given two temperatures |
+| A wall property's thickness or modelling type changed | The thicknesses a new wall property gets (`CPM-W8` from Wall1) and a slab's modelling type | One wall property made thicker |
+| Punching: Edge 2, Edge 4, Corner 2 and Corner 4 | The places counted on from Edge 1 and 3, Corner 1 and 3 | One of each |
+| Slab design preferences for post-tensioning (PTCGSTop, PTCGSBotExt, PTCGSBotInt); the cracking option MinCompRat | The same record's fields in the order of SAFE's table | One of them changed |
+| Design strips made None, or taken off, with strips crossing them | Ehab's strips | A strip crossing two others, made None |
+| Tendons: another slab depth, other spans, no jacking, a model in kN and m | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
 | A trapezoid of a size SAFE was not seen to make | The closest torsion rule found: ETABS's mesh with about 90 elements, plus the area times the square of the centroid's distance from mid-depth. It is 0.06%, 0.12% and 0.06% off SAFE's own constant on its three saves (ETABS's own rule: 1.3%, 3.9% and 1.0%) | Two more sizes |
 | Steel I, trapezoid and circle in a model that is not in inches; a steel I with very thin parts | The rules of Ehab's saves, which hold a section's proportions only: the same numbers typed in kN and m give his values | One of each in a metric SAFE model |
+| Slab rebar in a file of more than one story | Ehab's slab rebar saves, all of one story: its story is taken as counted from the bottom, though a tendon's and a joint's are counted from the top | One drawn on the lower of two stories |
+| Tendons and slab rebar moved with their story (a height changed, a story added or deleted below) | The elevations their records hold | One tendon and one slab rebar, the story's height changed |
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
-| Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
+| A linear link added from its table rows (SAFE's own forms have no links) | ETABS's link record | One in a SAFE model |
+| Display colours, table sets | ETABS's records | One of each |
 | A design strip whose width at its end, or on its left and right, differs | ETABS's strip record: the four widths, start left and right, end left and right | A strip 1 m wide at its start and 2 m at its end |
 | The size of a point load (Load Size X, Y, for punching) | The two lengths after a joint load's moments in real SAFE 22.7 files | One load of 300 x 500, to say which of the two is X |
+| The size of a point load in the .f2k (X Dimension, Y Dimension) | ETABS 23.2's table of the same name, Joint Loads Assignments - Force | A .f2k of SAFE's with a point load that has a size |
+| New Model with its own story names (Model Datum Name and the two others) | SAFE's start file with a story added and its stories renamed, each written as ETABS 23.2 saved it | A SAFE save with a story renamed |
 | A new SAFE model (File > New Model) | SAFE 20.1's own small example, emptied; every object, section and load as the steps above | The .FDB of one template opened in SAFE 20.1 |
 | A concrete rectangle resized in place | The same section made new | `ConcCol` made 500 x 600 |
 | Project information, the log, the order of load cases, dimension lines | ETABS's records | One of each |
 | A line or area spring's nonlinear option (None, Compression Only, Tension Only, Elasto-Plastic) and notes, the four elasto-plastic values | Real SAFE 22.7 rafts hold 0, 1 and 2 at the option's place, and an ETABS file whose table says None for all holds 0; the four values are the record's last four, 1 in every new spring | An area and a line spring Elasto-Plastic with 2, 3, 4 and 5, and one Tension Only |
 | A slab's Orthotropic option and effective thicknesses 1, 2 and 12 | The three thicknesses after the waffle ribs (8 in in every property) and the yes/no after them | A slab made orthotropic with 5, 6 and 7 in |
-| A nonlinear case's floor cracking: short or long term, tolerance, iterations, creep, shrinkage, aging | The case's own CrackSec record, which holds the form's defaults (SAFE 20.1 only) | `last-values-1`, below |
+| A nonlinear case's floor cracking: short or long term, tolerance, iterations, creep, shrinkage, aging; creep and shrinkage from the material, and its age | The case's own CrackSec record, which holds the form's defaults (SAFE 20.1 only); the two yes/no beside creep and shrinkage are off for the material's own, the age is the 2000 days before them | `last-values-1`, below |
+| A strip through three points or more | Two strips of a real SAFE 22.7 raft, each of two segments: the stations and support numbers run on along the strip, every joint on it lists it | One strip with a bend |
 | Advanced Modeling Options: 2D Plate | The six active degrees of freedom, as ETABS keeps a plane model | 2D Plate ticked in SAFE |
-| A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
+| A temperature on a beam or column that is not the same at the top and the bottom | Real SAFE 22.7 models, which keep a top and a bottom temperature as a floor's | One beam with 20 at the top and 10 at the bottom |
+
+SAFE 20.1 has read these from our own file as they were made (Ehab, 2026-12-23, #784 comment 7990348981: 30 of the 33 changes of
+`safe20-not-proven.FDB`, through SAFE's tables by its API, not looked at in the forms). They are off this list for SAFE 20.1 and
+stay not proven for SAFE 22.7, which nobody has opened a file of ours in yet:
+
+- Frames: a brace, added mass, partial fixity, insertion point, end offsets, line spring, the least number of output stations, a
+  beam's end moved to another joint, a column above another one; a story added.
+- Floors: three corners, a corner moved, reversed, made an opening, a second uniform load of one pattern. A null line with its slab line release.
+- Punching: Stud Rails, Radial, Edge 3 and Corner 3. Slab design preferences Phi Tension, Phi Compression and Clear Cover Bottom.
+- Strips: another rebar material, a column beside the line, made Column or Middle where not all the strips crossing are marked. A
+  tendon on layer Other. A hyperstatic case with scale 1.1. A section cut turned about Z.
+- A floor's temperature: SAFE read ours, and showed a fault with it. SAFE keeps a top and a bottom temperature, not one with a
+  gradient, and a uniform one was written elsewhere until then. Both are now written where SAFE reads them.
 
 Not known: SAFE's exact rule for a trapezoid's torsion constant. About 25,000 meshes and closed formulas were tried on 2026-12-23; none gives all
 three saves to the digit.
 
-### Kept beside the .FDB: 20 values only a save can place
+### Kept beside the .FDB: 18 values only a save can place
 
-Their fields hold 0 in every file we have, among a dozen others that hold 0 too, so a place would be a guess. They stay in
+No place for them can be worked out (1,003 ETABS and SAFE files looked through, 2026-12-23):
+
+- The drop panel, column capital and design flange (11): the section record has ten numbers and five yes/no of one kind, all 0
+  in every file. SAFE would open any of them filled in, and could take a panel's size as another property without a word.
+- A beam's design overwrites (5): a SAFE 20.1 file has no record for them at all. One added where SAFE does not look for it could
+  stop SAFE opening the file.
+- The rigid diaphragm and the vertical offsets (2): yes/no among other run options that are 0 in every file; the wrong one would
+  change the analysis without a word.
+
+They stay in
 `<name>.FDB.not-proven.json` and the .f2k, and every save says so. Two saves settle them all, from SAFE 20.1's RC-PN example,
 each value a number of its own:
 
@@ -135,10 +162,8 @@ each value a number of its own:
 | Drop panel (on, 2-axis, 3-axis, its slab property) and column capital (on, 2-axis, 3-axis, height): 8 | Column `DROP` with a drop panel of 101 x 103 in, column `CAP` with a capital of 41 x 43 x 13 in |
 | A beam's design flange (option, width, slab depth): 3 | Tee `TEE1` user specified, 47 in wide, slab 7 in; tee `TEE2` automatic from the slab |
 | Beam design overwrites (cover type, top, bottom, LLRF, Ignore PT): 5 | One beam with covers 2.1 and 2.3 in, LLRF 0.83, Ignore PT on |
-| Creep and shrinkage from the material, and its age: 2 | Case `CRACK`, long term, from the material, age 777 days, aging 0.77, tolerance 0.006, 33 iterations |
+| Creep and shrinkage from the material, and its age (in the .FDB now, not proven) | Case `CRACK`, long term, from the material, age 777 days, aging 0.77, tolerance 0.006, 33 iterations |
 | Rigid diaphragm at the top of columns and walls, vertical offsets ignored: 2 | The first ticked; `last-values-2` is the same with the second ticked too |
-
-A strip drawn through three points or more is not written into the .FDB either: a save of one strip with a bend settles it.
 
 ## SAP2000 26.3's files and windows
 
@@ -172,6 +197,7 @@ do not show is written from the nearest of them, and the save names it:
 | A history in the frequency domain, periodic, or with a padding factor other than 2 | C1j: a transient one | One of each |
 | SAP2000's own vehicles beside HL-93K (HL-93M, HL-93S, P5 to P13, H and HS loads), and any at a scale other than 1 | P2 and P17b: SAP2000 itself turned HL-93K and P5 into general vehicles with their loads. The others are written that way with the loads of AASHTO LRFD 3.6.1.2 and 3.6.1.3.1, the AASHTO Standard Specifications 3.7 and Caltrans's permit loads | Each vehicle added by its table, saved and opened again |
 | Frequencies added to a steady state or power spectral density case | V5: the same case with none added | One case with each of the three kinds |
+| Plate, Rod, Beam, Equal, Local and Line constraints, and a constraint changed (a Weld stays refused: no save shows where its tolerance is) | P1, x055 and DD1: bodies and diaphragms, in the same record, with the numbers CSI's published API gives the other kinds | One constraint of each kind |
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
 | A cable's material overwrite | A frame's own, kept at the same place of the same kind of record | A cable with Assign > Cable > Material Property Overwrites set to one material |
@@ -207,6 +233,7 @@ Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2
 | A trapezoid's shear areas | Read off the 40 between their proportions: within 0.01%. One width under 0.14 of the other, or a top 2 to 2.4 times the bottom, is past them and the gap is not known | Trapezoids of those proportions |
 | A steel I whose fillet ends on one of the 100 lines SAP2000 slices the depth at: its shear area along 2 | ETABS's outline rule, up to 1.2% off on three of P22g; within 0.07% on every other size | Why these differ |
 | A steel I with a fillet radius and flanges of two sizes: its shear areas | The same rule, 0.31% and 0.02% off on the one saved (DA-FU) | More such sections |
+| A pipe or a tee in a file with no steel section to copy | SAP2000's own I record (P19c) with the shape and sizes set, as its eight tubes in DA came out the same | A pipe and a tee added in SAP2000 to a file with concrete sections only |
 | A fillet radius in a model whose length unit is not the metre | SAP2000 draws a chord per 0.01 of arc in metres | One made in a model in mm or inches |
 
 ## SAP2000 26.3's cold formed sections (.SDB)
@@ -219,6 +246,13 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | A Cold Formed Z whose lips are not at 90 degrees: its warping constant | The middle line's own, which is SAP2000's at 90 degrees; on DA's five sloped ones it is up to 0.4% off, by a rule not found | More Z sections with sloped lips, for the rule |
 | A Cold Formed C or Hat with Include Shear Center Offset in Analysis unticked | A steel channel's tick (P5), the same field of the same record | One of each unticked |
 
+### Load patterns, kept in the .SDB (run on D19011, 2026-12-23)
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Reducible Live, Snow, Temperature, Roof Live and Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (4, 7, 10, 11, 12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
+| The number of modes of the model's own modal case changed | The modal case's own record | MODAL saved with another Max Number of Modes |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
@@ -229,21 +263,23 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | Form | What the Engine does on OK | What is not known |
 | --- | --- | --- |
 | New Model: Flat Slab | The floor on the Model Datum story, columns below and above | Where SAFE puts the floor, drop panels and columns |
-| New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule and defaults. "Add Partial Tendons if Needed" is greyed |
+| New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule, its defaults, its list of Tendon Property (Tendon1 here) and the words of the two CGS boxes, which CSI's help page does not have. "Add Partial Tendons if Needed" is greyed |
 | New Model: Flat Slab with Perimeter Beams, Waffle Slab, Two Way or Ribbed Slab, Steel Deck | As the Flat Slab | The same |
 | New Model: Single Footing, Combined Footing | One slab the edge distances about its load or loads, the first at the first grid crossing; an area spring with the Subgrade Modulus; the point loads with their size | Where SAFE puts the footing on the grid |
 | New Model: Base Mat | A slab a bay to the edge distances outside the outer grid lines, one area spring, the typical loads at every crossing | The same; one slab or one a bay |
 | Drop Panel and Column Capital Dimensions | Kept as ETABS 23.2's fields Column Drop Panel?, Automatic Drop Panel Column 2-Axis and 3-Axis, Column Drop Panel Slab Property, and Column Capital 2-Axis, 3-Axis and Height | The capital's field names; the place in the .FDB |
 | Beam Design Property and Rebar Data | Bar materials and covers go into the section's rebar; the flange is kept as Flange Dimension Option, Flange Width, Slab Depth | The words of the second and third flange option; the .FDB record |
-| Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based | The table's name and fields; the .FDB record |
-| Floor Cracking Analysis Parameters | Kept as fields of the nonlinear static case | The fields' names; how the material's creep is said |
+| Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based; with several beams it opens with the first one's and OK gives them all the same | The table's name and fields; the .FDB record; what SAFE shows for beams that differ |
+| Floor Cracking Analysis Parameters | Kept as fields of the nonlinear static case | The fields' names |
 | Slab Property Data, Orthotropic | Effective thickness in local 1, local 2 and for twist, kept with the slab's row | The three labels as SAFE shows them, the fields |
+| Load Case Data: mass source, design load type, load application, results saved, nonlinear parameters other than the defaults | Refused at OK by name, nothing changed | Their places in a SAFE case's record |
 | Advanced Modeling Options | Kept as SAFE's own table Analysis Modeling Options | The last two options' place in the .FDB |
 | Line Spring Property Data | Vertical is local 2 and Rotational is about local 1, both written into the .FDB | Which local axis SAFE calls Vertical |
-| Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth | The gradient's sign and record |
+| Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth; Add to Existing sums into one load | The gradient's sign and record; one record or two after Add to Existing |
 
 What the .FDB has no known record for stays with the Engine: in the .f2k, and in a file beside the .FDB
-(`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again. Every save names these items and says to set
+(`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again while the .FDB
+is the one the Engine saved; changed since, the values are copied to `<name>.FDB.not-proven.aside.json` and the open says so. Every save names these items and says to set
 them in SAFE before relying on them. The .f2k tables of line springs and temperatures use the field names of SAFE's area
 springs and ETABS's temperature tables; no .f2k of SAFE's with one is at hand.
 
@@ -257,7 +293,11 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | --- | --- | --- |
 | New beams and columns | ETABS's new frame: automatic end offsets, insertion point 8 (beams) and 10 (columns), one station every 0.5 m | One of each drawn in SAFE 22.7 |
 | New floors, walls, openings, mats and footings, decks | ETABS's saves | One of each |
+| The first modal case; the loads of a deleted load pattern | ETABS's Modal of a new model; SAFE 20.1's delete of a used pattern | One of each |
+| A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature | One beam with 20 at the top and 10 at the bottom |
+| Output stations of a copied frame other than three or every 0.5 m | ETABS 23.2's save of a beam with at least 5 | One beam and one column with each |
 | A concrete circle | Six circles of a real model saved by ETABS 22.7, 0.8 to 1.5 m | A circle made in SAFE 22.7 |
+| A wall reversed; a wall property's thickness or modelling type changed | ETABS 23.2's G03 and E6 for the wall; the thicknesses a new wall property gets for the property | Reverse Wall Local 3 Axis on one wall, and one wall property made thicker, in SAFE 22.7 |
 | Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
 | SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
 | Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |

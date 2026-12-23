@@ -133,12 +133,12 @@ define_section_cut design_type=Slab	define_group|{"name":"CPM-SCG19","color":"Re
 define_section_cut design_angle	define_group|{"name":"CPM-SCG20","color":"Red"};;assign_group_data|{"group":"CPM-SCG20","objects":["{BEAM}"]};;define_section_cut|{"name":"CPM-SC20","group":"CPM-SCG20","result_type":"Design","design_angle":30}
 define_section_cut advanced_axes	define_group|{"name":"CPM-SCG21","color":"Red"};;assign_group_data|{"group":"CPM-SCG21","objects":["{BEAM}"]};;define_section_cut|{"name":"CPM-SC21","group":"CPM-SCG21","advanced_axes":true}
 define_shell_section kind=wall	define_shell_section|{"name":"CPM-S170","kind":"wall","thickness":0.18}
-define_shell_section material	define_shell_section|{"name":"CPM-S170","kind":"slab","thickness":0.18,"material":"{MAT}"}
+define_shell_section material	define_shell_section|{"name":"CPM-S170","kind":"slab","thickness":0.18,"material":"{CONC}"}
 define_shell_type was	define_shell_type|{"name":"CPM-ST1","kind":"slab","slab_type":"Slab","modeling":"ShellThin","thickness":0.2,"material":"{CONC}"};;SAVE;;define_shell_type|{"name":"CPM-ST2","kind":"slab","slab_type":"Slab","modeling":"ShellThin","thickness":0.2,"material":"{CONC}","was":"CPM-ST1"}
-define_shell_type kind=wall	define_shell_type|{"name":"{ASEC}","kind":"wall","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25}}
-define_shell_type one_way	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"one_way":true}
-define_shell_type rib_spacing_2	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"rib_spacing_2":1}
-define_shell_type extras	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"extras":{}}
+define_shell_type kind=wall	define_shell_type|{"name":"{ASEC}","kind":"wall","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{CONC}","modifiers":{"M11MOD":0.25,"M22MOD":0.25}}
+define_shell_type one_way	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{CONC}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"one_way":true}
+define_shell_type rib_spacing_2	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{CONC}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"rib_spacing_2":1}
+define_shell_type extras	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{CONC}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"extras":{}}
 define_spring delete	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000}};;SAVE;;define_spring|{"kind":"point","name":"CPM-PS","delete":true}
 define_spring extras	define_spring|{"kind":"point","name":"CPM-PS","values":{"UX":1000,"UY":1000,"UZ":50000},"extras":{}}
 define_stories base_name	define_stories|{"stories":["{ALLSTORIES}"],"base_name":"CPM-BASE"}
@@ -155,6 +155,8 @@ define_strip rebar_material	define_strip|{"name":"CPM-STRIP","layer":"A","points
 define_strip llrf	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"llrf":1}
 define_strip delete	define_strip|{"name":"CPM-STRIP","story":"{TOP}","layer":"A","points":[[{X+800},{Y}],[{X+812},{Y}]],"width_left":1,"width_right":1};;SAVE;;define_strip|{"name":"CPM-STRIP","story":"{TOP}","delete":true}
 define_tendon_section delete	define_material_data|{"name":"CPM-TEND","type":"Tendon","grade":"CPM-TEND","values":{"WEIGHTPERVOLUME":77,"E":196500000,"U":0.3,"FY":1675000,"FU":1860000}};;define_tendon_section|{"name":"CPM-TD","material":"CPM-TEND","strand_area":0.00014};;SAVE;;define_tendon_section|{"name":"CPM-TD","delete":true}
+delete_objects areas, saved, then undone	delete_objects|{"areas":["{FLOOR}"]};;SAVE;;UNDO
+delete_objects frames, saved, then undone	delete_objects|{"frames":["{BEAM}"]};;SAVE;;UNDO
 delete_definition kind=load_case	define_load_case|{"name":"CPM-DLC","type":"Linear Static","loads":[{"pattern":"{PATTERN}","factor":1}]};;SAVE;;delete_definition|{"kind":"load_case","name":"CPM-DLC"}
 design_ratios limit	design_ratios|{"limit":1}
 design_ratios table	design_ratios|{"table":"CPM-OPT758"}

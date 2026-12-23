@@ -137,14 +137,16 @@ public static partial class S2kReader
     private static void Constraints(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, List<Dictionary<string, string>>> t,
         Dictionary<string, Xyz> joints, Func<string, string> jointAt, List<string> notes)
     {
-        // A plain diaphragm about Z is read with the floors; every other constraint is one of its own.
+        // Diaphragms are read with the floors, unless they are not about the global Z; every other type is a constraint of its own.
+        var upright = OwnDiaphragms(use);
         var typeOf = ConstraintTypeOf(use);
-        var assigned = use("JOINT CONSTRAINT ASSIGNMENTS").ToList();
+        var assigned = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => !typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase) || upright.Contains(S(r, "Constraint"))).ToList();
         foreach (var type in ExtrasDefs.ConstraintTypes)
         {
-            foreach (var r in use("CONSTRAINT DEFINITIONS - " + type.ToUpperInvariant()).Where(r => type != "Diaphragm" || OwnDiaphragm(r)))
+            foreach (var r in use("CONSTRAINT DEFINITIONS - " + type.ToUpperInvariant()))
             {
                 var name = S(r, "Name");
+                if (type == "Diaphragm" && !upright.Contains(name)) continue;
                 var dofs = (type == "Local" ? ExtrasDefs.LocalDofs : ExtrasDefs.GlobalDofs).Where(d => Yes(r, d)).ToList();
                 try
                 {

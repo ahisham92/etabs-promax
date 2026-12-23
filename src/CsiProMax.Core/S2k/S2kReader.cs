@@ -53,6 +53,11 @@ public static partial class S2kReader
                 byName.TryAdd(S(r, "Name"), type);
         return r => S(r, "Type") is { Length: > 0 } t ? t : byName.GetValueOrDefault(S(r, "Constraint"), "");
     }
+    /// <summary>The diaphragms that are no floor's: about X or Y, or in a coordinate system of their own. Read as floors, they came back about
+    /// the global Z (Ahmed 2026-12-23).</summary>
+    private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use) => use("CONSTRAINT DEFINITIONS - DIAPHRAGM")
+        .Where(OwnDiaphragm)
+        .Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
     private static double D(Dictionary<string, string> row, string key, double fallback = 0) =>
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
     private static bool Yes(Dictionary<string, string> row, string key) => S(row, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
@@ -678,16 +683,16 @@ public static partial class S2kReader
         }
     }
 
-    private static bool OwnDiaphragm(Dictionary<string, string> r) => S(r, "Axis") is not ("" or "Z") || Yes(r, "SemiRigid") || Yes(r, "MultiLevel") || S(r, "CoordSys").ToUpperInvariant() is not ("" or "GLOBAL");
+    private static bool OwnDiaphragm(Dictionary<string, string> r) => S(r, "Axis").ToUpperInvariant() is "X" or "Y" || Yes(r, "SemiRigid") || Yes(r, "MultiLevel")
+        || S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase);
 
     private static void Diaphragms(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, Xyz> joints,
         Dictionary<string, (string Label, string Story)> areaAt, Dictionary<string, List<string>> areaJoints, List<string> stories,
         Func<string, PointAssign> pointOf, List<string> notes)
     {
         var typeOf = ConstraintTypeOf(use);
-        // A diaphragm about another axis, semi-rigid or one per level is no floor diaphragm: a constraint of its own (Constraints).
-        var others = use("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(OwnDiaphragm).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
-        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase) && !others.Contains(S(r, "Constraint")))
+        var upright = OwnDiaphragms(use);
+        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase) && !upright.Contains(S(r, "Constraint")))
             .GroupBy(r => S(r, "Constraint")).ToDictionary(g => g.Key, g => g.Select(r => S(r, "Joint")).Where(joints.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal);
         use("CONSTRAINT DEFINITIONS - DIAPHRAGM");
         var byJoint = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

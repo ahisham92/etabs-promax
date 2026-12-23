@@ -102,6 +102,21 @@ static class Sap24OwnImportTests
             var changed = CsiProMax.Model.TableCarry.Measure("sap2000", before, Of(@"C:\Program Files\SAP2000 24\sections8.pro", "12"));
             Check(changed.Rows[sections].Single() is { } row && row["t3"] == "14" && !row.ContainsKey("FileName"), "a changed depth still goes back, without the path");
         });
+        yield return ("AA 2015 AFD Ex008 in SAP2000 24: a load case's run state is not put back, and the automatic combinations go in with no table import (issue #802, 2026-12-23)", () =>
+        {
+            const string cases = "Load Case Definitions", combos = "Auto Combination Option Data 01 - General";
+            static CsiProMax.Model.TableCarry.Table Cases(string status) => new(["Case", "Type", "CaseStatus"], [["DEAD", "LinStatic", status], ["MODAL", "LinModal", status]]);
+            var before = new Dictionary<string, CsiProMax.Model.TableCarry.Table> { [cases] = Cases("Not Run"), [combos] = new(["DesignType", "AutoGen"], [["Aluminum", "No"]]) };
+            var carried = CsiProMax.Model.TableCarry.Measure("sap2000", before, new Dictionary<string, CsiProMax.Model.TableCarry.Table> { [cases] = Cases("Finished") });
+            Check(carried.Count == 1 && carried.Rows.ContainsKey(combos), "carried: " + string.Join(", ", carried.Rows.Select(r => $"{r.Key} {r.Value.Count}")));
+            // The model has no DatabaseTables: any table import would be refused.
+            var model = new CpmFakes.SapAluminumOnly();
+            using var link = new ComEtabs(CsiProgram.Sap2000, () => model);
+            var (done, refused) = ProgramCarry.Apply(link, new CsiProMax.Model.StructuralModel { Carried = carried });
+            Check(refused.Count == 0 && done.Count == 1 && model.DesignAluminum.Set is false, "done: " + string.Join(" | ", done) + "; refused: " + string.Join(" | ", refused));
+            carried.Rows[combos][0]["DesignType"] = "Timber";
+            Check(ProgramCarry.Apply(link, new CsiProMax.Model.StructuralModel { Carried = carried }) is ({ Count: 0 }, { Count: 1 }), "a design type with no call is said");
+        });
         yield return ("SAP2000 24's shorter words are the form's own choices (issue #802, 2026-12-21)", () =>
         {
             foreach (var (form, held) in new[] { ("Z Projected", "Z Proj"), ("+Y", "Y"), ("+X", "X") })
@@ -147,4 +162,18 @@ public sealed class AllEmptyLists(bool all)
         return 0;
     }
     public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) => 1;
+}
+
+namespace CpmFakes
+{
+    /// <summary>A SAP2000 that has only the aluminium design's automatic combinations, and no tables.</summary>
+    public sealed class SapAluminumOnly
+    {
+        public sealed class Design
+        {
+            public bool? Set;
+            public int SetComboAutoGenerate(bool on) { Set = on; return 0; }
+        }
+        public Design DesignAluminum { get; } = new();
+    }
 }
