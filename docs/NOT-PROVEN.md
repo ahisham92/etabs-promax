@@ -59,6 +59,19 @@ Not known: SAFE's rule for a trapezoid's torsion constant.
 
 SAFE 22.7's own file takes far fewer changes than SAFE 20.1's: on a real metric model 38 of 99 commands (2026-12-23).
 
+## SAP2000 26.3's files and windows
+
+Built from SAP2000's own help and its other files, read on Ahmed's PC on 2026-12-23. SAP2000 has no save or export of these to
+compare yet.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Export > AutoCAD .dxf File: the order of the entities, a link's points (one at each end), the text's height and place, solids as polyface meshes, shells of more than four corners cut into 3D faces, cables and tendons left out | The help's list of entities, the DXF Export form, the layers and colours of SAP2000's own SAPDXF.DXF | One .dxf of a model with frames, shells of 4 and 5 corners, a solid, a link and a cable; one from a 2D view with labels |
+| Capture Picture's items and the order of its steps (the file first, then the region dragged, then OK) | The help | A picture of the submenu and the OK box |
+| Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
+| Export > SASSI House File: solids as element type 1 with their corners bottom face then top face, areas of more than four corners as triangles, cables, tendons and links left out by name | SAS1 (SAP2000's own export of beams and shells, matched byte for byte) and the public SASSI list of element kinds, whose first is the solid | A SASSI export of a model with a solid, a five-corner area and a link |
+| Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | A picture of each form, and one .rtf report |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
