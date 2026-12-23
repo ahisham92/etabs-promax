@@ -50,16 +50,19 @@ public static partial class EdbSave
 
     /// <summary>A section designer section of the shapes the writer has a record for (EdbEdits.SdShapes.cs), or null with why not;
     /// "" when it is no such section.</summary>
-    static (List<SdShapes.Shape> Shapes, bool Steel, bool Design)? SdDrawnShapes(StructuralModel m, FrameSection f, out string why)
+    static (List<SdShapes.Shape> Shapes, bool Steel, bool Design, int Type)? SdDrawnShapes(StructuralModel m, FrameSection f, out string why)
     {
         why = "";
         if (f.Shape != "SD Section" || SectionDesigner.Lines(m, f.Name) is not { Count: > 1 } lines) return null;
         string W(string key) => E2kText.Value(lines[0], key) is { } v ? E2kText.Unquote(v) : "";
         var (type, material) = (W("DESIGNTYPE"), m.Materials.Find(x => x.Name == f.Material));
-        if (W("TYPE") != "FRAME" || type is not ("CONCRETE" or "STEEL") || E2kText.TryNumber(E2kText.Value(lines[0], "ANGLE"), out var angle) && angle != 90) why = $"design type {type}, angle {W("ANGLE")}";
-        else if (material is null || (type == "STEEL" ? material.Type != "Steel" : !material.IsConcrete)) why = $"a {type.ToLowerInvariant()} section of {f.Material}";
+        // The section designer's own numbers (SDALL, 2026-12-23).
+        var number = type switch { "STEEL" => 1, "CONCRETE" => 2, "OTHER" => 7, "COMPOSITECOLUMN" => 13, _ => 0 };
+        var steel = material is { Type: "Steel" };
+        if (W("TYPE") != "FRAME" || number == 0 || E2kText.TryNumber(E2kText.Value(lines[0], "ANGLE"), out var angle) && angle != 90) why = $"design type {type}, angle {W("ANGLE")}";
+        else if (material is null || !(steel ? number is 1 or 7 : material.IsConcrete && number != 1)) why = $"a {type.ToLowerInvariant()} section of {f.Material}";
         if (why.Length > 0) return null;
-        return SdShapes.Read(lines.Skip(1).ToList(), ModelUnits.LengthM(m.Units.Length) ?? 1, out why) is { } shapes ? (shapes, type == "STEEL", W("DESIGNCHECK") == "DESIGN") : null;
+        return SdShapes.Read(lines.Skip(1).ToList(), out why) is { } shapes ? (shapes, steel, W("DESIGNCHECK") == "DESIGN", number) : null;
     }
 
     static bool SdSameWords(List<string> a, List<string> b) => a.Count == b.Count && a.Zip(b).All(p => p.First == p.Second

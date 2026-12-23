@@ -64,7 +64,7 @@ public static partial class EdbSave
                 case "POINT": m.Points.RemoveAll(p => p.Name == U(1)); break;
                 case "POINTASSIGN": m.PointAssigns.RemoveAll(a => a.Point == U(1) && a.Story == U(2)); break;
                 case "POINTLOAD": m.PointLoads.RemoveAll(l => l.Object == U(1) && l.Story == U(2)); break;
-                case "GROUP":
+                case "GROUP" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER":
                     foreach (var r in m.Passthrough)
                         r.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") == line);
                     break;
@@ -551,7 +551,7 @@ public static partial class EdbSave
         // places (R10-R12): read back without them is right, and the Engine drops them the same way.
         const string engineOnly = "only in the Engine: ";
         var ends = DeletedEnds(before, target);
-        var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends)).Select(d => d[engineOnly.Length..]).ToList();
+        var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends, target)).Select(d => d[engineOnly.Length..]).ToList();
         if (dropped.Count > 0)
         {
             DropLoneJoints(target, dropped);
@@ -674,7 +674,7 @@ public static partial class EdbSave
         return ends;
     }
 
-    static bool LoneEnd(string line, HashSet<string> ends)
+    static bool LoneEnd(string line, HashSet<string> ends, StructuralModel m)
     {
         if (ends.Count == 0) return false;
         var t = E2kText.Tokenize(line);
@@ -682,6 +682,10 @@ public static partial class EdbSave
         return t[0] switch
         {
             "POINT" or "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')),
+            // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
+            // point (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
+            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t[1].Trim('"') is var n && ends.Contains(n)
+                && !m.Lines.Any(l => l.PointI == n || l.PointJ == n) && !m.Areas.Any(a => a.PointNames.Contains(n)),
             "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
             _ => false,
         };
@@ -1476,14 +1480,14 @@ public static partial class EdbSave
             var (fn, fm) = (f.Name, FrameModifiers(f.Lines));
             if (SdOneRectangle(now, f) is not { } r)
             {
-                // Any other shapes, by the records E9, V03, V03b, SD2 and a real model hold (Ahmed 2026-12-23).
+                // Any other shapes, by the records E9, V03, V03b, SD2, SDALL and a real model hold (Ahmed 2026-12-23).
                 if (SdDrawnShapes(now, f, out _) is not { } drawn) continue;
                 var from = drawn.Steel ? was.FrameSections.FirstOrDefault(x => x.Shape is "Steel I/Wide Flange" or "Steel Pipe" or "Steel Tube" or "Steel Angle")?.Name
                     : was.FrameSections.Where(Rectangle).OrderBy(c => outlined(c.Name) ? 0 : 1).FirstOrDefault()?.Name;
                 if (from is null) { No($"frame section {fn} (SD Section: the file has no {(drawn.Steel ? "steel section" : "concrete rectangle")} to copy)"); continue; }
-                Do($"draw section designer section {fn} of {drawn.Shapes.Count} shape{(drawn.Shapes.Count == 1 ? "" : "s")}{NotProvenMark}", e =>
+                Do($"draw section designer section {fn} of {drawn.Shapes.Count} shape{(drawn.Shapes.Count == 1 ? "" : "s")}{(SdShapes.Seen(drawn.Shapes) && (!drawn.Steel || drawn.Type == 1) ? "" : NotProvenMark)}", e =>
                 {
-                    e.AddSdShapes(fn, from, f.Material, drawn.Shapes, drawn.Steel, drawn.Design, lengthM);
+                    e.AddSdShapes(fn, from, f.Material, drawn.Shapes, drawn.Steel, drawn.Design, lengthM, drawn.Type);
                     e.SetFrameSectionModifiers(fn, fm);
                 });
                 sdWritten.Add(E2kText.Quote(fn));
@@ -1491,7 +1495,7 @@ public static partial class EdbSave
             }
             var like = was.FrameSections.Where(Rectangle).OrderBy(c => outlined(c.Name) ? 0 : 1).FirstOrDefault()?.Name;
             if (like is null) { No($"frame section {fn} (SD Section: the file has no concrete rectangle to copy)"); continue; }
-            Do($"draw section designer section {fn} {N(r.D)} x {N(r.B)}{(r.Design || r.B > r.D ? NotProvenMark : "")}", e =>
+            Do($"draw section designer section {fn} {N(r.D)} x {N(r.B)}", e =>
             {
                 e.AddSdConcreteRectangle(fn, like, r.Material, r.D, r.B, r.Design, lengthM);
                 e.SetFrameSectionModifiers(fn, fm);

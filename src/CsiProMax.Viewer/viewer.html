@@ -34857,12 +34857,12 @@ async function nmBuild(d, plan, quick, form, use) {
   const args = {title, program, template: kind,
     x_grids: grids.x.map(g => ({label: g.id, at: +(g.at * u.l).toFixed(9), visible: g.visible, bubble: g.bubble})),
     y_grids: grids.y.map(g => ({label: g.id, at: +(g.at * u.l).toFixed(9), visible: g.visible, bubble: g.bubble})),
-    story_data: stories.map(s => ({name: s.name, height: +(s.height * u.l).toFixed(9)})), quick, use: use && Object.keys(use).length ? use : undefined};
+    story_data: stories.map(s => ({name: s.name, height: +(s.height * u.l).toFixed(9)})), quick, start_from: u.start || undefined, use: use && Object.keys(use).length ? use : undefined};
   let j = await hmRun("new_model", args, true); if (!j.ok) return err(j.error);
   // Grid System Data's Reference Points... and Reference Planes..., in m as the new model is.
   const rp = grids.refPts || [], rl = grids.refPlanes || [];
   if (rp.length || rl.length) { j = await hmRun("set_reference_geometry", {points: rp.map(r => ({x: +(r.x * u.l).toFixed(9), y: +(r.y * u.l).toFixed(9), visible: r.vis})), planes: rl.map(r => ({z: +(r.z * u.l).toFixed(9), label: r.label, visible: r.vis}))}, true); if (!j.ok) return err(j.error); }
-  j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
+  if (!u.start) j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
   const notIn = [];
   for (const [design, code] of [["steel", init.steel], ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
   try { localStorage.setItem("cpm.newModel", JSON.stringify({units: init.units, region: init.region, db: init.db, steel: init.steel, conc: init.conc})); nmSaved = null; } catch (e) {}
@@ -34906,7 +34906,7 @@ function hmNewSap(add) {
   // Laid out as pictured (File/New Model.jpg, re-taken 2026-12-14): New Model Initialization on the left with a greyed
   // list beside Initialize Model from Saved Settings, Project Information as its own frame on the right.
   const d = dialog("New Model", `<div style="display:grid;grid-template-columns:1fr 180px;gap:8px"><fieldset style="margin:0"><legend>New Model Initialization</legend>
-      <div style="display:flex;justify-content:space-between;align-items:center"><label class="dis"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label><select disabled style="width:150px"></select></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><label class="dis"><input type="radio" name="si" value="saved" disabled>Initialize Model from Saved Settings</label><select id="siL" disabled style="width:150px"></select></div>
       <label style="display:block" class="${add ? "dis" : ""}"><input type="radio" name="si" value="file" ${add ? "disabled" : ""}>Initialize Model from an Existing File</label>
       <label style="display:block" class="${add ? "dis" : ""}"><input type="radio" name="si" value="default" checked ${add ? "disabled" : ""}>Initialize Model from Default Settings</label>
       <div class="nmf nmin"><span>Default Units</span><select id="siU">${opts([["KN, m, C", "KN, m, C"], ["Kip, ft, F", "Kip, ft, F"], ["Kip, in, F", "Kip, in, F"], ["lb, ft, F", "lb, ft, F"], ["lb, in, F", "lb, in, F"], ["N, mm, C", "N, mm, C"], ["N, m, C", "N, m, C"], ["KN, mm, C", "KN, mm, C"], ["Kgf, mm, C", "Kgf, mm, C"], ["Kgf, m, C", "Kgf, m, C"], ["Tonf, mm, C", "Tonf, mm, C"], ["Tonf, m, C", "Tonf, m, C"]], sd.units || "KN, m, C")}</select><span></span>
@@ -34918,9 +34918,15 @@ function hmNewSap(add) {
   q(d, "#siP").onclick = () => { const t = (P && P.manifest && P.manifest.model) || "Model";
     dialog("Project Information", `<div class="g2"><span>Model Name</span><input id="piN" value="${esc(t)}"></div>`, [["OK", p => { if (P && P.manifest) P.manifest.model = q(p, "#piN").value.trim() || t; }], ["Cancel"]], {width: 380}); };
   const units = () => { const [f, l, t] = q(d, "#siU").value.split(", "); return {force: f === "KN" ? "kN" : f === "Kgf" ? "kgf" : f, length: l, temp: t, l: {m: 1, mm: 0.001, ft: 0.3048, in: 0.0254}[l], L: l}; };
-  d.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+  // Saved Settings are SAP2000's .sdbi files; Existing File asks for the model once a template is clicked, as its help says.
+  const from = () => q(d, "[name=si]:checked").value, sync = () => { q(d, "#siL").disabled = from() !== "saved"; q(d, "#siU").disabled = q(d, "#siM").disabled = from() !== "default"; };
+  d.querySelectorAll("[name=si]").forEach(x => x.onchange = sync);
+  if (!add) hmRun("list_model_settings", {}, true).then(j => { const l = j.ok ? j.result.settings : []; if (!l.length) return; q(d, "#siL").innerHTML = opts(l.map(s => [s.path, s.name])); const r = q(d, "[name=si][value=saved]"); r.disabled = false; r.parentNode.classList.remove("dis"); });
+  d.querySelectorAll("[data-s]").forEach(b => b.onclick = async () => {
+    let start = from() === "saved" ? q(d, "#siL").value : "";
+    if (from() === "file") { const p = await etiOpen("Open Model File", [["SAP2000 Model Files (*.sdb;*.sdbi)", "*.sdb;*.sdbi"]], {name: "Model"}); if (!p) return; start = p.path; }
     try { localStorage.setItem("cpm.sapNewModel", JSON.stringify(q(d, "#siSave").checked ? {units: q(d, "#siU").value, region: q(d, "#siM").value, save: true} : {...sd, save: false})); } catch (e) {}
-    const t = b.dataset.s, u = {...units(), ...(add ? {add} : {})};
+    const t = b.dataset.s, u = {...units(), ...(add ? {add} : {}), ...(start ? {start} : {})};
     if (t === "Blank" || t === "Grid Only") return sapGrid(d, t, u);
     if (t === "Beam") return sapBeam(d, u);
     if (sapTpls[t]) return sapTplForm(d, t, u);
@@ -35297,9 +35303,9 @@ function sapPipesForm(parent, tpl, u) {
         if (origin.some(x => x)) sap.origin = origin;
         // Edit > Add to Model From Template: the pipe with its own section, as the other templates are added.
         if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}. Not proven against a save of SAP2000's yet.`); }
-        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true);
+        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined}, true);
         if (!j.ok) return formError(f, j.error);
-        await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
+        if (!u.start) await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
       })();
       return false;
     }, true], ["Cancel"]], {width: 1000});
@@ -35375,8 +35381,8 @@ async function sapTplOk(parent, f, tpl, u, origin, more) {
     return hmSay(`${sapTplWord(sap.type)} added: ${r.joints} joints, ${r.frames} frames, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}.`);
   }
   const title = (P && P.manifest && P.manifest.model) || "Model";
-  let j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true); if (!j.ok) return formError(f, j.error);
-  j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return formError(f, j.error);
+  let j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined}, true); if (!j.ok) return formError(f, j.error);
+  if (!u.start) j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return formError(f, j.error);
   f.close(); parent.close();
   hmSay(`New SAP2000 model: ${sap.type}.`);
 }
@@ -35456,7 +35462,7 @@ function sapBeam(d, u) {
       <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select data-ss="beams">${u.add ? sapTplSections(u, "f") : "<option>Default</option>"}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
-      if (u.add) { sapTplOk(d, b, {k: "sap_beam", types: {Beam: 1}}, u, null, {values: {spans: n, span_length: L * u.l}, restraints: q(b, "#bR").checked, gridlines: true}); return false; }
+      if (u.add || u.start) { sapTplOk(d, b, {k: "sap_beam", types: {Beam: 1}}, u, null, {values: {spans: n, span_length: L * u.l}, restraints: q(b, "#bR").checked, gridlines: true}); return false; }
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
         {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 600});
   sapTplLive(b, "#bC", "#bEG"); sapTplPlus(b, u);
@@ -36598,8 +36604,13 @@ async function sapOptAct(a) {
           sapSet("sapAuto", {on, min: on ? min : 0}); sapAutoStart(); hmSay(on ? `The model is saved every ${min} minutes.` : "Auto save is off."); }], ["Cancel"]], {width: 340});
       const sync = () => q(d, "#saN").disabled = !q(d, "#saO").checked; q(d, "#saO").onchange = sync; sync(); return d;
     }
-    case "settings": { const d = dialog("Save Model Settings", `<fieldset><legend>Existing Model Settings</legend><select size="6" style="width:100%"></select></fieldset><fieldset><legend>Save Model Settings</legend><div class="row" style="margin:0"><span>Name:</span><input id="msN" style="flex:1"><button type="button" id="msS">Save</button><button type="button" id="msC">Cancel</button></div><p class="kv">...\\Computers and Structures\\SAP2000 26\\Model Settings\\*.sdbi</p></fieldset>`, [], {width: 420});
-      q(d, "#msC").onclick = () => d.close(); q(d, "#msS").onclick = () => formError(d, q(d, "#msN").value.trim() ? "The Engine does not write SAP2000's .sdbi settings files yet, so nothing was saved." : "Give the settings a name."); return d; }
+    case "settings": { const d = dialog("Save Model Settings", `<fieldset><legend>Existing Model Settings</legend><select id="msL" size="6" style="width:100%"></select></fieldset><fieldset><legend>Save Model Settings</legend><div class="row" style="margin:0"><span>Name:</span><input id="msN" style="flex:1"><button type="button" id="msS">Save</button><button type="button" id="msC">Cancel</button></div><p class="kv">...\\Computers and Structures\\SAP2000 26\\Model Settings\\*.sdbi</p></fieldset>`, [], {width: 420});
+      q(d, "#msC").onclick = () => d.close(); let have = [];
+      hmRun("list_model_settings", {}, true).then(j => { if (j.ok) { have = j.result.settings.map(s => s.name); q(d, "#msL").innerHTML = opts(have); } });
+      q(d, "#msL").onchange = () => { q(d, "#msN").value = q(d, "#msL").value; };
+      const save = async replace => { const j = await hmRun("save_model_settings", {name: q(d, "#msN").value.trim(), ...(replace ? {replace} : {})}, true); if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Model settings saved: ${j.result.saved}.`); };
+      q(d, "#msS").onclick = () => { const n = q(d, "#msN").value.trim(); if (!n) return formError(d, "Give the settings a name."); if (!have.some(h => h.toLowerCase() === n.toLowerCase())) return save();
+        dialog("Save Model Settings", `<p>There are settings named ${esc(n)} already. Replace them?</p>`, [["Yes", () => { save(true); }], ["No"]], {width: 340}); }; return d; }
     case "keys": return sapKeys();
   }
   if (/^up[XYZ]$/.test(a)) { const p = panes[active]; if (!p) return; if (p.mode !== "3d") setMode(p, "3d"); p.cam = {...p.cam, upAx: a[2]}; p.sig = ""; p.vis = null; p.cam = fitCam(p, p.cam); syncTools(); draw(); return hmSay(`3D View Up Direction: ${a[2]}.`); }
@@ -36858,7 +36869,7 @@ function sapDivide() {
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
 // Engine has no form or writer for says so by name, never a stand-in.
 // Capture Picture's own items, in the words of SAP2000 26.3's help (read on Ahmed's PC 2026-12-23).
-const sapFilePicture = [["Entire Screen", "m:sapf:c:screen"], ["SAP2000 Main Window", "m:sapf:c:main"], ["Current Window w/ Titlebar", "m:sapf:c:win"], ["Current Window w/o Titlebar", "m:sapf:c:winNo"], ["User Region in Current Window", "m:sapf:c:region"]];
+const sapFilePicture = [["Entire Screen", "m:sapf:c:screen", "Ctrl+Shift+5"], ["SAP2000 Main Window", "m:sapf:c:main", "Ctrl+Shift+6"], ["Current Window w/ Titlebar", "m:sapf:c:win", "Ctrl+Shift+7"], ["Current Window w/o Titlebar", "m:sapf:c:winNo", "Ctrl+Shift+8"]];
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
   ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
@@ -36911,7 +36922,6 @@ async function sapFileAct(a) {
     case "writer": return sapReportWriter();
     case "emf": return etfCapture("emf", "Open File for Saving Enhanced Metafile");
     case "c:screen": case "c:main": case "c:win": case "c:winNo": return etfCapture(a.slice(2), "Open File for Saving Picture");
-    case "c:region": return sapCaptureRegion();
     // No form: "<model> House.txt" is written beside the model at once (SAS1, 2026-12-23).
     case "x:sassi": {
       const file = (hm.state && hm.state.file) || ""; if (!/[\\/]/.test(file)) return hmSay("Save the model first: the SASSI House file is written beside it.", true);
@@ -36935,31 +36945,6 @@ function sapStrudlCuts() {
 }
 // The objects selected, by SAP2000's object types: a joint, a frame and an area can all be named 1 there.
 const sapSelection = () => { const S = {Joint: [...selJ].map(String), Frame: hmSelected("f").map(etsLabel), Area: hmSelected("a").map(etsLabel), Cable: sapOtherSelected("cable"), Tendon: sapOtherSelected("tendon"), Link: sapOtherSelected("link"), Solid: sapOtherSelected("solid")}; Object.keys(S).forEach(k => { if (!S[k].length) delete S[k]; }); return S; };
-// Capture Picture > User Region in Current Window, in its help's steps: the file's name, the region dragged across the
-// window, then OK in the box that comes up.
-async function sapCaptureRegion() {
-  const p = panes[active]; if (!p || !p.cv) return hmSay("There is no view window to capture.", true);
-  const path = await etfCaptureSave(["Open File for Saving Picture", ...etfCaptureBoxes.pic.slice(1)]); if (!path) return;
-  const canvas = etfPaneCanvas(false), at = p.cv.getBoundingClientRect(), k = p.cv.width / Math.max(1, at.width);
-  const cover = document.createElement("div"); cover.id = "sapRegion"; cover.style.cssText = `position:fixed;left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px;cursor:crosshair;z-index:40;touch-action:none`;
-  cover.innerHTML = `<div style="position:absolute;border:1px dashed #000;outline:1px solid #fff;display:none"></div>`; document.body.appendChild(cover);
-  hmSay("Drag across the window to select the region to capture. Esc cancels.");
-  const box = cover.firstChild; let from = null, r = null;
-  const end = () => { cover.remove(); document.removeEventListener("keydown", esc_, true); }, esc_ = e => { if (e.key === "Escape") { e.stopPropagation(); end(); hmSay("Nothing was captured."); } };
-  document.addEventListener("keydown", esc_, true);
-  const xy = e => [Math.min(at.width, Math.max(0, e.clientX - at.left)), Math.min(at.height, Math.max(0, e.clientY - at.top))];
-  cover.onpointerdown = e => { from = xy(e); try { cover.setPointerCapture(e.pointerId); } catch (x) { /* a pointer already gone */ } };
-  cover.onpointermove = e => { if (!from) return; const b = xy(e); r = [Math.min(from[0], b[0]), Math.min(from[1], b[1]), Math.abs(b[0] - from[0]), Math.abs(b[1] - from[1])]; Object.assign(box.style, {display: "block", left: r[0] + "px", top: r[1] + "px", width: r[2] + "px", height: r[3] + "px"}); };
-  cover.onpointerup = () => {
-    from = null; if (!r || r[2] < 2 || r[3] < 2) return;
-    dialog("SAP2000", "<p>Capture the selected region?</p>", [["OK", async () => {
-      end(); const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r[2] * k)); c.height = Math.max(1, Math.round(r[3] * k));
-      c.getContext("2d").drawImage(canvas, -Math.round(r[0] * k), -Math.round(r[1] * k));
-      const j = await hmRun("write_picture_file", {path, base64: etfPictureBytes(c, (path.match(/\.([^.\\/]+)$/) || [, ""])[1].toLowerCase())});
-      hmSay(j.ok ? "Saved " + ((j.result && j.result.saved) || path) : j.error || "The picture was not written.", !j.ok);
-    }], ["Cancel", end]], {width: 300}).querySelector(".dt .x").addEventListener("click", end);
-  };
-}
 // Export > AutoCAD .dxf File, in its help's order: the file, the question on layer names, then DXF Export with its Assign
 // Layers (pictured 2026-12-22, C9-export-dxf-*), where NONE leaves an object type out. The objects selected only, when any
 // are; with a 2D view active that view, flat, with the labels it shows. Written by the Engine (SapDxf in the core).
@@ -36978,7 +36963,7 @@ async function sapDxf() {
     if (flat) args.view = flat;
     const j = await hmRun("export_tables_file", args, true); if (!j.ok) { formError(d, j.error); return false; }
     const w = j.result.written || {}, words = {Joint: "joints", Frame: "frames", Link: "links", Area: "shells", Solid: "solids", Text: "texts"};
-    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. Not proven against a .dxf of SAP2000's yet. ${(j.result.notes || []).join(" ")}`);
+    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. ${(j.result.notes || []).join(" ")}`);
   };
   const form = more => {
     const names = [...new Set([...kinds.map(k => k[1]), ...more, "NONE"])];
@@ -37146,7 +37131,7 @@ function sapReportWriter() {
   const d = dialog("Create Custom Report", `<div style="display:grid;grid-template-columns:1fr 280px;gap:8px">
       ${F("Select Current Database File", `<div style="display:flex;gap:6px;flex-wrap:wrap">${B("rwFind", "Find Existing DB File...")}${B("rwXls", "Convert Excel File...")}${B("rwTxt", "Convert Text File...")}${B("rwNew", "Create New DB File...")}</div><input id="rwFile" readonly style="width:100%;box-sizing:border-box;margin-top:8px">`)}
       ${F("Report File Type", kind("rtf", "RTF", "Open report in Microsoft Word") + kind("txt", "TXT", "Open report in default text editor") + `<label style="display:block;margin-left:18px"><input type="checkbox" id="rwPr"${W.printer ? " checked" : ""}> Send data directly to printer</label>` + kind("html", "HTML", "Open report in Internet Explorer"))}</div>
-    <div style="display:grid;grid-template-columns:1fr 175px 1fr;gap:8px;margin-top:8px">
+    <div style="display:grid;grid-template-columns:1fr 205px 1fr;gap:8px;margin-top:8px">
       ${F("List of Tables in Current Database File", `<select id="rwL" multiple size="15" style="width:100%"></select>${B("rwAdd", "Add Selected DB Table(s) to Report")}`)}
       <div style="display:flex;flex-direction:column;gap:8px">${F("Add Additional Items to Report", col(B("rwSec", "Section...") + B("rwText", "Text...") + B("rwPic", "Picture...") + B("rwBr", "Page Break") + B("rwBl", "Blank Line(s)...")))}
         ${F("Insertion Point for Items", `<label style="display:block"><input type="radio" name="rwI" value="after"> After Selected Item</label><label style="display:block"><input type="radio" name="rwI" value="end" checked> At End of List</label>`)}
