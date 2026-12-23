@@ -1046,7 +1046,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^new brace |^display colours: |^add linear link |^add table set |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least )|^new column .+ \(brace\)$|^reverse floor |^area .+: made an opening$|^frame .+: line spring |^section .+: bar sizes |^(reshape|move) floor ",
+        @"^new brace |^display colours: |^add linear link |^add table set |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least )|^new column .+ \(brace\)$|^reverse floor |^area .+: made an opening$|^frame .+: line spring |^section .+: bar sizes |^(reshape|move) floor |^wall property .+ (thickness|modelling type) ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static EdbEdits.DeckOfType DeckOf(ShellSection sp) =>
@@ -3006,6 +3006,9 @@ public static partial class EdbSave
         if (copy.LineAssigns.Count == from.LineAssigns.Count) for (var i = 0; i < copy.LineAssigns.Count; i++) copy.LineAssigns[i].Tables = from.LineAssigns[i].Tables;
         if (copy.AreaAssigns.Count == from.AreaAssigns.Count) for (var i = 0; i < copy.AreaAssigns.Count; i++) copy.AreaAssigns[i].Tables = from.AreaAssigns[i].Tables;
         if (copy.PointAssigns.Count == from.PointAssigns.Count) for (var i = 0; i < copy.PointAssigns.Count; i++) copy.PointAssigns[i].Tables = from.PointAssigns[i].Tables;
+        // Which program the model is for, which the text does not say: a SAFE floor put back after Auto Relabel had its
+        // temperature gradient refused as ETABS's own (F32 of Ahmed's P0155 061520, 2026-12-23).
+        copy.Target = from.Target;
         return copy;
     }
 

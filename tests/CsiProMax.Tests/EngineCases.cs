@@ -7,7 +7,8 @@ using CsiProMax.Model;
 /// The Engine's option cases kept in text files, one file per program (tests/CsiProMax.Tests/EngineCases/etabs.txt,
 /// sap2000.txt, safe.txt), so every harness and the coverage test read the same list (Ehab 2026-12-07: every Engine
 /// command and every option of it is tried in all three programs). A line is "case name", a tab, and its steps:
-/// "tool|json" separated by ";;", as EdbEveryOptionTests writes them. "SAVE" saves between steps; "=>V" after a step keeps
+/// "tool|json" separated by ";;", as EdbEveryOptionTests writes them. "SAVE" saves between steps; "UNDO" (SAP2000 and
+/// SAFE) puts the model back as it was opened, as Undo does after a save; "=>V" after a step keeps
 /// the names it made as {V} and {V2}; "REFUSED|tool|json|words" is a step that must be refused with those words.
 /// The ETABS file uses EdbEveryOptionTests's own names for the run copy's objects; the SAP2000 and SAFE files use the
 /// names <see cref="Fill"/> gives from the model the case runs on.
@@ -17,7 +18,8 @@ static class EngineCases
     /// <summary>The cases of one program's file ("etabs", "sap2000" or "safe"); none when the file is not there.</summary>
     public static List<(string Name, string Steps)> Read(string program)
     {
-        var path = Path.Combine(SourceText.Root(), "tests", "CsiProMax.Tests", "EngineCases", program + ".txt");
+        // CPM_CASES_FILE: a list of one's own in place of the program's, to try a few cases while fixing.
+        var path = Environment.GetEnvironmentVariable("CPM_CASES_FILE") is { Length: > 0 } own ? own : Path.Combine(SourceText.Root(), "tests", "CsiProMax.Tests", "EngineCases", program + ".txt");
         if (!File.Exists(path)) return [];
         var list = new List<(string, string)>();
         foreach (var raw in File.ReadAllLines(path))
@@ -147,6 +149,7 @@ static class EngineCases
             var filled = Fill(steps, engine.Model);
             string Text() => ModelFile.ToJson(engine.Model);
             var before = Text();
+            var opened = before;
             var refused = false;
             var all = filled.Split(";;");
             foreach (var raw in all)
@@ -168,6 +171,7 @@ static class EngineCases
                     throw new Exception($"{parts[1]} was not refused with '{parts[3]}'");
                 }
                 if (step == "SAVE") { if (Environment.GetEnvironmentVariable("CPM_CASES_DRY") != "1") engine.SaveIntoOpenedFile(); before = Text(); continue; }
+                if (step == "UNDO") { engine.Rollback(ModelFile.FromJson(opened), true); continue; }
                 var keep = step.LastIndexOf("}=>", StringComparison.Ordinal) is var k and > 0 ? step[(k + 3)..] : null;
                 if (keep is not null) step = step[..(step.Length - keep.Length - 2)];
                 var bar = step.IndexOf('|');
@@ -224,27 +228,13 @@ static class EngineCases
             File.Delete(copy);
             if (second.Written || second.Refused.Count > 0) return "a second save still finds: " + string.Join("; ", second.Edits.Concat(second.Refused).Take(8));
         }
-        // Compared as the Engine's own text, line by line in any order: the file keeps its own order of objects.
-        List<string> Lines(StructuralModel m)
-        {
-            m = ModelFile.FromJson(ModelFile.ToJson(m));
-            m.DefinitionTables = null;
-            m.OpenedFrom = null;
-            return Text(ModelFile.ToJson(m));
-        }
-        static List<string> Text(string json) => json.Split('\n').Select(l => l.Trim().TrimEnd(',')).ToList();
-        var (mine, theirs) = (Lines(model), Lines(again));
-        static List<string> Less(List<string> a, List<string> b)
-        {
-            var left = b.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
-            return a.Where(x => !left.TryGetValue(x, out var n) || (left[x] = n - 1) < 0).ToList();
-        }
-        var (lost, added) = (Less(mine, theirs), Less(theirs, mine));
-        return lost.Count + added.Count == 0 ? null : $"{lost.Count} lines lost, {added.Count} more: -{string.Join(" | ", lost.Take(8))} +{string.Join(" | ", added.Take(8))}";
+        // Compared as the save compares its own read-back: the model's lines, however they are spaced or ordered.
+        var apart = CsiProMax.ProgramFiles.EdbSave.Differences(again, ModelFile.FromJson(ModelFile.ToJson(model)));
+        return apart.Count == 0 ? null : $"{apart.Count} differences: {string.Join(" | ", apart.Take(8))}";
     }
 
     /// <summary>The first lines of the Engine model's text that differ, so a silent drop says what was dropped.</summary>
-    static string Changed(string was, string now)
+    public static string Changed(string was, string now)
     {
         var a = was.Split('\n'); var b = now.Split('\n');
         var at = 0;
@@ -256,7 +246,7 @@ static class EngineCases
     /// True when every step of a case only reads the model or writes a file of it (an export, a document, a table file):
     /// such a case passes when each step answered, as it has nothing to save (Ehab 2026-12-07: exports are tested too).
     /// </summary>
-    public static bool ReadsOnly(string steps) => steps.Split(";;").Select(s => s.Trim()).Where(s => s != "SAVE" && !s.StartsWith("REFUSED|", StringComparison.Ordinal))
+    public static bool ReadsOnly(string steps) => steps.Split(";;").Select(s => s.Trim()).Where(s => s is not ("SAVE" or "UNDO") && !s.StartsWith("REFUSED|", StringComparison.Ordinal))
         .Select(s => s.Split('|')[0]).All(t => HandModel.Tools.TryGetValue(t, out var tool) && (tool.Ask == Ask.Never || Output(t)));
 
     /// <summary>A tool that writes or opens a file rather than changing the model.</summary>
