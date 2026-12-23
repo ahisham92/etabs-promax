@@ -164,6 +164,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var result = Try(() => work(Model));
         // A seismic or wind load by a code follows the model: its story forces are worked out again.
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
+        CsiProMax.Model.SafeKept.Prune(Model);
         Changed();
         return result;
     }

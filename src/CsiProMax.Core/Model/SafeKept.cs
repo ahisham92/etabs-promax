@@ -172,13 +172,40 @@ public static class SafeKept
                     Modeling => true,
                     LineSprings => PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name),
                     Slabs => m.ShellSections.Exists(s => s.Name == name),
-                    CrackedCase => m.LoadCases.Exists(c => c.Name == name),
+                    CrackedCase => m.LoadCases.Exists(c => c.Name == name && AnalysisDefs.CaseType(c).StartsWith("Nonlinear", StringComparison.Ordinal)),
                     BeamOverwrites => m.LineAssigns.Exists(a => a.Label + "@" + a.Story == name),
                     _ => m.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == bare),
                 };
                 if (there) yield return (bare, name, row);
             }
         }
+    }
+
+    /// <summary>
+    /// Takes off the rows of load cases and beams that a change deleted, so that a new one given the same name does not
+    /// start with the old one's floor cracking or design overwrites. The other tables' items are deleted and made again by
+    /// their own forms, so their rows stay.
+    /// </summary>
+    public static void Prune(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe || m.DefinitionTables is null) return;
+        foreach (var bare in new[] { CrackedCase, BeamOverwrites })
+        {
+            if (!m.DefinitionTables.TryGetValue(Prefix + bare, out var rows)) continue;
+            var stay = Of(m).Where(x => x.Table == bare).Select(x => x.Row).ToHashSet();
+            if (rows.All(stay.Contains)) continue;
+            rows.RemoveAll(r => !stay.Contains(r));
+            if (rows.Count == 0) m.DefinitionTables.Remove(Prefix + bare);
+            if (m.DefinitionTables.Count == 0) { m.DefinitionTables = null; return; }
+        }
+    }
+
+    /// <summary>A renamed load case keeps its floor cracking.</summary>
+    public static void RenameCase(StructuralModel m, string was, string name)
+    {
+        if (was == name || m.DefinitionTables?.GetValueOrDefault(Prefix + CrackedCase) is not { } rows) return;
+        rows.RemoveAll(r => r.GetValueOrDefault("Name") == name && rows.Exists(x => x.GetValueOrDefault("Name") == was));
+        foreach (var r in rows.Where(r => r.GetValueOrDefault("Name") == was)) r["Name"] = name;
     }
 
     /// <summary>A spring's nonlinear option and notes; its colour alone is not worth a line in every save.</summary>
