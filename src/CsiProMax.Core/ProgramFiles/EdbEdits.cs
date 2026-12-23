@@ -875,7 +875,9 @@ public sealed partial class EdbEdits
                 for (var k = 0; k < 9; k++) SetDouble(ax[k], m[k]);
             }
             SetDouble(shell.Field("Angle")!, 0);
-            if (f.ElementAtOrDefault(110)?.Items is { Count: 4 } releases && releases[3].Items is { Count: 3 } r)
+            // SAFE 20.1 keeps the releases later in its record (EdgeReleases) and has no floor of three corners in any save.
+            NotProven($"floor {name} of three corners");
+            if ((IsSafe20 ? EdgeReleases(shell) : f.ElementAtOrDefault(110)?.Items) is { Count: 4 } releases && releases[3].Items is { Count: 3 } r)
             {
                 r[1] = new Value { Kind = r[1].Kind, Name = r[1].Name };
                 r[2] = new Value { Kind = r[2].Kind, Name = r[2].Name, Items = [new Value { Kind = Kind.Byte }] };
@@ -905,6 +907,7 @@ public sealed partial class EdbEdits
                 flags[1].Number = 0;
             }
         if (shell.Format == Safe20Shell) Safe20NewFloor(shell, propertyIndex, corners, Safe20MeshSize());
+        ClearAreaMass(shell);
         shells.Add(shell);
         // ETABS numbers the new area after every area it had in the session, the ones this save deleted included: the
         // joints' lists of connected objects keep those numbers (R38: 1381 with 1380 areas after F57's delete).
@@ -1100,6 +1103,7 @@ public sealed partial class EdbEdits
             // 25.4 mm in the file's length unit (0.0254 in Ahmed's run copy, in metres: R14, 2026-12-05).
             for (var k = 5; k <= 8; k++) SetDouble(design[k], 25.4 / MillimetresPerUnit());
         }
+        ClearAreaMass(shell);
         shells.Add(shell);
         foreach (var j in corners)
         {
@@ -1277,6 +1281,7 @@ public sealed partial class EdbEdits
             var design = shell.Field("SlabDesign")!;
             g[g.IndexOf(design)] = new Value { Kind = design.Kind, Name = design.Name, Class = RecordReader.NothingObject };
         }
+        ClearAreaMass(shell);
         shells.Add(shell);
         Changed();
         return name;
@@ -1953,10 +1958,12 @@ public sealed partial class EdbEdits
         var patternIndex = PatternIndex(pattern);
         // SAFE 20.1 keeps a slab's uniform loads of several patterns in one list of ShellUniformLoad@1 records (its own
         // RC-PN, F1 in Dead and Live): a load in another pattern goes after them. A load already there in the same pattern
-        // is still refused, and on ETABS only a first load is proven. set_loads and assign_object_loads on RC-PN took the
+        // is not shown by any SAFE save, and on ETABS only a first load is proven. set_loads and assign_object_loads on RC-PN took the
         // Dead load off and could not put the new one on beside the Live one (every-option test, Ehab 2026-12-14).
         var others = loads.Items ?? [];
-        if (others.Count > 0 && !(IsSafe20 && others.All(l => Is(l, "ShellUniformLoad", 1) && l.Items![3].Number != patternIndex)))
+        // A second one in the same pattern goes after the first, as ETABS 23.2 keeps two loads of one pattern on a frame (E2).
+        if (IsSafe20 && others.All(l => Is(l, "ShellUniformLoad", 1))) { if (others.Any(l => l.Items![3].Number == patternIndex)) NotProven($"second uniform load of one pattern on area {area}"); }
+        else if (others.Count > 0)
             throw Refused($"a second uniform load on area {area}; the series added one to an area with none");
         var load = Blank("ShellUniformLoad", 1);
         var f = load.Items!;
@@ -2046,7 +2053,7 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a uniform temperature change on an area (129 of series 3: 25 degrees on slab 1 in Dead). Only one on
     /// an area that had none is proven.</summary>
-    public void AddAreaTemperatureLoad(string area, string pattern, double temperature)
+    public void AddAreaTemperatureLoad(string area, string pattern, double temperature, double gradient = 0)
     {
         var record = FindArea(area);
         var loads = record.Items![ShellField(record, STemperatureLoads)];
@@ -2057,6 +2064,13 @@ public sealed partial class EdbEdits
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
         load.Items[5].Number = 1;
         SetDouble(load.Field("T")!, temperature);
+        // The gradient through the slab: taken as the number after T (0 in every save), which no save shows.
+        if (gradient != 0)
+        {
+            if (!IsSafe20) throw Refused($"a temperature gradient on area {area}");
+            SetDouble(load.Items[load.Items.IndexOf(load.Field("T")!) + 1], gradient);
+            NotProven($"temperature gradient on area {area}");
+        }
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
         loads.Items = [load];
         Changed();
@@ -3398,7 +3412,7 @@ public sealed partial class EdbEdits
     /// test 2026-12-06, run copy: C385 read back PINNED, and the next truss's releases refused as "has releases already").</summary>
     static void NoReleaseOrPier(Value frame)
     {
-        if (frame.Items![FLabels].Items is { Count: 6 } slots)
+        if (frame.Items![LabelsAt(frame)].Items is { Count: 6 } slots)
             foreach (var k in new[] { FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
     }
 
@@ -3624,11 +3638,24 @@ public sealed partial class EdbEdits
         if (rigidFactor is < 0 or > 1) throw Refused($"a rigid zone factor of {rigidFactor}");
         var record = FindFrame(frame);
         var f = record.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"end offsets on frame {frame}, which is not a beam; the series gave them to a beam");
+        if (f[FKind].Number != BeamKind && !IsSafe20) throw Refused($"end offsets on frame {frame}, which is not a beam; the series gave them to a beam");
         var length = f[FLength].Double;
         if (offsetI < 0 || offsetJ < 0 || offsetI + offsetJ >= length) throw Refused($"end offsets of {N(offsetI)} and {N(offsetJ)} on a frame {N(length)} long");
         var auto = record.Field("AutoOffset")!;
         var at = f.IndexOf(auto) + 1;
+        if (record.Format == Safe20Frame)
+        {
+            // SAFE 20.1's Frame@14: 8 bytes (the I offset as a ratio of the length), OffsetJ, then 12 bytes whose first 8 are
+            // taken as the rigid zone factor, the order ETABS 23.2 keeps the three in.
+            if (record.Field("OffsetJ") is not { } offJ || f.IndexOf(offJ) != at + 8 || f.Skip(at).Take(8).Concat(f.Skip(at + 9).Take(8)).Any(v => v.Kind != Kind.Byte)) throw NoTemplate("the end offsets of a frame");
+            auto.Number = 0;
+            SetDouble(offJ, offsetJ / length);
+            var (ratioI, rigid) = (BitConverter.GetBytes(offsetI / length), BitConverter.GetBytes(rigidFactor));
+            for (var k = 0; k < 8; k++) { f[at + k].Number = ratioI[k]; f[at + 9 + k].Number = rigid[k]; }
+            NotProven($"end offsets on frame {frame}");
+            Changed();
+            return;
+        }
         if (f.Skip(at).Take(24).Any(v => v.Kind != Kind.Byte)) throw NoTemplate("the bytes after a frame's automatic offset flag");
         auto.Number = 0;
         var bytes = new[] { offsetI / length, offsetJ / length, rigidFactor }.SelectMany(BitConverter.GetBytes).ToArray();
@@ -3779,6 +3806,7 @@ public sealed partial class EdbEdits
     {
         var record = FindFrame(frame);
         if (count is < 2 or > 1000) throw Refused($"{count} output stations");
+        NotProven($"output stations of frame {frame}");
         var f = record.Items!;
         f[FStations].Number = count;
         f[FStationsByLength].Number = 0;
@@ -4114,7 +4142,15 @@ public sealed partial class EdbEdits
         // ...062530: 7 of its 13 columns stand on floor corners), the point and the joint on it shared, the joint's lists of
         // connected objects holding the column too, as a floor drawn on joints the file has takes them (Ahmed 2026-12-17).
         var existing = PointAt(points, x, y);
-        if (existing is not null && columnBaysOn(points.IndexOf(existing) + 1)) throw Refused("a column on a plan point that has a column already");
+        // On a column line the file has, on a story where nothing stands on it: the same bay and label, as ETABS keeps a
+        // column line over its stories (a story added over SAFE's one; no SAFE save shows it, Ahmed 2026-12-23).
+        var line = existing is null ? 0 : List(BaysSection, ColumnBayList, "column bays").FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == points.IndexOf(existing) + 1 && b.Items[5].Number == b.Items[4].Number && b.Items[6].Number == 1) + 1;
+        // A column over several stories there has a bay of its own (story delta 2 or more), so a one-story column beside it
+        // gets a new one: the Engine's Divide at story levels adds the pieces before the long one goes.
+        var here = existing is null ? 0 : points.IndexOf(existing) + 1;
+        var above = here > 0 && line == 0 && columnBaysOn(here);
+        if (above && List(BaysSection, ColumnBayList, "column bays").Any(b => b.Items![4].Number == here && b.Items[5].Number == here && b.Items[6].Number < 2)
+            || line > 0 && frames.Any(f => f.Items![FKind].Number == ColumnKind && f.Items[FBay].Number == line && f.Items[FStory].Number == top)) throw Refused("a column on a plan point that has a column already");
         var sectionIndex = SectionIndex(section);
         name ??= FirstFreeNumber(frames, FName);
         Unique(frames, FName, name, "frame");
@@ -4126,11 +4162,19 @@ public sealed partial class EdbEdits
         var point = existing is not null ? points.IndexOf(existing) + 1 : AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1;
         var bay = Fresh(bayTemplate);
-        SetText(bay.Items![1], BayLabel(columnBays, "C"));
-        bay.Items[4].Number = point;
+        if (line == 0) SetText(bay.Items![1], BayLabel(columnBays, "C"));
+        bay.Items![4].Number = point;
         bay.Items[5].Number = point;
+        bay.Items[6].Number = 1;
         bay.Field("Selected")!.Number = 1;
-        columnBays.Add(bay);
+        if (above) NotProven($"column {name} on the plan point of a column over several stories");
+        if (line == 0) columnBays.Add(bay);
+        else
+        {
+            if (NewLabel is { Length: > 0 } wanted && columnBays[line - 1].Items![1].Text != wanted) throw Refused($"column label {wanted} on column line {columnBays[line - 1].Items![1].Text}");
+            NewLabel = null;
+            NotProven($"column {name} on a column line that has one on another story");
+        }
         var frameNumber = frames.Count + 1;
         var ends = new List<int>();
         var tj = template.Items![FJoints].Items!;
@@ -4177,9 +4221,10 @@ public sealed partial class EdbEdits
         }
         var frame = template.Clone();
         NewGuids(frame);
+        NoReleaseOrPier(frame); // the column copied can be a template's released one
         var g = frame.Items!;
         SetText(g[FName], name);
-        g[FBay].Number = columnBays.Count;
+        g[FBay].Number = line == 0 ? columnBays.Count : line;
         g[FStory].Number = top;
         SetInts(g[FJoints], ends[0], ends[1]);
         GiveSection(g, sectionIndex);

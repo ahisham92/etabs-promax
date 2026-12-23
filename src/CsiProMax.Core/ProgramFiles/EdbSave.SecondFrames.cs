@@ -34,8 +34,8 @@ public static partial class EdbSave
                 var left = Rest(s.Extra, "MAXSTASPC", ["MINNUMSTA", "CARDINALPT", "AUTOMESH", "MESHATINTERSECTIONS"]);
                 if (left.Length > 0) { No($"new {label}: {left}"); continue; }
                 var (spacing, cardinal) = (Number(s.Extra, "MAXSTASPC"), (int)(Number(s.Extra, "CARDINALPT") ?? 10));
-                // FP1 shows the beam; a column, a brace and a reversed beam are made the same way, and ETABS opened them without a
-                // message (NP01, 2026-12-23). ETABS keeps a second frame only until the file is opened and saved again: it then
+                // FP1 shows the beam; a column, a brace and a reversed beam are made the same way, and ETABS opened them
+                // (NP01, 2026-12-23). ETABS keeps a second frame only until the file is opened and saved again: it then
                 // took them out of NP01 and out of FP1, its own file, alike. The step says so.
                 Do($"new {label}: {section} (ETABS drops a second frame on one line when it opens and saves the file again)", e => // ETABS itself
                 {

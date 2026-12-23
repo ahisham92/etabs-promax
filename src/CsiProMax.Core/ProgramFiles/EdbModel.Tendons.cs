@@ -41,6 +41,9 @@ public static partial class EdbModel
         /// <summary>A value the program works out from two of its own, written as it writes it: 11.35 - 11.4 is -0.05, and A of 1.2 m on a 12 m span 0.1.</summary>
         static string Derived(double value) => N(double.Parse(value.ToString("G12", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
 
+        // SAFE 20.1 keeps the layer in field 11 of the detailed losses' record: 1 in tendon-new.FDB (A), 2 in tendon-layer-b.FDB (B).
+        static string Safe20TendonLayer(Value t) => t is { Class: "S_TendonObject", Format: 3 } && t.Field("Load")?.Field("Detailed")?.Items is { Count: > 11 } d ? d[11].Number switch { 1 => "A", 2 => "B", _ => "OTHER" } : "OTHER";
+
         void TendonObjects()
         {
             var tendons = Tendons4;
@@ -52,7 +55,7 @@ public static partial class EdbModel
                 // SAFE 20.1's tendon keeps no minimum radius (S_TendonObject@3, Ehab's tendon-new.FDB, issue 784): its line ends
                 // at the datum offset.
                 Line(["TENDON", Q(t.Field("Name")!.Text), Q(Story(t.Field("Story")!.Number)), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture), .. points.Select(Q),
-                    "LAYER", Q("OTHER"), "DATUMOFFSET", "0", .. t.Field("MinRadius") is { } r ? new[] { "MINCRADIUS", N(r.Double) } : []]);
+                    "LAYER", Q(Safe20TendonLayer(t)), "DATUMOFFSET", "0", .. t.Field("MinRadius") is { } r ? new[] { "MINCRADIUS", N(r.Double) } : []]);
             }
             Heading("TENDON HORIZONTAL LAYOUT");
             foreach (var t in tendons)

@@ -54,6 +54,25 @@ static class Safe20TendonDrawTests
             }
             finally { File.Delete(output); }
         });
+        var layerB = Path.Combine(folder, "tendon-layer-b.FDB");
+        if (File.Exists(layerB))
+            yield return ("safe20 tendon draw: tendon-new's tendon moved to layer B is tendon-layer-b as SAFE 20.1 saved it", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-tendon-layer.FDB");
+                try
+                {
+                    Check(SlabDefs.Tendons(EdbSave.Open(theirs)).Single().Layer == "A" && SlabDefs.Tendons(EdbSave.Open(layerB)).Single().Layer == "B", "the layers his two saves read");
+                    var model = Copy(EdbSave.Open(theirs));
+                    var t = SlabDefs.Tendons(model).Single();
+                    foreach (var s in model.Passthrough.Where(s => s.Heading == SlabDefs.TendonConnect)) for (var i = 0; i < s.Lines.Count; i++) s.Lines[i] = System.Text.RegularExpressions.Regex.Replace(s.Lines[i], "LAYER +\"A\"", "LAYER \"B\"");
+                    Check(SlabDefs.Tendons(model).Single().Layer == "B", "the model's layer");
+                    var r = EdbSave.Save(theirs, model, output);
+                    Check(r.Written && (r.Unproven ?? []).Count == 0, "not written: " + string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+                    var diffs = Differences(output, layerB, [1, 3, 6, 8, 9, 10, 11]);
+                    Check(diffs.Count == 0, $"{diffs.Count}: " + string.Join(" | ", diffs.Take(12)));
+                }
+                finally { File.Delete(output); }
+            });
         yield return ("safe20 tendon draw: tendon-new's tendon deleted leaves RC-PN's own empty tendon list", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-tendon-delete.FDB");
@@ -69,20 +88,21 @@ static class Safe20TendonDrawTests
             }
             finally { File.Delete(output); }
         });
-        yield return ("safe20 tendon draw: a tendon the save says nothing about is refused by name", () =>
+        yield return ("safe20 tendon draw: a tendon unlike the save is said to be so, one without losses is refused", () =>
         {
             var model = EdbSave.Open(theirs);
             var t = SlabDefs.Tendons(model).Single();
             Check(EdbEdits.Safe20TendonRefusal(model, t) is null, "his own tendon: " + EdbEdits.Safe20TendonRefusal(model, t));
-            void Refused(SlabDefs.Tendon other, string word) => Check(EdbEdits.Safe20TendonRefusal(model, other)?.Contains(word) == true, $"{word}: {EdbEdits.Safe20TendonRefusal(model, other)}");
-            Refused(t with { Spans = [t.Spans[0] with { ZL = t.Spans[0].ZL + 1 }, .. t.Spans.Skip(1)] }, "slab's middle");
-            Refused(t with { Spans = [t.Spans[0] with { Type = "Parabola" }, .. t.Spans.Skip(1)] }, "Parabola");
-            Refused(t with { Spans = [t.Spans[0] with { Length = 200 }, t.Spans[1] with { Length = 376 }, t.Spans[2]] }, "column strips");
-            Refused(t with { Loss = null }, "losses");
+            Check(EdbEdits.Safe20TendonUnlike(model, t) is null, "his own tendon is unlike itself: " + EdbEdits.Safe20TendonUnlike(model, t));
+            void Unlike(SlabDefs.Tendon other, string word) => Check(EdbEdits.Safe20TendonRefusal(model, other) is null && EdbEdits.Safe20TendonUnlike(model, other)?.Contains(word) == true, $"{word}: {EdbEdits.Safe20TendonUnlike(model, other)}");
+            Unlike(t with { Spans = [t.Spans[0] with { ZL = t.Spans[0].ZL + 1 }, .. t.Spans.Skip(1)] }, "slab's middle");
+            Unlike(t with { Spans = [t.Spans[0] with { Type = "Parabola" }, .. t.Spans.Skip(1)] }, "Parabola");
+            Unlike(t with { Spans = [t.Spans[0] with { Length = 200 }, t.Spans[1] with { Length = 376 }, t.Spans[2]] }, "column strips");
+            Check(EdbEdits.Safe20TendonRefusal(model, t with { Loss = null })?.Contains("losses") == true, "no losses: " + EdbEdits.Safe20TendonRefusal(model, t with { Loss = null }));
         });
         var strip = Path.Combine(folder, "strip-new.FDB");
         if (!File.Exists(strip)) yield break;
-        yield return ("safe20 strip delete: strip-new's CSA1 taken off gives RC-PN's own strips back; a crossed strip is refused", () =>
+        yield return ("safe20 strip delete: strip-new's CSA1 taken off gives RC-PN's own strips back; a crossed strip goes too, not proven", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-strip-delete.FDB");
             try
@@ -97,7 +117,7 @@ static class Safe20TendonDrawTests
                 SlabDefs.DeleteStrip(crossed, "CSA5");
                 File.Delete(output);
                 r = EdbSave.Save(start, crossed, output);
-                Check(!r.Written && r.Refused.Any(x => x.Contains("where it crosses it")), "CSA5 taken off: " + string.Join(" | ", r.Refused));
+                Check(r.Written && (r.Unproven ?? []).Any(x => x.Contains("CSA5")), "CSA5 taken off: " + string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
             }
             finally { File.Delete(output); }
         });
