@@ -68,23 +68,23 @@ public static partial class EdbSave
                 continue;
             }
             // A tendon drawn with no jacking: ETABS 23.2 gives it its own (W07), the first prestress patterns and stresses
-            // in kN and m. In other units they are the same stresses in the file's own (2026-12-23: a metric model is usually in N
-            // and mm, and one tendon without jacking stopped its whole save), said to be not proven.
-            if (t.Jack is null)
+            // in kN and m, here turned into the file's units. A model without both prestress patterns (2026-12-23,
+            // tendons from a .dxf floor plan) gets the same tendon with no load pattern, which reads back as one with no
+            // jacking. No save shows either, so the step says so.
+            var (noJack, unlikeW07) = (t.Jack is null, "");
+            double? known = ModelUnits.LengthM(now.Units.Length) is { } fileM ? fileM * fileM / ModelUnits.ForceKn(now.Units.Force) : null;
+            if (noJack && known is null) { No($"{label} with no jacking in {now.Units.Force}, {now.Units.Length}"); continue; }
+            var stressUnit = known ?? 1;
+            if (noJack)
             {
                 var transfer = now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Transfer", StringComparison.OrdinalIgnoreCase))?.Name;
                 var final = now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Final", StringComparison.OrdinalIgnoreCase))?.Name;
-                if (transfer is null || final is null) { No($"{label} with no jacking in a model with no prestress patterns"); continue; }
-                if (!now.Units.Force.Equals("KN", StringComparison.OrdinalIgnoreCase) || !now.Units.Length.Equals("M", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (DefaultJacking(now.Units) is not { } own) { No($"{label} with no jacking in {now.Units.Force}, {now.Units.Length}"); continue; }
-                    tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, own.Stress, "J"), Loss = new SlabDefs.TendonLoss("Fixed", own.Stressing, own.LongTerm) };
-                    label += " with the program's own jacking";
-                }
-                else tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
+                if (transfer is not null && final is not null) tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
+                else unlikeW07 = " (loads nothing until the model has a transfer and a final prestress pattern and the tendon is given its jacking)";
+                if (stressUnit != 1) unlikeW07 += $" (the program's own jacking and losses, turned into {now.Units.Force}, {now.Units.Length})";
+                if (unlikeW07.Length > 0) unlikeW07 += NotProvenMark;
             }
-            var (noJack, mark) = (tendon.Jack is { Stress: 0 } && t.Jack is null, tendon.Jack is { Stress: > 0 } && t.Jack is null ? NotProvenMark : "");
-            Do($"{label}: {t.Section} x {t.Strands}{mark}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack));
+            Do($"{label}: {t.Section} x {t.Strands}{unlikeW07}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack, stressUnit));
 
             List<string> TendonJoints(EdbEdits e)
             {

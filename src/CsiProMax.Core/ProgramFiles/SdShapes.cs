@@ -149,10 +149,12 @@ public sealed class SdShapes
     }
 
     /// <summary>Whether ETABS's own saves (E9, SDALL, SDBAR, and NP04 it opened and kept) show such a section: its record, and its values as
-    /// ours but the shear areas (docs/NOT-PROVEN.md). Not: a turned shape but a rectangle by 90 degrees (the shear areas of the others are
-    /// up to 25% from ours), a wall's or a polygon's own bars by number, those of a polygon drawn counter-clockwise, bars at a line's ends.</summary>
-    public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || s.Turn == 90 && s.Kind == Kind.Rectangle) && !s.EndBars
+    /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of an I turned 30 degrees is 2.6% over ours), an L of a size not seen (EllsSeen), a wall's or a polygon's own bars by number, those of a polygon drawn counter-clockwise, bars at a line's ends.</summary>
+    public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || !s.Steel) && !s.EndBars && (s.Kind != Kind.Ell || EllsSeen.Any(l => l.Zip(s.Size).All(p => p.First == p.Second)))
         && (s.BarMaterial.Length == 0 || s.Kind is not (Kind.Wall or Kind.Polygon) || s.Spacings.Length > 0 && (s.Kind == Kind.Wall || Clockwise(s.Outline))));
+
+    // The Ls ETABS was seen to make (S09, L01 to L06), in mm: it left part of its torsion mesh out of the first, by no rule found (Own).
+    static readonly double[][] EllsSeen = [[600, 500, 150, 200], [600, 600, 200, 200], [600, 500, 200, 200], [800, 500, 150, 200], [500, 600, 150, 200], [600, 500, 150, 100], [1000, 1000, 250, 250]];
 
     static bool Clockwise((double X, double Y)[] p) => p.Select((a, i) => (A: a, B: p[(i + 1) % p.Length])).Sum(e => e.A.X * e.B.Y - e.B.X * e.A.Y) < 0;
 
@@ -306,10 +308,10 @@ public sealed class SdShapes
 
     /// <summary>
     /// The section values of the shapes, each counted by <paramref name="ratio"/> times its area (E9: the shape's E over the
-    /// section material's; every value but the shear areas, 0.5% and 3% low, agrees to 1e-6 there). Where two shapes lie on each other the later one
+    /// section material's; every value agrees to 1e-6 there). Where two shapes lie on each other the later one
     /// counts, and a steel one before a concrete one (S24 of SDALL: an I in a rectangle). Bars are not counted (E2, S25). A steel pipe
     /// and a rod have a true circle's area and inertia, a concrete one its outline's (S06, S11, S21, S23).
-    /// The shear areas are I^2 over the integral of Q^2 / width, by the same strips.
+    /// The shear areas are ETABS's own (ShearArea).
     /// </summary>
     /// <param name="strength">What each counts by in the plastic moduli: its yield stress or f'c over the section material's (E9: 344.74 / 27.58).</param>
     public static Values Work(IReadOnlyList<Shape> shapes, Func<Shape, double> ratio, Func<Shape, double>? strength = null)
@@ -321,8 +323,9 @@ public sealed class SdShapes
         }
         var solids = shapes.Where(s => s.Solid).Select(s => (Outline: s.Worked, Ratio: ratio(s), s.Steel)).ToList();
         solids = [.. solids.Where(s => !s.Steel), .. solids.Where(s => s.Steel)];
-        var up = Strips([.. solids.Select(s => (s.Outline, s.Ratio))]);
-        var across = Strips([.. solids.Select(s => (s.Outline.Select(p => (p.Y, p.X)).ToArray(), s.Ratio))]);
+        List<((double X, double Y)[] Outline, double Ratio)> upright = [.. solids.Select(s => (s.Outline, s.Ratio))], turned = [.. solids.Select(s => (s.Outline.Select(p => (p.Y, p.X)).ToArray(), s.Ratio))];
+        var up = Strips(upright);
+        var across = Strips(turned);
         double area = 0, ax = 0, ay = 0, axx = 0, ayy = 0, axy = up.Sum(s => s.Axy);
         foreach (var s in up) { area += s.A; ax += s.Ax; ay += s.Ay; axx += s.Axx; ayy += s.Ayy; }
         foreach (var round in shapes.Where(s => s.Kind is Kind.Pipe or Kind.Rod))
@@ -336,16 +339,15 @@ public sealed class SdShapes
             axy += k * (a * round.X * round.Y - own.Sum(s => s.Axy));
         }
         double x = ax / area, y = ay / area, i33 = ayy - area * y * y, i22 = axx - area * x * x, i23 = axy - area * x * y;
-        // One upright rectangle has ETABS's own shear area (S01, S04, S13, S22 and S25 of SDALL; T90 of SDBAR).
-        double? plain = shapes.Where(s => s.Solid).ToList() is [{ Kind: Kind.Rectangle or Kind.Wall or Kind.Plate, Turn: 0 or 90 }] ? area * 5 / 6 * EdbEdits.SdShearFactor : null;
-        return new(area, x, y, i33, i22, Math.Abs(i23) < 1e-9 * (i33 + i22) ? 0 : -i23, plain ?? ShearArea(up, y, i33), plain ?? ShearArea(across, x, i22),
+        return new(area, x, y, i33, i22, Math.Abs(i23) < 1e-9 * (i33 + i22) ? 0 : -i23, ShearArea(upright, false), ShearArea(turned, true),
             Plastic(up, up.Sum(s => s.A)), Plastic(across, across.Sum(s => s.A)));
     }
 
     // A strip between two heights: its area and moments about the origin.
     readonly record struct Strip(double Low, double High, double A, double Ax, double Ay, double Axx, double Ayy, double Axy);
 
-    static List<Strip> Strips(List<((double X, double Y)[] Outline, double Ratio)> shapes)
+    // Every corner's height, and where the sides of two shapes cross.
+    static List<double> Heights(List<((double X, double Y)[] Outline, double Ratio)> shapes)
     {
         var sides = shapes.SelectMany((s, i) => s.Outline.Select((p, k) => (Shape: i, A: p, B: s.Outline[(k + 1) % s.Outline.Length]))).ToList();
         var heights = new List<double>(sides.Select(s => s.A.Y));
@@ -353,6 +355,12 @@ public sealed class SdShapes
             for (var k = i + 1; k < sides.Count; k++)
                 if (sides[i].Shape != sides[k].Shape && Cut(sides[i].A, sides[i].B, sides[k].A, sides[k].B) is { } cut) heights.Add(cut.Y);
         heights.Sort();
+        return heights;
+    }
+
+    static List<Strip> Strips(List<((double X, double Y)[] Outline, double Ratio)> shapes)
+    {
+        var heights = Heights(shapes);
         var size = heights[^1] - heights[0];
         var strips = new List<Strip>();
         for (var h = 0; h < heights.Count - 1; h++)
@@ -405,17 +413,59 @@ public sealed class SdShapes
         return widths;
     }
 
-    static double ShearArea(List<Strip> strips, double middle, double inertia)
+    /// <summary>
+    /// ETABS 23.2's own shear area of a section designer section: I^2 over the integral of Q^2 / width (found 2026-12-23 from the 46
+    /// sections of SDALL and SDBAR, whose As2 and As3 it gives to the last digits, upright and turned). Each part between two corner heights
+    /// is cut into 100 strips by Simpson's rule, with two habits of ETABS's that have to be counted the same way:
+    /// - the width at a height is the mean of the width there and the width at the part's far end (so a part that narrows to a point counts up
+    ///   to twice its energy: a rectangle turned 30 degrees has 26% less As3 than the exact integral gives);
+    /// - in the middle of a part's first strip Q is half of Q at the part's start, and the width the start's.
+    /// </summary>
+    /// <param name="fromTop">The parts run from the bottom up for As2, and from the right to the left for As3.</param>
+    static double ShearArea(List<((double X, double Y)[] Outline, double Ratio)> shapes, bool fromTop)
     {
-        double below = 0, sum = 0;
-        foreach (var s in strips)
+        const int strips = 100;
+        var heights = Heights(shapes);
+        var size = heights[^1] - heights[0];
+        // Each part's ends, its widths at them, and what lies in it: the widths change evenly between two corners.
+        var parts = new List<(double Low, double High, double From, double To, double Area, double First, double Second)>();
+        var low = heights[0];
+        foreach (var high in heights)
         {
-            var q = s.Ay - middle * s.A;
-            // A gap between two shapes carries nothing: ETABS gave E9's three apart shapes 68% of their area.
-            if (s.A > 0) { var mean = below + q / 2; sum += mean * mean * (s.High - s.Low) * (s.High - s.Low) / s.A; }
-            below += q;
+            if (high - low <= 1e-9 * size) continue;
+            // Of several shapes, each part is cut again, to the nearest whole number of tenths of the whole (S03, S24 and E9).
+            var cuts = shapes.Count == 1 ? 1 : Math.Max(1, (int)Math.Round((high - low) / size * 10));
+            for (var (cut, step) = (0, (high - low) / cuts); cut < cuts; cut++) Part(low + cut * step, low + (cut + 1) * step);
+            low = high;
         }
-        return inertia * inertia / sum;
+        void Part(double low, double high)
+        {
+            double Across(double y) => Widths(shapes, y).Sum(w => (w.To - w.From) * w.Ratio);
+            double a = Across(low + (high - low) / 4), b = Across(high - (high - low) / 4), from = a - (b - a) / 2, to = b + (b - a) / 2, length = high - low;
+            var area = length * (from + to) / 2;
+            var first = low * area + length * length * (from / 2 + (to - from) / 3);
+            parts.Add((low, high, from, to, area, first, low * low * area + 2 * low * (first - low * area) + length * length * length * (from / 3 + (to - from) / 4)));
+        }
+        double total = parts.Sum(p => p.Area), middle = parts.Sum(p => p.First) / total, inertia = parts.Sum(p => p.Second) - total * middle * middle;
+        double below = 0, energy = 0;
+        foreach (var p in parts)
+        {
+            double length = p.High - p.Low, slope = (p.To - p.From) / length, arm = p.Low - middle;
+            double WidthAt(double s) => p.From + slope * s;
+            double Moment(double s) => below + p.From * arm * s + (p.From + slope * arm) * s * s / 2 + slope * s * s * s / 3;
+            // Along the part from its start; a width of nothing, at a point or between two shapes, carries nothing.
+            double end = WidthAt(fromTop ? 0 : length), none = 1e-9 * Math.Max(p.From, p.To);
+            double At(double k) => (fromTop ? strips - k : k) * length / strips;
+            double Energy(double q, double at) => (WidthAt(at) + end) / 2 is var w && w > none ? q * q / w : 0;
+            if (Math.Max(p.From, p.To) > 1e-9 * total / size)
+                for (var k = 0; k < strips; k++)
+                {
+                    double start = At(k), half = At(k + 0.5), next = At(k + 1);
+                    energy += (Energy(Moment(start), start) + 4 * (k == 0 ? Energy(Moment(start) / 2, start) : Energy(Moment(half), half)) + Energy(Moment(next), next)) * length / strips / 6;
+                }
+            below += p.First - middle * p.Area;
+        }
+        return inertia * inertia / energy;
     }
 
     static double Plastic(List<Strip> strips, double area)
@@ -471,6 +521,11 @@ public sealed class SdShapes
             case Kind.SteelI: return EdbEdits.IShapeTorsion(z[0], z[1], z[2], z[3]);
             case Kind.Angle: return Mesh([0, z[3], z[1]], [0, z[2], z[0]]);
             case Kind.Tee or Kind.SteelTee: return Mesh([0, (z[1] - z[3]) / 2, (z[1] + z[3]) / 2, z[1]], [0, z[0] - z[2], z[0]]);
+            // ETABS leaves the left column of its mesh out of the 600 x 500 x 150 x 200 L, and of none of the six other sizes seen (S09, R02,
+            // L01 to L06): its constant of that one is a fifth less. No rule found, so only that size (and it made larger or smaller) has it.
+            case Kind.Ell when Math.Abs(z[1] / z[0] - 5 / 6.0) + Math.Abs(z[2] / z[0] - 0.25) + Math.Abs(z[3] / z[0] - 1 / 3.0) < 1e-9:
+                var first = z[3] / 10;
+                return EdbEdits.MeshTorsion([first, z[3], z[1]], [0, z[0] - z[2], z[0]], [(first, 0), (first, z[0]), (z[1], z[0]), (z[1], z[0] - z[2]), (z[3], z[0] - z[2]), (z[3], 0)], z[0] * z[3] + z[2] * (z[1] - z[3]));
             case Kind.Ell: return Mesh([0, z[3], z[1]], [0, z[0] - z[2], z[0]]);
             case Kind.Channel: return Mesh([0, z[3], z[1]], [0, z[2], z[0] - z[2], z[0]]);
             case Kind.Cross: return Mesh([0, (z[1] - z[3]) / 2, (z[1] + z[3]) / 2, z[1]], [0, (z[0] - z[2]) / 2, (z[0] + z[2]) / 2, z[0]]);

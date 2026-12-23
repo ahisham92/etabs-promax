@@ -715,7 +715,12 @@ public static class ModelOps
                 var p = m.Points.Find(pp => pp.Below == 0 && Math.Abs(pp.X - x) <= ModelEdit.Tolerance && Math.Abs(pp.Y - y) <= ModelEdit.Tolerance);
                 var g = p is null ? null : m.PointAssigns.Find(a => a.Point == p.Name && a.Story == story);
                 if (g is null) continue;
-                var q = m.PointAt(nx, ny); g.Point = q.Name; n++; continue;
+                var q = m.PointAt(nx, ny); g.Point = q.Name; n++;
+                // Its loads go with it, and its old plan point goes when nothing else is there: left behind, the saved .FDB
+                // held the joint at both places (align_joints on SAFE 20.1's RC-PN opened again, 2026-12-23).
+                foreach (var l in m.PointLoads.Where(l => l.Object == p!.Name && l.Story == story)) l.Object = q.Name;
+                if (m.Target != ProgramOptions.Sap2000) StorySpans.DropPoints(m, [p!.Name]);
+                continue;
             }
             foreach (var o in objs) Reshape(m, o, x, y, nx, ny);
             // The joint's own assignments on that story (a support, a load, a spring) go with it.

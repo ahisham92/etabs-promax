@@ -55,7 +55,7 @@ public static class StorySpans
     }
 
     // Openings stay the AREA lines they were read as (E2kReader keeps them under AREA CONNECTIVITIES): label and corners.
-    static IEnumerable<(string Label, List<string> Points)> Openings(StructuralModel m)
+    internal static IEnumerable<(string Label, List<string> Points)> Openings(StructuralModel m)
     {
         foreach (var line in m.UnparsedLines.GetValueOrDefault(E2k.E2kSections.Areas) ?? [])
         {

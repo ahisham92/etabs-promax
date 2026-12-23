@@ -41,7 +41,8 @@ public static class ProgramModelOpen
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
             var records = CsiProMax.ProgramFiles.ProgramModel.Open(file);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
-            var model = CsiProMax.ProgramFiles.EdbModel.Read(file);
+            // SAFE's joints on their own too, which its text has no line for (2026-12-23).
+            var model = CsiProMax.ProgramFiles.EdbModel.Read(file, loneJoints: file.Program.StartsWith("SAFE", StringComparison.Ordinal));
             // SAFE's file says its own version first (SAFE 23.01 over an analysis engine of 22.7.0); ETABS's text says its.
             // SAFE 20.1 writes them the other way round (file format 19.16, then 20.1.0), so the newer of the two is SAFE's
             // (Ehab 2026-12-06: SAFE 20.1's .FDB read whole).
@@ -57,17 +58,16 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
             // SAFE 20.1's slab rebar objects (Ehab's saves, issue 784, 2026-12-21).
             CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
-            // ETABS's strain gauges and their properties: left out here, an opened file showed none and its next save deleted
-            // them from it (2026-12-23).
+            // Strain gauges: opened without them, the next save took them for deleted and took them off the file (2026-12-23).
             CsiProMax.ProgramFiles.EdbSave.TakeGauges(model, records);
-            CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); SafeKept.Read(model, path); }
+            var panels = PanelsKept.Read(model, path); // slab panels and support lines, kept beside the file
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
-            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}."]);
+            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. panels.Length > 0 ? new[] { panels } : []]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
     }

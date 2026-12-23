@@ -72,6 +72,34 @@ static class EdbSaveTendonTests
             Check(EdbSave.DefaultJacking(new() { Force = "KIP", Length = "IN", Temperature = "F" }) == (216, 27, 13.5), "kip, in");
         });
 
+        yield return ("edb tendons: with no jacking in a model in N, mm with no prestress patterns, written, named not proven and read back (needs 00-base)", () =>
+        {
+            // Tendons from a .dxf floor plan were refused here (2026-12-23).
+            var file = new[] { "/mnt/project-files/pc-captures/tonight/bases/00-base.EDB", "/tmp/models/etabs-small-00-base.EDB" }.FirstOrDefault(File.Exists);
+            if (file is null) return;
+            var m = EdbSave.Open(file);
+            Check(m.Units.Length.Equals("mm", StringComparison.OrdinalIgnoreCase) && !m.LoadPatterns.Any(p => p.Type.StartsWith("Prestress", StringComparison.OrdinalIgnoreCase)), $"00-base is in {m.Units.Force}, {m.Units.Length} with {string.Join(", ", m.LoadPatterns.Select(p => p.Type))}");
+            SlabDefs.SetTendon(m, "T1", m.Stories[^1].Name, [[0, 1000], [6000, 1000]], [new SlabDefs.SpanInput(0, 50, 100, 50)], SlabDefs.TendonSectionList(m)[0].Name, 2, false, null, null);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-tendon-no-jack.EDB");
+            try
+            {
+                var r = EdbSave.Save(file, m, output);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join("; ", r.Refused));
+                Check(EdbSave.NotProven(r.Edits).Count(e => e.Contains("T1")) == 1, "not named not proven: " + string.Join("; ", r.Edits));
+                // What the tendon's own record holds.
+                var load = ProgramModel.ReadOnly(ProgramFile.Read(output)).Section(4).Items![6].Items!.Single().Field("Load")!;
+                var (tr, fi) = (load.Field("Transfer")!.Number, load.Field("Final")!.Number);
+                Check(tr == 0 && fi == 0, $"patterns {tr}, {fi}");
+                var (stress, st, lt) = (load.Field("Stress")!.Double, load.Field("Fixed")!.Field("Stressing")!.Double, load.Field("Fixed")!.Field("LongTerm")!.Double);
+                Check(Math.Abs(stress - 1488) < 1e-6 && Math.Abs(st - 186) < 1e-6 && Math.Abs(lt - 93) < 1e-6, $"{stress}, {st}, {lt} N/mm2");
+                var back = EdbSave.Open(output);
+                Check(SlabDefs.Tendons(back).Single() is { Name: "T1", Strands: 2, Jack: null }, "read back");
+                var again = EdbSave.Save(output, back, output + "2");
+                Check(again.Edits.Count == 0 && again.Refused.Count == 0, "saved again unchanged: " + string.Join("; ", again.Edits.Concat(again.Refused)));
+            }
+            finally { File.Delete(output); File.Delete(output + "2"); }
+        });
+
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
         var saves = Path.Combine(folder, "etabs-saves", "run-copy");
