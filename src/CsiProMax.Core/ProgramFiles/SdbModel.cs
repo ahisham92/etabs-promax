@@ -1921,7 +1921,7 @@ public static class SdbModel
                     Add(d, "DesignProc", Word($"Frame {name} design procedure", At(f, 52).Number, (1, "From Material"), (2, "From Material"), (9, "No Design"), (-9, "No Design")), from + ".52"); // 1 (steel frames), 9: big test D19011
                     var t = Row("FRAME LOAD TRANSFER OPTIONS");
                     Add(t, "Frame", name, from + ".Name");
-                    Add(t, "Transfer", At(f, 57).Bytes[64] == 0 ? "Yes" : "No", from + ".57 byte 64 (0 = Yes)");
+                    Add(t, "Transfer", At(f, 57).Bytes[64] == 0 ? "Yes" : "No", from + ".57 byte 64");
                 }
 
                 var a = Row("FRAME SECTION ASSIGNMENTS");
