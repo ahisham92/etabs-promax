@@ -49,6 +49,8 @@ static class SafeShapesTests
             var it = new EdbEdits.StandIn("Concrete L", 0.75, 0.6, 0.2, 0.25, 0.2, true, true, false, true);
             Check(EdbEdits.StandIn.From(it.Words) == it && EdbEdits.StandIn.From(it.After("by hand | twice")) == it && EdbEdits.StandIn.Own(it.After("by hand | twice")) == "by hand | twice" && EdbEdits.StandIn.Own("plain") == "plain" && EdbEdits.StandIn.From("plain") is null, "the notes are not read back");
         });
+        if (Environment.GetEnvironmentVariable("CPM_EDB_SAMPLES") is { Length: > 0 } samples && Path.Combine(samples, "edits", "00-base.EDB") is var etabs && File.Exists(etabs))
+            yield return ("etabs shapes: ETABS's own file takes a Concrete Tee and L, new, resized and mirrored, and gives them back", () => EtabsSaves(etabs));
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } folder && Path.Combine(folder, "safe20-RC-PN-asis.FDB") is var own && File.Exists(own))
             yield return ("safe shapes: SAFE 20.1's file takes tees, General sections and a changed Section Type, and gives them back", () => Saves(own, 1));
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "last-values-1.FDB")))
@@ -57,6 +59,68 @@ static class SafeShapesTests
             yield return ("safe shapes: a concrete L, one mirrored about axis 2 and a tee mirrored about axis 3 are the records SAFE 20.1 itself saved", () => OwnMirrors(ells));
         if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } newer && File.Exists(newer))
             yield return ("safe shapes: SAFE 22.7's file takes tees, General sections and a changed Section Type, and gives them back", () => Saves(newer, 0.025));
+    }
+
+    /// <summary>ETABS's own file (00-base): a tee and an L, new and changed, a rectangle made a tee and back, and a mirrored L.</summary>
+    static void EtabsSaves(string start)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "cpm-etabs-tee-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+        File.Copy(start, work);
+        File.SetAttributes(work, FileAttributes.Normal);
+        try
+        {
+            OfflineEtabs Open() => new(ProgramModelOpen.ReadItself(work)!.Model);
+            var engine = Open();
+            var unit = 1 / (ModelUnits.LengthM(engine.Model.Units.Length) ?? 1);
+            var mat = engine.Model.Materials.First(m => m.IsConcrete).Name;
+            void Do(string name, string shape, double[] size, object? extras = null) => HandModel.Tools["define_frame_shape"].Run(JsonDocument.Parse(JsonSerializer.Serialize(new { name, was = engine.Model.FrameSections.Exists(f => f.Name == name) ? name : null, shape, material = mat,
+                dims = new[] { "D", "B", "TF", "TW" }.Zip(size).ToDictionary(p => p.First, p => p.Second * unit), extras = extras ?? new { } }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull })).RootElement, engine);
+            string Save(string what)
+            {
+                var said = engine.SaveIntoOpenedFile() ?? "nothing saved";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("ot proven", StringComparison.Ordinal), $"{what}: {said}");
+                Check(RecordCoverage.Check(ProgramFile.Read(work), RecordLayouts.Shipped("ETABS")).All(r => r.Same), what + ": the file does not read back whole"); // ETABS itself
+                engine = Open();
+                var again = engine.SaveIntoOpenedFile() ?? "";
+                Check(!again.StartsWith("Saved", StringComparison.Ordinal), $"{what}: opened again, a save writes it again: {again}");
+                return said;
+            }
+            FrameSection Section(string name) => engine.Model.FrameSections.Single(f => f.Name == name);
+            string? Extra(string name, string field) => PropertyDefs.FrameExtras(Section(name)).GetValueOrDefault(field);
+            void Is(string name, string shape, params double[] size) => Check(Section(name).Shape == shape && new[] { "D", "B", "TF", "TW" }.Zip(size).All(p => Near(Section(name).Number(p.First) ?? 0, p.Second * unit)), $"{name} came back as {string.Join(" ", Section(name).Lines[0])}");
+            Value Record(string name) => ProgramModel.Open(work).Section(2).Field("FrameSections")!.Items!.Single(f => f.Field("Name")!.Text == name);
+
+            double[] small = [0.7, 1.2, 0.2, 0.3], large = [0.8, 1.5, 0.25, 0.4], box = [0.6, 0.4];
+            Do("CPM-T", "Concrete Tee", small, new { IgnoreFlangeArea = "Yes" });
+            Do("CPM-L", "Concrete L", small);
+            Do("CPM-R", "Concrete Rectangular", box);
+            Save("new sections");
+            Is("CPM-T", "Concrete Tee", small);
+            Is("CPM-L", "Concrete L", small);
+            Check(Extra("CPM-T", "IgnoreFlangeArea") == "Yes" && Record("CPM-T").Field("Shape")!.Number == 40 && Record("CPM-L").Field("Shape")!.Number == 26, "the records are not a tee's and an L's");
+            var id = Record("CPM-T").Field("Guid")!.Text;
+
+            Do("CPM-T", "Concrete Tee", large, new { IgnoreFlangeArea = "Yes" });
+            Do("CPM-L", "Concrete Rectangular", box);
+            Do("CPM-R", "Concrete Tee", small);
+            Save("changed sections");
+            Is("CPM-T", "Concrete Tee", large);
+            Is("CPM-L", "Concrete Rectangular", box);
+            Is("CPM-R", "Concrete Tee", small);
+            Check(Record("CPM-T").Field("Guid")!.Text == id, "the changed tee is another section");
+
+            // What its line does not say, alone: the web at its tip and Ignore Flange. Then a mirrored L, which stands as a General section, and is made plain again.
+            Do("CPM-T", "Concrete Tee", large, new { twb = E2kText.Number(0.3 * unit) });
+            Do("CPM-L", "Concrete L", small, new { MirrorAbt2 = "Yes", MirrorAbt3 = "Yes" });
+            var said = Save("a tip and a mirrored L");
+            Check(said.Contains("in ETABS's file as a General section", StringComparison.Ordinal), said); // ETABS itself
+            Is("CPM-L", "Concrete L", small);
+            Check(Extra("CPM-T", "IgnoreFlangeArea") is null && Extra("CPM-T", "twb") == E2kText.Number(0.3 * unit) && Extra("CPM-L", "MirrorAbt2") == "Yes" && Extra("CPM-L", "MirrorAbt3") == "Yes", "the tip or the Mirror ticks did not come back");
+            Do("CPM-L", "Concrete L", small);
+            Save("a mirrored L made plain");
+            Check(Extra("CPM-L", "MirrorAbt2") is null && Record("CPM-L").Field("Shape")!.Number == 26, "the L is still mirrored");
+        }
+        finally { File.Delete(work); }
     }
 
     // Ehab's TEE2 of last-values-1: 30 x 30 x 8 x 8 in, as SAFE's form came, Ignore Flange ticked. Its design flange (from the slab) is the other form's, checked by "safe20 last values".
