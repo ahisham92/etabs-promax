@@ -583,11 +583,13 @@ public static class LateralLoads
     /// <summary>
     /// A code's response spectrum as (period, value in g) points from 0 to <paramref name="last"/> s, for a response
     /// spectrum function: ASCE 7 / IBC design Sa (11.4.6), Eurocode 8 / ECP 201 design Sd (3.2.2.5, with q),
-    /// IS 1893 Sa/g, UBC 97 (Ca, Cv), NBCC S(T), or the user spectrum's points. Scale it in the load case by g
+    /// IS 1893 Sa/g, UBC 97 (Ca, Cv), NBCC S(T) by the edition, Italian NTC 2008 and 2018 (<see cref="NtcPoints"/>), or the user
+    /// spectrum's points. Scale it in the load case by g
     /// (and Ie/R where the code divides by them).
     /// </summary>
     public static List<(double T, double Sa)> SpectrumPoints(string codeName, Dictionary<string, string> values, double last = 8)
     {
+        if (codeName.Trim() is var named && NtcCodes.Contains(named, StringComparer.OrdinalIgnoreCase)) return NtcPoints(named, values, last);
         var code = LateralCodes.Find(LateralCodes.Seismic, codeName)
             ?? throw new ArgumentException($"There is no seismic code '{codeName}'. The codes: {string.Join(", ", LateralCodes.Of(LateralCodes.Seismic).Where(c => c.Family is not ("user-coefficient" or "user-loads")).Select(c => c.Name))}.");
         var def = new LateralDef { Code = code.Name, Values = values };
@@ -637,8 +639,18 @@ public static class LateralLoads
             {
                 double[] at = [0.2, 0.5, 1.0, 2.0, 5.0, 10.0];
                 var v = new[] { a.Num("Sa02"), a.Num("Sa05"), a.Num("Sa10"), a.Num("Sa20"), a.Num("Sa50"), a.Num("Sa100") };
+                // NBCC 2005 and 2010, 4.1.8.4.(7): straight lines to S(2.0), then half of it from 4 s on; they have no S(5.0) or S(10.0).
+                // 2015, 4.1.8.4.(9): straight lines, up to 0.2 s the larger of S(0.2) and S(0.5). 2020: the same, but log-log between the
+                // periods, as ETABS's own form of the code draws it. All four gave one curve until 2026-12-23.
+                if (code.Name.EndsWith("2005", StringComparison.Ordinal) || code.Name.EndsWith("2010", StringComparison.Ordinal))
+                {
+                    if (new[] { "Sa50", "Sa100" }.Any(k => values.Any(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)))) throw new ArgumentException($"{code.Name} has no S(5.0) or S(10.0): from 4 s on it is half of S(2.0). Leave them out.");
+                    (at, v) = ([0.2, 0.5, 1.0, 2.0, 4.0], [v[0], Math.Min(v[1], v[0]), v[2], v[3], v[3] / 2]);
+                }
+                else v[0] = Math.Max(v[0], v[1]);
+                var log = code.Name.EndsWith("2020", StringComparison.Ordinal) && v.All(x => x > 0);
                 marks.AddRange(at);
-                sa = t => Interp(at, v, t);
+                sa = t => log ? Math.Exp(Interp([.. at.Select(x => Math.Log(x))], [.. v.Select(x => Math.Log(x))], Math.Log(Math.Max(t, at[0])))) : Interp(at, v, t);
                 break;
             }
             case "user-spectrum":
@@ -649,13 +661,78 @@ public static class LateralLoads
             }
             default: throw new ArgumentException($"{code.Name} has no spectrum: choose a code, or give the points.");
         }
+        return Sampled(sa, marks, last);
+    }
+
+    static List<(double T, double Sa)> Sampled(Func<double, double> sa, List<double> marks, double last)
+    {
         var periods = new SortedSet<double> { 0, last };
         foreach (var t in marks) if (t > 0 && t < last) periods.Add(Math.Round(t, 4));
         for (var t = 0.05; t < last; t += t < 1 ? 0.05 : t < 4 ? 0.1 : 0.5) periods.Add(Math.Round(t, 4));
         return periods.Select(t => (t, Math.Round(sa(t), 6))).ToList();
     }
 
+    public static readonly string[] NtcCodes = ["Italian NTC 2008", "Italian NTC 2018"];
+
+    /// <summary>The inputs of an Italian NTC spectrum, by the names of ETABS's own function table, with its form's values.</summary>
+    public static readonly IReadOnlyDictionary<string, string> NtcInputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["PGA"] = "0.1972", ["F0"] = "2.4438", ["TcStar"] = "0.3332", ["SpecType"] = "Design Horizontal", ["SoilType"] = "B", ["Topography"] = "T1", ["hOverH"] = "1", ["Xi"] = "5", ["q"] = "1",
+    };
+
+    /// <summary>
+    /// The spectrum of NTC 2008 and NTC 2018, 3.2.3.2 (the same in both), in g, from the site's own PGA (ag/g), F0 and Tc*. The Engine
+    /// gave Eurocode 8's curve for these two until 2026-12-23: its inputs (ag, ground type) are not the Italian code's, so they are
+    /// refused here. Ss and Cc of table 3.2.V (3.2.IV in 2018), St of 3.2.VI (3.2.V), Tc = Cc Tc*, Tb = Tc/3, Td = 4 ag + 1.6; vertical
+    /// 1.35 F0 √ag with 0.05, 0.15 and 1.0 s; design 1/q in place of η, at least 0.2 ag. The curves of ETABS's own form are the same.
+    /// </summary>
+    static List<(double T, double Sa)> NtcPoints(string code, Dictionary<string, string> values, double last)
+    {
+        foreach (var k in values.Keys)
+            if (!NtcInputs.ContainsKey(k)) throw new ArgumentException($"{code} has no input {k} for a spectrum; its inputs are {string.Join(", ", NtcInputs.Select(x => $"{x.Key} ({x.Value})"))}. PGA (in g), F0 and Tc* are the site's own, from the code's hazard tables.");
+        if (values.Count > 0 && new[] { "PGA", "F0", "TcStar" }.FirstOrDefault(k => !values.Any(v => v.Key.Equals(k, StringComparison.OrdinalIgnoreCase))) is { } missing)
+            throw new ArgumentException($"{code} needs {missing} of the site: PGA (in g), F0 and TcStar, from the code's hazard tables.");
+        string W(string k) => values.FirstOrDefault(v => v.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value is { Length: > 0 } given ? given.Trim() : NtcInputs[k];
+        double N(string k) => E2kText.TryNumber(W(k), out var x) && x >= 0 ? x : throw new ArgumentException($"{code}: {k} is {W(k)}, which is not a number.");
+        double ag = N("PGA"), f0 = N("F0"), star = N("TcStar"), q = N("q"), xi = N("Xi");
+        if (ag <= 0 || f0 <= 0 || star <= 0 || q <= 0) throw new ArgumentException($"{code}: PGA, F0, TcStar and q must be more than 0.");
+        string soil = W("SoilType").ToUpperInvariant(), top = W("Topography").ToUpperInvariant(), type = W("SpecType");
+        var x0 = f0 * ag;
+        var (ss, cc) = soil switch
+        {
+            "A" => (1.0, 1.0),
+            "B" => (Math.Clamp(1.40 - 0.40 * x0, 1.00, 1.20), 1.10 * Math.Pow(star, -0.20)),
+            "C" => (Math.Clamp(1.70 - 0.60 * x0, 1.00, 1.50), 1.05 * Math.Pow(star, -0.33)),
+            "D" => (Math.Clamp(2.40 - 1.50 * x0, 0.90, 1.80), 1.25 * Math.Pow(star, -0.50)),
+            "E" => (Math.Clamp(2.00 - 1.10 * x0, 1.00, 1.60), 1.15 * Math.Pow(star, -0.40)),
+            _ => throw new ArgumentException($"{code}: soil type {soil}; it is A, B, C, D or E."),
+        };
+        var st = 1 + (top switch { "T1" => 0, "T2" or "T3" => 0.2, "T4" => 0.4, _ => throw new ArgumentException($"{code}: topography {top}; it is T1, T2, T3 or T4.") }) * Math.Clamp(N("hOverH"), 0, 1);
+        var (design, vertical) = type.ToUpperInvariant() switch
+        {
+            "ELASTIC HORIZONTAL" => (false, false), "ELASTIC VERTICAL" => (false, true), "DESIGN HORIZONTAL" => (true, false), "DESIGN VERTICAL" => (true, true),
+            _ => throw new ArgumentException($"{code}: spectrum type {type}; it is Elastic Horizontal, Elastic Vertical, Design Horizontal or Design Vertical."),
+        };
+        var tc = vertical ? 0.15 : cc * star;
+        var tb = vertical ? 0.05 : tc / 3;
+        var td = vertical ? 1.0 : 4 * ag + 1.6;
+        var f = vertical ? 1.35 * f0 * Math.Sqrt(ag) : f0;
+        var eta = design ? 1 / q : Math.Max(Math.Sqrt(10 / (5 + xi)), 0.55);
+        var s = vertical ? st : ss * st;
+        var flat = ag * s * eta * f;
+        double Se(double t) => t < tb ? flat * (t / tb + (1 - t / tb) / (eta * f)) : t < tc ? flat : t < td ? flat * tc / t : flat * tc * td / (t * t);
+        return Sampled(t => design && !vertical ? Math.Max(Se(t), 0.2 * ag) : Se(t), [tb, tc, td], last);
+    }
+
     // ---- code tables ----
+
+    /// <summary>Fa and Fv: the values given, else the edition's own table (<see cref="SiteCoefficients"/>).</summary>
+    internal static (double Fa, double Fv) SiteFactors(string code, string site, double ss, double s1, double? fa, double? fv) =>
+        (fa ?? SiteCoefficients.Fa(code, site, ss), fv ?? SiteCoefficients.Fv(code, site, s1));
+
+    /// <summary>Ca and Cv: the values given, else UBC 97's tables with the near source factors.</summary>
+    internal static (double Ca, double Cv) UbcCoefficients(string soil, double z, double na, double nv, double? ca, double? cv) =>
+        (ca ?? Ubc.Ca(soil, z) * na, cv ?? Ubc.Cv(soil, z) * nv);
 
     private static class Asce
     {
