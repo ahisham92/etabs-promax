@@ -65,7 +65,7 @@ public static partial class EdbSave
                 case "POINT": m.Points.RemoveAll(p => p.Name == U(1)); break;
                 case "POINTASSIGN": m.PointAssigns.RemoveAll(a => a.Point == U(1) && a.Story == U(2)); break;
                 case "POINTLOAD": m.PointLoads.RemoveAll(l => l.Object == U(1) && l.Story == U(2)); break;
-                case "GROUP" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER":
+                case "GROUP" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" or "PUNCHINGSHEAROPENINGS":
                     gone.Add(Normal(line));
                     break;
             }
@@ -811,7 +811,7 @@ public static partial class EdbSave
             // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
             // point at that story (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
             // The overwrite is the joint's, so what stands on the same plan point at another story does not keep it (ETABS's FS26).
-            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !stands(t[1].Trim('"'), t[2].Trim('"')),
+            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" or "PUNCHINGSHEAROPENINGS" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !stands(t[1].Trim('"'), t[2].Trim('"')),
             "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
             _ => false,
         };
@@ -1164,7 +1164,7 @@ public static partial class EdbSave
         + @"|^slab property .+ (slab type (Slab|Drop)|modelling type Shell(Thin|Thick)|one-way load distribution (on|off)|modifiers|material .+|made a wall \(Shell(Thin|Thick), [0-9.eE+-]+\))$|^wall property .+ (modifiers|material .+)$|^add deck property "
         // A slab, wall or deck property's notes: field 2 of its record, named Notes in SAFE 20.1's as in ETABS 23.2's (request
         // 17's U05), "" on every property of RC-PN (define_deck in the SAFE every-command test on RC-PN, Ahmed 2026-12-17).
-        + @"|^shell property .+: notes "
+        + @"|^shell property .+: (notes|colour) "
         // A point spring or section cut taken out of its list: the exact undoing of one put in (add point spring, add
         // section cut above), the last spring no joint uses or a cut of a proven shape (define_spring delete and
         // define_section_cut delete, every-option rerun on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
@@ -1230,6 +1230,9 @@ public static partial class EdbSave
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
         @"^display colours: |^add linear link |^add table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        // A slab made another type or a membrane, and a deck given another type or other values: ETABS 23.2's own changes (GP5b), in
+        // the same fields of SAFE 20.1's record (EdbEdits.ShellReshape.cs, 2026-12-23).
+        + @"|^slab property .+ (slab type (Stiff|Mat|Footing|Ribbed|Waffle|Slab|Drop), .+|modelling type Membrane)$|^deck property .+ (changed \(.+\)|material .+|modifiers)$"
         // ETABS's own saves of the same records (E8 project information and log, E6 case order, the small sample's dimension
         // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
          // A grid line moved, or its bubble's side and the line shown or hidden: the places in its record a new grid line's go

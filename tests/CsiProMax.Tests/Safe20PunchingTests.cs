@@ -93,9 +93,9 @@ static class Safe20PunchingTests
             });
         }
 
-        yield return ("safe20 punching: a rounded corner is refused by name, and SAFE has no check Yes", () =>
+        yield return ("safe20 punching: a rounded corner is given to the writer, and SAFE has no check Yes", () =>
         {
-            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "Story1", Perimeter: [[0, 0, 1], [1, 0], [1, 1]]), out _)?.Contains("rounded corner", StringComparison.Ordinal) == true, "a rounded corner is not refused");
+            Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "Story1", Perimeter: [[0, 0, 1], [1, 0], [1, 1]]), out var round) is null && round.Perimeter![0].Radius == 1, "a rounded corner is not given");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "Story1", "Yes"), out _)?.Contains("only Program Determined and No", StringComparison.Ordinal) == true, "Yes is not refused");
             // Stud Rails and the Radial pattern, written as ETABS keeps them: SAFE 20.1 read both from our file (issue 784, 2026-12-23).
             foreach (var (type, pattern, word) in new[] { (2, 0, "Stud Rails"), (1, 1, "Radial") })
