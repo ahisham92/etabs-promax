@@ -21,6 +21,15 @@ public sealed partial class EdbEdits
             l => l.Class == "JointForceLoad" && l.Items![2].Number == p && l.Items[4].Items is { } v && v.Count == values.Length && v.Select((x, i) => Same(x.Double, values[i])).All(b => b));
     }
 
+    /// <summary>Takes a joint's ground displacement in a pattern off, as a force is (the six values the reader gives for it).</summary>
+    public void RemoveJointGroundDisplacement(string joint, string pattern, double[] values)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var p = PatternIndex(pattern);
+        RemoveLoad(record.Items![JDisplacements], $"joint {joint}'s ground displacement in {pattern}",
+            l => l.Class == "JointGroundDisplacementLoad" && l.Items![2].Number == p && l.Items[4].Items is { } v && v.Count == values.Length && v.Select((x, i) => Same(x.Double, values[i])).All(b => b));
+    }
+
     /// <summary>Takes a frame's temperature load in a pattern off.</summary>
     public void RemoveFrameTemperatureLoad(string frame, string pattern, double temperature, (double Top, double Bottom)? safe = null)
     {

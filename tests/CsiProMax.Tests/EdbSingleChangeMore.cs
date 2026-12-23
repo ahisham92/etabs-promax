@@ -11,7 +11,7 @@ using CsiProMax.Model;
 /// our own stand far from the model, each with a first assignment of every kind saved, so that a change is one to something
 /// the file has. Hinges and design preferences are changed field by field from the Engine's own forms.
 /// </summary>
-static class EdbSingleChangeMore
+static partial class EdbSingleChangeMore
 {
     const string Materials = "materials", Sections = "sections", Assigns = "assigns", Loads = "loads", Design = "design", Layout = "layout", Hinges = "hinges";
     const double X = 9000, Y = 9000;
@@ -340,16 +340,25 @@ static class EdbSingleChangeMore
                     var changed = rows.Select(r => new Dictionary<string, string>(r)).ToList();
                     changed[at][key] = other;
                     var symmetric = rows[0].GetValueOrDefault("IsSymmetric") == "Yes" && key != "IsSymmetric";
+                    // The form shows no negative factor of a symmetric hinge either; and ETABS keeps no mark for one that is not symmetric but in
+                    // its values (GP9a), so that change comes with a value of the negative side.
+                    if (symmetric && key is "FDNegForSF" or "FDNegDispSF") continue;
+                    if (symmetric && key is "FDPosForSF" or "FDPosDispSF" && changed[at].ContainsKey(key.Replace("Pos", "Neg"))) changed[at][key.Replace("Pos", "Neg")] = other;
+                    if (key == "IsSymmetric" && other == "No" && changed[at].TryGetValue("CPNeg", out var cp) && Other(cp) is { } further) changed[at]["CPNeg"] = further;
                     if (symmetric && (key.EndsWith("Neg", StringComparison.Ordinal) || rows[at].GetValueOrDefault("Point")?.EndsWith('-') == true && key is "Force" or "Displ")) continue;
                     if (symmetric && key.EndsWith("Pos", StringComparison.Ordinal) && changed[at].ContainsKey(key[..^3] + "Neg")) changed[at][key[..^3] + "Neg"] = "-" + other;
                     if (symmetric && key is "Force" or "Displ" && changed.Find(r => r.GetValueOrDefault("Point") == rows[at]["Point"] + "-") is { } mirror) mirror[key] = "-" + other;
+                    // ETABS takes a degrading energy factor above 0 and up to 1 (its own words, GP9a of 2026-12-23).
+                    if (key is "DegTensf0" or "DegTensf1" or "DegTensf2") changed[at][key] = other = "0.9";
                     if (rows[0].GetValueOrDefault("DegSym") == "Yes" && key.StartsWith("DegComp", StringComparison.Ordinal)) continue;
                     if (rows[0].GetValueOrDefault("DegSym") == "Yes" && key.StartsWith("DegTens", StringComparison.Ordinal)) changed[at][key.Replace("Tens", "Comp")] = other;
-                    if (key == "UseYldForce") foreach (var k in new[] { "FDPosForSF", "FDNegForSF" }) if (other == "No") changed[0][k] = "0.0001"; else changed[0].Remove(k);
+                    if (key == "UseYldForce") foreach (var k in table.Contains("Parametric") ? ["FSFTens", "FSFComp", "FSFBend2", "FSFBend3"] : new[] { "FDPosForSF", "FDNegForSF" }) if (other == "No") changed[0][k] = "0.0001"; else changed[0].Remove(k);
                     if (key == "UseYldDispl") foreach (var k in new[] { "FDPosDispSF", "FDNegDispSF" }) if (other == "No") changed[0][k] = "1"; else changed[0].Remove(k);
                     if (key == "SSRelLen" && changed[0].TryGetValue("FDType", out var by)) changed[0]["FDType"] = by == "Force-Displacement" ? "Stress-Strain" : "Moment-Curvature";
+                    if (!HingeKeyTogether(table, changed, at, key, ref other)) continue;
                     yield return (Hinges, $"{table["Hinge Definitions - ".Length..]} row {at + 1} {key} {value} to {other}", "define_table_rows", new { table, name, rows = changed });
                 }
         }
+        foreach (var (table, name, what, rows) in HingeOptionChanges(concrete)) yield return (Hinges, $"{table["Hinge Definitions - ".Length..]} {what}", "define_table_rows", new { table, name, rows });
     }
 }

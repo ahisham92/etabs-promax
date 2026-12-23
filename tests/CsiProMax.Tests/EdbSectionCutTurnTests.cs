@@ -31,7 +31,7 @@ static class EdbSectionCutTurnTests
             Check(read[1] is { TurnY: 0, TurnX: 10 } && cuts[1].Items![17].Double == 10, "the turn about X does not read back");
             Check(EdbSectionCuts.Lines(read[0]!).Single() == "SECTIONCUT \"CPM-SCY\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1000 Y 2000 Z 3000 ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0", "FS10's words");
             Check(EdbSectionCuts.Parse("CPM-SCX", EdbSectionCuts.Lines(TurnX)) == TurnX, "FS11's own line does not parse back");
-            // A turn at the default place, or about Z, is not in any save: both are written and said to be not proven (2026-12-23).
+            // A turn at the default place, and one about Z, are ETABS's own GP10a (2026-12-23).
             var d = EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0"])!;
             var z = EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1 Y 2 Z 3 ROTABOUTZ 10 ROTABOUTYY 0 ROTABOUTXXX 0"])!;
             Check(d is { At: null, TurnY: 10 }, "a turn at the default place was not taken");
@@ -40,7 +40,7 @@ static class EdbSectionCutTurnTests
             e.AddSectionCut(d with { Name = "D" });
             e.AddSectionCut(z with { Name = "Z" });
             var more = m.Section(7).Field("SectionCuts")!.Items!;
-            Check(e.Unproven.Count == 2 && EdbSectionCuts.Read(more[2], ["All"]) == d with { Name = "D" } && EdbSectionCuts.Read(more[3], ["All"]) == z with { Name = "Z" }, "the turned cuts do not read back, or are not said to be not proven");
+            Check(e.Unproven.Count == 0 && EdbSectionCuts.Read(more[2], ["All"]) == d with { Name = "D" } && EdbSectionCuts.Read(more[3], ["All"]) == z with { Name = "Z" }, "the turned cuts do not read back, or are not said to be not proven");
             // One changed keeps its place and its GUID.
             var guid = more[0].Items![0].Text;
             e.ChangeSectionCut(TurnY with { At = null, TurnY = 0 });

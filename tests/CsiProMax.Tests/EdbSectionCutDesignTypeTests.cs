@@ -30,14 +30,16 @@ static class EdbSectionCutDesignTypeTests
             var read = cuts.Select(c => EdbSectionCuts.Read(c, ["All"])).ToList();
             Check(read[0] == Spandrel && read[1] == Slab, "the cuts do not read back");
             var line = EdbSectionCuts.Lines(Spandrel).Single();
-            Check(line == "SECTIONCUT \"CPM-SCSP\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Spandrel Design\" DESIGNANGLE 0 CUTSIDE \"Top\"", line);
+            Check(line == "SECTIONCUT \"CPM-SCSP\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Spandrel Design\" DESIGNANGLE 0 CUTSIDE \"Right\"", line);
             Check(EdbSectionCuts.Parse("CPM-SCSL", EdbSectionCuts.Lines(Slab)) == Slab, "the Slab line does not parse back");
-            // No save shows a Spandrel or Slab cut at an angle or at a user place: written as the Wall cut's and said to be not proven (2026-12-23).
-            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Slab Design\" DESIGNANGLE 30 CUTSIDE \"Top\""]) is { Angle: 30, Axes: "Slab" }, "an angle was not taken");
-            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Spandrel Design\" X 1 Y 2 Z 3 DESIGNANGLE 0 CUTSIDE \"Top\""]) is { At: (1, 2, 3), Axes: "Spandrel" }, "a user place was not taken");
+            // At an angle or at a user place as GP10a has them; only the left side is in no save (2026-12-23).
+            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Slab Design\" DESIGNANGLE 30 CUTSIDE \"Right\""]) is { Angle: 30, Axes: "Slab" }, "an angle was not taken");
+            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Spandrel Design\" X 1 Y 2 Z 3 DESIGNANGLE 0 CUTSIDE \"Right\""]) is { At: (1, 2, 3), Axes: "Spandrel" }, "a user place was not taken");
             var turned = new EdbEdits(m);
             turned.AddSectionCut(Spandrel with { Name = "C2", Angle = 30, At = (1, 2, 3) });
-            Check(turned.Unproven.Count == 1 && EdbSectionCuts.Read(m.Section(7).Field("SectionCuts")!.Items![2], ["All"]) == Spandrel with { Name = "C2", Angle = 30, At = (1, 2, 3) }, "a Spandrel cut at an angle does not read back, or is not said to be not proven");
+            Check(turned.Unproven.Count == 0 && EdbSectionCuts.Read(m.Section(7).Field("SectionCuts")!.Items![2], ["All"]) == Spandrel with { Name = "C2", Angle = 30, At = (1, 2, 3) }, "a Spandrel cut at an angle does not read back, or is not said to be not proven");
+            turned.AddSectionCut(Slab with { Name = "C3", Negative = true });
+            Check(turned.Unproven.Count == 1 && EdbSectionCuts.Read(m.Section(7).Field("SectionCuts")!.Items![3], ["All"]) == Slab with { Name = "C3", Negative = true }, "a Slab cut on the left side");
             new EdbEdits(ProgramModel.Open(ProgramFile.Read(m.Write()))).RemoveSectionCut("CPM-SCSL");
         });
 
@@ -56,7 +58,7 @@ static class EdbSectionCutDesignTypeTests
             {
                 var m = With(new() { ["ResultType"] = "Design", ["ResultLoc"] = "Default", ["LocX"] = "0", ["LocY"] = "0", ["LocZ"] = "0", ["RotAboutZ"] = "0", ["RotAboutY"] = "0", ["RotAboutX"] = "0", ["DesignType"] = type });
                 cutWords.Invoke(null, [m]);
-                Check(Said(m) == $"SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" CUTFOR \"{type} Design\" DESIGNANGLE 0 CUTSIDE \"Top\"", type + ": " + Said(m));
+                Check(Said(m) == $"SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" CUTFOR \"{type} Design\" DESIGNANGLE 0 CUTSIDE \"Right\"", type + ": " + Said(m));
             }
             foreach (var (row, words) in new[]
             {
@@ -65,7 +67,7 @@ static class EdbSectionCutDesignTypeTests
             })
             {
                 cutWords.Invoke(null, [row]);
-                Check(Said(row) == $"SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" {words} CUTSIDE \"Top\"", Said(row));
+                Check(Said(row) == $"SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" {words} CUTSIDE \"Right\"", Said(row));
             }
         });
 
