@@ -907,7 +907,7 @@ public sealed partial class EdbEdits
                 flags[1].Number = 0;
             }
         if (shell.Format == Safe20Shell) Safe20NewFloor(shell, propertyIndex, corners, Safe20MeshSize());
-        ClearAreaMass(shell);
+        NoAssignmentsOfCopiedArea(shell);
         shells.Add(shell);
         // ETABS numbers the new area after every area it had in the session, the ones this save deleted included: the
         // joints' lists of connected objects keep those numbers (R38: 1381 with 1380 areas after F57's delete).
@@ -1107,7 +1107,7 @@ public sealed partial class EdbEdits
             for (var k = 5; k <= 8; k++) SetDouble(design[k], 25.4 / MillimetresPerUnit());
             }
         }
-        ClearAreaMass(shell);
+        NoAssignmentsOfCopiedArea(shell);
         shells.Add(shell);
         foreach (var j in corners)
         {
@@ -3450,6 +3450,7 @@ public sealed partial class EdbEdits
     /// test 2026-12-06, run copy: C385 read back PINNED, and the next truss's releases refused as "has releases already").</summary>
     void NoReleaseOrPier(Value frame)
     {
+        NoAssignmentsOfCopied(frame);
         if (IsSafe227) Safe227NewFrame(frame);
         if (frame.Items![LabelsAt(frame)].Items is { Count: 6 } slots)
             foreach (var k in new[] { FReleaseSlot, FPierSlot }) if (slots[k].Kind == Kind.Double) slots[k].Bytes = new byte[8];
