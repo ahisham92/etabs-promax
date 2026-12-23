@@ -162,7 +162,8 @@ public static class SapOtherObjects
 
     private static string Num(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
-    /// <summary>The tables of SAP2000 26.3 that name a cable or tendon in Frame (the frame tables' shape), with flags.</summary>
+    /// <summary>The tables that name a cable or tendon in Frame, with Cable and Tendon Yes/No fields, in files the Engine wrote before
+    /// 2026-12-23. SAP2000 26.3's own files name it in Cable or Tendon as every other table does (TQ1 to TQ5), and so do we now.</summary>
     private static readonly HashSet<string> ByFrame = new(StringComparer.OrdinalIgnoreCase)
     {
         "Cable Property Modifiers", "Cable Added Mass Assignments", // Cable Output Station Assignments is keyed Cable= (sap-kinds-am C04, 2026-12-06), Tendon Local Axes Tendon= (S11, 2026-12-22)
@@ -172,19 +173,19 @@ public static class SapOtherObjects
         "Tendon Loads - Gravity", "Tendon Loads - Temperature", "Tendon Loads - Strain", "Tendon Loads - Deformation",
     };
 
-    /// <summary>The Frame-named tables that carry both the Cable and the Tendon Yes/No fields.</summary>
-    private static bool BothFlags(string table) => table.EndsWith("Material Temperatures", StringComparison.OrdinalIgnoreCase) || table.Contains(" Loads - ", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>A load table (Assign > ... Loads): its rows are set by load pattern (<see cref="SapObjectLoads"/>).</summary>
     public static bool IsLoad(string table) => Tables.ContainsKey(table) && table.Contains(" Loads - ", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The field that names the object in this table's rows.</summary>
-    public static string KeyOf(string table, string kind) => ByFrame.Contains(table) ? "Frame" : Key(kind);
+    /// <summary>The object of this kind that a table's row is about (nothing when it is another kind's), in SAP2000's shape or the older one.</summary>
+    private static string NameIn(IReadOnlyDictionary<string, string> r, string table, string kind)
+    {
+        var own = r.GetValueOrDefault(Key(kind)) ?? "";
+        if (!ByFrame.Contains(table) || r.GetValueOrDefault("Frame") is not { Length: > 0 } frame) return own;
+        return own.Length == 0 || own.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? frame : "";
+    }
 
-    /// <summary>The Yes/No fields a Frame-named row carries to say it is a cable or a tendon (SAP2000's own shape).</summary>
-    private static (string, string)[] Flags(string table, string kind) => !ByFrame.Contains(table) ? []
-        : BothFlags(table) ? [("Cable", kind == "cable" ? "Yes" : "No"), ("Tendon", kind == "tendon" ? "Yes" : "No")]
-        : [(Key(kind), "Yes")];
+    /// <summary>The fields of a row that say which object it is about.</summary>
+    private static bool Names(string field, string table, string kind) => field == Key(kind) || (field is "Frame" or "Cable" or "Tendon") && ByFrame.Contains(table);
 
     internal static string KeptKey(string table) => "sap2000|" + table.ToUpperInvariant();
 
@@ -548,9 +549,7 @@ public static class SapOtherObjects
         foreach (var (table, t) in Tables.Where(t => t.Value.Kind == kind))
         {
             if (m.Kept?.GetValueOrDefault(KeptKey(table)) is not { } list) continue;
-            var by = KeyOf(table, kind);
-            var flags = Flags(table, kind);
-            list.RemoveAll(r => names.Contains(r.GetValueOrDefault(by) ?? "") && flags.All(f => f.Item2 == "No" || (r.GetValueOrDefault(f.Item1) ?? "Yes").Equals("Yes", StringComparison.OrdinalIgnoreCase)));
+            list.RemoveAll(r => names.Contains(NameIn(r, table, kind)));
             if (list.Count == 0) m.Kept!.Remove(KeptKey(table));
         }
         if (m.Kept?.GetValueOrDefault(KeptKey(Connectivity(kind))) is { Count: 0 }) m.Kept.Remove(KeptKey(Connectivity(kind)));
@@ -617,13 +616,9 @@ public static class SapOtherObjects
     }
 
     /// <summary>The object's rows of a table, without its name.</summary>
-    public static List<Dictionary<string, string>> Rows(StructuralModel m, string kind, string name, string table)
-    {
-        var key = KeyOf(table, kind);
-        var flags = Flags(table, kind);
-        return Kept(m, table).Where(r => r.GetValueOrDefault(key) == name && flags.All(f => f.Item2 == "No" || (r.GetValueOrDefault(f.Item1) ?? "Yes").Equals("Yes", StringComparison.OrdinalIgnoreCase)))
-            .Select(r => r.Where(kv => kv.Key != key && !flags.Any(f => f.Item1 == kv.Key) && kv.Value.Length > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal)).ToList();
-    }
+    public static List<Dictionary<string, string>> Rows(StructuralModel m, string kind, string name, string table) =>
+        Kept(m, table).Where(r => NameIn(r, table, kind) == name)
+            .Select(r => r.Where(kv => !Names(kv.Key, table, kind) && kv.Value.Length > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal)).ToList();
 
     /// <summary>Every table's rows of one object (for the forms).</summary>
     public static Dictionary<string, List<Dictionary<string, string>>> RowsOf(StructuralModel m, string kind, string name) =>
@@ -652,8 +647,7 @@ public static class SapOtherObjects
         foreach (var (table0, rows) in tables)
         {
             var table = Tables.Keys.First(k => k.Equals(table0, StringComparison.OrdinalIgnoreCase));
-            var key = KeyOf(table, kind);
-            var flags = Flags(table, kind);
+            var key = Key(kind);
             var fields = Tables[table].Fields;
             var given = rows.Where(r => r.Values.Any(v => v.Length > 0)).ToList();
             m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
@@ -662,13 +656,19 @@ public static class SapOtherObjects
             {
                 // The file's rows stay where they are and keep their other fields (GUID, Frame, ...): the form's
                 // fields are set on them in order; rows beyond the form's go, rows beyond the file's go after the last.
-                var mine = list.Where(r => r.GetValueOrDefault(key) == n && flags.All(f => f.Item2 == "No" || (r.GetValueOrDefault(f.Item1) ?? "Yes").Equals("Yes", StringComparison.OrdinalIgnoreCase))).ToList();
+                var mine = list.Where(r => NameIn(r, table, kind) == n).ToList();
                 var at = mine.Count > 0 ? list.IndexOf(mine[^1]) + 1 : list.Count;
                 for (var i = 0; i < Math.Max(mine.Count, given.Count); i++)
                 {
                     if (i >= given.Count) { list.Remove(mine[i]); continue; }
                     var row = i < mine.Count ? mine[i] : new Dictionary<string, string>(StringComparer.Ordinal) { [key] = n };
-                    foreach (var (flag, yes) in flags) row[flag] = yes;
+                    if (ByFrame.Contains(table) && row.ContainsKey("Frame")) // a row of the older shape takes SAP2000's own
+                    {
+                        var others = row.Where(kv => !Names(kv.Key, table, kind)).ToList();
+                        row.Clear();
+                        row[key] = n;
+                        foreach (var (k, v) in others) row[k] = v;
+                    }
                     foreach (var f in fields)
                     {
                         var v = given[i].FirstOrDefault(kv => kv.Key.Equals(f, StringComparison.OrdinalIgnoreCase)).Value;

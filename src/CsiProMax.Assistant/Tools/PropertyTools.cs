@@ -1172,7 +1172,7 @@ public static class PropertyTools
                     ["in_plane"] = s.Number("CSTIFFNESSMODIFIER1"), ["out_of_plane"] = s.Number("CSTIFFNESSMODIFIER2"), ["spandrel"] = s.Get("ISPANDREL") == "Yes",
                 } : null,
                 ["overall_depth"] = s.Number("OVERALLDEPTH"), ["rib_width_top"] = s.Number("SLABRIBWIDTHTOP"), ["rib_width_bottom"] = s.Number("SLABRIBWIDTHBOTTOM"),
-                ["rib_spacing"] = s.Number("SLABRIBSPACING") ?? s.Number("SLABRIBSPACINGDIR1"), ["rib_spacing_2"] = s.Number("SLABRIBSPACINGDIR2"), ["rib_direction"] = s.Number("SLABRIBPARALLELTOAXIS"),
+                ["rib_spacing"] = s.Number("SLABRIBSPACING") ?? s.Number("SLABRIBSPACING1"), ["rib_spacing_2"] = s.Number("SLABRIBSPACING2"), ["rib_direction"] = s.Number("SLABRIBPARALLELTOAXIS"),
                 ["modifiers"] = Numbers_(PropertyDefs.Modifiers(s.Lines, PropertyDefs.ShellModifiers)),
                 ["extras"] = new JsonObject(PropertyDefs.ShellExtras(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
             }).ToArray()),

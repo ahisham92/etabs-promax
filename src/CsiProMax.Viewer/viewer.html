@@ -90,7 +90,7 @@ main{flex:1;display:flex;min-height:0}
 #tree details[open]>summary::before{background-size:5px 1px,0 0}
 #tree summary:hover,#tree .leaf:hover{background:var(--hot)}
 #tree .leaf{margin-left:26px;padding:1px 4px;white-space:nowrap;display:flex;gap:5px;align-items:center;cursor:default}
-#tree .leaf.go{cursor:default}
+#tree .leaf.go{cursor:default}#tree .leaf.off{color:var(--mute)}
 #tree .leaf.cur{background:var(--sel);font-weight:600}
 #tree .leaf input{margin:0;padding:0}
 #tree .leaf i{width:10px;height:10px;display:inline-block;border:1px solid rgba(0,0,0,.25);flex:none}
@@ -494,6 +494,28 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg.tight .db{padding-top:8px}.dlg.tight .df{padding:4px 12px 9px}
 .dlg label.kv,.dlg span.kv,.dlg .gu .un{color:var(--ink);font-size:inherit}
 .dlg fieldset{border-radius:0}
+/* SAP2000's Options > Colors forms. */
+.dlg .scD{display:grid;grid-template-columns:190px 190px 1fr;gap:10px}.dlg .scO{display:grid;grid-template-columns:190px 190px 222px 1fr;gap:10px}
+.sapPI .sapPIm{margin:-2px 0 6px}.sapPI .sapPIm button{border:0;background:none;padding:2px 6px;min-width:0}
+.sapPI .sapPIm{position:relative}.sapPI .sapPIe{position:absolute;left:0;top:20px;z-index:5;background:#fff;border:1px solid #808080;padding:2px 0;width:126px;box-shadow:2px 2px 3px #0004}.sapPI .sapPIe[hidden]{display:none}.sapPI .sapPIe button{display:flex;justify-content:space-between;width:100%;padding:3px 14px 3px 30px}.sapPI .sapPIe button:hover{background:#cce4f7}.sapPI .sapPIe i{font-style:normal}
+.sapPI .sapPIf{margin:0 6px}.sapPI .sapPIg{display:flex;gap:16px}.sapPI .sapPIw{width:450px;height:300px;background:#a0a0a0;border:2px solid #404040;overflow:auto;box-sizing:border-box}
+.sapPI table{border-collapse:collapse;width:100%;table-layout:fixed;background:#fff;font-size:11px}.sapPI th{text-align:left;font-weight:700;color:#000;height:20px;border:1px solid #808080;padding:0 6px}
+.sapPI td{border:1px solid #808080;height:16px;padding:0;color:#00008b}.sapPI th:nth-child(1){width:26px;padding:0}.sapPI th:nth-child(2){width:28px;padding:0}.sapPI th:nth-child(3){width:116px;padding:0 6px}
+.sapPI td.m{text-align:center;color:#404040;font-size:8px}.sapPI td.n{text-align:right;padding-right:6px}.sapPI td.i{background:#f0f0f0;padding-left:3px}.sapPI td input{width:100%;height:16px;box-sizing:border-box;border:0;border-radius:0;background:#fff;color:#00008b;padding:0 3px;font-size:11px;box-shadow:none}
+.sapPI .r{display:flex;flex-direction:column;gap:12px;padding-top:42px}.sapPI .r button,.sapPI .b button{width:78px;padding:0}.sapPI .r button{width:66px}.sapPI .b{display:flex;gap:30px;padding:12px 0 6px 78px}.sapPI .sapPIn{margin:4px 16px;font-size:11px}
+.sapPI .df{justify-content:center}
+.dlg .scD fieldset,.dlg .scO fieldset{margin-top:0}.dlg .scO>fieldset,.dlg .scD>fieldset{margin-bottom:0}
+.dlg .scL{display:grid;grid-template-columns:90px 1fr;gap:3px 12px;align-items:center}.dlg .scL button{height:18px;padding:0;white-space:nowrap}.dlg .scD fieldset{padding-bottom:6px;margin-bottom:8px}.dlg .scD .gu{row-gap:2px}.dlg .scO>div>fieldset:last-of-type{margin-bottom:8px}
+.dlg .scL i{height:21px;margin:-2px 0;background:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;color:#000}
+.dlg .scL i::before{content:"";background:var(--c)}.dlg .scL .ln::before{width:62px;height:2px}.dlg .scL .dot::before{width:11px;height:11px;border-radius:50%;border:1px solid #333}
+.dlg .scL .box::before{width:60px;height:12px;border:2px solid #800000;border-radius:3px}.dlg .scL .fill::before{width:62px;height:15px;border-radius:2px}.dlg .scL .txt::before{display:none}.dlg .scL .txt{color:var(--c)}
+.dlg .scBar{width:60px;height:18px;padding:0;border:1px solid #8a8a8a;border-radius:0;background:var(--c)!important;display:block}
+.dlg .scC{display:flex;justify-content:space-around;padding:8px 0}.dlg .scC>div{display:flex;flex-direction:column;justify-content:space-between}
+.dlg .scR{display:flex;gap:26px}.dlg .scV{display:grid;grid-template-columns:60px 60px;gap:0 40px;align-items:center;justify-content:center;text-align:center;margin-top:8px}.dlg .scV input{width:60px;height:19px}
+.dlg .scSt,.dlg .scF{display:grid;grid-template-columns:auto auto;gap:4px 12px;align-items:center;justify-content:start}.dlg .scF{grid-template-columns:1fr 60px;gap:0}
+.dlg .scSteps{display:grid;grid-template-columns:60px 1fr;gap:1px 0;padding:14px 0 10px}.dlg .scSteps span{position:relative;top:9px;padding-left:26px;white-space:nowrap}.dlg .scSteps span:not(:empty)::before{content:"";position:absolute;left:2px;top:50%;width:20px;border-top:1px solid #555}
+.dlg #scReset{width:100%;margin-top:8px}.dlg .scNote{margin:10px 0 0 auto;width:290px;color:var(--mute);line-height:13px}
+.dlg .scD label,.dlg .scO label{display:block;white-space:nowrap}
 /* The forms that stay open while objects are picked. */
 .dlg.tool{border-radius:0}
 .dlg.tool .dt{border-radius:0}.dlg.tool .dt::before{display:none}
@@ -622,6 +644,11 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
    turn black or white against what is under them, these have a white edge instead. */
 .pane.panning canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M15 1L20 6.5H16.5V13.5H23.5V10L29 15L23.5 20V16.5H16.5V23.5H20L15 29L10 23.5H13.5V16.5H6.5V20L1 15L6.5 10V13.5H13.5V6.5H10z' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M15 1L20 6.5H16.5V13.5H23.5V10L29 15L23.5 20V16.5H16.5V23.5H20L15 29L10 23.5H13.5V16.5H6.5V20L1 15L6.5 10V13.5H13.5V6.5H10z' stroke='%23000' stroke-width='1.1'/%3E%3C/svg%3E") 15 15,move}
 .pane.zooming canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M23.5 14.5a10 10 0 1 1-20 0a10 10 0 1 1 20 0zM21.5 14.5a8 8 0 1 1-16 0a8 8 0 1 1 16 0zM19.6 22.6L26.6 28.8L28.6 26.8L21.8 20.4' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M23.5 14.5a10 10 0 1 1-20 0a10 10 0 1 1 20 0zM21.5 14.5a8 8 0 1 1-16 0a8 8 0 1 1 16 0zM19.6 22.6L26.6 28.8L28.6 26.8L21.8 20.4' stroke='%23000' stroke-width='1.1'/%3E%3C/svg%3E") 0 0,zoom-in}
+/* SAP2000 26.3's own three (Ahmed's PC, 2026-12-23): a white hand, a magnifying glass, and an arrow with a turning ring.
+   All point with their top left corner. Drawn here again, not copied. */
+:root[data-program=sap2000] .pane.panning canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none'%3E%3Cpath d='M9.5 23.5L9 20L3.2 14.6C1.3 12.6 2.6 10.4 4.8 11.6L8 14L5 5.4C4.4 3.3 7 2.4 7.8 4.4L10.3 11L10.6 2.6C10.7 .6 13.3 .6 13.4 2.6L13.8 11L15.3 4.2C15.8 2.2 18.3 2.7 18 4.7L17.3 11.8L19.6 7.6C20.6 5.8 23 6.8 22.3 8.8L20 17L18.6 23.5' fill='%23fff' stroke='%23000'/%3E%3C/svg%3E") 0 0,grab}
+:root[data-program=sap2000] .pane.zooming canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none'%3E%3Cg stroke='%23fff' stroke-width='4'%3E%3Ccircle cx='9' cy='9' r='7'/%3E%3Cpath d='M14 14L21.8 20.8'/%3E%3C/g%3E%3Cg stroke='%23000' stroke-width='2'%3E%3Ccircle cx='9' cy='9' r='7'/%3E%3Cpath d='M14 14L21.8 20.8'/%3E%3C/g%3E%3C/svg%3E") 0 0,zoom-in}
+:root[data-program=sap2000] .pane.turning canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M.5 .8V14.6L4 11.4L7.4 18.6L9.8 17.5L6.5 10.6H11.2z' fill='%23fff' stroke='%23000'/%3E%3Cg stroke='%23fff' stroke-width='3'%3E%3Cpath d='M13.5 22.5C13.5 27 16 29.6 19.5 30M10.8 24.6L13.5 21.5L16.4 24.4M28.5 25.5C28.5 21 26 18.4 22.5 18M31.2 23.4L28.5 26.5L25.6 23.6'/%3E%3Ccircle cx='21' cy='24' r='2.2'/%3E%3C/g%3E%3Cg stroke='%23000' stroke-width='1'%3E%3Cpath d='M13.5 22.5C13.5 27 16 29.6 19.5 30M10.8 24.6L13.5 21.5L16.4 24.4M28.5 25.5C28.5 21 26 18.4 22.5 18M31.2 23.4L28.5 26.5L25.6 23.6'/%3E%3Ccircle cx='21' cy='24' r='2.2'/%3E%3C/g%3E%3C/svg%3E") 0 0,default}
 </style>
 </head>
 <body data-prog="etabs">
@@ -799,10 +826,11 @@ function theme() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
     ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
-    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? sapInk : {})};
+    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {})};
 }
 // SAP2000's own colours on white, read from its window: every frame blue, every area dark red, grid lines grey with
 // black names in eight-sided bubbles, supports green, axes cyan.
+let sapOwnInk = {}; // the colours of the model that differ from these (Options > Colors > Display)
 const sapInk = {column: "#0000ff", beam: "#0000ff", brace: "#0000ff", other: "#0000ff", floor: "#a00000", wall: "#a00000", grid: [0.56, 0.56, 0.56], gridText: "#000000", support: "#00ff00", axes: "#00ffff"};
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const css = c => Array.isArray(c) ? `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] ?? 1})` : c;
@@ -3882,6 +3910,8 @@ function wire(p) {
     if (d.act === "draw") { if (!d.moved) drawClick(p, x, y, false); else if (winDraws(p)) drawWindow(p, {x0: Math.min(d.x0, x), x1: Math.max(d.x0, x), y0: Math.min(d.y0, y), y1: Math.max(d.y0, y)}); return; }
     if (d.act === "wppick") { if (!d.moved) wpPickClick(p, x, y); return; }
     if (d.act === "measure") { if (!d.moved && d.button === 0) etvMeasureClick(p, x, y, false); else if (d.button === 2) { if (etv.measure && etv.measure.cancel) etv.measure.cancel(); etv.measure = null; } return; }
+    // SAP2000 pans once and goes back to the arrow (Ahmed's PC, 2026-12-23); the wheel button pans as often as wanted.
+    if (d.act === "pan" && d.moved && d.button === 0 && tool === "pan" && program === "sap2000") act("t:select");
     if (d.act === "walk") return;
     if (d.act === "spoly") { if (!d.moved) etsPolyClick(p, x, y); return; }
     if (d.act === "scoord") { if (!d.moved) etsCoordClick(p, x, y); return; }
@@ -4171,7 +4201,7 @@ function syncTools() {
   for (const m of ["plan", "elev", "3d"]) on(`[data-act="v:${m}"]`, p.mode === m);
   for (const t of ["select", "zoom", "pan", "orbit", "iline"]) on(`[data-act="t:${t}"]`, tool === t);
   for (const v of panes) v.el.classList.toggle("drawing", tool.startsWith("d:") || tool.startsWith("wp:")); // Draw mode has Windows's Alternate Select pointer
-  for (const v of panes) { v.el.classList.toggle("panning", tool === "pan"); v.el.classList.toggle("zooming", tool === "zoom"); }
+  for (const v of panes) { v.el.classList.toggle("panning", tool === "pan"); v.el.classList.toggle("zooming", tool === "zoom"); v.el.classList.toggle("turning", tool === "orbit"); }
   document.querySelectorAll('[data-act^="d:"]').forEach(b => b.classList.toggle("on", b.dataset.act === tool));
   for (const k of Object.keys(opt)) on(`[data-act="o:${k}"]`, opt[k]);
   on('[data-act="persp"]', p.mode === "3d" && !!p.cam.persp);
@@ -4485,7 +4515,7 @@ let dlgTop = 0;
 // windows with square corners, no picture and a red close button; SAP2000's Assign forms have grey square buttons and
 // boxes and black captions. Every other form is the common one.
 const toolForm = /^(joint|frame|shell|link|tendon)( load)? assign(ment)?s? *-|^assign objects to group|^show (joint|frame|shell) loads|^energy\/virtual work|^divide selected|^extrude |^replicate$|^select by |^select plan view|^set view options|^set elevation view/i;
-const formLook = title => program === "sap2000" ? (/^assign /i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
+const formLook = title => program === "sap2000" ? (/^assign (?!(display|output) colors)/i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
 function dialog(title, body, buttons, opts) {
   // A window of its own: title bar to drag, a body, and buttons. Modal unless it floats.
   opts = opts || {};
@@ -6414,7 +6444,35 @@ function buildTree() {
   const cuts = firstCol("Section Cut Definitions"), joints = jointsCount();
   const tw = theWords(), sap = program === "sap2000";
   const forms = list => list.map(([t, a]) => `<div class="leaf go" data-act="${a}">${t}</div>`).join("");
-  const model = node("model", "Model", null,
+  // SAP2000's tree, name for name as pictured on 2026-12-23 (View/Model Explorer Model tab a and b). A name with + opens
+  // to what the model holds of it; a click on one opens its Define form.
+  const defs = (k, title, names, a) => node(k, title, null, (names.length ? names : ["none"]).map(x => `<div class="leaf ${names.length ? "" : "kv "}go" data-act="${esc(a)}">${esc(x)}</div>`).join(""));
+  const one = (title, a) => `<div class="leaf go" data-act="${esc(a)}">${esc(title)}</div>`;
+  const defNames = re => { const t = Object.keys(P.tables).find(n => re.test(n)); return t ? firstCol(t) : []; };
+  const kindRows = ks => kinds.filter(x => ks.includes(x[0])).map(([k, title, list]) => { const n = count(list, o => o.kind === k); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}>${title}<span class="n">${n}</span></label>` : ""; }).join("") || `<div class="leaf kv">none</div>`;
+  const other = (k, title) => { const n = (((hm.defs || {}).sap_objects || {})[k] || []).length; return `<div class="leaf">${title}${n ? `<span class="n">${n}</span>` : ""}</div>`; };
+  const sapModel = () => node("model", "Model", null,
+    node("project", "Project", null, one("Project Information", "m:etf:info") + node("dprefs", "Design Preferences", null, [["Steel Frame Design", "steel"], ["Concrete Frame Design", "concrete"], ["Aluminum Frame Design", "aluminum"], ["Cold-Formed Steel Frame Design", "cold_formed"], ["Concrete Shell Design", "shell"]].map(([t, k]) => one(t, "m:pref:" + k)).join(""))) +
+    node("layout", "Coordinate Systems", null, ["GLOBAL", ...defNames(/^Coordinate Systems$/i).filter(n => n && n.toUpperCase() !== "GLOBAL")].map(n => one(n, "m:grids")).join("")) +
+    node("props", "Properties", null, defs("mat", "Materials", m.materials || [], "m:materials") + node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames)) +
+      defs("tsec", "Tendon Sections", defNames(/^Tendon Section Definitions/i), "m:ex:tendonsections") + defs("csec", "Cable Sections", defNames(/^Cable Section Definitions/i), "m:dt:Cable Section Definitions") +
+      node("asec", "Area Sections", as.length, secLeaves("a", as, areas)) + defs("solp", "Solid Properties", defNames(/^Solid Property Definitions/i), "m:dt:Solid Property Definitions") +
+      defs("bars", "Reinforcement Bar Sizes", defNames(/^Rebar Sizes/i), "m:rebarSizes") + defs("linkp", "Link/Support Properties", defNames(/^Link Property Definitions 01/i), "m:links") +
+      defs("freq", "Frequency-Dependent Link Properties", defNames(/^Frequency Dep.*Link/i), "m:sapFreqLinks") + defs("hinge", "Hinge Properties", defNames(/^Hinges Def 01/i), "m:sapHinges")) +
+    node("found", "Foundations", null, defs("foundP", "Foundation Properties", defNames(/^Foundation Propert/i), "m:sapFoundProps") + defs("foundA", "Foundation Assemblies", defNames(/^Foundation Assemblies 1/i), "m:dt:Foundation Assemblies 1 - Definitions|Foundation Assemblies 2 - Connection Points")) +
+    node("other", "Other Definitions", null, node("jrest", "Joint Restraints", null, `<div class="leaf go" data-act="selSupports">Restrained joints<span class="n">${supports.length}</span></div>`) + defs("jcon", "Joint Constraints", defNames(/^Constraint Definitions/i), "m:ex:constraints") +
+      defs("jpat", "Joint Patterns", defNames(/^Joint Pattern Definitions/i), "m:dt:Joint Pattern Definitions") +
+      node("nps", "Named Property Sets", null, one("Frame Modifiers", "m:sapNs:fmod") + one("Area Modifiers", "m:sapNs:amod") + one("Frame Releases", "m:sapNs:frel"))) +
+    node("objects", "Structural Objects", null, node("oj", "Joints", null, `<div class="leaf go" data-act="selJoints">All joints<span class="n">${joints}</span></div>`) + node("of", "Frames", null, kindRows(["column", "beam", "brace"])) + other("cable", "Cables") + other("tendon", "Tendons") +
+      node("oa", "Areas", null, kindRows(["floor", "wall", "ramp"])) + other("solid", "Solids") + other("link", "Links")) +
+    node("groups", "Groups", null, ["ALL", ...groups.filter(g => g.toUpperCase() !== "ALL")].map(g => one(g, "m:st:group")).join("")) +
+    node("loads", "Loads", null, node("fn", "Functions", null, one("Response Spectrum", "m:fnRS") + one("Time History", "m:fnTH") + one("Power Spectral Density", "m:fnPSD") + one("Steady State", "m:fnSS")) +
+      defs("pat", "Load Patterns", (m.load_patterns || []).map(p => p.name), "m:patterns") + defs("msrc", "Mass Sources", defNames(/^Mass Source/i), "m:mass") + defs("cases", "Load Cases", m.load_cases || [], "m:cases") + defs("combos", "Load Combos", m.combinations || [], "m:combos") +
+      node("mov", "Moving Loads", null, one("Paths", "m:ex:lanes") + one("Vehicles", "m:ex:vehicles") + one("Vehicle Classes", "m:ex:classes")) + one("Floor Vibration Excitation Sets", "m:sapExcite")) +
+    node("named", "Named Output Items", null, (cuts.length ? defs("cuts", "Section Cuts", cuts, "m:st:cut") : one("Section Cuts", "m:st:cut")) + one("Generalized Displacements", "m:dt:Generalized Displacement Definitions") +
+      node("push", "Pushover Parameter Sets", null, [["ATC 40 Capacity Spectrum", "ATC40"], ["FEMA 356 Coefficient Method", "FEMA356"], ["ASCE 41-13 NSP", "ASCE 41-13 NSP"], ["FEMA 440 Equivalent Linearization", "FEMA440 Equivalent Linearization"], ["Force Displacement", "Force Displacement"]].map(([t, a]) => one(t, "m:dt:Pushover Parameters - " + a)).join("")) +
+      node("nset", "Named Sets", null, one("Pushover Curves", "m:dt:Named Sets - Pushover"))), true);
+  const model = sap && window.cpmLive ? sapModel() : node("model", "Model", null,
     node("project", "Project", null, `<div class="leaf">Program<span class="n">${esc(progLabel(program) + (man.etabs && !/modeler/i.test(man.etabs) ? " " + man.etabs : ""))}</span></div><div class="leaf">Units<span class="n">${esc(unitsText)}</span></div><div class="leaf">${esc(tw.analysed)}</div>`) +
     node("layout", sap ? "Coordinate Systems" : "Structure Layout", null,
       node("stories", sap ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
@@ -6438,16 +6496,23 @@ function buildTree() {
   // SAP2000 and SAFE.
   const flat = list => list.flatMap(i => !i ? [] : Array.isArray(i[1]) ? flat(i[1]) : [i]);
   const display = flat(viewerMenus().Display).filter(i => i[1] && !i[3]).map(i => `<div class="leaf go" data-act="${esc(i[1])}">${esc(i[0].replace(/\.\.\.$/, ""))}</div>`).join("");
+  // SAP2000's Display tab (picture of 2026-12-23): its windows, then six of the Display menu's own commands.
+  const menuOf = t => flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, "").replace("Curves", "Curve")) || flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, ""));
+  const sapDisplay = () => node("wins", "Model Windows", null, "") + `<details data-k="plots" open><summary>Plots and Tables</summary>${["Show Load Case Tree...", "Show Response Spectrum Curves...", "Show Plot Functions...", "Show Static Pushover Curves...", "Show Hinge Results...", "Show Tables..."].map(t => { const i = menuOf(t); return `<div class="leaf ${i && !i[3] ? `go" data-act="${esc(i[1])}` : "off"}">${t}</div>`; }).join("")}</details>`;
   const kindOf = name => { const t = P.tables[name]; return famOf(name) !== null || /design|punch/.test(norm(name)) ? "design" : t.from === "input" || /definition|assign|propert|load(pattern|case|combo)|grid|story|material|section|^model|quantit|loads-/.test(norm(name)) ? "model" : "results"; };
   const all = Object.keys(P.tables).sort(), leaf = t => `<div class="leaf go" data-table="${esc(t)}">${esc(t)}</div>`;
   const tablesHtml = [["model", "Model Definition"], ["results", "Analysis Results"], ["design", "Design Results"]].map(([k, title]) => { const list = all.filter(t => kindOf(t) === k); return node("t" + k, title, list.length, list.map(leaf).join("") || `<div class="leaf kv">none</div>`, true); }).join("");
   const reports = [["dlg:coverage", "Results Coverage"], ["dlg:designSummary", "Summary of Design Results"], ["inst", "Check Model for Instabilities"]].concat(P.tables["Model Checks"] ? [["table:Model Checks", "Model Checks"]] : []);
   $("tree").innerHTML = `<div class="xtabs">${[["model", "Model"], ["display", "Display"], ["tables", "Tables"], ["reports", "Reports"]].slice(0, sap ? 2 : 4).map(([k, t]) => `<button data-x="${k}" class="${xTab === k ? "on" : ""}">${t}</button>`).join("")}</div>
     <div class="xpage" data-x="model" ${xTab === "model" ? "" : "hidden"}>${model}</div>
-    <div class="xpage" data-x="display" ${xTab === "display" ? "" : "hidden"}>${display || `<div class="leaf kv">nothing to display</div>`}</div>
+    <div class="xpage" data-x="display" ${xTab === "display" ? "" : "hidden"}>${sap ? sapDisplay() : display || `<div class="leaf kv">nothing to display</div>`}</div>
     <div class="xpage" data-x="tables" ${xTab === "tables" ? "" : "hidden"}>${node("tabs", "Tables", all.length, tablesHtml, true)}</div>
     <div class="xpage" data-x="reports" ${xTab === "reports" ? "" : "hidden"}>${etnOn() ? etfRTree(reports) : reports.map(([a, t]) => `<div class="leaf go" data-act="${esc(a)}">${esc(t)}</div>`).join("")}</div>`;
   $("tree").querySelectorAll(".xtabs button").forEach(b => b.onclick = () => { xTab = b.dataset.x; $("tree").querySelectorAll(".xtabs button").forEach(x => x.classList.toggle("on", x === b)); $("tree").querySelectorAll(".xpage").forEach(x => x.hidden = x.dataset.x !== xTab); });
+  // Model Windows opens to the view windows there are at that moment; a click makes one the active view.
+  const wins = $("tree").querySelector('details[data-k="wins"]');
+  if (wins) { const fill = () => { wins.querySelectorAll(".leaf").forEach(x => x.remove()); panes.forEach((p, i) => { const e = document.createElement("div"); e.className = "leaf go"; e.textContent = paneTitle(p).split("  ·  ")[0]; e.onclick = () => { active = i; syncTools(); draw(); }; wins.appendChild(e); }); }; wins.ontoggle = () => wins.open && fill(); if (wins.open) fill(); }
+  if (sap && window.cpmLive) sapColorLoad();
   $("tree").querySelectorAll("[data-story]").forEach(el => el.onclick = () => setStory(el.dataset.story));
   $("tree").querySelectorAll("[data-line]").forEach(el => el.onclick = () => act("line:" + el.dataset.line));
   $("tree").querySelectorAll("[data-table]").forEach(el => el.onclick = () => { showTables(true); pickTable(el.dataset.table); });
@@ -7547,6 +7612,10 @@ async function hmPost(body) {
   if (!r.ok) return {ok: false, error: r.status === 404 ? "The Modeler is not answering. Is its window still open?" : "The Modeler refused the change (" + r.status + ")."};
   return r.json();
 }
+// The names of what an add_ tool drew. A tool that draws by story answers "names"; one that draws by points answers
+// "frames", "braces", "areas" or "joints". Reading only "names" left the Properties of Object box's releases, angle and offsets
+// off braces in plan and off everything drawn in an elevation or 3-D (found 2026-12-23).
+function newNames(r) { r = r || {}; return [r.names, r.frames, r.braces, r.areas, r.joints].find(Array.isArray) || []; }
 // One change: the answer, and the view and the forms' lists brought up to date. Errors go to the status bar.
 async function hmRun(tool, args, quiet) {
   if (etnLocked(tool, args)) return {ok: false, error: "The model is locked (Analyze > Unlock Model)."};
@@ -7561,8 +7630,8 @@ async function hmRun(tool, args, quiet) {
   if (j.ok) {
     hm.lastError = ""; hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
     etnChanged(tool, args);
-    if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(((j.result || {}).names) || []);
-    if (program === "sap2000" && drawing() && /^add_/.test(tool)) await sapPobjAfter(((j.result || {}).names) || []);
+    if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(newNames(j.result));
+    if (program === "sap2000" && drawing() && /^add_/.test(tool)) await sapPobjAfter(newNames(j.result));
     // A new length unit turns every coordinate into it (feet are 3.28 times the metres), so each window's camera is
     // turned with them and the view stays as it was. New Model frames the model and then sets its units: without
     // this its windows were left 3.28 times too close, and a change at Units... jumped the zoom the same way.
@@ -8471,8 +8540,76 @@ function etnOptionForm(f, was) {
   }
   return false;
 }
+// SAP2000's Options > Colors > Display and Output, laid out as its own forms (pictures of 2026-12-23, Options/Colors 1 and
+// 2). A click on a name or a swatch opens the Windows Color box. The colours are the ones the model's file keeps
+// ("Options - Colors - Display" and "- Output"), by SAP2000's words or its number; what the file has no place for (Frame
+// Edges, User Mesh Edge, the hinge colours, the transparencies) is kept on this PC. Only Screen's colours are changed.
+const sapColorWord = {blue: "#0000ff", red: "#ff0000", green: "#00ff00", cyan: "#00ffff", yellow: "#ffff00", white: "#ffffff", black: "#000000", magenta: "#ff00ff", orange: "#ff8000", darkred: "#800000", gray8dark: "#a9a9a9", gray4: "#c0c0c0"};
+const sapColorHex = v => { const w = String(v === undefined ? "" : v).trim(); return sapColorWord[w.toLowerCase()] || (/^\d+$/.test(w) ? hmColorHex(w) : "#808080"); };
+const sapColorOf = h => { const w = {"#0000ff": "Blue", "#ff0000": "Red", "#00ff00": "Green", "#00ffff": "Cyan", "#ffff00": "Yellow", "#ffffff": "White", "#000000": "Black"}[h]; return w || String(hmColorNumber(h)); };
+const sapDispDef = {Points: "Blue", LinesFrame: "Blue", "~FrameEdges": "Blue", LinesFrmDL: "Blue", LinesCable: "Green", LinesTendon: "Green", SpringLinks: "Green", Restraints: "Green", Releases: "Green", Axes: "Cyan", Text: "Black", ShadowLines: "Gray8Dark", GuideLines: "Gray8Dark", Highlight: "Red",
+  AreaFillTop: "16744703", AreaFillBot: "Red", AreaFillSd: "Red", AreaEdge: "DarkRed", SolidF1: "Red", SolidF2: "Blue", SolidF3: "Green", SolidF4: "Yellow", SolidF5: "White", SolidF6: "Cyan", SolidEdge: "DarkRed", "~UserMeshEdge": "29440", Floor: "Gray4", Background: "White"};
+const sapOutDef = {Contour1: "13107400", Contour2: "6553828", Contour3: "Red", Contour4: "16639", Contour5: "Orange", Contour6: "43775", Contour7: "54527", Contour8: "Yellow", Contour9: "65408", Contour10: "Green", Contour11: "8453888", Contour12: "Cyan", Contour13: "16755200", Contour14: "16733440", Contour15: "Blue",
+  Ratio1: "Cyan", Ratio2: "Green", Ratio3: "Yellow", Ratio4: "Orange", Ratio5: "Red", RatioNotD: "Gray4", RatioNotC: "Red", DFillPos: "Blue", DFillNeg: "Red", DFillRPos: "9498256", DFillRNeg: "9109504",
+  "~HState1": "14737632", "~HState2": "Green", "~HState3": "Cyan", "~HState4": "Magenta", "~HState5": "Red", "~HStatus1": "14737632", "~HStatus2": "Green", "~HStatus3": "Cyan", "~HStatus4": "Red"};
+async function sapColorLoad() {
+  const f = (hm.state && hm.state.file) || "model"; if (hm.sapColFor === f) return; hm.sapColFor = f;
+  sapColorView(await etoItems("Options - Colors - Display"));
+}
+// The views take the colours that differ from SAP2000's own; the rest keep what was measured on its window.
+function sapColorView(v) {
+  const out = {}, put = (k, ...to) => { if (v[k] !== undefined && v[k] !== "" && sapColorHex(v[k]) !== sapColorHex(sapDispDef[k])) to.forEach(t => out[t] = sapColorHex(v[k])); };
+  put("LinesFrame", "column", "beam", "brace", "other"); put("AreaEdge", "floor", "wall"); put("Restraints", "support"); put("Axes", "axes"); put("Text", "gridText");
+  for (const [k, t] of [["ShadowLines", "grid"], ["Background", "canvas"]]) { put(k, t); if (out[t]) out[t] = rgb(out[t]); }
+  sapOwnInk = out; colourDirty = true; panes.forEach(p => p.sig = ""); draw();
+}
+async function sapColors(output) {
+  const table = "Options - Colors - " + (output ? "Output" : "Display"), v = await etoItems(table), defs = output ? sapOutDef : sapDispDef, key = output ? "sapOutColors" : "sapDispColors", store = etoLocal[key] || {};
+  const now = {}; for (const k of Object.keys(defs)) now[k] = sapColorHex(k[0] === "~" ? store[k] || defs[k] : v[k] === undefined || v[k] === "" ? defs[k] : v[k]);
+  const was = {...now}, tenth = Array.from({length: 11}, (_, i) => String(i / 10));
+  const sel_ = (k, d) => `<select data-t="${k}">${opts(tenth, String(+((k[0] === "~" ? store[k] : v[k]) || d)))}</select>`;
+  const side = `<fieldset><legend>Device Type:</legend>${["Screen", "Gray-scale Printer", "Color Printer"].map((n, i) => `<label><input type="radio" name="scD" value="${i}" ${i ? "" : "checked"}> ${n}</label>`).join("")}</fieldset>
+    <label><input type="checkbox" id="scCp" ${store.colorPrinter === false ? "" : "checked"}> Use Color Printer (Graphics)</label>`;
+  const note = `<div class="scNote">In DirectX graphics mode, screen colors are used for printing. Gray-scale can be set using File &gt; Print Setup for Graphics.</div>`;
+  const line = (n, k, how) => `<button type="button" data-k="${k}" ${/Highlight|Floor$/.test(k) ? "disabled" : ""}>${n}</button><i data-s="${k}" class="${how}">${how === "txt" ? "xyz" : ""}</i>`;
+  const bar = (k, t) => `<button type="button" class="scBar" data-k="${k}" data-s="${k}" title="${t || "Click to change the color"}"></button>`;
+  const steps = (ks, names) => `<div class="scSteps">${ks.map((k, i) => `${bar(k)}<span>${names[i] || ""}</span>`).join("")}</div>`;
+  const body = output
+    ? `<div class="scO"><fieldset><legend>Contours</legend><div class="scC"><div><span>Minimum</span><span>Maximum</span></div><div>${Array.from({length: 15}, (_, i) => bar("Contour" + (i + 1))).join("")}</div></div></fieldset>
+      <div><fieldset><legend>Interaction Ratios</legend><div class="scR"><label><input type="radio" name="scR" checked> Design</label><label><input type="radio" name="scR" disabled> Rating</label></div>
+          <div class="scV"><span>Colors</span><span>Values</span>${[1, 2, 3, 4, 5].map(i => bar("Ratio" + i) + (i === 1 ? `<input value="0." disabled>` : `<input data-r="RatioVal${i - 1}" value="${esc(v["RatioVal" + (i - 1)] || ["0.5", "0.7", "0.9", "1"][i - 2])}">`)).join("")}</div></fieldset>
+        <fieldset><legend>Design/Rating Status</legend><div class="scSt">${bar("RatioNotD")}<span>Not Yet Designed</span>${bar("RatioNotC")}<span>Not Calculated</span></div></fieldset></div>
+      <div><fieldset><legend>Hinge States</legend>${steps(["~HState1", "~HState2", "~HState3", "~HState4", "~HState5"], ["Point A", "Point B", "Point C", "Point D", "Point E"])}</fieldset>
+        <fieldset><legend>Hinge Status</legend>${steps(["~HStatus1", "~HStatus2", "~HStatus3", "~HStatus4"], ["Immediate Occupancy", "Life Safety", "Collapse Prevention"])}</fieldset></div>
+      <div><fieldset><legend>Transparency</legend><div class="gu"><span>Value</span><span></span>${sel_("Transpare", "0")}</div></fieldset>
+        <fieldset><legend>Diagram Fill</legend><div class="scF">${[["Positive", "DFillPos"], ["Negative", "DFillNeg"], ["Range Pos", "DFillRPos"], ["Range Neg", "DFillRNeg"]].map(([n, k]) => `<span>${n}</span>${bar(k)}`).join("")}</div></fieldset>${side}
+        <button type="button" id="scReset">Reset All Output Defaults</button></div></div>${note}`
+    : `<div class="scD"><fieldset><div class="scL">${[["Points", "Points", "dot"], ["Frames", "LinesFrame", "ln"], ["Frame Edges", "~FrameEdges", "ln"], ["Frame Dist. Load", "LinesFrmDL", "ln"], ["Cables", "LinesCable", "ln"], ["Tendons", "LinesTendon", "ln"], ["Springs/NLLinks", "SpringLinks", "dot"], ["Restraints", "Restraints", "dot"], ["Releases", "Releases", "dot"], ["Axes", "Axes", "ln"], ["Text", "Text", "txt"], ["Shadow Lines", "ShadowLines", "ln"], ["Guide Lines", "GuideLines", "ln"], ["Highlight", "Highlight", "ln"]].map(x => line(...x)).join("")}</div></fieldset>
+      <fieldset><div class="scL">${[["Area Fill Face 5", "AreaFillTop", "box"], ["Area Fill Face 6", "AreaFillBot", "box"], ["Area Fill Sides", "AreaFillSd", "box"], ["Area Edge", "AreaEdge", "ln"], ["Solid Fill/Face 1", "SolidF1", "box"], ["Solid Face 2", "SolidF2", "box"], ["Solid Face 3", "SolidF3", "box"], ["Solid Face 4", "SolidF4", "box"], ["Solid Face 5", "SolidF5", "box"], ["Solid Face 6", "SolidF6", "box"], ["Solid Edge", "SolidEdge", "ln"], ["User Mesh Edge", "~UserMeshEdge", "ln"], ["Floor", "Floor", "fill"], ["Background", "Background", "fill"]].map(x => line(...x)).join("")}</div></fieldset>
+      <div><fieldset><legend>Darkness</legend><div class="gu"><span>Value</span><span></span>${sel_("Darkness", "0.5")}</div></fieldset>
+        <fieldset><legend>Transparency</legend><div class="gu">${["Line", "Area", "Solid", "Selection"].map(n => `<span>${n}</span><span></span>${sel_("~Trans" + n, "0.5")}`).join("")}</div></fieldset>${side}
+        <fieldset><legend>Quick Color Scheme</legend><select style="width:100%"><option>Select scheme</option></select></fieldset><button type="button" id="scReset">Reset All Display Defaults</button></div></div>${note}`;
+  const d = dialog(output ? "Assign Output Colors" : "Assign Display Colors", body, [["OK", x => {
+    const out = {}, loc = {...store};
+    for (const k of Object.keys(now)) if (now[k] !== was[k]) { if (k[0] === "~") loc[k] = sapColorOf(now[k]); else out[k] = sapColorOf(now[k]); }
+    for (const b of x.querySelectorAll("[data-t]")) if (b.dataset.t[0] === "~") loc[b.dataset.t] = b.value; else if (+b.value !== +(v[b.dataset.t] || (output ? 0 : 0.5))) out[b.dataset.t] = b.value;
+    for (const b of x.querySelectorAll("[data-r]")) { if (b.value.trim() === "" || !isFinite(+b.value)) { formError(x, "A ratio value must be a number."); return false; } if (+b.value !== +(v[b.dataset.r] || NaN)) out[b.dataset.r] = String(+b.value); }
+    // Background's three corner colours follow it, as SAP2000 keeps one plain background.
+    if (out.Background) for (const k of ["BGLowLeft", "BGLowRight", "BGUpRight"]) if (v[k] !== undefined) out[k] = out.Background;
+    loc.colorPrinter = q(x, "#scCp").checked; etoLocal[key] = loc; etoSave();
+    etoSet(table, out).then(j => { if (!j.ok) return; if (!output) sapColorView({...v, ...out}); if (Object.keys(out).length) hmSay((output ? "Output" : "Display") + " colors set."); });
+  }], ["Cancel"]], {width: output ? 838 : 602});
+  d.classList.remove("wpf");
+  const paint = () => d.querySelectorAll("[data-s]").forEach(e => { e.style.setProperty("--c", now[e.dataset.s]); });
+  paint();
+  d.querySelectorAll("[data-k]").forEach(b => b.onclick = () => winColorBox(now[b.dataset.k], h => { now[b.dataset.k] = h.toLowerCase(); paint(); }));
+  d.querySelectorAll("[name=scD]").forEach(b => b.onchange = () => { if (b.value !== "0") { q(d, '[name=scD][value="0"]').checked = true; formError(d, "The printers' colours are not changed from here yet; these are the screen's."); } });
+  q(d, "#scReset").onclick = () => { for (const k of Object.keys(defs)) now[k] = sapColorHex(defs[k]); paint(); };
+  return d;
+}
 async function hmProgForm(i, list) {
   const f = ((hm.forms || {})[list || "analysis"] || [])[i]; if (!f) return;
+  if (program === "sap2000" && /^Options - Colors - (Display|Output)$/.test(f.table)) return sapColors(/Output/.test(f.table));
   const j = await hmPost({tool: "program_forms", args: {table: f.table}});
   if (!j.ok) return hmSay(j.error, true);
   const items = j.result.items, dof = /Degrees of Freedom/i.test(f.table), colors = /Colors/i.test(f.table), was = Object.fromEntries(items.map(it => [it.field, it.value]));
@@ -10145,12 +10282,54 @@ async function sapObjBox(box) {
   if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
   pobjWire(box);
 }
+// SAP2000's boxes for its other draw commands, row for row as pictured on 2026-12-23 (field/reference-forms/sap2000/Draw):
+// Draw Special Joint, Quick Draw Braces, Quick Draw Secondary Beams, Draw Poly Area, Draw Rectangular Area, Quick Draw
+// Area. First Space and Last Space stay at SAP2000's 0 (even spaces): what another value does isn't known yet.
+Object.assign(hm.sapPobj, {joint: {x: 0, y: 0, z: 0}, qbrace: {release: "Pinned", angle: 0}, qsec: {release: "Pinned", angle: 0}});
+const sapBoxRows = {joint: ["x", "y", "z"], qbrace: ["sec", "rel", "ang", "brace"], qsec: ["sec", "rel", "ang", "spacing", "n", "dir", "first", "last"], floor: ["sec", "ctl"], rect: ["sec", "ctl"], qfloor: ["sec"]};
+async function sapDrawBox(box) {
+  const k = drawKind(), kind = drawKinds[k], P = hm.sapPobj[k] || {}, s = k === "joint" ? null : await drawSection(kind);
+  const num = (id, label, v) => `<span>${label}</span><input id="${id}" inputmode="decimal" value="${sapPobjShow(v)}">`;
+  const row = {
+    x: () => num("pobjOX", "Offset X", P.x), y: () => num("pobjOY", "Offset Y", P.y), z: () => num("pobjOZ", "Offset Z", P.z),
+    sec: () => `<span>Section</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`,
+    rel: () => `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, P.release)}</select>`,
+    ang: () => num("pobjAN", "Local Axis Rotation", P.angle),
+    brace: () => `<span>Bracing</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>`,
+    spacing: () => `<span>Spacing</span><select id="pobjSP">${opts(["No. of Beams"], "No. of Beams")}</select>`,
+    n: () => `<span>No. of Beams</span><input id="pobjN" inputmode="numeric" value="${hm.secN}">`,
+    dir: () => `<span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X or T"], ["Y", "Parallel to Y or R"]], hm.secDir)}</select>`,
+    first: () => `<span>First Space</span><input value="0." disabled title="Even spaces; other values are not drawn yet">`,
+    last: () => `<span>Last Space</span><input value="0." disabled title="Even spaces; other values are not drawn yet">`,
+    ctl: () => `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>`,
+  };
+  box.hidden = false;
+  box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${sapBoxRows[k].map(x => row[x]()).join("")}</div>`;
+  const on = (id, f) => { const e = q(box, "#" + id); if (e) e.onchange = ev => { const v = f(ev.target.value); if (v !== undefined) ev.target.value = v; ev.target.blur(); $("hint").textContent = hintText(); }; };
+  const keep = f => v => sapPobjShow(P[f] = sapPobjNum(v));
+  on("pobjOX", keep("x")); on("pobjOY", keep("y")); on("pobjOZ", keep("z")); on("pobjAN", keep("angle"));
+  on("pobjS", v => { hm.sec[kind] = v; }); on("pobjR", v => { P.release = v; }); on("pobjD", v => { hm.secDir = v; });
+  on("pobjN", v => hm.secN = Math.max(1, Math.min(20, Math.round(+v) || 3)));
+  on("pobjB", v => { hm.brace = v; const at = drawCtl.at; if (at) drawMove(at.p, at.x, at.y); });
+  if (q(box, "#pobjDC")) q(box, "#pobjDC").onchange = e => { e.target.blur(); ctlPick(e.target.value, true); };
+  if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
+  pobjWire(box);
+}
+// Draw Special Joint's Offset X and Y move the joint off the point clicked.
+function sapJointAt(pt) {
+  // The place is shifted before the joint is added: moving it afterwards would drag a joint that was already there.
+  if (program === "etabs") return [pt[0] + (hm.pobj.offX || 0), pt[1] + (hm.pobj.offY || 0), ...pt.slice(2)];
+  const o = program === "sap2000" ? hm.sapPobj.joint : null; if (!o) return pt;
+  if (o.z) hmSay("Offset Z is not put on joints by the Engine yet; the joint is at the level clicked.", true);
+  return [pt[0] + o.x, pt[1] + o.y, ...pt.slice(2)];
+}
 // The plan normal of a line from a to b (its direction turned 90 degrees anticlockwise), as ETABS's Plan Offset Normal.
 function sapPobjNormal(a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return l ? [-dy / l, dx / l] : null; }
 // After Draw Frame/Cable/Tendon draws a straight frame: its Moment Releases, Local Axis Rotation and XY Plane Offset Normal.
 async function sapPobjAfter(names) {
-  if (drawKind() !== "beam" || (hm.sapLine || "frame") !== "frame" || !names.length) return;
-  const P = hm.sapPobj.frame, say = (j, what) => { if (j && !j.ok) hmSay(what + " was not set on the new frames: " + j.error, true); };
+  const own = ["qbrace", "qsec"].includes(drawKind()); // these have rows of their own (Moment Releases starts at Pinned)
+  if (!own && drawKind() !== "beam" || !own && (hm.sapLine || "frame") !== "frame" || !names.length) return;
+  const P = own ? hm.sapPobj[drawKind()] : hm.sapPobj.frame, say = (j, what) => { if (j && !j.ok) hmSay(what + " was not set on the new frames: " + j.error, true); };
   const a = {objects: names};
   if (P.release === "Pinned") { a.release_i = ["M2", "M3"]; a.release_j = ["M2", "M3"]; }
   if (P.angle) a.angle = P.angle;
@@ -13564,7 +13743,7 @@ async function hmSapCableTargetForce() {
 async function hmSapTendonForce() {
   const s = await sapLdStart("tendon"); if (!s) return; const {names, defs, u} = s, st = `${u.f}/${u.l}²`;
   const si = u.f === "kN" && u.l === "m", def = {stress: si ? 1500000 : 0, curv: 0.15, wob: si ? 0.003 : 0, slip: si ? 0.006 : 0, es: 0, cr: si ? 35000 : 0, sh: si ? 48000 : 0, re: si ? 35000 : 0};
-  const jack = [["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both Ends", "Both Ends Simultaneously"]];
+  const jack = [["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both", "Both Ends Simultaneously"]];
   const row = (l, id, v, unit) => `<span>${l}</span><input id="${id}" value="${v}" style="width:95px"><span class="u">${esc(unit)}</span>`;
   const g = rows => `<div style="display:grid;grid-template-columns:270px 100px 50px;gap:6px 8px;align-items:center">${rows}</div>`;
   const d = dialog("Assign Tendon Load", `${sapFormCss}<div class="sapF">
@@ -14155,6 +14334,11 @@ function hmSapFrameHingeOverwrites() {
 // Assigns 00 - Hinge Distribution Type and 02 - User Defined Properties rows; auto hinges go through the native hinges.
 const sapHgeTypes = [["Nonlinear Beam Column", "Nonlinear Beam Column"], ["Distributed Plasticity", "Distributed Plasticity"], ["Equal Spacing", "Equal Spacing"], ["Continuous Spring Support", "Continuous Spring Support (Piles or Grade Beams)"], ["User Defined", "User Defined"]];
 const sapHgeLoc = ["Relative To Clear Length", "Distance From I End Offset", "Distance From J End Offset"], sapHgeLen = ["None", "Relative", "Absolute"];
+// A hinge's place in the form's boxes and in SAP2000's own table (NQ1, 2026-12-23): DistFromEnd for a distance from an end offset, RelLen or
+// AbsLen for the length overwrite, and only the numbers the choice uses.
+const sapHgeIn = r => ({...r, DistType: r.DistType || "RelDist", RelDist: r.RelDist || "0", AbsDist: r.DistFromEnd || r.AbsDist || "0", LenOWType: ({RelLen: "Relative", AbsLen: "Absolute"})[r.LenOWType] || r.LenOWType || "None", LenOWRel: r.LenOWRel || "0", LenOWAbs: r.LenOWAbs || "0", SaveFibResp: r.SaveFibResp || "Yes"});
+const sapHgeOut = r => { const rel = r.DistType === "RelDist", len = r.LenOWType || "None";
+  return {...r, RelDist: rel ? r.RelDist || "0" : "", DistFromEnd: rel ? "" : r.AbsDist || "0", AbsDist: "", LenOWType: ({Relative: "RelLen", Absolute: "AbsLen"})[len] || len, LenOWRel: len === "Relative" ? r.LenOWRel || "0" : "", LenOWAbs: len === "Absolute" ? r.LenOWAbs || "0" : ""}; };
 const sapHgePic = {
   "Nonlinear Beam Column": `<line x1="40" y1="30" x2="400" y2="30" stroke="#000" stroke-width="5"/><circle cx="80" cy="30" r="9" fill="#999" stroke="#000" stroke-width="3"/><circle cx="360" cy="30" r="9" fill="#999" stroke="#000" stroke-width="3"/><path d="M40 52v14M40 59h80M120 52v14M320 52v14M320 59h80M400 52v14" stroke="#000"/><text x="45" y="72" font-size="11">Hinge Length</text><text x="325" y="72" font-size="11">Hinge Length</text>`,
   "Distributed Plasticity": `<line x1="40" y1="30" x2="400" y2="30" stroke="#000" stroke-width="5"/>${[40, 112, 220, 328, 400].map(x => `<circle cx="${x}" cy="30" r="9" fill="#999" stroke="#000" stroke-width="3"/>`).join("")}<path d="M40 60h360${[40, 50, 140, 300, 390, 400].map(x => `M${x} 54v12`).join("")}" stroke="#000"/><text x="200" y="76" font-size="11">Weights</text>`,
@@ -14170,7 +14354,7 @@ async function hmSapFrameHinges() {
   const T0 = "Frame Hinge Assigns 00 - Hinge Distribution Type", T2 = "Frame Hinge Assigns 02 - User Defined Properties";
   const count = now.reduce((s, o) => s + Math.max((o.hinges || []).length, [T2, ...sapAutoTables].reduce((k, T) => k + ((o.tables || {})[T] || []).length, 0)), 0);
   const first = names.length === 1 ? own(names[0]) : {}, r0 = (first[T0] || [])[0] || {};
-  let type = (sapHgeTypes.find(t => t[0] === r0.HgeDistrTyp) || sapHgeTypes[0])[0], rows = names.length === 1 ? (first[T2] || []).map(r => ({...r})) : [], pick = -1, adv = false;
+  let type = (sapHgeTypes.find(t => t[0] === r0.HgeDistrTyp) || sapHgeTypes[0])[0], rows = names.length === 1 ? (first[T2] || []).map(sapHgeIn) : [], pick = -1, adv = false;
   const avail = v => `<select id="hAv" style="width:220px">${opts(["None", ...props], v || "None")}</select>`;
   const hingePart = `<div class="hgS" style="display:grid;grid-template-columns:110px 220px 1fr;gap:8px 10px;align-items:center"><span>Selected Hinge</span><span id="hSel" style="border:1px solid #444;padding:3px 6px;background:#f0f0f0">No Hinge Is Selected</span><button disabled style="width:230px">Modify/Show Auto Properties...</button>
     <span>Available Hinges</span>${avail()}<span></span><span></span><label style="grid-column:2/4"><input type="checkbox" id="hFib" checked> Save individual fiber response for Fiber Hinges</label></div>`;
@@ -14195,9 +14379,9 @@ async function hmSapFrameHinges() {
         if (type === "Equal Spacing") { const n = q(d, "[name=hS]:checked").value === "num"; t0.SpaceType = n ? "Number of Hinges" : "Maximum Spacing"; t0.MaxSpace = n ? "0" : q(d, "#hMax").value.trim() || "0"; t0.NumHgeSpace = n ? q(d, "#hNum").value.trim() || "0" : "0"; t0.HngAtEnds = q(d, "#hEnds").checked ? "Yes" : "No"; if (!(+(n ? t0.NumHgeSpace : t0.MaxSpace) > 0)) { formError(d, n ? "The number of hinges is 1 or more." : "The maximum spacing is more than 0."); return false; } }
         if (av !== "None") list = [{HgeDistrTyp: type, AssignProp: av, GenHinge: "", SaveFibResp: fib, DistType: "RelDist", RelDist: "0", AbsDist: "0", LenOWType: "None", LenOWRel: "0", LenOWAbs: "0"}];
       }
-      const autoRows = list.filter(r => r.AssignProp === "Auto" && r.Auto), user = list.filter(r => r.AssignProp !== "Auto").map(r => { const x = {...r}; delete x.Auto; return x; });
+      const autoRows = list.filter(r => r.AssignProp === "Auto" && r.Auto), user = list.filter(r => r.AssignProp !== "Auto").map(r => { const x = sapHgeOut(r); delete x.Auto; return x; });
       const auto = autoRows.filter(r => sapAutoNative(r.Auto.dof)).map(r => ({at: +r.RelDist || 0, dof: sapAutoNative(r.Auto.dof)}));
-      const at = r => ({...r.Auto.row, HgeDistrTyp: type, SaveFibResp: r.SaveFibResp || "Yes", DistType: r.DistType, RelDist: r.RelDist, AbsDist: r.AbsDist, LenOWType: r.LenOWType || "None", LenOWRel: r.LenOWRel || "0", LenOWAbs: r.LenOWAbs || "0"});
+      const at = r => sapHgeOut({...r.Auto.row, HgeDistrTyp: type, SaveFibResp: r.SaveFibResp || "Yes", DistType: r.DistType, RelDist: r.RelDist, AbsDist: r.AbsDist, LenOWType: r.LenOWType || "None", LenOWRel: r.LenOWRel || "0", LenOWAbs: r.LenOWAbs || "0"});
       const tablesOf = n => { const t = {[T0]: [t0], [T2]: add ? [...(own(n)[T2] || []), ...user] : user};
         for (const T of sapAutoTables) { const mine = autoRows.filter(r => r.Auto.table === T).map(at), was = add ? own(n)[T] || [] : []; t[T] = [...was, ...mine]; }
         return t; };
@@ -14219,7 +14403,7 @@ async function hmSapFrameHinges() {
     else {
       const head = ["Hinge Property", "Location Type", "Relative<br>Distance", `Absolute<br>Distance<br>${u.l}`, ...(adv ? ["Length<br>Overwrite Type", "Relative<br>Length", `Absolute<br>Length<br>${u.l}`, "Save Individual<br>Fiber Response?"] : [])];
       const cols = adv ? "170px 180px 90px 90px 110px 90px 90px 110px" : "190px 220px 100px 100px";
-      const loc = r => r.DistType === "AbsDistI" ? sapHgeLoc[1] : r.DistType === "AbsDistJ" ? sapHgeLoc[2] : sapHgeLoc[0];
+      const loc = r => r.DistType === "IEndOffset" ? sapHgeLoc[1] : r.DistType === "JEndOffset" ? sapHgeLoc[2] : sapHgeLoc[0];
       const fmt = r => [r.AssignProp === "Auto" ? `Auto ${r.Auto ? r.Auto.dof : ""}`.trim() : r.AssignProp, loc(r), r.DistType === "RelDist" ? r.RelDist : "", r.DistType === "RelDist" ? "" : r.AbsDist, ...(adv ? [r.LenOWType || "None", r.LenOWType === "Relative" ? r.LenOWRel : "", r.LenOWType === "Absolute" ? r.LenOWAbs : "", r.SaveFibResp || "Yes"] : [])];
       box.innerHTML = lg + `<div style="display:flex;gap:16px"><div><div style="display:grid;grid-template-columns:${cols};text-align:center;font-size:12px;align-items:end">${head.map(h => `<span>${h}</span>`).join("")}</div>
         <div id="uIn" style="display:grid;grid-template-columns:${cols};gap:1px"><select id="uP">${opts(["Auto", ...props], "Auto")}</select><select id="uL">${opts(sapHgeLoc, sapHgeLoc[0])}</select><input id="uR" value="0"><input id="uA" disabled>${adv ? `<select id="uO">${opts(sapHgeLen, "None")}</select><input id="uOR" disabled><input id="uOA" disabled><select id="uF">${opts(["Yes", "No"], "Yes")}</select>` : ""}</div>
@@ -14234,7 +14418,7 @@ async function hmSapFrameHinges() {
         const l = q(d, "#uL").value, rel = l === sapHgeLoc[0], R = q(d, "#uR").value.trim(), A = q(d, "#uA").value.trim();
         if (rel && !(+R >= 0 && +R <= 1 && R !== "")) { formError(d, "The relative distance is from 0 to 1."); return null; }
         if (!rel && !(+A >= 0 && A !== "")) { formError(d, "The absolute distance is 0 or more."); return null; }
-        const r = {AssignProp: q(d, "#uP").value, GenHinge: "", DistType: rel ? "RelDist" : l === sapHgeLoc[1] ? "AbsDistI" : "AbsDistJ", RelDist: rel ? R : "0", AbsDist: rel ? "0" : A,
+        const r = {AssignProp: q(d, "#uP").value, GenHinge: "", DistType: rel ? "RelDist" : l === sapHgeLoc[1] ? "IEndOffset" : "JEndOffset", RelDist: rel ? R : "0", AbsDist: rel ? "0" : A,
           LenOWType: adv ? q(d, "#uO").value : old?.LenOWType || "None", LenOWRel: adv && q(d, "#uO").value === "Relative" ? q(d, "#uOR").value.trim() || "0" : old?.LenOWRel || "0",
           LenOWAbs: adv && q(d, "#uO").value === "Absolute" ? q(d, "#uOA").value.trim() || "0" : old?.LenOWAbs || "0", SaveFibResp: adv ? q(d, "#uF").value : old?.SaveFibResp || "Yes"};
         if (r.AssignProp === "Auto") { if (!rel) { formError(d, "An auto hinge is placed by its relative distance."); return null; } r.Auto = await sapAutoHinge(old?.Auto); if (!r.Auto) return null; }
@@ -14245,7 +14429,7 @@ async function hmSapFrameHinges() {
       q(d, "#uDel").onclick = () => { if (pick < 0) return; rows.splice(pick, 1); pick = -1; paint(); };
       q(d, "#uAdv").onchange = () => { adv = q(d, "#uAdv").checked; paint(); };
       d.querySelectorAll("#uList [data-i]").forEach(x => x.onclick = () => { pick = +x.dataset.i; const r = rows[pick]; paint();
-        q(d, "#uP").value = r.AssignProp; q(d, "#uL").value = r.DistType === "AbsDistI" ? sapHgeLoc[1] : r.DistType === "AbsDistJ" ? sapHgeLoc[2] : sapHgeLoc[0];
+        q(d, "#uP").value = r.AssignProp; q(d, "#uL").value = r.DistType === "IEndOffset" ? sapHgeLoc[1] : r.DistType === "JEndOffset" ? sapHgeLoc[2] : sapHgeLoc[0];
         if (adv) { q(d, "#uO").value = r.LenOWType || "None"; q(d, "#uOR").value = r.LenOWRel || ""; q(d, "#uOA").value = r.LenOWAbs || ""; q(d, "#uF").value = r.SaveFibResp || "Yes"; }
         ins(); if (r.DistType === "RelDist") q(d, "#uR").value = r.RelDist; else q(d, "#uA").value = r.AbsDist; });
       ins();
@@ -14271,8 +14455,8 @@ async function hmSapFrameHinges() {
     rows = at.map(a => ({AssignProp: p, Auto: p === "Auto" ? {type: "From Tables In ASCE 41-17", table: sapAutoT + "19 - Auto ASCE 41-17 - Steel Beam", label: "Table 9-7.1 (Steel Beams - Flexure)", dof: "M3", row: {DOF: "M3", BeyondE: "Drops"}} : undefined, GenHinge: "", DistType: "RelDist", RelDist: String(+a.toFixed(4)), AbsDist: "0", LenOWType: "None", LenOWRel: "0", LenOWAbs: "0", SaveFibResp: "Yes"}));
     type = "User Defined"; q(d, "[name=hT][value='User Defined']").checked = true; pick = -1; paint();
   };
-  q(d, "#hFill").onclick = () => { type = "User Defined"; q(d, "[name=hT][value='User Defined']").checked = true; rows = (first[T2] || []).map(r => ({...r}));
-    for (const T of sapAutoTables) for (const x of first[T] || []) { const ty = Object.keys(sapAutoTypes).find(k => sapAutoTypes[k].some(t => sapAutoT + t[2] === T)), row = {...x};
+  q(d, "#hFill").onclick = () => { type = "User Defined"; q(d, "[name=hT][value='User Defined']").checked = true; rows = (first[T2] || []).map(sapHgeIn);
+    for (const T of sapAutoTables) for (const x0 of first[T] || []) { const x = sapHgeIn(x0); const ty = Object.keys(sapAutoTypes).find(k => sapAutoTypes[k].some(t => sapAutoT + t[2] === T)), row = {...x};
       rows.push({AssignProp: "Auto", Auto: {type: ty, table: T, label: (sapAutoTypes[ty].find(t => sapAutoT + t[2] === T) || [""])[0], dof: x.DOF || "P", row}, GenHinge: "", DistType: x.DistType || "RelDist", RelDist: x.RelDist || "0", AbsDist: x.AbsDist || "0", LenOWType: x.LenOWType || "None", LenOWRel: x.LenOWRel || "0", LenOWAbs: x.LenOWAbs || "0", SaveFibResp: x.SaveFibResp || "Yes"}); }
     if (!rows.some(r => r.AssignProp === "Auto")) for (const h of (now[0] || {}).hinges || []) rows.push({AssignProp: "Auto", Auto: {type: "From Tables In ASCE 41-17", table: sapAutoT + "19 - Auto ASCE 41-17 - Steel Beam", label: "", dof: h.dof, row: {DOF: h.dof, BeyondE: "Drops"}}, GenHinge: "", DistType: "RelDist", RelDist: String(h.at), AbsDist: "0", LenOWType: "None", LenOWRel: "0", LenOWAbs: "0", SaveFibResp: "Yes"});
     pick = -1; paint(); };
@@ -16726,10 +16910,6 @@ const sapHingeKindOwn = kind => Object.fromEntries(Object.entries(sapHingeKindRo
 // Why OK on Hinge Property Data is refused on a SAP2000 .SDB, or "": the few settings whose place in the file no save shows yet
 // (the rest are in S10 of 2026-12-22 and Z1 and Z2 of 2026-12-23). Said here, before any row is changed.
 function sapHingeRefused(type, beh, own) {
-  // SAP2000 26.3 took none of the words User, Force and User Specified for MaxType in its table (Z1, 2026-12-23: "not recognized;
-  // default value assumed"), so a .s2k would lose the value without a word too: refused in every file.
-  const fc = (own["05"] || [])[0] || {};
-  if (fc.MaxType && fc.MaxType !== "Ratio") return `${sapHingeKind(type, beh)} hinge with a user specified ${/^(Moment|Torsion)/.test(type) ? "moment" : "force"}: SAP2000's word for it in its table is not known yet, and SAP2000 would read the hinge as a proportion of yield. Set that one in SAP2000 itself.`;
   if (!/\.sdb$/i.test((hm.state && hm.state.file) || "")) return "";
   const g = (own["02"] || [])[0] || {}, u = (own["11"] || [])[0] || {}, no = what => `${sapHingeKind(type, beh)} hinge with ${what}: no SAP2000 save shows where it goes in a .SDB yet. Export the model as .s2k to keep it.`;
   if (own["02"] && /stress/i.test(g.FDType || "")) return no("Stress - Strain");
@@ -16869,8 +17049,8 @@ function sapHingeForce(name, type, own, st) {
       const v = k => String(+q(d, `[data-k=${k}]`).value || 0), drop = q(d, "#hcD").checked ? "Yes" : "No"; let x;
       if (int) x = {CapFactor: v("CapFactor"), DropLoad: drop, IO: v("IO"), LS: v("LS"), CP: v("CP")};
       else {
-        const sym = q(d, "#hcY").checked, m = q(d, "[name=hcM]:checked").value === "1" ? V : "Ratio";
-        x = {Symmetric: sym ? "Yes" : "No", DropLoad: drop, MaxType: m, [m + "Pos"]: v(m + "Pos"), ...(sym ? {} : {[m + "Neg"]: v(m + "Neg")}), IOPos: v("IOPos"), LSPos: v("LSPos"), CPPos: v("CPPos"), ...(sym ? {} : {IONeg: v("IONeg"), LSNeg: v("LSNeg"), CPNeg: v("CPNeg")})};
+        const sym = q(d, "#hcY").checked, m = q(d, "[name=hcM]:checked").value === "1" ? V : "Ratio"; // SAP2000's word for the second is Value (FH1, 2026-12-23)
+        x = {Symmetric: sym ? "Yes" : "No", DropLoad: drop, MaxType: m === "Ratio" ? m : "Value", [m + "Pos"]: v(m + "Pos"), ...(sym ? {} : {[m + "Neg"]: v(m + "Neg")}), IOPos: v("IOPos"), LSPos: v("LSPos"), CPPos: v("CPPos"), ...(sym ? {} : {IONeg: v("IONeg"), LSNeg: v("LSNeg"), CPNeg: v("CPNeg")})};
       }
       if (["IO", "LS", "CP"].some(k => !(+(x[k] ?? x[k + "Pos"]) > 0)) || !(+(x.CapFactor ?? x.RatioPos ?? x[V + "Pos"]) > 0)) { formError(d, "Every value must be above 0."); return false; }
       own[key] = [x]; if (int) Object.assign(own, sapHingeOut(type, true, st));
@@ -22479,7 +22659,7 @@ async function hmSapTendonLimits() {
     d => {
       const t = q(d, "#sxTl").checked, c = q(d, "#sxCl").checked, tv = sapXNum(q(d, "#sxTv").value), cv = sapXNum(q(d, "#sxCv").value);
       if (t && (tv === null || tv < 0)) return "The tension limit needs a number of 0 or more.";
-      if (c && (cv === null || cv < 0)) return "The compression limit needs a number of 0 or more.";
+      if (c && (cv === null || cv > 0)) return "The compression limit needs a number of 0 or less."; // -11 in SAP2000's own save (TQ2, 2026-12-23)
       return sapXRun("assign_sap_object_data", {kind: "tendon", objects: names, tables: {[T]: !t && !c ? [] : [{TensLimit: t ? "Yes" : "No", CompLimit: c ? "Yes" : "No", Tension: t ? String(tv) : "0", Compression: c ? String(cv) : "0"}]}});
     }, {width: 420, sync: d => { q(d, "#sxTv").disabled = !q(d, "#sxTl").checked; q(d, "#sxCv").disabled = !q(d, "#sxCl").checked; }});
 }
@@ -25588,13 +25768,12 @@ async function hmEtabsStories() {
   const defs = await hmDefs(), u = hmU();
   let rows = defs.stories.map(s => ({name: s.name, height: s.height, was: s.name, master: !!s.master, similar: s.similar_to || "", splice: !!s.splice, spliceH: s.splice_height || 0, color: s.color || ""})).reverse(), base = {...defs.base};
   const reps = [];   // [from story, new story] pairs to replicate after OK (Add Story > Replicate New Story > From Existing Story)
-  let keep = false;  // Delete Story > Keep Existing Structure at Story was used
+  const keep = [];   // stories deleted with Delete Story > Keep Existing Structure at Story
   const d = dialog("Story Data", `<div style="border:1px solid #888;background:#fff;height:46vh;overflow:auto"><table class="list hmgrid" id="stT" style="width:100%"></table></div>
     <div style="margin:4px 0 8px">Note:  Right Click on Grid for Options</div><div style="text-align:center"><button id="stRV" style="width:90px">Refresh View</button></div>`,
     [["OK", async d => {
-      if (keep) { formError(d, "Delete Story > Keep Existing Structure at Story is not in the Engine yet: what ETABS 23.2 does with the objects on the story is being captured. Use Delete Existing Structure at Story, or Cancel."); return false; }
       const names = new Set(defs.stories.map(s => s.name));
-      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
+      const j = await hmRun("define_stories", {base_name: base.name, base_elevation: base.elevation, keep_structure: keep.length ? keep : undefined, stories: rows.slice().reverse().map(r => ({name: r.name.trim(), height: r.height, was: r.was && names.has(r.was) ? r.was : undefined,
         master: r.master, similar_to: r.master ? "None" : r.similar || "None", splice: r.splice, splice_height: r.splice ? +r.spliceH || 0 : 0, color: r.color || ""}))}, true);
       if (!j.ok) { formError(d, j.error); return false; }
       for (const [from, to] of reps) {
@@ -25659,13 +25838,15 @@ async function hmEtabsStories() {
         paint();
       }], ["Cancel"]], {width: 360});
   };
-  const del = structure => { if (rows.length < 2 || !rows[at]) return; if (!structure) keep = true; rows.splice(at, 1); at = Math.max(0, Math.min(at, rows.length - 1)); paint(); };
+  // Keep: the story above takes the height, so no elevation changes (ETABS 23.2's saves ST2K and ST3K, 2026-12-23). A story similar to the
+  // one that goes is similar to none.
+  const del = structure => { const r = rows[at]; if (rows.length < 2 || !r || !structure && !at) return; if (!structure) { rows[at - 1].height = +(rows[at - 1].height + r.height).toFixed(9); if (r.was) keep.push(r.was); } rows.splice(at, 1); rows.forEach(x => { if (x.similar === r.name) x.similar = ""; }); at = Math.max(0, Math.min(at, rows.length - 1)); paint(); };
   const copy = () => { const r = rows[at]; if (!r) return; clip = {...r}; try { navigator.clipboard.writeText([r.name, r.height].join("\t")); } catch (e) {} };
   const paste = () => { const r = rows[at]; if (!r || !clip) return; Object.assign(r, {height: clip.height, master: clip.master, similar: clip.master ? "" : clip.similar, splice: clip.splice, spliceH: clip.spliceH, color: clip.color}); paint(); };
   q(d, "#stT").oncontextmenu = e => {
     e.preventDefault(); const tr = e.target.closest("[data-i]"); if (tr) { at = +tr.dataset.i; paint(); }
     popMenu({getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}, [["Copy", copy, true, null, "Ctrl+C"], ["Paste", paste, !!clip, null, "Ctrl+V"], 0,
-      ["Add Story", [["Keep Existing Story Heights", addHeights], ["Keep Existing Story Elevations", addElevation]]], ["Delete Story", [["Delete  Existing Structure at Story", () => del(true), rows.length > 1], ["Keep  Existing Structure at Story", () => del(false), rows.length > 1]]], 0,
+      ["Add Story", [["Keep Existing Story Heights", addHeights], ["Keep Existing Story Elevations", addElevation]]], ["Delete Story", [["Delete  Existing Structure at Story", () => del(true), rows.length > 1], ["Keep  Existing Structure at Story", () => del(false), rows.length > 1 && at > 0]]], 0,
       ["Set Story Names to Default", () => { rows.slice().reverse().forEach((r, i) => r.name = "Story" + (i + 1)); paint(); }]]);
   };
   q(d, "#stRV").onclick = () => act("m:etv:refreshV");
@@ -34308,7 +34489,8 @@ async function hmSapCase(c, a, xd, after, copy) {
   let hyst = {MassCoeff: "0", StiffCoeff: "0.05", ...row(isFh ? FH + "3 - Constant Damping" : freqT + " 6 - Constant Damping")}, af = {modal: defRow.ModalCase || "", freq: fa.AddMFreq === "Yes", dev: fa.AddMDev === "Yes", spec: fa.AddSpFreq === "Yes", devs: rows(freqT + " 4 - Added Frequency Deviations").map(r => [r.Deviation]), specs: rows(freqT + " 5 - Added Specified Frequencies").map(r => [r.Frequency])};
   let hystI = rows(isFh ? FH + "4 - Interpolated Damping" : freqT + " 7 - Interpolated Damping");
   // The loads' own fields, laid beside the Engine's loads as SAP2000's rows have them, or read from the rows alone.
-  const loadRow = r => { const acc = /^acc/i.test(r.LoadType || (isRs ? "Accel" : "")); return {...(acc ? {accel: String(r.LoadName || "").replace(/^Accel /, "")} : {pattern: r.LoadName}), factor: +(acc ? r.TransAccSF ?? r.LoadSF : r.LoadSF) || 0, function: r.Function, angle: +r.Angle || 0, arrival: +r.ArrivalTime || 0, time: +(r.TimeFactor ?? 1), phase: +r.PhaseAngle || 0, cs: r.CoordSys || "GLOBAL", range: r.StepRange || "All", first: r.FirstStep || "", last: r.LastStep || "", start: r.StartStep || "1", extra: r.Extrapolate || "Last Step"}; };
+  // A response spectrum's row says no type: a load pattern of its Displacement Inertia Loading has LoadSF, an acceleration TransAccSF (DIL2, 2026-12-23).
+  const loadRow = r => { const acc = /^acc/i.test(r.LoadType || (isRs && !(r.LoadSF && !r.TransAccSF && !r.RotAccSF) ? "Accel" : "")); return {...(acc ? {accel: String(r.LoadName || "").replace(/^Accel /, "")} : {pattern: r.LoadName}), factor: +(acc ? r.TransAccSF ?? r.LoadSF : r.LoadSF) || 0, function: r.Function, angle: +r.Angle || 0, arrival: +r.ArrivalTime || 0, time: +(r.TimeFactor ?? 1), phase: +r.PhaseAngle || 0, cs: r.CoordSys || "GLOBAL", range: r.StepRange || "All", first: r.FirstStep || "", last: r.LastStep || "", start: r.StartStep || "1", extra: r.Extrapolate || "Last Step"}; };
   if (rowOnly) loads = rows(/MSStat$/.test(c.sapType) ? "Case - Multistep Static 1 - Load Assignments" : isFh ? FH + "2 - Load Assignments" : freqT + " 2 - Load Assignments").map(loadRow);
   else rows((isRs ? "Case - Response Spectrum" : hist) + " 2 - Load Assignments").map(loadRow).forEach(r => { const l = loads.find(x => (x.accel || x.pattern) === (r.accel || r.pattern) && x.time == null); if (l) { l.time = r.time; l.cs = r.cs; } });
   loads.forEach(l => { l.time = l.time ?? 1; l.cs = l.cs || "GLOBAL"; l.phase = l.phase || 0; });
@@ -34327,7 +34509,7 @@ async function hmSapCase(c, a, xd, after, copy) {
         ${fs("cBase", "Base Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span>Linear Case Name</span><select id="cBc" style="width:180px">${opts(linears, base || linears[0])}</select></div><p class="kv" style="margin:4px 0 0">Note:  Reactions from this linear case are applied as loads to an unsupported structure for hyperstatic analysis.</p>`)}
         ${fs("cMC", "Modal Combination", `<div style="display:flex;gap:8px"><div>${[["CQC", "CQC"], ["SRSS", "SRSS"], ["ABS", "Absolute"], ["GMC", "GMC"], ["NRC 10 Percent", "NRC 10 Percent"], ["Double Sum", "Double Sum"]].map(([v, l]) => radio("cMcb", v, l, (c && c.modal_combo || "CQC") === v)).join("")}</div>
           <div style="flex:1;display:grid;grid-template-columns:1fr 110px;gap:4px 10px;align-content:start;align-items:center;justify-items:end"><span>GMC  f1</span><input id="cG1" value="${esc(sapCaseNum(g1.GMCf1 ?? 1))}" style="width:100%;box-sizing:border-box"><span>GMC  f2</span><input id="cG2" value="${esc(sapCaseNum(g1.GMCf2 ?? 0))}" style="width:100%;box-sizing:border-box"><span>Periodic + Rigid Type</span><select id="cPR" style="width:110px">${opts([["SRSS", "SRSS"], ["ABS", "Absolute"]], g1.PerRigid || "SRSS")}</select></div></div>`)}
-        ${fs("cMLC", "Modal Load Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span id="cMcL">Use Modes from Case</span><select id="cMc" style="width:140px">${opts(modals.map(m => [m, m]), c && c.modal_case || modals[0])}</select></div><div id="cMcR">${radio("cAcc", "std", "Standard - Acceleration Loading", true)}${radio("cAcc", "adv", "Advanced - Displacement Inertia Loading", false)}</div>`)}
+        ${fs("cMLC", "Modal Load Case", `<div style="display:flex;justify-content:space-between;align-items:center"><span id="cMcL">Use Modes from Case</span><select id="cMc" style="width:140px">${opts(modals.map(m => [m, m]), c && c.modal_case || modals[0])}</select></div><div id="cMcR">${radio("cAcc", "std", "Standard - Acceleration Loading", !(isRs && loads.some(l => l.pattern)))}${radio("cAcc", "adv", "Advanced - Displacement Inertia Loading", isRs && loads.some(l => l.pattern))}</div>`)}
         ${fs("cModes", "Number of Modes", `<div style="display:grid;grid-template-columns:1fr 110px;gap:4px;padding-left:16px"><span>Maximum Number of Modes</span><input id="cMx" type="number" value="${c && c.max_modes != null ? c.max_modes : 12}"><span>Minimum Number of Modes</span><input id="cMn" type="number" value="${c && c.min_modes != null ? c.min_modes : 1}"></div>`)}
       </div>
       <div id="cRight">
@@ -34371,7 +34553,7 @@ async function hmSapCase(c, a, xd, after, copy) {
   // The case type of a case kept as SAP2000's own rows only.
   const rowType = () => type === "Frequency Domain History" ? "LinFreqHist" : fam === "Multi-step Static" && nlOn() ? "NonMSStat" : sapRowCaseType[fam];
   const num = id => { const v = parseFloat(q(d, id).value); if (!isFinite(v)) throw new Error("Give a number in every box."); return v; };
-  const accelRow = l => l.accel ? {LoadType: "Accel", LoadName: "Accel " + l.accel, TransAccSF: String(l.factor), CoordSys: l.cs, Angle: String(+l.angle || 0)} : {LoadType: "Load pattern", LoadName: l.pattern, LoadSF: String(l.factor)};
+  const accelRow = l => l.pattern && fam === "Response Spectrum" ? {LoadName: l.pattern, Function: l.function || "", Angle: "0", LoadSF: String(l.factor)} : l.accel ? {LoadType: "Accel", LoadName: "Accel " + l.accel, TransAccSF: String(l.factor), CoordSys: l.cs, Angle: String(+l.angle || 0)} : {LoadType: "Load pattern", LoadName: l.pattern, LoadSF: String(l.factor)};
   // What each table of the case holds on OK; a table left out of the answer keeps no rows of the case.
   const rowsNow = () => {
     const out = {}, one = (t, r) => { if (Object.keys(r).length) out[t] = [r]; }, keep = (t, r) => ({...row(t), ...r}), g = q(d, "[name=cG]:checked").value;
@@ -34466,7 +34648,6 @@ async function hmSapCase(c, a, xd, after, copy) {
   const ok = async d => {
     const name = q(d, "#cN").value.trim(), was = c && !copy ? c.name : null; type = typeNow(); formError(d, "");
     let put;
-    if (fam === "Response Spectrum" && q(d, "[name=cAcc]:checked").value === "adv") return formError(d, `SAP2000's word for "Advanced - Displacement Inertia Loading" is not in a SAP2000 save yet, so it cannot be kept. Choose it in SAP2000 itself for now.`);
     try { put = rowsNow(); } catch (e) { return formError(d, e.message); }
     const own = rowType(), fail = j => { formError(d, j.error); return false; };
     if (own) {
@@ -34525,16 +34706,16 @@ async function hmSapCase(c, a, xd, after, copy) {
     }];
   };
   const grid = () => {
-    const rs = fam === "Response Spectrum", below = type === "Modal - Ritz" || adv && (canStep() || canTarget()), nlMs = canStep() && nlOn(), fnKind = rs ? "spectrum" : fam === "Time History" ? "history" : fam === "Steady State" ? "steady" : fam === "Power Spectral Density" ? "psd" : null;
-    const canAccel = canAdv(), head = fnKind ? "Scale Factor" : "Scale", wide = adv && (canAdv() || canStep());
+    const rs = fam === "Response Spectrum", inertia = rs && q(d, "[name=cAcc]:checked").value === "adv", below = type === "Modal - Ritz" || adv && (canStep() || canTarget()), nlMs = canStep() && nlOn(), fnKind = rs ? "spectrum" : fam === "Time History" ? "history" : fam === "Steady State" ? "steady" : fam === "Power Spectral Density" ? "psd" : null;
+    const canAccel = canAdv(), head = fnKind ? "Scale Factor" : "Scale", wide = adv && !inertia && (canAdv() || canStep());
     if (below && pickL >= (canStep() ? loads : modalLoads[type === "Modal - Ritz" ? "R" : "E"]).length) pickL = -1;
     const kinds = [...(rs ? [] : [["pattern", "Load Pattern"]]), ...(canAccel ? [["accel", "Accel"]] : [])];
     const more = !wide || canStep() ? [] : [...(fam === "Time History" ? [["time", "Time Factor"], ["arrival", "Arrival Time"]] : rs ? [] : [["phase", "Phase Angle"]]), ["cs", "Coord Sys"], ["angle", "Angle"]];
-    const top = pickL >= 0 && loads[pickL] ? loads[pickL] : rs ? {accel: "U1", factor: 1, time: 1, cs: "GLOBAL"} : {pattern: (defs.load_patterns[0] || {}).name, factor: 1, time: 1, cs: "GLOBAL"};
+    const top = pickL >= 0 && loads[pickL] ? loads[pickL] : rs && !inertia ? {accel: "U1", factor: 1, time: 1, cs: "GLOBAL"} : {pattern: (defs.load_patterns[0] || {}).name, factor: 1, time: 1, cs: "GLOBAL"};
     const nm = top.accel ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name), systems = [...new Set(["GLOBAL", ...((hm.defs || defs).coordinate_systems || []), top.cs || "GLOBAL"])];
     const say = (l, k) => k === "cs" ? esc(l.cs || "GLOBAL") : sapCaseNum(+l[k] || 0) || "0.";
     const buttons = `<button id="lAdd">Add</button><button id="lMod" ${pickL < 0 ? "disabled" : ""}>Modify</button><button id="lDel" ${pickL < 0 ? "disabled" : ""}>Delete</button>`;
-    const tick = `<label id="cAdvL"><input id="cAdv" type="checkbox" ${wide ? "checked" : ""}> Show Advanced Load Parameters</label>`;
+    const tick = `<label id="cAdvL"><input id="cAdv" type="checkbox" ${wide ? "checked" : ""} ${inertia ? "disabled" : ""}> Show Advanced Load Parameters</label>`;
     (wide ? q(d, "#cWide") : q(d, "#cLeft2")).prepend(q(d, "#cLA"));
     // The left column runs down beside the right one unless a grid over the whole width parts them.
     const parted = wide || fam === "Staged Construction", place = (id, v) => q(d, id).style.gridArea = v;
@@ -34550,14 +34731,14 @@ async function hmSapCase(c, a, xd, after, copy) {
       return live();
     }
     q(d, "#cLAg").innerHTML = (type === "Modal - Eigen" ? "" : `<div style="display:flex;gap:14px"><table class="list hmgrid" style="flex:1;align-self:flex-start"><thead><tr><th>Load Type</th><th>Load Name</th>${fnKind ? "<th>Function</th>" : ""}<th>${head}</th>${more.map(m => `<th>${m[1]}</th>`).join("")}</tr>
-        <tr class="edit"><td>${rs ? `<input id="lK" class="grey" readonly value="Accel" style="width:60px">` : `<select id="lK">${opts(kinds, top.accel ? "accel" : "pattern")}</select>`}</td><td><select id="lN">${opts(nm, top.accel || top.pattern)}</select></td>${fnKind ? `<td><select id="lF">${opts(fns(fnKind), top.function || fns(fnKind)[0])}</select></td>` : ""}<td><input id="lS" value="${esc(sapCaseNum(top.factor))}" style="width:70px"></td>
+        <tr class="edit"><td>${rs ? `<input id="lK" class="grey" readonly value="${inertia ? "Load Inertia" : "Accel"}" style="width:${inertia ? 80 : 60}px">` : `<select id="lK">${opts(kinds, top.accel ? "accel" : "pattern")}</select>`}</td><td><select id="lN">${opts(nm, top.accel || top.pattern)}</select></td>${fnKind ? `<td><select id="lF">${opts(fns(fnKind), top.function || fns(fnKind)[0])}</select></td>` : ""}<td><input id="lS" value="${esc(sapCaseNum(top.factor))}" style="width:70px"></td>
         ${more.map(([k]) => k === "cs" ? `<td><select id="l_cs">${opts(systems, top.cs || "GLOBAL")}</select></td>` : `<td><input id="l_${k}" value="${say(top, k)}" style="width:60px"></td>`).join("")}</tr></thead>
-        <tbody>${loads.map((l, i) => `<tr data-i="${i}" class="${i === pickL ? "on" : ""}"><td>${l.accel ? "Accel" : "Load Pattern"}</td><td>${esc(l.accel || l.pattern)}</td>${fnKind ? `<td>${esc(l.function || "")}</td>` : ""}<td>${sapCaseNum(+l.factor)}</td>${more.map(([k]) => `<td>${say(l, k)}</td>`).join("")}</tr>`).join("")}</tbody></table>
+        <tbody>${loads.map((l, i) => `<tr data-i="${i}" class="${i === pickL ? "on" : ""}"><td>${l.accel ? "Accel" : inertia ? "Load Inertia" : "Load Pattern"}</td><td>${esc(l.accel || l.pattern)}</td>${fnKind ? `<td>${esc(l.function || "")}</td>` : ""}<td>${sapCaseNum(+l.factor)}</td>${more.map(([k]) => `<td>${say(l, k)}</td>`).join("")}</tr>`).join("")}</tbody></table>
       ${wide ? "" : `<div style="display:flex;flex-direction:column;gap:8px;width:80px;padding-top:36px">${buttons}</div>`}</div>`)
       + (["Static", "Buckling"].includes(fam) ? "" : wide ? `<div style="display:flex;gap:18px;align-items:center;margin-top:6px">${tick}<span style="flex:1"></span>${buttons}</div>` : tick);
     if (q(d, "#cAdv")) q(d, "#cAdv").onchange = () => { adv = !adv; grid(); };
     if (type === "Modal - Eigen") return;
-    const kindNow = () => rs ? "accel" : q(d, "#lK").value;
+    const kindNow = () => inertia ? "pattern" : rs ? "accel" : q(d, "#lK").value;
     const read = () => { const k = kindNow(), o = {...(k === "accel" ? {accel: q(d, "#lN").value} : {pattern: q(d, "#lN").value}), factor: parseFloat(q(d, "#lS").value) || 0, time: 1, arrival: 0, angle: 0, phase: 0, cs: "GLOBAL", ...(pickL >= 0 && !wide ? (({time, arrival, angle, phase, cs}) => ({time, arrival, angle, phase, cs}))(loads[pickL]) : {})}; if (fnKind) o.function = q(d, "#lF").value; more.forEach(([m]) => o[m] = m === "cs" ? q(d, "#l_cs").value : parseFloat(q(d, "#l_" + m).value) || 0); return o; };
     if (!rs) q(d, "#lK").onchange = () => { const k = kindNow(); q(d, "#lN").innerHTML = opts(k === "accel" ? ["U1", "U2", "U3"] : defs.load_patterns.map(p => p.name)); };
     q(d, "#lAdd").onclick = () => { loads.push(read()); pickL = loads.length - 1; grid(); };
@@ -34653,6 +34834,8 @@ async function hmSapCase(c, a, xd, after, copy) {
     on("#cFhI", () => sapFrequencyIntegration(fhI, x => { fhI = x; paint(); }));
     on("#cDmpN", () => sapDirectDamping(visc, dirMd, modals, (x, more) => { visc = x; dirMd = more; paint(); })); on("#cTi", () => sapTimeIntegration(integ, x => { integ = x; paint(); }));
     q(d, "#cAFt").innerHTML = `Modal Case:  ${esc(af.modal || "None")}<br>Add Modal Frequencies?  ${af.freq ? "Yes" : "No"}<br>Num Modal Freq Deviations:  ${af.dev ? af.devs.length : 0}<br>Num Specified Frequencies:  ${af.spec ? af.specs.length : 0}`;
+    // The two choices take loads of different kinds, so the list starts again with the other kind.
+    d.querySelectorAll("[name=cAcc]").forEach(r => r.onchange = () => { loads = []; pickL = -1; grid(); });
     const abs = () => { const y = q(d, "[name=cDcb]:checked").value === "ABS", x = q(d, "#cSF"); x.disabled = !y; x.className = y ? "" : "grey"; q(d, "#cSFl").className = y ? "" : "kv"; x.value = y ? x.value || sapCaseNum(g1.ABSSF ?? 1) : ""; }; abs(); d.querySelectorAll("[name=cDcb]").forEach(r => r.onchange = abs);
     d.querySelectorAll("[name=cAL],[name=cSs],[name=cSm]").forEach(r => r.onchange = () => {
       if (r.name === "cSs") solution = r.value; if (r.name === "cAL" && r.value === "N" && solution === "F") solution = "M"; paint(); });
@@ -36773,7 +36956,7 @@ function sapTendonLoad(defs, U, units, was, then) {
   const k = U.k(units), fk = U.fk(units), st = fk / (k * k), si = (v, m) => v * m, L0 = lenK[U.u.l] || 1, F0 = (forceK[U.u.f.toLowerCase()] || 1) / (L0 * L0), r = was || {LoadPat: "", JackFrom: "I-End", LoadType: "Stress", Stress: 1520914.6 * F0, Force: 0, Curvature: 0.15, Wobble: 0.003281 / L0, LossAnchor: 0.00635 * L0, LossEShort: 0, LossCreep: 34473.79 * F0, LossShrink: 48263.31 * F0, LossSRelax: 34473.79 * F0};
   const [f, l] = units.split(", "), s = `${f}/${l}2`, tlN = v => Math.abs(v) >= 1e4 ? sapPtBig(v) : sapPt(+(+v || 0).toPrecision(8)), box = (id, v) => `<input type="text" id="${id}" value="${tlN(v)}">`, pats = (defs.load_patterns || []).map(p => p.name || p);
   const d = dialog("Tendon Load", `${sapGeoCss}<div class="sapGeo"><div style="display:grid;grid-template-columns:1fr 130px;gap:8px"><fieldset><legend>Load Pattern Name</legend><div style="display:flex;gap:6px"><button type="button" id="tlP" style="width:24px;padding:0">+</button><select id="tlN" style="flex:1">${opts(pats, r.LoadPat || pats[0])}</select></div></fieldset><fieldset><legend>Units</legend><select disabled style="width:100%"><option>${esc(units)}</option></select></fieldset></div>
-      <div style="display:grid;grid-template-columns:1fr 90px 120px;gap:8px"><fieldset><legend>Jack From This Location</legend>${[["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both Ends", "Both Ends Simultaneously"]].map(([v, t]) => `<label style="display:block"><input type="radio" name="tlJ" value="${v}"${r.JackFrom === v ? " checked" : ""}> ${t}</label>`).join("")}</fieldset>
+      <div style="display:grid;grid-template-columns:1fr 90px 120px;gap:8px"><fieldset><legend>Jack From This Location</legend>${[["I-End", "I-End (Start) of Tendon"], ["J-End", "J-End (End) of Tendon"], ["Both", "Both Ends Simultaneously"]].map(([v, t]) => `<label style="display:block"><input type="radio" name="tlJ" value="${v}"${r.JackFrom === v ? " checked" : ""}> ${t}</label>`).join("")}</fieldset>
         <fieldset><legend>Load Type</legend>${["Force", "Stress"].map(v => `<label style="display:block"><input type="radio" name="tlT" value="${v}"${r.LoadType === v ? " checked" : ""}> ${v}</label>`).join("")}</fieldset><fieldset><legend>Tendon Load</legend><div id="tlVL" style="text-align:center"></div><input type="text" id="tlV"></fieldset></div>
       <fieldset><legend>Friction and Anchorage Losses</legend><div class="r" style="grid-template-columns:1fr 100px"><span>Curvature Coefficient  (Unitless)</span>${box("tlC", r.Curvature)}<span>Wobble Coefficient  (1/${l})</span>${box("tlW", r.Wobble / k)}<span>Anchorage Set Slip  (${l})</span>${box("tlA", r.LossAnchor * k)}</div></fieldset>
       <fieldset><legend>Other Loss Parameters</legend><div class="r" style="grid-template-columns:1fr 100px"><span>Elastic Shortening Stress  (${s})</span>${box("tlE", r.LossEShort * st)}<span>Creep Stress  (${s})</span>${box("tlCr", r.LossCreep * st)}<span>Shrinkage Stress  (${s})</span>${box("tlS", r.LossShrink * st)}<span>Steel Relaxation Stress  (${s})</span>${box("tlR", r.LossSRelax * st)}</div>
@@ -40423,6 +40606,54 @@ function etfViewDxf(p) {
 }
 
 // ==== etf block: Project Information, Comments and Log, Show Input/Output Text Files (pictures 30-35) ====
+// SAP2000 26.3's File > Modify/Show Project Information (project-information*.jpg and save PI2, Ahmed's PC 2026-12-23):
+// thirteen items of its own in a numbered list, then the rows the user added, whose item is typed too. As there: Insert Row
+// and Delete Row are on only while an added row is the current one, Clear Data empties the current cell, Clear All empties
+// every item and takes the added rows out, and Edit has Cut, Copy, Paste and Delete for the current cell.
+function sapProjectInfo(fields, own) {
+  let vals = fields.map(f => f.value), rows = (own || []).map(r => ({...r})), cur = null;
+  const was = JSON.stringify(rows), N = fields.length;
+  const d = dialog("Project Information", `<div class="sapPIm"><button type="button" id="spiE">Edit</button><div class="sapPIe" hidden>${[["Cut", "Ctrl+X"], ["Copy", "Ctrl+C"], ["Paste", "Ctrl+V"], ["Delete", "Del"]].map(([t, k]) => `<button type="button" data-e="${t}">${t}<i>${k}</i></button>`).join("")}</div></div>
+      <fieldset class="sapPIf"><legend>Project Information List</legend><div class="sapPIg"><div class="sapPIw"><table></table></div>
+        <div class="r"><button type="button" id="spiD">Clear Data</button><button type="button" id="spiA">Clear All</button></div></div>
+        <div class="b"><button type="button" id="spiN">Add Row</button><button type="button" id="spiI">Insert Row</button><button type="button" id="spiX">Delete Row</button></div></fieldset>
+      <p class="sapPIn">* &nbsp;Item is used on Report cover page</p>`,
+    [["OK", f => {
+      const now = {}; fields.forEach((x, i) => { if (vals[i].trim() !== x.value) now[x.key] = vals[i]; });
+      const kept = rows.filter(r => r.item.trim() || r.data.trim()), changed = JSON.stringify(kept) !== was;
+      return Object.keys(now).length || changed ? submit(f, "set_project_information", {fields: now, ...(changed ? {rows: kept} : {})}) : true;
+    }], ["Cancel"]], {width: 600});
+  d.classList.add("sapPI");
+  const menu = q(d, ".sapPIe"), put = e => { const r = +e.dataset.r; if (r < N) vals[r] = e.value; else rows[r - N][e.dataset.c] = e.value; };
+  const mark = () => { const r = cur ? +cur.dataset.r : N - 1 + rows.length; d.querySelectorAll("td.m").forEach((m, i) => m.textContent = i === r ? "\u25B6" : ""); q(d, "#spiI").disabled = q(d, "#spiX").disabled = !(cur && r >= N); };
+  const fill = at => {
+    const cell = (r, c, v) => `<input data-r="${r}" data-c="${c}" value="${esc(v)}" spellcheck="false">`;
+    q(d, "table").innerHTML = `<tr><th></th><th></th><th>Item</th><th>Data</th></tr>` + fields.map((f, i) => `<tr><td class="m"></td><td class="n">${i + 1}</td><td class="i">${esc(f.label)}</td><td>${cell(i, "data", vals[i])}</td></tr>`).join("")
+      + rows.map((r, i) => `<tr><td class="m"></td><td class="n">${N + i + 1}</td><td>${cell(N + i, "item", r.item)}</td><td>${cell(N + i, "data", r.data)}</td></tr>`).join("");
+    cur = null; mark(); if (at !== undefined) { const e = q(d, `input[data-r="${at}"]`); if (e) e.focus(); }
+  };
+  const t = q(d, "table");
+  t.addEventListener("focusin", e => { if (e.target.dataset.r) { cur = e.target; mark(); } });
+  t.addEventListener("input", e => put(e.target));
+  t.addEventListener("keydown", e => { const s = {ArrowDown: 1, ArrowUp: -1}[e.key], n = s && (q(d, `input[data-r="${+e.target.dataset.r + s}"][data-c="${e.target.dataset.c}"]`) || q(d, `input[data-r="${+e.target.dataset.r + s}"]`)); if (n) { n.focus(); e.preventDefault(); } });
+  q(d, "#spiD").onclick = () => { if (cur) { cur.value = ""; put(cur); cur.focus(); } };
+  q(d, "#spiA").onclick = () => { vals = vals.map(() => ""); rows = []; fill(); };
+  q(d, "#spiN").onclick = () => { rows.push({item: "", data: ""}); fill(N + rows.length - 1); };
+  q(d, "#spiI").onclick = () => { const r = +cur.dataset.r; rows.splice(r - N, 0, {item: "", data: ""}); fill(r); };
+  q(d, "#spiX").onclick = () => { const r = +cur.dataset.r; rows.splice(r - N, 1); fill(Math.min(r, N + rows.length - 1)); };
+  q(d, "#spiE").onclick = () => { menu.hidden = !menu.hidden; };
+  d.addEventListener("pointerdown", e => { if (!e.target.closest(".sapPIm")) menu.hidden = true; });
+  menu.querySelectorAll("button").forEach(b => b.addEventListener("click", async () => {
+    menu.hidden = true; const e = cur, k = b.dataset.e; if (!e) return;
+    // A cell with nothing marked in it is taken whole, as a list's cell is.
+    let [a, z] = [e.selectionStart, e.selectionEnd]; if (a === z && k !== "Paste") { a = 0; z = e.value.length; }
+    if (k === "Cut" || k === "Copy") { try { await navigator.clipboard.writeText(e.value.slice(a, z)); } catch { return formError(d, "The clipboard could not be used."); } }
+    let text = ""; if (k === "Paste") { try { text = (await navigator.clipboard.readText()).split(/[\r\n\t]/)[0]; } catch { return formError(d, "The clipboard could not be read; press Ctrl+V in the cell."); } }
+    if (k !== "Copy") { e.setRangeText(text, a, z, "end"); put(e); }
+    e.focus();
+  }));
+  fill();
+}
 // File > Project Information (pictures 30-32, as pictured on Ahmed's PC, 2026-11-28): one grid of three groups,
 // Project Information, Company Information and Model Information, each row its label and its value; a star marks what
 // goes on the report's cover page ("* Item is used on Report cover page"); OK and Cancel in the middle. Company Logo
@@ -40432,6 +40663,7 @@ const etfLogoTypes = "All Graphic Files (*.bmp);(*.emf);(*.gif);(*.jpg);(*.wmf)|
 async function etfProjectInfo() {
   const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
   if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  if (program === "sap2000") return sapProjectInfo(j.result.fields, j.result.rows);
   const fields = j.result.fields, cell = "border:1px solid #c8c8c8;padding:1px 6px;height:17px";
   let rows = "", group = "";
   for (const f of fields) {
@@ -41494,7 +41726,7 @@ async function qdDraw(p, k, items) {
   const xy = q => [q[0], q[1]], line4 = ([a, b]) => [a[0], a[1], b[0], b[1]];
   if (p.mode === "plan") {
     const st = drawStories(p);
-    if (k === "joint") return hmRun("add_joints", {points: items.map(xy), stories: st});
+    if (k === "joint") return hmRun("add_joints", {points: items.map(xy).map(sapJointAt), stories: st});
     if (k === "column") return hmRun("add_columns", {points: items.map(xy), stories: st, section: sec});
     if (k === "qbeam" || k === "qwall") return hmRun(k === "qbeam" ? "add_beams" : "add_walls", {lines: items.map(line4), stories: st, section: sec});
     if (k === "qsec") return hmRun("add_beams", {lines: items.flatMap(b => secLines(b)), stories: st, section: sec});
@@ -41571,6 +41803,7 @@ async function showObjBox() {
   pobjPlace(box);
   if (edxKinds.includes(drawKind())) return edxBox(box);
   if (program === "sap2000" && (sapDrawKinds[drawKind()] || drawKind() === "beam")) return sapObjBox(box);
+  if (program === "sap2000" && sapBoxRows[drawKind()]) return sapDrawBox(box);
   const kind = drawKinds[drawKind()], s = await drawSection(kind);
   if (kind === "reshape") { box.hidden = true; return; }
   if (program === "etabs" && drawKind() !== "circ") return etabsObjBox(box, kind, s);
@@ -41664,7 +41897,7 @@ async function pobjAfter(names) {
     if (k === "column") { if (P.angle) a.angle = P.angle; if (P.cardinal !== 5) a.cardinal = P.cardinal; }
     if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true), "Moment Releases, Angle or Cardinal Point");
   }
-  if ((k === "column" || k === "joint") && (P.offX || P.offY)) say(await hmRun("move_objects", {objects: names, dx: P.offX, dy: P.offY}, true), "Plan Offset X/Y");
+  if (k === "column" && (P.offX || P.offY)) say(await hmRun("move_objects", {objects: names, dx: P.offX, dy: P.offY}, true), "Plan Offset X/Y");
   if (k === "joint" && P.offZ) hmSay("Plan Offset Z is not put on joints by the Engine yet; the joints are at the story level.", true);
   if ((["beam", "qbeam", "brace"].includes(k) || wallK) && P.offN) {
     // The normal is the line's direction turned 90 degrees anticlockwise in plan.
@@ -41706,7 +41939,7 @@ async function drawClick(p, x, y, dbl) {
   if (p.mode !== "plan") { hmSay(drawHint(), true); return; }
   const k = drawKind(), kind = drawKinds[k], sec = (await drawSection(kind)).now, st = drawStories(p);
   if (!drawCtl.typed && hm.snapOnly && etnOn() && !["qbeam", "qwall", "qfloor", "qsec", "reshape"].includes(k) && !snapAt(p, x, y).what) return hmSay("Draw Using Snap Only is on: click a grid crossing, a joint or a grid line.", true);
-  if (k === "joint") return hmRun("add_joints", {points: [snapAt(p, x, y).q], stories: st});
+  if (k === "joint") return hmRun("add_joints", {points: [sapJointAt(snapAt(p, x, y).q)], stories: st});
   if (k === "reshape") {
     // Draw > Reshape Object: an end or corner of an object on this story, then where it goes.
     if (!hm.reshape) { const r = reshapeAt(p, x, y); if (!r) return hmSay("Click on the end of a frame or the corner of a floor or wall in this plan.", true); hm.reshape = r; hm.chain = [r.from]; draw(); $("hint").textContent = hintText(); return; }
@@ -42139,7 +42372,7 @@ async function draw3dClick(p, x, y, dbl) {
   const sec = k === "joint" ? "" : (await drawSection(kind)).now;
   if (k !== "joint" && !sec) return hmSay(`Define a ${kind === "slab" ? "slab" : kind} section first (Define menu).`, true);
   const st = elev ? [s.story] : storiesFor(s.story), xy = q => [q[0], q[1]]; // Similar Stories is a plan view's
-  if (k === "joint") return hmRun("add_joints", {points: [xy(s.q)], stories: st});
+  if (k === "joint") return hmRun("add_joints", {points: [sapJointAt(xy(s.q))], stories: st});
   if (k === "column") return hmRun("add_columns", {points: [xy(s.q)], stories: st, section: sec});
   if (hm.chain.length && hm.chain[0].length !== 3) hm.chain = []; // a chain begun in a plan view
   const first = hm.chain[0], last = hm.chain[hm.chain.length - 1], same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-6;

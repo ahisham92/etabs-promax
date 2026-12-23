@@ -14,14 +14,22 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A beam reversed with a second frame on its line (a DXF line imported over it) | ETABS's own reversed beams (X01, X02), each frame turned the same way onto the one new line | A second frame's beam reversed in ETABS |
 | Live load reduction factor of a beam that has no concrete design record of its own (a file saved before ETABS made them) | The record ETABS gave such a beam in F01 (`samples/llrf-punch`), with this beam's section; its unbraced length ratios are left at 1 | The factor set on a beam of 00-base, saved |
 | A tendon with no jacking: in a model without a transfer and a final prestress pattern (it loads nothing), and in any model not in kN and m | W07, where ETABS gave such a tendon its own jacking and fixed losses in kN and m: the same stresses turned into the file's units, and no load pattern where there is none | One tendon drawn in a new model in N and mm with no prestress patterns, saved: its load patterns, jacking stress, losses and minimum radius |
-| Deleting the lowest story above the base (Edit > Edit Stories) | ETABS's own delete of a story higher up (S05): what stood on it comes down to the base, and a joint that stays takes the base joint's support | The lowest story deleted in ETABS, saved |
-| A story deleted or inserted past some columns or braces of one label and not past others: those it runs past get a label of their own, the lowest free one | ETABS gave the columns a new story stretched new labels (S02), and brought the ones that stood on a deleted story down as they were (S05) | One label over two stories on several levels, the second story deleted: script ST1 (ST2.EDB) |
-| A frame release in P, V2 or V3, or in T at J, and a release changed or taken away | The order of the named release sets (N01), and the T, M2 and M3 releases ETABS 20.2's Default file holds | One such release given in Assign > Frame > Releases, saved |
+| A story inserted past some columns or braces of one label and not past others: those it runs past get a label of their own | ETABS parts the label the same way past a deleted story (ST2D, ST3D) and relabels the columns a new story stretches (S02) | One label over two stories on several levels, a story inserted between them |
+| A frame release changed or taken away | The records of releases given (ST1, all six directions) | One release changed in Assign > Frame > Releases and one taken away, saved |
 | Slab rebar in ETABS's .EDB on layer A or B, or with a number of bars given | ETABS's own save of one on layer Other with a largest spacing (RB1); SAFE 20.1's own for the two layers and the number of bars | One of each drawn in ETABS Ultimate, saved (ETABS Plus's table refuses layers A and B) |
-| A point spring or an area spring in use given another name | ETABS's own renames of nine other kinds of definition, a line spring among them (RN1, RN5): the name alone changes | One of each renamed in a model that uses it, saved |
-| A material the model has given another weight, U, A or grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E and of a strength changed (38 of series 2, 145 to 147, RN2) | Each changed once in Define > Materials, saved |
-| A material deleted that comes before one that bars, a slab, a wall, a deck, a composite wall or a tendon use | ETABS's own delete before a frame section's material (RN3): the section's place came down one | A material deleted in ETABS from a model whose slab and wall use a later one |
+| A rebar the model has given another weight or A, a material another grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E, of a strength and of a steel's and a concrete's weight, U and A changed (38 of series 2, 145 to 147, RN2, RN10) | Each changed once in Define > Materials, saved |
+| A line spring deleted | ETABS's own delete of a point and an area spring (RN9): the later places come down one | A line spring deleted before one a beam has |
+| A material deleted that comes before one that bars, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's and a slab's material (RN3, RN9): the place came down one | A material deleted in ETABS from a model whose bars and deck use a later one |
+| A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
+| A slab or wall in use changed to layers or back, and layers on a drop, stiff, mat or footing slab | A new layered slab and wall of ETABS's own (L10 to L12), put on the property that is there | The same changed in ETABS (script GP8), saved |
+| A constant modal damping ratio on a direct integration time history (linear or nonlinear) in ETABS | The two fields a modal history and FNA keep it in (GP3b, 2026-12-23): kind 4 and the ratio. ETABS's own direct histories there have none (0 and 0) | Load Case Data > Modal Damping, Constant 0.03 on a direct integration case, saved |
+| A load pattern on a time function in an ETABS time history, instead of an acceleration | An acceleration's load on a function (C04, GP3b), of the load type a pattern has in every other case | A linear modal history of Dead on a function, saved |
+| P-Delta or large displacements on an ETABS nonlinear direct integration history | The field a nonlinear static case keeps it in (CPM-NLS, FS06) | Such a case with P-Delta, saved |
+| A modal, buckling, FNA or direct history case in ETABS that starts from a nonlinear case; any case that starts from a time history | A linear static and a nonlinear static case that start from one (SWEEP17, G5a) | One of each with "Continue from state at end of nonlinear case", saved |
+| A hyperstatic case of an ETABS model given another base case or scale | The fields a new one is given (H01) | The scale changed to 0.5 in ETABS, saved |
 | A story added above a design strip | ETABS's own delete of one (STS2): the strip counts its story from the top, as a joint, a beam and a tendon do | A story added in ETABS to a model with a design strip under it |
+| Walls and sloping floors on or past a story deleted with Keep Existing Structure at Story; auto loads, strips, gauges and design overwrites of that story, given to the story above | Columns, beams and a level floor kept so (ST2K, ST3K): new plan points below the story above, new labels | One wall over two stories and a wind load that ends on the story, the story deleted so and saved |
+| Keep Existing Structure at Story on the top story: refused, with no story above to keep it on | none | The same delete on the top story, saved |
 | A beam drawn from the other end along a line another beam stands on | ETABS's own reversed beams (X01, X02), which stand on a line of their own | Such a beam drawn on another story, saved |
 | A curved beam that goes up or down with its story | A straight beam's ends (33 of series 2, R16); every point of the curve by the same change | A story's height changed in a model with a curved beam, saved |
 | SAFE 22.7: the old results cleared when a model that was run is changed (cases and combinations marked not run, the run's own ~LLRF pattern and case taken off) | ETABS 23.2's two pairs of one model run and then unlocked; two unlocked SAFE 22.7 files keep ~LLRF and the marks | One SAFE 22.7 model saved after its run, then unlocked and saved again |
@@ -33,10 +41,18 @@ Still not written: a punching overwrite's own openings, a perimeter corner's rad
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- A slab, deck, wall or diaphragm in use changed to another type (GP5a, GP5b): stiff, mat, footing, ribbed, waffle and membrane slabs, a
+  ribbed slab made plain, the three deck types, a wall made membrane, a diaphragm made rigid or semi-rigid. Every field is ETABS's own.
+- Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
+  angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119); such a file is put right at its next save.
 - A definition in use given another name: a material, a frame section, a slab (a wall section is in the same list), a load pattern, a load
   case, a combination, a group, a diaphragm and a line spring. ETABS changes the name in its own record and nothing else (RN1, RN5). It
   leaves the load case of a renamed pattern with its old name.
 - A concrete's, a steel's and a rebar's strength changed, and a group, a diaphragm and a material deleted before others (RN2, RN3).
+- A point spring and an area spring in use given another name (RN8), each deleted before one in use, and a material deleted before a slab's
+  (RN9). Until RN9 an area spring deleted in the Engine was refused.
+- A steel's and a concrete's weight, U and A changed (RN10). ETABS's API leaves G and the other directions' values as they were; the
+  Engine gives all of them, as ETABS does for a new material.
 - A concrete rectangle in use given another size (RN6). Its material changed is still said not proven.
 - Design strips: one past a wall's corner, which makes no station; one that starts on a floor's edge beam; four different widths; and one
   with a bend (STW1, STW2, STW3, STB1). A story deleted above a strip (STS2).
@@ -79,18 +95,25 @@ and every save says so by name:
 - in the .e2k, just before its end, as lines that start with `$ CSI ProMax`. ETABS takes a line starting with $ as a heading or a comment, so
   it does not get the object from there; the Engine reads them back. No .e2k we have shows ETABS's own words for them.
 
-A slab panel also goes into an open ETABS through its table Slab Panel Geometry (ETABS 23.2's own field names) when a file the Engine wrote is opened there
-with CSI ProMax, and is read back before it is said to be in. Not tried in ETABS yet. Support lines have no table. An Engine run sends neither.
+A slab panel is also offered to an open ETABS through its table Slab Panel Geometry when a file the Engine wrote is opened there
+with CSI ProMax. ETABS 23.2 Plus does not take it: the table has no fields to fill there, and setting and applying it both failed
+(GA4, 2026-12-23); the save names the panel then. Not tried in ETABS Ultimate. Support lines have no table. An Engine run sends neither.
+ETABS 23.2 opens our .e2k with these lines in it, with the same joints, frames and floor, and leaves the lines out of its own (GA5, 2026-12-23).
 
-What to open in ETABS first:
-1. GA4 (slab panel by table) on Ahmed's ETABS Plus: does the table take rows, and what does the saved .EDB hold?
-2. GA5: an .e2k of ours with one of each. ETABS should open it with no "Line Ignored" box.
-3. One save of ETABS Ultimate with one of each, its .e2k, and pictures of their Properties of Object boxes. This is what puts them into the .EDB.
+Built and waiting for one save (Core `EdbEdits.Panels.cs`, `EdbSave.Panels.cs`, 2026-12-23): reading, drawing, changing and deleting a slab panel in the
+.EDB and .FDB themselves, in the record SAFE 16 kept it in (S_PanelObject, format 2: 18 of them in three SAFE 16.02 files). It is used,
+and said to be not proven, only in a file that already holds such a record. In every other file the record is not written, because these are not known:
+- the name and format of the slab panel's record in ETABS 20 or SAFE 20 and newer. SAFE 16 also wrote S_CurveData, which is CurveData now, and
+  S_PTStressCheck, which is still that, so its name may have changed or not. A name ETABS does not know could stop it opening the model;
+- which list it is in: the eighth or the ninth of the twelve lists of drawn objects, both empty in every file we have (the tenth and
+  eleventh hold the strain gauges, the twelfth the slab rebar);
+- anything at all of a support line's record: no file of any version shows one.
 
-ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
-are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
-points, their X and Y, and the joints in it). Which list is which, and the names of the records, are in no file, and a wrong name
-could stop ETABS opening the model, so they are not guessed.
+The one save that settles all three: a model with one slab panel and one support line, from ETABS Ultimate, or from SAFE 20.1, which writes these lists as
+ETABS does (asked of Ehab as safe20-panels-1.FDB). An ETABS save is still needed after SAFE's to prove it in ETABS. When it comes, the
+layout goes into `layouts-etabs.txt` and the class, format and list into `EdbEdits.PanelRecords`.
+
+A test file of the SAFE 16 record in each of the two lists, GA6-list8.EDB and GA6-list9.EDB, is for a test copy of ETABS only: it may refuse the file or close.
 
 Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
 modal history's and the additional modal damping use the same record, and the save says they are not proven.
@@ -227,6 +250,10 @@ do not show is written from the nearest of them, and the save names it:
 | A surface pressure on an area whose corners are turned over | S9ug: pressures on areas as drawn | The same area saved after Reverse Local 3 |
 | A link reversed | N08: a frame reversed, its two joints changed places and its axes worked out again | One link given Reverse Connectivity |
 | A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
+| A hinge of a shear direction on a frame of another length than NQ's; a compression hinge on a short column that yields before it buckles; the yield curvature M/(EI) of a moment curvature hinge; hinges on steel shapes other than I, channel, tee, angle, double angle, box, pipe and plate; a circular interaction surface of the user's own | NQ1 to NQ4 (2026-12-23), every kind and its values the same byte for byte on the shapes they have | One of each |
+| A tendon's prestress taken off a file that SAP2000 gave it | TQ3 back to TQ0: the same rows and records as the file without it | One taken off in SAP2000's form |
+| A tendon deleted from a .SDB, with its loads, group places and layout | Frames and links deleted by SAP2000 itself: the later ones move down one place | One of two tendons deleted in SAP2000 |
+| A hinge with a user specified force or moment put on a frame, and one that is symmetric | FH1: the hinge property itself, 123 and -124; SAP2000 opened F4 with it on a frame, showed its form and saved the same values (F4-R) | One put on a frame in SAP2000 itself, and a symmetric one |
 | "No load drop" on a frame with a parametric concrete hinge, or taken off one with an interacting hinge of angles between 0 and 90 | NL1b to NL7: every other hinge kind, on and off, byte for byte | A concrete frame with a parametric concrete hinge, with and without the overwrite |
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
