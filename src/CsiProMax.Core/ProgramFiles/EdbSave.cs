@@ -366,6 +366,12 @@ public static partial class EdbSave
                 if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && w.PointI != n.PointI && w.PointJ != n.PointJ
                     && before.Point(w.PointI)?.Below != planned.Point(n.PointI)?.Below && before.Point(w.PointJ)?.Below != planned.Point(n.PointJ)?.Below && !lineKeys.Contains(LineKey(before, w)))
                     lineLabels[n.Label] = "CPM~gone~" + n.Label;
+        // The same for a wall or floor whose label now stands for one at another place, in a way no reshape writes (a wall divided
+        // and Auto Relabel All in one save: W42 is another piece, the same test, 2026-12-23).
+        if (safe20 || safe227)
+            foreach (var a in planned.Areas.Where(a => !areaLabels.ContainsKey(a.Label) && !areaLabels.ContainsValue(a.Label)))
+                if (before.Areas.Find(x => x.Label == a.Label) is { } w && w.Kind == a.Kind && !areaKeys.Contains(AreaKey(before, w)) && Unreshapable(before, planned, w, a, true) && !SameCorners(w, a))
+                    areaLabels[a.Label] = "CPM~gone~" + a.Label;
         var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
             .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
         // A new object under a label the relabel took away (relabel_objects then a new wall W259 where W259 became W300,
