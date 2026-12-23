@@ -903,7 +903,7 @@ public static class F2kWriter
                 return (IReadOnlyList<(string, string)>)row;
             })));
             var corners = punching.Where(x => x.P.Perimeter is not null).SelectMany(x => x.P.Perimeter!.Select((c, i) => (IReadOnlyList<(string, string)>)Row(("Unique Name", x.Point), ("Point Number", I(i + 1)),
-                ("X Coord", N(c[0])), ("Y Coord", N(c[1])), ("Radius", N(c[2])), ("Is Null?", "No")))).ToList();
+                ("X Coord", N(c[0])), ("Y Coord", N(c[1])), ("Radius", N(c[2])), ("Is Null?", c.Length > 3 && c[3] != 0 ? "Yes" : "No")))).ToList();
             if (corners.Count > 0) tables.Add(CsiTableText.Table("CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - PERIMETER", corners));
         }
 
