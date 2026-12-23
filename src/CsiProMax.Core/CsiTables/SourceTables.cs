@@ -202,7 +202,7 @@ public static class SourceTables
         if (ra.Count != rb.Count) return false;
         if (ra.Count == 0) return true;
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var r in ra) counts[Sig(r)] = counts.GetValueOrDefault(Sig(r)) + 1;
+        foreach (var r in ra) { var s = Sig(r); counts[s] = counts.GetValueOrDefault(s) + 1; }
         foreach (var r in rb)
         {
             var s = Sig(r);
