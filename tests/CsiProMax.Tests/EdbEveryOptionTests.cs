@@ -208,9 +208,10 @@ static class EdbEveryOptionTests
                 // The model shown in other units differs in every number: only that the file opens is told then.
                 if (file.Model.Units.Length != engine.Model.Units.Length || file.Model.Units.Force != engine.Model.Units.Force) { Row(name, "REOPENED", "opens again (shown in other units, not compared)"); return; }
                 // Compared as the save compares its own read-back (words in any order), here on the file opened anew. A joint on
-                // its own has no line in ETABS's text (EdbSave: USERJOINT), so its line is the Engine's only.
+                // its own has no line in ETABS's text (EdbSave: USERJOINT), so its line is the Engine's only; a
+                // tendon's points have one in the file only (EdbSave.Tendons).
                 var differ = CsiProMax.ProgramFiles.EdbSave.Differences(file.Model, engine.Model)
-                    .Where(d => !(d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(d, @"POINTASSIGN\s+""[^""]*""\s+""[^""]*""\s+USERJOINT\s+""Yes""\s*$"))).ToList();
+                    .Where(d => !(System.Text.RegularExpressions.Regex.IsMatch(d, @"POINTASSIGN\s+""[^""]*""\s+""[^""]*""\s+USERJOINT\s+""Yes""\s*$"))).ToList();
                 Row(name, differ.Count == 0 ? "REOPENED" : "LOST", differ.Count == 0 ? "the same model" : $"{differ.Count} lines differ: {string.Join(" / ", differ.Take(4))}");
             }
             catch (Exception ex) { Row(name, "LOST", "does not open again: " + ex.Message); }
