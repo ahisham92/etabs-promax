@@ -561,6 +561,13 @@ public static partial class EdbSave
 
         // The proof: the written file, read back, is the Engine's model.
         var back = EdbModel.Read(ProgramFile.Read(bytes));
+        var ends = DeletedEnds(before, target);
+        var joints = new Lazy<Dictionary<(string Point, string Story), string>>(() => EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints);
+        // A joint's added mass is a row, not a line of the text, so it is looked for by itself: the joint went with the column,
+        // and the mass left in the Engine refused the save (SAFE 20.1's joint-mass.FDB, real-file fault hunt, 2026-12-23).
+        var massGone = ends.Count == 0 ? [] : target.PointAssigns.Where(a => ends.Contains(a.Point) && EdbModel.MeaningOf(a, EdbModel.JointMassTable).Count > 0 && !joints.Value.ContainsKey((a.Point, a.Story)))
+            .Select(a => $"POINTASSIGN {E2kText.Quote(a.Point)} {E2kText.Quote(a.Story)}").ToList();
+        if (massGone.Count > 0) DropLoneJoints(target, massGone);
         refused.AddRange(AssignRowsReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(SafeShapesReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
@@ -619,8 +626,6 @@ public static partial class EdbSave
         // A deleted object's ends that nothing else holds go with it in ETABS, with their assignments, loads and group
         // places (R10-R12): read back without them is right, and the Engine drops them the same way.
         const string engineOnly = "only in the Engine: ";
-        var ends = DeletedEnds(before, target);
-        var joints = new Lazy<Dictionary<(string Point, string Story), string>>(() => EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints);
         var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends, (p, s) => joints.Value.ContainsKey((p, s)))).Select(d => d[engineOnly.Length..]).ToList();
         if (dropped.Count > 0)
         {
@@ -694,7 +699,7 @@ public static partial class EdbSave
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
         TakeColumnBars(target, columnBars);
-        return new Result(true, edits, [], back, dropped, Unproven: writer.Unproven);
+        return new Result(true, edits, [], back, [.. dropped, .. massGone], Unproven: writer.Unproven);
     }
 
     /// <summary>The file's lines of a pattern's code load hold every word the Engine's give, with the same value (ETABS
@@ -1462,6 +1467,31 @@ public static partial class EdbSave
                 {
                     if (basic) e.SetMaterialValues(mn, null, wt, ev, uv, av);
                     if (strength && fc is { } f) e.ChangeConcreteStrength(mn, f);
+                });
+            }
+
+        else
+            // ETABS: the same fields a new material of that type is given, and its curves emptied as a new one's are, for the
+            // program to work out from the new strength. Changing the C 50MPa of Ahmed's run copy was refused (2026-12-23). E alone
+            // (38 of series 2) and Fy or Fu alone (145 to 147) are ETABS's own saves; the rest is not proven.
+            foreach (var m in now.Materials)
+            {
+                if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || !(m.IsConcrete || m.Type is "Steel" or "Rebar" or "Tendon")) continue;
+                bool Same(string k) => m.Number(k) is { } x ? old.Number(k) is { } y && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(x)) : old.Number(k) is null;
+                var basic = !(Same("WEIGHTPERVOLUME") && Same("E") && Same("U") && Same("A"));
+                var strength = !(m.IsConcrete ? Same("FC") : Same("FY") && Same("FU") && Same("FYE") && Same("FUE"));
+                var grade = m.Get("GRADE") is { } g && g != old.Get("GRADE") ? g : null;
+                if (!basic && !strength && grade is null) continue;
+                var (mn, type, concrete) = (m.Name, m.Type, m.IsConcrete);
+                var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
+                var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
+                Do($"material {mn}: values changed{NotProvenMark}", e =>
+                {
+                    if (type is "Rebar" or "Tendon") e.SetUniaxialMaterial(mn, grade, wt, ev, av, fy, fu, fye, fue);
+                    else if (basic || grade is not null) e.SetMaterialValues(mn, grade, wt, ev, uv, av);
+                    if (strength && concrete && fc is { } f) e.ChangeConcreteStrength(mn, f);
+                    if (strength && type == "Steel") e.SetSteelValues(mn, fy, fu, fye, fue, null, null, null, null, null, null, null);
+                    if (strength && !concrete) e.ClearStrengthCurves(mn);
                 });
             }
 

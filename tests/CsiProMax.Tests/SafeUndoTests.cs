@@ -20,6 +20,27 @@ static class SafeUndoTests
         var files = new List<(string Name, string Path)>();
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } own && Path.Combine(own, "safe20-RC-PN-asis.FDB") is var s20 && File.Exists(s20)) files.Add(("safe20", s20));
         if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } s22 && File.Exists(s22)) files.Add(("safe227", s22));
+        if (files.Count > 0 && files[0].Name == "safe20" && Path.Combine(Path.GetDirectoryName(files[0].Path)!, "joint-mass.FDB") is var heavy && File.Exists(heavy))
+            yield return ("safe20 undo: a column deleted takes the added mass of its own joint with it", () =>
+            {
+                var file = Path.Combine(Path.GetTempPath(), $"cpm-joint-mass-{Guid.NewGuid():N}.FDB");
+                try
+                {
+                    File.WriteAllBytes(file, File.ReadAllBytes(heavy));
+                    var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model);
+                    var m = engine.Model;
+                    static bool Heavy(PointAssign a) => EdbModel.MeaningOf(a, EdbModel.JointMassTable).Count > 0;
+                    var joint = m.PointAssigns.First(Heavy);
+                    foreach (var a in m.LineAssigns.Where(a => m.Line(a.Label) is { } l && (l.PointI == joint.Point || l.PointJ == joint.Point)).ToList()) ModelOps.Remove(m, new ModelOps.Obj(true, a.Label, a.Story));
+                    foreach (var a in m.AreaAssigns.Where(a => m.Areas.Find(x => x.Label == a.Label)!.PointNames.Contains(joint.Point)).ToList()) ModelOps.Remove(m, new ModelOps.Obj(false, a.Label, a.Story));
+                    var before = EdbSave.Open(heavy);
+                    var r = EdbSave.Save(heavy, m, file);
+                    Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                    Check(!EdbSave.Open(file).PointAssigns.Any(a => a.Point == joint.Point && Heavy(a)) && before.PointAssigns.Any(Heavy), "the mass is still in the file");
+                    Check(r.Dropped?.Any(d => d.StartsWith("POINTASSIGN \"" + joint.Point + "\"", StringComparison.Ordinal)) == true, "the Engine is not told that the mass went");
+                }
+                finally { File.Delete(file); }
+            });
         foreach (var (name, path) in files)
         {
             yield return ($"{name} undo: one joint force of two taken off, then the last, and the joint is as it was", () => In(path, t =>
@@ -96,7 +117,7 @@ static class SafeUndoTests
             }));
     }
 
-    static HashSet<string> Text(StructuralModel m) => [.. CsiProMax.E2k.E2kWriter.Write(m).Split('\n').Select(l => Regex.Replace(l.Trim(), @"\s+", " "))];
+    static HashSet<string> Text(StructuralModel m) => [.. CsiProMax.E2k.E2kWriter.Write(m).Split('\n').Where(l => !l.StartsWith("$ File ", StringComparison.Ordinal)).Select(l => Regex.Replace(l.Trim(), @"\s+", " "))];
 
     static string Said(List<ProgramFileDiff.Difference> d) => $"{d.Count}: " + string.Join(" | ", d.Take(6).Select(x => $"section {x.Section} {x.Path}: {x.Ours} -> {x.Theirs}"));
 
