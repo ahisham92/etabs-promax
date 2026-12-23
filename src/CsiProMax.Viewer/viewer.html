@@ -7926,6 +7926,8 @@ const etgToE2k = (v, choices) => { const w = Object.keys(etgE2kWords).find(k => 
 const etgLenM = {in: 0.0254, ft: 0.3048, m: 1, mm: 0.001, cm: 0.01};
 const etgUnit = u => { const l = hmU().l; return l === "in" || l === "ft" ? u : l; };
 const etgNum = x => String(Math.round(Number(x) * 1e6) / 1e6);
+// A length the form shows in inches or feet is kept in the model's own length unit: a model in feet keeps 0.375 for 4.5 in (2026-12-23).
+const etgLenShown = (v, u, toModel) => { const k = u && v !== "" && Number.isFinite(Number(v)) ? (etgLenM[etgUnit(u)] || 1) / (etgLenM[hmU().l] || 1) : 1; return k === 1 ? v : toModel ? String(Number((Number(v) * k).toPrecision(12))) : etgNum(v / k); };
 function etgDefault(it) {
   const [, , , d, , more] = it; if (d === null || d === undefined) return null;
   const u = more && more.u; if (!u) return String(d);
@@ -7957,13 +7959,14 @@ async function etgPrefs(kind, code, tab) {
   // The items with their values now (table, else the .e2k for the design's own code, else kept, else default).
   const all = [];
   // SAFE's form shows what the file holds: the words its code's line is read with (EdbModel.Safe20SlabPreferenceFields).
-  const held = new Set();
+  const held = new Set(program === "etabs" ? r.held || [] : []); // what an ETABS file holds itself (DesignPreferences.cs)
   if (safeSlab && sameCode) for (const [f, w] of [["PhiTen", "PHITENACI"], ["PhiComp", "PHICOMPACI"], ["PhiShear", "PHISHEARACI"], ["CoverTop", "COVERTOP"], ["CoverBot", "COVERBOT"], ["PTCGSTop", "PTCGSTOP"], ["PTCGSBotExt", "PTCGSBOTEXT"], ["PTCGSBotInt", "PTCGSBOTINT"]])
     if ((row[f] === undefined || row[f] === "") && e2k[w] !== undefined) { row[f] = String(e2k[w]); held.add(f); }
   tabs.forEach(([t, items], ti) => items.forEach(it => {
     const [label, f, e, , ch] = it, choices = ch === "rebar" ? rebars : ch === "stories" ? stories : ch === "bars" ? [...new Set([String(etgDefault(it)), ...bars])] : ch;
     let v = f && f !== "~" && row[f] !== undefined && row[f] !== "" ? row[f] : e && sameCode && e2k[e] !== undefined ? etgFromE2k(e2k[e], choices) : kept[label] !== undefined ? kept[label] : null;
     const def = etgDefault(it);
+    if (v !== null) v = etgLenShown(v, it[5] && it[5].u);
     if (v === null) v = def === null ? "" : def;
     all.push({tab: ti, it, label, f, e, choices, def, v, was: v, more: it[5] || {}});
   }));
@@ -8030,12 +8033,13 @@ async function etgPrefs(kind, code, tab) {
     const values = {}, items = {};
     all.forEach(x => {
       if (x.v === x.was && sameCode) return;
-      if (x.f && x.f !== "~") values[x.f] = etgSame(x.v, x.def) && x.def !== null && !held.has(x.f) ? "" : x.v; // the default is a value where the file holds another
+      if (x.f && x.f !== "~") values[x.f] = etgSame(x.v, x.def) && x.def !== null && !held.has(x.f) ? "" : etgLenShown(x.v, x.more.u, true); // the default is a value where the file holds another
       if (x.e && sameCode || x.e && !x.f) { const w = etgToE2k(x.v, x.choices); if (w !== null && !x.more.u) items["e2k:" + x.e] = w; }
-      if (x.f === "~" || (!x.f && !x.e)) items["kept:" + x.label] = etgSame(x.v, x.def) ? "" : x.v;
+      if (x.f === "~" || (!x.f && !x.e)) items["kept:" + x.label] = etgSame(x.v, x.def) && kept[x.label] === undefined ? "" : x.v;
     });
     const args = {};
-    if (!sameCode) Object.assign(args, {design: kind, code: tableCode});
+    // The Composite and Masonry tabs are preferences of their own beside the concrete walls': OK there picks no other code (ETABS 23.2, edits3 209).
+    if (!sameCode && !(wall && activeTab)) Object.assign(args, {design: kind, code: tableCode});
     if (Object.keys(values).length && r.table) Object.assign(args, {table: r.table, values});
     if (Object.keys(items).length) Object.assign(args, {design: kind, items});
     if (!sameCode && !tableCode) { hmSay(`${progLabel(program)}'s tables have no ${code} for ${d.name} in this Engine yet.`, true); return; }

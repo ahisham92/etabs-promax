@@ -230,7 +230,7 @@ public sealed partial class EdbEdits
             SetDouble(p.Field("SystemCd")!, 5.5);
             SetDouble(p.Field("SRLimit")!, 0.95);
         }
-        else throw Refused($"steel code {now} to {code}; ETABS's saves showed AISC 360-16 to 360-10 and back, and 360-22 to 360-16");
+        else { SetDesignCode("steel", code); return; } // the name alone, as every other design's (DesignCodes.cs)
         Changed();
     }
 

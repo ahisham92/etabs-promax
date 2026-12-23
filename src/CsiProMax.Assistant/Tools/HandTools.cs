@@ -702,6 +702,9 @@ public static class HandTools
                 RenameIn(m, "CONCRETE SECTIONS", was!, name);
                 SafeKept.SectionNow(m, was!, name);
             }
+            // The form's Design Type: a beam's bars and a column's are two kinds, so another type takes that kind's own defaults
+            // (the save took the section as unchanged, 2026-12-23).
+            if (DefineTables.Rebar(m, name)?.GetValueOrDefault("TYPE") is { } type && type != (kind == "beam" ? "Beam" : "Column")) DefineTables.SetRebarType(m, name, kind == "beam");
             return Done($"changed {name}");
         });
     }

@@ -30,15 +30,19 @@ static class EdbSaveDesignPrefsTests
             return diffs;
         }
 
-        // J01: the AISC 360-16 table applied with PatLLF 0.75. Fields 60 and 62 (in no table) become 0.85 and 0.9 as in every
-        // file ETABS saved after applying the table; ETABS also changed a concrete preference flag and item 4 of the 2001 group on its save; the rest is equal.
+        // J01: the AISC 360-16 table applied with PatLLF 0.75, the value 00-base has. A row that says what the file holds is no
+        // change (2026-12-23); one that says another is ETABS's own save of J01 but for that value and its new GUID.
         yield return ("edb save: steel design preferences from the form's rows as ETABS saved J01", () =>
         {
-            var etabs = Path.Combine(samples, "defs-J", "J01-steel-patllf.EDB");
+            var (source, etabs) = (Path.Combine(samples, "edits", "00-base.EDB"), Path.Combine(samples, "defs-J", "J01-steel-patllf.EDB"));
             if (!File.Exists(etabs)) return;
-            var diffs = Written(Path.Combine(samples, "edits", "00-base.EDB"), "Steel Frame Design Preferences - AISC 360-16", new() { ["PatLLF"] = "0.75" }, etabs)
+            var diffs = Written(source, "Steel Frame Design Preferences - AISC 360-16", new() { ["PatLLF"] = "0.8" }, etabs)
                 .Where(d => d.Path.Contains("SteelPreferences") && !d.Path.EndsWith("Guid")).ToList();
-            Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
+            Check(diffs.Count == 1 && diffs[0].Ours == "0.8" && diffs[0].Theirs == "0.75", string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
+            var same = EdbSave.Open(source);
+            ProgramForms.Set(same, "Steel Frame Design Preferences - AISC 360-16", new Dictionary<string, string> { ["PatLLF"] = "0.75" });
+            var r = EdbSave.Save(source, same, Path.Combine(Path.GetTempPath(), "cpm-design-prefs-same.EDB"));
+            Check(!r.Written && r.Refused.Count == 0, "the value the file has: " + string.Join(" | ", r.Refused));
         });
 
         // J05: the ACI 318-19 pier overwrite table applied with C1 at ST-00-GF-TOC LLRF 0.9: all 137 pier overwrite records
@@ -54,14 +58,15 @@ static class EdbSaveDesignPrefsTests
             Check(diffs.Count == 0, string.Join(" | ", diffs.Take(6).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
         });
 
-        // A word of the steel form, or a pier overwrite field other than LLRF, is refused by name (no save shows its code).
-        yield return ("edb save: an unproven steel preference word is refused by name", () =>
+        // Every item of the steel form is written since 2026-12-23 (DesignPreferences.cs); a choice ETABS does not have, or a pier
+        // overwrite field other than LLRF, is refused by name.
+        yield return ("edb save: a steel preference ETABS has no such item or choice for is refused by name", () =>
         {
             var source = Path.Combine(samples, "edits", "00-base.EDB");
             if (!File.Exists(source)) return;
             var model = EdbSave.Open(source);
             model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
-            model.DefinitionTables["Steel Frame Design Preferences - AISC 360-16"] = [new() { ["FrameType"] = "OMF" }];
+            model.DefinitionTables["Steel Frame Design Preferences - AISC 360-16"] = [new() { ["FrameType"] = "XMF" }];
             var r = EdbSave.Save(source, model, Path.Combine(Path.GetTempPath(), "cpm-design-prefs-refused.EDB"));
             Check(!r.Written && r.Refused.Any(x => x.Contains("FrameType")), string.Join(" | ", r.Refused));
         });

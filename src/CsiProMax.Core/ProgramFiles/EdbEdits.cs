@@ -2571,6 +2571,19 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Changes a tendon section's strand area, material and notes: the numbers AddTendonProperty sets.</summary>
+    public void SetTendonProperty(string name, double area, string material, string? notes)
+    {
+        if (area <= 0) throw Refused($"a tendon area of {N(area)}");
+        var tendon = PropertyList("Tendons", "the tendon section list").FirstOrDefault(x => Is(x, "TendonProp", 1) && x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no tendon section {name}.");
+        var (number, type) = MaterialOf(material);
+        if (type != TendonType) throw Refused($"tendon section {name} in {material}, which is not a tendon material");
+        SetDouble(tendon.Field("Area")!, area);
+        tendon.Field("Material")!.Number = number;
+        SetText(tendon.Field("Notes")!, notes ?? "");
+        Changed();
+    }
+
     /// <summary>Adds a link with U1 only, linear (157 of series 3: LIN1, stiffness 1000 kN/m and damping 5) or a gap
     /// (158: GAP1, effective stiffness 2000, stiffness 3000, opening 10 mm), as a copy of a U1-only link of the program's.</summary>
     public void AddLink(string name, string like, bool gap, double effectiveStiffness, double second, double opening)
