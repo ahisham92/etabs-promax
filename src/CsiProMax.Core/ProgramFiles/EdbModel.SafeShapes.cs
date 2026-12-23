@@ -30,7 +30,7 @@ public static partial class EdbModel
             foreach (var f in Records(s2, 2))
             {
                 if (SafeShapeWords(f) is null || m.FrameSections.Find(x => x.Name == f.Field("Name")!.Text) is not { } section) continue;
-                Dictionary<string, string> row = SafeTee(f) || SafeEll(f) ? new[] { ("MirrorAbt2", EdbEdits.MirrorsOf(f).Two ? "Yes" : ""), ("MirrorAbt3", EdbEdits.MirrorsOf(f).Three ? "Yes" : ""), ("twb", D(f, 16) == D(f, 15) ? "" : N(D(f, 16))), ("IgnoreFlangeArea", f.Field("TimeDependent")?.Field("Flange")?.Number == 1 ? "Yes" : "") }.Where(x => x.Item2.Length > 0).ToDictionary(x => x.Item1, x => x.Item2)
+                Dictionary<string, string> row = SafeTee(f) || SafeEll(f) ? new[] { ("MirrorAbt2", EdbEdits.MirrorsOf(f).Two ? "Yes" : ""), ("MirrorAbt3", EdbEdits.MirrorsOf(f).Three ? "Yes" : ""), ("twb", D(f, 16) == D(f, 15) ? "" : N(D(f, 16))), ("IgnoreFlangeArea", EdbEdits.FlangeIgnored(f) ? "Yes" : "") }.Where(x => x.Item2.Length > 0).ToDictionary(x => x.Item1, x => x.Item2)
                     : SafeStandIn(f) is { } it ? new[] { ("twb", it.Tip == it.Tw ? "" : N(it.Tip)), ("IgnoreFlangeArea", it.IgnoreFlange ? "Yes" : ""), ("MirrorAbt2", it.Mirror2 ? "Yes" : ""), ("MirrorAbt3", it.Mirror3 ? "Yes" : "") }.Where(x => x.Item2.Length > 0).ToDictionary(x => x.Item1, x => x.Item2)
                     : EdbEdits.GeneralFields.ToDictionary(x => x.Field, x => N(D(f, EdbEdits.SectionAt(f, x.At))));
                 if (row.Count > 0) (section.Tables ??= new(StringComparer.OrdinalIgnoreCase))[section.Shape] = [row];

@@ -109,6 +109,25 @@ public sealed partial class EdbEdits
         return Part(b, tf, 0.21, 12) + Part(d - tf, tw, 0.105, 192) + (tee ? 0.15 : 0.07) * thin * thick * thick * thick;
     }
 
+    // The design flange of a section's record. SAFE's layout names its fields; ETABS's reads the same bytes as a block of its own, whose first
+    // number has the Ignore Flange byte as its last one, and the width and depth at its end.
+    const long EtabsFlangeByte = 1L << 24;
+    static (bool Ignored, Value Width, Value Depth)? FlangeOf(Value time) =>
+        time.Field("Flange") is { } tick ? (tick.Number == 1, time.Field("FlangeWidth")!, time.Field("FlangeDepth")!)
+        : time.Items is { Count: 5 } t && t[4].Items is { Count: 18 } block ? ((block[0].Number & EtabsFlangeByte) != 0, block[16], block[17]) : null;
+
+    /// <summary>Whether a section of either program's file has Ignore Flange for Area, Weight and Mass.</summary>
+    internal static bool FlangeIgnored(Value section) => section.Field("TimeDependent") is { } time && FlangeOf(time) is { Ignored: true };
+
+    static void SetFlange(Value time, bool ignored, double width, double depth)
+    {
+        if (FlangeOf(time) is not { } flange) return;
+        if (time.Field("Flange") is { } tick) tick.Number = ignored ? 1 : 0;
+        else time.Items![4].Items![0].Number = time.Items[4].Items![0].Number & ~EtabsFlangeByte | (ignored ? EtabsFlangeByte : 0);
+        SetDouble(flange.Width, width);
+        SetDouble(flange.Depth, depth);
+    }
+
     /// <summary>Why SAFE's file does not get a tee or L of these sizes, or null: only sizes that are none.</summary>
     public static string? TeeUnknown(string shape, double d, double b, double tf, double tw, double tip) =>
         d > 0 && b > 0 && tf > 0 && tw > 0 && tip > 0 && tf < d && tw < b && tip < b ? null : $"a {shape} {N(d)} x {N(b)} x {N(tf)} x {N(tw)}{(tip == tw ? "" : $" ({N(tip)} at its tip)")}";
@@ -151,12 +170,10 @@ public sealed partial class EdbEdits
         s[7].Items![3].Number = 2;
         s[7].Items![14].Number = s[7].Items![15].Number = 4;
         NoDrawnBars(section);
-        var time = section.Field("TimeDependent") is { } t && t.Field("Flange") is not null ? t : throw NoTemplate($"the design data of frame section {like}");
+        var time = section.Field("TimeDependent") is { } t && FlangeOf(t) is not null ? t : throw NoTemplate($"the design data of frame section {like}");
         // The notional size: twice the whole area over the outline's length. The design flange is the section's own until its form says another.
         SetDouble(time.Items![1], 2 * area / outline.Select((p, k) => Math.Sqrt(Sq(p.X - outline[(k + 1) % outline.Length].X) + Sq(p.Y - outline[(k + 1) % outline.Length].Y))).Sum());
-        time.Field("Flange")!.Number = ignoreFlange ? 1 : 0;
-        SetDouble(time.Field("FlangeWidth")!, b);
-        SetDouble(time.Field("FlangeDepth")!, tf);
+        SetFlange(time, ignoreFlange, b, tf);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
         // SAFE's own: TEE1 and T-m3, and an L with no tick or the one about axis 2, in inches.
         var seen = Math.Abs(inch - 1) < 1e-6 && (d, b, tf, tw, tip) == (30, 30, 8, 8, 8) && (tee ? ignoreFlange != three : !ignoreFlange && !three);
