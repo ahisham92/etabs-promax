@@ -217,6 +217,58 @@ static class SafeKeptTests
         });
     }
 
+    /// <summary>What the forms keep follows its item (checked on the Engine's page against SAFE 20.1's RC-PN, 2026-12-23).</summary>
+    public static IEnumerable<(string, Action)> Follows()
+    {
+        yield return ("safe kept 12-23: a renamed, reshaped or deleted section, slab or line spring takes its form's values with it", () =>
+        {
+            var link = Filled(); var m = link.Model; var conc = m.Materials.First(x => x.Type == "Concrete").Name;
+            Dictionary<string, string>? Row(string table, string name) => m.DefinitionTables?.GetValueOrDefault(SafeKept.Prefix + table)?.Find(r => r.GetValueOrDefault("Name") == name);
+            const string rect = SafeKept.Sections + "Concrete Rectangular", circle = SafeKept.Sections + "Concrete Circle", tee = SafeKept.Sections + "Concrete Tee", ell = SafeKept.Sections + "Concrete L", panel = "Column Drop Panel Slab Property";
+            Run(link, "define_shell_type", new { name = "SK2", was = "SK", kind = "slab", slab_type = "Slab", thickness = 0.2, material = conc });
+            Check(Row(SafeKept.Slabs, "SK") is null && Row(SafeKept.Slabs, "SK2")?["Effective Thickness 12"] == "0.17" && Row(rect, "CK")![panel] == "SK2", "a renamed slab lost its thicknesses, or its drop panels");
+            Check(Fails(() => Run(link, "delete_definition", new { kind = "shell_section", name = "SK2" })).Contains("drop panels", StringComparison.Ordinal), "a drop panel's slab was deleted");
+            Run(link, "define_frame_section", new { name = "CK2", was = "CK", kind = "column", depth = 0.4, width = 0.4, material = conc });
+            Check(Row(rect, "CK") is null && Row(rect, "CK2")?[panel] == "SK2", "a renamed column lost its drop panel");
+            Run(link, "define_frame_shape", new { name = "CK3", was = "CK2", shape = "Concrete Circle", material = conc, dims = new { D = 0.5 } });
+            Check(Row(rect, "CK2") is null && Row(circle, "CK3")?[panel] == "SK2", "a rectangle made a circle lost its drop panel");
+            Run(link, "define_frame_shape", new { name = "CK3", was = "CK3", shape = "Concrete Tee", material = conc, dims = new { D = 0.6, B = 1.0, TF = 0.2, TW = 0.3 } });
+            Check(Row(circle, "CK3") is null && Row(tee, "CK3") is null, "a tee kept a drop panel");
+            Run(link, "define_table_rows", new { table = SafeKept.Prefix + tee, name = "CK3", rows = new[] { new Dictionary<string, string> { ["Flange Dimension Option"] = "User Specified", ["Flange Width"] = "1.2", ["Slab Depth"] = "0.2" } } });
+            Run(link, "define_frame_shape", new { name = "CK3", was = "CK3", shape = "Concrete L", material = conc, dims = new { D = 0.6, B = 1.0, TF = 0.2, TW = 0.3 } });
+            Check(Row(ell, "CK3")?["Flange Width"] == "1.2", "a tee made an L lost its design flange");
+            Run(link, "delete_definition", new { kind = "frame_section", name = "CK3" }); Run(link, "delete_definition", new { kind = "shell_section", name = "SK2" });
+            Check(Row(ell, "CK3") is null && Row(SafeKept.Slabs, "SK2") is null, "a deleted item left its row for the next one of its name");
+
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam);
+            Run(link, "define_spring", new { kind = "line", name = "L1", values = new { U2 = 900.0, R1 = 5.0 }, extras = new { Color = "Cyan" } });
+            Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.LineSprings, name = "L1", rows = new[] { new Dictionary<string, string> { ["Nonlinear Option for U2"] = "Elasto-Plastic", ["Tension Strength"] = "5" } } });
+            Run(link, "assign_frame_data", new { objects = new[] { beam.Label + "@" + beam.Story }, spring = "L1" });
+            Run(link, "define_spring", new { kind = "line", name = "L2", was = "L1", values = new { U2 = 900.0, R1 = 5.0 } });
+            Check(PropertyDefs.Springs(m).Where(s => s.Kind == "line").Select(s => s.Name).SequenceEqual(["L2"]) && PropertyDefs.Value(beam.Extra, "SPRINGPROP") == "L2" && Row(SafeKept.LineSprings, "L2")?["Tension Strength"] == "5"
+                && m.DefinitionTables![StructureExtras.SpringTable("line")].Single()["Name"] == "L2", "a renamed line spring lost its beam or its values");
+        });
+        yield return ("safe forms 12-23: Section Type is no loss at the save when the rebar says it, and an unused column is a column in the .f2k", () =>
+        {
+            StructuralModel With(string? type)
+            {
+                var link = Filled(rows: false); var conc = link.Model.Materials.First(x => x.Type == "Concrete").Name;
+                Run(link, "define_frame_shape", new { name = "CK", was = "CK", shape = "Concrete Rectangular", material = conc, dims = new { D = 0.4, B = 0.4 }, extras = new Dictionary<string, string> { ["DesignType"] = type ?? "" } });
+                return link.Model;
+            }
+            Check(CsiProMax.ProgramFiles.EdbSave.ObjectTableRefusals(With(null), With("Column")).Count == 0, "OK in a column's form is refused at the save");
+            Check(CsiProMax.ProgramFiles.EdbSave.ObjectTableRefusals(With(null), With("Beam")).Count == 1, "a type the rebar does not say is lost in silence");
+            Check(CsiTableText.Parse(F2kWriter.Write(With("Column")).Text).First(t => t.Key.Equals(SafeKept.Sections + "Concrete Rectangular", StringComparison.OrdinalIgnoreCase)).Value.Find(r => r["Name"] == "CK")!["Design Type"] == "Column", "an unused column is a beam in the .f2k");
+        });
+        yield return ("safe forms 12-23: the property forms read the file's units, type and bars, and send no colour that was not picked", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "lb: \"lb\"", "if (!extras.DesignType && safeRebar.TYPE)", "if (program === \"safe\" && !colorSet) delete ex.Color;", "if (!colorSet) delete e.Color;", "async function safeBeamDesignNow(cur)",
+                "!safeDrop && safeDes, copy && cur)", "q(d, \"#dpOn\").checked) dps.selectedIndex = -1", "b.onclick = () => hmMaterials())", "return listForm(\"Define Materials\"", "{kind, name: nm, was, values, extras}" })
+                Check(html.Contains(w, StringComparison.Ordinal), "the form lacks: " + w);
+        });
+    }
+
     static bool E2kReads(StructuralModel m) { var back = F2kReader.Read(F2kWriter.Write(m).Text).Model; return back.AreaAssigns.Count == m.AreaAssigns.Count && back.PointLoads.Count == m.PointLoads.Count && SlabDefs.Tendons(back).Count == SlabDefs.Tendons(m).Count; }
 
     /// <summary>A small SAFE model with one of each item, and what the forms set on it.</summary>
