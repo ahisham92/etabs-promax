@@ -183,7 +183,7 @@ static class SafeCaseChangeTests
         var beams = w.Engine.Model.LineAssigns.Where(a => w.Engine.Model.Line(a.Label)?.Kind == LineKind.Beam).Take(3).Select(a => a.Label + "@" + a.Story).ToList();
         void Assign(string beam, string spring) => w.Run("assign_frame_data", new { objects = new[] { beam }, spring });
         Assign(beams[0], "CC-A"); Assign(beams[1], "CC-B"); Assign(beams[2], "CC-C");
-        w.Save("line spring");
+        w.Save();
         var had = PropertyDefs.Springs(w.Back).Count(s => s.Kind == "line") - 3;
         Check(w.SpringPlaces.Order().SequenceEqual(new long[] { had + 1, had + 2, had + 3 }), "the frames' places: " + string.Join(" ", w.SpringPlaces));
         List<string> On(string spring) => [.. PropertyDefs.SpringUsers(w.Back, "line", spring)];
