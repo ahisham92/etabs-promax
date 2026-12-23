@@ -31,15 +31,24 @@ static class EdbSectionCutTurnTests
             Check(read[1] is { TurnY: 0, TurnX: 10 } && cuts[1].Items![17].Double == 10, "the turn about X does not read back");
             Check(EdbSectionCuts.Lines(read[0]!).Single() == "SECTIONCUT \"CPM-SCY\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1000 Y 2000 Z 3000 ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0", "FS10's words");
             Check(EdbSectionCuts.Parse("CPM-SCX", EdbSectionCuts.Lines(TurnX)) == TurnX, "FS11's own line does not parse back");
-            // A turn at the default place, or about Z, is not in any save: the first is named, the second refused here and
-            // written, not proven, into SAFE 20.1's file only (Ahmed 2026-12-23).
-            static bool Throws(Action a) { try { a(); return false; } catch (Exception) { return true; } }
-            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0"]) is null, "a turn at the default place was taken");
-            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1 Y 2 Z 3 ROTABOUTZ 10 ROTABOUTYY 0 ROTABOUTXXX 0"]) is { TurnZ: 10 } z && Throws(() => e.AddSectionCut(z)), "a turn about Z was taken into ETABS's file");
+            // A turn at the default place, or about Z, is not in any save: both are written and said to be not proven (2026-12-23).
+            var d = EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0"])!;
+            var z = EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Analysis\" X 1 Y 2 Z 3 ROTABOUTZ 10 ROTABOUTYY 0 ROTABOUTXXX 0"])!;
+            Check(d is { At: null, TurnY: 10 }, "a turn at the default place was not taken");
+            Check(z is { TurnZ: 10 }, "a turn about Z was not taken");
+            Check(e.Unproven.Count == 0, "FS10's and FS11's cuts are said to be not proven");
+            e.AddSectionCut(d with { Name = "D" });
+            e.AddSectionCut(z with { Name = "Z" });
+            var more = m.Section(7).Field("SectionCuts")!.Items!;
+            Check(e.Unproven.Count == 2 && EdbSectionCuts.Read(more[2], ["All"]) == d with { Name = "D" } && EdbSectionCuts.Read(more[3], ["All"]) == z with { Name = "Z" }, "the turned cuts do not read back, or are not said to be not proven");
+            // One changed keeps its place and its GUID.
+            var guid = more[0].Items![0].Text;
+            e.ChangeSectionCut(TurnY with { At = null, TurnY = 0 });
+            Check(more[0].Items![0].Text == guid && EdbSectionCuts.Read(more[0], ["All"]) == new EdbSectionCuts.Cut("CPM-SCY", "All"), "a changed cut is not in the old one's place");
             new EdbEdits(ProgramModel.Open(ProgramFile.Read(m.Write()))).RemoveSectionCut("CPM-SCY");
         });
 
-        yield return ("edb save: the Engine's analysis cut row at a user place turned about Y is FS10's words; a turn at the default place is not", () =>
+        yield return ("edb save: the Engine's analysis cut row at a user place turned about Y is FS10's words, and one at the default place has no X, Y, Z", () =>
         {
             static StructuralModel With(Dictionary<string, string> row)
             {
@@ -53,10 +62,10 @@ static class EdbSectionCutTurnTests
             var y = With(new() { ["ResultType"] = "Analysis", ["ResultLoc"] = "User", ["LocX"] = "1000", ["LocY"] = "2000", ["LocZ"] = "3000", ["RotAboutZ"] = "0", ["RotAboutY"] = "10", ["RotAboutX"] = "0" });
             cutWords.Invoke(null, [y]);
             Check(Said(y) == "SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" CUTFOR \"Analysis\" X 1000 Y 2000 Z 3000 ROTABOUTZ 0 ROTABOUTYY 10 ROTABOUTXXX 0", "turn about Y: " + Said(y));
-            foreach (var other in new[] { With(new() { ["RotAboutZ"] = "10" }), With(new() { ["RotAboutY"] = "10" }) })
+            foreach (var (row, turns) in new[] { (With(new() { ["RotAboutZ"] = "10" }), "ROTABOUTZ 10 ROTABOUTYY 0"), (With(new() { ["RotAboutY"] = "10" }), "ROTABOUTZ 0 ROTABOUTYY 10") })
             {
-                cutWords.Invoke(null, [other]);
-                Check(Said(other) == "SECTIONCUT \"C\" GROUP \"G\"", "not proven, put in ETABS's words: " + Said(other));
+                cutWords.Invoke(null, [row]);
+                Check(Said(row) == $"SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" CUTFOR \"Analysis\" {turns} ROTABOUTXXX 0", Said(row));
             }
         });
 

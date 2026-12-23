@@ -154,6 +154,7 @@ public static partial class EdbSave
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
         CodeFunctions(target);
         CutWords(target);
+        WatchedJointsGone(target);
         PunchingDefaults(target); // EdbSave.Punching.cs
         if (safe20 || safe227) SafeTemperatures(target);
         SpliceWords(target);

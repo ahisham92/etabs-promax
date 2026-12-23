@@ -29,6 +29,9 @@ static class EdbSingleChangeTests
 
     static OfflineEtabs Engine(string path) => new(ProgramModelOpen.ReadItself(path)!.Model);
 
+    /// <summary>All the model says, so a tool that changed nothing (a value it had already) is told apart from a change the save lost.</summary>
+    static string Said(StructuralModel m) => JsonSerializer.Serialize(m);
+
     static void Run(string source, string folder)
     {
         Directory.CreateDirectory(folder);
@@ -45,28 +48,43 @@ static class EdbSingleChangeTests
         foreach (var (tool, args) in Start(concrete, steel, dead, live)) Tool(engine, tool, args);
         var made = EdbSave.Save(source, engine.Model, start);
         if (!made.Written || made.Refused.Count > 0) throw new Exception("the start is refused: " + string.Join(" | ", made.Refused));
+        var report = Path.Combine(folder, "single-changes.txt");
+        File.WriteAllText(report, "");
+        // Then what the longer list changes (EdbSingleChangeMore), each saved alone: one that is refused is named and left out.
+        var refused = new List<string>();
+        foreach (var (name, tool, args) in EdbSingleChangeMore.Start(concrete, steel, dead, live))
+            try
+            {
+                engine = Engine(start);
+                Tool(engine, tool, EdbSingleChangeMore.InUnits(engine.Model, args(engine.Model)));
+                var r = EdbSave.Save(start, engine.Model, output);
+                if (!r.Written || r.Refused.Count > 0) throw new Exception(r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written");
+                File.Move(output, start, true);
+            }
+            catch (Exception e) { refused.Add("first " + name); File.AppendAllText(report, $"start\t{name}\tREFUSED\t{(e.Message.Length > 500 ? e.Message[..500] : e.Message).Replace('\n', ' ')}\n"); }
         File.Copy(start, Path.Combine(folder, "start-kept.EDB"), true);
+        var model = Engine(start).Model;
 
         var only = Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_ONLY") is { Length: > 0 } o ? new System.Text.RegularExpressions.Regex(o) : null;
         var shard = Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_SHARD") is { Length: > 0 } s ? s.Split('/').Select(int.Parse).ToArray() : [0, 1];
-        var report = Path.Combine(folder, "single-changes.txt");
-        File.WriteAllText(report, "");
-        var refused = new List<string>();
         var at = 0;
-        foreach (var (part, name, tool, args) in Changes(concrete, steel, dead, live))
+        foreach (var (part, name, tool, args) in Changes(concrete, steel, dead, live).Concat(EdbSingleChangeMore.Changes(model, concrete, steel, dead, live).Select(c => (c.Part, c.Name, c.Tool, (object)EdbSingleChangeMore.InUnits(model, c.Args)))))
         {
             if (at++ % shard[1] != shard[0] || only?.IsMatch(part + " " + name) == false) continue;
             var (state, words) = ("REFUSED", "");
             try
             {
                 engine = Engine(start);
+                var before = Said(engine.Model);
                 Tool(engine, tool, args);
+                if (Said(engine.Model) == before) throw new InvalidOperationException("SAME");
                 var r = EdbSave.Save(start, engine.Model, output);
                 if (r.Written && r.Refused.Count == 0 && r.Edits.Count > 0) (state, words) = ("WRITTEN", string.Join(" ; ", r.Edits.Concat(r.Unproven ?? [])));
                 else words = r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written";
             }
+            catch (InvalidOperationException e) when (e.Message == "SAME") { (state, words) = ("SAME", "the model has it already"); }
             catch (Exception e) { (state, words) = ("TOOL", e.Message.Split('\n')[0]); }
-            if (state != "WRITTEN") refused.Add(name);
+            if (state is not ("WRITTEN" or "SAME")) refused.Add(name);
             File.AppendAllText(report, $"{part}\t{name}\t{state}\t{(words.Length > 500 ? words[..500] : words).Replace('\n', ' ')}\n");
         }
         if (refused.Count > 0) throw new Exception($"{refused.Count} changes are not written: {string.Join("; ", refused.Take(20))}");
