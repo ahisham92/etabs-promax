@@ -875,7 +875,7 @@ async function engineMonitor(ask, what, prog) {
     // A large model's first results (stories, modes, base reactions, design) go on the model while the rest are read.
     if (st.first_pack && !st.done && !st.model_changed) {
       engine.res = st.first_pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree();
-      hmSay(`${what} in ${st.program}: the story, modal and design results are shown; the joint and member tables are still being read.`);
+      hmSay(`${what} in ${st.program}: the results so far are shown; the run is still reading and checking the others.`);
     }
     if (!st.done) continue;
     finished = true;
@@ -1331,9 +1331,9 @@ function jointNamer(t, u) {
   const lb = col(t.fields, "Label"), sc = col(t.fields, "Story");
   return r => { const n = String(r[u]); if (pointIdx.has(n) || lb < 0 || sc < 0) return n; const m = String(r[lb]) + "@" + r[sc]; return pointIdx.has(m) ? m : n; };
 }
-function readDisplacements() {
-  disp = new Map();
-  const t = P.tables["Joint Displacements"];
+function readDisplacements(only) {
+  if (!only) disp = new Map();
+  const t = (only || P.tables)["Joint Displacements"];
   if (t) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), x = col(t.fields, "Ux", "UX", "U1"), y = col(t.fields, "Uy", "UY", "U2"), z = col(t.fields, "Uz", "UZ", "U3"); // SAP2000 names them U1 U2 U3
     const st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
@@ -1348,11 +1348,13 @@ function readDisplacements() {
       }
   }
 }
-function tablesLike(test) { return Object.values(P.tables).filter(t => test(norm(t.name))); }
-function readForces() {
+function tablesLike(test, only) { return Object.values(only || P.tables).filter(t => test(norm(t.name))); }
+// The readers below take "only": the rows of a load case just read, added to what is already there. A large model's
+// shells are half a million rows a load case, so the ones read before are not gone through again (Ahmed 2026-12-23).
+function readForces(only) {
   // case -> member -> stations along it, each with P V2 V3 T M2 M3 as the program reported them.
-  forces = new Map();
-  for (const t of tablesLike(n => /(element|frame|beam|column|brace)forces/.test(n))) {
+  if (!only) forces = new Map();
+  for (const t of tablesLike(n => /(element|frame|beam|column|brace)forces/.test(n), only)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "Station", "Loc", "ElemStation"), step = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num");
     if (u < 0 || c < 0 || st < 0) continue;
     const idx = {}; for (const k of ["P", "V2", "V3", "T", "M2", "M3"]) idx[k] = col(t.fields, k);
@@ -1367,9 +1369,9 @@ function readForces() {
   }
   forces.forEach(m => m.forEach(a => a.sort((x, y) => x.s - y.s)));
 }
-function readReactions() {
-  reacts = new Map();
-  for (const t of tablesLike(n => n === "jointreactions")) {
+function readReactions(only) {
+  if (!only) reacts = new Map();
+  for (const t of tablesLike(n => n === "jointreactions", only)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num");
     if (u < 0 || c < 0) continue;
     const idx = [["FX", "F1"], ["FY", "F2"], ["FZ", "F3"], ["MX", "M1"], ["MY", "M2"], ["MZ", "M3"]].map(k => col(t.fields, ...k)); // SAP2000: F1..M3
@@ -1396,8 +1398,8 @@ const resCases = mode => { mode = mode || res.mode; const had = resCasesRead(mod
 // ---- A large model's joint and member results, read when they are shown (Ahmed 2026-11-28: "Read them when I open
 // them"; 23:36: the results must be pulled so the licence is freed). The run's pack names them (manifest "deferred");
 // the Engine reads one for the load case shown from the analysed copy (POST run {"later":[tables],"cases":[case]}). ----
-const later = {names: new Set(), got: new Map(), asking: new Set()};
-function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); }
+const later = {names: new Set(), got: new Map(), asking: new Set(), unproven: new Set()};
+function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); later.unproven = new Set(); }
 const laterCases = () => [...((P && P.model && P.model.load_cases) || []), ...((P && P.model && P.model.combinations) || [])];
 const laterLike = test => [...later.names].filter(n => test(norm(n)));
 function laterFor(mode) {
@@ -1419,21 +1421,29 @@ function laterAsk(names, c, then) {
   enginePost({later: names, cases: [c]}).then(j => {
     names.forEach(n => later.asking.delete(n + "\u0001" + c));
     if (!j || !j.ok) { if (typeof hmSay === "function") hmSay((j && j.error) || "The results could not be read.", true); return; }
+    const got = {};
     for (const [name, t] of Object.entries(j.tables || {})) {
+      if (typeof t.text === "string") t.rows = t.text ? t.text.split("\n").map(l => l.split("\t")) : []; // a line a row (NumericResults.Written)
+      got[name] = {name, fields: t.fields || [], rows: t.rows || []};
       const have = P.tables[name];
       if (!have) P.tables[name] = {name, fields: t.fields || [], rows: t.rows || []};
       else { if (!have.fields || !have.fields.length) have.fields = t.fields || []; for (const r of t.rows || []) have.rows.push(r); }
     }
     for (const n of names) for (const x of j.cases || [c]) laterGot(n, x);
-    readDisplacements(); readForces(); readReactions(); readShells();
+    // Worked out from the program's displacements and not checked against the program yet (Ahmed 2026-12-23): the view's title says so.
+    const unproven = (j.notes || []).filter(n => n.includes("not proven yet"));
+    if (unproven.length) names.forEach(n => later.unproven.add(n + "\u0001" + c));
+    readDisplacements(got); readForces(got); readReactions(got); readShells(got);
     pointsDirty = true; colourDirty = true; panes.forEach(p => p.diagSig = null);
     syncResults(); if (typeof syncTools === "function") syncTools();
-    if (typeof hmSay === "function") hmSay(`Read ${Object.keys(j.tables || {}).join(", ") || names.join(", ")} for ${c} in ${j.seconds} s.`);
+    if (typeof hmSay === "function") hmSay(`Read ${Object.keys(j.tables || {}).join(", ") || names.join(", ")} for ${c} in ${j.seconds} s.${unproven.length ? " Not proven yet: the run is still checking them against the program." : (j.notes || []).length ? " " + j.notes.join(" ") : ""}`, unproven.length > 0);
     if (then) then();
     draw();
   }).catch(e => { names.forEach(n => later.asking.delete(n + "\u0001" + c)); if (typeof hmSay === "function") hmSay("The results could not be read: " + e, true); });
   return true;
 }
+// Whether what a view shows for a load case still waits for the run's check against the program.
+const laterUnproven = (mode, c) => later.unproven.size > 0 && laterFor(mode).some(n => later.unproven.has(n + "\u0001" + c));
 // The joint and member results the shown view needs, for its load case, asked for when they are not read yet.
 function laterEnsure() { if (P && later.names.size && res.case && res.mode !== "model") laterAsk(laterFor(res.mode), res.case); }
 const forceComps = [["P", "Axial force"], ["V2", "Shear 2-2"], ["V3", "Shear 3-3"], ["T", "Torsion"], ["M2", "Moment 2-2"], ["M3", "Moment 3-3"]];
@@ -1500,19 +1510,19 @@ const meshIdx = new Map();
 function meshIndex() { meshIdx.clear(); meshList.forEach((n, i) => meshIdx.set(n, points.length + i)); }
 let meshDrawn = false;
 const meshWanted = () => (res.mode === "shell" || opt.amesh) && meshOf.size > 0;
-function readShells() {
+function readShells(only) {
   // The force or stress at each joint of each shell, averaged over the shells that meet at the joint, as the programs
   // draw their shell contours.
-  shellRes = new Map(); shellFields = [];
+  if (!only) { shellRes = new Map(); shellFields = []; }
   const aBy = new Map(areas.map(a => [a.name, a]));
-  for (const t of tablesLike(isShellTable)) {
+  for (const t of tablesLike(isShellTable, only)) {
     const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f);
     const j = col(f, "Joint", "Point", "ElemJoint", "Elem Joint", "Node", "PointElm", "AreaPoint", "Area Point", "JointElem");
     const u = col(f, "UniqueName", "Unique Name", "Area", "Shell", "Slab", "Wall", "Label", "AreaElem", "Element");
     const gx = col(f, "GlobalX"), gy = col(f, "GlobalY"), gz = col(f, "GlobalZ");
     if (c < 0 || (j < 0 && u < 0 && gx < 0) || !t.rows.length) continue;
     const nums = numericCols(t, new Set([c, st, sn, j, u, gx, gy, gz]));
-    const fields = nums.map(n => { let name = n.name; if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
+    const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
     if (!fields.length) continue;
     for (const r of t.rows) {
       if (st >= 0 && /min/i.test(r[st])) continue;
@@ -3236,7 +3246,7 @@ function paneTitle(p) {
   else if (p.mode === "elev") t = "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
   else if (p.mode === "plot") return plotSpec && plotSpec.kind === "xy" ? "Plot Functions - " + plotSpec.title : "Story Response Plot - " + ((plotSpec || defaultStorySpec() || {}).title || "");
   else t = "3-D View";
-  return what ? t + "  ·  " + what : t;
+  return what ? t + "  ·  " + what + (laterUnproven(res.mode, res.case) ? " (not proven yet)" : "") : t;
 }
 function drawLegend() {
   const el = $("legend"), list = [...legendSeen].sort((a, b) => a[0].localeCompare(b[0], undefined, {numeric: true}));
@@ -8464,15 +8474,16 @@ function etGridSystemCopy(names, done) {
 // Kept by the model tools set_connection_preferences, set_live_load_reduction and define_table_rows (EtabsDesignTools).
 // UNVERIFIED (no picture yet, asked of the capture thread): rows 11 on of Beam-Beam Partial Depth with Top, Full Depth and
 // Horizontal and of Beam-Column Shear Minor, Moment Major and Moment Minor (taken as the pictured types' rows); the value
-// lists of Bolt Types, Bolt Size, Hole Types, Weld Material, Anchor Rod Size/Material/Heads and Nuts (offered as
+// lists of Bolt Size, Weld Material and Anchor Rod Size (offered as
 // suggestions, any value typed is kept); the Description of the items the pictures do not show picked. ----
 const etc = {};
 const etcUS = () => /^(in|ft)$/i.test(hmU().l);
 // Lengths are kept in inches (as the AISC forms show them) and shown in mm in a metric model.
 const etcLen = () => etcUS() ? "in" : "mm", etcToShow = v => etcUS() ? v : +(Number(v) * 25.4).toPrecision(8), etcFromShow = v => etcUS() ? Number(v) : +(Number(v) / 25.4).toPrecision(10);
 const etcYes = ["Yes", "No"], etcCols = ["1 column", "2 columns"];
-const etcBoltTypes = ["A325-N", "A325-X", "A490-N", "A490-X"], etcBoltSizes = ["1/2", "5/8", "3/4", "7/8", "1", "1 1/8", "1 1/4", "1 3/8", "1 1/2"];
-const etcHoles = ["STD", "OVS", "SSL", "LSL"], etcWelds = ["E60XX", "E70XX", "E80XX", "E90XX", "E100XX", "E110XX"];
+const etcBoltTypes = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"], // W30's pictures
+  etcBoltSizes = ["1/2", "5/8", "3/4", "7/8", "1", "1 1/8", "1 1/4", "1 3/8", "1 1/2"];
+const etcHoles = ["STD", "OVS"], etcWelds = ["E60XX", "E70XX", "E80XX", "E90XX", "E100XX", "E110XX"];
 const etcDesc = {
   "Consider Eccentricity": "Consider eccentricity in the design when computing the strength of the bolt group.",
   "Number of Bolt Column, N": "Number of vertical bolt lines", "Bolt Column Gap, g": "Gap between vertical bolt lines", "Plate Thickness, T": "Thickness of the plate.",
@@ -8489,7 +8500,7 @@ const etcTabs = {
   "Beam-Beam": {types: {"Partial Depth": ["Vertical Plate (Partial Depth)", etcBBRows()], "Partial Depth with Top": ["Vertical Plate (Partial Depth with Top)", etcBBRows()], "Full Depth": ["Vertical Plate (Full)", etcBBRows()], "Horizontal": ["Horizontal Plate", etcBBRows()]}, sched: true},
   "Beam-Column": {types: {"Beam Column Shear Major Axis": ["Beam Column Shear Major Axis", [etcEcc(), etcN(), ...etcBCTail()]], "Beam Column Shear Minor Axis": ["Beam Column Shear Minor Axis", [etcN(), ...etcBCTail()]],
     "Beam Column Moment Major Axis": ["Beam Column Moment Major Axis", etcBCTail()], "Beam Column Moment Minor Axis": ["Beam Column Moment Minor Axis", [etcN(), ...etcBCTail()]]}},
-  "Column-Footing": {types: {"": ["Column Footing Preferences", [etcR("Plate Thickness, T (in)", 1), etcR("Min Width, Nmin (in)", 10), etcR("Min Height, Bmin (in)", 10), etcR("Anchor Rod Size", "1", etcBoltSizes), etcR("Embedment Length, hef (in)", 20), etcR("Anchor Rod Material [ASTM]", "F1554 Gr36", ["F1554 Gr36", "F1554 Gr55", "F1554 Gr105"]), etcR("Anchor Rod Heads and Nuts", "Square", ["Square", "Heavy Hex"]), etcR("Pedestal Material", "4000Psi", "mat:C"),
+  "Column-Footing": {types: {"": ["Column Footing Preferences", [etcR("Plate Thickness, T (in)", 1), etcR("Min Width, Nmin (in)", 10), etcR("Min Height, Bmin (in)", 10), etcR("Anchor Rod Size", "1", etcBoltSizes), etcR("Embedment Length, hef (in)", 20), etcR("Anchor Rod Material [ASTM]", "F1554 Gr36", ["F1554 Gr36", "F1554 Gr55", "F1554 Gr105"]), etcR("Anchor Rod Heads and Nuts", "Square", ["Square", "Heavy Square", "Hex", "Heavy Hex"]), etcR("Pedestal Material", "4000Psi", "mat:C"),
     etcR("Width Increment, dN (in)", 1), etcR("Height Increment, dB (in)", 1), etcR("Max Width, Nmax (in)", 100), etcR("Max Height, Bmax (in)", 100), etcR("Offset, Leh (in)", 2.5), etcR("Offset, Lev (in)", 2.5), etcR("Offset, a (in)", 2), etcR("Offset, b (in)", 2), etcR("Bolts Clearance, c (in)", 1.5), etcR("Bolt Size", "7/8", etcBoltSizes), etcR("Weld Material", "E70XX", etcWelds), etcR("Weld Thickness, [1/16]D (in)", 6), etcR("Plate Material", "A992Fy50", "mat:S")]]}},
 };
 const etcItem = label => label.replace(/ \(in\)$/, "");

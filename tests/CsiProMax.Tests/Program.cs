@@ -1241,6 +1241,7 @@ foreach (var (name, body) in FileTypeTests.All()) Test(name, body);
 foreach (var (name, body) in EngineNewFileTests.All()) Test(name, body);
 foreach (var (name, body) in NewModelBaseTests.All()) Test(name, body);
 foreach (var (name, body) in YResultsTests.All()) Test(name, body);
+foreach (var (name, body) in SolvedResultsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileMenuTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileImportTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsFileExportFormTests.All()) Test(name, body);

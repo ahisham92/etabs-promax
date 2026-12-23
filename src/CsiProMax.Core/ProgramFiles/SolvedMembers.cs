@@ -1,0 +1,326 @@
+using System.Text;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The frame and shell elements of ETABS's analysis model (the run's .Y_ file), as the solver used them: joints,
+/// section properties, modifiers, end offsets and loads. With the joint displacements ETABS solved for (the .Y files)
+/// they give each element's forces without asking the program for them (<see cref="SolvedFrames"/>,
+/// <see cref="SolvedShells"/>).
+///
+/// Why (Ahmed 2026-12-23: "you click run then it returns the results in no time"): ETABS keeps no frame or shell
+/// forces for its linear load cases. It works them out again on every read, and handing his model's shell forces over
+/// takes 5 to 14 s a load case. Everything it uses for that is in its own files.
+///
+/// Earlier attempts (2026-12-06) were off by up to 1.9% because each element's section was guessed from where it lies.
+/// Here every value is the one written in the element's own record. A record that is not laid out as the ones proven
+/// against ETABS (releases, springs at the ends, layered or thick shells, a load of a kind not met yet) is named in
+/// <see cref="Frame.Why"/> or <see cref="Shell.Why"/> and its element is left to the program.
+///
+/// The record layouts were learnt from the files of ETABS 23.2 runs. Lists start with int32 2001, 1, 2, a byte 1 and a
+/// count, then for each record its tag, size and bytes.
+/// </summary>
+public sealed class SolvedMembers
+{
+    /// <summary>A material: elastic modulus, shear modulus, Poisson's ratio, thermal expansion, weight per volume.</summary>
+    public sealed record Material(string Name, double E, double G, double Nu, double Alpha, double Weight, string? Why);
+
+    /// <summary>A frame section with its modifiers applied (<c>Weight</c>: per length, of its material).</summary>
+    public sealed record Section(string Name, int Material, double A, double As2, double As3, double J, double I22, double I33, double WeightPerLength, string? Why);
+
+    /// <summary>A shell section: its thicknesses, its six stiffness modifiers (f11 f22 f12 m11 m22 m12) and its weight per area.</summary>
+    public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why);
+
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown }
+
+    /// <summary>
+    /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
+    /// axes 1, 2, 3 or X, Y, Z) and its values at fractions of the length (one value for self weight and temperature).
+    /// </summary>
+    public sealed record Load(LoadKind Kind, int Pattern, bool Global, int Axis, double[] Values, double[] At);
+
+    /// <summary>A frame element: joints (0-based), section, axis angle, output segments, end offsets and loads.</summary>
+    public sealed record Frame(string Name, int I, int J, int Section, double Angle, int Segments, bool Beam, double OffsetI, double OffsetJ, Load[] Loads, string? Why);
+
+    /// <summary>A shell element: 3 or 4 joints round its edge, section, local axes (9 values; null for the global ones) and loads.</summary>
+    public sealed record Shell(string Name, int[] Joints, int Section, double[]? Axes, Load[] Loads, string? Why);
+
+    public List<string> JointNames { get; } = [];
+    /// <summary>X, Y and Z of each joint, one after the other.</summary>
+    public double[] Xyz { get; private set; } = [];
+    public List<string> Patterns { get; } = [];
+    public List<Material> Materials { get; } = [];
+    public List<Section> Sections { get; } = [];
+    public List<ShellSection> ShellSections { get; } = [];
+    /// <summary>The frame elements of the model's own frames (the ties ETABS makes along mesh edges are left out), with their place in the file.</summary>
+    public List<(int Index, Frame Frame)> Frames { get; } = [];
+    public List<Shell> Shells { get; } = [];
+    /// <summary>Whether one of the model's own frames ends at each joint.</summary>
+    public bool[] Framed { get; private set; } = [];
+
+    private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D;
+    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadDistributed = 6007, LoadArea = 6011;
+
+    private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
+    /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>
+    private static readonly byte[] Body = [0xE1, 0xAB, 0, 0, 1, 0, 0, 0];
+
+    /// <summary>Reads the analysis model; throws <see cref="InvalidDataException"/> when it is not laid out as ETABS 23.2 writes it.</summary>
+    public static SolvedMembers Open(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        var m = new SolvedMembers();
+        try { m.Read(b); }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
+        { throw new InvalidDataException("The analysis model file is not laid out as expected: " + ex.Message, ex); }
+        return m;
+    }
+
+    private static int I32(byte[] b, int p) => BitConverter.ToInt32(b, p);
+    private static double F64(byte[] b, int p) => BitConverter.ToDouble(b, p);
+
+    private static (string Text, int End) Str(byte[] b, int p)
+    {
+        var n = I32(b, p);
+        if (n is < 0 or > 1000) throw new ArgumentException("a name was expected at byte " + p);
+        return (Encoding.Unicode.GetString(b, p + 4, 2 * n), p + 4 + 2 * n);
+    }
+
+    private void Read(byte[] b)
+    {
+        var lists = Lists(b);
+        List<(int At, int Size)> Of(int tag) => lists.GetValueOrDefault(tag) ?? [];
+
+        var joints = Of(TagJoint);
+        if (joints.Count == 0) throw new InvalidDataException("No joints were found in the analysis model file.");
+        Xyz = new double[3 * joints.Count];
+        for (var k = 0; k < joints.Count; k++)
+        {
+            var (name, q) = Str(b, joints[k].At + 12);
+            JointNames.Add(name);
+            for (var a = 0; a < 3; a++) Xyz[3 * k + a] = F64(b, q + 5 + 8 * a);
+        }
+        foreach (var (at, _) in Of(TagPattern)) Patterns.Add(Str(b, at + 16).Text.Trim());
+        foreach (var (at, size) in Of(TagMaterial)) Materials.Add(ReadMaterial(b, at, size));
+        foreach (var (at, size) in Of(TagSection)) Sections.Add(ReadSection(b, at, size));
+        foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));
+
+        var frames = Of(TagFrame);
+        for (var k = 0; k < frames.Count; k++)
+            if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) Frames.Add((k, f));
+        Framed = new bool[joints.Count];
+        foreach (var (_, f) in Frames) { Framed[f.I] = true; Framed[f.J] = true; }
+        foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
+    }
+
+    /// <summary>The outer lists of the file by the tag of their records.</summary>
+    private static Dictionary<int, List<(int At, int Size)>> Lists(byte[] b)
+    {
+        var res = new Dictionary<int, List<(int, int)>>();
+        var pos = 0;
+        while (true)
+        {
+            var i = b.AsSpan(pos).IndexOf(ListHeader);
+            if (i < 0) return res;
+            i += pos;
+            pos = i + 1;
+            if (i + 17 > b.Length) return res;
+            var count = I32(b, i + 13);
+            if (count is <= 0 or > 50_000_000) continue;
+            long p = i + 17;
+            var recs = new List<(int, int)>();
+            var tag = 0;
+            var ok = true;
+            for (var k = 0; k < count && ok; k++)
+            {
+                if (p + 8 > b.Length) { ok = false; break; }
+                var t = I32(b, (int)p);
+                var size = I32(b, (int)p + 4);
+                if (k == 0) tag = t;
+                if (t != tag || size < 0 || p + 8 + size > b.Length) { ok = false; break; }
+                recs.Add(((int)p + 8, size));
+                p += 8 + size;
+            }
+            if (!ok) continue;
+            res.TryAdd(tag, recs);
+            pos = (int)p;
+        }
+    }
+
+    private static Material ReadMaterial(byte[] b, int at, int size)
+    {
+        var (name, q) = Str(b, at + 16);
+        if (q + 266 > at + size) return new(name.Trim(), 0, 0, 0, 0, 0, "its record is shorter than expected");
+        double e = F64(b, q + 78), nu = F64(b, q + 134), g = e / (2 * (1 + nu));
+        string? why = null;
+        // ETABS works an isotropic material's elements from its first E, and its Poisson's ratio, even
+        // where the other two E and the G of the record are older values (capture model m5's C30, 2026-12-23).
+        bool Same(int k) => Math.Abs(F64(b, q + k) - F64(b, q + k + 8)) <= 1e-9 * Math.Abs(F64(b, q + k));
+        if (!(e > 0) || !Same(86) || !Same(106) || !Same(114) || !Same(134) || !Same(142))
+            why = $"material {name.Trim()} is not isotropic";
+        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why);
+    }
+
+    private Section ReadSection(byte[] b, int at, int size)
+    {
+        var (name, q) = Str(b, at + 20);
+        name = name.Trim();
+        Section No(string why) => new(name, 0, 0, 0, 0, 0, 0, 0, 0, why);
+        // int32 21 and the upper triangle of the section's 6 x 6 stiffness (axial, shears, torsion, bending) before E and
+        // G, then int32 8 and the modifiers (area, As2, As3, J, I22, I33, mass, weight)
+        if (q + 265 > at + size || I32(b, q + 25) != 21 || I32(b, q + 197) != 8) return No($"section {name} is not a prismatic one");
+        var mat = I32(b, q + 5) - 1;
+        if (mat < 0 || mat >= Materials.Count) return No($"section {name} has no material");
+        double At(int k) => F64(b, q + 29 + 8 * k);
+        double Mod(int k) => F64(b, q + 201 + 8 * k);
+        double a = At(0), a2 = At(2), a3 = At(5), j = At(9), i22 = At(14), i33 = At(20);
+        if (!(a > 0 && a2 > 0 && a3 > 0 && j > 0 && i22 > 0 && i33 > 0)) return No($"section {name} has no shear, torsion or bending stiffness");
+        for (int col = 0, k = 0; col < 6; col++)
+            for (var row = 0; row <= col; row++, k++)
+                if (row != col && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
+        for (var k = 0; k < 6; k++) if (!(Mod(k) > 0)) return No($"section {name} has a modifier of 0");
+        return new(name, mat, a * Mod(0), a2 * Mod(1), a3 * Mod(2), j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, Materials[mat].Why);
+    }
+
+    private static int Diagonal(int k) => k * (k + 3) / 2;
+
+    private ShellSection ReadShellSection(byte[] b, int at, int size)
+    {
+        var (name, q) = Str(b, at + 20);
+        name = name.Trim();
+        ShellSection No(string why) => new(name, 0, 0, 0, [], 0, why);
+        // int32 50002, 1, 1, then one layer: its share (1), material, 0, type (1 thin, 2 thick), thickness, bending
+        // thickness, two zeros, the count of modifiers (10, or 0 when all are 1) and the modifiers
+        var i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x52, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
+        if (i < 0) return No($"shell section {name} is not a single plate");
+        var p = q + i + 12;
+        if (p + 48 > at + size) return No($"shell section {name} is not a single plate");
+        int mat = I32(b, p + 8) - 1, type = I32(b, p + 16), n = I32(b, p + 44);
+        if (F64(b, p) != 1 || I32(b, p + 12) != 0 || I32(b, p + 36) != 0 || I32(b, p + 40) != 0 || n is not (0 or 10) || p + 48 + 8 * n > at + size)
+            return No($"shell section {name} is not a single plate");
+        if (type != 1) return No($"shell section {name} is a thick shell"); // no thick shell has been proven against ETABS yet
+        if (mat < 0 || mat >= Materials.Count) return No($"shell section {name} has no material");
+        var mods = new double[] { 1, 1, 1, 1, 1, 1 };
+        if (n == 10) for (var k = 0; k < 6; k++) mods[k] = F64(b, p + 48 + 8 * k);
+        double t = F64(b, p + 20), tb = F64(b, p + 28);
+        if (!(t > 0 && tb > 0) || mods.Any(x => !(x >= 0))) return No($"shell section {name} has no thickness");
+        return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why);
+    }
+
+    /// <summary>A list inside an element's record: int32 2006 or 2007, 1, 2, a byte 1, a count and the records.</summary>
+    private static bool Nested(byte[] b, ref int p, int end, List<(int Tag, int At, int Size)> into)
+    {
+        if (p + 17 > end || I32(b, p) is not (2006 or 2007) || I32(b, p + 4) != 1 || I32(b, p + 8) != 2) return false;
+        var count = I32(b, p + 13);
+        p += 17;
+        for (var k = 0; k < count; k++)
+        {
+            if (p + 8 > end) return false;
+            int tag = I32(b, p), size = I32(b, p + 4);
+            if (size < 0 || p + 8 + size > end) return false;
+            into.Add((tag, p + 8, size));
+            p += 8 + size;
+        }
+        return true;
+    }
+
+    private static bool Zero(byte[] b, int from, int count) => b.AsSpan(from, count).IndexOfAnyExcept((byte)0) < 0;
+
+    private Frame? ReadFrame(byte[] b, int at, int size)
+    {
+        var end = at + size;
+        var (name, q) = Str(b, at + 16);
+        if (name.StartsWith('@')) return null; // the ties ETABS makes along mesh edges (@LC-...): no results of their own
+        int i = I32(b, q + 13) - 1, j = I32(b, q + 17) - 1, sec = I32(b, q + 21) - 1;
+        var angle = F64(b, q + 29);
+        Frame No(string why) => new(name, i, j, sec, angle, 1, false, 0, 0, [], why);
+        if (I32(b, q + 9) != 2 || i < 0 || j < 0 || i >= JointNames.Count || j >= JointNames.Count || sec < 0 || sec >= Sections.Count) { i = j = 0; return No("its record is not laid out as expected"); }
+        if (Sections[sec].Why is { } s) return No(s);
+        if (!Zero(b, q + 25, 4)) return No("it has a joint offset");
+        var a = b.AsSpan(q, size - (q - at)).IndexOf(Body);
+        if (a < 0) return No("its record is not laid out as expected");
+        var r = q + a + 8;
+        // six fixities (333 each), the output segments, six again and their partial fixities (none), the beam flag, end
+        // offsets and rigid zone factor, then nothing up to -1 and 1
+        if (r + 153 > end || I32(b, r) != 6) return No("its record is not laid out as expected");
+        for (var k = 0; k < 6; k++) if (I32(b, r + 4 + 4 * k) != 333) return No("it has end releases or a spring at its end");
+        var segments = I32(b, r + 28);
+        if (I32(b, r + 32) != 6 || !Zero(b, r + 36, 28) || b[r + 64] > 1) return No("it has end releases or a spring at its end");
+        double oi = F64(b, r + 65), oj = F64(b, r + 73);
+        if (!Zero(b, r + 81, 48) || F64(b, r + 129) != -1 || F64(b, r + 137) != 1 || !Zero(b, r + 145, 8)) return No("it has rigid end zones, or its stiffness is offset from its joints");
+        if (segments is < 1 or > 10_000 || !(oi >= 0 && oj >= 0)) return No("its record is not laid out as expected");
+        // Then what the section's rebar takes on a concrete column (E, half of it, fy), or nothing: neither is stiffness.
+        var p = r + 153;
+        var lists = b.AsSpan(p, end - p).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
+        if (lists is not (48 or 96)) return No("its record is not laid out as expected");
+        p += lists;
+        List<(int Tag, int At, int Size)> first = [], second = [], loads = [], last = [];
+        if (!Nested(b, ref p, end, first) || !Nested(b, ref p, end, second) || !Nested(b, ref p, end, loads) || !Nested(b, ref p, end, last) || p != end) return No("its record is not laid out as expected");
+        if (first.Count + second.Count + last.Count > 0) return No("it has springs, hinges or tendons");
+        var list = new List<Load>(loads.Count);
+        foreach (var (tag, t, n) in loads)
+        {
+            int kind = I32(b, t), pattern = I32(b, t + 8) - 1, dir = I32(b, t + 12);
+            if (I32(b, t + 4) != 1 || pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
+            switch (tag)
+            {
+                case LoadSelfWeight when kind == 1 && dir == 23 && n == 28: list.Add(new(LoadKind.SelfWeight, pattern, true, 2, [F64(b, t + 20)], [])); break;
+                case LoadTemperature when kind == 4 && dir == 0 && n == 28: list.Add(new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], [])); break;
+                // 11-13 forces along the local axes, 21-23 along X, Y and Z, 14 a moment about axis 1
+                case LoadDistributed when kind == 1 && dir is (>= 11 and <= 14) or (>= 21 and <= 23):
+                    var c = I32(b, t + 20);
+                    if (c is < 2 or > 1000 || n != 28 + 16 * c || I32(b, t + 24 + 8 * c) != c) return No("it has a load of a kind not read yet");
+                    var v = new double[c]; var x = new double[c];
+                    for (var k = 0; k < c; k++) { v[k] = F64(b, t + 24 + 8 * k); x[k] = F64(b, t + 28 + 8 * c + 8 * k); }
+                    list.Add(new(dir == 14 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, dir == 14 ? 0 : dir % 10 - 1, v, x));
+                    break;
+                default: return No("it has a load of a kind not read yet");
+            }
+        }
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], null);
+    }
+
+    private Shell ReadShell(byte[] b, int at, int size)
+    {
+        var end = at + size;
+        var (name, q) = Str(b, at + 16);
+        Shell No(string why) => new(name, [], 0, null, [], why);
+        q += 1;
+        int rows = I32(b, q), cols = I32(b, q + 4);
+        q += 8;
+        double[]? axes = null;
+        if (rows == 3 && cols == 3) { axes = new double[9]; for (var k = 0; k < 9; k++) axes[k] = F64(b, q + 8 * k); q += 72; }
+        else if (rows != 0 || cols != 0) return No("its record is not laid out as expected");
+        if (I32(b, q) != 4) return No("its record is not laid out as expected");
+        // the third and fourth joints are written the other way round the edge; the fourth is 0 on a triangle
+        int j1 = I32(b, q + 4) - 1, j2 = I32(b, q + 8) - 1, j4 = I32(b, q + 12) - 1, j3 = I32(b, q + 16) - 1, sec = I32(b, q + 20) - 1;
+        int[] joints = j3 < 0 ? [j1, j2, j4] : [j1, j2, j3, j4];
+        if (joints.Any(j => j < 0 || j >= JointNames.Count) || sec < 0 || sec >= ShellSections.Count) return No("its record is not laid out as expected");
+        Shell NoWith(string why) => new(name, joints, sec, axes, [], why);
+        if (ShellSections[sec].Why is { } s) return NoWith(s);
+        if (!Zero(b, q + 24, 12)) return NoWith("it is offset from its joints");
+        if (axes is null && F64(b, q + 36) != 0) return NoWith("its local axes are not given");
+        var p = q + 47; // after the angle and three flags
+        if (p + 8 > end || !b.AsSpan(p, 8).SequenceEqual(Body)) return NoWith("its record is not laid out as expected");
+        var lists = b.AsSpan(p, end - p).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
+        if (lists < 0) return NoWith("its record is not laid out as expected");
+        if (I32(b, p + 8) != 16) return NoWith("its record is not laid out as expected");
+        for (var k = 0; k < 16; k++) if (I32(b, p + 12 + 4 * k) != 333) return NoWith("it has edge releases");
+        p += lists;
+        List<(int Tag, int At, int Size)> springs = [], loads = [];
+        if (!Nested(b, ref p, end, springs) || !Nested(b, ref p, end, loads)) return NoWith("its record is not laid out as expected");
+        var list = new List<Load>(loads.Count);
+        foreach (var (tag, t, n) in loads)
+        {
+            int kind = I32(b, t), pattern = I32(b, t + 8) - 1, dir = I32(b, t + 12);
+            if (n != 28 || pattern < 0 || pattern >= Patterns.Count) return NoWith("it has a load of a kind not read yet");
+            var value = F64(b, t + 20);
+            // A load on the shell's face goes to its joints, so it is in the displacements already: only the element's
+            // joint forces need it, and one in another direction than Z is marked so they are left to the program.
+            if (tag is LoadSelfWeight or LoadArea) list.Add(new(kind != 1 || dir != 23 ? LoadKind.Unknown : tag == LoadSelfWeight ? LoadKind.SelfWeight : LoadKind.Force, pattern, true, 2, [value], []));
+            else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
+            else return NoWith("it has a load of a kind not read yet");
+        }
+        return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], null);
+    }
+}
