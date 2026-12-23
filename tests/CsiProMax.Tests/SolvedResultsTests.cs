@@ -275,6 +275,22 @@ static class SolvedResultsTests
             Check(w.Solved!.Has("AreaJointForceShell", "PX"), "the load cases without such a load are still worked out");
         }));
 
+        yield return ("results worked out at once: load cases can be shown while the run is checking others", () => With((folder, fake, link) =>
+        {
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            var results = Path.Combine(folder, "results");
+            var failed = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var threads = Enumerable.Range(0, 4).Select(t => new Thread(() =>
+            {
+                for (var i = 0; i < 300; i++)
+                    try { NumericResults.Load(results, t % 2 == 0 ? "JointDispl" : "FrameForce", t < 2 ? 1 : 2); }
+                    catch (Exception ex) { failed.Enqueue(ex.GetType().Name + ": " + ex.Message); }
+            })).ToList();
+            threads.ForEach(t => t.Start()); threads.ForEach(t => t.Join());
+            Check(failed.IsEmpty, $"{failed.Count} of 1200 reads failed: " + string.Join("; ", failed.Distinct().Take(3)));
+        }));
+
         yield return ("results worked out at once: the run shows them first, and the Engine says when they are not proven yet", () =>
         {
             var root = SourceText.Root();
