@@ -318,7 +318,7 @@ public static class F2kReader
                         : new SlabDefs.TendonLoss("Fixed", D(lo, "Stressing Loss Fixed"), D(lo, "Long Term Loss Fixed"))
                     : null;
                 SlabDefs.SetTendon(m, g.Key, floorStory, plan, spans, p is null ? "" : S(p, "Tendon Property"), p is null ? 1 : (int)D(p, "Number Strands", 1),
-                    p is not null && S(p, "Bonding Options") == "Bonded", jack, loss);
+                    p is not null && S(p, "Bonding Options") == "Bonded", jack, loss, S(g.First(), "Layer") is "A" or "B" ? S(g.First(), "Layer") : null);
             }
             catch (ArgumentException ex) { notes.Add($"Tendon {g.Key}: {ex.Message}"); }
         }

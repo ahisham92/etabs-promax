@@ -19,11 +19,14 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>The mirror flag's field, two after the cardinal point: SAFE 20.1's Frame@14 has both eight places earlier.</summary>
+    internal static int MirrorAt(Value frame) => frame.Format == Safe20Frame ? FMirror2 - 8 : FMirror2;
+
     internal const int FTransformStiffness = 61, FMirror2 = 62, SMaterialOverwrite = 31, SEdgeConstraint = 58;
     /// <summary>The order of the releases in a FrameFixity table's rows, as the API's arrays give them.</summary>
     public static readonly string[] FixityDofs = ["P", "V2", "V3", "T", "M2", "M3"];
 
-    Value FrameRecord(string frame) => Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17);
+    Value FrameRecord(string frame) => Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", IsSafe20 ? Safe20Frame : 17);
 
     static Value I32(long n) => new() { Kind = Kind.Int32, Number = n };
     static Value Byte0() => new() { Kind = Kind.Byte };
@@ -34,6 +37,7 @@ public sealed partial class EdbEdits
     {
         if (mass < 0 || double.IsNaN(mass)) throw Refused($"an added mass of {mass}");
         var record = FrameRecord(frame);
+        NotProven($"added mass on frame {frame}");
         var field = record.Field("Mass") ?? throw NoTemplate("a frame's added mass field");
         var at = record.Items!.IndexOf(field);
         record.Items[at] = mass == 0 ? new Value { Kind = Kind.Record, Name = "Mass" }
@@ -46,6 +50,7 @@ public sealed partial class EdbEdits
     public void SetFramePartialFixity(string frame, double[,] springs)
     {
         var record = FrameRecord(frame);
+        NotProven($"partial fixity on frame {frame}");
         var field = record.Field("Fixity") ?? throw NoTemplate("a frame's partial fixity field");
         var at = record.Items!.IndexOf(field);
         var values = new List<Value>();
@@ -68,10 +73,11 @@ public sealed partial class EdbEdits
     public void SetFrameInsertion(string frame, bool mirror2, double zi, double zj)
     {
         var record = FrameRecord(frame);
+        NotProven($"insertion point of frame {frame}");
         var f = record.Items!;
-        if (f[FMirror2].Kind != Kind.Byte && f[FMirror2].Kind != Kind.Int32) throw NoTemplate("a frame's mirror field");
-        f[FMirror2].Number = mirror2 ? 1 : 0;
-        var old = f[FOffset];
+        if (f[MirrorAt(record)].Kind != Kind.Byte && f[MirrorAt(record)].Kind != Kind.Int32) throw NoTemplate("a frame's mirror field");
+        f[MirrorAt(record)].Number = mirror2 ? 1 : 0;
+        var old = f[FAt(FOffset)];
         if (zi == 0 && zj == 0)
         {
             if (old.Class is not null && !(old.Items![8].Number == -1 && old.Items.Skip(3).Take(5).All(v => v.Double == 0)))
@@ -88,7 +94,7 @@ public sealed partial class EdbEdits
             SetDouble(offset.Items[6], zi);
             SetDouble(offset.Items[7], zj);
             offset.Items[8].Number = 1;
-            f[FOffset] = Named(offset, old.Name);
+            f[FAt(FOffset)] = Named(offset, old.Name);
         }
         Changed();
     }
@@ -116,6 +122,13 @@ public sealed partial class EdbEdits
         var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
         shell.Items![SEdgeConstraint].Number = on ? 1 : 0;
         Changed();
+    }
+
+    // A new area is a copy of another one: the other's added mass is not its own (draw_opening after a floor of the slab was
+    // given a mass, every-command test on RC-PN, 2026-12-23).
+    static void ClearAreaMass(Value shell)
+    {
+        if (shell.Field("Mass") is { Class: "ShellMass" } mass) shell.Items![shell.Items.IndexOf(mass)] = new Value { Kind = Kind.Record, Name = "Mass" };
     }
 
     /// <summary>Assign > Shell > Additional Mass (A06): 0 takes it off.</summary>

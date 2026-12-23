@@ -188,9 +188,15 @@ public static class SlabDefs
         _ => $"{l.Stressing} at stressing, {l.LongTerm} long term",
     };
 
+    /// <summary>SAFE's Tendon Layer list, in its order (Ehab's tendon-layer-b.FDB, 2026-12-23).</summary>
+    public static readonly string[] TendonLayers = ["Other", "A", "B"];
+
     public sealed record Tendon(string Name, string Story, List<string> Points, List<double[]> Plan, double Datum,
         List<TendonSpan> Spans, string Section, int Strands, bool Bonded, TendonJack? Jack, TendonLoss? Loss)
     {
+        /// <summary>The tendon's layer, SAFE's Tendon Layer list: Other, A or B.</summary>
+        public string Layer { get; init; } = "Other";
+
         /// <summary>The plan length of the tendon.</summary>
         public double Length => Enumerable.Range(1, Math.Max(0, Plan.Count - 1)).Sum(i => Math.Sqrt(Math.Pow(Plan[i][0] - Plan[i - 1][0], 2) + Math.Pow(Plan[i][1] - Plan[i - 1][1], 2)));
 
@@ -386,7 +392,7 @@ public static class SlabDefs
                     loss = ReadLoss(l);
             }
             list.Add(new Tendon(name, story, points, plan, datum, spans, asg is null ? "" : Value(asg, "PROPERTY") ?? "",
-                asg is null ? 1 : (int)D(asg, "NUMSTRANDS", 1), asg is not null && string.Equals(Value(asg, "BONDED"), "YES", StringComparison.OrdinalIgnoreCase), jack, loss));
+                asg is null ? 1 : (int)D(asg, "NUMSTRANDS", 1), asg is not null && string.Equals(Value(asg, "BONDED"), "YES", StringComparison.OrdinalIgnoreCase), jack, loss) { Layer = TendonLayers.FirstOrDefault(x => x.Equals(Value(t, "LAYER") ?? "", StringComparison.OrdinalIgnoreCase)) ?? "Other" });
         }
         return list;
     }
@@ -398,8 +404,9 @@ public static class SlabDefs
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
     public static Tendon SetTendon(StructuralModel m, string name, string story, IReadOnlyList<double[]> plan, IReadOnlyList<SpanInput> spans,
-        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss)
+        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss, string? layer = null)
     {
+        var onLayer = TendonLayers.FirstOrDefault(x => x.Equals(layer is { Length: > 0 } ? layer : "Other", StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("A tendon's layer is Other, A or B.");
         Named(name, "tendon");
         var si = m.StoryIndex(story);
         if (si <= 0) throw new ArgumentException(si == 0 ? "A tendon goes in a slab on a story above the base." : $"There is no story '{story}'.");
@@ -466,7 +473,7 @@ public static class SlabDefs
 
         DeleteTendonRows(m, name, story);
         var points = draft.Plan.Select(p => m.PointAt(p[0], p[1]).Name).ToList();
-        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote("OTHER")]));
+        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote(onLayer == "Other" ? "OTHER" : onLayer)]));
         var hl = Section(m, TendonLayout).Lines;
         hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "NUMSEGS", (points.Count - 1).ToString(CultureInfo.InvariantCulture)]));
         for (var i = 1; i < draft.Plan.Count; i++)

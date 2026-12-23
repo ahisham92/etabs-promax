@@ -32,6 +32,7 @@ public sealed partial class EdbEdits
             c[17 + k].Number = at + 1;
             c[20 + k].Bytes = (byte[])area.Bytes.Clone();
         }
+        NotProven($"bar sizes of column section {section}");
         Changed();
     }
 }

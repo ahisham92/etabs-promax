@@ -12,7 +12,6 @@ public sealed partial class EdbEdits
     /// A1 there and is not learnt). A floor whose bay other stories use is refused.</summary>
     public void FloorToOpeningInPlace(string area, string label)
     {
-        if (IsSafe20) throw Refused($"making floor {area} an opening in SAFE 20.1's file; ETABS 23.2's own save (FS17) is the one known");
         var shells = List(ObjectsSection, ShellList, "areas");
         var shell = Find(shells, SName, area, "area", "Shell", ShellFormat);
         var f = shell.Items!;
@@ -22,7 +21,7 @@ public sealed partial class EdbEdits
         if (shells.Any(o => o != shell && o.Items![SBayList].Number == FloorBayKind && o.Items[SBay].Number == n))
             throw Refused($"making floor {area} an opening: its bay is used by other stories; FS17's floor was on one");
         var bay = floors[(int)n - 1];
-        var list = Model.Section(BaysSection).Items![OpeningBayList];
+        var list = Model.Section(BaysSection).Items![IsSafe20 ? OpeningBayList - 1 : OpeningBayList];
         list.Items ??= [];
         var openings = list.Items;
         if (openings.Any(b => b.Items![1].Text == label)) throw Refused($"making floor {area} an opening labelled {label}, which another opening has");
@@ -35,6 +34,7 @@ public sealed partial class EdbEdits
         f[SBayList].Number = OpeningBayKind;
         f[SOpening].Number = 1;
         f[SProperty].Number = 0;
+        NotProven($"floor {area} made an opening");
         Changed();
     }
 
