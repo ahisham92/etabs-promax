@@ -33209,7 +33209,7 @@ Object.assign(etabsCaseForms, (function () {
 const etabsCaseModelType = {"Linear Static": "Linear Static", "Nonlinear Static": "Nonlinear Static", "Modal - Eigen": "Modal - Eigen", "Modal - Ritz": "Modal - Ritz", "Response Spectrum": "Response Spectrum",
   "Time History - Linear Modal": "Linear Modal History", "Time History - Linear Direct Integration": "Linear Direct History", "Time History - Nonlinear Modal": "Nonlinear Modal History (FNA)",
   "Time History - Nonlinear Direct Integration": "Nonlinear Direct History", "Buckling": "Buckling"};
-const etabsFormOfModelType = t => Object.keys(etabsCaseModelType).find(k => etabsCaseModelType[k] === t) || t;
+const etabsFormOfModelType = t => t === "Nonlinear Static Staged Construction" ? "Nonlinear Staged Construction" : Object.keys(etabsCaseModelType).find(k => etabsCaseModelType[k] === t) || t;
 // The lists of a case that are lines of its type's table (the rest are kept in their sub-form's table).
 const etabsCaseMainLists = ["loads", "ecc", "deviations", "spec-freqs"];
 const etabsCaseListOf = {loads: ["LoadType", "LoadName", "Function", "LoadSF", "TransAccSF", "RotAccSF", "TimeFactor", "ArrivalTime", "Angle", "CoordSys", "GridSys", "PhaseAngle", "TargetRatio", "StatCorr", "MaxCycles"],
@@ -33605,13 +33605,13 @@ async function hmEtabsCase(c, form, after, copy) {
       const more = safeCaseNotHeld(st); if (more.length) return formError(d, `The Engine cannot write this into SAFE's file yet: ${more.join("; ")}. Put it back, or set it in SAFE. Nothing was changed.`);
     }
     if (args) { const j = await hmRun("define_load_case", args, true); if (!j.ok) return formError(d, j.error); }
-    else if (was && was !== nm) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
+    else if (was && was !== nm && !(program === "safe" && st.form === "Nonlinear Staged Construction")) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
     // A case whose type changed leaves its old type's table.
     if (c && !copy && c.form !== st.form && etabsCaseForms.forms[c.form]) await hmRun("define_table_rows", {table: etabsCaseForms.forms[c.form].table, name: nm, rows: []}, true);
     for (const [table, rows0] of program === "safe" && args ? [] : Object.entries(etabsCaseRows(st))) {
       // Only the table's own fields go in (form-only choices such as Advanced have none).
       const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), rows = rows0.map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
-      const j = await hmRun("define_table_rows", {table, name: nm, rows}, true); if (!j.ok) return formError(d, table + ": " + j.error); }
+      const j = await hmRun("define_table_rows", {table, name: nm, rows, ...(program === "safe" && was ? {was} : {})}, true); if (!j.ok) return formError(d, program === "safe" ? j.error : table + ": " + j.error); } // SAFE's staged case is the model's own (StagedCases.cs)
     if (program === "safe" && /^Nonlinear S/.test(st.form) && (st.v._FloorCrack || hadCrack)) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
     if (st.v.Notes) await hmRun("define_table_rows", {table: etabsCaseSummary, name: nm, rows: [{Notes: st.v.Notes}]}, true);
     d.close(); hmSay(`Done: load case ${nm}. Edit > Undo steps back.`); if (after) after();

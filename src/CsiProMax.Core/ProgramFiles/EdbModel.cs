@@ -1701,8 +1701,10 @@ public static partial class EdbModel
                         break;
                     case 7:
                         Line("LOADCASE", name, "TYPE", Q(I(c, 6) == 1 ? "Modal - Ritz" : "Modal - Eigen"), "INITCOND", init);
-                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 2))
-                            Line("LOADCASE", name, "ACCEL", Q(Word(["", "UX", "UY", "UZ"], l.Field("LoadName")!.Number)));
+                        // On a load pattern too, as ETABS 23.2's own text says it (edits3/178-modal-Ritz-Dead).
+                        foreach (var l in loads)
+                            if (l.Field("LoadType")!.Number == 2) Line("LOADCASE", name, "ACCEL", Q(Word(["", "UX", "UY", "UZ"], l.Field("LoadName")!.Number)));
+                            else if (l.Field("LoadType")!.Number == 1) Line("LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)));
                         var control = c.Items!.FirstOrDefault(v => v.Class == "SolutionControl");
                         if (control is not null) Line("LOADCASE", name, "MAXMODES", N(control.Field("MaxModes")!.Number), "MINMODES", N(control.Field("MinModes")!.Number));
                         break;
@@ -1827,8 +1829,10 @@ public static partial class EdbModel
                     switch (ops[k].Number)
                     {
                         case 1: Line([.. words, Q("Add Structure"), .. target, "AGE", N(ages[k].Double)]); break;
-                        case 4 when loadTypes[k].Number == 1:
-                            Line([.. words, Q("Load Objects"), .. target, "LOADTYPE", Q("Load Pattern"), "LOADNAME", Q(Name(patterns, loadNames[k].Number)), "SF", N(factors[k].Double)]);
+                        // 2 and 3 are SAP2000's own (SdbEdits.Stages.cs) and are written for SAFE only (EdbEdits.SafeCases.cs).
+                        case 2 when program.Trim() == "SAFE": Line([.. words, Q("Remove Structure"), .. target]); break;
+                        case 4 or 3 when loadTypes[k].Number == 1 && (ops[k].Number == 4 || program.Trim() == "SAFE"):
+                            Line([.. words, Q(ops[k].Number == 4 ? "Load Objects" : "Load Objects If Added"), .. target, "LOADTYPE", Q("Load Pattern"), "LOADNAME", Q(Name(patterns, loadNames[k].Number)), "SF", N(factors[k].Double)]);
                             break;
                     }
                 }
