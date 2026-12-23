@@ -827,6 +827,20 @@ static class RunMonitorTests
             }
             finally { CsiTools.InFile = was; }
         });
+        yield return ("numeric results: the program's own hidden load cases are not read, and a program that stops answering near the end leaves the results already shown (the large timed run of 2026-12-23)", () =>
+        {
+            var cases = NumericResults.Shown(["Dead", "~P-Delta", "Live", "~LLRF", "~mine"], ["Dead", "Live", "~MINE"]);
+            Check(cases.SequenceEqual(["Dead", "Live", "~mine"]), string.Join(", ", cases));
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(run.Contains("NumericResults.Shown(window.Link.LoadCases()", StringComparison.Ordinal), "the run reads the hidden load cases");
+            var build = run.IndexOf("try { built = Pack.Build(window.Link", StringComparison.Ordinal);
+            var again = run.IndexOf("ResultsCheck.ReadCutForCases(window.Link", StringComparison.Ordinal);
+            var check = run.IndexOf("var whole = ResultsCheck.Run(", StringComparison.Ordinal);
+            Check(build > 0 && again > build && check > again, "the results step is not laid out as this test knows it");
+            Check(run[build..again].Contains("built = back!;", StringComparison.Ordinal), "a read that stops half way throws the first results away");
+            Check(run[again..check].Contains("catch (Exception ex) when (!_cancel && ex is (EtabsException or InvalidOperationException))", StringComparison.Ordinal), "a table that cannot be read again throws the results away");
+        });
+
         yield return ("numeric results: a results file the Engine has open is replaced as soon as it is free, and the run does not give the results up (the timed run of 2026-12-23)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-held-" + Guid.NewGuid().ToString("N")[..6]);
