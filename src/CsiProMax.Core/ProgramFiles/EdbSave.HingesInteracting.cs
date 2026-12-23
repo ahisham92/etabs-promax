@@ -4,111 +4,146 @@ using CsiProMax.Model;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Interacting hinge definitions in the .EDB (K02 of batch K, 2026-12-05): written from the form's rows
-/// (EdbEdits.AddInteractingHinge) and proven by reading the written record back as rows. Only the options K02 showed
-/// are taken; any other value is refused by name. ETABS keeps neither LengthType, SSRelLen nor SSAbsLen in the record
-/// (K-*-B = K-*-A with SSRelLen x1.1 saved the same bytes), nor the scale factors of an ASCE 41-13 surface (K02's
-/// records hold 1, its read-back leaves them blank), so those are not compared.
+/// Interacting hinge definitions in the .EDB: written from the form's rows (EdbEdits.AddInteractingHinge) with each value
+/// where ETABS 23.2 keeps it (GP9c and GP9d, 2026-12-23) and read back. What does not apply is not written, as ETABS leaves
+/// it: a length on a hinge by rotation, the scale factors and points of a surface that is not the user's. A user surface's
+/// first and last points are the ends the form gives (POvSFFirst, POvSFLast), whatever its rows say there: ETABS's own rule
+/// (GP9d's ENDS and N).
 /// </summary>
 public static partial class EdbSave
 {
-    static readonly string[] InteractingPoints = ["A", "B", "C", "D", "E"];
-    static readonly HashSet<string> InteractingNotKept = new(StringComparer.OrdinalIgnoreCase) { "Name", "GUID", "LengthType", "SSRelLen", "SSAbsLen" };
-    // The options K02 sent for each table (its spec); a value in another word that ETABS's read-back uses is the same.
-    static readonly Dictionary<string, string[]> InteractingCommon = new(StringComparer.OrdinalIgnoreCase)
+    static readonly Dictionary<int, HashSet<string>> InteractingKeys = new()
     {
-        ["FDType"] = ["Moment-Rotation"], ["AddBC"] = ["No"], ["AddCD"] = ["No"], ["BeyondE"] = ["Drops To Zero"], ["SFType"] = ["Yield Rotation", "Yield"],
-        ["NumAngles"] = ["1"], ["MRAngle"] = ["0"], ["CurveAngle"] = ["0"],
+        [9] = Keys("MRSymType", "AxialForce", "SymType", "M3SF", "M3OverSF", "NumCurves"),
+        [7] = Keys("IsMRSym", "NumForces", "MRForce", "CurveForce", "AxLoadDisp", "IsSymmetric", "NumPoints", "PSF", "POvSFFirst", "M2OvSFFirst", "POvSFLast", "M2OvSFLast", "Curve", "POverSF"),
+        [10] = Keys("MRSymType", "NumForces", "MRForce", "CurveForce", "AxLoadDisp", "SymType", "NumCurves", "NumPoints", "PSF", "M3SF", "POvSFFirst", "M2OvSFFirst", "M3OvSFFirst", "POvSFLast", "M2OvSFLast", "M3OvSFLast", "Curve", "POverSF", "M3OverSF"),
     };
-    static readonly Dictionary<int, Dictionary<string, string[]>> InteractingFixed = new()
-    {
-        [9] = new(StringComparer.OrdinalIgnoreCase) { ["IntSurfType"] = ["ASCE 41-13"], ["MRSymType"] = ["Circular"], ["AxialForce"] = ["0"], ["SymType"] = ["Doubly Symmetric", "Double"] },
-        [7] = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["IntSurfType"] = ["ASCE 41-13"], ["IsMRSym"] = ["Yes"], ["AxLoadDisp"] = ["Elastic-Perfectly Plastic", "EPP"], ["IsSymmetric"] = ["Yes"], ["NumPoints"] = ["11"],
-            ["POvSFFirst"] = ["-1"], ["POvSFLast"] = ["1"], ["M2OvSFFirst"] = ["0"], ["M2OvSFLast"] = ["0"], ["NumForces"] = ["3"],
-        },
-        [10] = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["IntSurfType"] = ["User Definition", "User"], ["MRSymType"] = ["Circular"], ["AxLoadDisp"] = ["Elastic-Perfectly Plastic", "EPP"], ["SymType"] = ["Doubly Symmetric", "Double"],
-            ["NumCurves"] = ["5"], ["NumPoints"] = ["11"], ["POvSFFirst"] = ["-1"], ["POvSFLast"] = ["1"], ["M2OvSFFirst"] = ["0"], ["M2OvSFLast"] = ["0"],
-            ["M3OvSFFirst"] = ["0"], ["M3OvSFLast"] = ["0"], ["NumForces"] = ["1"], ["MRForce"] = ["0"], ["CurveForce"] = ["0"],
-        },
-    };
-    // Written from the rows (or, on an ASCE 41-13 surface, not kept by ETABS).
-    static readonly Dictionary<int, string[]> InteractingWritten = new()
-    {
-        [9] = ["MRCurveNum", "MRPoint", "Moment", "Rotation", "IO", "LS", "CP", "M2SF", "M3SF"],
-        [7] = ["MRCurveNum", "MRPoint", "Moment", "Rotation", "IO", "LS", "CP", "MRForce", "CurveForce", "PSF", "M2SF"],
-        [10] = ["MRCurveNum", "MRPoint", "Moment", "Rotation", "IO", "LS", "CP", "PSF", "M2SF", "M3SF", "Point", "Curve", "POverSF", "M2OverSF", "M3OverSF"],
-    };
-    static readonly Dictionary<int, int> InteractingCurves = new() { [9] = 1, [7] = 3, [10] = 1 };
+
+    static HashSet<string> Keys(params string[] own) => new([.. own, "Name", "GUID", "FDType", "AddBC", "AddCD", "NumAngles", "MRAngle", "MRCurveNum", "CurveAngle", "MRPoint", "Moment", "Rotation", "IO", "LS", "CP", "BeyondE",
+        "SFType", "UserSFRot", "UserSFCur", "LengthType", "SSAbsLen", "SSRelLen", "IntSurfType", "M2SF", "Point", "M2OverSF"], StringComparer.OrdinalIgnoreCase);
+
+    // The surface kinds by ETABS's number, in the words of its own table (Material is "Default" on the form).
+    static readonly string[][] InteractingSurfaces = [["User", "User Definition"], ["AISC-LRFD"], ["ASCE 41-13"], ["ACI 318-02"], ["Material", "Default"], ["ASCE 41-17"]];
+    static readonly string[][] InteractingSymmetries = [["Circular"], ["Double", "Doubly Symmetric"], ["None", "No Symmetry"]];
 
     static bool SameWord(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || E2kText.TryNumber(a, out var x) && E2kText.TryNumber(b, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(y));
 
     /// <summary>An interacting hinge the Engine holds as rows: what AddInteractingHinge takes, or why not.</summary>
     public static EdbEdits.InteractingHinge? InteractingHingeFromRows(StructuralModel m, string name, out string? why)
     {
-        why = null;
         var found = EdbEdits.InteractingHingeTables.Select(t => (t.Key, Type: t.Value, Rows: m.DefinitionTables?.GetValueOrDefault(t.Key)?.Where(r => r.GetValueOrDefault("Name") == name).ToList() ?? []))
             .Where(t => t.Rows.Count > 0).ToList();
         if (found.Count != 1) { why = found.Count == 0 ? "no rows of an interacting hinge table" : "rows in more than one hinge table"; return null; }
-        var (_, type, rows) = found[0];
-        var fixedKeys = InteractingFixed[type];
+        try { why = null; return Interacting(found[0].Type, found[0].Rows); }
+        catch (FormatException e) { why = e.Message; return null; }
+    }
+
+    static EdbEdits.InteractingHinge Interacting(int type, List<Dictionary<string, string>> rows)
+    {
         foreach (var r in rows)
-            foreach (var (k, v) in r)
-            {
-                if (v.Length == 0 || InteractingNotKept.Contains(k) || InteractingWritten[type].Contains(k, StringComparer.OrdinalIgnoreCase)) continue;
-                var allowed = fixedKeys.GetValueOrDefault(k) ?? InteractingCommon.GetValueOrDefault(k);
-                if (allowed is null) { why = $"a value the writer does not know yet ({k})"; return null; }
-                if (!allowed.Any(a => SameWord(a, v))) { why = $"{k} {v} (K02 showed only {allowed[0]})"; return null; }
-            }
-        double? Num(Dictionary<string, string> r, string k) => E2kText.TryNumber(r.GetValueOrDefault(k) ?? "", out var x) ? x : null;
-        // The curves: points A to E of each MRCurveNum, IO, LS, CP on A.
-        var count = InteractingCurves[type];
-        var curves = new List<(double F, double D)[]>(); var accept = new List<double[]>();
-        for (var c = 1; c <= count; c++)
+            if (r.FirstOrDefault(kv => kv.Value.Length > 0 && !InteractingKeys[type].Contains(kv.Key)) is { Key: { } extra }) throw new FormatException($"a value the form does not have ({extra})");
+        string V(string k) => rows.Select(r => r.GetValueOrDefault(k) ?? "").FirstOrDefault(v => v.Length > 0) ?? "";
+        static double? Num(Dictionary<string, string> r, string k) => (r.GetValueOrDefault(k) ?? "") is { Length: > 0 } v ? E2kText.TryNumber(v, out var x) ? x : throw new FormatException($"{k} {v}, which is not a number") : null;
+        double? First(string k) => rows.Select(r => Num(r, k)).FirstOrDefault(x => x is not null);
+        int Option(string key, int none, params string[][] words) => V(key).Length == 0 ? none : Array.FindIndex(words, w => w.Contains(V(key), StringComparer.OrdinalIgnoreCase)) is var i and >= 0 ? i : throw new FormatException($"{key} {V(key)}");
+        string[] yes = ["Yes", "True"], no = ["No", "False"];
+
+        var curved = Option("FDType", 0, ["Moment-Rotation"], ["Moment-Curvature"]) == 1;
+        var (addBC, addCD) = (Option("AddBC", 0, no, yes) == 1, Option("AddCD", 0, no, yes) == 1);
+        var extrapolated = Option("BeyondE", 0, ["Drops to Zero"], ["Extrapolated"]) == 1;
+        double? user = null;
+        if (Option("SFType", 0, ["Yield", "Yield Rotation", "Yield Curvature"], ["User"]) == 1)
+            user = First(curved ? "UserSFCur" : "UserSFRot") ?? throw new FormatException($"{(curved ? "UserSFCur" : "UserSFRot")}, the user's scale factor, not given");
+        double length = 0.1;
+        var absolute = curved && Option("LengthType", 0, ["Relative"], ["Absolute"]) == 1;
+        if (curved) length = First(absolute ? "SSAbsLen" : "SSRelLen") ?? (absolute ? throw new FormatException("SSAbsLen, the hinge length, not given") : 0.1);
+        if (length <= 0) throw new FormatException("a hinge length that is not above 0");
+
+        // The forces and angles, and a curve for each force and angle.
+        double[] Listed(string key, string count)
         {
-            var pts = rows.Where(r => Num(r, "MRCurveNum") == c && (r.GetValueOrDefault("MRPoint") ?? "").Length > 0).ToList();
+            var values = rows.Select(r => Num(r, key)).Where(x => x is not null).Select(x => x!.Value).ToArray();
+            if (First(count) is { } said && said != values.Length) throw new FormatException($"{count} {E2kText.Number(said)} with {values.Length} given ({key})");
+            return values;
+        }
+        var angles = Listed("MRAngle", "NumAngles");
+        var forces = type == 9 ? [] : Listed("MRForce", "NumForces");
+        if (angles.Length == 0 || type != 9 && forces.Length == 0) throw new FormatException("no angle or no axial force of the moment curves");
+        var symmetry = type == 7 ? Option("IsMRSym", 0, yes, no) : Option("MRSymType", 0, InteractingSymmetries);
+        if (type == 7 && angles.Length != symmetry + 1) throw new FormatException($"{angles.Length} angles: a symmetric P-M2 hinge has one, another has two");
+        if (type != 7 && symmetry == 0 && angles.Length != 1) throw new FormatException("more than one angle on circular moment curves");
+        var count = Math.Max(1, forces.Length) * angles.Length;
+        if (rows.Any(r => Num(r, "MRCurveNum") is { } c && !(c >= 1 && c <= count && c % 1 == 0))) throw new FormatException($"a curve number other than 1 to {count}, one for each axial force and angle");
+        var curves = Enumerable.Range(1, count).Select(c =>
+        {
             var by = new Dictionary<string, (double F, double D)>();
-            foreach (var r in pts)
+            double[]? acceptance = null;
+            foreach (var r in rows.Where(r => Num(r, "MRCurveNum") == c && (r.GetValueOrDefault("MRPoint") ?? "").Length > 0))
             {
                 var p = r["MRPoint"];
-                if (!InteractingPoints.Contains(p) || by.ContainsKey(p) || Num(r, "Moment") is not { } f || Num(r, "Rotation") is not { } d) { why = $"curve {c}: point {p} twice, unnamed or without its moment and rotation"; return null; }
-                by[p] = (f, d);
+                if (p is not ("A" or "B" or "BC" or "C" or "CD" or "D" or "E") || by.ContainsKey(p) || Num(r, "Moment") is not { } force || Num(r, "Rotation") is not { } rotation) throw new FormatException($"curve {c}: point {p} twice, unnamed or without its moment and rotation");
+                by[p] = (force, rotation);
+                if (Num(r, "IO") is { } io && Num(r, "LS") is { } ls && Num(r, "CP") is { } cp) acceptance = [io, ls, cp];
+                if (Num(r, "CurveForce") is { } f && forces.Length > 0 && f != forces[(c - 1) / angles.Length] || Num(r, "CurveAngle") is { } a && a != angles[(c - 1) % angles.Length])
+                    throw new FormatException($"curve {c} is not of its axial force and angle (the curves go through the angles of the first force, then of the next)");
             }
-            if (by.Count != 5 || by["A"] != (0, 0)) { why = $"curve {c}: points A to E, with A at 0"; return null; }
-            var a = pts.First(r => r["MRPoint"] == "A");
-            if (Num(a, "IO") is not { } io || Num(a, "LS") is not { } ls || Num(a, "CP") is not { } cp) { why = $"curve {c}: IO, LS, CP"; return null; }
-            if (pts.Any(r => r["MRPoint"] != "A" && (r.GetValueOrDefault("IO") ?? r.GetValueOrDefault("LS") ?? r.GetValueOrDefault("CP") ?? "").Length > 0)) { why = $"curve {c}: acceptance on a point other than A"; return null; }
-            curves.Add([by["B"], by["C"], by["D"], by["E"]]);
-            accept.Add([io, ls, cp]);
-        }
-        if (rows.Any(r => Num(r, "MRCurveNum") is { } c && (c < 1 || c > count))) { why = $"more than the {count} curve(s) K02 showed"; return null; }
-        double[] forces = [];
-        if (type == 7)
+            if (new[] { "A", "B", "C", "D", "E" }.Any(p => !by.ContainsKey(p)) || by["A"] != (0, 0)) throw new FormatException($"curve {c}: points A to E, with A at 0");
+            if (Math.Abs(by["B"].F - 1) > 1e-9) throw new FormatException($"curve {c}: moment {E2kText.Number(by["B"].F)} at point B, which ETABS keeps at 1 (the moments are over the yield moment)");
+            if (acceptance is null) throw new FormatException($"curve {c}: IO, LS, CP");
+            if (by.ContainsKey("BC") && !addBC || by.ContainsKey("CD") && !addCD) throw new FormatException($"curve {c}: a point BC or CD on a hinge without them (AddBC, AddCD)");
+            return new EdbEdits.MomentCurve(by["B"], by["C"], by["D"], by["E"], by.TryGetValue("BC", out var bc) ? bc : null, by.TryGetValue("CD", out var cd) ? cd : null, acceptance);
+        }).ToList();
+
+        var surface = Option("IntSurfType", 4, InteractingSurfaces);
+        List<string> notProven = [];
+        return new EdbEdits.InteractingHinge(type, curves, forces, angles, surface)
         {
-            forces = rows.Select(r => Num(r, "MRForce")).Where(x => x is not null).Select(x => x!.Value).ToArray();
-            if (forces.Length != 3) { why = "three axial forces (MRForce)"; return null; }
-            foreach (var r in rows)
-                if (Num(r, "CurveForce") is { } cf && Num(r, "MRCurveNum") is { } c && cf != forces[(int)c - 1]) { why = $"curve {c}'s CurveForce is not its MRForce"; return null; }
-        }
-        if (type != 10) return new EdbEdits.InteractingHinge(type, curves, accept, forces);
-        // The user surface: 5 curves of 11 points, stored point by point with the curves inside.
-        double[] sp = new double[55], m2 = new double[55], m3 = new double[55];
-        var seen = new bool[55];
-        foreach (var r in rows.Where(r => (r.GetValueOrDefault("Point") ?? "").Length > 0))
+            CurveType = curved ? 2 : 1, Length = length, LengthAbsolute = absolute, AddBC = addBC, AddCD = addCD, Extrapolated = extrapolated, UserScale = user, MomentSymmetry = symmetry,
+            Proportional = type != 9 && Option("AxLoadDisp", 0, ["EPP", "Elastic-Perfectly Plastic"], ["Proportional"]) == 1, AxialForce = type == 9 ? First("AxialForce") ?? 0 : 0,
+            User = surface == 0 ? Surface() : null, NotProven = notProven,
+        };
+
+        EdbEdits.UserSurface Surface()
         {
-            if (Num(r, "Point") is not { } pt || Num(r, "Curve") is not { } cu || pt < 1 || pt > 11 || cu < 1 || cu > 5 || pt % 1 != 0 || cu % 1 != 0
-                || Num(r, "POverSF") is not { } pv || Num(r, "M2OverSF") is not { } a2 || Num(r, "M3OverSF") is not { } a3) { why = "a surface point without its point, curve and P, M2, M3 over scale factor"; return null; }
-            var i = ((int)pt - 1) * 5 + (int)cu - 1;
-            if (seen[i]) { why = $"surface point {pt} of curve {cu} twice"; return null; }
-            (seen[i], sp[i], m2[i], m3[i]) = (true, pv, a2, a3);
+            var kind = type == 7 ? Option("IsSymmetric", 0, yes, no) == 0 ? 1 : 2 : Option("SymType", 1, InteractingSymmetries);
+            int Count(string key, int none) => First(key) is { } x ? x >= 1 && x <= 1000 && x % 1 == 0 ? (int)x : throw new FormatException($"{key} {E2kText.Number(x)}") : none;
+            // An M2M3 hinge has one curve around the axes: its points are the record's curves, at one axial force.
+            var given = rows.Where(r => (r.GetValueOrDefault("Point") ?? "").Length > 0).ToList();
+            var points = type == 9 ? 1 : Count("NumPoints", 11);
+            var across = type == 9 ? given.Count : type == 7 ? kind == 1 ? 1 : 2 : Count("NumCurves", kind == 0 ? 1 : 5);
+            if (across == 0 || type != 9 && points < 3) throw new FormatException("a user surface without its points");
+            if (type == 10 && kind == 0 && across != 1) throw new FormatException("more than one curve on a circular surface");
+            double[] p = new double[points * across], m2 = new double[p.Length], m3 = new double[p.Length];
+            var seen = new bool[p.Length];
+            if (type != 9)
+            {
+                // The ends, the same on every curve; ETABS keeps moments there only on a surface without symmetry.
+                for (var c = 0; c < across; c++)
+                    foreach (var (end, at) in new[] { ("First", c), ("Last", (points - 1) * across + c) })
+                    {
+                        (seen[at], p[at]) = (true, First("POvSF" + end) ?? (end == "First" ? -1 : 1));
+                        var (a, b) = (First("M2OvSF" + end) ?? 0, type == 10 ? First("M3OvSF" + end) ?? 0 : 0);
+                        if (kind == 2) (m2[at], m3[at]) = (a, b);
+                        else if (a != 0 || b != 0) throw new FormatException($"a moment at the {end.ToLowerInvariant()} point of a symmetric surface, where ETABS keeps none");
+                        if ((m2[at], m3[at]) != (0, 0) && !notProven.Contains("a moment at the end of the surface")) notProven.Add("a moment at the end of the surface");
+                    }
+            }
+            foreach (var r in given)
+            {
+                var (pt, cu) = type == 9 ? (1, Num(r, "Point")!.Value) : (Num(r, "Point")!.Value, Num(r, "Curve") ?? (type == 7 && across == 1 ? 1 : throw new FormatException("a surface point without its curve")));
+                if (pt < 1 || pt > points || cu < 1 || cu > across || pt % 1 != 0 || cu % 1 != 0) throw new FormatException($"surface point {E2kText.Number(pt)} of curve {E2kText.Number(cu)}: the surface has {points} points on {across} curves");
+                if (type != 9 && (pt == 1 || pt == points)) continue;
+                var i = ((int)pt - 1) * across + (int)cu - 1;
+                if (seen[i]) throw new FormatException($"surface point {E2kText.Number(pt)} of curve {E2kText.Number(cu)} twice");
+                if (type != 9 && Num(r, "POverSF") is null || Num(r, "M2OverSF") is null || type != 7 && Num(r, "M3OverSF") is null) throw new FormatException($"surface point {E2kText.Number(pt)} of curve {E2kText.Number(cu)} without its values over the scale factors");
+                (seen[i], p[i], m2[i], m3[i]) = (true, Num(r, "POverSF") ?? 0, Num(r, "M2OverSF")!.Value, Num(r, "M3OverSF") ?? 0);
+            }
+            if (seen.Any(x => !x)) throw new FormatException($"all {points} points of the {across} surface curves");
+            // ETABS took a PM2M3 surface of several curves in GP9d; it skipped the points of a circular and of a PM2 one, and M2M3 was not tried.
+            if (type != 10 || kind == 0) notProven.Add("the user interaction surface");
+            double Factor(string k) => First(k) is { } x ? x > 0 ? x : throw new FormatException($"{k} {E2kText.Number(x)}, which must be above 0") : throw new FormatException($"{k}, a scale factor of the user surface, not given");
+            return new EdbEdits.UserSurface(across, points, kind, p, m2, m3, [type == 9 ? 1 : Factor("PSF"), Factor("M2SF"), type == 7 ? 1 : Factor("M3SF")]);
         }
-        if (seen.Any(s => !s)) { why = "all 11 points of the 5 surface curves"; return null; }
-        var first = rows[0];
-        if (Num(first, "PSF") is not { } psf || Num(first, "M2SF") is not { } sf2 || Num(first, "M3SF") is not { } sf3) { why = "PSF, M2SF, M3SF"; return null; }
-        return new EdbEdits.InteractingHinge(type, curves, accept, [0], sp, m2, m3, [psf, sf2, sf3]);
     }
 
     static HashSet<string> RowInteractingHinges(StructuralModel before, StructuralModel target)
@@ -127,53 +162,32 @@ public static partial class EdbSave
         }
     }
 
-    /// <summary>The written interacting hinge read back as the form's values (the record's own), against the Engine's rows.</summary>
+    /// <summary>The interacting hinge in the file against the record the Engine's rows make, value by value.</summary>
     static IEnumerable<string> InteractingRowDifferences(StructuralModel target, ICollection<string> hinges, Lazy<ProgramModel> opened)
     {
         if (hinges.Count == 0) yield break;
-        var file = opened.Value;
-        var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
-        static string N(double x) => E2kText.Number(x);
+        var list = opened.Value.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
+        var edits = new EdbEdits(opened.Value);
         foreach (var name in hinges.Order(StringComparer.Ordinal))
         {
-            var rec = list.FirstOrDefault(h => h.Field("Name")?.Text == name);
-            var table = EdbEdits.InteractingHingeTables.First(t => target.DefinitionTables?.GetValueOrDefault(t.Key)?.Exists(r => r.GetValueOrDefault("Name") == name) == true);
-            if (rec is null || rec.Items![2].Number != table.Value) { yield return $"hinge definition {name} is not in the file as {table.Key[20..]}"; continue; }
-            var n = rec.Field("Nonlinear")!;
-            var back = new Dictionary<string, string>();
-            var curves = n.Field("Curves")!.Items!;
-            for (var c = 0; c < curves.Count; c++)
-            {
-                var d = curves[c].Field("Displacement")!.Items!; var fo = curves[c].Field("Force")!.Items!; var ap = curves[c].Field("PositiveAcceptance")!.Items!;
-                var at = new[] { 6, 7, 9, 11, 12 };
-                for (var j = 0; j < 5; j++) { back[$"{c + 1}{InteractingPoints[j]}Moment"] = N(fo[at[j]].Double); back[$"{c + 1}{InteractingPoints[j]}Rotation"] = N(d[at[j]].Double); }
-                (back[$"{c + 1}IO"], back[$"{c + 1}LS"], back[$"{c + 1}CP"]) = (N(ap[0].Double), N(ap[1].Double), N(ap[2].Double));
-            }
-            var forces = table.Value == 7 ? n.Field("Hysteresis")!.Items![2].Items![2].Items!.Select(x => N(x.Double)).ToList() : [];
-            var s = rec.Field("Interaction1")!.Items!;
-            var rows = target.DefinitionTables![table.Key].Where(r => r.GetValueOrDefault("Name") == name).ToList();
-            var f = 0;
-            foreach (var r in rows)
-            {
-                var wrong = new List<string>();
-                void Is(string key, string? got) { if ((r.GetValueOrDefault(key) ?? "") is { Length: > 0 } want && !(got is not null && SameWord(got, want))) wrong.Add($"{key}={want} (file {got ?? "none"})"); }
-                if (r.GetValueOrDefault("MRCurveNum") is { Length: > 0 } cn && r.GetValueOrDefault("MRPoint") is { Length: > 0 } pt)
-                {
-                    Is("Moment", back.GetValueOrDefault(cn + pt + "Moment")); Is("Rotation", back.GetValueOrDefault(cn + pt + "Rotation"));
-                    foreach (var k in new[] { "IO", "LS", "CP" }) Is(k, back.GetValueOrDefault(cn + k));
-                }
-                if (r.GetValueOrDefault("MRForce") is { Length: > 0 } && table.Value == 7) Is("MRForce", f < forces.Count ? forces[f++] : null);
-                if (table.Value == 10)
-                {
-                    if (E2kText.TryNumber(r.GetValueOrDefault("Point") ?? "", out var pt2) && E2kText.TryNumber(r.GetValueOrDefault("Curve") ?? "", out var cu))
-                    {
-                        var i = ((int)pt2 - 1) * 5 + (int)cu - 1;
-                        Is("POverSF", N(s[6].Items![i].Double)); Is("M2OverSF", N(s[7].Items![i].Double)); Is("M3OverSF", N(s[8].Items![i].Double));
-                    }
-                    Is("PSF", N(s[15].Double)); Is("M2SF", N(s[16].Double)); Is("M3SF", N(s[17].Double));
-                }
-                if (wrong.Count > 0) yield return $"hinge definition {name}: {string.Join(", ", wrong)} is not in the file";
-            }
+            var h = InteractingHingeFromRows(target, name, out _);
+            var rec = list.FirstOrDefault(x => x.Field("Name")?.Text == name);
+            if (h is null || rec is null || rec.Items![2].Number != h.Type) { yield return $"hinge definition {name} is not in the file as an interacting hinge"; continue; }
+            if (HingeDifference(rec, edits.InteractingRecord(name, h), "") is { } at) yield return $"hinge definition {name}: {at} is not in the file as the Engine has it";
         }
+    }
+
+    /// <summary>Where two hinge records first differ, their name and GUID aside; null when they are the same.</summary>
+    static string? HingeDifference(Value file, Value ours, string at)
+    {
+        if (ours.Name is "Guid" or "Name") return null;
+        if (file.Items is null || ours.Items is null)
+        {
+            if ((file.Items?.Count ?? 0) != (ours.Items?.Count ?? 0)) return at;
+            var same = file.Kind == RecordLayouts.Kind.Double && ours.Kind == RecordLayouts.Kind.Double ? Math.Abs(file.Double - ours.Double) <= 1e-9 * Math.Max(1, Math.Abs(ours.Double)) || file.Bytes.AsSpan().SequenceEqual(ours.Bytes) : file.Number == ours.Number && file.Bytes.AsSpan().SequenceEqual(ours.Bytes);
+            return same ? null : at;
+        }
+        if (file.Items.Count != ours.Items.Count) return at + " (how many)";
+        return file.Items.Zip(ours.Items).Select((x, i) => HingeDifference(x.First, x.Second, at + (at.Length > 0 ? " > " : "") + (x.Second.Name is { Length: > 0 } n ? n : i.ToString(System.Globalization.CultureInfo.InvariantCulture)))).FirstOrDefault(d => d is not null);
     }
 }
