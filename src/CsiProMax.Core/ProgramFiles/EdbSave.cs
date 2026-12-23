@@ -357,6 +357,8 @@ public static partial class EdbSave
             }
             before = WithTables(E2kReader.Read(reversedText), before);
         }
+        // Frames given a label of their own because a story deleted or inserted runs past them alone (EdbSave.LineSplits.cs).
+        var lineSplits = LineSplits(before, planned, names);
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
@@ -498,6 +500,7 @@ public static partial class EdbSave
             edits.Insert(0, what);
         }
         WallReversePlan(wallReverses, plan, edits);
+        foreach (var (what, step) in Enumerable.Reverse(lineSplits)) { plan.Insert(0, (what, step)); edits.Insert(0, what); }
         if (lineStandIns.Count + areaStandIns.Count > 0)
         {
             var (ls, ars) = (lineStandIns.ToDictionary(x => x.Value, x => x.Key), areaStandIns.ToDictionary(x => x.Value, x => x.Key));
@@ -1834,8 +1837,10 @@ public static partial class EdbSave
             }
         // Stories deleted with what stood on them (define_stories, as ETABS saved S04): after the objects' deletes, top first.
         else if (now.Stories.Count < was.Stories.Count && was.Stories.Where(w => now.Stories.Any(st => st.Name == w.Name)).Select(w => w.Name).SequenceEqual(now.Stories.Select(st => st.Name)))
-            foreach (var gone in Enumerable.Reverse(was.Stories).Where(w => now.Stories.All(st => st.Name != w.Name)).ToList())
-                storyDeletes.Add(($"delete story {gone.Name}", e => e.DeleteStory(gone.Name)));
+        {
+            var gones = Enumerable.Reverse(was.Stories).Where(w => now.Stories.All(st => st.Name != w.Name)).ToList();
+            foreach (var gone in gones) storyDeletes.Add(($"delete story {gone.Name}", e => e.DeleteStory(gone.Name, more: gone != gones[^1])));
+        }
         else if (now.Stories.Count != was.Stories.Count || now.Stories.Any(st => was.Stories.All(w => w.Name != st.Name))) No("adding, removing or reordering stories");
         // Master stories and similar-to (EdbSave.Stories.cs).
         StoryOptionPlan(was, now, Do);
@@ -3095,6 +3100,9 @@ public static partial class EdbSave
                 var key = (Uq(m[3]), Uq(m[4]));
                 if (m[2] == "LINE" && now.LineAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m[2] == "AREA" && now.AreaAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                // One on a deleted story goes with the story, or comes down with its place in the group (DeleteStory); a joint gone with the
+                // story's objects was not there to take out (two stories of the run copy deleted in one save, 2026-12-23).
+                else if (m[2] == "POINT" && leftStories.Contains(key.Item2)) continue;
                 else if (m[2] == "POINT" && now.Point(key.Item1) is not null && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else continue;
                 taken.Add(text);
