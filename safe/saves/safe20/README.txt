@@ -222,3 +222,5 @@ safe20-RC-PN-asis.FDB with the one change, no analysis, then File > Save As. Rea
                                of Steel, Top Cover 2.1, Bottom Cover 2.3, Reduced Live Load Factor 0.83, Ignore PT ticked.
                             6. Analyze > Advanced Modeling Options: only Add Rigid Diaphragm Constraint ticked.
 - last-values-2.FDB:        file 1 plus Ignore Vertical Offsets in Non P/T Models ticked in the same form.
+- safe20-not-proven-saved.FDB: Ahmed's safe20-not-proven.FDB opened in SAFE 20.1.0 and saved under this name, nothing
+                            changed, no run. Done through SAFE's API (OpenFile, File.Save, both 0), not File > Save As.
