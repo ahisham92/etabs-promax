@@ -1035,17 +1035,30 @@ public sealed partial class SdbEdits
         return null;
     }
 
-    /// <summary>The project information items SAP2000 keeps by place in the ProjectInfo record (sap-writer x038,
-    /// SetProjectInfo): only the three the save set are known.</summary>
-    static readonly Dictionary<string, int> ProjectItems = new(StringComparer.OrdinalIgnoreCase) { ["Client Name"] = 1, ["Project Name"] = 2, ["Engineer"] = 8 };
-
-    /// <summary>Sets one project information item, as SapModel.SetProjectInfo does (sap-writer x038).</summary>
+    /// <summary>Sets one project information item, as SapModel.SetProjectInfo does (sap-writer x038) and as the form does: the
+    /// ProjectInfo record's first thirteen texts are the form's thirteen items in its order (save PI1, 2026-12-23).</summary>
     public void SetProjectInfo(string item, string text)
     {
-        if (!ProjectItems.TryGetValue(item, out var field)) throw Refused($"the project information item {item}; the saves showed {string.Join(", ", ProjectItems.Keys)}");
+        var field = CsiProMax.Model.ProjectInformation.SapItems.ToList().FindIndex(i => i.Equals(item, StringComparison.OrdinalIgnoreCase));
+        if (field < 0) throw Refused($"the project information item {item}; SAP2000's are {string.Join(", ", CsiProMax.Model.ProjectInformation.SapItems)}");
         var info = root.Field("ProjectInfo");
         if (info is null || !Is(info, "S_ProjectInfo", 1) || info.Items!.Count <= field) throw NoTemplate("the project information");
         SetText(info.Items[field], text);
+    }
+
+    /// <summary>Puts the rows the user added to the project information (Add Row), in their order: a record each, and their
+    /// number in the ProjectInfo record (save PI2, 2026-12-23).</summary>
+    public void SetProjectInfoOwn(IReadOnlyList<(string Item, string Data)> rows)
+    {
+        var info = root.Field("ProjectInfo");
+        if (info is null || !Is(info, "S_ProjectInfo", 1) || root.Field("ProjectInfoByUser") is not { } list) throw NoTemplate("the project information");
+        SetList(list, rows.Select(r =>
+        {
+            var v = Blank("S_ProjectInfoByUser", 1);
+            SetText(v.Items![0], r.Item); SetText(v.Items[1], r.Data);
+            return v;
+        }).ToList());
+        info.Field("UserItems")!.Number = rows.Count;
     }
 
     // ---------------------------------------------------------------- frame and area assignments

@@ -61,6 +61,10 @@ static class EdbSingleChangeTests
             {
                 engine = Engine(start);
                 Tool(engine, tool, args);
+                // A layered slab or wall is made of its layers, which its form asks for next.
+                if (JsonSerializer.SerializeToElement(args) is var said && said.TryGetProperty("modeling", out var model) && model.GetString() == "Layered")
+                    Tool(engine, "define_table_rows", new { table = (said.GetProperty("kind").GetString() == "wall" ? "Wall" : "Slab") + " Property Definitions - Layers", name = said.GetProperty("name").GetString(),
+                        rows = new[] { new { LayerName = "Layer1", Distance = "0", Thickness = "200", ModelType = "Shell", NumIntPts = "2", Material = concrete, MatAng = "0", Behavior = "Directional", S11 = "Nonlinear", S22 = "Nonlinear", S12 = "Nonlinear" } } });
                 var r = EdbSave.Save(start, engine.Model, output);
                 if (r.Written && r.Refused.Count == 0 && r.Edits.Count > 0) (state, words) = ("WRITTEN", string.Join(" ; ", r.Edits.Concat(r.Unproven ?? [])));
                 else words = r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written";
