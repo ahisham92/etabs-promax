@@ -654,6 +654,7 @@ public static class HandTools
                 foreach (var x in m.LineAssigns.Where(x => x.Section == was)) x.Section = name;
                 foreach (var x in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) x.Section = name;
                 RenameIn(m, "CONCRETE SECTIONS", was!, name);
+                SafeKept.SectionNow(m, was!, name);
             }
             return Done($"changed {name}");
         });
@@ -680,6 +681,7 @@ public static class HandTools
             {
                 section.Name = name;
                 foreach (var x in m.AreaAssigns.Where(x => x.Section == was)) x.Section = name;
+                SafeKept.SlabNow(m, was!, name);
             }
             return Done($"changed {name}");
         });
@@ -825,13 +827,16 @@ public static class HandTools
                     InUse(m.LineAssigns.Count(x => x.Section == name) + m.LineAssigns.Sum(x => x.Seconds?.Count(s => s.Section == name) ?? 0), "members");
                     if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
                     SectionDesigner.Set(m, name, []);
+                    SafeKept.SectionNow(m, name, name);
                     DropCarried(m, "FRAME SECTION", "SectionName", name);
                     if (m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS") is { } raw) raw.Lines.RemoveAll(l => l.Contains("CONCRETESECTION \"" + name + "\"", StringComparison.Ordinal) || l.Contains("CONCRETESECTION  \"" + name + "\"", StringComparison.Ordinal));
                     break;
                 case "shell_section":
                     InUse(m.AreaAssigns.Count(x => x.Section == name), "floors and walls");
+                    InUse(SafeKept.DropPanelsOf(m, name), "drop panels of column sections");
                     if (m.ShellSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no slab or wall section named '{name}'.");
                     DropCarried(m, "AREA SECTION", "Section", name);
+                    SafeKept.SlabNow(m, name, name);
                     break;
                 case "load_pattern":
                     if (!m.LoadPatterns.Exists(p => p.Name == name)) throw new ToolInputException($"There is no load pattern named '{name}'.");

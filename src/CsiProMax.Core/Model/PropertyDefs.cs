@@ -178,6 +178,7 @@ public static class PropertyDefs
             foreach (var rows in (m.Kept ?? []).Values)
                 foreach (var r in rows)
                     if (r.TryGetValue("Material", out var mn) && mn == was) r["Material"] = name;
+            SafeKept.MaterialNow(m, was, name);
         }
         return mat;
     }
@@ -224,6 +225,7 @@ public static class PropertyDefs
             foreach (var r in m.DefinitionTables?.GetValueOrDefault(DefineTables.SapFrameTimeDependent) ?? [])
                 if (r.GetValueOrDefault("SectionName") == was) r["SectionName"] = name;
         }
+        SafeKept.SectionNow(m, was ?? name, name);
         return sec;
     }
 
@@ -332,6 +334,7 @@ public static class PropertyDefs
         sec.Name = name;
         sec.Lines = [line, .. mods];
         if (was is not null && was != name) foreach (var a in m.AreaAssigns.Where(x => x.Section == was)) a.Section = name;
+        SafeKept.SlabNow(m, was ?? name, name);
         return sec;
     }
 
@@ -444,6 +447,7 @@ public static class PropertyDefs
         sec.Name = name;
         sec.Lines = [line, .. mods];
         if (was is not null && was != name) foreach (var a in m.AreaAssigns.Where(x => x.Section == was)) a.Section = name;
+        SafeKept.SlabNow(m, was ?? name, name);
         return sec;
     }
 
@@ -607,6 +611,23 @@ public static class PropertyDefs
         "line" => m.LineAssigns.Where(a => Value(a.Extra, "SPRINGPROP") == name).Select(a => a.Label + "@" + a.Story),
         _ => m.AreaAssigns.Where(a => Value(a.Extra, "SPRINGPROP") == name).Select(a => a.Label + "@" + a.Story),
     };
+
+    /// <summary>A spring renamed: its line, its own row and the objects it is assigned to follow (deleting it to make it again under the new name was refused while in use).</summary>
+    public static void RenameSpring(StructuralModel m, string kind, string was, string name)
+    {
+        if (!SpringKinds.TryGetValue(kind, out var k)) throw new ArgumentException("The spring kind is point, line or area.");
+        Name(name, "spring property");
+        if (!Springs(m).Exists(s => s.Kind == kind && s.Name == was)) throw new ArgumentException($"There is no {kind} spring '{was}'.");
+        if (was == name) return;
+        if (Springs(m).Exists(s => s.Kind == kind && s.Name == name)) throw new ArgumentException($"There is a {kind} spring '{name}' already.");
+        foreach (var r in m.Passthrough.Where(r => r.Heading == k.Heading))
+            for (var i = 0; i < r.Lines.Count; i++)
+                if (Tokenize(r.Lines[i]) is { Count: >= 2 } t && t[0] == k.Word && Unquote(t[1]) == was) { t[1] = Quote(name); r.Lines[i] = "  " + string.Join(" ", t); }
+        foreach (var x in kind switch { "point" => m.PointAssigns.Select(a => a.Extra), "line" => m.LineAssigns.Select(a => a.Extra), _ => m.AreaAssigns.Select(a => a.Extra) })
+            if (Value(x, "SPRINGPROP") == was) Put(x, "SPRINGPROP", Quote(name));
+        foreach (var r in m.DefinitionTables?.GetValueOrDefault(StructureExtras.SpringTable(kind)) ?? []) if (r.GetValueOrDefault("Name") == was) r["Name"] = name;
+        if (kind == "line") SafeKept.LineSpringNow(m, was, name);
+    }
 
     public static void DeleteSpring(StructuralModel m, string kind, string name)
     {
