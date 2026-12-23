@@ -75,6 +75,31 @@ static class SdbTemperatureMaterialTests
             Check(t["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"].Where(r => r["Material"] == "C40").ToList() is [var one] && !one.ContainsKey("Temp") && !(t.GetValueOrDefault("MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES") ?? []).Exists(r => r["Material"] == "C40"), "the plain material kept its temperatures: " + string.Join(" / ", t.Where(x => x.Key.StartsWith("MATERIAL PROPERTIES")).SelectMany(x => x.Value.Select(r => x.Key[20..24] + string.Join(",", r.Select(kv => kv.Key + "=" + kv.Value))))));
         });
 
+        yield return ("SAP2000 constraints: an opened file's diaphragm changes its axis and loses its joints as a constraint of its own (form check 2026-12-23)", () =>
+        {
+            var text = SapFilesWindowsTests.Small.Replace("TABLE:  \"JOINT COORDINATES\"", """
+                TABLE:  "CONSTRAINT DEFINITIONS - DIAPHRAGM"
+                   Name=D1   CoordSys=GLOBAL   Axis=Z   MultiLevel=No
+                   Name=DX   CoordSys=GLOBAL   Axis=X   MultiLevel=No
+
+                TABLE:  "JOINT CONSTRAINT ASSIGNMENTS"
+                   Joint=5   Constraint=D1
+                   Joint=6   Constraint=D1
+                   Joint=7   Constraint=DX
+
+                TABLE:  "JOINT COORDINATES"
+                """);
+            var m = CsiProMax.S2k.S2kReader.Read(text).Model;
+            Check(m.Extras?.Constraints.Find(c => c.Name == "DX") is { Axis: "X", Joints.Count: 1 }, "the diaphragm about X is not read as one");
+            List<Dictionary<string, string>> Rows(string table) => CsiProMax.CsiTables.CsiTableText.Parse(CsiProMax.S2k.S2kWriter.Write(m).Text).GetValueOrDefault(table) ?? [];
+            CsiProMax.Model.ExtrasDefs.SetConstraint(m, "D1", "Diaphragm", "Y", null, 0);
+            var rows = Rows("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(r => r["Name"] == "D1").ToList();
+            Check(rows is [var d1] && d1["Axis"] == "Y", "D1 is not about Y once: " + string.Join(" / ", rows.Select(r => string.Join(",", r.Select(kv => kv.Key + "=" + kv.Value)))));
+            Check(Rows("JOINT CONSTRAINT ASSIGNMENTS").Count(r => r["Constraint"] == "D1") == 2, "D1 lost joints");
+            CsiProMax.Model.ExtrasDefs.DeleteConstraint(m, "D1");
+            Check(!Rows("CONSTRAINT DEFINITIONS - DIAPHRAGM").Exists(r => r["Name"] == "D1") && !Rows("JOINT CONSTRAINT ASSIGNMENTS").Exists(r => r["Constraint"] == "D1"), "D1 is still there");
+        });
+
         yield return ("SAP2000 forms: frequency domain history, NBCC 95 Other, the Chinese wind sources, user exposure widths and material temperatures are taken, not refused", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
