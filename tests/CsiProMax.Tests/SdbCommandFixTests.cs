@@ -265,7 +265,7 @@ static class SdbCommandFixTests
                     (47, 1.0657894736842106E-06, 0), (48, 2.865833333333334E-06, 0), (49, 7.342543859649127E-07, 0), (54, 2.356194490192345, 0), (62, 0, 0), (63, 4.763194444444446E-11, 0)], 0.0095),
                 ("CPM-TEE", "Tee", 0.2, 0.15, 0.012, 0.008, [(22, 0, 0), (23, 0.048479418886198555, 0), (24, 0, 0), (25, 0.045283475504850706, 0),
                     (27, 0.003304, 0), (28, 1.1577429333333333E-07, 0), (29, 1.2645085933817598E-05, 0), (30, 3.3830213333333327E-06, 0), (31, 0.0016, 0), (32, 0.0014999999999999998, 0),
-                    (33, 0.00015202997333333337, 1e-6), (34, 7.0508E-05, 0), (35, 0.061864409685861745, 0), (36, 0.03199870104304692, 0), (39, 0, 0), (40, 0.05152058111380145, 0),
+                    (33, 0.00015202997333333337, 0), (34, 7.0508E-05, 0), (35, 0.061864409685861745, 0), (36, 0.03199870104304692, 0), (39, 0, 0), (40, 0.05152058111380145, 0),
                     (43, 0.0002454375641820974, 0), (44, 8.516389698096388E-05, 0), (45, 4.5106951111111105E-05, 0), (46, 4.5106951111111105E-05, 0),
                     (47, 0, 0), (54, 0, 0), (62, 0, 0), (63, 1.4434190577777776E-10, 0)], 0.00944),
             };
@@ -277,8 +277,8 @@ static class SdbCommandFixTests
                 Check(Math.Abs(x["J"] - j) <= 1e-12 * j, $"{shape} {d}x{b}: J SAP2000 {j:R}, made {x["J"]:R}");
             }
             // Channels and angles of two thicknesses as SAP2000 26.3's API gave them (pc-captures/tonight/sap-sectprops.csv,
-            // 2026-12-14): a channel's area, I33, torsion and warping constants to the last digits; an angle's torsion constant
-            // with two thicknesses is learnt, its warping constant is not, so it stays refused.
+            // 2026-12-14): a channel's area, I33, torsion and warping constants to the last digits; an angle's torsion
+            // and warping constants with two thicknesses too (2026-12-23).
             foreach (var (name, d, b, tf, tw, area, i33, j, cw) in new[] {
                 ("CPM-ZC0", 0.215, 0.1097, 0.0149, 0.0046, 0.004120980000000001, 3.521878228659998E-05, 2.2713504118199998E-07, 3.9141805133761195E-08),
                 ("CPM-ZC1", 0.3415, 0.0668, 0.018, 0.0043, 0.00371845, 7.31988025427083E-05, 2.2365314801233328E-07, 3.19065420854035E-08),
@@ -291,10 +291,11 @@ static class SdbCommandFixTests
                 foreach (var (k, want) in new[] { ("Area", area), ("I33", i33), ("J", j), ("Cw", cw) })
                     Check(x is not null && Math.Abs(x[k] - want) <= 1e-12 * want, $"{name} {k}: SAP2000 {want:R}, made {(x is null ? double.NaN : x[k]):R}");
             }
-            foreach (var (d, b, tf, tw, j) in new[] { (0.1233, 0.1852, 0.0049, 0.024, 5.226341561123334E-07), (0.1994, 0.1631, 0.0077, 0.014, 1.968688995723333E-07), (0.0812, 0.1491, 0.0175, 0.012, 2.8568102937500004E-07) })
+            foreach (var (d, b, tf, tw, j, cw) in new[] { (0.1233, 0.1852, 0.0049, 0.024, 5.226341561123334E-07, 4.0073703717524986E-10), (0.1994, 0.1631, 0.0077, 0.014, 1.968688995723333E-07, 4.4066909121984963E-10), (0.0812, 0.1491, 0.0175, 0.012, 2.8568102937500004E-07, 3.525859107019602E-10) })
             {
                 Check(Math.Abs(SdbSave.AngleTorsion(d, b, tf, tw) - j) <= 1e-12 * j, $"angle {d}x{b} tf {tf} tw {tw}: J SAP2000 {j:R}, made {SdbSave.AngleTorsion(d, b, tf, tw):R}");
-                Check(SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) }) is null, $"an angle of two thicknesses {d}x{b} is written");
+                var l = SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) })!;
+                Check(l["J"] == SdbSave.AngleTorsion(d, b, tf, tw) && Math.Abs(l["Cw"] - cw) <= 1e-12 * cw, $"angle {d}x{b}: Cw SAP2000 {cw:R}, made {l["Cw"]:R}");
             }
             var file = ProgramFile.Read(model);
             var rows = CsiTableText.Parse(SdbModel.S2k(file).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];
