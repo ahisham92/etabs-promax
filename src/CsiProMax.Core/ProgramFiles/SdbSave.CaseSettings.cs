@@ -78,6 +78,7 @@ public static partial class SdbSave
             var type = SettingsType(S(r, "Type"));
             var old = wasCases.GetValueOrDefault(name);
             if (S(r, "Type").ToUpperInvariant() is "LINSTEADY" or "LINPOWER") { FrequencyCase(name, r, old, was, now, handled, own, step, no); continue; }
+            if (S(r, "Type").ToUpperInvariant() is "LINMSSTAT" or "NONMSSTAT") { MultiStepCase(name, r, old, was, now, handled, own, step, no); continue; }
             if (type == 0) continue;
             // A new nonlinear static case is added by its own step (Plan).
             if (old is null && type is 2) continue;
@@ -85,7 +86,9 @@ public static partial class SdbSave
             var rows = NonlinearRows(now, name).Where(x => !x.Table.Equals(definitions, StringComparison.OrdinalIgnoreCase)).ToList();
             var rowsWas = NonlinearRows(was, name).Where(x => !x.Table.Equals(definitions, StringComparison.OrdinalIgnoreCase)).ToList();
             static string All(IEnumerable<(string Table, Dictionary<string, string> Row)> x) => string.Join("\n", x.Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
-            if (old is not null && All(rows) == All(rowsWas)) continue;
+            // The modal case of a direct history is that of its additional modal damping.
+            var modalOf = type is 7 or 8 ? S(r, "ModalCase") : "";
+            if (old is not null && All(rows) == All(rowsWas) && (type is not (7 or 8) || modalOf == S(old, "ModalCase"))) continue;
             foreach (var (t, x) in rows.Concat(rowsWas)) handled(t, x);
             var prefix = type switch { 4 => SdbEdits.Spectrum, 5 or 6 => SdbEdits.ModalHistory, 7 or 8 => SdbEdits.DirectHistory, 2 or 16 => SdbEdits.StaticCase, _ => SdbEdits.BucklingCase };
             var loadTable = prefix + "2 - LOAD ASSIGNMENTS";
@@ -123,7 +126,7 @@ public static partial class SdbSave
                 rowsWas.RemoveAll(w => !rows.Exists(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase)));
                 if (rows.Count == 0) continue;
             }
-            if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table) && !SdbEdits.CaseDamping.IsTable(type, x.Table) && !x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)
+            if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table) && !SdbEdits.CaseDamping.IsTable(type, x.Table) && !(type is 7 or 8 && SdbEdits.CaseDamping.IsTable(SdbEdits.CaseDamping.Additional, x.Table)) && !x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)
                 && !(type == 4 && x.Table.Equals(SdbEdits.SpectrumOverrides, StringComparison.OrdinalIgnoreCase))) is { Table: not null } other)
             { no($"{what}: {other.Table} ({Row(other.Row)}; no SAP2000 26.3 save has it)"); continue; }
             var settings = rows.Where(x => CaseSettingTables.Contains(x.Table)).SelectMany(x => x.Row.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID")).Select(kv => (x.Table, Field: kv.Key, kv.Value))).ToList();
@@ -132,7 +135,12 @@ public static partial class SdbSave
                 && !SdbEdits.CaseWords.Any(w => w.Types.Contains(type) && w.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && w.Field == x.Field && w.Value.Equals(x.Value, StringComparison.OrdinalIgnoreCase))).ToList();
             if (unknown.Count > 0) { no($"{what} with {Said(unknown)} (no SAP2000 26.3 save has it)"); continue; }
             var damping = DampingOf(rows, type, out var strange);
-            if (strange is not null) { no($"{what} with {strange}"); continue; }
+            const int additional = SdbEdits.CaseDamping.Additional;
+            var addedType = settings.Find(x => x.Field == "MDampType").Value ?? "";
+            var hasAdded = type is 7 or 8 && addedType.Length > 0 && !addedType.Equals("None", StringComparison.OrdinalIgnoreCase);
+            var added = DampingOf(hasAdded ? rows : [], additional, out var strangeToo);
+            if ((strange ?? strangeToo) is { } odd1) { no($"{what} with {odd1}"); continue; }
+            if (hasAdded && (!nowCases.TryGetValue(modalOf, out var mode) || S(mode, "Type") != "LinModal")) { no($"{what} with additional modal damping and no modal load case"); continue; }
             // The loads: patterns, and ground accelerations U1, U2 and U3 of the global system.
             static string Way(string s) => s.ToUpperInvariant().Replace("ACCEL ", "");
             double Or(Dictionary<string, string> x, string key, double none) => S(x, key).Length > 0 ? D(x, key) : none;
@@ -158,6 +166,8 @@ public static partial class SdbSave
                 if (gone.Count > 0) { no($"{what} without its {string.Join(" and ", gone)}"); continue; }
                 static string Damp(IEnumerable<(string Table, Dictionary<string, string> Row)> x, int type) => string.Join("\n", x.Where(y => SdbEdits.CaseDamping.IsTable(type, y.Table)).Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
                 if (Damp(rows, type) != Damp(rowsWas, type)) step($"{what}: damping", e => e.SetCaseDamping(name, damping));
+                if (hasAdded && (Damp(rows, additional) != Damp(rowsWas, additional) || modalOf != S(old, "ModalCase") || changed.Exists(x => x.Field == "MDampType"))) step($"{what}: additional modal damping by {modalOf}", e => e.SetCaseDamping(name, added, true, modalOf));
+                if (type is 7 or 8) { if (modalOf.Length > 0) old["ModalCase"] = modalOf; else old.Remove("ModalCase"); }
                 if (changed.Count > 0) step($"{what}: {Said(changed)}", e => e.SetCaseSettings(name, changed));
                 static string Timed(IEnumerable<(string Table, Dictionary<string, string> Row)> x, string t) => string.Join("\n", x.Where(y => y.Table.Equals(t, StringComparison.OrdinalIgnoreCase)).Select(y => Row(y.Row)));
                 if (Timed(rows, loadTable) == Timed(rowsWas, loadTable)) continue;
@@ -177,6 +187,7 @@ public static partial class SdbSave
                 else if (type == 10) e.AddPatternCase(name, 10, null, 0, 0, loads.Select(l => (l.Name, (string?)null, l.Factor, 0.0)).ToList());
                 else e.AddHistoryCase(name, type, modal, (int)D(general, "OutSteps"), D(general, "StepSize"), loads);
                 if (damping.Interpolated.Count > 0 || damping.Proportional is not null || damping.Overrides.Count > 0) e.SetCaseDamping(name, damping);
+                if (hasAdded) e.SetCaseDamping(name, added, true, modalOf);
                 e.SetCaseSettings(name, settings);
                 if (eccen.Count > 0) e.SetSpectrumOverrides(name, eccen);
                 if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
@@ -332,7 +343,7 @@ public static partial class SdbSave
             // A new modal case is a copy of one of the file's, with that one's start.
             if (old is null ? start is null && !(type == "LinModal" && was.Values.Any(x => S(x, "Type") == type && Start(x) is not null)) : S(r, "InitialCond").Length == 0 || start == Start(old)) continue;
             var from = start is null ? "" : now.TryGetValue(start, out var s) ? S(s, "Type") : "none";
-            if (start is not null && !(from == "NonStatic" && type is "LinStatic" or "NonStatic" or "LinModal" or "LinDirHist" or "NonDirHist" or "LinBuckling" || from == type && type is "NonModHist" or "NonDirHist"))
+            if (start is not null && !(from == "NonStatic" && type is "LinStatic" or "NonStatic" or "LinMSStat" or "NonMSStat" or "LinModal" or "LinDirHist" or "NonDirHist" or "LinBuckling" || from == type && type is "NonModHist" or "NonDirHist"))
                 no($"{type} load case {name} from {start} (SAP2000 26.3's saves start one from a nonlinear static case, or from another nonlinear case of its kind)");
             else step($"{type} load case {name} from {(start is null ? "zero" : "the end of " + start)}", e => e.SetInitialCase(name, start));
             if (old is not null) old["InitialCond"] = S(r, "InitialCond");

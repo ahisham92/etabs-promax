@@ -268,7 +268,8 @@ public static partial class SdbSave
 
     static long EdbTendonKind(string type) => type.Trim().ToLowerInvariant() switch
     {
-        "linear" => SdbEdits.TendonLinear, "parabola intermediate point" => SdbEdits.TendonParabolaMid, "parabola end point" => SdbEdits.TendonParabolaEnd, _ => 0,
+        "linear" => SdbEdits.TendonLinear, "parabola intermediate point" => SdbEdits.TendonParabolaMid, "parabola end point" => SdbEdits.TendonParabolaEnd,
+        "circle intermediate point" => SdbEdits.TendonCircleMid, "circle end point" => SdbEdits.TendonCircleEnd, _ => 0,
     };
 
     /// <summary>A joint of the file that a solid, cable, tendon or link still uses stays: the Engine writes joints from its
@@ -777,6 +778,16 @@ public static partial class SdbSave
             var sectionsNow = general.Select(r => S(r, "SectionName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var table in engine.Keys.Where(t => t.StartsWith("FRAME SECTION PROPERTIES 0", StringComparison.OrdinalIgnoreCase) && !t.StartsWith("FRAME SECTION PROPERTIES 01", StringComparison.OrdinalIgnoreCase)).ToList())
                 engine[table] = engine[table].Where(r => !r.ContainsKey("SectionName") || sectionsNow.Contains(S(r, "SectionName"))).ToList();
+            // A frame the Engine gives an auto select list has the list and its Median section by area, as SAP2000 exports it (Z6a B1).
+            const string autoTable = "FRAME SECTION PROPERTIES 04 - AUTO SELECT", assigned = "FRAME SECTION ASSIGNMENTS";
+            if (engine.TryGetValue(autoTable, out var autos) && engine.TryGetValue(assigned, out var frames))
+            {
+                engine[autoTable] = autos = autos.Where(r => sectionsNow.Contains(S(r, "ListName"))).ToList();
+                double Area(string n) => general.Find(r => S(r, "SectionName") == n) is { } g && S(g, "Area").Length > 0 ? D(g, "Area") : 0;
+                var medians = autos.GroupBy(r => S(r, "ListName"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Select(r => S(r, "SectionName")).OrderBy(Area).ElementAt((g.Count() - 1) / 2), StringComparer.Ordinal);
+                engine[assigned] = [.. frames.Select(r => medians.TryGetValue(S(r, "AnalSect"), out var median)
+                    ? new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["AutoSelect"] = S(r, "AnalSect"), ["AnalSect"] = median } : r)];
+            }
         }
         var gone = new HashSet<(string, string)>();
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area"), ("JOINT COORDINATES", "Joint") })
@@ -1159,7 +1170,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"] };
 
     static bool Yes(Dictionary<string, string> r, string key) => S(r, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -1317,12 +1328,14 @@ public static partial class SdbSave
             var curveDone = curvedDone.Contains(name);
             var section = nowSections.TryGetValue(name, out var s) ? S(s, "AnalSect") : "";
             if (s is not null) Handled("FRAME SECTION ASSIGNMENTS", s);
+            // A frame on an auto select list is given the list; SetFrameSection finds its section (Z6a B1, 2026-12-23).
+            var given = s is not null && S(s, "AutoSelect") is { Length: > 0 } listed && listed != "N.A." ? listed : section;
             if (!wasFrames.TryGetValue(name, out var old))
             {
                 var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
                 if (section.Length == 0 || Yes(r, "IsCurved") && !curveDone) { No($"frame {name}"); continue; }
                 owned.Add(("Frame", name));
-                Do($"add frame {name} from joint {ji} to {jj}, {section}", e => e.AddFrame(ji, jj, section, name));
+                Do($"add frame {name} from joint {ji} to {jj}, {given}", e => { e.AddFrame(ji, jj, section, name); if (given != section) e.SetFrameSection(name, given); });
                 continue;
             }
             Handled("CONNECTIVITY - FRAME", old);
@@ -1343,10 +1356,10 @@ public static partial class SdbSave
             {
                 // SAP2000's None row has no AutoSelect or MatProp (P1: "Frame=1011   AnalSect=None").
                 var none = section.Equals("None", StringComparison.OrdinalIgnoreCase) && !s.ContainsKey("AutoSelect") && !s.ContainsKey("MatProp") && S(olds, "MatProp") is "" or "Default";
-                if (!none && (S(olds, "AutoSelect") != S(s, "AutoSelect") || S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0)) No($"frame {name}: section assignment {Row(s)}");
+                if (!none && (S(olds, "MatProp") != S(s, "MatProp") || section.Length == 0)) No($"frame {name}: section assignment {Row(s)}");
                 else
                 {
-                    Do($"frame {name}: section {section}", e => e.SetFrameSection(name, section));
+                    Do($"frame {name}: section {given}", e => e.SetFrameSection(name, given));
                     // None also makes its design procedure No Design, in the same step (NoneFramesNoDesign).
                     if (section.Equals("None", StringComparison.OrdinalIgnoreCase))
                         foreach (var t in new[] { was, now }) foreach (var d in T(t, "FRAME DESIGN PROCEDURES").Where(x => S(x, "Frame") == name)) Handled("FRAME DESIGN PROCEDURES", d);
@@ -2067,6 +2080,25 @@ public static partial class SdbSave
             Do($"add section cut {name} by group {cut.Group}", e => e.AddSectionCut(cut));
         }
         foreach (var (name, r) in wasCuts) if (!nowCuts.ContainsKey(name)) { Handled("SECTION CUTS 1 - GENERAL", r); foreach (var q in CutCorners(was, name)) Handled("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", q); if (Advanced(was, name) is { } ar) Handled(CutAxesTable, ar); Delete($"delete section cut {name}", e => e.DeleteSectionCut(name)); }
+        // A Cover Plated I's record from its rows, or null with the reason said.
+        const string CoverTable = "FRAME SECTION PROPERTIES 07 - BUILT UP I";
+        Action<SdbEdits, string>? CoverPlated(string name, Dictionary<string, string> r)
+        {
+            var rows = T(now, CoverTable).Where(x => S(x, "SectionName") == name).ToList();
+            foreach (var x in rows) Handled(CoverTable, x);
+            var own = rows.FirstOrDefault(x => S(x, "ItemType") == "I Section");
+            if (own is null || S(own, "ISection").Length == 0) { No($"Cover Plated I {name} (no I section in its 'Frame Section Properties 07 - Built Up I' rows)"); return null; }
+            SdbEdits.CoverPlate? Plate(string word) => rows.FirstOrDefault(x => S(x, "ItemType") == word) is { } p ? new(D(p, "Width"), D(p, "Thick"), S(p, "Material")) : null;
+            var fields = ShapedFields(10, r);
+            if (fields is null) { No($"Cover Plated I {name} (its properties are not in its row)"); return null; }
+            // The principal values SAP2000 keeps beside them (fields 48 to 53).
+            (fields["48"], fields["49"], fields["50"], fields["51"]) = (fields["I33"], fields["I22"], fields["R33"], fields["R22"]);
+            (fields["52"], fields["53"]) = (Math.Min(fields["S33Top"], fields["S33Bot"]), Math.Min(fields["S22Left"], fields["S22Right"]));
+            var colour = S(r, "Color");
+            // An unticked Overwrite Fy is left out of the row and 0 in the record.
+            double Fy(string k) => S(own, k).Length > 0 ? D(own, k) : 0;
+            return (e, to) => e.AddCoverPlatedSection(to, S(own, "ISection"), (Fy("FyTF"), Fy("FyW"), Fy("FyBF")), Plate("Top Cover Plate"), Plate("Bottom Cover Plate"), fields, colour.Length > 0 ? Color(colour) : null);
+        }
         // New frame and shell sections, like one of the same shape and material.
         var wasFrameSections = ByKey(was, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         var nowFrameSections = ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
@@ -2087,6 +2119,14 @@ public static partial class SdbSave
                 var (jm, depth, wt, i33) = (S(g, "Material"), D(g, "Depth"), D(g, "UnitWt"), D(g, "AnalysisI33"));
                 var jc = S(g, "Color") is { Length: > 0 } jcw ? Color(jcw) : 16776960;
                 DoSection($"add steel joist {name} {N(depth)} deep of {jm}", e => e.AddJoistSection(name, jm, depth, wt, i33, caps, jc, env));
+                continue;
+            }
+            // An auto select list is added below, once every section it lists is there.
+            if (shape == "Auto Select") continue;
+            // A Cover Plated I: its I and plates are its rows of table 07 (SdbEdits.AddCoverPlatedSection, Z3 2026-12-23).
+            if (shape == "Built Up I")
+            {
+                if (CoverPlated(name, r) is { } add) DoSection($"add Cover Plated I {name}", e => add(e, name));
                 continue;
             }
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
@@ -2123,6 +2163,31 @@ public static partial class SdbSave
             if (shape == "Trapezoidal") { var (d, b, bb) = (D(r, "t3"), D(r, "t2"), D(r, "t2b")); DoSection($"add trapezoid section {name} {N(d)} x {N(b)} / {N(bb)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddTrapezoidSection(name, from, d, b, bb, Color(colour), material)); }
             else if (shape == "Rectangular") { var (d, b) = (D(r, "t3"), D(r, "t2")); DoSection($"add frame section {name} {N(d)} x {N(b)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddFrameSection(name, from, d, b, Color(colour), material)); }
             else { var d = D(r, "t3"); DoSection($"add frame section {name} diameter {N(d)} like {from}{(material is null ? "" : " in " + material)}", e => e.AddCircleSection(name, from, d, Color(colour), material)); }
+        }
+        // Auto select lists, new or changed (their sections, their starting section, their colour; Z6a and Z6b AUTO1, 2026-12-23).
+        const string AutoTable = "FRAME SECTION PROPERTIES 04 - AUTO SELECT";
+        foreach (var (name, r) in nowFrameSections.Where(kv => S(kv.Value, "Shape") == "Auto Select"))
+        {
+            List<string> Listed(Dictionary<string, List<Dictionary<string, string>>> t) => [.. T(t, AutoTable).Where(x => S(x, "ListName") == name).Select(x => S(x, "SectionName"))];
+            var old = wasFrameSections.GetValueOrDefault(name);
+            var (list, start, colour) = (Listed(now), S(r, "StartSection"), S(r, "Color"));
+            if (old is not null && (S(old, "Shape") != "Auto Select" || Listed(was).SequenceEqual(list) && S(old, "StartSection") == start)) continue;
+            foreach (var x in T(was, AutoTable).Concat(T(now, AutoTable)).Where(x => S(x, "ListName") == name)) Handled(AutoTable, x);
+            Handled("FRAME SECTION PROPERTIES 01 - GENERAL", r); if (old is not null) Handled("FRAME SECTION PROPERTIES 01 - GENERAL", old);
+            if (S(r, "AutoType") is not ("" or "Steel")) { No($"auto select list {name} of type {S(r, "AutoType")}"); continue; }
+            DoSection($"{(old is null ? "add" : "change")} auto select list {name}: {string.Join(", ", list)}{(start.Length > 0 ? ", starting from " + start : "")}", e => e.SetAutoSelect(name, list, start.Length > 0 ? start : null, colour.Length > 0 ? Color(colour) : null));
+        }
+        // A Cover Plated I changed (another I, plate or yield stress): written as a new one put in its own place.
+        foreach (var (name, r) in nowFrameSections.Where(kv => S(kv.Value, "Shape") == "Built Up I" && wasFrameSections.TryGetValue(kv.Key, out var o) && S(o, "FromFile") != "Yes"))
+        {
+            string Text(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("|", T(t, CoverTable).Where(x => S(x, "SectionName") == name).Select(Row));
+            if (S(wasFrameSections[name], "Shape") == "Built Up I" && Text(was) == Text(now)) continue;
+            owned.Add(("SectionName", name));
+            if (CoverPlated(name, r) is not { } add) continue;
+            foreach (var (t, rows) in was.Concat(now).Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase)).ToList())
+                foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
+            var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k) is { Length: > 0 } ? D(r, k) : 1).ToArray();
+            DoSection($"change Cover Plated I {name}", e => { add(e, "\u0001" + name); e.ReplaceFrameSection(name, "\u0001" + name, mods); });
         }
         // An existing section given another steel shape (P7, pc-captures/sap-forms 2026-12-14: TRANSVERSE BEAMS, a concrete
         // rectangle, set to an I 0.5/0.2/0.016/0.01 of A992Fy50 with I3 modifier 0.9): SAP2000 keeps the place and the name,
@@ -2546,6 +2611,8 @@ public static partial class SdbSave
             var settings = NonlinearRows(now, name).Where(x => CaseSettingTables.Contains(x.Table)).SelectMany(x => x.Row.Where(kv => kv.Value.Length > 0 && kv.Key is not ("Case" or "GUID" or "GeoNonLin")).Select(kv => (x.Table, Field: kv.Key, kv.Value))).ToList();
             if (settings.Find(x => !SdbEdits.CaseFields.Any(f => f.Types.Contains(2) && f.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && f.Field == x.Field) && x.Field != "SolScheme") is { Field: not null } odd)
             { No($"nonlinear static case {name} with {odd.Field} {odd.Value} (no SAP2000 26.3 save has it)"); continue; }
+            // Its additional controlled displacements were passed over without a word (2026-12-23).
+            if (T(now, SdbEdits.StaticCase + "7 - ADDITIONAL CONTROLLED DISPLACEMENTS").Exists(x => S(x, "Case") == name)) { No($"nonlinear static case {name} with additional controlled displacements (no SAP2000 26.3 save has them)"); continue; }
             rows.ForEach(x => Handled("CASE - STATIC 1 - LOAD ASSIGNMENTS", x));
             owned.Add(("Case", name));
             var loads = rows.Select(x => (S(x, "LoadName"), D(x, "LoadSF"))).ToList();
@@ -2558,6 +2625,17 @@ public static partial class SdbSave
                 });
         }
         CaseStarts(wasCases, nowCases, Do, No);
+        // A new case's own design type and bridge design action (Design..., the case form of 2026-12-22; sap-vars v060, v061, w004).
+        foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key)))
+        {
+            var chosen = new[] { ("DesTypeOpt", "DesignType"), ("DesActOpt", "DesignAct") }.Where(p => S(r, p.Item1).StartsWith("User", StringComparison.OrdinalIgnoreCase)).SelectMany(p => new[] { (Field: p.Item1, Value: S(r, p.Item1)), (Field: p.Item2, Value: S(r, p.Item2)) }).ToList();
+            if (chosen.Count == 0) continue;
+            Do($"load case {name}: {string.Join(", ", chosen.Select(x => $"{x.Field} {x.Value}"))}", e =>
+            {
+                var at = e.FindRow("LOAD CASE DEFINITIONS", "Case", name);
+                foreach (var (field, value) in chosen) e.SetField("LOAD CASE DEFINITIONS", at, field, value);
+            });
+        }
         // A new case's place in the automatic design combinations, where the Engine's model has one (a case taken from another file).
         const string limitStates = "AUTO COMBINATION OPTION DATA 02 - USER DATA";
         foreach (var r in T(now, limitStates).Where(r => !wasCases.ContainsKey(S(r, "LCName")) && owned.Contains(("Case", S(r, "LCName")))).ToList())
@@ -2874,6 +2952,8 @@ public static partial class SdbSave
                 }
                 // SAP2000's other hinge types, with its own values (S10, 2026-12-22).
                 if (!Has(was) && Has(now) && HingeKindOf(now, hinge, whole: true) is { } hk) { Do($"add hinge property {hinge} ({hk.What})", e => e.AddHingeOfKind(hinge, hk)); continue; }
+                // Every other hinge, new or changed: force controlled, interacting, fibre, parametric (Z1, Z2, 2026-12-23).
+                if (Has(now)) { var own = HingeRowsFor(now, hinge); Do($"{(Has(was) ? "change" : "add")} hinge property {hinge}", e => e.PutHingeRows(hinge, own)); continue; }
                 if (Has(was) && !Has(now)) { Delete($"delete hinge property {hinge}", e => e.DeleteHingeProperty(hinge)); continue; }
             }
             // A new frequency dependent link with the window's defaults (its "01 - General" row only: colour, GUID, notes),
@@ -2960,7 +3040,7 @@ public static partial class SdbSave
             // Its ends may stand off the joints, square to the line between them (S4a, 2026-12-22): AddTendon checks that.
             var path = TendonPath(segs);
             if (sect is null || path is null || ends.Contains(null) || general is not null && S(general, "LoadGroup") is not ("" or "ALL" or "All") || others.Count > 0)
-            { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a tendon from joint I to joint J of linear and parabola segments, load group ALL, was in the saves"); continue; }
+            { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a tendon from joint I to joint J of linear, parabola and circle segments, load group ALL, was in the saves"); continue; }
             var section = S(sect, "TendonSect");
             var start = (D(segs[0], "XGlobal"), D(segs[0], "YGlobal"), D(segs[0], "ZGlobal"));
             Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => { e.AddTendon(name, ji, jj, section, maxDisc, path, start); if (angle != 0) e.SetFrameLocalAngle(name, angle); });
@@ -3131,19 +3211,19 @@ public static partial class SdbSave
     public static (string Table, (string Key, string Value)[][] Rows)[] HingeM3Rows(SdbEdits.HingeM3 h)
     {
         static string N(double v) => E2k.E2kText.Number(v + 0.0);
-        List<(string, string)> general = [("DOFType", "Moment M3"), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("BeyondE", h.Extrapolated ? "Extrapolated" : "To Zero"), ("FDType", h.Curvature ? "Moment-Curve" : "Moment-Rot"),
+        List<(string, string)> general = [("DOFType", h.DofType), ("Symmetric", h.Symmetric ? "Yes" : "No"), ("BeyondE", h.Extrapolated ? "Extrapolated" : "To Zero"), ("FDType", h.Curvature ? "Moment-Curve" : h.ByForce ? "Force-Displ" : "Moment-Rot"),
             ("UseYldForce", h.YieldForce ? "Yes" : "No"), ("UseYldDispl", h.YieldDispl ? "Yes" : "No")];
-        if (!h.YieldForce) { general.Add(("MRPosMoSF", N(h.ForceSF))); general.Add(("MRNegMoSF", N(h.NegForceSF ?? h.ForceSF))); }
+        if (!h.YieldForce) { general.Add((h.ByForce ? "FDPosForSF" : "MRPosMoSF", N(h.ForceSF))); general.Add((h.ByForce ? "FDNegForSF" : "MRNegMoSF", N(h.NegForceSF ?? h.ForceSF))); }
         // A curvature's scale factor has a word of its own (X3b, 2026-12-22).
-        var turn = h.Curvature ? "MC" : "MR";
-        var by = h.Curvature ? "CuSF" : "RoSF";
+        var turn = h.Curvature ? "MC" : h.ByForce ? "FD" : "MR";
+        var by = h.Curvature ? "CuSF" : h.ByForce ? "DisSF" : "RoSF";
         if (!h.YieldDispl) { general.Add(($"{turn}Pos{by}", N(h.DisplSF))); general.Add(($"{turn}Neg{by}", N(h.NegDisplSF ?? h.DisplSF))); }
         general.AddRange([("LengthType", h.Relative ? "Relative" : "Absolute"), (h.Relative ? "SSRelLen" : "SSAbsLen", N(h.Length)), ("HysType", h.Kinematic ? "Kinematic" : "Isotropic")]);
         return [
-            ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", "Moment M3"), ("Behavior", "Deformation Controlled")]]),
+            ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", h.DofType), ("Behavior", "Deformation Controlled")]]),
             ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[.. general]]),
-            ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. HingePoints.Select((p, i) => new[] { ("DOFType", "Moment M3"), ("FDPoint", p), ("Force", N(h.Force[i])), ("Displ", N(h.Displ[i])) })]),
-            ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. HingeLimits.Select((p, i) => new[] { ("DOFType", "Moment M3"), ("ACPoint", p), ("ACPos", N(h.Positive[i])), ("ACNeg", N(h.Negative[i])) })]),
+            ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. HingePoints.Select((p, i) => new[] { ("DOFType", h.DofType), ("FDPoint", p), ("Force", N(h.Force[i])), ("Displ", N(h.Displ[i])) })]),
+            ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. HingeLimits.Select((p, i) => new[] { ("DOFType", h.DofType), ("ACPoint", p), ("ACPos", N(h.Positive[i])), ("ACNeg", N(h.Negative[i])) })]),
         ];
     }
 
@@ -3172,7 +3252,8 @@ public static partial class SdbSave
             var (before, after) = (HingeRowsOf(was, hinge), HingeRowsOf(now, hinge));
             if (before.Count == after.Count && before.All(x => after.Any(y => y.Table == x.Table && All(y.Rows) == All(x.Rows)))) continue;
             var whole = HingeM3Of(now, hinge) is { } m3 ? HingeM3Rows(m3)
-                : HingeKindOf(now, hinge, whole: false)?.Tables.Select(t => (t.Table, Rows: t.Rows.Select(r => SdbEdits.HingeKind.Fields(r).ToArray()).ToArray())).ToArray();
+                : HingeKindOf(now, hinge, whole: false)?.Tables.Select(t => (t.Table, Rows: t.Rows.Select(r => SdbEdits.HingeKind.Fields(r).ToArray()).ToArray())).ToArray()
+                ?? SdbEdits.WholeHinge(HingeRowsFor(now, hinge))?.Tables.Select(t => (t.Table, Rows: t.Rows.Select(r => r.ToArray()).ToArray())).ToArray();
             if (whole is null) continue;
             // The overview row the hinge form gives (AssignHinge, type, behaviour) says nothing the type's own tables do not, and a
             // .SDB read back gives none for these types (S10), so it is not kept beside them.
@@ -3210,9 +3291,14 @@ public static partial class SdbSave
     static SdbEdits.HingeM3? HingeM3Of(Dictionary<string, List<Dictionary<string, string>>> t, string hinge)
     {
         var h = DefaultHingeM3 with { Force = [.. DefaultHingeM3.Force], Displ = [.. DefaultHingeM3.Displ], Positive = [.. DefaultHingeM3.Positive], Negative = [.. DefaultHingeM3.Negative] };
+        // One of the six directions, the same in each row (Z1, 2026-12-23); without its word, SAP2000's Moment M3.
+        var said = HingeRowsOf(t, hinge).SelectMany(x => x.Rows).Select(r => S(r, "DOFType")).Where(w => w.Length > 0).Distinct().ToList();
+        var dof = said.Count == 0 ? "Moment M3" : said[0];
+        if (said.Count > 1 || Array.IndexOf(SdbEdits.HingeDirections, dof) is not (> 0 and var direction)) return null;
+        h = h with { Direction = direction };
         static bool Num(Dictionary<string, string> r, string k, ref double v) => S(r, k).Length == 0 || double.TryParse(S(r, k), NumberStyles.Float, CultureInfo.InvariantCulture, out v);
         // Each field of a row is one this reads, or empty.
-        static bool Only(Dictionary<string, string> r, params string[] keys) => S(r, "DOFType") is "" or "Moment M3" && S(r, "AssignHinge") is "" or "No"
+        static bool Only(Dictionary<string, string> r, params string[] keys) => S(r, "AssignHinge") is "" or "No"
             && r.All(kv => kv.Value.Length == 0 || kv.Key is "HingeName" or "DOFType" or "AssignHinge" || keys.Contains(kv.Key, StringComparer.OrdinalIgnoreCase));
         static bool Word(Dictionary<string, string> r, string k, string only) => S(r, k).Length == 0 || S(r, k).Equals(only, StringComparison.OrdinalIgnoreCase);
         static bool Flag(Dictionary<string, string> r, string k, bool d) => S(r, k).Length == 0 ? d : Yes(r, k);
@@ -3225,14 +3311,14 @@ public static partial class SdbSave
                 case "HINGES DEF 02":
                 {
                     var r = rows[0];
-                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "MCPosCuSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
-                        || !Word(r, "BeyondE", "To Zero") && !Word(r, "BeyondE", "Extrapolated") || !Word(r, "FDType", "Moment-Rot") && !Word(r, "FDType", "Moment-Curve")
+                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "FDPosForSF", "FDNegForSF", "FDPosDisSF", "FDNegDisSF", "MCPosCuSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType")
+                        || !Word(r, "BeyondE", "To Zero") && !Word(r, "BeyondE", "Extrapolated") || !Word(r, "FDType", h.ByForce ? "Force-Displ" : "Moment-Rot") && (h.ByForce || !Word(r, "FDType", "Moment-Curve"))
                         || !Word(r, "HysType", "Isotropic") && !Word(r, "HysType", "Kinematic") || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
                     double mp = 1, mn = 1, rp = 1, rn = 1;
                     var relative = S(r, "LengthType") == "Relative";
                     var length = relative ? 0.1 : 1.0;
                     var curved = S(r, "FDType") == "Moment-Curve";
-                    if (!Num(r, "MRPosMoSF", ref mp) || !Num(r, "MRNegMoSF", ref mn) || !Num(r, curved ? "MCPosCuSF" : "MRPosRoSF", ref rp) || !Num(r, curved ? "MCNegCuSF" : "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
+                    if (!Num(r, h.ByForce ? "FDPosForSF" : "MRPosMoSF", ref mp) || !Num(r, h.ByForce ? "FDNegForSF" : "MRNegMoSF", ref mn) || !Num(r, curved ? "MCPosCuSF" : h.ByForce ? "FDPosDisSF" : "MRPosRoSF", ref rp) || !Num(r, curved ? "MCNegCuSF" : h.ByForce ? "FDNegDisSF" : "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
                     var (yf, yd) = (Flag(r, "UseYldForce", true), Flag(r, "UseYldDispl", true));
                     if (curved && !yf || Flag(r, "Symmetric", true) && (!yf && mp != mn || !yd && rp != rn)) return null;
                     h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length,
@@ -3264,6 +3350,10 @@ public static partial class SdbSave
             }
         return h;
     }
+
+    /// <summary>A hinge's rows, in SAP2000's words, for the kinds <see cref="SdbEdits.PutHingeRows"/> writes.</summary>
+    static SdbEdits.HingeRows HingeRowsFor(Dictionary<string, List<Dictionary<string, string>>> t, string hinge) =>
+        new([.. HingeRowsOf(t, hinge).Where(x => !x.Table.StartsWith("HINGES DEF 01", StringComparison.Ordinal)).Select(x => (x.Table, x.Rows.Select(r => r.Where(kv => kv.Key is not ("HingeName" or "AssignHinge") && kv.Value.Length > 0).Select(kv => (kv.Key, kv.Value)).ToList()).ToList()))]);
 
     /// <summary>The one of S10's hinge types (<see cref="SdbEdits.HingeKinds"/>) whose rows a hinge's are, in all of its tables or,
     /// when not whole, in those it has; null when a value is another or more than one type fits.</summary>
@@ -3343,8 +3433,11 @@ public static partial class SdbSave
         if (segs.Count < 2 || !S(segs[0], "SegType").Equals("Start of Tendon", StringComparison.OrdinalIgnoreCase)) return null;
         var kinds = segs.Skip(1).Select(x => EdbTendonKind(S(x, "SegType"))).ToList();
         for (var k = 0; k < kinds.Count; k++)
+        {
+            if (kinds[k] == SdbEdits.TendonCircleMid && (k + 1 == kinds.Count || kinds[k + 1] != SdbEdits.TendonCircleEnd) || kinds[k] == SdbEdits.TendonCircleEnd && (k == 0 || kinds[k - 1] != SdbEdits.TendonCircleMid)) return null;
             if (kinds[k] <= 0 || kinds[k] == SdbEdits.TendonParabolaMid && (k + 1 == kinds.Count || kinds[k + 1] != SdbEdits.TendonParabolaEnd)
                 || kinds[k] == SdbEdits.TendonParabolaEnd && (k == 0 || kinds[k - 1] != SdbEdits.TendonParabolaMid)) return null;
+        }
         return segs.Skip(1).Select((x, k) => ((long)kinds[k], D(x, "XGlobal"), D(x, "YGlobal"), D(x, "ZGlobal"))).ToList();
     }
 
@@ -3361,8 +3454,8 @@ public static partial class SdbSave
         },
     };
 
-    /// <summary>The stage, steady state and power spectral density tables: every field stays, to be written or refused.</summary>
-    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+    /// <summary>The stage, multi-step, steady state and power spectral density tables: every field stays, to be written or refused.</summary>
+    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, MultiStepTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Every row the tables give for a load case, by table.</summary>
     static List<(string Table, Dictionary<string, string> Row)> NonlinearRows(Dictionary<string, List<Dictionary<string, string>>> now, string name) =>

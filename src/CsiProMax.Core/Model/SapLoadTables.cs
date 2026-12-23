@@ -303,7 +303,8 @@ public static class SapLoadTables
                 if (from is not null)
                     foreach (var (f, v) in from)
                     {
-                        if (owned.Contains(f, StringComparer.OrdinalIgnoreCase)) continue;
+                        // The modal case of a direct integration history (its additional modal damping) is no part of the model's case.
+                        if (owned.Contains(f, StringComparer.OrdinalIgnoreCase) && !(f.Equals("ModalCase", StringComparison.OrdinalIgnoreCase) && (merged.GetValueOrDefault("Type") ?? "").EndsWith("DirHist", StringComparison.OrdinalIgnoreCase))) continue;
                         // A pattern's type: SAP2000's own word (Hydrostatic, Vehicle Live, ...) while it means the model's type.
                         if (f.Equals("DesignType", StringComparison.OrdinalIgnoreCase) && full.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase)
                             && merged.TryGetValue(f, out var now) && S2kReader.PatternType(v) != S2kReader.PatternType(now)) continue;

@@ -19,7 +19,7 @@ public sealed partial class SdbEdits
 
     /// <summary>The tendon segment types SAP2000 keeps by code (T01 1 Start of Tendon, 3 Linear; sap-tendon-shapes P1 7
     /// Parabola Intermediate Point and 6 Parabola End Point).</summary>
-    public const long TendonStart = 1, TendonLinear = 3, TendonParabolaEnd = 6, TendonParabolaMid = 7;
+    public const long TendonStart = 1, TendonLinear = 3, TendonParabolaEnd = 6, TendonParabolaMid = 7, TendonCircleEnd = 8, TendonCircleMid = 9;
 
     static double Dist((double X, double Y, double Z) a, (double X, double Y, double Z) b) => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y) + (b.Z - a.Z) * (b.Z - a.Z));
 
@@ -138,11 +138,33 @@ public sealed partial class SdbEdits
             var w = (u - a.T) / (b.T - a.T);
             return (a.X + (b.X - a.X) * w, a.Y + (b.Y - a.Y) * w, a.Z + (b.Z - a.Z) * w);
         }
+        // A tendon with a circle in it is cut segment by segment (Z5 TC1 and TC2, SAPSAVES26, 2026-12-23): each segment into the pieces its
+        // own chord needs, in equal steps; a circle's points are the arc's, square to the line from its start to its end.
+        if (path.Any(x => x.Type is TendonCircleMid or TendonCircleEnd))
+        {
+            var cut = new List<(double, double, double)> { (start.X, start.Y, start.Z) };
+            for (var k = 1; k < corners.Count; k++)
+            {
+                var (a, b) = (corners[k - 1], corners[k]);
+                var n = Math.Max(1, (int)Math.Ceiling(Dist((a.X, a.Y, a.Z), (b.X, b.Y, b.Z)) / maxDiscLength - 1e-12));
+                for (var i = 1; i < n; i++)
+                    cut.Add(b.Type is TendonCircleMid or TendonCircleEnd
+                        ? OnCircle(name, b.Type == TendonCircleMid ? a : corners[k - 2], b.Type == TendonCircleMid ? b : a, b.Type == TendonCircleMid ? corners[k + 1] : b, a, b, (double)i / n)
+                        : At(a.T + (b.T - a.T) * i / n));
+                cut.Add((b.X, b.Y, b.Z));
+            }
+            Shaped(cut);
+            return;
+        }
         var pieces = (int)Math.Ceiling(chord / maxDiscLength - 1e-12);
         var points = Enumerable.Range(0, pieces + 1).Select(k => k == 0 ? (start.X, start.Y, start.Z) : k == pieces ? (path[^1].X, path[^1].Y, path[^1].Z) : At((double)k / pieces)).ToList();
         var lengths = Enumerable.Range(0, pieces).Select(k => Dist(points[k], points[k + 1])).ToList();
         if ((int)Math.Ceiling(lengths.Sum() / maxDiscLength - 1e-12) != pieces) throw Refused($"tendon {name}, whose own length is cut into another number of pieces than its chord: no save shows which SAP2000 takes");
+        Shaped(points);
 
+        void Shaped(List<(double, double, double)> points)
+        {
+        var lengths = Enumerable.Range(0, points.Count - 1).Select(k => Dist(points[k], points[k + 1])).ToList();
         var f = t.Items!;
         SetDouble(f[FLength], lengths.Sum());
         SetDouble(f[FLength2], chord);
@@ -167,6 +189,32 @@ public sealed partial class SdbEdits
         // The Parabolic Calculator's own points have no table, so a shape given here is one typed in the layout grid.
         foreach (var x in new[] { "CalcPlane", "NumCalcPoints", "CalcSegments" }) pt.Field(x)!.Number = 0;
         pt.Field("CalcPoints")!.Items = null;
+        }
+    }
+
+    /// <summary>A point of the circle through <paramref name="p0"/>, <paramref name="pm"/> and <paramref name="p2"/>: its foot on the line from
+    /// p0 to p2 is <paramref name="part"/> of the way from <paramref name="a"/>'s foot to <paramref name="b"/>'s (Z5, to the last digits).</summary>
+    static (double, double, double) OnCircle(string name, (double T, double X, double Y, double Z, long Type) p0, (double T, double X, double Y, double Z, long Type) pm, (double T, double X, double Y, double Z, long Type) p2,
+        (double T, double X, double Y, double Z, long Type) a, (double T, double X, double Y, double Z, long Type) b, double part)
+    {
+        double[] V((double T, double X, double Y, double Z, long Type) p) => [p.X - p0.X, p.Y - p0.Y, p.Z - p0.Z];
+        static double Dot(double[] u, double[] v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        double[] end = V(p2), mid = V(pm);
+        var length = Math.Sqrt(Dot(end, end));
+        double[] e = [end[0] / length, end[1] / length, end[2] / length];
+        // In the circle's plane: along e, and square to it toward the middle point.
+        var m1 = Dot(mid, e);
+        double[] up = [mid[0] - m1 * e[0], mid[1] - m1 * e[1], mid[2] - m1 * e[2]];
+        var m2 = Math.Sqrt(Dot(up, up));
+        if (m2 < 1e-9 * length) throw new ArgumentException($"Tendon {name}: a circle's three points are on one line.");
+        up = [up[0] / m2, up[1] / m2, up[2] / m2];
+        var c1 = length / 2;
+        var c2 = (m1 * m1 + m2 * m2 - length * m1) / (2 * m2);
+        var radius2 = c1 * c1 + c2 * c2;
+        var s = Dot(V(a), e) + (Dot(V(b), e) - Dot(V(a), e)) * part;
+        // The arc on the middle point's side.
+        var h = c2 + Math.Sqrt(Math.Max(0, radius2 - (s - c1) * (s - c1)));
+        return (p0.X + s * e[0] + h * up[0], p0.Y + s * e[1] + h * up[1], p0.Z + s * e[2] + h * up[2]);
     }
 
     /// <summary>Gives a tendon another tendon section, as TendonObj.SetProperty does (P20d from P20c, SAP2000 26.3 on
