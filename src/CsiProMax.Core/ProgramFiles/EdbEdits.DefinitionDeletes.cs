@@ -32,9 +32,20 @@ public sealed partial class EdbEdits
         foreach (var t in ItemsAt(PropertiesSection, 7))
             if (t.Field("Material")?.Number == at) throw Refused($"deleting material {name}, which tendon {t.Field("Name")?.Text} uses");
         if (ConnectionMaterials(Model).Any(p => p.Text == name)) throw Refused($"deleting material {name}, which the steel connection design uses");
+        // A composite wall names its concrete and its plates' steel by place too (fields 6 and 7 of its CompositeWallData): one
+        // that comes later in the list comes down one with it (every option on the run copy, Ahmed 2026-12-23).
+        var walls = (Model.Section(PropertiesSection).Field("Shells")?.Items ?? [])
+            .Where(s => s.Items is { Count: > 6 } si && si[CompositeModelField].Number == CompositeModel && s.Field("CompositeWall") is { Class: "CompositeWallData", Items.Count: 11 }).ToList();
+        if (walls.Find(s => s.Field("CompositeWall")!.Items![6].Number == at || s.Field("CompositeWall")!.Items![7].Number == at) is { } wall)
+            throw Refused($"deleting material {name}, which composite wall {wall.Field("Name")?.Text} uses");
+        var later = walls.SelectMany(s => new[] { s.Field("CompositeWall")!.Items![6], s.Field("CompositeWall")!.Items![7] }).Where(v => v.Number > at).ToList();
         // Before the end of the list: E1 of 2026-12-05 (ETABS 23.2 deleting M1 of M1, M2) took the record out and changed
         // nothing else, with nothing naming M2. A later material something names would move; that is not read yet.
-        RemoveLast(list, at, name, "material", MaterialNamedAfter(at) is null ? () => { } : null);
+        RemoveLast(list, at, name, "material", MaterialNamedAfter(at) is null ? () =>
+        {
+            foreach (var v in later) v.Number--;
+            if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one a composite wall uses");
+        } : null);
     }
 
     /// <summary>The materials the steel connection design picks, each by its name: its concrete and its plates' steel (C 50MPa

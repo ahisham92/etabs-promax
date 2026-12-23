@@ -2246,7 +2246,14 @@ public static partial class EdbSave
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.LineAssigns)
         {
-            if (!wasLines.TryGetValue((a.Label, a.Story), out var old)) continue;
+            if (!wasLines.TryGetValue((a.Label, a.Story), out var old))
+            {
+                // A new frame with a line spring: a copy (Replicate) of a beam that has one (every option in one run on the run
+                // copy, Ahmed 2026-12-23). The spring's property goes in first, so this comes with the late steps.
+                if (Text(a.Extra, "SPRINGPROP") is { Length: > 0 } springOf)
+                    Late($"frame {a.Label} at {a.Story}: line spring {springOf}", e => { if (newFrames.GetValueOrDefault((a.Label, a.Story)) is { } drawn) e.SetLineSpring(drawn, springOf); });
+                continue;
+            }
             if (!names.Frames.TryGetValue((a.Label, a.Story), out var unique)) { No($"frame {a.Label} at {a.Story} (not found in the file)"); continue; }
             var label = $"frame {a.Label} at {a.Story}";
             if (a.Section != old.Section && a.Section is { Length: > 0 } section) Do($"{label}: section {section}", e => e.SetFrameSection(unique, section));
