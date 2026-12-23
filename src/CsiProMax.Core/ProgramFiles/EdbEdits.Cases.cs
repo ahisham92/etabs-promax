@@ -196,7 +196,8 @@ public sealed partial class EdbEdits
             // 2026-12-06) in the type only. A combination in it is a load of kind 1 (1, place, -1, 1, -1) as both SAFE
             // 23.01's own files (TEMP, an envelope of 4 combinations, P0155 OF00-B1 061530) and ETABS 23.2's K03/K04 keep it;
             // no SAFE 20.1 save shows one, so it is derived (Ehab 2026-12-07) and the save reads the file back whole.
-            if (type is < LinearAddCombo or > SrssCombo) throw Refused($"a combination of type {type} in {Model.File.Program.Trim()} 20.1's own file");
+            // Range add is the next type, as ETABS keeps it (GP RANGE); no SAFE save shows one.
+            if (type is < LinearAddCombo or > RangeAddCombo) throw Refused($"a combination of type {type}");
             f[4].Number = type;
             Changed();
             return;
@@ -230,7 +231,11 @@ public sealed partial class EdbEdits
         AddCombination(Passing(name), loads, type);
         var made = combos[^1];
         combos.RemoveAt(combos.Count - 1);
-        foreach (var k in old.Format == 8 ? new[] { 4, 5, 6 } : [4, 5, 6, 36, 40, 42]) old.Items![k] = made.Items![k];
+        // The flags after the loads follow the type and whether other combinations are among them; the same kind of combination with
+        // other factors or cases keeps its own (P0155's strength and service combinations differ in 36, 2026-12-23).
+        bool Takes(Value c) => c.Items![6].Items?.Any(l => l.Items![0].Number == 1) == true;
+        var flags = old.Format != 8 && (old.Items![4].Number != type || Takes(old) != Takes(made));
+        foreach (var k in flags ? new[] { 4, 5, 6, 36, 40, 42 } : [4, 5, 6]) old.Items![k] = made.Items![k];
         Changed();
     }
 
@@ -253,11 +258,12 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>A default design combination (Is Auto Yes): field 48 = 1, as ETABS 23.2 saved DConS99 (request 13, K06).</summary>
+    /// <summary>A default design combination (Is Auto Yes): field 48 = 1, as ETABS 23.2 saved DConS99 (request 13, K06). SAFE 20.1's
+    /// record (format 8) has the same fields from its yes/no's on five places later.</summary>
     public void SetCombinationAuto(string name, bool auto)
     {
         var combo = Model.Section(LoadsSection).Items![ComboList].Items?.FirstOrDefault(c => c.Items![0].Text == name) ?? throw new InvalidDataException($"The model has no combination {name}.");
-        combo.Items![48].Number = auto ? 1 : 0;
+        combo.Items![EdbModel.ComboAuto(combo)].Number = auto ? 1 : 0;
         Changed();
     }
 

@@ -706,6 +706,7 @@ public static partial class EdbSave
         if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes).Concat(Safe20FactorDifferences(before, target, bytes)));
         differ.AddRange(RunOptionDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
+        if (PatternOrder(back, target) is { } wanted) differ.Add("load pattern order: the file reads back " + string.Join(", ", back.LoadPatterns.Select(p => p.Name)) + ", the Engine has " + string.Join(", ", wanted));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
         // A joint with nothing but USERJOINT "Yes" (add_joints) has no line in the program's own text: ETABS 23.2 writes
         // none for the 16 lone user joints of its G01-L04 saves of Ahmed's run copy. Such a line is the Engine's only,
@@ -1231,11 +1232,13 @@ public static partial class EdbSave
          + @"|^move grid line |^grid line .+: bubble "
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^SAFE section |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
-        + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
+        + @"|^(point|line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
         // The run record's and the dimension record's items (EdbEdits.RunOptions.cs), rebar and tendon sizes changed, a strip moved.
         + @"|^analysis option |^tolerance |^rebar size .+: |^tendon section .+: |^strip .+: other points"
         // A load case changed (EdbEdits.CaseChanges.cs) and a line spring renamed or deleted (EdbEdits.LineSprings.cs).
-        + @"|^add (modal Ritz|staged construction) case |^load case .+: (made |loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring ",
+        + @"|^add (modal Ritz|staged construction) case |^load case .+: (made |loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring "
+        // A combination of the file given another type, other loads or notes (EdbEdits.ChangeCombination), and the patterns' order.
+        + @"|^combination .+: |^add range add combination |^load pattern order ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static EdbEdits.DeckOfType DeckOf(ShellSection sp) =>
@@ -1393,7 +1396,7 @@ public static partial class EdbSave
         // One of a load case this save makes too (or of another such combination) is written after the cases (2026-12-23).
         var newCases = now.LoadCases.Select(c => c.Name).Where(n => was.LoadCases.All(w => w.Name != n) && now.LoadPatterns.All(p => p.Name != n)).ToHashSet(StringComparer.Ordinal);
         var lateCombos = new HashSet<string>(StringComparer.Ordinal);
-        static (int Kind, List<(string, bool, double)> Loads)? ComboOf(LoadCombo c)
+        static (int Kind, List<(string, bool, double)> Loads)? ComboOf(LoadCombo c, bool inFile = false)
         {
             var loads = new List<(string, bool, double)>();
             var ok = true;
@@ -1406,7 +1409,9 @@ public static partial class EdbSave
                     ok &= kind >= 0 && (l.Count == 2 || l.Count == 4 && l[2] == "NOTES");
                     continue;
                 }
-                if (E2kText.Value(l, "DESIGN") is { } design && E2kText.Unquote(design) == "Connection") continue; // below
+                // The connection design is below; the other designs a combination the file has is picked for stay in its record, and
+                // a change to one is a line the read back names (P0155's strength combinations, refused for theirs until 2026-12-23).
+                if (E2kText.Value(l, "DESIGN") is { } design && (inFile || E2kText.Unquote(design) == "Connection")) continue;
                 var combo = E2kText.Value(l, "LOADCOMBO");
                 if ((E2kText.Value(l, "LOADCASE") ?? combo) is { } name && E2kText.Value(l, "SF") is { } sf && E2kText.TryNumber(sf, out var scale) && l.Count == 4) loads.Add((name, combo is not null, scale));
                 else ok = false;
@@ -1436,7 +1441,7 @@ public static partial class EdbSave
         // nonlinear case is the case plan's below, and one that only lost what this save deletes is the deletes'.
         foreach (var c in now.Combos)
         {
-            if (was.Combos.Find(w => w.Name == c.Name) is not { } before || ComboOf(before) is not var (kindWas, loadsWas) || ComboOf(c) is not var (kind, loads)) continue;
+            if (was.Combos.Find(w => w.Name == c.Name) is not { } before || ComboOf(before, true) is not var (kindWas, loadsWas) || ComboOf(c, true) is not var (kind, loads)) continue;
             if (kind == kindWas && loads.Count == loadsWas.Count && loads.Zip(loadsWas).All(p => p.First.Item1 == p.Second.Item1 && p.First.Item2 == p.Second.Item2 && Math.Abs(p.First.Item3 - p.Second.Item3) <= 1e-9 * Math.Max(1, Math.Abs(p.First.Item3)))) continue;
             if (loads is [(var only, false, 1.0)] && newCases.Contains(only) && now.LoadCases.Find(x => x.Name == only) is { } nl && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static") continue;
             var gone = loadsWas.Where(l => l.Item2 ? now.Combos.All(x => x.Name != l.Item1) && !names.AutoCombos.Contains(l.Item1) : now.LoadCases.All(x => x.Name != l.Item1) && now.LoadPatterns.All(x => x.Name != l.Item1)).Select(l => (l.Item1, l.Item2)).ToList();
@@ -1460,7 +1465,7 @@ public static partial class EdbSave
                 var (cn, notes) = (c.Name, NotesOf(c));
                 Do($"combination {cn}: notes", e => e.SetCombinationNotes(cn, notes));
             }
-        foreach (var c in now.Combos.Where(c => c.Auto && was.Combos.Any(w => w.Name == c.Name))) No($"combination {c.Name} made a default design one");
+        foreach (var c in now.Combos.Where(c => c.Auto && was.Combos.Any(w => w.Name == c.Name))) { var cn = c.Name; Do($"combination {cn}: made a default design one", e => e.SetCombinationAuto(cn, true)); }
         foreach (var c in Enumerable.Reverse(was.Combos).Where(c => now.Combos.All(q => q.Name != c.Name))) Delete(1, $"delete combination {c.Name}", e => e.DeleteCombination(c.Name));
 
         // Materials: a new concrete, copied from a concrete the file has, with its own strength.
@@ -1922,6 +1927,8 @@ public static partial class EdbSave
                 Do($"load case order {string.Join(", ", order)}", e => e.OrderLoadCases(order));
             }
         }
+        // The patterns' order (Define > Load Patterns, its arrows; define_load_pattern's position), new ones after the file's.
+        if (PatternOrder(was, now) is { } patternOrder) Do($"load pattern order {string.Join(", ", patternOrder)}", e => e.OrderLoadPatterns(patternOrder));
         // File > Project Information and Comments and Log (E8 of 2026-12-14). The fields whose place ETABS's own save
         // showed are written; any other field changed is refused by name.
         {
@@ -2898,9 +2905,17 @@ public static partial class EdbSave
 
             var (wasSets, nowSets) = (ByName(Ordered(was, "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO")),
                 ByName(Ordered(now, "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO")));
+            // What this save deletes goes out of the sets with it (EdbEdits.LeaveTableSets).
+            bool Deleted(List<string> t) => t.Count == 3 && t[2].Trim('"') is var shown && t[0] switch
+            {
+                "DBTABLESETCOMBO" => was.Combos.Exists(c => c.Name == shown) && !now.Combos.Exists(c => c.Name == shown),
+                "DBTABLESETLOADCASE" => was.LoadCases.Exists(c => c.Name == shown) && !now.LoadCases.Exists(c => c.Name == shown),
+                "DBTABLESETLOADPATTERN" => was.LoadPatterns.Exists(p => p.Name == shown) && !now.LoadPatterns.Exists(p => p.Name == shown),
+                _ => false,
+            };
             foreach (var (name, lines) in nowSets)
             {
-                if (wasSets.TryGetValue(name, out var old)) { if (!old.Select(Joined).OrderBy(x => x).SequenceEqual(lines.Select(Joined).OrderBy(x => x))) No($"changing table set {name}"); continue; }
+                if (wasSets.TryGetValue(name, out var old)) { if (!old.Where(t => !Deleted(t)).Select(Joined).OrderBy(x => x).SequenceEqual(lines.Select(Joined).OrderBy(x => x))) No($"changing table set {name}"); continue; }
                 var main = lines.Where(t => t[0] == "DBTABLESET").ToList();
                 var o = main.Count == 1 ? Pairs(main[0], 2) : null;
                 List<string> Of(string k) => lines.Where(t => t[0] == k && t.Count == 3).Select(t => t[2].Trim('"')).ToList();
@@ -3714,6 +3729,14 @@ public static partial class EdbSave
     /// line (K05).</summary>
     static string? NotesOf(LoadCombo c) =>
         c.Notes is { Length: > 0 } n ? n : c.Lines.Select(l => E2kText.Value(l, "NOTES")).FirstOrDefault(v => v is { Length: > 0 }) is { } w ? E2kText.Unquote(w) : null;
+
+    /// <summary>The load patterns in the Engine's order when the file's own come in another; null when they do not.</summary>
+    static List<string>? PatternOrder(StructuralModel was, StructuralModel now)
+    {
+        var order = now.LoadPatterns.Select(p => p.Name).Where(n => !n.StartsWith('~')).ToList();
+        var there = was.LoadPatterns.Select(p => p.Name).Where(order.Contains).ToList();
+        return order.SequenceEqual(there.Concat(order.Where(n => !there.Contains(n)))) ? null : order;
+    }
 
     static void GridPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No, HashSet<string> systemsDone)
     {

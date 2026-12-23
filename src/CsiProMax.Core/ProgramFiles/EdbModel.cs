@@ -136,6 +136,9 @@ public static partial class EdbModel
     internal static readonly string[] ForceUnits = ["", "LB", "KIP", "N", "KN", "KGF", "TONF"];
     internal static readonly string[] TemperatureUnits = ["", "F", "C"];
 
+    /// <summary>Where a combination says it is a default design one: 48, and 53 in SAFE 20.1's record (format 8), which has five fields more before it.</summary>
+    internal static int ComboAuto(Value combo) => combo.Format == 8 ? 53 : 48;
+
     internal sealed partial class Writer
     {
         readonly string program, version;
@@ -1868,7 +1871,7 @@ public static partial class EdbModel
             foreach (var c in Records(s6, 5))
             {
                 // A default design combination (Is Auto Yes, field 48 = 1) is not in ETABS 23.2's own .e2k (request 13, K06).
-                if (c.Items is { Count: > 48 } ci && ci[48].Number == 1) continue;
+                if (c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1) continue;
                 var name = Q(c.Field("Name")!.Text);
                 var type = c.Field("Type")!.Number;
                 var notes = Text(c.Field("Notes"));

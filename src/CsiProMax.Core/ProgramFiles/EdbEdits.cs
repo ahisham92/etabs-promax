@@ -3002,7 +3002,9 @@ public sealed partial class EdbEdits
         // SAFE 20.1 (file format 19.16) keeps combinations of format 8, and closes on a file holding format 10 (Ehab
         // 2026-12-06: SAFE 20.1 ended at once on opening the Engine's combination; its own save of CPM-C1 holds Combo@8).
         var safe20 = Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && Model.Version == Safe20Format;
-        var combo = Blank("Combo", safe20 ? 8 : 10);
+        // SAFE 22.7 (format 23.01) keeps format 9: every combination of Ahmed's SAFE 22.7 models and of ETABS 22.7's own saves.
+        // Until 2026-12-23 a new one went in as ETABS 23.2's format 10, which SAFE 22.7 does not know.
+        var combo = Blank("Combo", safe20 ? 8 : IsSafe227 ? 9 : 10);
         var f = combo.Items!;
         SetText(f[0], name);
         SetText(f[1], Guid.NewGuid().ToString("D"));

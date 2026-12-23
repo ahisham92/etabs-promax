@@ -67,6 +67,9 @@ MaterialPropertyRebar@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis b d d d s s o:Ac
 Standards@1: i s s b d   # a material's standards: two texts and a byte where ETABS's line has three bytes
 ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b   # the notes, as ETABS's format 10 has them
 AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d   # soil supports: the notes, as the line springs above
+# SAFE 22.7's springs, the same: ETABS's lines read the notes as one byte (0 in all of Ahmed's SAFE 22.7 models).
+AreaSpringProperty@7: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d
+PointSpringProperty@5: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i d d i d d d d i) i
 # A slab rebar region (Draw > Slab Rebar), SAFE 20.1's own slab-rebar.FDB (Ehab, issue 784, 2026-12-17): the last list of
 # section 4. A byte, its name, three numbers, the start and end X, Y and Z (in, 288 to 575.956, 138 to 143.026, the slab top 144
 # twice), four numbers (4 bars), five numbers (12, 12, 24, 24 and the vertical offset -2), two bytes, two Yes/No lists, GUID, a number.
