@@ -53,10 +53,11 @@ public sealed partial class EdbEdits
     /// <summary>Adds a slab rebar object, or changes the one of that name in place (its GUID kept).</summary>
     public void SetSafe20SlabRebar(StructuralModel m, SlabDefs.SlabRebar b)
     {
+        if (!IsSafe20 && !IsSafe227 && !IsEtabsFile) throw Refused($"slab rebar {b.Name} in a file of a version no save shows it in");
         if (Safe20SlabRebarRefusal(m, b) is { } why) throw Refused(why);
         var lengthM = ModelUnits.LengthM(m.Units.Length) ?? 0.0254;
         var inches = Math.Abs(lengthM - 0.0254) < 1e-9;
-        if (!inches) NotProven($"slab rebar {b.Name} in a file whose length unit is not the inch");
+        if (!inches || IsSafe227) NotProven($"slab rebar {b.Name} {(inches ? "in SAFE 22.7's file" : "in a file whose length unit is not the inch")}");
         var list = Model.Section(ObjectsSection).Items![SlabRebarList];
         var items = list.Items ?? [];
         var record = items.FirstOrDefault(r => r.Class == SlabRebarClass && r.Items?[1].Text == b.Name);
@@ -77,7 +78,7 @@ public sealed partial class EdbEdits
                 Doubles(b.From[0], b.To[0]), Doubles(b.From[1], b.To[1]), Doubles(z, z),
                 I32(DefineTables.RebarSizes(m).FindIndex(x => x.Name == b.BarSize) + 1), I32(m.Materials.FindIndex(x => x.Name == b.Material) + 1),
                 I32(total ? 0 : 1), I32(total ? b.TotalBars : Safe20RebarBars(b)!.Value),
-                Dbl(spacing), Dbl(total ? spacing : (b.WidthLeft + b.WidthRight) / Safe20RebarBars(b)!.Value), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(IsSafe20 ? b.VerticalOffset : -b.VerticalOffset),
+                Dbl(spacing), Dbl(total ? spacing : (b.WidthLeft + b.WidthRight) / Safe20RebarBars(b)!.Value), Dbl(b.WidthLeft), Dbl(b.WidthRight), Dbl(IsSafe20 || IsSafe227 ? b.VerticalOffset : -b.VerticalOffset),
                 Byte0(), Byte0(), Ones(), Ones(), Name(guid), I32(b.Layer == "B" ? 2 : 1),
             ],
         };
@@ -101,7 +102,7 @@ public sealed partial class EdbEdits
     public static List<SlabDefs.SlabRebar> Safe20SlabRebars(ProgramModel file, StructuralModel m)
     {
         var found = new List<SlabDefs.SlabRebar>();
-        var down = IsSafe20File(file) ? 1 : -1; // an ETABS model takes the depth below the slab top, not a negative offset
+        var down = IsSafe20File(file) || Safe227Records.Is(file.File.Program, file.Version) ? 1 : -1; // an ETABS model takes the depth below the slab top, not a negative offset
         if (file.Section(ObjectsSection).Items is not { Count: > SlabRebarList } lists) return found;
         var sizes = DefineTables.RebarSizes(m);
         foreach (var r in lists[SlabRebarList].Items ?? [])

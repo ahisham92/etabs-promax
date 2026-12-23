@@ -67,7 +67,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
 | A null line and its slab line release | ETABS's R27 to R29 | One drawn in SAFE |
 | Punching: Stud Rails, the Radial pattern, Edge 2 to 4 and Corner 2 to 4 | ETABS 20.0 and 23.2 (P5, U2c), the same PunchOpenings record; the places counted on from Ehab's Edge 1 and Corner 1 | `punch-reinf-2`, `punch-edge-3`, `punch-corner-3` |
-| Slab design preferences other than phi shear, Clear Cover Top and the code | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
+| Slab design preferences other than phi shear, Clear Cover Top and the code; the cracking option MinCompRat | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
 | Design strips: None, Column or Middle where the strips crossing are not all marked, another rebar material, a column beside the strip's line | Ehab's strips | A strip crossing two unmarked ones, made Column |
 | Tendons: another slab depth or place, no jacking, layer Other | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
 | A trapezoid of a size SAFE was not seen to make | ETABS's torsion rule; SAFE's own constant was 1.3%, 4.1% and 1.0% more on its three saves, by a rule not found | Two more sizes |
@@ -78,8 +78,6 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
 
 Not known: SAFE's rule for a trapezoid's torsion constant.
-
-SAFE 22.7's own file takes far fewer changes than SAFE 20.1's: on a real metric model 38 of 99 commands (2026-12-23).
 
 ## SAP2000 26.3's files and windows
 
@@ -121,3 +119,18 @@ What the .FDB has no known record for stays with the Engine: in the .f2k, and in
 (`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again. Every save names these items and says to set
 them in SAFE before relying on them. The .f2k tables of line springs and temperatures use the field names of SAFE's area
 springs and ETABS's temperature tables; no .f2k of SAFE's with one is at hand.
+
+## SAFE 22.7's own file (.FDB)
+
+SAFE 22.7 keeps 230 of its 233 records as ETABS 22.7 does, and the other three (frames, areas, groups) without a few zeros that
+ETABS 23.2 added, so ETABS's steps are written into its file. No save of SAFE 22.7 shows any of them: the save names every change
+it makes in such a file as not proven, except those SAFE 22.7 was seen to make. What to look at first when someone opens one:
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| New beams and columns | ETABS's new frame: automatic end offsets, insertion point 8 (beams) and 10 (columns), one station every 0.5 m | One of each drawn in SAFE 22.7 |
+| New floors, walls, openings, mats and footings, decks | ETABS's saves | One of each |
+| A concrete circle | Six circles of a real model saved by ETABS 22.7, 0.8 to 1.5 m | A circle made in SAFE 22.7 |
+| Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
+| SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
+| Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |

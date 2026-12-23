@@ -20,7 +20,8 @@ public sealed partial class EdbEdits
     (Value Slab, Value Frame) Safe20DesignPreferences()
     {
         var s = Model.Section(8);
-        if (!IsSafe20 || s.Field("ConcreteSlab") is not { Class: "ConcreteSlabPreferences", Format: 12, Items.Count: > 112 } slab || s.Field("Concrete") is not { Class: "ConcretePreferences", Format: 12, Items.Count: > Safe20FramePhiShear } frame)
+        // SAFE 22.7's frame preferences (format 15) hold the three factors at the same places.
+        if (!IsSafe20 && !IsSafe227 || s.Field("ConcreteSlab") is not { } slab || EdbModel.SlabPreferenceShift(slab) is null || s.Field("Concrete") is not { Class: "ConcretePreferences", Format: 12 or 15, Items.Count: > Safe20FramePhiShear } frame)
             throw NoTemplate("SAFE 20.1's slab and frame design preferences");
         return (slab, frame);
     }
@@ -31,7 +32,7 @@ public sealed partial class EdbEdits
         var (slab, frame) = Safe20DesignPreferences();
         if (EdbModel.Safe20SlabPreferenceFields.FirstOrDefault(f => f.Word == word) is not { Word: not null } field) throw Refused($"the slab design preference {word}; the places of the others in SAFE 20.1's record are not known");
         if (!double.IsFinite(value) || value < 0 || word.StartsWith("PHI", StringComparison.Ordinal) && value is (<= 0 or > 1)) throw Refused($"the slab design preference {word} {N(value)}");
-        SetDouble(slab.Items![field.Field], value);
+        SetDouble(slab.Items![EdbModel.SlabPreferencePlace(slab, field.Field)], value);
         // The form's one factor sets the frame preferences' own too: Phi Shear 27 (slab-pref), and by the same order 24 and 25.
         if (Array.IndexOf(Safe20FramePhis, word) is var phi and >= 0) SetDouble(frame.Items![Safe20FramePhiPlaces[phi]], value);
         if (!EdbModel.Safe20ShownSlabPreferences.Contains(word)) NotProven($"slab design preference {field.Key}");
@@ -42,9 +43,9 @@ public sealed partial class EdbEdits
     public void SetSafe20DesignCode(string code)
     {
         var (slab, frame) = Safe20DesignPreferences();
-        if (!Safe20DesignCodes.Contains(code) || !Safe20DesignCodes.Contains(slab.Field("Code")!.Text)) throw Refused($"the design code {slab.Field("Code")!.Text} to {code}; SAFE 20.1's saves show {string.Join(" and ", Safe20DesignCodes)}");
-        SetText(slab.Field("Code")!, code);
-        SetText(frame.Field("Code")!, code);
+        if (!Safe20DesignCodes.Contains(code) || !Safe20DesignCodes.Contains(slab.Items![0].Text)) throw Refused($"the design code {slab.Items![0].Text} to {code}; SAFE 20.1's saves show {string.Join(" and ", Safe20DesignCodes)}");
+        SetText(slab.Items![0], code);
+        SetText(frame.Items![0], code);
         Changed();
     }
 }

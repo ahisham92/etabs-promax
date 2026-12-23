@@ -182,7 +182,7 @@ public sealed partial class EdbEdits
         SetText(f[1], c.Name);
         (f[2].Number, f[3].Number, f[4].Number, f[5].Number, f[6].Number) = (1, c.Quad is null ? 1 : 257, 0, place, type);
         SetDouble(f[8], c.Design ? c.Angle : 0);
-        if ((c.TurnZ != 0 && c.At is null) || (c.Negative || c.TurnZ != 0 && (!IsSafe20 || c.Design)) && c.Quad is null) throw Refused($"section cut {c.Name} turned about Z or on the negative side other than as SC1's quadrilateral cuts");
+        if ((c.TurnZ != 0 && c.At is null) || (c.Negative || c.TurnZ != 0 && (!IsSafe20 && !IsSafe227 || c.Design)) && c.Quad is null) throw Refused($"section cut {c.Name} turned about Z or on the negative side other than as SC1's quadrilateral cuts");
         f[7].Number = c.Negative ? 1 : 0;
         SetDouble(f[15], c.TurnZ);
         f[9].Number = c.Quad is null ? 0 : 1;

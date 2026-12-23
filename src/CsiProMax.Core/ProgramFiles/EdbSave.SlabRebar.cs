@@ -15,10 +15,11 @@ public static partial class EdbSave
     /// <summary>Puts the file's slab rebar objects into the model read from it.</summary>
     public static void TakeSlabRebars(StructuralModel model, ProgramModel records)
     {
-        if (!EdbEdits.IsSafe20File(records) && !records.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) return; // ETABS itself
+        var safe = EdbEdits.IsSafe20File(records) || Safe227Records.Is(records.File.Program, records.Version);
+        if (!safe && !records.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) return; // ETABS itself
         // Read as SAFE's model, which takes SAFE's own negative vertical offset (the file read for a save has no target yet).
         var was = model.Target;
-        if (EdbEdits.IsSafe20File(records)) model.Target = ProgramOptions.Safe;
+        if (safe) model.Target = ProgramOptions.Safe;
         try
         {
             foreach (var b in EdbEdits.Safe20SlabRebars(records, model))
@@ -31,7 +32,7 @@ public static partial class EdbSave
     static string RebarKey(SlabDefs.SlabRebar b) => string.Join("|", SlabDefs.SlabRebarRows(b).Geometry.Concat(SlabDefs.SlabRebarRows(b).Bars).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value));
 
     /// <summary>The slab rebar objects drawn, changed or deleted in the Engine, as steps on the file.</summary>
-    static void SlabRebarPlan(StructuralModel before, StructuralModel target, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused, bool safe20)
+    static void SlabRebarPlan(StructuralModel before, StructuralModel target, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused, bool safe)
     {
         var was = SlabDefs.SlabRebars(before).ToDictionary(b => b.Name, StringComparer.Ordinal);
         var now = SlabDefs.SlabRebars(target);
@@ -46,7 +47,7 @@ public static partial class EdbSave
             if (was.TryGetValue(b.Name, out var old) && RebarKey(old) == RebarKey(b)) continue;
             var what = $"slab rebar {b.Name} {(old is null ? "drawn" : "changed")}";
             if (EdbEdits.Safe20SlabRebarRefusal(target, b) is { } why) { refused.Add($"{what}: {why}"); continue; }
-            if (!safe20) what += NotProvenMark;
+            if (!safe) what += NotProvenMark; // SAFE 22.7's own is said by the step itself
             plan.Add((what, e => e.SetSafe20SlabRebar(target, b)));
             edits.Add(what);
         }
