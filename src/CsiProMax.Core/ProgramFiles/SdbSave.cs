@@ -2638,8 +2638,8 @@ public static partial class SdbSave
                 {
                     Handled("CABLE SECTION ASSIGNMENTS", sectWas);
                     Handled("CABLE SECTION ASSIGNMENTS", sectNow);
-                    if (S(sectWas, "MatProp") != S(sectNow, "MatProp")) No($"cable {name}'s material overwrite {S(sectNow, "MatProp")}");
-                    else Do($"cable {name}: section {S(sectNow, "CableSect")}", e => e.SetCableSection(name, S(sectNow, "CableSect")));
+                    if (S(sectWas, "MatProp") != S(sectNow, "MatProp")) Do($"cable {name}: material overwrite {S(sectNow, "MatProp")}", e => { e.SetCableMaterial(name, S(sectNow, "MatProp")); e.SectionNotProven($"cable {name}: the material overwrite, kept where a frame keeps it"); });
+                    if (S(sectWas, "CableSect") != S(sectNow, "CableSect")) Do($"cable {name}: section {S(sectNow, "CableSect")}", e => e.SetCableSection(name, S(sectNow, "CableSect")));
                 }
                 // A new shape on a cable already there, as CableObj.SetCableData writes it (CableShapeChanged).
                 var before = T(was, "CABLE SHAPE DATA").FirstOrDefault(x => S(x, "Cable") == name);

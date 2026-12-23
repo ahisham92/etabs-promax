@@ -678,12 +678,16 @@ public static partial class S2kReader
         }
     }
 
+    private static bool OwnDiaphragm(Dictionary<string, string> r) => S(r, "Axis") is not ("" or "Z") || Yes(r, "SemiRigid") || Yes(r, "MultiLevel");
+
     private static void Diaphragms(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, Xyz> joints,
         Dictionary<string, (string Label, string Story)> areaAt, Dictionary<string, List<string>> areaJoints, List<string> stories,
         Func<string, PointAssign> pointOf, List<string> notes)
     {
         var typeOf = ConstraintTypeOf(use);
-        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase))
+        // A diaphragm about another axis, semi-rigid or one per level is no floor diaphragm: a constraint of its own (Constraints).
+        var others = use("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(OwnDiaphragm).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
+        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase) && !others.Contains(S(r, "Constraint")))
             .GroupBy(r => S(r, "Constraint")).ToDictionary(g => g.Key, g => g.Select(r => S(r, "Joint")).Where(joints.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal);
         use("CONSTRAINT DEFINITIONS - DIAPHRAGM");
         var byJoint = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

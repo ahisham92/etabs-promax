@@ -478,6 +478,20 @@ public sealed partial class SdbEdits
         c.Items[FSection].Number = place + 1;
     }
 
+    /// <summary>A cable's material overwrite, at the place a frame's is (bytes 4 to 7 of the field after its section, where
+    /// a file's own is read): the material's number, 0 for Default.</summary>
+    public void SetCableMaterial(string name, string material)
+    {
+        Unlocked();
+        var c = Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4);
+        if (c.Items![FCurved].Number != 2) throw Refused($"{name} is not a cable");
+        var block = c.Items[11];
+        if (block.Kind is not (Kind.Raw or Kind.Double) || block.Bytes.Length < 8) throw Refused($"cable {name}'s material overwrite is kept in a block not seen");
+        var bytes = (byte[])block.Bytes.Clone();
+        BitConverter.TryWriteBytes(bytes.AsSpan(4), material is "" or "Default" ? 0 : (int)MaterialPlace(material));
+        block.Bytes = bytes;
+    }
+
     /// <summary>The curve of a level cable with a projected load (P22f CPM-CAB3, CPM-CAB4): the inextensible cable of the
     /// undeformed length l0 between its ends, its own and added weight w per length along it and the projected load p per
     /// length along the chord, at equal lengths along it: H constant, V(s) = V0 - w s - p x(s), x' = H / T, z' = V / T,
