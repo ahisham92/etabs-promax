@@ -81,7 +81,16 @@ public static partial class EdbSave
         }
         var (n, wall, material) = (sp.Name, sp.IsWall, sp.Material);
         var slabType = wall ? "Slab" : sp.Get("SLABTYPE") ?? "Slab"; // "Slab" for a wall: nothing more to set
-        Do($"add layered {(wall ? "wall" : "slab")} property {n} ({layers.Count} layers)", e => { e.AddLayeredShellProperty(n, wall, material, colour, layers); if (slabType != "Slab") e.SetShellLayers(n, slabType, layers); e.SetShellPropertyModifiers(n, modifiers); });
+        Do($"add layered {(wall ? "wall" : "slab")} property {n} ({layers.Count} layers)", e => { e.AddLayeredShellProperty(n, wall, material, colour, layers); LayeredRibs(sp)?.Invoke(e); if (slabType != "Slab") e.SetShellLayers(n, slabType, layers); e.SetShellPropertyModifiers(n, modifiers); });
+    }
+
+    /// <summary>The ribs a ribbed or waffle slab keeps under its layers (C RIB120 and N WAFM of GP8), as a slab of that type without layers has them; null for any other. The slab's own
+    /// thickness between the ribs, which a layered slab's form does not show, stays as the file has it.</summary>
+    static Action<EdbEdits>? LayeredRibs(ShellSection sp)
+    {
+        if (sp.IsWall || sp.Get("SLABTYPE") is not ("Ribbed" or "Waffle")) return null;
+        var (n, type, ribs, waffle) = (sp.Name, sp.Get("SLABTYPE")!, sp.Get("SLABTYPE") == "Ribbed" ? RibsOf(sp) : null, sp.Get("SLABTYPE") == "Waffle" ? WaffleRibsOf(sp) : null);
+        return ribs is null && waffle is null ? null : e => e.SetSlabForm(n, type, "ShellThin", e.PlateUnderLayers(n, ribs?.OverallDepth ?? waffle!.OverallDepth), ribs, waffle);
     }
 
     /// <summary>A layered property's layers from its lines, or null when they cannot be written, which <paramref name="No"/> says. One the file
@@ -94,13 +103,12 @@ public static partial class EdbSave
             if (EdbEdits.LayerFromWords(line, out var why) is not { } l) { No($"layered property {sp.Name}: {why}"); return null; }
             layers.Add(l);
         }
-        if (sp.Get("SLABTYPE") is "Ribbed" or "Waffle") { No($"{sp.Get("SLABTYPE")!.ToLowerInvariant()} slab {sp.Name} made of layers (its ribs already say what it is made of, and no save of ETABS shows the two together)"); return null; } // ETABS itself
         if (layers.Count == 0) { No($"layered property {sp.Name} without its layers (give it at least one)"); return null; }
         if (sp.Material.Length == 0) { No($"layered property {sp.Name} without its MATERIAL"); return null; }
-        if (sp.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).FirstOrDefault(k => !LayeredKeys.Contains(k) && !(changed && k == NotionalWord)) is { } other) { No($"layered property {sp.Name} with {other}"); return null; }
+        if (sp.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).FirstOrDefault(k => !LayeredKeys.Contains(k) && !(changed && k == NotionalWord) && k != RigidZoneWord) is { } other) { No($"layered property {sp.Name} with {other}"); return null; }
         return layers;
     }
 
-    static readonly HashSet<string> LayeredKeys = ["SLABTYPE", "PROPTYPE", "MATERIAL", "MODELINGTYPE", "LAYERMATERIAL", "LAYERNAME", "LAYERDIST", "LAYERTHICK", "LAYERMODELINGTYPE", "LAYERNUMINTPOINTS",
+    static readonly HashSet<string> LayeredKeys = ["OVERALLDEPTH", "SLABTHICKNESS", "SLABRIBWIDTHTOP", "SLABRIBWIDTHBOTTOM", "SLABRIBSPACING", "SLABRIBPARALLELTOAXIS", "SLABRIBSPACING1", "SLABRIBSPACING2", "SLABTYPE", "PROPTYPE", "MATERIAL", "MODELINGTYPE", "LAYERMATERIAL", "LAYERNAME", "LAYERDIST", "LAYERTHICK", "LAYERMODELINGTYPE", "LAYERNUMINTPOINTS",
         "LAYERMATANG", "LAYERMATS11", "LAYERMATS22", "LAYERMATS12", .. AreaModifierKeys];
 }
