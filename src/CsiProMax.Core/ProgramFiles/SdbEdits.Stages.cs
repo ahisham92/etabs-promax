@@ -15,6 +15,14 @@ public sealed partial class SdbEdits
     /// <summary>The number of an area among a stage's object types (0 a group, 1 a frame).</summary>
     internal const int StagedArea = 4;
 
+    /// <summary>A stage's object types by their number: a group, a frame and an area from the saves (0, 1, 4); the others in the order CSI's
+    /// own API lists them, which those three fit (Ahmed 2026-12-23: try what has no save).</summary>
+    internal static readonly (int Number, string Word, string List)[] StagedTypes = [(0, "Group", "Groups"), (1, "Frame", "Frames"), (2, "Cable", "Frames"), (3, "Tendon", "Frames"), (StagedArea, "Area", "Areas"), (5, "Solid", "Solids"), (6, "Link", "Links")];
+
+    /// <summary>Operation 3, between Remove Structure (2) and Load Objects (4) in the saves and in CSI's API.</summary>
+    internal const string LoadIfAdded = "Load Objects If Added";
+    const string LoadIfAddedKey = "LOAD OBJECTS IF ADDED";
+
     /// <summary>One stage of a staged construction case.</summary>
     public sealed record Stage(double Duration, IReadOnlyList<StageOperation> Operations, bool Output = false, string OutputName = "", string Comment = "");
 
@@ -35,7 +43,7 @@ public sealed partial class SdbEdits
         if (stages.Count == 0) throw Refused($"staged case {name} with no stage");
         if (c.Field("NonlinearDisp")?.Items is not [{ } disp] || disp.Field("Stages") is not { } list || disp.Field("NumStages") is not { } count)
             throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
-        List<Value> groups = List("Groups"), frames = List("Frames"), patterns = List("LoadPatterns");
+        List<Value> frames = List("Frames"), patterns = List("LoadPatterns");
         static Value Text(string field, string s) => new() { Kind = Kind.Text, Name = field, Bytes = System.Text.Encoding.UTF8.GetBytes(s) };
         static Value Real(string? field, double d) => new() { Kind = Kind.Double, Name = field, Bytes = BitConverter.GetBytes(d) };
         static Value All(string? field, IEnumerable<Value> items) { var v = new Value { Kind = Kind.List, Name = field, Items = [.. items], Rows = 1 }; v.Columns = v.Items!.Count; return v; }
@@ -47,13 +55,16 @@ public sealed partial class SdbEdits
             if (s.Operations.Count == 0) throw Refused($"{what} with no operation");
             var rows = s.Operations.Select(o =>
             {
-                var code = o.Operation.ToUpperInvariant() switch { "ADD STRUCTURE" => 1, "REMOVE STRUCTURE" => 2, "LOAD OBJECTS" => 4, _ => throw Refused($"{what} with the operation {o.Operation} (Add Structure, Remove Structure and Load Objects are in SAP2000's saves)") };
-                var kind = o.ObjType.ToUpperInvariant() switch { "GROUP" => 0, "FRAME" => 1, "AREA" => StagedArea, _ => throw Refused($"{what} on the {o.ObjType} {o.ObjName} (groups, frames and areas are in SAP2000's saves)") };
-                var place = (kind != 1 ? (kind == 0 ? groups : List("Areas")).FindIndex(x => x.Field("Name")?.Text == o.ObjName) : frames.FindIndex(x => x.Items![FName].Text == o.ObjName)) + 1;
+                var code = o.Operation.ToUpperInvariant() switch { "ADD STRUCTURE" => 1, "REMOVE STRUCTURE" => 2, LoadIfAddedKey => 3, "LOAD OBJECTS" => 4, _ => throw Refused($"{what} with the operation {o.Operation} (Add Structure, Remove Structure and Load Objects are in SAP2000's saves)") };
+                var staged = StagedTypes.FirstOrDefault(t => t.Word.Equals(o.ObjType, StringComparison.OrdinalIgnoreCase));
+                if (staged.Word is null) throw Refused($"{what} on the {o.ObjType} {o.ObjName}");
+                var kind = staged.Number;
+                if (code == 3 || kind is not (0 or 1 or StagedArea)) NotProven($"{what}: {o.Operation} on {o.ObjType.ToLowerInvariant()} {o.ObjName}");
+                var place = (staged.List == "Frames" ? frames.FindIndex(x => x.Items![FName].Text == o.ObjName) : (root.Field(staged.List)?.Items ?? []).FindIndex(x => (x.Field("Name")?.Text ?? x.Items![0].Text) == o.ObjName)) + 1;
                 if (place == 0) throw new InvalidDataException($"The model has no {o.ObjType.ToLowerInvariant()} {o.ObjName} for {what}.");
-                var pattern = code == 4 ? patterns.FindIndex(x => x.Field("Name")?.Text == o.LoadName) + 1 : 0;
-                if (code == 4 && pattern == 0) throw new InvalidDataException($"The model has no load pattern {o.LoadName} for {what}.");
-                return (Code: code, Kind: kind, Place: place, Age: code == 1 ? o.Age : 0, Load: code == 4 ? 1 : 0, Pattern: pattern, Factor: code == 4 ? o.Factor : 0);
+                var pattern = code >= 3 ? patterns.FindIndex(x => x.Field("Name")?.Text == o.LoadName) + 1 : 0;
+                if (code >= 3 && pattern == 0) throw new InvalidDataException($"The model has no load pattern {o.LoadName} for {what}.");
+                return (Code: code, Kind: kind, Place: place, Age: code == 1 ? o.Age : 0, Load: code >= 3 ? 1 : 0, Pattern: pattern, Factor: code >= 3 ? o.Factor : 0);
             }).ToList();
             records.Add(new Value
             {

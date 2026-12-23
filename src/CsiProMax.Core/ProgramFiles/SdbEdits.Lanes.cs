@@ -73,63 +73,16 @@ public sealed partial class SdbEdits
     /// centre line is each frame's I and J joint, moved by the offset, with the lane's width; where one frame ends on the joint the next
     /// starts, SAP2000 put the two points 0.001 back and forward along the frames (L02). The first lane also gives
     /// every load case its lane factor record. Frames that do not join end to start are refused: not seen.</summary>
-    public void AddLane(string name, IReadOnlyList<string> frames, double offset, double width)
+    public void AddLane(string name, IReadOnlyList<string> frames, double offset, double width) => AddLane(name, frames.Select(f => (f, offset, width)).ToList());
+
+    /// <summary>Adds a lane whose frames have each their own offset and width.</summary>
+    public void AddLane(string name, IReadOnlyList<(string Frame, double Offset, double Width)> frames)
     {
         Unlocked();
-        if (frames.Count == 0) throw new ArgumentException("A lane needs a frame.");
         var lanes = root.Field("BridgeMisc")?.Field("Lanes") ?? throw NoTemplate("the lanes' place");
         lanes.Items ??= [];
         if (lanes.Items.Any(l => l.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a lane {name}.");
-        var all = List("Frames");
-        var points = List("Points");
-        var places = frames.Select(f => all.FindIndex(x => x.Field("Name")?.Text == f) is var i and >= 0 ? i : throw new InvalidDataException($"The model has no frame {f}.")).ToList();
-        (double X, double Y, double Z) P(long place) { var p = points[(int)place - 1]; return (p.Field("X")!.Double, p.Field("Y")!.Double, p.Field("Z")!.Double); }
-
-        var lane = Model.Layouts.ReadRecord(LaneSeed, Model.Version);
-        var seedPoint = lane.Field("Points")!.Items![0];
-        var seedFrame = lane.Field("Frames")!.Items![0];
-        SetText(lane.Field("Name")!, name);
-        var line = new List<(double X, double Y, double Z)>();
-        for (var k = 0; k < places.Count; k++)
-        {
-            var f = all[places[k]];
-            var (i, j) = (f.Field("JointI")!.Number, f.Field("JointJ")!.Number);
-            var (a, b) = (P(i), P(j));
-            var length = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2));
-            if (length <= 0.002) throw Refused($"a lane on frame {frames[k]}, shorter than the 0.001 steps SAP2000 takes at a shared joint");
-            var (ux, uy, uz) = ((b.X - a.X) / length, (b.Y - a.Y) / length, (b.Z - a.Z) / length);
-            var joinsBefore = k > 0;
-            var joinsAfter = k + 1 < places.Count;
-            if (joinsAfter && all[places[k + 1]].Field("JointI")!.Number != j) throw Refused($"a lane whose frame {frames[k + 1]} does not start where {frames[k]} ends");
-            // The offset moves the centre line across the frame in plan, to the right of its direction (u x Z: frame
-            // 97 along +X at Y 37.8 with offset 1 gave Y 36.8, L01).
-            var plan = Math.Sqrt(ux * ux + uy * uy);
-            if (plan < 1e-9) throw Refused($"a lane on the vertical frame {frames[k]}");
-            var (nx, ny) = (uy / plan * offset, -ux / plan * offset);
-            line.Add(joinsBefore ? (a.X + 0.001 * ux + nx, a.Y + 0.001 * uy + ny, a.Z + 0.001 * uz) : (a.X + nx, a.Y + ny, a.Z));
-            line.Add(joinsAfter ? (b.X - 0.001 * ux + nx, b.Y - 0.001 * uy + ny, b.Z - 0.001 * uz) : (b.X + nx, b.Y + ny, b.Z));
-        }
-        var pointList = lane.Field("Points")!;
-        pointList.Items = line.Select(q =>
-        {
-            var p = Clone(seedPoint);
-            SetDouble(p.Field("X")!, q.X); SetDouble(p.Field("Y")!, q.Y); SetDouble(p.Field("Z")!, q.Z); SetDouble(p.Field("Width")!, width);
-            return p;
-        }).ToList();
-        Count(pointList);
-        lane.Field("NumPoints")!.Number = line.Count;
-        var frameList = lane.Field("Frames")!;
-        frameList.Items = places.Select(place =>
-        {
-            var lo = Clone(seedFrame);
-            lo.Field("Frame")!.Number = place + 1;
-            SetDouble(lo.Field("Offset")!, offset);
-            SetDouble(lo.Field("Width")!, width);
-            return lo;
-        }).ToList();
-        Count(frameList);
-        lane.Field("NumFrames")!.Number = places.Count;
-
+        var lane = LaneOn(name, frames);
         if (lanes.Items.Count == 0)
             foreach (var c in List("LoadCases"))
             {
@@ -147,13 +100,13 @@ public sealed partial class SdbEdits
             // its MultiLane factor 1 for three lanes loaded. Lanes 4 to 6 (P23a from P17e) went the same way: Gray, Blue,
             // Green, each case but a moving one a record (0, 2, 1.0), moving ones (0, 1, 1.0). A seventh was in no save.
             var n = lanes.Items.Count;
-            if (n >= LaneColors.Length) throw Refused($"lane {name} as the model's lane number {n + 1} (the saves show the first {LaneColors.Length} lanes only, L01, P17a, P17e, P23a)");
-            if (Enumerable.Range(0, n).Any(k => LaneColors[k] != lanes.Items[k].Field("Color")?.Number))
-                throw Refused($"lane {name} after lanes of colours other than SAP2000's own (the saves show Red, Magenta, Red, Gray, Blue, Green)");
+            // A seventh lane and on go round the six colours again; the colour is only how a lane is drawn (Ahmed 2026-12-23: try what
+            // has no save).
+            if (n >= LaneColors.Length) NotProven($"lane {name} as the model's lane number {n + 1}");
             var moving = List("LoadCases").Where(IsMovingCase).ToList();
-            if (n == 1 && moving.Count > 0) throw Refused($"lane {name} as the second lane while moving load case {moving[0].Field("Name")?.Text} is in the model (no save shows it)");
+            if (n == 1 && moving.Count > 0) NotProven($"lane {name} as the second lane while moving load case {moving[0].Field("Name")?.Text} is in the model");
             if (!LaneFactorsAsSaved(n)) throw Refused($"lane {name}: a load case's lane factors are not the defaults the saves show");
-            lane.Field("Color")!.Number = LaneColors[n];
+            lane.Field("Color")!.Number = LaneColors[n % LaneColors.Length];
             // The lane's own number, from 1, sits two fields from its end (P17a: 2 for CPM-LANE2, 1 for CPM-LANE1; P17e 3; P23a 4 to 6).
             lane.Items![^2].Number = n + 1;
             foreach (var c in List("LoadCases"))
@@ -169,6 +122,85 @@ public sealed partial class SdbEdits
         }
         lanes.Items.Add(lane);
         Count(lanes);
+    }
+
+    /// <summary>The record of a lane along frames (L01, L02). Frames of different offsets or widths, and frames that do not follow each other
+    /// end to start, are not in the saves: each frame then keeps its own ends and is named as not proven.</summary>
+    Value LaneOn(string name, IReadOnlyList<(string Frame, double Offset, double Width)> given)
+    {
+        if (given.Count == 0) throw new ArgumentException("A lane needs a frame.");
+        var frames = given.Select(g => g.Frame).ToList();
+        if (given.Select(g => (g.Offset, g.Width)).Distinct().Count() > 1) NotProven($"lane {name} with a width or offset that changes along it");
+        var all = List("Frames");
+        var points = List("Points");
+        var places = frames.Select(f => all.FindIndex(x => x.Field("Name")?.Text == f) is var i and >= 0 ? i : throw new InvalidDataException($"The model has no frame {f}.")).ToList();
+        (double X, double Y, double Z) P(long place) { var p = points[(int)place - 1]; return (p.Field("X")!.Double, p.Field("Y")!.Double, p.Field("Z")!.Double); }
+
+        var lane = Model.Layouts.ReadRecord(LaneSeed, Model.Version);
+        var seedPoint = lane.Field("Points")!.Items![0];
+        var seedFrame = lane.Field("Frames")!.Items![0];
+        SetText(lane.Field("Name")!, name);
+        var line = new List<(double X, double Y, double Z, double Width)>();
+        for (var k = 0; k < places.Count; k++)
+        {
+            var f = all[places[k]];
+            var (i, j) = (f.Field("JointI")!.Number, f.Field("JointJ")!.Number);
+            var (a, b) = (P(i), P(j));
+            var length = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2));
+            if (length <= 0.002) throw Refused($"a lane on frame {frames[k]}, shorter than the 0.001 steps SAP2000 takes at a shared joint");
+            var (ux, uy, uz) = ((b.X - a.X) / length, (b.Y - a.Y) / length, (b.Z - a.Z) / length);
+            var joinsBefore = k > 0 && all[places[k - 1]].Field("JointJ")!.Number == i;
+            var joinsAfter = k + 1 < places.Count && all[places[k + 1]].Field("JointI")!.Number == j;
+            if (k + 1 < places.Count && !joinsAfter) NotProven($"lane {name}, whose frame {frames[k + 1]} does not start where {frames[k]} ends");
+            var offset = given[k].Offset;
+            // The offset moves the centre line across the frame in plan, to the right of its direction (u x Z: frame
+            // 97 along +X at Y 37.8 with offset 1 gave Y 36.8, L01).
+            var plan = Math.Sqrt(ux * ux + uy * uy);
+            if (plan < 1e-9) throw Refused($"a lane on the vertical frame {frames[k]}");
+            var (nx, ny) = (uy / plan * offset, -ux / plan * offset);
+            line.Add(joinsBefore ? (a.X + 0.001 * ux + nx, a.Y + 0.001 * uy + ny, a.Z + 0.001 * uz, given[k].Width) : (a.X + nx, a.Y + ny, a.Z, given[k].Width));
+            line.Add(joinsAfter ? (b.X - 0.001 * ux + nx, b.Y - 0.001 * uy + ny, b.Z - 0.001 * uz, given[k].Width) : (b.X + nx, b.Y + ny, b.Z, given[k].Width));
+        }
+        var pointList = lane.Field("Points")!;
+        pointList.Items = line.Select(q =>
+        {
+            var p = Clone(seedPoint);
+            SetDouble(p.Field("X")!, q.X); SetDouble(p.Field("Y")!, q.Y); SetDouble(p.Field("Z")!, q.Z); SetDouble(p.Field("Width")!, q.Width);
+            return p;
+        }).ToList();
+        Count(pointList);
+        lane.Field("NumPoints")!.Number = line.Count;
+        var frameList = lane.Field("Frames")!;
+        frameList.Items = places.Select((place, k) =>
+        {
+            var lo = Clone(seedFrame);
+            lo.Field("Frame")!.Number = place + 1;
+            SetDouble(lo.Field("Offset")!, given[k].Offset);
+            SetDouble(lo.Field("Width")!, given[k].Width);
+            return lo;
+        }).ToList();
+        Count(frameList);
+        lane.Field("NumFrames")!.Number = places.Count;
+
+        return lane;
+    }
+
+    /// <summary>Gives a lane the model has other frames, offset or width: its points and frames as <see cref="AddLane"/> works them out for a
+    /// new lane, everything else of it as it was. No save shows a lane changed (Ahmed 2026-12-23: try what has no save).</summary>
+    public void SetLaneFrames(string name, IReadOnlyList<(string Frame, double Offset, double Width)> frames)
+    {
+        Unlocked();
+        var lanes = root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [];
+        var at = lanes.FindIndex(l => l.Field("Name")?.Text == name);
+        if (at < 0) throw new InvalidDataException($"The model has no lane {name}.");
+        var made = LaneOn(name, frames);
+        foreach (var field in new[] { "Points", "NumPoints", "Frames", "NumFrames" })
+        {
+            var (mine, its) = (lanes[at].Items!.FindIndex(x => x.Name == field), made.Items!.First(x => x.Name == field));
+            if (mine < 0) throw NoTemplate("a lane of the shape SAP2000 26.3 saved");
+            lanes[at].Items![mine] = its;
+        }
+        NotProven($"lane {name} changed");
     }
 
     /// <summary>The cable CableObj.AddByCoord drew on the pile model (C02: 139, CAB1, joint 2 to a new joint 5 m along
@@ -354,10 +386,12 @@ public sealed partial class SdbEdits
     {
         var span = Math.Sqrt(Math.Max(0, chord * chord - rise * rise));
         var vertical = !(span > 1e-6 * chord);
+        // Y4g's vertical cable is as long as the height between its ends. Another one starts from its straight line, its own length and type
+        // kept: SAP2000 works a cable's tensions and sags out again when it opens the file (X1, X2, 2026-12-06).
         if (vertical && (code is not (8 or 9) || Math.Abs((code == 9 ? value * chord : value) - chord) > 1e-9 * chord || projected != 0 || deformed || frames))
-            throw Refused("a vertical cable but as long as the height between its ends: Y4g showed that one only");
+            NotProven("a vertical cable not as long as the height between its ends");
         // A projected load p is spread along the cable as p x span / L0, as for a level one: Y4a's end forces add up to it.
-        double L0(double all) => code switch
+        double L0(double all) => vertical ? code switch { 8 => value, 9 => value * chord, _ => chord } : code switch
         {
             8 => value,
             9 => value * chord,
@@ -392,7 +426,7 @@ public sealed partial class SdbEdits
         f[49].Bytes = tail;
         if (frames) { ChordAlone(c, chord); return; }
         if (!curve) return;
-        if (l0 <= chord * (1 + 1e-12) && !deformed) { StraightPieces(c, segments); return; }
+        if (vertical || l0 <= chord * (1 + 1e-12) && !deformed) { StraightPieces(c, segments); return; }
         // As a level cable's: the inextensible catenary of the undeformed length at equal arc lengths.
         var points = f[f.FindIndex(x => x.Name == "CurvePoints")].Items!;
         if (points.Count < 2) return;
@@ -521,7 +555,7 @@ public sealed partial class SdbEdits
     public void SetCableShape(string name, string cableType, double value, int segments = 1, double added = 0, double projected = 0, bool deformed = false, bool frames = false)
     {
         if (segments < 1) throw new ArgumentException("A cable has at least one segment.");
-        if (CableSwitches(cableType, segments, added, projected, deformed, frames) is { } why) throw Refused($"cable {name} {why}");
+        if (CableSwitches(cableType, segments, added, projected, deformed, frames) is { } why) NotProven($"cable {name} {why}");
         // Projected load (P22f CPM-CAB3, CPM-CAB4): tensions within 2e-8 of SAP2000's; the curve points are the cable
         // under its weight per length plus the projected load per chord length (ProjectedCurve), within 2e-6 m of
         // SAP2000's (5e-7 at p 0.05, 1.9e-6 at p 0.3; the uniform catenary was 3e-5 off). SAP2000's exact rule for the
@@ -537,15 +571,15 @@ public sealed partial class SdbEdits
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         var sections = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections")?.Items ?? [];
         var (w, ea) = CableWeight(Item(sections, (int)f[FSection].Number, "cable section"));
-        if (frames && Math.Abs(value - chord) > 1e-9 * chord) throw Refused($"cable {name} modelled by straight frame objects and longer or shorter than its chord: F3's was its chord's length");
+        if (frames && Math.Abs(value - chord) > 1e-9 * chord) NotProven($"cable {name} modelled by straight frame objects and longer or shorter than its chord");
         Shape(c, code, value, chord, w, ea, segments, added, projected, curve: true, rise: dz, deformed: deformed, frames: frames);
     }
 
     /// <summary>What of the two switches no save shows with the rest of a cable's shape (F3, 2026-12-22), or null.</summary>
     internal static string? CableSwitches(string cableType, int segments, double added, double projected, bool deformed, bool frames) =>
-        deformed && frames ? "both on its deformed geometry and by straight frame objects: no SAP2000 26.3 save shows the two together"
-        : deformed && projected != 0 ? "on its deformed geometry with a projected load: no SAP2000 26.3 save shows its points"
-        : frames && (segments != 1 || added != 0 || projected != 0 || !cableType.Equals("Undeformed Length", StringComparison.OrdinalIgnoreCase)) ? "modelled by straight frame objects: the save showed one of type Undeformed Length, in one segment, with no added weight or projected load"
+        deformed && frames ? "both on its deformed geometry and by straight frame objects"
+        : deformed && projected != 0 ? "on its deformed geometry with a projected load"
+        : frames && (segments != 1 || added != 0 || projected != 0 || !cableType.Equals("Undeformed Length", StringComparison.OrdinalIgnoreCase)) ? "modelled by straight frame objects with segments, added loads or another type"
         : null;
 
     /// <summary>Reverses a cable, as EditFrame.ChangeConnectivity(cable, J, I) does (P15i CPM-CAB4 from P15h, 2026-12-16):

@@ -35,7 +35,9 @@ public sealed partial class SdbEdits
     /// <summary>Adds a solid property or, when the model has one of the same name in another case, sets that one, as
     /// PropSolid.SetProp(name, material, 0, 0, 0, True) does (S01: Solid1 became SOLID1 of 35/45, its GUID empty and the
     /// colour given). A new one is a copy of the model's first solid property.</summary>
-    public void SetSolidProperty(string name, string material, long color)
+    /// <param name="angles">Its three material angles, null to leave them; no save shows them or the modes changed (Ahmed 2026-12-23: try what has no save).</param>
+    /// <param name="incompatible">Whether it has incompatible bending modes, null to leave it.</param>
+    public void SetSolidProperty(string name, string material, long color, double[]? angles = null, bool? incompatible = null)
     {
         Unlocked();
         var list = List("SolidProperties");
@@ -51,8 +53,17 @@ public sealed partial class SdbEdits
             Recount("SolidProperties");
         }
         if (!Is(sp, "SOLIDPROPERTYARRAY", 1) || sp.Items![1].Kind != Kind.Text) throw Refused("a solid property record of a shape not seen");
-        if (sp.Field("MaterialAngles")?.Items is { } angles && angles.Any(a => a.Double != 0)) throw Refused($"solid property {name}, which has material angles");
-        if (sp.Field("IncompatibleModes")!.Number == 0) throw Refused($"solid property {name} without incompatible modes");
+        if (angles is not null && sp.Field("MaterialAngles")?.Items is var had && !Enumerable.Range(0, 3).All(k => (had is { Count: 3 } ? had[k].Double : 0) == angles[k]))
+        {
+            if (had is not { Count: 3 }) throw NoTemplate("a solid property's three material angles");
+            for (var k = 0; k < 3; k++) SetDouble(had[k], angles[k]);
+            NotProven($"solid property {name}'s material angles");
+        }
+        if (incompatible is { } on && on != (sp.Field("IncompatibleModes")!.Number != 0))
+        {
+            sp.Field("IncompatibleModes")!.Number = on ? 1 : 0;
+            NotProven($"solid property {name} {(on ? "with" : "without")} incompatible bending modes");
+        }
         SetText(sp.Field("Name")!, name);
         SetText(sp.Items[1], "");
         sp.Field("Material")!.Number = mat + 1;
