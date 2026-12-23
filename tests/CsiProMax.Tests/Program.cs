@@ -1391,6 +1391,7 @@ foreach (var (name, body) in Safe20TendonDrawTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20UnprovenTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20AreaMassTests.All()) Test(name, body);
+foreach (var (name, body) in Safe20FaultsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
 foreach (var (name, body) in SdbButtonTests.All()) Test(name, body);
 foreach (var (name, body) in SapMenusTests.All()) Test(name, body);

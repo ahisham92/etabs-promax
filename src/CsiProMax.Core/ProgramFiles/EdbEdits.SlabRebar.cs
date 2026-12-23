@@ -58,6 +58,9 @@ public sealed partial class EdbEdits
         var lengthM = ModelUnits.LengthM(m.Units.Length) ?? 0.0254;
         var inches = Math.Abs(lengthM - 0.0254) < 1e-9;
         if (!inches || IsSafe227) NotProven($"slab rebar {b.Name} {(inches ? "in SAFE 22.7's file" : "in a file whose length unit is not the inch")}");
+        // The story is taken as counted from the bottom, a tendon's and a joint's are from the top: the saves have one story,
+        // where the two are the same number.
+        if (Stories().Count > 2) NotProven($"slab rebar {b.Name} in a file of more than one story");
         var list = Model.Section(ObjectsSection).Items![SlabRebarList];
         var items = list.Items ?? [];
         var record = items.FirstOrDefault(r => r.Class == SlabRebarClass && r.Items?[1].Text == b.Name);
