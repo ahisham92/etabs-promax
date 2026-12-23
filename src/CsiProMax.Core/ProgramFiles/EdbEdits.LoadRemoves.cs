@@ -73,7 +73,7 @@ public sealed partial class EdbEdits
 
     // SAFE's file has the top and the bottom temperature (EdbSave.SafeTemperatures.cs), ETABS's the one temperature.
     bool SameTemperature(Value load, double temperature, (double Top, double Bottom)? safe) => (IsSafe20 || IsSafe227) && load.Format == 2 && safe is { } s
-        ? Same(load.Items![^3].Double, s.Top) && Same(load.Items[^2].Double, s.Bottom) : Same(load.Field("T")!.Double, temperature);
+        ? EdbModel.SafeTopAndBottom(load) is var (top, bottom) && Same(top, s.Top) && Same(bottom, s.Bottom) : Same(load.Field("T")!.Double, temperature);
 
     void RemoveLoad(Value list, string what, Func<Value, bool> match)
     {
