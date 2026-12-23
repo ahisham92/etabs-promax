@@ -450,6 +450,7 @@ public static partial class SdbSave
         var ownSystems = Joints(now).Where(kv => !S2k.SapJointSystem.IsGlobal(kv.Value) && !(filed.TryGetValue(kv.Key, out var o) && InOwn(o) == InOwn(kv.Value))).Select(kv => (Joint: kv.Key, Row: kv.Value)).ToList();
         YieldStresses(now);
         ShearModuli(was, now);
+        PlaneAreaDesign(was, now);
         // A rotation's scale factor stands under RotAccSF, a translation's under TransAccSF: a load whose direction alone was changed keeps its factor.
         foreach (var r in now.Where(t => t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) && t.Key.EndsWith("LOAD ASSIGNMENTS", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
         {
@@ -569,6 +570,35 @@ public static partial class SdbSave
                     r["G12"] = N(D(r, "E1") / (2 * (1 + D(r, "U12"))));
     }
 
+    /// <summary>An area whose section is a plane or an asolid has no design procedure (sap-vars v023), and has its shell design again once the
+    /// section is a shell: SAP2000's row follows the section's type (kind changes test, 2026-12-23).</summary>
+    static void PlaneAreaDesign(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string table = "AREA DESIGN PROCEDURES";
+        static HashSet<string> Planes(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("AREA SECTION PROPERTIES") ?? []).Where(r => S(r, "AreaType") is "Plane" or "Asolid").Select(r => S(r, "Section")).ToHashSet(StringComparer.Ordinal);
+        var (before, after) = (Planes(was), Planes(now));
+        if (before.SetEquals(after) && after.Count == 0) return;
+        var sections = (now.GetValueOrDefault("AREA SECTION ASSIGNMENTS") ?? []).GroupBy(r => S(r, "Area")).ToDictionary(g => g.Key, g => S(g.First(), "Section"), StringComparer.Ordinal);
+        // Out of both sides, or into both: the row comes and goes with the section, with nothing of its own to write.
+        foreach (var t in new[] { was, now })
+            if (t.TryGetValue(table, out var listed)) t[table] = [.. listed.Where(r => !(sections.TryGetValue(S(r, "Area"), out var section) && after.Contains(section)))];
+        // Nor has a plane's own section design parameters or a time-dependent row.
+        foreach (var t in new[] { was, now })
+            foreach (var own in new[] { "AREA SECTION PROPERTY DESIGN PARAMETERS", "AREA SECTION PROPERTY - TIME DEPENDENT" })
+                if (t.TryGetValue(own, out var listed)) t[own] = [.. listed.Where(r => !after.Contains(S(r, "Section")))];
+        var rows = now.GetValueOrDefault(table);
+        var had = (rows ?? []).Select(r => S(r, "Area")).ToHashSet(StringComparer.Ordinal);
+        foreach (var r in (was.GetValueOrDefault("AREA SECTION ASSIGNMENTS") ?? []).ToList())
+            if (before.Contains(S(r, "Section")) && sections.TryGetValue(S(r, "Area"), out var section) && section != "None" && !after.Contains(section) && !had.Contains(S(r, "Area")))
+            {
+                foreach (var t in new[] { was, now })
+                {
+                    if (!t.TryGetValue(table, out var listed)) t[table] = listed = [];
+                    listed.Add(new(StringComparer.OrdinalIgnoreCase) { ["Area"] = S(r, "Area"), ["DesignProc"] = "Concrete Shell Design" });
+                }
+            }
+    }
+
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
     /// of that circle, any other the diameter of its area, as SAP2000's own export has them (DB, 2026-12-23).</summary>
     static void RodSizes(Dictionary<string, List<Dictionary<string, string>>> tables)
@@ -611,10 +641,52 @@ public static partial class SdbSave
         if (kind == "pattern")
             return key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadName", StringComparison.OrdinalIgnoreCase) && S(r, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase);
         if (kind == "material") return MaterialFields.Contains(key);
+        if (kind is "joint" or "frame" or "area" && key.Equals("ObjectLabel", StringComparison.OrdinalIgnoreCase)) return S(r, "ObjectType").Equals(kind, StringComparison.OrdinalIgnoreCase);
+        if (kind == "joint") return JointField().IsMatch(key) && !key.Equals("SpecialJt", StringComparison.OrdinalIgnoreCase);
+        if (kind == "frame") return key.Equals("Frame", StringComparison.OrdinalIgnoreCase);
+        if (kind == "area") return key.Equals("Area", StringComparison.OrdinalIgnoreCase) && !table.Contains("SECTION PROPERT", StringComparison.OrdinalIgnoreCase) && !table.Contains("DEFINITIONS", StringComparison.OrdinalIgnoreCase);
+        if (kind == "area section") return key.Equals("Section", StringComparison.OrdinalIgnoreCase) && table.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase);
+        if (kind == "frame section") return key is "SectionName" or "AnalSect" or "DesignSect" or "StartSect" or "EndSect";
         if (table.Equals("LOAD PATTERN DEFINITIONS", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
         if (key.Equals("LoadName", StringComparison.OrdinalIgnoreCase)) return S(r, "LoadType").Equals("Load case", StringComparison.OrdinalIgnoreCase);
-        return !key.Equals("GUID", StringComparison.OrdinalIgnoreCase);
+        // A case may have the name of a type: P01's own is Live, as its design type is (single changes test, 2026-12-23).
+        return !(key.Equals("GUID", StringComparison.OrdinalIgnoreCase) || key.Equals("DesignType", StringComparison.OrdinalIgnoreCase) || key.Equals("Type", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("LoadType", StringComparison.OrdinalIgnoreCase) || key.Equals("CaseType", StringComparison.OrdinalIgnoreCase));
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^(Joint[IJ1-8]?|\\w*Jt[12IJ]?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex JointField();
+
+    /// <summary>What the model names by its place in a list, so another name is one text in the file: its kind, the table that lists it, the
+    /// column of its name and the file's list.</summary>
+    static readonly (string Kind, string Table, string Key, string List)[] NamedInPlace =
+    [
+        ("joint", "JOINT COORDINATES", "Joint", "Points"), ("frame section", "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName", "FrameSections"), ("area section", "AREA SECTION PROPERTIES", "Section", "ShellSections"),
+        ("frame", "CONNECTIVITY - FRAME", "Frame", "Frames"), ("area", "CONNECTIVITY - AREA", "Area", "Areas"),
+    ];
+
+    /// <summary>The joints, sections, frames and areas the Engine gave another name: one the file has and the Engine has not, whose row in its
+    /// own table is a new one's but for the name. Deleted and made again they took their loads and assignments along one by one, and a joint could
+    /// not be made where the old one stood (single changes test, 2026-12-23).</summary>
+    static Dictionary<string, string> RenamedInPlace(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string table, string key)
+    {
+        var a = Listed(was);
+        var b = Listed(now);
+        Dictionary<string, Dictionary<string, string>> Listed(Dictionary<string, List<Dictionary<string, string>>> t) =>
+            (t.GetValueOrDefault(table) ?? []).Where(r => S(r, key).Length > 0).GroupBy(r => S(r, key)).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        string But(Dictionary<string, string> r) => Row(r.Where(kv => !kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).ToDictionary());
+        var added = b.Where(kv => !a.ContainsKey(kv.Key)).ToList();
+        var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (added.Count == 0) return pairs;
+        var by = added.GroupBy(kv => But(kv.Value)).ToDictionary(g => g.Key, g => new Queue<string>(g.Select(kv => kv.Key)));
+        foreach (var (old, row) in a.Where(kv => !b.ContainsKey(kv.Key)))
+            if (by.TryGetValue(But(row), out var names) && names.Count > 0) pairs[old] = names.Dequeue();
+        return pairs;
+    }
+
+    static Dictionary<string, List<Dictionary<string, string>>> WithNames(Dictionary<string, List<Dictionary<string, string>>> t, string kind, Dictionary<string, string> names) =>
+        t.ToDictionary(kv => kv.Key, kv => kv.Value.Select(r => r.Any(f => names.ContainsKey(f.Value) && NamesIt(kv.Key, r, f.Key, kind))
+            ? r.ToDictionary(f => f.Key, f => names.TryGetValue(f.Value, out var name) && NamesIt(kv.Key, r, f.Key, kind) ? name : f.Value, StringComparer.OrdinalIgnoreCase) : r).ToList(), StringComparer.OrdinalIgnoreCase);
 
     static Dictionary<string, List<Dictionary<string, string>>> WithName(Dictionary<string, List<Dictionary<string, string>>> t, string kind, string old, string name)
     {
@@ -1610,6 +1682,14 @@ public static partial class SdbSave
             else if (kind == "pattern") Do($"rename load pattern {old} to {name}", e => e.RenameLoadPattern(old, name));
             else if (kind == "material") Do($"rename material {old} to {name}", e => e.RenameMaterial(old, name));
             else Do($"rename load case {old} to {name}", e => e.RenameLoadCase(old, name));
+        }
+
+        foreach (var (kind, table, key, list) in NamedInPlace)
+        {
+            var names = RenamedInPlace(was, now, table, key);
+            if (names.Count == 0) continue;
+            was = WithNames(was, kind, names);
+            foreach (var (old, name) in names) Do($"rename {kind} {old} to {name}", e => e.RenameInPlace(kind, list, old, name));
         }
 
         // Load patterns: new ones, like a pattern of the same design type the file has.

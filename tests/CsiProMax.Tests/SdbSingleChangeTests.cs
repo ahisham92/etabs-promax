@@ -111,6 +111,7 @@ static class SdbSingleChangeTests
     static bool Refers(string table, string field, string defining, string own) =>
         table == defining && field.Equals(own, StringComparison.OrdinalIgnoreCase) || Names(table, field) == defining + "|" + own
         || field.Equals(own, StringComparison.OrdinalIgnoreCase) && own is not ("Name" or "Joint") && !(own == "Case" && table == "COMBINATION DEFINITIONS")
+        || own == "LoadPat" && field == "LoadName" && table.StartsWith("CASE - ", StringComparison.Ordinal) || own == "Case" && field == "LCName"
         || own == "Joint" && Regex.IsMatch(field, "^Joint[IJ1-8]?$")
         || own == "SectionName" && field is "AnalSect" or "DesignSect" && defining.StartsWith("FRAME", StringComparison.Ordinal);
 
