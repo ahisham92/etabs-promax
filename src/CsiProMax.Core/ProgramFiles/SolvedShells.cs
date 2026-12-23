@@ -14,16 +14,17 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 /// <param name="members">The analysis model's own records.</param>
 /// <param name="ties">Whether a wall's corner is held to a frame that ends at it, as ETABS does (<see cref="Ties"/>).</param>
-public sealed class SolvedShells(SolvedMembers members, bool ties = true)
+/// <param name="thick">Which way a thick shell's bending is worked out (<see cref="ThickPlate"/>).</param>
+public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickPlate.Way thick = ThickPlate.Way.Plain)
 {
     private const double G2 = 0.5773502691896258;
-    private static readonly double[] CornerX = [-1, 1, 1, -1], CornerY = [-1, -1, 1, 1];
-    private static readonly double[] QuadX = [-G2, -G2, G2, G2], QuadY = [-G2, G2, -G2, G2];
-    private static readonly double[] TriX = [0.5, 0.5, 0], TriY = [0, 0.5, 0.5];
+    internal static readonly double[] CornerX = [-1, 1, 1, -1], CornerY = [-1, -1, 1, 1];
+    internal static readonly double[] QuadX = [-G2, -G2, G2, G2], QuadY = [-G2, G2, -G2, G2];
+    internal static readonly double[] TriX = [0.5, 0.5, 0], TriY = [0, 0.5, 0.5];
     private static readonly double[] TriCornerX = [0, 1, 0], TriCornerY = [0, 0, 1];
 
     /// <summary>The slopes, in the element's own coordinates, of the straight shapes (corners) and the curved ones (corners, then mid-sides).</summary>
-    private static void Slopes(int n, double x, double y, Span<double> lx, Span<double> ly, Span<double> qx, Span<double> qy)
+    internal static void Slopes(int n, double x, double y, Span<double> lx, Span<double> ly, Span<double> qx, Span<double> qy)
     {
         if (n == 4)
         {
@@ -173,6 +174,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true)
         Span<double> sm = stackalloc double[16], sd = stackalloc double[16], sb = stackalloc double[16], tm = stackalloc double[12], tb = stackalloc double[12];
         if (!Plane(el, r, xy, off) || !Points(el, u, r, xy, off, um, ub, qm, qd, qb)) return false;
         if (start is not null && !Points(el, start, r, xy, off, tm, tb, sm, sd, sb)) return false;
+        Span<double> plate = stackalloc double[12];
+        if (sec.Thick && !ThickPlate.Joints(n, xy, ub, sec, mat, thick, plate)) return false;
 
         double hot = 0, face = 0;
         foreach (var t in el.Loads)
@@ -286,6 +289,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true)
                 fb[3 * c + 1] += -0.25 * sx * along + 0.5 * sy * across; fb[3 * c + 2] += -0.25 * sy * along - 0.5 * sx * across;
             }
         }
+        if (sec.Thick) plate[..(3 * n)].CopyTo(fb);
         for (var k = 0; k < n; k++) { fb[3 * k + 1] += off[k] * fm[3 * k]; fb[3 * k + 2] += off[k] * fm[3 * k + 1]; }
         for (var k = 0; k < n; k++)
             for (var a = 0; a < 3; a++)
@@ -344,14 +348,14 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true)
         }
     }
 
-    private static void Jacobian(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> lx, ReadOnlySpan<double> ly, Span<double> j)
+    internal static void Jacobian(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> lx, ReadOnlySpan<double> ly, Span<double> j)
     {
         double xx = 0, yx = 0, xe = 0, ye = 0;
         for (var k = 0; k < n; k++) { xx += xy[2 * k] * lx[k]; yx += xy[2 * k + 1] * lx[k]; xe += xy[2 * k] * ly[k]; ye += xy[2 * k + 1] * ly[k]; }
         j[0] = xx; j[1] = yx; j[2] = xe; j[3] = ye; j[4] = xx * ye - yx * xe;
     }
 
-    private static (double X, double Y) ToPlane(ReadOnlySpan<double> j, double fx, double fy) => ((j[3] * fx - j[1] * fy) / j[4], (-j[2] * fx + j[0] * fy) / j[4]);
+    internal static (double X, double Y) ToPlane(ReadOnlySpan<double> j, double fx, double fy) => ((j[3] * fx - j[1] * fy) / j[4], (-j[2] * fx + j[0] * fy) / j[4]);
 
     private static void Sum(int n, ReadOnlySpan<double> dx, ReadOnlySpan<double> dy, ReadOnlySpan<double> d, Span<double> s)
     {
@@ -407,6 +411,13 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true)
             Stiff(em, mat.Nu, sec.Modifiers, 0, a, b, s, f.Slice(8 * g, 3));
             Stiff(eb, mat.Nu, sec.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
         }
+        // a thick shell's bending has its own shear in it
+        Span<double> five = stackalloc double[20];
+        if (sec.Thick)
+        {
+            if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five)) return false;
+            for (var g = 0; g < n; g++) five.Slice(5 * g, 3).CopyTo(f.Slice(8 * g + 3, 3));
+        }
         // shears from the slope of the moments
         Span<double> v = stackalloc double[4], vx = stackalloc double[4], vy = stackalloc double[4];
         for (var g = 0; g < n; g++)
@@ -422,6 +433,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true)
             }
             f[8 * g + 6] = q1; f[8 * g + 7] = q2;
         }
+        if (sec.Thick && !thick.HasFlag(ThickPlate.Way.SlopeShears)) for (var g = 0; g < n; g++) five.Slice(5 * g + 3, 2).CopyTo(f.Slice(8 * g + 6, 2));
 
         // to the corners, then into the element's own axes
         ReadOnlySpan<double> ax = el.Axes ?? Global;
@@ -455,7 +467,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true)
         s[0] = a; s[1] = b; s[2] = c;
     }
 
-    private static void Stiff(double c, double nu, double[] mods, int from, double a, double b, double s, Span<double> o)
+    internal static void Stiff(double c, double nu, double[] mods, int from, double a, double b, double s, Span<double> o)
     {
         double m1 = mods[from], m2 = mods[from + 1], m12 = nu * Math.Sqrt(m1 * m2);
         o[0] = c * (m1 * a + m12 * b); o[1] = c * (m12 * a + m2 * b); o[2] = c * (1 - nu) / 2 * mods[from + 2] * s;

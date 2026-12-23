@@ -66,7 +66,10 @@ public static class EtabsDesignTools
             ["rllf_line"] = rllf is null ? null : new JsonArray(E2kText.Tokenize(rllf).Select(t => (JsonNode)t).ToArray()),
             ["live_load_reduction"] = new JsonArray(Kept(m, LlrfKept).Select(r => (JsonNode)Obj(r)).ToArray()),
             ["connection"] = new JsonArray(Kept(m, ConnectionKept).Where(r => r.GetValueOrDefault("Group") != "Combinations" || m.Combos.All(c => c.Name != r.GetValueOrDefault("Item") || !EdbSave.ConnectionDesign(c))).Select(r => (JsonNode)Obj(r))
-                .Concat(m.Combos.Where(EdbSave.ConnectionDesign).Select(c => (JsonNode)new JsonObject { ["Group"] = "Combinations", ["Item"] = c.Name, ["Value"] = "Yes" })).ToArray()),
+                .Concat(m.Combos.Where(EdbSave.ConnectionDesign).Select(c => (JsonNode)new JsonObject { ["Group"] = "Combinations", ["Item"] = c.Name, ["Value"] = "Yes" }))
+                // What the opened file holds, where nothing was set since.
+                .Concat(EdbSave.ConnectionInFile(m).Where(r => !Kept(m, ConnectionKept).Any(k => (k.GetValueOrDefault("Group") ?? "") == r.Group && k.GetValueOrDefault("Item") == r.Item))
+                    .Select(r => (JsonNode)new JsonObject { ["Group"] = r.Group, ["Item"] = r.Item, ["Value"] = r.Value })).ToArray()),
             ["displacement_targets"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(DefineTables.DisplacementTargets) ?? []).Select(r => (JsonNode)Obj(r)).ToArray()),
             ["period_targets"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(DefineTables.PeriodTargets) ?? []).Select(r => (JsonNode)Obj(r)).ToArray()),
         };
