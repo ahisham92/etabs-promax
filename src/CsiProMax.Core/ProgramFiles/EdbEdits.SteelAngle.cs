@@ -24,11 +24,11 @@ namespace CsiProMax.ProgramFiles;
 /// leg d, 13 the horizontal leg b, 14 and 18 tf (the horizontal leg's thickness), 15 and 16 tw (the vertical leg's).
 /// Like AddSteelSection, the outline and bars are left for ETABS to draw again.
 /// Written again since Ahmed 2026-12-22 ("it should be matched"); refused by name from 2026-12-14 until then. Sizes
-/// outside what ETABS was seen to follow stay refused by name (AngleUnknown); an angle ETABS wrote is kept unchanged.
+/// outside what ETABS was seen to follow are written by the same rules and said to be not proven (AngleUnknown, Ahmed 2026-12-23); an angle ETABS wrote is kept unchanged.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>Why a steel angle of these sizes is not written, or null: two thicknesses (ETABS's torsion constant was 1.6%
+    /// <summary>Why a steel angle of these sizes is not proven, or null: two thicknesses (ETABS's torsion constant was 1.6%
     /// off the mesh's on one of them, 100 x 100 x 10 x 3.25), smaller or thinner than anything ETABS was seen to follow the
     /// rules on, or an inner corner on a slice line that ETABS was not seen to make (AngleOnLine).</summary>
     public static string? AngleUnknown(double d, double b, double tf, double tw, double lengthM) =>
@@ -42,7 +42,7 @@ public sealed partial class EdbEdits
 
     // Whether the inner corner stands on a slice line across the depth that the running sum puts just past it (90 x 90 x 9:
     // line 10 at 9.000000000000002). ETABS's As2 is then up to 1.4e-4 under the slices', by a rule not found, so those angles
-    // are written with ETABS's own As2 (AngleInMm) or refused. The other 222 of SWEEP13 follow the rule.
+    // are written with ETABS's own As2 (AngleInMm) or by the slices, not proven. The other 222 of SWEEP13 follow the rule.
     static bool AngleOnLine(double d, double tf)
     {
         double share = tf / d * 100;
@@ -65,7 +65,6 @@ public sealed partial class EdbEdits
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel angle in {material}, which is not a steel");
         if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tf >= d || tw >= b) throw Refused($"a steel angle of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
-        if (AngleUnknown(d, b, tf, tw, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);

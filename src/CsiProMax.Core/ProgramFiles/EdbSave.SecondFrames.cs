@@ -19,11 +19,12 @@ public static partial class EdbSave
             var file = names.Seconds.GetValueOrDefault(key) ?? [];
             var label = $"second frame on {a.Label} at {a.Story}";
             if (file.Count != had.Count) { No($"{label} (the file's own do not match the Engine's)"); continue; }
-            static string Words(SecondFrame s) => string.Join(" ", s.Extra.SelectMany(l => l));
+            // Its words in any order, numbers by value: the file's reader and the Engine's import do not put them in the same order.
+            static string Words(SecondFrame s) => string.Join(" ", s.Extra.SelectMany(l => l).Chunk(2).Select(w => w.Length == 2 && E2k.E2kText.TryNumber(w[1], out var v) ? w[0] + " " + E2k.E2kText.Number(v) : string.Join(" ", w)).Order(StringComparer.Ordinal));
             for (var k = 0; k < Math.Min(had.Count, has.Count); k++)
             {
                 var (unique, section) = (file[k], has[k].Section);
-                if (Words(had[k]) != Words(has[k])) No($"{label}: {Words(has[k])}");
+                if (Words(had[k]) != Words(has[k])) No($"{label}: {Words(has[k])}, where the file has {Words(had[k])}");
                 if (had[k].Section != section && section is { Length: > 0 }) Do($"{label}: section {section}", e => e.SetFrameSection(unique, section));
             }
             foreach (var gone in file.Skip(has.Count)) Do($"delete the {label}", e => e.DeleteFrame(gone));

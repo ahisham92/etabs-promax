@@ -1339,6 +1339,8 @@ foreach (var (name, body) in EdbSdConcreteTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFsdTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSdBarsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSdColumnCopyTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSdDrawnTests.All()) Test(name, body);
+foreach (var (name, body) in EdbConnectionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSecondFrameTests.All()) Test(name, body);
 foreach (var (name, body) in EdbPunchingTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveDesignPrefsTests.All()) Test(name, body);
