@@ -224,3 +224,8 @@ safe20-RC-PN-asis.FDB with the one change, no analysis, then File > Save As. Rea
 - last-values-2.FDB:        file 1 plus Ignore Vertical Offsets in Non P/T Models ticked in the same form.
 - safe20-not-proven-saved.FDB: Ahmed's safe20-not-proven.FDB opened in SAFE 20.1.0 and saved under this name, nothing
                             changed, no run. Done through SAFE's API (OpenFile, File.Save, both 0), not File > Save As.
+- safe20-sections-l-tee.FDB: three concrete frame sections on RC-PN, made through SAFE 20.1's API with SAFE hidden, not in
+                            its window; saved with File.Save, no run. All 4000Psi, 30 x 30, flange 8, web 8 and 8 in.
+                            L-none: SetConcreteL, both mirrors off. L-m2: SetConcreteL, only MirrorAbout2 on.
+                            T-m3: SetConcreteTee, MirrorAbout3 on. SAFE made all three with DesignType=Column.
+                            L-default (the form with nothing changed) is not in this file; it needs SAFE's own form.
