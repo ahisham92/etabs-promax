@@ -1973,6 +1973,9 @@ public sealed partial class EdbEdits
         var f = load.Items!;
         f[0].Number = 1;
         f[1].Number = 1;
+        // The area's own place in the area list, as every uniform load SAFE itself wrote has it (all 34 of its RC-PN example
+        // and all 22 of a SAFE 22.7 file; real-file fault hunt, 2026-12-23: a changed floor load was written with 0).
+        if (IsSafe20 || IsSafe227) f[2].Number = List(ObjectsSection, ShellList, "areas").IndexOf(record) + 1;
         f[3].Number = patternIndex;
         f[5].Number = 6;
         SetDouble(f[6], -value);
