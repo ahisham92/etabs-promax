@@ -208,6 +208,8 @@ public static class HandTools
                 if (g.TryGetProperty("master", out _) || g.TryGetProperty("similar_to", out _))
                     StoryGridOptions.SetMaster(story, g.Flag("master", StoryGridOptions.IsMaster(story)), Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null);
                 else if (StoryGridOptions.SimilarTo(story) is { } sim2 && rename.TryGetValue(sim2, out var to)) StoryGridOptions.SetMaster(story, false, to);
+                // A story similar to one that is gone is similar to none, as the file says once it is deleted (00-base, 2026-12-23).
+                else if (StoryGridOptions.SimilarTo(story) is { } sim3 && gone.Contains(sim3)) StoryGridOptions.SetMaster(story, false, null);
                 var before = was is null ? (false, 0d, (string?)null) : StoryGridOptions.Splice(m, was.Name);
                 splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
                 list.Add(story);
@@ -631,6 +633,7 @@ public static class HandTools
                 // The grade is the material's own word: only one that was the name (add_material's) follows it (Ahmed's run copy, 2026-12-23).
                 if (material.Get("GRADE") == was) Set(material.Lines, "GRADE", E2kText.Quote(name));
                 PropertyDefs.MaterialRenamed(m, was, name);
+                SafeRenameFollow.Now(m, "material", was, name);
             }
             return Done(was is null ? $"added {name}" : $"changed {name}");
         });
@@ -750,7 +753,9 @@ public static class HandTools
                 {
                     loadCase.Name = name;
                     RenameCase(m, was!, name);
+                    SafeRenameFollow.Now(m, "case", was, name);
                 }
+                SafeRenameFollow.Now(m, "pattern", was, name);
             }
             // The program's own pattern row the model keeps follows the change: a new type in the program's word, the new
             // self weight (a SAFE pattern changed from Prestress-Transfer to Dead kept its old row, random edits 2026-12-06).
@@ -795,7 +800,7 @@ public static class HandTools
             if (notes is not null) combo.Notes = notes.Length > 0 ? notes : null;
             // What ETABS keeps on a combination beyond its type and cases (design use, ...) stays.
             combo.Lines = lines.Concat(combo.Lines.Skip(1).Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO" or "TYPE"))).ToList();
-            if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); }
+            if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); SafeRenameFollow.Now(m, "combo", was, name); }
             return Done($"changed {name}");
         });
     }
