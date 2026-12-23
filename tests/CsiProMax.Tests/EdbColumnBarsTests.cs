@@ -53,6 +53,10 @@ static class EdbColumnBarsTests
                     var at = rebars.FindIndex(b => b.Field("Name")?.Text == "CPM20") + 1;
                     var c = file.Section(2).Field("FrameSections")!.Items!.First(f => f.Field("Name")?.Text == "ConcCol").Field("Concrete")!.Items!;
                     Check(c[17].Number == at && c[18].Number == at && c[19].Number == 2, $"bar places {c[17].Number} {c[18].Number} {c[19].Number}, CPM20 is {at}");
+                    // The drawn bars follow: the first is the top left one, the cover, the tie and half a bar in from each face.
+                    var drawn = file.Section(2).Field("FrameSections")!.Items!.First(f => f.Field("Name")?.Text == "ConcCol").Field("Rebars")!.Items!;
+                    var inset = 45 + Math.Sqrt(4 * c[22].Double / Math.PI) + Math.Sqrt(4 * 314 / Math.PI) / 2;
+                    Check(drawn.All(b => b.Field("Area")!.Double == 314) && Math.Abs(drawn[0].Field("X")!.Double - inset) < 1e-9 * inset, $"the drawn bars: {drawn[0].Field("X")!.Double} and {drawn[0].Field("Area")!.Double}, not {inset} and 314");
                     Check(c[20].Double == 314 && c[21].Double == 314 && c[22].Double == rebars[1].Field("Area")!.Double, "the bars' areas");
                 }
                 finally { File.Delete(work); }
