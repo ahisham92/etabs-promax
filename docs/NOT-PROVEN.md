@@ -240,6 +240,13 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | A Cold Formed Z whose lips are not at 90 degrees: its warping constant | The middle line's own, which is SAP2000's at 90 degrees; on DA's five sloped ones it is up to 0.4% off, by a rule not found | More Z sections with sloped lips, for the rule |
 | A Cold Formed C or Hat with Include Shear Center Offset in Analysis unticked | A steel channel's tick (P5), the same field of the same record | One of each unticked |
 
+### Load patterns, kept in the .SDB (run on D19011, 2026-12-23)
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Reducible Live, Snow, Temperature, Roof Live and Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (4, 7, 10, 11, 12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
+| The number of modes of the model's own modal case changed | The modal case's own record | MODAL saved with another Max Number of Modes |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
