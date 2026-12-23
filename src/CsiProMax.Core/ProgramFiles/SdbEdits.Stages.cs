@@ -131,7 +131,7 @@ public sealed partial class SdbEdits
         // V5's cases, solved directly, name the modal case too; S08's, never changed in the form, name none.
         var modal = modalCase is { Length: > 0 } ? cases.FindIndex(x => x.Field("Name")?.Text == modalCase && x.Field("Type")?.Number == 3) + 1 : 0;
         if (modal == 0 && (modes || modalCase is { Length: > 0 })) throw new InvalidDataException($"The model has no modal case {modalCase} for load case {name}.");
-        if (CaseBlock(c, "NonlinearDisp") is not { Bytes.Length: >= 79 } solve || c.Items![24] is not { Kind: Kind.Raw, Bytes.Length: >= 20 } range || c.Field("HystereticDamping")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: >= 20 } damping])
+        if (CaseBlock(c, "NonlinearDisp") is not { Bytes.Length: >= 74 } solve || c.Items![24] is not { Kind: Kind.Raw, Bytes.Length: >= 20 } range || c.Field("HystereticDamping")?.Items is not [{ Kind: Kind.Raw, Bytes.Length: >= 20 } damping])
             throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
         if (BitConverter.ToInt32(damping.Bytes, 0) != 1) throw Refused($"load case {name}, whose damping is not constant");
         var items = new List<Value>();
@@ -158,7 +158,7 @@ public sealed partial class SdbEdits
         }
         SetModalOf(c, modal);
         solve.Bytes = (byte[])solve.Bytes.Clone();
-        BinaryPrimitives.WriteInt32LittleEndian(solve.Bytes.AsSpan(75), modes ? 1 : 2);
+        BinaryPrimitives.WriteInt32LittleEndian(solve.Bytes.AsSpan(70), modes ? 1 : 2);
         range.Bytes = (byte[])range.Bytes.Clone();
         BinaryPrimitives.WriteDoubleLittleEndian(range.Bytes, first);
         BinaryPrimitives.WriteDoubleLittleEndian(range.Bytes.AsSpan(8), last);
@@ -174,10 +174,11 @@ public sealed partial class SdbEdits
         c.Field("NumLoads")!.Number = items.Count;
     }
 
-    /// <summary>The numbers in the staged cases that name an object of one kind (0 group, 1 frame) by place.</summary>
+    /// <summary>The numbers in the staged cases that name an object of one kind (0 group, 1 frame) by place, and in a history's objects to remove.</summary>
     IEnumerable<(Value Place, string Case)> StagedObjects(int kind) => (root.Field("LoadCases")?.Items ?? []).Where(c => c.Field("Type")?.Number == 16)
         .SelectMany(c => (c.Field("NonlinearDisp")?.Items is [{ } d] ? d.Field("Stages")?.Items ?? [] : [])
-            .SelectMany(s => (s.Field("Objects")?.Items ?? []).Where((_, i) => s.Field("ObjTypes")!.Items![i].Number == kind)).Select(v => (v, c.Field("Name")!.Text)));
+            .SelectMany(s => (s.Field("Objects")?.Items ?? []).Where((_, i) => s.Field("ObjTypes")!.Items![i].Number == kind)).Select(v => (v, c.Field("Name")!.Text)))
+        .Concat(CollapseObjects(kind));
 
     /// <summary>The numbers in the staged cases that name a load pattern by place.</summary>
     IEnumerable<Value> StagedPatterns() => (root.Field("LoadCases")?.Items ?? []).Where(c => c.Field("Type")?.Number == 16)
@@ -188,7 +189,7 @@ public sealed partial class SdbEdits
     void StagedObjectGoes(int kind, int place, string what)
     {
         var all = StagedObjects(kind).ToList();
-        if (all.Find(x => x.Place.Number == place) is { Place: not null } used) throw Refused($"deleting {what}, which a stage of load case {used.Case} names");
+        if (all.Find(x => x.Place.Number == place) is { Place: not null } used) throw Refused($"deleting {what}, which load case {used.Case} names");
         foreach (var (v, _) in all) if (v.Number > place) v.Number--;
     }
 }

@@ -37,14 +37,13 @@ public static partial class EdbSave
         return said;
     }
 
-    /// <summary>What the model holds that no file we have shows a place for in the program's own: strain gauges, slab panels
-    /// and support lines, with the gauges' properties (PanelObjects, Ahmed 2026-12-23). They don't stop a save, which says
+    /// <summary>What the model holds that no file we have shows a place for in the program's own: slab panels and support
+    /// lines (PanelObjects, Ahmed 2026-12-23; the strain gauges are written, EdbSave.Gauges.cs). They don't stop a save, which says
     /// each time that they are not in the file; "" with none.</summary>
     public static string EngineOnlySaid(StructuralModel m)
     {
-        var said = PanelObjects.Kinds.Select(k => (k.Word, Names: PanelObjects.All(m, k).Select(o => o.Name).ToList())).Where(x => x.Names.Count > 0)
-            .Select(x => $"{x.Word}{(x.Names.Count > 1 ? "s" : "")} {string.Join(", ", x.Names.Take(4))}{(x.Names.Count > 4 ? $" and {x.Names.Count - 4} more" : "")}")
-            .Concat(PanelObjects.Tables.Keys.Where(t => m.DefinitionTables?.ContainsKey(t) == true)).ToList();
+        var said = PanelObjects.Kinds.Where(k => k.Plan).Select(k => (k.Word, Names: PanelObjects.All(m, k).Select(o => o.Name).ToList())).Where(x => x.Names.Count > 0)
+            .Select(x => $"{x.Word}{(x.Names.Count > 1 ? "s" : "")} {string.Join(", ", x.Names.Take(4))}{(x.Names.Count > 4 ? $" and {x.Names.Count - 4} more" : "")}").ToList();
         return said.Count == 0 ? "" : $". Not in the file, only in the Engine while the model is open (no file shows where the program keeps them): {string.Join("; ", said)}";
     }
 }

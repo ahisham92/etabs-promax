@@ -47,7 +47,7 @@ Tower@1: s:Guid s:Name b i:Colour b L(b) i i L(o) i L(o)
 Story@2: s:Guid s:Name i d:Height d:Elevation b i i L(i) L(i) L(d)*11 L(o) x10
 
 # Section 2: materials, rebar, frame sections, section designer and pier sections, tendons, shells, links, springs, panel zones; sections 5 to 7: constraints, loads, cases, combinations, functions, hinges, groups
-Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):NonprismaticSegments L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones i T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
+Section@2: L(o):Materials L(o):Rebars L(o):FrameSections L(o):NonprismaticSegments L(o):SDSections L(o):PierSections L(o):Unknown4 L(o):Tendons L(o):Shells L(o):Links L(o):PointSprings L(o):Unknown8 L(o):AreaSprings L(o):PanelZones b b L(o):LineGauges L(o):QuadGauges T(L(o):NamedFModifiers L(o):NamedFReleases L(o):NamedShModifiers)
 MaterialProperty@3: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b b d:MassPerVolume d:WeightPerVolume i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Masonry o:Other L(o):SSCurves o:SSCurve2 o:Damping o:HeatTransfer o:Standards b b
 MaterialTemperature@4: d:Temperature L(d):E L(d):G L(d):U L(d):A
 MaterialPropertySteel@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis d d d d o:Acceptance g g g g
@@ -476,6 +476,12 @@ ShellRebarRatio@2: s:Guid b b*29 L(d) L(d)
 ShellUniformLoad@1: b i i:Shell i:LoadPattern i i:Dir d:Load b*25 s:Guid
 Internal Mesh Point@1: d:X d:Y d:Z
 Internal Mesh@1: i i i i
+# Strain gauges (Draw > Draw Line / Quad Strain Gauge): GA1.EDB, saved by ETABS 23.2 Plus on Ahmed's PC (2026-12-23) with one
+# of each. Section 2 keeps their two property lists after the panel zones, section 4 the objects in its 10th and 11th lists;
+# ETABS spells the line gauge's class LineStrinGauge.
+Gauge@1: b s:Name i:Type i:Direction i:Colour s:Guid s:Notes b:Enable L(d):Positive L(d):Negative
+LineStrinGauge@5: s:Guid s:Name i i:Story i L(i):Joints i:Property d:Angle i:Kind i:Kind2 x10 M(d):Axes d:Length b b L(b) L(b)
+QuadStrainGauge@4: s:Guid s:Name i i:Story i i:NumPoints L(i):Joints i:Property i:Kind i:Kind2 i x16 M(d):Axes L(d) d:Area d:Perimeter d:X d:Y d:Inertia b b b L(i) L(b) L(b)
 DimensionLine@2: i s:Guid b b L(b) L(b) i i d:X1 d:Y1 d:X2 d:Y2 d d d d d:Z
 TemperatureLoad@1: b i:Frame i:LoadPattern i b i d:T b*4 s:Guid
 S_FrameAutoMesh.19.04@1: b b b b b i d i d d b

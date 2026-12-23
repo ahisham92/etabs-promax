@@ -45,6 +45,18 @@ public static partial class SdbSave
                 return c;
             }).ToList();
         }
+        // Consider Collapse is said on a case's first row, and a case that considers none holds nothing (CD2, 2026-12-23).
+        if (engine.TryGetValue(SdbEdits.CollapseTable, out var collapse))
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            engine[SdbEdits.CollapseTable] = collapse = Collapsing(collapse).Select(r =>
+            {
+                var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+                if (seen.Add(S(c, "Case"))) c["IsCollapse"] = "Yes"; else c.Remove("IsCollapse");
+                return c;
+            }).ToList();
+            if (collapse.Count == 0) engine.Remove(SdbEdits.CollapseTable);
+        }
         foreach (var table in TimedLoadTables)
         {
             if (!engine.TryGetValue(table, out var rows)) continue;
@@ -63,6 +75,10 @@ public static partial class SdbSave
             }).ToList();
         }
     }
+
+    /// <summary>The rows that name an object to remove, less those of a case whose first row says Consider Collapse is off.</summary>
+    static IEnumerable<Dictionary<string, string>> Collapsing(IEnumerable<Dictionary<string, string>> rows) => rows.GroupBy(r => S(r, "Case"), StringComparer.Ordinal)
+        .Where(g => !S(g.First(), "IsCollapse").Equals("No", StringComparison.OrdinalIgnoreCase)).SelectMany(g => g).Where(r => S(r, "ObjectName").Length > 0);
 
     /// <summary>The steps of every history, response spectrum and buckling case that is new or not as the file has it; what no
     /// SAP2000 save shows is refused by name.</summary>
@@ -126,6 +142,18 @@ public static partial class SdbSave
                 rowsWas.RemoveAll(w => !rows.Exists(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase)));
                 if (rows.Count == 0) continue;
             }
+            // The objects a nonlinear direct history removes: Consider Collapse (CD2 and CD3, 2026-12-23).
+            List<SdbEdits.CollapseObject> gives = [], had = [];
+            if (type == 8)
+            {
+                static bool IsCollapse((string Table, Dictionary<string, string> Row) x) => x.Table.Equals(SdbEdits.CollapseTable, StringComparison.OrdinalIgnoreCase);
+                static List<SdbEdits.CollapseObject> Objects(IEnumerable<(string Table, Dictionary<string, string> Row)> x) => [.. Collapsing(x.Where(IsCollapse).Select(y => y.Row))
+                    .Select(y => new SdbEdits.CollapseObject(S(y, "ObjectType"), S(y, "ObjectName"), D(y, "RemoveTime"), D(y, "Duration")))];
+                (gives, had) = (Objects(rows), Objects(rowsWas));
+                if (gives.Find(o => o.Refusal is not null) is { } not) { no($"{what} removing {not.Refusal}"); continue; }
+                rows.RemoveAll(IsCollapse); rowsWas.RemoveAll(IsCollapse);
+            }
+            string Collapse() => (gives.Count == 0 ? "no collapse" : $"collapse, removing {string.Join(", ", gives.Select(o => $"{o.ObjectType.ToLowerInvariant()} {o.ObjectName} at {N(o.RemoveTime)}"))}") + (gives.Exists(o => !o.Proven) ? EdbSave.NotProvenMark : "");
             if (rows.FirstOrDefault(x => !CaseSettingTables.Contains(x.Table) && !SdbEdits.CaseDamping.IsTable(type, x.Table) && !(type is 7 or 8 && SdbEdits.CaseDamping.IsTable(SdbEdits.CaseDamping.Additional, x.Table)) && !x.Table.Equals(loadTable, StringComparison.OrdinalIgnoreCase)
                 && !(type == 4 && x.Table.Equals(SdbEdits.SpectrumOverrides, StringComparison.OrdinalIgnoreCase))) is { Table: not null } other)
             { no($"{what}: {other.Table} ({Row(other.Row)}; no SAP2000 26.3 save has it)"); continue; }
@@ -165,7 +193,8 @@ public static partial class SdbSave
                 var gone = rowsWas.Where(w => CaseSettingTables.Contains(w.Table)).SelectMany(w => w.Row.Where(kv => kv.Value.Length > 0 && !rows.Any(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase))).Select(_ => w.Table)).Distinct().ToList();
                 if (gone.Count > 0) { no($"{what} without its {string.Join(" and ", gone)}"); continue; }
                 static string Damp(IEnumerable<(string Table, Dictionary<string, string> Row)> x, int type) => string.Join("\n", x.Where(y => SdbEdits.CaseDamping.IsTable(type, y.Table)).Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
-                if (Damp(rows, type) != Damp(rowsWas, type)) step($"{what}: damping{Unproven(damping)}", e => e.SetCaseDamping(name, damping));
+                if (!gives.SequenceEqual(had)) step($"{what}: {Collapse()}", e => e.SetCollapse(name, gives));
+                if (Damp(rows, type) != Damp(rowsWas, type)) step($"{what}: damping{(type is 7 or 8 ? "" : Unproven(damping))}", e => e.SetCaseDamping(name, damping));
                 if (hasAdded && (Damp(rows, additional) != Damp(rowsWas, additional) || modalOf != S(old, "ModalCase") || changed.Exists(x => x.Field == "MDampType"))) step($"{what}: additional modal damping by {modalOf}{Unproven(added)}", e => e.SetCaseDamping(name, added, true, modalOf));
                 if (type is 7 or 8) { if (modalOf.Length > 0) old["ModalCase"] = modalOf; else old.Remove("ModalCase"); }
                 if (changed.Count > 0) step($"{what}: {Said(changed)}", e => e.SetCaseSettings(name, changed));
@@ -179,7 +208,7 @@ public static partial class SdbSave
             if (general.Count == 0) { no($"{what} with no general row"); continue; }
             var modal = S(r, "ModalCase");
             if (type is 4 or 5 or 6 && (!nowCases.TryGetValue(modal, out var mc) || S(mc, "Type") != "LinModal")) { no($"{what} ({(modal.Length == 0 ? "the Engine's row names no modal case" : modal + " is not a modal case")})"); continue; }
-            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}{(Unproven(damping) is { Length: > 0 } u1 ? "; damping" + u1 : Unproven(added) is { Length: > 0 } u2 ? "; additional modal damping" + u2 : "")}", e =>
+            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}{(type is not (7 or 8) && Unproven(damping) is { Length: > 0 } u1 ? "; damping" + u1 : Unproven(added) is { Length: > 0 } u2 ? "; additional modal damping" + u2 : "")}{(gives.Count > 0 ? "; " + Collapse() : "")}", e =>
             {
                 if (type == 4)
                     e.AddResponseSpectrumCase(name, modal, general.GetValueOrDefault("DirCombo", "SRSS"), Or(general, "ABSSF", 0), Or(general, "ConstDamp", 0.05), Or(general, "EccenRatio", 0),
@@ -189,6 +218,7 @@ public static partial class SdbSave
                 if (damping.Interpolated.Count > 0 || damping.Proportional is not null || damping.Overrides.Count > 0) e.SetCaseDamping(name, damping);
                 if (hasAdded) e.SetCaseDamping(name, added, true, modalOf);
                 e.SetCaseSettings(name, settings);
+                if (gives.Count > 0) e.SetCollapse(name, gives);
                 if (eccen.Count > 0) e.SetSpectrumOverrides(name, eccen);
                 if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
             });

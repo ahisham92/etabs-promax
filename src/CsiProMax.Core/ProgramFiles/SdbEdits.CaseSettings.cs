@@ -105,7 +105,7 @@ public sealed partial class SdbEdits
 
     /// <summary>The raw bytes of a case's block, null when the record has another shape.</summary>
     internal static Value? CaseBlock(Value loadCase, string block) => block == "NonlinearDisp"
-        ? loadCase.Field(block)?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw } disp] }] ? disp : null
+        ? loadCase.Field(block)?.Items is [{ Items: [_, _, _, _, _, { Kind: Kind.Raw } disp] }] ? disp : null
         : block == "Monitor" ? loadCase.Field("NonlinearDisp")?.Items is [{ Items: [{ Kind: Kind.Raw } monitor, ..] }] ? monitor : null
         : loadCase.Field(block)?.Items is [{ Kind: Kind.Raw } raw] ? raw : null;
 
@@ -130,7 +130,7 @@ public sealed partial class SdbEdits
         // Newmark's own gamma and beta (W1: 0.6 and 0.3025); at 52 and 60 are Hilber-Hughes-Taylor's.
         if (newmark) return Say(BitConverter.ToDouble(block.Bytes, f.Field == "Gamma" ? 4 : 12));
         if (f.Field is "MDampType" or "MConstDamp" or "MaxModFreq" && (Whole("MDampType") is var added && added == 0 || f.Field == "MConstDamp" && added != 4 || f.Field == "MaxModFreq" && block.Bytes[Place(f) - 1] == 0)) return null;
-        if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![3].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
+        if (f.Field == "ConstDamp" && loadCase.Field("NonlinearDisp")!.Items![0].Items![5].Bytes is var kind && BitConverter.ToInt32(kind, DampingKind) != 4) return null;
         if (f.Kind == 'd') return Say(BitConverter.ToDouble(block.Bytes, Place(f)));
         var n = f.Kind == 'i' ? BitConverter.ToInt32(block.Bytes, Place(f)) : block.Bytes[Place(f)];
         if (f.Words.Length > 0) return f.Words.FirstOrDefault(w => w.Number == n).Word;

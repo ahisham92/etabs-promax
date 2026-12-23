@@ -701,9 +701,9 @@ static partial class SdbSaves26Tests
             if (mine.Section(1).Field("Points")!.Items!.Count == joints) throw new Exception("no joint went with a frame");
             Equal("monitored joints", before, Watched());
         });
-        // Damping by ratios of a mode's period: SAP2000 26's own words in the row, in the place no save has used (Ahmed 2026-12-23).
+        // Damping by ratios of a mode's period: SAP2000 26's own words in the row (Ahmed 2026-12-23), as CD1 has it.
         foreach (var (words, unit) in new[] { ("Period Ratio", "Period"), ("Frequency Ratio", "Frequency") })
-            yield return ($"sdb saves26: damping as a {words.ToLowerInvariant()} is written, said to be not proven, reads back and goes again (CPM_SAP_SAVES26)", () =>
+            yield return ($"sdb saves26: damping as a {words.ToLowerInvariant()} is written, reads back and goes again (CPM_SAP_SAVES26)", () =>
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
                 try
@@ -724,7 +724,7 @@ static partial class SdbSaves26Tests
                     }
                     var was = Row();
                     var edits = Set(("SpecifyType", words), ("Ratio1", "1"), ("Damping1", "0.03"), ("Ratio2", "0.125"), ("Damping2", "0.06"), ("Mode4Ratio", "2"));
-                    if (!edits.Any(x => x.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal))) throw new Exception("not said: " + string.Join("; ", edits));
+                    if (edits.Any(x => x.EndsWith(EdbSave.NotProvenMark, StringComparison.Ordinal))) throw new Exception("said not proven: " + string.Join("; ", edits));
                     Equal("by ratio", $"Case=CPM-NLD;Damping1=0.03;Damping2=0.06;Mode4Ratio=2;Ratio1=1;Ratio2=0.125;SpecifyType={words}", Row());
                     // And back to what SAP2000 saved: the tick and the mode go too.
                     edits = Set([.. was.Split(';').Select(x => x.Split('=')).Where(x => x[0] != "Case").Select(x => (x[0], x[1]))]);
@@ -735,6 +735,47 @@ static partial class SdbSaves26Tests
                 }
                 finally { File.Delete(output); }
             });
+        // CD1 (damping by ratios), CD2 (Consider Collapse with two frames) and CD3 (a group, a joint, a frame and an area), 2026-12-23.
+        if (File.Exists(Path.Combine(folder, "CD3.sdb")))
+        {
+            const string Damping = "CASE - DIRECT HISTORY 3 - VISCOUS PROPORTIONAL DAMPING", Collapse = "CASE - DIRECT HISTORY 9 - COLLAPSE - OBJECTS TO REMOVE";
+            SdbEdits.CollapseObject[] cd3 = [new("Group", "TRANSVERSE BEAMS", 0.75, 0.09375), new("Point", "4", 1, 0.125), new("Frame", "214", 1.25, 0.15625), new("Area", "63", 1.5, 0.1875)];
+            foreach (var cd in new[] { "CD1", "CD2", "CD3" })
+            {
+                yield return ($"sdb saves26: {cd}'s cases save into W11 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W11", cd, "CASE - ", "LOAD CASE DEFINITIONS"));
+                yield return ($"sdb saves26: {cd}'s collapse and damping read as its .$2k (CPM_SAP_SAVES26)", () =>
+                {
+                    var read = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, cd + ".sdb"))).Text);
+                    var sap = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, cd + ".$2k")));
+                    foreach (var table in new[] { Collapse, Damping })
+                    {
+                        // SAP2000 names CPM-LD's mode, 3 in the file, as "Live", and says No for a case that considers no collapse.
+                        string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", (t.GetValueOrDefault(table) ?? []).Where(r => r.GetValueOrDefault("IsCollapse") != "No")
+                            .Select(r => string.Join(";", r.Where(x => x.Key is not ("GUID" or "Mode4Ratio")).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value))));
+                        Equal(table, Rows(sap), Rows(read));
+                    }
+                });
+            }
+            yield return ("sdb saves26: Consider Collapse is CD3's byte for byte on CD2 (CPM_SAP_SAVES26)", () => Same(folder, "CD2", "CD3", e => e.SetCollapse("CPM-NLD", cd3), null));
+            yield return ("sdb saves26: damping by ratios is CD1's byte for byte on W11 (CPM_SAP_SAVES26)", () => Same(folder, "W11", "CD1", e =>
+            {
+                e.SetCaseDamping("CPM-NLD", new([], SdbEdits.CaseDamping.Proportion.ByRatio(2, 1.5, 0.03, 0.2, 0.06, false), []));
+                e.SetCaseDamping("CPM-LD", new([], SdbEdits.CaseDamping.Proportion.ByRatio(3, 0.7, 0.04, 6, 0.05, true), []));
+            }, null, "Windows"));
+            yield return ("sdb saves26: an object a history removes is not deleted, and the places after a deleted one follow (CPM_SAP_SAVES26)", () =>
+            {
+                var file = ProgramModel.Open(Path.Combine(folder, "CD3.sdb"));
+                var e = new SdbEdits(file);
+                foreach (var (what, delete) in new (string, Action)[] { ("frame 214", () => e.DeleteFrame("214")), ("area 63", () => e.DeleteArea("63")) })
+                    try { delete(); throw new Exception($"{what} went"); } catch (Exception x) when (x.Message.Contains("CPM-NLD")) { }
+                e.SetCollapse("CPM-NLD", [cd3[2] with { ObjectName = "215" }]);
+                e.DeleteFrame("214");
+                var root = file.Section(1);
+                var left = root.Field("LoadCases")!.Items!.Single(c => c.Field("Name")?.Text == "CPM-NLD").Field("NonlinearDisp")!.Items![0].Field("Removed")!.Items!.Single();
+                Equal("the frame", "215", root.Field("Frames")!.Items![(int)left.Field("Object")!.Number - 1].Items![0].Text);
+                e.SetCollapse("CPM-NLD", []);
+            });
+        }
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>

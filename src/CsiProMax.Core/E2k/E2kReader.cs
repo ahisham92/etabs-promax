@@ -69,6 +69,7 @@ public static class E2kReader
         model.Stories = storiesTopFirst;
         if (model.Stories.Count > 0 && model.Stories[0].Height != 0)
             model.Stories.Insert(0, new Story { Name = "Base" });
+        PanelObjectsText.Take(model); // strain gauges
         return model;
     }
 

@@ -13,12 +13,11 @@ public sealed partial class SdbEdits
     /// <remarks>
     /// Specify As Period Ratio (Ahmed 2026-12-23, "try to find solutions without saves"): SAP2000 26 added a byte and a whole number
     /// after the damping record's 48 bytes (DDARRAY@2; its first format, in the older files, ends at the 48). They are 0 and 1 in
-    /// every case of every save, as the form's own tick box and mode number start. So the byte is taken as the tick and the number as
-    /// the mode. The two ratios go where the two frequencies go, turned over the same way (a period ratio T/Tm is one over the
-    /// frequency ratio f/fm), and the coefficients are 0, since they follow from the mode's period, which only the analysis finds.
-    /// No save has it ticked: not proven (docs/NOT-PROVEN.md).
+    /// a case without it, and 1 and the mode in CD1's CPM-NLD and CPM-LD (SAP2000 26.3 on Ahmed's PC, 2026-12-23). The two ratios go where the two frequencies go, turned over the same way (a period ratio T/Tm is one over the
+    /// frequency ratio f/fm), and the coefficients stay what the case had, since they follow from the mode's period, which only the analysis finds.
+    /// A modal history with it is in no save: not proven (docs/NOT-PROVEN.md).
     /// </remarks>
-    const int DampingKind = 50, DirectDampingKind = 54;
+    const int DampingKind = 45, DirectDampingKind = 49;
 
     /// <summary>A case's damping: by frequency, or proportional to mass and stiffness, and by mode. Neither of the first two: constant.</summary>
     public sealed record CaseDamping(IReadOnlyList<(double Frequency, double Damping)> Interpolated, CaseDamping.Proportion? Proportional, IReadOnlyList<(int Mode, double Damping)> Overrides)
@@ -125,7 +124,8 @@ public sealed partial class SdbEdits
         int ProportionalKind() => damping.Proportional is { Period1: > 0 } by ? by.ByFrequency ? 3 : 2 : 1;
         if (damping.Proportional is { } p)
         {
-            Put(0, p.Mass); Put(8, p.Stiffness);
+            // By ratios SAP2000 leaves the coefficients the case had (CD1, 2026-12-23), and shows none.
+            if (p.RatioMode == 0) { Put(0, p.Mass); Put(8, p.Stiffness); }
             if (p.Period1 > 0) { Put(16, 1 / p.Period1); Put(24, 1 / p.Period2); Put(32, p.Damping1); Put(40, p.Damping2); }
         }
         else { Put(0, 0); Put(8, 0); }

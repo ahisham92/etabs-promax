@@ -33392,7 +33392,7 @@ function sapDirectDamping(row, extra, modals, save) {
   let add = extra ? {...extra} : null;
   const st = {SpecifyType: "Direct", MassCoeff: "0", StiffCoeff: "0", ...(row.Period1 || row.Frequency1 ? {} : {Period1: "1", Period2: "0.1", Damping1: "0", Damping2: "0"}), ...row}, w = [["Direct", "Direct Specification"], ["Period", "Specify Damping by Period"], ["Frequency", "Specify Damping by Frequency"]];
   // Specify As Period Ratio: the first and second as ratios of a mode's period, which the analysis finds (SAP2000's columns
-  // Ratio1, Ratio2 and Mode4Ratio), as the modal form above has it. Not checked against SAP2000 (docs/NOT-PROVEN.md).
+  // Ratio1, Ratio2 and Mode4Ratio), as the modal form above has it and SAP2000 saved it (CD1, 2026-12-23).
   let ratio = +st.Mode4Ratio > 0; st.SpecifyType = st.SpecifyType.replace(/ Ratio$/, ""); [1, 2].forEach(i => { if (!st["Ratio" + i]) st["Ratio" + i] = i === 1 ? "1" : "0.1"; if (!st["Damping" + i]) st["Damping" + i] = "0"; });
   if (st.SpecifyType === "Period") [1, 2].forEach(i => { if (+st["Period" + i] > 0) st["Frequency" + i] = String(1 / st["Period" + i]); });
   if (st.SpecifyType === "Frequency") [1, 2].forEach(i => { if (+st["Frequency" + i] > 0) st["Period" + i] = String(1 / st["Frequency" + i]); });
@@ -33554,10 +33554,10 @@ function sapMoreDisplacements(monitored, rotational, list, gens, save) {
   return d;
 }
 // Consider Collapse of a nonlinear direct history: the objects taken out while it runs, each with the time its removal starts
-// and how long it takes. NOT CHECKED AGAINST SAP2000 (Ahmed 2026-12-23: go on without a picture): the columns are those of
+// and how long it takes. The form is not checked against a picture (Ahmed 2026-12-23: go on without one); its values are where SAP2000 saved them (CD2, CD3): the columns are those of
 // SAP2000's own table "Case - Direct History 9 - Collapse - Objects to Remove" (IsCollapse, ObjectType, ObjectName, RemoveTime, Duration).
 function sapCollapse(list, save) {
-  const kinds = ["Frame", "Area", "Link", "Solid", "Cable", "Tendon"], own = list.map(r => ({ObjectType: r.ObjectType || "Frame", ObjectName: r.ObjectName, RemoveTime: r.RemoveTime || "0", Duration: r.Duration || "0"})); let pick = own.length ? 0 : -1;
+  const kinds = ["Group", "Point", "Frame", "Area", "Solid", "Link", "Cable", "Tendon"], own = list.map(r => ({ObjectType: r.ObjectType || "Frame", ObjectName: r.ObjectName, RemoveTime: r.RemoveTime || "0", Duration: r.Duration || "0"})); let pick = own.length ? 0 : -1;
   const d = dialog("Collapse - Objects to Remove", sapCaseFs("Objects to Remove", `<div style="display:flex;gap:14px"><div style="height:210px;flex:1;overflow:auto;border:1px solid var(--line)"><table class="list hmgrid"><thead><tr><th>Object Type</th><th>Object Name</th><th>Remove Time (sec)</th><th>Duration (sec)</th></tr></thead><tbody id="coT"></tbody></table></div><div style="display:flex;flex-direction:column;gap:8px;width:70px"><button id="coA">Add</button><button id="coD">Delete</button></div></div>`),
     [["OK", d => sapCaseOk(d, () => {
       const seen = new Set();
@@ -41249,8 +41249,8 @@ async function panelDone(p) {
   if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. It stays with the Engine's model: no file shows where ${progLabel(program)} keeps it, so the save leaves it out and says so.`);
 }
 // The strain gauge properties: a list, then each one's data by ETABS 23.2's own table columns (Direction, Type for a quad
-// gauge, Enable Acceptance and the IO, LS and CP values each way, Color, Notes). The words of Direction and Type are the
-// directions a gauge can measure in ETABS's walls; no table with rows shows ETABS's own words (docs/NOT-PROVEN.md).
+// gauge, Enable Acceptance and the IO, LS and CP values each way, Color, Notes). U1, Shear and Pier are
+// ETABS's own words (GA1.e2k, 2026-12-23); the others follow its result tables' names (docs/NOT-PROVEN.md).
 async function gaugeProps(k, after) {
   const x = panelKinds[k], names = await panelProps(k), again = async () => { await gaugeProps(k, after); }, done = () => after && after();
   return listForm(`Define ${x.type} Properties`, "Properties", names, [
@@ -41262,7 +41262,7 @@ async function gaugeProps(k, after) {
     let i = 1; while (names.includes((qd ? "QGauge" : "LGauge") + i)) i++;
     const cell = (id, v) => `<td><input id="${id}" type="number" step="any" value="${esc(v ?? "")}" style="width:90px"></td>`;
     const d = dialog(`${x.type} Property Data`, `<fieldset><legend>General Data</legend><div class="g2"><span>Property Name</span><input id="gpN" value="${esc(n || (qd ? "QGauge" : "LGauge") + i)}" ${n ? "disabled" : ""}>
-        ${qd ? `<span>Type</span><select id="gpT">${opts(["Axial", "Shear"], r.Type || "Axial")}</select>` : ""}<span>Direction</span><select id="gpD">${opts(qd ? ["Vertical", "Horizontal"] : ["Axial"], r.Direction || (qd ? "Vertical" : "Axial"))}</select>
+        ${qd ? `<span>Type</span><select id="gpT">${opts(["Shear", "Rotation"], r.Type || "Shear")}</select>` : ""}<span>Direction</span><select id="gpD">${opts(qd ? ["Pier", "Spandrel"] : ["U1", "U2", "U3", "R1", "R2", "R3"], r.Direction || (qd ? "Pier" : "U1"))}</select>
         <span>Display Color</span><input id="gpC" type="color" value="${/^#[0-9a-f]{6}$/i.test(r.Color || "") ? r.Color : "#ff0000"}"><span>Property Notes</span><input id="gpM" value="${esc(r.Notes || "")}"></div></fieldset>
       <fieldset><legend>Acceptance Criteria (Strain)</legend><label><input type="checkbox" id="gpE" ${on ? "checked" : ""}> Enable Acceptance Criteria</label>
         <table class="list hmgrid"><tr><th></th><th>Positive</th><th>Negative</th></tr>${[["Immediate Occupancy", "IO"], ["Life Safety", "LS"], ["Collapse Prevention", "CP"]].map(([w, a]) => `<tr><td>${w}</td>${cell("gp" + a + "P", r[a + "Pos"])}${cell("gp" + a + "N", r[a + "Neg"])}</tr>`).join("")}</table></fieldset>`,

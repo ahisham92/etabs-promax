@@ -4,12 +4,13 @@ using CsiProMax.E2k;
 namespace CsiProMax.Model;
 
 /// <summary>
-/// What ETABS Ultimate's Draw menu draws and no file of the program's own we have holds: line and quad strain gauges, slab
+/// What ETABS Ultimate's Draw menu draws and the Engine keeps as its own rows: line and quad strain gauges, slab
 /// panels and support lines (Ahmed 2026-12-23, "try to find solutions without saves"). Each is kept with the Engine's
 /// model as rows, one per point, and drawn in its views. The gauges' names, points, property and angle, and the slab
 /// panels' points, are the columns of ETABS 23.2's own tables (Line/Quad Gauge Object Connectivity, Assignments -
-/// Properties and - Local Axes, Slab Panel Geometry; field/table-keys, etabs-23.2-table-keys.txt). Where the .EDB keeps
-/// them is not known, so a save names them (EdbSave.KeptExtraRefusals) and docs/NOT-PROVEN.md lists them.
+/// Properties and - Local Axes, Slab Panel Geometry; field/table-keys, etabs-23.2-table-keys.txt). The gauges are
+/// in the .EDB (EdbEdits.Gauges.cs) and the .e2k (PanelObjectsText); where the .EDB keeps panels and support lines is not
+/// known, so a save names them (EdbSave.EngineOnlySaid) and docs/NOT-PROVEN.md lists them.
 /// </summary>
 public static class PanelObjects
 {

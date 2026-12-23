@@ -41,6 +41,7 @@ public static class E2kWriter
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Where(l => !InternalTableSetName(l)).ToList() }).ToList();
         passthrough = passthrough.Select(r => r.Heading != ProgramFiles.EdbPerformanceChecks.Heading ? r
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(ProgramFiles.EdbPerformanceChecks.ForEtabs).ToList() }).ToList();
+        passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
         EmitPassthroughAfter(text, passthrough, "");
 
         var anchors = new List<string>();

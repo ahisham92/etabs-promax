@@ -23,21 +23,25 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
   opens and saves the file again, also in FP1, a file it wrote itself, so the save says that.
 - The connection's Design Code and the plate schedule's Horizontal depth: ETABS read ours and kept them.
 
-Drawn and kept in the Engine only, while the model is open: line and quad strain gauges with their properties, slab panels and
-support lines (Ahmed 2026-12-23). Their columns are ETABS 23.2's own tables'; the words of a gauge's Direction and Type, and the
-forms' layout, are not. A save writes the rest and says these are not in the file. One save of ETABS Ultimate with one of each,
+Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
+and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
+
+Drawn and kept in the Engine only, while the model is open: slab panels and support lines (Ahmed 2026-12-23). The panels' columns
+are ETABS 23.2's own table's; the forms' layout is not. A save writes the rest and says these are not in the file. One save of ETABS Ultimate with one of each,
 and pictures of their Properties of Object boxes, would place them.
 
-ETABS 23.2's own file has twelve lists of drawn objects. The eighth to the eleventh are empty in every file we have, SAFE's
-too, and they are as many as these four kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
+ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
+are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
 points, their X and Y, and the joints in it). Which list is which, and the names of the records, are in no file, and a wrong name
 could stop ETABS opening the model, so they are not guessed.
 
-Proportional damping by a period or frequency ratio of a mode goes into SAP2000's own .SDB, and the save says it is not proven:
-SAP2000 26 added a tick and a mode number to the damping record, never used in a save. One case saved with it would show it.
+Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
+modal history's and the additional modal damping use the same record, and the save says they are not proven.
 
-Forms built without a picture of the program's own: SAP2000's Consider Collapse (it goes into the .s2k; where the .SDB keeps it
-is not known, so that save refuses it by name), and the
+Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid or a link to remove is written by
+SAP2000's order of object kinds and said to be not proven; a cable or tendon is refused by name.
+
+Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
 tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
 
 ## SAFE 20.1's own file (.FDB)
