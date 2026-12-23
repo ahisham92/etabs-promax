@@ -698,7 +698,7 @@ public static class EngineRun
             // 2026-12-01, "it is 94 and still same thing").
             var budgetWas = Pack.ResultsBudget;
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? Combos.Of(_model!.Model.Combos) : null); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? Combos.Of(_model!.Model.Combos) : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
             {
