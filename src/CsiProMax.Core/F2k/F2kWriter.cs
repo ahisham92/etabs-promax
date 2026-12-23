@@ -892,6 +892,9 @@ public static class F2kWriter
         // Punching shear overwrites, with a user perimeter's corners about the point.
         if (punching.Count > 0)
         {
+            // SAFE's table has shown no column for these: said, not dropped (2026-12-23). The .FDB takes them.
+            foreach (var x in punching.Where(x => x.P.Size is not null || x.P.Depth is not null || x.P.Openings is { Count: > 0 }))
+                notes.Add($"The punching check at {x.Point} has a specified support size, effective depth or opening, which this .f2k does not say yet: set it in SAFE, or save the .FDB.");
             tables.Add(CsiTableText.Table("CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - GENERAL", punching.Select(x =>
             {
                 var row = Row(("Unique Name", x.Point), ("Check Punching Shear?", x.P.Check), ("Location Type", x.P.Location), ("Perimeter Type", x.P.Perimeter is null ? "Auto" : "User Perimeter"),

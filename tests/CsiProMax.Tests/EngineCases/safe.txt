@@ -292,3 +292,5 @@ single change: live load reduction: code=UBC97	set_live_load_reduction|{"method"
 single change: slab design preference PhiShear	set_program_form|{"design":"slab","items":{"e2k:PHISHEARACI":"0.7"}}
 single change: slab design preference SlabType	set_program_form|{"design":"slab","items":{"e2k:SLABTYPE":"One Way"}}
 single change: slab design preference InnerLayer	set_program_form|{"design":"slab","items":{"e2k:INNERLAYER":"A"}}
+single change: punching support size	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","support_size":[0.6,0.5,15]};;SAVE;;set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","support_size":[0.7,0.5,0]}
+single change: punching effective depth	set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","effective_depth":0.18};;SAVE;;set_punching_overwrite|{"point":"{POINT}","story":"{TOP}","effective_depth":0.2}

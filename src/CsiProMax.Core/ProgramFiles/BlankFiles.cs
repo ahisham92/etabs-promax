@@ -78,6 +78,7 @@ public static class BlankFiles
             var records = ProgramModel.Open(file);
             if (m.Target == "etabs") RunCases.SetNotRun(m, EdbEdits.CasesNotRun(records));
             EdbSave.TakeAutoSelect(m, records); // as File > Open reads them (2026-12-23)
+            EdbSave.TakeJoistCode(m, records); // the same: a new model says the joist code its file has
         }
         Empty(m, title);
         return m;
