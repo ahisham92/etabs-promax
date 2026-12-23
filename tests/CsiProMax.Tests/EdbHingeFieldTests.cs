@@ -32,6 +32,8 @@ static class EdbHingeFieldTests
             if (key.StartsWith("MCDSF", StringComparison.Ordinal)) return Times(bend ? 1e-3 : 1e3);
             return Times(key is "PU" or "PL" or "VU" or "VL" or "SSAbsLen" ? 1e3 : 1);
         }
+        if (table.Contains("Interacting"))
+            return Times(key switch { "MRForce" or "CurveForce" or "AxialForce" or "PSF" or "SSAbsLen" => 1e3, "M2SF" or "M3SF" => 1e6, "UserSFCur" => 1e-3, _ => 1 });
         var turns = !(table.EndsWith("Axial P") || table.Contains("Shear"));
         double by = key switch
         {
@@ -52,11 +54,16 @@ static class EdbHingeFieldTests
     static bool Applies(List<Dictionary<string, string>> rows, Dictionary<string, string> row, string key) =>
         rows[0].GetValueOrDefault("IsSymmetric") != "Yes" || !(key is "IONeg" or "LSNeg" or "CPNeg" || key.Contains("Neg", StringComparison.Ordinal) && key.EndsWith("SF", StringComparison.Ordinal) || key is "Point" or "Force" or "Displ" && row["Point"].EndsWith('-'));
 
+    /// <summary>What ETABS keeps of an interacting hinge's value it was given: the moment at B is always 1, and the ends of a
+    /// surface with symmetry have no moment. The Engine refuses another value there in words, so it never writes a lost one.</summary>
+    static string Kept(string table, Dictionary<string, string> row, string key, string value) => !table.Contains("Interacting") ? value
+        : key == "Moment" && row.GetValueOrDefault("MRPoint") == "B" ? "1" : key is "M2OvSFFirst" or "M2OvSFLast" or "M3OvSFFirst" or "M3OvSFLast" ? "0" : value;
+
     static StructuralModel Model(string name, (string Table, List<Dictionary<string, string>> Rows) given) => new()
     {
         DefinitionTables = new(StringComparer.OrdinalIgnoreCase)
         {
-            [given.Table] = given.Rows.Select(r => r.Where(kv => Applies(given.Rows, r, kv.Key)).ToDictionary(kv => kv.Key, kv => InFile(given.Table, kv.Key, kv.Value))).Select(r => { r["Name"] = name; return r; }).ToList(),
+            [given.Table] = given.Rows.Select(r => r.Where(kv => Applies(given.Rows, r, kv.Key)).ToDictionary(kv => kv.Key, kv => InFile(given.Table, kv.Key, Kept(given.Table, r, kv.Key, kv.Value)))).Select(r => { r["Name"] = name; return r; }).ToList(),
         },
     };
 
@@ -121,5 +128,14 @@ static class EdbHingeFieldTests
                     foreach (var r in m.DefinitionTables!.Values.SelectMany(x => x)) foreach (var k in r.Keys.Where(k => k.EndsWith("Energy", StringComparison.Ordinal)).ToList()) r[k] = "1";
                     return EdbSave.ParametricHingeFromRows(m, name, out var why) is { } h ? e => e.AddParametricHinge(name, h) : throw new Exception(why);
                 }));
+        const string skipped = "ETABS skipped the rows of the surface's points", unknown = "ETABS skipped the row: a word that is not its own";
+        foreach (var (save, what, leftOut) in new[]
+        {
+            ("GP9c", "M2M3 and PM2", new Dictionary<string, string> { ["MM EXTRA"] = unknown, ["MM S0"] = unknown, ["PM2 S0"] = unknown, ["PM2 USURF"] = skipped, ["PM2 USURF7"] = skipped }),
+            ("GP9d", "PM2M3", new Dictionary<string, string> { ["PMM S0"] = unknown, ["PMM CIRC"] = skipped, ["PMM W2"] = skipped }),
+        })
+            if (Save(save).Length > 0)
+                yield return ($"edb hinge fields: interacting {what} hinges, each option and value of the form, are ETABS's own ({save})", () =>
+                    Compare(save, leftOut, (m, name) => EdbSave.InteractingHingeFromRows(m, name, out var why) is { } h ? e => e.AddInteractingHinge(name, h) : throw new Exception(why)));
     }
 }
