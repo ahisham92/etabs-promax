@@ -1113,28 +1113,34 @@ public static class SdbModel
                 if (s.Field("Concrete") is { Items: not null } c)
                 {
                     var cf = from + ".Concrete";
+                    // Design type 2 is a beam, which has its own table and no column row (P1 LONGITUDAL BEAMS, x017, DC-T1).
+                    var beam = At(c, 3).Number == 2;
                     var circular = c.Field("ReinfConfig")!.Number == 2;
-                    var r = Row("FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN");
+                    var r = Row(beam ? "FRAME SECTION PROPERTIES 03 - CONCRETE BEAM" : "FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN");
                     Add(r, "SectionName", name, from + ".Name");
                     Add(r, "RebarMatL", Name(materials, c.Field("RebarMatL")!.Number, $"Section {name}'s rebar material"), cf + ".RebarMatL -> Materials");
                     Add(r, "RebarMatC", Name(materials, c.Field("RebarMatC")!.Number, $"Section {name}'s rebar material"), cf + ".RebarMatC -> Materials");
-                    Add(r, "ReinfConfig", Word($"Section {name} reinforcement", c.Field("ReinfConfig")!.Number, (1, "Rectangular"), (2, "Circular")), cf + ".ReinfConfig");
-                    Add(r, "LatReinf", Word($"Section {name} lateral reinforcement", c.Field("LateralReinf")!.Number, (1, "Ties")), cf + ".LateralReinf");
-                    Add(r, "Cover", N(c.Field("Cover")!.Double), cf + ".Cover");
-                    if (circular) Add(r, "NumBarsCirc", c.Field("NumBarsCirc")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBarsCirc");
+                    if (beam) foreach (var (f, at) in new[] { ("TopCover", 4), ("BotCover", 5), ("TopLeftArea", 6), ("TopRghtArea", 8), ("BotLeftArea", 7), ("BotRghtArea", 9) }) Add(r, f, N(At(c, at).Double), $"{cf}.{at}");
                     else
                     {
-                        Add(r, "NumBars3Dir", c.Field("NumBars3Dir")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBars3Dir");
-                        Add(r, "NumBars2Dir", c.Field("NumBars2Dir")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBars2Dir");
-                    }
-                    Add(r, "BarSizeL", Name(rebars, c.Field("BarSizeL")!.Number, $"Section {name}'s bar size"), cf + ".BarSizeL -> RebarSizes");
-                    Add(r, "BarSizeC", Name(rebars, c.Field("BarSizeC")!.Number, $"Section {name}'s bar size"), cf + ".BarSizeC -> RebarSizes");
-                    Add(r, "SpacingC", N(c.Field("SpacingC")!.Double), cf + ".SpacingC");
-                    Add(r, "ReinfType", At(c, 16).Number != 0 ? "Design" : "Check", cf + ".16 (sap-vars v121)");
-                    if (!circular)
-                    {
-                        Add(r, "NumCBars2", c.Field("NumCBars2")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumCBars2");
-                        Add(r, "NumCBars3", c.Field("NumCBars3")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumCBars3");
+                        Add(r, "ReinfConfig", Word($"Section {name} reinforcement", c.Field("ReinfConfig")!.Number, (1, "Rectangular"), (2, "Circular")), cf + ".ReinfConfig");
+                        Add(r, "LatReinf", Word($"Section {name} lateral reinforcement", c.Field("LateralReinf")!.Number, (1, "Ties"), (2, "Spiral")), cf + ".LateralReinf");
+                        Add(r, "Cover", N(c.Field("Cover")!.Double), cf + ".Cover");
+                        if (circular) Add(r, "NumBarsCirc", c.Field("NumBarsCirc")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBarsCirc");
+                        else
+                        {
+                            Add(r, "NumBars3Dir", c.Field("NumBars3Dir")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBars3Dir");
+                            Add(r, "NumBars2Dir", c.Field("NumBars2Dir")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBars2Dir");
+                        }
+                        Add(r, "BarSizeL", Name(rebars, c.Field("BarSizeL")!.Number, $"Section {name}'s bar size"), cf + ".BarSizeL -> RebarSizes");
+                        Add(r, "BarSizeC", Name(rebars, c.Field("BarSizeC")!.Number, $"Section {name}'s bar size"), cf + ".BarSizeC -> RebarSizes");
+                        Add(r, "SpacingC", N(c.Field("SpacingC")!.Double), cf + ".SpacingC");
+                        Add(r, "ReinfType", At(c, 16).Number != 0 ? "Design" : "Check", cf + ".16 (sap-vars v121)");
+                        if (!circular)
+                        {
+                            Add(r, "NumCBars2", c.Field("NumCBars2")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumCBars2");
+                            Add(r, "NumCBars3", c.Field("NumCBars3")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumCBars3");
+                        }
                     }
                 }
 
