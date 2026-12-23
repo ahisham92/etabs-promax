@@ -29,6 +29,37 @@ public static class SourceTables
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
 
     /// <summary>
+    /// The kept file without its objects, for a new model started from it (2026-12-23). The writer's base never had the joints of
+    /// cables, tendons, solids and links or of nothing at all, nor a frame's rows that only say the defaults, so taking the objects out of the model
+    /// left those rows in what is written: the joints of X9a's cable stayed in the new model, which the Modeler does not show.
+    /// </summary>
+    public static void WithoutObjects(ModelSource source)
+    {
+        var tables = Read(Unpack(source.Original));
+        HashSet<string> Named(string table, string field) => RowsOf(tables, table).Select(r => r.Get(field) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> Ends(params string[] kinds) => kinds.SelectMany(k => RowsOf(tables, "CONNECTIVITY - " + k)).SelectMany(r => r.Pairs.Where(p => JointField.IsMatch(p.Key)).Select(p => p.Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var (frames, areas) = (Named("CONNECTIVITY - FRAME", "Frame"), Named("CONNECTIVITY - AREA", "Area"));
+        // A joint a frame or area has too is in the base, and goes with it.
+        var joints = Named("JOINT COORDINATES", "Joint");
+        joints.ExceptWith(Ends("FRAME", "AREA"));
+        string[] definitions = ["SectionName", "Section", "Case", "Name", "Material", "MassSource"];
+        bool Of(Table t, Row r) =>
+            t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? false
+            : t.Name.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) ? (r.Get("ObjectType") ?? "").ToUpperInvariant() is "CABLE" or "TENDON" or "SOLID" or "LINK" || (r.Get("ObjectType") ?? "").Equals("Joint", StringComparison.OrdinalIgnoreCase) && joints.Contains(r.Get("ObjectLabel") ?? "")
+            : !definitions.Any(d => r.Get(d) is not null) && (r.Get("Joint") is { } j && joints.Contains(j) || r.Get("Frame") is { } f && frames.Contains(f) || r.Get("Area") is { } a && areas.Contains(a));
+        var text = new StringBuilder();
+        foreach (var t in tables)
+        {
+            t.Rows.RemoveAll(r => Of(t, r));
+            if (t.Rows.Count == 0) continue;
+            text.Append(t.Heading).Append("\r\n");
+            foreach (var r in t.Rows) text.Append(r.Raw ?? Line(r.Pairs)).Append("\r\n");
+            text.Append("\r\n");
+        }
+        source.Original = Pack(text.Append("END TABLE DATA\r\n").ToString());
+    }
+
+    /// <summary>
     /// The file to write: the original tables with the changes from the base to <paramref name="written"/> put in.
     /// The first line (what wrote the file) is <paramref name="written"/>'s.
     /// </summary>
