@@ -37450,11 +37450,11 @@ const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
 function etDxfParse(text) {
   const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set(), points = new Set();
   let ent = null, poly = null;
-  const polys = [], count = {}, blockLayers = new Set();
+  const polys = [], marks = [], count = {}, blockLayers = new Set();
   let section = "", kind0 = "";
   const flush = () => { if (ent && ent.type === "LINE" && ent[10] != null && ent[11] != null) lines.push({layer: ent[8] || "0", x1: +ent[10], y1: +ent[20], x2: +ent[11], y2: +ent[21], z1: +(ent[30] || 0), z2: +(ent[31] || 0)});
     if (poly && poly.pts.length > 1) { polys.push(poly); for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1], z1: poly.z, z2: poly.z, poly: true}); } }
-    if (other) count[other.layer] = (count[other.layer] || 0) + 1;
+    if (other) { count[other.layer] = (count[other.layer] || 0) + 1; if (other.type === "POINT" || other.type === "INSERT") marks.push({type: other.type, layer: other.layer, x: other[10] || 0, y: other[20] || 0, z: other[30] || 0, turn: other[50] || 0}); }
     ent = null; poly = null; other = null; };
   let other = null;
   let inEnt = false;
@@ -37464,12 +37464,12 @@ function etDxfParse(text) {
     if (c === 0 && v === "SECTION") { flush(); continue; }
     if (c === 2 && t[i - 1] === "SECTION") inEnt = v === "ENTITIES";
     if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0}; else if (v !== "ENDSEC" && v !== "EOF" && v !== "SEQEND") other = {type: v, layer: "0"}; continue; }
-    if (other) { if (c === 8) { other.layer = v; layers.add(v); } continue; }
+    if (other) { if (c === 8) { other.layer = v; layers.add(v); } else if ([10, 20, 30, 50].includes(c)) other[c] = +v; continue; }
     if (ent && ent.type === "LAYERDEF" && c === 2) { layers.add(v); continue; }
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 30, 11, 21, 31].includes(c)) ent[c] = +v; continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 38) poly.z = +v; else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
-  return {lines, polys, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
+  return {lines, polys, marks, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
 }
 // The DXF's faces for Import User Mesh: closed LWPOLYLINEs of 3 or 4 vertices (at their elevation, code 38) and 3DFACEs,
 // in the file's numbers (UM1, ETABS 23.2 Ultimate 2026-12-14: cpm-test.dxf's 6 x 5 polyline came in as 6 x 5 model units).
@@ -37604,18 +37604,42 @@ async function etDxfModel(path, kind) {
       ${up}<span></span>${ign}</div>`;
   const d = dialog(plan ? "DXF Import - Floor Plan" : "DXF Import - 3D Model", body, [["OK", x => {
     const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * k;
-    if (q(x, "#dmG").value !== "Z") return formError(x, `Global Up Direction ${q(x, "#dmG").value}: the program's import with that direction was never saved, so the Engine does not import it yet.`), false;
+    // The drawing's up axis turned the short way to the model's Z; ETABS's own import was seen with Z only (docs/NOT-PROVEN.md).
+    const upTo = q(x, "#dmG").value, turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[upTo];
+    const at = plan ? elev.get(q(x, "#dmL").value) : null, P = (a, b, c) => { const v = turn(a * k, b * k, c * k); return [v[0], v[1], plan ? at : v[2]]; };
     const beams = plan ? ticked("dmB") : [...q(x, "#dmX").selectedOptions].map(o => o.value), areas = plan ? ticked("dmA") : beams;
-    if (plan) { const no = [["Joints", "dmJ"], ["Columns", "dmC"], ["Openings", "dmO"], ["Layer A Strips", "dmSA"], ["Layer A Strip Widths", "dmWA"], ["Layer B Strips", "dmSB"], ["Layer B Strip Widths", "dmWB"], ["Tendon Layouts", "dmT"]]
-        .filter(([, id]) => ticked(id).some(l => dx.lines.some(e => e.layer === l) || dx.others[l]));
-      if (no.length) return formError(x, `${no.map(n => n[0]).join(", ")}: the program's import of these items was never saved, so the Engine does not import them yet. Untick those layers.`), false; }
-    const at = plan ? elev.get(q(x, "#dmL").value) : null, Z = v => plan ? at : v * k;
-    const frames = dx.lines.filter(e => !e.poly && beams.includes(e.layer)).map(e => [e.x1 * k, e.y1 * k, Z(e.z1), e.x2 * k, e.y2 * k, Z(e.z2)]).filter(f => Math.hypot(f[3] - f[0], f[4] - f[1], f[5] - f[2]) >= min);
-    const faces = dx.polys.filter(p => p.closed && p.pts.length >= 3 && areas.includes(p.layer)).map(p => p.pts.map(c => [c[0] * k, c[1] * k, Z(p.z)]));
-    if (!frames.length && !faces.length) return formError(x, "The layers picked have no lines or closed polylines to import."), false;
-    const args = {kind: plan ? "plan" : "3d", frames, areas: faces, beam: q(x, "#dmPB").value, column: q(x, "#dmPC").value, brace: plan ? q(x, "#dmPC").value : q(x, "#dmPR").value, floor: q(x, "#dmPF").value};
+    if (plan && ticked("dmT").some(l => dx.lines.some(e => e.layer === l))) return formError(x, "Tendon Layouts: a drawing gives a tendon's plan but not its section or its vertical profile. Untick those layers and draw the tendons with Draw > Draw Tendons."), false;
+    const frames = dx.lines.filter(e => !e.poly && beams.includes(e.layer)).map(e => [...P(e.x1, e.y1, e.z1), ...P(e.x2, e.y2, e.z2)]).filter(f => Math.hypot(f[3] - f[0], f[4] - f[1], f[5] - f[2]) >= min);
+    const closed = ls => dx.polys.filter(p => p.closed && p.pts.length >= 3 && ls.includes(p.layer)).map(p => p.pts.map(c => P(c[0], c[1], p.z)));
+    const faces = closed(areas), args = {kind: plan ? "plan" : "3d", frames, areas: faces, beam: q(x, "#dmPB").value, column: q(x, "#dmPC").value, brace: plan ? q(x, "#dmPC").value : q(x, "#dmPR").value, floor: q(x, "#dmPF").value};
+    let more = 0;
+    if (plan) {
+      const xy = c => [c[0], c[1]], marks = (id, type) => dx.marks.filter(m => m.type === type && ticked(id).includes(m.layer));
+      args.story = q(x, "#dmL").value;
+      args.joints = marks("dmJ", "POINT").map(m => xy(P(m.x, m.y, m.z)));
+      args.columns = marks("dmC", "INSERT").map(m => [...xy(P(m.x, m.y, m.z)), m.turn]);
+      args.openings = closed(ticked("dmO")).map(p => p.map(xy));
+      args.strips = [];
+      // A strip is a line or an open polyline of its layer; the line of the widths' layer that crosses it gives its left and right.
+      for (const [layer, on, wide] of [["A", "dmSA", "dmWA"], ["B", "dmSB", "dmWB"]]) {
+        const paths = dx.lines.filter(e => !e.poly && ticked(on).includes(e.layer)).map(e => [[e.x1, e.y1], [e.x2, e.y2]]).concat(dx.polys.filter(p => !p.closed && ticked(on).includes(p.layer)).map(p => p.pts));
+        for (const path of paths) {
+          let w = null;
+          for (let n = 1; n < path.length && !w; n++) for (const e of dx.lines.filter(e => ticked(wide).includes(e.layer))) {
+            const [a, b] = [path[n - 1], path[n]], ux = b[0] - a[0], uy = b[1] - a[1], len = Math.hypot(ux, uy); if (!len) continue;
+            const off = (px, py) => (ux * (py - a[1]) - uy * (px - a[0])) / len, o1 = off(e.x1, e.y1), o2 = off(e.x2, e.y2), cut = o1 / (o1 - o2);
+            const s = ((e.x1 + cut * (e.x2 - e.x1) - a[0]) * ux + (e.y1 + cut * (e.y2 - e.y1) - a[1]) * uy) / len;
+            if (o1 * o2 <= 0 && o1 !== o2 && s >= -1e-6 * len && s <= len * (1 + 1e-6)) { w = {left: Math.max(o1, o2) * k, right: -Math.min(o1, o2) * k}; break; }
+          }
+          if (!w) return formError(x, `Layer ${layer} Strips: tick in Layer ${layer} Strip Widths the layer with a line across each strip.`), false;
+          args.strips.push({layer, points: path.map(p => xy(P(p[0], p[1], 0))), ...w});
+        } }
+      more = args.joints.length + args.columns.length + args.openings.length + args.strips.length;
+    }
+    if (!frames.length && !faces.length && !more) return formError(x, "The layers picked have no lines, closed polylines, points or blocks to import."), false;
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
-    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} lines and ${faces.length} areas from ${path.split(/[\\/]/).pop()}.`)) : formError(x, r.error));
+    const unseen = [more ? "joints, columns, openings and strips" : "", upTo !== "Z" ? "Global Up Direction " + upTo : ""].filter(Boolean).join(" and ");
+    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${unseen ? ` Not proven: no save of the program's own import with ${unseen} has been compared, so check them.` : ""}`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
   const paint = bx => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); });
   d.querySelectorAll(".dmBox").forEach(bx => { paint(bx); bx.addEventListener("click", e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(x => x.classList.remove("on")); l.classList.add("on"); paint(bx); }); });
