@@ -597,7 +597,7 @@ public static partial class EdbModel
             foreach (var f in Records(s2, 2))
             {
                 var c = f.Field("Concrete");
-                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f) && SafeStandIn(f) is null) continue;
+                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f) && !SafeEll(f) && SafeStandIn(f) is null) continue;
                 var name = Q(f.Field("Name")!.Text);
                 var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
                 if (SafeStandIn(f)?.Column ?? I(c, 3) == 1)

@@ -27,9 +27,11 @@ public static partial class EdbSave
         return (notes, colours);
     }
 
-    /// <summary>The sections SAFE's file holds as a General section that stands for them.</summary>
-    static Dictionary<string, EdbEdits.StandIn> StandIns(StructuralModel m) =>
-        m.FrameSections.Select(f => (f.Name, It: StandInFor(m, f))).Where(x => x.It is not null).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First().It!, StringComparer.Ordinal);
+    static bool Safe20File(ProgramFile file) => file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
+
+    /// <summary>The mirrored sections SAFE's file holds as a General section that stands for them: none in SAFE 20.1's, which has the ticks.</summary>
+    static Dictionary<string, EdbEdits.StandIn> StandIns(StructuralModel m, bool safe20) => safe20 ? [] :
+        m.FrameSections.Select(f => (f.Name, It: TeeOrEll(m, f) is { } it && (it.Mirror2 || it.Mirror3) ? it : null)).Where(x => x.It is not null).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First().It!, StringComparer.Ordinal);
 
     static int? ColourNumber(string name) => EdbModel.ColourNames.Where(kv => kv.Value.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(kv => (int?)kv.Key).FirstOrDefault();
 
@@ -58,7 +60,7 @@ public static partial class EdbSave
         // A fillet radius on a shape RowFillets does not write (a steel I with two different flanges, a tee, a channel, an
         // angle) was dropped with no word (fault hunt of 2026-12-23): it is said by name.
         var left = target.FrameSections.Where(f => !fillets.ContainsKey(f.Name)).Select(f => (f.Name, f.Shape, R: RowFillet(f))).Where(f => f.R is not null and not 0).ToList();
-        var standIns = StandIns(target);
+        var standIns = StandIns(target, Safe20File(file));
         if (notes.Count + colours.Count + fillets.Count + left.Count + standIns.Count == 0) return;
         var opened = ProgramModel.Open(file);
         // What a General section of SAFE's file stands for goes after the engineer's own notes, the Engine's or else the file's.
@@ -109,7 +111,7 @@ public static partial class EdbSave
     {
         var (notes, colours) = RowNotes(target);
         var fillets = RowFillets(target);
-        var standIns = StandIns(target);
+        var standIns = StandIns(target, Safe20File(ProgramFile.Read(written)));
         if (notes.Count + colours.Count + fillets.Count + standIns.Count == 0) yield break;
         var back = ProgramModel.Open(ProgramFile.Read(written));
         foreach (var (name, it) in standIns)

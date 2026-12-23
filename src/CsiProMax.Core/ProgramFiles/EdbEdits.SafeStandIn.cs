@@ -6,17 +6,15 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// A Concrete L, and a tee or L with a Mirror tick, in SAFE's own file (Ahmed 2026-12-23: build what waits for a save, so that it is
-/// right when it is tested). None of the 1,056 ETABS and SAFE files we have shows the number SAFE keeps for an L or the place of the
-/// ticks, and a wrong number could make SAFE read another shape. So the section goes in as a General section, whose record is known, with
-/// the area, inertias, shear areas, moduli and offsets of the shape as it stands, mirrored: the analysis is that of the L or the tee. Its
-/// Notes say what it stands for, and the Engine reads it back from them as long as the values are still the shape's. How each stands is
-/// from SAFE 20.1's own form (Ehab's pictures 24 and 26 of Frame Section Property Data, 2026-12-21): a new L has Mirror About Local
-/// 3-Axis ticked and its horizontal leg at the top, so with no tick that leg is at the bottom, as an ETABS steel angle's.
+/// A tee or L with a Mirror tick in SAFE 22.7's file (Ahmed 2026-12-23: build what waits for a save, so that it is right when it is
+/// tested). SAFE 20.1's save shows where it keeps the ticks (EdbEdits.SafeShapes.cs), but the bytes of that place are laid out another way
+/// in SAFE 22.7's record, and no file of it holds a tick. So the section goes in as a General section, whose record is known, with the
+/// area, inertias, shear areas, moduli and offsets of the shape as it stands, mirrored: the analysis is that of the L or the tee. Its
+/// Notes say what it stands for, and the Engine reads it back from them as long as the values are still the shape's.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>What a General section of ours stands for, in the file's units.</summary>
+    /// <summary>A Concrete Tee or L with its form's values, in the file's units; also what a General section of ours stands for.</summary>
     public sealed record StandIn(string Shape, double D, double B, double Tf, double Tw, double Tip, bool IgnoreFlange, bool Mirror2, bool Mirror3, bool Column)
     {
         const string Start = "CSI ProMax: ";
@@ -42,13 +40,8 @@ public sealed partial class EdbEdits
         /// <summary>The values of the shape as it stands, by the fields of a General section.</summary>
         public Dictionary<string, double> Values(Func<(double X, double Y)[], bool, double, double> shear)
         {
-            var at = TeeValues(Shape == "Concrete Tee", D, B, Tf, Tw, Tip, shear).ToDictionary(v => v.At, v => v.Value);
+            var at = TeeValues(Shape == "Concrete Tee", D, B, Tf, Tw, Tip, shear, Mirror2, Mirror3).ToDictionary(v => v.At, v => v.Value);
             var row = GeneralFields.Where(g => at.ContainsKey(g.At)).ToDictionary(g => g.Field, g => at[g.At]);
-            void Turn(string field) => row[field] = row[field] == 0 ? 0 : -row[field];
-            void Swap(string one, string other) => (row[one], row[other]) = (row[other], row[one]);
-            // About axis 2 the left and right change places, about axis 3 the top and bottom.
-            if (Mirror2) { foreach (var f in new[] { "CGOffset3", "PNAOffset3", "SCOffset3", "I23" }) Turn(f); Swap("S22Pos", "S22Neg"); }
-            if (Mirror3) { foreach (var f in new[] { "CGOffset2", "PNAOffset2", "SCOffset2", "I23" }) Turn(f); Swap("S33Pos", "S33Neg"); }
             if (IgnoreFlange) row["Area"] -= B * Tf; // as SAFE's own tee
             (row["t3"], row["t2"]) = (D, B);
             return row;
@@ -66,12 +59,11 @@ public sealed partial class EdbEdits
         return it;
     }
 
-    /// <summary>Adds the General section that stands for a Concrete L, or for a tee or L with a Mirror tick. Its Notes are written with the other notes (EdbSave.NotesPlan).</summary>
+    /// <summary>Adds the General section that stands for a tee or L with a Mirror tick. Its Notes are written with the other notes (EdbSave.NotesPlan).</summary>
     internal void AddSafeStandIn(string name, string like, string material, StandIn it)
     {
-        var row = it.Values(IsSafe20 ? Safe20ShearArea : OutlineShearArea);
-        if (IsSafe20 && it.Shape == "Concrete Tee") row["J"] *= Safe20TeeTorsion;
-        AddSafeGeneral(name, like, material, row.ToDictionary(x => x.Key, x => N(x.Value)), $"{it.Shape} {name}{(it.Mirror2 || it.Mirror3 ? ", mirrored," : "")} is in SAFE's file as a General section with its stiffness, area and offsets: no save shows how SAFE keeps {(it.Shape == "Concrete L" ? "an L" : "the Mirror tick")}. The Engine still opens it as a {it.Shape}. For its beam design, pick {it.Shape} in SAFE's form");
+        var row = it.Values(OutlineShearArea);
+        AddSafeGeneral(name, like, material, row.ToDictionary(x => x.Key, x => N(x.Value)), $"{it.Shape} {name}, mirrored, is in SAFE's file as a General section with its stiffness, area and offsets: no save shows where this SAFE keeps the Mirror tick. The Engine still opens it as a {it.Shape}. For its beam design, pick {it.Shape} in SAFE's form");
         var section = FrameSectionRecord(name);
         if (section.Field("TimeDependent") is not { Items: { Count: > 1 } time }) return;
         // The notional size, as the tee's: twice the area over the outline's length. An L's outline is as long as its box; a tapered web's slope is left out.
