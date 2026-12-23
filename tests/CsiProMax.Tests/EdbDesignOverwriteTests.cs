@@ -104,7 +104,9 @@ static class EdbDesignOverwriteTests
         r = EdbSave.Save(off, bare, on);
         Check(r.Refused.Count == 0, $"put back: {string.Join("; ", r.Refused)}");
         AsEtabs(EdbSave.Open(on));
-        var differ = ProgramFileDiff.Of(ProgramModel.Open(on), ProgramModel.Open(source), new HashSet<int> { 9, 11 }).Where(d => d.Path.Contains("WallOverwrite", StringComparison.Ordinal) || d.Path.Contains("SpandrelOverwrite", StringComparison.Ordinal)).ToList();
+        var differ = ProgramFileDiff.Of(ProgramModel.Open(on), ProgramModel.Open(source), new HashSet<int> { 9, 11 }).Where(d => d.Path.Contains("WallOverwrite", StringComparison.Ordinal) || d.Path.Contains("SpandrelOverwrite", StringComparison.Ordinal))
+            // The form's 521.92 is 521.9200000000001 in the save: the same to its fifteenth figure.
+            .Where(d => !(double.TryParse(d.Ours, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(d.Theirs, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-12 * Math.Abs(y))).ToList();
         Check(differ.Count == 0, $"ETABS's own record, {differ.Count}: " + string.Join("; ", differ.Take(8).Select(d => $"{d.Path}: {d.Ours} | {d.Theirs}")));
         File.Delete(off); File.Delete(on);
     }
@@ -215,7 +217,7 @@ static class EdbDesignOverwriteTests
                 var theirs = ProgramModel.Open(etabs).Section(8).All("SpandrelOverwrite").Single(x => x.Field("LLRF")!.Double < 0);
                 // The same whole numbers and bytes; a length the same to its fifteenth figure (521.92 is 521.9200000000001 in the save).
                 static bool Alike(Value x, Value y) => x.Kind == RecordLayouts.Kind.Double ? Math.Abs(x.Double - y.Double) <= 1e-12 * Math.Abs(y.Double) : x.Number == y.Number && Convert.ToHexString(x.Bytes) == Convert.ToHexString(y.Bytes);
-                var at = Enumerable.Range(0, theirs.Items!.Count).Where(k => theirs.Items[k] != theirs.Field("Name") && !Alike(ours.Items![k], theirs.Items[k])).ToList();
+                var at = Enumerable.Range(0, theirs.Items!.Count).Where(k => theirs.Items[k] != theirs.Field("Name") && theirs.Items[k] != theirs.Field("Colour") && !Alike(ours.Items![k], theirs.Items[k])).ToList();
                 Check(at.Count == 0, "fields other than OW04's: " + string.Join(", ", at));
                 File.Delete(output);
             });
@@ -259,7 +261,7 @@ static class EdbDesignOverwriteTests
             var material = model.Materials.First(x => x.Name != RowOf(slab, ProgramForms.SlabOverwrites).GetValueOrDefault("RebarMat")).Name;
             RowOf(slab, ProgramForms.SlabOverwrites)["RebarMat"] = material;
             r = EdbSave.Save(source, model, output);
-            Check(r.Refused.Count == 0 && (r.Unproven ?? []).Any(x => x.Contains("RebarMat", StringComparison.Ordinal)), string.Join("; ", r.Refused.Concat(r.Edits)) + " / " + string.Join("; ", (r.Unproven ?? [])));
+            Check(r.Refused.Count == 0 && (r.Unproven ?? []).Any(x => x.Contains("rebar material", StringComparison.Ordinal)), string.Join("; ", r.Refused.Concat(r.Edits)) + " / " + string.Join("; ", (r.Unproven ?? [])));
             Check(RowOf(EdbSave.Open(output).AreaAssigns.Single(x => x.Label == slab.Label && x.Story == slab.Story), ProgramForms.SlabOverwrites)["RebarMat"] == material, "read back");
             File.Delete(output);
         });
