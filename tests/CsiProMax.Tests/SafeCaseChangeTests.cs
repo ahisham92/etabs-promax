@@ -41,6 +41,8 @@ static class SafeCaseChangeTests
         ProgramModel File_ => ProgramModel.Open(ProgramFile.Read(Path));
         public List<Value> Cases => File_.Section(6).All("LoadCase").ToList();
         public List<Value> Record(string name) => Cases.Single(c => c.Field("Name")!.Text == name).Items!;
+        /// <summary>A load pattern's place in the file, from 1: a real file may hold one of the program's own before the first the Engine shows (P0155 061520, 2026-12-23).</summary>
+        public int PatternPlace(string name) => File_.Section(6).All("LoadPattern").ToList().FindIndex(p => p.Items![0].Text == name) + 1;
         /// <summary>How many different gaps there are between a case's number and its place: as many as the program's own file had.</summary>
         public int CaseIndexKinds => caseIndexKinds ??= ProgramModel.Open(ProgramFile.Read(start)).Section(6).All("LoadCase").Select((c, k) => c.Field("CaseIndex")!.Number - k).Distinct().Count();
         int? caseIndexKinds;
@@ -210,7 +212,7 @@ static class SafeCaseChangeTests
         var r = w.Record("CC-SC");
         Check(r[5].Number == 3 && r[7].Number == 0 && r[8].Number == -1 && r[17].Number == 0 && r[4].Text == "", "type, start or loads are not as ETABS's SC-A");
         var stage = r[20].Items![0].Items![5].Items![0].Items!;
-        Check(r[20].Items![0].Field("NStages")!.Number == 2 && stage[3].Text == "Stage1" && string.Join(" ", new[] { 5, 6, 9, 10 }.Select(k => string.Join(",", stage[k].Items!.Select(v => v.Number)))) == "1,4 9,9 0,1 0,1"
+        Check(r[20].Items![0].Field("NStages")!.Number == 2 && stage[3].Text == "Stage1" && string.Join(" ", new[] { 5, 6, 9, 10 }.Select(k => string.Join(",", stage[k].Items!.Select(v => v.Number)))) == $"1,4 9,9 0,1 0,{w.PatternPlace(pattern)}"
             && stage[7].Items!.All(v => v.Number > 10000) && stage[2].Number == 1, "the stage's lists are not as ETABS's SC-A");
         Check(w.Case("CC-L").InitialCase == "CC-SC" && w.Record("CC-L")[8].Number == w.Place("CC-SC"), "the case that starts from it");
         Check(StagedCases.Rows(w.Back).Count(x => x["Name"] == "CC-SC") == 4, "its rows do not come back to the form");
@@ -248,7 +250,7 @@ static class SafeCaseChangeTests
         w.Save("add modal Ritz case CC-R");
         var r = w.Record("CC-R");
         var load = r[18].Items!.Single();
-        Check(r[5].Number == 7 && r[6].Number == 1 && r[7].Number == 0 && r[17].Number == 1 && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == 1 && load.Items![12].Number == 1
+        Check(r[5].Number == 7 && r[6].Number == 1 && r[7].Number == 0 && r[17].Number == 1 && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == w.PatternPlace(pattern) && load.Items![12].Number == 1
             && BitConverter.ToDouble(load.Field("TargetMassRatio")!.Bytes) == 99 && BitConverter.ToDouble(load.Items[18].Bytes) == 1, "not as ETABS's Ritz case on Dead");
         Check(w.Case("CC-R") is { Type: "Modal - Ritz", MaxModes: 9, MinModes: 2 }, "its modes");
         Set(new { pattern = other, factor = 1 }, new { accel = "U1", factor = 1 }, new { accel = "U2", factor = 1 });
