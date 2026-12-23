@@ -90,7 +90,7 @@ main{flex:1;display:flex;min-height:0}
 #tree details[open]>summary::before{background-size:5px 1px,0 0}
 #tree summary:hover,#tree .leaf:hover{background:var(--hot)}
 #tree .leaf{margin-left:26px;padding:1px 4px;white-space:nowrap;display:flex;gap:5px;align-items:center;cursor:default}
-#tree .leaf.go{cursor:default}
+#tree .leaf.go{cursor:default}#tree .leaf.off{color:var(--mute)}
 #tree .leaf.cur{background:var(--sel);font-weight:600}
 #tree .leaf input{margin:0;padding:0}
 #tree .leaf i{width:10px;height:10px;display:inline-block;border:1px solid rgba(0,0,0,.25);flex:none}
@@ -494,6 +494,20 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg.tight .db{padding-top:8px}.dlg.tight .df{padding:4px 12px 9px}
 .dlg label.kv,.dlg span.kv,.dlg .gu .un{color:var(--ink);font-size:inherit}
 .dlg fieldset{border-radius:0}
+/* SAP2000's Options > Colors forms. */
+.dlg .scD{display:grid;grid-template-columns:190px 190px 1fr;gap:10px}.dlg .scO{display:grid;grid-template-columns:190px 190px 222px 1fr;gap:10px}
+.dlg .scD fieldset,.dlg .scO fieldset{margin-top:0}.dlg .scO>fieldset,.dlg .scD>fieldset{margin-bottom:0}
+.dlg .scL{display:grid;grid-template-columns:90px 1fr;gap:3px 12px;align-items:center}.dlg .scL button{height:18px;padding:0;white-space:nowrap}.dlg .scD fieldset{padding-bottom:6px;margin-bottom:8px}.dlg .scD .gu{row-gap:2px}.dlg .scO>div>fieldset:last-of-type{margin-bottom:8px}
+.dlg .scL i{height:21px;margin:-2px 0;background:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;color:#000}
+.dlg .scL i::before{content:"";background:var(--c)}.dlg .scL .ln::before{width:62px;height:2px}.dlg .scL .dot::before{width:11px;height:11px;border-radius:50%;border:1px solid #333}
+.dlg .scL .box::before{width:60px;height:12px;border:2px solid #800000;border-radius:3px}.dlg .scL .fill::before{width:62px;height:15px;border-radius:2px}.dlg .scL .txt::before{display:none}.dlg .scL .txt{color:var(--c)}
+.dlg .scBar{width:60px;height:18px;padding:0;border:1px solid #8a8a8a;border-radius:0;background:var(--c)!important;display:block}
+.dlg .scC{display:flex;justify-content:space-around;padding:8px 0}.dlg .scC>div{display:flex;flex-direction:column;justify-content:space-between}
+.dlg .scR{display:flex;gap:26px}.dlg .scV{display:grid;grid-template-columns:60px 60px;gap:0 40px;align-items:center;justify-content:center;text-align:center;margin-top:8px}.dlg .scV input{width:60px;height:19px}
+.dlg .scSt,.dlg .scF{display:grid;grid-template-columns:auto auto;gap:4px 12px;align-items:center;justify-content:start}.dlg .scF{grid-template-columns:1fr 60px;gap:0}
+.dlg .scSteps{display:grid;grid-template-columns:60px 1fr;gap:1px 0;padding:14px 0 10px}.dlg .scSteps span{position:relative;top:9px;padding-left:26px;white-space:nowrap}.dlg .scSteps span:not(:empty)::before{content:"";position:absolute;left:2px;top:50%;width:20px;border-top:1px solid #555}
+.dlg #scReset{width:100%;margin-top:8px}.dlg .scNote{margin:10px 0 0 auto;width:290px;color:var(--mute);line-height:13px}
+.dlg .scD label,.dlg .scO label{display:block;white-space:nowrap}
 /* The forms that stay open while objects are picked. */
 .dlg.tool{border-radius:0}
 .dlg.tool .dt{border-radius:0}.dlg.tool .dt::before{display:none}
@@ -799,10 +813,11 @@ function theme() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
     ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
-    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? sapInk : {})};
+    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {})};
 }
 // SAP2000's own colours on white, read from its window: every frame blue, every area dark red, grid lines grey with
 // black names in eight-sided bubbles, supports green, axes cyan.
+let sapOwnInk = {}; // the colours of the model that differ from these (Options > Colors > Display)
 const sapInk = {column: "#0000ff", beam: "#0000ff", brace: "#0000ff", other: "#0000ff", floor: "#a00000", wall: "#a00000", grid: [0.56, 0.56, 0.56], gridText: "#000000", support: "#00ff00", axes: "#00ffff"};
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const css = c => Array.isArray(c) ? `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] ?? 1})` : c;
@@ -4485,7 +4500,7 @@ let dlgTop = 0;
 // windows with square corners, no picture and a red close button; SAP2000's Assign forms have grey square buttons and
 // boxes and black captions. Every other form is the common one.
 const toolForm = /^(joint|frame|shell|link|tendon)( load)? assign(ment)?s? *-|^assign objects to group|^show (joint|frame|shell) loads|^energy\/virtual work|^divide selected|^extrude |^replicate$|^select by |^select plan view|^set view options|^set elevation view/i;
-const formLook = title => program === "sap2000" ? (/^assign /i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
+const formLook = title => program === "sap2000" ? (/^assign (?!(display|output) colors)/i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
 function dialog(title, body, buttons, opts) {
   // A window of its own: title bar to drag, a body, and buttons. Modal unless it floats.
   opts = opts || {};
@@ -6414,7 +6429,35 @@ function buildTree() {
   const cuts = firstCol("Section Cut Definitions"), joints = jointsCount();
   const tw = theWords(), sap = program === "sap2000";
   const forms = list => list.map(([t, a]) => `<div class="leaf go" data-act="${a}">${t}</div>`).join("");
-  const model = node("model", "Model", null,
+  // SAP2000's tree, name for name as pictured on 2026-12-23 (View/Model Explorer Model tab a and b). A name with + opens
+  // to what the model holds of it; a click on one opens its Define form.
+  const defs = (k, title, names, a) => node(k, title, null, (names.length ? names : ["none"]).map(x => `<div class="leaf ${names.length ? "" : "kv "}go" data-act="${esc(a)}">${esc(x)}</div>`).join(""));
+  const one = (title, a) => `<div class="leaf go" data-act="${esc(a)}">${esc(title)}</div>`;
+  const defNames = re => { const t = Object.keys(P.tables).find(n => re.test(n)); return t ? firstCol(t) : []; };
+  const kindRows = ks => kinds.filter(x => ks.includes(x[0])).map(([k, title, list]) => { const n = count(list, o => o.kind === k); return n ? `<label class="leaf"><input type="checkbox" data-hide="kind" data-v="${k}" ${hidden.kind.has(k) ? "" : "checked"}>${title}<span class="n">${n}</span></label>` : ""; }).join("") || `<div class="leaf kv">none</div>`;
+  const other = (k, title) => { const n = (((hm.defs || {}).sap_objects || {})[k] || []).length; return `<div class="leaf">${title}${n ? `<span class="n">${n}</span>` : ""}</div>`; };
+  const sapModel = () => node("model", "Model", null,
+    node("project", "Project", null, one("Project Information", "m:etf:info") + node("dprefs", "Design Preferences", null, [["Steel Frame Design", "steel"], ["Concrete Frame Design", "concrete"], ["Aluminum Frame Design", "aluminum"], ["Cold-Formed Steel Frame Design", "cold_formed"], ["Concrete Shell Design", "shell"]].map(([t, k]) => one(t, "m:pref:" + k)).join(""))) +
+    node("layout", "Coordinate Systems", null, ["GLOBAL", ...defNames(/^Coordinate Systems$/i).filter(n => n && n.toUpperCase() !== "GLOBAL")].map(n => one(n, "m:grids")).join("")) +
+    node("props", "Properties", null, defs("mat", "Materials", m.materials || [], "m:materials") + node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames)) +
+      defs("tsec", "Tendon Sections", defNames(/^Tendon Section Definitions/i), "m:ex:tendonsections") + defs("csec", "Cable Sections", defNames(/^Cable Section Definitions/i), "m:dt:Cable Section Definitions") +
+      node("asec", "Area Sections", as.length, secLeaves("a", as, areas)) + defs("solp", "Solid Properties", defNames(/^Solid Property Definitions/i), "m:dt:Solid Property Definitions") +
+      defs("bars", "Reinforcement Bar Sizes", defNames(/^Rebar Sizes/i), "m:rebarSizes") + defs("linkp", "Link/Support Properties", defNames(/^Link Property Definitions 01/i), "m:links") +
+      defs("freq", "Frequency-Dependent Link Properties", defNames(/^Frequency Dep.*Link/i), "m:sapFreqLinks") + defs("hinge", "Hinge Properties", defNames(/^Hinges Def 01/i), "m:sapHinges")) +
+    node("found", "Foundations", null, defs("foundP", "Foundation Properties", defNames(/^Foundation Propert/i), "m:sapFoundProps") + defs("foundA", "Foundation Assemblies", defNames(/^Foundation Assemblies 1/i), "m:dt:Foundation Assemblies 1 - Definitions|Foundation Assemblies 2 - Connection Points")) +
+    node("other", "Other Definitions", null, node("jrest", "Joint Restraints", null, `<div class="leaf go" data-act="selSupports">Restrained joints<span class="n">${supports.length}</span></div>`) + defs("jcon", "Joint Constraints", defNames(/^Constraint Definitions/i), "m:ex:constraints") +
+      defs("jpat", "Joint Patterns", defNames(/^Joint Pattern Definitions/i), "m:dt:Joint Pattern Definitions") +
+      node("nps", "Named Property Sets", null, one("Frame Modifiers", "m:sapNs:fmod") + one("Area Modifiers", "m:sapNs:amod") + one("Frame Releases", "m:sapNs:frel"))) +
+    node("objects", "Structural Objects", null, node("oj", "Joints", null, `<div class="leaf go" data-act="selJoints">All joints<span class="n">${joints}</span></div>`) + node("of", "Frames", null, kindRows(["column", "beam", "brace"])) + other("cable", "Cables") + other("tendon", "Tendons") +
+      node("oa", "Areas", null, kindRows(["floor", "wall", "ramp"])) + other("solid", "Solids") + other("link", "Links")) +
+    node("groups", "Groups", null, ["ALL", ...groups.filter(g => g.toUpperCase() !== "ALL")].map(g => one(g, "m:st:group")).join("")) +
+    node("loads", "Loads", null, node("fn", "Functions", null, one("Response Spectrum", "m:fnRS") + one("Time History", "m:fnTH") + one("Power Spectral Density", "m:fnPSD") + one("Steady State", "m:fnSS")) +
+      defs("pat", "Load Patterns", (m.load_patterns || []).map(p => p.name), "m:patterns") + defs("msrc", "Mass Sources", defNames(/^Mass Source/i), "m:mass") + defs("cases", "Load Cases", m.load_cases || [], "m:cases") + defs("combos", "Load Combos", m.combinations || [], "m:combos") +
+      node("mov", "Moving Loads", null, one("Paths", "m:ex:lanes") + one("Vehicles", "m:ex:vehicles") + one("Vehicle Classes", "m:ex:classes")) + one("Floor Vibration Excitation Sets", "m:sapExcite")) +
+    node("named", "Named Output Items", null, (cuts.length ? defs("cuts", "Section Cuts", cuts, "m:st:cut") : one("Section Cuts", "m:st:cut")) + one("Generalized Displacements", "m:dt:Generalized Displacement Definitions") +
+      node("push", "Pushover Parameter Sets", null, [["ATC 40 Capacity Spectrum", "ATC40"], ["FEMA 356 Coefficient Method", "FEMA356"], ["ASCE 41-13 NSP", "ASCE 41-13 NSP"], ["FEMA 440 Equivalent Linearization", "FEMA440 Equivalent Linearization"], ["Force Displacement", "Force Displacement"]].map(([t, a]) => one(t, "m:dt:Pushover Parameters - " + a)).join("")) +
+      node("nset", "Named Sets", null, one("Pushover Curves", "m:dt:Named Sets - Pushover"))), true);
+  const model = sap && window.cpmLive ? sapModel() : node("model", "Model", null,
     node("project", "Project", null, `<div class="leaf">Program<span class="n">${esc(progLabel(program) + (man.etabs && !/modeler/i.test(man.etabs) ? " " + man.etabs : ""))}</span></div><div class="leaf">Units<span class="n">${esc(unitsText)}</span></div><div class="leaf">${esc(tw.analysed)}</div>`) +
     node("layout", sap ? "Coordinate Systems" : "Structure Layout", null,
       node("stories", sap ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
@@ -6438,16 +6481,23 @@ function buildTree() {
   // SAP2000 and SAFE.
   const flat = list => list.flatMap(i => !i ? [] : Array.isArray(i[1]) ? flat(i[1]) : [i]);
   const display = flat(viewerMenus().Display).filter(i => i[1] && !i[3]).map(i => `<div class="leaf go" data-act="${esc(i[1])}">${esc(i[0].replace(/\.\.\.$/, ""))}</div>`).join("");
+  // SAP2000's Display tab (picture of 2026-12-23): its windows, then six of the Display menu's own commands.
+  const menuOf = t => flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, "").replace("Curves", "Curve")) || flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, ""));
+  const sapDisplay = () => node("wins", "Model Windows", null, "") + `<details data-k="plots" open><summary>Plots and Tables</summary>${["Show Load Case Tree...", "Show Response Spectrum Curves...", "Show Plot Functions...", "Show Static Pushover Curves...", "Show Hinge Results...", "Show Tables..."].map(t => { const i = menuOf(t); return `<div class="leaf ${i && !i[3] ? `go" data-act="${esc(i[1])}` : "off"}">${t}</div>`; }).join("")}</details>`;
   const kindOf = name => { const t = P.tables[name]; return famOf(name) !== null || /design|punch/.test(norm(name)) ? "design" : t.from === "input" || /definition|assign|propert|load(pattern|case|combo)|grid|story|material|section|^model|quantit|loads-/.test(norm(name)) ? "model" : "results"; };
   const all = Object.keys(P.tables).sort(), leaf = t => `<div class="leaf go" data-table="${esc(t)}">${esc(t)}</div>`;
   const tablesHtml = [["model", "Model Definition"], ["results", "Analysis Results"], ["design", "Design Results"]].map(([k, title]) => { const list = all.filter(t => kindOf(t) === k); return node("t" + k, title, list.length, list.map(leaf).join("") || `<div class="leaf kv">none</div>`, true); }).join("");
   const reports = [["dlg:coverage", "Results Coverage"], ["dlg:designSummary", "Summary of Design Results"], ["inst", "Check Model for Instabilities"]].concat(P.tables["Model Checks"] ? [["table:Model Checks", "Model Checks"]] : []);
   $("tree").innerHTML = `<div class="xtabs">${[["model", "Model"], ["display", "Display"], ["tables", "Tables"], ["reports", "Reports"]].slice(0, sap ? 2 : 4).map(([k, t]) => `<button data-x="${k}" class="${xTab === k ? "on" : ""}">${t}</button>`).join("")}</div>
     <div class="xpage" data-x="model" ${xTab === "model" ? "" : "hidden"}>${model}</div>
-    <div class="xpage" data-x="display" ${xTab === "display" ? "" : "hidden"}>${display || `<div class="leaf kv">nothing to display</div>`}</div>
+    <div class="xpage" data-x="display" ${xTab === "display" ? "" : "hidden"}>${sap ? sapDisplay() : display || `<div class="leaf kv">nothing to display</div>`}</div>
     <div class="xpage" data-x="tables" ${xTab === "tables" ? "" : "hidden"}>${node("tabs", "Tables", all.length, tablesHtml, true)}</div>
     <div class="xpage" data-x="reports" ${xTab === "reports" ? "" : "hidden"}>${etnOn() ? etfRTree(reports) : reports.map(([a, t]) => `<div class="leaf go" data-act="${esc(a)}">${esc(t)}</div>`).join("")}</div>`;
   $("tree").querySelectorAll(".xtabs button").forEach(b => b.onclick = () => { xTab = b.dataset.x; $("tree").querySelectorAll(".xtabs button").forEach(x => x.classList.toggle("on", x === b)); $("tree").querySelectorAll(".xpage").forEach(x => x.hidden = x.dataset.x !== xTab); });
+  // Model Windows opens to the view windows there are at that moment; a click makes one the active view.
+  const wins = $("tree").querySelector('details[data-k="wins"]');
+  if (wins) { const fill = () => { wins.querySelectorAll(".leaf").forEach(x => x.remove()); panes.forEach((p, i) => { const e = document.createElement("div"); e.className = "leaf go"; e.textContent = paneTitle(p).split("  ·  ")[0]; e.onclick = () => { active = i; syncTools(); draw(); }; wins.appendChild(e); }); }; wins.ontoggle = () => wins.open && fill(); if (wins.open) fill(); }
+  if (sap && window.cpmLive) sapColorLoad();
   $("tree").querySelectorAll("[data-story]").forEach(el => el.onclick = () => setStory(el.dataset.story));
   $("tree").querySelectorAll("[data-line]").forEach(el => el.onclick = () => act("line:" + el.dataset.line));
   $("tree").querySelectorAll("[data-table]").forEach(el => el.onclick = () => { showTables(true); pickTable(el.dataset.table); });
@@ -7547,6 +7597,10 @@ async function hmPost(body) {
   if (!r.ok) return {ok: false, error: r.status === 404 ? "The Modeler is not answering. Is its window still open?" : "The Modeler refused the change (" + r.status + ")."};
   return r.json();
 }
+// The names of what an add_ tool drew. A tool that draws by story answers "names"; one that draws by points answers
+// "frames", "braces", "areas" or "joints". Reading only "names" left the Properties of Object box's releases, angle and offsets
+// off braces in plan and off everything drawn in an elevation or 3-D (found 2026-12-23).
+function newNames(r) { r = r || {}; return [r.names, r.frames, r.braces, r.areas, r.joints].find(Array.isArray) || []; }
 // One change: the answer, and the view and the forms' lists brought up to date. Errors go to the status bar.
 async function hmRun(tool, args, quiet) {
   if (etnLocked(tool, args)) return {ok: false, error: "The model is locked (Analyze > Unlock Model)."};
@@ -7561,8 +7615,8 @@ async function hmRun(tool, args, quiet) {
   if (j.ok) {
     hm.lastError = ""; hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
     etnChanged(tool, args);
-    if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(((j.result || {}).names) || []);
-    if (program === "sap2000" && drawing() && /^add_/.test(tool)) await sapPobjAfter(((j.result || {}).names) || []);
+    if (program === "etabs" && drawing() && /^add_/.test(tool)) await pobjAfter(newNames(j.result));
+    if (program === "sap2000" && drawing() && /^add_/.test(tool)) await sapPobjAfter(newNames(j.result));
     // A new length unit turns every coordinate into it (feet are 3.28 times the metres), so each window's camera is
     // turned with them and the view stays as it was. New Model frames the model and then sets its units: without
     // this its windows were left 3.28 times too close, and a change at Units... jumped the zoom the same way.
@@ -8471,8 +8525,76 @@ function etnOptionForm(f, was) {
   }
   return false;
 }
+// SAP2000's Options > Colors > Display and Output, laid out as its own forms (pictures of 2026-12-23, Options/Colors 1 and
+// 2). A click on a name or a swatch opens the Windows Color box. The colours are the ones the model's file keeps
+// ("Options - Colors - Display" and "- Output"), by SAP2000's words or its number; what the file has no place for (Frame
+// Edges, User Mesh Edge, the hinge colours, the transparencies) is kept on this PC. Only Screen's colours are changed.
+const sapColorWord = {blue: "#0000ff", red: "#ff0000", green: "#00ff00", cyan: "#00ffff", yellow: "#ffff00", white: "#ffffff", black: "#000000", magenta: "#ff00ff", orange: "#ff8000", darkred: "#800000", gray8dark: "#a9a9a9", gray4: "#c0c0c0"};
+const sapColorHex = v => { const w = String(v === undefined ? "" : v).trim(); return sapColorWord[w.toLowerCase()] || (/^\d+$/.test(w) ? hmColorHex(w) : "#808080"); };
+const sapColorOf = h => { const w = {"#0000ff": "Blue", "#ff0000": "Red", "#00ff00": "Green", "#00ffff": "Cyan", "#ffff00": "Yellow", "#ffffff": "White", "#000000": "Black"}[h]; return w || String(hmColorNumber(h)); };
+const sapDispDef = {Points: "Blue", LinesFrame: "Blue", "~FrameEdges": "Blue", LinesFrmDL: "Blue", LinesCable: "Green", LinesTendon: "Green", SpringLinks: "Green", Restraints: "Green", Releases: "Green", Axes: "Cyan", Text: "Black", ShadowLines: "Gray8Dark", GuideLines: "Gray8Dark", Highlight: "Red",
+  AreaFillTop: "16744703", AreaFillBot: "Red", AreaFillSd: "Red", AreaEdge: "DarkRed", SolidF1: "Red", SolidF2: "Blue", SolidF3: "Green", SolidF4: "Yellow", SolidF5: "White", SolidF6: "Cyan", SolidEdge: "DarkRed", "~UserMeshEdge": "29440", Floor: "Gray4", Background: "White"};
+const sapOutDef = {Contour1: "13107400", Contour2: "6553828", Contour3: "Red", Contour4: "16639", Contour5: "Orange", Contour6: "43775", Contour7: "54527", Contour8: "Yellow", Contour9: "65408", Contour10: "Green", Contour11: "8453888", Contour12: "Cyan", Contour13: "16755200", Contour14: "16733440", Contour15: "Blue",
+  Ratio1: "Cyan", Ratio2: "Green", Ratio3: "Yellow", Ratio4: "Orange", Ratio5: "Red", RatioNotD: "Gray4", RatioNotC: "Red", DFillPos: "Blue", DFillNeg: "Red", DFillRPos: "9498256", DFillRNeg: "9109504",
+  "~HState1": "14737632", "~HState2": "Green", "~HState3": "Cyan", "~HState4": "Magenta", "~HState5": "Red", "~HStatus1": "14737632", "~HStatus2": "Green", "~HStatus3": "Cyan", "~HStatus4": "Red"};
+async function sapColorLoad() {
+  const f = (hm.state && hm.state.file) || "model"; if (hm.sapColFor === f) return; hm.sapColFor = f;
+  sapColorView(await etoItems("Options - Colors - Display"));
+}
+// The views take the colours that differ from SAP2000's own; the rest keep what was measured on its window.
+function sapColorView(v) {
+  const out = {}, put = (k, ...to) => { if (v[k] !== undefined && v[k] !== "" && sapColorHex(v[k]) !== sapColorHex(sapDispDef[k])) to.forEach(t => out[t] = sapColorHex(v[k])); };
+  put("LinesFrame", "column", "beam", "brace", "other"); put("AreaEdge", "floor", "wall"); put("Restraints", "support"); put("Axes", "axes"); put("Text", "gridText");
+  for (const [k, t] of [["ShadowLines", "grid"], ["Background", "canvas"]]) { put(k, t); if (out[t]) out[t] = rgb(out[t]); }
+  sapOwnInk = out; colourDirty = true; panes.forEach(p => p.sig = ""); draw();
+}
+async function sapColors(output) {
+  const table = "Options - Colors - " + (output ? "Output" : "Display"), v = await etoItems(table), defs = output ? sapOutDef : sapDispDef, key = output ? "sapOutColors" : "sapDispColors", store = etoLocal[key] || {};
+  const now = {}; for (const k of Object.keys(defs)) now[k] = sapColorHex(k[0] === "~" ? store[k] || defs[k] : v[k] === undefined || v[k] === "" ? defs[k] : v[k]);
+  const was = {...now}, tenth = Array.from({length: 11}, (_, i) => String(i / 10));
+  const sel_ = (k, d) => `<select data-t="${k}">${opts(tenth, String(+((k[0] === "~" ? store[k] : v[k]) || d)))}</select>`;
+  const side = `<fieldset><legend>Device Type:</legend>${["Screen", "Gray-scale Printer", "Color Printer"].map((n, i) => `<label><input type="radio" name="scD" value="${i}" ${i ? "" : "checked"}> ${n}</label>`).join("")}</fieldset>
+    <label><input type="checkbox" id="scCp" ${store.colorPrinter === false ? "" : "checked"}> Use Color Printer (Graphics)</label>`;
+  const note = `<div class="scNote">In DirectX graphics mode, screen colors are used for printing. Gray-scale can be set using File &gt; Print Setup for Graphics.</div>`;
+  const line = (n, k, how) => `<button type="button" data-k="${k}" ${/Highlight|Floor$/.test(k) ? "disabled" : ""}>${n}</button><i data-s="${k}" class="${how}">${how === "txt" ? "xyz" : ""}</i>`;
+  const bar = (k, t) => `<button type="button" class="scBar" data-k="${k}" data-s="${k}" title="${t || "Click to change the color"}"></button>`;
+  const steps = (ks, names) => `<div class="scSteps">${ks.map((k, i) => `${bar(k)}<span>${names[i] || ""}</span>`).join("")}</div>`;
+  const body = output
+    ? `<div class="scO"><fieldset><legend>Contours</legend><div class="scC"><div><span>Minimum</span><span>Maximum</span></div><div>${Array.from({length: 15}, (_, i) => bar("Contour" + (i + 1))).join("")}</div></div></fieldset>
+      <div><fieldset><legend>Interaction Ratios</legend><div class="scR"><label><input type="radio" name="scR" checked> Design</label><label><input type="radio" name="scR" disabled> Rating</label></div>
+          <div class="scV"><span>Colors</span><span>Values</span>${[1, 2, 3, 4, 5].map(i => bar("Ratio" + i) + (i === 1 ? `<input value="0." disabled>` : `<input data-r="RatioVal${i - 1}" value="${esc(v["RatioVal" + (i - 1)] || ["0.5", "0.7", "0.9", "1"][i - 2])}">`)).join("")}</div></fieldset>
+        <fieldset><legend>Design/Rating Status</legend><div class="scSt">${bar("RatioNotD")}<span>Not Yet Designed</span>${bar("RatioNotC")}<span>Not Calculated</span></div></fieldset></div>
+      <div><fieldset><legend>Hinge States</legend>${steps(["~HState1", "~HState2", "~HState3", "~HState4", "~HState5"], ["Point A", "Point B", "Point C", "Point D", "Point E"])}</fieldset>
+        <fieldset><legend>Hinge Status</legend>${steps(["~HStatus1", "~HStatus2", "~HStatus3", "~HStatus4"], ["Immediate Occupancy", "Life Safety", "Collapse Prevention"])}</fieldset></div>
+      <div><fieldset><legend>Transparency</legend><div class="gu"><span>Value</span><span></span>${sel_("Transpare", "0")}</div></fieldset>
+        <fieldset><legend>Diagram Fill</legend><div class="scF">${[["Positive", "DFillPos"], ["Negative", "DFillNeg"], ["Range Pos", "DFillRPos"], ["Range Neg", "DFillRNeg"]].map(([n, k]) => `<span>${n}</span>${bar(k)}`).join("")}</div></fieldset>${side}
+        <button type="button" id="scReset">Reset All Output Defaults</button></div></div>${note}`
+    : `<div class="scD"><fieldset><div class="scL">${[["Points", "Points", "dot"], ["Frames", "LinesFrame", "ln"], ["Frame Edges", "~FrameEdges", "ln"], ["Frame Dist. Load", "LinesFrmDL", "ln"], ["Cables", "LinesCable", "ln"], ["Tendons", "LinesTendon", "ln"], ["Springs/NLLinks", "SpringLinks", "dot"], ["Restraints", "Restraints", "dot"], ["Releases", "Releases", "dot"], ["Axes", "Axes", "ln"], ["Text", "Text", "txt"], ["Shadow Lines", "ShadowLines", "ln"], ["Guide Lines", "GuideLines", "ln"], ["Highlight", "Highlight", "ln"]].map(x => line(...x)).join("")}</div></fieldset>
+      <fieldset><div class="scL">${[["Area Fill Face 5", "AreaFillTop", "box"], ["Area Fill Face 6", "AreaFillBot", "box"], ["Area Fill Sides", "AreaFillSd", "box"], ["Area Edge", "AreaEdge", "ln"], ["Solid Fill/Face 1", "SolidF1", "box"], ["Solid Face 2", "SolidF2", "box"], ["Solid Face 3", "SolidF3", "box"], ["Solid Face 4", "SolidF4", "box"], ["Solid Face 5", "SolidF5", "box"], ["Solid Face 6", "SolidF6", "box"], ["Solid Edge", "SolidEdge", "ln"], ["User Mesh Edge", "~UserMeshEdge", "ln"], ["Floor", "Floor", "fill"], ["Background", "Background", "fill"]].map(x => line(...x)).join("")}</div></fieldset>
+      <div><fieldset><legend>Darkness</legend><div class="gu"><span>Value</span><span></span>${sel_("Darkness", "0.5")}</div></fieldset>
+        <fieldset><legend>Transparency</legend><div class="gu">${["Line", "Area", "Solid", "Selection"].map(n => `<span>${n}</span><span></span>${sel_("~Trans" + n, "0.5")}`).join("")}</div></fieldset>${side}
+        <fieldset><legend>Quick Color Scheme</legend><select style="width:100%"><option>Select scheme</option></select></fieldset><button type="button" id="scReset">Reset All Display Defaults</button></div></div>${note}`;
+  const d = dialog(output ? "Assign Output Colors" : "Assign Display Colors", body, [["OK", x => {
+    const out = {}, loc = {...store};
+    for (const k of Object.keys(now)) if (now[k] !== was[k]) { if (k[0] === "~") loc[k] = sapColorOf(now[k]); else out[k] = sapColorOf(now[k]); }
+    for (const b of x.querySelectorAll("[data-t]")) if (b.dataset.t[0] === "~") loc[b.dataset.t] = b.value; else if (+b.value !== +(v[b.dataset.t] || (output ? 0 : 0.5))) out[b.dataset.t] = b.value;
+    for (const b of x.querySelectorAll("[data-r]")) { if (b.value.trim() === "" || !isFinite(+b.value)) { formError(x, "A ratio value must be a number."); return false; } if (+b.value !== +(v[b.dataset.r] || NaN)) out[b.dataset.r] = String(+b.value); }
+    // Background's three corner colours follow it, as SAP2000 keeps one plain background.
+    if (out.Background) for (const k of ["BGLowLeft", "BGLowRight", "BGUpRight"]) if (v[k] !== undefined) out[k] = out.Background;
+    loc.colorPrinter = q(x, "#scCp").checked; etoLocal[key] = loc; etoSave();
+    etoSet(table, out).then(j => { if (!j.ok) return; if (!output) sapColorView({...v, ...out}); if (Object.keys(out).length) hmSay((output ? "Output" : "Display") + " colors set."); });
+  }], ["Cancel"]], {width: output ? 838 : 602});
+  d.classList.remove("wpf");
+  const paint = () => d.querySelectorAll("[data-s]").forEach(e => { e.style.setProperty("--c", now[e.dataset.s]); });
+  paint();
+  d.querySelectorAll("[data-k]").forEach(b => b.onclick = () => winColorBox(now[b.dataset.k], h => { now[b.dataset.k] = h.toLowerCase(); paint(); }));
+  d.querySelectorAll("[name=scD]").forEach(b => b.onchange = () => { if (b.value !== "0") { q(d, '[name=scD][value="0"]').checked = true; formError(d, "The printers' colours are not changed from here yet; these are the screen's."); } });
+  q(d, "#scReset").onclick = () => { for (const k of Object.keys(defs)) now[k] = sapColorHex(defs[k]); paint(); };
+  return d;
+}
 async function hmProgForm(i, list) {
   const f = ((hm.forms || {})[list || "analysis"] || [])[i]; if (!f) return;
+  if (program === "sap2000" && /^Options - Colors - (Display|Output)$/.test(f.table)) return sapColors(/Output/.test(f.table));
   const j = await hmPost({tool: "program_forms", args: {table: f.table}});
   if (!j.ok) return hmSay(j.error, true);
   const items = j.result.items, dof = /Degrees of Freedom/i.test(f.table), colors = /Colors/i.test(f.table), was = Object.fromEntries(items.map(it => [it.field, it.value]));
@@ -10145,12 +10267,54 @@ async function sapObjBox(box) {
   if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
   pobjWire(box);
 }
+// SAP2000's boxes for its other draw commands, row for row as pictured on 2026-12-23 (field/reference-forms/sap2000/Draw):
+// Draw Special Joint, Quick Draw Braces, Quick Draw Secondary Beams, Draw Poly Area, Draw Rectangular Area, Quick Draw
+// Area. First Space and Last Space stay at SAP2000's 0 (even spaces): what another value does isn't known yet.
+Object.assign(hm.sapPobj, {joint: {x: 0, y: 0, z: 0}, qbrace: {release: "Pinned", angle: 0}, qsec: {release: "Pinned", angle: 0}});
+const sapBoxRows = {joint: ["x", "y", "z"], qbrace: ["sec", "rel", "ang", "brace"], qsec: ["sec", "rel", "ang", "spacing", "n", "dir", "first", "last"], floor: ["sec", "ctl"], rect: ["sec", "ctl"], qfloor: ["sec"]};
+async function sapDrawBox(box) {
+  const k = drawKind(), kind = drawKinds[k], P = hm.sapPobj[k] || {}, s = k === "joint" ? null : await drawSection(kind);
+  const num = (id, label, v) => `<span>${label}</span><input id="${id}" inputmode="decimal" value="${sapPobjShow(v)}">`;
+  const row = {
+    x: () => num("pobjOX", "Offset X", P.x), y: () => num("pobjOY", "Offset Y", P.y), z: () => num("pobjOZ", "Offset Z", P.z),
+    sec: () => `<span>Section</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`,
+    rel: () => `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, P.release)}</select>`,
+    ang: () => num("pobjAN", "Local Axis Rotation", P.angle),
+    brace: () => `<span>Bracing</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>`,
+    spacing: () => `<span>Spacing</span><select id="pobjSP">${opts(["No. of Beams"], "No. of Beams")}</select>`,
+    n: () => `<span>No. of Beams</span><input id="pobjN" inputmode="numeric" value="${hm.secN}">`,
+    dir: () => `<span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X or T"], ["Y", "Parallel to Y or R"]], hm.secDir)}</select>`,
+    first: () => `<span>First Space</span><input value="0." disabled title="Even spaces; other values are not drawn yet">`,
+    last: () => `<span>Last Space</span><input value="0." disabled title="Even spaces; other values are not drawn yet">`,
+    ctl: () => `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>`,
+  };
+  box.hidden = false;
+  box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px">${sapBoxRows[k].map(x => row[x]()).join("")}</div>`;
+  const on = (id, f) => { const e = q(box, "#" + id); if (e) e.onchange = ev => { const v = f(ev.target.value); if (v !== undefined) ev.target.value = v; ev.target.blur(); $("hint").textContent = hintText(); }; };
+  const keep = f => v => sapPobjShow(P[f] = sapPobjNum(v));
+  on("pobjOX", keep("x")); on("pobjOY", keep("y")); on("pobjOZ", keep("z")); on("pobjAN", keep("angle"));
+  on("pobjS", v => { hm.sec[kind] = v; }); on("pobjR", v => { P.release = v; }); on("pobjD", v => { hm.secDir = v; });
+  on("pobjN", v => hm.secN = Math.max(1, Math.min(20, Math.round(+v) || 3)));
+  on("pobjB", v => { hm.brace = v; const at = drawCtl.at; if (at) drawMove(at.p, at.x, at.y); });
+  if (q(box, "#pobjDC")) q(box, "#pobjDC").onchange = e => { e.target.blur(); ctlPick(e.target.value, true); };
+  if (q(box, "#pobjCV")) ctlWire(q(box, "#pobjCV"));
+  pobjWire(box);
+}
+// Draw Special Joint's Offset X and Y move the joint off the point clicked.
+function sapJointAt(pt) {
+  // The place is shifted before the joint is added: moving it afterwards would drag a joint that was already there.
+  if (program === "etabs") return [pt[0] + (hm.pobj.offX || 0), pt[1] + (hm.pobj.offY || 0), ...pt.slice(2)];
+  const o = program === "sap2000" ? hm.sapPobj.joint : null; if (!o) return pt;
+  if (o.z) hmSay("Offset Z is not put on joints by the Engine yet; the joint is at the level clicked.", true);
+  return [pt[0] + o.x, pt[1] + o.y, ...pt.slice(2)];
+}
 // The plan normal of a line from a to b (its direction turned 90 degrees anticlockwise), as ETABS's Plan Offset Normal.
 function sapPobjNormal(a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return l ? [-dy / l, dx / l] : null; }
 // After Draw Frame/Cable/Tendon draws a straight frame: its Moment Releases, Local Axis Rotation and XY Plane Offset Normal.
 async function sapPobjAfter(names) {
-  if (drawKind() !== "beam" || (hm.sapLine || "frame") !== "frame" || !names.length) return;
-  const P = hm.sapPobj.frame, say = (j, what) => { if (j && !j.ok) hmSay(what + " was not set on the new frames: " + j.error, true); };
+  const own = ["qbrace", "qsec"].includes(drawKind()); // these have rows of their own (Moment Releases starts at Pinned)
+  if (!own && drawKind() !== "beam" || !own && (hm.sapLine || "frame") !== "frame" || !names.length) return;
+  const P = own ? hm.sapPobj[drawKind()] : hm.sapPobj.frame, say = (j, what) => { if (j && !j.ok) hmSay(what + " was not set on the new frames: " + j.error, true); };
   const a = {objects: names};
   if (P.release === "Pinned") { a.release_i = ["M2", "M3"]; a.release_j = ["M2", "M3"]; }
   if (P.angle) a.angle = P.angle;
@@ -41489,7 +41653,7 @@ async function qdDraw(p, k, items) {
   const xy = q => [q[0], q[1]], line4 = ([a, b]) => [a[0], a[1], b[0], b[1]];
   if (p.mode === "plan") {
     const st = drawStories(p);
-    if (k === "joint") return hmRun("add_joints", {points: items.map(xy), stories: st});
+    if (k === "joint") return hmRun("add_joints", {points: items.map(xy).map(sapJointAt), stories: st});
     if (k === "column") return hmRun("add_columns", {points: items.map(xy), stories: st, section: sec});
     if (k === "qbeam" || k === "qwall") return hmRun(k === "qbeam" ? "add_beams" : "add_walls", {lines: items.map(line4), stories: st, section: sec});
     if (k === "qsec") return hmRun("add_beams", {lines: items.flatMap(b => secLines(b)), stories: st, section: sec});
@@ -41566,6 +41730,7 @@ async function showObjBox() {
   pobjPlace(box);
   if (edxKinds.includes(drawKind())) return edxBox(box);
   if (program === "sap2000" && (sapDrawKinds[drawKind()] || drawKind() === "beam")) return sapObjBox(box);
+  if (program === "sap2000" && sapBoxRows[drawKind()]) return sapDrawBox(box);
   const kind = drawKinds[drawKind()], s = await drawSection(kind);
   if (kind === "reshape") { box.hidden = true; return; }
   if (program === "etabs" && drawKind() !== "circ") return etabsObjBox(box, kind, s);
@@ -41659,7 +41824,7 @@ async function pobjAfter(names) {
     if (k === "column") { if (P.angle) a.angle = P.angle; if (P.cardinal !== 5) a.cardinal = P.cardinal; }
     if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true), "Moment Releases, Angle or Cardinal Point");
   }
-  if ((k === "column" || k === "joint") && (P.offX || P.offY)) say(await hmRun("move_objects", {objects: names, dx: P.offX, dy: P.offY}, true), "Plan Offset X/Y");
+  if (k === "column" && (P.offX || P.offY)) say(await hmRun("move_objects", {objects: names, dx: P.offX, dy: P.offY}, true), "Plan Offset X/Y");
   if (k === "joint" && P.offZ) hmSay("Plan Offset Z is not put on joints by the Engine yet; the joints are at the story level.", true);
   if ((["beam", "qbeam", "brace"].includes(k) || wallK) && P.offN) {
     // The normal is the line's direction turned 90 degrees anticlockwise in plan.
@@ -41701,7 +41866,7 @@ async function drawClick(p, x, y, dbl) {
   if (p.mode !== "plan") { hmSay(drawHint(), true); return; }
   const k = drawKind(), kind = drawKinds[k], sec = (await drawSection(kind)).now, st = drawStories(p);
   if (!drawCtl.typed && hm.snapOnly && etnOn() && !["qbeam", "qwall", "qfloor", "qsec", "reshape"].includes(k) && !snapAt(p, x, y).what) return hmSay("Draw Using Snap Only is on: click a grid crossing, a joint or a grid line.", true);
-  if (k === "joint") return hmRun("add_joints", {points: [snapAt(p, x, y).q], stories: st});
+  if (k === "joint") return hmRun("add_joints", {points: [sapJointAt(snapAt(p, x, y).q)], stories: st});
   if (k === "reshape") {
     // Draw > Reshape Object: an end or corner of an object on this story, then where it goes.
     if (!hm.reshape) { const r = reshapeAt(p, x, y); if (!r) return hmSay("Click on the end of a frame or the corner of a floor or wall in this plan.", true); hm.reshape = r; hm.chain = [r.from]; draw(); $("hint").textContent = hintText(); return; }
@@ -42134,7 +42299,7 @@ async function draw3dClick(p, x, y, dbl) {
   const sec = k === "joint" ? "" : (await drawSection(kind)).now;
   if (k !== "joint" && !sec) return hmSay(`Define a ${kind === "slab" ? "slab" : kind} section first (Define menu).`, true);
   const st = elev ? [s.story] : storiesFor(s.story), xy = q => [q[0], q[1]]; // Similar Stories is a plan view's
-  if (k === "joint") return hmRun("add_joints", {points: [xy(s.q)], stories: st});
+  if (k === "joint") return hmRun("add_joints", {points: [sapJointAt(xy(s.q))], stories: st});
   if (k === "column") return hmRun("add_columns", {points: [xy(s.q)], stories: st, section: sec});
   if (hm.chain.length && hm.chain[0].length !== 3) hm.chain = []; // a chain begun in a plan view
   const first = hm.chain[0], last = hm.chain[hm.chain.length - 1], same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-6;
