@@ -1501,6 +1501,7 @@ public sealed partial class SdbEdits
         if (p.Items![JConnected].Number != 0 || p.Items[JRestraint].Number != 0) throw Refused($"deleting joint {name}, which has objects or a restraint");
         var place = points.IndexOf(p) + 1;
         if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
+        if (CollapseObjects(CollapsePoint).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } removed) throw Refused($"deleting joint {name}, which load case {removed.Case} removes");
         if (place == points.Count) { points.RemoveAt(points.Count - 1); Recount("Points"); return; }
         // A joint before others (sap-kind-fg G02, D19011 2026-12-06: free joint 212 deleted with DeleteSpecialPoint; G01 the
         // joint Merge Joints takes away): the joints after it move down one place, and so does every reference to them in
@@ -2100,8 +2101,8 @@ public sealed partial class SdbEdits
         AddHistoryCase(name, 7, null, steps, stepSize, [.. loads.Select(l => new TimedLoad(true, l.Direction, l.Function, l.Factor, 1, l.Arrival))]);
 
     /// <summary>Where the second part of a case's load application block starts, after its number of stages and their list
-    /// (S08, 2026-12-22): the byte places named in this file count from the start of the block of a case with no stages.</summary>
-    internal const int Disp = 25;
+    /// (S08, 2026-12-22) and its number of objects to remove and theirs (CD2, 2026-12-23): the byte places named in this file count from the start of the block of a case with neither.</summary>
+    internal const int Disp = 30;
 
     /// <summary>The modal combinations by their number from 1, in SAP2000's words.</summary>
     internal static readonly string[] ModalCombos = ["CQC", "SRSS", "ABS", "GMC", "10 Percent", "Double Sum"];
@@ -2135,7 +2136,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, [.. loads.Select(l => (l.Pattern, l.Factor))]);
         AddLimitStateEntries(states);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw, Bytes.Length: > 75 - Disp } disp] }] ? disp : null;
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, _, _, { Kind: Kind.Raw, Bytes.Length: > 75 - Disp } disp] }] ? disp : null;
         var control = c.Field("SolutionControl")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 56 } sc] ? sc : null;
         var items = c.Field("Loads")!.Items!;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || control is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six || items.Count != loads.Count
@@ -2205,7 +2206,7 @@ public sealed partial class SdbEdits
         AddStaticCase(name, [(patterns[0].Field("Name")!.Text, 1)]);
         AddLimitStateEntries(states, first: 2);
         var c = List("LoadCases")[^1];
-        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, { Kind: Kind.Raw, Bytes.Length: >= 100 - Disp } disp] }] ? disp : null;
+        var block = c.Field("NonlinearDisp")?.Items is [{ Items: [_, _, _, _, _, { Kind: Kind.Raw, Bytes.Length: >= 100 - Disp } disp] }] ? disp : null;
         var list = c.Field("Loads")!;
         if (c.Items![5].Kind is not (Kind.Int32 or Kind.Int16 or Kind.Byte) || block is null || c.Items[6] is not { Kind: Kind.Raw, Bytes.Length: >= 8 } six
             || list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, { Kind: Kind.Double }, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first])
@@ -4056,7 +4057,7 @@ public sealed partial class SdbEdits
             throw Refused($"deleting frame {name} at or before a frame with a gravity load; no SAP2000 26.3 save shows those renumbered");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
-        if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which a stage of load case {staged.Case} names");
+        if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which load case {staged.Case} names");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
         // A joint left with nothing connected is deleted with the frame, and every later joint moves down (pile P02). One
         // with a load is refused: the saves showed none. Its restraint goes with it (P02: joint 153).
@@ -4121,6 +4122,7 @@ public sealed partial class SdbEdits
         // Link objects name their joints by place, as frames do (X4d of X4a, 2026-12-22: a joint before L1's and L2's).
         if ((root.Field("Links")?.Items ?? []).FirstOrDefault(l => (l.Field("Joints")?.Items ?? []).Any(j => j.Number == place)) is { } tied)
             throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which link {tied.Items![0].Text} is on");
+        StagedObjectGoes(CollapsePoint, place, $"joint {points[place - 1].Items![JName].Text}");
         points.RemoveAt(place - 1);
         Recount("Points");
         void Down(Value? v) { if (v is not null && v.Number > place) v.Number--; }

@@ -6,14 +6,14 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| Section Designer: an L; any shape turned (ROT); a rectangle's own bars by their number, or with sides unlike each other; bars at the ends of a line or an arc; the Other design type on a steel | SDALL, which holds each shape once: ETABS's torsion constant of its L (600 x 500 x 150 x 200) is 20% under ours, and its shear areas of a rectangle turned 30 degrees are 3% and 26% under ours; the others are in no save | The same drawn in ETABS and saved; more Ls and turned shapes for the two rules |
-| Steel Connection Design preferences, all but Beam-Beam Partial Depth's bolt spacing (U2), the Design Code and the plate schedule's Horizontal depth (ETABS read both and kept them, NP02) | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
+| Section Designer: a shape turned (ROT), but a rectangle by 90 degrees; a wall's or a polygon's own bars by their number; the bars of a polygon drawn counter-clockwise; bars at the ends of a line or an arc; the Other design type on a steel | SDALL and SDBAR: a turned shape's record, area, inertias and plastic moduli are ETABS's and its torsion constant is within 0.1% (3% on a steel I), but the shear areas ETABS gives a rectangle turned 15, 30 and 45 degrees are up to 26% under ours | The rule for the shear areas of a turned shape; the others drawn in ETABS and saved |
+| Steel Connection Design preferences: weights, bolt sizes, gaps, spacings, weld and plate settings on each tab | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
 | Steel I, angle, pipe and concrete trapezoid sizes ETABS was not seen to make: any in inches or a new one in metres; in mm very thin or small parts, or a trapezoid almost a rectangle or very wide | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off (5% on a trapezoid whose bottom is a hair wider than its top), the torsion constant 1.9% |
 | A steel I fillet radius ETABS was not seen to make | 456 sizes of SWEEP16 and SWEEP17: As2 within 1.2%, As3 within 1.7%, J within 1.3% (8% at a radius of 3 mm or less) | The same size and radius made in ETABS |
+| Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
 
-Still not written, because nothing we have shows where the file keeps them: the steel connection's Number of Bolt Column, Bolt Types, Hole Types, Anchor
-Rod Material, Anchor Rod Heads and Nuts, the plate schedule's Default Mode and the Combinations; and these Section Designer shapes:
-a tee, an L, a box, a pipe, a cross, a wall, a sector and a polygon with bars of their own, a turned polygon or line of bars, and the Caltrans shapes.
+Still not written: a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
@@ -26,6 +26,11 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - The connection's Design Code and the plate schedule's Horizontal depth: ETABS read ours and kept them.
 - The other connection preferences: ETABS opened 19 changed values and saved them unchanged (NP03). They stay in the list above until its
   form is seen to show each in its own box.
+- The connection's Bolt Types, Hole Types, Number of Bolt Column, Anchor Rod Material, Anchor Rod Heads and Nuts, the plate schedule's Default
+  Mode and a combination picked for the connection design: ours equal ETABS's own saves (W30, one change at a time).
+- Bars of a shape's own, each side and corner unlike, on a rectangle, a straight wall, a pipe and a polygon, by spacing, and a rectangle's by
+  number: ours equal ETABS's record and it counts as many (SDBAR). On a wall ETABS drops the corner bars, and a pipe has one number for both rings.
+- An L: the torsion constants of six sizes are ETABS's. Of a seventh, 600 x 500 x 150 x 200, ETABS's is 20% under the rule.
 - One concrete rectangle to be designed, or wider than deep: ETABS's own two (NP-SD-DESIGN, NP-SD-WIDE) have our values.
 - Section Designer: every other shape (concrete rectangle, circle, tee, box, pipe, cross, straight wall, sector and polygon; steel I, channel,
   tee, angle, tube, pipe, plate, rod and arc; one bar, a line, rectangle, circle and arc of bars; reference points, lines and circles),
@@ -33,6 +38,27 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
   record of each, which ours equals, and ETABS opened nine of our sections and saved them unchanged (NP04). Area, inertias and
   plastic moduli are ETABS's; the torsion constant is within 0.5%. The shear areas are ETABS's on one upright rectangle; on other shapes they
   are within 0.6%, but 2.4% on a round steel shape, 3% on E9's mixed section and 5% on a sector.
+
+Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
+and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
+
+Drawn and kept in the Engine only, while the model is open: slab panels and support lines (Ahmed 2026-12-23). The panels' columns
+are ETABS 23.2's own table's; the forms' layout is not. A save writes the rest and says these are not in the file. One save of ETABS Ultimate with one of each,
+and pictures of their Properties of Object boxes, would place them.
+
+ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
+are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
+points, their X and Y, and the joints in it). Which list is which, and the names of the records, are in no file, and a wrong name
+could stop ETABS opening the model, so they are not guessed.
+
+Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
+modal history's and the additional modal damping use the same record, and the save says they are not proven.
+
+Consider Collapse is as SAP2000 saved it for groups, joints, frames and areas (CD2, CD3). A solid or a link to remove is written by
+SAP2000's order of object kinds and said to be not proven; a cable or tendon is refused by name.
+
+Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
+tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
 
 ## SAFE 20.1's own file (.FDB)
 

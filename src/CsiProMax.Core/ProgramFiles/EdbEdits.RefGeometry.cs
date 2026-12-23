@@ -16,7 +16,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public static class EdbDevelopedElevations
 {
-    public const int Section = 9, ListIndex = 3;
+    public const int Section = 9, ListIndex = 4;
 
     /// <summary>The fewest points of an elevation (a line in plan).</summary>
     public const int Points = 2;
