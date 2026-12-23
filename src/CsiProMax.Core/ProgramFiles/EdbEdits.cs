@@ -4181,6 +4181,9 @@ public sealed partial class EdbEdits
     /// <summary>The stories of the model's one tower, top first, as joints and frames number them (1-based).</summary>
     List<Value> Stories() => StoriesOf(Model);
 
+    /// <summary>A story's elevation in the file as it stands, or null when it has no such story yet.</summary>
+    public double? LevelOf(string story) => Stories().Find(s => s.Field("Name")?.Text == story)?.Field("Elevation")?.Double;
+
     static List<Value> StoriesOf(ProgramModel model)
     {
         var towers = model.Section(1).All("Tower").ToList();

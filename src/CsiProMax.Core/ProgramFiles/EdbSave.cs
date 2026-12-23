@@ -470,7 +470,9 @@ public static partial class EdbSave
                 var list = new List<(string, string)>();
                 foreach (var (frame, st) in beams)
                 {
-                    var z = planned.Elevation(planned.StoryIndex(st));
+                    // The story's level as the file has it by now: these moves go before the story heights, so a top story
+                    // raised in the same save is still at its old one (40 commands of the run copy in one save, 2026-12-23).
+                    var z = e.LevelOf(st) ?? planned.Elevation(planned.StoryIndex(st));
                     var j = names.Joints.GetValueOrDefault((point, st)) ?? e.JointAt(at.X, at.Y, z, at.Below);
                     if (j is null) { e.NewPointName = endPointsNew.Contains(point) ? point : null; j = e.AddJoint(at.X, at.Y, z, dz: at.Below); e.NewPointName = null; }
                     list.Add((frame, j));
