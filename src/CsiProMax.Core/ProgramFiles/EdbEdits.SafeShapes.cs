@@ -4,7 +4,8 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Concrete Tee and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19).
+/// Concrete Tee, L and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19), and Concrete
+/// Tee and L in ETABS 23.2's, whose record is SAFE 22.7's format 19: no ETABS save of either is at hand, so there they are not proven.
 /// - The tee: SAFE 20.1's own TEE1 and TEE2 (Ehab's last-values-1, 2026-12-23; the test "a concrete tee is the record SAFE 20.1
 ///   itself saved" gives the record field for field). Its shape number is 40, its flange is at the top, and with Ignore Flange for
 ///   Area, Weight and Mass its two areas are the web's below the flange. Not seen in a save, so said to be not proven: other sizes'
@@ -210,11 +211,11 @@ public sealed partial class EdbEdits
     // A copy of a concrete section of the file under a new name and material.
     Value SafeShapeCopy(string name, string like, string material)
     {
-        if (!IsSafe20 && !IsSafe227) throw Refused($"frame section {name} in a file other than SAFE's own");
+        if (!IsSafe20 && !IsSafe227 && !IsEtabsFile) throw Refused($"frame section {name} in this program's file");
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        if (!Is(sibling, "FrameSection", IsSafe227 ? 19 : 14) || sibling.Items![7] is not { Class: "ConcreteProperties", Items.Count: > 22 }) throw Refused($"a section like {like}, which has no concrete data");
+        if (!Is(sibling, "FrameSection", IsSafe20 ? 14 : 19) || sibling.Items![7] is not { Class: "ConcreteProperties", Items.Count: > 22 }) throw Refused($"a section like {like}, which has no concrete data");
         var section = Fresh(sibling);
         SetText(section.Items![0], name);
         section.Items[FrameSectionMaterial].Number = MaterialOf(material).Number;
@@ -233,7 +234,7 @@ public sealed partial class EdbEdits
     void SetSafeSectionType(Value section, List<Value> c, bool column)
     {
         var name = section.Items![0].Text;
-        if (!IsSafe20 && !IsSafe227) throw Refused($"section {name}'s rebar changed between beam and column");
+        if (!IsSafe20 && !IsSafe227 && section.Field("Shape")!.Number is not (ConcreteTeeShape or ConcreteLShape)) throw Refused($"section {name}'s rebar changed between beam and column");
         // A tee's or L's own bars have no form of their own: SAFE does not design a column, and no save shows how they would be drawn.
         if (column && section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape) { c[3].Number = 1; NotProven($"section {name} made a column, with no bars drawn"); return; }
         if (column && section.Field("Shape")!.Number is not (8 or 9 or TrapezoidShape)) throw Refused($"section {name} as a column: no save shows a column's bars in this shape");
