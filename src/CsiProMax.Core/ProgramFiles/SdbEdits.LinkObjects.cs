@@ -67,6 +67,19 @@ public sealed partial class SdbEdits
         link.Items![3].Number = prop + 1;
     }
 
+    /// <summary>Turns a link round (Assign > Link/Support > Reverse Connectivity): its two joints change places and its axes are worked out
+    /// again, as SAP2000 saved a frame turned round (ReverseFrame); each joint keeps the link in its list, and the link its property and
+    /// loads. No save shows a link reversed (form check 2026-12-23), so the save says so.</summary>
+    public void ReverseLink(string name, double angle, IReadOnlyDictionary<string, string>? advanced)
+    {
+        Unlocked();
+        var link = Find(List("Links"), 0, name, "link", "S_NLLINKOBJECTS", 3);
+        var joints = link.Items![2].Items!;
+        (joints[0].Number, joints[1].Number) = (joints[1].Number, joints[0].Number);
+        SetLocalAxes("Link", name, angle, advanced);
+        NotProven($"link {name} reversed");
+    }
+
     /// <summary>Gives a link a frequency dependent property by name, or none (null): its 1-based place in that list in field 4,
     /// 0 for none (X4c of X4a, 2026-12-22: FD1 given to L1, nothing else changed).</summary>
     public void SetLinkFdProperty(string name, string? property)

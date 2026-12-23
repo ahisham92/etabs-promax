@@ -234,6 +234,7 @@ public static class SdbModel
             AreaAssigns();
             LinkObjects();
             ObjectModifiers();
+            FrameMasses();
             Patterns();
             Cases();
             Combinations();
@@ -1335,6 +1336,24 @@ public static class SdbModel
 
         // ---- objects ----
 
+        bool IsCable(long place) => place >= 1 && place <= frames.Count && At(frames[(int)place - 1], 42).Number == 2;
+
+        /// <summary>The added mass along a frame (Q3a, 2026-12-23: frames 214 and 215, 0.05 and 0.06), and along a cable, which
+        /// is a frame in the file.</summary>
+        void FrameMasses()
+        {
+            var all = Nested(model, "FrameMasses")?.Items ?? [];
+            for (var i = 0; i < all.Count; i++)
+            {
+                if (all[i].Field("Frame") is not { } place || all[i].Field("MassPerLen") is not { } mass) continue;
+                var (from, key) = ($"FrameMasses[{i}]", IsCable(place.Number) ? "Cable" : "Frame");
+                var row = Row(key.ToUpperInvariant() + " ADDED MASS ASSIGNMENTS");
+                Add(row, "Frame", Object(frames, place.Number, "Added mass's frame"), from + ".Frame -> Frames");
+                if (key == "Cable") Add(row, "Cable", "Yes", "fixed: the object is a cable");
+                Add(row, "MassPerLen", N(mass.Double), from + ".MassPerLen");
+            }
+        }
+
         /// <summary>Frame and area modifiers, one record per object with its place and the list of factors, as SdbEdits
         /// SetFrameModifiers/SetAreaModifiers write them (button test on Ahmed's pile model, 2026-12-05: the Engine's area
         /// modifiers did not read back).</summary>
@@ -1352,6 +1371,16 @@ public static class SdbModel
                     var r = all[i];
                     if (r.Field(key) is not { } place || r.Field("Modifiers") is null) continue;
                     var from = $"{listName}[{i}]";
+                    // A cable is a frame in the file, and its table has three of the eight (SdbEdits.SetCableModifiers).
+                    if (key == "Frame" && IsCable(place.Number))
+                    {
+                        var cable = Row("CABLE PROPERTY MODIFIERS");
+                        Add(cable, "Frame", Object(objects, place.Number, "Cable modifiers' object"), from + ".Frame -> Frames");
+                        Add(cable, "Cable", "Yes", "fixed: the object is a cable");
+                        var eight = List(r, "Modifiers");
+                        foreach (var (name, k) in new[] { ("AMod", 0), ("MassMod", 6), ("WeightMod", 7) }) if (k < eight.Count) Add(cable, name, N(eight[k].Double), $"{from}.Modifiers[{k}]");
+                        continue;
+                    }
                     var row = Row(table);
                     Add(row, key, Object(objects, place.Number, $"{key} modifiers' object"), from + "." + key + " -> " + key + "s");
                     var mods = List(r, "Modifiers");
@@ -3191,7 +3220,7 @@ public static class SdbModel
                 // A diaphragm: its axis 1 to 4 (X, Y, Z, Auto), its system's place and one for each level or not (DD1, 2026-12-23);
                 // every other byte after the axis as x055 saved them.
                 var rest = SdbEdits.ConstraintRest(c);
-                if (rest.Length > 0) { Array.Clear(rest, SdbEdits.ConstraintSystem, 4); rest[SdbEdits.ConstraintMultiLevel] = 0; }
+                if (rest.Length > 0) { Array.Clear(rest, SdbEdits.ConstraintSystem, 4); rest[SdbEdits.ConstraintMultiLevel] = rest[SdbEdits.ConstraintSemiRigid] = 0; }
                 var plain = (byte[])SdbEdits.DiaphragmZ.Clone();
                 Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
                 if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
@@ -3205,7 +3234,10 @@ public static class SdbModel
                 Add(row, "CoordSys", Name(systems, SdbEdits.ConstraintSystemOf(c), $"Constraint {name}'s coordinate system"), from + ".4 bytes 18-21 -> CoordSystems");
                 Add(row, "Axis", SdbEdits.DiaphragmAxes[c.Field("Axis")!.Number - 1], from + ".Axis");
                 Add(row, "MultiLevel", Yes(c.Items![10].Number), from + ".10");
+                // SAP2000 leaves the field out while no diaphragm is semi-rigid (Q4a, Q4b).
+                if (all.Exists(Semi)) Add(row, "SemiRigid", Yes(Semi(c) ? 1 : 0), from + ".12 byte 13 (Q4b)");
             }
+            static bool Semi(Value c) => c.Field("Type")!.Number == 2 && SdbEdits.ConstraintRest(c) is { Length: > SdbEdits.ConstraintSemiRigid } rest && rest[SdbEdits.ConstraintSemiRigid] != 0;
             var joints = List(model, "ConstraintJoints");
             for (var i = 0; i < joints.Count; i++)
             {

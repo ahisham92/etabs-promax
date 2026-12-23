@@ -1,0 +1,45 @@
+using System.Text.RegularExpressions;
+
+/// <summary>
+/// The Engine's window and forms look like the CSI programs' own (Ahmed 2026-12-23: "the forms shape, the cursor, the
+/// colours are way far"). What was measured on the pictures of ETABS 23.2, SAP2000 26.3 and SAFE 20.1 stays as measured.
+/// </summary>
+static class EngineLookTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+
+        yield return ("engine look: Windows's arrow everywhere, never a hand; the upright arrow while drawing", () =>
+        {
+            var hands = Regex.Matches(page, @"cursor:\s*(pointer|help)\b").Count;
+            Check(hands == 0, hands + " places show a hand or a question mark, which no CSI program does");
+            Check(page.Contains(".pane.drawing canvas{cursor:url("), "Draw mode does not change the pointer");
+        });
+
+        yield return ("engine look: forms that stay open have a red close button, SAP2000's Assign forms their grey buttons", () =>
+        {
+            var tool = new Regex(Regex.Match(page, @"const toolForm = /(.+)/i;").Groups[1].Value.Replace("\\/", "/"), RegexOptions.IgnoreCase);
+            foreach (var title in new[] { "Frame Assignment - Insertion Point", "Joint Assignment - Restraints", "Replicate", "Set View Options" })
+                Check(tool.IsMatch(title), title + " is pictured with square corners and a red close button");
+            foreach (var title in new[] { "Define Materials", "Material Property Data", "Load Cases", "Frame Properties" })
+                Check(!tool.IsMatch(title), title + " is pictured as a common form");
+            Check(page.Contains(".dlg.tool .dt .x{") && page.Contains("#c75050"), "the red close button is gone");
+            Check(page.Contains(".dlg.wpf"), "SAP2000's Assign forms have no look of their own");
+        });
+
+        yield return ("engine look: each program's own colours in the model windows", () =>
+        {
+            Check(Regex.IsMatch(page, "column: \"#4254a0\""), "ETABS draws its frames in #4254a0");
+            Check(page.Contains("const sapInk = {column: \"#0000ff\""), "SAP2000 draws its frames in blue");
+        });
+
+        yield return ("engine look: SAP2000's Model Explorer has its own names", () =>
+        {
+            foreach (var name in new[] { "Coordinate Systems", "Foundations", "Other Definitions" })
+                Check(page.Contains("\"" + name + "\""), "the explorer has no " + name);
+        });
+    }
+}
