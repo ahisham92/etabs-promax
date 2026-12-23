@@ -39,6 +39,7 @@ public sealed partial class SdbEdits
             list.Items = values.Select(v => { var x = new Value { Kind = Kind.Double }; SetDouble(x, v); return x; }).ToList();
             Count(list);
         }
-        if (more.Modes || more.Deviations || more.Specified) NotProven($"load case {name} with frequencies added to its even ones");
+        // Given frequencies: SAP2000 opened such a case and saved the same record (NP4 A10, 2026-12-23).
+        if (more.Modes || more.Deviations) NotProven($"load case {name} with the modes' frequencies or fractions of them added to its even ones");
     }
 }

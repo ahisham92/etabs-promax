@@ -24,6 +24,9 @@ public sealed partial class EdbEdits
         SetText(made.Field("Name")!, name);
         if (old.Field("Guid") is { } id && made.Field("Guid") is { } mine) SetText(mine, id.Text);
         if (old.Field("Color") is { } colour) made.Field("Color")!.Number = colour.Number;
+        // A notional size the engineer gave stays (SAFE 22.7's own file, where every section has one of 1, 2026-12-23).
+        if (IsSafe227 && old.Field("TimeDependent") is { Items: { Count: > 1 } had } && had[0].Number == 1 && made.Field("TimeDependent") is { Items: { Count: > 1 } time })
+        { time[0].Number = 1; SetDouble(time[1], had[1].Double); }
         sections[at] = made;
         Changed();
     }

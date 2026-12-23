@@ -390,7 +390,13 @@ public static partial class SdbSave
         foreach (var (t, x) in rows.Concat(rowsWas)) handled(t, x);
         var what = $"{S(r, "Type")} load case {name}";
         if (old is null) { handled(definitions, r); own(name); }
-        else foreach (var key in S(r, "InitialCond").Length > 0 ? new[] { "ModalCase", "DesignAct" } : ["ModalCase", "InitialCond", "DesignAct"]) if (S(r, key).Length > 0) old[key] = S(r, key); else old.Remove(key);
+        else
+        {
+            // A case with a modal case shows no start (KeptCasesAsExported above). With the modal case taken off it starts from
+            // zero as it did: that is no change of start, and it was refused as one (S08 into V5, 2026-12-23).
+            if (S(old, "ModalCase").Length > 0 && S(old, "InitialCond").Length == 0 && S(r, "InitialCond").Equals("Zero", StringComparison.OrdinalIgnoreCase)) old["InitialCond"] = "Zero";
+            foreach (var key in S(r, "InitialCond").Length > 0 ? new[] { "ModalCase", "DesignAct" } : ["ModalCase", "InitialCond", "DesignAct"]) if (S(r, key).Length > 0) old[key] = S(r, key); else old.Remove(key);
+        }
         var prefix = $"CASE - {(steady ? "STEADY STATE" : "POWER SPECTRAL DENSITY")} ";
         List<Dictionary<string, string>> Rows(string table) => rows.Where(x => x.Table.Equals(prefix + table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
         List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("6 - CONSTANT DAMPING"), more = Rows("3 - ADDED FREQUENCIES GENERAL"), deviations = Rows("4 - ADDED FREQUENCY DEVIATIONS"), specified = Rows("5 - ADDED SPECIFIED FREQUENCIES");

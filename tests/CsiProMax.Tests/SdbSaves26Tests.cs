@@ -16,6 +16,33 @@ static partial class SdbSaves26Tests
     public static IEnumerable<(string, Action)> All()
     {
         if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is not { Length: > 0 } folder) yield break;
+        // Q1 (2026-12-23): one kind of area load or spring a save, each on the save before it, by SAP2000's own tables.
+        foreach (var (before, after, list, add) in new (string, string, string, Action<SdbEdits>)[]
+        {
+            ("Q1d", "Q1e", "AreaGravityLoads", e => e.AddAreaGravity("63", "Q-P", 0.1, 0.2, -1.3)),
+            ("Q1e", "Q1f", "AreaTemperatureLoads", e => e.AddAreaTemperature("63", "Q-P", 15, "Temperature", "None")),
+            ("Q1f", "Q1g", "AreaUniformToFrameLoads", e => { e.AddAreaToFrame("63", "Q-P", 2, 10, "Two way"); e.AddAreaToFrame("64", "DEAD", 3, 4, "One way"); }),
+            ("Q1k", "Q1l", "AreaSprings", e =>
+            {
+                e.AddAreaSpring("62", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "15.5", ["SimpleType"] = "Compression Only", ["Face"] = "Bottom", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Inward" });
+                e.AddAreaSpring("63", new Dictionary<string, string> { ["Type"] = "Simple", ["Stiffness"] = "16.5", ["SimpleType"] = "Tension and Compression", ["Face"] = "Top", ["Dir1Type"] = "Normal To Face", ["NormalDir"] = "Outward" });
+            }),
+        })
+            if (File.Exists(Path.Combine(folder, before + ".sdb")) && File.Exists(Path.Combine(folder, after + ".sdb")))
+                yield return ($"sdb saves26: {list} added to {before} are {after}'s records (CPM_SAP_SAVES26)", () =>
+                {
+                    var (ours, sap) = (ProgramModel.Open(Path.Combine(folder, before + ".sdb")), ProgramModel.Open(Path.Combine(folder, after + ".sdb")));
+                    if (ours.Section(1).Field(list)!.Items is { Count: > 0 }) throw new Exception($"{before} has some already");
+                    add(new SdbEdits(ours));
+                    static string Said(Value v) => v.Items is { } items ? "[" + string.Join(",", items.Select(Said)) + "]" : v.Bytes is { Length: > 0 } b ? Convert.ToHexString(b) : v.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var (mine, theirs) = (Said(ours.Section(1).Field(list)!), Said(sap.Section(1).Field(list)!));
+                    if (mine != theirs) throw new Exception($"{list}: {mine}\nSAP2000: {theirs}");
+                    // And read back, the row SAP2000's own text export has.
+                    var table = list switch { "AreaGravityLoads" => "AREA LOADS - GRAVITY", "AreaTemperatureLoads" => "AREA LOADS - TEMPERATURE", "AreaUniformToFrameLoads" => "AREA LOADS - UNIFORM TO FRAME", _ => "AREA SPRING ASSIGNMENTS" };
+                    string Rows(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text)[table].Select(r => string.Join(" ", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
+                    var export = Path.Combine(folder, after + ".$2k");
+                    if (File.Exists(export) && Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, after + ".sdb"))).Text) is var read && Rows(File.ReadAllText(export)) is var said && read != said) throw new Exception($"{table} read: {read}\nSAP2000: {said}");
+                });
         // DA (2026-12-23): two channels of one size, the second with Include Shear Center Offset in Analysis off, and two angles with
         // legs of two thicknesses, made by SAP2000's table on P01.
         if (File.Exists(Path.Combine(folder, "DA.sdb")))
@@ -914,6 +941,78 @@ static partial class SdbSaves26Tests
                 e.SetCollapse("CPM-NLD", []);
             });
         }
+        if (File.Exists(Path.Combine(folder, "S9ug.sdb"))) yield return ("sdb followers: the underground template's joint pattern values read as S9ug's .$2k has them, and go with their joint (CPM_SAP_SAVES26)", () =>
+        {
+            const string table = "JOINT PATTERN ASSIGNMENTS";
+            static string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t[table].Select(r => $"{r["Joint"]} {r["Pattern"]} {r["Value"]}"));
+            var m = ProgramModel.Open(Path.Combine(folder, "S9ug.sdb"));
+            Equal(table, Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "S9ug.$2k")))), Rows(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(m.File).Text)));
+            const string pressure = "AREA LOADS - SURFACE PRESSURE";
+            static string All(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t[pressure].Select(r => string.Join(" ", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value))).Order(StringComparer.Ordinal));
+            Equal(pressure, All(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "S9ug.$2k")))), All(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(m.File).Text)));
+            var root = m.Section(1);
+            string Name(Value v) => root.Field("Points")!.Items![(int)v.Field("Point")!.Number - 1].Field("Name")!.Text;
+            List<string> Held() => [.. root.Field("JointPatternValues")!.Items!.Select(v => $"{Name(v)} {v.Field("Pattern")!.Number} {v.Field("Value")!.Double:R}")];
+            var before = Held();
+            try { new SdbEdits(m).DeleteJointPattern("LatWater"); throw new Exception("a pattern with values went"); } catch (Exception x) when (x.Message.Contains("LatWater")) { }
+            var joints = root.Field("Points")!.Items!.Select(p => p.Field("Name")!.Text).ToHashSet();
+            var e = new SdbEdits(m);
+            // Areas from the first until one takes a joint with it: neighbours share theirs.
+            foreach (var a in root.Field("Areas")!.Items!.Select(a => a.Field("Name")?.Text ?? a.Items![0].Text).ToList())
+                if (root.Field("Points")!.Items!.Count == joints.Count) e.DeleteArea(a);
+            var areas = root.Field("Areas")!.Items!.Count;
+            if (root.Field("AreaPressureLoads")!.Items!.Any(l => l.Field("Area")!.Number > areas)) throw new Exception("a pressure names an area that is not there");
+            var left = root.Field("Points")!.Items!.Select(p => p.Field("Name")!.Text).ToHashSet();
+            if (left.Count == joints.Count) throw new Exception("no joint went with an area");
+            Equal("values left", string.Join("\n", before.Where(v => left.Contains(v.Split(' ')[0]))), string.Join("\n", Held()));
+        });
+        yield return ("sdb followers: a lane follows a joint of its frame that moves (CPM_SAP_SAVES26)", () =>
+        {
+            var m = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+            var root = m.Section(1);
+            var e = new SdbEdits(m);
+            e.AddLane("CPM-L", ["213"], 1, 3);
+            var frame = root.Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "213");
+            var end = root.Field("Points")!.Items![(int)frame.Field("JointJ")!.Number - 1].Field("Name")!.Text;
+            string Points(string lane) => string.Join(";", root.Field("BridgeMisc")!.Field("Lanes")!.Items!.Single(l => l.Field("Name")!.Text == lane).Field("Points")!.Items!.Select(p => $"{p.Field("X")!.Double:R} {p.Field("Y")!.Double:R} {p.Field("Z")!.Double:R}"));
+            var was = Points("CPM-L");
+            var follow = e.Followers();
+            e.MoveJoint(end, 0, 0, 0.5);
+            follow();
+            e.AddLane("CPM-L2", ["213"], 1, 3);
+            if (Points("CPM-L") == was) throw new Exception("the lane stayed where it was");
+            Equal("the lane", Points("CPM-L2"), Points("CPM-L"));
+            if (!e.Unproven.Any(x => x.Contains("lane CPM-L moved"))) throw new Exception("not said to be not proven");
+        });
+        yield return ("sdb followers: axes by two joints turn when one of the joints moves, and it is not deleted; axes in another system are not written as GLOBAL (CPM_SAP_SAVES26)", () =>
+        {
+            var m = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+            var root = m.Section(1);
+            var e = new SdbEdits(m);
+            var points = root.Field("Points")!.Items!;
+            var frame = root.Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "213");
+            // A joint of its own at the end of a line that is not along the frame.
+            e.AddJoint(1000, 1000, 1000, "CPM-FAR");
+            string At(long place) => points[(int)place - 1].Field("Name")!.Text;
+            Dictionary<string, string> Row() => new() { ["LocalPlane"] = "12", ["PlOption1"] = "Two Joints", ["PlCoordSys"] = "GLOBAL", ["PlVecJt1"] = At(frame.Field("JointI")!.Number), ["PlVecJt2"] = "CPM-FAR" };
+            e.SetLocalAxes("Frame", "213", 0, Row());
+            string Record() => Bytes(frame);
+            var was = Record();
+            var follow = e.Followers();
+            e.MoveJoint("CPM-FAR", 0, 500, -900);
+            if (Record() != was) throw new Exception("the frame was changed before the followers");
+            follow();
+            var turned = Record();
+            if (turned == was) throw new Exception("the axes stayed as they were");
+            e.SetLocalAxes("Frame", "213", 0, Row());
+            Equal("the axes", Record(), turned);
+            // The same vector in a second coordinate system.
+            var vector = frame.Items!.Single(v => v.Class == "TYVectorSpecification");
+            vector.Items![1].Number = 2;
+            if (SdbEdits.AdvancedRow("Frame", frame, At, n => "CSYS" + n)!["PlCoordSys"] != "CSYS2") throw new Exception("read as GLOBAL");
+            try { e.SetLocalAxes("Frame", "213", 10, Row()); } catch (Exception x) when (x.Message.Contains("other than GLOBAL")) { return; }
+            throw new Exception("written as GLOBAL");
+        });
         if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: a nonlinear multi-step case keeps its monitored joint when an earlier joint goes (CPM_SAP_SAVES26)", () =>
         {
             var root = ProgramModel.Open(Path.Combine(folder, "Z4.sdb")) is var mine ? mine.Section(1) : throw new Exception();
@@ -1124,12 +1223,16 @@ static partial class SdbSaves26Tests
                      // modifier (Y3), cables on a slope in every way (Y4), rotations held alone (Y5), the last winds (Y6), moving load results for a group (Y7), a seismic pattern deleted (Y8).
                      ("Y1p", "Y1a"), ("Y1a", "Y1b"), ("Y1a", "Y1c"), ("W14a2", "Y1d"), ("Y1d", "Y1e"), ("S14b", "Y2a"), ("S14b", "Y2b"), ("X4a", "Y3a"), ("S14c", "Y3b"), ("X4a", "Y3c"),
                      ("X9a", "Y4a"), ("X9a", "Y4b"), ("X9a", "Y4c"), ("X9a", "Y4d"), ("X9a", "Y4e"), ("X9a", "Y4e2"), ("X9a", "Y4f"), ("X9a", "Y4g"), ("P01", "Y5a"), ("P01", "Y5b"), ("P01", "Y5c"), ("P12", "Y6a"),
+                     // A joint's added mass by weight, local axes, merge number, joint pattern values and panel zone (2026-12-23), each put on and taken off again.
+                     ("Q1o", "Q1p"), ("Q1p", "Q1q"), ("Q1q", "Q1r"), ("Q1r", "Q1s"), ("Q1p", "Q1o"), ("Q1q", "Q1p"), ("Q1r", "Q1q"), ("Q1s", "Q1r"), ("Q3b", "Q3c"), ("Q3c", "Q3b"), ("Q3c", "Q4p"), ("Q4p", "Q3c"),
                      ("W4", "Y7a"), ("W4", "Y7b"), ("W4", "Y7c"), ("W4", "Y7d"), ("W4", "Y7e"), ("P1", "Y8a"), ("P1", "Y8b"), ("P1", "Y8c"),
                      // The C saves (2026-12-23), items 19 to 35 of the list of what the Engine refused. C1: NBCC95's Ds, China's, IRC 6's and a user's exposure width winds,
                      // temperatures, a history in the frequency domain, spectra in another system and rotating, a nonlinear case with no modal one, a hyperstatic case,
                      // MultiLane factors, combinations, limit states. C2: joints and objects in another system, advanced local axes and objects moved with them, links' axes and loads, hinges.
                      ("P01", "C1a"), ("P1", "C1b"), ("P1", "C1c"), ("P1", "C1d"), ("P1", "C1e"), ("P1", "C1f"), ("P01", "C1g"), ("P01", "C1h"), ("C1h", "C1i"), ("P01", "C1j"), ("S09b", "C1k"), ("P01", "C1l"), ("W5", "C1m"),
-                     ("P23d", "C1n"), ("P01", "C1o"), ("C1o", "C1p"), ("C1o", "C1q"), ("P01", "C1r"), ("P01", "C2a"), ("S09b", "C2b"), ("P01", "C2c"), ("C2c", "C2d"), ("C2c", "C2e"), ("X4a", "C2f"), ("Y1p", "C2g"), ("Y1p", "C2i") })
+                     ("P23d", "C1n"), ("P01", "C1o"), ("C1o", "C1p"), ("C1o", "C1q"), ("P01", "C1r"), ("P01", "C2a"), ("S09b", "C2b"), ("P01", "C2c"), ("C2c", "C2d"), ("C2c", "C2e"), ("X4a", "C2f"), ("Y1p", "C2g"), ("Y1p", "C2i"),
+                     // Frame strain, deformation and target force loads, one more in each save (Q1b to Q1d, 2026-12-23).
+                     ("Q1a", "Q1b"), ("Q1b", "Q1c"), ("Q1c", "Q1d") })
         {
             if (!File.Exists(Path.Combine(folder, from + ".sdb"))) continue;
             yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));

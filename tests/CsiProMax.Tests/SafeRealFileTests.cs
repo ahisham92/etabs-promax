@@ -13,9 +13,11 @@ static class SafeRealFileTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("units: a joint's temperature load and ground displacement and a frame's moments change units, and come back", LoadUnits);
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } own && Path.Combine(own, "safe20-RC-PN-asis.FDB") is var start && File.Exists(start))
         {
             yield return ("safe real file 20.1: a changed floor load and a deleted floor leave every load on its own area's number", () => LoadNumbers(start));
+            yield return ("safe real file 20.1: an analysed file's results are cleared as SAFE 20.1's own one-change saves clear them", () => ResultsCleared(own, start));
             yield return ("safe real file 20.1: the E of a material with no grade changes and nothing else in it does", () => MaterialNoGrade(start));
         }
         if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } fdb && Directory.Exists(fdb)
@@ -24,6 +26,50 @@ static class SafeRealFileTests
             yield return ("safe real file 22.7: the E of a material with no grade changes and nothing else in it does", () => MaterialNoGrade(file));
             yield return ("safe real file 22.7: a changed floor load and a deleted floor leave every load on its own area's number", () => LoadNumbers(file));
         }
+    }
+
+    static void LoadUnits()
+    {
+        var c = new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" };
+        var f = new CsiProMax.Model.Units { Force = "kip", Length = "in", Temperature = "F" };
+        var v = new Dictionary<string, double> { ["temperature"] = 20, ["ux"] = 0.0254, ["rz"] = 0.01 };
+        var m = new StructuralModel { Units = c };
+        foreach (var kind in new[] { "joint_temperature", "joint_displacement" })
+            m.PointLoads.Add(new PointLoad { Object = "1", Story = "Base", Tokens = AnalysisDefs.LoadTokens(kind, "Dead", v, "") });
+        m.LineLoads.Add(new LineLoad { Object = "B1", Story = "Base", Tokens = AnalysisDefs.LoadTokens("frame_point", "Dead", new Dictionary<string, double> { ["moment"] = 4.4482216152605 * 0.0254 }, "GRAV") });
+        double N(StructuralModel x, int i, string key) => double.Parse(CsiProMax.E2k.E2kText.Value(x.PointLoads[i].Tokens, key)!, System.Globalization.CultureInfo.InvariantCulture);
+        double Moment(StructuralModel x) => double.Parse(CsiProMax.E2k.E2kText.Value(x.LineLoads[0].Tokens, "MVAL")!, System.Globalization.CultureInfo.InvariantCulture);
+        void Same(double got, double want, string what) => Check(Math.Abs(got - want) < 1e-9, $"{what}: {got}, not {want}");
+        var there = ModelUnits.Convert(m, f);
+        Same(N(there, 0, "TEMP"), 36, "20 C of change in F"); // a change of temperature has no 32
+        Same(N(there, 1, "UX"), 1, "0.0254 m in inches");
+        Same(N(there, 1, "RZ"), 0.01, "a rotation");
+        Same(Moment(there), 1, "the moment in kip-in");
+        var back = ModelUnits.Convert(there, c);
+        Check(back.PointLoads.Zip(m.PointLoads).All(p => p.First.Tokens.SequenceEqual(p.Second.Tokens)), "there and back: " + string.Join(" | ", back.PointLoads.Select(l => string.Join(" ", l.Tokens))));
+        Same(Moment(back), Moment(m), "the moment there and back");
+    }
+
+    // The saves of the analysed base with one change each: section 6 (patterns, cases, combinations) of these saves differs
+    // from the base in the results only, so our clearing must give SAFE's section 6 to the byte.
+    static void ResultsCleared(string folder, string start)
+    {
+        var ours = ProgramModel.Open(ProgramFile.Read(start));
+        Check(AnalysisResults.Has(ours), "the base has no results");
+        AnalysisResults.Clear(ours);
+        var seen = 0;
+        foreach (var name in new[] { "base-tablesave", "joint-mass", "slab-pref", "frame-temp", "area-mass", "cracking", "group-rename-form", "punch-edge", "sec-circle", "strip-new", "slab-rebar" })
+        {
+            var path = Path.Combine(folder, name + ".FDB");
+            if (!File.Exists(path)) continue;
+            seen++;
+            var left = ProgramFileDiff.Of(ours, ProgramModel.Open(ProgramFile.Read(path)), new HashSet<int> { 3, 9, 10, 11 })
+                .Where(d => d.Section == 6
+                // The ~LLRF case's unused number, whatever was in memory (1.06E-313), differs from save to save.
+                && !d.Path.EndsWith("/LoadCase@13/16", StringComparison.Ordinal)).ToList();
+            Check(left.Count == 0, $"{name}: " + string.Join("; ", left.Take(5).Select(d => $"{d.Path} {d.Ours} | {d.Theirs}")));
+        }
+        Check(seen > 0, "none of SAFE 20.1's saves is in the folder");
     }
 
     static StructuralModel Read(string path) => (ProgramModelOpen.ReadItself(path) ?? throw new Exception("the .FDB is not read by CSI ProMax itself")).Model;

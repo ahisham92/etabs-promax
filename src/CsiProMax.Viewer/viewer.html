@@ -8047,8 +8047,8 @@ async function hmOverwrites(kind) {
 // SAFE 20.1's Beam Design Overwrites (Design > Concrete Slab Design > View/Revise Overwrites with beams selected;
 // Design/Beam Design Overwrites): Cover (From Section, From Preferences, Specified to Center of Steel with Top and
 // Bottom Cover), Live Load Reduction (Reduced Live Load Factor) and Design Option (Ignore PT When Designing This Beam).
-// No SAFE save shows the table a beam's overwrites go in: SAFE's own name for it and CSI's public field names hold them
-// (not proven). The form opens with the first beam's.
+// They go into the .FDB where SAFE 20.1 itself saved them (last-values-1, 2026-12-23), and into the .f2k under SAFE's own
+// table name with CSI's public field names (not proven). The form opens with the first beam's.
 async function safeBeamOverwrites(objs) {
   const T = "Concrete Slab Design Overwrites - Beam Based", w = await safeKeptRow(T, objs[0].name), cv = {"From Preferences": "Preferences", "User Specified": "Specified"}[w["Cover Specification Type"]] || "Section";
   const u = etDU("secLen"), L = `<span class="un">${esc(u.label)}</span>`;
@@ -8068,7 +8068,7 @@ async function safeBeamOverwrites(objs) {
       if (l !== 1) row.LLRF = String(l);
       if (q(d, "#boP").checked) row["Ignore PT?"] = "Yes";
       (async () => { const j = await safeKeptSet(T, objs[0].name, Object.keys(row).length ? row : null, objs.map(o => o.name)); if (!j.ok) return formError(d, j.error);
-        d.close(); hmSay(`Beam design overwrites set on ${objs.length} beam${objs.length === 1 ? "" : "s"} (not proven: no SAFE save has them). Edit > Undo steps back.`); })();
+        d.close(); hmSay(`Beam design overwrites set on ${objs.length} beam${objs.length === 1 ? "" : "s"}. Edit > Undo steps back.`); })();
       return false; }], ["Cancel"]], {width: 460});
   const on = () => { const sp = q(d, "input[name=boC]:checked").value === "Specified"; ["#boT", "#boB"].forEach(k => { q(d, k).disabled = !sp; q(d, k).closest(".ex").style.opacity = sp ? "" : ".55"; }); };
   d.querySelectorAll("input[name=boC]").forEach(r => r.onchange = on); on();
@@ -8965,7 +8965,7 @@ function safeAnalyzeMenu(fm) {
 }
 // SAFE 20.1's Advanced Modeling Options (Ehab's picture 2026-12-15, Analyze/Advanced Modeling Options): three boxes, SAFE's
 // table Analysis Modeling Options (Two Dimensional Only, Rigid Diaphragm At Top, Ignore Vertical Offsets; all No as seen in
-// SAFE). No SAFE save shows where its .FDB keeps them, so they stay with the Engine and in the .f2k (not proven).
+// SAFE). The .FDB holds the last two as SAFE 20.1 itself saved them (last-values-2, 2026-12-23), 2D Plate is not proven.
 async function safeModelingForm() {
   const t = "Analysis Modeling Options", dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, own = ((dd.tables || {})["SAFE | " + t] || {}), rows = {...((own.file_rows || [])[0] || {}), ...((own.rows || [])[0] || {}), ...await safeKeptRow(t, "")};
   const yes = k => /^yes$/i.test(rows[k] || ""), box = (legend, id, k, text) => `<fieldset><legend>${legend}</legend><label style="display:block;margin:8px 10px"><input type="checkbox" id="${id}" ${yes(k) ? "checked" : ""}> ${text}</label></fieldset>`;
