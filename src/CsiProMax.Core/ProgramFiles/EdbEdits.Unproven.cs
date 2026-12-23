@@ -68,6 +68,9 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A step no save of ETABS shows, found only as it is written: said by the save in any program's file.</summary>
+    void NoSaveShows(string what) { if (!unproven.Contains(what)) unproven.Add(what); }
+
     internal void SayNotProven(string what) => NotProven(what);
 
     /// <summary>A frame field by ETABS 23.2's place in Frame@17, from its curve end flags (127) on: SAFE 20.1's Frame@14

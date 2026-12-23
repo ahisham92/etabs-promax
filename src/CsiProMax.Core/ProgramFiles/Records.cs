@@ -202,11 +202,12 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             {
                 var start = at;
                 var (length, after) = Length(at, end);
-                Need(after, length + 4, end);
+                Need(after, length, end);
                 var guid = Encoding.UTF8.GetString(data, after, length);
                 // A record that is not there (a frame never designed) is the text "~NothingObject~" alone: no format, no
                 // fields (ETABS 23.2 files of 2026-12-04).
                 if (guid == NothingObject) { output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid }); return after + length; }
+                Need(after, length + 4, end);
                 var format = Int(after + length);
                 var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
                 var fields = new List<Value>(layout.Count());

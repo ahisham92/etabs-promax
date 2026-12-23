@@ -21022,7 +21022,6 @@ async function sapFrameRow(name) { const dd = (await hmRun("definition_data", {}
 // Each shape: the form's title, its dimensions [field, label, SAP2000's starting value in metres], how its properties are
 // worked out (an Engine shape of the same geometry) and the materials its Material list offers.
 const sapColdDims = [["t3", "Outside Height (A)", 0.2286], ["t2", "Outside Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3], ["LipDepth", "Lip Depth (d)", 0.0127]];
-const sapColdOf = v => ({D: v.t3, B: v.t2, TF: v.tw, TW: v.tw});
 // The cold formed C, Hat and Z drawn as SAP2000 draws them: the C's lips turn in, the Hat's turn out, the Z's lean by Gamma.
 function sapColdSvg(kind, v) {
   const h = v.t3 / 2, b = v.t2, l = v.LipDepth || 0, g = (v.LipAngle ?? 90) * Math.PI / 180, o = kind === "Cold Formed Hat" ? -l : l, z = kind === "Cold Formed Z";
@@ -21030,35 +21029,36 @@ function sapColdSvg(kind, v) {
   const k = 110 / Math.max(2 * h + 2 * l, z ? 2 * b + 2 * l : b) || 1;
   return `<svg width="160" height="150"><path d="M${p.map(([x, y]) => `${(80 + x * k).toFixed(1)} ${(75 - y * k).toFixed(1)}`).join("L")}" fill="none" stroke="#000" stroke-width="${Math.max(2.5, v.tw * k)}" stroke-linejoin="round"/></svg>`;
 }
+// The Engine shape that draws a cold formed section's picture (its corners and lips left out), or the section's own.
+const sapRowDraw = (kind, spec, v) => ({"Cold Formed Pipe": ["Steel Pipe", {D: v.t3, TW: v.tw}], "Cold Formed Box": ["Steel Tube", {D: v.t3, B: v.t2, TF: v.tw, TW: v.tw}],
+  "Cold Formed I": ["Steel I/Wide Flange", {D: v.t3, B: 2 * v.t2, BBOTTOM: 2 * v.t2b, TF: v.tw, TFBOTTOM: v.tw, TW: 2 * v.tw}], "Cold Formed T": ["Steel Tee", {D: v.t3, B: 2 * v.t2, TF: v.tw, TW: 2 * v.tw}],
+  "Cold Formed L": ["Steel Angle", {D: v.t3, B: v.t3, TF: v.tw, TW: v.tw}]}[kind] || [spec.calc[0], Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))]);
 const sapRowShapes = {
   "Rectangular": {title: "Rectangular Section", dims: [["t3", "Depth  ( t3 )", 0.0254], ["t2", "Width  ( t2 )", 0.3048]], calc: ["Concrete Rectangular", {t3: "D", t2: "B"}], mat: m => !/concrete/i.test(m.type) && !/rebar|tendon/i.test(m.type), color: "Blue"},
   "Pipe": {title: "Pipe Section", dims: [["t3", "Outside diameter  ( t3 )", 0.1524], ["tw", "Wall thickness  ( tw )", 6.35e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /concrete/i.test(m.type), color: "Red"},
   "General": {title: "General Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Width  ( t2 )", 0.254]], mat: m => !/rebar|tendon/i.test(m.type), color: "Cyan", general: true},
   // SAP2000's concrete Trapezoidal (pictured Frame Sections Concrete Trapezoidal; its row as SAP2000 26.3 saved FSEC2, P1
   // 2026-12-14: Shape=Trapezoidal t3 t2 t2b, the centroid's offset in CGOffset2), with its Concrete Reinforcement.
+  // A cold formed shape's properties come from section_properties by SAP2000's own sizes (SdbSave.ColdFormedFields, 2026-12-23).
   // SAP2000's Cold Formed Pipe and Box (pictured P10 2026-12-14, "Frame Sections Cold Formed Pipe/Box Section"; rows as
-  // SAP2000 26.3 saved CPM-CFPIPE and CPM-CFBOX: Shape "Cold Formed Pipe" t3 tw, "Cold Formed Box" t3 t2 tw Radius). The
-  // pipe's properties are the steel pipe's (CPM-CFPIPE's area to the last digit); the box's are worked out without its
-  // corner radius, and SAP2000 works them out again from the sizes when it reads the .s2k. Time Dependent is greyed, as
-  // pictured. A .SDB model refuses them by name (their records are not learnt).
-  "Cold Formed Pipe": {title: "Cold Formed Pipe Section", dims: [["t3", "Outside Diameter (D)", 0.2286], ["tw", "Thickness (t)", 1.524e-3]], calc: ["Steel Pipe", {t3: "D", tw: "TW"}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  // SAP2000 26.3 saved CPM-CFPIPE and CPM-CFBOX: Shape "Cold Formed Pipe" t3 tw, "Cold Formed Box" t3 t2 tw Radius). Time
+  // Dependent is greyed, as pictured.
+  "Cold Formed Pipe": {title: "Cold Formed Pipe Section", dims: [["t3", "Outside Diameter (D)", 0.2286], ["tw", "Thickness (t)", 1.524e-3]], calc: ["Cold Formed Pipe", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Cold Formed Box": {title: "Cold Formed Box Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Outside Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
-    calc: ["Steel Tube", {}], dimsOf: v => ({D: v.t3, B: v.t2, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed Box", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   // SAP2000's Cold Formed I, T and L (pictured P10 2026-12-14; rows as SAP2000 26.3 saved CPM-CFI "Cold Formed I" t3 t2 tw
   // t2b Radius, CPM-CFT "Cold Formed T" t3 t2 tw Radius, CPM-CFL "Cold Formed L" t3 tw Radius LipDepth). B and C are half
-  // widths, as the form says. The Engine's properties are the nearest steel shape's without the corner radii (I: two
-  // back-to-back webs; L: no lips), within about 2% of SAP2000's, which works them out again from the sizes when it reads
-  // the .s2k; a .SDB model refuses these sections by name (their records are not learnt).
+  // widths, as the form says.
   "Cold Formed I": {title: "Cold Formed I Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Top Flange Width (B)", 0.0762], ["t2b", "Half Bottom Flange Width (C)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
-    calc: ["Steel I/Wide Flange", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, BBOTTOM: 2 * v.t2b, TF: v.tw, TFBOTTOM: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed I", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Cold Formed T": {title: "Cold Formed T Section", dims: [["t3", "Outside Height (A)", 0.2286], ["t2", "Half Flange Width (B)", 0.0762], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3]],
-    calc: ["Steel Tee", {}], dimsOf: v => ({D: v.t3, B: 2 * v.t2, TF: v.tw, TW: 2 * v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed T", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Cold Formed L": {title: "Cold Formed L Section", dims: [["t3", "Outside Length (A)", 0.1016], ["tw", "Thickness (t)", 1.524e-3], ["Radius", "Radius (R)", 6.35e-3], ["LipDepth", "Lip Depth (d)", 0.0127]],
-    calc: ["Steel Angle", {}], dimsOf: v => ({D: v.t3, B: v.t3, TF: v.tw, TW: v.tw}), mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
-  // Cold Formed C, Hat and Z (pictured 2026-12-22, C3-coldformed-*.png); no save shows their rows yet, so OK refuses them.
-  "Cold Formed C": {title: "Cold Formed C Section", dims: sapColdDims, calc: ["Cold Formed C", {}], dimsOf: sapColdOf, mat: m => /cold/i.test(m.type), color: "Yellow", noTime: true, shear: true},
-  "Cold Formed Hat": {title: "Cold Formed Hat Section", dims: sapColdDims, calc: ["Cold Formed Hat", {}], dimsOf: sapColdOf, mat: m => /cold/i.test(m.type), color: "Cyan", noTime: true, shear: true},
-  "Cold Formed Z": {title: "Cold Formed Z Section", dims: [...sapColdDims, ["LipAngle", "Angle of Lip (Gamma)", 45]], calc: ["Cold Formed Z", {}], dimsOf: sapColdOf, mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+    calc: ["Cold Formed L", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
+  // Cold Formed C, Hat and Z (pictured 2026-12-22, C3-coldformed-*.png; rows as SAP2000 saved them in P6 and P9).
+  "Cold Formed C": {title: "Cold Formed C Section", dims: sapColdDims, calc: ["Cold Formed C", {}], mat: m => /cold/i.test(m.type), color: "Yellow", noTime: true, shear: true},
+  "Cold Formed Hat": {title: "Cold Formed Hat Section", dims: sapColdDims, calc: ["Cold Formed Hat", {}], mat: m => /cold/i.test(m.type), color: "Cyan", noTime: true, shear: true},
+  "Cold Formed Z": {title: "Cold Formed Z Section", dims: [...sapColdDims, ["LipAngle", "Angle of Lip (Gamma)", 45]], calc: ["Cold Formed Z", {}], mat: m => /cold/i.test(m.type), color: "Blue", noTime: true},
   "Trapezoidal": {title: "Trapezoidal Section", dims: [["t3", "Depth  ( t3 )", 0.4572], ["t2", "Top Width  ( t2 )", 0.4064], ["t2b", "Bottom Width  ( t2b )", 0.3048]], calc: ["Concrete Trapezoid", {t3: "D", t2: "B", t2b: "t2b"}], mat: m => /concrete/i.test(m.type), color: "Yellow", rebar: true}};
 // The General section's Property Data, in SAP2000's order: [field, label, starting value]; the right column after the left.
 const sapGeneralProps = [[["Area", "Cross-section (axial) area", 1], ["I33", "Moment of Inertia about 3 axis", 1], ["I22", "Moment of Inertia about 2 axis", 1], ["I23", "Product of Inertia about 2-3", 0], ["TorsConst", "Torsional constant", 1],
@@ -21099,14 +21099,12 @@ async function hmSapRowSection(row, after, copy, kind) {
       if (!material) return formError(d, "Define a material first (the + beside Material)."), false;
       for (const [f, l] of spec.dims) if (f === "Radius" ? !(v[f] >= 0) : !(v[f] > 0)) return formError(d, l.replace(/\s+\(.*$/, "") + (f === "Radius" ? " needs a number, 0 or more." : " needs a number above 0.")), false;
       if (kind === "Pipe" && 2 * v.tw >= v.t3) return formError(d, "The pipe wall is thicker than the radius."), false;
-      // Exact or refused (Ahmed 2026-12-14): a cold formed shape's properties come from an Engine shape near it, not SAP2000's own.
-      if (spec.dimsOf) return formError(d, `${name} is not written: the Engine does not yet have SAP2000's exact properties for a ${spec.title}. Define it in SAP2000 itself for now.`), false;
       if (kind === "Trapezoidal" && Math.max(v.t2, v.t2b) / Math.min(v.t2, v.t2b) > 1e3) return formError(d, "The top and bottom widths are too far apart."), false;
       (async () => {
         const out = {Material: material, Shape: kind, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])), Color: color, Notes: notes};
         if (spec.general) { Object.assign(out, Object.fromEntries(Object.entries(props).map(([k, x]) => [k, String(x)]))); out.IncludeSCAn = q(d, "#sSC").checked ? "Yes" : "No"; }
         else {
-          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k], x]))}, true); if (!j.ok) return formError(d, j.error);
+          const [shape, map] = spec.calc, j = await hmRun("section_properties", {shape, dims: Object.fromEntries(Object.entries(v).map(([k, x]) => [map[k] || k, x]))}, true); if (!j.ok) return formError(d, j.error);
           const p = j.result; Object.assign(out, {Area: p.A, TorsConst: p.J, I33: p.I33, I22: p.I22, I23: p.I23, AS2: p.As2, AS3: p.As3, S33Top: p.S33Top, S33Bot: p.S33Bot, S22Left: p.S22Left, S22Right: p.S22Right, Z33: p.Z33, Z22: p.Z22, R33: p.R33, R22: p.R22});
           // The trapezoid's centroid sits above mid-depth by d(t2 - t2b) / 6(t2 + t2b) when the top is wider (FSEC2's CGOffset2).
           if (kind === "Trapezoidal") Object.assign(out, {CGOffset3: 0, CGOffset2: v.t3 * (v.t2b + 2 * v.t2) / (3 * (v.t2 + v.t2b)) - v.t3 / 2});
@@ -21123,7 +21121,7 @@ async function hmSapRowSection(row, after, copy, kind) {
     }, true], ["Cancel"]], {width: 600});
   const dimsNow = () => { const o = {}; d.querySelectorAll("#sDims [data-k]").forEach(x => { const v = parseFloat(x.value); if (isFinite(v)) o[x.dataset.k] = v; }); return o; };
   if (spec.rebar) q(d, "#sRebar").onclick = () => hmSapReinforcement("Concrete Rectangular", rebar, dd.rebar_sizes || [], allMats.filter(m => /rebar/i.test(m.type)).map(m => m.name), r => { rebar = r; });
-  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : spec.dims === sapColdDims || kind === "Cold Formed Z" ? sapColdSvg(kind, v) : shapeSvg(spec.calc[0], spec.dimsOf ? spec.dimsOf(v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [spec.calc[1][k], x]))); };
+  const redraw = () => { const v = dimsNow(); q(d, "#sP").innerHTML = spec.general ? `<svg width="160" height="150"><ellipse cx="80" cy="75" rx="${Math.max(4, 60 * Math.min(1, (v.t2 || 1) / (v.t3 || 1)))}" ry="${Math.max(4, 60 * Math.min(1, (v.t3 || 1) / (v.t2 || 1)))}" fill="#c0c0c0" stroke="#333"/></svg>` : spec.dims === sapColdDims || kind === "Cold Formed Z" ? sapColdSvg(kind, v) : shapeSvg(...sapRowDraw(kind, spec, v)); };
   const swatch = () => q(d, "#sCol").style.background = matColorCss(color);
   d.querySelectorAll("#sDims [data-k]").forEach(x => x.oninput = redraw);
   q(d, "#sCol").onclick = () => hmColor(color, c => { color = c; swatch(); });
@@ -21133,7 +21131,7 @@ async function hmSapRowSection(row, after, copy, kind) {
   q(d, "#sTime").onclick = () => { const v = dimsNow(); sapFrameTimeForm(td, kind === "Rectangular" && v.t3 > 0 && v.t2 > 0 ? v.t3 * v.t2 / (v.t3 + v.t2) : null, o => { td = o; }); };
   // A General section's properties are typed in (SAP2000's editable Property Data); the others' are worked out from the dimensions.
   q(d, "#sProps").onclick = () => {
-    if (!spec.general) { const [shape, map] = spec.calc; return hmSapSectionProps(q(d, "#sN").value, shape, spec.dimsOf ? spec.dimsOf(dimsNow()) : Object.fromEntries(Object.entries(dimsNow()).map(([k, x]) => [map[k], x]))); }
+    if (!spec.general) { const [shape, map] = spec.calc; return hmSapSectionProps(q(d, "#sN").value, shape, Object.fromEntries(Object.entries(dimsNow()).map(([k, x]) => [map[k] || k, x]))); }
     const cell = ([f, l]) => `<span>${esc(l)}</span><input data-p="${f}" style="width:80px;text-align:right" value="${esc(sapPt(props[f]))}">`;
     const [L, R] = sapGeneralProps;
     const x = dialog("Property Data", `<div class="g2" style="margin:0 0 8px 40px;grid-template-columns:120px 1fr"><span>Section Name</span><input class="grey" readonly value="${esc(q(d, "#sN").value)}"></div>
@@ -24391,7 +24389,7 @@ async function hmSapRodSections(kind, xd, dd) {
         else {
           calc(); const back = (v, lp) => String(+sapConv(v, units, u, 0, lp, 0).toPrecision(8));
           r.Specify = q(d, "[name=rS]:checked").value; r.Diameter = back(dia, 1); r.Area = back(area, 2); r.TorsConst = back(J, 4); r.I = back(I, 4); r.AS = back(As, 2);
-          if (kind === "tendon") { r.ModelOpt = q(d, "[name=rO]:checked").value; r.PreType = "Prestress"; }
+          if (kind === "tendon") { r.ModelOpt = q(d, "[name=rO]:checked").value; r.PreType = r.PreType || "Prestress"; }
           Object.entries(mods).forEach(([x, v]) => r[x.replace("MOD", "Mod").replace(/^([A-Z][0-9]?)MOD$/, "$1Mod")] = String(v));
         }
         if (kind === "tendon") { const j = await hmRun("define_tendon_section", {name: n, material: r.Material, strand_area: +r.Area}, true); if (!j.ok) { formError(d, j.error); return false; } }
@@ -37693,26 +37691,36 @@ const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
 function etDxfParse(text) {
   const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set(), points = new Set();
   let ent = null, poly = null;
-  const polys = [], count = {}, blockLayers = new Set();
+  const polys = [], marks = [], count = {}, blockLayers = new Set();
   let section = "", kind0 = "";
   const flush = () => { if (ent && ent.type === "LINE" && ent[10] != null && ent[11] != null) lines.push({layer: ent[8] || "0", x1: +ent[10], y1: +ent[20], x2: +ent[11], y2: +ent[21], z1: +(ent[30] || 0), z2: +(ent[31] || 0)});
-    if (poly && poly.pts.length > 1) { polys.push(poly); for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1], z1: poly.z, z2: poly.z, poly: true}); } }
-    if (other) count[other.layer] = (count[other.layer] || 0) + 1;
-    ent = null; poly = null; other = null; };
-  let other = null;
+    if (poly && poly.old) { if (poly.pts.length > 1 && !(poly.flag & 80)) polys.push(poly); else count[poly.layer] = (count[poly.layer] || 0) + 1; }
+    else if (poly && poly.pts.length > 1) { polys.push(poly); for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1], z1: poly.z, z2: poly.z, poly: true}); } }
+    if (other) { count[other.layer] = (count[other.layer] || 0) + 1; if (other.type === "POINT" || other.type === "INSERT") marks.push({type: other.type, layer: other.layer, x: other[10] || 0, y: other[20] || 0, z: other[30] || 0, turn: other[50] || 0}); }
+    if (face) { const at = [0, 1, 2, 3].filter(n => face[10 + n] != null).map(n => [face[10 + n], face[20 + n] || 0, face[30 + n] || 0]), pts = at.filter((c, n) => !at.slice(0, n).some(b => b.every((v, m) => v === c[m])));
+      if (pts.length > 2) polys.push({layer: face.layer, pts, closed: true, z: pts[0][2]}); }
+    ent = null; poly = null; other = null; face = null; };
+  // An older POLYLINE keeps its corners in the VERTEX entities after it (its flag 8: a 3D one, each corner at its own height; 16 and
+  // 64: a mesh, which is not read), and a 3DFACE its three or four in itself. They count as floors, not as grid lines.
+  let other = null, face = null;
   let inEnt = false;
   for (let i = 0; i + 1 < t.length; i += 2) { const c = +t[i], v = t[i + 1];
     // The layers that take part in a block: a block's own and what is drawn in it, and where one is inserted.
     if (c === 0) kind0 = v; else if (c === 2 && t[i - 1] === "SECTION") section = v; else if (c === 8 && (section === "BLOCKS" || (section === "ENTITIES" && kind0 === "INSERT"))) blockLayers.add(v);
     if (c === 0 && v === "SECTION") { flush(); continue; }
     if (c === 2 && t[i - 1] === "SECTION") inEnt = v === "ENTITIES";
-    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0}; else if (v !== "ENDSEC" && v !== "EOF" && v !== "SEQEND") other = {type: v, layer: "0"}; continue; }
-    if (other) { if (c === 8) { other.layer = v; layers.add(v); } continue; }
+    if (c === 0 && inEnt && poly && poly.old && v === "VERTEX") { poly.corner = [0, 0, 0]; poly.pts.push(poly.corner); continue; }
+    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0}; else if (v === "POLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0, old: true, flag: 0}; else if (v === "3DFACE") face = {layer: "0"}; else if (v !== "ENDSEC" && v !== "EOF" && v !== "SEQEND") other = {type: v, layer: "0"}; continue; }
+    if (other) { if (c === 8) { other.layer = v; layers.add(v); } else if ([10, 20, 30, 50].includes(c)) other[c] = +v; continue; }
     if (ent && ent.type === "LAYERDEF" && c === 2) { layers.add(v); continue; }
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 30, 11, 21, 31].includes(c)) ent[c] = +v; continue; }
+    if (face) { if (c === 8) { face.layer = v; layers.add(v); } else if (c >= 10 && c <= 33) face[c] = +v; continue; }
+    if (poly && poly.old) { const at = poly.corner;
+      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 30 && !at) poly.z = +v;
+      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 8 ? +v : poly.z; continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 38) poly.z = +v; else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
-  return {lines, polys, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
+  return {lines, polys, marks, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
 }
 // The DXF's faces for Import User Mesh: closed LWPOLYLINEs of 3 or 4 vertices (at their elevation, code 38) and 3DFACEs,
 // in the file's numbers (UM1, ETABS 23.2 Ultimate 2026-12-14: cpm-test.dxf's 6 x 5 polyline came in as 6 x 5 model units).
@@ -37814,12 +37822,13 @@ async function etDxfModel(path, kind) {
   // Level lists the stories without Base, top first; DXF File Units opens at mm and Ignore Lines Shorter Than at 1 in
   // those units; Global Up Direction has X, Y, Z, -X, -Y, -Z. The property lists are by name (A-LatBm, A-LatCol,
   // BM300x500 ... W10X100, W10X112, W10X12), Beam opening at the first beam-named section (A-LatBm), Column and Brace at
-  // the first column-named one (A-LatCol), Floor (Deck1) and Wall (Wall1) at their first.
+  // the first column-named one (A-LatCol; ETABS's lists leave out its own A-CompBm, A-GravBm and A-GravCol, which the
+  // model has: W32's picture and brace, 2026-12-23), Floor (Deck1) and Wall (Wall1) at their first.
   const byName = a => [...a].sort((x, y) => { const p = String(x).toUpperCase(), r = String(y).toUpperCase(); return p < r ? -1 : p > r ? 1 : 0; });
   const gs0 = (defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"], systems = byName(gs0), lens = ["in", "ft", "mm", "cm", "m"], lu = (u.l || "m").toLowerCase();
   const base = (defs.base || {}), elev = new Map([[base.name || "Base", base.elevation || 0]]); let z = base.elevation || 0;
   (defs.stories || []).forEach(s => { z += Number(s.height) || 0; elev.set(s.name, z); });
-  const stories = [...elev.keys()].reverse().filter(n => n !== (base.name || "Base")), fs = byName((defs.frame_sections || []).map(x => x.name || x)), ss = defs.shell_sections || [];
+  const stories = [...elev.keys()].reverse().filter(n => n !== (base.name || "Base")), fs = byName((defs.frame_sections || []).map(x => x.name || x)).filter(n => !/^A-(CompBm|GravBm|GravCol)$/.test(n)), ss = defs.shell_sections || [];
   const sh = k => ss.filter(x => !x.kind || x.kind === k).map(x => x.name || x), slabs = byName(sh("slab").concat(sh("deck")).filter((v, i, a) => a.indexOf(v) === i)), walls = byName(sh("wall"));
   const named = (list, re) => list.find(n => re.test(n)) || list[0];
   // Each layer box opens with its first line highlighted in blue, as ETABS's list boxes do (DXF Import - Floor Plan.jpg);
@@ -37832,7 +37841,7 @@ async function etDxfModel(path, kind) {
   const bmDef = named(fs, /Bm|Beam/i), colDef = named(fs, /Col/i);
   const side = `<fieldset><div class="g2"><span>DXF File Units</span><select id="dmU">${opts(lens, "mm")}</select></div></fieldset>`;
   const up = `<fieldset><div class="g2"><span>Global Up Direction</span><select id="dmG">${opts(["X", "Y", "Z", "-X", "-Y", "-Z"], "Z")}</select></div></fieldset>`;
-  const ign = `<fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span><input id="dmM" type="number" step="any" value="1" style="width:70px"> <span id="dmMU">mm</span></span></div></fieldset>`;
+  const ign = `<fieldset><div class="g2"><span>Ignore Lines Shorter Than</span><span style="white-space:nowrap"><input id="dmM" type="number" step="any" value="1" style="width:70px"> <span id="dmMU">mm</span></span></div></fieldset>`;
   const body = plan ? `<div style="display:grid;grid-template-columns:1fr 250px;gap:8px"><div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><div class="g2"><b>Coord System</b><select id="dmS">${opts(systems, gs0[0])}</select></div></fieldset>
         <fieldset><legend>Plan Location</legend><div class="g2"><span>Story Level</span><select id="dmL">${opts(stories, stories[0])}</select></div></fieldset></div>
@@ -37846,25 +37855,72 @@ async function etDxfModel(path, kind) {
       <fieldset><legend>Default Properties</legend><div class="g2">${prop("Beam Properties", "dmPB", fs, bmDef)}${prop("Column Properties", "dmPC", fs, colDef)}${prop("Brace Properties", "dmPR", fs, colDef)}${prop("Floor Properties", "dmPF", slabs)}${prop("Wall Properties", "dmPW", walls)}</div></fieldset>
       ${up}<span></span>${ign}</div>`;
   const d = dialog(plan ? "DXF Import - Floor Plan" : "DXF Import - 3D Model", body, [["OK", x => {
-    const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * k;
-    if (q(x, "#dmG").value !== "Z") return formError(x, `Global Up Direction ${q(x, "#dmG").value}: the program's import with that direction was never saved, so the Engine does not import it yet.`), false;
+    const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[q(x, "#dmU").value] || 1), min = (+q(x, "#dmM").value || 0) * (uLen[lu] || 1) / uLen.mm;
+    // The drawing's up axis turned the short way to the model's Z; ETABS's own import was seen with Z only (docs/NOT-PROVEN.md).
+    const upTo = q(x, "#dmG").value, turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[upTo];
+    const at = plan ? elev.get(q(x, "#dmL").value) : null, P = (a, b, c) => { const v = turn(a * k, b * k, c * k); return [v[0], v[1], plan ? at : v[2]]; };
     const beams = plan ? ticked("dmB") : [...q(x, "#dmX").selectedOptions].map(o => o.value), areas = plan ? ticked("dmA") : beams;
-    if (plan) { const no = [["Joints", "dmJ"], ["Columns", "dmC"], ["Openings", "dmO"], ["Layer A Strips", "dmSA"], ["Layer A Strip Widths", "dmWA"], ["Layer B Strips", "dmSB"], ["Layer B Strip Widths", "dmWB"], ["Tendon Layouts", "dmT"]]
-        .filter(([, id]) => ticked(id).some(l => dx.lines.some(e => e.layer === l) || dx.others[l]));
-      if (no.length) return formError(x, `${no.map(n => n[0]).join(", ")}: the program's import of these items was never saved, so the Engine does not import them yet. Untick those layers.`), false; }
-    const at = plan ? elev.get(q(x, "#dmL").value) : null, Z = v => plan ? at : v * k;
-    const frames = dx.lines.filter(e => !e.poly && beams.includes(e.layer)).map(e => [e.x1 * k, e.y1 * k, Z(e.z1), e.x2 * k, e.y2 * k, Z(e.z2)]).filter(f => Math.hypot(f[3] - f[0], f[4] - f[1], f[5] - f[2]) >= min);
-    const faces = dx.polys.filter(p => p.closed && p.pts.length >= 3 && areas.includes(p.layer)).map(p => p.pts.map(c => [c[0] * k, c[1] * k, Z(p.z)]));
-    if (!frames.length && !faces.length) return formError(x, "The layers picked have no lines or closed polylines to import."), false;
-    const args = {kind: plan ? "plan" : "3d", frames, areas: faces, beam: q(x, "#dmPB").value, column: q(x, "#dmPC").value, brace: plan ? q(x, "#dmPC").value : q(x, "#dmPR").value, floor: q(x, "#dmPF").value};
+    const frames = dx.lines.filter(e => !e.poly && beams.includes(e.layer)).map(e => [...P(e.x1, e.y1, e.z1), ...P(e.x2, e.y2, e.z2)]).filter(f => Math.hypot(f[3] - f[0], f[4] - f[1], f[5] - f[2]) >= min);
+    const closed = ls => dx.polys.filter(p => p.closed && p.pts.length >= 3 && ls.includes(p.layer)).map(p => p.pts.map(c => P(c[0], c[1], c[2] ?? p.z)));
+    const faces = closed(areas), args = {kind: plan ? "plan" : "3d", frames, areas: faces, beam: q(x, "#dmPB").value, column: q(x, "#dmPC").value, brace: plan ? q(x, "#dmPC").value : q(x, "#dmPR").value, floor: q(x, "#dmPF").value};
+    let more = 0;
+    if (plan) {
+      const xy = c => [c[0], c[1]], marks = (id, type) => dx.marks.filter(m => m.type === type && ticked(id).includes(m.layer));
+      args.story = q(x, "#dmL").value;
+      args.joints = marks("dmJ", "POINT").map(m => xy(P(m.x, m.y, m.z)));
+      args.columns = marks("dmC", "INSERT").map(m => [...xy(P(m.x, m.y, m.z)), m.turn]);
+      args.openings = closed(ticked("dmO")).map(p => p.map(xy));
+      args.strips = [];
+      // A strip is a line or an open polyline of its layer; the line of the widths' layer that crosses it gives its left and right.
+      for (const [layer, on, wide] of [["A", "dmSA", "dmWA"], ["B", "dmSB", "dmWB"]]) {
+        const paths = dx.lines.filter(e => !e.poly && ticked(on).includes(e.layer)).map(e => [[e.x1, e.y1], [e.x2, e.y2]]).concat(dx.polys.filter(p => !p.closed && ticked(on).includes(p.layer)).map(p => p.pts));
+        for (const path of paths) {
+          let w = null;
+          for (let n = 1; n < path.length && !w; n++) for (const e of dx.lines.filter(e => ticked(wide).includes(e.layer))) {
+            const [a, b] = [path[n - 1], path[n]], ux = b[0] - a[0], uy = b[1] - a[1], len = Math.hypot(ux, uy); if (!len) continue;
+            const off = (px, py) => (ux * (py - a[1]) - uy * (px - a[0])) / len, o1 = off(e.x1, e.y1), o2 = off(e.x2, e.y2), cut = o1 / (o1 - o2);
+            const s = ((e.x1 + cut * (e.x2 - e.x1) - a[0]) * ux + (e.y1 + cut * (e.y2 - e.y1) - a[1]) * uy) / len;
+            if (o1 * o2 <= 0 && o1 !== o2 && s >= -1e-6 * len && s <= len * (1 + 1e-6)) { w = {left: Math.max(o1, o2) * k, right: -Math.min(o1, o2) * k}; break; }
+          }
+          if (!w) return formError(x, `Layer ${layer} Strips: tick in Layer ${layer} Strip Widths the layer with a line across each strip.`), false;
+          args.strips.push({layer, points: path.map(p => xy(P(p[0], p[1], 0))), ...w});
+        } }
+      more = args.joints.length + args.columns.length + args.openings.length + args.strips.length;
+    }
+    // A drawing gives a tendon's plan only: Tendon Data opens with it, and what is typed there goes on every tendon of the layers.
+    const tendons = plan ? dx.lines.filter(e => !e.poly && ticked("dmT").includes(e.layer)).map(e => [[e.x1, e.y1], [e.x2, e.y2]]).concat(dx.polys.filter(p => ticked("dmT").includes(p.layer)).map(p => p.closed ? [...p.pts, p.pts[0]] : p.pts)).map(p => p.map(c => P(c[0], c[1], 0).slice(0, 2))) : [];
+    const picked = new Set(plan ? ["dmJ", "dmB", "dmC", "dmA", "dmO", "dmSA", "dmWA", "dmSB", "dmWB", "dmT"].flatMap(ticked) : beams);
+    const left = Object.entries(dx.others).reduce((n, [l, c]) => n + (picked.has(l) ? c : 0), 0) - (plan ? args.joints.length + args.columns.length : 0);
+    if (tendons.length && !frames.length && !faces.length && !more) { x.close(); etDxfTendons(tendons, args.story); return false; }
+    if (!frames.length && !faces.length && !more) return formError(x, "The layers picked have no lines, closed polylines, points or blocks to import."), false;
     if (!plan && q(x, "#dmPW").value) args.wall = q(x, "#dmPW").value;
-    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} lines and ${faces.length} areas from ${path.split(/[\\/]/).pop()}.`)) : formError(x, r.error));
+    const unseen = [more ? "joints, columns, openings and strips" : "", upTo !== "Z" ? "Global Up Direction " + upTo : ""].filter(Boolean).join(" and ");
+    hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), tendons.length && etDxfTendons(tendons, args.story), hmSay(`Imported ${frames.length} lines, ${faces.length} areas${more ? ` and ${more} other items` : ""} from ${path.split(/[\\/]/).pop()}.${left > 0 ? ` ${left} items of those layers were left out: they are not lines, polylines, 3D faces, points or blocks the form reads there.` : ""}${unseen ? ` Not proven: no save of the program's own import with ${unseen} has been compared, so check them.` : ""}`)) : formError(x, r.error));
     return false; }, true], ["Cancel"]], {width: plan ? 900 : 560});
   const paint = bx => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); });
   d.querySelectorAll(".dmBox").forEach(bx => { paint(bx); bx.addEventListener("click", e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(x => x.classList.remove("on")); l.classList.add("on"); paint(bx); }); });
-  // Ignore Lines Shorter Than is in the DXF File Units picked (1 mm as pictured); OK turns it into the model's units.
-  q(d, "#dmU").onchange = () => { q(d, "#dmMU").textContent = q(d, "#dmU").value; };
+  // Ignore Lines Shorter Than stays 1 mm when DXF File Units is m (W32's picture, 2026-12-23).
   return d;
+}
+// The Tendon Layouts of a floor plan: Tendon Data for the first, then the others with its section, strands, profile, jacking and losses.
+async function etDxfTendons(plans, story) {
+  const defs = async () => { const j = await hmRun("extra_definitions", {}, true); return (j && j.ok && j.result) || {}; }, had = await defs();
+  if (!(had.tendon_sections || []).length) return hmSay(`${plans.length} tendons were not imported: define a tendon section first (Define > Section Properties > Tendon Sections), then import the Tendon Layouts again.`, true);
+  const names = (had.tendons || []).map(t => t.name), first = safeNextName(names, "T");
+  return hmExtras("tendons", {seed: {name: first, story, section: had.tendon_sections[0].name, strands: 1, points: plans[0], spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: async () => {
+    const t = ((await defs()).tendons || []).find(t => t.name === first); if (!t) return;
+    names.push(first);
+    // Another tendon has its own length: the spans keep their share of it, and the last takes the rest.
+    const long = pts => pts.slice(1).reduce((n, c, i) => n + Math.hypot(c[0] - pts[i][0], c[1] - pts[i][1]), 0);
+    for (const points of plans.slice(1)) {
+      const k = long(points) / t.length, spans = t.spans.map((s, i) => ({...s, length: i < t.spans.length - 1 ? s.length * k : 0}));
+      const args = {name: safeNextName(names, "T"), story: t.story, points, section: t.section, strands: t.strands, bonded: t.bonded, spans};
+      if (t.layer) args.layer = t.layer; if (t.jacking) args.jacking = t.jacking; if (t.losses) args.losses = t.losses;
+      const r = await hmRun("draw_tendon", args); if (!r.ok) return hmSay(`${args.name}: ${r.error}`, true);
+      names.push(args.name);
+    }
+    hmSay(`Imported ${plans.length} tendons. Not proven: no save of the program's own import with tendons has been compared, so check them.`);
+  }});
 }
 async function etDxfGrids(path, system) {
   const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
