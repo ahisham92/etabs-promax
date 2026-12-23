@@ -743,6 +743,7 @@ public static partial class SdbSave
                 return rows;
             }).ToList();
         }
+        VehiclesAsExported(file, engine);
         const string generalTable = "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL", loadsTable = "VEHICLES 3 - GENERAL VEHICLES 2 - LOADS";
         if (engine.TryGetValue(loadsTable, out var loadRows))
         {
@@ -1271,7 +1272,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
@@ -2690,11 +2691,14 @@ public static partial class SdbSave
             var (goneV, addedV) = Diff(T(was, vt), T(now, vt));
             var nowNames = T(now, vt).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
             var goneVehicles = new HashSet<string>(StringComparer.Ordinal);
+            // One vehicle turned into another kind: SAP2000's own, or a general one (SdbEdits.StandardVehicles.cs).
+            var changedVehicles = new HashSet<string>(StringComparer.Ordinal);
+            var wasVehicles = T(was, vt).Concat(T(was, "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL")).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
             foreach (var r in goneV)
             {
                 Handled(vt, r);
                 var vn = S(r, "VehName");
-                if (nowNames.Contains(vn)) { No($"changing vehicle {vn}"); continue; }
+                if (nowNames.Contains(vn) || T(now, "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL").Exists(x => S(x, "VehName") == vn)) { changedVehicles.Add(vn); continue; }
                 goneVehicles.Add(vn);
                 Do($"delete vehicle {vn}", e => e.DeleteVehicle(vn));
             }
@@ -2703,8 +2707,10 @@ public static partial class SdbSave
             {
                 Handled(vt, r);
                 var vn = S(r, "VehName"); var type = S(r, "Type"); var scale = r.ContainsKey("ScaleFactor") ? D(r, "ScaleFactor") : 1;
-                newVehicles.Add(vn);
-                Do($"add vehicle {vn} ({type})", e => e.AddStandardVehicle(vn, type, scale));
+                var old = wasVehicles.Contains(vn);
+                if (!old) newVehicles.Add(vn);
+                if (!SdbEdits.KeptAsStandard(type, scale)) { No($"vehicle {vn}: {type} at scale {N(scale)} (not one of SAP2000's vehicles the Engine knows the loads of)"); continue; }
+                Do($"{(old ? "change" : "add")} vehicle {vn} ({type})", e => { if (old) e.MakeStandardVehicle(vn); else e.AddStandardVehicle(vn, type, scale); });
             }
             // General vehicles by their loads (S02 of 2026-12-22, P2).
             {
@@ -2716,15 +2722,17 @@ public static partial class SdbSave
                     List<Dictionary<string, string>> LoadsOf(Dictionary<string, List<Dictionary<string, string>>> t) => T(t, lt).Where(r => S(r, "VehName") == vn).ToList();
                     var (hadL, hasL) = (LoadsOf(was), LoadsOf(now));
                     var isNew = !hadG.ContainsKey(vn);
+                    if (nowNames.Contains(vn)) { Handled(gt, hadG[vn]); hadL.ForEach(r => Handled(lt, r)); continue; }
                     if (!isNew && hasG.TryGetValue(vn, out var same) && Row(same) == Row(hadG[vn]) && hadL.Select(Row).SequenceEqual(hasL.Select(Row))) continue;
                     if (!isNew) Handled(gt, hadG[vn]);
                     foreach (var r in hadL.Concat(hasL)) Handled(lt, r);
                     if (!hasG.TryGetValue(vn, out var g)) { goneVehicles.Add(vn); Do($"delete vehicle {vn}", e => e.DeleteVehicle(vn)); continue; }
                     Handled(gt, g);
-                    if (isNew) newVehicles.Add(vn);
+                    if (isNew && !wasVehicles.Contains(vn)) newVehicles.Add(vn);
                     var loads = hasL.Select(r => new SdbEdits.VehicleLoad(S(r, "LoadType"), Or0(r, "InterUnif"), Or0(r, "InterAxle"), Or0(r, "InterMinD"), Or0(r, "InterMaxD"))).ToList();
                     var stay = S(g, "StayInLane") == "Yes";
-                    Do($"{(isNew ? "add" : "change")} general vehicle {vn} ({loads.Count} loads)", e => e.SetGeneralVehicle(vn, loads, stay));
+                    if (ConvertedFrom(g) is { } own) Do($"{(wasVehicles.Contains(vn) ? "change" : "add")} vehicle {vn} ({own.Type} x {N(own.Scale)}) as a general vehicle", e => e.SetConvertedVehicle(vn, own.Type, own.Scale, loads));
+                    else Do($"{(wasVehicles.Contains(vn) ? "change" : "add")} general vehicle {vn} ({loads.Count} loads)", e => e.SetGeneralVehicle(vn, loads, stay));
                 }
             }
             var (goneC, addedC) = Diff(T(was, ct), T(now, ct));

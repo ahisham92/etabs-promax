@@ -17,7 +17,7 @@ public sealed partial class SdbEdits
 
     /// <summary>Adds a general vehicle by its loads, with the class of its name SAP2000 makes for each vehicle, or gives a user
     /// defined one other loads (S02). Its loads are in the model's units.</summary>
-    public void SetGeneralVehicle(string name, IReadOnlyList<VehicleLoad> loads, bool stayInLane)
+    public void SetGeneralVehicle(string name, IReadOnlyList<VehicleLoad> loads, bool stayInLane, bool ownWidths = false)
     {
         Unlocked();
         if (loads.Count == 0) throw new ArgumentException("A general vehicle has at least one load.");
@@ -40,7 +40,8 @@ public sealed partial class SdbEdits
             classes.Items.Add(c);
             Count(classes);
         }
-        else if (v.Field("Type")?.Text != "GEN" || v.Field("Source")?.Text != "User Defined") throw Refused($"changing vehicle {name}, one of SAP2000's own (only a user defined general vehicle's loads are in the saves)");
+        // One of SAP2000's own becomes a general vehicle, as its Convert To General Vehicle does (P2).
+        else if (v.Field("Type")?.Text != "GEN") { MakeGeneral(v); ownWidths = true; }
         var list = v.Field("Axles")!;
         var seed = Model.Layouts.ReadRecord(GeneralVehicleSeed, Model.Version).Field("Axles")!.Items![0];
         list.Items = loads.Select(l =>
@@ -54,6 +55,7 @@ public sealed partial class SdbEdits
             // P2: a leading and a trailing load have no distance. S02: a fixed length keeps the maximum 1 it was made with.
             SetDouble(x.Field("MinDistance")!, code >= 3 ? l.Min : 0);
             SetDouble(x.Field("MaxDistance")!, code == 4 ? l.Max : code == 3 ? 1 : 0);
+            if (ownWidths) OwnWidths(x);
             return x;
         }).ToList();
         Count(list);
