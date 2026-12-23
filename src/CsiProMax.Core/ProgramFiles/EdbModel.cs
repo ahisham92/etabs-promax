@@ -597,10 +597,10 @@ public static partial class EdbModel
             foreach (var f in Records(s2, 2))
             {
                 var c = f.Field("Concrete");
-                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f)) continue;
+                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f) && SafeStandIn(f) is null) continue;
                 var name = Q(f.Field("Name")!.Text);
                 var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
-                if (I(c, 3) == 1)
+                if (SafeStandIn(f)?.Column ?? I(c, 3) == 1)
                 {
                     var circle = f.Field("Shape")!.Number == 9;
                     words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q("TIES"),
