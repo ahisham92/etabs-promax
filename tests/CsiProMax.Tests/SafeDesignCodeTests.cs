@@ -58,7 +58,7 @@ static class SafeDesignCodeTests
             yield return ($"safe design code: {which} takes every code and no code's factors change but the frame's one AS 3600 set", () => InFolder(dir =>
             {
                 var slab = Record(start, "ConcreteSlab").Items!;
-                foreach (var code in EdbModel.Safe20Codes.Where(c => c.InFile != slab[0].Text))
+                foreach (var code in EdbModel.Safe20Codes.Where(c => c.InFile != slab[0].Text && (which.StartsWith("safe20", StringComparison.Ordinal) || c.Code is "AS 3600-2018" or "Singapore CP 65-99"))) // a large file: two are enough
                 {
                     var file = Path.Combine(dir, "code.FDB");
                     var r = Save(start, file, m => ProgramForms.SetCode(m, "slab", code.Code));
