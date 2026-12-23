@@ -302,6 +302,7 @@ public static class EtabsObjects
             foreach (var u in m.UserMeshes) u.Story = R(u.Story);
             if (m.UserMeshes.Count == 0) m.UserMeshes = null;
         }
+        SlabObjectsFollow(m, renamed, gone);
         // A group keeps its objects through a story's rename (GROUP "G" LINE "B1" "Story2" names the story): a member
         // left under the old name was on no story, and the save's read-back refused the rename (0.4.113 every-option test
         // on 00-base, define_stories rename after a section cut's group, Ehab 2026-12-07).
@@ -323,42 +324,46 @@ public static class EtabsObjects
         }
         foreach (var raw in m.Passthrough.Where(r => Groups(r.Heading) || Overwrites(r.Heading))) Follow(raw.Lines, Groups(raw.Heading));
         foreach (var (heading, lines) in m.UnparsedLines.Where(kv => Groups(kv.Key) || Overwrites(kv.Key))) Follow(lines, Groups(heading));
-        // A design strip names its story too (STRIP "CSA5" STORY "Story1" NUMSEGS 1 POINT ...): on SAFE 20.1's RC-PN the
-        // strips kept the old name after define_stories renamed the story, and the save's read back refused the rename
-        // (every-option test, Ehab 2026-12-14).
-        static bool Strips(string heading) => heading.Trim() == SlabDefs.StripGeometry;
-        void FollowStrips(List<string> lines)
+    }
+
+    /// <summary>
+    /// The slab's own objects that name their story, each with where the name stands: on a story taken away they go with it, on
+    /// a renamed one they follow. A design strip (STRIP "CSA5" STORY "Story1" NUMSEGS 1 POINT ...: on SAFE 20.1's RC-PN the
+    /// strips kept the old name and the save's read back refused the rename, every-option test, Ehab 2026-12-14); a slab design
+    /// overwrite (SLABSTRIPDESIGNOVERWRITES "CSA5" "Story1" LAYER "A" ..., SLABFEMDESIGNOVERWRITES, PUNCHINGSHEAROVERWRITES
+    /// and PUNCHINGSHEARPERIMETER "point" "story": the twelve strip overwrites of RC-PN, Ahmed 2026-12-17); a tendon's rows and
+    /// slab rebar. Before 2026-12-23 those on a deleted story stayed in the model, so 00-base's top story with a design strip
+    /// on it could not be deleted (every option on the merged code).
+    /// </summary>
+    static void SlabObjectsFollow(StructuralModel m, IReadOnlyDictionary<string, string> renamed, IReadOnlySet<string> gone)
+    {
+        static int StoryAt(string heading, List<string> t) => heading.Trim() switch
         {
-            for (var i = 0; i < lines.Count; i++)
+            SlabDefs.StripGeometry => t.Count > 0 && t[0] == "STRIP" && t.IndexOf("STORY") is > 0 and var at && at + 1 < t.Count ? at + 1 : -1,
+            SlabDefs.StripOverwrites or SlabDefs.FemOverwrites or SlabDefs.PunchingOverwrites or SlabDefs.PunchingPerimeter =>
+                t.Count > 2 && t[0] is "SLABSTRIPDESIGNOVERWRITES" or "SLABFEMDESIGNOVERWRITES" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" ? 2 : -1,
+            SlabDefs.TendonConnect or SlabDefs.TendonLayout or SlabDefs.TendonProfile or SlabDefs.TendonSupports or SlabDefs.TendonAssigns or SlabDefs.TendonLoads =>
+                t.Count > 2 && t[0].StartsWith("TENDON", StringComparison.Ordinal) ? 2 : -1,
+            _ => -1,
+        };
+        void Follow(string heading, List<string> lines)
+        {
+            for (var i = lines.Count - 1; i >= 0; i--)
             {
                 var t = E2k.E2kText.Tokenize(lines[i]);
-                if (t.Count < 4 || t[0] != "STRIP") continue;
-                var at = t.IndexOf("STORY");
-                if (at < 0 || at + 1 >= t.Count || !renamed.TryGetValue(E2k.E2kText.Unquote(t[at + 1]), out var to)) continue;
-                t[at + 1] = E2k.E2kText.Quote(to);
-                lines[i] = "  " + E2k.E2kText.Line(t);
+                var at = StoryAt(heading, t);
+                if (at < 0) continue;
+                var story = E2k.E2kText.Unquote(t[at]);
+                if (gone.Contains(story)) lines.RemoveAt(i);
+                else if (renamed.TryGetValue(story, out var to)) { t[at] = E2k.E2kText.Quote(to); lines[i] = "  " + E2k.E2kText.Line(t); }
             }
         }
-        foreach (var raw in m.Passthrough.Where(r => Strips(r.Heading))) FollowStrips(raw.Lines);
-        foreach (var (heading, lines) in m.UnparsedLines.Where(kv => Strips(kv.Key))) FollowStrips(lines);
-        // A slab design overwrite names its object's story too (SLABSTRIPDESIGNOVERWRITES "CSA5" "Story1" LAYER "A" ...,
-        // SLABFEMDESIGNOVERWRITES, PUNCHINGSHEAROVERWRITES and PUNCHINGSHEARPERIMETER "point" "story"): on SAFE 20.1's RC-PN
-        // the twelve strip overwrites kept Story1 after define_stories renamed it, and the save's read back refused the
-        // rename (every-option rerun on current main, Ahmed 2026-12-17).
-        static bool SlabDesign(string heading) => heading.Trim() is SlabDefs.StripOverwrites or SlabDefs.FemOverwrites or SlabDefs.PunchingOverwrites or SlabDefs.PunchingPerimeter;
-        void FollowSlabDesign(List<string> lines)
-        {
-            for (var i = 0; i < lines.Count; i++)
-            {
-                var t = E2k.E2kText.Tokenize(lines[i]);
-                if (t.Count < 3 || t[0] is not ("SLABSTRIPDESIGNOVERWRITES" or "SLABFEMDESIGNOVERWRITES" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER")) continue;
-                if (!renamed.TryGetValue(E2k.E2kText.Unquote(t[2]), out var to)) continue;
-                t[2] = E2k.E2kText.Quote(to);
-                lines[i] = "  " + E2k.E2kText.Line(t);
-            }
-        }
-        foreach (var raw in m.Passthrough.Where(r => SlabDesign(r.Heading))) FollowSlabDesign(raw.Lines);
-        foreach (var (heading, lines) in m.UnparsedLines.Where(kv => SlabDesign(kv.Key))) FollowSlabDesign(lines);
+        foreach (var raw in m.Passthrough) Follow(raw.Heading, raw.Lines);
+        foreach (var (heading, lines) in m.UnparsedLines) Follow(heading, lines);
+        if (m.Kept?.GetValueOrDefault(SlabDefs.SlabRebarKept) is not { } bars) return;
+        bars.RemoveAll(r => gone.Contains(r.GetValueOrDefault("Story", "")));
+        foreach (var r in bars) if (renamed.TryGetValue(r.GetValueOrDefault("Story", ""), out var to)) r["Story"] = to;
+        if (bars.Count == 0) m.Kept.Remove(SlabDefs.SlabRebarKept);
     }
 
     /// <summary>After story heights change: a curve's points (in global coordinates, as ETABS keeps them) go to its story's

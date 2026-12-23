@@ -60,7 +60,7 @@ public sealed partial class EdbEdits
         var section = Model.Section(PropertiesSection).Field("FrameSections")?.Items?.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
         if (!Is(section, "FrameSection", 19) || section.Items![8].Number != 1) throw Refused($"a fillet radius on {name}, which is not a steel I of the proven format");
         foreach (var (field, value) in FilletValues(d, b, tf, tw, r).Concat(own)) SetDouble(section.Items[field], value);
-        if (section.Field("Polygons") is { } polygons) polygons.Items = null; // drawn again by ETABS, as a new section's
+        DrawSteelOutline(section, unit); // EdbEdits.SteelOutlines.cs
         Changed();
     }
 
