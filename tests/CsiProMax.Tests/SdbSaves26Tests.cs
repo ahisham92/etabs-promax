@@ -876,6 +876,78 @@ static partial class SdbSaves26Tests
                 e.SetCollapse("CPM-NLD", []);
             });
         }
+        if (File.Exists(Path.Combine(folder, "S9ug.sdb"))) yield return ("sdb followers: the underground template's joint pattern values read as S9ug's .$2k has them, and go with their joint (CPM_SAP_SAVES26)", () =>
+        {
+            const string table = "JOINT PATTERN ASSIGNMENTS";
+            static string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t[table].Select(r => $"{r["Joint"]} {r["Pattern"]} {r["Value"]}"));
+            var m = ProgramModel.Open(Path.Combine(folder, "S9ug.sdb"));
+            Equal(table, Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "S9ug.$2k")))), Rows(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(m.File).Text)));
+            const string pressure = "AREA LOADS - SURFACE PRESSURE";
+            static string All(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t[pressure].Select(r => string.Join(" ", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value))).Order(StringComparer.Ordinal));
+            Equal(pressure, All(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "S9ug.$2k")))), All(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(m.File).Text)));
+            var root = m.Section(1);
+            string Name(Value v) => root.Field("Points")!.Items![(int)v.Field("Joint")!.Number - 1].Field("Name")!.Text;
+            List<string> Held() => [.. root.Field("JointPatternValues")!.Items!.Select(v => $"{Name(v)} {v.Field("Pattern")!.Number} {v.Field("Value")!.Double:R}")];
+            var before = Held();
+            try { new SdbEdits(m).DeleteJointPattern("LatWater"); throw new Exception("a pattern with values went"); } catch (Exception x) when (x.Message.Contains("LatWater")) { }
+            var joints = root.Field("Points")!.Items!.Select(p => p.Field("Name")!.Text).ToHashSet();
+            var e = new SdbEdits(m);
+            // Areas from the first until one takes a joint with it: neighbours share theirs.
+            foreach (var a in root.Field("Areas")!.Items!.Select(a => a.Field("Name")?.Text ?? a.Items![0].Text).ToList())
+                if (root.Field("Points")!.Items!.Count == joints.Count) e.DeleteArea(a);
+            var areas = root.Field("Areas")!.Items!.Count;
+            if (root.Field("AreaPressureLoads")!.Items!.Any(l => l.Field("Area")!.Number > areas)) throw new Exception("a pressure names an area that is not there");
+            var left = root.Field("Points")!.Items!.Select(p => p.Field("Name")!.Text).ToHashSet();
+            if (left.Count == joints.Count) throw new Exception("no joint went with an area");
+            Equal("values left", string.Join("\n", before.Where(v => left.Contains(v.Split(' ')[0]))), string.Join("\n", Held()));
+        });
+        yield return ("sdb followers: a lane follows a joint of its frame that moves (CPM_SAP_SAVES26)", () =>
+        {
+            var m = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+            var root = m.Section(1);
+            var e = new SdbEdits(m);
+            e.AddLane("CPM-L", ["213"], 1, 3);
+            var frame = root.Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "213");
+            var end = root.Field("Points")!.Items![(int)frame.Field("JointJ")!.Number - 1].Field("Name")!.Text;
+            string Points(string lane) => string.Join(";", root.Field("BridgeMisc")!.Field("Lanes")!.Items!.Single(l => l.Field("Name")!.Text == lane).Field("Points")!.Items!.Select(p => $"{p.Field("X")!.Double:R} {p.Field("Y")!.Double:R} {p.Field("Z")!.Double:R}"));
+            var was = Points("CPM-L");
+            var follow = e.Followers();
+            e.MoveJoint(end, 0, 0, 0.5);
+            follow();
+            e.AddLane("CPM-L2", ["213"], 1, 3);
+            if (Points("CPM-L") == was) throw new Exception("the lane stayed where it was");
+            Equal("the lane", Points("CPM-L2"), Points("CPM-L"));
+            if (!e.Unproven.Any(x => x.Contains("lane CPM-L moved"))) throw new Exception("not said to be not proven");
+        });
+        yield return ("sdb followers: axes by two joints turn when one of the joints moves, and it is not deleted; axes in another system are not written as GLOBAL (CPM_SAP_SAVES26)", () =>
+        {
+            var m = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+            var root = m.Section(1);
+            var e = new SdbEdits(m);
+            var points = root.Field("Points")!.Items!;
+            var frame = root.Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "213");
+            // A joint of its own at the end of a line that is not along the frame.
+            e.AddJoint(1000, 1000, 1000, "CPM-FAR");
+            string At(long place) => points[(int)place - 1].Field("Name")!.Text;
+            Dictionary<string, string> Row() => new() { ["LocalPlane"] = "12", ["PlOption1"] = "Two Joints", ["PlCoordSys"] = "GLOBAL", ["PlVecJt1"] = At(frame.Field("JointI")!.Number), ["PlVecJt2"] = "CPM-FAR" };
+            e.SetLocalAxes("Frame", "213", 0, Row());
+            string Record() => Bytes(frame);
+            var was = Record();
+            var follow = e.Followers();
+            e.MoveJoint("CPM-FAR", 0, 500, -900);
+            if (Record() != was) throw new Exception("the frame was changed before the followers");
+            follow();
+            var turned = Record();
+            if (turned == was) throw new Exception("the axes stayed as they were");
+            e.SetLocalAxes("Frame", "213", 0, Row());
+            Equal("the axes", Record(), turned);
+            // The same vector in a second coordinate system.
+            var vector = frame.Items!.Single(v => v.Class == "TYVectorSpecification");
+            vector.Items![1].Number = 2;
+            if (SdbEdits.AdvancedRow("Frame", frame, At, n => "CSYS" + n)!["PlCoordSys"] != "CSYS2") throw new Exception("read as GLOBAL");
+            try { e.SetLocalAxes("Frame", "213", 10, Row()); } catch (Exception x) when (x.Message.Contains("other than GLOBAL")) { return; }
+            throw new Exception("written as GLOBAL");
+        });
         if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: a nonlinear multi-step case keeps its monitored joint when an earlier joint goes (CPM_SAP_SAVES26)", () =>
         {
             var root = ProgramModel.Open(Path.Combine(folder, "Z4.sdb")) is var mine ? mine.Section(1) : throw new Exception();
