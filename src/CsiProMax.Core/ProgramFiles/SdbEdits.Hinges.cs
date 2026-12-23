@@ -130,7 +130,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>True for a hinge SAP2000 generated for a frame from the property the frame was given (2 near the end of its record; P12, Y1a).</summary>
-    static bool IsGenerated(Value h) => h.Items?[^1].Bytes is { Length: 7410 } g && BinaryPrimitives.ReadInt32LittleEndian(g.AsSpan(7395)) == 2;
+    static bool IsGenerated(Value h) => Generated(h);
 
     /// <summary>The 56 bytes of every hinge on a frame: the place of the property it was given, then of the hinge generated from it.</summary>
     List<byte[]> HingesOnFrames() => root.Field("BR")!.Items!.Any(v => v.Field("FrameHinges") is not null)
@@ -207,21 +207,46 @@ public sealed partial class SdbEdits
     /// end of the list of hinge properties: the property's record named frame + "H1", its yield moment and rotation used
     /// (bytes 37 and 38 of the record 0) and given, and three whole numbers at its end (1, 2 and the frame's place from 1; every hinge has 1, a frame's second and third too, C2g 2026-12-23).
     /// The generated values fit all 9 P12 frames to the last bit: moment SF = EffFy Z33 (the material's expected yield
-    /// stress, 1.1 Fy for A992), rotation SF = M L / (6 (E I33)), L the frame's length, the same on both sides.
+    /// stress, 1.1 Fy for A992), rotation SF = M L / ((6 E) I33), L the frame's length, the same on both sides.
     /// A property whose scale factors are given gives them to the generated hinge as they are, on a section of any kind (Y1a,
     /// 2026-12-23: H1 on a concrete rectangle); one that uses the yield values needs a steel I frame, as SAP2000 itself deletes such a
     /// hinge on a concrete section with no bars ("Error in regenerating hinges", Y1a's first try).</summary>
-    public void AssignUserHinge(string frame, string hinge, double relativeDistance)
+    public void AssignUserHinge(string frame, string hinge, double relativeDistance) => AssignUserHinge(frame, hinge, new HingeAt(1, relativeDistance));
+
+    /// <summary>Where a user hinge is on its frame and what it is given there (NQ1, 2026-12-23): 1 at a relative distance, 2 at a distance from the I-end
+    /// offset and 3 from the J-end's; a hinge length of its own in place of the property's (1 none, 2 absolute, 3 relative); its fibres' response saved.</summary>
+    public sealed record HingeAt(int Kind, double Distance, int Over = 1, double Length = 0, bool Fibres = true);
+
+    /// <summary>The kinds of place and of hinge length in SAP2000's words, by their numbers in the file.</summary>
+    internal static readonly string[] HingeEnds = ["", "RelDist", "IEndOffset", "JEndOffset"], HingeLengths = ["", "None", "AbsLen", "RelLen"];
+
+    /// <summary>A hinge's place as its record on a frame has it.</summary>
+    public static HingeAt PlaceOf(Value hinge)
+    {
+        var b = hinge.Items![0].Bytes;
+        var (kind, over) = (BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(32)), BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(36)));
+        double At(int k) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(k));
+        var last = hinge.Items![^1];
+        while (last.Items is { Count: > 0 } inside) last = inside[^1];
+        return new(kind, At(kind == 1 ? 16 : 24), over, over == 3 ? At(40) : over == 2 ? At(48) : 0, last.Bytes is { Length: > 0 } tail ? tail[^1] != 0 : last.Number != 0);
+    }
+
+    /// <summary>The same, at a place of any kind.</summary>
+    public void AssignUserHinge(string frame, string hinge, HingeAt at)
     {
         Unlocked();
+        var relativeDistance = at.Kind == 1 ? at.Distance : 0;
         var frames = List("Frames");
         var record = Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(record) + 1;
         var f = record.Items!;
         if (relativeDistance is < 0 or > 1) throw Refused($"a hinge at relative distance {relativeDistance} on frame {frame}");
+        if (at.Kind != 1 && !(at.Distance >= 0 && at.Distance <= f[FLength].Double)) throw Refused($"a hinge {at.Distance} from the end of frame {frame}, {f[FLength].Double} long");
+        if (at.Over != 1 && !(at.Length > 0)) throw Refused($"a hinge length of {at.Length} on frame {frame}");
         var props = HingeProperties();
         var prop = props.FirstOrDefault(h => h.Field("Name")?.Text == hinge) ?? throw new InvalidDataException($"The model has no hinge property {hinge}.");
-        if (IsGenerated(prop) || ReadHingeM3(prop) is not { } given) throw Refused($"hinge {hinge} on frame {frame}: only Moment M3 hinges were assigned in a save (P12, Y1a)");
+        if (Generated(prop)) throw Refused($"hinge {hinge} on frame {frame}: it is one SAP2000 made for a frame");
+        var given = ReadHingeM3(prop);
         if (f[FCurved].Number != 0) NotProven($"a hinge on the curved frame {frame}, written as on a straight one");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
@@ -236,8 +261,14 @@ public sealed partial class SdbEdits
         var name = frame + "H" + (had + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (props.Any(h => h.Field("Name")?.Text == name)) throw Refused($"a hinge on frame {frame}: the model has a hinge property {name} already");
         SetText(generated.Field("Name")!, name);
-        PutHingeM3(generated.Items![^1].Bytes, ForFrame(given, record, frame, null, MayNotDrop(assign)));
-        PlaceUserHinge(assign, generated, props.IndexOf(prop) + 1, place, relativeDistance, given.YieldForce && given.YieldDispl);
+        if (given is not null) PutHingeM3(generated.Items![^1].Bytes, ForFrame(at.Over == 1 ? given : given with { Relative = at.Over == 3, Length = at.Length }, record, frame, null, MayNotDrop(assign)));
+        else
+        {
+            // Force controlled, interacting, fibre and parametric (NL4b and NL6, 2026-12-23).
+            if (MayNotDrop(assign)) throw Refused($"hinge {hinge} on frame {frame}, whose hinges may not drop load: only a deformation controlled hinge of one direction was seen so (HO3)");
+            generated.Items![^1].Bytes = MadeForFrame(prop.Items![^1].Bytes, hinge, record, frame, at);
+        }
+        PlaceUserHinge(assign, generated, props.IndexOf(prop) + 1, place, at, given is { YieldForce: true, YieldDispl: true });
     }
 
     /// <summary>Takes every user hinge off a frame, with the hinges generated for it, before the ones it has now are assigned again
@@ -273,16 +304,20 @@ public sealed partial class SdbEdits
     HingeM3 ForFrame(HingeM3 given, Value record, string frame, (HingeM3 Property, HingeM3 Generated)? had, bool noDrop)
     {
         if (noDrop) return WithoutDrop(ForFrame(given, record, frame, had, false));
-        // The frame's own record of its hinge is P12's, of a moment M3: one of another direction would be written as M3.
-        if (given.Direction != 6) throw Refused($"a {given.DofType} hinge on frame {frame}: only Moment M3 hinges were assigned in a save (P12, Y1a)");
+        // Every direction is made the same way (NL4b, 2026-12-23: P, V2, V3, T and M2 with values given).
         if (!given.YieldForce && !given.YieldDispl) return given;
         if (had is { } h && h.Property.YieldForce == given.YieldForce && h.Property.YieldDispl == given.YieldDispl && h.Property.Curvature == given.Curvature)
             return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? h.Generated.ForceSF : given.ForceSF, NegForceSF = given.YieldForce ? h.Generated.NegForceSF : given.NegForceSF,
                 DisplSF = given.YieldDispl ? h.Generated.DisplSF : given.DisplSF, NegDisplSF = given.YieldDispl ? h.Generated.NegDisplSF : given.NegDisplSF };
-        if (given.Curvature && given.YieldDispl) throw Refused($"a hinge by curvature on frame {frame} with the yield curvature used");
-        var (moment, rotation) = YieldOf(record, frame);
-        return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? moment : given.ForceSF, NegForceSF = given.YieldForce ? null : given.NegForceSF,
-            DisplSF = given.YieldDispl ? rotation : given.DisplSF, NegDisplSF = given.YieldDispl ? null : given.NegDisplSF };
+        var (force, negative, displ, negativeDispl) = YieldIn(given.Direction, SteelOf(record, frame), frame);
+        if (given.Curvature && given.YieldDispl)
+        {
+            NotProven($"the yield curvature of the hinge on frame {frame}, the yield moment over E I");
+            var y = SteelOf(record, frame);
+            (displ, negativeDispl) = (given.Direction == 5 ? y.Curvature2 : y.Curvature3, null);
+        }
+        return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? force : given.ForceSF, NegForceSF = given.YieldForce ? negative : given.NegForceSF,
+            DisplSF = given.YieldDispl ? displ : given.DisplSF, NegDisplSF = given.YieldDispl ? negativeDispl : given.NegDisplSF };
     }
 
     /// <summary>A frame's hinge overwrite "no load drop" (HO3 and HO5, 2026-12-23).</summary>
@@ -346,15 +381,16 @@ public sealed partial class SdbEdits
         return made.Bytes();
     }
 
-    /// <summary>The yield moment and rotation about axis 3 of a straight steel I frame (P12).</summary>
-    (double Moment, double Rotation) YieldOf(Value record, string frame)
+    /// <summary>A straight steel frame's section, its material's expected yield stress and its E. SAP2000 works the same values out for every steel
+    /// shape (NQ3, 2026-12-23: tube, pipe, channel, tee, angle, rectangle and circle; P12: I).</summary>
+    (Value Section, double Fye, double E) SteelSectionOf(Value record, string frame)
     {
         var f = record.Items!;
         var sections = List("FrameSections");
         var sp = (int)f[FSection].Number;
         if (sp < 1 || sp > sections.Count) throw Refused($"a hinge on frame {frame}, which has no section");
         var section = sections[sp - 1];
-        if (section.Field("Shape")?.Number != 1) throw Refused($"a hinge on frame {frame} of section {section.Field("Name")?.Text}: P12's generated hinges were on steel I sections only");
+        if (section.Field("Shape")?.Number is not (>= 1 and <= 4 or >= 6 and <= 9)) NotProven($"a hinge on frame {frame} of section {section.Field("Name")?.Text}, a shape whose yield values no save shows");
         var materials = List("Materials");
         var mp = (int)section.Field("Material")!.Number;
         if (mp < 1 || mp > materials.Count) throw NoTemplate("the section's material");
@@ -364,11 +400,8 @@ public sealed partial class SdbEdits
         if (steel?.Items is null || temps is not { Count: 1 }) throw Refused($"a hinge on frame {frame}: its section's material {material.Field("Name")?.Text} is not a steel of one temperature");
         var fye = steel.Field("EffFy")!.Double;
         var e = temps[0].Field("E")!.Items![0].Double;
-        double z = section.Field("Z33")!.Double, i33 = section.Field("I33")!.Double, length = f[FLength].Double;
-        if (fye <= 0 || e <= 0 || z <= 0 || i33 <= 0 || length <= 0) throw Refused($"a hinge on frame {frame}: its yield values come out 0");
-        var moment = fye * z;
-        // E I first, as SAP2000 works it out: (6 E) I misses P12's CPM-F7H1 by the last bit.
-        return (moment, moment * length / (6 * (e * i33)));
+        if (fye <= 0 || e <= 0 || f[FLength].Double <= 0) throw Refused($"a hinge on frame {frame}: its yield values come out 0");
+        return (section, fye, e);
     }
 
     /// <summary>True for a frame, by its place from 1, whose section's material is a concrete.</summary>
@@ -379,13 +412,14 @@ public sealed partial class SdbEdits
             && materials[(int)m - 1].Field("Concrete")?.Items is not null;
     }
 
-    void PlaceUserHinge(Value assign, Value generated, int property, int place, double relativeDistance, bool yield)
+    void PlaceUserHinge(Value assign, Value generated, int property, int place, HingeAt at, bool yield)
     {
         var props = HingeProperties();
         var g = generated.Items![^1].Bytes;
-        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7391), 1);
-        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7395), 2);
-        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(7399), place);
+        // From the record's end: 7391, 7395 and 7399 of a hinge of one direction, further in one with a surface.
+        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(g.Length - 19), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(g.Length - 15), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(g.Length - 11), place);
         props.Add(generated);
         Count(root.Field("BR")!.Field("HingeProperties")!);
 
@@ -398,7 +432,17 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(4), props.Count);
         // Y1a's hinge of given values has 0 and 1 where P12's of yield values have 6 and 0.3.
         if (!yield) { BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(8), 0); BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(48), 1); }
-        BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(16), relativeDistance);
+        BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(16), at.Kind == 1 ? at.Distance : 0);
+        BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(24), at.Kind == 1 ? 0 : at.Distance);
+        // SAP2000's tables take the end but not the distance from it (NQ1: 0.7 given, 0 kept), so no save has one.
+        BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(32), at.Kind);
+        BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(36), at.Over);
+        if (at.Over == 3) BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(40), at.Length);
+        if (at.Over == 2) BinaryPrimitives.WriteDoubleLittleEndian(x.AsSpan(48), at.Length);
+        // Save Individual Fiber Response is the record's last byte.
+        var last = item.Items![^1];
+        while (last.Items is { Count: > 0 } inside) last = inside[^1];
+        if (last.Bytes is { Length: > 0 } tail) (last.Bytes = (byte[])tail.Clone())[^1] = (byte)(at.Fibres ? 1 : 0); else last.Number = at.Fibres ? 1 : 0;
         // The kind of the section's material: 1 on P12's steel frames, 2 on Y1a's concrete one.
         if (OnConcrete(place) && item.Field("ASCE4113")?.Items?[0].Bytes is { Length: 162 } asce) asce[113] = 2;
         assign.Field("DistType")!.Number = 5;

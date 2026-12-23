@@ -20,6 +20,9 @@ public sealed class MemoryEtabs : ICsiLink
     public List<string> AreaSectionNames { get; } = ["S200", "W250"];
     public Dictionary<string, double> Loads { get; } = [];
     public bool Locked { get; set; }
+    /// <summary>A form left open in the stand-in's window (the tests give one).</summary>
+    public string? Form { get; set; }
+    public string? OpenForm() => Form;
     /// <summary>The program this stands in for. The tests give SAFE or SAP2000 to see what a tool says there.</summary>
     public CsiProgram Program { get; init; } = CsiProgram.Etabs;
     public int Saves { get; private set; }
