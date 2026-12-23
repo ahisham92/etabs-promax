@@ -174,6 +174,7 @@ public static partial class ModelUnits
         double[] L(double[] p) => p.Select(v => S(v, Dim.Len)).ToArray();
         foreach (var c in m.Curves ?? []) c.Points = c.Points.Select(L).ToList();
         foreach (var u in m.UserMeshes ?? []) u.Points = u.Points.Select(L).ToList();
+        foreach (var g in m.GeneralGrids ?? []) { g.X1 = S(g.X1, Dim.Len); g.Y1 = S(g.Y1, Dim.Len); g.X2 = S(g.X2, Dim.Len); g.Y2 = S(g.Y2, Dim.Len); }
         foreach (var r in m.ReferencePoints ?? []) { r.X = S(r.X, Dim.Len); r.Y = S(r.Y, Dim.Len); }
         foreach (var r in m.ReferencePlanes ?? []) r.Z = S(r.Z, Dim.Len);
         foreach (var d in m.DimensionLines ?? [])
