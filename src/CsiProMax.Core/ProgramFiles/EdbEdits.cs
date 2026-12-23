@@ -2033,6 +2033,8 @@ public sealed partial class EdbEdits
         foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, thickness);
         copy.Field("Color")!.Number = safe20 ? 16776960 : 16711935; // the program's colour for SLAB250 (series 2, 19); SAFE 20.1's for CPM-S300
         copy.Items![safe20 ? 43 : ShellFilledLater].Number = 0;
+        // The slab copied may be orthotropic (P0155's stiff slabs, 2026-12-23); the new one is only when its own row says so (SetOrthotropic).
+        if ((IsSafe20 || IsSafe227) && EdbSafeValues.Flag(copy) is { } orthotropic) copy.Items[orthotropic].Number = 0;
         if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
         shells.Add(copy);
         Changed();
@@ -2100,14 +2102,20 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         var loads = record.Items![ShellField(record, STemperatureLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of temperature loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second temperature load on area {area}; the series added one to an area with none");
+        // A second record after the first, as a frame's: ETABS 23.2 keeps both (AddFrameTemperatureLoad). No save shows it on
+        // an area, so it is said (P0155 061520: floor F32 has a temperature load already, 2026-12-23).
+        if (loads.Items?.Count > 0)
+        {
+            if (!IsSafe20 && !IsSafe227) throw Refused($"a second temperature load on area {area}; the series added one to an area with none");
+            NotProven($"second temperature load on area {area}");
+        }
         var load = Blank("ShellTemperatureLoad", 2);
         load.Items![0].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
         load.Items[5].Number = 1;
         SetDouble(load.Field("T")!, temperature);
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        if (loads.Items is { Count: > 0 } have) have.Add(load); else loads.Items = [load];
         Changed();
     }
 
@@ -2492,6 +2500,15 @@ public sealed partial class EdbEdits
         var cardinal = record.Field("CardinalPoint")!;
         if (record.Field("Offset")!.Class is not null || record.Items![record.Items.IndexOf(cardinal) + 1].Number != 0) throw Refused($"frame {frame}, copied with an insertion offset");
         cardinal.Number = point;
+        Changed();
+    }
+
+    /// <summary>Changes the cardinal point of a frame that holds one already: the same field, with the frame's offset record
+    /// and stiffness flag left as they are.</summary>
+    public void ChangeCardinalPoint(string frame, int point)
+    {
+        if (point is < 1 or > 11) throw Refused($"cardinal point {point}");
+        Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Field("CardinalPoint")!.Number = point;
         Changed();
     }
 
