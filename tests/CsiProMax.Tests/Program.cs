@@ -1323,6 +1323,7 @@ foreach (var (name, body) in EdbReversedEndMoveTests.All()) Test(name, body);
 foreach (var (name, body) in TableImportSamePlaceTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNewSlabSectionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEveryOptionTests.All()) Test(name, body);
+foreach (var (name, body) in EdbSingleChangeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDisplayUnitsSaveTests.All()) Test(name, body);
 foreach (var (name, body) in EdbMaterialShownUnitsTests.All()) Test(name, body);
 foreach (var (name, body) in EtabsSilentDropTests.All()) Test(name, body);
