@@ -32954,7 +32954,8 @@ function etabsCaseRows(st) {
 function etabsCaseModelArgs(st, name, was) {
   const type = etabsCaseModelType[st.form]; if (!type) return null;
   const v = st.v, accel = n => ({UX: "U1", UY: "U2", UZ: "U3", U1: "U1", U2: "U2", U3: "U3"})[n];
-  const loads = (st.lists.loads || []).flatMap(l => /^Accel/i.test(l.LoadType || (st.form === "Response Spectrum" ? "Acceleration" : "")) ? (accel(l.LoadName) ? [{accel: accel(l.LoadName), factor: +(l.LoadSF ?? l.TransAccSF ?? 1) || 0, function: l.Function || undefined, angle: +l.Angle || 0, arrival: +l.ArrivalTime || 0}] : [])
+  // SAFE's Modal - Eigen has loads only with Advanced ticked (Load Case Data - 10, "Advanced Load Data Does NOT Exist").
+  const loads = (program === "safe" && st.form === "Modal - Eigen" && v._Advanced !== "Yes" ? [] : st.lists.loads || []).flatMap(l => /^Accel/i.test(l.LoadType || (st.form === "Response Spectrum" ? "Acceleration" : "")) ? (accel(l.LoadName) ? [{accel: accel(l.LoadName), factor: +(l.LoadSF ?? l.TransAccSF ?? 1) || 0, function: l.Function || undefined, angle: +l.Angle || 0, arrival: +l.ArrivalTime || 0}] : [])
     : /^Load/i.test(l.LoadType || "Load Pattern") && l.LoadName ? [{pattern: l.LoadName, factor: +(l.LoadSF ?? 1) || 0}] : []);
   const dt = st.vt[etabsDampModal] || {};
   return {name, was, type, loads, initial_case: (/^Continue/i.test(v.InitialCond || "") || program === "safe" && v.StiffType === "Nonlinear Case") && v.NonlinCase && v.NonlinCase !== "None" ? v.NonlinCase : undefined,
@@ -32972,7 +32973,9 @@ function safeCaseNotHeld(st) {
   Object.assign(base, etabsCaseState(st.form, "\u0000", {}).v);
   const walk = x => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") { const k = x.num || x.sel || x.chk || x.rad || x.out || x.text; if (typeof k === "string" && x.l && !labels[k]) labels[k] = x.rad ? "" : x.l; Object.values(x).forEach(walk); } };
   walk(safeCaseSpec(etabsCaseForms.forms[st.form]).cols); walk(Object.values(etabsCaseForms.sub));
-  return Object.entries(st.v).filter(([k, x]) => !k.startsWith("_") && !safeCaseHeld.has(k) && x !== undefined && x !== null && String(x) !== "" && !same(x, base[k] ?? "")).map(([k, x]) => (labels[k] || {DesignType: "Design Load Type", ResultsType: "Results Saved", LoadAppType: "Load Application"}[k] || k) + " " + x);
+  const own = {TargetRatio: ["99", "Target Mass Participation Ratio"], StatCorr: ["No", "Static Correction"], MaxCycles: ["0", "Maximum Cycles"]};
+  const perLoad = st.form === "Modal - Eigen" && st.v._Advanced !== "Yes" ? [] : (st.lists.loads || []).flatMap(l => Object.entries(own).filter(([k, [d]]) => l[k] !== undefined && !same(l[k], d)).map(([k, [, n]]) => `${n} ${l[k]}`));
+  return perLoad.concat(Object.entries(st.v).filter(([k, x]) => !k.startsWith("_") && !safeCaseHeld.has(k) && x !== undefined && x !== null && String(x) !== "" && !same(x, base[k] ?? "")).map(([k, x]) => (labels[k] || {DesignType: "Design Load Type", ResultsType: "Results Saved", LoadAppType: "Load Application"}[k] || k) + " " + x));
 }
 
 // The model's lists a form's drop-downs name ("@patterns", "@modal-cases", ...).
