@@ -269,7 +269,7 @@ public sealed partial class EdbEdits
         {
             if (!IsSafe20 && !IsSafe227) throw Refused($"a hyperstatic case of scale {N(scale)}; ETABS's saves show 1"); // ETABS itself
             SetDouble(c[12], scale);
-            NotProven($"hyperstatic case {name} with scale {N(scale)}");
+            NotProvenIn227($"hyperstatic case {name} with scale {N(scale)}");
         }
         c[46].Field("CaseKind")!.Number = HyperstaticCaseKind;
         // SAFE 20.1 keeps Springs as 0 in field 16 (ETABS 23.2: 1): its API save case-hyper.FDB, read by its own Load Case

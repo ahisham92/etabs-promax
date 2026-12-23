@@ -123,11 +123,23 @@ public static class Combos
         {
             var t = texts.Select(k => r.Texts[k].Values).ToArray();
             var s = stations.Select(k => r.Numbers[k].Values).ToArray();
+            // A member can have two rows at one station (each side of a point load): the first goes with the first, and so on,
+            // for the largest and the smallest apart.
+            var st = stations.Count > 0 ? r.Texts.FindIndex(x => x.Name == "StepType") : -1;
+            if (st >= 0) t = [.. t, r.Texts[st].Values];
+            var nth = new Dictionary<string, int>(StringComparer.Ordinal);
+            string Nth(string key, string step)
+            {
+                if (stations.Count == 0) return key;
+                var n = nth[step + key] = nth.GetValueOrDefault(step + key) + 1;
+                return n == 1 ? key : key + "\u0003" + n.ToString(CultureInfo.InvariantCulture);
+            }
             static bool Same<T>(T[][] a, T[][] b) => a.Length == b.Length && a.Zip(b).All(p => ReferenceEquals(p.First, p.Second) || p.First.AsSpan().SequenceEqual(p.Second));
             foreach (var had in _places) if (had.To.Length == r.Rows && Same(had.Texts, t) && Same(had.Stations, s)) return had.To;
-            if (Row.Count == 0) for (var j = 0; j < _first.Take.Count; j++) Row.TryAdd(Key(_first.Read, _first.Take[j], _first.Texts, _first.Stations), j);
+            if (Row.Count == 0) for (var j = 0; j < _first.Take.Count; j++) Row.TryAdd(Nth(Key(_first.Read, _first.Take[j], _first.Texts, _first.Stations), ""), j);
+            nth.Clear();
             var to = new int[r.Rows];
-            for (var i = 0; i < to.Length; i++) to[i] = Row.TryGetValue(Key(r, i, texts, stations), out var j) ? j : -1;
+            for (var i = 0; i < to.Length; i++) to[i] = Row.TryGetValue(Nth(Key(r, i, texts, stations), st < 0 ? "" : r.Texts[st].Values[i]), out var j) ? j : -1;
             _places.Add((t, s, to));
             return to;
         }

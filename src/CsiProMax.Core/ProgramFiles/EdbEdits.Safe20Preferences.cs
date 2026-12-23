@@ -40,7 +40,7 @@ public sealed partial class EdbEdits
         SetDouble(slab.Items![EdbModel.SlabPreferencePlace(slab, field.Field)], value);
         // The form's one factor sets the frame preferences' own too: Phi Shear 27 (slab-pref), and by the same order 24 and 25.
         if (Array.IndexOf(Safe20FramePhis, word) is var phi and >= 0) SetDouble(frame.Items![Safe20FramePhiPlaces[phi]], value);
-        if (!EdbModel.Safe20ShownSlabPreferences.Contains(word)) NotProven($"slab design preference {field.Key}");
+        if (IsSafe227 || !EdbModel.Safe20ShownSlabPreferences.Contains(word)) NotProven($"slab design preference {field.Key}");
         Changed();
     }
 

@@ -90,7 +90,12 @@ public sealed partial class SdbEdits
     const int CaseType = 35, CaseType2 = 43;
     /// <summary>The two codes a linear static case keeps for its pattern's design type (Dead 1 1, Super Dead 2 3 (sap-writer
     /// x023), Live 3 2, Other 8 5 in the files).</summary>
-    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5), [34] = (34, 5) };
+    static readonly Dictionary<long, (long Type, long Second)> CaseCodes = new() { [1] = (1, 1), [2] = (2, 3), [3] = (3, 2), [5] = (5, 2), [6] = (6, 2), [8] = (8, 5), [34] = (34, 5),
+        // Not proven by a save (NewTypes): a live kind acts as Live does, the others as Other does.
+        [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 5), [12] = (12, 5) };
+    /// <summary>Reduce Live 4, Snow 7, Temperature 10, Roof Live 11 and Notional 12: the API's eLoadPatternType numbers, which every
+    /// type a save did show keeps too (1 to 3, 5, 6, 8, 14, 34). No SAP2000 save of ours has a pattern of these (D19011 run, 2026-12-23).</summary>
+    static readonly long[] NewTypes = [4, 7, 10, 11, 12];
     // Prestress 34: P16a (SAP2000 26.3, LoadPatterns.Add with its case, pile model, 2026-12-16).
     // Quake 5 and Wind 6: sap-cmd C02 to C05 (SAP2000 26.3, LoadPatterns.Add with no auto lateral load, pile and D19011).
     // A load pattern's own 0-based place.
@@ -1767,6 +1772,12 @@ public sealed partial class SdbEdits
         // their own lists here, so an area's section place is never taken for a frame section's.
         var others = root.Items!.Where(v => v.Name is not ("Frames" or "Areas")).ToList();
         if (others.Any(v => References(v, place, "Section", "AutoSection", "AnalSect", "DesignSect"))) throw Refused($"deleting section {name}, which something refers to");
+        // An auto select list keeps the section it starts from in the last half of its field 56, and a frame its list in the first of
+        // its field 9 (Z6a, Z6b): places too, in fields read as numbers.
+        static int Half(Value v, int at) => v.Bytes.Length == 8 ? BinaryPrimitives.ReadInt32LittleEndian(v.Bytes.AsSpan(at)) : 0;
+        var halves = frames.Where(f => f.Items?.Count > 9).Select(f => (Value: f.Items![9], At: 0))
+            .Concat(sections.Where(x => x != s && x.Field("Shape")?.Number == 12 && x.Items!.Count > 56).Select(x => (Value: x.Items![56], At: 4))).ToList();
+        if (halves.Exists(h => Half(h.Value, h.At) == place)) throw Refused($"deleting section {name}, which a frame's auto select list or its start is");
         sections.Remove(s);
         Recount("FrameSections");
         // A steel joist's own record goes with it.
@@ -1778,6 +1789,8 @@ public sealed partial class SdbEdits
             NotProven($"steel joist {name} deleted");
         }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
+        foreach (var (v, at) in halves)
+            if (Half(v, at) is var of && of > place) { v.Bytes = (byte[])v.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(v.Bytes.AsSpan(at), of - 1); }
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
     }
 
@@ -4227,6 +4240,7 @@ public sealed partial class SdbEdits
         var sections = List("FrameSections");
         var listed = (root.Field("AutoSelectLists")?.Items ?? []).Where(x => x.Field("AutoSection")!.Number == list).Select(x => (int)x.Field("Section")!.Number - 1).ToList();
         if (listed.Count == 0) throw Refused($"auto select list {sections[list - 1].Field("Name")?.Text}, which has no sections");
+        if (listed.Count % 2 == 0) NotProven($"the Median section of auto select list {sections[list - 1].Field("Name")?.Text}, which has an even number of sections");
         return listed.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((listed.Count - 1) / 2);
     }
 
@@ -4244,6 +4258,7 @@ public sealed partial class SdbEdits
         if (start is not null && !sectionsOf.Contains(start)) throw Refused($"auto select list {name} starting from {start}, which is not in it");
         if (Model.Layouts.Of("AUTOARRAY", 1, Model.Version) is null || root.Field("AutoSelectLists") is not { } lists) throw NoTemplate("an auto select list");
         var median = places.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((places.Count - 1) / 2);
+        if (start is null && places.Count % 2 == 0) NotProven($"the Median section of auto select list {name}, which has an even number of sections");
         var section = Clone(sections[median]);
         var f = section.Items!;
         if (!Is(section, "SECTIONARRAY", 7) || f[56] is not { Kind: Kind.Double } first || f[57].Items is not null) throw NoTemplate("a frame section record of the shape SAP2000 26.3 saved");
@@ -4335,6 +4350,7 @@ public sealed partial class SdbEdits
         if (overwrite > 0)
             foreach (var other in frames)
                 if (other.Items![FOverwrite].Number == procedure && other.Items[FMesh].Number > overwrite) other.Items[FMesh].Number--;
+        GeneratedHingesAfter(name, place, hinges[place - 1]);
         frames.RemoveAt(place - 1);
         Recount("Frames");
         hinges.RemoveAt(place - 1);
@@ -4377,10 +4393,10 @@ public sealed partial class SdbEdits
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
-        // The joint a nonlinear static case monitors is a place too (W5, W10); when it goes itself, the case monitors SAP2000's
+        // The joint a nonlinear static case, multi-step or not, monitors is a place too (W5, W10; Z4 MSN); when it goes itself, the case monitors SAP2000's
         // own choice for a new case, the first joint at the highest Z.
         foreach (var c in root.Field("LoadCases")?.Items ?? [])
-            if (c.Field("Type")?.Number == 2 && CaseBlock(c, "Monitor") is { Bytes.Length: > MonitoredJoint + 4 } monitor && BitConverter.ToInt32(monitor.Bytes, MonitoredJoint) is var watched && watched >= place)
+            if (c.Field("Type")?.Number is 2 or 17 && CaseBlock(c, "Monitor") is { Bytes.Length: > MonitoredJoint + 4 } monitor && BitConverter.ToInt32(monitor.Bytes, MonitoredJoint) is var watched && watched >= place)
             {
                 if (watched > place) watched--;
                 else if (points.Count > 0) watched = points.FindIndex(p => p.Field("Z")!.Double == points.Max(q => q.Field("Z")!.Double)) + 1;
@@ -4712,13 +4728,14 @@ public sealed partial class SdbEdits
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         // A cold formed shape's record is an I's again with its shape and fields set (P6 CPM-CFC and P10's five beside P6's I CPM-IFIL; DA).
         var cold = SdbSave.ColdFormedCodes.Values.Contains((int)shape);
-        // No section to copy (like null): an I/Wide Flange, a channel, an angle or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
-        // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material.
-        if (like is null && (material is null || shape is not (1 or 2 or 4) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        // No section to copy (like null): an I/Wide Flange, a channel, a tee, an angle, a tube, a pipe or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
+        // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material. DA's eight
+        // tubes made so are SAP2000's records field for field, and so are the pile's five pipes in their sizes and values (2026-12-23).
+        if (like is null && (material is null || shape is not (1 or 2 or 3 or 4 or 6 or 7) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
         if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        var open = shape is 2 or 3 or 4 || cold;
+        var open = shape is 2 or 3 or 4 || cold || like is null && shape is (6 or 7) && sibling.Field("Shape")!.Number != shape;
         if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is not (1 or 6 or 7) : sibling.Field("Shape")!.Number != shape)
             || !open && shape is not (1 or 6 or 7 or 10))
             throw Refused($"a section like {like} of shape {shape}");
@@ -5139,7 +5156,7 @@ public sealed partial class SdbEdits
         var lateral = type is 5 or 6;
         // P16a (2026-12-16): a Prestress (34) pattern by LoadPatterns.Add differs from the pile's Live one only in its
         // type, its two fields after the auto load ones, its place and its case's codes.
-        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8) && !((lateral || type == 34) && likeType is 3 or 8))
+        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8) && !((lateral || type == 34 || NewTypes.Contains(type)) && likeType is 3 or 8))
             throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another, and Quake (5), Wind (6) and Prestress (34) from Live or Other, were in the saves");
         var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
@@ -5207,6 +5224,7 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CaseType2), (int)codes.Second);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(CasePlace), cases.Count);
         if (lateral) NewLateralCase(loadCase);
+        if (NewTypes.Contains(type)) NotProven($"load pattern {name}'s type, and its load case's design type and action");
         NewLimitStateEntries(type, cases.Count);
         cases.Add(loadCase);
         Recount("LoadCases");
@@ -5254,7 +5272,8 @@ public sealed partial class SdbEdits
     /// 0 and this choice to every limit state whose case list holds every case, in the first limit state (1) and the
     /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
     /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
-    static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0), [34] = (0, 0) };
+    static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0), [34] = (0, 0),
+        [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // NewTypes, not proven
 
     /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
     /// is, as on D19011). Anything else there is refused.</summary>

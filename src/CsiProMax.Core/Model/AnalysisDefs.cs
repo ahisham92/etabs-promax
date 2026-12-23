@@ -213,6 +213,7 @@ public static class AnalysisDefs
             existing.Name = c.Name; if (!same) existing.Lines = lines;
             SapLoadTables.Rename(m, "case", old, c.Name);
             EtabsLoadTables.Rename(m, "case", old, c.Name);
+            if (c.Name != old) ProgramFiles.EdbPerformanceChecks.RenameCase(m, old, c.Name);
             if (c.Name != old)
                 foreach (var combo in m.Combos)
                     foreach (var line in combo.Lines)

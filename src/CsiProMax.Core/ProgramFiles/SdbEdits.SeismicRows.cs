@@ -96,7 +96,7 @@ static class SdbSeismic
         // The structure type and its Ds, the zones and the factors stand in ETABS's order of the same code (type, Za, V's type, Zv, V, I, F, R, Ds:
         // EdbModel.SeismicSpecs), which SAP2000's own defaults fit one by one (1, 4, 1, 4, 0.2, 1, 1.3, 4 and 1).
         ["NBCC95"] = [new("VType", "NBCC95", 8, (1, "Based on Zv"), (2, "User")), new("V", "NBCC95", 16),
-            new("StructType", "NBCC95", 0, (1, "Mom Frame"), (2, "Other")) { Guess = true }, new("Ds", "NBCC95", 48) { Guess = true }, new("I", "NBCC95", 24) { Guess = true }, new("F", "NBCC95", 32) { Guess = true }, new("R", "NBCC95", 40) { Guess = true }],
+            new("StructType", "NBCC95", 0, (1, "Mom Frame"), (2, "Other")), new("Ds", "NBCC95", 48), new("I", "NBCC95", 24) { Guess = true }, new("F", "NBCC95", 32) { Guess = true }, new("R", "NBCC95", 40) { Guess = true }],
         // S05 Q-LL (latitude and longitude, with the Ss and S1 SAP2000 found there), Q-ZIP and Q-IBCS (site class D). TL, Fa, R,
         // Omega, Cd and I sit in the same run as ASCE 7-16's own block keeps them, which P20g moved one by one.
         ["IBC2012"] = [new("AccOption", "IBC2012", 6, (0, "Latitude/Longitude"), (1, "Zip Code"), (2, "User")), new("SiteClass", "IBC2012", 10, (2, "B"), (4, "D")),

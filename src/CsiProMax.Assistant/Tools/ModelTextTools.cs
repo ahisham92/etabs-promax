@@ -139,8 +139,11 @@ public static class ModelTextTools
         {
             var now = Find(after, s.Heading);
             if (now is null) { if (s.Lines.Count > 0) lost.Add(s.Heading + " is gone"); continue; }
-            if (!now.Lines.SequenceEqual(s.Lines)) lost.Add(s.Heading + " changed");
+            // The words of each line, not the blanks between them: the live load reduction's and the company's lines come back
+            // from the text with other blanks, and every edit was refused after them ("CONTROLS changed", run copy, 2026-12-23).
+            if (!now.Lines.Select(Words).SequenceEqual(s.Lines.Select(Words))) lost.Add(s.Heading + " changed");
         }
+        static string Words(string line) => string.Join(" ", E2kText.Tokenize(line));
         // The point loads a code's seismic or wind load makes are worked out again, so that section may change by itself.
         lost.RemoveAll(l => l.StartsWith("POINT OBJECT LOADS", StringComparison.Ordinal) && next.LoadPatterns.Any(p => p.Auto is not null));
         if (lost.Count > 0)
@@ -172,9 +175,47 @@ public static class ModelTextTools
         else if (next.Passthrough.Any(p => p.Heading == heading))
             result["kept_as_written"] = "The Modeler keeps this section word for word; it goes into the file for the program to read.";
         if (a.Flag("check_only")) { result["note"] = "Only checked: nothing was changed."; return result; }
+        // On a model read from the program's own file, only what the text changed is taken from the text: the .e2k has no place
+        // for SAP2000's colours, notes and other table values of a definition, and a combination written by hand on D19011
+        // lost them for every section and material (every-command run, 2026-12-23).
+        if (old.OpenedFrom is not null) next = OnlyChanged(old, oldText, next);
+        // CSI's names are the same in any capitals: "Dead" typed in a combination is the model's own DEAD (D19011).
+        foreach (var line in next.Combos.SelectMany(c => c.Lines))
+            for (var i = 0; i + 1 < line.Count; i++)
+                if (line[i] == "LOADCASE" && line[i + 1].Trim('"') is var typed && !next.LoadCases.Exists(c => c.Name == typed)
+                    && next.LoadCases.Find(c => c.Name.Equals(typed, StringComparison.OrdinalIgnoreCase)) is { } own) line[i + 1] = "\"" + own.Name + "\"";
         link.Restore(next, link.Path);
         result["applied"] = true;
         return result;
+    }
+
+    /// <summary><paramref name="old"/> with only what differs between its own text read back and <paramref name="next"/>: a part
+    /// the edit left alone, and in a changed list each item left alone, stays the model's own with all it holds.</summary>
+    internal static StructuralModel OnlyChanged(StructuralModel old, string oldText, StructuralModel next)
+    {
+        var plain = E2kReader.Read(oldText);
+        Carry(old, plain);
+        JsonNode Json(StructuralModel m) => JsonNode.Parse(ModelFile.ToJson(m))!;
+        var (mine, was, now) = (Json(old), Json(plain), Json(next));
+        var (o, b, n) = (mine["model"]!.AsObject(), was["model"]!.AsObject(), now["model"]!.AsObject());
+        foreach (var key in b.Select(p => p.Key).Union(n.Select(p => p.Key)).ToList())
+        {
+            if (JsonNode.DeepEquals(b[key], n[key])) continue;
+            if (n[key] is JsonArray to && b[key] is JsonArray from && o[key] is JsonArray own && own.Count == from.Count)
+            {
+                var kept = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
+                for (var i = 0; i < from.Count; i++)
+                {
+                    var text = from[i]?.ToJsonString() ?? "";
+                    if (!kept.TryGetValue(text, out var places)) kept[text] = places = new Queue<int>();
+                    places.Enqueue(i);
+                }
+                o[key] = new JsonArray(to.Select(x => kept.TryGetValue(x?.ToJsonString() ?? "", out var places) && places.Count > 0 ? own[places.Dequeue()]?.DeepClone() : x?.DeepClone()).ToArray());
+            }
+            else if (n[key] is { } value) o[key] = value.DeepClone();
+            else o.Remove(key);
+        }
+        return ModelFile.FromJson(mine.ToJsonString());
     }
 
     /// <summary>The same sections with the same lines (the file's name and date line aside).</summary>

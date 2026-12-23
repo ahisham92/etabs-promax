@@ -292,7 +292,11 @@ static class SapSourceTests
         {
             var m = Templates.ConcreteFrame("Plain", [6], [5], 2, 3);
             m.Target = "sap2000";
-            Check(m.Source is null && S2kWriter.Write(m).Text == S2kWriter.WriteOwn(m).Text, "no source, the writer's own tables");
+            // One saved time for both: the two writes could fall either side of a minute (PR 1128's check, 2026-12-23).
+            var was = S2kWriter.SavedAt;
+            S2kWriter.SavedAt = new DateTime(2026, 12, 23, 12, 0, 0);
+            try { Check(m.Source is null && S2kWriter.Write(m).Text == S2kWriter.WriteOwn(m).Text, "no source, the writer's own tables"); }
+            finally { S2kWriter.SavedAt = was; }
         });
     }
 
