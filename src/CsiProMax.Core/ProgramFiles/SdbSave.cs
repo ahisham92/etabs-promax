@@ -1144,6 +1144,8 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // A file whose items have no note has no Notes column: the first one typed was dropped here (single changes test on D19011, 2026-12-23).
+            if (fields is not null && WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             if (fields is not null && SapFunctionRecords.Of(table) is not null) fields.UnionWith(rows.SelectMany(r => r.Keys));
@@ -1669,6 +1671,8 @@ public static partial class SdbSave
         void Change(string table, Dictionary<string, string> old, Dictionary<string, string> r, string what)
         {
             var to = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k != "GUID" && Value(S(old, k)) != Value(S(r, k))).ToDictionary(k => k, k => S(r, k), StringComparer.OrdinalIgnoreCase);
+            // A note typed with another change goes in by its own step (NotesTyped), as the file may have no place for one in this row.
+            if (WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase))) to.Remove("Notes");
             if (to.Count == 0) return;
             if (to.Values.Any(v => v.Length == 0)) { No($"{what} ({string.Join(", ", to.Select(k => $"{k.Key} {S(old, k.Key)} -> {(k.Value.Length == 0 ? "left out" : k.Value)}"))})"); return; }
             plan.Add(($"{what}: {string.Join(", ", to.Select(k => $"{k.Key} {S(old, k.Key)} -> {k.Value}"))}", e => e.ChangeRow(table, old, to)));

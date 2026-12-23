@@ -48,7 +48,9 @@ public sealed partial class SdbEdits
     public void SetNotes(string list, string what, string name, string note)
     {
         Unlocked();
-        var one = List(list).Find(v => (v.Field("Name") ?? v.Items?[0])?.Text == name) ?? throw new InvalidDataException($"The model has no {what} {name}.");
+        // Tendon and cable sections are kept a level down (D19011's 6T22(BEAM), 2026-12-23).
+        var all = list is "TendonSections" or "CableSections" ? Nested(root, list)?.Items ?? [] : List(list);
+        var one = all.Find(v => (v.Field("Name") ?? v.Items?[0])?.Text == name) ?? throw new InvalidDataException($"The model has no {what} {name}.");
         var at = one.Field("Notes") ?? throw Refused($"{what} {name}'s notes: their place in the file is not known");
         if (at.Text == note) return;
         SetText(at, note);
