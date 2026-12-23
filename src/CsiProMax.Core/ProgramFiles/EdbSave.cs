@@ -120,7 +120,15 @@ public static partial class EdbSave
         var file = ProgramFile.Read(source);
         if (!EdbEdits.Writes(file.Program))
             return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
-        var (text, names) = EdbModel.E2kWithNames(file);
+        // A definition of SAFE's renamed while something uses it: in place, before the rest (EdbSave.SafeRenames.cs).
+        return file.Program.StartsWith("SAFE", StringComparison.Ordinal) && (file.Version.Trim() == "19.16" || Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file)))
+            ? SaveWithRenames(file, target, output, shapes) : Save(file, target, output, shapes, []);
+    }
+
+    /// <summary>The save of a file already read. <paramref name="inPlace"/>: SAFE's definitions renamed in it already.</summary>
+    static Result Save(ProgramFile file, StructuralModel target, string output, byte[]? shapes, IReadOnlyList<SafeRename> inPlace, (string Text, EdbModel.ObjectNames Names)? read = null)
+    {
+        var (text, names) = read ?? EdbModel.E2kWithNames(file);
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         TakeColumnBars(before, names.ColumnBars);
@@ -133,7 +141,7 @@ public static partial class EdbSave
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
         var refused = new List<string>();
-        var edits = new List<string>();
+        var edits = inPlace.Select(r => r.What).ToList();
         // What the text file has no place for (rows of ETABS's own definition tables, SAP2000/SAFE extras) is not in the
         // read-back comparison, so a change to it is refused here rather than left out unsaid.
         // A function of a code or a generated time history goes to the file as ETABS's own (batch I): its lines first.
@@ -490,7 +498,7 @@ public static partial class EdbSave
         // corner moved, an area's corners in the other order) left the file as it was and was called "nothing to save"
         // (0.4.113 every-command test, silent drops; Ehab 2026-12-07). The file as it is goes through the same read-back
         // proof below, and any difference left is named instead of dropped.
-        var nothingPlanned = plan.Count == 0;
+        var nothingPlanned = plan.Count == 0 && inPlace.Count == 0;
 
         ProgramModel model;
         try
@@ -505,6 +513,7 @@ public static partial class EdbSave
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
+        foreach (var r in inPlace) writer.SayNotProven(r.What); // no save of SAFE's own shows one
         foreach (var (what, step) in plan)
         {
             var known = writer.Unproven.Count;

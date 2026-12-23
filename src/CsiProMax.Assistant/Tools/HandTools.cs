@@ -628,9 +628,11 @@ public static class HandTools
             if (was is not null && was != name)
             {
                 material.Name = name;
-                Set(material.Lines, "GRADE", E2kText.Quote(name));
+                // A SAFE material's own grade stays: a rename there changes the name alone (2026-12-23).
+                if (m.Target != "safe" || material.Get("GRADE") == was) Set(material.Lines, "GRADE", E2kText.Quote(name));
                 foreach (var s in m.FrameSections.Where(s => s.Material == was)) Set(s.Lines, "MATERIAL", E2kText.Quote(name));
                 foreach (var s in m.ShellSections.Where(s => s.Material == was)) Set(s.Lines, "MATERIAL", E2kText.Quote(name));
+                SafeRenameFollow.Now(m, "material", was, name);
             }
             return Done(was is null ? $"added {name}" : $"changed {name}");
         });
@@ -749,7 +751,9 @@ public static class HandTools
                 {
                     loadCase.Name = name;
                     RenameCase(m, was!, name);
+                    SafeRenameFollow.Now(m, "case", was, name);
                 }
+                SafeRenameFollow.Now(m, "pattern", was, name);
             }
             // The program's own pattern row the model keeps follows the change: a new type in the program's word, the new
             // self weight (a SAFE pattern changed from Prestress-Transfer to Dead kept its old row, random edits 2026-12-06).
@@ -794,7 +798,7 @@ public static class HandTools
             if (notes is not null) combo.Notes = notes.Length > 0 ? notes : null;
             // What ETABS keeps on a combination beyond its type and cases (design use, ...) stays.
             combo.Lines = lines.Concat(combo.Lines.Skip(1).Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO" or "TYPE"))).ToList();
-            if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); }
+            if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); SafeRenameFollow.Now(m, "combo", was, name); }
             return Done($"changed {name}");
         });
     }
