@@ -1748,9 +1748,17 @@ public sealed partial class SdbEdits
         // their own lists here, so an area's section place is never taken for a frame section's.
         var others = root.Items!.Where(v => v.Name is not ("Frames" or "Areas")).ToList();
         if (others.Any(v => References(v, place, "Section", "AutoSection", "AnalSect", "DesignSect"))) throw Refused($"deleting section {name}, which something refers to");
+        // An auto select list keeps the section it starts from in the last half of its field 56, and a frame its list in the first of
+        // its field 9 (Z6a, Z6b): places too, in fields read as numbers.
+        static int Half(Value v, int at) => v.Bytes.Length == 8 ? BinaryPrimitives.ReadInt32LittleEndian(v.Bytes.AsSpan(at)) : 0;
+        var halves = frames.Where(f => f.Items?.Count > 9).Select(f => (Value: f.Items![9], At: 0))
+            .Concat(sections.Where(x => x != s && x.Field("Shape")?.Number == 12 && x.Items!.Count > 56).Select(x => (Value: x.Items![56], At: 4))).ToList();
+        if (halves.Exists(h => Half(h.Value, h.At) == place)) throw Refused($"deleting section {name}, which a frame's auto select list or its start is");
         sections.Remove(s);
         Recount("FrameSections");
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
+        foreach (var (v, at) in halves)
+            if (Half(v, at) is var of && of > place) { v.Bytes = (byte[])v.Bytes.Clone(); BinaryPrimitives.WriteInt32LittleEndian(v.Bytes.AsSpan(at), of - 1); }
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
     }
 
