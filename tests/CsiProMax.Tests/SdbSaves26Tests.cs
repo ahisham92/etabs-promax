@@ -838,15 +838,18 @@ static partial class SdbSaves26Tests
             e.DeleteFrame("CPM-F3");
             Equal("a frame with a hinge gone", all.Replace(" CPM-F3H1=CPM-F3", ""), Now());
             var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"];
-            if (rows.Count != 8 || !e.Unproven.Any(u => u.Contains("CPM-F3"))) throw new Exception($"{rows.Count} hinges on frames; not proven: {string.Join("; ", e.Unproven)}");
+            if (rows.Exists(x => x["Frame"] == "CPM-F3") || !rows.Exists(x => x["Frame"] == "CPM-F4") || !e.Unproven.Any(u => u.Contains("CPM-F3"))) throw new Exception($"{rows.Count} hinges on frames; not proven: {string.Join("; ", e.Unproven)}");
         });
         if (File.Exists(Path.Combine(folder, "Y1d.sdb"))) yield return ("sdb saves26: a shear or axial hinge is not put on a frame as a Moment M3 one (CPM_SAP_SAVES26)", () =>
         {
-            var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "Y1d.sdb")));
+            var file = ProgramModel.Open(Path.Combine(folder, "Y1d.sdb"));
+            var e = new SdbEdits(file);
+            var hinged = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"].Select(x => x["Frame"]).ToHashSet();
+            var bare = file.Section(1).Field("Frames")!.Items!.Select(f => f.Field("Name")!.Text).First(n => !hinged.Contains(n));
             var v2 = SdbSave.DefaultHingeM3 with { Direction = 2 };
             void No(string what, Action edit) { try { edit(); } catch (Exception x) when (x.Message.Contains("Shear V2")) { return; } throw new Exception(what + " was written"); }
             e.AddHingeM3("V2", v2);
-            No("a V2 hinge on a frame", () => e.AssignUserHinge("1", "V2", 0.1));
+            No("a V2 hinge on a frame", () => e.AssignUserHinge(bare, "V2", 0.1));
             No("a V2 hinge in place of an M3 one frames have", () => e.SetHingeM3("CPM-H10", v2));
         });
         if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: what no save shows of multi-step loads, additional modal damping, typed surfaces and auto select lists is said to be not proven (CPM_SAP_SAVES26)", () =>
