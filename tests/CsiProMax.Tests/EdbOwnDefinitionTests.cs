@@ -116,6 +116,28 @@ static class EdbOwnDefinitionTests
             }
             finally { File.Delete(output); }
         });
+        yield return ("own definitions: a story of another height takes its curved beam along (00-base)", () =>
+        {
+            string Temp() => Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            var (one, two) = (Temp(), Temp());
+            try
+            {
+                var m = EdbSave.Open(source);
+                var line = m.Lines.First(l => l.Kind == LineKind.Beam && m.LineAssigns.Exists(a => a.Label == l.Label && a.Story == m.Stories[^1].Name));
+                var (i, j, story) = (m.Point(line.PointI)!, m.Point(line.PointJ)!, m.Stories[^1].Name);
+                var z = m.Elevation(m.Stories.Count - 1);
+                (m.Curves ??= []).Add(new CurveData { Label = line.Label, Story = story, Points = [[i.X, i.Y, z], [j.X, j.Y, z], [(i.X + j.X) / 2 + (j.Y - i.Y) / 4, (i.Y + j.Y) / 2 - (j.X - i.X) / 4, z]] });
+                var r = EdbSave.Save(source, m, one);
+                Check(r.Refused.Count == 0, "curved, refused: " + string.Join(" | ", r.Refused));
+                m = EdbSave.Open(one);
+                m.Stories[^1].Height += 500;
+                foreach (var p in m.Curves![0].Points) p[2] += 500;
+                r = EdbSave.Save(one, m, two);
+                Check(r.Written && r.Refused.Count == 0, "raised, refused: " + string.Join(" | ", r.Refused));
+                Check(r.Unproven?.Any(u => u.Contains("curved beam", StringComparison.Ordinal)) == true, "said not proven");
+            }
+            finally { File.Delete(one); File.Delete(two); }
+        });
         yield return ("own definitions: an auto select list no member takes is deleted with its members' lines (00-base)", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
