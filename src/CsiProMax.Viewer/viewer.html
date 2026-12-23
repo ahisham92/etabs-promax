@@ -18665,11 +18665,16 @@ async function hmDefineTable(spec) {
   if (program === "sap2000" && spec === "Solid Property Definitions" && dd.tables[spec]) return hmSapRodSections("solid", null, dd);
   const defs = tables.map(t => dd.tables[t]); if (defs.some(x => !x)) return hmSay("The " + progLabel(program) + " model has no " + tables[0] + ".", true);
   const key = t => dd.tables[t].fields[0][0];
-  const names = [...new Set(tables.flatMap(t => dd.tables[t].rows.map(r => r[key(t)])))];
+  // A pier's and a spandrel's overwrites: every label the model has is in the list, and Design, Seismic and the like are picked,
+  // as ETABS's table has them; nothing picked is Program Determined (Ahmed 2026-12-23).
+  const wallOver = program === "etabs" && /^Shear Wall (Pier|Spandrel) Design Overwrites/.exec(spec);
+  const labels = wallOver ? ((((await hmRun("structure_definitions", {}, true)) || {}).result || {})[wallOver[1] === "Pier" ? "piers" : "spandrels"] || []).map(x => x.name) : [];
+  const names = [...new Set([...tables.flatMap(t => dd.tables[t].rows.map(r => r[key(t)])), ...labels])];
   let name = names[0] || "", rows = {};
   const load = n => { rows = Object.fromEntries(tables.map(t => [t, dd.tables[t].rows.filter(r => r[key(t)] === n).map(r => ({...r}))])); for (const t of tables) if (!rows[t].length) rows[t] = [{}]; };
   load(name);
-  const cell = (k, v) => asgYesNo.test(k) || /\?$/.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
+  const cell = (k, v) => wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
+    : wallOver && k === "CheckCompBlock" ? `<select data-k="${k}">${opts(["No", "Yes"], v || "No")}</select>` : wallOver && k === "Story" ? `<select data-k="Story">${opts([["", ""], ...stories.slice(1).map(s => [s.name, s.name])], v || "")}</select>` : asgYesNo.test(k) || /\?$/.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const d = dialog(/^Hinges Def/.test(tables[0]) ? "Hinge Property Data" : tables[0].replace(/ Definitions?$/, ""), `<div class="g2"><span>Name</span><span><select id="dtN">${opts(names, name)}</select> <input id="dtNew" placeholder="new name" style="width:120px"> <button id="dtGo">New</button></span></div>
     <div id="dtB"></div><p class="kv">The fields are as the program's own table holds them, in the model's units. Leave a row empty to drop it.</p>`,
     [["OK", d => { read(); return dtSave(d, 0); }, true], ["Delete", async d => { if (!name) return; for (const t of tables.slice(0, -1)) { const j = await hmRun("define_table_rows", {table: t, name, rows: []}); if (!j.ok) return formError(d, j.error); } return submit(d, "define_table_rows", {table: tables[tables.length - 1], name, rows: []}); }], ["Cancel"]], {width: 820});
@@ -18684,7 +18689,7 @@ async function hmDefineTable(spec) {
   const dtSave = async (d, i) => {
     if (!name) return formError(d, "Give the definition a name (New).");
     if (i >= tables.length) return;
-    const kept = rows[tables[i]].filter(r => Object.values(r).some(v => v !== "" && v !== "No"));
+    const kept = rows[tables[i]].filter(r => Object.values(r).some(v => v !== "" && v !== "No" && v !== "Program Determined"));
     if (i === tables.length - 1) return submit(d, "define_table_rows", {table: tables[i], name, rows: kept});
     const j = await hmRun("define_table_rows", {table: tables[i], name, rows: kept}); if (!j.ok) return formError(d, j.error);
     return dtSave(d, i + 1);
@@ -23608,7 +23613,7 @@ async function hmSapLinks() {
     const rows = g ? T(sapLinkTable(st.type)).filter(r => r.Link === n) : [];
     for (const k of sapLinkDofs) {
       const rs = rows.filter(r => (r.DOF || "").toUpperCase() === k), e = !g && l && l.dofs[k];
-      if (rs.length) st.dofs[k] = {on: true, fixed: /^y/i.test(rs[0].Fixed || ""), nl: /^y/i.test(rs[0].NonLinear || ""), row: Object.assign({}, rs[0]), pts: rs.filter(r => r.Point != null).map(r => [+(r.Displ ?? r.Rotation ?? 0), +(r.Force ?? r.Moment ?? 0)])};
+      if (rs.length) st.dofs[k] = {on: true, fixed: /^y/i.test(rs[0].Fixed || ""), nl: /^y/i.test(rs[0].NonLinear || ""), row: Object.assign({}, rs[0]), pts: rs.filter(r => (r.Point ?? r.Force ?? r.Moment) != null).map(r => [+(r.Displ ?? r.Rotation ?? 0), +(r.Force ?? r.Moment ?? 0)])};
       else if (e) st.dofs[k] = {on: true, fixed: false, nl: false, row: {[k[0] === "U" ? "TransKE" : "RotKE"]: String(e.stiffness), [k[0] === "U" ? "TransCE" : "RotCE"]: String(e.damping)}, pts: []};
     }
     for (const r of rows) if ((r.DOF || "").length === 4) st.coupled[r.DOF.toUpperCase()] = r;
@@ -23676,9 +23681,10 @@ async function hmSapLinks() {
       if (lin) {
         const any = sapLinkDofs.some(x => st.dofs[x] && st.dofs[x].on && !st.dofs[x].fixed); q(d, "#lAll").disabled = !any; q(d, "#lAll").onclick = () => hmSapLinkLinear(st, q(d, "#lN").value, paint); }
       const anyNl = !lin && sapLinkDofs.some(x => st.dofs[x] && st.dofs[x].on && !st.dofs[x].fixed && st.dofs[x].nl);
-      const L = ["Effective Stiffness", "Effective Stiffness from Zero, Else Nonlinear", "Nonlinear Stiffness"], D = ["Effective Stiffness", "Initial Stiffness", "Tangent Stiffness"];
-      const withOwn = (list, v) => v && !list.includes(v) ? [v, ...list] : list;
-      q(d, "#lSL").innerHTML = anyNl ? opts(withOwn(L, G.StiffLOpt), G.StiffLOpt || L[1]) : ""; q(d, "#lSD").innerHTML = anyNl ? opts(withOwn(D, G.StiffDOpt), G.StiffDOpt || D[0]) : "";
+      // Each choice by the word SAP2000's table keeps, which is what its file takes (SC1a, SC1k, 2026-12-23); the form's words stood in the rows before.
+      const L = etaLinkStiffL, D = [["Effective", "Effective Stiffness"], ["Initial", "Initial Stiffness"], ["Tangent", "Tangent Stiffness"]], wordOf = (list, v) => (list.find(o => o.includes(v)) || [v])[0];
+      const withOwn = (list, v) => v && !list.some(o => o.includes(v)) ? [[v, v], ...list] : list;
+      q(d, "#lSL").innerHTML = anyNl ? opts(withOwn(L, G.StiffLOpt), wordOf(L, G.StiffLOpt || "Effective from Zero")) : ""; q(d, "#lSD").innerHTML = anyNl ? opts(withOwn(D, G.StiffDOpt), wordOf(D, G.StiffDOpt || "Initial")) : "";
       q(d, "#lSL").disabled = q(d, "#lSD").disabled = !anyNl; q(d, "#lPdM").disabled = q(d, "[name=lPd]:checked").value !== "adv";
     };
     q(d, "#lT").onchange = paint; d.querySelectorAll("[name=lPd]").forEach(r => r.onchange = paint);
@@ -25347,10 +25353,11 @@ async function hmExtras(what, direct) {
     strips: {title: "Define Design Strips", list: xd.strips, tool: "define_strip", form: (c, after) =>
       dialog("Design Strip Data", `<div class="g2"><span>Strip Name</span><input id="xN" value="${esc(c ? c.name : "CSA" + (xd.strips.length + 1))}" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c && c.story ? c.story : xd.slab_story)}</select><span>Layer</span><select id="xY">${opts(["A", "B"], c ? c.layer : "A")}</select><span>Width to the left, ${u.l}</span><input id="xWL" type="number" step="any" value="${c ? c.width_left : 1}"><span>Width to the right, ${u.l}</span><input id="xWR" type="number" step="any" value="${c ? c.width_right : 1}"><span>End width to the left, ${u.l}</span><input id="xEL" type="number" step="any" placeholder="as at the start" value="${c && c.end_width_left !== c.width_left ? c.end_width_left : ""}"><span>End width to the right, ${u.l}</span><input id="xER" type="number" step="any" placeholder="as at the start" value="${c && c.end_width_right !== c.width_right ? c.end_width_right : ""}"></div>
         <fieldset><legend>Through the points (x y, one per line)</legend><textarea id="xP" rows="4" style="width:100%">${c ? c.points.map(p => p.join(" ")).join("\n") : "0 0\n6 0"}</textarea></fieldset>
-        <fieldset><legend>Strip design overwrites</legend><div class="g2"><span>Strip design type</span><select id="xDT">${opts(["Column", "Middle", "No Design"], c ? c.design_type : "Column")}</select><span>Design</span><input id="xDo" type="checkbox" ${!c || c.design ? "checked" : ""}><span>Ignore PT</span><input id="xIg" type="checkbox" ${c && c.ignore_pt ? "checked" : ""}><span>Rebar material</span><select id="xRM">${opts([["", "First rebar material"]].concat(xd.rebar_materials.map(r => [r, r])), c ? c.rebar_material : "")}</select><span>LLRF</span><input id="xLL" type="number" step="any" value="${c ? c.llrf : 1}"></div></fieldset>`,
+        <fieldset><legend>Strip design overwrites</legend><div class="g2"><span>Strip design type</span><select id="xDT">${opts(["Column", "Middle", "No Design"], c ? c.design_type : "Column")}</select><span>Design</span><input id="xDo" type="checkbox" ${!c || c.design ? "checked" : ""}><span>Ignore PT</span><input id="xIg" type="checkbox" ${c && c.ignore_pt ? "checked" : ""}><span>Rebar material</span><select id="xRM">${opts([["", "First rebar material"]].concat(xd.rebar_materials.map(r => [r, r])), c ? c.rebar_material : "")}</select><span>LLRF</span><input id="xLL" type="number" step="any" value="${c ? c.llrf : 1}">${program === "etabs" ? `<span>Cover type</span><select id="xCT">${opts(["From Preferences", "User Specified"], c && c.cover_top != null ? "User Specified" : "From Preferences")}</select><span>Top cover, ${u.l}</span><input id="xCA" type="number" step="any" value="${c && c.cover_top != null ? c.cover_top : 0}"><span>Bottom cover, ${u.l}</span><input id="xCB" type="number" step="any" value="${c && c.cover_bottom != null ? c.cover_bottom : 0}">` : ""}</div></fieldset>`,
         [["OK", d => submit(d, "define_strip", {name: q(d, "#xN").value.trim(), story: q(d, "#xSt").value, layer: q(d, "#xY").value, width_left: fnum(d, "#xWL"), width_right: fnum(d, "#xWR"),
           end_width_left: q(d, "#xEL").value.trim() ? fnum(d, "#xEL") : fnum(d, "#xWL"), end_width_right: q(d, "#xER").value.trim() ? fnum(d, "#xER") : fnum(d, "#xWR"),
           design_type: q(d, "#xDT").value, design: q(d, "#xDo").checked, ignore_pt: q(d, "#xIg").checked, rebar_material: q(d, "#xRM").value, llrf: fnum(d, "#xLL"),
+          ...(q(d, "#xCT") ? {cover_type: q(d, "#xCT").value} : {}), ...(q(d, "#xCT") && q(d, "#xCT").value === "User Specified" ? {cover_top: fnum(d, "#xCA"), cover_bottom: fnum(d, "#xCB")} : {}),
           points: q(d, "#xP").value.split("\n").map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(p => p.length === 2 && p.every(isFinite))}, after), true], ["Cancel"]], {width: 460})},
     tendonsections: {title: "Define Tendon Sections", list: xd.tendon_sections, tool: "define_tendon_section", form: (c, after) =>
       dialog("Tendon Section Data", `<div class="g2"><span>Section Name</span><input id="xN" value="${esc(c ? c.name : "Tendon" + (xd.tendon_sections.length + 1))}" ${c ? "disabled" : ""}><span>Material</span><select id="xM">${opts(xd.tendon_materials, c ? c.material : xd.tendon_materials[0])}</select><span>Strand area, ${u.l}²</span><input id="xA" type="number" step="any" value="${c ? c.strand_area : ""}"></div>${xd.tendon_materials.length ? "" : '<p class="kv">Define a Tendon material first (Define > Material Properties).</p>'}`,

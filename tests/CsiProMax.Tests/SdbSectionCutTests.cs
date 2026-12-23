@@ -64,8 +64,8 @@ static class SdbSectionCutTests
         var s4 = rows.Single(r => r["CutName"] == "CPM-SC4");
         Check(s4["DefaultLoc"] == "No" && s4["GlobalX"] == "1" && s4["GlobalZ"] == "3", "CPM-SC4 row: " + string.Join(" ", s4));
         Quad(p15);
-        try { e.AddSectionCut(new("CPM-SCX", "CPM-SCG", DefaultLoc: false, A: 10, B: 10)); throw new Exception("two angles taken"); }
-        catch (Exception x) when (x.Message.Contains("two axes")) { }
+        // Two angles at once are in no save: written, and named (Ahmed 2026-12-23: try what has no save).
+        e.AddSectionCut(new("CPM-SCX", "CPM-SCG", DefaultLoc: false, A: 10, B: 10));
     }
 
     /// <summary>CPM-SC13, by one quadrilateral (0,0,0) (10,0,0) (10,0,5) (0,0,5) and group CPM-SCG: made again by the writer

@@ -261,6 +261,7 @@ public sealed partial class SdbEdits
         ["LOAD CASE DEFINITIONS"] = ["RunCase", "DesTypeOpt", "DesignType", "DesActOpt", "DesignAct"], // v060, v061, w004
         ["LOAD PATTERN DEFINITIONS"] = ["SelfWtMult"], // x022
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["UnitWeight"], // x014: the table edit keeps the mass as it was
+        ["PREFERENCES - DIMENSIONAL"] = ["FineGrid", "Nudge", "SelectTol", "MinFont"], // SC1d: the four given other values in SAP2000
         ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["ModalRatio"], // x013
         ["OPTIONS - COLORS - DISPLAY"] = ["Selection", "AreaFillTop", "Darkness"], // v221
         ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["SRatioLimit", "LatFact", "PhiTy", "PhiTr", "PhiC", "PhiBo", "PhiBr", "PhiVo", "PhiVr", "THDesign", "Provision", "OmegaTy", "OmegaTr", "OmegaC", "OmegaBo", "OmegaBr", "OmegaVo", "OmegaVr", "AMethod", "SOMethod", "SRMethod"], // v180, v181, v182, w010, w011, w012
@@ -627,8 +628,11 @@ public sealed partial class SdbEdits
         for (var k = 1; materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true); k++) name = $"{libName}-{k}";
         static bool Library(Value m, int t) => Is(m, "S_Material", 2) && m.Field("Type")?.Number == t && m.Field("Guid")?.Text.Length > 0 && m.Field("Grade")?.Text.Length > 0;
         var template = materials.LastOrDefault(m => Library(m, type)) ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Library(m, type))
+            // A steel's record has the aluminum and cold formed parts too, the same as theirs but for the strengths and curve (SC1e).
+            ?? (type is 4 or 5 ? materials.LastOrDefault(m => Library(m, 1)) : null)
             ?? throw NoTemplate($"a library material of type {type} (give a file that has one)");
         var m = Clone(template);
+        m.Field("Type")!.Number = type;
         double D(string key) => double.Parse(x.TryGetValue(key, out var t) ? t : throw new InvalidDataException($"The library's {libName} has no {key}."), CultureInfo.InvariantCulture);
         double Stress(string key) => D(key) * units.Stress;
 
@@ -774,6 +778,17 @@ public sealed partial class SdbEdits
         [2] = (2.402769606110179, 23.56312161497901, [24855578.28476539, 24855578.28476539, 24855578.28476539], [10356490.951985579, 10356490.951985579, 10356490.951985579],
             [0.2, 0.2, 0.2], [9.899999527931235E-06, 9.899999527931235E-06, 9.899999527931235E-06],
             [("Concrete", "Fc", 27579.031558063114), ("Concrete", "EffFc", 27579.031558063114), ("Concrete", "StrainAtFc", 0.0022191422176620207), ("Concrete", "UltimateStrain", 0.005)], 414999.99999999994),
+        // Other as SC1e's SC OTHER OWN (2026-12-23): a concrete's weight and elastic values, no coupled model, steel's record otherwise.
+        // Its E is 3600 ksi; the saved file is in Tonf and m.
+        [3] = (2.402769606110179, 23.56312161497901, [24821128.4022568, 24821128.4022568, 24821128.4022568], [10342136.834273668, 10342136.834273668, 10342136.834273668],
+            [0.2, 0.2, 0.2], [9.899999527931235E-06, 9.899999527931235E-06, 9.899999527931235E-06], [], 414999.99999999994),
+        // Aluminum and cold formed: SAP2000's library 6061 T6 and A653 SQ Grade 33 (SC1e). SetMaterial's own defaults are in no save.
+        [4] = (2.7144716217, 26.6018216, [69637054.68, 69637054.68, 69637054.68], [26179343.86, 26179343.86, 26179343.86], [0.33, 0.33, 0.33],
+            [2.3579998875618035E-05, 2.3579998875618035E-05, 2.3579998875618035E-05],
+            [("Aluminum", "AlloyType", 1), ("Aluminum", "Fcy", 262000.7998), ("Aluminum", "Fty", 241316.5261), ("Aluminum", "Ftu", 241316.5261), ("Aluminum", "Fsu", 165474.1893)], 241316.5261),
+        [5] = (7.849047379959918, 76.97286394226478, [203395357.7407835, 203395357.7407835, 203395357.7407835], [78228983.7464552, 78228983.7464552, 78228983.7464552], [0.3, 0.3, 0.3],
+            [1.1699999442100551E-05, 1.1699999442100551E-05, 1.1699999442100551E-05],
+            [("ColdFormed", "Fy", 227527.0103), ("ColdFormed", "Fu", 310264.1050)], 227527.0103),
         [6] = (7.849047379959918, 76.97286394226478, [199947978.79595757, 0, 0], [0, 0, 0], [0, 0, 0], [1.1699999442100551E-05, 0, 0],
             [("Rebar", "Fy", 413685.4733709467), ("Rebar", "Fu", 620528.2100564201), ("Rebar", "EffFy", 455054.02070804144), ("Rebar", "EffFu", 682581.0310620621),
              ("Rebar", "StrainHardening", 0.01), ("Rebar", "StrainCap", 0.09)], 455054.02070804144),
@@ -789,9 +804,9 @@ public sealed partial class SdbEdits
     public void AddUserMaterial(string name, int type, long color)
     {
         Unlocked();
-        // Of type Other no save shows SAP2000's own defaults: steel's elastic values, which the engineer's then replace (2026-12-23).
-        if (type == 3) NotProven($"material {name} of type Other");
-        if (!UserMaterials.TryGetValue(type == 3 ? 1 : type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), rebar (6) and tendon (7)");
+        // SC1e's aluminum and cold formed materials came from SAP2000's library; no save shows one made without it.
+        if (type is 4 or 5) NotProven($"material {name} of type {(type == 4 ? "Aluminum" : "ColdFormed")} made without SAP2000's library");
+        if (!UserMaterials.TryGetValue(type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), other (3), aluminum (4), cold formed (5), rebar (6) and tendon (7)");
         var units = root.Field("StartUp")?.Items?[0].Number; // 6 in every save, all made in kN and m
         // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
         // (9.80665019960652, the gravity SetWeightAndMass uses), with G worked out again as E / (2 (1 + U)) and the
@@ -803,7 +818,8 @@ public sealed partial class SdbEdits
         if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
         var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
             ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
-            ?? (type == 3 ? materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == 1) : null)
+            // Every material's record has the parts of every type: SC1e's first steel holds the same aluminum and cold formed parts as its aluminum.
+            ?? (type is 3 or 4 or 5 ? materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == 1) : null)
             ?? throw NoTemplate($"a material of type {type} (give a file that has one)");
         var mat = Clone(template);
         mat.Field("Type")!.Number = type;
@@ -821,13 +837,26 @@ public sealed partial class SdbEdits
         var g = f == 1 ? d.G : d.G.Select((v, i) => v == 0 ? 0 : e[i] / (2 * (1 + d.U[i]))).ToArray();
         foreach (var (field, values) in new[] { ("E", e), ("G", g), ("U", d.U), ("A", d.A) })
             for (var i = 0; i < 3; i++) SetDouble(t0.Field(field)!.Items![i], values[i]);
-        foreach (var (record, field, value) in d.Own)
+        // One copied from a steel gets that part's own defaults back, as every material that is not a steel has them (SC1e).
+        foreach (var (record, field, value) in type is 3 or 4 or 5 ? UserMaterials[1].Own.Concat(d.Own) : d.Own)
         {
             var own = mat.Field(record)!.Field(field)!;
-            var stress = !field.StartsWith("Strain") && field != "UltimateStrain" && field != "SSCurveOpt";
+            var stress = !field.StartsWith("Strain") && field != "UltimateStrain" && field is not ("SSCurveOpt" or "AlloyType");
             if (own.Kind == Kind.Double) SetDouble(own, stress ? value / f : value); else own.Number = (long)value;
         }
         SetDouble(mat.Field("YieldStress")!, d.Yield / f);
+        if (type == 3) mat.Items[22].Number = 1; // no coupled model, though the steel it is copied from has von Mises (SC1e)
+        if (type is 4 or 5)
+        {
+            var own = d.Own.ToDictionary(x => x.Field, x => x.Value / f);
+            if (type == 4)
+            {
+                var al = mat.Field("Aluminum")!;
+                SetText(al.Field("Alloy")!, "6061"); SetText(al.Field("Temper")!, "T"); SetText(al.Items![3], "6");
+            }
+            mat.Items[22].Number = 2; // von Mises, as both of SC1e's
+            if (type == 4) YieldCurve(mat, e[0], own["Ftu"], own["Fty"], own["Fcy"]); else YieldCurve(mat, e[0], own["Fy"], own["Fy"], own["Fu"]);
+        }
         if (f != 1 && type == 1)
         {
             var st = mat.Field("Steel")!;
@@ -843,19 +872,17 @@ public sealed partial class SdbEdits
     /// (<see cref="PutMaterialInPlace"/>).</summary>
     public void SetMaterialAside(string name) => SetText((List("Materials").Find(m => m.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.")).Field("Name")!, "\u0001" + name);
 
-    /// <summary>The new material, last in the list, in the place of the one set aside, with its GUID: sections and objects name a material by
-    /// place, so they stay on it. No save shows a material's type changed, so it is named not proven (2026-12-23).</summary>
+    /// <summary>The new material, last in the list, in the place of the one set aside, without a GUID: sections and objects name a
+    /// material by place, so they stay on it. SAP2000 did the same with SC1f's A992Fy50 made concrete (2026-12-23).</summary>
     public void PutMaterialInPlace(string name)
     {
         var materials = List("Materials");
         var at = materials.FindIndex(m => m.Field("Name")?.Text == "\u0001" + name);
         var made = materials[^1];
         if (at < 0 || made.Field("Name")?.Text != name) throw new InvalidDataException($"The model has no material {name} to change.");
-        SetText(made.Field("Guid")!, materials[at].Field("Guid")!.Text);
         materials.RemoveAt(materials.Count - 1);
         materials[at] = made;
         Recount("Materials");
-        NotProven($"material {name} given another type");
     }
 
     // ---------------------------------------------------------------- the engineer's own material values
@@ -885,7 +912,7 @@ public sealed partial class SdbEdits
     public void SetMaterialIsotropic(string name, double e, double u, double a)
     {
         var m = MaterialNamed(name);
-        if (m.Field("Type")?.Number is not (1 or 2 or 3)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
+        if (m.Field("Type")?.Number is not (>= 1 and <= 5)) throw Refused($"SetMPIsotropic on a material of type {m.Field("Type")?.Number}; the saves had steel and concrete");
         var t0 = MaterialTemperature(m);
         // A new ratio: tonight's P1 save (2026-12-14) made CPM-C40 with SetMPIsotropic E 3100000, U 0.25 and SAP2000 kept
         // G12 1240000, E / (2 (1 + U)) exactly; so U and G are written together.
@@ -977,6 +1004,44 @@ public sealed partial class SdbEdits
         var t = MaterialNamed(name, 7).Field("Tendon")!;
         SetDouble(t.Field("Fy")!, fy);
         SetDouble(t.Field("Fu")!, fu);
+    }
+
+    /// <summary>Sets an aluminum's strengths where SAP2000 keeps them (SC1e, m024 and n021 have the names of the first and third
+    /// exchanged), with its yield stress and curve, which follow the strengths as its library materials' do.</summary>
+    public void SetAluminumStrengths(string name, double fcy, double fty, double ftu, double fsu)
+    {
+        var m = MaterialNamed(name, 4);
+        var al = m.Field("Aluminum")!;
+        SetDouble(al.Field("Ftu")!, fcy);
+        SetDouble(al.Field("Fty")!, fty);
+        SetDouble(al.Field("Fcy")!, ftu);
+        SetDouble(al.Field("Fsu")!, fsu);
+        SetDouble(m.Field("YieldStress")!, fcy);
+        YieldCurve(m, MaterialTemperature(m).Field("E")!.Items![0].Double, fcy, fty, ftu);
+    }
+
+    /// <summary>Sets an aluminum's type and alloy: "6061-T6" is kept as 6061, T and 6 (SC1e).</summary>
+    public void SetAluminumAlloy(string name, string type, string alloy)
+    {
+        var al = MaterialNamed(name, 4).Field("Aluminum")!;
+        if (type.Length > 0) al.Field("AlloyType")!.Number = type switch { "Wrought" => 1, "Cast" => 2, _ => throw Refused($"aluminum type {type}; SAP2000 has Wrought and Cast") };
+        if (alloy.Length == 0) return;
+        var dash = alloy.IndexOf('-');
+        var temper = dash < 0 ? "" : alloy[(dash + 1)..];
+        var letters = temper.TakeWhile(char.IsLetter).Count();
+        SetText(al.Field("Alloy")!, dash < 0 ? alloy : alloy[..dash]);
+        SetText(al.Field("Temper")!, letters > 0 ? temper[..letters] : "~NothingString~");
+        SetText(al.Items![3], temper.Length > letters ? temper[letters..] : "~NothingString~");
+    }
+
+    /// <summary>Sets a cold formed steel's strengths, with its yield stress and curve (SC1e).</summary>
+    public void SetColdFormedStrengths(string name, double fy, double fu)
+    {
+        var m = MaterialNamed(name, 5);
+        SetDouble(m.Field("ColdFormed")!.Field("Fy")!, fy);
+        SetDouble(m.Field("ColdFormed")!.Field("Fu")!, fu);
+        SetDouble(m.Field("YieldStress")!, fy);
+        YieldCurve(m, MaterialTemperature(m).Field("E")!.Items![0].Double, fy, fy, fu);
     }
 
     /// <summary>Deletes a material nothing refers to, as PropMaterial.Delete does. The last material (sap-writer x015: tendon
@@ -3639,7 +3704,7 @@ public sealed partial class SdbEdits
     /// location X, Y, Z, 56-79 the angles A, B, C. The tail holds the cut's axes, row by row: unit axes turned by the one
     /// angle given (A about Z, B about Y, C about X); a wall cut's (0, cos t, -sin t / 0, sin t, cos t / 1, 0, 0) for design
     /// angle t; a spandrel's or slab's (1, -0, 0 / 0, 0, -1 / 0, 1, 0). A plain analysis cut at the default place keeps the
-    /// zero axes x062 showed. Two angles at once, and a spandrel or slab angle, were not in the save and are refused.</summary>
+    /// zero axes x062 showed. Two angles at once were not in the save and are named not proven.</summary>
     public void AddSectionCut(SdbCut cut)
     {
         var (name, group) = (cut.Name, cut.Group);
@@ -3659,6 +3724,7 @@ public sealed partial class SdbEdits
         // Advanced local axes as SAP2000 26.3 saved SC-ADV (S11): its defaults, axis 1 to coordinate Z and plane 31 to X and Y.
         if (cut.Advanced && cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 })
             NotProven($"section cut {name} with advanced local axes on a design cut, a user location or a turned cut");
+        if (new[] { cut.A, cut.B, cut.C }.Count(v => v != 0) > 1) NotProven($"section cut {name} turned by two or three angles");
         if (cut.Axes is { } own) NotProven($"section cut {name} with advanced local axes other than SAP2000's defaults ({own.Say})");
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
@@ -5020,7 +5086,7 @@ public sealed partial class SdbEdits
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }
         // SAP2000's fillets are drawn with a chord per 0.01 of arc in its saves in metres (units 6 and 12); another length unit is in none.
-        if (shape == 1 && fields.GetValueOrDefault("18") > 0 && root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) NotProven($"frame section {name}: how round its fillets are drawn in a model whose length unit is not the metre");
+        if (shape is 1 or 2 or 3 or 4 or 6 && fields.GetValueOrDefault("18") > 0 && root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) NotProven($"frame section {name}: how round its fillets are drawn in a model whose length unit is not the metre");
         // Include Shear Center Offset in Analysis is ticked on a new section (field 76; SetShearCentreOffset unticks it).
         if (cold) f[76].Number = 1;
         // A cold formed L keeps fields 77 and 78 at 0, the other seven shapes at 1 (DA, eight of each).

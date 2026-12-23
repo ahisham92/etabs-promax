@@ -1025,6 +1025,34 @@ static class RunMonitorTests
             var (diff, scale, _, rows) = Combos.CompareRows(sapCut.Fields, [c], program);
             Check(rows == 1 && Combos.Same(diff, scale), $"the same as SAP2000's: {diff} of {scale}");
         });
+        yield return ("results: a table read a few load cases at a time keeps each value under its own column (Diaphragm Forces of the large timed run, 2026-12-23)", () =>
+        {
+            // ETABS's own columns of that run: the modes have a step, a plain load case has none, and its table then has two columns less.
+            var all = new TablePieces();
+            all.Add(new TableData(["UniqueName", "OutputCase", "CaseType", "StepType", "StepNumber", "FXA", "FXR"], [["4474", "Modal", "LinModRitz", "Mode", "1", "0", "22.3219"]]));
+            all.Add(new TableData(["UniqueName", "OutputCase", "CaseType", "FXA", "FXR"], [["4474", "Dead", "LinStatic", "0.5", "16.1663"], ["4474", "Live", "LinStatic", "0", "-2.0437"]]));
+            var t = all.Whole();
+            Check(string.Join("|", t.Rows[1]) == "4474|Dead|LinStatic|||0.5|16.1663", "the plain load case: " + string.Join("|", t.Rows[1]));
+            var made = Combos.WithCombos(t, Combos.Of([new() { Name = "C", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"Dead\"", "SF", "2"], ["LOADCASE", "\"Live\"", "SF", "1"]] }]), ["C"], [], "Diaphragm Forces");
+            Check(made.Rows.Count == 4 && made.Rows[3][6] == "30.2889" && made.Rows[3][3] == "", "the combination is built: " + string.Join("|", made.Rows[^1]));
+            // the other way round: a column only a later piece has goes in its place, and the rows before are blank there
+            var back = new TablePieces();
+            back.Add(new TableData(["Case", "F"], [["Dead", "1"]]));
+            back.Add(new TableData(["Case", "Step", "F"], [["Modal", "2", "3"]]));
+            back.Add(new TableData([], []));
+            Check(string.Join(" / ", back.Whole().Rows.Prepend(back.Whole().Fields.ToArray()).Select(r => string.Join(",", r))) == "Case,Step,F / Dead,,1 / Modal,2,3", "a later column");
+        });
+
+        yield return ("run report: results that did not come back are named, never \"no warnings\" (large timed run, 2026-12-23)", () =>
+        {
+            Check(EngineRun.ResultsMissing([], "ETABS") is null, "nothing missing, nothing said");
+            var one = EngineRun.ResultsMissing(Enumerable.Range(1, 8).Select(i => $"Not read: AreaForceShell for Case {i}").ToList(), "ETABS")!;
+            Check(one["level"]!.GetValue<string>() == "warning" && one["said"]!.AsArray().Count == 7 && one["said"]![6]!.GetValue<string>().Contains("2 more"), one.ToJsonString());
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
+            Check(run.IndexOf("numeric.ProveModes(", StringComparison.Ordinal) > run.IndexOf("ResultsCheck.Run(", StringComparison.Ordinal), "the modes are asked after the results check");
+            Check(run.Contains("ResultsMissing(missing, program.Name) is { } few) trouble.Add(few);") && run.Contains("Lines.Clear(); _short.Clear();"), "the report has them, and each run starts anew");
+        });
+
         yield return ("results check: every table the program lists with data is in the results, or named (Ahmed 2026-12-02: 'without missing anything')", () =>
         {
             var link = new Listing(new MemoryEtabs(), [new TableName("Story Forces", "Story Forces", false, 0), new TableName("Diaphragm Forces", "Diaphragm Forces", false, 0),
