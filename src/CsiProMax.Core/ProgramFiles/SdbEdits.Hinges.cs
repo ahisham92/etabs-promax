@@ -227,7 +227,6 @@ public sealed partial class SdbEdits
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var assign = hinges[place - 1];
         var had = assign.Field("Hinges")!.Items?.Count ?? 0;
-        if (assign.Field("Overwrites")?.Items is { Count: 5 } own && own[3].Number != 0) throw Refused($"a hinge on frame {frame}, whose hinges may not drop load: SAP2000 makes another curve for those (HO3)");
         // A frame's second hinge and later ones: generated names H2, H3 go on from the first's (C2g, 2026-12-23: two on B2, three on B3),
         // and the frame keeps one S_Hinge and one result per hinge, in the order they were given.
         if (!Is(assign, "S_FrameHingeAssign", 2) || (had == 0 ? assign.Field("DistType")!.Number is not (0 or 1) : assign.Field("DistType")!.Number != 5 || assign.Field("Results")!.Items?.Count != had))
@@ -237,7 +236,7 @@ public sealed partial class SdbEdits
         var name = frame + "H" + (had + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (props.Any(h => h.Field("Name")?.Text == name)) throw Refused($"a hinge on frame {frame}: the model has a hinge property {name} already");
         SetText(generated.Field("Name")!, name);
-        PutHingeM3(generated.Items![^1].Bytes, ForFrame(given, record, frame, null));
+        PutHingeM3(generated.Items![^1].Bytes, ForFrame(given, record, frame, null, MayNotDrop(assign)));
         PlaceUserHinge(assign, generated, props.IndexOf(prop) + 1, place, relativeDistance, given.YieldForce && given.YieldDispl);
     }
 
@@ -271,8 +270,9 @@ public sealed partial class SdbEdits
 
     /// <summary>A property's fields as the hinge generated from it on a frame has them: its own scale factors, or, where it uses the yield
     /// values, those the hinge has already (<paramref name="had"/>, Y1d) or the ones SAP2000 works out of a steel I section (P12).</summary>
-    HingeM3 ForFrame(HingeM3 given, Value record, string frame, (HingeM3 Property, HingeM3 Generated)? had)
+    HingeM3 ForFrame(HingeM3 given, Value record, string frame, (HingeM3 Property, HingeM3 Generated)? had, bool noDrop)
     {
+        if (noDrop) return WithoutDrop(ForFrame(given, record, frame, had, false));
         // The frame's own record of its hinge is P12's, of a moment M3: one of another direction would be written as M3.
         if (given.Direction != 6) throw Refused($"a {given.DofType} hinge on frame {frame}: only Moment M3 hinges were assigned in a save (P12, Y1a)");
         if (!given.YieldForce && !given.YieldDispl) return given;
@@ -283,6 +283,67 @@ public sealed partial class SdbEdits
         var (moment, rotation) = YieldOf(record, frame);
         return given with { YieldForce = false, YieldDispl = false, ForceSF = given.YieldForce ? moment : given.ForceSF, NegForceSF = given.YieldForce ? null : given.NegForceSF,
             DisplSF = given.YieldDispl ? rotation : given.DisplSF, NegDisplSF = given.YieldDispl ? null : given.NegDisplSF };
+    }
+
+    /// <summary>A frame's hinge overwrite "no load drop" (HO3 and HO5, 2026-12-23).</summary>
+    static bool MayNotDrop(Value assign) => assign.Field("Overwrites")?.Items is { Count: 5 } over && over[3].Number != 0;
+
+    /// <summary>The hinge SAP2000 generates for a frame whose hinges may not drop load: on each side points D and E are never under the point
+    /// before them, and the curve goes on past E (HO3 against Y1a, NL2b against NL1b: an E above C stays, N-HI). The property itself stays as it
+    /// is, and so do the displacements.</summary>
+    static HingeM3 WithoutDrop(HingeM3 h)
+    {
+        var f = (double[])h.Force.Clone();
+        HoldForce(f);
+        return h with { Force = f, Extrapolated = true };
+    }
+
+    static void HoldForce(double[] f)
+    {
+        f[1] = Math.Min(f[1], f[2]); f[0] = Math.Min(f[0], f[1]);
+        f[7] = Math.Max(f[7], f[6]); f[8] = Math.Max(f[8], f[7]);
+    }
+
+    /// <summary>A generated hinge of any kind made again after "no load drop" changed, from its property (NL1b to NL7, 2026-12-23): every force and
+    /// angle has its curve as in <see cref="WithoutDrop"/>, a force controlled hinge does not drop load, a parametric steel one loses no strength
+    /// (its curves are not used and stay), and a fibre hinge stays as it is.</summary>
+    byte[] DropChanged(Value property, Value generated, bool noDrop, string frame)
+    {
+        const int force = HForce - 105, extrapolated = 0, drops = 40, steelLoss = 122, concreteLoss = 121; // places in a curve, after the groups, and in the parametric records
+        if (generated.Items![^1].Bytes[0] is 11 or 12) return generated.Items[^1].Bytes;
+        if (HingeBody.Read(property.Items![^1].Bytes) is not { } from || HingeBody.Read(generated.Items[^1].Bytes) is not { } made || from.Type != made.Type)
+            throw Refused($"\"no load drop\" changed on frame {frame}, whose hinge {property.Field("Name")?.Text} is not of a kind SAP2000 was seen to save");
+        if (made.Type is 13 or 14)
+        {
+            if (made.Type == 13) { made.Concrete[concreteLoss] = noDrop ? (byte)0 : from.Concrete[concreteLoss]; NotProven($"\"no load drop\" changed on frame {frame} with the parametric concrete hinge {property.Field("Name")?.Text}"); }
+            else HingeBody.Put(made.Steel, steelLoss, noDrop ? 0 : HingeBody.Int(from.Steel, steelLoss));
+        }
+        else
+            for (var c = 0; c < made.Curves.Count; c++)
+            {
+                double[] f = [.. Enumerable.Range(0, 9).Select(i => HingeBody.Dbl(noDrop ? made.Curves[c] : from.Curves[CurveOf(from, made, c)], force + 8 * i))];
+                if (noDrop) HoldForce(f);
+                for (var i = 0; i < 9; i++) HingeBody.Put(made.Curves[c], force + 8 * i, f[i]);
+            }
+        // The property's curve that a generated hinge's came from. A symmetric interacting hinge is generated with the angles its property leaves out:
+        // 180 has 0's curve and 270 has 90's (NL6's ZI-MMU and ZI-PMM, two angles made four; ZI-PM3U, one made two).
+        int CurveOf(HingeBody p, HingeBody g, int c)
+        {
+            if (p.Curves.Count == 1) return 0;
+            if (p.Curves.Count == g.Curves.Count) return c;
+            var (has, asks) = (p.Groups[p.Group], g.Groups[g.Group]);
+            if (asks.Angles.Count > 0 && has.Axial.Count == asks.Axial.Count && has.Axial.Count * has.Angles.Count == p.Curves.Count && asks.Axial.Count * asks.Angles.Count == g.Curves.Count)
+            {
+                var angle = asks.Angles[c % asks.Angles.Count] % 180;
+                var at = has.Angles.IndexOf(angle);
+                if (at < 0 && (at = has.Angles.IndexOf(180 - angle)) >= 0) NotProven($"\"no load drop\" taken off frame {frame} with hinge {property.Field("Name")?.Text}, for its angle {180 - angle}");
+                if (at >= 0) return c / asks.Angles.Count * has.Angles.Count + at;
+            }
+            throw Refused($"\"no load drop\" taken off frame {frame}: the curves of hinge {property.Field("Name")?.Text} are not those of the hinge generated for it");
+        }
+        made.AfterGroups[extrapolated] = noDrop ? (byte)1 : from.AfterGroups[extrapolated];
+        made.AfterGroups[drops] = noDrop ? (byte)0 : from.AfterGroups[drops];
+        return made.Bytes();
     }
 
     /// <summary>The yield moment and rotation about axis 3 of a straight steel I frame (P12).</summary>
@@ -360,7 +421,8 @@ public sealed partial class SdbEdits
 
     /// <summary>A frame's hinge overwrites (Assign > Frame > Hinge Overwrites), each value where SAP2000 26.3 put it in HO1 to HO5 (2026-12-23): whether the
     /// frame is divided at its hinges, the relative length there, whether a hinge length overwrite is used instead, and the limiting negative stiffness
-    /// ratio. A null keeps the file's. Hinges that may not drop load are refused: SAP2000 makes the generated hinge's whole curve again for them (HO3).</summary>
+    /// ratio. A null keeps the file's. When the hinges may no longer drop load, or may again, the frame's generated hinges are made again from their
+    /// properties (HO3).</summary>
     public void SetHingeOverwrites(string frame, bool divide, double? length, bool? useOverwrite, bool noDrop, double? ratio)
     {
         Unlocked();
@@ -370,9 +432,22 @@ public sealed partial class SdbEdits
         var assign = hinges[frames.IndexOf(Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4))];
         if (assign.Field("Overwrites")?.Items is not { Count: 5 } over) throw NoTemplate("a frame's hinge overwrites");
         if (assign.Field("Hinges")?.Items is not { Count: > 0 }) throw Refused($"hinge overwrites on frame {frame}, which has no hinge");
-        if (noDrop != (over[3].Number != 0)) throw Refused($"{(noDrop ? "keeping" : "letting")} the hinges of frame {frame} {(noDrop ? "from dropping" : "drop")} load: SAP2000 makes their curves again");
         if (length is { } l && !(l is > 0 and <= 1)) throw Refused($"a relative length of {l} at the hinges of frame {frame}");
         if (ratio is { } r && !(r is > 0 and <= 1)) throw Refused($"a limiting negative stiffness ratio of {r} on frame {frame}");
+        if (noDrop != MayNotDrop(assign))
+        {
+            var list = HingeProperties();
+            var again = new List<(Value Hinge, byte[] Bytes)>();
+            foreach (var b in assign.Field("Hinges")!.Items!.Select(h => h.Items![0].Bytes))
+            {
+                var (property, generated) = (BinaryPrimitives.ReadInt32LittleEndian(b), BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(4)));
+                if (generated == 0) continue; // SAP2000 generated none for this frame (W14a2's concrete frames)
+                var own = Item(list, generated, "generated hinge");
+                again.Add((own, DropChanged(Item(list, property, "hinge property"), own, noDrop, frame)));
+            }
+            foreach (var (h, bytes) in again) h.Items![^1].Bytes = bytes;
+            over[3].Number = noDrop ? 1 : 0;
+        }
         over[0].Number = divide ? 1 : 0;
         if (length is { } len) SetDouble(over[1], len);
         if (useOverwrite is { } use) over[2].Number = use ? 1 : 0;

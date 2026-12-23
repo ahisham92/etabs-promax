@@ -366,6 +366,29 @@ static class SdbEditsTests
             Check(List(Open(mid.Write()), "Frames").Count == frames - 1, "a frame that is not the last is deleted");
         });
 
+        yield return ("SDB edits: a new area has no edge release of the area it is copied from, and a reversed one keeps its own on its edge", () =>
+        {
+            var m = Open(Model());
+            var edge = Rec("ShellEdgeRelease", 1);
+            edge.Items![0].Number = 1;
+            edge.Items[1].Items = [.. new[] { 0, 0, 1, 0, 0 }.Select(n => new Value { Kind = Kind.Byte, Number = n })];
+            edge.Items[2].Items = Doubles(0, 0, 0, 0, 0);
+            List(m, "Areas")[0].Items![6].Items = [edge, .. Enumerable.Range(0, 3).Select(_ => { var none = edge.Clone(); none.Items![0].Number = 0; none.Items[1].Items![2].Number = 0; return none; })];
+            var file = Open(m.Write());
+            Check(List(file, "Areas")[0].Items![6].Items![0].Items![1].Items![2].Number == 1, "the release is not in the file to begin with");
+            var e = new SdbEdits(file);
+            e.AddArea(["8", "9", "12", "11"], "SLAB200");
+            Check(List(file, "Areas")[^1].Items![6].Items![0] is { } copy && copy.Items![0].Number == 0 && copy.Items[1].Items!.All(v => v.Number == 0), "the new area has the other one's release");
+            // The first edge, between corners 1 and 2, is the third of the area turned over.
+            var first = List(file, "Areas")[0];
+            var (name, corners) = (first.Field("Name")!.Text!, first.Items![5].Items!.Select(j => j.Number).ToList());
+            e.ReverseArea(name);
+            var turned = List(file, "Areas").Single(a => a.Field("Name")!.Text == name).Items!;
+            var at = turned[6].Items!.FindIndex(r => r.Items![0].Number == 1);
+            var ends = new[] { turned[5].Items![at].Number, turned[5].Items[(at + 1) % 4].Number };
+            Check(turned[6].Items!.Count(r => r.Items![0].Number == 1) == 1 && ends.ToHashSet().SetEquals(corners.Take(2)), $"the reversed area's release is between joints {string.Join(" and ", ends)}");
+        });
+
         yield return ("SDB edits: a floor area gets its joints, section, centre, perimeter and area, and the joints' connections", () =>
         {
             var m = Open(Model());

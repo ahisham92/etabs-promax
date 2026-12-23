@@ -306,8 +306,8 @@ public sealed partial class EdbEdits
         foreach (var s in shells) { if (s.Items![SStory].Number >= number) s.Items[SStory].Number++; if (k == 0 && s.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 0; }
         foreach (var n in TendonStories().Concat(GaugeStories()).Concat(StripStories())) if (n.Number >= number) n.Number++;
         if (StripStories().Any(n => n.Number > number)) NotProvenInEtabs($"story {name} added above a design strip");
-        // Slab rebar keeps its story counted from the bottom, the base 0 (EdbEdits.SlabRebar.cs).
-        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number >= stories.Count - k) n.Number++;
+        // Slab rebar counts its story from the top as they do (EdbEdits.SlabRebar.cs, ETABS's own RB1).
+        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number >= number) n.Number++;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number >= number) n.Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number >= number) a.Items[i].Number++;
@@ -522,8 +522,8 @@ public sealed partial class EdbEdits
         foreach (var f in frames) { if (f.Items![FStory].Number > number) f.Items[FStory].Number--; if (k == 0 && f.Items[FStory].Number == 1 && f.Items[8].Number != 3 && f.Items[127].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var sh in shells) { if (sh.Items![SStory].Number > number) sh.Items[SStory].Number--; if (k == 0 && sh.Items[SStory].Number == 1 && sh.Items[64].Items is { Count: > 0 } flags) flags[0].Number = 1; }
         foreach (var n in TendonStories().Concat(GaugeStories()).Concat(StripStories())) if (n.Number > number) n.Number--;
-        if (StripStories().Any(n => n.Number >= number)) NotProvenInEtabs($"story {name} deleted above a design strip");
-        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number > stories.Count - number) n.Number--;
+        if (StripStories().Any(n => n.Number >= number)) NotProven($"story {name} deleted above a design strip");
+        foreach (var n in SlabRebars().Select(r => r.Items![2])) if (n.Number > number) n.Number--;
         foreach (var w in Model.Section(DesignSection).All("WallOverwrite")) if (w.Field("StoryNumber") is { Number: > 0 } n && n.Number > number) n.Number--;
         // An auto load whose bottom story is the deleted one starts at the story above it, as the Engine's does (StorySpans.Keep); one
         // whose top it was ends at the story under it (S04), which takes its number.

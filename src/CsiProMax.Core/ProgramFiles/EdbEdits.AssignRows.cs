@@ -136,6 +136,7 @@ public sealed partial class EdbEdits
     static void NoAssignmentsOfCopiedArea(Value shell)
     {
         ClearAreaMass(shell);
+        NoEdgeReleases(shell);
         if (shell.Format != 30) return;
         shell.Items![SMaterialOverwrite].Number = 0;
         shell.Items[SEdgeConstraint].Number = 1;

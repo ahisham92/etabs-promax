@@ -99,7 +99,7 @@ static class SapFormsRoundC
 
         if (File.Exists(At("C1f.sdb"))) yield return ("SAP2000 forms C: C1f's diaphragm goes though its auto wind loads name it (CPM_SAP_SAVES26)", () =>
         {
-            var t = Saved(At("C1f.sdb"), m => ExtrasDefs.DeleteConstraint(m, "D1"), "D1 deleted");
+            var t = Saved(At("C1f.sdb"), m => ExtrasDefs.DeleteConstraint(m, "D1"));
             Check(!(t.GetValueOrDefault("CONSTRAINT DEFINITIONS - DIAPHRAGM") ?? []).Exists(r => r["Name"] == "D1"), "D1 is still there");
         });
 
