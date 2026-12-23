@@ -124,6 +124,25 @@ model settings (.sdbi, the whole model file) are the same, and Capture Picture h
 | Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
 | Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | The pictures and SF1d.rtf of 2026-12-23, not yet matched |
 
+## SAP2000 26.3's own file (.SDB): loads, cases and objects
+
+Written on 2026-12-23 beside SAP2000's own saves C1a to C2i (each read as SAP2000 exports it and written the same). What those saves
+do not show is written from the nearest of them, and the save names it:
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
+| Advanced local axes by two joints | C2c: axes by directions and by a vector | A frame and an area with their plane by two joints |
+| A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
+| A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
+| A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
+| A history in the frequency domain, periodic, or with a padding factor other than 2 | C1j: a transient one | One of each |
+| A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
+
+SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
+(C1m), so the Engine refuses it too, with that reason. Interpolated damping, soil interaction and a time step adjustment in a
+history in the frequency domain are refused by name: no save shows where the file keeps them.
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are

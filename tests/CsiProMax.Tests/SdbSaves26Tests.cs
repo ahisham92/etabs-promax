@@ -860,6 +860,7 @@ static partial class SdbSaves26Tests
         // curves changed (X2), hinges (X3), links (X4), stages (X5), seismic User Loads (X7), definitions deleted that were not the last (X8),
         // cables on a slope (X9) and the wind choices no save had (X12). The rows read are SAP2000's own export of the file, and those rows
         // saved into the file it was made from give its records.
+        if (File.Exists(Path.Combine(folder, "FD04.sdb"))) yield return ("sdb xsaves: a foundation property deleted leaves the foundations drawn on theirs (CPM_SAP_SAVES26)", () => FoundationPropertyGoes(folder));
         if (File.Exists(Path.Combine(folder, "X10a.sdb"))) yield return ("sdb xsaves: a group deleted leaves a lane and moving load results on their own (CPM_SAP_SAVES26)", () => GroupBeforeAUsedOneGoes(folder));
         foreach (var save in new[] { "Y6b", "Y6c" }.Where(s => File.Exists(Path.Combine(folder, s + ".sdb"))))
             yield return ($"sdb xsaves: {save}'s ASCE 7-22 and NBCC 2020 winds are the window's records (CPM_SAP_SAVES26)", () => WindOfTheWindow(folder, save));
@@ -870,7 +871,12 @@ static partial class SdbSaves26Tests
                      // modifier (Y3), cables on a slope in every way (Y4), rotations held alone (Y5), the last winds (Y6), moving load results for a group (Y7), a seismic pattern deleted (Y8).
                      ("Y1p", "Y1a"), ("Y1a", "Y1b"), ("Y1a", "Y1c"), ("W14a2", "Y1d"), ("Y1d", "Y1e"), ("S14b", "Y2a"), ("S14b", "Y2b"), ("X4a", "Y3a"), ("S14c", "Y3b"), ("X4a", "Y3c"),
                      ("X9a", "Y4a"), ("X9a", "Y4b"), ("X9a", "Y4c"), ("X9a", "Y4d"), ("X9a", "Y4e"), ("X9a", "Y4e2"), ("X9a", "Y4f"), ("X9a", "Y4g"), ("P01", "Y5a"), ("P01", "Y5b"), ("P01", "Y5c"), ("P12", "Y6a"),
-                     ("W4", "Y7a"), ("W4", "Y7b"), ("W4", "Y7c"), ("W4", "Y7d"), ("W4", "Y7e"), ("P1", "Y8a"), ("P1", "Y8b"), ("P1", "Y8c") })
+                     ("W4", "Y7a"), ("W4", "Y7b"), ("W4", "Y7c"), ("W4", "Y7d"), ("W4", "Y7e"), ("P1", "Y8a"), ("P1", "Y8b"), ("P1", "Y8c"),
+                     // The C saves (2026-12-23), items 19 to 35 of the list of what the Engine refused. C1: NBCC95's Ds, China's, IRC 6's and a user's exposure width winds,
+                     // temperatures, a history in the frequency domain, spectra in another system and rotating, a nonlinear case with no modal one, a hyperstatic case,
+                     // MultiLane factors, combinations, limit states. C2: joints and objects in another system, advanced local axes and objects moved with them, links' axes and loads, hinges.
+                     ("P01", "C1a"), ("P1", "C1b"), ("P1", "C1c"), ("P1", "C1d"), ("P1", "C1e"), ("P1", "C1f"), ("P01", "C1g"), ("P01", "C1h"), ("C1h", "C1i"), ("P01", "C1j"), ("S09b", "C1k"), ("P01", "C1l"), ("W5", "C1m"),
+                     ("P23d", "C1n"), ("P01", "C1o"), ("C1o", "C1p"), ("C1o", "C1q"), ("P01", "C1r"), ("P01", "C2a"), ("S09b", "C2b"), ("P01", "C2c"), ("C2c", "C2d"), ("C2c", "C2e"), ("X4a", "C2f"), ("Y1p", "C2g"), ("Y1p", "C2i") })
         {
             if (!File.Exists(Path.Combine(folder, from + ".sdb"))) continue;
             yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));
@@ -898,6 +904,32 @@ static partial class SdbSaves26Tests
                     if (a[k][n] != b[k][n] && !(k == 0 && n is (>= 2 and < 6) or 22) && !(k == 1 && n is >= 572 and < 580)) bad.Add($"{table} {string.Join(" ", r.Select(x => x.Key + "=" + x.Value))}: block {k} byte {n}: {a[k][n]:X2}, not {b[k][n]:X2}");
         }
         if (bad.Count > 0) throw new Exception(string.Join("; ", bad.Take(12)));
+    }
+
+    /// <summary>FD04 (three foundations drawn: ISO3x2, Isolated Footing and STRIP3) with Combined Footing, which none has, deleted: each keeps its own,
+    /// in the file read back too, and one that is used cannot go (Ahmed 2026-12-23).</summary>
+    static void FoundationPropertyGoes(string folder)
+    {
+        var mine = ProgramModel.Open(Path.Combine(folder, "FD04.sdb"));
+        static string Drawn(ProgramModel m)
+        {
+            var properties = m.Section(1).Field("BridgeMisc")!.Field("FoundationProperties")!.Items!;
+            return string.Join(";", m.Section(1).Field("FoundationAssemblies")!.Items!.Select(a => a.Field("Name")!.Text + "=" + properties[(int)a.Field("Property")!.Number - 1].Field("Name")!.Text));
+        }
+        var before = Drawn(mine);
+        Equal("drawn", "FNASM1=ISO3x2;FNASM2=Isolated Footing;FNASM3=STRIP3", before);
+        var e = new SdbEdits(mine);
+        e.DeleteFoundationProperty("Combined Footing");
+        if (!e.Unproven.Any(x => x.Contains("Combined Footing", StringComparison.Ordinal))) throw new Exception("not named as not proven");
+        var output = Path.Combine(Path.GetTempPath(), "cpm-fd-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+        try
+        {
+            File.WriteAllBytes(output, mine.Write());
+            Equal("read back", before, Drawn(ProgramModel.Open(output)));
+        }
+        finally { File.Delete(output); }
+        try { e.DeleteFoundationProperty("STRIP3"); } catch (Exception x) when (x.Message.Contains("FNASM3")) { return; }
+        throw new Exception("STRIP3, which FNASM3 has, went");
     }
 
     /// <summary>X10a with a group before CPM-LG deleted: the lane and the moving load reactions still name CPM-LG, which cannot go itself.</summary>
@@ -983,13 +1015,17 @@ static partial class SdbSaves26Tests
     {
         string[] tables = ["JOINT RESTRAINT", "FRAME RELEASE", "FRAME CURVE", "HINGES DEF 02", "HINGES DEF 03", "HINGES DEF 04", "LINK PROPERTY", "CONNECTIVITY - LINK", "CONNECTIVITY - CABLE", "CONNECTIVITY - SOLID", "LINK PROPERTY ASSIGN", "CASE - STATIC 6", "CASE - STATIC 5",
             "AUTO SEISMIC", "AUTO WIND", "TENDON SECTION", "CABLE", "REBAR SIZES", "SOLID", "VEHICLES", "LANE DEF", "JOINT PATTERN DEF", "LOAD PATTERN", "GRID LINES", "LOAD CASE DEF", "COMBINATION"];
+        if (save is ['C', '1' or '2', ..]) tables = [.. tables, "LINK LO", "FRAME LOCAL", "AREA LOCAL", "FRAME LOADS - TEMP", "CASE - FREQ", "CASE - RESP", "CASE - MOVING", "CASE - HYPER", "CASE - STATIC 1", "JOINT COORD", "FRAME HINGE", "AUTO COMB"];
         // What a reader needs no words for: how SAP2000's import assigns a hinge, a Mexican wind's fields its export leaves out, what
         // SAP2000 works out from a section's area, a cable's settings at nought, and a wind's row with nothing but its name (P12's own
         // export was made without its hinges).
         if (save.StartsWith("X12", StringComparison.Ordinal)) tables = [.. tables.Where(x => !x.StartsWith("HINGES", StringComparison.Ordinal))];
-        static bool Without(string table, string field) => field == "AssignHinge" || field == "AutoType" || field == "InitialCond" && table == "LOAD CASE DEFINITIONS" || field is "Diameter" or "ModelOpt" or "PreType" or "Specify" && table is "TENDON SECTION DEFINITIONS" or "CABLE SECTION DEFINITIONS" || field == "DOFType" && table[..13] is "HINGES DEF 03" or "HINGES DEF 04" || table == "AUTO WIND - MEXICAN" && field is "Angle" or "WindwardCp" or "LeewardCp" or "MaxZ" or "MinZ";
+        // The C saves: an advanced object's angle row of 0, a hinge's overwrites at their defaults, the hinge kind the reader repeats in table 02
+        // and a history's soil interaction not used.
+        static bool Without(string table, string field) => field == "AssignHinge" || field == "HgeDistrTyp" && table.StartsWith("FRAME HINGE ASSIGNS 02", StringComparison.Ordinal) || field == "AutoType" || field == "InitialCond" && table == "LOAD CASE DEFINITIONS" || field is "Diameter" or "ModelOpt" or "PreType" or "Specify" && table is "TENDON SECTION DEFINITIONS" or "CABLE SECTION DEFINITIONS" || field == "DOFType" && table[..13] is "HINGES DEF 03" or "HINGES DEF 04" || table == "AUTO WIND - MEXICAN" && field is "Angle" or "WindwardCp" or "LeewardCp" or "MaxZ" or "MinZ";
         string Rows(string text) => string.Join("\n", XRows(CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => tables.Any(x => t.Key.StartsWith(x, StringComparison.Ordinal))), Without)
             .Split('\n').Where(x => !x.StartsWith("AUTO WIND EXPOSURE", StringComparison.Ordinal) || x.Contains(';'))
+            .Where(x => !x.Contains("- TYPICAL Angle=0;") && !x.StartsWith("FRAME HINGE ASSIGNS 09", StringComparison.Ordinal)).Select(x => x.Replace("IncludeSSI=No;", ""))
             .Select(x => x.StartsWith("CABLE SHAPE", StringComparison.Ordinal) ? x.Replace("AddedWt=0;", "").Replace("ProjLoad=0;", "").Replace(";UseDefGeom=No", "").Replace(";UseFrames=No", "") : x).Order(StringComparer.Ordinal));
         Equal("read", Rows(File.ReadAllText(Path.Combine(folder, save + ".$2k"))), Rows(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text));
     }
@@ -1007,22 +1043,45 @@ static partial class SdbSaves26Tests
             Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "Y1p" && t.TryGetValue("GRID LINES", out var lines)) lines.Clear(); if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
             var r = SdbSave.Save(Path.Combine(folder, onto + ".sdb"), Lines(Read(source)), output);
             if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+            // The Engine gives a new pattern its linear static case, as SAP2000's window does; a pattern made by table, as these were, has none.
+            var made = Read(output)["LOAD CASE DEFINITIONS"].Select(x => x["Case"]).Except(Read(source)["LOAD CASE DEFINITIONS"].Select(x => x["Case"])).ToList();
+            if (made.Count > 0)
+            {
+                var again = ProgramModel.Open(output);
+                var e = new SdbEdits(again);
+                foreach (var name in made) e.DeleteLoadCase(name);
+                File.WriteAllBytes(output, again.Write());
+            }
             // SAP2000's own catenary stops at 1e-7; and it drops the concrete overwrites of P1's curved frames when it opens the file.
             string Rows(string sdb) => XRows(Lines(Read(sdb)).Where(t => !(onto == "P1" && t.Key.StartsWith("OVERWRITES", StringComparison.Ordinal))), (t, f) => t == "CABLE SHAPE DATA" && (f is "SagMax" || from is "Y4c" or "Y4d" or "Y4e2" && f.StartsWith("UnDef", StringComparison.Ordinal)) || f.StartsWith("Tension", StringComparison.Ordinal));
-            Equal("saved", Rows(source), Rows(output));
+            // C2g and C2i made their steel from SAP2000's own library, which gives it a grade and a note; the hinges are what they are for.
+            static string Steel(string rows) => string.Join("\n", rows.Split('\n').Where(x => !(x.StartsWith("MATERIAL PROPERTIES", StringComparison.Ordinal) && x.Contains("Material=A992Fy50-1"))));
+            Equal("saved", from is "C2g" or "C2i" ? Steel(Rows(source)) : Rows(source), from is "C2g" or "C2i" ? Steel(Rows(output)) : Rows(output));
             var found = new List<string>();
             Differ(ProgramModel.Open(output).Section(1), ProgramModel.Open(source).Section(1), "", found);
+            // A pattern made by table goes last, one made in the window (and by the Engine) second, so every place after it differs: the auto
+            // load's own record is what these are compared for; the rows above are all of it by name.
+            if (made.Count > 0) found.RemoveAll(x => !x.StartsWith("/AutoWindLoads", StringComparison.Ordinal) && !x.StartsWith("/AutoSeismicLoads", StringComparison.Ordinal));
+            // The number SAP2000 gives an auto load's record runs on with every save it makes, so it is not the change (C1a to C1g).
+            found.RemoveAll(x => AutoLoadNumber().IsMatch(x));
+            // A Chinese wind on no tower keeps a building depth it does not use (41 on P1).
+            if (from is ['C', '1', _]) found.RemoveAll(x => x.EndsWith("/Exposure/11 bytes 333:0>128,334:0>68,335:0>64", StringComparison.Ordinal));
+            // C2g and C2i: the library steel of the section, and what the frame's hinge keeps of a length no row gives (6 and 0.3 on P12, 0 and 1 here).
+            if (from is "C2g" or "C2i") found.RemoveAll(x => x.StartsWith("/Materials/5/", StringComparison.Ordinal) || x.Contains("/Hinges/") && x.Contains(" bytes 8:6>0,48:51>0,"));
             // P1 has an HL-93K of an older form, which SAP2000 made a general vehicle when it opened the file.
             if (onto == "P1") found.RemoveAll(x => x.StartsWith("/BridgeMisc/Vehicles/", StringComparison.Ordinal));
-            if (found.Count > 0) throw new Exception($"records: {found.Count} differ: " + string.Join(" | ", found.Take(6)));
+            if (found.Count > 0) throw new Exception($"records: {found.Count} differ: " + string.Join(" | ", found.Take(12)));
         }
         finally { File.Delete(output); }
     }
 
     /// <summary>What SAP2000 writes by itself when a file is opened and saved again, seen in saves that changed something else, and what it
     /// works out for itself: the middle of a diaphragm's joints (5 to 11 of a constraint).</summary>
-    [System.Text.RegularExpressions.GeneratedRegex("^/(SaveLog|Windows|CoordSystems|DevelopedElevations)|Guid$|/HystereticDamping|/AdditionalFrequencies|/Comment$|/ConcreteOverwrites|^/Points/\\d+/21|^/Frames/\\d+/(33|45|51|52|53)|^/Solids/\\d+/16|^/Links/\\d+/10|^/21/LinkProperties/\\d+/10/1|^/GeneralReferenceLines/\\d+/3|/ExposureHeight|/Curve/4$|^/Constraints/\\d+/(5|6|7|8|9|11)$")]
+    [System.Text.RegularExpressions.GeneratedRegex("^/(SaveLog|Windows|CoordSystems|DevelopedElevations)|Guid$|/HystereticDamping|/AdditionalFrequencies|/Comment$|/ConcreteOverwrites|^/Points/\\d+/21|^/Areas/\\d+/16|^/Frames/\\d+/(33|45|51|52|53)|^/Solids/\\d+/16|^/Links/\\d+/10|^/21/LinkProperties/\\d+/10/1|^/GeneralReferenceLines/\\d+/3|/ExposureHeight|/Curve/4$|^/Constraints/\\d+/(5|6|7|8|9|11)$")]
     private static partial System.Text.RegularExpressions.Regex ByItself();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^/Auto(Seismic|Wind)Loads/\\d+/2 bytes 2:\\d+>\\d+$")]
+    private static partial System.Text.RegularExpressions.Regex AutoLoadNumber();
 
     /// <summary>The fields where two records differ. A hinge property's marks 2, 3 and 4 say only whether the window, a table or a copy made it;
     /// an auto wind's byte 22 whether a table did, 363 on is a TS wind's second speed, and 572 on SP 20's pressure, which a table leaves in its own units.</summary>

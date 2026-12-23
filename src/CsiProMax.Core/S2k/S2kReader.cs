@@ -117,7 +117,8 @@ public static partial class S2kReader
         {
             var name = S(r, "Joint");
             if (name.Length == 0) continue;
-            joints[name] = r.ContainsKey("GlobalX")
+            // A joint in another coordinate system, or in radius and angle, with no global place of its own beside it.
+            joints[name] = !SapJointSystem.IsGlobal(r) && SapJointSystem.ToGlobal(r, T(t, "COORDINATE SYSTEMS")) is { } placed ? new Xyz(placed.X, placed.Y, placed.Z) : r.ContainsKey("GlobalX")
                 ? new Xyz(D(r, "GlobalX"), D(r, "GlobalY"), D(r, "GlobalZ"))
                 : new Xyz(D(r, "XorR"), D(r, "Y"), D(r, "Z"));
         }
