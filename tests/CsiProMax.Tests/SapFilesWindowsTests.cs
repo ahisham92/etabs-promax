@@ -279,7 +279,7 @@ static class SapFilesWindowsTests
             finally { Environment.SetEnvironmentVariable("CPM_SAP_SETTINGS", was); folder.Delete(true); }
         });
 
-        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are those of SAP2000's help", () =>
+        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are SAP2000's own as pictured", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-saprep");
             try
@@ -290,6 +290,10 @@ static class SapFilesWindowsTests
                 Check(names.Exists(n => n.Equals("CONNECTIVITY - FRAME 2", StringComparison.OrdinalIgnoreCase)), string.Join(", ", names));
                 var rows = Run(TableTools.All, "model_tables", link, new { file = path, rows = new[] { "CONNECTIVITY - FRAME" } })["tables"]!.AsArray();
                 Check(rows.Count == 1 && rows[0]!["rows"]!.AsArray().Count == 2 && (string)rows[0]!["fields"]![0]! == "Frame", rows.ToJsonString());
+                // The model's own tables by SAP2000's names, with the lengths and middles it adds (SF1d.rtf).
+                rows = Run(TableTools.All, "model_tables", Link(), new { own = true, rows = new[] { "Connectivity - Frame", "Joint Coordinates" } })["tables"]!.AsArray();
+                string Row(string table) { var t = rows.First(x => (string)x!["name"]! == table)!; return string.Join("|", t["fields"]!.AsArray()) + " " + string.Join("|", t["rows"]![0]!.AsArray()); }
+                Check(Row("Connectivity - Frame").Contains("Length|CentroidX|CentroidY|CentroidZ") && Row("Connectivity - Frame").Contains("2|1|0|0") && Row("Joint Coordinates").Contains("GlobalX|GlobalY|GlobalZ"), Row("Connectivity - Frame") + "\n" + Row("Joint Coordinates"));
                 string? why = null; File.WriteAllText(Path.Combine(folder.FullName, "a.mdb"), "x");
                 try { Run(TableTools.All, "model_tables", link, new { file = Path.Combine(folder.FullName, "a.mdb") }); } catch (ToolInputException x) { why = x.Message; }
                 Check(why?.Contains(".mdb") == true, $"an .mdb is refused by name ({why})");
@@ -297,9 +301,11 @@ static class SapFilesWindowsTests
             finally { folder.Delete(true); }
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             var form = html[html.IndexOf("function sapReportWriter()", StringComparison.Ordinal)..html.IndexOf("async function sapCreateReport", StringComparison.Ordinal)];
-            foreach (var w in new[] { "Create Custom Report", "Find Existing DB File...", "Convert Excel File...", "Convert Text File...", "Create New DB File...", "Send data directly to printer", "Add Selected DB Table(s) to Report", "Page Break", "Blank Line(s)...",
-                "After Selected Item", "At End of List", "Report Setup...", "Apply Formats...", "Save Formats...", "Default Formats", "Clear Filters Only", "Clear Sorts Only", "Save Named Report...", "Open Named Report...", "Change Source DB...", "Create Report...",
-                "Report Item - Section", "Report Item - Text", "Report Item - Picture", "Report Item - Blank Lines", "Report Item - Page Setup", "Report Item - Font", "Report Item - Cover Page", "Report Item - Filename", "Modify/Show Database Table Format" })
+            // The words of SAP2000 26.3's own forms, as pictured (2026-12-23).
+            foreach (var w in new[] { "Create Custom Report", "Select the Current Table Source:", "Create New Tables Using Current Model", "Existing XML File", "Existing Access File", "Existing Excel File", "Existing Text File", "List of Tables in Current Table Source",
+                "Add Selected DB Table(s) To Report", "Page Break", "Blank Line(s)", "After Selected Item", "At End of List", "Report Setup", "Apply Formats", "Save Formats", "Default Formats", "Clear Filters Only", "Clear Sorts Only", "Show Table",
+                "Save Named Report", "Open Named Report", "Change Source Path", "Create Report", "Report Section", "Heading Is Automatically Numbered", "Report Item - Text", "Report Picture", "Maximum Picture Dimensions In Report", "Report Item - Blank Lines",
+                "Report Item - Page Setup", "Header Edge Distance", "Report Item - Font", "Modify Font", "Report Item - Cover Page", "Do Not Print Cover", "Report Item - Filename", "Modify/Show Database Table Format", "Microsoft Word Rich Text File Report" })
                 Check(form.Contains(w, StringComparison.Ordinal), "Create Custom Report lacks " + w);
         });
 
