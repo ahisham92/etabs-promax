@@ -1,5 +1,6 @@
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
+using static CsiProMax.ProgramFiles.RecordLayouts;
 
 /// <summary>
 /// A multistory spandrel label written into the .EDB as ETABS 23.2 saved CPM-SP2 in E1 of 2026-12-14 (every-option test,
@@ -31,6 +32,29 @@ static class EdbSpandrelTests
             Check(EdbEdits.MultistorySpandrels(back.Section(8)).SequenceEqual(["CPM-SP2"]), "CPM-SP2 does not read back multistory");
             new EdbEdits(back).SetSpandrelMultistory("CPM-SP2", false);
             Check(!EdbEdits.MultistorySpandrels(ProgramModel.Open(ProgramFile.Read(back.Write())).Section(8)).Any(), "CPM-SP2 stays multistory");
+        });
+
+        yield return ("edb edits: a spandrel label deleted leaves its beam with none and moves the next one up a place; a group's colour is changed", () =>
+        {
+            var m = ProgramModel.Open(ProgramFile.Read(EdbEditsTests.Model()));
+            var e = new EdbEdits(m);
+            foreach (var name in new[] { "SA", "SB", "SC" }) e.AddSpandrelLabel(name);
+            var frames = m.Section(4).Items![1].Items!.Take(2).Select(f => f.Items![1].Text!).ToList();
+            e.SetFrameSpandrel(frames[0], "SB");
+            e.SetFrameSpandrel(frames[1], "SC");
+            e.AddGroup("G", [], []);
+            e.SetGroupColour("G", 255);
+            Check(e.Unproven.Count == 0, "said to be not proven: " + string.Join(" | ", e.Unproven));
+            e.DeleteSpandrelLabel("SB");
+            Check(e.Unproven.Count == 1, "the delete is not said to be not proven");
+            var back = ProgramModel.Open(ProgramFile.Read(m.Write()));
+            Check(EdbEdits.GroupColourOf(back, "G") == 255, "the group's colour does not read back");
+            var labels = back.Section(8).All("WallSpandrel").Select(l => l.Field("Name")!.Text!).ToList();
+            // A frame's label place is the upper half of a number in its list of six.
+            long PlaceOf(string frame) => back.Section(4).Items![1].Items!.First(f => f.Items![1].Text == frame).Items!.Where(v => v.Items is { Count: 6 }).SelectMany(v => v.Items!)
+                .Where(v => v.Kind == Kind.Double && v.Bytes is { Length: 8 }).Select(v => BitConverter.ToInt64(v.Bytes) >> 32).Where(at => at is > 0 and < 100).FirstOrDefault();
+            Check(labels.SequenceEqual(["SA", "SC"]), string.Join(", ", labels));
+            Check(PlaceOf(frames[0]) == 0 && PlaceOf(frames[1]) == 2, $"places {PlaceOf(frames[0])} and {PlaceOf(frames[1])}");
         });
 
         if (File.Exists(Path.Combine(Tonight, "results", "E1", "E1.EDB")) && File.Exists(Path.Combine(Tonight, "bases", "00-base.EDB")))

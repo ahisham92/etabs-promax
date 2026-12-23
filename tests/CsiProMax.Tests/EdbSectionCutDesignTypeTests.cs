@@ -32,16 +32,16 @@ static class EdbSectionCutDesignTypeTests
             var line = EdbSectionCuts.Lines(Spandrel).Single();
             Check(line == "SECTIONCUT \"CPM-SCSP\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Spandrel Design\" DESIGNANGLE 0 CUTSIDE \"Top\"", line);
             Check(EdbSectionCuts.Parse("CPM-SCSL", EdbSectionCuts.Lines(Slab)) == Slab, "the Slab line does not parse back");
-            // No save shows a Spandrel or Slab cut at an angle or at a user place: named.
-            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Slab Design\" DESIGNANGLE 30 CUTSIDE \"Top\""]) is null, "an angle was taken");
-            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Spandrel Design\" X 1 Y 2 Z 3 DESIGNANGLE 0 CUTSIDE \"Top\""]) is null, "a user place was taken");
-            var refused = false;
-            try { new EdbEdits(m).AddSectionCut(Spandrel with { Name = "C2", Angle = 30 }); } catch (Exception x) when (x.Message.Contains("W02")) { refused = true; }
-            Check(refused, "a Spandrel cut at an angle was written");
+            // No save shows a Spandrel or Slab cut at an angle or at a user place: written as the Wall cut's and said to be not proven (2026-12-23).
+            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Slab Design\" DESIGNANGLE 30 CUTSIDE \"Top\""]) is { Angle: 30, Axes: "Slab" }, "an angle was not taken");
+            Check(EdbSectionCuts.Parse("C", ["SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"All\" CUTFOR \"Spandrel Design\" X 1 Y 2 Z 3 DESIGNANGLE 0 CUTSIDE \"Top\""]) is { At: (1, 2, 3), Axes: "Spandrel" }, "a user place was not taken");
+            var turned = new EdbEdits(m);
+            turned.AddSectionCut(Spandrel with { Name = "C2", Angle = 30, At = (1, 2, 3) });
+            Check(turned.Unproven.Count == 1 && EdbSectionCuts.Read(m.Section(7).Field("SectionCuts")!.Items![2], ["All"]) == Spandrel with { Name = "C2", Angle = 30, At = (1, 2, 3) }, "a Spandrel cut at an angle does not read back, or is not said to be not proven");
             new EdbEdits(ProgramModel.Open(ProgramFile.Read(m.Write()))).RemoveSectionCut("CPM-SCSL");
         });
 
-        yield return ("edb save: the Engine's Spandrel and Slab design cut rows are W02's and W03's words; at a user place they are not", () =>
+        yield return ("edb save: the Engine's Spandrel and Slab design cut rows are W02's and W03's words, at a user place and an angle too", () =>
         {
             static StructuralModel With(Dictionary<string, string> row)
             {
@@ -58,10 +58,14 @@ static class EdbSectionCutDesignTypeTests
                 cutWords.Invoke(null, [m]);
                 Check(Said(m) == $"SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" CUTFOR \"{type} Design\" DESIGNANGLE 0 CUTSIDE \"Top\"", type + ": " + Said(m));
             }
-            foreach (var other in new[] { With(new() { ["ResultType"] = "Design", ["DesignType"] = "Spandrel", ["ResultLoc"] = "User", ["LocX"] = "1" }), With(new() { ["ResultType"] = "Design", ["DesignType"] = "Slab", ["DesignAngle"] = "30" }) })
+            foreach (var (row, words) in new[]
             {
-                cutWords.Invoke(null, [other]);
-                Check(Said(other) == "SECTIONCUT \"C\" GROUP \"G\"", "not proven, put in ETABS's words: " + Said(other));
+                (With(new() { ["ResultType"] = "Design", ["DesignType"] = "Spandrel", ["ResultLoc"] = "User", ["LocX"] = "1" }), "CUTFOR \"Spandrel Design\" X 1 Y 0 Z 0 DESIGNANGLE 0"),
+                (With(new() { ["ResultType"] = "Design", ["DesignType"] = "Slab", ["DesignAngle"] = "30" }), "CUTFOR \"Slab Design\" DESIGNANGLE 30"),
+            })
+            {
+                cutWords.Invoke(null, [row]);
+                Check(Said(row) == $"SECTIONCUT \"C\" DEFINEDBY \"Group\" GROUP \"G\" {words} CUTSIDE \"Top\"", Said(row));
             }
         });
 
