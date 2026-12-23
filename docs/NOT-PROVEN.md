@@ -232,8 +232,6 @@ do not show is written from the nearest of them, and the save names it:
 | The modes' frequencies, or fractions of them either side, added to a steady state or power spectral density case | NP4 A10: given frequencies added, which SAP2000 kept | One case with each of the two kinds |
 | A frame deformation or target force load taken off or replaced | Q4e: a strain load taken off its frame, its record out of the list | Take one deformation load off a frame that has it, another frame keeping one |
 | A constraint other than a diaphragm changed | NP4 C03 to C09: a new one of every other kind, and a diaphragm given another axis, a Weld as SAP2000 saved it (Q3d) | A plate or an equal constraint changed |
-| Response spectrum of ASCE 7-22, Direction Vertical (number 2) | Q1 to Q5: number 1 is Horizontal; the export leaves the field out for every other number | One ASCE 7-22 function with Vertical picked in its form |
-| Response spectrum of Italian NTC 2008 and 2018, Limit State SLC and Usage Class IV (number 4) | Q1 and Q2: numbers 1 to 3 in the list's order | One NTC 2018 function with SLC and IV |
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made Abs Add, Range Add or Linear Add while others use it | C1p and NP4 A06 and A07: ones made an Envelope and SRSS | One of each |
 | A cable's material overwrite | A frame's own, kept at the same place of the same kind of record | A cable with Assign > Cable > Material Property Overwrites set to one material |
