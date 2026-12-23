@@ -183,7 +183,7 @@ public static partial class EdbSave
         ConnectionHeld(file, before, target);
         PipeWalls(target);
         Safe20CircleBars(before, target);
-        if (safe20 || safe227) SafeShapeRebar(before, target); // EdbSave.SafeShapes.cs
+        SafeShapeRebar(before, target, safe20 || safe227); // EdbSave.SafeShapes.cs
         NonprismaticLines(before, target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
@@ -595,8 +595,8 @@ public static partial class EdbSave
         edits.AddRange(mended.Select(name => $"outline of frame section {name} put right"));
         nothingPlanned &= mended.Count == 0;
         if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key),
-            // A SAFE section made another shape is a copy of the file's section of that shape, whose own notional size came with it (2026-12-23).
-            .. target.FrameSections.Where(f => safe227 && f.Get("NOTIONALUSERVALUE") is null && before.FrameSections.Find(w => w.Name == f.Name) is { } was && was.Shape != f.Shape).Select(f => "FRAMESECTION " + E2kText.Quote(f.Name))], safe227);
+            // A SAFE section made another shape, or a mirrored tee or L given other sizes, is a copy of the file's section of that shape, whose own notional size came with it (2026-12-23).
+            .. target.FrameSections.Where(f => safe227 && f.Get("NOTIONALUSERVALUE") is null && before.FrameSections.Find(w => w.Name == f.Name) is { } was && (was.Shape != f.Shape || SafeShape(f.Shape))).Select(f => "FRAMESECTION " + E2kText.Quote(f.Name))], safe227);
         if (safe20 || safe227) StripEndsAlone(before, target, names, writer); // EdbSave.LoneJoints.cs
         RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
@@ -612,8 +612,8 @@ public static partial class EdbSave
             .Select(a => $"POINTASSIGN {E2kText.Quote(a.Point)} {E2kText.Quote(a.Story)}").ToList();
         if (massGone.Count > 0) DropLoneJoints(target, massGone);
         refused.AddRange(AssignRowsReadBack(back, target));
+        refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target)); // ETABS itself
-        if (safe20 || safe227) refused.AddRange(SafeShapesReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
@@ -1265,7 +1265,7 @@ public static partial class EdbSave
         + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
-        + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*offsets |stiffness (not )?transformed |end offsets back to automatic)"
+        + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |end offsets back to automatic)"
         + @"|^area .+: (considered for floor cracking |thickness overwrites |joint offsets |edge release )|^joint .+: temperature ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -1569,7 +1569,7 @@ public static partial class EdbSave
         var lengthM = ModelUnits.LengthM(was.Units.Length) ?? 1;
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
-            if ((names.Safe20 || names.Safe227) && SafeShapePlan(was, now, f, outlined, Do, refused)) continue;
+            if (SafeShapePlan(was, now, f, outlined, Do, refused, names.Safe20 || names.Safe227)) continue;
             if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
             if (SdOneRectangle(now, f) is not null || SdDrawnShapes(now, f, out var sdWhy) is not null) { sdDrawn.Add(f.Name); continue; }
             if (sdWhy.Length > 0) { No($"frame section {f.Name} (SD Section: {sdWhy})"); continue; }
@@ -1712,7 +1712,7 @@ public static partial class EdbSave
         {
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
             static bool Same(double? a, double? b) => a is { } x && b is { } y && Math.Abs(x - y) <= 1e-9 * Math.Abs(y);
-            if ((names.Safe20 || names.Safe227) && was.FrameSections.Exists(w => w.Name == f.Name) && SafeShapePlan(was, now, f, outlined, Do, refused)) { if (was.FrameSections.Find(w => w.Name == f.Name)!.Shape != f.Shape) reshaped.Add(f.Name); continue; }
+            if ((names.Safe20 || names.Safe227) && was.FrameSections.Exists(w => w.Name == f.Name) && SafeShapePlan(was, now, f, outlined, Do, refused, safe: true)) { if (was.FrameSections.Find(w => w.Name == f.Name)!.Shape != f.Shape) reshaped.Add(f.Name); continue; }
             if (was.FrameSections.Find(w => w.Name == f.Name) is not { } old || !Rect(f) || !Rect(old) || f.Number("D") is not { } d || f.Number("B") is not { } b) continue;
             var resized = !(Same(d, old.Number("D")) && Same(b, old.Number("B")));
             if (!resized && f.Material == old.Material) continue;
