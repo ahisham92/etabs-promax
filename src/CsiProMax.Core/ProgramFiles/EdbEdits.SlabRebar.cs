@@ -18,10 +18,9 @@ namespace CsiProMax.ProgramFiles;
 /// slab-rebar-spacing-2.FDB (at most 8 in apart: both spacing fields 8, and 6 bars, the two widths over the spacing, as
 /// the 4 at 12 in). slab-rebar-spacing-3.FDB (2026-12-23, at most 7 in apart over 48 in) has 7 bars: a spacing that does not
 /// divide the width is rounded up, field 12 keeps the 7 asked for and field 13 the 48/7 the bars really have. A layer other
-/// than A or B stays refused by name.
-/// Without a save (Ahmed 2026-12-23, "try to find solutions without saves"; docs/NOT-PROVEN.md): a file in other units
-/// keeps the same 12 in in its own;
-/// and ETABS 23.2's own .EDB takes the same record. Its section 4 has the same twelve lists, the twelfth empty in every
+/// than A or B stays refused by name. No save is in another unit than lb-in: there SAFE's 12 in is written in the file's
+/// own unit, said to be not proven (Ahmed 2026-12-23: metric models are the normal case).
+/// Also without a save, ETABS 23.2's own .EDB takes the same record. Its section 4 has the same twelve lists, the twelfth empty in every
 /// ETABS file we have (Ultimate's P0 too), and each record carries its own format number, which ETABS 23.2 reads in the
 /// older files it opens. ETABS keeps the offset as SAFE does, negative below the slab top.
 /// </summary>
@@ -44,9 +43,6 @@ public sealed partial class EdbEdits
         return null;
     }
 
-    /// <summary>True when a SAFE 20.1 save shows a slab rebar in a file of these units: inches.</summary>
-    public static bool SlabRebarProven(StructuralModel m) => m.Units.Length.Equals("IN", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>The bars SAFE 20.1 counts at a largest spacing: the two widths over it, rounded up (slab-rebar-spacing-3.FDB: 48 in at 7 in is 7), or null with no spacing or width.</summary>
     static int? Safe20RebarBars(SlabDefs.SlabRebar b)
     {
@@ -58,6 +54,9 @@ public sealed partial class EdbEdits
     public void SetSafe20SlabRebar(StructuralModel m, SlabDefs.SlabRebar b)
     {
         if (Safe20SlabRebarRefusal(m, b) is { } why) throw Refused(why);
+        var lengthM = ModelUnits.LengthM(m.Units.Length) ?? 0.0254;
+        var inches = Math.Abs(lengthM - 0.0254) < 1e-9;
+        if (!inches) NotProven($"slab rebar {b.Name} in a file whose length unit is not the inch");
         var list = Model.Section(ObjectsSection).Items![SlabRebarList];
         var items = list.Items ?? [];
         var record = items.FirstOrDefault(r => r.Class == SlabRebarClass && r.Items?[1].Text == b.Name);
@@ -68,7 +67,7 @@ public sealed partial class EdbEdits
         Value Doubles(params double[] d) => new() { Kind = Kind.List, Items = d.Select(Dbl).ToList() };
         Value Ones() => new() { Kind = Kind.List, Items = Enumerable.Range(0, 10).Select(_ => new Value { Kind = Kind.Byte, Number = 1 }).ToList() };
         var total = b.TotalBars > 0;
-        var spacing = total ? Math.Round(m.FromMetres(Safe20RebarSpacing * 0.0254), 10) : b.MaxSpacing;
+        var spacing = total ? (inches ? Safe20RebarSpacing : Safe20RebarSpacing * 0.0254 / lengthM) : b.MaxSpacing;
         var fresh = new Value
         {
             Kind = Kind.Record, Class = SlabRebarClass, Format = SlabRebarFormat,

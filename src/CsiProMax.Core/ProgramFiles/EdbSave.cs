@@ -779,6 +779,11 @@ public static partial class EdbSave
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
             // A steel I's own bottom flange: BB and TFB as the file reads, BBOTTOM and TFBOTTOM as define_frame_shape gives it.
             if (line.StartsWith("FRAMESECTION ", StringComparison.Ordinal)) line = line.Replace(" BBOTTOM ", " BB ", StringComparison.Ordinal).Replace(" TFBOTTOM ", " TFB ", StringComparison.Ordinal);
+            // One as wide or as thick as the top flange is what the file says by leaving it out.
+            if (line.Contains("\"Steel I/Wide Flange\"", StringComparison.Ordinal) && E2kText.Tokenize(line) is var it)
+                foreach (var (own, like) in new[] { ("BB", "B"), ("TFB", "TF") })
+                    if (E2kText.TryNumber(E2kText.Value(it, own), out var ownSize) && E2kText.TryNumber(E2kText.Value(it, like), out var topSize) && ownSize == topSize)
+                        line = Regex.Replace(line, $" {own} [^ ]+", "");
             line = NoSectionNormal(line, noSection);
             line = TendonNormal(line);
             line = HingeNormal(line); // ETABS's defaults of an auto hinge (EdbSave.HingeAssigns.cs)
@@ -1331,11 +1336,9 @@ public static partial class EdbSave
                 if (f.Shape == "Steel I/Wide Flange")
                 {
                     if (f.Number("D") is not { } h || f.Number("B") is not { } w || f.Number("TF") is not { } fl || f.Number("TW") is not { } web) { No($"frame section {f.Name} ({f.Shape})"); continue; }
-                    // A bottom flange of its own as SAFE 20.1 saved sec-steel-i-2.FDB (Ehab, 2026-12-23), without a fillet.
+                    // A bottom flange of its own as SAFE 20.1 saved sec-steel-i-2.FDB (Ehab, 2026-12-23); a fillet comes after it.
                     double bw = f.Number("BB") ?? f.Number("BBOTTOM") ?? w, bf = f.Number("TFB") ?? f.Number("TFBOTTOM") ?? fl;
-                    if ((bw != w || bf != fl) && f.Tables?.Values.Any(rows => rows.Any(x => E2kText.TryNumber(x.GetValueOrDefault("FilletRad") ?? "", out var fr) && fr > 0)) == true)
-                    { No($"frame section {f.Name} ({f.Shape} with two different flanges and a fillet, which no SAFE 20.1 save shows)"); continue; }
-                    if (EdbEdits.Safe20SteelIUnknown(h, w, fl, web, lengthM, bw, bf) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
+                    if (EdbEdits.Safe20SteelIUnknown(h, w, fl, web, bw, bf) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
                     Do($"add steel I {f.Name} {N(h)} x {N(w)} like {column.Name}", e => { e.AddSafe20SteelI(f.Name, column.Name, f.Material, h, w, fl, web, lengthM, bw, bf); e.SetFrameSectionModifiers(f.Name, safeMods); });
                 }
                 else if (f.Shape == "Concrete Circle")
@@ -1343,13 +1346,13 @@ public static partial class EdbSave
                     if (f.Number("D") is not { } dia) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                     var ring = DefineTables.Rebar(now, f.Name);
                     if (ring is not null && ring.GetValueOrDefault("TYPE") == "Beam") { No($"frame section {f.Name} ({f.Shape} as a beam, which SAFE 20.1's form does not offer)"); continue; }
-                    if (EdbEdits.Safe20CircleUnknown(dia, lengthM) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
+                    if (EdbEdits.Safe20CircleUnknown(dia) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
                     Do($"add circle section {f.Name} {N(dia)} like {column.Name}", e => { e.AddSafe20Circle(f.Name, column.Name, f.Material, dia, ring, lengthM); e.SetFrameSectionModifiers(f.Name, safeMods); });
                 }
                 else
                 {
                     if (f.Number("D") is not { } h || f.Number("B") is not { } wt || f.Number("BB") is not { } wb) { No($"frame section {f.Name} ({f.Shape})"); continue; }
-                    if (EdbEdits.Safe20TrapezoidUnknown(h, wt, wb, lengthM) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
+                    if (EdbEdits.Safe20TrapezoidUnknown(h, wt, wb) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
                     Do($"add trapezoid section {f.Name} {N(h)} x {N(wt)} / {N(wb)} like {column.Name}", e => { e.AddSafe20Trapezoid(f.Name, column.Name, f.Material, h, wt, wb, lengthM); e.SetFrameSectionModifiers(f.Name, safeMods); });
                 }
                 continue;
