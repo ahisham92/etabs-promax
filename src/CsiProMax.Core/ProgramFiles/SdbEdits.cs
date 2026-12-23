@@ -364,7 +364,7 @@ public sealed partial class SdbEdits
             }
         }
         if (at!.Items is not null) return null;
-        if (from >= 0 && (at.Kind != Kind.Raw || from + length > at.Bytes.Length || length is not (1 or 2 or 4 or 8))) return null;
+        if (from >= 0 && (at.Kind is not (Kind.Raw or Kind.Double) || from + length > at.Bytes.Length || length is not (1 or 2 or 4 or 8))) return null;
         if (shift > 0 && at.Kind is not (Kind.Int32 or Kind.Int64)) return null;
         return (at, from, length, shift, named);
     }
@@ -376,6 +376,8 @@ public sealed partial class SdbEdits
         if (named is not null)
         {
             var i = named.FindIndex(v => v.Field("Name")?.Text == text);
+            // No item of the list: the file keeps 0 (a frame's or area's material left to its section).
+            if (i < 0 && text is ("Default" or "None")) { yield return SetCode(leaf, from, length, 0); yield break; }
             if (i < 0) yield break;
             foreach (var n in new long[] { i + 1, i }) yield return SetCode(leaf, from, length, n);
             yield break;
@@ -434,8 +436,8 @@ public sealed partial class SdbEdits
         if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)) { yield return whole; yield break; }
         // A colour by its word, as SAP2000's tables give it (SdbModel.Colors: P2's CPM-PLATE Cyan, 2026-12-14).
         if (SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)) is { Value: not null } colour) { yield return colour.Key; yield break; }
-        if (text == "Yes") { yield return 1; yield return -1; yield break; }
-        if (text == "No") { yield return 0; yield break; }
+        if (text == "Yes") { yield return 1; yield return -1; yield return 0; yield break; }
+        if (text == "No") { yield return 0; yield return 1; yield break; } // 1 where the file keeps the opposite (a frame's load transfer)
         for (long n = -2; n <= 64; n++) yield return n;
     }
 
