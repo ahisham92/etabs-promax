@@ -91,7 +91,8 @@ public static partial class EdbSave
         // case record keeps the flag in the same field (Ahmed's SAFE 22.7 file 2: Case-1 to Case-3 at 0, 2026-12-17).
         var records = ProgramModel.Open(file);
         TakeNotRun(model, records);
-        TakeSlabRebars(model, records);
+        if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
+        if (HoldsGauges(file)) TakeGauges(model, records);
         return model;
     }
 
@@ -118,7 +119,8 @@ public static partial class EdbSave
         EdbModel.PutAssignRows(file, before);
         var safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
-        if (safe20 || safe227) TakeSlabRebars(before, ProgramModel.Open(file));
+        if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
+        if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
         OutputStationsToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
@@ -157,7 +159,7 @@ public static partial class EdbSave
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         refused.AddRange(ObjectTableRefusals(before, target));
-        refused.AddRange(KeptExtraRefusals(before, target, safe20 || safe227)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
+        refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
@@ -380,7 +382,8 @@ public static partial class EdbSave
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
-        if (safe20 || safe227) SlabRebarPlan(before, target, plan, edits, refused);
+        SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
+        GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
         NotesPlan(planned, file, plan, edits, refused);
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
@@ -594,7 +597,8 @@ public static partial class EdbSave
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
-        if (safe20 || safe227) differ.AddRange(SlabRebarDifferences(target, bytes));
+        differ.AddRange(SlabRebarDifferences(target, bytes));
+        differ.AddRange(GaugeDifferences(planned, bytes));
         if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
@@ -786,7 +790,7 @@ public static partial class EdbSave
         foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => WithNotes(Regex.Replace(l.Trim(), @"\s+", " ")))))
         {
             var line = raw;
-            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
+            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal) || PanelObjectsText.IsLine(line)) continue; // the gauges: EdbSave.Gauges.cs
             line = Normal(line);
             if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] == "FLOOR" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
@@ -2921,6 +2925,7 @@ public static partial class EdbSave
         CutPlan(was, now, Do, No);
         TendonPlan(was, now, Joint, Do, No, names.Safe20 || names.Safe227);
         FloorVibrationPlan(was, now, Joint, Do, No);
+        PerformanceCheckPlan(was, now, Do);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
         ForceControlledPlan(was, now, Do);
@@ -2931,8 +2936,8 @@ public static partial class EdbSave
         ColumnBarPlan(was, now, names, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "PERFORMANCECHECKNEW", "PERFORMANCECHECKNEWDEMANDSET", "PERFORMANCECHECKNEWDEMANDSETLOAD", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
         // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).
         RefGeometryPlan(was, now, Do, No, (e, point, story) =>
@@ -3387,7 +3392,7 @@ public static partial class EdbSave
             if (target.Target == ProgramOptions.Safe && SafeKept.Own(table)) continue;
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
-            if (EtabsDetailingTables.IsEngineOnly(table)) continue;
+            if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
