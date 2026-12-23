@@ -32,12 +32,12 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Floors: three corners, a corner moved, reversed, made an opening | Floors of 4 to 49 corners in SAFE files; ETABS's G03, E5, FS17 | A triangle, Reshape, Reverse (if SAFE has it) and Opening on one floor |
 | A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
 | A null line and its slab line release | ETABS's R27 to R29 | One drawn in SAFE |
-| Punching: Stud Rails, the Radial pattern | ETABS 20.0 and 23.2 (P5, U2c), the same PunchOpenings record | `punch-reinf-2` |
+| Punching: Stud Rails, the Radial pattern, Edge 2 to 4 and Corner 2 to 4 | ETABS 20.0 and 23.2 (P5, U2c), the same PunchOpenings record; the places counted on from Ehab's Edge 1 and Corner 1 | `punch-reinf-2`, `punch-edge-3`, `punch-corner-3` |
 | Slab design preferences other than phi shear, Clear Cover Top and the code | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
 | Design strips: None, Column or Middle where the strips crossing are not all marked, another rebar material, a column beside the strip's line | Ehab's strips | A strip crossing two unmarked ones, made Column |
 | Tendons: another slab depth or place, no jacking, layer Other | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
 | A trapezoid of a size SAFE was not seen to make | ETABS's torsion rule; SAFE's own constant was 1.3%, 4.1% and 1.0% more on its three saves, by a rule not found | Two more sizes |
-| Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, linear links, table sets | ETABS's records | One of each |
+| Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
 
 Not written into SAFE 20.1's file: section sizes in a model not in inches, a steel I with two flanges and a fillet radius,
 and the trapezoid torsion rule itself.

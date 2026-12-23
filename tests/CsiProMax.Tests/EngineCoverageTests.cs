@@ -411,7 +411,11 @@ static class EngineCoverageTests
             try
             {
                 var said = engine.SaveIntoOpenedFile() ?? "";
-                if (said.Contains("already holds", StringComparison.Ordinal)) Row(name, "FAILED", "silent drop: the Engine model changed but nothing was written");
+                // Table rows that say what the file's own records say already (SAFE's cracking options at their own values): said,
+                // so no silent drop, as the ETABS harness counts them (EdbSaveTests).
+                if (said.Contains(OfflineEtabs.HeldSaid, StringComparison.Ordinal)) Row(name, "answered", said);
+                else if (said.Contains("already holds", StringComparison.Ordinal)) Row(name, "FAILED", "silent drop: the Engine model changed but nothing was written: " + said
+                    + " DIFF +" + string.Join(" | ", now.Split('\n').Except(last.Split('\n')).Take(6)));
                 else Row(name, "WRITTEN", said);
                 last = Text();
             }
