@@ -1248,6 +1248,8 @@ public static partial class EdbSave
         + @"|^add (modal Ritz|staged construction) case |^load case .+: (made |loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring "
         // A combination of the file given another type, other loads or notes (EdbEdits.ChangeCombination), and the patterns' order.
         + @"|^combination .+: |^add range add combination |^load pattern order "
+        // A group's colour is the number SAFE's own saves give a new group (EdbEdits.SetGroupColour).
+        + @"|^group .+: colour "
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
         + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
