@@ -49,6 +49,8 @@ public sealed partial class SdbEdits
     /// save). The Engine names these when it saves, and a list of them is not counted as proven.</summary>
     public IReadOnlyList<string> Unproven => unproven;
     readonly List<string> unproven = [];
+    /// <summary>Says something of a section that no save shows (the save's message names it).</summary>
+    internal void SectionNotProven(string what) => NotProven(what);
     void NotProven(string what) { if (!unproven.Contains(what)) unproven.Add(what); }
 
     /// <summary>The file format these rules were learnt on: SAP2000 26.3 writes "26.22".</summary>
@@ -1192,19 +1194,22 @@ public sealed partial class SdbEdits
         return place >= 0 ? place + 1 : throw new InvalidDataException($"The model has no material {name}.");
     }
 
-    /// <summary>Makes a concrete section a beam with its top and bottom covers, as PropFrame.SetRebarBeam does with no
-    /// rebar areas given (sap-writer x017: BM300x700, 0.04 and 0.04): the design type field becomes 2 (a beam) and the
+    /// <summary>Makes a concrete section a beam with its top and bottom covers and its rebar areas, as PropFrame.SetRebarBeam does
+    /// (sap-writer x017: BM300x700, 0.04 and 0.04, no areas; P1 LONGITUDAL BEAMS, 0.071 and 0.083 with four areas, 2026-12-14):
+    /// the design type field becomes 2 (a beam), the areas go top and bottom at the left end, then at the right one, and the
     /// column data the section had stays.</summary>
-    public void SetBeamRebar(string section, string longitudinal, string confinement, double coverTop, double coverBottom)
+    public void SetBeamRebar(string section, string longitudinal, string confinement, double coverTop, double coverBottom, (double TopLeft, double BottomLeft, double TopRight, double BottomRight) areas = default)
     {
         Unlocked();
         var c = ConcreteData(section);
+        if (List("FrameSections").First(s => s.Field("Name")?.Text == section).Field("Shape")!.Number is not (8 or 3)) NotProven($"beam rebar of {section}, a circle or a trapezoid");
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
         c.Items![3].Number = 2;
         SetDouble(c.Items[4], coverTop);
         SetDouble(c.Items[5], coverBottom);
-        for (var i = 6; i <= 9; i++) SetDouble(c.Items[i], 0);
+        SetDouble(c.Items[6], areas.TopLeft); SetDouble(c.Items[7], areas.BottomLeft);
+        SetDouble(c.Items[8], areas.TopRight); SetDouble(c.Items[9], areas.BottomRight);
     }
 
     /// <summary>Gives a concrete column rectangular rebar with ties, as PropFrame.SetRebarColumn does (x018: COL600, cover
@@ -1217,8 +1222,7 @@ public sealed partial class SdbEdits
         var c = ConcreteData(section);
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
-        if (c.Field("ReinfConfig")!.Number != 1 || c.Field("LateralReinf")!.Number != 1)
-            throw Refused($"column rebar for {section}, which is not rectangular with ties; only that was in the saves");
+        RebarArrangement(section, c, circular: false, spiral: false);
         c.Items![3].Number = 1;
         SetDouble(c.Field("Cover")!, cover);
         c.Field("NumBars3Dir")!.Number = bars3;
@@ -1235,12 +1239,11 @@ public sealed partial class SdbEdits
     /// pc-captures/sap-forms/P21 2026-12-16: CPM-CC, a 1.3 m circle, cover 0.05, 16 bars of #9, #4 ties at 0.2, to be
     /// checked): the design type field becomes 1 (a column), the last switch 1 to be designed and 0 to be checked.</summary>
     public void SetCircularColumnRebar(string section, string longitudinal, string confinement, double cover, long bars,
-        string barSize, string tieSize, double tieSpacing, bool toBeDesigned)
+        string barSize, string tieSize, double tieSpacing, bool toBeDesigned, bool spiral = false)
     {
         Unlocked();
         var c = ConcreteData(section);
-        if (c.Field("ReinfConfig")!.Number != 2 || c.Field("LateralReinf")!.Number != 1)
-            throw Refused($"circular column rebar for {section}, which is not circular with ties; only that was in the saves");
+        RebarArrangement(section, c, circular: true, spiral);
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
         c.Items![3].Number = 1;
@@ -1687,7 +1690,7 @@ public sealed partial class SdbEdits
         var c = systems.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no coordinate system {name}.");
         if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
         if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
-        if (List("Constraints").FirstOrDefault(x => ConstraintRest(x).Length > 0 && ConstraintSystemOf(x) == systems.Count) is { } user) throw Refused($"deleting {name}, the system of constraint {user.Field("Name")?.Text}");
+        if ((root.Field("Constraints")?.Items ?? []).FirstOrDefault(x => ConstraintRest(x).Length > 0 && ConstraintSystemOf(x) == systems.Count) is { } user) throw Refused($"deleting {name}, the system of constraint {user.Field("Name")?.Text}");
         // A joint defined in it is given in GLOBAL, where it stays.
         foreach (var f in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == systems.Count).Select(p => p.Items!))
         {
@@ -1766,6 +1769,14 @@ public sealed partial class SdbEdits
         if (others.Any(v => References(v, place, "Section", "AutoSection", "AnalSect", "DesignSect"))) throw Refused($"deleting section {name}, which something refers to");
         sections.Remove(s);
         Recount("FrameSections");
+        // A steel joist's own record goes with it.
+        if (root.Field("Joists") is { Items: { } joists } && joists.FindIndex(j => j.Field("Name")?.Text == name) is >= 0 and var gone)
+        {
+            joists.RemoveAt(gone);
+            Recount("Joists");
+            foreach (var left in sections.Where(v => v.Field("Shape")!.Number == 15 && v.Items![6].Number > gone + 1)) left.Items![6].Number--;
+            NotProven($"steel joist {name} deleted");
+        }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
     }
@@ -4644,16 +4655,11 @@ public sealed partial class SdbEdits
     /// 2026-12-14, beside the rectangle TRANSVERSE BEAMS): a copy of a rectangular concrete section with shape 28, the depth
     /// in T3, the top width in T2 and the bottom width in T2b, the centre of gravity's offset along 2 in field 23 and its
     /// height from the bottom in field 40, fields 77 to 79 0, and the notional size 2A over the perimeter. Area, inertias,
-    /// section and plastic moduli are SAP2000's to the last bits; the torsion constant and shear areas are worked out the
-    /// way <see cref="EdbEdits.TrapezoidTorsion"/> does (FSEC2: J 0.0036 as SAP2000's, shear areas within 7%; SAP2000's
-    /// own method is not learnt).</summary>
+    /// section and plastic moduli are SAP2000's to the last bits; the torsion constant and shear areas are as close as is
+    /// known (<see cref="SdbSave.SapTrapezoid"/>).</summary>
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, long? color = null, string? material = null)
     {
         Unlocked();
-        // Refused until SAP2000's own torsion constant and shear areas are matched (Ahmed 2026-12-14 22:48 UTC: "we need
-        // everything to be identical", no accepted gap). The sweep of 40 trapezoids (pc-captures/tonight/sweep2) shows SAP2000
-        // works them out on a mesh of its own: a rectangle-shaped one has J 0.18% above the exact value.
-        if (TrapezoidRefused) throw Refused($"trapezoid {name}, whose torsion constant and shear areas SAP2000 works out on its own mesh, not yet matched");
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
@@ -4666,6 +4672,7 @@ public sealed partial class SdbEdits
         NewSectionDefaults(section);
         section.Field("Shape")!.Number = 28;
         var p = CsiProMax.S2k.S2kWriter.Trapezoid(depth, top, bottom);
+        var (j, as2, as3) = SdbSave.SapTrapezoid(depth, top, bottom);
         // The centre's height from the bottom as the rectangle on the bottom width plus the side triangles: FSEC2's own bits
         // (0.2394857142857143; d(b2 + 2b)/3(b + b2) is 1 ulp lower).
         var yc = (bottom * depth * depth / 2 + (top - bottom) * depth / 2 * (2 * depth / 3)) / p.A;
@@ -4675,7 +4682,7 @@ public sealed partial class SdbEdits
         foreach (var flag in section.Field("Bridge")?.Items ?? []) if (flag.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) flag.Number = 0;
         foreach (var (field, value) in new (string, double)[]
         {
-            ("T3", depth), ("T2", top), ("T2b", bottom), ("Area", p.A), ("J", p.J), ("I33", p.I33), ("I22", p.I22), ("As2", p.As2), ("As3", p.As3),
+            ("T3", depth), ("T2", top), ("T2b", bottom), ("Area", p.A), ("J", j), ("I33", p.I33), ("I22", p.I22), ("As2", as2), ("As3", as3),
             ("Z33", p.Z33), ("Z22", p.Z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)),
             ("S33Top", p.S33Top), ("S33Bot", p.S33Bot), ("S22Left", p.S22Left), ("S22Right", p.S22Right),
         })
@@ -4703,15 +4710,17 @@ public sealed partial class SdbEdits
         Unlocked();
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
-        // No section to copy (like null): an I/Wide Flange starts from SAP2000 26.3's own I record, CPM-W10 as
+        // A cold formed shape's record is an I's again with its shape and fields set (P6 CPM-CFC and P10's five beside P6's I CPM-IFIL; DA).
+        var cold = SdbSave.ColdFormedCodes.Values.Contains((int)shape);
+        // No section to copy (like null): an I/Wide Flange, a channel, an angle or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
         // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material.
-        if (like is null && (shape != 1 || material is null)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
-        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new I section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
+        if (like is null && (material is null || shape is not (1 or 2 or 4) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        var open = shape is 2 or 3 or 4;
+        var open = shape is 2 or 3 or 4 || cold;
         if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is not (1 or 6 or 7) : sibling.Field("Shape")!.Number != shape)
-            || shape is not (1 or 2 or 3 or 4 or 6 or 7 or 10))
+            || !open && shape is not (1 or 6 or 7 or 10))
             throw Refused($"a section like {like} of shape {shape}");
         var section = Clone(sibling);
         var f = section.Items!;
@@ -4740,12 +4749,29 @@ public sealed partial class SdbEdits
             if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }
+        // SAP2000's fillets are drawn with a chord per 0.01 of arc in its saves in metres (units 6 and 12); another length unit is in none.
+        if (shape == 1 && fields.GetValueOrDefault("18") > 0 && root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) NotProven($"frame section {name}: how round its fillets are drawn in a model whose length unit is not the metre");
+        // Include Shear Center Offset in Analysis is ticked on a new section (field 76; SetShearCentreOffset unticks it).
+        if (cold) f[76].Number = 1;
+        // A cold formed L keeps fields 77 and 78 at 0, the other seven shapes at 1 (DA, eight of each).
+        if (cold) f[77].Number = f[78].Number = shape == 20 ? 0 : 1;
         // An I section's centre height (field 40): FSEC1 keeps d/2.
-        if (shape == 1 && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
+        if (shape == 1 && !fields.ContainsKey("40") && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
     }
+
+    /// <summary>Unticks Include Shear Center Offset in Analysis of a channel, a cold formed C or a hat, or ticks it: the record's field 76
+    /// alone (P5's CPM-C4 beside CPM-C2, 2026-12-14; DA's DA-CN2 beside DA-CN1, both new, 2026-12-23).</summary>
+    public void SetShearCentreOffset(string name, bool on)
+    {
+        Unlocked();
+        var section = List("FrameSections").FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        if (!Is(section, "SECTIONARRAY", 7) || section.Field("Shape")!.Number is not (2 or 17 or 22)) throw Refused($"the shear centre offset of {name}, which is not a channel, a cold formed C or a hat");
+        section.Items![76].Number = on ? 1 : 0;
+    }
+
 
     /// <summary>SAP2000 26.3's record of the I CPM-W10 (0.247 x 0.202, flanges 0.011, web 0.0074) of A992Fy50, made by
     /// PropFrame.SetISection and saved in P19c (pc-captures/sap-forms/P19, 2026-12-16): the seed of a new I in a file with
@@ -4854,13 +4880,12 @@ public sealed partial class SdbEdits
     /// <summary>One span of a steel joist's capacity table (SAP2000's table 11).</summary>
     public readonly record struct JoistCapacity(double SpanLength, double TLCap, double LLDeflCap, double I33);
 
-    /// <summary>Adds a Standard steel joist, as Define > Frame Sections > Steel Joist saved JST1 in SAP2000 26.3 (P1,
-    /// 2026-12-14, beside the steel I FSEC1). Two records: a section record (a copy of a steel section with shape 15, field 6
-    /// 1, the depth in T3, every other dimension and property 0 but I33 = the analysis I33 and J = I22 = a thousandth of it,
-    /// the centre field 40 0, the bridge flags, field 74 and fields 77 to 79 0, no tendon layout, notional size 1) and a joist
-    /// record in the joist list (material, type 1 Standard, depth, unit weight, analysis I33, colour, the shortest and longest
-    /// span and the capacity per span). The section record keeps the copied section's material place, as JST1 kept FSEC1's;
-    /// the joist record holds the joist's own.</summary>
+    /// <summary>Adds a steel joist, as Define > Frame Sections > Steel Joist saved JST1 (Standard, P1) and CPM-JENV (Envelope, P4)
+    /// in SAP2000 26.3 (2026-12-14), and DJ seven in one file (2026-12-23). Two records: a section record (a copy of a steel
+    /// section with shape 15, the joist's material, field 6 its place in the joist list, the depth in T3, every other dimension
+    /// and property 0 but I33 = the analysis I33 and J = I22 = a thousandth of it, the centre field 40 0, the bridge flags,
+    /// field 74 and fields 77 to 79 0, no tendon layout, notional size 1) and a joist record in the joist list (type 1 Standard
+    /// or 2 Envelope, depth, unit weight, analysis I33, colour, the spans and the capacities).</summary>
     public void AddJoistSection(string name, string material, double depth, double unitWeight, double analysisI33, IReadOnlyList<JoistCapacity> capacities, long color = 16776960,
         (double MomCap, double ShearCap, double MinSpan, double MaxSpan)? envelope = null)
     {
@@ -4874,8 +4899,10 @@ public sealed partial class SdbEdits
         if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (Model.Layouts.Of("JOISTDATAARRAY", 1, Model.Version) is null || Model.Layouts.Of("JOISTCAPACITYARRAY", 1, Model.Version) is null)
             throw NoTemplate("a steel joist record");
-        var sibling = sections.FirstOrDefault(s => Is(s, "SECTIONARRAY", 7) && s.Field("Concrete")?.Class is null && s.Field("Shape")!.Number is 1 or 6 or 7)
-            ?? throw Refused($"steel joist {name} in a model with no steel I, tube or pipe section to copy the section record from (no SAP2000 26.3 save shows a joist made otherwise)");
+        // Like any steel section, or SAP2000's own I record in a file with none.
+        if (sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel joist {name} in a file whose sections are not SAP2000 26.3's record");
+        var sibling = sections.FirstOrDefault(s => Is(s, "SECTIONARRAY", 7) && s.Field("Concrete")?.Class is null && s.Field("Shape")!.Number is 1 or 6 or 7);
+        if (sibling is null) { sibling = Model.Layouts.ReadRecord(ISectionSeed, Model.Version); SetMaterialOf(sibling, material); NotProven($"steel joist {name} in a file with no steel section"); }
         var section = Clone(sibling);
         var f = section.Items!;
         SetText(section.Field("Name")!, name);
@@ -4883,7 +4910,8 @@ public sealed partial class SdbEdits
         SetText(section.Field("Notes")!, "");
         SetText(section.Field("LibraryFile")!, "");
         SetText(section.Field("FileSection")!, "");
-        f[6].Number = 1;
+        section.Field("Material")!.Number = mat + 1;
+        f[6].Number = (root.Field("Joists")?.Items?.Count ?? 0) + 1; // the joist's place in the joist list (DJ: 1 to 7)
         section.Field("Shape")!.Number = 15;
         // T2 stays the copied section's (JST1 kept FSEC1's 0.127); every other size and property is 0.
         for (var at = 11; at <= 54; at++) if (at != 12 && f[at].Kind == Kind.Double) SetDouble(f[at], 0);
@@ -4905,7 +4933,9 @@ public sealed partial class SdbEdits
         var joist = Blank("JOISTDATAARRAY", 1);
         var j = joist.Items!;
         SetText(joist.Field("Name")!, name);
-        joist.Field("Material")!.Number = mat + 1;
+        // The material's place among the materials in name order (5 in P1, P4 and DJ, A992Fy50 last of P01's; SAP2000 leaves it
+        // when materials are added, P10, and reads the section record's).
+        j[1].Number = List("Materials").Select(m => m.Field("Name")!.Text).Order(StringComparer.OrdinalIgnoreCase).ToList().IndexOf(material) + 1;
         // Envelope (P4 CPM-JENV): type 2, its capacities and spans, no capacity list (NumCapacities 0).
         joist.Field("JoistType")!.Number = envelope is null ? 1 : 2;
         SetDouble(joist.Field("Depth")!, depth);
@@ -4946,6 +4976,31 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
         List("Joists", create: true).Add(joist);
         Recount("Joists");
+    }
+
+    /// <summary>Changes a steel joist: <paramref name="add"/> makes it anew under another name, and both its records take the old
+    /// ones' places (frames name a section by its place), with the old one's GUID, notes and modifiers.</summary>
+    public void ChangeJoist(string name, Action<string> add)
+    {
+        Unlocked();
+        var (sections, joists) = (List("FrameSections"), List("Joists"));
+        var (old, at) = (sections.FirstOrDefault(s => s.Field("Name")?.Text == name), joists.FindIndex(j => j.Field("Name")?.Text == name));
+        if (old is null || at < 0) throw new InvalidDataException($"The model has no steel joist {name}.");
+        var (guid, notes) = (old.Items![1].Text, old.Field("Notes")!.Text);
+        var modifiers = old.Field("Modifiers")!.Items!.Select(v => v.Double).ToArray();
+        var temp = "\u0001" + name;
+        add(temp);
+        ReplaceFrameSection(name, temp, modifiers);
+        var made = sections.First(s => s.Field("Name")?.Text == name);
+        SetText(made.Items![1], guid);
+        SetText(made.Field("Notes")!, notes);
+        made.Items[6].Number = at + 1;
+        var joist = joists[^1];
+        joists.RemoveAt(joists.Count - 1);
+        SetText(joist.Field("Name")!, name);
+        joists[at] = joist;
+        Recount("Joists");
+        NotProven($"steel joist {name} changed");
     }
 
     /// <summary>A solid circle's properties as SAP2000 keeps them (x019): shear areas are 0.9 of the area.</summary>
@@ -5553,8 +5608,5 @@ public sealed partial class SdbEdits
 
     static InvalidDataException Refused(string what) => new($"Not changed without SAP2000: {what}.");
 
-    /// <summary>Trapezoids are refused until their J and shear areas are the program's own (Ahmed 2026-12-14). Only
-    /// tests turn it off, to measure the fit against the program's saves.</summary>
-    public static bool TrapezoidRefused { get; set; } = true;
     static InvalidDataException NoTemplate(string what) => new($"Not changed without SAP2000: the model has nothing to copy for {what}.");
 }

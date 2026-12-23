@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.E2k;
 using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
 
 namespace CsiProMax.Assistant.Tools;
 
@@ -64,7 +65,11 @@ public static class EtabsDesignTools
         {
             ["rllf_line"] = rllf is null ? null : new JsonArray(E2kText.Tokenize(rllf).Select(t => (JsonNode)t).ToArray()),
             ["live_load_reduction"] = new JsonArray(Kept(m, LlrfKept).Select(r => (JsonNode)Obj(r)).ToArray()),
-            ["connection"] = new JsonArray(Kept(m, ConnectionKept).Select(r => (JsonNode)Obj(r)).ToArray()),
+            ["connection"] = new JsonArray(Kept(m, ConnectionKept).Where(r => r.GetValueOrDefault("Group") != "Combinations" || m.Combos.All(c => c.Name != r.GetValueOrDefault("Item") || !EdbSave.ConnectionDesign(c))).Select(r => (JsonNode)Obj(r))
+                .Concat(m.Combos.Where(EdbSave.ConnectionDesign).Select(c => (JsonNode)new JsonObject { ["Group"] = "Combinations", ["Item"] = c.Name, ["Value"] = "Yes" }))
+                // What the opened file holds, where nothing was set since.
+                .Concat(EdbSave.ConnectionInFile(m).Where(r => !Kept(m, ConnectionKept).Any(k => (k.GetValueOrDefault("Group") ?? "") == r.Group && k.GetValueOrDefault("Item") == r.Item))
+                    .Select(r => (JsonNode)new JsonObject { ["Group"] = r.Group, ["Item"] = r.Item, ["Value"] = r.Value })).ToArray()),
             ["displacement_targets"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(DefineTables.DisplacementTargets) ?? []).Select(r => (JsonNode)Obj(r)).ToArray()),
             ["period_targets"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(DefineTables.PeriodTargets) ?? []).Select(r => (JsonNode)Obj(r)).ToArray()),
         };
@@ -195,6 +200,14 @@ public static class EtabsDesignTools
             foreach (var (g, i, v) in sets)
             {
                 rows.RemoveAll(r => r.GetValueOrDefault("Group") == g && r.GetValueOrDefault("Item") == i);
+                if (g == "Combinations")
+                {
+                    // The combination's own line, as ETABS's .e2k has it (W30e, 2026-12-23).
+                    var combo = m.Combos.Find(c => c.Name == i) ?? throw new ToolInputException($"The model has no load combination {i}.");
+                    combo.Lines.RemoveAll(line => E2kText.Value(line, "DESIGN") == "\"Connection\"");
+                    if (v == "Yes") combo.Lines.Insert(Math.Min(1, combo.Lines.Count), ["DESIGN", "\"Connection\"", "COMBOTYPE", "\"Strength\""]);
+                    continue;
+                }
                 if (v.Length > 0) rows.Add(new(StringComparer.Ordinal) { ["Group"] = g, ["Item"] = i, ["Value"] = v });
             }
             if (rows.Count == 0) m.Kept.Remove(ConnectionKept);

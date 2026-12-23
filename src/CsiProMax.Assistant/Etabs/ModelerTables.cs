@@ -183,6 +183,10 @@ public static class ModelerTables
         var (bars, no) = Tools.SlabTables.PutRebar(e, model);
         done.AddRange(bars.Select(b => $"slab rebar {b}"));
         refused.AddRange(no);
+        // Slab panels and support lines come last, as no ETABS was seen to take one (Ahmed 2026-12-23, built before it could be tried).
+        var (panels, left) = Tools.SlabTables.PutPanels(e, model);
+        done.AddRange(panels.Select(p => $"slab panel {p}"));
+        refused.AddRange(left);
         return (done, refused);
     }
 
@@ -192,6 +196,7 @@ public static class ModelerTables
         var model = ModelFile.Load(cpm);
         return ProgramCarry.Has(model, program) || AssignTables.Rows(model).Count > 0 || (program.Key == CsiProgram.Etabs.Key && (model.Materials.Any(x => x.Tables is not null) || model.FrameSections.Any(x => x.Tables is not null || FrameTableShapes.Is(x.Shape)) || (model.DefinitionTables ?? []).Keys.Any(k => ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, k) && !EtabsDetailingTables.IsEngineOnly(k))))
             || (program.Key != CsiProgram.Sap2000.Key && SlabDefs.SlabRebars(model).Count > 0)
+            || (program.Key == CsiProgram.Etabs.Key && PanelsKept.Lines(model).Any())
             || (program.Key == CsiProgram.Etabs.Key && RunCases.NotRun(model).Count > 0);
     }
 

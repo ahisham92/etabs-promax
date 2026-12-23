@@ -64,7 +64,11 @@ public sealed record TableName(string Key, string Name, bool Empty, int Import =
 public sealed record TableData(IReadOnlyList<string> Fields, IReadOnlyList<string[]> Rows);
 
 /// <summary>ETABS said no, or isn't there: the message is written for the engineer.</summary>
-public sealed class EtabsException(string message) : Exception(message);
+public sealed class EtabsException(string message) : Exception(message)
+{
+    /// <summary>What the program answered to Analyze > Run, when it was not 0; null for every other failure.</summary>
+    public int? AnalysisAnswer { get; init; }
+}
 
 public static class EtabsWords
 {
