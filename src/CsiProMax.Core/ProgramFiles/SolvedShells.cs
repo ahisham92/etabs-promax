@@ -302,12 +302,13 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         if (start is not null)
             for (var g = 0; g < n; g++)
             {
+                // ETABS takes three quarters of it in a triangle (Ahmed's large model, timed run of 2026-12-23: 13,606 triangles, exact)
                 Stiff(em, mat.Nu, sec.Modifiers, 0, es3[3 * g] - meanStart[0] / area, es3[3 * g + 1] - meanStart[1] / area, es3[3 * g + 2] - meanStart[2] / area, o3);
                 for (var a = 0; a < 3; a++)
                 {
                     double x = 0, y = 0;
                     for (var k = 0; k < n; k++) { var d = u[el.Joints[k]][a]; x += lx[4 * g + k] * d; y += ly[4 * g + k] * d; }
-                    double fx = w[g] * (o3[0] * x + o3[2] * y), fy = w[g] * (o3[2] * x + o3[1] * y);
+                    double much = n == 3 ? 0.75 * w[g] : w[g], fx = much * (o3[0] * x + o3[2] * y), fy = much * (o3[2] * x + o3[1] * y);
                     for (var k = 0; k < n; k++) rows[6 * k + a] += lx[4 * g + k] * fx + ly[4 * g + k] * fy;
                 }
             }
@@ -316,7 +317,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     }
 
     /// <summary>
-    /// The tie ETABS adds to a wall element at a corner a frame ends at: the corner's rotation about the wall's normal
+    /// The tie ETABS adds to a wall element at a corner a frame ends at (one of the ties it makes itself along the edges of
+    /// meshes that do not meet counts too): the corner's rotation about the wall's normal
     /// held to the turn of the element's side nearest the level, as a beam along that side half the element deep.
     /// </summary>
     private void Ties(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, double et, Span<double> rows)
