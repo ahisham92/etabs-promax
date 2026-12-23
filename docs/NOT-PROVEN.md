@@ -17,6 +17,9 @@ drawn from other shapes than one concrete rectangle.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
+- 1,152 more metre sizes (1,080 steel I, 72 trapezoids): ETABS's own values are in the list (SWEEP18). Six trapezoids 600 wide at the
+  top and 200 at the bottom are not: their plastic axis was not read.
+- 1,991 more steel I sizes and 246 of 252 trapezoids in mm: the rules give ETABS's own values. The other six trapezoids' are in the list.
 - 159 trapezoids almost a rectangle or very wide, 84 fillet radii and 12 small angles: ETABS's own values are in the list.
 - A second frame on a column, a brace or a reversed beam: ETABS opens the file (NP01). It drops a second frame on one line when it
   opens and saves the file again, also in FP1, a file it wrote itself, so the save says that.
