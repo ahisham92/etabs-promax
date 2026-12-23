@@ -750,10 +750,11 @@ public static partial class SdbSave
                     foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
                     if (!c.ContainsKey("DesignAngle")) c["DesignAngle"] = "0";
                 }
-                // Nought angles, the place of a cut at its default one and axes that are not advanced are what the file leaves out.
+                // Nought angles and the place of a cut at its default one are what the file leaves out.
                 foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
                 if (!c.ContainsKey("DefaultLoc") || Yes(c, "DefaultLoc")) foreach (var k in new[] { "GlobalX", "GlobalY", "GlobalZ" }) c.Remove(k);
-                if (!Yes(c, "AdvanceAxes")) c.Remove("AdvanceAxes");
+                // SAP2000 26.3 has no such column here: advanced axes are the cut's row in Section Cuts 2 (S11 SC-ADV).
+                c.Remove("AdvanceAxes");
                 // The side of a design cut and of one by quadrilaterals, in the program's words (V3: Top is Positive, Bottom Negative).
                 if (S(c, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase) || S(c, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase))
                     c["ElemSide"] = S(c, "ElemSide").ToUpperInvariant() switch { "" or "TOP" or "POSITIVE" => "Positive", "BOTTOM" or "NEGATIVE" => "Negative", _ => S(c, "ElemSide") };

@@ -274,6 +274,13 @@ static class SdbButtonTests
                 if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep && said?.StartsWith("Saved", StringComparison.Ordinal) == true)
                     File.Copy(work, Path.Combine(keep, $"{Path.GetFileNameWithoutExtension(model)}-{rows.Count:000}-{names.Split(',')[^1]}.sdb"), true);
             }
+            // The Engine's model is back to what the .SDB holds (set_supports freeing the joint it pinned, which another shard saves).
+            catch (Exception ex) when (unsaved.Count > 0 && ex.Message.Contains("no line of its text and no row of its definition tables differs", StringComparison.Ordinal))
+            {
+                Row(names, "WRITTEN", "the .SDB already holds the model: put back" + Others());
+                Reload();
+                Saved();
+            }
             catch (Exception ex)
             {
                 var all = SdbSave.Save(work, engine.ForSave, Path.ChangeExtension(work, ".refused.sdb"));
