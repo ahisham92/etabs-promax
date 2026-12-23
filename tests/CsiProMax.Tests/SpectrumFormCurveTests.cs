@@ -68,6 +68,8 @@ static class SpectrumFormCurveTests
             {
                 var shape = EtabsFunctionRecords.Of(one[0]) ?? throw new Exception("no place in the file for " + one[0]);
                 var row = one[2].Split('~').Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => x[1]);
+                // A value the table has no column for makes the form's OK refuse the function: IS 1893:2016's Z did until 2026-12-23.
+                Check(row.Keys.All(k => CsiProMax.Model.EtabsFunctions.Tables[shape.Table].Contains(k)), one[0] + " has no " + string.Join(", ", row.Keys.Where(k => !CsiProMax.Model.EtabsFunctions.Tables[shape.Table].Contains(k))));
                 if (EtabsFunctionRecords.Completed(shape, row) is null) points.Add(one[0]["Functions - Response Spectrum - ".Length..] + ": " + one[1]);
             }
             // No save shows how ETABS keeps these, so such a function stays the User Defined points of its curve (docs/NOT-PROVEN.md). TSC-2018's form has R, D and I,

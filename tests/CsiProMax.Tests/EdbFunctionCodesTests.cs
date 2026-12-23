@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Text.Json;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
@@ -93,6 +96,51 @@ static class EdbFunctionCodesTests
             string[] lines = ["  FUNCTION \"NTC\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"Code47\"  PGA 0.2", "  FUNCTION \"U\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"UBC97\"  CA 0.4  CV 0.4"];
             var text = EtabsFunctionRecords.ForText(m, lines);
             Check(text.Count == 3 && text[0].Contains("SPECTYPE \"USER\"") && text[1].Contains("TIMEVAL \"0  0.2  0.5  0.6  4  0.05\"") && text[2] == lines[1], string.Join("\n", text));
+        });
+
+        yield return ("edb function codes: a code's function made in its form is saved, opened, changed and saved again as that code's; an opened file's others are left alone", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_FUNCTIONS") is not { Length: > 0 } folder || Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } basis) return;
+            var dir = Directory.CreateTempSubdirectory("cpm-fn").FullName;
+            try
+            {
+                static OfflineEtabs Engine(string path) => new(ProgramModelOpen.ReadItself(path)!.Model);
+                static void Define(OfflineEtabs engine, string name, string table, object values, string kind = "spectrum") => HandModel.Tools["define_function"].Run(JsonDocument.Parse(JsonSerializer.Serialize(new
+                    { kind, from = "points", name, damping = 0.05, points = new[] { new[] { 0, 0.2 }, new[] { 0.5, 0.6 }, new[] { 4, 0.05 } }, etabs_table = "Functions - " + table, etabs_values = values }).Replace("S_Wave", "S-Wave")).RootElement, engine);
+                static EdbSave.Result Save(string from, OfflineEtabs engine, string to)
+                {
+                    var r = EdbSave.Save(from, engine.Model, to);
+                    Check(r.Refused.Count == 0, string.Join(" | ", r.Refused));
+                    return r;
+                }
+                static string Of(OfflineEtabs e, string name, string column) => EtabsFunctions.Find(e.Model, name) is { } t ? t["Functions - ".Length..] + ": " + EtabsFunctions.Parameters(e.Model, t, name).GetValueOrDefault(column) : "none";
+                string one = Path.Combine(dir, "one.EDB"), two = Path.Combine(dir, "two.EDB");
+                var engine = Engine(basis);
+                Define(engine, "KDS", "Response Spectrum - KDS 41 17 00-2019", new { Zone = "I", S = "0.22", SiteClass = "S4", TL = "5", S_Wave = "No" });
+                Define(engine, "SP14", "Response Spectrum - SP 14 13330 2014", new { Direction = "Horizontal", Seismicity = "8", SoilCat = "II", K0 = "1", K1 = "0.25", Kpsi = "1", NonlinSoil = "No" });
+                Define(engine, "IS", "Response Spectrum - IS1893 2016", new { Zone = "IV", I = "1", SoilType = "II", R = "3" });
+                Define(engine, "SAW", "Time History - Sawtooth", new { Period = "1", RampTime = "0.25", NumCycles = "3", Amplitude = "2" }, "history");
+                Define(engine, "TSC", "Response Spectrum - TSC-2018", new { Ss = "0.6", S1 = "0.2", TL = "6", R = "8", D = "3", I = "1", SiteClass = "ZB", Direction = "Horizontal" });
+                var r = Save(basis, engine, one);
+                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 5 && r.Edits.Single(e => e.Contains("User Defined")).StartsWith("add function TSC as User Defined points: The function's R 8"), string.Join(" | ", r.Edits));
+                engine = Engine(one);
+                Check(Of(engine, "KDS", "S") == "Response Spectrum - KDS 41 17 00-2019: 0.22" && Of(engine, "SP14", "Seismicity") == "Response Spectrum - SP 14 13330 2014: 8" && Of(engine, "IS", "Zone") == "Response Spectrum - IS1893 2016: IV"
+                    && Of(engine, "SAW", "Period") == "Time History - Sawtooth: 1" && !Of(engine, "TSC", "Ss").Contains("TSC"), "opened: " + string.Join("; ", new[] { "KDS", "SP14", "IS", "SAW", "TSC" }.Select(n => Of(engine, n, "S"))));
+                Define(engine, "KDS", "Response Spectrum - KDS 41 17 00-2019", new { Zone = "II", S = "0.14", SiteClass = "S2", TL = "5", S_Wave = "Yes" });
+                r = Save(one, engine, two);
+                Check(r.Edits is ["set function KDS (Code48)"], string.Join(" | ", r.Edits));
+                Check(Of(Engine(two), "KDS", "SiteClass").EndsWith(": S2"), "changed: " + Of(Engine(two), "KDS", "SiteClass"));
+                // ETABS's own file of 150 functions, with one more: the others are no change.
+                foreach (var n in new[] { "FN1", "FN2", "FN3", "FN4" })
+                {
+                    var own = Path.Combine(folder, n, n + ".EDB");
+                    engine = Engine(own);
+                    Define(engine, "MORE", "Response Spectrum - UBC 97", new { Ca = "0.4", Cv = "0.5" });
+                    r = Save(own, engine, one);
+                    Check(r.Edits.Count == 1 && r.Edits[0].StartsWith("add function MORE"), n + ": " + string.Join(" | ", r.Edits.Take(8)));
+                }
+            }
+            finally { Directory.Delete(dir, true); }
         });
     }
 }

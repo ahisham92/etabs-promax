@@ -3847,7 +3847,9 @@ public static partial class EdbSave
             {
                 var functions = FunctionsOf(target);
                 shown = shown.Where(r => !(functions.TryGetValue(r.GetValueOrDefault("Name") ?? "", out var f)
-                    && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Word)).ToList();
+                    && ((f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) is var type && type == coded.Word
+                        // Kept as the points of its curve, which the save says (FunctionPlan).
+                        || type == "USER" && f.Points.Count > 0 && EtabsFunctionRecords.Completed(coded, EtabsFunctions.Parameters(target, coded.Table, r["Name"])) is null))).ToList();
             }
             shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
             // A user function's rows are written with its FUNCTION lines (FunctionPlan; EdbSave.Fsd.cs).
