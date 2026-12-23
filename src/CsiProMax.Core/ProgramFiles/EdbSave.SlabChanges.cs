@@ -15,10 +15,10 @@ public static partial class EdbSave
     /// type (slab to wall), to a ribbed slab or to another modelling type is left to the read-back comparison, which names it.</summary>
     static void SlabPropertyChanges(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No, bool safe20)
     {
-        string[] changeable = ["MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", .. AreaModifierKeys];
+        string[] changeable = ["MATERIAL", "MODELINGTYPE", "SLABTYPE", "SLABTHICKNESS", "ONEWAYLOADDIST", NotionalWord, .. AreaModifierKeys];
         foreach (var sp in now.ShellSections)
         {
-            if (!safe20 && was.ShellSections.Find(w => w.Name == sp.Name) is { } had && ShellReshape(had, sp, Do, No)) continue;
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } had && ShellReshape(had, sp, Do, No)) continue;
             // A slab made a wall of one thickness (EdbEdits.SetSlabToWall, tonight's E2 CPM-S2W), then its material and
             // modifiers as for a slab.
             if (was.ShellSections.Find(w => w.Name == sp.Name) is { } slab && slab.Get("PROPTYPE") == "Slab" && sp.Get("PROPTYPE") == "Wall"
@@ -54,7 +54,7 @@ public static partial class EdbSave
                 && from.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" or "Membrane"
                 && from.Number("WALLTHICKNESS") is { } t1 && sp.Number("WALLTHICKNESS") is { } t2 && t2 > 0)
             {
-                string[] keys = ["MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", .. AreaModifierKeys];
+                string[] keys = ["MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", NotionalWord, .. AreaModifierKeys];
                 if (WithoutKeys(sp.Lines, keys) != WithoutKeys(from.Lines, keys)) continue;
                 var pn = sp.Name;
                 if (t2 != t1) Do($"wall property {pn} thickness {N(t2)}", e => e.SetWallThickness(pn, t2));

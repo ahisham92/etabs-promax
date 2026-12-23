@@ -881,6 +881,7 @@ public static partial class EdbModel
                         // and modelling type, then one line per layer; the layer keeps its material's place from 0.
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Layered")]);
                         if (kind == 1 && I(deck, 19) != 0) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19)))]); // no save shows ETABS's own word for it
+                        if (s.Field("TimeDependent") is { Items: not null } own && own.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(own.Items[1].Double)]); // as below
                         Line([.. words]);
                         foreach (var l in layerList.Items ?? [])
                             Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
