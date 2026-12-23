@@ -424,12 +424,23 @@ public static class StructureTools
         return done;
     }
 
+    /// <summary>Where a diaphragm's joints are: the joints given it, and the corners of the floors given it.</summary>
+    private static IEnumerable<Xyz> DiaphragmJoints(StructuralModel m, string name)
+    {
+        var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
+        var floors = m.AreaAssigns.Where(a => a.Diaphragm == name).Select(a => (a.Label, a.Story)).ToHashSet();
+        return m.PointAssigns.Where(a => a.Diaphragm == name && points.ContainsKey(a.Point) && m.StoryIndex(a.Story) >= 0).Select(a => Physical.At(m, points[a.Point], m.StoryIndex(a.Story)))
+            .Concat(Physical.Areas(m).Where(a => floors.Contains((a.Label, a.Story))).SelectMany(a => a.Corners)).Distinct();
+    }
+
     private static JsonNode Definitions(StructuralModel m) => new JsonObject
     {
         ["diaphragms"] = new JsonArray(m.Diaphragms.Select(d => (JsonNode)new JsonObject
         {
             ["name"] = d.Name, ["semi_rigid"] = d.Type.Contains("SEMI", StringComparison.OrdinalIgnoreCase),
             ["floors"] = m.AreaAssigns.Count(x => x.Diaphragm == d.Name), ["joints"] = m.PointAssigns.Count(x => x.Diaphragm == d.Name),
+            // SAP2000's wind exposure widths go by where the diaphragm's joints are.
+            ["at"] = m.Target == ProgramOptions.Sap2000 ? new JsonArray(DiaphragmJoints(m, d.Name).Select(j => (JsonNode)new JsonArray(j.X, j.Y, j.Z)).ToArray()) : null,
         }).ToArray()),
         ["piers"] = new JsonArray(Labels(m).Where(l => l.Kind == "pier").Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["used_by"] = LabelUsers(m, "pier", l.Name).Count() }).ToArray()),
         ["spandrels"] = new JsonArray(Labels(m).Where(l => l.Kind == "spandrel").Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["used_by"] = LabelUsers(m, "spandrel", l.Name).Count(), ["multistory"] = StructureExtras.Yes(StructureExtras.Get(m, StructureExtras.SpandrelTable, l.Name), "MultiStory", false) }).ToArray()),

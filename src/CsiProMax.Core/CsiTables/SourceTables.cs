@@ -92,6 +92,15 @@ public static class SourceTables
             }
             if (SameRows(tb, tn)) { output.Add(t); continue; }
             var merged = MergeTable(t, tb, tn);
+            // A material no longer temperature dependent has one row without a Temp, not the file's rows at its temperatures.
+            if (t.Name.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase) && merged.Rows.Exists(r => r.Get("Temp") is not null) && n.TryGetValue("MATERIAL PROPERTIES 01 - GENERAL", out var materials))
+            {
+                var plain = materials.Rows.Where(r => r.Get("TempDepend") == "No").Select(r => r.Get("Material")).ToHashSet();
+                var seen = merged.Rows.Where(r => r.Get("Temp") is null).Select(r => r.Get("Material")).ToHashSet();
+                merged.Rows.RemoveAll(r => r.Get("Temp") is not null && plain.Contains(r.Get("Material")) && (t.Name.Contains(" 01T ", StringComparison.Ordinal) || !seen.Add(r.Get("Material"))));
+                for (var i = 0; i < merged.Rows.Count; i++)
+                    if (merged.Rows[i].Get("Temp") is not null && plain.Contains(merged.Rows[i].Get("Material"))) merged.Rows[i] = new Row([.. merged.Rows[i].Pairs.Where(x => x.Key != "Temp")], null);
+            }
             if (merged.Rows.Count > 0) output.Add(merged);
         }
         // Tables the file did not have: what the writer adds since the base, after the table it writes before them.
