@@ -28,16 +28,16 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>Why a steel angle of these sizes is not proven, or null: two thicknesses (ETABS's torsion constant was 1.6%
-    /// off the mesh's on one of them, 100 x 100 x 10 x 3.25), smaller or thinner than anything ETABS was seen to follow the
-    /// rules on, or an inner corner on a slice line that ETABS was not seen to make (AngleOnLine).</summary>
+    /// <summary>Why a steel angle of these sizes is not proven, or null: smaller or thinner than anything ETABS was seen to
+    /// follow the rules on, or an inner corner on a slice line that ETABS was not seen to make (AngleOnLine). Two thicknesses follow the same rules:
+    /// all 308 of SWEEP5 to SWEEP9 and SWEEP17 within these limits are ETABS's own to 1e-9 (2026-12-23).</summary>
     public static string? AngleUnknown(double d, double b, double tf, double tw, double lengthM) =>
         !ByRule(lengthM) ? NotMadeInEtabs(lengthM, "L", d, b, tf, tw)
-        : Math.Abs(tf - tw) > 1e-9 * tf ? $"{SteelSizeRefusal} an angle with two thicknesses"
+        : AngleInMm(d, b, tf, tw) is not null ? null
         : Math.Min(d, b) * lengthM < 0.0299 ? $"{SteelSizeRefusal} an angle under 30 mm"
-        : tf < 0.0099 * Math.Max(d, b) ? $"{SteelSizeRefusal} an angle thinner than 1/100 of its leg"
+        : Math.Min(tf, tw) < 0.0099 * Math.Max(d, b) ? $"{SteelSizeRefusal} an angle thinner than 1/100 of its leg"
         : Math.Abs(1 - tf / d - tw / b) < 0.025 ? $"{SteelSizeRefusal} an angle whose inner corner is in line with its ends"
-        : AngleOnLine(d, tf) && AngleInMm(d, b, tf) is null ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)})"
+        : AngleOnLine(d, tf) ? $"{SteelSizeRefusal} a corner on one of its slice lines ({N(d)} x {N(b)} x {N(tf)})"
         : null;
 
     // Whether the inner corner stands on a slice line across the depth that the running sum puts just past it (90 x 90 x 9:
@@ -50,8 +50,9 @@ public sealed partial class EdbEdits
         return Math.Abs(share - k) < 1e-6 && SliceLines(d)[k] > tf;
     }
 
-    // ETABS's own values for such an angle in a model in millimetres (SWEEP13 and SWEEP15 of 2026-12-22), or null.
-    static (int Field, double Value)[]? AngleInMm(double d, double b, double t) => MetreSize("LM", d / 1000, b / 1000, t / 1000);
+    // ETABS's own values for such an angle in a model in millimetres (SWEEP13, SWEEP15 and SWEEP17), or null.
+    static (int Field, double Value)[]? AngleInMm(double d, double b, double tf, double tw) =>
+        Math.Abs(tf - tw) > 1e-9 * tf ? null : MetreSize("LM", d / 1000, b / 1000, tf / 1000);
 
     /// <summary>Adds a steel angle with a vertical leg d of thickness tw and a horizontal leg b of thickness tf, in a steel material.</summary>
     public void AddSteelAngle(string name, string like, string material, double d, double b, double tf, double tw, double lengthM)
@@ -105,7 +106,7 @@ public sealed partial class EdbEdits
             (68, Math.Pow(Math.Min(tf, tw), 3) / 36 * (Math.Pow(d - tf / 2, 3) + Math.Pow(b - tw / 2, 3))),
         };
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
-        var own = lengthM == 1 ? MetreSize("L", d, b, tf, tw) : AngleOnLine(d, tf) ? AngleInMm(d, b, tf) : null;
+        var own = lengthM == 1 ? MetreSize("L", d, b, tf, tw) : ByRule(lengthM) ? AngleInMm(d, b, tf, tw) : null;
         foreach (var (index, value) in own ?? []) SetDouble(s[index], value);
         if (section.Field("Polygons") is { } polygons) polygons.Items = null;
         if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }

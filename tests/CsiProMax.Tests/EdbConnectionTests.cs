@@ -91,6 +91,34 @@ static class EdbConnectionTests
                 File.Delete(output);
             });
 
+        const string sweep = "/mnt/project-files/pc-captures/tonight/results/SWEEP17/sweep17mm.csv";
+        if (File.Exists(small) && File.Exists(sweep))
+            yield return ("edb steel sizes: SWEEP17's 479 sizes are ETABS's own, but for five odd steel I shapes (needs the capture)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-sweep17.EDB");
+                var rows = File.ReadLines(sweep).Skip(1).Select(l => l.Split(',')).Where(c => c.Length > 20).ToList();
+                var model = EdbSave.Open(small);
+                foreach (var c in rows)
+                {
+                    var steel = c[1] != "Trapezoid";
+                    var shape = c[1] switch { "Angle" => "Steel Angle", "Trapezoid" => "Concrete Trapezoid", _ => "Steel I/Wide Flange" };
+                    model.FrameSections.Add(new CsiProMax.Model.FrameSection
+                    {
+                        Name = "Q-" + c[0], Lines = [["MATERIAL", steel ? "\"A992Fy50\"" : "\"4000Psi\"", "SHAPE", $"\"{shape}\"", "D", c[2], "B", c[3], .. steel ? new[] { "TF", c[4], "TW", c[5] } : ["BB", c[4]]]],
+                        Tables = c[1] == "IF" ? new(StringComparer.OrdinalIgnoreCase) { ["Frame Section Property Definitions - Steel I/Wide Flange"] = [new(StringComparer.OrdinalIgnoreCase) { ["FilletRad"] = c[6] }] } : null,
+                    });
+                }
+                var r = EdbSave.Save(small, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused.Take(5)));
+                var sections = ProgramModel.ReadOnly(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!.ToDictionary(x => x.Field("Name")!.Text!);
+                var off = new List<string>();
+                foreach (var c in rows)
+                    foreach (var (col, field, close) in new[] { (10, 33, 1e-9), (11, 39, 1e-9), (12, 40, 1e-9), (13, 35, 3e-9), (14, 37, 1e-9), (15, 36, 1e-9), (18, 46, 1e-9), (19, 45, 1e-9) })
+                        if (Math.Abs(sections["Q-" + c[0]].Items![field].Double / double.Parse(c[col], System.Globalization.CultureInfo.InvariantCulture) - 1) > close) off.Add(c[0]);
+                Check(string.Join(" ", off) == "IX001 IX002 IX003 IX004 IX011", "off: " + string.Join(" ", off));
+                File.Delete(output);
+            });
+
         if (File.Exists(small))
             yield return ("edb steel sizes: odd sizes are written by the rules, said as not proven, and read back whole (needs the model)", () =>
             {
@@ -98,15 +126,15 @@ static class EdbConnectionTests
                 var model = EdbSave.Open(small);
                 (string Name, string Shape, string Dims)[] odd =
                 [
-                    ("O-THIN", "Steel I/Wide Flange", "D 420 B 1000 TF 5 TW 20"), ("O-ANGLE2", "Steel Angle", "D 100 B 100 TF 10 TW 3.25"), ("O-ANGLE20", "Steel Angle", "D 20 B 20 TF 3 TW 3"),
-                    ("O-TRAP", "Concrete Trapezoid", "D 600 B 300 BB 310"), ("O-TRAPWIDE", "Concrete Trapezoid", "D 300 B 900 BB 700"), ("O-PLAIN", "Steel I/Wide Flange", "D 500 B 200 TF 16 TW 10"),
+                    ("O-THIN", "Steel I/Wide Flange", "D 420 B 1000 TF 5 TW 20"), ("O-ANGLE2", "Steel Angle", "D 100 B 100 TF 10 TW 3.25"), ("O-ANGLE20", "Steel Angle", "D 22 B 22 TF 3 TW 3"),
+                    ("O-TRAP", "Concrete Trapezoid", "D 600 B 300 BB 312"), ("O-TRAPWIDE", "Concrete Trapezoid", "D 300 B 900 BB 650"), ("O-PLAIN", "Steel I/Wide Flange", "D 500 B 200 TF 16 TW 10"),
                 ];
                 foreach (var (n, shape, dims) in odd)
                     model.FrameSections.Add(new CsiProMax.Model.FrameSection { Name = n, Lines = [["MATERIAL", shape.StartsWith("Steel", StringComparison.Ordinal) ? "\"A992Fy50\"" : "\"4000Psi\"", "SHAPE", $"\"{shape}\"", .. dims.Split(' ')]] });
                 var r = EdbSave.Save(small, model, output);
                 Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
                 var said = EdbSave.NotProven(r.Edits);
-                Check(said.Count == 5 && !said.Any(x => x.Contains("O-PLAIN")), string.Join("; ", said));
+                Check(said.Count == 4 && !said.Any(x => x.Contains("O-PLAIN") || x.Contains("O-ANGLE2 ")), string.Join("; ", said));
                 var sections = ProgramModel.ReadOnly(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!;
                 foreach (var (n, _, _) in odd)
                 {
