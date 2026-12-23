@@ -213,13 +213,19 @@ static class SdbButtonTests
         var rows = new List<(string Tool, string Outcome, string Detail)>();
         var ctx = new CsiProMax.Assistant.FieldContext(CsiProgram.Sap2000, folderRun, new MemoryEtabs());
         var started = false;
-        var live = Path.Combine(reportFolder, $"sdb-commands-{Path.GetFileNameWithoutExtension(model)}.txt");
+        // CPM_SAP_COMMANDS_SHARD=k/n: this run saves only every n-th changing command from the k-th (0-based), so n runs side
+        // by side cover them all sooner, as CPM_COMMANDS_SHARD does for ETABS; every command still runs. A save also holds the
+        // commands before it that this run left to the others, named in its row when it fails.
+        var shard = (Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_SHARD") ?? "0/1").Split('/').Select(int.Parse).ToArray();
+        var live = Path.Combine(reportFolder, $"sdb-commands-{Path.GetFileNameWithoutExtension(model)}{(shard[1] > 1 ? $"-{shard[0]}of{shard[1]}" : "")}.txt");
         File.WriteAllText(live, "");
         void Row(string t, string o, string d) { rows.Add((t, o, d)); File.AppendAllText(live, $"{t}\t{o}\t{d}\n"); }
         // CPM_SAP_COMMANDS_BATCH=n: one save after every n changing commands (default 1), and always before a tool that
         // puts another model or program in place, so a refusal names the batch and every change is saved on the .SDB.
         var size = int.TryParse(Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_BATCH"), out var n) ? n : 1;
         var batch = new List<string>();
+        var counter = -1;
+        var unsaved = new List<string>();
         var away = false;
         // What the Engine's model was at the last save or read: a "nothing to write" save whose model did change is a change
         // the save dropped (Ahmed 2026-12-06: "nothing to write" is not a pass until checked). Its changed parts are named.
@@ -241,7 +247,8 @@ static class SdbButtonTests
         }
         // Detailing, drawings and bar schedules are left out of the test (Ahmed 2026-12-06): the Engine's own detailing tables.
         static bool DetailingOnly(string changed) => changed.Length > 0 && changed.Split(", ").All(p => p.StartsWith("table Engine - Detailing", StringComparison.Ordinal));
-        void Saved() => lastJson = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!;
+        void Saved() { lastJson = System.Text.Json.Nodes.JsonNode.Parse(CsiProMax.Model.ModelFile.ToJson(engine.Model))!; unsaved.Clear(); }
+        string Others() => unsaved.Count == 0 ? "" : " [with " + string.Join(", ", unsaved.Distinct()) + " of the other shards]";
         void Flush()
         {
             if (batch.Count == 0) return;
@@ -258,22 +265,31 @@ static class SdbButtonTests
                 // drop, and a command that changed nothing was not tested by its input, which is a failure of the test.
                 if (!nothing) Row(names, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
                 else if (DetailingOnly(changed)) Row(names, "SKIPPED", "detailing only: " + changed);
-                else if (changed.Length > 0) Row(names, "DROPPED", $"the Engine's model changed ({changed}) but nothing was written");
+                else if (changed.Length > 0) Row(names, "DROPPED", $"the Engine's model changed ({changed}) but nothing was written" + Others());
+                // Back to what the file holds: this command put back a change another shard saves.
+                else if (unsaved.Count > 0) Row(names, "WRITTEN", "the .SDB already holds the model: put back" + Others());
                 else Row(names, "NO CHANGE", "the command changed nothing in the model, so its save was not tested");
                 Saved();
                 // CPM_SAP_SAVES=<folder>: each written file kept, for SAP2000 to open on a PC (Ahmed 2026-12-06).
                 if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES") is { Length: > 0 } keep && said?.StartsWith("Saved", StringComparison.Ordinal) == true)
                     File.Copy(work, Path.Combine(keep, $"{Path.GetFileNameWithoutExtension(model)}-{rows.Count:000}-{names.Split(',')[^1]}.sdb"), true);
             }
+            // The Engine's model is back to what the .SDB holds (set_supports freeing the joint it pinned, which another shard saves).
+            catch (Exception ex) when (unsaved.Count > 0 && ex.Message.Contains("no line of its text and no row of its definition tables differs", StringComparison.Ordinal))
+            {
+                Row(names, "WRITTEN", "the .SDB already holds the model: put back" + Others());
+                Reload();
+                Saved();
+            }
             catch (Exception ex)
             {
                 var all = SdbSave.Save(work, engine.ForSave, Path.ChangeExtension(work, ".refused.sdb"));
                 File.Delete(Path.ChangeExtension(work, ".refused.sdb"));
-                Row(names, "REFUSED", all.Refused.Count > 0 ? string.Join(" || ", all.Refused) : ex.Message.Replace('\n', ' '));
+                Row(names, "REFUSED", all.Refused.Count > 0 ? string.Join(" || ", all.Refused) + Others() : ex.Message.Replace('\n', ' ') + Others());
                 // The file before the refused save and the Engine's model, to repeat it on its own (CPM_SAP_COMMANDS_KEEP=1).
                 if (Environment.GetEnvironmentVariable("CPM_SAP_COMMANDS_KEEP") == "1")
                 {
-                    var stem = Path.Combine(reportFolder, $"refused-{Path.GetFileNameWithoutExtension(model)}-{rows.Count:000}");
+                    var stem = Path.Combine(reportFolder, $"refused-{Path.GetFileNameWithoutExtension(model)}{(shard[1] > 1 ? $"-{shard[0]}of{shard[1]}" : "")}-{rows.Count:000}");
                     File.Copy(work, stem + ".sdb", true);
                     File.WriteAllText(stem + ".cpms", CsiProMax.Model.ModelFile.ToJson(engine.Model));
                 }
@@ -305,6 +321,7 @@ static class SdbButtonTests
             if (name is "set_model_program" or "save_model" or "save_model_as" or "open_model_file") return;
             // A command SAP2000 has not (dimension lines, wall openings) is hidden on a SAP2000 model, so it is no button here.
             if (!CsiProMax.Assistant.Tools.ToolPrograms.Has(CsiProMax.Model.ProgramOptions.Sap2000, name)) return;
+            if (++counter % shard[1] != shard[0]) { unsaved.Add(name); return; }
             batch.Add(name);
             if (batch.Count >= size) Flush();
         };

@@ -32,8 +32,10 @@ static class EdbConnectionTests
         yield return ("edb connection preferences: what has no known place is named, not guessed", () =>
         {
             foreach (var (g, i, v) in All0()) Check(EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} {v} not known");
-            foreach (var (g, i, v) in new[] { ("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N", "2 columns"), ("Beam-Beam|Full Depth", "Bolt Types", "A490-N"), ("Beam-Beam|Full Depth", "Hole Types", "OVS"), ("Column-Footing", "Anchor Rod Heads and Nuts", "Heavy Hex"), ("Schedule", "Default Mode", "Horizontal"), ("Combinations", "C1", "Yes") })
-                Check(!EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} guessed");
+            foreach (var (g, i, v) in new[] { ("Beam-Beam|Full Depth", "Bolt Types", "A490-SC Class B"), ("Beam-Column|Beam Column Shear Minor Axis", "Number of Bolt Column, N", "2 columns"), ("Column-Footing", "Anchor Rod Heads and Nuts", "Heavy Hex"), ("Schedule", "Default Mode", "Horizontal") })
+                Check(EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} {v} not known");
+            foreach (var (g, i, v) in new[] { ("Beam-Column|Beam Column Moment Major Axis", "Number of Bolt Column, N", "2 columns"), ("Beam-Beam|Full Depth", "Bolt Types", "A326"), ("Beam-Beam|Full Depth", "Hole Types", "SSL"), ("Schedule", "Default Mode", "Deep") })
+                Check(!EdbEdits.ConnectionKnown(g, i, v), $"{g} {i} {v} guessed");
         });
 
         // ETABS's own file in inches (its 23.2 save of an ETABS 2016 example): the form's defaults set on it change nothing.
@@ -48,6 +50,67 @@ static class EdbConnectionTests
                 var off = was.Zip(Items(m)).Where(p => p.First != p.Second).Select(p => p.First + " / " + p.Second).ToList();
                 Check(off.Count == 0, string.Join("; ", off.Take(8)));
             });
+
+        if (File.Exists(inches))
+            yield return ("edb connection preferences: the form opens on the file's own values (needs the capture)", () =>
+            {
+                var rows = EdbEdits.ConnectionRows(ProgramModel.ReadOnly(ProgramFile.Read(inches)), 0.0254).ToDictionary(r => (r.Group, r.Item), r => r.Value);
+                foreach (var (g, i, v) in All0())
+                    Check(rows.TryGetValue((g, i), out var is0) && (is0 == v || CsiProMax.E2k.E2kText.TryNumber(is0, out var x) && CsiProMax.E2k.E2kText.TryNumber(v, out var y) && Math.Abs(x - y) < 1e-7), $"{g} {i}: {is0} for {v}");
+                const string changed = "/mnt/project-files/pc-captures/tonight/results/NP1223/W30/W30a.EDB";
+                if (!File.Exists(changed)) return;
+                var opened = EdbSave.Open(changed);
+                opened.OpenedFrom = new CsiProMax.Model.OpenedFromFile { Path = changed };
+                var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(opened);
+                var said = CsiProMax.Assistant.Tools.EtabsDesignTools.All.First(t => t.Name == "design_settings").Run(System.Text.Json.JsonSerializer.SerializeToElement(new { }), link)["connection"]!.AsArray();
+                string? Of(string g, string i) => said.FirstOrDefault(r => (string?)r!["Group"] == g && (string?)r["Item"] == i)?["Value"]?.ToString();
+                Check(Of("Beam-Beam|Partial Depth", "Bolt Types") == "A490-SC Class B" && Of("Beam-Beam|Partial Depth", "Hole Types") == "OVS" && Of("Schedule", "Default Mode") == "Full Depth" && Of("Column-Footing", "Anchor Rod Heads and Nuts") == "Heavy Square"
+                    && Of("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N") == "2 columns", said.ToJsonString());
+            });
+
+        // W30 of 2026-12-23: ETABS's own saves, each a few more changes of the form's lists on the one before.
+        const string w30 = "/mnt/project-files/pc-captures/tonight/results/NP1223/W30/W30";
+        if (File.Exists(w30 + "-0.EDB"))
+        {
+            yield return ("edb connection preferences: bolt and hole types, bolt columns, anchor rods and the schedule's mode are ETABS's own (needs the captures)", () =>
+            {
+                foreach (var (from, to, rows) in new (string, string, (string, string, string)[])[]
+                {
+                    ("-0", "a", [("Beam-Beam|Partial Depth", "Bolt Types", "A490-SC Class B"), ("Beam-Beam|Partial Depth", "Hole Types", "OVS"), ("Column-Footing", "Anchor Rod Material [ASTM]", "F1554 Gr105"),
+                        ("Column-Footing", "Anchor Rod Heads and Nuts", "Heavy Square"), ("Beam-Column|Beam Column Shear Major Axis", "Number of Bolt Column, N", "2 columns"), ("Schedule", "Default Mode", "Full Depth")]),
+                    ("a", "b", [("Beam-Beam|Horizontal", "Bolt Types", "A325-X"), ("Schedule", "Default Mode", "Horizontal")]),
+                    ("b", "c", [("Schedule", "Default Mode", "Partial Depth with Top")]), ("c", "d", [("Schedule", "Default Mode", "Partial Depth")]),
+                })
+                {
+                    var m = ProgramModel.ReadOnly(ProgramFile.Read(w30 + from + ".EDB"));
+                    var edits = new EdbEdits(m);
+                    foreach (var (g, i, v) in rows) edits.SetConnectionPreference(g, i, v, 0.001);
+                    // ETABS gives the schedules new GUIDs at each OK.
+                    var off = Items(m).Zip(Items(ProgramModel.ReadOnly(ProgramFile.Read(w30 + to + ".EDB")))).Where(p => p.First != p.Second && !p.First.Contains("Guid")).Select(p => p.First + " / " + p.Second).ToList();
+                    Check(off.Count == 0, $"W30{to}: " + string.Join("; ", off.Take(8)));
+                }
+            });
+
+            yield return ("edb connection preferences: a combination picked for the connection design reads and is written as ETABS's own (needs the captures)", () =>
+            {
+                var theirs = EdbSave.Open(w30 + "e.EDB");
+                var lines = theirs.Combos.Single(c => c.Name == "CONN1").Lines;
+                Check(lines.Any(l => string.Join(" ", l) == "DESIGN \"Connection\" COMBOTYPE \"Strength\""), string.Join(" | ", lines.Select(l => string.Join(" ", l))));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-conn-combo.EDB");
+                var model = EdbSave.Open(w30 + "d.EDB");
+                model.Combos.Add(new CsiProMax.Model.LoadCombo { Name = "CONN1", Lines = [.. lines.Select(l => l.ToList())] });
+                var r = EdbSave.Save(w30 + "d.EDB", model, output);
+                Check(r.Written && r.Refused.Count == 0 && EdbSave.NotProven(r.Edits).Count == 0, "not written: " + string.Join(" | ", r.Refused));
+                static string Combo(string file) => string.Join(" ", ProgramModel.ReadOnly(ProgramFile.Read(file)).Section(6).Items![5].Items!.Single(c => c.Items![0].Text == "CONN1").Items!.Select((v, k) => k == 1 || v.Items is not null ? "" : Convert.ToHexString(v.Bytes)));
+                Check(Combo(output) == Combo(w30 + "e.EDB"), Combo(output) + "\n" + Combo(w30 + "e.EDB"));
+                // Taken out again.
+                var back = EdbSave.Open(output);
+                back.Combos.Single(c => c.Name == "CONN1").Lines.RemoveAll(l => l[0] == "DESIGN");
+                var r2 = EdbSave.Save(output, back, output + ".2.EDB");
+                Check(r2.Written && r2.Edits.Count == 1 && !EdbSave.ConnectionDesign(EdbSave.Open(output + ".2.EDB").Combos.Single(c => c.Name == "CONN1")), string.Join("; ", r2.Edits));
+                foreach (var f in new[] { output, output + ".2.EDB" }) File.Delete(f);
+            });
+        }
 
         const string small = "/tmp/models/etabs-small-00-base.EDB";
         if (File.Exists(small))

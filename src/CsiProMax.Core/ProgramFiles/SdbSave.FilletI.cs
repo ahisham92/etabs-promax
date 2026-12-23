@@ -1,35 +1,116 @@
 namespace CsiProMax.ProgramFiles;
 
-/// <summary>A steel I with a fillet radius as SAP2000 26.3 makes it (P22g, PropFrame.SetISection_1 on P01, 14 sections of
-/// 0.4/0.2 with the radius 0.002 to 0.03, the web 0.006 to 0.02 and the flanges 0.01 to 0.025; pc-captures/sap-forms/P22,
-/// 2026-12-17). SAP2000 draws each of the four fillets as chords: at least 3, and more as the arc grows (4 for r 0.02 and
-/// 0.025, 5 for r 0.03: one chord per 0.01 of arc on this size, which is d/40 and b/20 too, so the rule is only taken where
-/// those three agree). Area, I33, I22, S, Z and r follow that outline to 1e-14 on all 14; J is (2 b tf³ + (d - tf) tw³)/3
-/// and Cw (d - tf)² tf b³/24, both as SAP2000's to the last digits. Its shear areas with a fillet are SAP2000's own
-/// numerical values (As2 goes down then up as the radius grows): no exact rule of them is learnt. The writer takes the
-/// shear-flow integral over the same outline (<see cref="SapFilletShearAreas"/>), the closest rule found: As2 0.01 to 2.6%
-/// and As3 0.9 to 4.1% under or over SAP2000's on P22g. Ahmed 2026-12-17: write it with the gap named, as he took ETABS's
-/// fillet I on 2026-12-06. A size whose chord count is not learnt is still refused by name.</summary>
+/// <summary>A steel I with a fillet radius as SAP2000 26.3 makes it. SAP2000 draws each of the four fillets as chords: one per
+/// 0.01 of arc, at least 3 and at most 6 (P22g, PropFrame.SetISection_1 on P01, 14 sections, 2026-12-17; and its API's 40
+/// sections of other sizes, 0.1 to 0.45 deep, pc-captures/tonight/sap-sweep2.csv, 2026-12-15; all in m). Area, I33, I22, S, Z and r
+/// follow that outline to 1e-14; J is (2 b tf³ + (d - tf) tw³)/3 and Cw (d - tf)² tf b³/24. The shear areas are ETABS's own
+/// outline rule (EdbEdits.OutlineShearArea) on the same outline: SAP2000's to the last digits on most of the 54 and within 0.07%
+/// on the rest, but up to 1.2% on three of P22g whose fillets end on one of its 100 slice lines, which are named not proven
+/// (<see cref="ShapeUnproven"/>; found 2026-12-23). SAP2000's save DA of 2026-12-23 (pc-captures/tonight/results/SAPSAVES26) has 12
+/// more, all within 0.03%, and one with flanges of two sizes, DA-FU: its values follow the same outline, J and Cw the plain I's
+/// rule, and its shear areas are 0.31% and 0.02% off.</summary>
 public static partial class SdbSave
 {
-    /// <summary>Why a SAP2000 I with a fillet radius is not written: the refusal's own words (the tests).</summary>
-    public const string SapFilletRefusal = "a fillet radius on a size whose fillet chords SAP2000 draws are not learnt (P22g learnt 0.4 x 0.2)";
+    static double Num(Dictionary<string, string> r, string key) => double.TryParse(S(r, key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
 
-    /// <summary>The chords SAP2000 draws one fillet with, or null where the learnt rule (one per 0.01 of arc on 0.4/0.2,
-    /// at least 3) does not say: d/40, b/20 and 0.01 must give the same count.</summary>
-    public static int? SapFilletChords(double d, double b, double r)
+    /// <summary>The chords SAP2000 draws one fillet with.</summary>
+    public static int SapFilletChords(double r) => Math.Clamp((int)Math.Ceiling(Math.PI * r / 2 / 0.01 - 1e-9), 3, 6);
+
+    /// <summary>A steel I with fillets as SAP2000 26.3 makes it, with its shear areas; null when the fillets do not fit. Flanges
+    /// of two sizes are worked out the same way (DA-FU, the one such section saved).</summary>
+    public static Dictionary<string, double>? SapFilletI(double d, double b, double tf, double tw, double bb, double tfb, double r)
     {
-        var arc = Math.PI * r / 2;
-        int Count(double step) => Math.Max(3, (int)Math.Ceiling(arc / step - 1e-9));
-        var (a, c, e) = (Count(d / 40), Count(b / 20), Count(0.01));
-        return a == c && c == e ? a : null;
+        double web = d - tf - tfb;
+        if (r <= 0 || tf <= 0 || tfb <= 0 || tw <= 0 || web < 2 * r || Math.Min(b, bb) < tw + 2 * r) return null;
+        var n = SapFilletChords(r);
+        double w = Math.Max(b, bb), mid = w / 2;
+        var o = new List<(double X, double Y)> { (mid - b / 2, d), (mid + b / 2, d), (mid + b / 2, d - tf) };
+        void Arc(double cx, double cy, double from) { for (var k = 0; k <= n; k++) { var t = (from + 90.0 * k / n) * Math.PI / 180; o.Add((cx + r * Math.Cos(t), cy + r * Math.Sin(t))); } }
+        double right = mid + tw / 2, left = mid - tw / 2;
+        Arc(right + r, d - tf - r, 90); Arc(right + r, tfb + r, 180);
+        o.AddRange([(mid + bb / 2, tfb), (mid + bb / 2, 0), (mid - bb / 2, 0), (mid - bb / 2, tfb)]);
+        Arc(left - r, tfb + r, 270); Arc(left - r, d - tf - r, 0);
+        o.Add((mid - b / 2, d - tf));
+        var outline = o.Select(p => (Math.Round(p.X, 10), Math.Round(p.Y, 10))).ToArray();
+        Dictionary<string, double> f;
+        if (b == bb && tf == tfb) f = SapFilletIValues(d, b, tf, tw, r)!;
+        else
+        {
+            // The plain I and four fillets about the new centre.
+            f = ShapedFields(1, new() { ["t3"] = $"{d:R}", ["t2"] = $"{b:R}", ["tf"] = $"{tf:R}", ["tw"] = $"{tw:R}", ["t2b"] = $"{bb:R}", ["tfb"] = $"{tfb:R}" })!;
+            if (f is null) return null;
+            double area = 0, sy = 0, xx = 0, yy = 0;
+            for (var i = 0; i < o.Count; i++)
+            {
+                var ((x0, y0), (x1, y1)) = (o[i], o[(i + 1) % o.Count]);
+                x0 -= mid; x1 -= mid;
+                var cross = x1 * y0 - x0 * y1;                                                                              // clockwise: positive
+                area += cross / 2; sy += cross * (y0 + y1) / 6; yy += cross * (y0 * y0 + y0 * y1 + y1 * y1) / 12; xx += cross * (x0 * x0 + x0 * x1 + x1 * x1) / 12;
+            }
+            var yc = sy / area; var i33 = yy - area * yc * yc;
+            // The width at a height, for the plastic modulus about the line that halves the area.
+            double[] ys = [.. o.Select(p => p.Y).Distinct().Order()];
+            double Width(double y)
+            {
+                var cuts = new List<double>();
+                for (var i = 0; i < o.Count; i++) { var (p, q) = (o[i], o[(i + 1) % o.Count]); if (p.Y < y != q.Y < y) cuts.Add(p.X + (q.X - p.X) * (y - p.Y) / (q.Y - p.Y)); }
+                cuts.Sort(); double sum = 0; for (var i = 0; i + 1 < cuts.Count; i += 2) sum += cuts[i + 1] - cuts[i]; return sum;
+            }
+            double z33 = 0, below = 0, half = 0;
+            for (var pass = 0; pass < 2; pass++)
+                for (var i = 0; i + 1 < ys.Length; i++)
+                {
+                    double y0 = ys[i], h = ys[i + 1] - y0, w0 = Width(y0 + h * 1e-9), w1 = Width(y0 + h * (1 - 1e-9)), part = (w0 + w1) / 2 * h;
+                    if (pass == 0)
+                    {
+                        if (below < area / 2 && below + part >= area / 2) { double need = area / 2 - below, k = (w1 - w0) / h; half = y0 + (Math.Abs(k) < 1e-12 ? need / w0 : (Math.Sqrt(w0 * w0 + 2 * k * need) - w0) / k); }
+                        below += part;
+                    }
+                    else z33 += half <= y0 || half >= y0 + h ? Math.Abs(part * (y0 - half) + h * h * (w0 + 2 * w1) / 6) : Piece(half - y0, w0 + (w1 - w0) * (half - y0) / h, w0) + Piece(y0 + h - half, w0 + (w1 - w0) * (half - y0) / h, w1);
+                }
+            static double Piece(double h, double near, double far) => h * h * (near + 2 * far) / 6;
+            // One fillet's area and first moment about the middle, for the plastic modulus the other way.
+            double quarter = 0, chordArea = 0;
+            double cx = tw / 2 + r;
+            List<(double X, double Y)> fillet = [(tw / 2, r), (tw / 2, 0)];
+            for (var k = 1; k < n; k++) { var t = Math.PI - Math.PI / 2 * k / n; fillet.Add((cx + r * Math.Cos(t), r * Math.Sin(t))); }
+            fillet.Add((cx, r));
+            for (var i = 0; i < fillet.Count; i++)
+            {
+                var ((x0, y0), (x1, y1)) = (fillet[i], fillet[(i + 1) % fillet.Count]);
+                var cross = x0 * y1 - x1 * y0;
+                chordArea += cross / 2; quarter += cross * (x0 + x1) / 6;
+            }
+            var z22 = f["Z22"] + 4 * quarter * Math.Sign(chordArea);
+            f["Area"] = area; f["I33"] = i33; f["I22"] = xx; f["S33Top"] = i33 / (d - yc); f["S33Bot"] = i33 / yc; f["S22Left"] = f["S22Right"] = xx / mid;
+            f["Z33"] = z33; f["Z22"] = z22; f["R33"] = Math.Sqrt(i33 / area); f["R22"] = Math.Sqrt(xx / area);
+            // The centre of gravity from the depth's middle, the shear centre (between the flanges' middles, by their I22) from the
+            // centre of gravity (both DA-FU's), and the centre's depth from the top (a plain I's, DA-UI0).
+            double it = tf * b * b * b, ib = tfb * bb * bb * bb;
+            f["23"] = yc - d / 2; f["25"] = tfb / 2 + (d - (tf + tfb) / 2) * it / (it + ib) - yc; f["40"] = d - yc;
+            f["J"] = (b * tf * tf * tf + bb * tfb * tfb * tfb + (d - (tf + tfb) / 2) * tw * tw * tw) / 3;
+        }
+        f["As2"] = EdbEdits.OutlineShearArea(outline, false, f["I33"]); f["As3"] = EdbEdits.OutlineShearArea(outline, true, f["I22"]);
+        return f;
     }
 
+    /// <summary>What of a steel shape's values no save shows, in plain words for SdbEdits.NotProven; null when SAP2000 saved such a one.</summary>
+    public static string? ShapeUnproven(string shape, Dictionary<string, string> r) => shape switch
+    {
+        "I/Wide Flange" when Num(r, "FilletRadius") > 0 && (Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf")) => "its shear areas with a fillet radius and flanges of two sizes, 0.3% off SAP2000's on the one it saved",
+        "I/Wide Flange" when Num(r, "FilletRadius") > 0 && FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius")) => "its shear area along the 2 axis, within about 1% of SAP2000's",
+        _ => null,
+    };
+
+    /// <summary>Whether the fillets end on one of the 100 lines the depth is cut at.</summary>
+    static bool FilletOnSlice(double d, double tf, double r) => d > 0 && Math.Abs((tf + r) / d * 100 - Math.Round((tf + r) / d * 100)) < 1e-6;
+
     /// <summary>A symmetric steel I with fillets as SAP2000 26.3 makes it, every value but the shear areas (P22g): Area, I33,
-    /// I22, S33, S22, Z33, Z22, R33, R22, J and Cw. Null where the chord count is not known.</summary>
+    /// I22, S33, S22, Z33, Z22, R33, R22, J and Cw.</summary>
     public static Dictionary<string, double>? SapFilletIValues(double d, double b, double tf, double tw, double r)
     {
-        if (SapFilletChords(d, b, r) is not { } n || d <= 2 * tf || b <= tw || r <= 0) return null;
+        if (d <= 2 * tf || b <= tw || r <= 0) return null;
+        var n = SapFilletChords(r);
         double h = d / 2, cx = tw / 2 + r, cy = h - tf - r;
         // One fillet (top right): the web face, down the web to the arc, the chords, along the flange's underside back.
         var pts = new List<(double X, double Y)> { (tw / 2, h - tf), (tw / 2, cy) };
@@ -57,43 +138,5 @@ public static partial class SdbSave
             ["J"] = (2 * b * tf * tf * tf + (d - tf) * tw * tw * tw) / 3, ["Cw"] = (d - tf) * (d - tf) * tf * b * b * b / 24,
         };
         return f;
-    }
-
-    /// <summary>The shear areas of a symmetric fillet I by the shear-flow integral, A2 = I33² / ∫ Q(y)² / t(y) dy over
-    /// horizontal cuts and A3 = I22² / ∫ Q(x)² / t(x) dx over vertical ones, on SAP2000's chorded outline. SAP2000's own
-    /// are its numerical values: this is within 2.6% (As2) and 4.1% (As3) of them on P22g's 14 sections (the gap Ahmed
-    /// took, 2026-12-17). Null where the chord count is not known.</summary>
-    public static (double As2, double As3)? SapFilletShearAreas(double d, double b, double tf, double tw, double r)
-    {
-        if (SapFilletChords(d, b, r) is not { } n || d <= 2 * tf || b <= tw || r <= 0) return null;
-        double h = d / 2, cx = tw / 2 + r, cy = h - tf - r;
-        double[] px = new double[n + 1], py = new double[n + 1];
-        for (var k = 0; k <= n; k++) { var t = Math.PI - Math.PI / 2 * k / n; px[k] = cx + r * Math.Cos(t); py[k] = cy + r * Math.Sin(t); }
-        // The fillet's width beside the web at a height y, and its height below the flange at a distance x from the middle.
-        double FilletX(double y)
-        {
-            for (var i = 0; i < n; i++) if (y >= py[i] && y <= py[i + 1]) return (py[i + 1] > py[i] ? px[i] + (px[i + 1] - px[i]) * (y - py[i]) / (py[i + 1] - py[i]) : px[i]) - tw / 2;
-            return 0;
-        }
-        double FilletY(double x)
-        {
-            for (var i = 0; i < n; i++) if (x >= px[i] && x <= px[i + 1]) return h - tf - (px[i + 1] > px[i] ? py[i] + (py[i + 1] - py[i]) * (x - px[i]) / (px[i + 1] - px[i]) : py[i]);
-            return 0;
-        }
-        double Width(double y) { y = Math.Abs(y); return y > h - tf ? b : y < cy ? tw : tw + 2 * FilletX(y); }
-        double Depth(double x) { x = Math.Abs(x); return x < tw / 2 ? d : x < cx ? 2 * tf + 2 * FilletY(x) : 2 * tf; }
-        static double Shear(double length, Func<double, double> t, int steps)
-        {
-            var step = length / steps;
-            double i2 = 0, q = 0, sum = 0;
-            for (var k = 0; k < steps; k++) { var u = -length / 2 + (k + 0.5) * step; i2 += t(u) * u * u * step; }
-            for (var k = 0; k < steps; k++)
-            {
-                var u = -length / 2 + (k + 0.5) * step; var w = t(u);
-                q += w * u * step / 2; sum += q * q / w * step; q += w * u * step / 2;
-            }
-            return i2 * i2 / sum;
-        }
-        return (Shear(d, Width, 40000), Shear(b, Depth, 40000));
     }
 }
