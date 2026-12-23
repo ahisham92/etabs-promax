@@ -654,7 +654,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
                 }
             }
             catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or COMException or InvalidCastException) { /* GetAllTables' list stands */ }
-        return program == CsiProgram.Sap2000.Name ? Sap2000.SapAfterTables.Fill(tables, list) : list;
+        return list;
     }
 
     /// <summary>ETABS's story table, by its key.</summary>

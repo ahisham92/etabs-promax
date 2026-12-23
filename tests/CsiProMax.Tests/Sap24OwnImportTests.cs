@@ -93,14 +93,14 @@ static class Sap24OwnImportTests
             var right = CsiProMax.Assistant.Etabs.ComEtabs.ListTables(new AllEmptyLists(false), "SAP2000");
             Check(right.Single(t => t.Name == "Base Reactions").Empty, "a model not analysed yet: the program's word stands");
         });
-        yield return ("SAP2000 24's table list without load cases and results is filled, and its saved model opened again (issue #802, 2026-12-23)", () =>
+        yield return ("a section's library path alone is not put back into SAP2000: that table loses every result in SAP2000 24 (issue #802, 2026-12-23)", () =>
         {
-            var list = CsiProMax.Assistant.Etabs.ComEtabs.ListTables(new ShortList(), "SAP2000");
-            foreach (var name in new[] { "Load Case Definitions", "Base Reactions", "Joint Displacements" }) Check(list.Single(t => t.Name == name) is { Empty: false }, name);
-            Check(!list.Any(t => t.Name == "Modal Participation Factors"), "a table SAP2000 has no fields for is not made up");
-            Check(CsiProMax.Assistant.Etabs.ComEtabs.ListTables(new ShortList(), "ETABS").Count == 2, "another program's list is its own");
-            Check(CsiProMax.Assistant.Sap2000.SapAfterTables.OpensAgain(CsiProgram.Sap2000, "24.0.0") && !CsiProMax.Assistant.Sap2000.SapAfterTables.OpensAgain(CsiProgram.Sap2000, "26.3.0")
-                && !CsiProMax.Assistant.Sap2000.SapAfterTables.OpensAgain(CsiProgram.Etabs, "20.0.0"), "only an older SAP2000 opens its model again");
+            const string sections = "Frame Section Properties 01 - General";
+            static Dictionary<string, CsiProMax.Model.TableCarry.Table> Of(string file, string depth) => new() { [sections] = new(["SectionName", "FileName", "t3"], [["W14", file, depth]]) };
+            var before = Of(@"C:\Temp\sections8.pro", "14");
+            Check(CsiProMax.Model.TableCarry.Measure("sap2000", before, Of(@"C:\Program Files\SAP2000 24\sections8.pro", "14")).Count == 0, "the path alone");
+            var changed = CsiProMax.Model.TableCarry.Measure("sap2000", before, Of(@"C:\Program Files\SAP2000 24\sections8.pro", "12"));
+            Check(changed.Rows[sections].Single() is { } row && row["t3"] == "14" && !row.ContainsKey("FileName"), "a changed depth still goes back, without the path");
         });
         yield return ("SAP2000 24's shorter words are the form's own choices (issue #802, 2026-12-21)", () =>
         {
@@ -138,23 +138,6 @@ static class Sap24OwnImportTests
 }
 
 /// <summary>SAP2000 24's table list as the runs with carried rows had it: every table empty but a preference one, or only the results.</summary>
-/// <summary>SAP2000 24's list as Ehab's 1738 report has it: the load cases and every result missing.</summary>
-public sealed class ShortList
-{
-    public int GetAllTables(ref int n, ref string[] keys, ref string[] names, ref int[] import, ref bool[] empty)
-    {
-        keys = ["Function - Plot Functions", "Preferences - Dimensional"]; names = [.. keys]; import = [2, 2]; empty = [false, false]; n = 2;
-        return 0;
-    }
-    public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) => 1;
-    public int GetAllFieldsInTable(string table, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
-    {
-        if (table == "Modal Participation Factors") return 1;
-        keys = names = about = units = ["OutputCase"]; importable = [false]; n = 1;
-        return 0;
-    }
-}
-
 public sealed class AllEmptyLists(bool all)
 {
     public int GetAllTables(ref int n, ref string[] keys, ref string[] names, ref int[] import, ref bool[] empty)
