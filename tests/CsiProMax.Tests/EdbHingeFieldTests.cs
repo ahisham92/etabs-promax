@@ -11,7 +11,9 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 /// </summary>
 static class EdbHingeFieldTests
 {
-    const string Data = "/mnt/project-files/pc-captures/tonight/sapsaves26/scripts/GP9-data.txt", Saves = "/mnt/project-files/pc-captures/tonight/results/GAPS";
+    const string Data = "/mnt/project-files/pc-captures/tonight/sapsaves26/scripts/GP9-data.txt", Saves = "/mnt/project-files/pc-captures/tonight/results/GAPS", Later = "/mnt/project-files/pc-captures/tonight/sapsaves26/results/GAPS";
+
+    static string Save(string name) => new[] { Saves, Later }.Select(f => Path.Combine(f, name, name + ".EDB")).FirstOrDefault(File.Exists) ?? "";
 
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
@@ -22,6 +24,14 @@ static class EdbHingeFieldTests
     /// <summary>A row value given in kN and m as the file keeps it, in N and mm.</summary>
     static string InFile(string table, string key, string value)
     {
+        if (table.Contains("Parametric"))
+        {
+            var bend = key.Contains("Bend", StringComparison.Ordinal);
+            if (key.StartsWith("FSF", StringComparison.Ordinal)) return Times(bend ? 1e6 : 1e3);
+            if (key.StartsWith("MRDSF", StringComparison.Ordinal)) return Times(bend ? 1 : 1e3);
+            if (key.StartsWith("MCDSF", StringComparison.Ordinal)) return Times(bend ? 1e-3 : 1e3);
+            return Times(key is "PU" or "PL" or "VU" or "VL" or "SSAbsLen" ? 1e3 : 1);
+        }
         var turns = !(table.EndsWith("Axial P") || table.Contains("Shear"));
         double by = key switch
         {
@@ -32,7 +42,9 @@ static class EdbHingeFieldTests
             "SSAbsLen" => 1e3,
             _ => 1,
         };
-        return by == 1 ? value : (double.Parse(value, CultureInfo.InvariantCulture) * by).ToString("R", CultureInfo.InvariantCulture);
+        return Times(by);
+
+        string Times(double by) => by == 1 ? value : (double.Parse(value, CultureInfo.InvariantCulture) * by).ToString("R", CultureInfo.InvariantCulture);
     }
 
     /// <summary>What does not apply to a symmetric hinge, which ETABS's form does not show and its table takes from the positive side:
@@ -71,7 +83,7 @@ static class EdbHingeFieldTests
     static void Compare(string save, IReadOnlyDictionary<string, string> leftOut, Func<StructuralModel, string, Action<EdbEdits>?> step)
     {
         var given = Given();
-        var theirs = Hinges(ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(Path.Combine(Saves, save, save + ".EDB")))));
+        var theirs = Hinges(ProgramModel.ReadOnly(ProgramFile.Read(File.ReadAllBytes(Save(save)))));
         var mine = ProgramModel.Open(Path.Combine(Saves, "GP0", "GP0.EDB"));
         var edits = new EdbEdits(mine);
         List<string> wrong = [], made = [];
@@ -101,5 +113,13 @@ static class EdbHingeFieldTests
                     ["P BC0"] = point, ["V2 BC0"] = point, ["T BC0"] = point, ["M3 BC0"] = point,
                 }, (m, name) => EdbSave.HingeFromRows(m, name, out var why) is { } h ? e => e.AddUserHinge(name, h) : throw new Exception(why));
             });
+        if (Save("GP9b").Length > 0)
+            yield return ("edb hinge fields: parametric hinges with a value of its own in every field are ETABS's own (GP9b)", () =>
+                Compare("GP9b", new Dictionary<string, string>(), (m, name) =>
+                {
+                    // ETABS took no energy degradation factor above 1 and kept its own 1 (its log of GP9b); the script gave some of 1.02 and more.
+                    foreach (var r in m.DefinitionTables!.Values.SelectMany(x => x)) foreach (var k in r.Keys.Where(k => k.EndsWith("Energy", StringComparison.Ordinal)).ToList()) r[k] = "1";
+                    return EdbSave.ParametricHingeFromRows(m, name, out var why) is { } h ? e => e.AddParametricHinge(name, h) : throw new Exception(why);
+                }));
     }
 }

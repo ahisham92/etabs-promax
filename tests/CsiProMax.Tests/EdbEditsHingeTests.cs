@@ -195,12 +195,12 @@ static class EdbEditsHingeTests
             Check(Hyst("K-M3-CONC")[19].Double == 0.4 && Hyst("K-M3-PIVOT")[19].Double == 0, "concrete factor in 19");
             var d = Hyst("K-M3-DEG");
             Check(Numbers(d[20]) == "0.93 0.92 0.91 5.5 10.5 0.11 0.96 0.95 0.94 6.5 11.5 0.12" && d[21].Number == 0 && d[22].Double == 0.21 && d[23].Double == 0.31, "degrading values in 20-23: " + Numbers(d[20]));
-            Check(EdbSave.HingeFromRows(model, "K-M3-BRB2", out var brb) is null && brb!.Contains("BRB"), "BRB values other than the defaults refused: " + brb);
+            Check(EdbSave.HingeFromRows(model, "K-M3-BRB2", out var brb) is { } hardening && !hardening.Brb.SequenceEqual(new double[] { 1, 25, 50, 0, 1, 25, 50, 0 }), "BRB values of its own: " + brb);
             Check(EdbSave.HingeFromRows(model, "K-M3-ISO-PIVOT", out var iso) is null && iso!.Contains("not pivot"), "pivot values on an isotropic hinge: " + iso);
             Check(EdbSave.HingeFromRows(model, "K-M3-DEGSYM", out var sym) is null && sym!.Contains("symmetric degrading"), "symmetric degrading with other compression: " + sym);
         });
 
-        yield return ("EDB hinges: parametric concrete and steel PM2M3 hinges from the every-button test's rows are K02's own records; other values are refused by key (K02 of batch K)", () =>
+        yield return ("EDB hinges: parametric concrete and steel PM2M3 hinges from the every-button test's rows are K02's own records; another Beta is written, a word or key the form does not have refused", () =>
         {
             var m = Open(EdbEditsTests.Model());
             var model = new CsiProMax.Model.StructuralModel { DefinitionTables = new(StringComparer.OrdinalIgnoreCase) };
@@ -209,14 +209,21 @@ static class EdbEditsHingeTests
                 var named = rows.Select(r => new Dictionary<string, string>(r) { ["Name"] = name }).ToList();
                 var beta = new Dictionary<string, string>(named[0]) { ["Name"] = name + "-BETA", ["Beta"] = "1.2" };
                 var extra = new Dictionary<string, string>(named[0]) { ["Name"] = name + "-FSF", ["FSFTens"] = "2", ["SSRelLen"] = "0.11" };
-                model.DefinitionTables[table] = [.. named, beta, extra];
+                var word = new Dictionary<string, string>(named[0]) { ["Name"] = name + "-WORD", ["ShapeType"] = "Round" };
+                var unknown = new Dictionary<string, string>(named[0]) { ["Name"] = name + "-KEY", ["Delta"] = "1" };
+                model.DefinitionTables[table] = [.. named, beta, extra, word, unknown];
             }
             foreach (var (name, dof) in new[] { ("CPM-FH-PC", 13), ("CPM-FH-PS", 14) })
             {
-                Check(EdbSave.ParametricHingeFromRows(model, name, out var why) == dof, name + ": " + why);
-                new EdbEdits(m).AddParametricHinge(name, dof);
-                Check(EdbSave.ParametricHingeFromRows(model, name + "-BETA", out var beta) is null && beta!.StartsWith("Beta 1.2"), name + ": a Beta other than K02's refused: " + beta);
-                Check(EdbSave.ParametricHingeFromRows(model, name + "-FSF", out var fsf) is null && fsf!.StartsWith("FSFTens"), name + ": a key K02 did not set refused: " + fsf);
+                var h = EdbSave.ParametricHingeFromRows(model, name, out var why);
+                Check(h?.Dof == dof, name + ": " + why);
+                new EdbEdits(m).AddParametricHinge(name, h!);
+                var beta = EdbSave.ParametricHingeFromRows(model, name + "-BETA", out var betaWhy);
+                Check(beta is not null && beta.Numbers[dof == 13 ? 13 : 14] == 1.2, name + ": a Beta of its own: " + betaWhy);
+                // Yield forces are used, so a force factor does not apply: left at ETABS's own, as ETABS does (GP9b).
+                Check(EdbSave.ParametricHingeFromRows(model, name + "-FSF", out _) is { } fsf && !fsf.Numbers.ContainsKey(1), name + ": a force factor beside the yield forces is not written");
+                Check(EdbSave.ParametricHingeFromRows(model, name + "-WORD", out var word) is null && word!.StartsWith("ShapeType Round"), name + ": a word the form does not have: " + word);
+                Check(EdbSave.ParametricHingeFromRows(model, name + "-KEY", out var key) is null && key!.Contains("Delta"), name + ": a key the form does not have: " + key);
             }
             var back = Open(m.Write());
             Value H(string n) => Hinges(back)!.Single(x => x.Field("Name")!.Text == n);

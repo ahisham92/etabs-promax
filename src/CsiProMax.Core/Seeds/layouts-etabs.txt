@@ -254,8 +254,8 @@ HingeProperty@3: s:Guid s:Name i i o:Nonlinear o:Interaction1 o:Interaction2 o:I
 HingeInteractionSurface@1: i i:NCurves i:NPoints b b b M(d) M(d) M(d) d*9 i d
 FiberHinge@1: i b i i:NFibers L(o):Fibers   # I02 of batch I: CPM-FH-F3 (first 0, two fibers); a hinge without fibers has 1 and an empty list
 FiberFiber@1: i:Material i d:Area d:Coord2 d:Coord3 i b   # I02: material 2 (4000Psi), area 400 mm2, at -200 and 200 mm
-HingeParametricPM2M3Concrete@2: b d*8 d*4 d d b i d*15 i d*6 d*5 i d*17
-HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d b i b b b d*21 i d*6 d*5 i d*9
+HingeParametricPM2M3Concrete@2: b d*8 d*4 d d i b d*15 i d*6 d*5 i d*17   # the shape (1 elastic perfectly plastic, 3 trilinear), then the strength loss: GP9b of 2026-12-23
+HingeParametricPM2M3Steel@2: b d*4 b d*4 d*4 d d i b b b b d*21 i d*6 d*5 i d*9
 HingeCurveData@1: b
 CrackSec@4: i i d d d d d b b d d b b
 Stage@1: d:Duration s:Comment b:Output s:Name i:NOperations L(i) L(i) L(i) L(d) L(i) L(i) L(d)
