@@ -84,7 +84,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | --- | --- | --- |
 | Frames: added mass, partial fixity, insertion point, end offsets, output stations, line spring | ETABS's Frame record, whose fields SAFE keeps 8 places earlier from field 127 on | One beam with each, set in SAFE |
 | A brace, a column drawn between two points, a column above another one, a beam's end moved to another joint, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
-| Column sections: bar sizes | ETABS's column bar record | A column section with other longitudinal and tie bars |
+| Column sections: bar sizes | ETABS's column bar record. The bars drawn in the section follow its cover, ties, bar size and counts, as on every column of Ehab's saves and of the ETABS and SAFE 22.7 files | A column section with other longitudinal and tie bars |
 | A story added | ETABS's S01 and S02 | A second story in a SAFE model |
 | Floors: three corners, a corner moved, reversed, made an opening | Floors of 4 to 49 corners in SAFE files; ETABS's G03, E5, FS17 | A triangle, Reshape, Reverse (if SAFE has it) and Opening on one floor |
 | A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
@@ -93,7 +93,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Slab design preferences other than phi shear, Clear Cover Top and the code; the cracking option MinCompRat | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
 | Design strips: None, Column or Middle where the strips crossing are not all marked, another rebar material, a column beside the strip's line | Ehab's strips | A strip crossing two unmarked ones, made Column |
 | Tendons: another slab depth or place, no jacking, layer Other | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
-| A trapezoid of a size SAFE was not seen to make | ETABS's torsion rule; SAFE's own constant was 1.3%, 4.1% and 1.0% more on its three saves, by a rule not found | Two more sizes |
+| A trapezoid of a size SAFE was not seen to make | The closest torsion rule found: ETABS's mesh with about 90 elements, plus the area times the square of the centroid's distance from mid-depth. It is 0.06%, 0.12% and 0.06% off SAFE's own constant on its three saves (ETABS's own rule: 1.3%, 3.9% and 1.0%) | Two more sizes |
 | Steel I, trapezoid and circle in a model that is not in inches; a steel I with very thin parts | The rules of Ehab's saves, which hold a section's proportions only: the same numbers typed in kN and m give his values | One of each in a metric SAFE model |
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
@@ -109,7 +109,8 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Advanced Modeling Options: 2D Plate | The six active degrees of freedom, as ETABS keeps a plane model | 2D Plate ticked in SAFE |
 | A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
 
-Not known: SAFE's rule for a trapezoid's torsion constant.
+Not known: SAFE's exact rule for a trapezoid's torsion constant. About 25,000 meshes and closed formulas were tried on 2026-12-23; none gives all
+three saves to the digit.
 
 ### Kept beside the .FDB: 20 values only a save can place
 
