@@ -139,5 +139,28 @@ static class EdbAssignChangeTests
             Check(Objects(files[2], 1)[0].Field("PointLoads")!.Items!.Count == 2, "two point loads");
             Check(Objects(files[1], 1)[0].Field("DistributedLoads")!.Items![0].Field("Dir")!.Number == 4, "global X is 4");
         }));
+
+        // The first save of an object with values a new one does not usually have (the starts of the single changes, 2026-12-23).
+        yield return ("edb save: a frame and an area drawn and given a mesh, a mass, modifiers and a ground displacement in the same save", () => In(dir =>
+        {
+            var files = Saves(dir, m =>
+            {
+                var (line, area) = (m.Lines.First(l => l.Kind == LineKind.Beam && m.LineAssigns.Any(a => a.Label == l.Label)), m.Areas.First(a => a.Kind == AreaKind.Floor));
+                var (la, aa) = (m.LineAssigns.First(a => a.Label == line.Label), m.AreaAssigns.First(a => a.Label == area.Label));
+                string P(string from) { var p = m.Point(from)!; var n = from + "00"; if (m.Point(n) is null) m.Points.Add(new PlanPoint { Name = n, X = p.X + 50000, Y = p.Y + 50000 }); return n; }
+                m.Lines.Add(new LineObject { Label = "B900", Kind = LineKind.Beam, PointI = P(line.PointI), PointJ = P(line.PointJ) });
+                var beam = new LineAssign { Label = "B900", Story = la.Story, Section = la.Section };
+                Words(beam.Extra, "AUTOMESH", "\"YES\"", "MESHATINTERSECTIONS", "\"YES\"", "MESHMINSEGMENTS", "\"YES\"", "MINMESHSEGMENTS", "3", "MINNUMSTA", "7", "I3MOD", "0.35");
+                Row(beam, "Frame Assignments - Additional Mass", "AddedMass", "0.05");
+                m.LineAssigns.Add(beam);
+                m.Areas.Add(new AreaObject { Label = "F900", Kind = AreaKind.Floor, PointNames = [.. area.PointNames.Select(P)], StoriesBelow = [.. area.StoriesBelow] });
+                var slab = new AreaAssign { Label = "F900", Story = aa.Story, Section = aa.Section, Extra = [.. aa.Extra.Select(x => x.ToList())] };
+                Words(slab.Extra, "M11MOD", "0.25", "M22MOD", "0.25");
+                m.AreaAssigns.Add(slab);
+                m.PointLoads.Add(new PointLoad { Object = P(line.PointI), Story = la.Story, Tokens = ["TYPE", "\"GROUNDDISP\"", "LC", "\"Dead\"", "UZ", "-2"] });
+            });
+            Check(Objects(files[1], 1).Count == Objects(files[0], 1).Count + 1 && Objects(files[1], 2).Count == Objects(files[0], 2).Count + 1, "one frame and one area more");
+            Check(!File.Exists(files[1] + ".drawn"), "the first half's file is gone");
+        }));
     }
 }
