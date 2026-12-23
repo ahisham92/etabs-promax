@@ -1391,6 +1391,31 @@ public static partial class EdbSave
                 });
             }
 
+        else
+            // ETABS: the same fields a new material of that type is given, and its curves emptied as a new one's are, for the
+            // program to work out from the new strength. Changing the C 50MPa of Ahmed's run copy was refused (2026-12-23). E alone
+            // (38 of series 2) and Fy or Fu alone (145 to 147) are ETABS's own saves; the rest is not proven.
+            foreach (var m in now.Materials)
+            {
+                if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || !(m.IsConcrete || m.Type is "Steel" or "Rebar" or "Tendon")) continue;
+                bool Same(string k) => m.Number(k) is { } x ? old.Number(k) is { } y && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(x)) : old.Number(k) is null;
+                var basic = !(Same("WEIGHTPERVOLUME") && Same("E") && Same("U") && Same("A"));
+                var strength = !(m.IsConcrete ? Same("FC") : Same("FY") && Same("FU") && Same("FYE") && Same("FUE"));
+                var grade = m.Get("GRADE") is { } g && g != old.Get("GRADE") ? g : null;
+                if (!basic && !strength && grade is null) continue;
+                var (mn, type, concrete) = (m.Name, m.Type, m.IsConcrete);
+                var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
+                var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
+                Do($"material {mn}: values changed{NotProvenMark}", e =>
+                {
+                    if (type is "Rebar" or "Tendon") e.SetUniaxialMaterial(mn, grade, wt, ev, av, fy, fu, fye, fue);
+                    else if (basic || grade is not null) e.SetMaterialValues(mn, grade, wt, ev, uv, av);
+                    if (strength && concrete && fc is { } f) e.ChangeConcreteStrength(mn, f);
+                    if (strength && type == "Steel") e.SetSteelValues(mn, fy, fu, fye, fue, null, null, null, null, null, null, null);
+                    if (strength && !concrete) e.ClearStrengthCurves(mn);
+                });
+            }
+
         // A material's modal damping ratio (its Damping Parameters row, MaterialDampingWords), on a new material after it is
         // added and on one the file has when it changed (series 3, 149b).
         foreach (var m in now.Materials)
