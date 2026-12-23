@@ -1756,7 +1756,13 @@ public static partial class EdbModel
                         if (Records(c, 20).FirstOrDefault(v => v.Class == "ControlDisplacement") is { } monitor && monitor.Field("Point")!.Number is var at && at > 0 && at <= joints.Count)
                         {
                             var (mp, ms) = Where(joints[(int)at - 1]);
-                            Line("LOADCASE", name, "LOADCONTROL", Q("Full"), "DISPLTYPE", Q("Monitored"), "MONITOREDDISPL", Q("Joint"), "DISPLMAG", "0",
+                            // Displacement control (GP10d, 50 mm): 1 in the first half of field 16, and in the solution control the magnitude across
+                            // fields 36 and 37, with which displacement after it (2 the monitored one, 1 the conjugate by ETABS's own API).
+                            var (byDisplacement, magnitude, monitored) = (Half(c.Items![16], 0) == 1, 0.0, true);
+                            if (byDisplacement && c.Items.FirstOrDefault(v => v.Class == "SolutionControl") is { Items.Count: > 37 } sc)
+                                (magnitude, monitored) = (BitConverter.ToDouble(Bytes(sc.Items![36], sc.Items[37]), 4), Half(sc.Items[37], 4) != 1);
+                            static int Half(Value v, int from) => v.Bytes is { Length: 8 } b ? BitConverter.ToInt32(b, from) : 0;
+                            Line("LOADCASE", name, "LOADCONTROL", Q(byDisplacement ? "Displacement" : "Full"), "DISPLTYPE", Q(monitored ? "Monitored" : "Conjugate"), "MONITOREDDISPL", Q("Joint"), "DISPLMAG", N(magnitude),
                                 "DOF", Q(Word(["", "U1", "U2", "U3", "R1", "R2", "R3"], monitor.Field("DOF")!.Number)), "JOINT", Q(mp), Q(ms));
                         }
                         if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is { Items.Count: > 48 } nls)

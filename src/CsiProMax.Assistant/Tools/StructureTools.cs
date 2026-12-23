@@ -47,7 +47,7 @@ public static class StructureTools
             Ask.Changes, AssignGroup, a => $"{(a.Flag("remove") ? "Take objects out of" : "Put objects in")} the group {a.Text("group")}"),
         new("define_section_cut",
             "Adds or deletes a section cut (Define > Section Cuts) from a group: the forces across the group's objects are reported after the analysis.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"group":{"type":"string"},"delete":{"type":"boolean"},"result_type":{"type":"string","enum":["Analysis","Design"],"description":"Analysis (F1, F2, F3, M1, M2, M3) or Design (P, V2, V3, T, M2, M3)."},"user_location":{"type":"boolean","description":"Section cut force location user defined at x, y, z; default false."},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"rot_z":{"type":"number","description":"Rotation of the cut's local axes about Z, Y, X (degrees)."},"rot_y":{"type":"number"},"rot_x":{"type":"number"},"defined_by":{"type":"string","enum":["Group","Quadrilateral"],"description":"SAP2000: the cut by the group, or by quadrilateral cutting planes."},"quads":{"type":"array","description":"SAP2000 quadrilateral cutting planes: each 4 points [x, y, z].","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"elem_side":{"type":"string","description":"SAP2000: side reported, Positive or Negative (quadrilaterals), Top or Bottom (design by group)."},"design_type":{"type":"string","enum":["Wall","Spandrel","Slab"],"description":"SAP2000 design cut local axes."},"design_angle":{"type":"number","description":"SAP2000: angle from global X to local 2 (deg), design cuts."},"advanced_axes":{"type":"boolean"}}}""",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"group":{"type":"string"},"delete":{"type":"boolean"},"result_type":{"type":"string","enum":["Analysis","Design"],"description":"Analysis (F1, F2, F3, M1, M2, M3) or Design (P, V2, V3, T, M2, M3)."},"user_location":{"type":"boolean","description":"Section cut force location user defined at x, y, z; default false."},"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"rot_z":{"type":"number","description":"Rotation of the cut's local axes about Z, Y, X (degrees)."},"rot_y":{"type":"number"},"rot_x":{"type":"number"},"defined_by":{"type":"string","enum":["Group","Quadrilateral"],"description":"SAP2000: the cut by the group, or by quadrilateral cutting planes."},"quads":{"type":"array","description":"SAP2000 quadrilateral cutting planes: each 4 points [x, y, z].","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"elem_side":{"type":"string","description":"SAP2000: side reported, Positive or Negative (quadrilaterals), Top or Bottom (design by group)."},"design_type":{"type":"string","enum":["Wall","Spandrel","Slab"],"description":"A design cut's local axes: Wall, Spandrel or Slab."},"design_angle":{"type":"number","description":"Angle from global X to local 2 (deg), design cuts."},"advanced_axes":{"type":"boolean"}}}""",
             Ask.Changes, DefineCut, a => $"{(a.Flag("delete") ? "Delete" : "Define")} the section cut {a.Text("name")}"),
         new("structure_definitions",
             "What the diaphragm, pier, spandrel, group and section cut forms show: each with where it is used.",
@@ -280,13 +280,17 @@ public static class StructureTools
             if (!Groups(link.Model).Exists(g => g.Name == was)) throw new ToolInputException($"There is no group '{was}'.");
             if (was.Equals("All", StringComparison.OrdinalIgnoreCase)) throw new ToolInputException("The group All cannot be renamed.");
             if (Groups(link.Model).Exists(g => g.Name == name)) throw new ToolInputException($"A group is already named '{name}'.");
-            var cuts = Cuts(link.Model).Where(c => c.Group == was).Select(c => c.Name).ToList();
-            if (cuts.Count > 0) throw new ToolInputException($"The section cut {string.Join(", ", cuts)} uses {was}: change it first.");
+            // The section cuts of the group go on by its new name, as in the programs, which keep a cut's group by its place in the list.
             Core(link, m =>
             {
                 foreach (var r in m.Passthrough.Where(r => r.Heading == GroupHeading))
                     for (var i = 0; i < r.Lines.Count; i++)
                         if (Tokenize(r.Lines[i]) is { Count: >= 2 } t && t[0] == "GROUP" && Unquote(t[1]) == was) { t[1] = Quote(name); r.Lines[i] = "  " + Line(t); }
+                foreach (var r in m.Passthrough.Where(r => r.Heading == CutHeading))
+                    for (var i = 0; i < r.Lines.Count; i++)
+                        if (Tokenize(r.Lines[i]) is { Count: > 2 } t && t[0] == "SECTIONCUT" && t.IndexOf("GROUP") is > 1 and var g && g + 1 < t.Count && Unquote(t[g + 1]) == was) { t[g + 1] = Quote(name); r.Lines[i] = "  " + Line(t); }
+                foreach (var r in m.DefinitionTables?.GetValueOrDefault(StructureExtras.CutTable) ?? [])
+                    if (r.GetValueOrDefault("Group") == was) r["Group"] = name;
                 var old = StructureExtras.Get(m, StructureExtras.GroupTable, was);
                 StructureExtras.Remove(m, StructureExtras.GroupTable, was);
                 if (old.Count > 0) StructureExtras.Set(m, StructureExtras.GroupTable, name, old);
@@ -383,9 +387,10 @@ public static class StructureTools
         var group = a.Need("group");
         var quads = a.Text("defined_by", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase);
         // SAP2000's own ALL group holds every object: a quadrilateral cut may name it, and in a SAP2000 model a cut by
-        // group may too (every SAP2000 model has ALL; SAP2000 button test, Ahmed 2026-12-05).
+        // group may too (every SAP2000 model has ALL; SAP2000 button test, Ahmed 2026-12-05). ETABS's form offers its All the same
+        // way, and ETABS saved ten cuts by it (GP10a, 2026-12-23).
         var g = Groups(link.Model).Find(x => x.Name == group);
-        var sapAll = group.Equals("ALL", StringComparison.OrdinalIgnoreCase) && (quads || link.Model.Target == "sap2000");
+        var sapAll = group.Equals("ALL", StringComparison.OrdinalIgnoreCase) ;
         if (g is null && !sapAll) throw new ToolInputException($"There is no group '{group}'. Make it with define_group and put the objects to cut in it.");
         if (g is not null && g.Members.Count == 0 && !quads) throw new ToolInputException($"The group {group} is empty: put the objects to cut in it first.");
         // A quadrilateral is 4 points; kept as "x,y,z;x,y,z;x,y,z;x,y,z" with "|" between quadrilaterals.
