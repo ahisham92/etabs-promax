@@ -1311,7 +1311,8 @@ public static partial class EdbSave
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
-            if (SdOneRectangle(now, f) is not null) { sdDrawn.Add(f.Name); continue; }
+            if (SdOneRectangle(now, f) is not null || SdDrawnShapes(now, f, out var sdWhy) is not null) { sdDrawn.Add(f.Name); continue; }
+            if (sdWhy.Length > 0) { No($"frame section {f.Name} (SD Section: {sdWhy})"); continue; }
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
             // A nonprismatic section from its NONPRISMATICSECTION lines (NonprismaticLines), as ETABS 23.2 saved V02 and V02b
             // of the big test (every-button test 2026-12-06). ETABS's placeholder sizes in the record were saved in metres.
@@ -1457,8 +1458,22 @@ public static partial class EdbSave
         // Drawn from its lines: one concrete rectangle at the origin (W11 of FINALSAVES2).
         foreach (var f in now.FrameSections.Where(f => sdDrawn.Contains(f.Name)))
         {
-            if (SdOneRectangle(now, f) is not { } r) continue;
             var (fn, fm) = (f.Name, FrameModifiers(f.Lines));
+            if (SdOneRectangle(now, f) is not { } r)
+            {
+                // Any other shapes, by the records E9, V03, V03b, SD2 and a real model hold (Ahmed 2026-12-23).
+                if (SdDrawnShapes(now, f, out _) is not { } drawn) continue;
+                var from = drawn.Steel ? was.FrameSections.FirstOrDefault(x => x.Shape is "Steel I/Wide Flange" or "Steel Pipe" or "Steel Tube" or "Steel Angle")?.Name
+                    : was.FrameSections.Where(Rectangle).OrderBy(c => outlined(c.Name) ? 0 : 1).FirstOrDefault()?.Name;
+                if (from is null) { No($"frame section {fn} (SD Section: the file has no {(drawn.Steel ? "steel section" : "concrete rectangle")} to copy)"); continue; }
+                Do($"draw section designer section {fn} of {drawn.Shapes.Count} shape{(drawn.Shapes.Count == 1 ? "" : "s")}{NotProvenMark}", e =>
+                {
+                    e.AddSdShapes(fn, from, f.Material, drawn.Shapes, drawn.Steel, drawn.Design, lengthM);
+                    e.SetFrameSectionModifiers(fn, fm);
+                });
+                sdWritten.Add(E2kText.Quote(fn));
+                continue;
+            }
             var like = was.FrameSections.Where(Rectangle).OrderBy(c => outlined(c.Name) ? 0 : 1).FirstOrDefault()?.Name;
             if (like is null) { No($"frame section {fn} (SD Section: the file has no concrete rectangle to copy)"); continue; }
             Do($"draw section designer section {fn} {N(r.D)} x {N(r.B)}{(r.Design || r.B > r.D ? NotProvenMark : "")}", e =>
@@ -3625,7 +3640,7 @@ public static partial class EdbSave
                 : (a.TryGetValue(key, out var was) ? System.Text.Json.JsonSerializer.Deserialize<List<Dictionary<string, string>>>(was) ?? [] : []).All(r => !said.Any(t => TextHolds(t, r)));
             if (held || kind == "frame section" && table == DefineTables.ColumnReinforcing && ColumnBarsSaid(target, name, rows)) continue;
             // A drawn rectangle's form row (its Design Type, Concrete Column) says no more than its SDSECTION lines, which are written.
-            if (table == "SD Section" && kind == "frame section" && target.FrameSections.Find(f => f.Name == name) is { } drawn && SdOneRectangle(target, drawn) is not null
+            if (table == "SD Section" && kind == "frame section" && target.FrameSections.Find(f => f.Name == name) is { } drawn && (SdOneRectangle(target, drawn) is not null || SdDrawnShapes(target, drawn, out _) is not null)
                 && rows.All(r => r.All(kv => kv.Key is "Name" or "Material" || kv is { Key: "DesignType", Value: "Concrete Column" }))) continue;
             if (!lost.TryGetValue((kind, table), out var names)) lost[(kind, table)] = names = [];
             names.Add(name);
