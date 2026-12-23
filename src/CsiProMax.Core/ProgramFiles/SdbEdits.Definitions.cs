@@ -589,12 +589,13 @@ public sealed partial class SdbEdits
         list.Remove(built);
         list.Remove(fresh);
         Recount("LinkProperties");
+        var colour = built.Field("Color")!.Number == fresh.Field("Color")!.Number ? old.Field("Color")!.Number : fresh.Field("Color")!.Number;
         foreach (var v in new[] { built, fresh })
         {
             SetText(v.Field("Name")!, name);
             SetText(v.Field("Guid")!, old.Field("Guid")!.Text);
             SetText(v.Field("Notes")!, old.Field("Notes")!.Text);
-            v.Field("Color")!.Number = old.Field("Color")!.Number;
+            v.Field("Color")!.Number = v == fresh ? colour : old.Field("Color")!.Number;
         }
         static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
         // A link property made by table import has 01 01 00000000 00 73 bytes from its end; once SAP2000 changes
