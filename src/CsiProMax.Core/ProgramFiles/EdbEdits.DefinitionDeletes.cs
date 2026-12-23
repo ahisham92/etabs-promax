@@ -178,6 +178,9 @@ public sealed partial class EdbEdits
             foreach (var c in List(LoadsSection, LoadCaseList, "load cases"))
                 foreach (var l in c.Items is { Count: > 18 } ci && ci[18].Items is { } loads ? loads : new List<Value>())
                     if (l.Field("LoadType")?.Number == 1 && l.Field("LoadName") is { } n && n.Number > at) n.Number--;
+            // The multi-step case of a Pattern Live - Auto pattern names it a second time, counted from 0 (LC0, 2026-12-23).
+            foreach (var c in List(LoadsSection, LoadCaseList, "load cases").Where(c => c.Field("Type")?.Number == MultiStepStaticType))
+                if (c.Items is { Count: > MultiStepPattern } ci && ci[MultiStepPattern].Number >= at) ci[MultiStepPattern].Number--;
             foreach (var j in ItemsAt(ObjectsSection, JointList))
                 foreach (var f in j.Items is { Count: > JForces } ji && ji[JForces].Items is { } forces ? forces : new List<Value>())
                     if (f.Items is { Count: > 2 } fi && fi[2].Number > at) fi[2].Number--;

@@ -172,10 +172,10 @@ static class EdbSaveAnalysisTests
                 ctx.Tool("define_function", """{"name":"CPM-TH","kind":"history","from":"sine","period":1,"cycles":2,"amplitude":0.3}""");
                 Check(Save("CPM-TH again").StartsWith("Saved 1 change", StringComparison.Ordinal), "CPM-TH again: " + engine.LastSave);
                 var back = EdbSave.Open(work);
-                var functions = CsiProMax.Model.AnalysisDefs.ListFunctions(back);
-                var rs = functions.Single(f => f.Name == "CPM-RS");
-                var th = functions.Single(f => f.Name == "CPM-TH");
-                Check(rs.Kind == "spectrum" && rs.Points.Count == 61 && th.Kind == "history" && th.Points[^1].X == 2, $"read back: CPM-RS {rs.Points.Count} points, CPM-TH last time {th.Points[^1].X}");
+                // Since 2026-12-23 a function of a code or a wave is written as that code or wave, not as its points (FC-E2-R).
+                string Line(string name) => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(back.Passthrough.Single(x => x.Heading == "FUNCTIONS").Lines.Single(l => l.Contains($"\"{name}\""))));
+                Check(Line("CPM-RS") == "FUNCTION \"CPM-RS\" FUNCTYPE \"SPECTRUM\" DAMPRATIO 0.05 SPECTYPE \"ASCE716\" SS 1 S1 0.4 TL 8 SITECLASS D", "read back: " + Line("CPM-RS"));
+                Check(Line("CPM-TH") == "FUNCTION \"CPM-TH\" FUNCTYPE \"HISTORY\" HISTTYPE \"SINE\" P 1 STEPS 16 NCYC 2 A 0.3", "read back: " + Line("CPM-TH"));
                 Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
             }
             finally { Directory.Delete(dir, true); File.Delete(work); }

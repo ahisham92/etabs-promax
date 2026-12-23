@@ -19,6 +19,8 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Slab rebar in ETABS's .EDB on layer A or B, or with a number of bars given | ETABS's own save of one on layer Other with a largest spacing (RB1); SAFE 20.1's own for the two layers and the number of bars | One of each drawn in ETABS Ultimate, saved (ETABS Plus's table refuses layers A and B) |
 | A rebar the model has given another weight or A, a material another grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E, of a strength and of a steel's and a concrete's weight, U and A changed (38 of series 2, 145 to 147, RN2, RN10) | Each changed once in Define > Materials, saved |
 | A line spring deleted | ETABS's own delete of a point and an area spring (RN9): the later places come down one | A line spring deleted before one a beam has |
+| A new multilinear elastic or multilinear plastic link with no nonlinear direction, and a friction isolator with other directions than U1 and U2 | ETABS's own damper and Wen link with nothing nonlinear (LC0), and its multilinear and three-direction friction links with nonlinear ones (GP4) | Each made in ETABS with no nonlinear direction, saved |
+| A load pattern changed to or from Pattern Live - Auto: its load case stays as it is | ETABS's own new one (LC0), with a multi-step case; it added another such case at each table edit (LC2) | The type changed in the Load Patterns form, saved |
 | A material deleted that comes before one that bars, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's and a slab's material (RN3, RN9): the place came down one | A material deleted in ETABS from a model whose bars and deck use a later one |
 | A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
 | A slab or wall in use changed to layers or back, and layers on a drop, stiff, mat or footing slab | A new layered slab and wall of ETABS's own (L10 to L12), put on the property that is there | The same changed in ETABS (script GP8), saved |
@@ -31,6 +33,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Walls and sloping floors on or past a story deleted with Keep Existing Structure at Story; auto loads, strips, gauges and design overwrites of that story, given to the story above | Columns, beams and a level floor kept so (ST2K, ST3K): new plan points below the story above, new labels | One wall over two stories and a wind load that ends on the story, the story deleted so and saved |
 | Keep Existing Structure at Story on the top story: refused, with no story above to keep it on | none | The same delete on the top story, saved |
 | A beam drawn from the other end along a line another beam stands on | ETABS's own reversed beams (X01, X02), which stand on a line of their own | Such a beam drawn on another story, saved |
+| The NBCC 2020 spectrum between S(0.5), S(1.0), S(2.0), S(5.0) and S(10.0): log-log (2015 and older: straight lines) | The program's own form, whose picture shows the points from 0.2 to 0.5 s; at the five periods the value is the input itself | ETABS's own points of a NBCC 2020 function (FN on Ahmed's PC) |
 | A curved beam that goes up or down with its story | A straight beam's ends (33 of series 2, R16); every point of the curve by the same change | A story's height changed in a model with a curved beam, saved |
 | SAFE 22.7: the old results cleared when a model that was run is changed (cases and combinations marked not run, the run's own ~LLRF pattern and case taken off) | ETABS 23.2's two pairs of one model run and then unlocked; two unlocked SAFE 22.7 files keep ~LLRF and the marks | One SAFE 22.7 model saved after its run, then unlocked and saved again |
 | SAFE 22.7: an edge release given or taken off | ETABS's E1 and SAFE 20.1's area-edge-release.FDB, the same record | Edge 1 of one slab released for moment in SAFE 22.7, saved |
@@ -42,6 +45,10 @@ Still not written: a turned polygon or line of bars and the Caltrans shapes (no 
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- Links from the link form with two or three nonlinear directions: damper, Wen, multilinear elastic and plastic (Kinematic and Takeda), and a
+  friction isolator with U3 and U1's damping (GP4). A multilinear plastic link with another hysteresis type is refused by name.
+- A link property, a point, line or area spring and a load pattern's type changed after they were saved, a damper and a Wen link with nothing
+  nonlinear, and the pattern types Pattern Live, Pattern Live - Auto, Seismic (Drift) and Construction (LC0, LC1, LC2).
 - A slab, deck, wall or diaphragm in use changed to another type (GP5a, GP5b): stiff, mat, footing, ribbed, waffle and membrane slabs, a
   ribbed slab made plain, the three deck types, a wall made membrane, a diaphragm made rigid or semi-rigid. Every field is ETABS's own.
 - Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
