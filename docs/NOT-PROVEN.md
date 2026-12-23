@@ -37,6 +37,8 @@ Still not written: a punching overwrite's own openings, a perimeter corner's rad
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- Links from the link form with two or three nonlinear directions: damper, Wen, multilinear elastic and plastic (Kinematic and Takeda), and a
+  friction isolator with U3 and U1's damping (GP4). A multilinear plastic link with another hysteresis type is refused by name.
 - A link property, a point, line or area spring and a load pattern's type changed after they were saved, a damper and a Wen link with nothing
   nonlinear, and the pattern types Pattern Live, Pattern Live - Auto, Seismic (Drift) and Construction (LC0, LC1, LC2).
 - Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and

@@ -11,8 +11,9 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>The fields a link's type and directions fill: type, effective stiffness and damping, nonlinear stiffness, fixed
-    /// directions, the two matrices, the type's values, the active and nonlinear flags, and a multilinear link's points.</summary>
-    static readonly int[] LinkTypeFields = [3, 9, 10, 11, 12, 13, 14, 15, 17, 18, 28, 29];
+    /// directions, the two matrices, the type's values, the active and nonlinear flags, the hysteresis types, and a multilinear
+    /// link's points.</summary>
+    static readonly int[] LinkTypeFields = [3, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 28, 29];
 
     /// <summary>
     /// Changes link <paramref name="name"/> to what <paramref name="asNow"/> adds. <paramref name="asWas"/> adds the link the
