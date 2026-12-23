@@ -1,7 +1,5 @@
 using System.Diagnostics;
 
-namespace CsiProMax.Tests;
-
 /// <summary>
 /// The curves of the viewer's Response Spectrum forms against the points of ETABS's own functions (tests/fixtures/etabs-spectrum-points.txt,
 /// saved on Ahmed's PC 2026-12-23). A function made in the Engine's form of a code is kept with these points, so a wrong curve goes into the
