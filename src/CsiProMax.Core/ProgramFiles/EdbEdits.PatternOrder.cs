@@ -39,7 +39,7 @@ public sealed partial class EdbEdits
         foreach (var c in List(LoadsSection, LoadCaseList, "load cases"))
             if (c.Items is { Count: > 18 } ci) found.AddRange((ci[18].Items ?? []).Where(l => l.Field("LoadType")?.Number == 1).Select(l => l.Field("LoadName")));
         foreach (var j in ItemsAt(ObjectsSection, JointList))
-            foreach (var at in new[] { JForces, JDisplacements })
+            foreach (var at in new[] { JForces, JDisplacements, JTemperatures })
                 if (j.Items is { } ji && ji.Count > at) found.AddRange((ji[at].Items ?? []).Where(f => f.Items is { Count: > 2 }).Select(f => f.Items![2]));
         // A notional pattern's base pattern (L08).
         found.AddRange(patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == NotionalPatternType).Select(p => p.Items![12]));

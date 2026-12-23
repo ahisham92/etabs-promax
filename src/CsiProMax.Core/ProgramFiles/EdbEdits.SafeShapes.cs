@@ -177,7 +177,7 @@ public sealed partial class EdbEdits
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
         // SAFE's own: TEE1 and T-m3, and an L with no tick or the one about axis 2, in inches.
         var seen = Math.Abs(inch - 1) < 1e-6 && (d, b, tf, tw, tip) == (30, 30, 8, 8, 8) && (tee ? ignoreFlange != three : !ignoreFlange && !three);
-        if (!IsSafe20 || !seen) NotProven($"{shape} {name}");
+        if (!IsSafe20 || !seen) NoSaveShows($"{shape} {name}");
         Changed();
     }
 
@@ -201,7 +201,7 @@ public sealed partial class EdbEdits
         NoDrawnBars(section);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
-        NotProven(said ?? $"General section {name}");
+        NoSaveShows(said ?? $"General section {name}");
         Changed();
     }
 
@@ -253,10 +253,10 @@ public sealed partial class EdbEdits
         var name = section.Items![0].Text;
         if (!IsSafe20 && !IsSafe227 && section.Field("Shape")!.Number is not (ConcreteTeeShape or ConcreteLShape)) throw Refused($"section {name}'s rebar changed between beam and column");
         // A tee's or L's own bars have no form of their own: SAFE does not design a column, and no save shows how they would be drawn.
-        if (column && section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape) { c[3].Number = 1; NotProven($"section {name} made a column, with no bars drawn"); return; }
+        if (column && section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape) { c[3].Number = 1; NoSaveShows($"section {name} made a column, with no bars drawn"); return; }
         if (column && section.Field("Shape")!.Number is not (8 or 9 or TrapezoidShape)) throw Refused($"section {name} as a column: no save shows a column's bars in this shape");
         c[3].Number = column ? 1 : 2;
-        NotProven($"section {name} made a {(column ? "column" : "beam")}");
+        NoSaveShows($"section {name} made a {(column ? "column" : "beam")}");
         if (!column || section.Field("Rebars")?.Items is { Count: > 0 }) return;
         var bar = Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Select(x => x.Field("Rebars")?.Items?.FirstOrDefault()).FirstOrDefault(b => b is not null)
             ?? throw Refused($"section {name} as a column: the file has no column section whose bars show how they are kept");
