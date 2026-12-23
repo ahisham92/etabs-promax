@@ -98,6 +98,17 @@ internal static class NumericResults
         public List<(string Name, double[] Values)> Numbers = [];
     }
 
+    /// <summary>
+    /// A result field's name as the other calls and the tables write it. The API need not write every call's arguments with
+    /// the same capitals: on ETABS 23.2 the shell strains gave rows and neither "Obj" nor "E11Top" (Ahmed's PC, 2026-12-23).
+    /// </summary>
+    internal static string FieldName(string call, string name)
+    {
+        foreach (var known in (string[])["NumberResults", "StepNum", .. Names.Keys, .. SolvedResults.Fields.TryGetValue(call, out var f) ? f.Names : []])
+            if (known.Equals(name, StringComparison.OrdinalIgnoreCase)) return known;
+        return name;
+    }
+
     private static readonly ConcurrentDictionary<string, MethodInfo?> Methods = new();
 
     /// <summary>The program's results call by name, from its API's interface (so its arguments are known by name).</summary>
@@ -158,11 +169,12 @@ internal static class NumericResults
         var read = new Read();
         for (var i = 1; i < ps.Length; i++)
         {
+            var field = FieldName(call, ps[i].Name!);
             switch (args[i])
             {
-                case int n when ps[i].Name == "NumberResults": read.Rows = n; break;
-                case string[] s: read.Texts.Add((ps[i].Name!, s)); break;
-                case double[] d: read.Numbers.Add((ps[i].Name!, d)); break;
+                case int n when field == "NumberResults": read.Rows = n; break;
+                case string[] s: read.Texts.Add((field, s)); break;
+                case double[] d: read.Numbers.Add((field, d)); break;
             }
         }
         return read;

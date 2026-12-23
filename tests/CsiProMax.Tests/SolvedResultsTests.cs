@@ -248,7 +248,8 @@ namespace ETABSv1
     public interface cSolvedResults
     {
         cNumResultsSetup Setup { get; }
-        int AreaStrainShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] E11Top, ref double[] E22Top, ref double[] G12Top, ref double[] EMaxTop, ref double[] EMinTop, ref double[] EAngleTop, ref double[] EVMTop, ref double[] E11Bot, ref double[] E22Bot, ref double[] G12Bot, ref double[] EMaxBot, ref double[] EMinBot, ref double[] EAngleBot, ref double[] EVMBot, ref double[] G13Avg, ref double[] G23Avg, ref double[] GMaxAvg, ref double[] GAngleAvg);
+        // as an API may write them: this call's arguments with small first letters
+        int AreaStrainShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] obj, ref string[] elm, ref string[] pointElm, ref string[] loadCase, ref string[] stepType, ref double[] stepNum, ref double[] e11Top, ref double[] e22Top, ref double[] g12Top, ref double[] eMaxTop, ref double[] eMinTop, ref double[] eAngleTop, ref double[] eVMTop, ref double[] e11Bot, ref double[] e22Bot, ref double[] g12Bot, ref double[] eMaxBot, ref double[] eMinBot, ref double[] eAngleBot, ref double[] eVMBot, ref double[] g13Avg, ref double[] g23Avg, ref double[] gMaxAvg, ref double[] gAngleAvg);
         int AreaJointForceShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] F1, ref double[] F2, ref double[] F3, ref double[] M1, ref double[] M2, ref double[] M3);
         int AreaStressShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] S11Top, ref double[] S22Top, ref double[] S12Top, ref double[] SMaxTop, ref double[] SMinTop, ref double[] SAngleTop, ref double[] SVMTop, ref double[] S11Bot, ref double[] S22Bot, ref double[] S12Bot, ref double[] SMaxBot, ref double[] SMinBot, ref double[] SAngleBot, ref double[] SVMBot, ref double[] S13Avg, ref double[] S23Avg, ref double[] SMaxAvg, ref double[] SAngleAvg);
         int FrameJointForce(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] F1, ref double[] F2, ref double[] F3, ref double[] M1, ref double[] M2, ref double[] M3);
@@ -323,9 +324,7 @@ namespace ETABSv1
                 args[2] = rows.Count;
                 for (var i = 3; i < ps.Length; i++)
                 {
-                    var k = Array.IndexOf(fields, ps[i].Name);
-                    // ETABS 23.2 gives the shell strains without their names (seen live, 2026-12-23).
-                    if (method.Name == "AreaStrainShell" && ps[i].Name is ("Obj" or "Elm" or "PointElm")) { args[i] = null; continue; }
+                    var k = Array.FindIndex(fields, f => f.Equals(ps[i].Name, StringComparison.OrdinalIgnoreCase));
                     args[i] = ps[i].ParameterType.GetElementType() == typeof(string[]) ? rows.Select(r => r[k]).ToArray() : rows.Select(r => Number(r[k])).ToArray();
                 }
                 return 0;

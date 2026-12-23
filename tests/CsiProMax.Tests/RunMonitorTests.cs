@@ -405,6 +405,14 @@ static class RunMonitorTests
             Check(run.Contains("objectCasesOnly: need > 0 && !CheckLoss") && run.Contains("new NumericResults.Writer("), "the Engine run of a large model reads the load cases by numbers");
         });
 
+        yield return ("run results: the run's packs, one after the other, take the same review comments (\"The node already has a parent\" stopped the timed Run, 2026-12-23)", () =>
+        {
+            var m = new MemoryEtabs();
+            m.AddFrame(0, 0, 0, 0, 0, 3, "C1");
+            foreach (var comments in new[] { new System.Text.Json.Nodes.JsonArray(), new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["text"] = "Check this column" }) })
+                for (var i = 0; i < 3; i++)
+                    Check(((System.Text.Json.Nodes.JsonArray)Pack.Build(m, [], [], [], null, comments, zip: false).Content["comments"]!).Count == comments.Count, "each pack has the comments");
+        });
         yield return ("run results: a large model's story, modal and design tables come first and are shown while its joint and member tables are read (Ahmed 2026-11-28)", () =>
         {
             Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
