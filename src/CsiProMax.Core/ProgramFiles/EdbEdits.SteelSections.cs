@@ -6,7 +6,7 @@ namespace CsiProMax.ProgramFiles;
 /// New steel I and pipe frame sections (Ahmed 2026-12-06, the every-button test on his run copy: CPM-W, CPM-PIPE). The
 /// run copy has no steel section, so the record is a copy of one of its frame sections given the steel shape's fields as
 /// ETABS 23.2 saved CPM-W and CPM-PIPE (T02 of the big test): Shape 1 (I) or 7 (pipe), the sizes in fields 12-19, the
-/// outline left out (ETABS saved a steel I with none in sample H01 and draws it again itself), and the properties:
+/// outline as ETABS draws it (EdbEdits.SteelOutlines.cs), and the properties:
 /// area, inertia, section and plastic moduli, radii and the I's warping constant (field 68) in closed form, exact to
 /// ETABS's own. The I's torsion constant is ETABS's mesh (IShapeTorsion), equal on all five I sizes of T02 and T04.
 /// ETABS's own rules, found from the sections made in ETABS 23.2 (SWEEP2 and SWEEP3 of 2026-12-15 and 16, SWEEP5 to
@@ -114,7 +114,7 @@ public sealed partial class EdbEdits
         };
         foreach (var (index, value) in values) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
         if (!pipe && lengthM == 1) foreach (var (index, value) in MetreSize("I", d, b, tf, tw) ?? []) SetDouble(s[index], value);
-        if (section.Field("Polygons") is { } polygons) polygons.Items = null;
+        DrawSteelOutline(section, lengthM); // EdbEdits.SteelOutlines.cs
         if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
         section.Field("Color")!.Number = NewColour;
         sections.Add(section);
