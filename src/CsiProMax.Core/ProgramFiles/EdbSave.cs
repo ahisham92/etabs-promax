@@ -96,6 +96,8 @@ public static partial class EdbSave
         var records = ProgramModel.Open(file);
         TakeNotRun(model, records);
         TakeColumnBars(model, records);
+        TakeMaterialValues(model, records);
+        TakeAutoSelect(model, records);
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         TakeSafeCodeFactors(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
@@ -165,7 +167,7 @@ public static partial class EdbSave
         TrapezoidLines(before, target);
         ConnectionHeld(file, before, target);
         PipeWalls(target);
-        if (safe20 || safe227) Safe20CircleBars(before, target);
+        Safe20CircleBars(before, target);
         if (safe20 || safe227) SafeShapeRebar(before, target); // EdbSave.SafeShapes.cs
         NonprismaticLines(before, target);
         OnceInGroups(target);
@@ -444,6 +446,7 @@ public static partial class EdbSave
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
         NotesPlan(planned, file, plan, edits, refused);
         MaterialRowsPlan(before, planned, file, plan, edits);
+        AutoSelectPlan(planned, file, plan, edits, refused);
         if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
@@ -686,6 +689,7 @@ public static partial class EdbSave
         differ.AddRange(NotesDifferences(target, bytes));
         differ.AddRange(MaterialRowDifferences(target, bytes));
         differ.AddRange(NotionalDifferences(target, bytes));
+        differ.AddRange(AutoSelectDifferences(target, bytes));
         differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), writtenHinges));
@@ -1530,7 +1534,7 @@ public static partial class EdbSave
             }
             // SAFE 20.1's own steel I, trapezoid and circle (EdbEdits.Safe20Sections.cs, Ehab's four section saves of 2026-12-22),
             // on a copy of a concrete column rectangle.
-            if (names.Safe20 && f.Shape is "Steel I/Wide Flange" or "Concrete Trapezoid" or "Concrete Circle" || names.Safe227 && f.Shape == "Concrete Circle")
+            if (names.Safe20 && f.Shape is "Steel I/Wide Flange" or "Concrete Trapezoid" or "Concrete Circle" || !names.Safe20 && f.Shape == "Concrete Circle")
             {
                 var columns = was.FrameSections.Where(w => Rect(w) && outlined(w.Name) && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == "Column").ToList();
                 var column = columns.LastOrDefault(w => w.Material == f.Material) ?? columns.LastOrDefault();
@@ -1548,7 +1552,7 @@ public static partial class EdbSave
                 {
                     if (f.Number("D") is not { } dia) { No($"frame section {f.Name} ({f.Shape})"); continue; }
                     var ring = DefineTables.Rebar(now, f.Name);
-                    if (ring is not null && ring.GetValueOrDefault("TYPE") == "Beam") { No($"frame section {f.Name} ({f.Shape} as a beam, which SAFE 20.1's form does not offer)"); continue; }
+                    if (ring is not null && ring.GetValueOrDefault("TYPE") == "Beam") { No($"frame section {f.Name} ({f.Shape} as a beam, which the program's form does not offer)"); continue; }
                     if (EdbEdits.Safe20CircleUnknown(dia) is { } why) { refused.Add($"frame section {f.Name}: {why}"); continue; }
                     Do($"add circle section {f.Name} {N(dia)} like {column.Name}", e => { e.AddSafe20Circle(f.Name, column.Name, f.Material, dia, ring, lengthM); e.SetFrameSectionModifiers(f.Name, safeMods); });
                 }
@@ -4031,7 +4035,7 @@ public static partial class EdbSave
         }
         // Notes and a frame section's colour are written from the rows and read back (EdbSave.DefinitionNotes.cs).
         foreach (var x in m.Materials) Add("material", x.Name, WithoutMaterialValues(x, WithoutNotes("material", x.Tables)));
-        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutNotes("frame section", x.Tables))));
+        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutAutoSelect(x, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutNotes("frame section", x.Tables)))));
         foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).

@@ -18,6 +18,32 @@ public sealed partial class EdbEdits
     static Value? AutoSelectStart(Value section)
         => section.Field("AutoSelectList") is { Items.Count: > 0 } list ? section.Items![section.Items.IndexOf(list) - 2] : null;
 
+    /// <summary>A list's sizes and the one it starts with, by name; null for a section that is no list.</summary>
+    internal static (List<string> Sizes, string? Start)? AutoSelectOf(ProgramModel model, string name)
+    {
+        var all = model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
+        if (all.FirstOrDefault(x => x.Field("Name")?.Text == name) is not { } s || s.Field("Shape")?.Number != AutoSelectShape || AutoSelectStart(s) is not { } start) return null;
+        string? At(long place) => place >= 1 && place <= all.Count ? all[(int)place - 1].Field("Name")?.Text : null;
+        return ([.. s.Field("AutoSelectList")!.Items!.Select(p => At(p.Number)).OfType<string>()], At(start.Number));
+    }
+
+    /// <summary>Gives a list its sizes, in the order given, and its start: the one asked for, or the one it has
+    /// while that is still in the list, or the first.</summary>
+    internal void SetAutoSelectSizes(string name, IReadOnlyList<string> sizes, string? start)
+    {
+        var all = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        var s = FrameSectionRecord(name);
+        if (s.Field("Shape")?.Number != AutoSelectShape || AutoSelectStart(s) is not { } first) throw NoTemplate($"the auto select list {name}");
+        var list = s.Field("AutoSelectList")!;
+        long Place(string size) => all.FindIndex(x => x.Field("Name")?.Text == size) is var i and >= 0 ? i + 1 : throw new InvalidDataException($"The model has no frame section {size}.");
+        var places = sizes.Select(Place).ToList();
+        var like = list.Items![0];
+        list.Items = [.. places.Select(p => { var v = Fresh(like); v.Number = p; return v; })];
+        s.Items![s.Items.IndexOf(list) - 1].Number = places.Count;
+        first.Number = start is { Length: > 0 } && sizes.Contains(start) ? Place(start) : places.Contains(first.Number) ? first.Number : places[0];
+        Changed();
+    }
+
     void GiveSection(List<Value> frame, int section)
     {
         var given = Model.Section(PropertiesSection).Field("FrameSections")!.Items![section - 1];

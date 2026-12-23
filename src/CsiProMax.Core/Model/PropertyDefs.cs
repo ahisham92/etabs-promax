@@ -195,7 +195,7 @@ public static class PropertyDefs
     /// MATERIAL did, so the decks and bars of Ahmed's run copy and of 00-base named a material that was gone (2026-12-23).</summary>
     public static void MaterialRenamed(StructuralModel m, string was, string name)
     {
-        static bool Word(string w) => w.EndsWith("MATERIAL", StringComparison.Ordinal) || w.EndsWith("MATERIALCOMP", StringComparison.Ordinal);
+        static bool Word(string w) => w == "REBARMAT" || w.EndsWith("MATERIAL", StringComparison.Ordinal) || w.EndsWith("MATERIALCOMP", StringComparison.Ordinal);
         foreach (var d in m.FrameSections.Cast<Definition>().Concat(m.ShellSections)) foreach (var l in d.Lines) Follow(l, Word, was, name);
         FollowInText(m, Word, was, name);
         // The steel connection design's concrete is picked by name (C 50MPa on Ahmed's run copy).
@@ -228,6 +228,7 @@ public static class PropertyDefs
 
     public static FrameSection SetShape(StructuralModel m, string name, string? was, string shape, string material, IReadOnlyDictionary<string, double> dims)
     {
+        if (Shape(shape) is null && m.FrameSections.Find(x => x.Name == (was ?? name)) is { } kept && kept.Shape == shape && dims.Count == 0) return KeepShape(m, kept, name, material);
         var def = Shape(shape) ?? throw new ArgumentException($"There is no section shape '{shape}'. Shapes: {string.Join(", ", Shapes.Select(s => s.Name))}.");
         Name(name, "frame section");
         var mat = m.Materials.Find(x => x.Name == material) ?? throw new ArgumentException($"There is no material '{material}'.");
@@ -254,20 +255,72 @@ public static class PropertyDefs
         var sec = old ?? new FrameSection();
         if (old is null) m.FrameSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && FrameModifiers.Contains(l[0])).ToList() ?? [];
+        var shapeWas = old?.Shape;
         sec.Name = name;
         sec.Lines = [line, .. mods];
-        if (was is not null && was != name)
-        {
-            foreach (var a in m.LineAssigns.Where(x => x.Section == was)) a.Section = name;
-            foreach (var b in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) b.Section = name;
-            foreach (var r in m.Passthrough) for (var i = 0; i < r.Lines.Count; i++) r.Lines[i] = r.Lines[i].Replace(Quote(was) + " ", Quote(name) + " ");
-            // SAP2000's time-dependent row of the section follows its name (left under the old name, the .s2k named a
-            // section it no longer had).
-            foreach (var r in m.DefinitionTables?.GetValueOrDefault(DefineTables.SapFrameTimeDependent) ?? [])
-                if (r.GetValueOrDefault("SectionName") == was) r["SectionName"] = name;
-        }
+        if (was is not null && was != name) SectionRenamed(m, was, name);
         SafeKept.SectionNow(m, was ?? name, name);
+        if (shapeWas is not null && shapeWas != def.Name) RebarForShape(m, sec);
         return sec;
+    }
+
+    /// <summary>A section of the program's own library (its SHAPE is the size, as W14X500 of Ehab's RC-PN) keeps its shape and takes
+    /// another material or name; define_frame_shape refused even its modifiers (2026-12-23).</summary>
+    static FrameSection KeepShape(StructuralModel m, FrameSection sec, string name, string material)
+    {
+        Name(name, "frame section");
+        if (!m.Materials.Exists(x => x.Name == material)) throw new ArgumentException($"There is no material '{material}'.");
+        var was = sec.Name;
+        if (was != name && m.FrameSections.Exists(x => x.Name == name)) throw new ArgumentException($"A frame section is already named '{name}'.");
+        foreach (var l in sec.Lines)
+            if (l.IndexOf("MATERIAL") is >= 0 and var at && at + 1 < l.Count) l[at + 1] = Quote(material);
+        sec.Name = name;
+        if (was != name) SectionRenamed(m, was, name);
+        SafeKept.SectionNow(m, was, name);
+        return sec;
+    }
+
+    /// <summary>What names a renamed frame section: the frames on it, the lines and rows kept of it, and the auto select lists it is in.</summary>
+    static void SectionRenamed(StructuralModel m, string was, string name)
+    {
+        foreach (var a in m.LineAssigns.Where(x => x.Section == was)) a.Section = name;
+        foreach (var b in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) b.Section = name;
+        foreach (var r in m.Passthrough) for (var i = 0; i < r.Lines.Count; i++) r.Lines[i] = r.Lines[i].Replace(Quote(was) + " ", Quote(name) + " ");
+        // SAP2000's time-dependent row of the section follows its name (left under the old name, the .s2k named a
+        // section it no longer had).
+        foreach (var r in m.DefinitionTables?.GetValueOrDefault(DefineTables.SapFrameTimeDependent) ?? [])
+            if (r.GetValueOrDefault("SectionName") == was) r["SectionName"] = name;
+        foreach (var r in m.FrameSections.SelectMany(s => s.Tables?.GetValueOrDefault("Auto Select") ?? []))
+            foreach (var k in new[] { "IncludedSec", "StartSect" }) if (r.GetValueOrDefault(k) == was) r[k] = name;
+    }
+
+    /// <summary>
+    /// A section given another shape has the bars of that shape: none for steel, a ring for a circle, rows for a rectangle
+    /// (the program's own new column's, where it had none). Left as they were, the save read back another line than the
+    /// Engine's (2026-12-23). SAP2000 keeps its own rules (a trapezoid has bars there).
+    /// </summary>
+    public static void RebarForShape(StructuralModel m, FrameSection s)
+    {
+        if (m.Target == ProgramOptions.Sap2000) return;
+        var bars = DefineTables.Rebar(m, s.Name);
+        void Off() => m.Passthrough.Find(x => x.Heading == "CONCRETE SECTIONS")?.Lines.RemoveAll(l => Tokenize(l) is { Count: > 1 } t && t[0] == "CONCRETESECTION" && Unquote(t[1]) == s.Name);
+        switch (s.Shape)
+        {
+            case "Concrete Rectangular" when bars is null: m.AddRebarLine(s.Name, beam: false); break;
+            case "Concrete Rectangular" when bars.GetValueOrDefault("PATTERN")?.StartsWith("C-", StringComparison.Ordinal) == true:
+                DefineTables.SetRebar(m, s.Name, new Dictionary<string, string> { ["PATTERN"] = "R-5-3", ["NUMCONFINEBARS3"] = "3", ["NUMCONFINEBARS2"] = "3" });
+                break;
+            case "Concrete Circle":
+                if (bars?.GetValueOrDefault("TYPE") != "Column") { Off(); m.AddRebarLine(s.Name, beam: false); bars = DefineTables.Rebar(m, s.Name)!; }
+                if (bars!.GetValueOrDefault("PATTERN")?.StartsWith("C-", StringComparison.Ordinal) == true) break;
+                var ring = bars.Where(kv => !kv.Key.StartsWith("NUMCONFINEBARS", StringComparison.Ordinal)).ToDictionary(kv => kv.Key, kv => kv.Value);
+                ring["PATTERN"] = "C-8"; // the program's own new circle's
+                Off();
+                DefineTables.SetRebar(m, s.Name, ring);
+                break;
+            case "Concrete Rectangular" or "Concrete Tee" or "Concrete L": break; // a tee's and an L's come with SAFE's own step
+            default: Off(); break;
+        }
     }
 
     /// <summary>

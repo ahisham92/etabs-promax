@@ -92,6 +92,13 @@ public static class ModelEdit
             Lines = [["MATERIAL", E2kText.Quote(material), "SHAPE", "\"Concrete Rectangular\"", "D", E2kText.Number(depth), "B", E2kText.Number(width)]],
         };
         m.FrameSections.Add(section);
+        m.AddRebarLine(name, beam);
+        return section;
+    }
+
+    /// <summary>The rebar line of a new concrete rectangle, a beam's or a column's, with the program's own defaults.</summary>
+    public static void AddRebarLine(this StructuralModel m, string name, bool beam)
+    {
         var rebar = m.Materials.Find(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase))?.Name ?? DefaultRebar;
         string[] bars = ["CONCRETESECTION", E2kText.Quote(name), "LONGBARMATERIAL", E2kText.Quote(rebar), "CONFINEBARMATERIAL", E2kText.Quote(rebar)];
         // ETABS's defaults in SI (covers 60 and 40 mm, a 20 mm bar, 10 mm ties at 150 mm), in the model's own units: ETABS
@@ -105,7 +112,6 @@ public static class ModelEdit
         var concrete = m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS");
         if (concrete is null) m.Passthrough.Add(concrete = new RawSection { Heading = "CONCRETE SECTIONS", After = "FRAME SECTIONS" });
         concrete.Lines.Add(line);
-        return section;
     }
 
     public static ShellSection AddSlabSection(this StructuralModel m, string name, string material, double thickness)
