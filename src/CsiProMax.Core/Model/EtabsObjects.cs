@@ -340,8 +340,8 @@ public static class EtabsObjects
         static int StoryAt(string heading, List<string> t) => heading.Trim() switch
         {
             SlabDefs.StripGeometry => t.Count > 0 && t[0] == "STRIP" && t.IndexOf("STORY") is > 0 and var at && at + 1 < t.Count ? at + 1 : -1,
-            SlabDefs.StripOverwrites or SlabDefs.FemOverwrites or SlabDefs.PunchingOverwrites or SlabDefs.PunchingPerimeter =>
-                t.Count > 2 && t[0] is "SLABSTRIPDESIGNOVERWRITES" or "SLABFEMDESIGNOVERWRITES" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" ? 2 : -1,
+            SlabDefs.StripOverwrites or SlabDefs.FemOverwrites or SlabDefs.PunchingOverwrites or SlabDefs.PunchingPerimeter or SlabDefs.PunchingOpenings =>
+                t.Count > 2 && t[0] is "SLABSTRIPDESIGNOVERWRITES" or "SLABFEMDESIGNOVERWRITES" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" or "PUNCHINGSHEAROPENINGS" ? 2 : -1,
             SlabDefs.TendonConnect or SlabDefs.TendonLayout or SlabDefs.TendonProfile or SlabDefs.TendonSupports or SlabDefs.TendonAssigns or SlabDefs.TendonLoads =>
                 t.Count > 2 && t[0].StartsWith("TENDON", StringComparison.Ordinal) ? 2 : -1,
             _ => -1,

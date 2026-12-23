@@ -82,7 +82,7 @@ public static partial class ModelUnits
         ["R33"] = Dim.Len, ["R22"] = Dim.Len, ["COVER"] = Dim.Len, ["COVERTOP"] = Dim.Len, ["COVERBOTTOM"] = Dim.Len, ["COVERBOT"] = Dim.Len,
         ["CONFINEBARSPACING"] = Dim.Len, ["SLABTHICKNESS"] = Dim.Len, ["WALLTHICKNESS"] = Dim.Len, ["DECKSLABDEPTH"] = Dim.Len, ["DECKRIBDEPTH"] = Dim.Len,
         ["DECKRIBWIDTHTOP"] = Dim.Len, ["DECKRIBWIDTHBOTTOM"] = Dim.Len, ["DECKRIBSPACING"] = Dim.Len, ["DECKSHEARTHICKNESS"] = Dim.Len,
-        ["SLABRIBWIDTHTOP"] = Dim.Len, ["SLABRIBWIDTHBOTTOM"] = Dim.Len, ["SLABRIBSPACING"] = Dim.Len, ["SLABRIBSPACINGDIR1"] = Dim.Len, ["SLABRIBSPACINGDIR2"] = Dim.Len, ["OVERALLDEPTH"] = Dim.Len,
+        ["SLABRIBWIDTHTOP"] = Dim.Len, ["SLABRIBWIDTHBOTTOM"] = Dim.Len, ["SLABRIBSPACING"] = Dim.Len, ["SLABRIBSPACING1"] = Dim.Len, ["SLABRIBSPACING2"] = Dim.Len, ["SLABRIBSPACINGDIR1"] = Dim.Len, ["SLABRIBSPACINGDIR2"] = Dim.Len, ["OVERALLDEPTH"] = Dim.Len,
         ["WALLLENGTH"] = Dim.Len, ["TOTALTHICK"] = Dim.Len, ["PLATETHICK"] = Dim.Len, ["FLANGEPLATETHICK"] = Dim.Len, ["TIEBARDIAMETER"] = Dim.Len, ["TIEBARSPACING"] = Dim.Len,
         ["SHEARSTUDDIAM"] = Dim.Len, ["SHEARSTUDHEIGHT"] = Dim.Len, ["MEMBRANETHICKNESS"] = Dim.Len, ["BENDINGTHICKNESS"] = Dim.Len, ["DIA"] = Dim.Len,
         ["ANCHORSLIP"] = Dim.Len, ["LENGTHOFFI"] = Dim.Len, ["LENGTHOFFJ"] = Dim.Len, ["MAXSTASPC"] = Dim.Len, ["FLOORMESHMAXSIZE"] = Dim.Len,
@@ -311,7 +311,10 @@ public static partial class ModelUnits
             // heights, datum offset and least radius are lengths (every-option test of 2026-12-15: draw_tendon in m on a
             // model in mm kept GLOBALZ 6 on a story at 6000).
             var tendon = heading.StartsWith("TENDON ", StringComparison.Ordinal) && TendonLengths.Contains(mt.Groups[2].Value);
-            var d = sd || tendon ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
+            // A punching overwrite's lines: its perimeter's corners, support size, user depth and openings are lengths (a
+            // perimeter made in m on a model in mm kept its X and Y, 2026-12-23).
+            var punching = heading.StartsWith("CONCRETE SLAB DESIGN PUNCHING OVERWRITES", StringComparison.Ordinal) && PunchingLengths.Contains(mt.Groups[2].Value);
+            var d = sd || tendon || punching ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
             if (d.IsNone || !double.TryParse(mt.Groups[4].Value, NumberStyles.Float, Inv, out var v)) return mt.Value;
             return mt.Groups[1].Value + mt.Groups[2].Value + mt.Groups[3].Value + Text(v * k(d));
         });
@@ -319,6 +322,8 @@ public static partial class ModelUnits
 
     // The tendon lines' lengths, as ETABS 23 writes them (samples/etabs-PT-SL-v23-edited.e2k).
     private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZR", "DATUMOFFSET", "MINCRADIUS" };
+
+    private static readonly HashSet<string> PunchingLengths = new(StringComparer.Ordinal) { "X", "Y", "USERXDIM", "USERYDIM", "USERDEPTH", "XOFFSET", "YOFFSET", "HEIGHT" };
 
     [GeneratedRegex(@"(^|\s)([A-Z][A-Z0-9%]*)(\s+)(-?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)(?=\s|$)")]
     private static partial Regex KeyNumber();

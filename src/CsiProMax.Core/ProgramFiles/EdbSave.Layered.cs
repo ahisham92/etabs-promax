@@ -41,8 +41,14 @@ public static partial class EdbSave
         {
             var layers = LayerRows(m, s).Select(r => LayerOfRow(r, out _)).ToList();
             if (layers.Count == 0 || layers.Any(l => l is null)) continue;
-            var at = s.Lines.FindIndex(l => l.Contains("MODELINGTYPE")) + 1;
-            s.Lines.InsertRange(at, layers.Select(l => EdbEdits.LayerWords(l!)));
+            var at = s.Lines.FindIndex(l => l.Contains("MODELINGTYPE"));
+            // The form's own line says a thickness and a plain slab type too, which ETABS's line of a layered property does not
+            // (L10 to L12); without a material it gets its first layer's.
+            var line = s.Lines[at];
+            foreach (var key in new[] { "SLABTHICKNESS", "WALLTHICKNESS", "SLABTYPE" })
+                if (line.IndexOf(key) is >= 0 and var k && k + 1 < line.Count && (key != "SLABTYPE" || E2kText.Unquote(line[k + 1]) == "Slab")) line.RemoveRange(k, 2);
+            if (s.Material.Length == 0) line.InsertRange(2, ["MATERIAL", E2kText.Quote(layers[0]!.Material)]);
+            s.Lines.InsertRange(at + 1, layers.Select(l => EdbEdits.LayerWords(l!)));
         }
     }
 
@@ -66,15 +72,7 @@ public static partial class EdbSave
     /// name the program's tables showed) or the program's grey for a new definition, its modifiers from its lines.</summary>
     static void LayeredPlan(StructuralModel now, ShellSection sp, List<double> modifiers, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
-        var layers = new List<EdbEdits.ShellLayer>();
-        foreach (var line in sp.Lines.Where(LayerLine))
-        {
-            if (EdbEdits.LayerFromWords(line, out var why) is not { } l) { No($"layered property {sp.Name}: {why}"); return; }
-            layers.Add(l);
-        }
-        if (layers.Count == 0) { No($"layered property {sp.Name} without its layers"); return; }
-        if (sp.Material.Length == 0) { No($"layered property {sp.Name} without its MATERIAL"); return; }
-        if (sp.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).FirstOrDefault(k => !LayeredKeys.Contains(k)) is { } other) { No($"layered property {sp.Name} with {other}"); return; }
+        if (LayersOf(sp, No) is not { } layers) return;
         var colour = 8421504; // Gray8Dark, the program's colour for a new definition
         if (MainRow(now, sp)?.GetValueOrDefault("Color") is { Length: > 0 } name)
         {
@@ -82,9 +80,26 @@ public static partial class EdbSave
             else { No($"layered property {sp.Name} of colour {name}"); return; }
         }
         var (n, wall, material) = (sp.Name, sp.IsWall, sp.Material);
-        Do($"add layered {(wall ? "wall" : "slab")} property {n} ({layers.Count} layers)", e => { e.AddLayeredShellProperty(n, wall, material, colour, layers); e.SetShellPropertyModifiers(n, modifiers); });
+        var slabType = wall ? "Slab" : sp.Get("SLABTYPE") ?? "Slab"; // "Slab" for a wall: nothing more to set
+        Do($"add layered {(wall ? "wall" : "slab")} property {n} ({layers.Count} layers)", e => { e.AddLayeredShellProperty(n, wall, material, colour, layers); if (slabType != "Slab") e.SetShellLayers(n, slabType, layers); e.SetShellPropertyModifiers(n, modifiers); });
     }
 
-    static readonly HashSet<string> LayeredKeys = ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "LAYERMATERIAL", "LAYERNAME", "LAYERDIST", "LAYERTHICK", "LAYERMODELINGTYPE", "LAYERNUMINTPOINTS",
+    /// <summary>A layered property's layers from its lines, or null when they cannot be written, which <paramref name="No"/> says.</summary>
+    static List<EdbEdits.ShellLayer>? LayersOf(ShellSection sp, Action<string> No)
+    {
+        var layers = new List<EdbEdits.ShellLayer>();
+        foreach (var line in sp.Lines.Where(LayerLine))
+        {
+            if (EdbEdits.LayerFromWords(line, out var why) is not { } l) { No($"layered property {sp.Name}: {why}"); return null; }
+            layers.Add(l);
+        }
+        if (sp.Get("SLABTYPE") is "Ribbed" or "Waffle") { No($"{sp.Get("SLABTYPE")!.ToLowerInvariant()} slab {sp.Name} made of layers (its ribs already say what it is made of, and no save of ETABS shows the two together)"); return null; } // ETABS itself
+        if (layers.Count == 0) { No($"layered property {sp.Name} without its layers (give it at least one)"); return null; }
+        if (sp.Material.Length == 0) { No($"layered property {sp.Name} without its MATERIAL"); return null; }
+        if (sp.Lines.SelectMany(l => l.Where((_, i) => i % 2 == 0)).FirstOrDefault(k => !LayeredKeys.Contains(k)) is { } other) { No($"layered property {sp.Name} with {other}"); return null; }
+        return layers;
+    }
+
+    static readonly HashSet<string> LayeredKeys = ["SLABTYPE", "PROPTYPE", "MATERIAL", "MODELINGTYPE", "LAYERMATERIAL", "LAYERNAME", "LAYERDIST", "LAYERTHICK", "LAYERMODELINGTYPE", "LAYERNUMINTPOINTS",
         "LAYERMATANG", "LAYERMATS11", "LAYERMATS22", "LAYERMATS12", .. AreaModifierKeys];
 }
