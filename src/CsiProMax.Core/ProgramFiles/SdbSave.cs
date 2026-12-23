@@ -440,8 +440,13 @@ public static partial class SdbSave
         var filed = Joints(was);
         static string InOwn(Dictionary<string, string> r) => $"{S(r, "CoordSys")}|{S(r, "CoordType")}|{S(r, "XorR")}|{S(r, "Y")}|{S(r, "T")}|{S(r, "Z")}";
         var ownSystems = Joints(now).Where(kv => !S2k.SapJointSystem.IsGlobal(kv.Value) && !(filed.TryGetValue(kv.Key, out var o) && InOwn(o) == InOwn(kv.Value))).Select(kv => (Joint: kv.Key, Row: kv.Value)).ToList();
+        YieldStresses(now);
+        var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        // The code first: its preferences are changed after it.
+        plan.InsertRange(0, designs);
+        edits.InsertRange(0, designs.Select(d => d.What));
         foreach (var (joint, r) in ownSystems)
         {
             var round = S(r, "CoordType").StartsWith("Cyl", StringComparison.OrdinalIgnoreCase);
@@ -467,7 +472,8 @@ public static partial class SdbSave
             edits.AddRange(writer.ClearResults().Select(line => "results cleared: " + line));
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
-        foreach (var (what, step) in plan)
+        var follow = writer.Followers();
+        foreach (var (what, step) in plan.Append(("what follows the moved joints", _ => follow())))
         {
             try { step(writer); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
@@ -503,6 +509,14 @@ public static partial class SdbSave
         if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
             try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return new Result(true, edits, [], back) { NotProven = writer.Unproven };
+    }
+
+    /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set.</summary>
+    static void YieldStresses(Dictionary<string, List<Dictionary<string, string>>> tables)
+    {
+        foreach (var r in tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? [])
+            foreach (var (table, key) in new[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", "EffFy"), ("MATERIAL PROPERTIES 03E - REBAR DATA", "EffFy"), ("MATERIAL PROPERTIES 03F - TENDON DATA", "Fy") })
+                if ((tables.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == S(r, "Material")) is { } own && S(own, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(own, key);
     }
 
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
@@ -603,6 +617,7 @@ public static partial class SdbSave
                 c.Remove("T");
                 return c;
             }).ToList();
+        PlainJointAssigns(t);
         // Local axes: an angle row says only the angle (none for 0), and an advanced row only the fields its choices use, whoever wrote it.
         foreach (var kind in new[] { "Frame", "Area", "Link" })
         {
@@ -610,6 +625,10 @@ public static partial class SdbSave
             if (t.TryGetValue(t1, out var angles)) t[t1] = [.. angles.Where(r => D(r, "Angle") != 0).Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = S(r, kind), ["Angle"] = S(r, "Angle") })];
             if (t.TryGetValue(t2, out var advanced)) t[t2] = [.. advanced.Select(r => SdbEdits.PlainAxesRow(kind, r))];
         }
+        // A strain load says the same, and its value under Strain or Curvature, whichever its component is.
+        if (t.TryGetValue("FRAME LOADS - STRAIN", out var strained))
+            t["FRAME LOADS - STRAIN"] = [.. strained.Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Frame"] = S(r, "Frame"), ["LoadPat"] = S(r, "LoadPat"), ["Component"] = S(r, "Component"),
+                [Curved(r) ? "Curvature" : "Strain"] = S(r, Curved(r) ? "Curvature" : "Strain") is { Length: > 0 } v ? v : "0", ["JtPattern"] = S(r, "JtPattern") is { Length: > 0 } by ? by : "None" })];
         // A temperature load says which joint pattern multiplies it, None for none (C1h, C1i).
         if (t.TryGetValue("FRAME LOADS - TEMPERATURE", out var heated) && heated.Exists(r => S(r, "JtPattern").Length == 0))
             t["FRAME LOADS - TEMPERATURE"] = [.. heated.Select(r => S(r, "JtPattern").Length > 0 ? r : new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["JtPattern"] = "None" })];
@@ -628,12 +647,13 @@ public static partial class SdbSave
         // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
         Plain(file);
         Plain(engine);
-        // A link's load says of each of its six parts whether it is there, as SAP2000's export does (C2f).
-        foreach (var (table, names) in new[] { ("LINK LOADS - DEFORMATION", new[] { "U1", "U2", "U3", "R1", "R2", "R3" }), ("LINK LOADS - TARGET FORCE", ["P", "V2", "V3", "T", "M2", "M3"]) })
+        // A link's or a frame's load says of each of its six parts whether it is there, as SAP2000's export does (C2f).
+        foreach (var (table, on6, names) in new[] { ("LINK LOADS - DEFORMATION", "Link", SdbEdits.DeformationNames), ("LINK LOADS - TARGET FORCE", "Link", SdbEdits.TargetForceNames),
+            ("FRAME LOADS - DEFORMATION", "Frame", SdbEdits.DeformationNames), ("FRAME LOADS - TARGET FORCE", "Frame", SdbEdits.TargetForceNames) })
             if (engine.TryGetValue(table, out var linkRows))
                 engine[table] = [.. linkRows.Select(r =>
                 {
-                    var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Link"] = S(r, "Link"), ["LoadPat"] = S(r, "LoadPat") };
+                    var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [on6] = S(r, on6), ["LoadPat"] = S(r, "LoadPat") };
                     foreach (var k in names)
                     {
                         var on = S(r, "Include" + k) is { Length: > 0 } said ? said.Equals("Yes", StringComparison.OrdinalIgnoreCase) : S(r, k).Length > 0;
@@ -966,6 +986,16 @@ public static partial class SdbSave
         return (now.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name")).Except((was.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name"))).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>The Engine's row of a new pipe, tube, channel, tee or angle with the properties its record is written with
+    /// (<see cref="ShapedFields"/>, SAP2000's own); the Engine's model keeps the textbook values.</summary>
+    static Dictionary<string, string>? SteelWorkedOut(Dictionary<string, string> r)
+    {
+        if (S(r, "Shape") is not ("Pipe" or "Box/Tube" or "Channel" or "Tee" or "Angle") || ShapeCode(S(r, "Shape")) is not { } code || ShapedFields(code, r) is not { } f) return null;
+        var row = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, field) in ColdFormedValues) if (row.ContainsKey(k) && f.TryGetValue(field, out var v)) row[k] = N(v);
+        return row;
+    }
+
     static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
     {
         // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
@@ -1006,7 +1036,7 @@ public static partial class SdbSave
             for (var i = 0; i < newSections.Count; i++)
             {
                 var r = newSections[i];
-                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && (WorkedOut(r) ?? ColdFormedWorkedOut(r)) is { } worked) { newSections[i] = worked; continue; }
+                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && (WorkedOut(r) ?? ColdFormedWorkedOut(r) ?? SteelWorkedOut(r)) is { } worked) { newSections[i] = worked; continue; }
                 if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
                 double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
                 if (V("t3") <= 0) continue;
@@ -1245,6 +1275,8 @@ public static partial class SdbSave
     }
 
     static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
+    /// <summary>Whether a frame strain load's component is a curvature.</summary>
+    static bool Curved(Dictionary<string, string> r) => S(r, "Component").StartsWith("Curvature", StringComparison.OrdinalIgnoreCase);
     static double D(Dictionary<string, string> r, string key) =>
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
     static bool TwoFlanges(Dictionary<string, string> r) => Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf");
@@ -1276,8 +1308,10 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
+        ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
+        [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
         ["MATERIAL PROPERTIES 03E - REBAR DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03F - TENDON DATA"] = ["Temp"], ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["Temp"], ["MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA"] = ["Temp"] };
@@ -1298,6 +1332,23 @@ public static partial class SdbSave
         "JOINT RESTRAINT ASSIGNMENTS", "LOAD PATTERN DEFINITIONS", "FRAME LOADS - DISTRIBUTED", "AREA LOADS - UNIFORM", "COMBINATION DEFINITIONS",
         "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "FRAME PROPERTY MODIFIERS", "FRAME RELEASE ASSIGNMENTS 1 - GENERAL",
     };
+
+    /// <summary>What the Engine gives a definition just added that its record does not hold yet, field by field where the reader
+    /// takes each from.</summary>
+    static void FillNew(SdbEdits e, Dictionary<string, List<Dictionary<string, string>>> now, string name, string key, Func<string, bool> tables, Func<string, bool> fields)
+    {
+        Dictionary<string, List<Dictionary<string, string>>>? got = null;
+        foreach (var (table, rows) in now.Where(kv => tables(kv.Key)))
+        {
+            if (rows.Where(x => S(x, key) == name).Take(2).ToList() is not [var want] || !want.Any(kv => fields(kv.Key) && kv.Value.Length > 0)) continue;
+            got ??= CsiTableText.Parse(SdbModel.S2k(e.Model.Section(1), e.Model.File.Program, e.Model.File.Version).Text);
+            if ((got.GetValueOrDefault(table) ?? []).Where(x => S(x, key) == name).Take(2).ToList() is not [var held]) continue;
+            bool Alike(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase)
+                || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y));
+            var to = want.Where(kv => fields(kv.Key) && kv.Value.Length > 0 && held.TryGetValue(kv.Key, out var v) && !Alike(v, kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            if (to.Count > 0) e.ChangeRow(table, held, to);
+        }
+    }
 
     /// <summary>Each difference between the two sets of tables as the writer's edit, or a refusal naming it. Order: new
     /// joints, then what refers to them, then deletions last-first.</summary>
@@ -1998,11 +2049,7 @@ public static partial class SdbSave
                 Do($"{kind.ToLowerInvariant()} {name}: {(b is null ? "local axes no longer advanced" : "advanced local axes")}", e => e.SetLocalAxes(kind, name, angle, b));
             }
         }
-        Each("JOINT ADDED MASS ASSIGNMENTS", "Joint", r =>
-        {
-            var j = S(r, "Joint"); var v = Values(r, "Mass1", "Mass2", "Mass3", "MMI1", "MMI2", "MMI3");
-            Do($"joint {j}: mass {string.Join(" ", v.Select(N))}", e => e.AddJointMass(j, v)); return null;
-        });
+        JointAssignSteps(was, now, Do, No, Handled);
         Each("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED", "Joint", r =>
         {
             var j = S(r, "Joint"); var v = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
@@ -2055,8 +2102,10 @@ public static partial class SdbSave
             }
         }
 
+        PatternValueSteps(was, now, Do, Handled); // before a joint pattern goes, after a new one is there
+
         // New loads on joints and frames (point and temperature), in any pattern.
-        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY" })
+        foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY", "FRAME LOADS - STRAIN", "FRAME LOADS - DEFORMATION", "FRAME LOADS - TARGET FORCE" })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
             // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on D19011,
@@ -2099,8 +2148,9 @@ public static partial class SdbSave
             {
                 var on = S(r, S(r, "Frame").Length > 0 ? "Frame" : "Joint");
                 string[] fields = table switch { "FRAME LOADS - POINT" => ["RelDist", S(r, "Moment").Length > 0 ? "Moment" : "Force"], "FRAME LOADS - GRAVITY" => ["MultiplierX", "MultiplierY", "MultiplierZ"],
+                    "FRAME LOADS - STRAIN" => [Curved(r) ? "Curvature" : "Strain"], "FRAME LOADS - TARGET FORCE" => [.. SdbEdits.TargetForceNames.Where(k => S(r, k).Length > 0)], "FRAME LOADS - DEFORMATION" => [.. SdbEdits.DeformationNames.Where(k => S(r, k).Length > 0)],
                     "JOINT LOADS - FORCE" => ["F1", "F2", "F3", "M1", "M2", "M3"], _ => ["U1", "U2", "U3", "R1", "R2", "R3"] };
-                long? way = Directions.TryGetValue(S(r, "Dir"), out var w) ? w : null;
+                long? way = Directions.TryGetValue(S(r, "Dir"), out var w) ? w : table == "FRAME LOADS - STRAIN" ? Array.IndexOf(SdbEdits.StrainComponents, S(r, "Component")) + 1 : null;
                 Do($"{on}: take off a load in {S(r, "LoadPat")} ({table})", e => e.DeleteLoad(table, on, S(r, "LoadPat"), way, Values(r, fields)));
             }
             foreach (var r in added)
@@ -2129,6 +2179,18 @@ public static partial class SdbSave
                         // P1: FrameObj.SetLoadGravity in GLOBAL (SdbEdits.AddFrameGravity).
                         var gf = S(r, "Frame"); var (mx, my, mz) = (D(r, "MultiplierX"), D(r, "MultiplierY"), D(r, "MultiplierZ"));
                         Do($"frame {gf}: gravity {N(mx)} {N(my)} {N(mz)} in {pattern}", e => e.AddFrameGravity(gf, pattern, mx, my, mz, S(r, "CoordSys")));
+                        break;
+                    case "FRAME LOADS - STRAIN":
+                        var sf = S(r, "Frame"); var (part, strain) = (S(r, "Component"), D(r, Curved(r) ? "Curvature" : "Strain")); var sby = S(r, "JtPattern");
+                        if (!SdbEdits.StrainComponents.Contains(part, StringComparer.OrdinalIgnoreCase)) { No($"frame strain load {Row(r)}"); break; }
+                        Do($"frame {sf}: {part} {N(strain)} in {pattern}{(sby is "" or "None" ? "" : $" by {sby}")}", e => e.AddFrameStrain(sf, pattern, part, strain, sby));
+                        break;
+                    case "FRAME LOADS - DEFORMATION" or "FRAME LOADS - TARGET FORCE":
+                        var (df, forces) = (S(r, "Frame"), table == "FRAME LOADS - TARGET FORCE");
+                        var six = forces ? SdbEdits.TargetForceNames : SdbEdits.DeformationNames;
+                        double?[] parts = [.. six.Select(k => S(r, k).Length > 0 ? D(r, k) : (double?)null)];
+                        double[]? where = forces ? [.. six.Select(k => S(r, "RelLoc" + k).Length > 0 ? D(r, "RelLoc" + k) : 0.5)] : null;
+                        Do($"frame {df}: {(forces ? "target force" : "deformation")} {string.Join(" ", six.Where((_, i) => parts[i] is not null).Select(k => $"{k} {S(r, k)}"))} in {pattern}", e => e.AddFrameDeformation(df, pattern, parts, where));
                         break;
                     default:
                         var ft = S(r, "Frame"); var (heat, t) = Temperature(r); var jp = S(r, "JtPattern");
@@ -2392,6 +2454,7 @@ public static partial class SdbSave
                     e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material);
                     if (offset) e.SetShearCentreOffset(name, false);
                     if (shape == "Channel") e.SetShearCentreOffset(name, S(r, "IncludeSCAn") != "No");
+                    FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
                     if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}");
                     if (offset) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
                 });
@@ -2783,8 +2846,49 @@ public static partial class SdbSave
                 if (type == 2 && Differs(concrete, "Fc")) e.SetConcreteStrength(name, D(Want(concrete)!, "Fc"));
                 if (type == 6 && Differs(rebar, "Fy", "Fu", "EffFy", "EffFu")) { var w = Want(rebar)!; e.SetRebarStrengths(name, D(w, "Fy"), D(w, "Fu"), D(w, "EffFy"), D(w, "EffFu")); }
                 if (type == 7 && Differs(tendon, "Fy", "Fu")) { var w = Want(tendon)!; e.SetTendonStrengths(name, D(w, "Fy"), D(w, "Fu")); }
+                if (S(r, "Grade").Length > 0) e.SetMaterialGrade(name, S(r, "Grade"));
                 if (Yes(r, "TempDepend")) e.SetMaterialTemperatures(name, AtTemperatures(name));
+                // The rest the Engine gives, over SAP2000's defaults: strain hardening, damping, acceptance strains, notes (CPM-S355
+                // of the every-command run lost them on P01, 2026-12-23).
+                else FillNew(e, now, name, "Material", t => t.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase), k => k is not ("Material" or "Type" or "TempDepend" or "Color" or "GUID"));
             });
+        }
+        // A material of the file given another grade or other strengths. The coupled model's yield stress is the same number shown
+        // again, so the strengths go in by their own step and not field by field.
+        foreach (var (name, r) in ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").Where(kv => wasMaterials.ContainsKey(kv.Key)))
+        {
+            var had = wasMaterials[name];
+            if (Yes(r, "TempDepend") || Yes(had, "TempDepend")) continue;
+            const string generalOf = "MATERIAL PROPERTIES 01 - GENERAL", coupledOf = "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA";
+            if (S(had, "Grade") != S(r, "Grade") && S(had, "Type") == S(r, "Type"))
+            {
+                var grade = S(r, "Grade");
+                DoMaterial($"material {name}'s grade: {(grade.Length > 0 ? grade : "none")}", e => e.SetMaterialGrade(name, grade));
+                var same = new Dictionary<string, string>(had, StringComparer.OrdinalIgnoreCase);
+                if (grade.Length > 0) same["Grade"] = grade; else same.Remove("Grade");
+                Handled(generalOf, had); Handled(generalOf, r);
+                if (Row(same) != Row(r)) Change(generalOf, same, r, $"material {name}");
+            }
+            foreach (var (table, keys) in new (string, string[])[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", ["Fy", "Fu", "EffFy", "EffFu"]), ("MATERIAL PROPERTIES 03E - REBAR DATA", ["Fy", "Fu", "EffFy", "EffFu"]), ("MATERIAL PROPERTIES 03F - TENDON DATA", ["Fy", "Fu"]) })
+            {
+                if (ByKey(was, table, "Material").GetValueOrDefault(name) is not { } o || ByKey(now, table, "Material").GetValueOrDefault(name) is not { } n || keys.Any(k => S(n, k).Length == 0) || keys.All(k => Value(S(o, k)) == Value(S(n, k)))) continue;
+                var v = keys.Select(k => D(n, k)).ToArray();
+                DoMaterial($"material {name}: {string.Join(", ", keys.Select(k => $"{k} {S(n, k)}"))}", e =>
+                {
+                    if (table.Contains("STEEL")) e.SetSteelStrengths(name, v[0], v[1], v[2], v[3]);
+                    else if (table.Contains("REBAR")) e.SetRebarStrengths(name, v[0], v[1], v[2], v[3]);
+                    else e.SetTendonStrengths(name, v[0], v[1]);
+                });
+                var same = new Dictionary<string, string>(o, StringComparer.OrdinalIgnoreCase);
+                foreach (var k in keys) same[k] = S(n, k);
+                Handled(table, o); Handled(table, n);
+                if (Row(same) != Row(n)) Change(table, same, n, $"material {name}");
+                if (ByKey(was, coupledOf, "Material").GetValueOrDefault(name) is { } co && ByKey(now, coupledOf, "Material").GetValueOrDefault(name) is { } cn)
+                {
+                    var stressed = new Dictionary<string, string>(co, StringComparer.OrdinalIgnoreCase) { ["YieldStress"] = S(cn, "YieldStress") };
+                    if (Row(stressed) == Row(cn)) { Handled(coupledOf, co); Handled(coupledOf, cn); }
+                }
+            }
         }
         // A material's values at each temperature of table 01T, from its rows with that Temp in tables 02 and 03 (P4 CPM-TD, DB, 2026-12-23).
         List<(double Temperature, IReadOnlyDictionary<string, string> Values)> AtTemperatures(string name)
