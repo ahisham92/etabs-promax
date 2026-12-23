@@ -2168,7 +2168,8 @@ public static partial class SdbSave
             var wasFunctions = Groups(was, table, "Name");
             foreach (var (name, rows) in Groups(now, table, "Name"))
             {
-                if (wasFunctions.ContainsKey(name)) continue;
+                // One the file has in another table, a code's spectrum made a user function, is changed in its place below.
+                if (wasFunctions.ContainsKey(name) || was.Any(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) && kv.Value.Exists(r => S(r, "Name") == name))) continue;
                 rows.ForEach(x => Handled(table, x));
                 var xs = rows.Select(x => D(x, xKey)).ToArray(); var ys = rows.Select(x => D(x, yKey)).ToArray();
                 double? damping = type == "RS" && rows[0].ContainsKey("FuncDamp") ? D(rows[0], "FuncDamp") : null;
