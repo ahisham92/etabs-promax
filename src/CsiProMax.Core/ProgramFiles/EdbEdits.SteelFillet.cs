@@ -31,8 +31,9 @@ public sealed partial class EdbEdits
     /// <summary>
     /// J, As2 and As3 of a steel I with a fillet radius ETABS was not seen to make. The shear areas are OutlineShearArea's on the
     /// filleted outline: on the 372 sizes of SWEEP16 in mm As2 is ETABS's own on 328 and within 1.2% on the rest, As3 on 261
-    /// and within 0.04%. J is the plain I's (IShapeTorsion) and what the fillets add, tf^4 times a cubic in r/tf and tw/tf
-    /// fitted to the same 372 (within 1.1%, within 0.3% on 95 of 100). Worked out in mm, with the arcs' points rounded to
+    /// and within 0.04%. J is the plain I's (IShapeTorsion) and what the fillets add, tf^4 times a polynomial in r/tf and tw/tf
+    /// fitted to these and the 84 of SWEEP17 (within 1.3%, within 0.1% on 95 of 100; at a radius of 3 mm or less ETABS's own
+    /// J can be up to 8% under it). On SWEEP17's 84 As2 is within 0.8% and As3 within 1.7%. Worked out in mm, with the arcs' points rounded to
     /// 1e-10: an arc's end a hair off the flange's line otherwise cuts into other triangles.
     /// </summary>
     static (int Field, double Value)[] FilletByRule(double lengthM, double d, double b, double tf, double tw, double r)
@@ -42,7 +43,10 @@ public sealed partial class EdbEdits
         var outline = FilletOutline(d, b, tf, tw, r).Select(p => (Math.Round(p.X, 10), Math.Round(p.Y, 10))).ToArray();
         var (_, _, _, i33, i22, _) = OutlineProperties(outline);
         double x = r / tf, y = tw / tf;
-        var added = 0.2605 * x - 0.0268 * x * y + 0.2306 * x * y * y + 0.1037 * x * x + 1.4375 * x * x * y + 0.3468 * x * x * x;
+        var added = x * (0.54797 + y * (-1.3843 + y * 1.4406))
+            + x * x * (-0.61651 + y * (4.8555 + y * -2.958))
+            + x * x * x * (0.88324 + y * (-2.5908 + y * 2.1983))
+            + x * x * x * x * (-0.13495 + y * (0.64944 + y * -0.54544));
         return [(35, (IShapeTorsion(d, b, tf, tw) + added * Math.Pow(tf, 4)) / Math.Pow(mm, 4)), (39, OutlineShearArea(outline, false, i33) / (mm * mm)), (40, OutlineShearArea(outline, true, i22) / (mm * mm)), (52, -90)];
     }
 
