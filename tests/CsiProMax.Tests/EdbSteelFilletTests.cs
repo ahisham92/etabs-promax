@@ -28,7 +28,7 @@ static class EdbSteelFilletTests
                 }
                 Check(off.Count == 0, string.Join(" | ", off.Take(12)));
             });
-        yield return ("edb steel fillet: the outline with no fillet gives the plain I's properties, and a radius ETABS was not seen to make is refused by name", () =>
+        yield return ("edb steel fillet: the outline with no fillet gives the plain I's properties, and a radius ETABS was not seen to make is by the rules", () =>
         {
             double d = 0.5, b = 0.2, tf = 0.016, tw = 0.01, hw = d - 2 * tf;
             var v = EdbEdits.FilletValues(d, b, tf, tw, 0).ToDictionary(x => x.Field, x => x.Value);
@@ -39,9 +39,22 @@ static class EdbSteelFilletTests
             };
             foreach (var (k, w) in want) Check(Math.Abs(v[k] - w) <= 1e-12 * Math.Abs(w), $"{k}: {v[k]} / {w}");
             Check(EdbEdits.FilletRefusal.StartsWith("fillet radius:", StringComparison.Ordinal) && EdbEdits.FilletRefusal.Contains("J/As2/As3"), EdbEdits.FilletRefusal);
-            var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/ProgramFiles/EdbSave.DefinitionNotes.cs"));
-            Check(source.Contains("refused.Add($\"frame section {name}: {EdbEdits.FilletRefusal}", StringComparison.Ordinal),
-                "the save plan does not refuse an unknown fillet radius by name");
+            // By the rules against ETABS's own on every size of SWEEP16 and SWEEP17, in mm: how far one it was not seen to make can be off (Ahmed 2026-12-23).
+            var rule = typeof(EdbEdits).GetMethod("FilletByRule", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            var (exact, sizes) = (0, 0);
+            foreach (var line in File.ReadLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/sections-metres-etabs.txt")).Where(l => l.StartsWith("IFM ", StringComparison.Ordinal)))
+            {
+                static double Num(string x) => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture);
+                var words = line.Trim().Split(' ');
+                var s = words[1..6].Select(Num).ToArray();
+                var own = words[6..].Select(x => x.Split('=')).ToDictionary(x => int.Parse(x[0]), x => Num(x[1]));
+                var ours = (((int Field, double Value)[])rule.Invoke(null, [0.001, s[0], s[1], s[2], s[3], s[4]])!).ToDictionary(x => x.Field, x => x.Value);
+                double Off(int k) => Math.Abs(ours[k] / own[k] - 1);
+                sizes++;
+                if (Off(39) < 1e-9) exact++;
+                Check(Off(35) < (s[4] > 3 ? 0.013 : 0.08) && Off(39) < 0.012 && Off(40) < 0.017, $"{line}: {Off(35)} {Off(39)} {Off(40)}");
+            }
+            Check(sizes == 456 && exact >= 390, $"{exact} of {sizes} As2 are ETABS's own");
             // The rolled sizes ETABS 23.2 made with their radii (SWEEP16, 2026-12-22), in metres and in millimetres; no others.
             foreach (var (h, w, f, t, r) in new[] { (300.0, 150.0, 10.7, 7.1, 15.0), (290.0, 300.0, 14.0, 8.5, 27.0), (300.0, 300.0, 19.0, 11.0, 27.0), (500.0, 200.0, 16.0, 10.0, 12.0) })
                 Check(EdbEdits.FilletKnown(0.001, h, w, f, t, r) && EdbEdits.FilletKnown(1, h / 1000, w / 1000, f / 1000, t / 1000, r / 1000), $"{h} x {w} with radius {r} is not known");

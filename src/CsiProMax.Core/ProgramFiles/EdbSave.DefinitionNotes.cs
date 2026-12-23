@@ -62,21 +62,17 @@ public static partial class EdbSave
                 if (EdbEdits.FilletOf(opened, name) is null && r == 0) continue;
                 if (EdbEdits.Safe20FilletUnknown(d, b, tf, tw, r) is { } why) { refused.Add($"frame section {name}: {why}"); continue; }
                 var fillet = $"frame section {name}: fillet radius {N(r)}";
-                plan.Add((fillet, e => e.SetSafe20Fillet(name, d, b, tf, tw, r)));
+                plan.Add((fillet, e => e.SetSafe20Fillet(name, r, ModelUnits.LengthM(target.Units.Length) ?? 1)));
                 edits.Add(fillet);
                 continue;
             }
             var lengthM = ModelUnits.LengthM(target.Units.Length) ?? 1;
-            if (EdbEdits.FilletKnown(lengthM, d, b, tf, tw, r))
-            {
-                var step = $"frame section {name}: fillet radius {N(r)}";
-                plan.Add((step, e => e.SetSteelFillet(name, d, b, tf, tw, r, lengthM)));
-                edits.Add(step);
-                continue;
-            }
-            // Refused by name (Ahmed 2026-12-14 22:48 UTC, every gap accepted as "not exact" must be identical): ETABS's J
-            // and shear areas with a fillet have no known rule, only its own values for the sizes it was seen to make.
-            refused.Add($"frame section {name}: {EdbEdits.FilletRefusal} (radius {N(r)})");
+            if (r < 0 || r > (b - tw) / 2 || r > d / 2 - tf) { refused.Add($"frame section {name}: a fillet radius of {N(r)}, which does not fit between its web and flanges"); continue; }
+            // ETABS's own values for the sizes it was seen to make; by the rules, and said to be not proven, for the others
+            // (Ahmed 2026-12-23; refused by name from 2026-12-14 until then).
+            var step = $"frame section {name}: fillet radius {N(r)}{(EdbEdits.FilletKnown(lengthM, d, b, tf, tw, r) ? "" : $" ({EdbEdits.FilletRefusal}){NotProvenMark}")}";
+            plan.Add((step, e => e.SetSteelFillet(name, d, b, tf, tw, r, lengthM)));
+            edits.Add(step);
         }
         foreach (var ((kind, name), text) in notes.OrderBy(x => x.Key.Kind, StringComparer.Ordinal).ThenBy(x => x.Key.Name, StringComparer.Ordinal))
         {
@@ -122,7 +118,8 @@ public static partial class EdbSave
         }
     }
 
-    /// <summary>A steel I's fillet radius from its row (FilletRad), with its sizes (equal flanges, as AddSteelSection writes).</summary>
+    /// <summary>A steel I's fillet radius from its row (FilletRad), with its sizes (equal flanges, as AddSteelSection writes;
+    /// SAFE 20.1's also with two different ones, EdbEdits.SetSafe20Fillet).</summary>
     static Dictionary<string, (double D, double B, double Tf, double Tw, double R)> RowFillets(StructuralModel m)
     {
         var found = new Dictionary<string, (double, double, double, double, double)>(StringComparer.Ordinal);
@@ -131,7 +128,7 @@ public static partial class EdbSave
             var text = f.Tables?.Values.Where(rows => rows.Count == 1).Select(rows => rows[0].GetValueOrDefault("FilletRad")).FirstOrDefault(v => v is not null);
             if (text is null || !E2k.E2kText.TryNumber(text, out var r)) continue;
             if (f.Number("D") is not { } d || f.Number("B") is not { } b || f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) continue;
-            if (f.Number("BBOTTOM") is { } bb && bb != b || f.Number("TFBOTTOM") is { } tb && tb != tf) continue;
+            if (m.Target != ProgramOptions.Safe && ((f.Number("BB") ?? f.Number("BBOTTOM")) is { } bb && bb != b || (f.Number("TFB") ?? f.Number("TFBOTTOM")) is { } tb && tb != tf)) continue;
             found[f.Name] = (d, b, tf, tw, r);
         }
         return found;

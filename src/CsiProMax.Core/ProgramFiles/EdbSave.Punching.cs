@@ -8,8 +8,8 @@ namespace CsiProMax.ProgramFiles;
 /// the joint's own record as ETABS 23.2 Ultimate saved them (EdbEdits.Punching.cs: the punching-ultimate saves P0-P8 and
 /// FS26 of pc-captures/tonight, and U1 of PR 846) and read back from it (EdbModel.Punching.cs). The plan compares each
 /// point's lines in the two models and writes the point's whole overwrite, or takes it away (all at the defaults) when
-/// the Engine deleted it. What no save of ETABS 23.2 shows stays refused by name: CHECK "Yes" (P3 shows No, no save
-/// Yes), a bare "Edge" or "Corner" (ETABS keeps Edge 1 to 4 and Corner 1 to 4, and says which), a user perimeter's
+/// the Engine deleted it. CHECK "Yes" is refused, as neither ETABS nor SAFE has
+/// it (their help and lists: Program Determined and No). What no save of ETABS 23.2 shows stays refused by name: a bare "Edge" or "Corner" (ETABS keeps Edge 1 to 4 and Corner 1 to 4, and says which), a user perimeter's
 /// rounded corner (P8's corners are all of radius 0), a specified support size or effective depth the Engine has no
 /// word for, and a point the file has no joint at.
 /// </summary>
@@ -47,7 +47,7 @@ public static partial class EdbSave
         edit = new EdbEdits.Punching(0, 0, null, 0, 0, 0, 0, 0);
         if (p is null) return null;
         var check = Array.IndexOf(EdbModel.PunchingChecks, p.Check);
-        if (check < 0) return $"CHECK \"{p.Check}\": SAFE 20.1 has only Program Determined and No, and no save of ETABS 23.2 shows where it keeps it (P3 shows No)";
+        if (check < 0) return $"CHECK \"{p.Check}\": ETABS 23.2 and SAFE 20.1 have only Program Determined and No";
         var location = Array.IndexOf(EdbModel.PunchingLocations, p.Location);
         if (location < 0) return $"LOCTYPE \"{p.Location}\": ETABS 23.2 keeps Edge 1 to 4 and Corner 1 to 4, so say which one";
         var reinf = Array.IndexOf(EdbModel.PunchingReinforcements, p.Reinforcement);

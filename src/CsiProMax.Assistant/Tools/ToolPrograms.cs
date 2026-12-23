@@ -56,6 +56,8 @@ public static class ToolPrograms
         ["define_grid_system"] = new([Etabs], "grid systems with an origin, rotation and story range", new Dictionary<string, string> { [Sap] = "its grids belong to a coordinate system (define_grids)", [Safe] = "use define_grids" }),
         // A general reference line is SAP2000's (Draw > Draw/Edit General Reference Line): ETABS 23.2's tables have no
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
+        // Options > Save Model Settings (.sdbi) is SAP2000's.
+        ["save_model_settings"] = new([Sap], "Save Model Settings"),
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
         // ETABS's own Draw items (etabs_objects) and curved objects: SAFE has no curved beams, walls or floor edges and no
@@ -175,12 +177,13 @@ public static class ToolPrograms
     public static readonly string[] SafeFrameShapes = ["Steel I/Wide Flange", "Steel Channel", "Steel Castellated", "Steel Cellular", "Concrete Rectangular", "Concrete Trapezoid", "Concrete Circle", "Concrete Tee", "Concrete L", "General", "Auto Select"];
 
     /// <summary>
-    /// The refusal of a punching check Yes on a SAFE model: SAFE 20.1's Check Punching Shear list has Program Determined and
-    /// No only (Ehab's punch-check-no save and his list of the form, issue 784, 2026-12-22). Null otherwise.
+    /// The refusal of a punching check Yes: SAFE 20.1's Check Punching Shear list has Program Determined and No only (Ehab's
+    /// punch-check-no save and his list of the form, issue 784, 2026-12-22), and so has ETABS's, as CSI's own help for the
+    /// form Punching Shear Design Overwrites says (2026-12-23) and its saves show (No is 1 in both). Null otherwise.
     /// </summary>
     public static string? SafePunchingCheckRefusal(StructuralModel model, string check) =>
-        model.Target == Safe && check.Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase)
-            ? $"{StructuralModel.TargetName(Safe)} has no punching check Yes: its Check Punching Shear offers Program Determined and No." : null;
+        check.Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase)
+            ? $"{StructuralModel.TargetName(model.Target)} has no punching check Yes: its Check Punching Shear offers Program Determined and No." : null;
 
     /// <summary>
     /// The refusal of a frame section shape SAFE has not (a steel pipe or angle, a nonprismatic section, ...), on a SAFE
@@ -252,6 +255,7 @@ public static class ToolPrograms
         new("add_template", "kind", "sap_staircases", [Sap]),
         new("add_template", "kind", "sap_storage", [Sap]),
         new("new_model", "template", "steel_deck", [Etabs, Safe]),
+        new("new_model", "start_from", null, [Sap]),
         new("assign_frame_data", "spring", null, [Etabs, Safe]),
         new("assign_frame_data", "hinge_lines", null, [Etabs]),
         new("assign_shell_data", "spring", null, [Etabs, Safe]),

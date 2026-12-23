@@ -36,7 +36,7 @@ public static class LiveBridge
     /// the Engine's own units and program choice stay the Engine's.</summary>
     private static readonly HashSet<string> EngineOnly = new(StringComparer.Ordinal)
     {
-        "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as",
+        "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as", "list_model_settings", "save_model_settings",
         "export_tables_excel", "import_tables_excel", "import_tables_file", "model_tables", "edit_model_text", "model_text",
     };
 
@@ -479,7 +479,7 @@ public static class LiveBridge
     /// <summary>CSI ProMax's text file of the model, for the program it is for (the same writers as the Engine's run).</summary>
     internal static string Text(StructuralModel m) => m.Target switch
     {
-        "sap2000" => S2k.S2kWriter.Write(m, "model.s2k").Text,
+        "sap2000" => S2k.S2kWriter.ForProgram(S2k.S2kWriter.Write(m, "model.s2k").Text),
         "safe" => F2k.F2kWriter.Write(m).Text,
         _ => E2k.E2kWriter.Write(m),
     };

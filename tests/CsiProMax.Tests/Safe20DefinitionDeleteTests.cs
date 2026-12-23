@@ -19,7 +19,8 @@ static class Safe20DefinitionDeleteTests
             Check(EdbSave.Safe20Writes("add point spring CPM-PS") && EdbSave.Safe20Derived("add section cut CPM-SC on group G"), "adding them, as before");
             Check(EdbSave.Safe20Derived("material CPM-S355: modal damping 0.02") && EdbSave.Safe20Derived("material CPM-S355: notes \"CPM field test steel\""), "a material's damping and notes");
             Check(EdbSave.Safe20Derived("merge tolerance 0.0013"), "the merge tolerance");
-            Check(!EdbSave.Safe20Derived("frame section CPM-W: notes \"field check\""), "only a material's notes");
+            // A frame section's notes too, since Ehab's sec-steel-i-2.FDB shows them (2026-12-23).
+            Check(EdbSave.Safe20Derived("frame section CPM-W: notes \"field check\"") && !EdbSave.Safe20Derived("rebar size CPM16: notes \"x\""), "a material's and a frame section's notes only");
             Check(!EdbSave.Safe20Derived("delete line spring CPM-LS") && !EdbSave.Safe20Writes("delete line spring CPM-LS"), "only the point spring and section cut");
         });
     }
