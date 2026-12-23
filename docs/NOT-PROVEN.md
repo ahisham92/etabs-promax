@@ -201,6 +201,7 @@ do not show is written from the nearest of them, and the save names it:
 | Axes by two joints after one of the two joints moves: worked out again by SAP2000's published rule | The axes of the same objects before the move | The same model saved after the reference joint is moved |
 | A lane's centre line after a joint of its frame moves: worked out again as the lane was made. A lane whose line does not follow that rule is refused by name | P2 and P17b: lanes on frames that did not move | The same lane saved after its frame's joint is moved |
 | A surface pressure on an area whose corners are turned over | S9ug: pressures on areas as drawn | The same area saved after Reverse Local 3 |
+| A link reversed | N08: a frame reversed, its two joints changed places and its axes worked out again | One link given Reverse Connectivity |
 | A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
@@ -214,6 +215,10 @@ do not show is written from the nearest of them, and the save names it:
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made Abs Add, Range Add or Linear Add while others use it | C1p and NP4 A06 and A07: ones made an Envelope and SRSS | One of each |
 | A cable's material overwrite | A frame's own, kept at the same place of the same kind of record | A cable with Assign > Cable > Material Property Overwrites set to one material |
+| A cable's property modifiers and added mass | A frame's own records (x048, Q3a): a cable is a frame in the file | A cable with Area, Mass and Weight modifiers 0.8, 0.5 and 1.2, and one with an added mass |
+| A constraint deleted while auto wind, auto seismic loads or response spectrum cases name it or one after it | The joints' entries, whose places move down (C16, C17) | A model of three diaphragms with an auto wind load, the second one deleted |
+| One of several user hinges on a frame moved, changed or taken off | C2g's frames with two and three hinges: all the frame's hinges are written again as newly assigned | C2g with B3's first hinge deleted and its second moved |
+| A cable modelled by straight frame objects and given by its tension or sag | F3's CB-FRM (undeformed length); the typed value is kept in its own place | CB-FRM with a horizontal tension typed |
 
 SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
 (C1m), so the Engine refuses it too, with that reason. Interpolated damping, soil interaction and a time step adjustment in a
