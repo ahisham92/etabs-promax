@@ -764,11 +764,14 @@ public static partial class EdbSave
         var (a, b) = (E2kText.Tokenize(x), E2kText.Tokenize(y));
         if (a.Count != b.Count) return false;
         var near = false;
+        // A tendon's heights are kept from the ground and read back less its datum, so the last digits go: a metric tendon in
+        // an inch file (SAFE's New Model with Add P/T, 2026-12-23) reads equal to a part in 10^12 only.
+        var part = a.Count > 0 && a[0].StartsWith("TENDON", StringComparison.Ordinal) ? 1e-10 : 1e-13;
         for (var i = 0; i < a.Count; i++)
         {
             if (a[i] == b[i]) continue;
             if (a[i].StartsWith('"') || !double.TryParse(a[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var u) || !double.TryParse(b[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
-                || Math.Abs(u - v) > 1e-13 * Math.Max(Math.Abs(u), Math.Abs(v))) return false;
+                || Math.Abs(u - v) > part * Math.Max(Math.Abs(u), Math.Abs(v))) return false;
             near = true;
         }
         return near;

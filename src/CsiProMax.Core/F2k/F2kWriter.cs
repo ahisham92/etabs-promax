@@ -265,13 +265,18 @@ public static class F2kWriter
         var tendonPoints = tendons.Select(t => t.Plan.Select(p => Point(p[0], p[1], z)).ToList()).ToList();
 
         // ---- point loads, on point objects of the level ----
-        var pointLoads = new List<(string Point, string Pattern, double[] Values)>();
+        var pointLoads = new List<(string Point, string Pattern, double[] Values, string? XDim, string? YDim)>();
+        // The size each force acts on for punching (Load Size (square) of the footing templates), which the .f2k left out
+        // before 2026-12-23: the X and Y Dimension fields of ETABS 23.2's table of the same name (not proven for SAFE).
+        (string?, string?) Size(ObjectLoad l) => m.PointAssigns.Find(a => a.Point == l.Object && a.Story == l.Story)?.Tables?.GetValueOrDefault(AssignTables.JointForceSize)
+            ?.Find(r => r.GetValueOrDefault("LoadPattern") == l.Pattern) is { } r ? (r.GetValueOrDefault("XDim"), r.GetValueOrDefault("YDim")) : (null, null);
         foreach (var l in m.PointLoads.Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase)))
         {
             if (!(E2kText.Value(l.Tokens, "TYPE") ?? "FORCE").Equals("FORCE", StringComparison.OrdinalIgnoreCase) || m.Point(l.Object) is not { } pp) continue;
             var values = new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Num(E2kText.Value(l.Tokens, k)) ?? 0).ToArray();
             if (values.All(v => v == 0)) continue;
-            pointLoads.Add((Point(pp.X, pp.Y, z - pp.Below), l.Pattern, values));
+            var (dx, dy) = Size(l);
+            pointLoads.Add((Point(pp.X, pp.Y, z - pp.Below), l.Pattern, values, dx, dy));
         }
         // A load on a joint of another level that SAFE's file has as a point (a column's or wall's far end, at the base
         // under the slab or the level above): SAFE takes it there. Before, it was left out (Ahmed 2026-12-04: no modelling gap).
@@ -281,7 +286,7 @@ public static class F2kWriter
             var at = m.StoryIndex(l.Story);
             if (at < 0 || !index.TryGetValue(PointKey(pp.X, pp.Y, m.Elevation(at) - pp.Below), out var there)) continue;
             var values = new[] { "FX", "FY", "FZ", "MX", "MY", "MZ" }.Select(k => Num(E2kText.Value(l.Tokens, k)) ?? 0).ToArray();
-            if (values.Any(v => v != 0)) pointLoads.Add((there, l.Pattern, values));
+            if (values.Any(v => v != 0)) { var (dx, dy) = Size(l); pointLoads.Add((there, l.Pattern, values, dx, dy)); }
         }
 
         // ---- openings in the slab, and punching overwrites at points of the level ----
@@ -820,7 +825,8 @@ public static class F2kWriter
         loads += trapezoids.Count + beamPoints.Count;
         if (pointLoads.Count > 0)
             tables.Add(CsiTableText.Table("JOINT LOADS ASSIGNMENTS - FORCE", pointLoads.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Point), ("Load Pattern", l.Pattern),
-                ("FX", N(l.Values[0])), ("FY", N(l.Values[1])), ("FZ", N(l.Values[2])), ("MX", N(l.Values[3])), ("MY", N(l.Values[4])), ("MZ", N(l.Values[5]))))));
+                ("FX", N(l.Values[0])), ("FY", N(l.Values[1])), ("FZ", N(l.Values[2])), ("MX", N(l.Values[3])), ("MY", N(l.Values[4])), ("MZ", N(l.Values[5])))
+                .Concat(l.XDim is null && l.YDim is null ? [] : Row(("X Dimension", N(Num(l.XDim) ?? 0)), ("Y Dimension", N(Num(l.YDim) ?? 0)))).ToList())));
         loads += pointLoads.Count;
         // Temperatures on slabs, beams and columns, and their gradient through the depth, in ETABS 23.2's fields of the two
         // tables, which SAFE's other object load tables share (not proven: no .f2k of SAFE's with one is at hand).

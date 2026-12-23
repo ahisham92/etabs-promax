@@ -34952,7 +34952,7 @@ function nmTemplateForm(parent, plan) {
 function safeFootingForm(kind, v, u, num, overhangs) {
   const mom = `${u.force}-${u.L}`, kU = `${u.force}/${u.S}/${u.S}²`;
   const pat = (k, l) => `<span>${l}</span><select data-k="${k}">${opts(["Dead", "Live"], v[k])}</select><span></span>`, gap = `<span style="height:10px"></span><span></span><span></span>`;
-  const soil = `<fieldset><legend>Structural System Properties</legend><div class="nmf nmin"><span>${kind === "base_mat" ? "Mat" : "Footing"} Slab Thickness</span>${num("footing_thickness", u.S)}<span>Subgrade Modulus</span>${num("subgrade", kU)}</div></fieldset>`;
+  const soil = `<fieldset><legend>Structural System Properties</legend><div class="nmf nmin" style="grid-template-columns:1fr 100px 60px"><span>${kind === "base_mat" ? "Mat" : "Footing"} Slab Thickness</span>${num("footing_thickness", u.S)}<span>Subgrade Modulus</span>${num("subgrade", kU)}</div></fieldset>`;
   const size = `<span>Load Size (square)</span>${num("load_size", u.S)}`;
   if (kind === "single_footing") {
     const pmm = (p, w) => `<span>Vertical Load, P (${w})</span>${num(p + "_p", u.force)}<span>Moment, Mx (${w})</span>${num(p + "_mx", mom)}<span>Moment, My (${w})</span>${num(p + "_my", mom)}`;
@@ -34982,13 +34982,13 @@ function safeTemplateLook(f, kind, units) {
 // SAFE's Quick Tendon Layout, from the Flat Slab form's P/T Data ... (no picture of it: its boxes are the ones CSI's public
 // SAFE help names, Ahmed 2026-12-23; not checked against a picture). The strand, stresses and losses are a new model's
 // own: 0.5 in 270 ksi strand, 216 ksi at the jack, 27 ksi stressing and 13.5 ksi long term losses.
-const safePtDefaults = units => { const us = units === "us"; return {pt_a_layout: "Banded", pt_a_spacing: us ? 4 : 1.2, pt_a_band: us ? 4 : 1.2, pt_b_layout: "Distributed", pt_b_spacing: us ? 4 : 1.2, pt_b_band: us ? 4 : 1.2, pt_profile: "Reverse Parabola", pt_min_precompression: us ? 125 : 0.85, pt_max_precompression: us ? 300 : 2, pt_balance: 0.8, pt_cgs_top: us ? 1 : 25, pt_cgs_bottom: us ? 1 : 25}; };
+const safePtDefaults = units => { const us = units === "us"; return {pt_a_layout: "Banded", pt_a_spacing: us ? 4 : 1.2, pt_a_band: us ? 4 : 1.2, pt_b_layout: "Distributed", pt_b_spacing: us ? 4 : 1.2, pt_b_band: us ? 4 : 1.2, pt_property: "Tendon1", pt_profile: "Reverse Parabola", pt_min_precompression: us ? 125 : 0.85, pt_max_precompression: us ? 300 : 2, pt_balance: 0.8, pt_cgs_top: us ? 1 : 25, pt_cgs_bottom: us ? 1 : 25}; };
 function safeQuickTendons(f, units) {
   const v = f.safePt, us = units === "us", u = nmU[units] || nmU.si, P = us ? "lb/in²" : "N/mm²", sL = us ? "in" : "mm";
   const num = (k, l) => `<input data-k="${k}" type="number" step="any" value="${esc(String(v[k]))}"><span class="nmu">${l}</span>`, pick = (k, list) => `<select data-k="${k}">${opts(list, v[k])}</select><span></span>`;
   const layer = (p, t) => `<fieldset><legend>${t}</legend><div class="nmf"><span>Layout Type</span>${pick(p + "layout", ["None", "Distributed", "Banded"])}<span>Tendon Spacing</span>${num(p + "spacing", u.L)}<span>Band Width</span>${num(p + "band", u.L)}</div></fieldset>`;
   const d = dialog("Quick Tendon Layout", `<div class="nmcols"><div>${layer("pt_a_", "Layer A (Along X)")}</div><div>${layer("pt_b_", "Layer B (Along Y)")}</div></div>
-    <fieldset><legend>Tendon Parameters</legend><div class="nmf"><span>Vertical Profile</span>${pick("pt_profile", ["Reverse Parabola", "Parabola"])}<span>Minimum Precompression Level</span>${num("pt_min_precompression", P)}<span>Maximum Precompression Level</span>${num("pt_max_precompression", P)}
+    <fieldset><legend>Tendon Parameters</legend><div class="nmf"><span>Tendon Property</span>${pick("pt_property", ["Tendon1"])}<span>Vertical Profile</span>${pick("pt_profile", ["Reverse Parabola", "Parabola"])}<span>Minimum Precompression Level</span>${num("pt_min_precompression", P)}<span>Maximum Precompression Level</span>${num("pt_max_precompression", P)}
       <span>Self Load Balancing Ratio</span>${num("pt_balance", "")}<span>CGS of Tendon from Top of Slab</span>${num("pt_cgs_top", sL)}<span>CGS of Tendon from Bottom of Slab</span>${num("pt_cgs_bottom", sL)}</div>
       <label class="dis"><input type="checkbox" disabled> Add Partial Tendons if Needed</label></fieldset>`,
     [["OK", d => { const o = {}; for (const x of d.querySelectorAll("[data-k]")) { if (x.tagName === "SELECT") { o[x.dataset.k] = x.value; continue; } const n = parseFloat(x.value); if (!(n >= 0)) { formError(d, "Give a number, 0 or more, in every box."); return false; } o[x.dataset.k] = n; } f.safePt = o; }], ["Cancel"]], {width: 640});
