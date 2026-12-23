@@ -788,11 +788,46 @@ static class RunMonitorTests
                 var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, served)!;
                 Check(served.SequenceEqual(["DEAD"]) && notes.Any(n => n.Contains("LIVE") && n.Contains("still being read")), "LIVE is still being read: " + string.Join(" / ", notes));
                 Check(t["Joint Displacements"]!["rows"]!.AsArray().Count == 1, "what is in is shown");
+                notes.Clear();
+                NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, [], reading: false);
+                Check(notes.Count == 1 && !notes[0].Contains("still being read"), "once the run has ended nothing is still being read: " + string.Join(" / ", notes));
                 var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
                 Check(run.Contains("live = _running && ReferenceEquals(_model, model)"), "the Engine shows a load case while the run reads the others");
                 Check(run.Contains("ResultsCheck.Run(") && run.Contains("ResultsCheck.ReadCutForCases("), "every run checks what came back and reads again what the time limit ended");
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+        yield return ("numeric results: a results file the Engine has open is replaced as soon as it is free, and the run does not give the results up (the timed run of 2026-12-23)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-held-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(folder);
+            var was = NumericResults.HeldTime;
+            try
+            {
+                var file = Path.Combine(folder, "index.json");
+                File.WriteAllText(file, "old");
+                File.WriteAllText(file + ".part", "new");
+                // Windows refuses to replace a file that is open; a folder in its place is refused on every system.
+                var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var free = Task.Run(() => { Thread.Sleep(400); held.Dispose(); });
+                NumericResults.MoveIn(file + ".part", file);
+                free.Wait();
+                Check(File.ReadAllText(file) == "new", "replaced once the reader was done");
+                var other = Path.Combine(folder, "0.bin");
+                Directory.CreateDirectory(other);
+                File.WriteAllText(other + ".part", "case");
+                free = Task.Run(() => { Thread.Sleep(400); Directory.Delete(other); });
+                NumericResults.MoveIn(other + ".part", other);
+                free.Wait();
+                Check(File.ReadAllText(other) == "case", "tried again until its place was free");
+                NumericResults.HeldTime = TimeSpan.FromMilliseconds(100);
+                Directory.CreateDirectory(other + "2");
+                File.WriteAllText(other + "2.part", "case");
+                var refused = false;
+                try { NumericResults.MoveIn(other + "2.part", other + "2"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { refused = true; }
+                Check(refused, "one that never comes free is said, not waited for without end");
+            }
+            finally { NumericResults.HeldTime = was; try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
         yield return ("combinations: built from the load cases as the program builds them, linear, envelope, absolute, SRSS and range, a spectrum plus or minus (Ahmed 2026-11-29: '100% the same')", () =>
         {

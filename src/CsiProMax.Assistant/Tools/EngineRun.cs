@@ -1096,7 +1096,7 @@ public static class EngineRun
             var notes = new List<string>();
             JsonObject? tables;
             var served = new List<string>();
-            try { tables = NumericResults.Tables(NumericResults.Folder(folder, copyName), analysed, names, cases.Count > 0 ? cases : kept.Cases, notes, served, defs, text: true); }
+            try { tables = NumericResults.Tables(NumericResults.Folder(folder, copyName), analysed, names, cases.Count > 0 ? cases : kept.Cases, notes, served, defs, text: true, reading: live); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException) { return No($"The results kept beside the run copy could not be read: {ex.Message}"); }
             // None of the load cases asked is in the folder (yet): the Viewer says why and asks again when it is shown again.
             if (tables is not null && served.Count == 0 && notes.Count > 0) return No(notes[0]);

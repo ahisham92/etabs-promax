@@ -186,7 +186,7 @@ internal sealed class SolvedResults
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls };
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
-            File.Move(file + ".part", file, overwrite: true);
+            NumericResults.MoveIn(file + ".part", file);
             _written = File.GetLastWriteTimeUtc(file);
             _of = this;
         }
@@ -208,7 +208,7 @@ internal sealed class SolvedResults
                 if (!File.Exists(file)) return null;
                 var at = File.GetLastWriteTimeUtc(file);
                 if (_of is { } had && had._written == at && string.Equals(Path.GetFullPath(had._folder), Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase)) return had;
-                var o = JsonNode.Parse(File.ReadAllText(file))!;
+                var o = JsonNode.Parse(NumericResults.ReadShared(file))!;
                 if (o["version"]?.GetValue<int>() != Version) return null;
                 var loads = (o["cases"] as JsonObject ?? []).ToDictionary(c => c.Key, c => (c.Value as JsonArray)?.Select(x => (x![0]!.GetValue<string>(), x[1]!.GetValue<double>())).ToList(), StringComparer.Ordinal);
                 // beside the results folder, where the run left the analysed copy
