@@ -80,8 +80,12 @@ public sealed partial class EdbEdits
         var old = f[FAt(FOffset)];
         if (zi == 0 && zj == 0)
         {
+            // Offsets taken off: no record, as a frame with none has. No save shows it yet (AS1 was asked for, 2026-12-23).
             if (old.Class is not null && !(old.Items![8].Number == -1 && old.Items.Skip(3).Take(5).All(v => v.Double == 0)))
-                throw Refused($"taking the Global joint offsets off frame {frame}; no save showed that yet");
+            {
+                f[FAt(FOffset)] = new Value { Kind = old.Kind, Name = old.Name };
+                NoSaveShows($"joint offsets taken off frame {frame}");
+            }
         }
         else
         {
@@ -104,7 +108,8 @@ public sealed partial class EdbEdits
     /// the material's place from 1); null or "None" takes it off.</summary>
     public void SetAreaMaterialOverwrite(string area, string? material)
     {
-        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        // SAFE 20.1's areas (format 28) have the same field, by its place among the ones around it.
+        var shell = IsSafe20 ? FindArea(area) : Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
         var place = 0;
         if (material is { Length: > 0 } && !material.Equals("None", StringComparison.OrdinalIgnoreCase))
         {

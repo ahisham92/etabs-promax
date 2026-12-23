@@ -835,6 +835,7 @@ public static class HandTools
             if (combo is null) { m.Combos.Add(new LoadCombo { Name = name, Lines = lines, Notes = notes is { Length: > 0 } ? notes : null, Auto = auto }); return Done($"added {name}"); }
             if (combo.Auto && !auto) throw new ToolInputException($"'{was}' is a default design combination (Auto Combination: Yes, Not Editable).");
             if (notes is not null) combo.Notes = notes.Length > 0 ? notes : null;
+            if (auto) combo.Auto = true; // Add Default Design Combos over one of the same name
             // What ETABS keeps on a combination beyond its type and cases (design use, ...) stays.
             combo.Lines = lines.Concat(combo.Lines.Skip(1).Where(l => l.Count > 0 && l[0] is not ("LOADCASE" or "LOADCOMBO" or "TYPE"))).ToList();
             if (was != name) { combo.Name = name; RenameCase(m, was!, name); SapLoadTables.Rename(m, "combo", was!, name); SafeRenameFollow.Now(m, "combo", was, name); }
@@ -870,6 +871,8 @@ public static class HandTools
         return Offline(e).Edit<JsonNode>(m =>
         {
             void InUse(int count, string by) { if (count > 0) throw new ToolInputException($"'{name}' is used by {count} {by}, so it was not deleted."); }
+            // The table sets of the Show Tables form no longer show it.
+            void LeaveTableSets(string word) { foreach (var r in m.Passthrough) r.Lines.RemoveAll(l => l.Contains(word, StringComparison.Ordinal) && E2kText.Tokenize(l) is { Count: > 2 } t && t[0] == word && E2kText.Unquote(t[2]) == name); }
             switch (kind)
             {
                 case "material":
@@ -911,6 +914,7 @@ public static class HandTools
                     InUse(AnalysisDefs.PDelta(m).Loads.Count(l => l.Pattern == name), "the P-Delta option (take it out first)");
                     m.LoadPatterns.RemoveAll(p => p.Name == name);
                     m.LoadCases.RemoveAll(c => c.Name == name);
+                    LeaveTableSets("DBTABLESETLOADPATTERN"); LeaveTableSets("DBTABLESETLOADCASE");
                     EtabsLoadTables.Drop(m, "pattern", name); EtabsLoadTables.Drop(m, "case", name);
                     m.LineLoads.RemoveAll(l => l.Pattern == name); m.AreaLoads.RemoveAll(l => l.Pattern == name); m.PointLoads.RemoveAll(l => l.Pattern == name);
                     break;
@@ -937,11 +941,13 @@ public static class HandTools
                     }
                     InUse(m.Combos.Count(c => c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADCOMBO" && E2kText.Unquote(l[1]) == name)), "other combinations");
                     if (m.Combos.RemoveAll(c => c.Name == name) == 0) throw new ToolInputException($"There is no combination named '{name}'.");
+                    LeaveTableSets("DBTABLESETCOMBO");
                     break;
                 case "load_case":
                     InUse(m.Combos.Count(c => c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADCASE" && E2kText.Unquote(l[1]) == name)), "combinations (take it out of them first)");
                     InUse(m.LoadCases.Count(c => c.Lines.Any(l => (E2kText.Value(l, "MODALCASE") == name || E2kText.Value(l, "INITCOND") == name) && c.Name != name)), "other load cases (as their modal case or initial conditions)");
                     if (m.LoadCases.RemoveAll(c => c.Name == name) == 0) throw new ToolInputException($"There is no load case named '{name}'.");
+                    LeaveTableSets("DBTABLESETLOADCASE");
                     EtabsLoadTables.Drop(m, "case", name);
                     break;
                 case "function":
