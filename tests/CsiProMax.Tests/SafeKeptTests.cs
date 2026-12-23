@@ -196,7 +196,7 @@ static class SafeKeptTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             var form = html[html.IndexOf("function safeTemperature(", StringComparison.Ordinal)..]; form = form[..form.IndexOf("async function etaOpenWind(", StringComparison.Ordinal)];
-            Check(form.IndexOf("has no section depth", StringComparison.Ordinal) is > 0 and var refused && form.IndexOf("how: \"delete\"", StringComparison.Ordinal) > refused, "the loads go before the depth is known");
+            Check(form.IndexOf("has no section depth", StringComparison.Ordinal) is > 0 and var refused && form.LastIndexOf("etaLoadCall(", StringComparison.Ordinal) > refused && form.Contains("gradients});", StringComparison.Ordinal), "the loads go before the depth is known");
             Check(html.Contains("point: [[\"NonlinOpt\", \"Nonlinear Option\"]]", StringComparison.Ordinal), "a point spring's option is named for U2");
         });
         yield return ("safe kept 12-23: every form's OK works, none says it needs a save", () =>

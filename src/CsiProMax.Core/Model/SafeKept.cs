@@ -358,6 +358,8 @@ public static class SafeKept
                 if (Own(table) || Tables[table[Prefix.Length..]][0] is not { Length: > 0 } key) continue;
                 var map = table[Prefix.Length..] switch { Slabs => slab, CrackedCase => lc, BeamOverwrites => beam, LineSprings => new(), _ => frame };
                 if (!map.TryGetValue(name, out var next) || row.GetValueOrDefault(key) != name) continue;
+                // A form that moved the row itself (Move) has put it under its new name already.
+                if (m.DefinitionTables?.GetValueOrDefault(table)?.Exists(r => ReferenceEquals(r, row)) != true) continue;
                 m.DefinitionTables?.GetValueOrDefault(table)?.RemoveAll(r => !mine.Contains(r) && r.GetValueOrDefault(key) == next);
                 row[key] = next;
             }
