@@ -480,7 +480,7 @@ public static partial class S2kReader
     {
         var basic = use("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES").GroupBy(r => S(r, "Material")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var strength = use("MATERIAL PROPERTIES 03A - STEEL DATA").Concat(use("MATERIAL PROPERTIES 03B - CONCRETE DATA")).Concat(use("MATERIAL PROPERTIES 03E - REBAR DATA"))
-            .Concat(use("MATERIAL PROPERTIES 03C - ALUMINUM DATA")).Concat(use("MATERIAL PROPERTIES 03D - COLDFORMED DATA")).Concat(use("MATERIAL PROPERTIES 03F - TENDON DATA"))
+            .Concat(use("MATERIAL PROPERTIES 03C - ALUMINUM DATA")).Concat(use("MATERIAL PROPERTIES 03D - COLD FORMED DATA")).Concat(use("MATERIAL PROPERTIES 03F - TENDON DATA"))
             .GroupBy(r => S(r, "Material")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         foreach (var r in use("MATERIAL PROPERTIES 01 - GENERAL"))
         {
@@ -502,6 +502,9 @@ public static partial class S2kReader
                 if (s.ContainsKey("Fc")) values["FC"] = D(s, "Fc");
                 if (s.ContainsKey("Fy")) values["FY"] = D(s, "Fy");
                 if (s.ContainsKey("Fu")) values["FU"] = D(s, "Fu");
+                // An aluminum's strengths have names of their own in SAP2000 (SC1e, 2026-12-23).
+                if (s.ContainsKey("Fty")) values["FY"] = D(s, "Fty");
+                if (s.ContainsKey("Ftu")) values["FU"] = D(s, "Ftu");
                 if (s.ContainsKey("EffFy")) values["FYE"] = D(s, "EffFy");
                 if (s.ContainsKey("EffFu")) values["FUE"] = D(s, "EffFu");
             }

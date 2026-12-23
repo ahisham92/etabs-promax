@@ -67,6 +67,33 @@ public sealed partial class SdbEdits
         link.Items![3].Number = prop + 1;
     }
 
+    /// <summary>Puts a link on other joints: its joints, length and axes as a new link's there (AddLink), and each joint's list of what is on
+    /// it. No save moved one (single changes test, 2026-12-23).</summary>
+    public void SetLinkJoints(string name, string jointI, string jointJ, double angle, IReadOnlyDictionary<string, string>? advanced)
+    {
+        Unlocked();
+        var links = List("Links");
+        var link = Find(links, 0, name, "link", "S_NLLINKOBJECTS", 3);
+        var points = List("Points");
+        var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
+        var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
+        var f = link.Items!;
+        var had = f[2].Items!.Where(x => x.Number > 0).Select(x => (int)x.Number).ToList();
+        var number = links.IndexOf(link) + 1;
+        foreach (var place in had) Disconnect(Item(points, place, "joint"), LinkObject, number);
+        SetIntList(f[2], [points.IndexOf(i) + 1, points.IndexOf(j) + 1, 0]);
+        Connect(i, LinkObject, number);
+        Connect(j, LinkObject, number);
+        var (a, b) = (i.Items!, j.Items!);
+        double dx = b[JX].Double - a[JX].Double, dy = b[JY].Double - a[JY].Double, dz = b[JZ].Double - a[JZ].Double;
+        SetDouble(f[6], Math.Sqrt(dx * dx + dy * dy + dz * dz));
+        var axes = i == j ? FrameAxes(0, 0, 1) : FrameAxes(dx, dy, dz);
+        SetAxes(f[15], axes);
+        SetAxes(f[16], axes);
+        if (angle != 0 || advanced is not null) SetLocalAxes("Link", name, angle, advanced);
+        NotProven($"link {name} put on joints {jointI} and {jointJ}");
+    }
+
     /// <summary>Turns a link round (Assign > Link/Support > Reverse Connectivity): its two joints change places and its axes are worked out
     /// again, as SAP2000 saved a frame turned round (ReverseFrame); each joint keeps the link in its list, and the link its property and
     /// loads. No save shows a link reversed (form check 2026-12-23), so the save says so.</summary>

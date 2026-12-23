@@ -39,6 +39,7 @@ static class SdbP15fCaseTests
         }
         var text = SdbModel.S2k(mine.Section(1), mine.File.Program, mine.File.Version).Text;
         foreach (var line in new[] { "Case=CPM-NLG2   GeoNonLin=\"Large Displ\"", "Case=CPM-XG2   GeoNonLin=\"Large Displ\"", "Case=CPM-NL0   GeoNonLin=None", "Case=CPM-NLI   Type=NonStatic   InitialCond=CPM-NL0", "Case=CPM-XI   Type=NonStatic   InitialCond=CPM-NL0" })
-            if (!text.Contains(line, StringComparison.Ordinal)) throw new Exception($"read back without: {line}");
+            // Every field of the line on one row, in whatever order the row has them.
+            if (!text.Split('\n').Any(row => line.Split("   ").All(field => ("   " + row.Trim() + "   ").Contains("   " + field + "   ", StringComparison.Ordinal)))) throw new Exception($"read back without: {line}");
     }
 }

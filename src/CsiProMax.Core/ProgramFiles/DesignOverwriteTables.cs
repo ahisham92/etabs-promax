@@ -1,0 +1,121 @@
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+// Where each design overwrite is in a frame's design record, and its choices (Ahmed 2026-12-23, single changes to the design
+// settings a model already has). Learned from ETABS 23.2's own saves OW00 to OW19 of 2026-12-23, three of each design with a
+// value of its own in every item, under AISC 360-16 and ACI 318-19. In the same saves ETABS's own table of every other code showed
+// the same values under that code's names (EN 1993's Ly is AISC's LMajor), so each code writes the same places; the names
+// that differ are in OverwriteNames. An item that no save has shown is refused by its name or said to be not proven.
+public static partial class EdbModel
+{
+    internal const string SteelOverwrites = "Steel Frame Design Overwrites - ", CompositeBeamOverwrites = "Composite Beam Design Overwrites - ", CompositeColumnOverwrites = "Composite Column Design Overwrites - ";
+
+    static DesignOverwrite Named(string key, OverwriteType type = OverwriteType.Number, OverwriteForm form = OverwriteForm.Turned, string? field = null, bool proven = true, params string[] list) =>
+        new(key, -1, type, proven) { Field = field ?? key, Form = form, List = list };
+
+    static DesignOverwrite[] Numbers(params string[] keys) => keys.Select(k => Named(k)).ToArray();
+
+    static readonly string[] DeflectionTypes = ["Ratio", "Absolute", "Both"], HssWelds = ["ERW", "SAW"];
+
+    /// <summary>A steel frame's overwrites (OW00, OW07 and OW14).</summary>
+    static readonly DesignOverwrite[] SteelFrameOverwrites =
+    [
+        Named("DesignSect", OverwriteType.Section), Named("FrameType", OverwriteType.FrameType), Named("CheckDefl", OverwriteType.YesNo), Named("DeflType", OverwriteType.Choice, list: DeflectionTypes),
+        Named("ConnectionType", OverwriteType.Choice, list: ["RBS", "BUEEP-4E", "BUEEP-8E", "BUEEP-4ES", "BUEEP-8ES", "BFP", "WUF-W", "DTMC", "Others"]),
+        Named("RBSCapDes", OverwriteType.YesNo), Named("RHSSThk", OverwriteType.YesNo), Named("HSSWeld", OverwriteType.Choice, list: HssWelds),
+        .. Numbers("Omega0", "RelHingeDistL", "RelHingeDistR", "RelYcYLMParam", "BRBBetaFact", "BRBBOFact", "DLRat", "SDLandLLRat", "LLRat", "TotalRat", "CamberRat",
+            "DLAbs", "SDLandLLAbs", "LLAbs", "TotalAbs", "CamberAbs", "SpecCamber", "AreaRatio", "LLRF", "LMajor", "LMinor", "LTB", "K1Major", "K1Minor", "K2Major", "K2Minor", "KLTB",
+            "CmMajor", "CmMinor", "Cb", "B1Major", "B1Minor", "B2Major", "B2Minor", "Fy", "Ry", "Pnc", "Pnt", "Mn3", "Mn2", "Vn2", "Vn3", "DCLimit"),
+    ];
+
+    /// <summary>A composite column's overwrites (OW02, OW09 and OW16).</summary>
+    static readonly DesignOverwrite[] CompositeFrameColumnOverwrites =
+    [
+        Named("DesignSect", OverwriteType.Section), Named("RHSSThk", OverwriteType.YesNo), Named("HSSWeld", OverwriteType.Choice, list: HssWelds),
+        .. Numbers("AreaRatio", "LLRF", "LMajor", "LMinor", "LTB", "K1Major", "K1Minor", "K2Major", "K2Minor", "KLTB", "CmMajor", "CmMinor", "Cb", "B1Major", "B1Minor", "B2Major", "B2Minor",
+            "Fy", "Pnc", "Pnt", "Mn3", "Mn2", "Vn2", "Vn3"),
+    ];
+
+    /// <summary>A composite beam's overwrites (OW01, OW08 and OW15). ETABS took no value for the deck sides, the live load
+    /// factor, the bracing and the panel widths by its tables, so no save shows them: they are refused by their names.</summary>
+    static readonly DesignOverwrite[] CompositeFrameBeamOverwrites =
+    [
+        Named("DesignSect", OverwriteType.Section), Named("BeamType", OverwriteType.Choice, list: ["Composite", "NC w/ Studs", "NC w/o Studs", "Force Composite", "Fit Max Studs"]),
+        Named("Shored", OverwriteType.YesNo, OverwriteForm.Own), Named("BeamFy", form: OverwriteForm.Own), Named("BeamFu", form: OverwriteForm.Own),
+        // One number for the two: 1 none, 2 a cover plate, 3 a bottom tee. A cover plate's own is not in the saves.
+        Named("CoverPlate", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", false, "2"), Named("BottomTee", OverwriteType.Is, OverwriteForm.Plain, "CoverPlateType", true, "3"),
+        Named("PlWidth", form: OverwriteForm.Plain, proven: false), Named("PlThick", form: OverwriteForm.Plain, proven: false), Named("BottomTeeSection", OverwriteType.Section, OverwriteForm.Plain),
+        Named("phiBC", form: OverwriteForm.Plain, field: "PhiBC"), Named("phiB", form: OverwriteForm.Plain, field: "PhiB"),
+        Named("ResDepth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxDepth", form: OverwriteForm.Plain, proven: false), Named("MinDepth", form: OverwriteForm.Plain, proven: false),
+        Named("ResWidth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxWidth", form: OverwriteForm.Plain, proven: false), Named("MinWidth", form: OverwriteForm.Plain, proven: false),
+        Named("MinPCCPercent", form: OverwriteForm.Own), Named("MaxPCCPercent", form: OverwriteForm.Own),
+        Named("UserStudPattern", OverwriteType.YesNo, OverwriteForm.Plain), Named("SingleSegment", OverwriteType.YesNo, OverwriteForm.Own),
+        Named("DeflType", OverwriteType.Choice, list: DeflectionTypes),
+        Named("PCDLLimit", form: OverwriteForm.Own), Named("SDLLLimit", form: OverwriteForm.Own), Named("LLLimit", form: OverwriteForm.Own), Named("NetLimit", form: OverwriteForm.Own),
+        .. Numbers("PCDLLimitAbs", "SDLLLimitAbs", "LLLimitAbs", "NetLimitAbs"), Named("CalculateCamber", OverwriteType.YesNo, OverwriteForm.Own),
+        Named("VibCriterion", OverwriteType.Choice, OverwriteForm.Own, list: ["Walking", "Rythmic", "Sensitive Equipment", "None", "Running"]),
+        Named("DampingRatio", form: OverwriteForm.Own), Named("BayFreq"),
+        Named("ActivityType", OverwriteType.Choice, OverwriteForm.Own, list: ["Aerobics", "Dancing", "Live Concert", "Sports Event", "Other"]),
+        Named("AffectedOccCategory", OverwriteType.Choice, OverwriteForm.Own, list: ["Office or Residential", "Dining", "Weightlifting", "Rythmic Activity Only"]),
+        Named("AddDLLoad", form: OverwriteForm.Own), Named("AddLLLoad", form: OverwriteForm.Own), Named("ColateralLoad", form: OverwriteForm.Own),
+        Named("CompSteelGirder", OverwriteType.YesNo, OverwriteForm.Plain),
+    ];
+
+    /// <summary>Another code's own name for the same place, as ETABS's tables of the OW saves showed them: steel frames,
+    /// composite beams and columns, and concrete frames. KMajor of a code with one length factor is AISC's K2.</summary>
+    static readonly Dictionary<string, Dictionary<string, string>> OverwriteNames = new()
+    {
+        [SteelOverwrites] = new(StringComparer.Ordinal)
+        {
+            ["Ly"] = "LMajor", ["Lz"] = "LMinor", ["LLTB"] = "LTB", ["K1y"] = "K1Major", ["K1z"] = "K1Minor", ["K2y"] = "K2Major", ["K2z"] = "K2Minor", ["KMajor"] = "K2Major", ["KMinor"] = "K2Minor",
+            ["MueMajor"] = "K2Major", ["MueMinor"] = "K2Minor", ["C1"] = "Cb", ["kyy"] = "CmMajor", ["kzz"] = "CmMinor", ["kzy"] = "B1Major", ["kyz"] = "B1Minor", ["kz"] = "B1Major", ["ky"] = "B1Minor",
+            ["CmLT"] = "B2Major", ["k_LT"] = "B2Minor", ["BetaMMajor"] = "CmMajor", ["BetaMMinor"] = "CmMinor", ["AlphaIIMajor"] = "B2Major", ["AlphaIIMinor"] = "B2Minor",
+            ["NcRd"] = "Pnc", ["NtRd"] = "Pnt", ["McyRd"] = "Mn3", ["MczRd"] = "Mn2", ["V2Rd"] = "Vn2", ["V3Rd"] = "Vn3", ["Ryn"] = "Fy",
+        },
+        [CompositeBeamOverwrites] = new(StringComparer.Ordinal)
+        {
+            ["C1FactorC"] = "phiBC", ["C1Factor"] = "phiB", ["Omega2FactC"] = "phiBC", ["Omega2Fact"] = "phiB", ["nFactorC"] = "phiBC", ["nFactor"] = "phiB",
+        },
+        [CompositeColumnOverwrites] = new(StringComparer.Ordinal)
+        {
+            ["Ly"] = "LMajor", ["Lz"] = "LMinor", ["K2y"] = "K2Major", ["K2z"] = "K2Minor", ["KMajor"] = "K2Major", ["KMinor"] = "K2Minor", ["DnsMajor"] = "B1Major", ["DnsMinor"] = "B1Minor",
+            ["Omega1Major"] = "CmMajor", ["Omega1Minor"] = "CmMinor", ["U1Major"] = "B1Major", ["U1Minor"] = "B1Minor", ["U2Major"] = "B2Major", ["U2Minor"] = "B2Minor",
+            ["Crc"] = "Pnc", ["Tr"] = "Pnt", ["Mrcx"] = "Mn3", ["Mrcy"] = "Mn2", ["Vrx"] = "Vn3", ["Vry"] = "Vn2",
+        },
+        [ConcreteColumnOverwrites] = new(StringComparer.Ordinal) { ["BetaMajor"] = "KMajor", ["BetaMinor"] = "KMinor", ["EtaMajor"] = "DnsMajor", ["EtaMinor"] = "DnsMinor" },
+    };
+
+    /// <summary>A name that is another item in this code than in AISC's: ETABS's own table showed another value there.</summary>
+    static readonly (string Prefix, string Code, string Key)[] OtherPlaces =
+    [
+        (SteelOverwrites, "SP 16", "Ry"), (SteelOverwrites, "Italian NTC 2008", "V3Rd"), (SteelOverwrites, "Italian NTC", "Omega0"), (SteelOverwrites, "EN 1993", "Omega0"),
+        (SteelOverwrites, "Chinese", "LLRat"), (SteelOverwrites, "Chinese", "TotalRat"),
+    ];
+
+    /// <summary>A code's frame types in the order of ETABS's own list, whose numbers the record holds from 1. In OW00 to OW19
+    /// ETABS's table of every one of these codes showed the type at the number's place in its list.</summary>
+    static readonly (string Design, string[] Codes, string[] Types)[] FrameTypeLists =
+    [
+        ("steel", ["Italian NTC 2008", "Italian NTC 2018"], ["DCH-MRF", "DCL-MRF", "DCH-CBF", "DCL-CBF", "DCH-EBF", "DCL-EBF", "InvPendulum", "Non Dissipative"]),
+        ("steel", ["AISC 360-05", "AISC 360-10", "AISC 360-16", "AISC 360-22", "KBC 2009", "KDS 14 31 00 : 2022"], ["SMF", "IMF", "OMF", "SCBF", "OCBF", "OCBFI", "EBF", "BRBF", "STMF", "SPSW"]),
+        ("steel", ["AISC ASD 89", "AISC LRFD 93", "AS 4100-1998", "AS 4100-2020", "BS 5950-2000", "NZS 3404-1997"], ["Moment Frame", "Braced Frame"]),
+        ("steel", ["Chinese 2010"], ["Sway Moment Frame, SMF", "Concentrically Braced Frame, CBF", "Eccentrically Braced Frame, EBF", "Non Sway Moment Frame, NMF", "Other"]),
+        ("steel", ["Chinese 2018"], ["Sway Moment Frame, SMF", "Concentrically Braced Frame, China18_CBF", "Eccentrically Braced Frame, China18_EBF", "Non Sway Moment Frame, NMF", "China18_OTHER"]),
+        ("steel", ["CSA S16-14", "CSA S16-19", "CSA S16-24"], ["Type LD MRF", "Type MD MRF", "Type D MRF", "Type LD CBF(V)", "Type LD CBF(TC)", "Type LD CBF(TO)", "Type LD CBF(OT)", "Type MD CBF(V)", "Type MD CBF(TC)", "Type MD CBF(TO)", "Type MD CBF(OT)", "EBF", "Cantilever Column", "Conventional MF", "Conventional BF", "STMF", "SPSW"]),
+        ("steel", ["EN 1993-1-1-2005", "EN 1993-1-1-2022"], ["DCH MRF", "DCM MRF", "DCL MRF", "DCH CBF", "DCM CBF", "DCL CBF", "DCH EBF", "DCM EBF", "DCL EBF", "InvPendulum", "Secondary", "Non Seismic"]),
+        ("steel", ["IS 800-2007"], ["SMF", "OMF", "SCBF", "OCBF", "EBF", "Secondary"]),
+        ("steel", ["KBC 2016"], ["General 2nd Order Elastic", "2nd Order by Amplified 1st Order Elastic", "Limited 1st Order Elastic", "Direct Analysis Method - General 2nd Order Taub Variable", "Direct Analysis Method - General 2nd Order Taub Fixed", "Direct Analysis Method - General 2nd Order Taub One", "Direct Analysis Method - 1st Order Taub Variable", "Direct Analysis Method - 1st Order Taub Fixed", "Direct Analysis Method - 1st Order Taub One"]),
+        ("composite_column", ["Eurocode 4-2004", "IS 11384:2022"], ["DC High", "DC Medium", "DC Low", "Secondary"]),
+        ("concrete", ["ACI 318-08", "ACI 318-11", "ACI 318-14", "ACI 318-19", "ACI 318-25", "AS 3600-09", "KBC 2009", "KBC 2016", "KDS 14 20 00:2022", "Mexican RCDF 2017"], ["Sway Special", "Sway Intermediate", "Sway Ordinary", "Non Sway"]),
+        ("concrete", ["AS 3600-2018"], ["Sway Intermediate", "Sway Ordinary", "Non Sway"]),
+        ("concrete", ["BS 8110-97", "Hong Kong CP 2013", "Singapore CP 65-99", "TCVN 5574-2012", "TCVN 5574-2018"], ["Sway", "Non Sway"]),
+        ("concrete", ["CSA A233-14", "CSA A233-19", "CSA A233-24"], ["Ductile", "Moderate", "Conventional"]),
+        ("concrete", ["Eurocode 2-2004", "EN 1992-1-1-2023"], ["DC High", "DC Medium", "DC Low", "Secondary"]),
+        ("concrete", ["IS 456-2000"], ["Ductile", "Ordinary", "Non Sway"]),
+        ("concrete", ["Italian NTC 2008"], ["DC High", "DC Low", "Secondary"]),
+        ("concrete", ["Mexican RCDF 2004"], ["Sway Special", "Sway Ordinary", "Non Sway"]),
+        ("concrete", ["NZS 3101-2006"], ["Ductile", "Limited", "Elastic", "Ordinary"]),
+        ("concrete", ["TS 500-2000", "TS 500-2000(R2018)"], ["High Ductile", "Nominal Ductile", "Ordinary", "Non Sway"]),
+    ];
+}

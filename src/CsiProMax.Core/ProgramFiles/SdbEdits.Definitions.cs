@@ -454,108 +454,24 @@ public sealed partial class SdbEdits
     static string Elevation(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>Adds a linear link property, as PropLink.SetLinear does (sap-writer-z z004: BTN LINK, U1 1000; z005: BTN LINK3,
-    /// U1 to U3 stiffness 1000, 2000, 3000 and damping 10, 20, 30). The record is NLLINKPROPARRAY@5: a copy of the model's
-    /// last linear link, or SAP2000's own z004 record when the model has none, with the name, the 6x6 stiffness and damping
+    /// U1 to U3 stiffness 1000, 2000, 3000 and damping 10, 20, 30). The record is NLLINKPROPARRAY@5: SAP2000's own z004
+    /// record, with the name, the 6x6 stiffness and damping
     /// upper triangles (by rows: U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20), the DOFs used and the colour
-    /// set. Fixed DOFs were not in the saves and are refused by name.</summary>
+    /// set (<see cref="LinkRecord"/>).</summary>
     public void AddLinearLink(string name, bool[] dofs, bool[] fixedDofs, double[] stiffness, double[] damping, long color, byte type = 1, double mass = 0, double weight = 0,
         (int Dof, double K, double Yield, double Ratio)[]? rubberNonlinear = null,
-        (int Dof, double K, double C, double Exp)[]? damperNonlinear = null, bool fluidDamper = false, double[]? pDelta = null)
-    {
-        if (damperNonlinear is { Length: > 0 } && (type != 2 || damperNonlinear.Any(n => n.Dof is not (0 or 1 or 2))))
-            throw Refused($"link property {name}'s nonlinear DOFs; only a Damper - Exponential's U1 and U2 were in the saves (P7, P9)");
-        if (rubberNonlinear is { Length: > 0 } && (type != 6 || rubberNonlinear.Any(n => n.Dof is not (1 or 2))))
-            throw Refused($"link property {name}'s nonlinear DOFs; only a Rubber Isolator's U2 and U3 were in the saves (P7)");
-        if (fixedDofs.Any(f => f)) throw Refused($"link property {name} with a fixed DOF; only DOFs with stiffness were in the saves");
-        Unlocked();
-        var list = List("LinkProperties", create: true);
-        if (list.Any(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
-            throw new InvalidDataException($"The model already has a link property {name}.");
-        // The template is a plain linear link: type byte 1 and no nonlinear flag (the layout's "Fixed" list). A damper or
-        // rubber isolator keeps its nonlinear stiffness and list of 30 there, which a copy would carry over (P15a: CPM-SLDMP's
-        // 50000 and 300 came into a linear CPM-SLLIN built after it).
-        var template = list.LastOrDefault(l => Is(l, "NLLINKPROPARRAY", 5) && l.Field("Nonlinear")!.Items!.All(n => n.Number == 0)
-            && l.Field("Fixed")!.Items!.All(n => n.Number == 0) && Written(l.Items![3]) is { Length: > 0 } t0 && t0[0] == 1) ?? LinkTemplate();
-        var link = Clone(template);
-        SetText(link.Field("Name")!, name);
-        SetText(link.Field("Guid")!, "");
-        SetText(link.Field("Notes")!, "");
-        int[] diagonal = [0, 2, 5, 9, 14, 20];
-        var k = link.Field("Stiffness")!.Items!; var c = link.Field("Damping")!.Items!;
-        foreach (var v in k.Concat(c)) SetDouble(v, 0);
-        for (var i = 0; i < 6; i++)
+        (int Dof, double K, double C, double Exp)[]? damperNonlinear = null, bool fluidDamper = false, double[]? pDelta = null) =>
+        AddLinkProperty(name, new LinkShape(type)
         {
-            // A nonlinear type keeps its effective stiffness and damping in its own two lists after the notes, not here (P1).
-            SetDouble(k[diagonal[i]], dofs[i] && type == 1 ? stiffness[i] : 0);
-            SetDouble(c[diagonal[i]], dofs[i] && type == 1 ? damping[i] : 0);
-            link.Field("Dofs")!.Items![i].Number = dofs[i] ? 1 : 0;
-            link.Field("Fixed")!.Items![i].Number = 0;
-            link.Field("Nonlinear")!.Items![i].Number = 0;
-        }
-        link.Field("Color")!.Number = color;
-        // The link type is the first byte after the notes: 1 Linear, 2 Damper - Exponential, 6 Rubber Isolator (P1,
-        // pc-captures/tonight 2026-12-14: CPM-SLLIN, CPM-SLDMP, CPM-SLRUB differ there and in their values only).
-        if (type != 1 || mass != 0 || weight != 0)
-        {
-            var raw = Written(link.Items![3]).ToArray();
-            raw[0] = type;
-            BitConverter.TryWriteBytes(raw.AsSpan(LinkMassAt), mass);
-            BitConverter.TryWriteBytes(raw.AsSpan(LinkWeightAt), weight);
-            if (type != 1)
-                for (var i = 0; i < 6; i++)
-                {
-                    BitConverter.TryWriteBytes(raw.AsSpan(LinkEffectiveKAt + 8 * i), dofs[i] ? stiffness[i] : 0);
-                    BitConverter.TryWriteBytes(raw.AsSpan(LinkEffectiveCAt + 8 * i), dofs[i] ? damping[i] : 0);
-                }
-            link.Items[3].Bytes = raw;
-        }
-        // A Rubber Isolator's nonlinear U2 or U3 (P7, pc-captures/sap-forms 2026-12-14: CPM-SLRUB2 U2 and CPM-SLRUB3 U3):
-        // the DOF's flag in the list after the DOFs used, its stiffness in the third list after the notes (bytes 176 on,
-        // U1 to R3), and its yield strength and post yield stiffness ratio in the list of 30 after the damping, at
-        // [U2 yield, U3 yield, U2 ratio, U3 ratio].
-        foreach (var (dof, nk, yield, ratio) in rubberNonlinear ?? [])
-        {
-            link.Field("Fixed")!.Items![dof].Number = 1;
-            var a = Written(link.Items![3]).ToArray();
-            BitConverter.TryWriteBytes(a.AsSpan(LinkNonlinearKAt + 8 * dof), nk);
-            link.Items[3].Bytes = a;
-            var b = Written(link.Items![6]).ToArray();
-            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (dof - 1)), yield);
-            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (dof + 1)), ratio);
-            link.Items[6].Bytes = b;
-        }
-        // A Damper - Exponential's nonlinear U1 or U2 (P7 CPM-SLDMP2, P9 CPM-DMP8 U1 and CPM-DMP9 U2, pc-captures/sap-forms
-        // 2026-12-14): the flag as a rubber's, TransK in the third list after the notes, TransC at [dof] and CExp at [6 + dof]
-        // of the list of 30 (1 for a DOF that has none). [12] is 1 without a fluid damper (P9) and 2 with one, whose length,
-        // modulus and area are [13] to [15] (P7: 2, 20394323.84, 0.00065, kept as they were).
-        foreach (var (dof, nk, dc, exp) in damperNonlinear ?? [])
-        {
-            link.Field("Fixed")!.Items![dof].Number = 1;
-            var a = Written(link.Items![3]).ToArray();
-            BitConverter.TryWriteBytes(a.AsSpan(LinkNonlinearKAt + 8 * dof), nk);
-            link.Items[3].Bytes = a;
-            var b = Written(link.Items![6]).ToArray();
-            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * dof), dc);
-            BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * (6 + dof)), exp);
-            link.Items[6].Bytes = b;
-        }
-        if (type == 2)
-        {
-            var b = Written(link.Items![6]).ToArray();
-            foreach (var (at, v) in new[] { (12, fluidDamper ? 2.0 : 1.0), (13, 2.0), (14, 20394323.84444841), (15, 0.00065) })
-                BitConverter.TryWriteBytes(b.AsSpan(LinkB30At + 8 * at), v);
-            link.Items[6].Bytes = b;
-        }
-        // P-delta parameters PDM2I, PDM2J, PDM3I, PDM3J: the list of four at byte 245 of the same part (P7 CPM-SLDMP2 0.5, P9 0.3).
-        if (pDelta is { Length: 4 })
-        {
-            var b = Written(link.Items![6]).ToArray();
-            for (var i = 0; i < 4; i++) BitConverter.TryWriteBytes(b.AsSpan(LinkPDeltaAt + 8 * i), pDelta[i]);
-            link.Items[6].Bytes = b;
-        }
-        list.Add(link);
-        Recount("LinkProperties");
-    }
+            Mass = mass, Weight = weight, PDelta = pDelta ?? [0, 0, 0, 0], Color = color, Fluid = type == 2 ? [fluidDamper ? 2 : 1, 2, 20394323.84444841, 0.00065] : [],
+            Dofs = [.. Enumerable.Range(0, 6).Where(i => dofs[i]).Select(i =>
+            {
+                var rubber = (rubberNonlinear ?? []).Where(n => n.Dof == i).Select(n => (n.K, Values: new[] { n.Yield, n.Ratio }));
+                var damper = (damperNonlinear ?? []).Where(n => n.Dof == i).Select(n => (n.K, Values: new[] { n.C, n.Exp }));
+                var (k, values) = rubber.Concat(damper).FirstOrDefault();
+                return new LinkDof(i) { Fixed = fixedDofs[i], Nonlinear = values is not null, KE = stiffness[i], CE = damping[i], K = k, Values = values ?? [] };
+            })],
+        });
 
     /// <summary>Changes a link property in place, as the Link/Support Property Data form does (P15a to P15b, pile P01,
     /// 2026-12-15: CPM-SLLIN U1 stiffness 1000 to 2000 and mass 0.5 to 0.7, CPM-SLRUB U1 100000 to 150000, CPM-SLDMP U1
@@ -574,34 +490,34 @@ public sealed partial class SdbEdits
         return [.. b.AsSpan(0, at), 0, 0, .. b.AsSpan(at + 7)];
     }
 
-    public void ChangeLinkProperty(string name, Action<SdbEdits, string> asWas, Action<SdbEdits, string> asNow)
+    public void ChangeLinkProperty(string name, LinkShape asWas, LinkShape asNow, IReadOnlyList<string>? notProven = null)
     {
         Unlocked();
         var list = List("LinkProperties");
         var place = list.FindIndex(l => l.Field("Name")?.Text == name);
         if (place < 0) throw new InvalidDataException($"The file has no link property {name}.");
         var old = list[place];
-        const string was = "\u0001was", now = "\u0001now";
-        asWas(this, was);
-        asNow(this, now);
-        var built = list.First(l => l.Field("Name")?.Text == was);
-        var fresh = list.First(l => l.Field("Name")?.Text == now);
-        list.Remove(built);
-        list.Remove(fresh);
-        Recount("LinkProperties");
+        var (built, fresh) = (LinkRecord(name, asWas), LinkRecord(name, asNow));
+        foreach (var what in notProven ?? []) NotProven($"link property {name}: {what}");
+        var colour = built.Field("Color")!.Number == fresh.Field("Color")!.Number ? old.Field("Color")!.Number : fresh.Field("Color")!.Number;
         foreach (var v in new[] { built, fresh })
         {
             SetText(v.Field("Name")!, name);
             SetText(v.Field("Guid")!, old.Field("Guid")!.Text);
             SetText(v.Field("Notes")!, old.Field("Notes")!.Text);
-            v.Field("Color")!.Number = old.Field("Color")!.Number;
+            v.Field("Color")!.Number = v == fresh ? colour : old.Field("Color")!.Number;
         }
         static byte[] Bytes(Value v) { using var ms = new MemoryStream(); RecordReader.Write(v, ms); return ms.ToArray(); }
         // A link property made by table import has 01 01 00000000 00 73 bytes from its end; once SAP2000 changes
         // it, those 7 bytes are 00 00 (P15a to P15b, all three links, 2026-12-15). Every changed record takes the short form.
         var (bw, bn, bo) = (Changed(Bytes(built)), Changed(Bytes(fresh)), Changed(Bytes(old)));
+        // Points of a multilinear link added or taken off, or its type changed to or from one: the whole record is the new one's (SC1a, 2026-12-23).
         if (bw.Length != bo.Length || bn.Length != bo.Length)
-            throw Refused($"a change to link property {name}: its record is not of the length the writer builds ({bo.Length} bytes, built {bw.Length})");
+        {
+            if (bw.Length != bo.Length) throw Refused($"a change to link property {name}: its record is not of the length the writer builds ({bo.Length} bytes, built {bw.Length})");
+            list[place] = Model.Layouts.ReadRecord(bn, Model.Version);
+            return;
+        }
         // Only the bytes the change moves are written over the file's record; every other byte stays the file's (P15b:
         // a damper made through the tables keeps 0 where one made in the window has 1 in its list of 30).
         var patched = (byte[])bo.Clone();
@@ -635,85 +551,16 @@ public sealed partial class SdbEdits
     /// Mass 0.5 and Weight 4.9, in the model's units, at bytes 4 and 41).</summary>
     const int LinkMassAt = 4, LinkWeightAt = 41;
 
-    public static (double Mass, double Weight) LinkMassWeight(Value link) => Written(link.Items![3]) is { Length: >= LinkWeightAt + 8 } b
-        ? (BitConverter.ToDouble(b, LinkMassAt), BitConverter.ToDouble(b, LinkWeightAt)) : (0, 0);
-
     /// <summary>A nonlinear type's effective stiffness and damping, U1 to R3, in the bytes after the notes (P1: CPM-SLRUB
     /// 1111, 222, 223 and 0, 0.011, 0.012; CPM-SLDMP 777 and 5.5), each a list of six (01 06000000) starting 5 bytes before.</summary>
     internal const int LinkEffectiveKAt = 70, LinkEffectiveCAt = 123, LinkNonlinearKAt = 176, LinkB30At = 5, LinkPDeltaAt = 250;
 
-    /// <summary>A Damper - Exponential's nonlinear DOF (P7, P9): null when the DOF is linear.</summary>
-    public static (double K, double C, double Exp)? DamperNonlinear(Value link, int dof)
-    {
-        if (dof is not (0 or 1 or 2) || LinkTypeByte(link) != 2 || link.Field("Fixed")!.Items![dof].Number == 0) return null;
-        var a = Written(link.Items![3]); var b = Written(link.Items![6]);
-        return (BitConverter.ToDouble(a, LinkNonlinearKAt + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * (6 + dof)));
-    }
-
-    /// <summary>A damper's fluid damper flag (P7, P9: [12] of the list of 30 is 2 with one, 1 without; P1's CPM-SLDMP, made by table, 0 and exported as Yes).</summary>
-    public static bool FluidDamper(Value link) => BitConverter.ToDouble(Written(link.Items![6]), LinkB30At + 8 * 12) is 2 or 0;
-
-    /// <summary>True when a damper holds P7's fluid damper length, modulus and area, false when it holds none (P1).</summary>
-    public static bool FluidValues(Value link) => BitConverter.ToDouble(Written(link.Items![6]), LinkB30At + 8 * 13) != 0;
-
-    /// <summary>PDM2I, PDM2J, PDM3I, PDM3J (P7, P9).</summary>
-    public static double[] LinkPDelta(Value link) => Written(link.Items![6]) is var b ? [.. Enumerable.Range(0, 4).Select(i => BitConverter.ToDouble(b, LinkPDeltaAt + 8 * i))] : [];
-
-    /// <summary>A Rubber Isolator's nonlinear U2 or U3 (P7: CPM-SLRUB2, CPM-SLRUB3): null when the DOF is linear.</summary>
-    public static (double K, double Yield, double Ratio)? RubberNonlinear(Value link, int dof)
-    {
-        if (dof is not (1 or 2) || LinkTypeByte(link) != 6 || link.Field("Fixed")!.Items![dof].Number == 0) return null;
-        var a = Written(link.Items![3]); var b = Written(link.Items![6]);
-        return (BitConverter.ToDouble(a, LinkNonlinearKAt + 8 * dof), BitConverter.ToDouble(b, LinkB30At + 8 * (dof - 1)), BitConverter.ToDouble(b, LinkB30At + 8 * (dof + 1)));
-    }
-
-    public static (double K, double C) LinkEffective(Value link, int dof) => Written(link.Items![3]) is { Length: > LinkEffectiveCAt + 48 } b
-        ? (BitConverter.ToDouble(b, LinkEffectiveKAt + 8 * dof), BitConverter.ToDouble(b, LinkEffectiveCAt + 8 * dof)) : (0, 0);
-
-    /// <summary>A plain link's type byte: 1 Linear, 6 Rubber Isolator with only linear DOFs (P1).</summary>
-    public static int LinkTypeByte(Value link) => Written(link.Items![3]) is { Length: > 0 } b ? b[0] : 0;
-
-    public static bool IsPlainLinearLink(Value link)
-    {
-        if (!Is(link, "NLLINKPROPARRAY", 5)) return false;
-        var t = LinkTemplate();
-        foreach (var f in new[] { 3, 6, 10, 12 })
-        {
-            var mine = Written(link.Items![f]).ToArray();
-            if (f == 3 && mine.Length > LinkEffectiveCAt + 48 && mine[0] is 2 or 6)
-            {
-                // A Rubber Isolator with linear DOFs only (P1): its type and its effective stiffness and damping lists.
-                mine[0] = Written(t.Items![f])[0];
-                Array.Clear(mine, LinkEffectiveKAt, 48);
-                Array.Clear(mine, LinkEffectiveCAt, 48);
-                Array.Clear(mine, LinkNonlinearKAt, 48);
-            }
-            if (f == 6 && LinkTypeByte(link) == 6 && mine.Length >= LinkB30At + 32) Array.Clear(mine, LinkB30At, 32); // nonlinear U2/U3 yield and ratio (P7)
-            if (f == 6 && mine.Length >= LinkPDeltaAt + 32) Array.Clear(mine, LinkPDeltaAt, 32); // P-delta, read on its own (P7, P9)
-            if (f == 6 && LinkTypeByte(link) == 2 && mine.Length >= LinkB30At + 128)
-            {
-                // A damper's TransC, CExp and fluid damper values (P7, P9), read on their own; only P7's fluid damper values pass, or none (P1).
-                var tb = Written(t.Items![6]);
-                var fluid = mine.AsSpan(LinkB30At + 8 * 13, 24).ToArray();
-                var proven = new byte[24];
-                BitConverter.TryWriteBytes(proven.AsSpan(0), 2.0); BitConverter.TryWriteBytes(proven.AsSpan(8), 20394323.84444841); BitConverter.TryWriteBytes(proven.AsSpan(16), 0.00065);
-                if (!fluid.AsSpan().SequenceEqual(proven) && fluid.Any(x => x != 0)) return false;
-                tb.AsSpan(LinkB30At, 128).CopyTo(mine.AsSpan(LinkB30At));
-            }
-            if (f == 3 && mine.Length >= LinkWeightAt + 8) { Array.Clear(mine, LinkMassAt, 8); Array.Clear(mine, LinkWeightAt, 8); } // mass and weight are read on their own
-            if (!Changed(mine).AsSpan().SequenceEqual(Changed(Written(t.Items![f]).ToArray()))) return false;
-        }
-        // The list after the DOFs used is a Rubber Isolator's nonlinear U2/U3 and a damper's U1 to U3 flags (P7, P9); any other one is not learnt.
-        var rubber = LinkTypeByte(link) == 6;
-        if (link.Field("Fixed")!.Items!.Select((v, i) => (v, i)).Any(x => x.v.Number != 0 && !(rubber && x.i is 1 or 2) && !(LinkTypeByte(link) == 2 && x.i is 0 or 1 or 2)) || link.Field("Nonlinear")!.Items!.Any(v => v.Number != 0)) return false;
-        int[] diagonal = [0, 2, 5, 9, 14, 20];
-        for (var i = 0; i < 21; i++)
-            if (!diagonal.Contains(i) && (link.Field("Stiffness")!.Items![i].Double != 0 || link.Field("Damping")!.Items![i].Double != 0)) return false;
-        return true;
-    }
-
     /// <summary>SAP2000 26.3's own record of a new linear link (z004), its raw parts given by their non-zero bytes.</summary>
-    static Value LinkTemplate()
+    static Value LinkTemplate() => linkTemplate ??= RecordLayouts.Shipped("SAP2000").ReadRecord(Written(LinkTemplateBytes()));
+
+    static Value? linkTemplate;
+
+    static Value LinkTemplateBytes()
     {
         static Value Raw((int Size, (int At, string Hex)[] Runs) part)
         {
@@ -740,8 +587,7 @@ public sealed partial class SdbEdits
         return s.ToArray();
     }
 
-    /// <summary>LinkC's 2075 bytes as the layout reads them: 2068 bytes, a list of bytes (one 0 in z004; none in the link
-    /// of sap2000-objects part 3, 2026-12-04, which is why it is read as a list) and one byte.</summary>
+    /// <summary>LinkC's 2075 bytes: 2068 bytes, a list of bytes (one 0 in z004) and one byte.</summary>
     static Value LinkCGroup()
     {
         var all = new byte[LinkC.Size];

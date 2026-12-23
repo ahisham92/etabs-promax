@@ -62,7 +62,7 @@ static class EdbSmallFileRefusalsTests
             var beam = Beam(link.Model);
             Call(link, "assign_frame_data", new { objects = new[] { beam.Label + "@" + beam.Story }, tables = new Dictionary<string, object> { ["Concrete Beam Overwrites - ACI 318-08"] = new[] { new { LLRF = "0.8" } } } });
             var said = Save(link);
-            Check(said.Contains("LLRF of beam", StringComparison.Ordinal), "the save does not say it is not proven: " + said);
+            Check(said.Contains("which had no design record of its own", StringComparison.Ordinal), "the save does not say it is not proven: " + said);
             NothingLeft(work);
         });
 
