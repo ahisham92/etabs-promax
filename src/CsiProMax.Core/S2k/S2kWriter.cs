@@ -825,6 +825,12 @@ public static class S2kWriter
                     rebar.Add(ProgramTables.With(Row(("Material", mat.Name), ("Fy", N(ry)), ("Fu", N(ru)), ("EffFy", N(mat.Number("FYE") ?? ry)), ("EffFu", N(mat.Number("FUE") ?? ru)),
                         ("SSCurveOpt", "Simple"), ("SSHysType", "Kinematic"), ("SHard", "0.01"), ("SCap", "0.09"), ("FinalSlope", "-0.1"), ("UseCTDef", "No")), Of("Rebar Data"), ProgramTables.SapField));
                     break;
+                case "Tendon" when !data.ContainsKey("Tendon Data") && (mat.Number("FY") ?? 0) > 0:
+                    // A tendon made in the Engine: its strengths, and SAP2000 26.3's own curve for A416Gr270 (they were left out and
+                    // SAP2000's defaults took their place, 2026-12-23).
+                    if (!more.TryGetValue("MATERIAL PROPERTIES 03F - TENDON DATA", out var tendons)) more["MATERIAL PROPERTIES 03F - TENDON DATA"] = tendons = [];
+                    tendons.Add(Row(("Material", mat.Name), ("Fy", N(mat.Number("FY") ?? 0)), ("Fu", N(mat.Number("FU") ?? mat.Number("FY") ?? 0)), ("SSCurveOpt", "270 ksi"), ("SSHysType", "Kinematic"), ("FinalSlope", "-0.1")));
+                    break;
                 case "NoDesign":
                     notes.Add($"Material {mat.Name} ({mat.Type}) goes across as a no-design material.");
                     break;
