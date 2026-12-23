@@ -24,12 +24,12 @@ public sealed partial class EdbEdits
     public void SetSectionMaterial(string section, string material, bool frame)
     {
         var (number, type) = MaterialOf(material);
-        if (type != ConcreteType) throw Refused($"section {section} in {material}, which is not a concrete; concrete sections are proven");
+        if (type != ConcreteType && !(frame && type == SteelType)) throw Refused($"section {section} in {material}, which is not a concrete{(frame ? " or a steel" : "; concrete sections are proven")}");
         var list = Model.Section(PropertiesSection).Field(frame ? "FrameSections" : "Shells")?.Items ?? throw NoTemplate(frame ? "the frame section list" : "the slab and wall property list");
         var record = list.FirstOrDefault(s => s.Field("Name")?.Text == section) ?? throw new InvalidDataException($"The model has no section {section}.");
         var field = record.Items![frame ? FrameSectionMaterial : ShellPropertyMaterial];
         var wasType = field.Number > 0 ? MaterialTypeAt((int)field.Number) : 0;
-        if (wasType != ConcreteType) throw Refused($"section {section}, whose material is not a concrete");
+        if (wasType != type) throw Refused($"section {section}, whose material is not a {(type == SteelType ? "steel" : "concrete")}");
         field.Number = number;
         // SAFE 20.1 also names the material on the section's outline (field 0 of its polygon: 5 for CPM-C40 on CPM-B1,
         // Ehab 2026-12-06).

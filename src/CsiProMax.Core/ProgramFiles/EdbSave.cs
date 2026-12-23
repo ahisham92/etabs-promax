@@ -173,6 +173,8 @@ public static partial class EdbSave
         // A notional pattern's row (Auto Notional Loads) goes on the pattern's line, as ETABS's .e2k says it (J02).
         NotionalWords(target);
         MaterialDampingWords(target);
+        MaterialFormWords(target);
+        NotionalFormWords(target);
         UnitModifiers(target);
         RowPatterns(target);
         HingesInFile(file, before, target);
@@ -417,7 +419,11 @@ public static partial class EdbSave
         // The frame sections ETABS computed (an outline of their own): a section the program only defaults (ConcBm and
         // ConcCol of a new model, which have no outline and the program's rough values) is never copied.
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
+        var (madeAnew, sectionsBack) = SectionStandIns(before, planned, safe20 || safe227);
         var plan = Plan(before, planned, names with { Safe20 = safe20, Safe227 = safe227 }, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name));
+        sectionsBack();
+        SectionsInPlace(madeAnew, planned, plan, edits, refused);
+        SectionChangePlan(before, planned, safe20 || safe227, madeAnew, file, plan, edits);
         refused.AddRange(AreaReshapes(before, planned, names, safe20 || safe227));
         AssignRowSteps(before, planned, names, plan, edits, refused);
         // Analyze > Set Load Cases to Run: each case whose run flag changed (run-flags R01, R02; the every-command test on
@@ -437,6 +443,7 @@ public static partial class EdbSave
         SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
         NotesPlan(planned, file, plan, edits, refused);
+        MaterialRowsPlan(before, planned, file, plan, edits);
         if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
@@ -677,6 +684,8 @@ public static partial class EdbSave
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
         differ.AddRange(SapLinkDifferences(target, sapLinks, bytes));
         differ.AddRange(NotesDifferences(target, bytes));
+        differ.AddRange(MaterialRowDifferences(target, bytes));
+        differ.AddRange(NotionalDifferences(target, bytes));
         differ.AddRange(AcceptLinkDifferences(target, AcceptLinks(before, target).Keys, bytes));
         var writtenHinges = new Lazy<ProgramModel>(() => ProgramModel.Open(ProgramFile.Read(bytes)));
         differ.AddRange(HingeRowDifferences(target, RowHinges(before, target), writtenHinges));
@@ -1105,7 +1114,7 @@ public static partial class EdbSave
     /// </summary>
     public static bool Safe20Derived(string what) => Safe20DerivedStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20DerivedStep = new(
-        @"^add (rebar|tendon|steel) |^delete (tendon section|rebar size) |^live load reduction |^load pattern .+: (type|self weight) |^material .+: values changed$|^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
+        @"^add (rebar|tendon|steel) |^delete (tendon section|rebar size) |^live load reduction |^load pattern .+: (type|self weight) |^material .+: values changed$|^(material|frame section|shell property) .+: .+ \[not proven\]$|^add (stiff|ribbed|waffle) slab property |^add rebar size |^add diaphragm |^add section cut |^add function |^mass source |^delete (shell property|material) "
         // Read back by SAFE 20.1 as they were made (Ehab's reading of safe20-not-proven.FDB, issue 784, 2026-12-23).
         + @"|^new brace |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least |line spring )|^reverse floor |^area .+: made an opening$|^(reshape|move) floor "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
@@ -1480,57 +1489,8 @@ public static partial class EdbSave
             });
         }
         foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
-        // A concrete or steel the file has, given other values in Define > Materials (Modify/Show Material): written into SAFE 20.1's
-        // own file only, by the same fields a new one is given (SAFE every-option test on Ehab's RC-PN, Ahmed 2026-12-17).
-        if (names.Safe20 || names.Safe227)
-            foreach (var m in now.Materials)
-            {
-                if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || (!m.IsConcrete && m.Type != "Steel")) continue;
-                static bool Same(double? a, double? b) => a is null && b is null || a is { } x && b is { } y && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(x));
-                var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
-                var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
-                var basic = !(Same(wt, old.Number("WEIGHTPERVOLUME")) && Same(ev, old.Number("E")) && Same(uv, old.Number("U")) && Same(av, old.Number("A")));
-                var strength = m.IsConcrete ? !Same(fc, old.Number("FC")) : !(Same(fy, old.Number("FY")) && Same(fu, old.Number("FU")) && Same(fye, old.Number("FYE")) && Same(fue, old.Number("FUE")));
-                if (!basic && !strength) continue;
-                // A steel's new strengths would leave its curves as they were worked out for the old ones: not written yet.
-                if (strength && !m.IsConcrete) continue;
-                var mn = m.Name;
-                Do($"material {mn}: values changed", e =>
-                {
-                    // Only what changed: the rest stays as the file has it to the last digit (the text has 12 decimals; 2026-12-23).
-                    double? New(double? a, string word) => Same(a, old.Number(word)) ? null : a;
-                    if (basic) e.SetMaterialValues(mn, null, New(wt, "WEIGHTPERVOLUME"), New(ev, "E"), New(uv, "U"), New(av, "A"));
-                    if (strength && fc is { } f) e.ChangeConcreteStrength(mn, f);
-                });
-            }
-
-        else
-            // ETABS: the same fields a new material of that type is given, and its curves emptied as a new one's are, for the
-            // program to work out from the new strength. Changing the C 50MPa of Ahmed's run copy was refused (2026-12-23). E alone
-            // (38 of series 2), Fy or Fu alone (145 to 147) and a steel's, a concrete's and a rebar's strength (RN2, 2026-12-23) are ETABS's
-            // own saves, and so are a steel's and a concrete's weight, U and A (RN10, the same day); a tendon's, a rebar's weight or A, and
-            // a grade are not proven.
-            foreach (var m in now.Materials)
-            {
-                if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || !(m.IsConcrete || m.Type is "Steel" or "Rebar" or "Tendon")) continue;
-                bool Same(string k) => m.Number(k) is { } x ? old.Number(k) is { } y && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(x)) : old.Number(k) is null;
-                var basic = !(Same("WEIGHTPERVOLUME") && Same("E") && Same("U") && Same("A"));
-                var strength = !(m.IsConcrete ? Same("FC") : Same("FY") && Same("FU") && Same("FYE") && Same("FUE"));
-                var grade = m.Get("GRADE") is { } g && g != old.Get("GRADE") ? g : null;
-                if (!basic && !strength && grade is null) continue;
-                var (mn, type, concrete) = (m.Name, m.Type, m.IsConcrete);
-                var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
-                var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
-                var seen = type != "Tendon" && grade is null && (type != "Rebar" || Same("WEIGHTPERVOLUME") && Same("U") && Same("A"));
-                Do($"material {mn}: values changed{(seen ? "" : NotProvenMark)}", e =>
-                {
-                    if (type is "Rebar" or "Tendon") e.SetUniaxialMaterial(mn, grade, wt, ev, av, fy, fu, fye, fue);
-                    else if (basic || grade is not null) e.SetMaterialValues(mn, grade, wt, ev, uv, av);
-                    if (strength && concrete && fc is { } f) e.ChangeConcreteStrength(mn, f);
-                    if (strength && type == "Steel") e.SetSteelValues(mn, fy, fu, fye, fue, null, null, null, null, null, null, null);
-                    if (strength && !concrete) e.ClearStrengthCurves(mn);
-                });
-            }
+        // A material the file has, changed anywhere in its form (EdbSave.MaterialChanges.cs).
+        MaterialChangePlan(was, now, names.Safe20 || names.Safe227, Do, No);
 
         // A material's modal damping ratio (its Damping Parameters row, MaterialDampingWords), on a new material after it is
         // added and on one the file has when it changed (series 3, 149b).
@@ -4041,7 +4001,7 @@ public static partial class EdbSave
     static void TrapezoidLines(StructuralModel before, StructuralModel target)
     {
         const string shape = "Concrete Trapezoid";
-        foreach (var f in target.FrameSections.Where(f => f.Shape == shape && before.FrameSections.All(b => b.Name != f.Name)))
+        foreach (var f in target.FrameSections.Where(f => f.Shape == shape && before.FrameSections.All(b => b.Name != f.Name || b.Shape != shape)))
         {
             if (f.Tables?.GetValueOrDefault(shape) is not [var row] || f.Lines.Any(l => l.Contains("BB"))) continue;
             double? V(string k) => row.TryGetValue(k, out var t) && E2kText.TryNumber(t, out var v) && v > 0 ? v : null;
@@ -4070,7 +4030,7 @@ public static partial class EdbSave
                     d[kind + "|" + table + "|" + name] = System.Text.Json.JsonSerializer.Serialize(rows);
         }
         // Notes and a frame section's colour are written from the rows and read back (EdbSave.DefinitionNotes.cs).
-        foreach (var x in m.Materials) Add("material", x.Name, WithoutNotes("material", x.Tables));
+        foreach (var x in m.Materials) Add("material", x.Name, WithoutMaterialValues(x, WithoutNotes("material", x.Tables)));
         foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutNotes("frame section", x.Tables))));
         foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,

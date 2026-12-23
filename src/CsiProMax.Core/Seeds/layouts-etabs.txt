@@ -98,7 +98,7 @@ G_E5FC5AC8_12F7_4596_8CEA_4465ED1B49CB@1: i i i s:Guid b d*4 b
 G_9D2326EC_C20A_4720_BB19_F7F7FF119C29@1: i i i s:Guid b d*5
 G_EFBC1204_6530_4115_B186_AD9130FBACC0@1: i i i s:Guid i d*9
 G_4D37B440_E083_4D5D_88D5_368059E212E1@1: i i i s:Guid b d*4 i*4 b d d
-MaterialPropertyConcrete@11: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveType i:HysType o:Hysteresis d d d o:Acceptance b b o:MC1 b d o:MC2 o:MC3 o:Creep b o:MC4 d d g g g g g g i:TimeDepType o:CEBFIP90 o:CEBFIP2010 o:ACI209 o:EC2 o:AS3600 o:GL2000 o:NZS3101 o:User d d d d b d d d o:AS3600b
+MaterialPropertyConcrete@11: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveType i:HysType o:Hysteresis d d d o:Acceptance b b o:MC1 b d o:MC2 o:MC3 o:Creep b o:MC4 d d g g g g g g i:TimeDepType o:CEBFIP90 o:CEBFIP2010 o:ACI209 o:EC2 o:AS3600 o:GL2000 o:NZS3101 o:User d d d b:IsUserFr d:UserFr d d d o:AS3600b
 MaterialCurve@1: i b b
 CreepTimeIntegrationControl@1: i i:Steps b b
 S_TimeDependentConcreteCEBFIP90@1: d d d d
@@ -195,7 +195,7 @@ SDProperties@1: d*37
 SDFiberHinge@1: d d
 WallLegArray@4: b b i i
 WallLegMaterialArray@1: d*5 i i
-MaterialPropertyConcrete@9: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveType i:HysType o:Hysteresis d d d o:Acceptance b b o:MC1 b d o:MC2 o:MC3 o:Creep b o:MC4 d d g g g g g g i:TimeDepType o:CEBFIP90 o:CEBFIP2010 o:ACI209 o:EC2 o:AS3600 o:GL2000 o:NZS3101 o:User d d d d b
+MaterialPropertyConcrete@9: d:Fc b:IsLightweight d:LightweightFactor i:SSCurveType i:HysType o:Hysteresis d d d o:Acceptance b b o:MC1 b d o:MC2 o:MC3 o:Creep b o:MC4 d d g g g g g g i:TimeDepType o:CEBFIP90 o:CEBFIP2010 o:ACI209 o:EC2 o:AS3600 o:GL2000 o:NZS3101 o:User d d d b:IsUserFr d:UserFr
 MaterialPropertyTendon@4: d:Fy d:Fu i i o:Hysteresis d o:Acceptance b d o:Creep o:MC1 o:MC2 g g
 FrameSection@13: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*20 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d d*11 b b b i L(o):Polygons i L(o):Rebars b b i i i b i g i o:CoreBraceBRB o:TimeDependent
 ShellProperty@7: s:Name s:Guid b i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*6 i d d d b i d d b b b i o:TimeDependent b
