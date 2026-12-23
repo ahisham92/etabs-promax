@@ -1432,6 +1432,7 @@ foreach (var (name, body) in SdbHingeAssignTests.All()) Test(name, body);
 foreach (var (name, body) in SdbLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbColumnRebarAddTests.All()) Test(name, body);
 foreach (var (name, body) in SdbConcreteRebarTests.All()) Test(name, body);
+foreach (var (name, body) in SdbAreaAssignTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCircularColumnRebarTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP15gDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19aLinkTests.All()) Test(name, body);
