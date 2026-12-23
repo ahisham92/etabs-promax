@@ -38,10 +38,6 @@ public static partial class EdbSave
 
     static bool Safe20File(ProgramFile file) => file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
 
-    /// <summary>The mirrored sections SAFE's file holds as a General section that stands for them: none in SAFE 20.1's, which has the ticks.</summary>
-    static Dictionary<string, EdbEdits.StandIn> StandIns(StructuralModel m, bool safe20) => safe20 ? [] :
-        m.FrameSections.Select(f => (f.Name, It: TeeOrEll(m, f) is { } it && (it.Mirror2 || it.Mirror3) ? it : null)).Where(x => x.It is not null).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First().It!, StringComparer.Ordinal);
-
     static int? ColourNumber(string name) => EdbModel.ColourNames.Where(kv => kv.Value.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(kv => (int?)kv.Key).FirstOrDefault();
 
     /// <summary>A definition's tables without what RowNotes writes (Notes; a frame section's named Color), for the check
@@ -71,12 +67,8 @@ public static partial class EdbSave
         var left = target.FrameSections.Where(f => !fillets.ContainsKey(f.Name)).Select(f => (f.Name, f.Shape, R: RowFillet(f))).Where(f => f.R is not null and not 0).ToList();
         var groupColours = GroupColours(target);
         var shells = ShellColours(target);
-        var standIns = StandIns(target, Safe20File(file));
-        if (notes.Count + colours.Count + fillets.Count + left.Count + groupColours.Count + shells.Count + standIns.Count == 0) return;
+        if (notes.Count + colours.Count + fillets.Count + left.Count + groupColours.Count + shells.Count == 0) return;
         var opened = ProgramModel.Open(file);
-        // What a General section of SAFE's file stands for goes after the engineer's own notes, the Engine's or else the file's.
-        foreach (var (name, it) in standIns)
-            notes[("frame section", name)] = it.After(notes.GetValueOrDefault(("frame section", name)) ?? EdbEdits.StandIn.Own(EdbEdits.NotesOf(opened, "frame section", name) ?? ""));
         foreach (var (name, shape, r) in left)
             if (EdbEdits.FilletOf(opened, name) != r)
                 refused.Add($"frame section {name}: a fillet radius of {N(r!.Value)} on this {shape}; it is written only on a steel I{(target.Target == ProgramOptions.Safe ? "" : " with two equal flanges")}");
@@ -148,14 +140,10 @@ public static partial class EdbSave
         var fillets = RowFillets(target);
         var groupColours = GroupColours(target);
         var shells = ShellColours(target);
-        var standIns = StandIns(target, Safe20File(ProgramFile.Read(written)));
-        if (notes.Count + colours.Count + fillets.Count + groupColours.Count + shells.Count + standIns.Count == 0) yield break;
+        if (notes.Count + colours.Count + fillets.Count + groupColours.Count + shells.Count == 0) yield break;
         var back = ProgramModel.Open(ProgramFile.Read(written));
         foreach (var (name, colour) in shells)
             if (EdbEdits.ShellColourOf(back, name) is var got && got != colour) yield return $"shell property {name}: the file's colour is {got}, the Engine's {colour}";
-        foreach (var (name, it) in standIns)
-            if (EdbEdits.NotesOf(back, "frame section", name) is var got && got != it.After(notes.GetValueOrDefault(("frame section", name)) ?? EdbEdits.StandIn.Own(got ?? ""))) yield return $"frame section {name}: the file's notes are \"{got}\", which do not say it is a {it.Shape}";
-        foreach (var name in standIns.Keys) notes.Remove(("frame section", name));
         foreach (var (name, f) in fillets)
             if (EdbEdits.FilletOf(back, name) is var got && got != f.R) yield return $"frame section {name}: the file's fillet radius is {got}, the Engine's {f.R}";
         foreach (var ((kind, name), text) in notes)
