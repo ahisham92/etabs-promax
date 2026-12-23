@@ -900,6 +900,9 @@ public static partial class SdbSave
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             // A hinge's scale factors are in its row only when it does not use the yield values (X3a and X3b beside S14b, 2026-12-22): dropped, the change was written as 1.
             if (fields is not null && table.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
+            // An advanced axes row has only the fields its choices use: the first vector of the user's own, or the first two joints, in the
+            // file's table lost their numbers here and were written as 0, 0, 0 (link form check 2026-12-23).
+            if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED") fields = null;
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
@@ -2003,10 +2006,18 @@ public static partial class SdbSave
             var j = S(r, "Joint"); var v = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
             Do($"joint {j}: springs {string.Join(" ", v.Select(N))}", e => e.AddJointSprings(j, v)); return null;
         });
+        // Another coordinate system is its number in the list of systems, where DD1's constraints have CSYS1 and CSYS2.
+        void ChangeConstraint(string table, Dictionary<string, string> old, Dictionary<string, string> r, string what)
+        {
+            if (Row(old) == Row(r)) return;
+            Change(table, old, new(r, StringComparer.OrdinalIgnoreCase) { ["CoordSys"] = S(old, "CoordSys") }, what);
+            var (name, from, to) = (S(r, "Name"), S(old, "CoordSys"), S(r, "CoordSys"));
+            if (to.Length > 0 && !to.Equals(from, StringComparison.OrdinalIgnoreCase)) Do($"{what}: CoordSys {from} -> {to}", e => e.SetConstraintSystem(name, to));
+        }
         foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
         {
             Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
-            if (ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - DIAPHRAGM", old, r, $"diaphragm {name}"); continue; }
+            if (ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", old); ChangeConstraint("CONSTRAINT DEFINITIONS - DIAPHRAGM", old, r, $"diaphragm {name}"); continue; }
             // Any axis, in any system, one for each level or not (DD1, 2026-12-23).
             var (axis, system, levels) = (S(r, "Axis") is { Length: > 0 } ax ? ax : "Z", S(r, "CoordSys"), Yes(r, "MultiLevel"));
             if (!SdbEdits.DiaphragmAxes.Contains(axis, StringComparer.OrdinalIgnoreCase)) { No($"diaphragm {name} about axis {axis}"); continue; }
@@ -2024,7 +2035,7 @@ public static partial class SdbSave
         foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - BODY", "Name"))
         {
             Handled("CONSTRAINT DEFINITIONS - BODY", r);
-            if (ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - BODY", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - BODY", old, r, $"body constraint {name}"); continue; }
+            if (ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - BODY", old); ChangeConstraint("CONSTRAINT DEFINITIONS - BODY", old, r, $"body constraint {name}"); continue; }
             var bodyDofs = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Yes(r, k)).ToArray();
             owned.Add(("Name", name));
             Do($"add body constraint {name}", e => e.AddBody(name, bodyDofs, S(r, "CoordSys")));
@@ -3219,9 +3230,19 @@ public static partial class SdbSave
             foreach (var r in T(was, t).Concat(T(now, t))) Handled(t, r);
         string LineRows(Dictionary<string, List<Dictionary<string, string>>> t, string name) =>
             string.Join(" | ", new[] { grl1, grl2, grl3 }.SelectMany(x => T(t, x).Where(r => S(r, "GRLName") == name).Select(Row)));
+        // A line given another name keeps its place: a new name with the very rows of one that is gone.
+        string Bare(Dictionary<string, List<Dictionary<string, string>>> t, string name) => LineRows(t, name).Replace("GRLName=" + name, "", StringComparison.Ordinal);
+        var renamedLines = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in nowLines.Keys.Where(n => !wasLines.ContainsKey(n)).ToList())
+            if (wasLines.Keys.FirstOrDefault(o => !nowLines.ContainsKey(o) && !renamedLines.Contains(o) && Bare(was, o) == Bare(now, name)) is { } old)
+            {
+                renamedLines.Add(old); renamedLines.Add(name);
+                Do($"rename general reference line {old} to {name}", e => e.RenameReferenceLine(old, name));
+            }
         // In the table's own order: a new line goes after the ones before it, as SAP2000 keeps them (DD2: GR1, GR2 ... GR30).
         foreach (var name in wasLines.Keys.Concat(nowLines.Keys).Distinct(StringComparer.Ordinal))
         {
+            if (renamedLines.Contains(name)) continue;
             var changed = wasLines.ContainsKey(name) && nowLines.ContainsKey(name);
             if (changed && SameLine(T(was, grl1), T(now, grl1)) && SameLine(T(was, grl2), T(now, grl2)) && SameLine(T(was, grl3), T(now, grl3))) continue;
             if (!nowLines.ContainsKey(name)) { Delete($"delete general reference line {name}", e => e.DeleteReferenceLine(name)); continue; }
@@ -3489,6 +3510,15 @@ public static partial class SdbSave
             var (pw, pn) = (T(was, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name), T(now, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name));
             static double Mod(Dictionary<string, string> a) => S(a, "PropMod").Length == 0 ? 1 : D(a, "PropMod");
             static string Fd(Dictionary<string, string> a) => S(a, "LinkFDProp") is { Length: > 0 } f ? f : "None";
+            // Its two joints changed places and nothing else of its own row did: reversed (its axes go with it).
+            if (changed.Any(t => t.Equals("CONNECTIVITY - LINK", StringComparison.OrdinalIgnoreCase)) && ByKey(now, "CONNECTIVITY - LINK", "Link").TryGetValue(name, out var turned)
+                && S(old, "JointI") != S(old, "JointJ") && S(old, "JointI") == S(turned, "JointJ") && S(old, "JointJ") == S(turned, "JointI"))
+            {
+                changed.RemoveAll(t => t.Equals("CONNECTIVITY - LINK", StringComparison.OrdinalIgnoreCase) || t.Equals(LinkAxes1, StringComparison.OrdinalIgnoreCase) || t.Equals(LinkAxes2, StringComparison.OrdinalIgnoreCase));
+                var (angle, row) = LinkAxes(now, name);
+                Do($"reverse link {name} (joint {S(old, "JointI")} to {S(old, "JointJ")})", e => e.ReverseLink(name, angle, row));
+                if (changed.Count == 0) continue;
+            }
             if (changed.RemoveAll(t => t.Equals(LinkAxes1, StringComparison.OrdinalIgnoreCase) || t.Equals(LinkAxes2, StringComparison.OrdinalIgnoreCase)) > 0)
             {
                 var (angle, row) = LinkAxes(now, name);
