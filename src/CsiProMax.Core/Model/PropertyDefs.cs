@@ -217,6 +217,7 @@ public static class PropertyDefs
         if (was is not null && was != name)
         {
             foreach (var a in m.LineAssigns.Where(x => x.Section == was)) a.Section = name;
+            foreach (var b in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) b.Section = name;
             foreach (var r in m.Passthrough) for (var i = 0; i < r.Lines.Count; i++) r.Lines[i] = r.Lines[i].Replace(Quote(was) + " ", Quote(name) + " ");
             // SAP2000's time-dependent row of the section follows its name (left under the old name, the .s2k named a
             // section it no longer had).

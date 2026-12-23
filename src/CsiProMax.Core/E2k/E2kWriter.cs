@@ -208,8 +208,13 @@ public static class E2kWriter
                 break;
             case S.LineAssigns:
                 foreach (var a in m.LineAssigns)
+                {
                     foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", a.Section)], EtabsModifiers.ToEtabs(a.Extra, EtabsModifiers.Frame)))
                         yield return line;
+                    foreach (var b in a.Seconds ?? [])
+                        foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", b.Section)], EtabsModifiers.ToEtabs(b.Extra, EtabsModifiers.Frame)))
+                            yield return line;
+                }
                 break;
             case S.AreaAssigns:
             {
