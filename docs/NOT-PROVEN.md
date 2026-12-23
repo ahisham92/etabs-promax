@@ -19,20 +19,25 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A story deleted or inserted past some columns or braces of one label and not past others: those it runs past get a label of their own, the lowest free one | ETABS gave the columns a new story stretched new labels (S02), and brought the ones that stood on a deleted story down as they were (S05) | One label over two stories on several levels, the second story deleted: script ST1 (ST2.EDB) |
 | A frame release in P, V2 or V3, or in T at J, and a release changed or taken away | The order of the named release sets (N01), and the T, M2 and M3 releases ETABS 20.2's Default file holds | One such release given in Assign > Frame > Releases, saved |
 | Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
-| A definition the model uses given another name: a material, a frame, slab or wall section, a load pattern (with its case), a load case, a combination, a group, a spring | ETABS's own renamed pier label (R08) and story (S03): the file names each by its place in a list, so the name alone is written in its own record; the steel connection design's materials, picked by name, follow | One of each renamed in a model that uses it, saved |
-| A material the model has given other values: a concrete's strength, a steel's, rebar's or tendon's, with its weight, E, U and A | The fields ETABS changed for E alone and for Fy or Fu alone; its stress-strain curves emptied, as a new material's are, for ETABS to work out again | A concrete's f'c changed in Define > Materials, saved |
-| A material deleted that comes before one a composite wall uses | The wall names its concrete and steel by their place in the list, so those places come down one, as a deleted group's do | A material deleted in ETABS from a model whose composite wall uses a later one |
+| A point spring or an area spring in use given another name | ETABS's own renames of nine other kinds of definition, a line spring among them (RN1, RN5): the name alone changes | One of each renamed in a model that uses it, saved |
+| A material the model has given another weight, U, A or grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E and of a strength changed (38 of series 2, 145 to 147, RN2) | Each changed once in Define > Materials, saved |
+| A material deleted that comes before one that bars, a slab, a wall, a deck, a composite wall or a tendon use | ETABS's own delete before a frame section's material (RN3): the section's place came down one | A material deleted in ETABS from a model whose slab and wall use a later one |
 | A story added or deleted above a design strip | The strip keeps its story as a number counted from the top, as a joint, a beam and a tendon do, and theirs move so (S04, S05) | A story deleted in ETABS from a model with a design strip under it |
 | A beam drawn from the other end along a line another beam stands on | ETABS's own reversed beams (X01, X02), which stand on a line of their own | Such a beam drawn on another story, saved |
 | A curved beam that goes up or down with its story | A straight beam's ends (33 of series 2, R16); every point of the curve by the same change | A story's height changed in a model with a curved beam, saved |
-| A group deleted before others, and a diaphragm deleted | The last group deleted by ETABS; section cuts, performance checks and stage groups after it move down one place | A group with others after it, and a diaphragm nothing is on, deleted and saved |
 | SAFE 22.7: the old results cleared when a model that was run is changed (cases and combinations marked not run, the run's own ~LLRF pattern and case taken off) | ETABS 23.2's two pairs of one model run and then unlocked; two unlocked SAFE 22.7 files keep ~LLRF and the marks | One SAFE 22.7 model saved after its run, then unlocked and saved again |
 | SAFE 22.7: an edge release given or taken off | ETABS's E1 and SAFE 20.1's area-edge-release.FDB, the same record | Edge 1 of one slab released for moment in SAFE 22.7, saved |
+| A diaphragm added to a model ETABS has deleted one from | ETABS's own added diaphragm (24 of series 2); the base keeps a deleted one's entries (RN3), which the new one takes | A diaphragm deleted and another added in ETABS, saved |
+| A group deleted before one a section cut, a performance check or a stage takes | ETABS's own delete of a group before another (RN3), with nothing taking either | Such a group deleted, saved |
 
 Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- A definition in use given another name: a material, a frame section, a slab (a wall section is in the same list), a load pattern, a load
+  case, a combination, a group, a diaphragm and a line spring. ETABS changes the name in its own record and nothing else (RN1, RN5). It
+  leaves the load case of a renamed pattern with its old name.
+- A concrete's, a steel's and a rebar's strength changed, and a group, a diaphragm and a material deleted before others (RN2, RN3).
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
 - 1,152 more metre sizes (1,080 steel I, 72 trapezoids): ETABS's own values are in the list (SWEEP18). Six trapezoids 600 wide at the
   top and 200 at the bottom are not: their plastic axis was not read.

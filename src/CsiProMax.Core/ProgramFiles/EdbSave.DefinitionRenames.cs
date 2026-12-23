@@ -9,7 +9,9 @@ namespace CsiProMax.ProgramFiles;
 /// section, material, load pattern or combination of a real model was refused; only one nothing stood on went in (Ahmed's
 /// run copy and 00-base, 2026-12-23). The file names each by its place in its list and holds the name once, in its own
 /// record (R08's pier label and S03's story, renamed by ETABS 23.2), so the name alone is written, first, and the rest of
-/// the change is saved into that file as any other. No save of ETABS shows these kinds renamed: each is said not proven.
+/// the change is saved into that file as any other. ETABS 23.2's own renames (RN1 and RN5 of 2026-12-23: a material, a frame
+/// section, a slab, a load pattern, a load case, a combination, a group, a diaphragm and a line spring, each in use) changed
+/// that name and nothing else; a point or area spring's is said not proven.
 /// </summary>
 public static partial class EdbSave
 {
@@ -50,6 +52,7 @@ public static partial class EdbSave
         Kind("combination", was.Combos.Select(x => (x.Name, Words(x.Lines))).ToList(), now.Combos.Select(x => (x.Name, Words(x.Lines))).ToList());
         static List<(string, string)> Groups(StructuralModel m) => GroupDefs.Groups(m).Select(g => (g.Name, string.Join(" ", g.Members))).ToList();
         Kind("group", Groups(was), Groups(now));
+        Kind("diaphragm", was.Diaphragms.Select(d => (d.Name, d.Type + string.Join(" ", d.Extra))).ToList(), now.Diaphragms.Select(d => (d.Name, d.Type + string.Join(" ", d.Extra))).ToList());
         foreach (var kind in new[] { "point", "line", "area" })
         {
             List<(string, string)> Springs(StructuralModel m) => PropertyDefs.Springs(m).Where(s => s.Kind == kind).Select(s => (s.Name, string.Join(" ", s.Values))).ToList();
@@ -76,7 +79,7 @@ public static partial class EdbSave
             var (from, to) = (E2kText.Quote(r.From), E2kText.Quote(r.To));
             var all = found.Select(f => f.Rename).Where(x => x.From != r.From).GroupBy(x => E2kText.Quote(x.From)).ToDictionary(g => g.Key, g => E2kText.Quote(g.First().To));
             return had.Where(t => t.Skip(2).Contains(from) && !(t[0] == "MATERIAL" && t[1] == from) && (ownCase || !(t[0] == "LOADCASE" && t[1] == from))).Any(t =>
-                has.Contains(string.Join(" ", t.Select(w => w == from ? to : w))) || has.Contains(string.Join(" ", t.Select(w => w == from ? to : all.GetValueOrDefault(w, w)))));
+                has.Contains(string.Join(" ", t.Select(w => w == from ? to : w))) || t[1] == from && has.Contains(string.Join(" ", t.Select((w, i) => i > 1 && w == from ? to : w))) || has.Contains(string.Join(" ", t.Select(w => w == from ? to : all.GetValueOrDefault(w, w)))));
         }
     }
 
@@ -93,7 +96,7 @@ public static partial class EdbSave
             foreach (var r in renames)
             {
                 writer.RenameDefinition(r.Kind, r.From, r.To, r.Grade);
-                edits.Add($"rename {r.Kind} {r.From} to {r.To}{NotProvenMark}");
+                edits.Add($"rename {r.Kind} {r.From} to {r.To}{(r.Kind is "point spring" or "area spring" ? NotProvenMark : "")}");
             }
             return (model.Write(), edits, null);
         }
