@@ -235,7 +235,7 @@ static class EdbDesignOverwriteTests
 
                 foreach (var (k, v) in new[] { ("EndBar", "25"), ("EdgeBar", "14"), ("EdgeBarSpc", "0.15"), ("ClearCover", "0.04"), ("DesignCheck", "Check"), ("PierSecType", "Simplified C and T"), ("PTMax", "0.05"), ("PCMax", "0.03"), ("LLRF", "0.8") }) Mine(model)[k] = v;
                 var sizes = new[] { "ThkBot", "LenBot", "DB1LBot", "DB2LBot", "DB1RBot", "DB2RBot", "ThkTop", "LenTop", "DB1LTop", "DB2LTop", "DB1RTop", "DB2RTop" };
-                for (var i = 0; i < sizes.Length; i++) Mine(model)[sizes[i]] = "0." + (31 + i);
+                for (var i = 0; i < sizes.Length; i++) Mine(model)[sizes[i]] = "0." + (301 + 2 * i);
                 var given = Line(Mine(model));
                 r = EdbSave.Save(first, model, second);
                 Check(r.Refused.Count == 0, "every item: " + string.Join("; ", r.Refused));
@@ -243,7 +243,7 @@ static class EdbDesignOverwriteTests
                 Check(Line(Mine(model)) == given, $"read back {Line(Mine(model))}, given {given}");
                 Check(Line(Piers(model).Single(x => x["Pier"] != "W9")) == had, "the other pier keeps its own");
                 var w = ProgramModel.Open(second).Section(8).All("WallOverwrite").Single(x => x.Items![24].Number == -2).Items!;
-                Check(w[69].Number == -10 && w[70].Number == -5 && w[27].Number == -2 && w[71].Double == -0.15 && w[54].Double == -0.31 && w[65].Double == -0.42 && w[67].Double == -0.05, $"the places: {w[69].Number} {w[70].Number} {w[27].Number} {w[54].Double}");
+                Check(w[69].Number == -10 && w[70].Number == -5 && w[27].Number == -2 && w[71].Double == -0.15 && w[54].Double == -0.301 && w[65].Double == -0.323 && w[67].Double == -0.05, $"the places: {w[69].Number} {w[70].Number} {w[27].Number} {w[54].Double}");
 
                 (Mine(model)["PierSecType"], Piers(model).Single(x => x["Pier"] != "W9")["EndBar"]) = ("General Reinforcing Section", "99");
                 Piers(model).Add(new() { ["Pier"] = "W9", ["Story"] = "ROOF-TOC", ["SDGrade"] = "Grade I" });
