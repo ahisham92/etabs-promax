@@ -5,7 +5,8 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Design > Steel Connection Design > Preferences, written into section 10's AutoDeskModel (EdbEdits.Connection.cs says
-/// where each row is kept and what shows it). Beam-Beam Partial Depth's bolt spacing is proven by a save (U2); the others
+/// where each row is kept and what shows it). Beam-Beam Partial Depth's bolt spacing is proven by a save (U2), and the
+/// design code and the schedule's Horizontal depth by ETABS reading and keeping ours (NP02, 2026-12-23); the others
 /// are found from the record's own names and the defaults of 135 files in inches, mm and m against the form's pictures, so
 /// their steps say "not proven" (Ahmed 2026-12-23). A row whose place no file shows is named, never guessed.
 /// </summary>
@@ -43,7 +44,7 @@ public static partial class EdbSave
         foreach (var (group, item, value) in ConnectionChanges(was, now))
         {
             if (!EdbEdits.ConnectionKnown(group, item, value)) continue;
-            var proven = group == "Beam-Beam|Partial Depth" && item == "Bolt Spacing, S";
+            var proven = group == "Beam-Beam|Partial Depth" && item == "Bolt Spacing, S" || group.Length == 0 || group == "Schedule" && item == "Horizontal"; // the last two: NP02
             Do($"steel connection preferences: {group} {item} {value}{(proven ? "" : NotProvenMark)}", e => e.SetConnectionPreference(group, item, value, m));
         }
     }
