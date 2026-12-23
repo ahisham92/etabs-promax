@@ -67,6 +67,9 @@ public static class SafeKept
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or ArgumentException) { return []; }
     }
 
+    /// <summary>A tee's or L's Ignore Flange for Area, Weight and Mass: it stays in the section's own row, and no save shows its place in the .FDB.</summary>
+    const string IgnoreFlange = Prefix + "Ignore Flange", Ignore = "IgnoreFlangeArea";
+
     /// <summary>What the .FDB does not hold: each row without the values it says too, and without a "No" or "None" that is only the default. Part: the file holds the rest of the row.</summary>
     static List<Kept> Beside(StructuralModel m, string fdb)
     {
@@ -81,6 +84,7 @@ public static class SafeKept
             if (!rest.Exists(kv => kv.Key != "Name")) continue;
             left.Add(new(table, name, rest.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value), there is not null));
         }
+        if (m.Target == ProgramOptions.Safe) foreach (var f in m.FrameSections.Where(f => f.Shape is "Concrete Tee" or "Concrete L" && PropertyDefs.FrameExtras(f).GetValueOrDefault(Ignore) == "Yes")) left.Add(new(IgnoreFlange, f.Name, new() { [Ignore] = "Yes" }));
         return left;
     }
 
@@ -223,12 +227,12 @@ public static class SafeKept
     {
         var rows = Beside(m, fdb);
         // A beam section's bar materials and covers are written into the .FDB; only its design flange is kept here.
-        var all = rows.Where(x => !Own(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.ContainsKey("Flange Dimension Option") || x.Row["Flange Dimension Option"] != "Analysis Property").Select(x => x.Table switch
+        var all = rows.Where(x => x.Table == IgnoreFlange).Select(x => $"{x.Name}'s Ignore Flange for Area, Weight and Mass").Concat(rows.Where(x => !Own(x.Table) && x.Table != IgnoreFlange).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.ContainsKey("Flange Dimension Option") || x.Row["Flange Dimension Option"] != "Analysis Property").Select(x => x.Table switch
         {
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => x.Part ? $"{x.Name}'s creep and shrinkage from the material properties" : $"{x.Name}'s floor cracking analysis",
             BeamOverwrites => $"{x.Name}'s beam design overwrites",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
-        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Where(s => s.Length > 0).ToList();
+        })).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Where(s => s.Length > 0).ToList();
         return all.Count == 0 ? "" : $". Not in SAFE's own file: {string.Join("; ", all.Take(6))}{(all.Count > 6 ? $" and {all.Count - 6} more" : "")}. No save of SAFE shows where it keeps {(all.Count == 1 ? "this" : "these")}: the Engine keeps {(all.Count == 1 ? "it" : "them")} beside the file and writes {(all.Count == 1 ? "it" : "them")} into the .f2k (not proven), so set {(all.Count == 1 ? "it" : "them")} in SAFE before you rely on {(all.Count == 1 ? "it" : "them")}";
     }
 
@@ -265,6 +269,14 @@ public static class SafeKept
                 if (k.Part)
                 {
                     if (m.DefinitionTables?.GetValueOrDefault(k.Table)?.Find(r => (r.GetValueOrDefault("Name") ?? "") == k.Name) is { } had) foreach (var (f, v) in k.Row) had.TryAdd(f, v);
+                    continue;
+                }
+                if (k.Table == IgnoreFlange)
+                {
+                    if (m.FrameSections.Find(f => f.Name == k.Name && f.Shape is ("Concrete Tee" or "Concrete L")) is not { } tee) continue;
+                    tee.Tables ??= new(StringComparer.OrdinalIgnoreCase);
+                    if (tee.Tables.GetValueOrDefault(tee.Shape) is not [var form]) tee.Tables[tee.Shape] = [form = new()];
+                    form.TryAdd(Ignore, "Yes");
                     continue;
                 }
                 if (Own(k.Table))

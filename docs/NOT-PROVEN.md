@@ -111,6 +111,9 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | New Model with its own story names (Model Datum Name and the two others) | SAFE's start file with a story added and its stories renamed, each written as ETABS 23.2 saved it | A SAFE save with a story renamed |
 | A new SAFE model (File > New Model) | SAFE 20.1's own small example, emptied; every object, section and load as the steps above | The .FDB of one template opened in SAFE 20.1 |
 | A concrete rectangle resized in place | The same section made new | `ConcCol` made 500 x 600 |
+| Concrete Tee and Concrete L sections, new or changed (SAFE 20.1 and 22.7) | No save of any CSI program we have holds one. Shape numbers 35 and 28 from CSI's published list of frame section types, which gives the file's number for the eleven shapes seen in saves; the sizes and section values as ETABS 23.2 saved a steel tee (SWEEP5's E01) and steel angles; the rebar as the file's own beam. In SAFE 20.1 the web's thickness at its tip goes in both fields 16 and 17, because no save says which one is the tip | `last-values-1`, below: its TEE1 and TEE2, and an L whose leg tapers |
+| General sections, new or changed (SAFE 20.1 and 22.7) | ETABS's own General sections (Example 01's CP1), the same record; SAFE 20.1's fields one place later. I23, the principal moments and their angle follow from the values typed | A General section with each of its values a number of its own |
+| A concrete section's Section Type changed between Column and Beam (SAFE 20.1 and 22.7) | SAFE's own ConcCol and ConcBm, which differ in one number of the rebar record; ETABS's same change on a column (153 of series 3), which keeps the column's bars. A column's bars are drawn as in any other column | ConcCol made a Beam, and ConcBm made a Column |
 | Project information, the log, the order of load cases, dimension lines | ETABS's records | One of each |
 | A line or area spring's nonlinear option (None, Compression Only, Tension Only, Elasto-Plastic) and notes, the four elasto-plastic values | Real SAFE 22.7 rafts hold 0, 1 and 2 at the option's place, and an ETABS file whose table says None for all holds 0; the four values are the record's last four, 1 in every new spring | An area and a line spring Elasto-Plastic with 2, 3, 4 and 5, and one Tension Only |
 | A slab's Orthotropic option and effective thicknesses 1, 2 and 12 | The three thicknesses after the waffle ribs (8 in in every property) and the yes/no after them | A slab made orthotropic with 5, 6 and 7 in |
@@ -118,10 +121,14 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Advanced Modeling Options: 2D Plate | The six active degrees of freedom, as ETABS keeps a plane model | 2D Plate ticked in SAFE |
 | A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
 
+Still refused by name, because no save places it: Mirror About Local 2-Axis and 3-Axis of a tee or an L (a new Concrete L has the
+3-axis tick on, so take it off to save), and a tee or an L as a column, whose bars no save shows. Ignore Flange for Area, Weight
+and Mass is kept beside the .FDB, as the values below.
+
 Not known: SAFE's exact rule for a trapezoid's torsion constant. About 25,000 meshes and closed formulas were tried on 2026-12-23; none gives all
 three saves to the digit.
 
-### Kept beside the .FDB: 20 values only a save can place
+### Kept beside the .FDB: 21 values only a save can place
 
 Their fields hold 0 in every file we have, among a dozen others that hold 0 too, so a place would be a guess. They stay in
 `<name>.FDB.not-proven.json` and the .f2k, and every save says so. Two saves settle them all, from SAFE 20.1's RC-PN example,
@@ -132,6 +139,7 @@ each value a number of its own:
 | Drop panel (on, 2-axis, 3-axis, its slab property) and column capital (on, 2-axis, 3-axis, height): 8 | Column `DROP` with a drop panel of 101 x 103 in, column `CAP` with a capital of 41 x 43 x 13 in |
 | A beam's design flange (option, width, slab depth): 3 | Tee `TEE1` user specified, 47 in wide, slab 7 in; tee `TEE2` automatic from the slab |
 | Beam design overwrites (cover type, top, bottom, LLRF, Ignore PT): 5 | One beam with covers 2.1 and 2.3 in, LLRF 0.83, Ignore PT on |
+| Ignore Flange for Area, Weight and Mass of a tee or an L: 1 | Tee `TEE1` with it on, `TEE2` with it off |
 | Creep and shrinkage from the material, and its age: 2 | Case `CRACK`, long term, from the material, age 777 days, aging 0.77, tolerance 0.006, 33 iterations |
 | Rigid diaphragm at the top of columns and walls, vertical offsets ignored: 2 | The first ticked; `last-values-2` is the same with the second ticked too |
 

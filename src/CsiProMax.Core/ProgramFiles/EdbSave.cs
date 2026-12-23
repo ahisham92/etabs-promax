@@ -142,6 +142,7 @@ public static partial class EdbSave
         ConnectionHeld(file, before, target);
         PipeWalls(target);
         if (safe20 || safe227) Safe20CircleBars(before, target);
+        if (safe20 || safe227) SafeShapeRebar(before, target); // EdbSave.SafeShapes.cs
         NonprismaticLines(before, target);
         OnceInGroups(target);
         VerticalBracesAsColumns(before, target);
@@ -508,6 +509,7 @@ public static partial class EdbSave
         // The proof: the written file, read back, is the Engine's model.
         var back = EdbModel.Read(ProgramFile.Read(bytes));
         refused.AddRange(AssignRowsReadBack(back, target));
+        if (safe20 || safe227) refused.AddRange(SafeShapesReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A steel code change puts back that code's own demand/capacity limit, as ETABS 23.2 did in H15a (AISC 360-22 to
         // 360-16 set SRLimit 0.95, EdbEdits.SetSteelCode). When the Engine changed the code but left the limit as it was,
@@ -1064,7 +1066,7 @@ public static partial class EdbSave
         @"^new brace |^display colours: |^add linear link |^add table set |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least )|^new column .+ \(brace\)$|^reverse floor |^area .+: made an opening$|^frame .+: line spring |^section .+: bar sizes |^(reshape|move) floor |^strip .+: widths"
         // ETABS's own saves of the same records (E8 project information and log, E6 case order, the small sample's dimension
         // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
-        + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^frame section .+: (size|material) "
+        + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^(add )?SAFE section |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
         + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking |^active degrees of freedom ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -1358,6 +1360,7 @@ public static partial class EdbSave
         var lengthM = ModelUnits.LengthM(was.Units.Length) ?? 1;
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
+            if ((names.Safe20 || names.Safe227) && SafeShapePlan(was, now, f, outlined, Do, refused)) continue;
             if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
             if (SdOneRectangle(now, f) is not null || SdDrawnShapes(now, f, out var sdWhy) is not null) { sdDrawn.Add(f.Name); continue; }
             if (sdWhy.Length > 0) { No($"frame section {f.Name} (SD Section: {sdWhy})"); continue; }
@@ -1486,10 +1489,12 @@ public static partial class EdbSave
         }
         // A concrete rectangle the file has, given another size or concrete (EdbEdits.ResizeFrameSection; a new SAFE model's
         // own ConcCol, 2026-12-23).
+        var reshaped = new HashSet<string>(StringComparer.Ordinal);
         foreach (var f in now.FrameSections)
         {
             static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
             static bool Same(double? a, double? b) => a is { } x && b is { } y && Math.Abs(x - y) <= 1e-9 * Math.Abs(y);
+            if ((names.Safe20 || names.Safe227) && was.FrameSections.Exists(w => w.Name == f.Name) && SafeShapePlan(was, now, f, outlined, Do, refused)) { if (was.FrameSections.Find(w => w.Name == f.Name)!.Shape != f.Shape) reshaped.Add(f.Name); continue; }
             if (was.FrameSections.Find(w => w.Name == f.Name) is not { } old || !Rect(f) || !Rect(old) || f.Number("D") is not { } d || f.Number("B") is not { } b) continue;
             var resized = !(Same(d, old.Number("D")) && Same(b, old.Number("B")));
             if (!resized && f.Material == old.Material) continue;
@@ -1503,11 +1508,11 @@ public static partial class EdbSave
                 e.SetFrameSectionModifiers(f.Name, mods);
             });
         }
-        // Concrete section rebar the Engine changed or gave a new section (bar materials, cover, bars, areas), as read back.
+        // Concrete section rebar the Engine changed or gave a new section (bar materials, cover, bars, areas), as read back; a SAFE section given another shape has it already.
         foreach (var f in now.FrameSections)
         {
             var bars = DefineTables.Rebar(now, f.Name);
-            if (bars is null) continue;
+            if (bars is null || reshaped.Contains(f.Name)) continue;
             var old = was.FrameSections.Any(w => w.Name == f.Name) ? DefineTables.Rebar(was, f.Name) : null;
             if (old is not null && old.Count == bars.Count && old.All(kv => bars.GetValueOrDefault(kv.Key) == kv.Value)) continue;
             var (fn, words) = (f.Name, bars);
@@ -3736,7 +3741,7 @@ public static partial class EdbSave
         }
         // Notes and a frame section's colour are written from the rows and read back (EdbSave.DefinitionNotes.cs).
         foreach (var x in m.Materials) Add("material", x.Name, WithoutNotes("material", x.Tables));
-        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutSafeType(m, x, WithoutNotes("frame section", x.Tables)));
+        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutSafeType(m, x, WithoutSafeShapes(m, x, WithoutNotes("frame section", x.Tables))));
         foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).
