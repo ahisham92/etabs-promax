@@ -21,6 +21,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A line spring deleted | ETABS's own delete of a point and an area spring (RN9): the later places come down one | A line spring deleted before one a beam has |
 | A material deleted that comes before one that bars, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's and a slab's material (RN3, RN9): the place came down one | A material deleted in ETABS from a model whose bars and deck use a later one |
 | A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
+| A slab or wall in use changed to layers or back, and layers on a drop, stiff, mat or footing slab | A new layered slab and wall of ETABS's own (L10 to L12), put on the property that is there | The same changed in ETABS (script GP8), saved |
 | A constant modal damping ratio on a direct integration time history (linear or nonlinear) in ETABS | The two fields a modal history and FNA keep it in (GP3b, 2026-12-23): kind 4 and the ratio. ETABS's own direct histories there have none (0 and 0) | Load Case Data > Modal Damping, Constant 0.03 on a direct integration case, saved |
 | A load pattern on a time function in an ETABS time history, instead of an acceleration | An acceleration's load on a function (C04, GP3b), of the load type a pattern has in every other case | A linear modal history of Dead on a function, saved |
 | P-Delta or large displacements on an ETABS nonlinear direct integration history | The field a nonlinear static case keeps it in (CPM-NLS, FS06) | Such a case with P-Delta, saved |
@@ -40,6 +41,8 @@ Still not written: a punching overwrite's own openings, a perimeter corner's rad
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- A slab, deck, wall or diaphragm in use changed to another type (GP5a, GP5b): stiff, mat, footing, ribbed, waffle and membrane slabs, a
+  ribbed slab made plain, the three deck types, a wall made membrane, a diaphragm made rigid or semi-rigid. Every field is ETABS's own.
 - Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
   angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119); such a file is put right at its next save.
 - A definition in use given another name: a material, a frame section, a slab (a wall section is in the same list), a load pattern, a load
@@ -92,18 +95,25 @@ and every save says so by name:
 - in the .e2k, just before its end, as lines that start with `$ CSI ProMax`. ETABS takes a line starting with $ as a heading or a comment, so
   it does not get the object from there; the Engine reads them back. No .e2k we have shows ETABS's own words for them.
 
-A slab panel also goes into an open ETABS through its table Slab Panel Geometry (ETABS 23.2's own field names) when a file the Engine wrote is opened there
-with CSI ProMax, and is read back before it is said to be in. Not tried in ETABS yet. Support lines have no table. An Engine run sends neither.
+A slab panel is also offered to an open ETABS through its table Slab Panel Geometry when a file the Engine wrote is opened there
+with CSI ProMax. ETABS 23.2 Plus does not take it: the table has no fields to fill there, and setting and applying it both failed
+(GA4, 2026-12-23); the save names the panel then. Not tried in ETABS Ultimate. Support lines have no table. An Engine run sends neither.
+ETABS 23.2 opens our .e2k with these lines in it, with the same joints, frames and floor, and leaves the lines out of its own (GA5, 2026-12-23).
 
-What to open in ETABS first:
-1. GA4 (slab panel by table) on Ahmed's ETABS Plus: does the table take rows, and what does the saved .EDB hold?
-2. GA5: an .e2k of ours with one of each. ETABS should open it with no "Line Ignored" box.
-3. One save of ETABS Ultimate with one of each, its .e2k, and pictures of their Properties of Object boxes. This is what puts them into the .EDB.
+Built and waiting for one save (Core `EdbEdits.Panels.cs`, `EdbSave.Panels.cs`, 2026-12-23): reading, drawing, changing and deleting a slab panel in the
+.EDB and .FDB themselves, in the record SAFE 16 kept it in (S_PanelObject, format 2: 18 of them in three SAFE 16.02 files). It is used,
+and said to be not proven, only in a file that already holds such a record. In every other file the record is not written, because these are not known:
+- the name and format of the slab panel's record in ETABS 20 or SAFE 20 and newer. SAFE 16 also wrote S_CurveData, which is CurveData now, and
+  S_PTStressCheck, which is still that, so its name may have changed or not. A name ETABS does not know could stop it opening the model;
+- which list it is in: the eighth or the ninth of the twelve lists of drawn objects, both empty in every file we have (the tenth and
+  eleventh hold the strain gauges, the twelfth the slab rebar);
+- anything at all of a support line's record: no file of any version shows one.
 
-ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
-are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
-points, their X and Y, and the joints in it). Which list is which, and the names of the records, are in no file, and a wrong name
-could stop ETABS opening the model, so they are not guessed.
+The one save that settles all three: a model with one slab panel and one support line, from ETABS Ultimate, or from SAFE 20.1, which writes these lists as
+ETABS does (asked of Ehab as safe20-panels-1.FDB). An ETABS save is still needed after SAFE's to prove it in ETABS. When it comes, the
+layout goes into `layouts-etabs.txt` and the class, format and list into `EdbEdits.PanelRecords`.
+
+A test file of the SAFE 16 record in each of the two lists, GA6-list8.EDB and GA6-list9.EDB, is for a test copy of ETABS only: it may refuse the file or close.
 
 Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
 modal history's and the additional modal damping use the same record, and the save says they are not proven.
@@ -242,6 +252,8 @@ do not show is written from the nearest of them, and the save names it:
 | A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
 | A hinge of a shear direction on a frame of another length than NQ's; a compression hinge on a short column that yields before it buckles; the yield curvature M/(EI) of a moment curvature hinge; hinges on steel shapes other than I, channel, tee, angle, double angle, box, pipe and plate; a circular interaction surface of the user's own | NQ1 to NQ4 (2026-12-23), every kind and its values the same byte for byte on the shapes they have | One of each |
 | A tendon's prestress taken off a file that SAP2000 gave it | TQ3 back to TQ0: the same rows and records as the file without it | One taken off in SAP2000's form |
+| A tendon deleted from a .SDB, with its loads, group places and layout | Frames and links deleted by SAP2000 itself: the later ones move down one place | One of two tendons deleted in SAP2000 |
+| A hinge with a user specified force or moment put on a frame, and one that is symmetric | FH1: the hinge property itself, 123 and -124; SAP2000 opened F4 with it on a frame, showed its form and saved the same values (F4-R) | One put on a frame in SAP2000 itself, and a symmetric one |
 | "No load drop" on a frame with a parametric concrete hinge, or taken off one with an interacting hinge of angles between 0 and 90 | NL1b to NL7: every other hinge kind, on and off, byte for byte | A concrete frame with a parametric concrete hinge, with and without the overwrite |
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
