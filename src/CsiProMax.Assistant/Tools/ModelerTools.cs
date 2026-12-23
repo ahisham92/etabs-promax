@@ -65,7 +65,7 @@ public static class ModelerTools
             """{"type":"object","properties":{}}""", Ask.Never, (_, _) => ListSettings()),
 
         new("save_model_settings",
-            "SAP2000's Options > Save Model Settings: saves the model's units and definitions, without its objects and grid lines, as a named .sdbi file new models can start from. The model itself is not changed.",
+            "SAP2000's Options > Save Model Settings: saves a named .sdbi file new models can start from. As SAP2000's own, it holds the whole model; a new model takes only its units and definitions. The model itself is not changed.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"replace":{"type":"boolean","description":"true writes over settings of the same name."}}}""",
             Ask.Always, SaveSettings, a => $"Save the model's settings as {a.Text("name")}.sdbi"),
 
@@ -206,7 +206,7 @@ public static class ModelerTools
         var path = Path.Combine(SettingsFolder(), name + ".sdbi");
         if (File.Exists(path) && !a.Flag("replace", false)) throw new ToolInputException($"There are settings named {name} already. Give 'replace' true to write over them.");
         o.SaveSettings(path);
-        return new JsonObject { ["saved"] = path, ["note"] = "Not checked in SAP2000 yet: no .sdbi of its own has been read." };
+        return new JsonObject { ["saved"] = path };
     }
 
     /// <summary>A SAP2000 template form's values from the tool's 'sap' object.</summary>

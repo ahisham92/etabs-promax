@@ -36592,7 +36592,7 @@ async function sapOptAct(a) {
       q(d, "#msC").onclick = () => d.close(); let have = [];
       hmRun("list_model_settings", {}, true).then(j => { if (j.ok) { have = j.result.settings.map(s => s.name); q(d, "#msL").innerHTML = opts(have); } });
       q(d, "#msL").onchange = () => { q(d, "#msN").value = q(d, "#msL").value; };
-      const save = async replace => { const j = await hmRun("save_model_settings", {name: q(d, "#msN").value.trim(), ...(replace ? {replace} : {})}, true); if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Model settings saved: ${j.result.saved}. ${j.result.note}`); };
+      const save = async replace => { const j = await hmRun("save_model_settings", {name: q(d, "#msN").value.trim(), ...(replace ? {replace} : {})}, true); if (!j.ok) return formError(d, j.error); d.close(); hmSay(`Model settings saved: ${j.result.saved}.`); };
       q(d, "#msS").onclick = () => { const n = q(d, "#msN").value.trim(); if (!n) return formError(d, "Give the settings a name."); if (!have.some(h => h.toLowerCase() === n.toLowerCase())) return save();
         dialog("Save Model Settings", `<p>There are settings named ${esc(n)} already. Replace them?</p>`, [["Yes", () => { save(true); }], ["No"]], {width: 340}); }; return d; }
     case "keys": return sapKeys();
@@ -36853,7 +36853,7 @@ function sapDivide() {
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
 // Engine has no form or writer for says so by name, never a stand-in.
 // Capture Picture's own items, in the words of SAP2000 26.3's help (read on Ahmed's PC 2026-12-23).
-const sapFilePicture = [["Entire Screen", "m:sapf:c:screen"], ["SAP2000 Main Window", "m:sapf:c:main"], ["Current Window w/ Titlebar", "m:sapf:c:win"], ["Current Window w/o Titlebar", "m:sapf:c:winNo"], ["User Region in Current Window", "m:sapf:c:region"]];
+const sapFilePicture = [["Entire Screen", "m:sapf:c:screen", "Ctrl+Shift+5"], ["SAP2000 Main Window", "m:sapf:c:main", "Ctrl+Shift+6"], ["Current Window w/ Titlebar", "m:sapf:c:win", "Ctrl+Shift+7"], ["Current Window w/o Titlebar", "m:sapf:c:winNo", "Ctrl+Shift+8"]];
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
   ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
@@ -36906,7 +36906,6 @@ async function sapFileAct(a) {
     case "writer": return sapReportWriter();
     case "emf": return etfCapture("emf", "Open File for Saving Enhanced Metafile");
     case "c:screen": case "c:main": case "c:win": case "c:winNo": return etfCapture(a.slice(2), "Open File for Saving Picture");
-    case "c:region": return sapCaptureRegion();
     // No form: "<model> House.txt" is written beside the model at once (SAS1, 2026-12-23).
     case "x:sassi": {
       const file = (hm.state && hm.state.file) || ""; if (!/[\\/]/.test(file)) return hmSay("Save the model first: the SASSI House file is written beside it.", true);
@@ -36930,31 +36929,6 @@ function sapStrudlCuts() {
 }
 // The objects selected, by SAP2000's object types: a joint, a frame and an area can all be named 1 there.
 const sapSelection = () => { const S = {Joint: [...selJ].map(String), Frame: hmSelected("f").map(etsLabel), Area: hmSelected("a").map(etsLabel), Cable: sapOtherSelected("cable"), Tendon: sapOtherSelected("tendon"), Link: sapOtherSelected("link"), Solid: sapOtherSelected("solid")}; Object.keys(S).forEach(k => { if (!S[k].length) delete S[k]; }); return S; };
-// Capture Picture > User Region in Current Window, in its help's steps: the file's name, the region dragged across the
-// window, then OK in the box that comes up.
-async function sapCaptureRegion() {
-  const p = panes[active]; if (!p || !p.cv) return hmSay("There is no view window to capture.", true);
-  const path = await etfCaptureSave(["Open File for Saving Picture", ...etfCaptureBoxes.pic.slice(1)]); if (!path) return;
-  const canvas = etfPaneCanvas(false), at = p.cv.getBoundingClientRect(), k = p.cv.width / Math.max(1, at.width);
-  const cover = document.createElement("div"); cover.id = "sapRegion"; cover.style.cssText = `position:fixed;left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px;cursor:crosshair;z-index:40;touch-action:none`;
-  cover.innerHTML = `<div style="position:absolute;border:1px dashed #000;outline:1px solid #fff;display:none"></div>`; document.body.appendChild(cover);
-  hmSay("Drag across the window to select the region to capture. Esc cancels.");
-  const box = cover.firstChild; let from = null, r = null;
-  const end = () => { cover.remove(); document.removeEventListener("keydown", esc_, true); }, esc_ = e => { if (e.key === "Escape") { e.stopPropagation(); end(); hmSay("Nothing was captured."); } };
-  document.addEventListener("keydown", esc_, true);
-  const xy = e => [Math.min(at.width, Math.max(0, e.clientX - at.left)), Math.min(at.height, Math.max(0, e.clientY - at.top))];
-  cover.onpointerdown = e => { from = xy(e); try { cover.setPointerCapture(e.pointerId); } catch (x) { /* a pointer already gone */ } };
-  cover.onpointermove = e => { if (!from) return; const b = xy(e); r = [Math.min(from[0], b[0]), Math.min(from[1], b[1]), Math.abs(b[0] - from[0]), Math.abs(b[1] - from[1])]; Object.assign(box.style, {display: "block", left: r[0] + "px", top: r[1] + "px", width: r[2] + "px", height: r[3] + "px"}); };
-  cover.onpointerup = () => {
-    from = null; if (!r || r[2] < 2 || r[3] < 2) return;
-    dialog("SAP2000", "<p>Capture the selected region?</p>", [["OK", async () => {
-      end(); const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r[2] * k)); c.height = Math.max(1, Math.round(r[3] * k));
-      c.getContext("2d").drawImage(canvas, -Math.round(r[0] * k), -Math.round(r[1] * k));
-      const j = await hmRun("write_picture_file", {path, base64: etfPictureBytes(c, (path.match(/\.([^.\\/]+)$/) || [, ""])[1].toLowerCase())});
-      hmSay(j.ok ? "Saved " + ((j.result && j.result.saved) || path) : j.error || "The picture was not written.", !j.ok);
-    }], ["Cancel", end]], {width: 300}).querySelector(".dt .x").addEventListener("click", end);
-  };
-}
 // Export > AutoCAD .dxf File, in its help's order: the file, the question on layer names, then DXF Export with its Assign
 // Layers (pictured 2026-12-22, C9-export-dxf-*), where NONE leaves an object type out. The objects selected only, when any
 // are; with a 2D view active that view, flat, with the labels it shows. Written by the Engine (SapDxf in the core).
@@ -36973,7 +36947,7 @@ async function sapDxf() {
     if (flat) args.view = flat;
     const j = await hmRun("export_tables_file", args, true); if (!j.ok) { formError(d, j.error); return false; }
     const w = j.result.written || {}, words = {Joint: "joints", Frame: "frames", Link: "links", Area: "shells", Solid: "solids", Text: "texts"};
-    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. Not proven against a .dxf of SAP2000's yet. ${(j.result.notes || []).join(" ")}`);
+    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. ${(j.result.notes || []).join(" ")}`);
   };
   const form = more => {
     const names = [...new Set([...kinds.map(k => k[1]), ...more, "NONE"])];

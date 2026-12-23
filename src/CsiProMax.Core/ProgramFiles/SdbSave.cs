@@ -31,7 +31,12 @@ public static partial class SdbSave
 
     /// <summary>The tables of a model as the Engine writes them (a model opened from a SAP2000 file is that file, with
     /// only its changes put in).</summary>
-    public static Dictionary<string, List<Dictionary<string, string>>> Tables(StructuralModel m) => CsiTableText.Parse(S2kWriter.Write(m).Text);
+    public static Dictionary<string, List<Dictionary<string, string>>> Tables(StructuralModel m)
+    {
+        var t = CsiTableText.Parse(S2kWriter.Write(m).Text);
+        if (t.TryGetValue("CONNECTIVITY - AREA", out var areas)) t["CONNECTIVITY - AREA"] = S2kReader.WholeAreas(areas);
+        return t;
+    }
 
     /// <summary>Writes <paramref name="target"/> into a copy of <paramref name="source"/> at <paramref name="output"/>
     /// (which may be the source itself). Nothing is written unless every difference is one the writer makes and the file

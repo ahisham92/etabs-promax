@@ -8,10 +8,10 @@ namespace CsiProMax.S2k;
 /// <summary>
 /// SAP2000's File > Export > AutoCAD .dxf File, for the layers its DXF Export form assigns. What goes out is what SAP2000's
 /// own help says (Export > AutoCAD .dxf file, read on Ahmed's PC 2026-12-23): joints as points, frames as lines, NL links as
-/// points, shells as 3D faces, solids as meshed polylines; the selected objects only when any are selected; an object type
+/// points, shells as 3D faces, solids as meshed polylines, each entity as in SAP2000 26.3's own SF1.DXF (2026-12-23); the selected objects only when any are selected; an object type
 /// whose layer is NONE left out; and, with a 2D view active, that view flat with the text shown in it. The layers' colours
-/// are those of SAP2000's own DXF file of layers (SAPDXF.DXF). Not proven: no .dxf SAP2000 exported has been read yet
-/// (docs/NOT-PROVEN.md), so the drawing is plain R12, which every CAD program and SAP2000's own import read.
+/// are those of SAP2000's own DXF file of layers (SAPDXF.DXF). SAP2000 writes the R14 format; this is plain R12, which every
+/// CAD program and SAP2000's own import read, with the same entities in the same order.
 /// </summary>
 public static class SapDxf
 {
@@ -28,8 +28,17 @@ public static class SapDxf
 
     public sealed record Result(string Text, IReadOnlyDictionary<string, int> Written, IReadOnlyList<string> Notes);
 
-    /// <summary>The corners of a solid's six faces, in SAP2000's order of its eight joints (P24, 2026-12-17), each going round the face.</summary>
-    static readonly int[][] Faces = [[1, 2, 6, 5], [2, 4, 8, 6], [4, 3, 7, 8], [3, 1, 5, 7], [1, 3, 4, 2], [5, 6, 8, 7]];
+    /// <summary>A solid's mesh of 6 by 3 points, by the number of its joint (SF1.DXF): the four sides with the bottom and the
+    /// top closed by points that meet.</summary>
+    static readonly int[] Mesh = [6, 2, 2, 5, 1, 1, 7, 3, 1, 8, 4, 2, 8, 8, 6, 7, 7, 5];
+
+    /// <summary>What is drawn, in SAP2000's order: the shells, the frames with the cables on their layer, the joints, the
+    /// links and the solids. Where links come is not proven: SF1 has none.</summary>
+    static readonly (string Kind, string Layer, string Table)[] Order =
+    [
+        ("Area", "Area", "CONNECTIVITY - AREA"), ("Frame", "Frame", "CONNECTIVITY - FRAME"), ("Cable", "Frame", "CONNECTIVITY - CABLE"),
+        ("Joint", "Joint", "JOINT COORDINATES"), ("Link", "Link", "CONNECTIVITY - LINK"), ("Solid", "Solid", "CONNECTIVITY - SOLID"),
+    ];
 
     /// <summary>The drawing. <paramref name="layers"/> gives an object type's layer ("NONE" leaves it out; a type not given
     /// takes the form's first layer); <paramref name="only"/> the names picked per object type, or null for the whole model.</summary>
@@ -80,17 +89,17 @@ public static class SapDxf
         }
         static double[] Middle(IReadOnlyCollection<double[]> p) => [p.Average(x => x[0]), p.Average(x => x[1]), p.Average(x => x[2])];
 
-        foreach (var (kind, _, _, table) in Kinds)
+        foreach (var (kind, on, table) in Order)
         {
-            if (table.Length == 0 || Off(layer[kind])) continue;
-            foreach (var r in T(table))
+            if (Off(layer[on])) continue;
+            foreach (var r in kind == "Area" ? S2kReader.WholeAreas(T(table)) : T(table))
             {
                 var name = S(r, kind);
                 if (!Picked(kind, name)) continue;
                 var ends = kind switch
                 {
                     "Joint" => [name],
-                    "Frame" or "Link" => new[] { S(r, "JointI"), S(r, "JointJ") }.Where(j => j.Length > 0).Distinct().ToList(),
+                    "Frame" or "Cable" or "Link" => new[] { S(r, "JointI"), S(r, "JointJ") }.Where(j => j.Length > 0).Distinct().ToList(),
                     "Area" => Enumerable.Range(1, Math.Max(4, (int)D(r, "NumJoints"))).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).TakeWhile(j => j.Length > 0).ToList(),
                     _ => Enumerable.Range(1, 8).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).ToList(),
                 };
@@ -101,28 +110,22 @@ public static class SapDxf
                 switch (kind)
                 {
                     case "Joint" or "Link":
-                        foreach (var x in p) { Code(0, "POINT"); Code(8, layer[kind]); Point(10, x); }
+                        foreach (var x in p) { Code(0, "POINT"); Code(8, layer[on]); Point(10, x); }
                         break;
-                    case "Frame":
+                    case "Frame" or "Cable":
                         if (p.Count < 2) continue;
-                        Code(0, "LINE"); Code(8, layer[kind]); Point(10, p[0]); Point(11, p[1]);
+                        Code(0, "LINE"); Code(8, layer[on]); Point(10, p[0]); Point(11, p[1]);
                         break;
                     case "Area":
-                        foreach (var f in Split(p))
+                        foreach (var f in Faces(p))
                         {
                             Code(0, "3DFACE"); Code(8, layer[kind]);
                             for (var i = 0; i < 4; i++) Point(10 + i, f[Math.Min(i, f.Length - 1)]);
                         }
                         break;
                     default:
-                        // A polyface mesh: the eight corners, then the six faces by corner number.
-                        Code(0, "POLYLINE"); Code(8, layer[kind]); Code(66, "1"); Point(10, [0, 0, 0]); Code(70, "64"); Code(71, "8"); Code(72, "6");
-                        foreach (var x in p) { Code(0, "VERTEX"); Code(8, layer[kind]); Point(10, x); Code(70, "192"); }
-                        foreach (var f in Faces)
-                        {
-                            Code(0, "VERTEX"); Code(8, layer[kind]); Point(10, [0, 0, 0]); Code(70, "128");
-                            for (var i = 0; i < 4; i++) Code(71 + i, f[i].ToString(CultureInfo.InvariantCulture));
-                        }
+                        Code(0, "POLYLINE"); Code(8, layer[kind]); Code(66, "1"); Point(10, [0, 0, 0]); Code(70, "16"); Code(71, "6"); Code(72, "3");
+                        foreach (var k in Mesh) { Code(0, "VERTEX"); Code(8, layer[kind]); Point(10, p[k - 1]); Code(70, "64"); }
                         Code(0, "SEQEND"); Code(8, layer[kind]);
                         break;
                 }
@@ -132,8 +135,8 @@ public static class SapDxf
         }
 
         var notes = new List<string>();
-        var others = new[] { ("cables", T("CONNECTIVITY - CABLE").Count), ("tendons", T("CONNECTIVITY - TENDON").Count) }.Where(x => x.Item2 > 0).Select(x => x.Item1).ToList();
-        if (others.Count > 0 && only is null) notes.Add($"The {string.Join(" and ", others)} are not in the drawing: SAP2000's form has no layer for them.");
+        if (T("CONNECTIVITY - TENDON").Count > 0 && only is null) notes.Add("The tendons are not in the drawing: SAP2000's form has no layer for them.");
+        if (written.ContainsKey("Cable")) notes.Add("A cable is a straight line between its ends on the frames' layer, as in SAP2000's own.");
         if (!Off(layer["Frame"]) && T("CONNECTIVITY - FRAME").Exists(r => S(r, "IsCurved").Equals("Yes", StringComparison.OrdinalIgnoreCase))) notes.Add("A curved frame is a straight line between its ends.");
 
         var all = new StringBuilder();
@@ -150,7 +153,23 @@ public static class SapDxf
         return new(all.ToString(), written, notes);
     }
 
-    static string N(double v) => (Math.Abs(v) < 1e-12 ? 0 : v).ToString("0.0###############", CultureInfo.InvariantCulture);
+    static string N(double v) => (Math.Abs(v) < 1e-12 ? 0 : v).ToString("0.################", CultureInfo.InvariantCulture);
+
+    /// <summary>A shell's 3D faces as SAP2000 draws them: one of five corners as two four-sided faces from the middle of its
+    /// last side (SF1.DXF), when it turns one way only. Of more corners no drawing of SAP2000's has been read.</summary>
+    static List<double[][]> Faces(List<double[]> p)
+    {
+        if (p.Count != 5) return Split(p);
+        static double[] Cross(double[] a, double[] b, double[] c)
+        {
+            double[] u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+            return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        }
+        var turns = Enumerable.Range(0, 5).Select(i => Cross(p[i], p[(i + 1) % 5], p[(i + 2) % 5])).ToList();
+        if (turns.Exists(t => turns.Exists(o => t[0] * o[0] + t[1] * o[1] + t[2] * o[2] < 0))) return Split(p);
+        double[] middle = [(p[4][0] + p[0][0]) / 2, (p[4][1] + p[0][1]) / 2, (p[4][2] + p[0][2]) / 2];
+        return [[middle, p[4], p[3], p[2]], [p[0], middle, p[2], p[1]]];
+    }
 
     /// <summary>A shell's outline as 3D faces: three or four corners as they are, more cut into triangles by its ears, so an
     /// outline that turns inwards keeps its shape.</summary>

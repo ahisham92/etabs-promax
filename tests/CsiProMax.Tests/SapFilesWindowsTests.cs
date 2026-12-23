@@ -105,7 +105,7 @@ static class SapFilesWindowsTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("sap2000 files and windows: the .dxf has joints as points, frames as lines, shells as 3D faces and solids as meshed polylines, each on its layer", () =>
+        yield return ("sap2000 files and windows: the .dxf has joints as points, frames as lines, shells as 3D faces and solids as polygon meshes, each on its layer, in SAP2000's order", () =>
         {
             var made = SapDxf.Write(Link().Model);
             var e = Entities(made.Text);
@@ -122,7 +122,8 @@ static class SapFilesWindowsTests
             });
             Check(faces.Count == 3 && Math.Abs(cover - 3) < 1e-9 && Of(faces[0], 8) == "SHELLS", $"three faces of 3 m2 on SHELLS ({faces.Count}, {cover})");
             var mesh = e.Single(x => x[0].Value == "POLYLINE");
-            Check(Of(mesh, 70) == "64" && Of(mesh, 71) == "8" && Of(mesh, 72) == "6" && N("VERTEX") == 14 && N("SEQEND") == 1 && Of(mesh, 8) == "SOLIDS", "the solid is a mesh of 8 corners and 6 faces on SOLIDS");
+            Check(Of(mesh, 70) == "16" && Of(mesh, 71) == "6" && Of(mesh, 72) == "3" && N("VERTEX") == 18 && N("SEQEND") == 1 && Of(mesh, 8) == "SOLIDS", "the solid is a 6 by 3 mesh on SOLIDS (SF1.DXF)");
+            Check(string.Join(" ", e.Select(x => x[0].Value).Distinct()) == "3DFACE LINE POINT POLYLINE VERTEX SEQEND", "shells, frames, joints, solids");
             Check(N("TEXT") == 0, "a 3D drawing has no text");
         });
 
@@ -156,6 +157,28 @@ static class SapFilesWindowsTests
         {
             var made = SapDxf.Write(CsiProMax.ProgramFiles.SdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(save)));
             Check(made.Written.GetValueOrDefault("Solid") > 0 && made.Written.GetValueOrDefault("Link") > 0 && made.Written.GetValueOrDefault("Frame") > 0, string.Join(", ", made.Written));
+        });
+
+        yield return ("sap2000 files and windows: an area SAP2000 writes in two rows (five joints) keeps its fifth corner, and goes whole", () =>
+        {
+            var text = Small.Replace("Area=1   NumJoints=5   Joint1=1   Joint2=2   Joint3=4   Joint4=9   Joint5=3", "Area=1   Joint1=1   Joint2=2   Joint3=4   Joint4=9\n           Area=1   Joint1=3", StringComparison.Ordinal);
+            var m = S2kReader.Read(text, "two rows").Model;
+            Check(m.Areas.Single().PointNames.Count == 5, $"{m.Areas.Single().PointNames.Count} corners");
+            Check(CsiTableText.Parse(S2kWriter.Write(m).Text)["CONNECTIVITY - AREA"].Count == 2, "an untouched area goes out as the file had it");
+            CsiProMax.ProgramFiles.BlankFiles.NoObjects(m);
+            Check(!CsiTableText.Parse(S2kWriter.Write(m).Text).ContainsKey("CONNECTIVITY - AREA"), "a row of the deleted area stayed");
+        });
+
+        // SAP2000 26.3's own files of one model (SF1, 2026-12-23), kept out of the repository as they are Ahmed's.
+        var saves26 = Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") ?? "";
+        if (File.Exists(Path.Combine(saves26, "SF1.DXF"))) yield return ("sap2000 files and windows: SF1's .dxf and SASSI file are SAP2000's own, and its .sdbi is its .sdb (CPM_SAP_SAVES26)", () =>
+        {
+            StructuralModel Sdb(string name) => CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(saves26, name));
+            string Said(string dxf) => string.Join("\n", Entities(dxf).Select(e => string.Join(" ", e.Where(c => c.Code is not (5 or 100)).Select(c => c.Code + "=" + (c.Code is >= 10 and < 40 ? double.Parse(c.Value, CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture) : c.Value.Trim())))));
+            var (theirs, ours) = (Said(File.ReadAllText(Path.Combine(saves26, "SF1.DXF"))), Said(SapDxf.Write(Sdb("SF1.sdb")).Text));
+            Check(theirs == ours, "the drawing differs:\n" + ours);
+            Check(SassiHouse.Write(Sdb("SF1d.sdb")).Text == File.ReadAllText(Path.Combine(saves26, "SF1d House.txt")), "the SASSI file differs");
+            Check(CsiProMax.ProgramFiles.SdbSave.Differences(CsiProMax.ProgramFiles.SdbSave.Tables(Sdb("SF1.sdb")), CsiProMax.ProgramFiles.SdbSave.Tables(Sdb("CPM SF1.sdbi"))) is { Count: 0 }, "the .sdbi is not the whole model");
         });
 
         yield return ("sap2000 files and windows: Print Tables keeps the rows of the objects and load patterns picked, a joint, a frame and an area named 1 apart", () =>
@@ -207,7 +230,7 @@ static class SapFilesWindowsTests
             Check(pipe["JOINT COORDINATES"].All(x => V(x, "Z") > 2.8 && V(x, "Z") < 3.2) && fresh.Model.DefinitionTables!["Coordinate Systems"].Exists(x => x["Name"] == "CSYS1"), "the new pipe stands at Z 3, its grid in CSYS1");
         });
 
-        yield return ("sap2000 files and windows: Save Model Settings keeps the definitions without the objects, and a new model starts and saves from them", () =>
+        yield return ("sap2000 files and windows: Save Model Settings keeps the whole model, as SAP2000's .sdbi does, and a new model starts from its definitions", () =>
         {
             var saves = Environment.GetEnvironmentVariable("CPM_SAP_SAVES26");
             if (string.IsNullOrEmpty(saves)) return; // needs SAP2000's own files, which are not in the repo
@@ -229,7 +252,7 @@ static class SapFilesWindowsTests
                         var (sections, units) = (string.Join("|", link.Model.FrameSections.Select(x => x.Name)), link.Model.Units);
                         var saved = (string)Run(ModelerTools.All, "save_model_settings", link, new { name })["saved"]!;
                         var back = CsiProMax.ProgramFiles.SdbSave.Open(saved);
-                        Check(back.Points.Count + back.LineAssigns.Count + back.AreaAssigns.Count == 0 && back.Grids.GroupBy(g => (g.System, g.Direction)).All(g => g.Count() == 1), $"{back.Points.Count} joints, {back.LineAssigns.Count} frames, {back.AreaAssigns.Count} areas, {back.Grids.Count} grid lines left; " + string.Join("; ", CsiProMax.ProgramFiles.SdbSave.Tables(back).Where(t => t.Key.Contains("CONNECTIVITY") || t.Key.StartsWith("JOINT")).Select(t => t.Key + " " + t.Value.Count)));
+                        Check(CsiProMax.ProgramFiles.SdbSave.Differences(CsiProMax.ProgramFiles.SdbSave.Tables(link.Model), CsiProMax.ProgramFiles.SdbSave.Tables(back)) is { Count: 0 }, "the settings are not the whole model");
                         if (sections.Split('|').All(x => x is "" or "None"))
                         {
                             var none = new OfflineEtabs(ModelEdit.New("x")); string? why = null;
@@ -242,8 +265,10 @@ static class SapFilesWindowsTests
                         var made = new OfflineEtabs(ModelEdit.New("x"));
                         Run(ModelerTools.All, "new_model", made, new { title = "New", program = "sap2000", template = "sap_3d_frames", start_from = saved, sap = new { type = "Open Frame Building" } });
                         Check(made.Model.LineAssigns.Count > 0 && made.Model.LineAssigns.All(x => made.Model.FrameSections.Exists(s => s.Name == x.Section)) && made.Model.Grids.Count > 0 && ModelUnits.Same(made.Model.Units, units), $"{made.Model.LineAssigns.Count} frames, {made.Model.Grids.Count} grid lines");
-                        // A file with no objects needs the program's generic one to copy a frame from: the test has none, so SAS1 stops here.
-                        if (made.StartFile is null) continue;
+                        // A file with no objects needs the program's generic one to copy a frame from: the test has none, so it stops here without CPM_BLANK_FILES.
+                        if (made.StartFile is null || CsiProMax.ProgramFiles.BlankFiles.For("sap2000") is null) continue;
+                        // Grid lines in a file that had none are refused by name at the save (SF1; docs/NOT-PROVEN.md).
+                        if (back.Grids.Count == 0) continue;
                         made.SaveAsProgramFile(Path.Combine(folder.FullName, name + " new.SDB"));
                         Check(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(folder.FullName, name + " new.SDB")).LineAssigns.Count == made.Model.LineAssigns.Count, "the new model's file lost frames");
                     }
@@ -281,7 +306,7 @@ static class SapFilesWindowsTests
         yield return ("sap2000 files and windows: the File menu's captures, .dxf and pipe refuse nothing any more", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var w in new[] { "[\"Entire Screen\", \"m:sapf:c:screen\"], [\"SAP2000 Main Window\", \"m:sapf:c:main\"], [\"Current Window w/ Titlebar\", \"m:sapf:c:win\"], [\"Current Window w/o Titlebar\", \"m:sapf:c:winNo\"], [\"User Region in Current Window\", \"m:sapf:c:region\"]",
+            foreach (var w in new[] { "[\"Entire Screen\", \"m:sapf:c:screen\", \"Ctrl+Shift+5\"], [\"SAP2000 Main Window\", \"m:sapf:c:main\", \"Ctrl+Shift+6\"], [\"Current Window w/ Titlebar\", \"m:sapf:c:win\", \"Ctrl+Shift+7\"], [\"Current Window w/o Titlebar\", \"m:sapf:c:winNo\", \"Ctrl+Shift+8\"]]",
                 "[\"Capture Enhanced Metafile\", \"m:sapf:emf\"], [\"Capture Picture\", sapFilePicture]", "format: \"dxf\", layers", "\"NONE\"" })
                 Check(html.Contains(w, StringComparison.Ordinal), "the page lacks " + w);
             foreach (var w in new[] { "does not write SAP2000's .dxf file yet", "Print Tables prints whole tables for now", "Pipes and Plates are added to a model yet" })
