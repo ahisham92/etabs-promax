@@ -7,7 +7,8 @@ namespace CsiProMax.ProgramFiles;
 /// SAFE's temperature load on a floor or a frame: its form asks for the temperature change at the top and at the bottom of
 /// the object, and its file keeps those two, not ETABS's one temperature with a gradient. SAFE 20.1 read our floor's first
 /// number after T as TopTemp (Ehab 2026-12-23, issue 784), and Ahmed's SAFE 22.7 models hold 22 in both, on floors and
-/// frames, with T at 0. So T alone, as it was written until then, showed no temperature at all in SAFE.
+/// frames, with T at 0. So a floor's T alone, as it was written until then, is not where SAFE's table looks. A frame's one
+/// temperature on SAFE 20.1 stays in T, as SAFE 20.1 saved the one its API set.
 /// The Engine's words: T alone when both are the same, else T (their average), TEMPTOP and TEMPBOT.
 /// </summary>
 public static partial class EdbSave

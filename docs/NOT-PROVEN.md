@@ -102,13 +102,14 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Punching: Edge 2, Edge 4, Corner 2 and Corner 4 | The places counted on from Edge 1 and 3, Corner 1 and 3 | One of each |
 | Slab design preferences for post-tensioning (PTCGSTop, PTCGSBotExt, PTCGSBotInt); the cracking option MinCompRat | The same record's fields in the order of SAFE's table | One of them changed |
 | Design strips made None, or taken off, with strips crossing them | Ehab's strips | A strip crossing two others, made None |
-| Tendons: another slab depth, other spans, no jacking | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
+| Tendons: another slab depth, other spans, no jacking, a model in kN and m | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
 | A trapezoid of a size SAFE was not seen to make | The closest torsion rule found: ETABS's mesh with about 90 elements, plus the area times the square of the centroid's distance from mid-depth. It is 0.06%, 0.12% and 0.06% off SAFE's own constant on its three saves (ETABS's own rule: 1.3%, 3.9% and 1.0%) | Two more sizes |
 | Steel I, trapezoid and circle in a model that is not in inches; a steel I with very thin parts | The rules of Ehab's saves, which hold a section's proportions only: the same numbers typed in kN and m give his values | One of each in a metric SAFE model |
 | Slab rebar in a file of more than one story | Ehab's slab rebar saves, all of one story: its story is taken as counted from the bottom, though a tendon's and a joint's are counted from the top | One drawn on the lower of two stories |
 | Tendons and slab rebar moved with their story (a height changed, a story added or deleted below) | The elevations their records hold | One tendon and one slab rebar, the story's height changed |
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
+| A linear link added from its table rows (SAFE's own forms have no links) | ETABS's link record | One in a SAFE model |
 | Display colours, table sets | ETABS's records | One of each |
 | A design strip whose width at its end, or on its left and right, differs | ETABS's strip record: the four widths, start left and right, end left and right | A strip 1 m wide at its start and 2 m at its end |
 | The size of a point load (Load Size X, Y, for punching) | The two lengths after a joint load's moments in real SAFE 22.7 files | One load of 300 x 500, to say which of the two is X |
@@ -122,7 +123,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | A nonlinear case's floor cracking: short or long term, tolerance, iterations, creep, shrinkage, aging; creep and shrinkage from the material, and its age | The case's own CrackSec record, which holds the form's defaults (SAFE 20.1 only); the two yes/no beside creep and shrinkage are off for the material's own, the age is the 2000 days before them | `last-values-1`, below |
 | A strip through three points or more | Two strips of a real SAFE 22.7 raft, each of two segments: the stations and support numbers run on along the strip, every joint on it lists it | One strip with a bend |
 | Advanced Modeling Options: 2D Plate | The six active degrees of freedom, as ETABS keeps a plane model | 2D Plate ticked in SAFE |
-| A temperature on a beam or column | Real SAFE 22.7 models, which keep a top and a bottom temperature as a floor's | One beam with 20 at the top and 10 at the bottom |
+| A temperature on a beam or column that is not the same at the top and the bottom | Real SAFE 22.7 models, which keep a top and a bottom temperature as a floor's | One beam with 20 at the top and 10 at the bottom |
 
 SAFE 20.1 has read these from our own file as they were made (Ehab, 2026-12-23, #784 comment 7990348981: 30 of the 33 changes of
 `safe20-not-proven.FDB`, through SAFE's tables by its API, not looked at in the forms). They are off this list for SAFE 20.1 and
@@ -135,7 +136,7 @@ stay not proven for SAFE 22.7, which nobody has opened a file of ours in yet:
 - Strips: another rebar material, a column beside the line, made Column or Middle where not all the strips crossing are marked. A
   tendon on layer Other. A hyperstatic case with scale 1.1. A section cut turned about Z.
 - A floor's temperature: SAFE read ours, and showed a fault with it. SAFE keeps a top and a bottom temperature, not one with a
-  gradient, so a uniform temperature written until then showed as none. Both are now written where SAFE reads them.
+  gradient, and a uniform one was written elsewhere until then. Both are now written where SAFE reads them.
 
 Not known: SAFE's exact rule for a trapezoid's torsion constant. About 25,000 meshes and closed formulas were tried on 2026-12-23; none gives all
 three saves to the digit.
