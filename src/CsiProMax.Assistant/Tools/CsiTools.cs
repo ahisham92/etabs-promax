@@ -1176,6 +1176,8 @@ public static class CsiTools
     internal static void OpenFile(ICsiLink e, string what, string path)
     {
         OpenForms.Check(e, what);
+        var held = Objects(e);
+        var from = held is null ? "" : e.Info().File;
         try { Call(e, what, "File.OpenFile", D(("FileName", path))); }
         catch (EtabsException first)
         {
@@ -1185,7 +1187,35 @@ public static class CsiTools
         }
         try { e.Raw("use the model's own units", m => { CsiProMax.Assistant.Etabs.EditableTables.PresentAsDatabase(m); return (object?)null; }); }
         catch (Exception ex) when (ex is EtabsException or InvalidOperationException or NotSupportedException) { /* the units stay as they are */ }
+        if (held is not null && held == Objects(e) && !SameModel(from, path)) SureOpened(e, path);
     }
+
+    /// <summary>How many frames, areas and joints the open model has; null when the program does not say.</summary>
+    private static (int Frames, int Areas, int Joints)? Objects(ICsiLink e)
+    {
+        try { return e.Raw("count the objects", m => (object?)((int)m.FrameObj.Count(), (int)m.AreaObj.Count(), (int)m.PointObj.Count())) as (int, int, int)?; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
+    /// <summary>
+    /// The model has as many objects as the one open before it: the file is read to see that it is not still that one. ETABS
+    /// 23.2 with an imported .e2k open showed its Open Model File box instead of opening the file it was given; the box
+    /// cancelled, it answered as if it had, gave the new file's name and kept the old model (the timed run of 2026-12-23), so
+    /// the next save would have put the old model in the new file.
+    /// </summary>
+    private static void SureOpened(ICsiLink e, string path)
+    {
+        if (InFile(path) is not { } inFile) return;
+        e.Refresh();
+        (int Frames, int Areas) held = (e.Frames().Count, e.Areas().Count);
+        if (inFile == held) return;
+        throw new EtabsException($"{e.Program.Name} did not open {Path.GetFileName(path)}: it still holds the model that was open before ({held.Frames} frames, {held.Areas} areas; the file has {inFile.Frames} and {inFile.Areas}), "
+            + "under the new file's name. Do not save it: open the file by hand with File > Open.");
+    }
+
+    /// <summary>The frames and areas in a model file, read with no program; null for a file that is not read this way (a test gives its own).</summary>
+    internal static Func<string, (int Frames, int Areas)?> InFile { get; set; } = path =>
+        File.Exists(path) && ProgramModelOpen.ReadItself(path)?.Model is { } file && new OfflineEtabs(file, "") is var m ? (m.Frames().Count, m.Areas().Count) : null;
 
     private static JsonNode RestoreCheckpoint(JsonElement a, ICsiLink e)
     {
