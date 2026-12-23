@@ -110,7 +110,8 @@ public static partial class EdbSave
                 var row = M(a, table);
                 if (table == EdbModel.FrameMassTable)
                 {
-                    if (row.Keys.Any(k => k != "AddedMass") || !Value(row, "AddedMass", out var mass)) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
+                    if (row.Keys.Any(k => k != "AddedMass")) { No($"{label}: added mass {string.Join(" ", row)}"); continue; }
+                    Value(row, "AddedMass", out var mass); // 0 when it is taken off
                     Do($"{label}: added mass {EdbModel.N(mass)}", e => e.SetFrameMass(unique, mass));
                 }
                 else if (table == AssignTables.PartialFixity)
@@ -127,6 +128,12 @@ public static partial class EdbSave
                     }
                     if (bad.Count > 0) { No($"{label}: partial fixity {string.Join(", ", bad)} (a spring needs its release)"); continue; }
                     Do($"{label}: partial fixity {string.Join(" ", row.Select(kv => kv.Key + " " + kv.Value))}", e => e.SetFramePartialFixity(unique, springs));
+                }
+                else if (table == EdbModel.FrameMeshTable)
+                {
+                    var (joints, crossings) = (!row.ContainsKey("AtIntJoints"), !row.ContainsKey("AtIntersect"));
+                    double? longest = Value(row, "SegLength", out var length) ? length : null;
+                    Do($"{label}: auto mesh at joints {(joints ? "Yes" : "No")}, at crossings {(crossings ? "Yes" : "No")}, {(longest is { } l ? $"no longer than {EdbModel.N(l)}" : "any length")}", e => e.SetFrameMeshAt(unique, joints, crossings, longest));
                 }
                 else if (table == AssignTables.Insertion)
                 {
@@ -204,7 +211,10 @@ public static partial class EdbSave
                 Do($"{label}: load size {EdbModel.N(x)} by {EdbModel.N(y)} in {pattern}", e => e.SetJointForceSize(known ?? DrawnJoint(e, now, key.Point, key.Story), pattern, x, y));
             }
         }
-        foreach (var a in now.PointAssigns)
+        // A joint whose only assignment was its mass has none left once the mass is taken off.
+        var massGone = wasJoints.Where(kv => M(kv.Value, EdbModel.JointMassTable).Count > 0 && !goneJoints.Contains(kv.Key) && now.Stories.Any(s => s.Name == kv.Key.Story) && !now.PointAssigns.Any(a => a.Point == kv.Key.Point && a.Story == kv.Key.Story))
+            .Select(kv => new PointAssign { Point = kv.Key.Point, Story = kv.Key.Story }).ToList();
+        foreach (var a in now.PointAssigns.Concat(massGone))
         {
             var (was, row) = (M(wasJoints.GetValueOrDefault((a.Point, a.Story)), EdbModel.JointMassTable), M(a, EdbModel.JointMassTable));
             if (EdbModel.SameMeaning(was, row)) continue;
@@ -244,7 +254,7 @@ public static partial class EdbSave
                 }
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
-            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion]);
+            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable]);
         Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
