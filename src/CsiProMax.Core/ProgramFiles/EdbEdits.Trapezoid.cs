@@ -20,6 +20,7 @@ public sealed partial class EdbEdits
     {
         const string words = SteelSizeRefusal;
         if (!ByRule(lengthM)) return NotMadeInEtabs(lengthM, "T", depth, top, bottom);
+        if (TrapezoidInMm(depth, top, bottom) is not null) return null;
         double slope = Math.Abs(top - bottom) / 2, wide = Math.Max(top, bottom), element = Math.Sqrt(depth * (top + bottom) / 800);
         if (slope < 0.72 * element || slope < 0.0101 * wide) return $"{words} a trapezoid this close to a rectangle";
         if (OutlineRounding(TrapezoidOutline(depth, top, bottom))) return $"{words} a corner on one of its slice lines ({N(depth)} x {N(top)} x {N(bottom)})";
@@ -28,6 +29,9 @@ public sealed partial class EdbEdits
         if (depth * (top + bottom) * (top * top + bottom * bottom) / 48 > depth * depth * depth * (top * top + 4 * top * bottom + bottom * bottom) / (36 * (top + bottom))) return $"{words} a trapezoid stronger about axis 2";
         return closest < 0.02 ? $"{words} these sizes (the torsion constant)" : null;
     }
+
+    // ETABS's own values for such a trapezoid in a model in millimetres (SWEEP17 of 2026-12-23), or null.
+    static (int Field, double Value)[]? TrapezoidInMm(double depth, double top, double bottom) => MetreSize("TM", depth / 1000, top / 1000, bottom / 1000);
 
     const int TrapezoidShape = 62;
 
@@ -81,7 +85,7 @@ public sealed partial class EdbEdits
             (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)), (52, i33 >= i22 ? 90 : 0), // as the steel I's when it is stronger about axis 2
         })
             SetDouble(s[index], value);
-        if (lengthM == 1) foreach (var (index, value) in MetreSize("T", depth, top, bottom) ?? []) SetDouble(s[index], value);
+        foreach (var (index, value) in (lengthM == 1 ? MetreSize("T", depth, top, bottom) : ByRule(lengthM) ? TrapezoidInMm(depth, top, bottom) : null) ?? []) SetDouble(s[index], value);
 
         // The outline, from the bounding box's lower left: bottom left, top left, top right, bottom right.
         var polygon = section.Field("Polygons")!.Items![0];

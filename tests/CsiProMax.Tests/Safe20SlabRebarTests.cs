@@ -16,14 +16,14 @@ static class Safe20SlabRebarTests
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
         var start = Path.Combine(folder, "safe20-RC-PN-asis.FDB");
         if (!File.Exists(start)) yield break;
-        foreach (var (save, layer, size, total) in new[] { ("slab-rebar", "A", "#5", 4), ("slab-rebar-b", "B", "#5", 4), ("slab-rebar-size", "A", "#6", 4), ("slab-rebar-spacing", "A", "#5", 0), ("slab-rebar-widths", "A", "#5", 4), ("slab-rebar-spacing-2", "A", "#5", 0) })
+        foreach (var (save, layer, size, total) in new[] { ("slab-rebar", "A", "#5", 4), ("slab-rebar-b", "B", "#5", 4), ("slab-rebar-size", "A", "#6", 4), ("slab-rebar-spacing", "A", "#5", 0), ("slab-rebar-widths", "A", "#5", 4), ("slab-rebar-spacing-2", "A", "#5", 0), ("slab-rebar-spacing-3", "A", "#5", 0) })
         {
             var theirs = Path.Combine(folder, save + ".FDB");
             if (!File.Exists(theirs)) continue;
             yield return ($"safe20 slab rebar: {save} read and drawn into RC-PN as SAFE 20.1 saved it", () =>
             {
                 var b = SlabDefs.SlabRebars(EdbSave.Open(theirs)).Single();
-                Check(b.Story == "Story1" && b.Layer == layer && b.BarSize == size && b.Material == "A615Gr60" && b.TotalBars == total && (total > 0 || b.MaxSpacing == (save.EndsWith("-2", StringComparison.Ordinal) ? 8 : 12))
+                Check(b.Story == "Story1" && b.Layer == layer && b.BarSize == size && b.Material == "A615Gr60" && b.TotalBars == total && (total > 0 || b.MaxSpacing == (save.EndsWith("-2", StringComparison.Ordinal) ? 8 : save.EndsWith("-3", StringComparison.Ordinal) ? 7 : 12))
                     && b.WidthLeft == 24 && b.WidthRight == (save == "slab-rebar-widths" ? 36 : 24) && b.VerticalOffset == -2 && b.From[0] == 288 && b.From[1] == 138,
                     $"his save reads {b}");
                 var model = EdbSave.Open(start);
@@ -62,8 +62,26 @@ static class Safe20SlabRebarTests
             SlabDefs.SlabRebar B(string layer, double left, double right, int total, double spacing) => new("CPM-SR", "Story1", [288, 138], [576, 138], left, right, -2, layer, "#5", "A615Gr60", total, spacing);
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 24, 4, 0)) is null, "SAFE's defaults are written");
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 12, 4, 0)) is null, "unequal widths are written");
-            Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 24, 0, 7))?.Contains("rounds the number of bars") == true, "a spacing that does not divide the width");
+            Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 24, 0, 7)) is null && EdbEdits.Safe20SlabRebarRefusal(model, B("A", 0, 0, 0, 7)) is not null, "a spacing that does not divide the width, or no width");
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("Top", 24, 24, 4, 0))?.Contains("layers A and B") == true, "a layer other than A or B");
+        });
+
+        yield return ("safe20 slab rebar: drawn in a file in kN and m, and said to be not proven", () =>
+        {
+            string metric = Path.Combine(Path.GetTempPath(), "cpm-safe20-metric-rebar.FDB"), output = Path.Combine(Path.GetTempPath(), "cpm-safe20-metric-rebar-out.FDB");
+            try
+            {
+                Safe20SectionTests.Metric(start, metric);
+                var model = EdbSave.Open(metric);
+                var b = new SlabDefs.SlabRebar("CPM-SR", "Story1", [2, 3], [8, 3], 0.6, 0.6, -0.05, "A", "#5", "A615Gr60", 4, 0);
+                SlabDefs.SetSlabRebar(model, b);
+                var r = EdbSave.Save(metric, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                Check((r.Unproven ?? []).Any(u => u.Contains("not the inch", StringComparison.Ordinal)), "not said to be not proven");
+                var record = ProgramModel.Open(output).Section(4).Items![11].Items!.Single();
+                Check(Math.Abs(record.Items![12].Double - 0.3048) < 1e-12 && Math.Abs(record.Items[13].Double - 0.3048) < 1e-12, "SAFE's 12 in is 0.3048 m");
+            }
+            finally { File.Delete(metric); File.Delete(output); }
         });
     }
 }

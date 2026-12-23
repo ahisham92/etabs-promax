@@ -25,8 +25,8 @@ static class SafeNewModelTests
                 "single_footing: {...pats, ...edges(6), ...soil, ...pm(\"\", 200, 100)},", "base_mat: {...pats, ...edges(3), ...soil, dead_p: F(200), live_p: F(100)},",
                 "<span>Vertical Load, P (${w})</span>", "<span>Typical Point Load (Dead)</span>", "<legend>Load Spacing</legend>", "<legend>Load Values</legend>", "Slab Thickness</span>${num(\"footing_thickness\", u.S)}<span>Subgrade Modulus</span>",
                 "if (q(f, \"#tSpec\")) q(f, \"#tSpec\").closest(\".nmrow\").remove();", "q(f, '[data-k=\"s_gravcol\"]').value = \"A-GravCol\"; q(f, '[data-k=\"s_gravbm\"]').value = \"A-GravBm\";",
-                "if (program === \"safe\") { const no = safeTemplateRefusal(f, plan.kind); if (no) return formError(f, no); }", "if (plan.safe) Object.assign(quick, plan.safe, {diaphragm: \"none\"});",
-                "return `SAFE's ${name} template is not built yet: where SAFE puts its slab, drop panels and columns needs a SAFE 20.1 save of this template." })
+                "if (plan.safe) Object.assign(quick, plan.safe, {diaphragm: \"none\"});",
+                "if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(", "dialog(\"Quick Tendon Layout\"," })
                 Check(html.Contains(w, StringComparison.Ordinal), "SAFE's New Model is not as pictured: " + w);
         });
         yield return ("safe new model 12-21: a SAFE template builds one floor at the Model Datum story, columns below and above, the base named and placed as Story Dimensions say", () =>

@@ -57,6 +57,7 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
             // SAFE 20.1's slab rebar objects (Ehab's saves, issue 784, 2026-12-21).
             CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
+            if (program == CsiProgram.Safe) SafeKept.Read(model, path);
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
