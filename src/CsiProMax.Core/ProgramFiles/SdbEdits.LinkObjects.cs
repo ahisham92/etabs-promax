@@ -176,6 +176,7 @@ public sealed partial class SdbEdits
         var links = root.Field("Links")?.Items ?? [];
         if (links.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"deleting {what} in a model whose links are of a record not seen");
         if (links.FirstOrDefault(l => l.Items![field].Number == place) is { } user) throw Refused($"deleting {what}, which link {user.Items![0].Text} has");
+        if (field == 3) PanelZonesAfterLink(place, what);
         foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
     }
 

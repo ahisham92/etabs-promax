@@ -164,7 +164,7 @@ static class Safe20FaultsTests
                 PropertyDefs.SetShape(m, "FSec1", null, "Steel I/Wide Flange", "A992Fy50", new Dictionary<string, double> { ["D"] = 4 * k, ["B"] = 10 * k, ["TF"] = 1.5 * k, ["TW"] = 0.5 * k, ["BBOTTOM"] = 8 * k, ["TFBOTTOM"] = 0.5 * k });
                 PropertyDefs.SetFrameExtras(m.FrameSections.Find(x => x.Name == "FSec1")!, new Dictionary<string, string> { ["FilletRad"] = E2kText.Number(0.9 * k) });
             }
-            List<double> Creep(ProgramModel m) => [.. m.Section(2).Field("FrameSections")!.Items!.Single(s => s.Field("Name")!.Text == "FSec1").Field("TimeDependent")!.Items![4].Items!.Where((_, k) => k is 1 or 7 or 16).Select(v => v.Double)];
+            List<double> Creep(ProgramModel m) { var t = m.Section(2).Field("FrameSections")!.Items!.Single(s => s.Field("Name")!.Text == "FSec1").Field("TimeDependent")!; return [.. new[] { "Capital2", "Drop2", "FlangeWidth" }.Select(f => t.Field(f)!.Double)]; }
             var model = EdbSave.Open(start);
             Define(model, 1);
             var file = Save(start, model).File;

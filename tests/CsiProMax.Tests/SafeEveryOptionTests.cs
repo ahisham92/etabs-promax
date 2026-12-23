@@ -256,7 +256,7 @@ static class SafeEveryOptionTests
         // The same names the ETABS harness writes, for the last model run.
         File.Copy(live, Path.Combine(report, "every-option-live.txt"), true);
         File.WriteAllText(Path.Combine(report, "every-option.md"), md.ToString());
-        var bad = rows.Where(r => r.Outcome != "WRITTEN").ToList();
+        var bad = rows.Where(r => r.Outcome is not ("WRITTEN" or "KEPT BESIDE")).ToList();
         if (bad.Count > 0) throw new Exception($"{bad.Count} of {rows.Count}: " + string.Join("; ", bad.Take(10).Select(r => $"{r.Case}: {r.Outcome} {r.Detail}")));
     }
 

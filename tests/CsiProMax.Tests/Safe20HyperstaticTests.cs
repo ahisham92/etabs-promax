@@ -1,8 +1,7 @@
 using CsiProMax.E2k;
 using CsiProMax.ProgramFiles;
 
-/// <summary>A hyperstatic case on Springs in SAFE 20.1's own file: support field 16 is 0 for Springs and 1 for Restraints
-/// there (ETABS 23.2 writes Springs as 1). Ehab's API save case-hyper.FDB (CPM-PT and its hyperstatic CPM-HYP added to SAFE
+/// <summary>A hyperstatic case on Springs in SAFE 20.1's own file: support field 11 is 0 for Springs and 1 for Restraints. Ehab's API save case-hyper.FDB (CPM-PT and its hyperstatic CPM-HYP added to SAFE
 /// 20's RC-PN example) and his table save case-hyper-restraints.FDB, branch ehab/safe20-own-saves, issue 784, 2026-12-15.
 /// Needs CPM_SAFE20_OWN = the saves folder (not in the repository).</summary>
 static class Safe20HyperstaticTests
@@ -22,6 +21,25 @@ static class Safe20HyperstaticTests
             Check(E2kWriter.Write(EdbSave.Open(springs)).Contains("HYPERSTATICSUPPORT  \"Springs\"", StringComparison.Ordinal), "case-hyper.FDB's CPM-HYP is not on Springs");
             if (File.Exists(restraints))
                 Check(E2kWriter.Write(EdbSave.Open(restraints)).Contains("HYPERSTATICSUPPORT  \"Restraints\"", StringComparison.Ordinal), "case-hyper-restraints.FDB's CPM-HYP is not on Restraints");
+        });
+
+        var kept = Path.Combine(folder, "safe20-not-proven-saved.FDB");
+        if (File.Exists(kept))
+            yield return ("safe20 hyperstatic: a Springs case that SAFE 20.1 saved a second time is still on Springs", () =>
+                Check(EdbSave.Open(kept).LoadCases.Single(c => c.Name == "NP-Hyper").Lines.Any(l => l.Contains("\"Springs\"")), "NP-Hyper is not on Springs"));
+
+        yield return ("safe20 hyperstatic: a case on Restraints is written and reads back so", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-hyper-restraints.FDB");
+            try
+            {
+                var model = EdbSave.Open(springs);
+                model.LoadCases.Add(new CsiProMax.Model.LoadCase { Name = "CPM-R", Lines = [["TYPE", "\"Hyperstatic\"", "HYPERSTATICCASE", "\"CPM-PT\"", "HYPERSTATICSUPPORT", "\"Restraints\"", "HYPERSTATICSF", "1"]] });
+                var r = EdbSave.Save(springs, model, output);
+                Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
+                Check(EdbSave.Open(output).LoadCases.Single(c => c.Name == "CPM-R").Lines.Any(l => l.Contains("\"Restraints\"")), "CPM-R is not on Restraints");
+            }
+            finally { File.Delete(output); }
         });
 
         yield return ("safe20 hyperstatic: CPM-PT and its hyperstatic CPM-HYP on Springs written into RC-PN as SAFE 20.1 saved them", () =>
