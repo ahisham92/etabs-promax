@@ -93,6 +93,6 @@ public static partial class EdbSave
         var stories = b.Where(w => w.Contains("NUMSTORY")).Select(w => ((int)Num(w, "NUMSTORY", 1), Num(w, "REDFACTOR", 1))).ToList();
         var spec = new EdbEdits.LlrfSpec(method, code, Num(head, "USERR", 0), Num(head, "USERAMIN", 0), defaultMin, Num(head, "MINSINGLE", 0.5), Num(head, "MINMULTI", 0.4),
             [.. curves.Select(c => (c.DlLl, c.Points))], stories, string.Equals(Word(head, "COLUMNALLFORCES"), "YES", StringComparison.OrdinalIgnoreCase));
-        Do($"live load reduction {methodWord}", e => e.SetLlrf(spec));
+        Do($"live load reduction {methodWord}{(method != 1 || EdbEdits.LlrfCodeProven(code) ? "" : NotProvenMark)}", e => e.SetLlrf(spec));
     }
 }

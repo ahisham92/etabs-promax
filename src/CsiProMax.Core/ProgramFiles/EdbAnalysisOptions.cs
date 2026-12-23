@@ -271,10 +271,10 @@ public static partial class EdbModel
                 case 3: Line("AUTOMESHOPTIONS", "MESHTYPE", Q("GENERAL"), "FLOORMESHMAXSIZE", N(floor), "WALLMESHMAXSIZE", N(wall)); break;
                 // Rectangular: whether floor meshing is localized and joints merged. Merging is byte 72 or byte 188 (A36-Part4
                 // has both 0 with "No", ao-1 both 1 with "Yes"); localizing is "Yes" in every file seen, with byte 187 1.
-                // Written only while those agree, until a capture tells them apart. (Bytes 24 and 121, also 1 in each, are
+                // Written only while the two agree. No save turned localizing off. (Bytes 24 and 121, also 1 in each, are
                 // the SAPFire parallel solvers and the cracking reinforcement source: tables-a and tables-b b9 hold 2.)
-                case 1 when bytes[72] == bytes[188] && bytes[72] <= 1 && bytes[187] == 1:
-                    Line("AUTOMESHOPTIONS", "MESHTYPE", Q("RECTANGULAR"), "LOCALIZEDFLOORMESHING", Q("Yes"), "FLOORMESHMERGEJOINTS", Q(bytes[72] == 1 ? "Yes" : "No"),
+                case 1 when bytes[72] == bytes[188] && bytes[72] <= 1 && bytes[187] <= 1:
+                    Line("AUTOMESHOPTIONS", "MESHTYPE", Q("RECTANGULAR"), "LOCALIZEDFLOORMESHING", Q(bytes[187] == 1 ? "Yes" : "No"), "FLOORMESHMERGEJOINTS", Q(bytes[72] == 1 ? "Yes" : "No"),
                         "FLOORMESHMAXSIZE", N(floor), "WALLMESHMAXSIZE", N(wall));
                     break;
             }
