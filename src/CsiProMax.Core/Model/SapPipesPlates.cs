@@ -39,6 +39,8 @@ public static class SapPipesPlates
             return j.N;
         }
         (double Y, double Z) Ring(int k) { var a = 2 * Math.PI * (k % radial) / radial; return (r * Math.Sin(a), r * Math.Cos(a)); }
+        // Locate Origin...: the joints where it puts them; the grid lines stay the pipe's own, in a system there.
+        var place = SapTemplates.Placed(f.Origin) && f.Host is null ? SapTemplates.At(f.Origin!) : p => p;
         double X(int i) => i == n ? length : i * (length / n);
         // Each area as SAP2000 orders its corners: along the pipe, then round the ring.
         var areas = new List<int[]>();
@@ -50,18 +52,22 @@ public static class SapPipesPlates
                 areas.Add([J(X(i), y0, z0), J(X(i + 1), y0, z0), J(X(i + 1), y1, z1), J(X(i), y1, z1)]);
             }
 
-        var section = "T" + Num(t);
+        // The section's name is its thickness in the units the form shows; a model it is added to has its own.
+        var section = "T" + Num(f.Host is { } host ? Math.Round(host.FromMetres(t), 9) : t);
         var tb = new Tables();
         tb.Add("PROGRAM CONTROL", "ProgramName=SAP2000   Version=26.3.0   CurrUnits=\"KN, m, C\"");
         tb.Add("ACTIVE DEGREES OF FREEDOM", "UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes");
         tb.Add("COORDINATE SYSTEMS", "Name=GLOBAL   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=0   AboutY=0   AboutX=0");
+        var located = SapTemplates.Placed(f.Origin) && f.Host is null;
+        if (located) tb.Add("COORDINATE SYSTEMS", $"Name=CSYS1   Type=Cartesian   X={Num(f.Origin![0])}   Y={Num(f.Origin[1])}   Z={Num(f.Origin[2])}   AboutZ={Num(f.Origin[3])}   AboutY={Num(f.Origin[4])}   AboutX={Num(f.Origin[5])}");
         if (f.Gridlines)
         {
+            var system = located ? "CSYS1" : "GLOBAL";
             // Its grid: X at both ends, Y and Z at -r, 0 and r, without grid IDs (as the export has them).
             var g = new List<string>();
-            foreach (var x in new[] { 0, length }) g.Add($"CoordSys=GLOBAL   AxisDir=X   XRYZCoord={Num(x)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            foreach (var x in new[] { 0, length }) g.Add($"CoordSys={system}   AxisDir=X   XRYZCoord={Num(x)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
             foreach (var axis in new[] { "Y", "Z" })
-                foreach (var v in new[] { -r, 0, r }) g.Add($"CoordSys=GLOBAL   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+                foreach (var v in new[] { -r, 0, r }) g.Add($"CoordSys={system}   AxisDir={axis}   XRYZCoord={Num(v)}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
             tb.Add("GRID LINES", [.. g]);
         }
         tb.Add("MATERIAL PROPERTIES 01 - GENERAL",
@@ -84,7 +90,7 @@ public static class SapPipesPlates
         tb.Add("GROUPS 1 - DEFINITIONS", "GroupName=ALL   Selection=Yes   SectionCut=Yes   Steel=Yes   Concrete=Yes   Aluminum=Yes   ColdFormed=Yes   Stage=Yes   Bridge=Yes   AutoSeismic=No   AutoWind=No   SelDesSteel=No   SelDesAlum=No   SelDesCold=No   MassWeight=Yes   Color=Red");
         tb.Add("MASS SOURCE", "MassSource=MSSSRC1   Elements=Yes   Masses=Yes   Loads=No   IsDefault=Yes");
         tb.Add("JOINT PATTERN DEFINITIONS", "Pattern=Default");
-        tb.Add("JOINT COORDINATES", [.. joints.Values.OrderBy(j => j.N).Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
+        tb.Add("JOINT COORDINATES", [.. joints.Values.OrderBy(j => j.N).Select(j => { var (x, y, z) = place((j.X, j.Y, j.Z)); return (j.N, X: x, Y: y, Z: z); }).Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
         tb.Add("CONNECTIVITY - AREA", [.. areas.Select((c, i) => $"Area={i + 1}   NumJoints=4   " + string.Join("   ", c.Select((j, k) => $"Joint{k + 1}={j}")))]);
         tb.Add("AREA SECTION ASSIGNMENTS", [.. areas.Select((_, i) => $"Area={i + 1}   Section={section}   MatProp=Default")]);
 

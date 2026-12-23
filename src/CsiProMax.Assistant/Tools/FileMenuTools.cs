@@ -41,8 +41,8 @@ public static class FileMenuTools
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"length":{"type":"string"},"force":{"type":"string"},"temperature":{"type":"string","enum":["F","C"]}}}""",
             Ask.Always, ExportE2k, a => $"Export the model to {Path.GetFileName(a.Text("path"))}"),
         new("export_tables_file",
-            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml); format s2k writes the same table text to an .s2k, as SAP2000's File > Export > SAP2000 .s2k Text File does; format sassi writes the structure as SAP2000's File > Export > SASSI House File does (frames and shells). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
-            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k","sassi"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
+            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml); format s2k writes the same table text to an .s2k, as SAP2000's File > Export > SAP2000 .s2k Text File does; format sassi writes the structure as SAP2000's File > Export > SASSI House File does; format dxf draws the model as SAP2000's File > Export > AutoCAD .dxf File does ('layers': the DXF Export form's layer of each object type, NONE leaves the type out; 'selection': only those objects; 'view': a 2D view, drawn flat with its labels). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
+            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k","sassi","dxf"]},"tables":{"type":"array","items":{"type":"string"}},"layers":{"type":"object","description":"dxf: Joint, Frame, Link, Area, Solid and Text to a layer name each (JOINTS, FRAMES, NLLINKS, SHELLS, SOLIDS, TEXT when not given).","additionalProperties":{"type":"string"}},"view":{"type":"object","description":"dxf: the 2D view exported: at (a point of its plane), right and up (its directions), near (how far from it an object may be), all in the units shown, and labels (the object types whose labels it shows).","properties":{"at":{"type":"array","items":{"type":"number"}},"right":{"type":"array","items":{"type":"number"}},"up":{"type":"array","items":{"type":"number"}},"near":{"type":"number"},"labels":{"type":"array","items":{"type":"string"}}}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
             "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml; File > Print Tables and Create Report: .rtf, .html, .txt) at 'path'. Only those file types. 'open' true opens an .rtf once written.",
@@ -81,9 +81,9 @@ public static class FileMenuTools
     /// <summary>The Choose Tables form's options that pick rows (Load Patterns (Model Def.), Selection Only) and its
     /// Open File After Export, as export_tables_file and export_tables_excel take them.</summary>
     internal const string RowOptions =
-        "'load_patterns' keeps only the rows of those load patterns in the tables that are by load pattern (as the form's Load Patterns (Model Def.) pick); 'objects' (label@story, or a joint's label) keeps only the rows of those objects in the tables of objects (Selection Only), the definitions whole; 'open' opens the file after it is written (true, or \"word\" for Microsoft Word).";
+        "'load_patterns' keeps only the rows of those load patterns in the tables that are by load pattern (as the form's Load Patterns (Model Def.) pick); 'objects' (label@story, or a joint's label) keeps only the rows of those objects in the tables of objects (Selection Only), the definitions whole; 'selection' does the same for SAP2000, where a joint, a frame and an area can have one name: the names by object type (Joint, Frame, Cable, Tendon, Area, Solid, Link); 'open' opens the file after it is written (true, or \"word\" for Microsoft Word).";
     internal const string RowSchema =
-        "\"load_patterns\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"open\":{\"type\":[\"boolean\",\"string\"]}";
+        "\"load_patterns\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"selection\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"open\":{\"type\":[\"boolean\",\"string\"]}";
 
     /// <summary>
     /// The rows the Choose Tables form keeps (Ahmed 2026-12-14, pictures 70-73): with 'load_patterns', a table by load
@@ -98,6 +98,8 @@ public static class FileMenuTools
         var patterns = a.Texts("load_patterns").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var hasObjects = a.ValueKind == JsonValueKind.Object && a.TryGetProperty("objects", out var ob) && ob.ValueKind == JsonValueKind.Array;
         var objects = a.Texts("objects").Where(x => x.Length > 0).ToList();
+        var selection = Selection(a);
+        if (selection is not null) tables = tables.Select(t => OnlySelected(t, selection)).ToList();
         if (!hasPatterns && !hasObjects) return tables;
         var both = objects.Where(x => x.LastIndexOf('@') > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var bare = objects.Where(x => x.LastIndexOf('@') <= 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -119,7 +121,7 @@ public static class FileMenuTools
         return tables.Select(t =>
         {
             var rows = t.Rows;
-            var pattern = t.Field("LoadPattern") is var lpi && lpi >= 0 ? lpi : t.Name == ModelTables.Patterns ? t.Field("Name") : -1;
+            var pattern = t.Field("LoadPattern") is var lpi && lpi >= 0 ? lpi : t.Field("LoadPat") is var sap && sap >= 0 ? sap : t.Name == ModelTables.Patterns ? t.Field("Name") : -1;
             if (hasPatterns && pattern >= 0) rows = rows.Where(r => patterns.Contains(Cell(r, pattern))).ToList();
             int story = t.Field("Story"), label = t.Field("Label");
             if (hasObjects && label >= 0)
@@ -128,6 +130,43 @@ public static class FileMenuTools
                     : rows.Where(r => labels.Contains(Cell(r, label)) || (t.Name == ModelTables.Points && points.Contains(Cell(r, label)))).ToList();
             return ReferenceEquals(rows, t.Rows) ? t : t with { Rows = rows };
         }).ToList();
+    }
+
+    /// <summary>The object types of 'selection', as SAP2000's tables name them.</summary>
+    static readonly string[] SelectionKinds = ["Joint", "Frame", "Cable", "Tendon", "Area", "Solid", "Link"];
+
+    /// <summary>'selection': the names picked per object type, or null when it is not given.</summary>
+    static Dictionary<string, IReadOnlyCollection<string>>? Selection(JsonElement a)
+    {
+        if (a.ValueKind != JsonValueKind.Object || !a.TryGetProperty("selection", out var s) || s.ValueKind != JsonValueKind.Object) return null;
+        var picked = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in s.EnumerateObject())
+        {
+            var kind = SelectionKinds.FirstOrDefault(k => k.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) ?? throw new ToolInputException($"'selection' has {p.Name}: the object types are {string.Join(", ", SelectionKinds)}.");
+            if (p.Value.ValueKind != JsonValueKind.Array) throw new ToolInputException($"'selection' gives {kind} a list of names.");
+            // The Engine's own name of a member carries its story, which SAP2000 has not got.
+            picked[kind] = p.Value.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString()! : x.ToString()).Select(x => x.LastIndexOf('@') is var at && at > 0 ? x[..at] : x).ToHashSet(StringComparer.Ordinal);
+        }
+        return picked;
+    }
+
+    /// <summary>
+    /// SAP2000's Selection Only: a table of objects keeps the rows of the objects picked, every other table is whole. A
+    /// joint, a frame and an area can all be "1" there, so the table says which it holds: by its first field in SAP2000's
+    /// own tables (Frame, Area...; a section's Area is never the first), by its name in the Engine's.
+    /// </summary>
+    static ModelTable OnlySelected(ModelTable t, Dictionary<string, IReadOnlyCollection<string>> selection)
+    {
+        static string Cell(List<string> row, int i) => i >= 0 && i < row.Count ? row[i] : "";
+        bool Has(string kind, string name) => selection.TryGetValue(kind, out var names) && names.Contains(name);
+        int type = t.Field("ObjectType"), label = t.Field("ObjectLabel");
+        if (type >= 0 && label >= 0) return t with { Rows = t.Rows.Where(r => Has(Cell(r, type), Cell(r, label))).ToList() };
+        var first = t.Fields.Count > 0 ? t.Fields[0] : "";
+        var kind = SelectionKinds.FirstOrDefault(k => k.Equals(first, StringComparison.OrdinalIgnoreCase));
+        var at = kind is null ? t.Field("Label") : 0;
+        kind ??= t.Name.StartsWith("Frame", StringComparison.Ordinal) ? "Frame" : t.Name.StartsWith("Area", StringComparison.Ordinal) ? "Area"
+            : t.Name.StartsWith("Joint", StringComparison.Ordinal) || t.Name.StartsWith("Point", StringComparison.Ordinal) ? "Joint" : null;
+        return kind is null || at < 0 ? t : t with { Rows = t.Rows.Where(r => Has(kind, Cell(r, at))).ToList() };
     }
 
     /// <summary>Open File After Export: the file in the program Windows opens it with, or in Microsoft Word ('open'
@@ -290,6 +329,7 @@ public static class FileMenuTools
             Write(to, p => File.WriteAllText(p, house.Text, new UTF8Encoding(false)));
             return new JsonObject { ["saved"] = to, ["nodes"] = house.Nodes, ["beams"] = house.Beams, ["shells"] = house.Shells, ["notes"] = new JsonArray(house.Notes.Select(n => (JsonNode)n).ToArray()) };
         }
+        if (a.Text("format").Equals("dxf", StringComparison.OrdinalIgnoreCase)) return ExportDxf(a, o);
         var xml = a.Text("format").Equals("xml", StringComparison.OrdinalIgnoreCase);
         // s2k: SAP2000's File > Export > SAP2000 .s2k Text File writes the tables picked in the same CSI table text.
         var s2k = a.Text("format").Equals("s2k", StringComparison.OrdinalIgnoreCase);
@@ -299,6 +339,34 @@ public static class FileMenuTools
         var answer = new JsonObject { ["saved"] = path, ["tables"] = new JsonArray(tables.Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["rows"] = x.Rows.Count }).ToArray()) };
         if (Open(path, a) is { } opened) answer["opened"] = opened;
         return answer;
+    }
+
+    /// <summary>SAP2000's File > Export > AutoCAD .dxf File, in the units shown.</summary>
+    private static JsonNode ExportDxf(JsonElement a, OfflineEtabs o)
+    {
+        if (o.Model.Target != "sap2000") throw new ToolInputException("format dxf is SAP2000's drawing: the model is for another program, whose .dxf the File > Export forms write.");
+        var layers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (a.TryGetProperty("layers", out var l) && l.ValueKind == JsonValueKind.Object)
+            foreach (var p in l.EnumerateObject())
+                layers[CsiProMax.S2k.SapDxf.Kinds.Select(k => k.Kind).FirstOrDefault(k => k.Equals(p.Name, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new ToolInputException($"'layers' has {p.Name}: the object types are {string.Join(", ", CsiProMax.S2k.SapDxf.Kinds.Select(k => k.Kind))}.")] = p.Value.ToString();
+        CsiProMax.S2k.SapDxf.View? view = null;
+        if (a.TryGetProperty("view", out var v) && v.ValueKind == JsonValueKind.Object)
+        {
+            double[] Three(string key) => v.TryGetProperty(key, out var x) && x.ValueKind == JsonValueKind.Array && x.GetArrayLength() == 3 && x.EnumerateArray().All(n => n.ValueKind == JsonValueKind.Number)
+                ? [.. x.EnumerateArray().Select(n => n.GetDouble())] : throw new ToolInputException($"'view' needs {key}, three numbers.");
+            view = new(Three("at"), Three("right"), Three("up"), v.Number("near", 1e-3), v.Texts("labels").ToHashSet(StringComparer.OrdinalIgnoreCase));
+        }
+        var path = FilePath(a, ".dxf");
+        CsiProMax.S2k.SapDxf.Result made;
+        try { made = CsiProMax.S2k.SapDxf.Write(o.Model, layers, Selection(a), view); } catch (InvalidDataException x) { throw new ToolInputException(x.Message); }
+        if (made.Written.Count == 0) throw new ToolInputException("There is nothing to draw: none of the model's objects are in the selection and the 2D view with a layer other than NONE. Click a 3D view first for the whole model.");
+        Write(path, p => File.WriteAllText(p, made.Text, Encoding.ASCII));
+        return new JsonObject
+        {
+            ["saved"] = path, ["written"] = new JsonObject(made.Written.Select(w => KeyValuePair.Create(w.Key, (JsonNode?)w.Value))),
+            ["notes"] = new JsonArray(made.Notes.Select(n => (JsonNode)n).ToArray()),
+        };
     }
 
     /// <summary>CSI's text table layout (as in .$et and .s2k files): TABLE: "name", then one line per row of Field=Value.</summary>

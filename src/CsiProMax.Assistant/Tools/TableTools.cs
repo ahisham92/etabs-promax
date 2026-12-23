@@ -23,8 +23,8 @@ public static class TableTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("model_tables",
-            "The model's interactive database tables that export to Excel and import back (stories, grids, materials, sections, load patterns, combinations, points, frames, areas, assignments, supports and loads), each with its row count; 'others' lists the program's own tables the model keeps rows of. 'rows' names tables to give whole (fields, units and rows), as Edit > Interactive Database shows them for editing. 'keys' true gives instead SAP2000's own tables with their version and every field's key and name (its Options > Database forms).",
-            """{"type":"object","properties":{"rows":{"type":"array","items":{"type":"string"}},"keys":{"type":"boolean"}}}""",
+            "The model's interactive database tables that export to Excel and import back (stories, grids, materials, sections, load patterns, combinations, points, frames, areas, assignments, supports and loads), each with its row count; 'others' lists the program's own tables the model keeps rows of. 'rows' names tables to give whole (fields, units and rows), as Edit > Interactive Database shows them for editing. 'keys' true gives instead SAP2000's own tables with their version and every field's key and name (its Options > Database forms). With 'rows', 'load_patterns' keeps only those load patterns' rows, and 'objects' or 'selection' (names by object type) only those objects' rows, as Print Tables' Selection Only.",
+            """{"type":"object","properties":{"rows":{"type":"array","items":{"type":"string"}},"keys":{"type":"boolean"},"load_patterns":{"type":"array","items":{"type":"string"}},"objects":{"type":"array","items":{"type":"string"}},"selection":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}}}}""",
             Ask.Never, (a, e) => List(Offline(e).Model, a)),
         new("export_tables_excel",
             "Exports the model's tables to an Excel workbook (.xlsx) the way SAP2000 does: one sheet per table with the TABLE title, field names, units and data rows. 'tables' picks some by name (default all). 'format' sap2000 writes SAP2000's own tables of the model (joints, frames, areas, as in the .s2k) instead, for SAP2000's File > Import > Excel. Default folder: the model's own folder. " + FileMenuTools.RowOptions,
@@ -42,7 +42,7 @@ public static class TableTools
         if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("rows", out var want) && want.ValueKind == JsonValueKind.Array)
         {
             var names = want.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList();
-            List<ModelTable> whole = names.Count == 0 ? new() : ModelTables.Export(m, names);
+            List<ModelTable> whole = names.Count == 0 ? new() : FileMenuTools.Only(ModelTables.Export(m, names), a);
             return new JsonObject
             {
                 ["tables"] = new JsonArray(whole.Select(t => (JsonNode)new JsonObject

@@ -35191,12 +35191,14 @@ function sapPipesForm(parent, tpl, u) {
       if (!parts.length) return formError(f, "Add a component first (Define and Add...)."), false;
       const p = parts[0];
       if (parts.length > 1 || p.cat !== "Pipes" || p.type !== "Straight" || p.v["Close Ends"] === "Yes") return formError(f, `${parts.length > 1 ? "More than one component" : p.cat + " " + p.type + (p.v["Close Ends"] === "Yes" ? " with closed ends" : "")}: SAP2000's own model of it has not been read yet (its form stopped answering on OK), so none is made. One Straight pipe with open ends is.`), false;
-      if (u.add) return formError(f, "Add to Model From Template: no SAP2000 save shows how Pipes and Plates are added to a model yet. Make the pipe with File > New Model."), false;
-      if (origin.some(x => x)) return formError(f, "Locate...: the pipe is built at the model's origin only for now."), false;
       const g = k => +p.v[k];
       (async () => {
         const title = (P && P.manifest && P.manifest.model) || "Model";
-        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap: {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}}}, true);
+        const sap = {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}};
+        if (origin.some(x => x)) sap.origin = origin;
+        // Edit > Add to Model From Template: the pipe with its own section, as the other templates are added.
+        if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}. Not proven against a save of SAP2000's yet.`); }
+        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true);
         if (!j.ok) return formError(f, j.error);
         await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
       })();
@@ -35223,7 +35225,7 @@ function sapPipesForm(parent, tpl, u) {
         then(v);
       }], ["Cancel"]], {width: 760});
     c.querySelectorAll("[data-pv]").forEach(x => x.onfocus = () => { q(c, "#pvN").textContent = x.dataset.pv.replace(/ \((m|deg)\)$/, ""); q(c, "#pvS").textContent = x.dataset.pv === "Name" ? "Name to identify the component in the sub model." : ""; });
-    q(c, "#pvL").onclick = () => sapLocateOrigin("GLOBAL", origin, u, v => { origin = v; });
+    q(c, "#pvL").onclick = () => sapLocateOrigin(u.add ? u.add.system : "GLOBAL", origin, u, v => { origin = v; });
     return c;
   };
   q(f, "#ppC").onchange = types; types();
@@ -35235,7 +35237,7 @@ function sapPipesForm(parent, tpl, u) {
     if (b.dataset.pp === "copy") return component(p.cat, p.type, {...p.v, Name: sapNextName(sapPipeParts[p.cat][p.type][0], names())}, v => { parts.push({cat: p.cat, type: p.type, v}); paint(parts.length - 1); });
     component(p.cat, p.type, p.v, v => { p.v = v; paint(i); });
   });
-  q(f, "#ppLo").onclick = () => sapLocateOrigin("GLOBAL", origin, u, v => { origin = v; });
+  q(f, "#ppLo").onclick = () => sapLocateOrigin(u.add ? u.add.system : "GLOBAL", origin, u, v => { origin = v; });
   paint(0);
   return f;
 }
@@ -36747,7 +36749,9 @@ function sapDivide() {
 // submenu.jpg, File/Export submenu.jpg; Perform3D Text File and Structure greyed as pictured). The Engine's own file
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
 // Engine has no form or writer for says so by name (sapFileNotYet), never a stand-in.
-const sapFileNotYet = {writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture"};
+// Capture Picture's own items, in the words of SAP2000 26.3's help (read on Ahmed's PC 2026-12-23).
+const sapFilePicture = [["Entire Screen", "m:sapf:c:screen"], ["SAP2000 Main Window", "m:sapf:c:main"], ["Current Window w/ Titlebar", "m:sapf:c:win"], ["Current Window w/o Titlebar", "m:sapf:c:winNo"], ["User Region in Current Window", "m:sapf:c:region"]];
+const sapFileNotYet = {writer: "Advanced Report Writer..."};
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
   ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
@@ -36764,7 +36768,7 @@ function sapFileMenu() {
     ["Import", sapFileImport], ["Export", sapFileExport], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", [], "", true], 0,
     ["Print Setup for Graphics...", "m:sapf:printSetup"], ["Print Graphics", "print", "Ctrl+P"], ["Print Tables...", "m:sapf:printTables", "Ctrl+Shift+T"], 0,
     ["Report Setup...", "m:sapf:reportSetup"], ["Create Report", "m:sapf:report", "Ctrl+Shift+R"], 0, ["Advanced Report Writer...", "m:sapf:writer"], 0,
-    ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", "m:sapf:picture"], 0,
+    ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", sapFilePicture], 0,
     ["Modify/Show Project Information...", "m:etf:info"], ["Modify/Show Comments and Log...", "m:etf:log", "Ctrl+Shift+C"], ["Show Input/Log Files...", "m:etf:io", "Ctrl+Shift+F"], 0,
     // SAP2000's recent files, by file name only (P16c.sdb, as pictured), then Exit.
     ...recent.map((p, i) => [p.split(/[\\/]/).pop(), "m:etf:recent:" + i]), ...(recent.length ? [0] : []),
@@ -36797,6 +36801,9 @@ async function sapFileAct(a) {
     case "i:nastran": return sapNastran();
     case "i:strudlCuts": return sapStrudlCuts();
     case "x:dxf": return sapDxf();
+    case "emf": return etfCapture("emf", "Open File for Saving Enhanced Metafile");
+    case "c:screen": case "c:main": case "c:win": case "c:winNo": return etfCapture(a.slice(2), "Open File for Saving Picture");
+    case "c:region": return sapCaptureRegion();
     // No form: "<model> House.txt" is written beside the model at once (SAS1, 2026-12-23).
     case "x:sassi": {
       const file = (hm.state && hm.state.file) || ""; if (!/[\\/]/.test(file)) return hmSay("Save the model first: the SASSI House file is written beside it.", true);
@@ -36818,15 +36825,58 @@ function sapStrudlCuts() {
       <div style="margin-top:34px;border:1px solid #555;background:#fff;height:120px;overflow:auto"></div><div style="border:1px solid #bbb;height:15px;margin-top:8px"></div>`,
     [["Start", d => { formError(d, q(d, "[name=gtO]:checked").value === "import" ? "The Engine does not read section cuts from a .gti file yet, so nothing was done." : "No SAP2000 model with .gti section cuts has been read yet, so none are deleted here. Define > Section Cuts deletes a cut by name."); return false; }, true], ["Cancel"]], {width: 270});
 }
-// Export > AutoCAD .dxf File: the question on layer names, then DXF Export with its Assign Layers (pictured 2026-12-22, C9-export-dxf-*).
-// OK says so by name: no .dxf written by SAP2000 has been read yet.
+// The objects selected, by SAP2000's object types: a joint, a frame and an area can all be named 1 there.
+const sapSelection = () => { const S = {Joint: [...selJ].map(String), Frame: hmSelected("f").map(etsLabel), Area: hmSelected("a").map(etsLabel), Cable: sapOtherSelected("cable"), Tendon: sapOtherSelected("tendon"), Link: sapOtherSelected("link"), Solid: sapOtherSelected("solid")}; Object.keys(S).forEach(k => { if (!S[k].length) delete S[k]; }); return S; };
+// Capture Picture > User Region in Current Window, in its help's steps: the file's name, the region dragged across the
+// window, then OK in the box that comes up.
+async function sapCaptureRegion() {
+  const p = panes[active]; if (!p || !p.cv) return hmSay("There is no view window to capture.", true);
+  const path = await etfCaptureSave(["Open File for Saving Picture", ...etfCaptureBoxes.pic.slice(1)]); if (!path) return;
+  const canvas = etfPaneCanvas(false), at = p.cv.getBoundingClientRect(), k = p.cv.width / Math.max(1, at.width);
+  const cover = document.createElement("div"); cover.id = "sapRegion"; cover.style.cssText = `position:fixed;left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px;cursor:crosshair;z-index:40;touch-action:none`;
+  cover.innerHTML = `<div style="position:absolute;border:1px dashed #000;outline:1px solid #fff;display:none"></div>`; document.body.appendChild(cover);
+  hmSay("Drag across the window to select the region to capture. Esc cancels.");
+  const box = cover.firstChild; let from = null, r = null;
+  const end = () => { cover.remove(); document.removeEventListener("keydown", esc_, true); }, esc_ = e => { if (e.key === "Escape") { e.stopPropagation(); end(); hmSay("Nothing was captured."); } };
+  document.addEventListener("keydown", esc_, true);
+  const xy = e => [Math.min(at.width, Math.max(0, e.clientX - at.left)), Math.min(at.height, Math.max(0, e.clientY - at.top))];
+  cover.onpointerdown = e => { from = xy(e); try { cover.setPointerCapture(e.pointerId); } catch (x) { /* a pointer already gone */ } };
+  cover.onpointermove = e => { if (!from) return; const b = xy(e); r = [Math.min(from[0], b[0]), Math.min(from[1], b[1]), Math.abs(b[0] - from[0]), Math.abs(b[1] - from[1])]; Object.assign(box.style, {display: "block", left: r[0] + "px", top: r[1] + "px", width: r[2] + "px", height: r[3] + "px"}); };
+  cover.onpointerup = () => {
+    from = null; if (!r || r[2] < 2 || r[3] < 2) return;
+    dialog("SAP2000", "<p>Capture the selected region?</p>", [["OK", async () => {
+      end(); const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r[2] * k)); c.height = Math.max(1, Math.round(r[3] * k));
+      c.getContext("2d").drawImage(canvas, -Math.round(r[0] * k), -Math.round(r[1] * k));
+      const j = await hmRun("write_picture_file", {path, base64: etfPictureBytes(c, (path.match(/\.([^.\\/]+)$/) || [, ""])[1].toLowerCase())});
+      hmSay(j.ok ? "Saved " + ((j.result && j.result.saved) || path) : j.error || "The picture was not written.", !j.ok);
+    }], ["Cancel", end]], {width: 300}).querySelector(".dt .x").addEventListener("click", end);
+  };
+}
+// Export > AutoCAD .dxf File, in its help's order: the file, the question on layer names, then DXF Export with its Assign
+// Layers (pictured 2026-12-22, C9-export-dxf-*), where NONE leaves an object type out. The objects selected only, when any
+// are; with a 2D view active that view, flat, with the labels it shows. Written by the Engine (SapDxf in the core).
 async function sapDxf() {
-  const kinds = [["Joints", "JOINTS"], ["Frames", "FRAMES"], ["NL Links", "NLLINKS"], ["Shells", "SHELLS"], ["Solid", "SOLIDS"], ["Text", "TEXT"]];
+  const kinds = [["Joints", "JOINTS", "Joint"], ["Frames", "FRAMES", "Frame"], ["NL Links", "NLLINKS", "Link"], ["Shells", "SHELLS", "Area"], ["Solid", "SOLIDS", "Solid"], ["Text", "TEXT", "Text"]];
+  const path = await etfSaveAs("Save AutoCAD .DXF File As", [["AutoCAD DXF Files (*.dxf)", "dxf"]], etfModelName()); if (!path) return;
+  const p = panes[active], flat = p && (p.mode === "plan" || p.mode === "elev") ? (() => {
+    const c = camAxes(p.cam), lab = [["Joint", "jNames"], ["Frame", "names"], ["Area", "aNames"], ["Solid", "sNames"], ["Link", "lNames"]].filter(([, k]) => opt[k]).map(([k]) => k);
+    const at = p.mode === "plan" ? [0, 0, elevationOf(p.story) ?? 0] : p.line ? (p.line.dir === "X" ? [p.line.at, 0, 0] : [0, p.line.at, 0]) : null;
+    return at && {at, right: c.right, up: c.up, near: tol() * 10, labels: lab};
+  })() : null;
+  const write = async d => {
+    const layers = {}; d.querySelectorAll("[data-ly]").forEach(x => { layers[x.dataset.ly] = x.value; });
+    const args = {path, format: "dxf", layers}, picked = sapSelection();
+    if (Object.keys(picked).length) args.selection = picked;
+    if (flat) args.view = flat;
+    const j = await hmRun("export_tables_file", args, true); if (!j.ok) { formError(d, j.error); return false; }
+    const w = j.result.written || {}, words = {Joint: "joints", Frame: "frames", Link: "links", Area: "shells", Solid: "solids", Text: "texts"};
+    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. Not proven against a .dxf of SAP2000's yet. ${(j.result.notes || []).join(" ")}`);
+  };
   const form = more => {
-    const names = [...new Set([...kinds.map(k => k[1]), ...more])];
-    const d = dialog("DXF Export", `<fieldset><legend>Assign Layers</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:9px;align-items:center;padding:4px 8px">${kinds.map(([l, v]) => `<span>${l}</span><select data-ly>${opts(names, v)}</select>`).join("")}</div></fieldset>
+    const names = [...new Set([...kinds.map(k => k[1]), ...more, "NONE"])];
+    const d = dialog("DXF Export", `<fieldset><legend>Assign Layers</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:9px;align-items:center;padding:4px 8px">${kinds.map(([l, v, k]) => `<span>${l}</span><select data-ly="${k}">${opts(names, v)}</select>`).join("")}</div></fieldset>
         <div style="display:flex;gap:20px;justify-content:center;margin:12px 0 4px"><input id="dxN" style="width:110px"><button type="button" id="dxA">Add Layer</button></div>`,
-      [["OK", d => { formError(d, "The Engine does not write SAP2000's .dxf file yet, so nothing was written. Use File > Export in SAP2000 itself."); return false; }], ["Cancel"]], {width: 280});
+      [["OK", write], ["Cancel"]], {width: 280});
     q(d, "#dxA").onclick = () => { const n = q(d, "#dxN").value.trim(); if (!n || names.includes(n)) return; names.push(n); d.querySelectorAll("[data-ly]").forEach(x => x.insertAdjacentHTML("beforeend", `<option value="${esc(n)}">${esc(n)}</option>`)); q(d, "#dxN").value = ""; };
     return d;
   };
@@ -36861,7 +36911,7 @@ function sapBatch() {
   paint(); return d;
 }
 // The tables as a document: rich text, HTML, or text in columns (split to a page's width, or not).
-const sapDocRows = async names => { const j = await hmRun("model_tables", {rows: names}, true); if (!j.ok) return j; const got = j.result.rows || j.result.data || j.result.tables; return {ok: true, tables: (Array.isArray(got) ? got : Object.values(got)).filter(t => t && t.fields && names.includes(t.name)).map(t => ({name: t.name, fields: t.fields.map(f => f.name || f), units: t.units || t.fields.map(f => f.unit || ""), rows: t.rows.map(r => Array.isArray(r) ? r : t.fields.map(f => r[f.name || f]))}))}; };
+const sapDocRows = async (names, part) => { const j = await hmRun("model_tables", {rows: names, ...(part || {})}, true); if (!j.ok) return j; const got = j.result.rows || j.result.data || j.result.tables; return {ok: true, tables: (Array.isArray(got) ? got : Object.values(got)).filter(t => t && t.fields && names.includes(t.name)).map(t => ({name: t.name, fields: t.fields.map(f => f.name || f), units: t.units || t.fields.map(f => f.unit || ""), rows: t.rows.map(r => Array.isArray(r) ? r : t.fields.map(f => r[f.name || f]))}))}; };
 function sapDoc(tables, type, o) {
   const cell = v => v == null ? "" : String(v), title = (t, i) => `Table ${i + 1}: ${t.name}`, info = o.cover || null;
   if (type === "html") return `<!doctype html><meta charset="utf-8"><title>${esc(o.title)}</title><style>body{font:11px Arial}table{border-collapse:collapse;margin:0 0 18px}td,th{border:1px solid #999;padding:2px 6px}h3{font-size:13px;margin:12px 0 4px}@page{size:${o.landscape ? "landscape" : "portrait"}}</style>`
@@ -36881,7 +36931,7 @@ function sapDoc(tables, type, o) {
   }).join("\n\n");
 }
 async function sapDocOut(d, tables, type, o) {
-  const j = await sapDocRows(tables); if (!j.ok) return formError(d, j.error); if (!j.tables.length) return formError(d, "The tables picked have no rows.");
+  const j = await sapDocRows(tables, o.part); if (!j.ok) return formError(d, j.error); if (o.part && Object.keys(o.part).length) j.tables = j.tables.filter(t => t.rows.length); if (!j.tables.length) return formError(d, "The tables picked have no rows.");
   if (o.printer) { const w = open("", "_blank"); if (!w) return formError(d, "The browser stopped the print window: allow pop-ups for this page."); w.document.write(sapDoc(j.tables, "html", o)); w.document.close(); w.print(); if (d.close) d.close(); return; }
   const ext = type === "html" ? "html" : type === "rtf" ? "rtf" : "txt", path = await etfSaveAs(o.box, [[({html: "HTML Files", rtf: "Rich Text Files", txt: "Text Files"})[ext] + ` (*.${ext})`, ext]], etfModelName()); if (!path) return;
   const r = await hmRun("write_export_file", {path, text: sapDoc(j.tables, type, o)}, true); if (!r.ok) return formError(d, r.error); if (d.close) d.close(); hmSay("Saved " + ((r.result || {}).saved || path) + " (" + j.tables.length + " tables).");
@@ -37732,15 +37782,15 @@ async function etfChooseTables(kind) {
 function etfCTExport(d, kind, tables, pats) {
   if (!tables.length) { formError(d, "Pick a table at least."); return; }
   if (kind === "print") {
-    if (q(d, "#exSel").checked || etfCTPats.sel.size !== pats.length) return formError(d, "Print Tables prints whole tables for now: untick Selection Only and select every load pattern, or use File > Export for part of them.");
+    const part = {...(etfCTPats.sel.size !== pats.length ? {load_patterns: pats.filter(p => etfCTPats.sel.has(p))} : {}), ...(q(d, "#exSel").checked ? {selection: sapSelection()} : {})};
     if (q(d, "#exFc").checked) return formError(d, "Filter Criteria: the Engine keeps no filter on a table, so there is none to print.");
     const type = q(d, "[name=exO]:checked").value;
-    return sapDocOut(d, tables, type, {title: etfModelName(), contents: q(d, "#exHy").checked, landscape: q(d, "#exLa").checked, split: type !== "wide", printer: q(d, "#exPr").checked, box: "Print Tables to File"});
+    return sapDocOut(d, tables, type, {title: etfModelName(), contents: q(d, "#exHy").checked, landscape: q(d, "#exLa").checked, split: type !== "wide", printer: q(d, "#exPr").checked, box: "Print Tables to File", part});
   }
   if (kind === "access") { formError(d, "The Engine cannot write an Access database (.accdb or .mdb), so nothing was written. ETABS Database Tables to Excel, Text or XML write the same tables."); return; }
   const args = {tables};
   if (etfCTPats.sel.size !== pats.length || pats.some(p => !etfCTPats.sel.has(p))) args.load_patterns = pats.filter(p => etfCTPats.sel.has(p));
-  if (q(d, "#exSel").checked) args.objects = [...engineSelected(), ...selJ].map(String);
+  if (q(d, "#exSel").checked) { if (program === "sap2000") args.selection = sapSelection(); else args.objects = [...engineSelected(), ...selJ].map(String); }
   if (q(d, "#exOpen").checked) args.open = kind === "text" && q(d, "input[name=exW]:checked").value === "word" ? "word" : true;
   const said = k => hmSay("Exported " + ((k.result && k.result.saved) || "") + " (" + ((k.result && k.result.tables) || []).length + " tables)" + (k.result && k.result.opened && k.result.opened !== "opened" && k.result.opened !== "opened in Microsoft Word" ? "; " + k.result.opened : "") + ".");
   if (kind === "excel") {
@@ -39041,8 +39091,9 @@ const etfCaptureBoxes = {
   dxf: ["Save AutoCAD .DXF/DWG File As", [["AutoCAD .DXF Files (*.DXF)", "*.DXF"]], "DXF", 1],
   pdf: ["Save PDF File As", [["PDF Files (*.PDF)", "*.PDF"]], "PDF", 1],
 };
-async function etfCapture(kind) {
-  const box = etfCaptureBoxes[kind === "emf" || kind === "dxf" || kind === "pdf" ? kind : "pic"];
+async function etfCapture(kind, title) {
+  let box = etfCaptureBoxes[kind === "emf" || kind === "dxf" || kind === "pdf" ? kind : "pic"];
+  if (title) box = [title, ...box.slice(1)]; // SAP2000's own title of the box
   let canvas = null;
   if (kind === "screen" || kind === "main") {
     canvas = await etfHostPicture(kind === "screen" ? "screen" : "window");
