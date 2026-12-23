@@ -17,7 +17,7 @@ public sealed partial class EdbEdits
         var record = FindFrame(frame);
         var mesh = record.Items![FAt(FAutoMesh)];
         if (!Is(mesh, "S_FrameAutoMesh", 1)) throw NoTemplate($"frame {frame}'s auto mesh record");
-        if ((mesh.Items![0].Number != 0) != on) NoSaveShows($"auto mesh {(on ? "on" : "off")} on frame {frame}");
+        if ((mesh.Items![0].Number != 0) != on) NotProven($"auto mesh {(on ? "on" : "off")} on frame {frame}"); // ETABS's own: AS1a, AS1b
         mesh.Items[0].Number = on ? 1 : 0;
         if (on)
         {
@@ -28,7 +28,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Where a frame's auto mesh cuts it: at joints on it (1), where it crosses others (2), and into pieces no longer than a
-    /// length (4 the flag, 6 the length). ETABS's form and table name them in this order; 134 of series 3 shows 3 and 5.</summary>
+    /// length (4 the flag, 6 the length). AS1a (2026-12-23) shows each alone.</summary>
     public void SetFrameMeshAt(string frame, bool joints, bool crossings, double? longest)
     {
         if (longest is { } l && !(l > 0)) throw Refused($"a longest mesh length of {N(l)}");
@@ -38,29 +38,30 @@ public sealed partial class EdbEdits
         mesh.Items[2].Number = crossings ? 1 : 0;
         mesh.Items[4].Number = longest is null ? 0 : 1;
         if (longest is { } length) SetDouble(mesh.Items[6], length);
-        NoSaveShows($"auto mesh options of frame {frame}");
+        NotProven($"auto mesh options of frame {frame}");
         Changed();
     }
 
-    /// <summary>A column's splice from the story data (1) or none (2), as columns of A36-Part4 hold them.</summary>
+    /// <summary>A column's splice from the story data (1) or none (2), its height back to the one a column with none given has (AS1c).</summary>
     public void SetColumnSpliceOption(string frame, int option)
     {
         if (option is not (1 or 2)) throw Refused($"column splice option {option}");
         var record = FindFrame(frame);
         record.Field("ColumnSplice")!.Number = option;
-        SetDouble(record.Field("ColumnSpliceHeight")!, 0);
+        SetDouble(record.Field("ColumnSpliceHeight")!, List(ObjectsSection, FrameList, "frames").FirstOrDefault(f => f != record && f.Field("ColumnSplice")?.Number is 1 or 2)?.Field("ColumnSpliceHeight")?.Double ?? 0);
         Changed();
     }
 
-    /// <summary>The user's rebar ratio for creep taken off a frame or a wall: the flag 0 and the ratio 0.</summary>
+    /// <summary>The user's rebar ratio for creep taken off a frame or a wall: the flag 0 and the ratio back to the program's 0.01 or
+    /// 0.0025 (AS1c on C15 and W4).</summary>
     public void NoCreepRebarRatio(string name, bool frame)
     {
         var data = (frame ? FindFrame(name) : FindArea(name)).Field("RebarRatio");
         var (flag, list) = frame ? (5, 22) : (6, 31);
         if (data?.Items is not { } f || f.Count <= list || f[list].Items is not { Count: > 0 } ratios) throw NoTemplate($"the rebar ratio record of {name}");
         f[flag].Number = 0;
-        SetDouble(ratios[0], 0);
-        NoSaveShows($"rebar ratio for creep taken off {(frame ? "frame" : "area")} {name}");
+        SetDouble(ratios[0], frame ? 0.01 : 0.0025);
+        NotProven($"rebar ratio for creep taken off {(frame ? "frame" : "area")} {name}");
         Changed();
     }
 
@@ -71,7 +72,10 @@ public sealed partial class EdbEdits
         var field = FindArea(area).Field("WallMesh") ?? throw NoTemplate("a wall's mesh option");
         if (type is not (null or "DEFAULT" or "AUTOMESH")) throw Refused($"wall mesh option {type}");
         field.Number = type == "AUTOMESH" ? -2 : 0;
-        NoSaveShows($"mesh option changed on area {area}");
+        // Back to the default the pieces are 1 by 1, as a wall never given any has them (AS1c on W2).
+        var shell = FindArea(area);
+        if (type != "AUTOMESH") shell.Items![SWallMeshHorizontal].Number = shell.Items[SWallMeshVertical].Number = 1;
+        NotProven($"mesh option changed on area {area}");
         Changed();
     }
 
@@ -87,8 +91,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A floor cut at beams, walls and grid lines, with a largest size of its pieces or none (ao-1: -4, the ticks in
-    /// fields 41 and 42, 1 in field 44 and the size in 45). The tick for grid lines is field 43, between them: ticked in SAFE
-    /// 20.1's RC-PN, seen in no ETABS save.</summary>
+    /// fields 41 and 42, 1 in field 44 and the size in 45). The tick for grid lines is field 43 (AS1a on F21, MESHAT "GRIDS").</summary>
     public void SetFloorMeshCut(string area, bool beams, bool walls, bool grids, double? size)
     {
         if (size is <= 0) throw Refused($"a floor mesh of {size}");
@@ -96,7 +99,6 @@ public sealed partial class EdbEdits
         f[SFloorMesh].Number = -4;
         (f[41].Number, f[42].Number, f[43].Number, f[44].Number) = (beams ? 1 : 0, walls ? 1 : 0, grids ? 1 : 0, size is null ? 0 : 1);
         if (size is { } s) SetDouble(f[45], s);
-        if (grids && !Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)) NoSaveShows($"mesh at grid lines on area {area}");
         Changed();
     }
 
@@ -121,7 +123,7 @@ public sealed partial class EdbEdits
     public void NoAreaDiaphragm(string area)
     {
         FindArea(area).Field("Diaphragm")!.Number = 0;
-        NoSaveShows($"diaphragm taken off area {area}");
+        NotProven($"diaphragm taken off area {area}");
         Changed();
     }
 
@@ -157,7 +159,8 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A wall's spandrel label, by its place in the list ("" takes it off): the number after the pier's, the only
-    /// one of a shell's labels left without a name.</summary>
+    /// one of a shell's labels left without a name. A wall that has or had one holds 2 after it; the third number is the label's own
+    /// count on that story, 0 on a wall whose label is new (AS1a, AS1b on W6; GP10b's W1 and W3).</summary>
     public void SetAreaSpandrel(string area, string spandrel)
     {
         var record = FindArea(area);
@@ -168,8 +171,11 @@ public sealed partial class EdbEdits
             index = (list ?? throw NoTemplate("the spandrel label list")).FindIndex(p => p.Field("Name")?.Text == spandrel) + 1;
             if (index == 0) throw new InvalidDataException($"The model has no spandrel label {spandrel}.");
         }
-        record.Items![record.Items.IndexOf(record.Field("Pier")!) + 1].Number = index;
-        NoSaveShows($"spandrel label on area {area}");
+        var at = record.Items!.IndexOf(record.Field("Pier")!) + 1;
+        record.Items[at].Number = index;
+        record.Items[at + 1].Number = 2;
+        record.Items[at + 3].Number = 0;
+        NotProven($"spandrel label on area {area}");
         Changed();
     }
 
