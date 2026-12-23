@@ -98,7 +98,7 @@ FDPROPARRAY@1: i L(d) L(d) L(d)
 # end with a list of bytes, 0 there (none) and one 0 in z004; it is grouped so the fields after it keep their places.
 TYVectorSpecification@1: i i i i d d d d
 S_POINTOBJECTS@3: s:Name x38 s:Guid i d:X d:Y d:Z d d d d:R d:Theta d d d i:NumConnected i i:Restraint b b L(b) L(b) x28 i o o M(d) M(d) i d d d i x37 i:Number L(i):ConnectedTypes L(i):ConnectedObjects x8
-S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d d i i b:UseMaxSpacing d:MaxStationSpacing i:MinNumStations x27 d d b b i i i b b b x30 L(i):Releases b b L(b) L(b) x9 i:Number o M(d) M(d) b i x18 i i L(o):CurvePoints L(d) x12 o:PTTendon o:Cable x49 o:Curve i i i x83 i i x77   # a curved frame keeps its points after the two tables (SAP2000 26 sample); a straight one writes no points there
+S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d d i i b:UseMaxSpacing d:MaxStationSpacing i:MinNumStations x27 d d b b i i i b b b x30 L(i):Releases b b L(b) L(b) x9 i:Number o M(d) M(d) b i x18 i i L(o):CurvePoints L(d) x12 o:PTTendon o:Cable x49 o:Curve i i i x83 i i x68 o:RebarRatio x8   # a curved frame keeps its points after the two tables (SAP2000 26 sample); a straight one writes no points there
 # A tendon laid out by the Parabolic Calculator keeps the calculator's own points (S4a, SAP2000 26.3, 2026-12-22): the plane
 # (0 there, 1-2), how many points, each with its place along the tendon, its offset and slope, and whether SAP2000 worked those out;
 # then how many segments it made (12 there). All 0 on every other tendon.
@@ -337,8 +337,9 @@ ShellRebarRatio@1: x30 L(d):UserRatio L(d)   # Q1o: area 62, user rebar ratio fo
 # (2 by object) in bytes 0-3 of the next 16, the four offsets after it (Q1j, Q1k, Q1n). S_POINTOBJECTS@3 has a joint's angles
 # about 3, 2 and 1 (A, B, C) in bytes 0, 8 and 16 of the 28 after its lists of flags (Q1q), its merge number in the last four of the 37 before Number (Q1r).
 TYPJoint@1: b i:Point i:Pattern d:Value
-TYFMass@1: b i:Frame d:Mass
-TYPanelZone@1: b i:Point i:Connect i x17 i:Source d:Doubler d:Major d:Minor i   # Q3c, Q3c2 (2026-12-23): 2 elastic with a doubler plate, 3 springs; connects 1 beams, 2 braces
+TYFMass@1: b i:Frame d:Mass   # Q3a: frame 214 0.05, frame 215 0.06
+FrameRebarRatio@1: x22 L(d):UserRatio   # Q3f: frame 214, user rebar ratio for creep 0.0137 in the first of six
+TYPanelZone@1: b i:Point i:Connect i:AxesFrom d:Angle x9 i:Source d:Doubler d:Major d:Minor i:LinkProperty   # Q3c, Q3c2, Q4p (2026-12-23): source 1 the column, 2 with a doubler plate, 3 springs, 4 a link property; connects 1 beams, 2 braces; axes 1 the column's, 2 at the angle
 TYELEMTEMP@1: b i:Object i:Kind d:Temp i:JtPattern   # Q1i: area 62, 20 degrees; kind 3 for an area
 TYSMass@1: b i:Area d:MassPerArea
 TYShMesh@1: b i:Area i:Type i:Number1 i:Number2 d:Max1 d:Max2 x11 d x4 b:SubMesh d:SubMeshSize b:LocalEdge b:LocalFace b:SuppEdge b:SuppFace   # Q1m2: type 1 number of elements, 2 maximum size

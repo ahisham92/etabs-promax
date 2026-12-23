@@ -54,8 +54,7 @@ static class SdbP23Tests
             n++;
         }
         if (n < 10) throw new Exception($"only {n} cases compared");
-        try { new SdbEdits(mine).AddLane("CPM-LANE7", ["219"], 0, 3); throw new Exception("a seventh lane was not refused"); }
-        catch (Exception x) when (x.Message.Contains("lane number 7")) { }
+        new SdbEdits(mine).AddLane("CPM-LANE7", ["219"], 0, 3); // a seventh is written too: SAP2000 keeps nine (NP1, 2026-12-23)
     }
 
     static void SixLaneCase(string p23)
