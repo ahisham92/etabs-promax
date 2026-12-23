@@ -156,7 +156,11 @@ public static partial class SdbSave
         if (code == 7) { double ro = d / 2, ri = ro - tw; f["As2"] = f["As3"] = p.I33 * 2 * tw / (2.0 / 3 * (ro * ro * ro - ri * ri * ri)); }
         // An I section's warping constant: h² (tf b³)(tfb bb³) / 12 (tf b³ + tfb bb³), h between the flanges' middles (FSEC1:
         // tf b³ h² / 24, SAP2000's 7.176e-8).
-        if (code == 1) { double top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb, h = d - (tf + tfb) / 2; f["Cw"] = h * h * top3 * bot3 / (12 * (top3 + bot3)); }
+        if (code == 1) { double top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb, h = d - (tf + tfb) / 2; f["Cw"] = h * h * top3 * bot3 / (12 * (top3 + bot3));
+            // Flanges of two sizes: the centre of gravity from the depth's middle, the shear centre from it, and the centre's depth
+            // from the top (SAP2000's save DA, DA-UI0 to DA-UI7, 2026-12-23).
+            if (b != bb || tf != tfb) { var yc = p.I33 / p.S33Bot; f["23"] = yc - d / 2; f["25"] = tfb / 2 + h * top3 / (top3 + bot3) - yc; f["40"] = d - yc; }
+        }
         return f;
     }
 
@@ -1005,6 +1009,12 @@ public static partial class SdbSave
                 {
                     if (V("t2b") is var bb && (bb == 0 || bb == b) && V("tfb") is var tfb && (tfb == 0 || tfb == tf))
                         foreach (var k in new[] { "I22", "Z22", "Z33", "S22Left", "S22Right", "R22" }) row[k] = N(sf[k]);
+                    else
+                    {
+                        // Two flange sizes: the row's own Z33 and moduli may be an older Engine's, worked out about the centroid.
+                        foreach (var k in new[] { "Z33", "S33Top", "S33Bot" }) row[k] = N(sf[k]);
+                        (row["CGOffset2"], row["EccV3"]) = (N(sf["23"]), N(sf["25"]));
+                    }
                     row.TryAdd("Cw", N(sf["Cw"]));
                 }
                 foreach (var k in new[] { "CGOffset2", "CGOffset3", "EccV2", "EccV3" }) row.TryAdd(k, "0");
@@ -1189,14 +1199,16 @@ public static partial class SdbSave
     static string S(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var v) ? v : "";
     static double D(Dictionary<string, string> r, string key) =>
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
+    static bool TwoFlanges(Dictionary<string, string> r) => Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf");
+
     /// <summary>The sizes of a section whose shape the file has none of, which SAP2000's export of it has no column for: D19011's
     /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15); an I's
-    /// fillet radius goes the same way (2026-12-23).</summary>
+    /// fillet radius and its bottom flange of another size go the same way (2026-12-23: D19011 got the bottom flange as the top one).</summary>
     static bool SectionSize(string table, Dictionary<string, string> r, string key) =>
         table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") switch
         {
             "Trapezoidal" => key.Equals("t2b", StringComparison.OrdinalIgnoreCase),
-            "I/Wide Flange" when Num(r, "FilletRadius") > 0 => key is "t2" or "tf" or "tw" or "t2b" or "tfb" or "FilletRadius",
+            "I/Wide Flange" when Num(r, "FilletRadius") > 0 || TwoFlanges(r) => key is "t2" or "tf" or "tw" or "t2b" or "tfb" || key == "FilletRadius" && Num(r, "FilletRadius") > 0,
             _ => false,
         };
     /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>

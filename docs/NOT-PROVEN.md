@@ -101,7 +101,7 @@ model settings (.sdbi, the whole model file) are the same, and Capture Picture h
 
 ## SAP2000 26.3's own file (.SDB): frame sections
 
-Compared with 13 fillet sections of SAP2000's save DA (2026-12-23), 14 of P22g, and its API's 40 fillet sections and 40 trapezoids.
+Compared with 13 fillet sections of SAP2000's save DA (2026-12-23), its trapezoid DC-Z1, 14 of P22g, and its API's 40 fillet sections and 40 trapezoids.
 Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2000's own on all of them.
 
 | What | Built from | What a save would show |
