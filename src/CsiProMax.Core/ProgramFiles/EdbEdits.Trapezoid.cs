@@ -194,9 +194,14 @@ public sealed partial class EdbEdits
     /// <paramref name="cutCorners"/> says how many such cells there were. <paramref name="closest"/> is the distance between
     /// the two closest points of the mesh over h: ETABS joins points that are too close.
     /// </summary>
-    public static double TrapezoidTorsion(double depth, double top, double bottom, out int cutCorners, out double closest)
+    public static double TrapezoidTorsion(double depth, double top, double bottom, out int cutCorners, out double closest) =>
+        TrapezoidTorsion(depth, top, bottom, 400, false, out cutCorners, out closest);
+
+    // The same with a mesh of another number of elements, and every cut corner split along its top or bottom point when
+    // <paramref name="alwaysAlong"/> is true (SAFE 20.1, Safe20TrapezoidTorsionNear).
+    static double TrapezoidTorsion(double depth, double top, double bottom, int elementCount, bool alwaysAlong, out int cutCorners, out double closest)
     {
-        double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), area = d * (b + bb) / 2, h = Math.Sqrt(area / 400);
+        double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), area = d * (b + bb) / 2, h = Math.Sqrt(area / elementCount);
         (double X, double Y)[] outline = [((w - bb) / 2, 0), ((w + bb) / 2, 0), ((w + b) / 2, d), ((w - b) / 2, d)];
         // Inside where a x + c y + e >= 0, for each side (counter-clockwise).
         var sides = new (double A, double C, double E)[4];
@@ -265,7 +270,7 @@ public sealed partial class EdbEdits
                 var onSide = cuts.First(p => OnSide(p) && !OnEnd(p));
                 var onEnd = cuts.First(p => OnEnd(p) && !OnSide(p));
                 // The shares of the cell's width and height that are cut off (98 trapezoids of ETABS's, 2026-12-22).
-                var across = Math.Abs(onEnd.X - corner.X) / (xs[i + 1] - xs[i]) + Math.Abs(onSide.Y - corner.Y) / (ys[j + 1] - ys[j]) < 1;
+                var across = !alwaysAlong && Math.Abs(onEnd.X - corner.X) / (xs[i + 1] - xs[i]) + Math.Abs(onSide.Y - corner.Y) / (ys[j + 1] - ys[j]) < 1;
                 (double, double, double)[] halves = across ? [(0, 1, -onSide.Y), (0, -1, onSide.Y)] : [(1, 0, -onEnd.X), (-1, 0, onEnd.X)];
                 foreach (var half in halves) Add(Clip(piece, [half]));
             }
