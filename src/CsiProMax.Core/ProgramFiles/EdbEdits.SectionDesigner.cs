@@ -245,15 +245,60 @@ public sealed partial class EdbEdits
     /// and one span, each end joint's connected objects (43, the strip's place), and the design stations and cuts the
     /// program computes along it. ETABS 23.2 does not rebuild the stations on open or save (PC proof 2026-12-04), so
     /// they are written here as its saves hold them. Widths in the file's units.</summary>
-    public void AddStrip(string name, string jointI, string jointJ, double width, double endWidth)
+    public void AddStrip(string name, string jointI, string jointJ, double width, double endWidth) => AddStrip(name, jointI, jointJ, new StripWidths(width, width, endWidth, endWidth));
+
+    /// <summary>A strip's widths to its left and right, at its start and at its end.</summary>
+    public readonly record struct StripWidths(double Left, double Right, double EndLeft, double EndRight)
+    {
+        public double LeftAt(double t) => Left + t * (EndLeft - Left);
+        public double RightAt(double t) => Right + t * (EndRight - Right);
+        public bool OneEachSide => Left == Right && EndLeft == EndRight;
+    }
+
+    /// <summary>What of a strip's widths no save shows: other widths left and right (every strip of the saves has the same
+    /// on both), and in SAFE 20.1 a width that changes along it (ETABS 23.2's strips 504 to 507 have one; Ahmed 2026-12-23).</summary>
+    void StripWidthsNotProven(StripWidths w)
+    {
+        if (!w.OneEachSide) NotProven("a strip whose widths left and right differ");
+        else if (IsSafe20 && w.Left != w.EndLeft) NotProven("a strip whose width at its end differs from its start");
+    }
+
+    /// <summary>Other widths for a strip the file has: its segment's four widths, with the stations and cuts worked again
+    /// as for a new strip of these widths, its place, overwrites and joints as they are.</summary>
+    public void SetStripWidths(string name, StripWidths w)
+    {
+        var strips = List(ObjectsSection, StripList, "strips");
+        var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
+        if (strip.Items![5].Items is not { Count: 1 } segments || strip.Items[6].Items is not { Count: 2 } ends) throw Refused($"strip {name}'s widths: it has more than one segment, which no save shows changed");
+        CheckStripWidths(w);
+        var joints = List(ObjectsSection, JointList, "joints");
+        var start = joints[(int)ends[0].Number - 1].Items!;
+        var g = segments[0].Items!;
+        SetDoubles(g, (6, w.Left), (7, w.Right), (8, w.EndLeft), (9, w.EndRight));
+        var (stations, spacing) = StripStations(start[JStory].Number, g[0].Double, g[1].Double, g[2].Double, g[3].Double, start[JZ].Double, g[4].Double, w, joints);
+        if (IsSafe20) Safe20Cuts(stations, strip);
+        g[10].Number = stations.Count;
+        g[11].Items = stations;
+        SetDouble(strip.Items[13], spacing);
+        StripWidthsNotProven(w);
+        Changed();
+    }
+
+    static void CheckStripWidths(StripWidths w)
+    {
+        if (w.Left < 0 || w.Right < 0 || w.EndLeft < 0 || w.EndRight < 0 || w.Left + w.Right <= 0 || w.EndLeft + w.EndRight <= 0) throw Refused("a strip with no width");
+    }
+
+    public void AddStrip(string name, string jointI, string jointJ, StripWidths widths)
     {
         var items = Model.Section(ObjectsSection).Items;
         if (items is null || items.Count <= StripList || items[StripList].Kind is not (Kind.List or Kind.ListNoFlag))
             throw new InvalidDataException($"Section {ObjectsSection} has no list of strips where the program keeps it.");
         var strips = items[StripList].Items ??= [];
         if (strips.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second strip named {name}");
-        if (width <= 0 || endWidth <= 0) throw Refused("a strip with no width");
-        if (IsSafe20) { Safe20AddStrip(strips, name, jointI, jointJ, width, endWidth); return; }
+        CheckStripWidths(widths);
+        StripWidthsNotProven(widths);
+        if (IsSafe20) { Safe20AddStrip(strips, name, jointI, jointJ, widths); return; }
         var joints = List(ObjectsSection, JointList, "joints");
         var a = Find(joints, JName, jointI, "joint", "Joint", 8);
         var b = Find(joints, JName, jointJ, "joint", "Joint", 8);
@@ -270,8 +315,8 @@ public sealed partial class EdbEdits
         var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
         var segment = Blank("S_StripSegment", 2);
         var g = segment.Items!;
-        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, width), (7, width), (8, endWidth), (9, endWidth), (12, z), (13, z));
-        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, width, endWidth, joints);
+        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, widths.Left), (7, widths.Right), (8, widths.EndLeft), (9, widths.EndRight), (12, z), (13, z));
+        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, widths, joints);
         g[10].Number = stations.Count;
         g[11].Items = stations;
 
@@ -311,7 +356,7 @@ public sealed partial class EdbEdits
     /// a copy of the last strip of one segment with the new name, ends, widths and stations, joined to its two joints as
     /// SAFE 20.1 joined CPM-S1 added through its Strip Object Connectivity table (safe20-edits6/01, Ehab 2026-12-06). The
     /// stations are worked as for ETABS; SAFE 20.1 works its strips' stations again when it changes them.</summary>
-    void Safe20AddStrip(List<Value> strips, string name, string jointI, string jointJ, double width, double endWidth)
+    void Safe20AddStrip(List<Value> strips, string name, string jointI, string jointJ, StripWidths widths)
     {
         var joints = List(ObjectsSection, JointList, "joints");
         var a = Find(joints, JName, jointI, "joint", "Joint", 8);
@@ -323,7 +368,8 @@ public sealed partial class EdbEdits
         // CPM-S1 along x).
         double dx = fb[JX].Double - fa[JX].Double, dy = fb[JY].Double - fa[JY].Double;
         double Along(Value x) { var sg = x.Items![5].Items![0].Items!; double ex = sg[2].Double - sg[0].Double, ey = sg[3].Double - sg[1].Double; return Math.Abs(ex * dx + ey * dy) / (Math.Sqrt(ex * ex + ey * ey) * Math.Sqrt(dx * dx + dy * dy) + 1e-30); }
-        var like = strips.Where(x => Is(x, "S_PTStressCheckData", 2) && x.Items![5].Items is { Count: 1 } && x.Items[6].Items is { Count: 2 }).OrderByDescending(Along).FirstOrDefault()
+        // (a new model's file has none left: the one it started from has)
+        var like = strips.Concat(ShapesList(ObjectsSection, StripList)).Where(x => Is(x, "S_PTStressCheckData", 2) && x.Items![5].Items is { Count: 1 } && x.Items[6].Items is { Count: 2 }).OrderByDescending(Along).FirstOrDefault()
             ?? throw NoTemplate("a strip of one segment in SAFE 20.1's own file");
         var strip = Fresh(like);
         var f = strip.Items!;
@@ -333,23 +379,9 @@ public sealed partial class EdbEdits
         var g = f[5].Items![0].Items!;
         double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
         var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, width), (7, width), (8, endWidth), (9, endWidth), (12, z), (13, z));
-        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, width, endWidth, joints);
-        // Each cut's design record in SAFE 20.1's own format (S_StripStationCutDesign@5), a copy of the strip copied:
-        // SAFE 20.1 closed at once on ETABS 23.2's @6 (2026-12-06). The strip carries no design yet.
-        var cutDesign = like.Items![5].Items![0].Items![11].Items?.FirstOrDefault()?.Items?.ElementAtOrDefault(8)?.Items?.ElementAtOrDefault(17)
-            ?? throw NoTemplate("a strip station's cut design record");
-        foreach (var station in stations)
-            foreach (var k in new[] { 8, 9 })
-                if (station.Items![k].Items is { Count: > 17 } cut)
-                {
-                    // The cut's line across the strip and its width (fields 0 to 8) are the ones worked out for it, as SAFE 20.1
-                    // wrote them for CSA1 of strip-new.FDB (issue 784, 2026-12-17); the rest is the copied strip's.
-                    var copy = Fresh(cutDesign);
-                    if (cut[17].Items is { Count: > 8 } worked)
-                        for (var e = 0; e <= 8; e++) copy.Items![e] = worked[e];
-                    cut[17] = new Value { Kind = cut[17].Kind, Name = cut[17].Name, Class = copy.Class, Format = copy.Format, Items = copy.Items };
-                }
+        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, widths.Left), (7, widths.Right), (8, widths.EndLeft), (9, widths.EndRight), (12, z), (13, z));
+        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, widths, joints);
+        Safe20Cuts(stations, like);
         g[10].Number = stations.Count;
         g[11].Items = stations;
         SetDouble(f[13], spacing);
@@ -373,6 +405,26 @@ public sealed partial class EdbEdits
         Connect(a, StripObject, strips.Count);
         Connect(b, StripObject, strips.Count);
         Changed();
+    }
+
+    /// <summary>The cuts of worked stations given SAFE 20.1's own design record, from a strip of the file.</summary>
+    void Safe20Cuts(List<Value> stations, Value like)
+    {
+        // Each cut's design record in SAFE 20.1's own format (S_StripStationCutDesign@5), a copy of the strip copied:
+        // SAFE 20.1 closed at once on ETABS 23.2's @6 (2026-12-06). The strip carries no design yet.
+        var cutDesign = like.Items![5].Items![0].Items![11].Items?.FirstOrDefault()?.Items?.ElementAtOrDefault(8)?.Items?.ElementAtOrDefault(17)
+            ?? throw NoTemplate("a strip station's cut design record");
+        foreach (var station in stations)
+            foreach (var k in new[] { 8, 9 })
+                if (station.Items![k].Items is { Count: > 17 } cut)
+                {
+                    // The cut's line across the strip and its width (fields 0 to 8) are the ones worked out for it, as SAFE 20.1
+                    // wrote them for CSA1 of strip-new.FDB (issue 784, 2026-12-17); the rest is the copied strip's.
+                    var copy = Fresh(cutDesign);
+                    if (cut[17].Items is { Count: > 8 } worked)
+                        for (var e = 0; e <= 8; e++) copy.Items![e] = worked[e];
+                    cut[17] = new Value { Kind = cut[17].Kind, Name = cut[17].Name, Class = copy.Class, Format = copy.Format, Items = copy.Items };
+                }
     }
 
     /// <summary>An end on a joint with nothing connected yet (a point drawn for the strip where nothing stands: every-button
@@ -482,7 +534,7 @@ public sealed partial class EdbEdits
     /// kept as N06 kept its ends (start mark 3, end mark 4 numbered as a support). What the series did not show is
     /// refused: a column within the strip's width off its line or a wall corner inside it. A beam crossing it is a
     /// break of mark 4 numbered as a support (N06).</summary>
-    (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, double width, double endWidth, List<Value> joints)
+    (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, StripWidths widths, List<Value> joints)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
         // Divided by the length last, as ETABS does (N07: 0.2715044878105723 to the last digit).
@@ -503,10 +555,10 @@ public sealed partial class EdbEdits
             {
                 foreach (var j in ends)
                 {
-                    double t = Along(j), c = Math.Abs(Across(j));
+                    double t = Along(j), across = Across(j), c = Math.Abs(across);
                     if (t < -tolerance || t > length + tolerance) continue;
                     if (c <= tolerance) supports.Add(Math.Clamp(t, 0, length));
-                    else if (c < Math.Max(width, endWidth)) 
+                    else if (c < (across > 0 ? Math.Max(widths.Left, widths.EndLeft) : Math.Max(widths.Right, widths.EndRight)))
                     {
                         // Such a column is no support of the strip in SAFE 20.1's file, as one outside its width is not (Ahmed 2026-12-23).
                         if (!IsSafe20 && !IsSafe227) throw Refused("a strip with a column within its width off its line; the series' columns were on the line");
@@ -568,8 +620,8 @@ public sealed partial class EdbEdits
                     }
                     continue;
                 }
-                var w = width + Math.Clamp(t / length, 0, 1) * (endWidth - width);
-                if (Math.Abs(Across(j)) > w + tolerance) continue;
+                var (at, across) = (Math.Clamp(t / length, 0, 1), Across(j));
+                if (Math.Abs(across) > (across > 0 ? widths.LeftAt(at) : widths.RightAt(at)) + tolerance) continue;
                 if (t < -2 * offset || t > length + 2 * offset) continue;
                 if (Math.Abs(t) <= tolerance || Math.Abs(t - length) <= tolerance) continue;
                 if (t > length) throw Refused("a strip with an area corner just past its end; the captures showed one only before its start");
@@ -633,7 +685,7 @@ public sealed partial class EdbEdits
                 s[6].Number = support == 0 ? -1 : support;
             }
             s[7].Number = mark;
-            var w = width + d / length * (endWidth - width);
+            var (left, right) = (widths.LeftAt(d / length), widths.RightAt(d / length));
             s[8] = Named(StripCut(d - offset), s[8].Name);
             s[9] = Named(StripCut(d + offset), s[9].Name);
             list.Add(station);
@@ -646,9 +698,9 @@ public sealed partial class EdbEdits
                 var design = Blank("S_StripStationCutDesign", 6);
                 var e = design.Items!;
                 // From the right side of the strip to its left (502 along y: x +1 m first; 505 reversed: y +1 m first).
-                SetDoubles(e, (0, cx + w * sin), (1, cy - w * cos), (2, z), (3, cx - w * sin), (4, cy + w * cos), (5, z));
+                SetDoubles(e, (0, cx + right * sin), (1, cy - right * cos), (2, z), (3, cx - left * sin), (4, cy + left * cos), (5, z));
                 // The whole width as a 4-byte float over fields 6 to 8 (17530 = the high half of 1000f, 17658 of 2000f).
-                var total = BitConverter.GetBytes((float)(2 * w));
+                var total = BitConverter.GetBytes((float)(left + right));
                 e[6].Number = total[0]; e[7].Number = total[1]; e[8].Number = BitConverter.ToUInt16(total, 2);
                 e[203].Number = 3;
                 e[204].Items = Enumerable.Range(0, 3).Select(_ => StressCheck()).ToList();
