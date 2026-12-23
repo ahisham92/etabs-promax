@@ -25,7 +25,7 @@ static class EdbOwnDefinitionTests
     static void Unlike(Value a, Value b, string path, List<string> differ)
     {
         if (b.Name is "Guid" or "SSCurves" or "Polygons" || path.EndsWith("FrameSection/88", StringComparison.Ordinal)) return;
-        if (b.Class == "MaterialTemperature") { Unlike(a.Field("E")!.Items![0], b.Field("E")!.Items![0], path + "/E", differ); return; }
+        if (b.Class == "MaterialTemperature") { foreach (var k in new[] { "E", "U", "A" }) if (b.Field(k)?.Items is { Count: > 0 } theirs) Unlike(a.Field(k)!.Items![0], theirs[0], path + "/" + k, differ); return; }
         if (a.Items is { } x && b.Items is { } y)
         {
             if (x.Count != y.Count) { differ.Add($"{path}: {x.Count} and {y.Count} items"); return; }
@@ -95,7 +95,9 @@ static class EdbOwnDefinitionTests
             if (File.Exists(from) && File.Exists(to)) yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs(from, to, counts));
         }
         foreach (var (before, after, what) in new[] { ("RN0", "RN1", "seven kinds of definition in use renamed"), ("RN0", "RN2", "a steel's, a concrete's and a rebar's values changed"),
-                     ("RN0", "RN3", "a group, a diaphragm and a material deleted before others"), ("RN4", "RN5", "a group and a combination in use renamed") })
+                     ("RN0", "RN3", "a group, a diaphragm and a material deleted before others"), ("RN4", "RN5", "a group and a combination in use renamed"),
+                     ("RN7", "RN8", "a point and an area spring in use renamed"), ("RN7", "RN9", "a point spring, an area spring and a material deleted before ones in use"),
+                     ("RN7", "RN10", "a steel's and a concrete's weight, U and A changed") })
             if (File.Exists($"{renames}/{before}/{before}.EDB") && File.Exists($"{renames}/{after}/{after}.EDB"))
                 yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs($"{renames}/{before}/{before}.EDB", $"{renames}/{after}/{after}.EDB", _ => true));
         if (File.Exists($"{renames}/RN3/RN3.EDB"))
@@ -237,6 +239,80 @@ static class EdbOwnDefinitionTests
                 foreach (var raw in m.Passthrough) raw.Lines.RemoveAll(l => l.Contains("AUTOSECTION", StringComparison.Ordinal) && l.Contains("\"A-LatCol\"", StringComparison.Ordinal));
                 var r = EdbSave.Save(source, m, output);
                 Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+            }
+            finally { File.Delete(output); }
+        });
+        foreach (var delete in new[] { true, false })
+            yield return ($"own definitions: a story with a design strip, a punching overwrite, a tendon and slab rebar on it is {(delete ? "deleted" : "renamed")} (00-base)", () =>
+            {
+                var work = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+                try
+                {
+                    File.Copy(source, work); File.SetAttributes(work, FileAttributes.Normal);
+                    CsiProMax.Assistant.Etabs.OfflineEtabs Open() => new(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model);
+                    var engine = Open();
+                    void Run(string tool, object args) => CsiProMax.Assistant.Tools.HandModel.Tools[tool].Run(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(args)).RootElement, engine);
+                    var story = engine.Model.Stories[^1].Name;
+                    var point = engine.Model.Lines.First(l => l.Kind == LineKind.Column && engine.Model.LineAssigns.Exists(a => a.Label == l.Label && a.Story == story)).PointJ;
+                    Run("define_strip", new { name = "CPM-S", story, layer = "A", points = new[] { new[] { 0.0, 2000 }, new[] { 6000.0, 2000 } }, width_left = 500, width_right = 500 });
+                    Run("set_punching_overwrite", new { point, story, check = "No" });
+                    Run("define_tendon_section", new { name = "CPM-T", material = "A416Gr270", strand_area = 140 });
+                    Run("draw_tendon", new { name = "CPM-TN", story, points = new[] { new[] { 0.0, 3000 }, new[] { 6000.0, 3000 } }, spans = new[] { new { depth_left = 50, depth_low = 100, depth_right = 50 } }, section = "CPM-T", strands = 4 });
+                    Run("draw_slab_rebar", new { name = "CPM-R", story, from = new[] { 500.0, 1000 }, to = new[] { 5500.0, 1000 }, width_left = 500, width_right = 500, vertical_offset = 50, layer = "A", bar_size = "20", material = "A615Gr60", total_bars = 6 });
+                    var said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal), "drawn: " + said);
+                    engine = Open();
+                    Check(SlabDefs.Strips(engine.Model).Count == 1 && SlabDefs.Tendons(engine.Model).Count == 1 && SlabDefs.SlabRebars(engine.Model).Count == 1, "the file has not all of them");
+                    Run("define_stories", new { stories = engine.Model.Stories.Skip(1).Where(s => !delete || s.Name != story).Select(s => new { name = s.Name == story ? "CPM-TOP" : s.Name, was = s.Name, height = s.Height }) });
+                    said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal), "saved: " + said);
+                    var m = Open().Model;
+                    var on = SlabDefs.Strips(m).Select(s => s.Story).Concat(SlabDefs.Tendons(m).Select(t => t.Story)).Concat(SlabDefs.SlabRebars(m).Select(b => b.Story)).ToList();
+                    Check(delete ? on.Count == 0 : on.Count == 3 && on.TrueForAll(s => s == "CPM-TOP"), "they stand on " + string.Join(", ", on));
+                }
+                finally { File.Delete(work); }
+            });
+        yield return ("own definitions: a load pattern before the ones a tendon is stressed in is deleted, and the tendon keeps its own (00-base)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(source)!.Model);
+                void Run(string tool, object args) => CsiProMax.Assistant.Tools.HandModel.Tools[tool].Run(System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(args)).RootElement, engine);
+                Run("define_load_pattern", new { name = "CPM-P", type = "Live" });
+                Run("define_load_pattern", new { name = "CPM-PT", type = "Prestress-Transfer" });
+                Run("define_load_pattern", new { name = "CPM-PF", type = "Prestress-Final" });
+                Run("define_tendon_section", new { name = "CPM-T", material = "A416Gr270", strand_area = 140 });
+                Run("draw_tendon", new { name = "CPM-TN", story = engine.Model.Stories[^1].Name, points = new[] { new[] { 0.0, 3000 }, new[] { 6000.0, 3000 } }, spans = new[] { new { depth_left = 50, depth_low = 100, depth_right = 50 } },
+                    section = "CPM-T", strands = 4, jacking = new { transfer_pattern = "CPM-PT", final_pattern = "CPM-PF", stress = 1400, end = "Both" }, losses = new { method = "Fixed", stressing = 0.1, long_term = 0.15 } });
+                var r = EdbSave.Save(source, engine.Model, output);
+                Check(r.Written, "drawn: " + string.Join(" | ", r.Refused));
+                engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(output)!.Model);
+                Run("delete_definition", new { kind = "load_pattern", name = "CPM-P" });
+                r = EdbSave.Save(output, engine.Model, output);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                Check((r.Unproven ?? []).Any(u => u.Contains("a tendon is stressed in", StringComparison.Ordinal)), "not said to be not proven");
+                Check(SlabDefs.Tendons(EdbSave.Open(output)).Single().Jack is { TransferPattern: "CPM-PT", FinalPattern: "CPM-PF" }, "the tendon is stressed in other patterns");
+            }
+            finally { File.Delete(output); }
+        });
+        yield return ("own definitions: a material before a drawn section's is deleted, and the section keeps its own (00-base)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            try
+            {
+                var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(source)!.Model);
+                void Run(string tool, string args) => CsiProMax.Assistant.Tools.HandModel.Tools[tool].Run(System.Text.Json.JsonDocument.Parse(args).RootElement, engine);
+                foreach (var name in new[] { "CPM-A", "CPM-B" }) Run("define_material", $$"""{"name":"{{name}}","fc":30,"elastic_modulus":30000,"unit_weight":0.000025}""");
+                Run("define_frame_shape", """{"name":"CPM-SD","shape":"SD Section","material":"CPM-B","extras":{"DesignType":"Concrete Column"},"sd_lines":["TYPE \"FRAME\" DESIGNTYPE \"CONCRETE\" DESIGNCHECK \"CHECK\" NUMSHAPES 1 ANGLE 90","SHAPE 1 MATERIAL \"CPM-B\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 600 B 600 XC 0 YC 0"]}""");
+                var r = EdbSave.Save(source, engine.Model, output);
+                Check(r.Written, "drawn: " + string.Join(" | ", r.Refused));
+                var m = EdbSave.Open(output);
+                Check(m.Materials.RemoveAll(x => x.Name == "CPM-A") == 1, "the file has CPM-A");
+                r = EdbSave.Save(output, m, output);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                Check((r.Unproven ?? []).Any(u => u.Contains("drawn section", StringComparison.Ordinal)), "not said to be not proven");
+                Check(E2kWriter.Write(EdbSave.Open(output)).Split('\n').Any(l => l.Contains("SHAPETYPE", StringComparison.Ordinal) && l.Contains("\"CPM-B\"", StringComparison.Ordinal)), "the drawn shape has another material");
             }
             finally { File.Delete(output); }
         });
