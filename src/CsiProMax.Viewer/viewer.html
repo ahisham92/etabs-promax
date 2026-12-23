@@ -8626,7 +8626,7 @@ async function etcAct(a) {
     const f = design.find(x => x.key === "connection"), items = f ? [...f.items.values()] : [], bad = items.filter(x => (x.ratio || 0) > 1 || /fail|error|o\/s|ng/i.test(String(x.status || ""))).length;
     return dialog("ETABS", `<p style="max-width:380px">${items.length} connections were designed.<br>${bad ? `${bad} connection${bad === 1 ? "" : "s"} did not pass.` : "All connections passed."}</p>`, [["OK"]], {width: 420});
   }
-  if (a === "resetOw") return dialog("ETABS", `<p style="max-width:380px">Reset all steel connection design overwrites to the program's defaults?</p>`, [["OK", () => { hmSay("The steel connection design overwrites are back to the program's defaults."); }], ["Cancel"]], {width: 420});
+  if (a === "resetOw") return dialog("ETABS", `<p style="max-width:380px">Reset all steel connection design overwrites to the program's defaults?</p>`, [["OK", () => { hmSay("The Engine keeps no steel connection design overwrites, so it has none to reset; any the opened file has stay in it. Reset those in the program itself."); }], ["Cancel"]], {width: 420});
   if (a === "delete") return dialog("ETABS", `<p style="max-width:380px">Delete all steel connection design results?</p>`, [["OK", () => { design = design.filter(f => f.key !== "connection"); hmSay("The steel connection design results are deleted."); }], ["Cancel"]], {width: 420});
 }
 const etcAllItems = () => Object.entries(etcTabs).flatMap(([tab, x]) => Object.entries(x.types).flatMap(([type, [, rows]]) => rows.map(r => [etcGroup(tab, type), etcItem(r.label)])));
