@@ -114,7 +114,7 @@ define_function max_time	define_function|{"name":"CPM-TH-MT","kind":"history","f
 define_function preview	NOTIN|define_function|{"name":"CPM-RSPV","kind":"spectrum","from":"points","points":[[0,0.3],[1,0.5]],"preview":true}|-|reads only: preview shows the function's graph and keeps nothing (Display Graph)
 define_function file	define_function|{"name":"CPM-THFL","kind":"history","from":"file","points":[[0,0],[1,1]],"file":{"from":"cpm-th.txt"}}
 define_function damping	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"damping":1}
-define_function steps_per_cycle	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"steps_per_cycle":1}
+define_function steps_per_cycle	define_function|{"name":"CPM-RSC","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"steps_per_cycle":1}
 define_function last_period	define_function|{"name":"CPM-RS","kind":"spectrum","from":"code","code":"ASCE 7-16","values":{"Ss":"1.0","S1":"0.4","SiteClass":"D"},"last_period":1}
 define_grids grids[].visible	define_grids|{"grids":["{ALLGRIDS}",{"label":"CPM-GV","direction":"X","coordinate":7000,"visible":false}]}
 define_grids grids[].bubble	define_grids|{"grids":["{ALLGRIDS}",{"label":"CPM-GB","direction":"X","coordinate":7010,"bubble":"Start"}]}
@@ -193,7 +193,7 @@ define_strip design	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.
 define_strip ignore_pt	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"ignore_pt":true}
 define_strip rebar_material	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"rebar_material":"C 50MPa"}
 define_strip llrf	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"llrf":1}
-define_strip delete	define_strip|{"name":"CPM-STRIP","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"delete":true}
+define_strip delete	define_strip|{"name":"CPM-STRD","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1};;SAVE;;define_strip|{"name":"CPM-STRD","layer":"A","points":[[0,2.5],[12,2.5]],"width_left":1,"width_right":1,"delete":true}
 define_tendon_section delete	define_tendon_section|{"name":"CPM-TD","material":"CPM-TEND","strand_area":0.00014};;SAVE;;define_tendon_section|{"name":"CPM-TD","delete":true}
 define_work_plane frames	NOTIN|define_work_plane|{"name":"CPM-WPF","frames":["{BEAM:LVL 03-TOC}","{BEAM:LVL 03-TOC}"]}|has no work planes|ETABS has no work planes (Define > Work Planes is the Modeler's), and this model is saved into its .EDB, which keeps none
 define_work_plane frame	NOTIN|define_work_plane|{"name":"CPM-WPR","frame":"{BEAM:LVL 03-TOC}","point":[6400,6400,0]}|has no work planes|ETABS has no work planes (Define > Work Planes is the Modeler's), and this model is saved into its .EDB, which keeps none

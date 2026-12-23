@@ -254,7 +254,7 @@ textarea{width:100%;min-height:60px;resize:vertical}
 /* status bar */
 footer{display:flex;border-top:1px solid var(--line);background:var(--bars);color:var(--ink);white-space:nowrap;height:23px;align-items:stretch}
 footer span{padding:0 10px;border-left:1px solid var(--line2);display:flex;align-items:center}
-footer #hint{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}footer #vname{border-left:0}footer #vname:empty{display:none}
+footer #hint{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}footer #vname{border-left:0}footer #vname:empty{display:none}
 footer #coords{font-variant-numeric:tabular-nums;min-width:230px}
 footer select{height:19px;font-size:11.5px;border-radius:0;margin:0 -4px}
 #tools{display:none!important}footer #vname{display:none}
@@ -480,7 +480,18 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg .dt .x:hover{background:#c42b1c}
 .dlg:not(.wpf)::after{content:"";position:absolute;inset:35px 5px 5px;border:1px solid var(--fgroup);pointer-events:none}
 .dlg .db{padding-top:14px}
-.dlg .df{gap:22px}
+.dlg .df{gap:22px;padding:10px 12px 18px}
+/* The room the programs leave: 24 pixels from one tick box to the next, 26 from one text box to the next, and more
+   above and below what a group holds (measured on Insertion Point, Joint Local Axes and Define Materials).
+   A form too tall for the screen ("tight", set in dialog()) keeps the closer rows instead of a scroll bar. */
+.dlg:where(:not(.tight)) .db :where(fieldset){padding-top:10px;padding-bottom:12px;margin-bottom:12px}
+.dlg:where(:not(.tight)) .db :where(.g1){gap:8px}
+.dlg:where(:not(.tight)) .db :where(.g2,.gu,.ex,.ex3,.tdc,.etrN,.etr2,.etr3){row-gap:7px}
+.dlg:where(:not(.tight)) .db :where(.etr label){min-height:24px}
+.dlg:where(:not(.tight)) .db :where(fieldset>label){margin-top:3px;margin-bottom:3px}
+.dlg:where(:not(.tight)) .db :where(label:has(>input[type=radio],>input[type=checkbox])){line-height:20px}.dlg.wpf:where(:not(.tight)) .db :where(label:has(>input[type=radio],>input[type=checkbox])){line-height:24px}
+.dlg .un{white-space:nowrap}
+.dlg.tight .db{padding-top:8px}.dlg.tight .df{padding:4px 12px 9px}
 .dlg label.kv,.dlg span.kv,.dlg .gu .un{color:var(--ink);font-size:inherit}
 .dlg fieldset{border-radius:0}
 /* The forms that stay open while objects are picked. */
@@ -492,7 +503,7 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg :where(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),textarea){border:1px solid var(--w-box);border-bottom-color:var(--w-boxlow);border-radius:2px;padding:1px 4px;outline:0}
 .dlg :where(input,textarea):where(:not([type=checkbox],[type=radio])):focus{border-bottom-color:var(--w-acc);box-shadow:inset 0 -1px var(--w-acc);outline:0}
 .dlg :where(input:not([type=checkbox],[type=radio]))[readonly]{background:var(--form);color:var(--ink);border-color:var(--w-sunk) var(--w-lit) var(--w-lit) var(--w-sunk);border-radius:0;box-shadow:none}
-.dlg input:not([type=checkbox],[type=radio]):disabled,.dlg textarea:disabled{opacity:1;background:var(--form);color:var(--w-dis);border-color:var(--w-lit)}
+.dlg input:not([type=checkbox],[type=radio]):disabled,.dlg textarea:disabled{opacity:1;background:var(--form);color:var(--w-dis);border-color:var(--w-sunk) var(--w-lit) var(--w-lit) var(--w-sunk);border-radius:0}
 .dlg input[type=number][step=any]{appearance:textfield;-moz-appearance:textfield}
 .dlg input[type=number][step=any]::-webkit-inner-spin-button{appearance:none;margin:0}
 /* Drop-downs and lists. */
@@ -562,6 +573,7 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 /* Toolbars: light bands, the darker window between them; a button that is on, framed. */
 #icons,#strip{background:var(--bars)}
 #icons .grow,#strip .grow{background:var(--w-gap);align-self:stretch;margin:-3px 0}
+#icons .gap{width:44px;border-right:3px dotted var(--w-low);margin:1px 5px 1px 0}
 .ib.on{background:var(--w-on);border-color:var(--w-online)}
 .ib{border-radius:0}
 /* The Model Explorer: its tabs on grey, the tree in a white box with small framed signs and dotted lines. */
@@ -577,6 +589,22 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 #tree .leaf.cur{font-weight:400}
 /* SAP2000's window tabs: blue on the active window, rounded, plain letters. */
 :root[data-program=sap2000] .pane .ptitle>span,:root[data-program=sap2000] #explorer>.dock>span{border-radius:4px 4px 0 0}
+/* Properties of Object while drawing. ETABS: a property sheet under a tab, white with a grey strip down its left side.
+   SAP2000 (picture of 2026-12-23): a ruled grid, names on grey, values centred on white. The arrow of a list shows
+   only on the row the pointer is on. */
+#pobj{min-width:300px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+#pobj .g2{gap:0;padding:2px 0 3px!important;background:linear-gradient(90deg,var(--form) 22px,var(--field) 22px)}
+#pobj .g2 span:not([style*=contents]){padding:0 10px 0 26px;line-height:19px;white-space:nowrap}
+#pobj .g2 b{padding:0 4px;line-height:19px}
+#pobj .g2 :is(select,input:not([type=checkbox])){width:100%!important;height:19px;box-sizing:border-box;border:0;border-radius:0;background-color:transparent;padding:0 4px;box-shadow:none;outline:0;color:var(--ink)}
+#pobj .g2 select:not(:hover,:focus){background-image:none}
+#pobj .g2 :is(select,input):focus{background-color:var(--field);box-shadow:inset 0 0 0 1px var(--w-acc)}
+#pobj .g2 :disabled{color:var(--w-dis)}
+:root[data-program=sap2000] #pobj{min-width:264px}
+:root[data-program=sap2000] #pobj .g2{margin:0 1px 1px;padding:0!important;border:2px solid #6b6b6b;background:var(--field);grid-template-columns:45% 1fr}
+:root[data-program=sap2000] #pobj .g2>*,:root[data-program=sap2000] #pobj .g2 span[style*=contents]>*{border-bottom:1px solid #8c8c8c;height:19px;line-height:18px}
+:root[data-program=sap2000] #pobj .g2 span:not([style*=contents]){padding:0 4px;background:var(--form);border-right:1px solid #8c8c8c}
+:root[data-program=sap2000] #pobj .g2 :is(select,input,b){text-align:center;text-align-last:center}
 :root[data-program=sap2000] .pane.act .ptitle>span{background:var(--w-tab);font-weight:400;box-shadow:none;border-color:#8f969c}
 /* The pointers. Windows's arrow over everything, never a hand; in Draw mode its Alternate Select arrow, which stands
    upright (ETABS User's Guide, "Select mode" and "Draw mode"). A page cannot name that one, so it is drawn here. */
@@ -2955,7 +2983,9 @@ function drawPane(p, n, vr, dpr, T, now) {
   const R = paneRect(p, vr, dpr), cv = p.cv, g = p.g;
   p.el.classList.toggle("act", n === active);
   p.title.firstChild.textContent = paneTitle(p);
-  if (n === active) { const v = $("vname"), t = paneTitle(p).split("  ·  ")[0]; if (v.textContent !== t) v.textContent = t; }
+  if (n === active) { const v = $("vname"), t = paneTitle(p).split("  ·  ")[0]; if (v.textContent !== t) v.textContent = t;
+    // The left end of the status bar names the active view, as in the programs, whenever nothing is being drawn.
+    const h = $("hint"); if (h.textContent === "Ready" || h.dataset.view === h.textContent) { h.dataset.view = t; if (h.textContent !== t) h.textContent = t; } }
   if (p.pop && p.pop.doc) { const t = paneTitle(p).split("  ·  ")[0] + " · " + document.title; if (p.pop.doc.title !== t) p.pop.doc.title = t; }
   if (cv.width !== R.W || cv.height !== R.H) { cv.width = R.W; cv.height = R.H; }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, R.w, R.h);
@@ -3973,14 +4003,23 @@ const pointer = (x, y, c) => `<path d="M${x} ${y}l0 8.5 2-2 1.6 3.2 1.3-.6-1.6-3
 // The small arrow on ETABS's snap buttons.
 const snapTip = `<path d="M15.6 9.2v4.4l-2.6-2.2z" fill="#4c5a78"/>`;
 const EI = {
+  // SAP2000's own (redrawn from the picture named at buildBars, 2026-12-23).
+  print: `<path d="M4.6 6V1.4h5l2 2V6" fill="#fff" stroke="${navy}" stroke-width=".9"/><path d="M1.6 6h12.8v5H1.6z" fill="#8fa3c8" stroke="${navy}" stroke-width=".9"/><path d="M4 9h8v5.4H4z" fill="#dfe6f1" stroke="${navy}" stroke-width=".9"/><path d="M5.6 11h1.8v1.8H5.6zM8.6 11h1.8v1.8H8.6z" fill="${navy}" stroke="none"/>`,
+  alive: `<circle cx="8" cy="8" r="6.4" fill="none" stroke="#4a4a4a" stroke-width="1.4" stroke-dasharray="5.6 2.2 2.2 2.2"/><path d="M6.4 4.9v6.2L11 8z" fill="#2c3547" stroke="none"/>`,
+  hand: `<path d="M1 3.4V1h2.4M12.6 1H15v2.4M15 12.6V15h-2.4M3.4 15H1v-2.4" fill="none" stroke="#9aa3b2" stroke-width=".8"/><path d="M5 14.2C4 12.4 2.4 10.2 1.9 8.6c-.2-.9.8-1.2 1.4-.4l1.3 1.6L3.9 4.6c-.1-1 1.1-1.2 1.4-.3L6.3 7.6 6.6 2.4c.1-.9 1.4-.9 1.5 0l.2 5L9.7 3c.3-.9 1.5-.6 1.4.3L10.5 8l1.8-2.6c.6-.7 1.5-.1 1.1.7-.9 2-1.5 5-3 8.1z" fill="#7f95bd" stroke="${navy}" stroke-width=".8"/>`,
+  walk: `<path d="M3 1.4c1.6-.4 2.6 1.4 2.5 3.4L5.2 6.6 3 6.2C2.3 4.600 1.700 1.900 3 1.400zM3.300 7.500l1.900.3c.1 1.300-.5 1.900-1.200 1.800s-1-.9-.7-2.100zM11.600 5.400c1.600.1 2 2.200 1.300 4l-.8 1.600-2.100-.7c-.2-1.900.2-4.900 1.600-4.900zM9.900 11.600l1.900.6c-.2 1.400-.9 1.900-1.600 1.700s-.8-1.100-.3-2.300z" fill="#262a31" stroke="none"/>`,
+  tnv: txt("nv"),
+  defsap: `<path d="M2.600 14.500L4 5.600h9.600l-1.200 8.900" fill="none" stroke="#5a6478" stroke-width="1.300"/><path d="M4.400 14.500V5.600M1.800 2.200h4.600M1.800 1v2.400M6.400 1v2.400" fill="none" stroke="#5a6478"/><path d="M1.200 14.500h4M11 14.500h3.600" stroke="#5a6478"/>`,
+  frcsap: `<path d="M3.400 14.500V4.600h9.200v9.900" fill="none" stroke="#5a6478" stroke-width="1.100"/><path d="M3.400 4.600L1 3l2.400 9M12.600 4.600L15 3l-2.400 9M3.400 4.600Q8 11 12.600 4.600" fill="none" stroke="#5a6478"/>`,
+  dspj: `<rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="${ink}" stroke-dasharray="2.2 1.4"/><circle cx="8" cy="8" r="1.700" fill="${red}" stroke="none"/>`,
   new: `<path d="M3.5 1.5h6l3 3v10h-9z" fill="#fff" stroke="#4a4a4a"/><path d="M9.5 1.5v3h3" fill="none" stroke="#4a4a4a"/>`,
   open: `<path d="M2 4.5l6-3 6 3-6 3z" fill="#9fb0cf" stroke="${navy}" stroke-width=".8"/><path d="M2 4.5v6.5l6 3.5V7.5z" fill="#3e5482" stroke="${navy}" stroke-width=".8"/><path d="M8 7.5l6-3V11l-6 3.5z" fill="#6a80ad" stroke="${navy}" stroke-width=".8"/>`,
   save: `<path d="M1.8 1.8h10.6l1.8 1.8v10.6H1.8z" fill="#3e5482" stroke="${navy}"/><path d="M4.3 1.8h6.6v4.4H4.3z" fill="#e4e9f2" stroke="none"/><path d="M8.6 2.6h1.4v2.8H8.6z" fill="#3e5482" stroke="none"/><path d="M3.8 8.6h8.4v5.6H3.8z" fill="#f6f6f6" stroke="none"/>`,
   undo: `<path d="M3.5 7.5a5 4.2 0 1 1 1.6 4.8" fill="none" stroke="#7d7d7d" stroke-width="1.7"/><path d="M1 5.2l4.6 0-1.4 4.4z" fill="#7d7d7d" stroke="none"/>`,
   redo: `<path d="M12.5 7.5a5 4.2 0 1 0-1.6 4.8" fill="none" stroke="#7d7d7d" stroke-width="1.7"/><path d="M15 5.2l-4.6 0 1.4 4.4z" fill="#7d7d7d" stroke="none"/>`,
   pencil: `<path d="M3.2 12.8l.9-3.2 7.6-7.6 2.3 2.3-7.6 7.6z" fill="#3a3a3a" stroke="${ink}" stroke-width=".6"/><path d="M3.2 12.8l.9-3.2 2.3 2.3z" fill="#e2c891" stroke="none"/><path d="M2.5 14h4" stroke="${ink}"/>`,
-  lock: `<path d="M9.5 7.5V4.6a2.6 2.6 0 0 1 5.2 0V6" fill="none" stroke="${ink}" stroke-width="1.6"/><rect x="1.8" y="7.3" width="9.4" height="7.2" rx="1" fill="#2a2a2a" stroke="none"/><path d="M6.5 9.6v2.6" stroke="#d8d8d8" stroke-width="1.3"/>`,
-  run: `<path d="M5 2.8v10.4l7.5-5.2z" fill="#1c1c1c" stroke="none"/>`,
+  lock: `<path d="M9.5 7.5V4.6a2.6 2.6 0 0 1 5.2 0V6" fill="none" stroke="${ink}" stroke-width="1.6"/><rect x="1.8" y="7.3" width="9.4" height="7.2" rx="1" fill="#34496f" stroke="none"/><path d="M6.5 9.6v2.6" stroke="#d8d8d8" stroke-width="1.3"/>`,
+  run: `<path d="M5 2.8v10.4l7.5-5.2z" fill="#34496f" stroke="none"/>`,
   zoom: mag(`<rect x="4.4" y="4.4" width="4.2" height="4.2" fill="none" stroke="${ink}" stroke-width=".8" stroke-dasharray="1.2 .8"/>`),
   fit: mag(`<rect x="4.3" y="4.3" width="4.4" height="4.4" fill="${ink}" stroke="none"/>`),
   zprev: mag(`<path d="M8.6 6.5H4.6M6.2 4.8L4.4 6.5l1.8 1.7" fill="none" stroke="${ink}" stroke-width="1.1"/>`),
@@ -3989,7 +4028,7 @@ const EI = {
   pan: `<path d="M1 4V1h3M12 1h3v3M15 12v3h-3M4 15H1v-3" fill="none" stroke="${ink}" stroke-width="1.1"/><path d="M5.2 9.6V5.4a.85.85 0 0 1 1.7 0V8V4.1a.85.85 0 0 1 1.7 0V8V4.6a.85.85 0 0 1 1.7 0v3.8V6.1a.85.85 0 0 1 1.7 0v4.2c0 1.9-1.4 3.2-3.2 3.2H8.2c-1.2 0-1.9-.6-2.6-1.5L3.9 9.9a.85.85 0 0 1 1.3-1.1z" fill="#fff" stroke="${ink}" stroke-width=".8"/>`,
   ptr: `<circle cx="2.6" cy="13.4" r="1.3" fill="${ink}"/><circle cx="5.4" cy="10.6" r="1.3" fill="${ink}"/>${pointer(8, 2.5, "#4c5a78")}`,
   t3d: txt("3-d"), tpl: `<text x="1" y="11.6" font-size="9.4" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">pl</text><text x="10.6" y="7" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">a</text><text x="10.6" y="14.6" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">n</text>`, tel: `<text x="1" y="11.6" font-size="9.4" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">el</text><text x="10.6" y="7" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">e</text><text x="10.6" y="14.6" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">v</text>`, t2d: txt("2-d"), txy: txt("xy"), txz: txt("xz"), tyz: txt("yz"), tnd: txt("nd", "#a8a8a8"),
-  rot: `<path d="M12.4 4.4A5.2 5.2 0 1 0 13 9.6" fill="none" stroke="${ink}" stroke-width="1.7"/><path d="M14.4 1.6v5h-5z" fill="${ink}" stroke="none"/>`,
+  rot: `<path d="M12.4 4.4A5.2 5.2 0 1 0 13 9.6" fill="none" stroke="#4d6189" stroke-width="2"/><path d="M14.4 1.6v5h-5z" fill="#4d6189" stroke="none"/>`,
   persp: `<circle cx="4.4" cy="10.3" r="2.7" fill="#fff" stroke="${ink}" stroke-width="1.3"/><circle cx="11.6" cy="10.3" r="2.7" fill="#fff" stroke="${ink}" stroke-width="1.3"/><path d="M7.1 10.1c.6-.6 1.2-.6 1.8 0M1.7 10L3.4 4.6H5M14.3 10l-1.7-5.4H11" fill="none" stroke="${ink}" stroke-width="1.1"/>`,
   up: `<path d="M8 1.6l5.6 6.2H10.4v6.6H5.6V7.8H2.4z" fill="#b5bccb" stroke="#6b7489" stroke-width=".9"/>`,
   down: `<path d="M8 14.4l5.6-6.2H10.4V1.6H5.6v6.6H2.4z" fill="#b5bccb" stroke="#6b7489" stroke-width=".9"/>`,
@@ -4061,6 +4100,16 @@ function buildBars() {
     ["tbl", "Show Tables (Ctrl+T)", "tables"], 0,
     ["modes", "Show Mode Shape", "dlg:modes", "deformed"], ["contour", "Show Joint Displacement Contours", "dlg:contour", "contour"], ["shellc", "Show Shell Forces/Stresses", "dlg:shells", "shell"], ["ratios", "Show Design Ratios", "r:ratios", "ratios"], ["anim", "Animate the Deformed Shape", "anim"], ["inst", "Check the Model for Instabilities (F7)", "inst"],
     "grow", ...designDrops.filter(d => safe ? false : sap ? ["steel", "concrete"].includes(d[2]) : true).map(d => [d[0], d[1], "dd:des:" + d[2], "", 1])];
+  // SAP2000 26.3's own order (picture Define/frame-sections/Frame Sections Concrete Tube.jpg, 1920 wide): file, print, undo,
+  // draw, lock, run, zoom, pan and walk, the views, the list arrows, what is shown, the assigned loads; then the shapes and
+  // forces, then steel and concrete design. What it has no button for (reactions, tables, modes...) stays in its menus.
+  const at = k => bar.find(b => b && b[0] === k), sapBar = !sap ? null : [
+    ...(live ? [at("new"), at("open"), 0, at("save"), ["print", "Print Graphics (Ctrl+P)", "print"], 0, at("undo"), at("redo"), 0, at("pencil"), 0, at("lock"), 0, at("run"), ["alive", "Model Alive (not in the Engine for SAP2000 yet)", ""], 0]
+      : [at("open"), 0, ["print", "Print Graphics (Ctrl+P)", "print"], 0]),
+    at("zoom"), at("fit"), at("zprev"), at("zin"), at("zout"), 0, ["hand", "Pan", "t:pan"], ["walk", "Walk", "t:walk"], 0,
+    at("t3d"), at("txy"), at("txz"), at("tyz"), ["tnv", "Set Named View (no named views in this model)", ""], at("rot"), at("persp"), 0, at("up"), at("down"), 0, at("showall"), at("dispopt"), 0, at("loads"), "gap",
+    at("undef"), ["defsap", "Show Deformed Shape (F6) (the arrow: mode shapes, animate)", "dlg:deformed", "deformed", "deformed"], ["frcsap", "Show Forces/Stresses (F8)", "dlg:forces", "forces"], ["tnd", "Show Named Display (no named displays in this model)", ""], "gap",
+    ...["dsteel", "dconc"].map(at), "grow"];
   const strip = [["select", "Select Object", "t:select"], ...(live ? [["reshape", "Reshape Object (click an end or corner, then its new place)", "d:reshape"]] : [["reshape", "Reshape Object (in the Modeler)", "", 0, 0, 1]]), 0,
     ...(live ? [["dframe", "Draw Beam/Column/Brace (click start and end)", "d:beam"], ["dqbeam", "Quick Draw Beams/Columns (click a grid line)", "d:qbeam"], ["dqcol", "Quick Draw Columns (click a point)", "d:column"], ["dqsec", "Quick Draw Secondary Beams (click in a bay)", "d:qsec"], ["dqbr", "Quick Draw Braces (click in a panel; in a plan, on a grid line)", "d:qbrace"], 0,
       ["dfloor", "Draw Floor/Wall (click corners)", "d:floor"], ["drect", "Draw Rectangular Floor/Wall (two corners)", "d:rect"], ["dqfloor", "Quick Draw Floor/Wall (click in a bay)", "d:qfloor"], ["dcirc", "Draw Circular Floor (click the centre, then a point on the edge)", "d:circ"], 0,
@@ -4069,10 +4118,15 @@ function buildBars() {
     "grow", ["sall", "Select All (Ctrl+A)", "selAll"], ["sps", "Get Previous Selection", "selPrev"], ["sclr", "Clear Selection (Esc)", "selNone"], ["sint", "Select Using Intersecting Line (drag a line across the objects)", "t:iline"],
     ...(live ? [0, ["snpt", "Snap to Joints and Grid Intersections", "snap:pt"], ["snends", "Snap to Line Ends and Midpoints", "snap:ends"], ["snline", "Snap to Lines and Edges", "snap:lines"],
       ["sninter", "Snap to Intersections", "snap:inter"], ["snperp", "Snap to Perpendicular Projections", "snap:perp"], ["snfine", "Snap to Fine Grid", "snap:fine"]] : [])];
-  const html = list => list.map(b => b === "grow" ? `<span class="grow"></span>` : !b ? `<span class="sep"></span>`
+  // SAP2000's left strip (same picture): draw joints first, then frames and areas; the snaps next, the selections last.
+  const on = k => strip.find(b => b && b[0] === k), names = {dframe: "Draw Frame/Cable/Tendon", dqbeam: "Quick Draw Frame/Cable/Tendon", dqbr: "Quick Draw Braces", dqsec: "Quick Draw Secondary Beams", dfloor: "Draw Poly Area", drect: "Draw Rectangular Area", dqfloor: "Quick Draw Area", djoint: "Draw Special Joint"};
+  const own = k => { const b = on(k); return b && names[k] ? [k === "djoint" ? "dspj" : k, names[k], ...b.slice(2)] : b; };
+  const sapStrip = !sap ? null : [...["select", "reshape", "djoint", "dframe", "dqbeam", "dqbr", "dqsec", "dfloor", "drect", "dqfloor"].map(own), 0,
+    ...["snpt", "snends", "sninter", "snperp", "snline", "snfine"].map(on), 0, ...["sall", "sps", "sclr", "sint"].map(on), "grow"].filter(b => b !== undefined);
+  const html = list => list.map(b => b === "grow" ? `<span class="grow"></span>` : b === "gap" ? `<span class="gap"></span>` : !b ? `<span class="sep"></span>`
     : `<button class="ib${b[4] ? " ddb" : ""}" ${b[2] ? `data-act="${b[2]}"` : ""} ${typeof b[4] === "string" ? `data-dd="${b[4]}"` : ""} ${b[3] ? `data-res="${b[3]}"` : ""} ${b[5] || !b[2] ? "disabled" : ""} title="${esc(b[1])}">${eicon(b[0])}</button>`).join("");
-  $("icons").innerHTML = html(bar); $("strip").innerHTML = html(strip);
-  for (const b of bar.concat(strip)) if (Array.isArray(b) && b[2] && !String(b[2]).startsWith("dd:")) barPics[b[2]] = b[0];
+  $("icons").innerHTML = html(sapBar || bar); $("strip").innerHTML = html(sapStrip || strip);
+  for (const b of (sapBar || []).concat(bar, sapStrip || [], strip)) if (Array.isArray(b) && b[2] && !String(b[2]).startsWith("dd:")) barPics[b[2]] = b[0];
   // A split button as the program's: the picture does its own action, the small arrow on its right opens the list.
   document.querySelectorAll("#icons [data-act], #strip [data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); const dd = b.dataset.dd; if (dd && e.offsetX > b.clientWidth - 11) return ddOpen(dd, b); act(b.dataset.act); });
   if (typeof syncTools === "function" && panes.length) syncTools();
@@ -4431,6 +4485,9 @@ function dialog(title, body, buttons, opts) {
     // A form a little too narrow for its own words grows to them; a long table keeps its scroll bar.
     const db = d.querySelector(".db"), more = db.scrollWidth - db.clientWidth; if (more > 0 && more < 80) d.style.width = opts.width + more + "px";
   }
+  // Too tall for this screen with the programs' own room between the rows: closer rows, before a scroll bar.
+  const tall = () => { const db = d.querySelector(".db"); if (db.scrollHeight > db.clientHeight + 1) d.classList.add("tight"); };
+  tall(); requestAnimationFrame(tall);
   const r = d.getBoundingClientRect(); dlgTop = (dlgTop + 24) % 120;
   d.style.left = Math.max(8, (innerWidth - r.width) / 2 + (opts.float ? dlgTop : 0)) + "px"; d.style.top = Math.max(8, (innerHeight - r.height) / 2.6 + (opts.float ? dlgTop : 0)) + "px";
   if (at) { d.style.left = at.left; d.style.top = at.top; }
@@ -7747,9 +7804,18 @@ etgSpecs["slab|ACI 318-19"] = {tabs: [
     ["Top Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'ci^(1/2)", "~", "", 3, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'ci", "~", "", 0.6, null, etgPtOff], etgHead("Final Stresses:"),
     ["Top Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Bottom Fiber Tensile Stress / f'c^(1/2)", "~", "", 6, null, etgPtOff], ["Extreme Fiber Compressive Stress / f'c", "~", "", 0.6, null, etgPtOff], etgHead("Sustained Stresses:"),
     ["Sustained Extreme Fiber Compressive Stress / f'c", "~", "", 0.45, null, {...etgPtOff, label: "Extreme Fiber Compressive Stress / f'c"}], ["Fraction of Live Load Considered", "LLFraction", "", 0.5]]]]};
+// The concrete a new slab, wall or deck starts with. SAFE 20.1's new slab and new concrete sections start with CONC (Define/
+// Slab Property Data, 1-12; Frame Section Property Data, 1-29), not with a name of its own choice: SAFE's is the first concrete
+// in the model's order, which is also the order of its Define Materials list. ETABS's stays 4000Psi where the model has it.
+const firstConcrete = list => program !== "safe" && list.includes("4000Psi") ? "4000Psi" : list[0];
 // SAFE 20.1's Design Code list starts ACI 318-19, 318-14, 318-11, 318-08, AS 3600-2018, AS 3600-09, BS 8110-97 (the
 // open list in picture 5); the rest follow from SAFE's own tables until the whole list is pictured.
 const etgSafeSlabCodes = ["ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97"];
+// The factors a code's preferences start with in SAFE, each code's and edition's own as SAFE's files hold them (EdbModel.Safe20DesignCodes.cs).
+const safeCodeFactors = {"ACI 318": {PhiTen: 0.9, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-2018": {PhiTen: 0.85, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-09": {PhiTen: 0.8, PhiComp: 0.6, PhiShear: 0.7},
+  "BS 8110-97": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "CSA A233-14": {PhiSteel: 0.85, PhiConc: 0.65}, "Eurocode 2-2004": {Theta: 0.005, GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85},
+  "Hong Kong CP 2013": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "IS 456-2000": {GammaSteel: 1.15, GammaConc: 1.5}, "NZS 3101-2006": {PhiBend: 0.85, PhiShear: 0.75}, "Singapore CP 65-99": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}};
+const safeFactorsOf = code => { const k = Object.keys(safeCodeFactors).find(c => etgNorm(c) === etgNorm(code)); return safeCodeFactors[k || /^ACI 318-(08|11|14)$/.test(code) && "ACI 318"] || {}; };
 // The Design Code lists, in ETABS 23.2's order (13, 22, 37, 42, 51, 62, 64, 67).
 const etgCodes = {
   steel: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "AISC LRFD 93", "AISC ASD 89", "AS 4100:2020", "AS 4100-1998", "BS 5950-2000", "CSA S16-24", "CSA S16-19", "CSA S16-14", "EN 1993-1-1:2022", "EN 1993-1-1:2005/A1:2014", "IS 800:2007", "Italian NTC 2018", "Italian NTC 2008", "KDS 14 31 00 : 2022", "KBC 2016", "KBC 2009", "NZS 3404:1997", "SP 16.13330.2017"],
@@ -7786,7 +7852,8 @@ function etgItems(kind, code, table) {
   const s = etgSpecs[kind + "|" + code];
   if (s) return s.tabs ? s.tabs : [["", s.items]];
   const named = {}; Object.keys(etgSpecs).filter(k => k.startsWith(kind + "|")).forEach(k => { const sp = etgSpecs[k]; (sp.tabs ? sp.tabs.flatMap(t => t[1]) : sp.items).forEach(it => { if (it[1] && it[1] !== "~" && !named[it[1]]) named[it[1]] = it[0]; }); });
-  const list = (table || []).map(f => [named[f.field] || f.name, f.field, "", null, /\?$/.test(f.name) ? YN : null]);
+  const own = program === "safe" && kind === "slab" ? safeFactorsOf(code) : {};
+  const list = (table || []).map(f => [named[f.field] || f.name, f.field, "", own[f.field] ?? null, /\?$/.test(f.name) ? YN : null]);
   return [["", kind === "joist" ? list.map(x => x[1] === "DesProv" ? [...x.slice(0, 4), ["LRFD", "ASD"]] : x) : kind === "composite" ? list : [...(kind === "joist" ? [] : []), ...list]]];
 }
 async function etgPrefs(kind, code, tab) {
@@ -7804,6 +7871,10 @@ async function etgPrefs(kind, code, tab) {
   const sameCode = etgNorm(code) === etgNorm(now);
   // The items with their values now (table, else the .e2k for the design's own code, else kept, else default).
   const all = [];
+  // SAFE's form shows what the file holds: the words its code's line is read with (EdbModel.Safe20SlabPreferenceFields).
+  const held = new Set();
+  if (safeSlab && sameCode) for (const [f, w] of [["PhiTen", "PHITENACI"], ["PhiComp", "PHICOMPACI"], ["PhiShear", "PHISHEARACI"], ["CoverTop", "COVERTOP"], ["CoverBot", "COVERBOT"], ["PTCGSTop", "PTCGSTOP"], ["PTCGSBotExt", "PTCGSBOTEXT"], ["PTCGSBotInt", "PTCGSBOTINT"]])
+    if ((row[f] === undefined || row[f] === "") && e2k[w] !== undefined) { row[f] = String(e2k[w]); held.add(f); }
   tabs.forEach(([t, items], ti) => items.forEach(it => {
     const [label, f, e, , ch] = it, choices = ch === "rebar" ? rebars : ch === "stories" ? stories : ch === "bars" ? [...new Set([String(etgDefault(it)), ...bars])] : ch;
     let v = f && f !== "~" && row[f] !== undefined && row[f] !== "" ? row[f] : e && sameCode && e2k[e] !== undefined ? etgFromE2k(e2k[e], choices) : kept[label] !== undefined ? kept[label] : null;
@@ -7874,7 +7945,7 @@ async function etgPrefs(kind, code, tab) {
     const values = {}, items = {};
     all.forEach(x => {
       if (x.v === x.was && sameCode) return;
-      if (x.f && x.f !== "~") values[x.f] = etgSame(x.v, x.def) && x.def !== null ? "" : x.v;
+      if (x.f && x.f !== "~") values[x.f] = etgSame(x.v, x.def) && x.def !== null && !held.has(x.f) ? "" : x.v; // the default is a value where the file holds another
       if (x.e && sameCode || x.e && !x.f) { const w = etgToE2k(x.v, x.choices); if (w !== null && !x.more.u) items["e2k:" + x.e] = w; }
       if (x.f === "~" || (!x.f && !x.e)) items["kept:" + x.label] = etgSame(x.v, x.def) ? "" : x.v;
     });
@@ -10032,7 +10103,7 @@ function sapGrlBox(box) {
 // goes on the objects drawn (sapPobjAfter; the cable and tendon offset moves their points before they are drawn).
 hm.sapPobj = {frame: {release: "Continuous", angle: 0, offN: 0}, cable: {offN: 0}, tendon: {angle: 0, offN: 0}};
 const sapPobjNum = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
-const sapPobjShow = v => Number.isInteger(v) ? v + "." : String(v); // SAP2000 writes 0 as "0."
+const sapPobjShow = v => Number.isInteger(v) ? v + "." : String(v); // SAP2000 writes 0 as "0.", which a number box shows as nothing: its boxes are plain ones
 async function sapObjBox(box) {
   const k = drawKind();
   if (k === "sgrl") return sapGrlBox(box);
@@ -10041,8 +10112,8 @@ async function sapObjBox(box) {
   const list = type === "frame" ? (await drawSection("beam")).list : await sapProps(type), now = type === "frame" ? hm.sec.beam : (hm.sapProp || {})[type];
   const P = line ? hm.sapPobj[type] : null, L = esc(hmU().l);
   const rel = `<span>Moment Releases</span><select id="pobjR">${opts(pobjReleases, (P || {}).release || "Continuous")}</select>`;
-  const ang = `<span>Local Axis Rotation</span><input id="pobjAN" type="number" step="any" value="${sapPobjShow((P || {}).angle || 0)}">`;
-  const off = `<span title="${L}">XY Plane Offset Normal</span><input id="pobjON" type="number" step="any" value="${sapPobjShow((P || {}).offN || 0)}">`;
+  const ang = `<span>Local Axis Rotation</span><input id="pobjAN" inputmode="decimal" value="${sapPobjShow((P || {}).angle || 0)}">`;
+  const off = `<span title="${L}">XY Plane Offset Normal</span><input id="pobjON" inputmode="decimal" value="${sapPobjShow((P || {}).offN || 0)}">`;
   const ctl = `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>`;
   const extra = !line ? "" : type === "frame" ? rel + ang + off + ctl : type === "cable" ? off + ctl : ang + off + ctl;
   box.hidden = false;
@@ -15240,7 +15311,7 @@ async function etaFrameReleases() {
   const du = r => etDU(/^[PV]/.test(r) ? "transStiff" : "rotStiff"), unit = r => du(r).label;
   const d = dialog("Frame Assignment - Releases/Partial Fixity", `${etaCss}<div class="etaF"><fieldset><legend>Frame Releases</legend>
     <div style="display:grid;grid-template-columns:150px 34px 34px 110px 110px 1fr;gap:6px 6px;align-items:center;text-align:center"><span></span><span style="grid-column:span 2">Release<br>Start&nbsp;&nbsp; End</span><span style="grid-column:span 2">Frame Partial Fixity Springs<br>Start&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; End</span><span></span>
-    ${rel.map(([k, l]) => `<span style="text-align:left">${l}</span><input type="checkbox" data-i="${k}" ${ri.includes(k) ? "checked" : ""}><input type="checkbox" data-j="${k}" ${rj.includes(k) ? "checked" : ""}><input data-si="${k}" value="${du(k).show(pf[k + "I"] || 0)}"><input data-sj="${k}" value="${du(k).show(pf[k + "J"] || 0)}"><span style="text-align:left">${unit(k)}</span>`).join("")}</div>
+    ${rel.map(([k, l]) => `<span style="text-align:left">${l}</span><input type="checkbox" data-i="${k}" ${ri.includes(k) ? "checked" : ""}><input type="checkbox" data-j="${k}" ${rj.includes(k) ? "checked" : ""}><input data-si="${k}" value="${du(k).show(pf[k + "I"] || 0)}"><input data-sj="${k}" value="${du(k).show(pf[k + "J"] || 0)}"><span style="text-align:left;white-space:nowrap">${unit(k)}</span>`).join("")}</div>
     <label style="margin-top:10px"><input type="checkbox" id="rN" ${ri.length || rj.length ? "" : "checked"}> No Releases</label></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = etaFrames(); if (!etaNeed(n, "frames")) return false;
@@ -22098,7 +22169,7 @@ async function sapXFaceSprings(kind) {
       <div class="sapx-l"><span>${sapXRadio("sxDir", "axis", `Parallel to ${area ? "Area" : "Solid"} Object Local Axis`, dir0 === "axis")}</span><span class="sapx-b"><select id="sxAxis" style="width:110px">${opts(["1 Axis", "2 Axis", "3 Axis"].map((l, i) => [String(i + 1), l]), /^-?[123]$/.test(now.Dir || "") ? String(Math.abs(+now.Dir)) : "1")}</select></span></div>
       <div class="sapx-l"><span>${sapXRadio("sxDir", "normal", `Normal to Specified ${area ? "Area" : "Solid"} Object Face`, dir0 === "normal")}</span><span class="sapx-b"><select id="sxNorm" style="width:110px">${opts(["Inward", "Outward"], now.NormalDir || "Inward")}</select></span></div>
       ${sapXRadio("sxDir", "vector", "User Specified Direction Vector", dir0 === "vector")}
-      ${sapXLine("Coordinate System", `<select id="sxCs" style="width:180px">${opts([[area ? "Local" : "Local", area ? "Area Local Axes" : "Solid Local Axes"], ...csys], now.CoordSys || "Local")}</select>`, undefined, "sapx-in")}
+      ${sapXLine("Coordinate System", `<select id="sxCs" style="width:180px">${opts([["Object Local", area ? "Area Local Axes" : "Solid Local Axes"], ...csys], now.CoordSys && now.CoordSys !== "Local" ? now.CoordSys : "Object Local")}</select>`, undefined, "sapx-in")}
       ${["1", "2", "3"].map((c, i) => sapXLine(`Local ${c} Component`, sapXIn("sxV" + c, now["Vec" + "XYZ"[i]] ?? (i === 0 ? 1 : 0)), undefined, "sapx-in")).join("")}</fieldset>
     <fieldset style="margin:0"><legend>Options</legend>${sapXRadio("sxOpt", "add", "Add to Existing Springs", false)}${sapXRadio("sxOpt", "replace", "Replace Existing Springs", true)}${sapXRadio("sxOpt", "delete", "Delete Existing Springs", false)}</fieldset>`;
   const rowOf = d => {
@@ -22736,7 +22807,7 @@ function hmDeck(s, pd, after, copy) {
   const paint = () => {
     const t = q(d, "#dkT").value, concrete = t !== "Unfilled", deck = t !== "Solid Slab";
     const sv = q(d, "#dkS") ? q(d, "#dkS").value : k.slab_material, dv = q(d, "#dkD") ? q(d, "#dkD").value : k.deck_material;
-    q(d, "#dkSW").innerHTML = concrete ? `<select id="dkS" style="width:100%">${opts(conc(), sv && conc().includes(sv) ? sv : conc().includes("4000Psi") ? "4000Psi" : conc()[0])}</select>` : na;
+    q(d, "#dkSW").innerHTML = concrete ? `<select id="dkS" style="width:100%">${opts(conc(), sv && conc().includes(sv) ? sv : firstConcrete(conc()))}</select>` : na;
     q(d, "#dkDW").innerHTML = deck ? `<select id="dkD" style="width:100%">${opts(steel(), dv && steel().includes(dv) ? dv : steel().includes("A992Fy50") ? "A992Fy50" : steel()[0])}</select>` : na;
     d.querySelectorAll("[data-k=c]").forEach(e => e.hidden = !concrete); d.querySelectorAll("[data-k=d]").forEach(e => e.hidden = !deck);
     q(d, "#dkI").title = ""; q(d, "#dkI").dataset.t = t;
@@ -22824,7 +22895,7 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
   // greyed, and Property Data's Modify/Show Composite Wall Data... (its Composite Shear Wall Data with Lw greyed).
   const cc = cur && cur.composite || {};
   let csw = {Usage: cc.spandrel ? "Beam" : "Wall", ConcMat: cc.concrete || "", SteelMat: cc.steel || "", Lw: cc.length ?? "", tsc: cc.total_thick ?? "", tpw: cc.plate_thick ?? "", tpf: cc.flange_thick ?? "", dtie: cc.tie_diameter ?? "", TieSpacing: cc.tie_spacing ?? "", EAMod: cc.in_plane ?? "", EIMod: cc.out_of_plane ?? ""};
-  const matNow = cur && cur.material || (concs().includes("4000Psi") ? "4000Psi" : concs()[0]);
+  const matNow = cur && cur.material || firstConcrete(concs());
   const isAuto = wall && autoRows.length > 0;
   const d = dialog(wall ? "Wall Property Data" : "Slab Property Data", `<fieldset><legend>General Data</legend><div class="ex shg">
       <span>Property Name</span><input id="aN" value="${esc(n0)}"><span></span>
@@ -41485,7 +41556,7 @@ async function showObjBox() {
     ${drawKind() === "qbrace" ? `<span>Bracing Type</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>` : ""}
     ${drawKind() === "qsec" ? `<span>No. of Beams</span><input id="pobjN" type="number" min="1" max="20" value="${hm.secN}"><span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X"], ["Y", "Parallel to Y"]], hm.secDir)}</select>` : ""}
     ${drawKind() === "circ" ? `<span>Sides</span><input id="pobjC" type="number" min="8" max="72" value="${hm.circN}">` : ""}
-    <span>Stories</span><select id="pobjW">${opts([["one", "One Story"], ["all", "All Stories"], ["similar", "Similar Stories"]], hm.similar)}</select>
+    ${program === "sap2000" ? "" : `<span>Stories</span><select id="pobjW">${opts([["one", "One Story"], ["all", "All Stories"], ["similar", "Similar Stories"]], hm.similar)}</select>`}
     ${program === "etabs" ? `<span title="The plane the 3-D view draws on (Define > Engine Extras > Work Planes)">Work Plane</span><select id="pobjP">${opts([["", "World"], ...workPlanes().map(w => [w.name, w.name])], wpOf(hm.wp) ? hm.wp : "")}</select>` : ""}</div>
     ${s.list.length || kind === "joint" ? "" : `<p class="kv" style="padding:0 8px 6px">No ${kind === "slab" ? "slab" : kind} section yet: Define > ${kind === "slab" || kind === "wall" ? "Slab and Wall Sections" : "Frame Sections"}.</p>`}`;
   if (q(box, "#pobjS")) q(box, "#pobjS").onchange = e => hm.sec[kind] = e.target.value;
@@ -41493,7 +41564,7 @@ async function showObjBox() {
   if (q(box, "#pobjN")) q(box, "#pobjN").onchange = e => { hm.secN = Math.max(1, Math.min(20, Math.round(+e.target.value) || 3)); e.target.value = hm.secN; $("hint").textContent = hintText(); };
   if (q(box, "#pobjD")) q(box, "#pobjD").onchange = e => { hm.secDir = e.target.value; $("hint").textContent = hintText(); };
   if (q(box, "#pobjC")) q(box, "#pobjC").onchange = e => { hm.circN = Math.max(8, Math.min(72, Math.round(+e.target.value) || 24)); e.target.value = hm.circN; };
-  q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
+  if (q(box, "#pobjW")) q(box, "#pobjW").onchange = e => { hm.similar = e.target.value; $("similar").value = hm.similar; $("hint").textContent = hintText(); };
   if (q(box, "#pobjP")) q(box, "#pobjP").onchange = e => wpSet(e.target.value);
   if (q(box, "#pobjLT")) q(box, "#pobjLT").onchange = e => { hm.lineType = e.target.value; hm.chain = []; e.target.blur(); draw(); };
   if (q(box, "#pobjDC")) q(box, "#pobjDC").onchange = e => { e.target.blur(); ctlPick(e.target.value, true); }; // blurred, so the keys work again

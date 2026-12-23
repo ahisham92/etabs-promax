@@ -17,6 +17,9 @@ public static partial class EdbSave
     /// preferences on their line, and beside the cracking row what the file holds for the same items.</summary>
     static void Safe20OptionWords(ProgramFile file, StructuralModel before, StructuralModel target)
     {
+        var records = ProgramModel.Open(file);
+        Safe20CodeWords(records, before, target);
+        Safe20CodeRows(records, before, target);
         if (target.DefinitionTables is not { } tables) { SlabFactorWords(file, target); return; }
         foreach (var (full, rows) in SafeTables.Of(target).ToList())
         {
@@ -28,12 +31,13 @@ public static partial class EdbSave
             tables.Remove(full);
         }
         var held = ProgramForms.E2kPreferences(target, "slab");
+        var code = EdbModel.Safe20CodeOf(held.GetValueOrDefault("CODE"));
         foreach (var table in tables.Keys.Where(t => t.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase)).ToList())
         {
             // Rows of a code the model does not design by stay rows, and are named.
             if (tables[table] is not [var row] || table[SlabPreferenceTable.Length..] != held.GetValueOrDefault("CODE")) continue;
             foreach (var (word, key, _) in EdbModel.Safe20SlabPreferenceFields)
-                if (held.ContainsKey(word) && row.TryGetValue(key, out var text) && E2kText.TryNumber(text, out var value))
+                if ((code is null or { Aci: true } || !word.StartsWith("PHI", StringComparison.Ordinal)) && held.ContainsKey(word) && row.TryGetValue(key, out var text) && E2kText.TryNumber(text, out var value))
                 {
                     ProgramForms.SetPreferenceItems(target, "slab", new Dictionary<string, string> { ["e2k:" + word] = E2kText.Number(value) });
                     row.Remove(key);
@@ -43,6 +47,85 @@ public static partial class EdbSave
         SlabFactorWords(file, target);
         if (tables.GetValueOrDefault(CrackingTable) is [var cracking] && EdbModel.OptionRows(file).GetValueOrDefault(CrackingTable) is [var inFile])
             (before.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[CrackingTable] = [inFile.Where(kv => cracking.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)];
+    }
+
+    /// <summary>The design code's line as the file reads back after a change of code: its table's name, and the
+    /// ACI factors' words only with an ACI code.</summary>
+    static void Safe20CodeWords(ProgramModel records, StructuralModel before, StructuralModel target)
+    {
+        var (was, now) = (ProgramForms.E2kPreferences(before, "slab"), ProgramForms.E2kPreferences(target, "slab"));
+        if (EdbModel.Safe20CodeOf(now.GetValueOrDefault("CODE")) is not { } code || !was.TryGetValue("CODE", out var old)) return;
+        if (now["CODE"] != code.Code) ProgramForms.SetPreferenceItems(target, "slab", new Dictionary<string, string> { ["e2k:CODE"] = code.Code });
+        if (old == code.Code) return;
+        var factors = EdbModel.Safe20CodeFactors(records, code);
+        foreach (var model in new[] { before, target })
+            foreach (var section in model.Passthrough.Where(x => x.Heading == SlabDefs.SlabPreferences))
+                for (var i = 0; i < section.Lines.Count; i++)
+                {
+                    var t = E2kText.Tokenize(section.Lines[i]);
+                    if (t.Count == 0 || t[0] != "CONCRETESLABPREFERENCE" || t.IndexOf("CODE") is not (> 0 and var at) || at + 1 >= t.Count) continue;
+                    foreach (var (word, key, _) in EdbModel.Safe20SlabPreferenceFields.Where(f => f.Word.StartsWith("PHI", StringComparison.Ordinal)).Reverse())
+                        if (code.Aci && !t.Contains(word)) t.InsertRange(at + 2, [word, E2kText.Number(ReferenceEquals(model, before) ? factors[key] : code.Factors.First(f => f.Key == key).Default)]);
+                        else if (!code.Aci && t.IndexOf(word) is > 0 and var w) t.RemoveRange(w, 2);
+                    section.Lines[i] = "  " + string.Join("  ", t);
+                }
+    }
+
+    /// <summary>The factors of the codes other than ACI's, which have no known .e2k word and stay rows: the model's own code
+    /// with what the file will keep for them before the row is written (its own values, or the code's defaults when the
+    /// code is only now picked), a row that says the same taken off; another code's row only where the file says otherwise.</summary>
+    static void Safe20CodeRows(ProgramModel records, StructuralModel before, StructuralModel target)
+    {
+        var (was, now) = (ProgramForms.E2kPreferences(before, "slab").GetValueOrDefault("CODE"), ProgramForms.E2kPreferences(target, "slab").GetValueOrDefault("CODE"));
+        foreach (var code in EdbModel.Safe20Codes)
+        {
+            var table = SlabPreferenceTable + code.Code;
+            var had = before.DefinitionTables?.GetValueOrDefault(table)?.FirstOrDefault() ?? [];
+            before.DefinitionTables?.Remove(table);
+            if (code.Code == now && code.Aci) continue;
+            var file = EdbModel.Safe20CodeFactors(records, code);
+            if (file.Count == 0) return;
+            var row = target.DefinitionTables?.GetValueOrDefault(table)?.FirstOrDefault() ?? [];
+            // A factor given back its default has no item in the row any more.
+            if (code.Code == now && code.Code == was)
+                foreach (var key in had.Keys.Where(k => file.ContainsKey(k) && !row.ContainsKey(k))) row[key] = E2kText.Number(code.Factors.First(f => f.Key == key).Default);
+            var kept = new Dictionary<string, string>();
+            foreach (var key in row.Keys.Where(file.ContainsKey).ToList())
+            {
+                var held = E2kText.Number(code.Code == now && code.Code != was ? code.Factors.First(f => f.Key == key).Default : file[key]);
+                if (SameValue(held, row[key])) row.Remove(key); else kept[key] = held;
+            }
+            if (row.Count == 0) target.DefinitionTables?.Remove(table);
+            else (target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = [row];
+            if (kept.Count > 0 && code.Code == now) (before.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = [kept];
+        }
+    }
+
+    /// <summary>What a SAFE file keeps for its own design code other than the code's defaults, in the form's row: the form
+    /// shows the file's factors. ACI's are words of the design code's line.</summary>
+    public static void TakeSafeCodeFactors(StructuralModel model, ProgramModel records)
+    {
+        if (!records.File.Program.StartsWith("SAFE", StringComparison.Ordinal) || records.Section(8).Field("ConcreteSlab") is not { Items.Count: > 0 } slab || EdbModel.Safe20CodeOf(slab.Items[0].Text) is not { Aci: false } code) return;
+        var row = EdbModel.Safe20CodeFactors(records, code).Where(f => Math.Abs(f.Value - code.Factors.First(x => x.Key == f.Key).Default) > 1e-9).ToDictionary(f => f.Key, f => E2kText.Number(f.Value));
+        if (row.Count > 0) (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SlabPreferenceTable + code.Code] = [row];
+    }
+
+    /// <summary>The factors of the model's own code, other than ACI's, that its row sets otherwise than the file.</summary>
+    static List<(string Code, string Key, string Value)> Safe20FactorChanges(StructuralModel was, StructuralModel now)
+    {
+        if (EdbModel.Safe20CodeOf(ProgramForms.E2kPreferences(now, "slab").GetValueOrDefault("CODE")) is not { Aci: false } code) return [];
+        var (file, rows) = (was.DefinitionTables?.GetValueOrDefault(SlabPreferenceTable + code.Code)?.FirstOrDefault() ?? [], now.DefinitionTables?.GetValueOrDefault(SlabPreferenceTable + code.Code)?.FirstOrDefault() ?? []);
+        return rows.Where(kv => file.ContainsKey(kv.Key) && code.Factors.Any(f => f.Key == kv.Key) && !SameValue(file[kv.Key], kv.Value)).Select(kv => (code.Code, kv.Key, kv.Value)).ToList();
+    }
+
+    /// <summary>The factors in the written file against the Engine's row.</summary>
+    static IEnumerable<string> Safe20FactorDifferences(StructuralModel before, StructuralModel target, byte[] written)
+    {
+        var changes = Safe20FactorChanges(before, target);
+        if (changes.Count == 0) yield break;
+        var got = EdbModel.Safe20CodeFactors(ProgramModel.Open(ProgramFile.Read(written)), EdbModel.Safe20CodeOf(changes[0].Code)!);
+        foreach (var (code, key, value) in changes)
+            if (!SameValue(E2kText.Number(got[key]), value)) yield return $"{SlabPreferenceTable}{code} {key} is {E2kText.Number(got[key])} in the file, {value} in the Engine";
     }
 
     /// <summary>The strength reduction factors' words are the ACI codes' own (EdbModel.Safe20SlabPreferences): a model changed to
@@ -81,6 +164,9 @@ public static partial class EdbSave
                 Do($"slab design preference {word} {E2kText.Number(number)}", e => e.SetSafe20SlabPreference(word, number));
             else No($"the slab design preference {word} {value}".TrimEnd());
         }
+        foreach (var (code, key, value) in Safe20FactorChanges(was, now))
+            if (E2kText.TryNumber(value, out var number)) Do($"slab design preference {key} {E2kText.Number(number)} of {code}", e => e.SetSafe20CodeFactor(code, key, number));
+            else No($"the slab design preference {key} {value} of {code}");
         // The read-back compares the line whole.
         taken.UnionWith(lineDiffs.Where(d => d.Contains(": CONCRETESLABPREFERENCE ", StringComparison.Ordinal)));
     }
