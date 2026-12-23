@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
+using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 using static CsiProMax.ProgramFiles.RecordLayouts;
@@ -22,6 +23,7 @@ static class SafeCaseChangeTests
         public readonly OfflineEtabs Engine;
         public Work(string start)
         {
+            this.start = start;
             File.Copy(start, Path = System.IO.Path.Combine(dir, "a.FDB")); File.SetAttributes(Path, FileAttributes.Normal);
             Engine = new OfflineEtabs(ProgramModelOpen.ReadItself(Path)!.Model);
         }
@@ -39,6 +41,10 @@ static class SafeCaseChangeTests
         ProgramModel File_ => ProgramModel.Open(ProgramFile.Read(Path));
         public List<Value> Cases => File_.Section(6).All("LoadCase").ToList();
         public List<Value> Record(string name) => Cases.Single(c => c.Field("Name")!.Text == name).Items!;
+        /// <summary>How many different gaps there are between a case's number and its place: as many as the program's own file had.</summary>
+        public int CaseIndexKinds => caseIndexKinds ??= ProgramModel.Open(ProgramFile.Read(start)).Section(6).All("LoadCase").Select((c, k) => c.Field("CaseIndex")!.Number - k).Distinct().Count();
+        int? caseIndexKinds;
+        readonly string start;
         public int Place(string name) => Cases.FindIndex(c => c.Field("Name")!.Text == name) + 1;
         /// <summary>The place each frame keeps for its line spring.</summary>
         public List<long> SpringPlaces => File_.Section(4).All("Frame").Where(f => f.Items is { Count: > 25 }).Select(f => f.Items![25].Number).Where(n => n != 0).ToList();
@@ -68,6 +74,7 @@ static class SafeCaseChangeTests
             yield return ($"safe changes {version}: a kept case's loads, start and P-Delta are written, and put back give the record the program saved", () => Cases(start));
             yield return ($"safe changes {version}: a case is taken off a pattern and a nonlinear case that the same save deletes", () => Freed(start));
             yield return ($"safe changes {version}: a hyperstatic case takes another base case and scale", () => Hyper(start));
+            yield return ($"safe changes {version}: a case made another type keeps its place, name and GUID, and its combinations", () => Retyped(start));
             yield return ($"safe changes {version}: line springs renamed and deleted, the frames on them follow", () => Springs(start));
         }
         if (Own("line-spring.FDB") is { } spring)
@@ -140,6 +147,41 @@ static class SafeCaseChangeTests
 
     static string EdbModelN(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
+    static void Retyped(string start)
+    {
+        using var w = new Work(start);
+        var pattern = w.Engine.Model.LoadPatterns[0].Name;
+        void Set(string name, string type, object? loads, string? from = null, int? modes = null) => w.Run("define_load_case", new { name, type, loads = loads ?? Array.Empty<object>(), initial_case = from, max_modes = modes ?? 12, min_modes = 1 });
+        Set("CC-T", "Linear Static", Loads((pattern, 1)));
+        Set("CC-S", "Nonlinear Static", Loads((pattern, 1)));
+        w.Run("define_combination", new { name = "CC-C", type = "Linear Add", cases = new[] { new { @case = "CC-T", factor = 1.4 } } });
+        w.Save();
+        var (place, guid) = (w.Place("CC-T"), w.Record("CC-T")[1].Text);
+        void Kept(string type)
+        {
+            Check(w.Place("CC-T") == place && w.Record("CC-T")[1].Text == guid && AnalysisDefs.CaseType(w.Back.LoadCases.Single(c => c.Name == "CC-T")) == type, $"made {type}, it is not the same case");
+            Check(w.Cases.All(c => !c.Items![0].Text.StartsWith("CPM~", StringComparison.Ordinal)) && w.Cases.Select((c, k) => c.Field("CaseIndex")!.Number - k).Distinct().Count() == w.CaseIndexKinds, "the cases' numbers are not their places");
+            Check(string.Join(" ", w.Back.Combos.Single(c => c.Name == "CC-C").Lines.SelectMany(l => l)).Contains("\"CC-T\"", StringComparison.Ordinal), "its combination lost it");
+        }
+        Set("CC-T", "Nonlinear Static", Loads((pattern, 1.1)), "CC-S");
+        w.Save("load case CC-T: made Nonlinear Static, from Linear Static");
+        Kept("Nonlinear Static");
+        Check(w.Case("CC-T") is { InitialCase: "CC-S" } n && n.Loads.Single().Factor == 1.1, "its start or load");
+        Set("CC-T", "Modal - Eigen", null, null, 7);
+        w.Save("load case CC-T: made Modal - Eigen, from Nonlinear Static");
+        Kept("Modal - Eigen");
+        Check(w.Case("CC-T").MaxModes == 7, "its modes");
+        Set("CC-T", "Linear Static", Loads((pattern, 0.9)), "CC-S");
+        w.Save("load case CC-T: made Linear Static, from Modal - Eigen");
+        Kept("Linear Static");
+        Check(w.Case("CC-T") is { InitialCase: "CC-S" } l && l.Loads.Single().Factor == 0.9, "its start or load, linear");
+        // A case another one starts from stays nonlinear.
+        Set("CC-S", "Linear Static", Loads((pattern, 1)));
+        string said;
+        try { said = w.Engine.SaveIntoOpenedFile() ?? ""; } catch (Exception e) { said = e.Message; }
+        Check(!said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("CC-T starts from it", StringComparison.Ordinal), "a start made linear: " + said);
+    }
+
     static void Freed(string start)
     {
         using var w = new Work(start);
@@ -167,6 +209,13 @@ static class SafeCaseChangeTests
         w.Save();
         w.Run("define_hyperstatic_case", new { name = "CC-H", base_case = "CC-F2", scale = 0.9 });
         w.Save("load case CC-H: hyperstatic of CC-F2 x 0.9 on Springs");
+        // Its support is field 11, as SAFE 20.1's own case-hyper-restraints has it.
+        void On(string support) { foreach (var l in w.Engine.Model.LoadCases.Single(c => c.Name == "CC-H").Lines) if (l.IndexOf("HYPERSTATICSUPPORT") is >= 0 and var k) l[k + 1] = E2kText.Quote(support); }
+        On("Restraints");
+        w.Save("on Restraints");
+        Check(w.Record("CC-H")[11].Number == 1, "Restraints is not 1 in field 11");
+        On("Springs");
+        w.Save("on Springs");
         Check(w.Record("CC-H")[10].Number == w.Place("CC-F2") && BitConverter.ToDouble(w.Record("CC-H")[12].Bytes) == 0.9, "its base or its scale is not in fields 10 and 12");
     }
 

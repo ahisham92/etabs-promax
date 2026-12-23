@@ -20,6 +20,11 @@ public static partial class EdbSave
     static List<(LoadCase Was, LoadCase Now)> ChangedCases(StructuralModel was, StructuralModel now) =>
         [.. now.LoadCases.Select(c => (Was: was.LoadCases.Find(w => w.Name == c.Name)!, Now: c)).Where(x => x.Was is not null && Text(x.Was) != Text(x.Now) && Known(x.Was, x.Now))];
 
+    /// <summary>The cases of the file given another type (SAFE's Load Case Type): all but to Modal - Ritz and staged construction, whose own records no SAFE file here shows.</summary>
+    static List<(LoadCase Was, LoadCase Now)> RetypedCases(StructuralModel was, StructuralModel now) =>
+        [.. now.LoadCases.Select(c => (Was: was.LoadCases.Find(w => w.Name == c.Name)!, Now: c)).Where(x => x.Was is not null && AnalysisDefs.CaseType(x.Was) is var a && AnalysisDefs.CaseType(x.Now) is var b && a != b
+            && ChangedCaseTypes.Contains(a) && b is "Linear Static" or "Nonlinear Static" or "Modal - Eigen" or "Hyperstatic")];
+
     static string Text(LoadCase c) => string.Join("\n", c.Lines.Select(l => string.Join(" ", l.Select(Norm))));
 
     static bool Known(LoadCase was, LoadCase now)
@@ -36,8 +41,26 @@ public static partial class EdbSave
         return Pairs(now.Lines).All(p => ChangedCaseWords.Contains(p.Word) || patterns && p.Word == "LOADPAT" || had.Contains(p) || p.Word == "ACCEL");
     }
 
-    static void CaseChangePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<int, string, Action<EdbEdits>> Delete)
+    static void CaseChangePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<int, string, Action<EdbEdits>> Delete, Action<string> No)
     {
+        foreach (var (w, c) in RetypedCases(was, now))
+        {
+            var (name, type, d) = (c.Name, AnalysisDefs.CaseType(c), AnalysisDefs.ReadCase(c));
+            // What names it must still be able to: a start is a nonlinear case, a hyperstatic case's base a linear static one.
+            if (type != "Nonlinear Static" && now.LoadCases.Find(x => AnalysisDefs.ReadCase(x).InitialCase == name) is { } starts) { No($"load case {name} made {type}: load case {starts.Name} starts from it"); continue; }
+            if (type != "Linear Static" && now.LoadCases.Find(x => AnalysisDefs.CaseType(x) == "Hyperstatic" && Hyperstatic(x).Base == name) is { } hyper) { No($"load case {name} made {type}: hyperstatic case {hyper.Name} is of it"); continue; }
+            // Made as a new case of that type at the end of the list, then put in the old one's place.
+            var made = new LoadCase { Name = "CPM~" + name, Lines = c.Lines };
+            void Made(Action<EdbEdits> add) => Do($"load case {name}: made {type}, from {AnalysisDefs.CaseType(w)}", e =>
+            {
+                add(e);
+                if (type is "Linear Static" or "Modal - Eigen" && d.InitialCase is { } from) e.SetCaseStart(made.Name, from);
+                e.ReplaceLoadCase(name, made.Name);
+            });
+            if (type != "Linear Static") CasePlan(was, now, made, (_, add) => Made(add), No);
+            else if (d.Loads.Count == 0 || d.Loads.Any(l => l.Kind != "pattern")) No($"load case {name} made linear static without load patterns");
+            else { var loads = d.Loads.Select(l => (l.Name, l.Factor)).ToList(); Made(e => e.AddLinearStaticCase(made.Name, loads)); }
+        }
         foreach (var (w, c) in ChangedCases(was, now))
         {
             var (a, b, name) = (AnalysisDefs.ReadCase(w), AnalysisDefs.ReadCase(c), c.Name);

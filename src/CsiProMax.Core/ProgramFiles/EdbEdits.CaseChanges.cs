@@ -5,7 +5,7 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// A load case SAFE's .FDB already has, changed in place (Define > Load Cases > Modify/Show Case; Ahmed 2026-12-23: "try to
 /// find solutions without saves"). Every value goes into the field the writer gives a new case (EdbEdits.Cases.cs,
-/// EdbEdits.CaseStart.cs) and the reader reads: 8 the start, 10 to 16 a hyperstatic case's base, scale and support, 17 and
+/// EdbEdits.CaseStart.cs) and the reader reads: 8 the start, 10 to 12 a hyperstatic case's base, support and scale, 17 and
 /// 18 the loads, 29 the modes, 30 the geometric nonlinearity. What the change does not name stays as the program left it.
 /// A linear case's start is ETABS 23.2's own (tonight/results/SWEEP17: Dead, Live and PX on the nonlinear case P-DELTA hold
 /// its place, 5, in field 8 and differ in nothing else from one that starts from zero), a staged case's too
@@ -13,7 +13,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    const int LinearStaticType = 1, CaseLoads = 18, CaseNonlinearity = 30, CaseHyperBase = 10, CaseHyperScale = 12, CaseHyperSupport = 16;
+    const int LinearStaticType = 1, CaseLoads = 18, CaseNonlinearity = 30, CaseHyperBase = 10, CaseHyperScale = 12, CaseHyperSupport = 11;
 
     (Value Record, List<Value> Items) KeptCase(string name)
     {
@@ -101,7 +101,7 @@ public sealed partial class EdbEdits
     internal static readonly string[] ModalWords = ["MAXMODES", "MINMODES", "EIGENTOL", "EIGENCUTOFF", "EIGENSHIFTFREQ"];
     static readonly int[] ModalFields = [0, 1, 3, 4, 5];
 
-    /// <summary>A hyperstatic case's base case, scale and support. SAFE 20.1's own saves show Springs as 0 and Restraints as 1 there; SAFE 22.7's Springs is ETABS's 1.</summary>
+    /// <summary>A hyperstatic case's base case, scale and support. Springs is 0 and Restraints 1, as SAFE 20.1's own saves of both.</summary>
     public void SetHyperstaticCase(string name, string baseCase, double scale, string support)
     {
         var (record, c) = KeptCase(name);
@@ -112,10 +112,34 @@ public sealed partial class EdbEdits
         if (cases[at - 1].Field("Type")!.Number != LinearStaticType) throw Refused($"hyperstatic case {name} of {baseCase}, which is not a linear static case");
         c[CaseHyperBase].Number = at;
         SetDouble(c[CaseHyperScale], scale);
-        var kept = support switch { "Springs" => IsSafe20 ? 0 : 1, "Restraints" when IsSafe20 => 1, _ => throw Refused($"hyperstatic case {name} on {support}") };
-        c[CaseHyperSupport].Bytes = [.. Ints(kept), .. (c[CaseHyperSupport].Bytes ?? new byte[8])[4..]];
+        c[CaseHyperSupport].Number = support switch { "Springs" => 0, "Restraints" => 1, _ => throw Refused($"hyperstatic case {name} on {support}") };
         CaseChanged(cases[at - 1]);
         CaseChanged(record);
+    }
+
+    /// <summary>
+    /// A case of the file made another type: the record the writer makes for a new case of that type, <paramref name="made"/>, put in
+    /// the old one's place under its name and GUID, so every combination and case that names it by its place still does.
+    /// </summary>
+    public void ReplaceLoadCase(string name, string made)
+    {
+        var (old, was) = KeptCase(name);
+        var (record, c) = KeptCase(made);
+        var cases = List(LoadsSection, LoadCaseList, "load cases");
+        if (cases[^1] != record) throw NoTemplate($"load case {name}'s new type as the last case");
+        SetText(c[0], name);
+        SetText(c[1], was[1].Text);
+        if (was[2].Kind == Kind.Text && c[2].Kind == Kind.Text) SetText(c[2], was[2].Text);
+        record.Field("CaseIndex")!.Number = old.Field("CaseIndex")!.Number;
+        cases.RemoveAt(cases.Count - 1);
+        cases[cases.IndexOf(old)] = record;
+        // A nonlinear case names the model's modal case: one that is modal no more is no longer it.
+        if (old.Field("Type")!.Number is EigenType or RitzType && record.Field("Type")!.Number is not (EigenType or RitzType))
+        {
+            var modal = cases.FindIndex(x => x.Field("Type")!.Number is EigenType or RitzType) + 1;
+            foreach (var x in cases.Where(x => x.Items![CaseModal].Number == cases.IndexOf(record) + 1)) x.Items![CaseModal].Number = modal;
+        }
+        Changed();
     }
 
     /// <summary>Before the deletes of the same save: takes off a case the loads of patterns, and the start from a case, that go.</summary>
