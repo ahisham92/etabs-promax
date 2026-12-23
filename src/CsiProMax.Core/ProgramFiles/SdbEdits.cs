@@ -2743,7 +2743,7 @@ public sealed partial class SdbEdits
     {
         var list = List(listName, create: true);
         if (!atEnd && list.Any(r => r.Field(objectField)?.Number >= objectPlace))
-            throw Refused($"{what} for an object at or before one already listed; the order SAP2000 keeps was not in the saves");
+            NotProven($"{what} on an object before one that has its own already, put at the end of the list as joint forces are");
         list.Add(record);
         Recount(listName);
     }

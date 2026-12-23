@@ -703,6 +703,16 @@ public static partial class SdbSave
             }
             engine["CASE - MOVING LOAD 3 - MULTILANE FACTORS"] = rows;
         }
+        // A frame load the Engine keeps as a row (projected, or in another system) has relative distances and the form's word for its
+        // direction; the file gives the distance along the frame too, and says Grav Proj for the projected gravity one.
+        foreach (var table in new[] { "FRAME LOADS - DISTRIBUTED", "FRAME LOADS - POINT", "AREA LOADS - UNIFORM", "AREA LOADS - UNIFORM TO FRAME" })
+            foreach (var r in engine.GetValueOrDefault(table) ?? [])
+            {
+                if (S(r, "Dir").ToUpperInvariant() is "GRAVITY PROJECTED" or "GRAVITY PROJ") r["Dir"] = "Grav Proj";
+                static string Bare(Dictionary<string, string> x) => string.Join(";", x.Where(kv => kv.Value.Length > 0 && kv.Key != "GUID" && !kv.Key.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key.ToUpperInvariant() + "=" + Value(kv.Value).ToUpperInvariant()));
+                if (table.StartsWith("FRAME", StringComparison.Ordinal) && !r.Keys.Any(k => k.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)) && file.GetValueOrDefault(table)?.Where(x => S(x, "Frame") == S(r, "Frame") && S(x, "LoadPat") == S(r, "LoadPat")).FirstOrDefault(x => Bare(x) == Bare(r)) is { } same)
+                    foreach (var (k, v) in same.Where(kv => kv.Key.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).ToList()) r[k] = v;
+            }
         // A design section cut as SAP2000 exports it (P15f): its design angle and element side Positive, no analysis angles;
         // a cut at the default place gives no user location.
         if (engine.TryGetValue("SECTION CUTS 1 - GENERAL", out var cutRows))
@@ -714,6 +724,10 @@ public static partial class SdbSave
                     foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
                     if (!c.ContainsKey("DesignAngle")) c["DesignAngle"] = "0";
                 }
+                // Nought angles, the place of a cut at its default one and axes that are not advanced are what the file leaves out.
+                foreach (var k in new[] { "AngleA", "AngleB", "AngleC" }) if (Value(S(c, k)) is "0" or "") c.Remove(k);
+                if (!c.ContainsKey("DefaultLoc") || Yes(c, "DefaultLoc")) foreach (var k in new[] { "GlobalX", "GlobalY", "GlobalZ" }) c.Remove(k);
+                if (!Yes(c, "AdvanceAxes")) c.Remove("AdvanceAxes");
                 // The side of a design cut and of one by quadrilaterals, in the program's words (V3: Top is Positive, Bottom Negative).
                 if (S(c, "ResultType").Equals("Design", StringComparison.OrdinalIgnoreCase) || S(c, "DefinedBy").StartsWith("Quad", StringComparison.OrdinalIgnoreCase))
                     c["ElemSide"] = S(c, "ElemSide").ToUpperInvariant() switch { "" or "TOP" or "POSITIVE" => "Positive", "BOTTOM" or "NEGATIVE" => "Negative", _ => S(c, "ElemSide") };
@@ -3170,6 +3184,13 @@ public static partial class SdbSave
             if (Covered.Contains(table) && table is "FRAME LOADS - DISTRIBUTED" or "AREA LOADS - UNIFORM" or "COMBINATION DEFINITIONS") continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's row ").Replace("only in the file: ", "the file's row ") + " is not written into the .SDB yet");
             if (refused.Count > 20) break;
+        }
+        // A staged case can add or load a link drawn in the same save, so new links and their properties go in before it.
+        if (plan.FindIndex(x => x.Item1.Contains("StagedConst load case", StringComparison.OrdinalIgnoreCase)) is >= 0 and var staged)
+        {
+            static bool Link(string what) => what.StartsWith("add link ", StringComparison.Ordinal) || what.StartsWith("add ", StringComparison.Ordinal) && what.Contains(" link property ", StringComparison.Ordinal);
+            var links = plan.Skip(staged).Where(x => Link(x.Item1)).ToList();
+            plan = [.. plan.Take(staged), .. links, .. plan.Skip(staged).Where(x => !Link(x.Item1))];
         }
         plan.InsertRange(0, materials.Concat(sections));
         plan.AddRange(deletes);
