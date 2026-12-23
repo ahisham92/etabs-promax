@@ -518,6 +518,16 @@ input[type=radio]:checked{border:4px solid var(--w-acc);background:var(--w-mark)
 input[type=checkbox]:disabled,input[type=radio]:disabled{opacity:1;border-color:#c4c4c4;background-color:var(--form)}
 input[type=checkbox]:checked:disabled{background-color:#c4c4c4}
 input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px dotted var(--ink);outline-offset:1px}
+/* Tables: plain centred headings, thin grey lines, the chosen row in Windows's blue; SAP2000's have lines between
+   their columns only and the headings on the form itself. */
+.dlg .db table.list{font-size:inherit;background:var(--field)}.dlg .db .scroll:has(>table.list){background:var(--field)}
+.dlg .db table.list th{background:var(--field);font-weight:400;text-align:center}
+.dlg .db table.list :is(th,td){border-color:var(--w-sunk)}
+.dlg .db table:is(.list,.grid) tr:is(.on,[style*="--sel"]) td{background:#0078d7;color:#fff}
+.dlg .db table:is(.list,.grid) tr:is(.on,[style*="--sel"]) td :is(input,select){color:inherit}
+.dlg .db table:is(.list,.grid) tr:is(.on,[style*="--sel"]) td option{color:var(--ink)}
+:root[data-program=sap2000] .dlg .db table.list.hmgrid th{background:var(--form);border-color:transparent}
+:root[data-program=sap2000] .dlg .db table.list.hmgrid tbody td{border-top:0;border-bottom:0}
 /* The tabs of a form. */
 .dlg .itabs{border-bottom-color:var(--fgroup)}
 .dlg .itabs button{border-radius:0;border-color:var(--fgroup);border-bottom:0;background:var(--form);border-right-width:0}.dlg .itabs button:last-child{border-right-width:1px}
@@ -18514,9 +18524,9 @@ function listForm(title, what, names, actions, onPick, extra) {
       <select id="hmList" size="14" style="width:100%;height:auto;min-width:220px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>
       <div id="lfR"><fieldset style="width:190px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">${actions.map((x, i) => `<button data-a="${i}">${esc(x[0])}</button>`).join("")}</div>${extra || ""}</fieldset></div></div>`,
     [["OK"], ["Cancel"]], {width: 480});
-  // ETABS 23.2 has OK and Cancel under Click to: (pictured Slab 1, Wall 1, Deck 1).
-  if (program === "safe") dfInto(d, "#lfR");
-  if (program === "etabs") dfInto(d, "#lfR");
+  // All three programs have OK and Cancel under Click to: (pictured ETABS Slab 1, Wall 1, Deck 1; SAP2000 Materials 1,
+  // Joint Constraints 1, Section Cuts 1).
+  dfInto(d, "#lfR");
   const list = q(d, "#hmList"); if (names.length) list.selectedIndex = 0;
   d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { const x = actions[+b.dataset.a]; x[1](list.value, d); });
   list.ondblclick = () => { if (onPick && list.value) onPick(list.value, d); };
@@ -24624,7 +24634,7 @@ function hmSapConstraints(xd, again) {
     return d;
   };
   const find = n => xd.constraints.find(c => c.name === n);
-  const extra = `<div style="margin-bottom:8px"><div style="color:var(--legend,#1a50b0);font-size:12px">Choose Constraint Type to Add</div><select id="kType" style="width:100%">${opts(types, "Body")}</select></div>`;
+  const extra = `<div style="margin-bottom:8px"><div style="color:var(--group)">Choose Constraint Type to Add</div><select id="kType" style="width:100%">${opts(types, "Body")}</select></div>`;
   const d = listForm("Define Constraints", "Constraints", xd.constraints.length ? xd.constraints.map(c => c.name) : ["NULL"], [["Add New Constraint...", (n, d) => one(null, q(d, "#kType").value)], ["Modify/Show Constraint...", n => n && find(n) && one(find(n))], ["Delete Constraint", n => n && find(n) && hmRun("define_constraint", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))]], n => find(n) && one(find(n)));
   // SAP2000 puts the type box above Click to:.
   const box = d.querySelectorAll("fieldset")[1]; box.insertAdjacentHTML("beforebegin", `<div style="width:190px;display:flex;flex-direction:column">${extra}</div>`);
@@ -26051,10 +26061,11 @@ async function hmSapPatterns() {
         <tr class="edit"><td><input id="spN" style="width:100%;box-sizing:border-box"></td><td><select id="spT" style="width:100%"></select></td><td><input id="spS" type="number" step="any" value="0" style="width:100%;box-sizing:border-box"></td><td><select id="spA" style="width:100%"></select></td></tr></thead></table>
         <div style="display:flex;gap:8px;margin-top:4px"><div class="scroll" style="flex:1;height:150px;border:1px solid #999"><table class="list hmgrid" style="width:100%;table-layout:fixed"><colgroup><col style="width:34%"><col style="width:25%"><col style="width:16%"><col style="width:25%"></colgroup><tbody id="spL"></tbody></table></div>
         <div style="display:flex;flex-direction:column;justify-content:center;gap:24px"><button id="spUp" title="Move Up">&#9650;</button><button id="spDn" title="Move Down">&#9660;</button></div></div></fieldset>
-      <div style="width:210px;display:flex;flex-direction:column;justify-content:space-between"><fieldset style="margin:0"><legend>Click To:</legend><div style="display:flex;flex-direction:column;gap:6px">
+      <div id="spR" style="width:210px;display:flex;flex-direction:column;justify-content:space-between"><fieldset style="margin:0"><legend>Click To:</legend><div style="display:flex;flex-direction:column;gap:6px">
         <button id="spAdd">Add New Load Pattern</button><button id="spCopy">Add Copy of Load Pattern</button><button id="spMod">Modify Load Pattern</button>
         <button id="spLat">Modify Lateral Load Pattern...</button><button id="spDel">Delete Load Pattern</button><button id="spNotes" style="margin-top:10px">Show Load Pattern Notes...</button></div></fieldset></div></div>`,
     [["OK"], ["Cancel"]], {width: 820});
+  dfInto(d, "#spR", true); // SAP2000 has OK and Cancel under Click To:
   const typeOpts = v => opts([...(more || !sapPatternTypesShort.includes(v) ? sapPatternTypes : sapPatternTypesShort), ...(more ? [] : [["More...", "More..."]])], v);
   const autoOpts = (type, v) => { const l = sapAutoList(type); q(d, "#spA").disabled = !l; q(d, "#spA").innerHTML = l ? opts(l.map(([lab, t]) => [t, lab]), v || "") : ""; };
   const fill = () => { const p = list()[pick]; if (!p) return; q(d, "#spN").value = p.name; q(d, "#spT").innerHTML = typeOpts(p.type); q(d, "#spT").value = p.type; q(d, "#spS").value = p.self; autoOpts(p.type, p.auto); };
