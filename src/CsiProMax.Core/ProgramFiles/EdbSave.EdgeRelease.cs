@@ -10,9 +10,9 @@ namespace CsiProMax.ProgramFiles;
 /// gave POINTASSIGN "5" "Story1" PANELZONE "PZone2"; edge 1 of CPM-F2 released for moment). The every-command test on
 /// 00-base dropped both silently (they were taken for SAP2000's own tables only). Only what E1 and series 3 prove is
 /// written: a panel zone with elastic properties from the column, no doubler, beams to other objects, axes from the
-/// column (EdbEdits.AddPanelZone), and a moment release with no stiffness, given by SAP2000's rows or by the ones of ETABS's and
-/// SAFE's own form ("Area Assignments - Edge Releases"), which a file's releases are read into. Anything else, or a panel
-/// zone taken off, is refused by name.
+/// column (EdbEdits.AddPanelZone). An edge's release, each direction with its spring or without (AS1a, 2026-12-23), is given by
+/// SAP2000's rows or by the ones of ETABS's and SAFE's own form ("Area Assignments - Edge Releases"), which a file's releases are
+/// read into. Another panel zone, or one taken off, is refused by name.
 /// </summary>
 public static partial class EdbSave
 {
@@ -52,46 +52,62 @@ public static partial class EdbSave
         var wasAreas = before.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in planned.AreaAssigns)
         {
-            var ((now, other), (had, hadOther)) = (EdgeMoments(a), EdgeMoments(wasAreas.GetValueOrDefault((a.Label, a.Story))));
+            var ((now, odd), had) = (EdgesOf(a), EdgesOf(wasAreas.GetValueOrDefault((a.Label, a.Story))).Edges);
             var label = $"area {a.Label} at {a.Story}: edge release";
-            if (other.Except(hadOther).ToList() is { Count: > 0 } odd) { refused.Add($"{label} {string.Join("; ", odd)} (only a moment release with no stiffness is proven)"); continue; }
+            if (odd.Count > 0) { refused.Add($"{label} {string.Join("; ", odd)} (a row with no edge number, or a direction or stiffness ETABS has not got)"); continue; } // ETABS itself
             var known = names.Areas.GetValueOrDefault((a.Label, a.Story));
             // What the file itself holds counts, not only the rows: a release given by SAP2000's form in an earlier save is in its record.
-            if (known is not null && (now.Count > 0 || had.Count > 0)) had = [.. EdbEdits.EdgeMomentReleasesOf(opened.Value, known)];
+            if (known is not null && (now.Count > 0 || had.Count > 0)) had = EdbEdits.EdgeReleasesOf(opened.Value, known);
             // A floor in the other order of corners (Reverse Local 3 Axis) keeps each release on its edge as its record is turned, so the
             // edges are set as they are wanted then, whatever the turn made of them.
-            if (known is not null && now.SetEquals(had)) continue;
-            foreach (var edge in now.Union(had).Order())
+            if (known is not null && SameEdges(now, had)) continue;
+            foreach (var edge in now.Keys.Union(had.Keys).Order())
             {
-                var on = now.Contains(edge);
-                if (known is not null && on == had.Contains(edge)) continue;
-                var what = $"{label} edge {edge} moment{(on ? "" : " taken off")}";
-                plan.Add((what, e => e.SetEdgeMomentRelease(known ?? e.AreaNamed(a.Label, a.Story), edge, on)));
+                var on = now.GetValueOrDefault(edge) ?? new double?[5];
+                if (known is not null && SameEdge(on, had.GetValueOrDefault(edge))) continue;
+                var what = $"{label} edge {edge} {EdgeText(on)}";
+                plan.Add((what, e => e.SetEdgeRelease(known ?? e.AreaNamed(a.Label, a.Story), edge, on)));
                 edits.Add(what);
             }
         }
     }
 
-    /// <summary>The edges an area's rows release for moment alone, by either table (ETABS's and SAFE's form, or SAP2000's), and the
-    /// rows that release or hold anything else.</summary>
-    static (HashSet<int> Moment, List<string> Other) EdgeMoments(Assign? a)
+    static bool SameEdge(double?[]? a, double?[]? b)
     {
-        var (moment, other) = (new HashSet<int>(), new List<string>());
-        void One(Dictionary<string, string> row, string key, bool any, bool alone)
+        for (var k = 0; k < 5; k++)
+            if (a?[k] is null != b?[k] is null || Math.Abs((a?[k] ?? 0) - (b?[k] ?? 0)) > 1e-9 * Math.Abs(a?[k] ?? 0)) return false;
+        return true;
+    }
+
+    static bool SameEdges(IDictionary<int, double?[]> a, IDictionary<int, double?[]> b) => a.Keys.Union(b.Keys).All(e => SameEdge(a.TryGetValue(e, out var x) ? x : null, b.TryGetValue(e, out var y) ? y : null));
+
+    static readonly string[] EdgeWords = ["direct", "in plane", "moment", "out of plane", "twisting"];
+
+    static string EdgeText(double?[]? release) =>
+        release?.Any(r => r is not null) == true ? string.Join(", ", release.Select((r, k) => r is { } spring ? EdgeWords[k] + (spring != 0 ? " " + N(spring) : "") : "").Where(t => t.Length > 0)) : "taken off";
+
+    /// <summary>What an area's rows release along each edge, by either table (ETABS's and SAFE's form, or SAP2000's), and the rows that
+    /// say it in a way neither program does.</summary>
+    static (SortedDictionary<int, double?[]> Edges, List<string> Odd) EdgesOf(Assign? a)
+    {
+        var (edges, odd) = (new SortedDictionary<int, double?[]>(), new List<string>());
+        void One(Dictionary<string, string> row, string key, int k, string? spring)
         {
-            if (!any) return;
-            if (alone && int.TryParse(row.GetValueOrDefault(key), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var edge)) moment.Add(edge);
-            else other.Add(Rows([row]));
+            var stiff = 0.0;
+            if (k < 0 || !int.TryParse(row.GetValueOrDefault(key), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var edge)
+                || spring is { Length: > 0 } && !spring.Equals("None", StringComparison.OrdinalIgnoreCase) && (!E2kText.TryNumber(spring, out stiff) || stiff < 0)) { odd.Add(Rows([row])); return; }
+            if (!edges.TryGetValue(edge, out var release)) edges[edge] = release = new double?[5];
+            release[k] = stiff;
         }
         foreach (var row in RowsOf(a, AssignTables.SapEdgeReleases))
-            One(row, "Edge", true, (row.GetValueOrDefault("ReleasedDOF") ?? "").Equals("Moment", StringComparison.OrdinalIgnoreCase) && Zero(row, "StiffTrans") && Zero(row, "StiffRot"));
-        foreach (var row in RowsOf(a, AssignTables.EdgeReleases))
         {
-            bool Yes(string key) => (row.GetValueOrDefault(key) ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase);
-            string[] kinds = ["InShear", "DirForce", "OutShear", "Bending", "Twisting"];
-            One(row, "EdgeNumber", kinds.Any(k => Yes("R" + k)), kinds.All(k => Yes("R" + k) == (k == "Bending") && (!Yes("R" + k) || Zero(row, "S" + k))));
+            var k = Array.FindIndex(SdbEdits.EdgeReleases, x => x.Name.Equals(row.GetValueOrDefault("ReleasedDOF") ?? "", StringComparison.OrdinalIgnoreCase));
+            One(row, "Edge", k, k < 0 ? null : row.GetValueOrDefault(SdbEdits.EdgeReleases[k].Spring));
         }
-        return (moment, other);
+        foreach (var row in RowsOf(a, AssignTables.EdgeReleases))
+            for (var k = 0; k < 5; k++)
+                if (SaysYes(row.GetValueOrDefault("R" + EdbEdits.EdgeDofs[k]))) One(row, "EdgeNumber", k, row.GetValueOrDefault("S" + EdbEdits.EdgeDofs[k]));
+        return (edges, odd);
     }
 
     /// <summary>The written panel zones and edge releases read back against the Engine's rows. The file's own lines for
@@ -117,12 +133,13 @@ public static partial class EdbSave
         var shells = (file.Section(4).Items?[2].Items ?? []).GroupBy(v => v.Field("Name")?.Text ?? "").ToDictionary(g => g.Key, g => g.First());
         foreach (var a in planned.AreaAssigns)
         {
-            var want = EdgeMoments(a).Moment;
+            var want = EdgesOf(a).Edges;
             // An area this save drew has its name in the written file only.
             if (!(names.Areas.TryGetValue((a.Label, a.Story), out var unique) && shells.ContainsKey(unique))) unique = drawn.Value.GetValueOrDefault((a.Label, a.Story));
             if (unique is null || !shells.TryGetValue(unique, out var shell)) { if (want.Count > 0) said.Add($"area {a.Label} at {a.Story}: the area of its edge releases does not read back"); continue; }
-            var got = EdbEdits.EdgesReleased(shell).Moment;
-            if (!want.SetEquals(got)) said.Add($"area {a.Label} at {a.Story}: edge releases read back on edges {string.Join(" ", got)}, the Engine has {string.Join(" ", want.Order())}");
+            var got = EdbEdits.EdgesReleased(shell);
+            string Said(IDictionary<int, double?[]> edges) => string.Join("; ", edges.Select(e => $"{e.Key} {EdgeText(e.Value)}"));
+            if (!SameEdges(want, got)) said.Add($"area {a.Label} at {a.Story}: edge releases read back as {Said(got)}, the Engine has {Said(want)}");
         }
         const string fileOnly = "only in the file: ", engineOnly = "only in the Engine: ";
         // The file says the panel zone on the joint's POINTASSIGN line, beside its other words (INCLUDEINANALYSISMESH on

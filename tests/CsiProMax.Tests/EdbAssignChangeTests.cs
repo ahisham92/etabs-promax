@@ -68,7 +68,7 @@ static class EdbAssignChangeTests
             Check(string.Join(" ", List(2)[0].Items!.Single(v => v.Class == "ShellModifier").Field("Values")!.Items!.Select(v => v.Double)) == "1 1 1 0.7 0.7 1 1 1 1 1", "the area's one record holds the new values");
             Check(e.Unproven.Count == 0, "modifiers are proven places");
             e.AddFrameDistributedLoad("1", "Dead", false, 4, 0, 1, 2, 2, true);
-            Check(e.Unproven.Count == 1 && List(1)[0].Items!.SelectMany(v => v.Items ?? []).Any(l => l.Class == "FrameDistributedLoad" && l.Items![6].Number == 4), "global X is 4 and said");
+            Check(e.Unproven.Count == 0 && List(1)[0].Items!.SelectMany(v => v.Items ?? []).Any(l => l.Class == "FrameDistributedLoad" && l.Items![6].Number == 4), "global X is 4 (AS1a)");
             e.AddJointGroundDisplacement("5", "Dead", 0, 0, -10, 0, 0, 0);
             e.AddJointGroundDisplacement("5", "Live", 5, 0, 0, 0, 0, 0);
             e.RemoveJointGroundDisplacement("5", "Dead", [0, 0, -10, 0, 0, 0]);
