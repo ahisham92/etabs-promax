@@ -24,6 +24,16 @@ static class PanelObjectTests
         catch (ToolInputException ex) { return ex.Message; }
     }
 
+    /// <summary>A slab panel, with a quote in its name, and a support line.</summary>
+    static void Panels(StructuralModel m)
+    {
+        PanelObjects.Set(m, PanelObjects.Of("slab_panel"), "SP \"1", "Story1", [[0, 0], [6.25, 0], [6.25, 4], [0, 4]], "", 0);
+        PanelObjects.Set(m, PanelObjects.Of("support_line"), "SL1", "Story2", [[0, 0], [12, 0]], "", 0);
+    }
+
+    static string Kept(StructuralModel m) => string.Join("; ", new[] { "slab_panel", "support_line" }.SelectMany(k => PanelObjects.All(m, PanelObjects.Of(k)))
+        .Select(o => $"{o.Name} {o.Story} " + string.Join(" ", o.Points.Select(p => $"{p[0]:0.###},{p[1]:0.###},{p[2]:0.###}"))));
+
     static string Temp() => Path.Combine(Path.GetTempPath(), $"cpm-ga-{Guid.NewGuid():N}.EDB");
 
     /// <summary>GA1's two gauges and their properties, in a model in metres.</summary>
@@ -97,6 +107,65 @@ static class PanelObjectTests
             Check(!back.Passthrough.Exists(p => p.Heading.Contains("GAUGE")), "nothing kept as text too");
             Check(E2kWriter.Write(back).Split('\n').Count(l => l.Contains("GAUGE")) == text.Split('\n').Count(l => l.Contains("GAUGE")), "written once");
         });
+        yield return ("panel objects: slab panels and support lines go to the .e2k as comments, and a model with none is written as before", () =>
+        {
+            static string Text(StructuralModel m) => string.Join("\n", E2kWriter.Write(m).Split('\n').Skip(1));
+            var m = Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3);
+            var without = Text(m);
+            Panels(m);
+            var with = Text(m);
+            var lines = with.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+            Check(lines.Contains("$ CSI ProMax slab_panel \"SP \"\"1\" \"Story1\" 0 0 6.25 0 6.25 4 0 4") && lines.Contains("$ CSI ProMax support_line \"SL1\" \"Story2\" 0 0 12 0"), "the two lines: " + string.Join(" / ", lines.Where(l => l.Contains("CSI ProMax"))));
+            var plain = without.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
+            Check(lines.Where(l => l.Length > 0 && !l.StartsWith("$ CSI ProMax ")).SequenceEqual(plain), "nothing else of the text changed");
+            var back = E2kReader.Read("$ File x saved\n" + with);
+            Check(Kept(back) == Kept(m) && Kept(m).Contains("6.25"), Kept(back) + " / " + Kept(m));
+            Check(!back.Passthrough.Exists(p => p.Heading.Contains("CSI ProMax")) && Text(back) == with, "written once, the same again");
+            PanelObjects.Delete(m, PanelObjects.Of("slab_panel"), "SP \"1"); PanelObjects.Delete(m, PanelObjects.Of("support_line"), "SL1");
+            Check(Text(m) == without, "a model with none is written as before");
+            Check(!PanelsKept.TakeLine(m, "CSI ProMax slab_panel \"A\" \"Nowhere\" 0 0 1 0 1 1") && !PanelsKept.TakeLine(m, "CSI ProMax slab_panel \"A\" \"Story1\" 0 0 x 0"), "a line that can't be read is left out");
+        });
+        yield return ("panel objects: slab panels and support lines are kept in a file beside the program's own, which goes with the last of them", () =>
+        {
+            var path = Temp();
+            try
+            {
+                var m = Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3);
+                Check(!PanelsKept.Changed(m, path) && PanelsKept.Said(m, path) == "", "a model with none has no file and no word at a save");
+                PanelsKept.Write(m, path);
+                Check(!File.Exists(PanelsKept.FileFor(path)), "a file for nothing");
+                Panels(m);
+                Check(PanelsKept.Changed(m, path), "drawn ones are a change");
+                PanelsKept.Write(m, path);
+                var back = Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3);
+                Check(PanelsKept.Read(back, path) == "" && Kept(back) == Kept(m) && !PanelsKept.Changed(back, path), "read back: " + Kept(back));
+                Check(PanelsKept.Said(m, path) is var said && said.Contains("slab panel SP \"1; support line SL1") && said.Contains("could stop it opening the whole model") && said.Contains(".panels.json"), said);
+                Check(PanelsKept.Read(Templates.ConcreteFrame("Kept", [6, 6], [4], 1, 3), path).Contains("SL1"), "one whose story is gone is named");
+                File.WriteAllText(PanelsKept.FileFor(path), "{");
+                Check(PanelsKept.Read(back, path).Contains("could not be read"), "a broken file is said");
+                PanelsKept.Write(new StructuralModel(), path);
+                Check(!File.Exists(PanelsKept.FileFor(path)), "the file goes with the last of them");
+            }
+            finally { File.Delete(PanelsKept.FileFor(path)); }
+        });
+        yield return ("panel objects: a slab panel goes through ETABS's own table and is read back; refusals and support lines are named", () =>
+        {
+            var m = Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3);
+            Panels(m);
+            foreach (var (listed, takes, keeps) in new[] { (true, true, true), (true, true, false), (true, false, false), (false, false, false) })
+            {
+                var memory = new MemoryEtabs();
+                if (listed) memory.ResultTables[PanelsKept.PanelTable] = new(PanelTables.Fields, []);
+                var link = new SafeMemory(memory, new PanelTables(memory, takes, keeps), CsiProgram.Etabs);
+                var (done, refused) = SlabTables.PutPanels(link, m);
+                var said = string.Join(" / ", refused);
+                Check(said.Contains("no table for support lines") && said.Contains("SL1"), "the support line: " + said);
+                Check(done.SequenceEqual(keeps ? ["SP \"1"] : []) && refused.Count == (keeps ? 1 : 2), $"{listed} {takes} {keeps}: {string.Join(",", done)}; {said}");
+                if (keeps) Check(memory.ResultTables[PanelsKept.PanelTable].Rows.Select(r => string.Join("|", r)).SequenceEqual(["SP \"1|Story1|1|0|0|4", "SP \"1|Story1|2|6.25|0|", "SP \"1|Story1|3|6.25|4|", "SP \"1|Story1|4|0|4|"]), "the rows");
+                else Check(said.Contains(!listed ? "does not list" : takes ? "does not show it" : "did not take"), said);
+            }
+            Check(SlabTables.PutPanels(new SafeMemory(new MemoryEtabs(), new object(), CsiProgram.Etabs), new StructuralModel()) is { Done.Count: 0, Refused.Count: 0 }, "a model with none sends nothing");
+        });
         if (Environment.GetEnvironmentVariable("CPM_ETABS_GAUGES") is { Length: > 0 } gauges && File.Exists(Path.Combine(gauges, "GA1.EDB")))
         {
             string At(string name) => Path.Combine(gauges, name);
@@ -126,6 +195,37 @@ static class PanelObjectTests
                     finally { File.Delete(output); }
                 });
             }
+            yield return ("panel objects: slab panels and support lines saved with GA1.EDB leave its bytes alone, come back, and go to a Save As; its gauges stay", () =>
+            {
+                var folder = Directory.CreateTempSubdirectory("cpm-panels-").FullName;
+                try
+                {
+                    var (path, other) = (Path.Combine(folder, "a.EDB"), Path.Combine(folder, "b.EDB"));
+                    File.Copy(At("GA1.EDB"), path);
+                    var bytes = File.ReadAllBytes(path);
+                    OfflineEtabs Open(string from) { var e = new OfflineEtabs(); e.Replace((ProgramModelOpen.ReadItself(from) ?? throw new Exception("not read")).Model, ""); return e; }
+                    var link = Open(path);
+                    var gauges = Said(link.Model);
+                    Check(gauges.Contains("QG1"), "the gauges are not in the model the Engine opens: " + gauges);
+                    Check((link.SaveIntoOpenedFile() ?? "").EndsWith("nothing to save", StringComparison.Ordinal) && Directory.GetFiles(folder).Length == 1, "an untouched save: " + link.LastSave);
+                    var story = link.Model.Stories[1].Name;
+                    PanelObjects.Set(link.Model, PanelObjects.Of("slab_panel"), "SP1", story, [[0, 0], [6000, 0], [6000, 4000]], "", 0);
+                    PanelObjects.Set(link.Model, PanelObjects.Of("support_line"), "SL1", story, [[0, 0], [6000, 0]], "", 0);
+                    var said = link.SaveIntoOpenedFile() ?? "";
+                    Check(said.Contains("slab panel SP1; support line SL1") && said.Contains("could stop it opening the whole model"), said);
+                    Check(File.ReadAllBytes(path).SequenceEqual(bytes), "the .EDB itself changed");
+                    var back = Open(path);
+                    Check(Kept(back.Model) == Kept(link.Model) && Kept(back.Model).Contains("SL1") && Said(back.Model) == gauges, Kept(back.Model));
+                    Check((back.SaveIntoOpenedFile() ?? "").Contains("nothing to save", StringComparison.Ordinal), "a second save: " + back.LastSave);
+                    back.SaveAsProgramFile(other);
+                    Check(Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal).SequenceEqual(["a.EDB", "a.EDB.panels.json", "b.EDB", "b.EDB.panels.json"]), string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName)));
+                    Check(Kept(Open(other).Model) == Kept(link.Model), "the Save As has them");
+                    PanelObjects.Delete(link.Model, PanelObjects.Of("slab_panel"), "SP1"); PanelObjects.Delete(link.Model, PanelObjects.Of("support_line"), "SL1");
+                    link.SaveIntoOpenedFile();
+                    Check(!File.Exists(PanelsKept.FileFor(path)) && File.ReadAllBytes(path).SequenceEqual(bytes), "deleted, their file is gone and the .EDB is as it was");
+                }
+                finally { Directory.Delete(folder, true); }
+            });
             yield return ("panel objects: gauges on new points, a property changed and deleted, a story put in between, all read back", () =>
             {
                 var output = Temp();
@@ -175,4 +275,21 @@ static class PanelObjectTests
             finally { File.Delete(output); }
         });
     }
+}
+
+/// <summary>ETABS's table calls for Slab Panel Geometry: takes the rows or not, and shows them afterwards or not.</summary>
+public sealed class PanelTables(MemoryEtabs memory, bool takes, bool keeps)
+{
+    public static readonly string[] Fields = ["SlabPanel", "Story", "PointNum", "GlobalX", "GlobalY", "NumPoints"];
+    TableData? _staged;
+    public PanelTables DatabaseTables => this;
+    public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data) { fields = Fields; records = 0; data = []; return 0; }
+    public int SetTableForEditingArray(string key, ref int version, ref string[] fields, int records, ref string[] data) { _staged = new(fields.ToArray(), data.Chunk(fields.Length).ToList()); return 0; }
+    public int ApplyEditedTables(bool fill, ref int fatal, ref int errors, ref int warnings, ref int info, ref string log)
+    {
+        if (!takes) { log = ""; return 1; }
+        if (keeps) memory.ResultTables[PanelsKept.PanelTable] = _staged!;
+        return 0;
+    }
+    public int CancelTableEditing() => 0;
 }

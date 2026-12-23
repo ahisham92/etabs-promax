@@ -43,7 +43,7 @@ static class EdbKeptExtrasTests
             };
             var said = CsiProMax.ProgramFiles.EdbSave.KeptExtraRefusals(was, now);
             Check(said.Count == 1, "one refusal: " + string.Join("; ", said));
-            Check(CsiProMax.ProgramFiles.EdbSave.EngineOnlySaid(now).Contains("slab panel CPM-SRD") && CsiProMax.ProgramFiles.EdbSave.EngineOnlySaid(was) == "", "a slab panel does not stop the save, which says it is not in the file");
+            Check(PanelsKept.Said(now, "m.EDB").Contains("slab panel CPM-SRD") && PanelsKept.Said(was, "m.EDB") == "", "a slab panel does not stop the save, which says it is not in the file");
             Check(said.Exists(s => s.Contains("CONNECTIVITY - LINK") && s.Contains("CPM-DL1")), "the link by name: " + string.Join("; ", said));
             Check(CsiProMax.ProgramFiles.EdbSave.KeptExtraRefusals(now, was).Count == 1, "taking them away is said too");
             Check(CsiProMax.ProgramFiles.EdbSave.KeptExtraRefusals(now, now).Count == 0, "unchanged rows are no refusal");
