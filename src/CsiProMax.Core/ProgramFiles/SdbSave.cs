@@ -1355,6 +1355,7 @@ public static partial class SdbSave
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
+        [SdbEdits.PanelZoneTable] = ["DoublerPl", "MajorStiff", "MinorStiff", "PZLink", "PZAxesAngle"],
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
         // An area's mesh and overwrites have only the columns their own kind uses (Q1m2, Q1j, Q1k, 2026-12-23).
         [SdbEdits.AreaMeshTable] = ["Number1", "Number2", "Max1", "Max2", "PtsFromLine", "PtsFromPt", "RotAngle", "GenMaxSize", "SubMeshSize"],
@@ -3635,6 +3636,7 @@ public static partial class SdbSave
         // 2026-12-16; SdbEdits.AddLink): its connectivity and its property, with no frequency dependent property and a
         // property modifier of 1. A one-joint link, or a link with rows in any other table (local axes, loads, masses...),
         // is refused by name: P19a did not show them.
+        PanelZoneSteps(was, now, Do, No, Handled);
         const string LinkAxes1 = "LINK LOCAL AXES ASSIGNMENTS 1 - TYPICAL", LinkAxes2 = "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED";
         (double Angle, Dictionary<string, string>? Advanced) LinkAxes(Dictionary<string, List<Dictionary<string, string>>> t, string link) =>
             (T(t, LinkAxes1).FirstOrDefault(x => S(x, "Link") == link) is { } r ? D(r, "Angle") : 0, T(t, LinkAxes2).FirstOrDefault(x => S(x, "Link") == link));

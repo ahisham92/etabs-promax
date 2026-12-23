@@ -11,13 +11,14 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class SdbEdits
 {
     internal const string MassTable = "JOINT ADDED MASS ASSIGNMENTS", MassByWeightTable = "JOINT ADDED MASS BY WEIGHT ASSIGNMENTS",
-        JointAxesTable = "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL", MergeTable = "JOINT MERGE NUMBER ASSIGNMENTS", PatternValueTable = "JOINT PATTERN ASSIGNMENTS";
+        JointAxesTable = "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL", MergeTable = "JOINT MERGE NUMBER ASSIGNMENTS", PatternValueTable = "JOINT PATTERN ASSIGNMENTS",
+        PanelZoneTable = "JOINT PANEL ZONE ASSIGNMENTS";
 
     /// <summary>A joint's angles A, B and C and how they are given (field 22), its two axes tables, and the block whose last four bytes are its merge number.</summary>
     const int JAngles = 22, JAxes = 26, JAxes2 = 27, JTail = 33, MergeAt = 33;
 
     /// <summary>The lists whose records name a joint in Point and are its own assignments.</summary>
-    static readonly string[] JointAssignLists = ["JointMasses", "JointSprings", "JointPatternValues"];
+    static readonly string[] JointAssignLists = ["JointMasses", "JointSprings", "JointPatternValues", "JointPanelZones"];
 
     internal static string[] MassFields(bool byWeight) => byWeight ? ["Weight1", "Weight2", "Weight3", "WMI1", "WMI2", "WMI3"] : ["Mass1", "Mass2", "Mass3", "MMI1", "MMI2", "MMI3"];
 
@@ -136,6 +137,68 @@ public sealed partial class SdbEdits
         SetDouble(had.Field("Value")!, given);
     }
 
+    /// <summary>A panel zone's own fields as SAP2000 exports them (Q3c, Q3c2 and Q4p, joints 52 to 61): elastic from the column, with a doubler plate or
+    /// without, by its two stiffnesses, or from a link property. Null for a kind no save shows.</summary>
+    internal static List<(string Field, string Value)>? PanelZoneRow(Value zone, Func<long, string?> link)
+    {
+        if (!Is(zone, "TYPanelZone", 1) || zone.Items![5].Bytes.Any(b => b != 0)) return null;
+        var (source, connect, axes) = (zone.Field("Source")!.Number, zone.Field("Connect")!.Number, zone.Field("AxesFrom")!.Number);
+        if (source is not (1 or 2 or 3 or 4) || connect is not (1 or 2) || axes is not (1 or 2)) return null;
+        List<(string, string)> row = [("PZFrom", source switch { 3 => "User", 4 => "Link", _ => "Elastic" })];
+        if (source == 2) row.Add(("DoublerPl", N(zone.Field("Doubler")!.Double)));
+        if (source == 3) row.AddRange([("MajorStiff", N(zone.Field("Major")!.Double)), ("MinorStiff", N(zone.Field("Minor")!.Double))]);
+        if (source == 4) row.Add(("PZLink", link(zone.Field("LinkProperty")!.Number) ?? ""));
+        row.AddRange([("PZConnect", connect == 2 ? "Braces to Other Objects" : "Beams to Other Objects"), ("AxesFrom", axes == 2 ? "User" : "Column")]);
+        if (axes == 2) row.Add(("PZAxesAngle", N(zone.Field("Angle")!.Double)));
+        return row;
+    }
+
+    /// <summary>A panel zone as its form gives it: a link property, or two stiffnesses, or else the column with a doubler plate (0 none); what it connects;
+    /// the angle of its own axes, null for the column's.</summary>
+    public sealed record PanelZone(string? Link, (double Major, double Minor)? Springs, double Doubler, bool Braces, double? Angle);
+
+    /// <summary>Gives a joint its panel zone.</summary>
+    public void SetPanelZone(string joint, PanelZone zone)
+    {
+        Unlocked();
+        var place = PointPlace(joint);
+        var property = zone.Link is null ? 0 : List("LinkProperties").FindIndex(l => l.Field("Name")?.Text.Equals(zone.Link, StringComparison.OrdinalIgnoreCase) == true) + 1;
+        if (zone.Link is not null && property == 0) throw Refused($"joint {joint}'s panel zone from link property {zone.Link}, which the model has not");
+        var had = List("JointPanelZones", create: true).Find(z => z.Field("Point")?.Number == place);
+        if (had is null)
+        {
+            had = Blank("TYPanelZone", 1);
+            (had.Items![0].Number, had.Field("Point")!.Number) = (1, place);
+            Append("JointPanelZones", had, "Point", place, "a panel zone");
+        }
+        had.Field("Connect")!.Number = zone.Braces ? 2 : 1;
+        had.Field("AxesFrom")!.Number = zone.Angle is null ? 1 : 2;
+        SetDouble(had.Field("Angle")!, zone.Angle ?? 0);
+        had.Field("Source")!.Number = property > 0 ? 4 : zone.Springs is not null ? 3 : zone.Doubler == 0 ? 1 : 2;
+        SetDouble(had.Field("Doubler")!, property > 0 || zone.Springs is not null ? 0 : zone.Doubler);
+        SetDouble(had.Field("Major")!, property > 0 ? 0 : zone.Springs?.Major ?? 0);
+        SetDouble(had.Field("Minor")!, property > 0 ? 0 : zone.Springs?.Minor ?? 0);
+        had.Field("LinkProperty")!.Number = property;
+        if (zone.Angle is not null && property == 0) NotProven($"joint {joint}'s panel zone with axes of its own and no link property");
+    }
+
+    /// <summary>After a link property went: panel zones name later ones one place down. One a panel zone uses is refused.</summary>
+    void PanelZonesAfterLink(int place, string what)
+    {
+        var zones = (root.Field("JointPanelZones")?.Items ?? []).Where(z => z.Field("LinkProperty")?.Number >= place).ToList();
+        if (zones.Find(z => z.Field("LinkProperty")!.Number == place) is { } used) throw Refused($"deleting {what}, which joint {PointName(used.Field("Point")!.Number)}'s panel zone uses");
+        if (zones.Count > 0) NotProven($"{what} deleted before one that a panel zone uses");
+        foreach (var z in zones) z.Field("LinkProperty")!.Number--;
+    }
+
+    /// <summary>Takes a joint's panel zone off.</summary>
+    public void DeletePanelZone(string joint)
+    {
+        Unlocked();
+        var place = PointPlace(joint);
+        TakeOut("JointPanelZones", List("JointPanelZones").Find(z => z.Field("Point")?.Number == place) ?? throw new InvalidDataException($"Joint {joint} has no panel zone."));
+    }
+
     /// <summary>Takes one record out of a list; an empty list is as in a file that never had one (Q1p's mass taken off is Q1o, Q1s's values Q1r).</summary>
     void TakeOut(string listName, Value record)
     {
@@ -150,7 +213,7 @@ public sealed partial class SdbEdits
         foreach (var name in JointAssignLists)
         {
             if (root.Field(name) is not { Items: { } items } list) continue;
-            if (items.Exists(r => r.Field("Point")?.Number >= place)) NotProven("a joint deleted at or before one with an added mass, springs or a joint pattern value");
+            if (items.Exists(r => r.Field("Point")?.Number >= place)) NotProven("a joint deleted at or before one with an added mass, springs, a panel zone or a joint pattern value");
             items.RemoveAll(r => r.Field("Point")?.Number == place);
             foreach (var r in items) if (r.Field("Point") is { } p && p.Number > place) p.Number--;
             if (items.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
