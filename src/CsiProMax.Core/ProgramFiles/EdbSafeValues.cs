@@ -147,11 +147,13 @@ public static class EdbSafeValues
     /// The steps that make the file say what the model does. A value the file has no known place for (a load case's floor
     /// cracking in SAFE 22.7) makes no step: it stays beside the file (SafeKept.Write).
     /// </summary>
+    /// <param name="renamed">Line springs renamed in the same save, the file's name to the new one.</param>
     /// <param name="beams">The beams' overwrites, which come last of all steps; false, everything else.</param>
-    public static IEnumerable<(string What, Action<EdbEdits> Step)> Plan(StructuralModel target, ProgramModel file, bool beams)
+    public static IEnumerable<(string What, Action<EdbEdits> Step)> Plan(StructuralModel target, ProgramModel file, IReadOnlyDictionary<string, string> renamed, bool beams)
     {
         if (target.Target != ProgramOptions.Safe) yield break;
-        var was = Rows(file).ToDictionary(r => (r.Table, r.Name), r => r.Values);
+        // A line spring renamed in the same save has its new name when these steps run.
+        var was = Rows(file).ToDictionary(r => (r.Table, r.Table == LineSprings || r.Table == StructureExtras.SpringTable("line") ? renamed.GetValueOrDefault(r.Name) ?? r.Name : r.Name), r => r.Values);
         var now = Wanted(target).ToDictionary(r => (r.Table, r.Name), r => r.Values);
         foreach (var key in was.Keys.Union(now.Keys))
         {
@@ -363,7 +365,6 @@ public sealed partial class EdbEdits
         var t = SafeSectionTail(name);
         var option = EdbSafeValues.Flange(row.GetValueOrDefault(EdbSafeValues.FlangeOption));
         t.Field("FlangeOption")!.Number = option;
-        if (option > 1) t.Field("Flange")!.Number = 1;
         SafeSizes(t, row, EdbSafeValues.FlangeSizes);
     }
 

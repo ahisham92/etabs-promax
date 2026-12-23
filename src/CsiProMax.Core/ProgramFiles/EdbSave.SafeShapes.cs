@@ -1,0 +1,126 @@
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+public static partial class EdbSave
+{
+    static bool SafeShape(string shape) => shape is "Concrete Tee" or "Concrete L" or "General";
+    static double? Typed(IReadOnlyDictionary<string, string> row, string field) => E2kText.TryNumber(row.GetValueOrDefault(field), out var v) ? v : null;
+
+    /// <summary>
+    /// SAFE's Concrete Tee and General sections, new, or a section of the file given another shape or sizes
+    /// (EdbEdits.SafeShapes.cs, Ahmed 2026-12-23); a Concrete L is refused by name. True when this has the section, so the other plans leave it.
+    /// </summary>
+    static bool SafeShapePlan(StructuralModel was, StructuralModel now, FrameSection f, Func<string, bool> outlined, Action<string, Action<EdbEdits>> Do, List<string> refused)
+    {
+        var old = was.FrameSections.Find(w => w.Name == f.Name);
+        var rectangle = f.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
+        if (!SafeShape(f.Shape) && !(old is not null && rectangle && SafeShape(old.Shape))) return false;
+        var row = PropertyDefs.FrameExtras(f);
+        if (old is not null && old.Shape == f.Shape && old.Material == f.Material && SafeShapeLeft(was, now, f).Count == 0) return true;
+        // Its own record first (its rebar with it), then a concrete section of the same material, then any.
+        bool Copied(FrameSection w) => (w.Shape.StartsWith("Concrete ", StringComparison.Ordinal)) && outlined(w.Name) && (!rectangle || w.Shape.Equals(f.Shape, StringComparison.OrdinalIgnoreCase));
+        var like = was.FrameSections.Where(Copied).OrderBy(w => w.Name == f.Name ? 0 : w.Material == f.Material ? 1 : 2).FirstOrDefault()?.Name;
+        void No(string why) => refused.Add($"frame section {f.Name} ({f.Shape}): {why}");
+        if (like is null) { No("the file has no concrete section to copy"); return true; }
+        if (f.Shape == "Concrete L") { No("no save of SAFE has a Concrete L, and the number its file keeps for that shape is not known; a .f2k holds it"); return true; }
+        foreach (var (field, axis) in new[] { ("MirrorAbt2", 2), ("MirrorAbt3", 3) })
+            if (row.GetValueOrDefault(field) == "Yes") { No($"Mirror About Local {axis}-Axis: no save shows where SAFE keeps it, so take the tick off, or mirror it in SAFE after"); return true; }
+        var bars = DefineTables.Rebar(now, f.Name);
+        var (name, material, mods) = (f.Name, f.Material, FrameModifiers(f.Lines));
+        Action<EdbEdits, string> add; string size;
+        if (f.Shape == "General")
+        {
+            if ((Typed(row, "Area") ?? 0) <= 0 || (Typed(row, "t3") ?? 0) <= 0 || (Typed(row, "t2") ?? 0) <= 0) { No("it needs a depth, a width and an area"); return true; }
+            (add, size) = ((e, n) => e.AddSafeGeneral(n, like, material, row), "general section");
+        }
+        else
+        {
+            if (f.Number("D") is not { } d || f.Number("B") is not { } b) { No("its sizes"); return true; }
+            if (rectangle) (add, size) = ((e, n) => { e.AddFrameSection(n, like, d, b); e.SetSectionMaterial(n, material, frame: true); }, $"rectangle {N(d)} x {N(b)}");
+            else
+            {
+                if (f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) { No("its sizes"); return true; }
+                var tip = Typed(row, "twb") ?? tw;
+                if (EdbEdits.TeeUnknown(f.Shape, d, b, tf, tw, tip) is { } unknown) { refused.Add($"frame section {name}: {unknown}"); return true; }
+                (add, size) = ((e, n) => e.AddSafeTee(n, like, material, row.GetValueOrDefault("IgnoreFlangeArea") == "Yes", d, b, tf, tw, tip, ModelUnits.LengthM(was.Units.Length) ?? 0.0254), $"tee {N(d)} x {N(b)} x {N(tf)} x {N(tw)}");
+            }
+        }
+        Do(old is null ? $"add SAFE section {name}: {size} like {like}" : $"SAFE section {name} made a {size}", e =>
+        {
+            if (old is null) add(e, name); else e.ReplaceFrameSection(name, n => add(e, n));
+            e.SetFrameSectionModifiers(name, mods);
+            if (old is not null && bars is not null) e.SetConcreteRebar(name, bars);
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// The rebar words the form left out of a SAFE tee or L, or of a section whose Section Type changed: the ones of the file's own beam or
+    /// column, as SAFE copies them into a new section, so the file read back is the Engine's section. A General section has none.
+    /// </summary>
+    static void SafeShapeRebar(StructuralModel before, StructuralModel target)
+    {
+        var others = before.FrameSections.Select(w => (w.Material, Words: DefineTables.Rebar(before, w.Name))).Where(w => w.Words is not null).ToList();
+        foreach (var f in target.FrameSections.ToList())
+        {
+            var mine = DefineTables.Rebar(target, f.Name);
+            if (f.Shape == "General")
+            {
+                if (mine is not null)
+                    foreach (var s in target.Passthrough) s.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "CONCRETESECTION" && E2kText.Unquote(t[1]) == f.Name);
+                continue;
+            }
+            var tee = f.Shape is "Concrete Tee" or "Concrete L";
+            var was = before.FrameSections.Exists(b => b.Name == f.Name) ? DefineTables.Rebar(before, f.Name) : null;
+            var type = mine?.GetValueOrDefault("TYPE") ?? (tee && PropertyDefs.FrameExtras(f).GetValueOrDefault("DesignType") == "Column" ? "Column" : "Beam");
+            if (!tee && (mine is null || was is null || was.GetValueOrDefault("TYPE") == type)) continue;
+            if (target.Materials.Find(x => x.Name == f.Material) is not { IsConcrete: true }) continue; // refused by name in SafeShapePlan
+            // Its own words, then the nearest section's of that type.
+            var like = others.Where(w => w.Words!.GetValueOrDefault("TYPE") == type).OrderBy(w => w.Material == f.Material ? 0 : 1).FirstOrDefault().Words;
+            var words = new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = type };
+            void Fill(IReadOnlyDictionary<string, string>? from) { foreach (var (k, v) in from ?? new Dictionary<string, string>()) words.TryAdd(k, v); }
+            Fill(mine);
+            if (was?.GetValueOrDefault("TYPE") == type) Fill(was);
+            Fill(like);
+            if (type == "Beam" && (was ?? others.FirstOrDefault().Words) is { } column)
+            {
+                foreach (var key in new[] { "LONGBARMATERIAL", "CONFINEBARMATERIAL" }) if (column.GetValueOrDefault(key) is { } bar) words.TryAdd(key, bar);
+                foreach (var key in new[] { "COVERTOP", "COVERBOTTOM" }) if (column.GetValueOrDefault("COVER") is { } cover) words.TryAdd(key, cover);
+                foreach (var key in new[] { "ATI", "ABI", "ATJ", "ABJ" }) words.TryAdd(key, "0");
+            }
+            if (mine is null || words.Count != mine.Count) DefineTables.SetRebar(target, f.Name, words);
+        }
+    }
+
+    // The values of a section's form the file does not have; a value the form did not give is SAFE's own, and General's is then 0.
+    static List<string> SafeShapeLeft(StructuralModel file, StructuralModel m, FrameSection f)
+    {
+        if (file.FrameSections.Find(w => w.Name == f.Name) is not { } there || there.Shape != f.Shape) return [f.Shape];
+        var (a, b) = (PropertyDefs.FrameExtras(there), PropertyDefs.FrameExtras(f));
+        static bool Same(double x, double y) => Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y));
+        if (f.Shape == "General") return [.. EdbEdits.GeneralFields.Where(g => !Same(Typed(a, g.Field) ?? 0, Typed(b, g.Field) ?? 0)).Select(g => g.Field)];
+        return [.. new[] { "D", "B", "TF", "TW" }.Where(k => !Same(there.Number(k) ?? 0, f.Number(k) ?? 0)), .. Same(Typed(a, "twb") ?? there.Number("TW") ?? 0, Typed(b, "twb") ?? f.Number("TW") ?? 0) ? Array.Empty<string>() : ["twb"], .. (a.GetValueOrDefault("IgnoreFlangeArea") == "Yes") == (b.GetValueOrDefault("IgnoreFlangeArea") == "Yes") ? Array.Empty<string>() : ["IgnoreFlangeArea"]];
+    }
+
+    /// <summary>What a file just written lacks of them: their text says less than the forms do.</summary>
+    static IEnumerable<string> SafeShapesReadBack(StructuralModel back, StructuralModel target) =>
+        target.FrameSections.Where(f => SafeShape(f.Shape)).Select(f => (f.Name, Left: SafeShapeLeft(back, target, f))).Where(x => x.Left.Count > 0).Select(x => $"read back: frame section {x.Name}'s {string.Join(", ", x.Left)}");
+
+    /// <summary>The values of a SAFE tee's, L's or General section's form that SafeShapePlan writes or refuses, taken off its row.</summary>
+    static Dictionary<string, List<Dictionary<string, string>>>? WithoutSafeShapes(StructuralModel m, FrameSection s, Dictionary<string, List<Dictionary<string, string>>>? tables)
+    {
+        if (m.Target != ProgramOptions.Safe || tables is null || !tables.Keys.Any(SafeShape)) return tables;
+        // The row of a shape the section no longer has goes with that shape.
+        tables = tables.Where(t => !SafeShape(t.Key) || t.Key == s.Shape).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
+        if (tables.GetValueOrDefault(s.Shape) is not [var row]) return tables.Count > 0 ? tables : null;
+        if (!SafeShape(s.Shape)) return tables;
+        var type = DefineTables.Rebar(m, s.Name)?.GetValueOrDefault("TYPE") ?? "Beam";
+        var left = row.Where(kv => kv.Value.Length > 0 && kv.Key is not ("t3" or "t2" or "tf" or "tw" or "twb" or "IgnoreFlangeArea" or "MirrorAbt2" or "MirrorAbt3") && !(kv.Key == "DesignType" && kv.Value == type)
+            && !(s.Shape == "General" && EdbEdits.GeneralFields.Any(g => g.Field == kv.Key))).ToDictionary(kv => kv.Key, kv => kv.Value);
+        var copy = new Dictionary<string, List<Dictionary<string, string>>>(tables, StringComparer.OrdinalIgnoreCase);
+        if (left.Count == 0) copy.Remove(s.Shape); else copy[s.Shape] = [left];
+        return copy.Count > 0 ? copy : null;
+    }
+}
