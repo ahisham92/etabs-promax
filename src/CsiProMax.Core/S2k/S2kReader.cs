@@ -95,6 +95,9 @@ public static partial class S2kReader
             m.Units.Force = u[0].ToUpperInvariant();
             m.Units.Length = u[1].ToUpperInvariant();
             if (u.Length > 2) m.Units.Temperature = u[2].ToUpperInvariant();
+            // Each design's code, as Design > ... > View/Revise Preferences shows it.
+            foreach (var (kind, field) in ProgramForms.SapCodeFields)
+                if (S(control, field) is { Length: > 0 } code) { m.Kept ??= new(StringComparer.OrdinalIgnoreCase); (m.Kept.TryGetValue(ProgramForms.CodesKept, out var codes) ? codes : m.Kept[ProgramForms.CodesKept] = []).Add(new() { ["Kind"] = kind, ["Code"] = code }); }
         }
         // Analyze > Set Active Degrees of Freedom: kept as the form's row when one of them is off.
         if (Use("ACTIVE DEGREES OF FREEDOM").FirstOrDefault() is { } activeDofRow && activeDofRow.Any(dofKv => dofKv.Value.Equals("No", StringComparison.OrdinalIgnoreCase)))

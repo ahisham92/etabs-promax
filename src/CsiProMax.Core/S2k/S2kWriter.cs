@@ -62,7 +62,8 @@ public static class S2kWriter
         var force = Force(m.Units.Force);
         var length = Length(m.Units.Length);
 
-        Add(tables, "PROGRAM CONTROL", Row(("ProgramName", "SAP2000"), ("Version", ProgramVersion), ("CurrUnits", $"{force}, {length}, {(m.Units.Temperature.StartsWith('F') ? "F" : "C")}")));
+        Add(tables, "PROGRAM CONTROL", [.. Row(("ProgramName", "SAP2000"), ("Version", ProgramVersion), ("CurrUnits", $"{force}, {length}, {(m.Units.Temperature.StartsWith('F') ? "F" : "C")}")),
+            .. ProgramForms.SapCodeFields.Select(c => (c.Field, ProgramForms.Code(m, c.Kind))).Where(c => c.Item2.Length > 0)]);
         // Analyze > Set Active Degrees of Freedom (the form's row; each one on when not set).
         var activeDof = m.DefinitionTables?.GetValueOrDefault("Active Degrees of Freedom")?.FirstOrDefault();
         Add(tables, "ACTIVE DEGREES OF FREEDOM", new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(dofKey => (dofKey, activeDof?.GetValueOrDefault(dofKey) is { Length: > 0 } dofOn ? dofOn : "Yes")).ToList());
