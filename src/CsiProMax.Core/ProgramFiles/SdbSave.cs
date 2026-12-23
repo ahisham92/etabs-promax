@@ -643,6 +643,7 @@ public static partial class SdbSave
         if (kind == "material") return MaterialFields.Contains(key);
         if (kind is "joint" or "frame" or "area" && key.Equals("ObjectLabel", StringComparison.OrdinalIgnoreCase)) return S(r, "ObjectType").Equals(kind, StringComparison.OrdinalIgnoreCase);
         if (kind == "joint") return JointField().IsMatch(key) && !key.Equals("SpecialJt", StringComparison.OrdinalIgnoreCase);
+        if (kind == "group") return key is "GroupName" or "Group" or "LoadGroup";
         if (kind == "frame") return key.Equals("Frame", StringComparison.OrdinalIgnoreCase);
         if (kind == "area") return key.Equals("Area", StringComparison.OrdinalIgnoreCase) && !table.Contains("SECTION PROPERT", StringComparison.OrdinalIgnoreCase) && !table.Contains("DEFINITIONS", StringComparison.OrdinalIgnoreCase);
         if (kind == "area section") return key.Equals("Section", StringComparison.OrdinalIgnoreCase) && table.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase);
@@ -663,6 +664,7 @@ public static partial class SdbSave
     [
         ("joint", "JOINT COORDINATES", "Joint", "Points"), ("frame section", "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName", "FrameSections"), ("area section", "AREA SECTION PROPERTIES", "Section", "ShellSections"),
         ("frame", "CONNECTIVITY - FRAME", "Frame", "Frames"), ("area", "CONNECTIVITY - AREA", "Area", "Areas"),
+        ("group", "GROUPS 1 - DEFINITIONS", "GroupName", "Groups"),
     ];
 
     /// <summary>The joints, sections, frames and areas the Engine gave another name: one the file has and the Engine has not, whose row in its

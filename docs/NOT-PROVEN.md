@@ -285,7 +285,7 @@ do not show is written from the nearest of them, and the save names it:
 | A load pattern given another name | ETABS's own rename (RN1, RN5) and SAP2000's of a load case and a function (P16b): the name alone | A pattern with a load renamed, saved |
 | A load case given another type | A new case of that type (each from its own SAP2000 save), put in the old one's place, so combinations, stages and limit states stay on it | A linear case used in a combination made nonlinear static, saved |
 | A material given another name | As a load case and a function (P16b): the name alone, everything else names it by place | A rebar material a section uses renamed, saved |
-| A joint, frame, area, frame section or area section given another name | As a load case and a function (P16b): the name alone, everything else names it by place | One of each with loads and assignments renamed, saved |
+| A joint, frame, area, group, frame section or area section given another name | As a load case and a function (P16b): the name alone, everything else names it by place | One of each with loads and assignments renamed, saved |
 | A solid moved onto other joints | A new solid's joint volumes and centre (S02, S03), and the joints' lists of objects as a new and a deleted one's | A solid with one corner on another joint, saved |
 | A link put on other joints | A new link's joints, length and axes (P19a) and the joints' lists of objects as a new and a deleted one's | A link with one end on another joint, saved |
 | A frame's concrete design overwrites (ACI 318-19), changed or set back to the program | w006 to w008 for the values set; the program's own as a new frame of D19011 has them (N01 to N04) | Each overwrite set, then cleared, saved |
