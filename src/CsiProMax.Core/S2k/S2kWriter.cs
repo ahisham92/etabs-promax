@@ -525,7 +525,7 @@ public static class S2kWriter
         foreach (var c in m.Extras?.Constraints ?? [])
         {
             var row = new List<(string, string)> { ("Name", c.Name) };
-            if (c.Type != "Local") row.Add(("CoordSys", "GLOBAL"));
+            if (c.Type != "Local") row.Add(("CoordSys", c.CoordSys.Length > 0 ? c.CoordSys : "GLOBAL"));
             if (ExtrasDefs.HasAxis(c.Type)) row.Add(("Axis", c.Axis));
             if (c.Type == "Diaphragm") { row.Add(("MultiLevel", c.MultiLevel ? "Yes" : "No")); if (c.SemiRigid) row.Add(("SemiRigid", "Yes")); }
             if (ExtrasDefs.HasDofs(c.Type))
