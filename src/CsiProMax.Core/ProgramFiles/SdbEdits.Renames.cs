@@ -30,6 +30,17 @@ public sealed partial class SdbEdits
         SetText(c.Field("Name")!, newName);
     }
 
+    /// <summary>A material renamed in its place: sections, objects and tendons name it by place. No save shows it
+    /// (single changes test, 2026-12-23).</summary>
+    public void RenameMaterial(string name, string newName)
+    {
+        Unlocked();
+        var m = MaterialNamed(name);
+        if (List("Materials").Any(v => v.Field("Name")?.Text == newName)) throw new InvalidDataException($"The model already has a material {newName}.");
+        SetText(m.Field("Name")!, newName);
+        NotProven($"material {name} renamed to {newName}");
+    }
+
     /// <summary>Renames a load pattern: its own name only, since loads, cases and mass sources name patterns by place and its load case keeps
     /// its own name. No save shows one renamed, so it is named not proven (single changes test, 2026-12-23).</summary>
     public void RenameLoadPattern(string name, string newName)
