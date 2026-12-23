@@ -40,6 +40,11 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A story added under a column that stands on a support | ETABS's own story added under columns (S02), whose loads stay on the joint below; the support stays there too | GP10c: a story above the base |
 | A joint that a load case watches deleted: the case then watches none | A case that never had one (0) | GP10e: such a joint deleted |
 | A group deleted before one a section cut, a performance check or a stage takes | ETABS's own delete of a group before another (RN3), with nothing taking either | Such a group deleted, saved |
+| A hinge of one component with a stress scale factor, or with BRB hardening values of its own | GP9a: 37 hinges with a value of its own in every other field, equal field for field | The same hinge made in ETABS |
+| A parametric hinge with an energy degradation factor other than 1 | GP9b: every other value; ETABS did not take the factor given there (above 1) | One with a factor of 0.9 |
+| A user interaction surface of a P-M2, an M2-M3 or a circular hinge, or with a moment at its ends; the user's scale factor for curvature | GP9d and GP9e: user surfaces of five and seven curves of P-M2-M3, equal point by point (ETABS skipped the points of the other kinds) | One of each made on the form |
+| An interacting P-M3 hinge | P-M2's record with its own moment, as SAP2000's saves keep the two | One made in ETABS |
+| A force controlled hinge of the types axial, shear V2 and V3, moment M2, P-M2, P-M3 and M2-M3, and a proportion of its own on the negative side | GP9e: moment M3, torsion and P-M2-M3 by proportion and by force, equal field for field | One of each type; the negative proportion given above 0 |
 
 Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
