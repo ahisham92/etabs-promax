@@ -304,6 +304,8 @@ public static class ProgramForms
         m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
         if (row.Count == 0) m.DefinitionTables.Remove(full);
         else m.DefinitionTables[full] = [row];
+        // An item the model's own preference line has goes on it too, so the text the Engine writes says the same (2026-12-23).
+        if (ProgramFiles.EdbModel.HeldWords(m, full, row) is { Kind.Length: > 0 } held) SetPreferenceItems(m, held.Kind, held.Items);
     }
 
     /// <summary>

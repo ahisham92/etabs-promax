@@ -109,6 +109,7 @@ static class EdbDesignCodeTests
                 ["Concrete Slab Design Preferences - ACI 318-19"] = new() { ["InnerLayer"] = "Layer A", ["SlabType"] = "One Way", ["UserStress"] = "Yes", ["InitTopTen"] = "4", ["IgnorePu"] = "No" },
             };
             foreach (var (table, values) in set) ProgramForms.Set(model, table, values);
+            Check(ProgramForms.E2kPreferences(model, "composite")["OCCUPANCYCATEGORY"] == "CHURCH" && ProgramForms.E2kPreferences(model, "steel")["LLDEFLECTIONLIMIT"] == "400", "the text the Engine writes says the same");
             var output = Path.Combine(Path.GetTempPath(), "cpm-design-prefs-every.EDB");
             var r = EdbSave.Save(source, model, output);
             Check(r.Written, string.Join(" | ", r.Refused));
