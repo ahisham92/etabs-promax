@@ -182,6 +182,31 @@ static class EdbEveryOptionTests
         var onlyCases = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_ONLY") is { Length: > 0 } rx ? new System.Text.RegularExpressions.Regex(rx) : null;
         // The ETABS cases kept in EngineCases/etabs.txt too, which the coverage test reads (Ehab 2026-12-07).
         foreach (var (n, st) in Cases.Concat(EngineCases.Read("etabs"))) if (onlyCases is null || onlyCases.IsMatch(n)) cases.Add((n, map.Aggregate(st, (t, kv) => t.Replace(kv.Key, kv.Value))));
+        // CPM_EVERY_OPTION_SHARD=k/n: only every n-th case from the k-th (0-based) after the setup, so n runs side by side
+        // cover them all sooner (Ahmed 2026-12-23: the whole run in parallel parts). Each case makes what it needs itself.
+        if ((Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_SHARD") ?? "").Split('/') is [var k0, var n0] && int.TryParse(k0, out var part) && int.TryParse(n0, out var parts0) && parts0 > 0)
+        {
+            var first = setup.Count > 0 ? 1 : 0;
+            cases = cases.Where((_, i) => i < first || (i - first) % parts0 == part).ToList();
+        }
+        // CPM_EVERY_OPTION_REOPEN=1: after each written case the .EDB is opened again as the Engine opens any file, and its
+        // text must hold every line the Engine's model has, and no other: LOST rows name what differs (Ahmed 2026-12-23).
+        var reopen = Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_REOPEN") == "1";
+        void Reopened(string name)
+        {
+            if (!reopen) return;
+            try
+            {
+                var file = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                file.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                // The model shown in other units differs in every number: only that the file opens is told then.
+                if (file.Model.Units.Length != engine.Model.Units.Length || file.Model.Units.Force != engine.Model.Units.Force) { Row(name, "REOPENED", "opens again (shown in other units, not compared)"); return; }
+                var ours = CsiProMax.E2k.E2kWriter.Write(engine.Model); var theirs = CsiProMax.E2k.E2kWriter.Write(file.Model);
+                if (ours == theirs) { Row(name, "REOPENED", "the same model"); return; }
+                Row(name, "LOST", $"only in the Engine: {Changed(theirs, ours)} ## only in the file: {Changed(ours, theirs)}");
+            }
+            catch (Exception ex) { Row(name, "LOST", "does not open again: " + ex.Message); }
+        }
         Directory.CreateDirectory(report);
         var live = Path.Combine(report, "every-option-live.txt");
         File.WriteAllText(live, "");
@@ -258,6 +283,7 @@ static class EdbEveryOptionTests
                 else
                 {
                     Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                    Reopened(name);
                     // CPM_EVERY_OPTION_KEEP=<folder>: a copy of the .EDB each written case made, for opening in the program itself.
                     if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_KEEP") is { Length: > 0 } keepDir)
                     {
