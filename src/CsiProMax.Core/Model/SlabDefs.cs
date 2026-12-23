@@ -26,6 +26,7 @@ public static class SlabDefs
     public const string FemOverwrites = "CONCRETE SLAB DESIGN OVERWRITES - FEM BASED";
     public const string PunchingOverwrites = "CONCRETE SLAB DESIGN PUNCHING OVERWRITES - GENERAL";
     public const string PunchingPerimeter = "CONCRETE SLAB DESIGN PUNCHING OVERWRITES - USER PERIMETER";
+    public const string PunchingOpenings = "CONCRETE SLAB DESIGN PUNCHING OVERWRITES - USER OPENINGS";
 
     /// <summary>ETABS 20's own order of the sections around these (from its export), so a new section goes where ETABS puts it.</summary>
     public static readonly string[] FileOrder =
@@ -759,15 +760,22 @@ public static class SlabDefs
     public static readonly string[] PunchingPatterns = ["Radial", "Orthogonal"];
 
     /// <summary>A punching shear overwrite at a point (a column or a point load): whether it is checked, the location type, the
-    /// critical perimeter (ETABS's own, or one given by its corners about the point: x, y and the corner radius) and the shear
+    /// critical perimeter (ETABS's own, or one given by its corners about the point: x, y, the corner radius, and 1 when the segment that starts there is null) and the shear
     /// reinforcement (ties or stud rails, their pattern, yield stress, bar diameter and spacing). Depth is the form's User Effective
     /// Depth Value (P4: EFFDEPTH "User" USERDEPTH) and Size its Specified Support/Load Size, x, y and angle in degrees (P7: PERIMETER
     /// "User Size" USERXDIM USERYDIM USERANGLE), both 2026-12-23. As ETABS 23.2 writes it.</summary>
     public sealed record Punching(string Point, string Story, string Check = "Program Determined", string Location = "Auto", List<double[]>? Perimeter = null,
-        string Reinforcement = "None", string Pattern = "Radial", double Fy = 0, double Diameter = 0, double Spacing = 0, double? Depth = null, double[]? Size = null)
+        string Reinforcement = "None", string Pattern = "Radial", double Fy = 0, double Diameter = 0, double Spacing = 0, double? Depth = null, double[]? Size = null, List<PunchOpening>? Openings = null)
     {
         public string Name => Point + "@" + Story;
     }
+
+    /// <summary>An opening given for the punching check alone (Openings: Specified), its centre about the point: a rectangle with
+    /// its angle in degrees, or a circle, whose Width is its diameter (ETABS's F6-opening, 2026-12-23).</summary>
+    public sealed record PunchOpening(bool Circle, double X, double Y, double Width, double Height = 0, double Angle = 0);
+
+    /// <summary>Whether the point's punching overwrite has openings of its own.</summary>
+    public static bool PunchingHasOpenings(StructuralModel m, string point, string story) => Rows(m, PunchingOpenings, "PUNCHINGSHEAROPENINGS").Any(r => Is(r, point, story));
 
     public static List<Punching> PunchingList(StructuralModel m)
     {
@@ -777,12 +785,16 @@ public static class SlabDefs
             if (t.Count < 3) continue;
             var point = Unquote(t[1]); var story = Unquote(t[2]);
             var corners = Rows(m, PunchingPerimeter, "PUNCHINGSHEARPERIMETER").Where(r => Is(r, point, story)).OrderBy(r => D(r, "POINTNUM"))
-                .Select(r => new[] { D(r, "X"), D(r, "Y"), D(r, "RADIUS") }).ToList();
+                .Select(r => string.Equals(Value(r, "ISNULL"), "Yes", StringComparison.OrdinalIgnoreCase) ? new[] { D(r, "X"), D(r, "Y"), D(r, "RADIUS"), 1 } : [D(r, "X"), D(r, "Y"), D(r, "RADIUS")]).ToList();
+            var openings = Rows(m, PunchingOpenings, "PUNCHINGSHEAROPENINGS").Where(r => Is(r, point, story)).OrderBy(r => D(r, "OPENNUM"))
+                .Select(r => string.Equals(Value(r, "SHAPE"), "Circle", StringComparison.OrdinalIgnoreCase) ? new PunchOpening(true, D(r, "XOFFSET"), D(r, "YOFFSET"), D(r, "WIDTH"))
+                    : new PunchOpening(false, D(r, "XOFFSET"), D(r, "YOFFSET"), D(r, "WIDTH"), D(r, "HEIGHT"), D(r, "ANGLE"))).ToList();
             var user = string.Equals(Value(t, "PERIMETER"), "User Perimeter", StringComparison.OrdinalIgnoreCase);
             list.Add(new Punching(point, story, Value(t, "CHECK") ?? "Program Determined", Value(t, "LOCTYPE") ?? "Auto", user ? corners : null,
                 Value(t, "REINFTYPE") ?? "None", Value(t, "REINFPAT") ?? "Radial", D(t, "REINFFY"), D(t, "REINFDIA"), D(t, "REINFSPCG"),
                 string.Equals(Value(t, "EFFDEPTH"), "User", StringComparison.OrdinalIgnoreCase) ? D(t, "USERDEPTH") : null,
-                string.Equals(Value(t, "PERIMETER"), "User Size", StringComparison.OrdinalIgnoreCase) ? [D(t, "USERXDIM"), D(t, "USERYDIM"), D(t, "USERANGLE")] : null));
+                string.Equals(Value(t, "PERIMETER"), "User Size", StringComparison.OrdinalIgnoreCase) ? [D(t, "USERXDIM"), D(t, "USERYDIM"), D(t, "USERANGLE")] : null,
+                openings.Count > 0 ? openings : null));
         }
         return list;
     }
@@ -803,9 +815,15 @@ public static class SlabDefs
         };
         if (p.Perimeter is { } c)
         {
-            if (c.Count < 3) throw new ArgumentException("A user perimeter has 3 corners or more, about the point: [[x, y], ...] (with a third number, the corner radius, if it is rounded).");
-            if (c.Any(k => k.Length < 2 || k.Take(3).Any(v => !double.IsFinite(v)) || (k.Length > 2 && k[2] < 0))) throw new ArgumentException("Each corner of the perimeter is x, y and, if it is rounded, its radius (0 or more).");
-            p = p with { Perimeter = c.Select(k => new[] { k[0], k[1], k.Length > 2 ? k[2] : 0 }).ToList() };
+            if (c.Count < 3) throw new ArgumentException("A user perimeter has 3 corners or more, about the point: [[x, y], ...] (with a third number, the corner radius, if it is rounded, and a fourth, 1, if the segment from it is null).");
+            if (c.Any(k => k.Length < 2 || k.Any(v => !double.IsFinite(v)) || (k.Length > 2 && k[2] < 0))) throw new ArgumentException("Each corner of the perimeter is x, y and, if it is rounded, its radius (0 or more).");
+            p = p with { Perimeter = c.Select(k => k.Length > 3 && k[3] != 0 ? new[] { k[0], k[1], k[2], 1 } : [k[0], k[1], k.Length > 2 ? k[2] : 0]).ToList() };
+        }
+        if (p.Openings is { } holes)
+        {
+            if (holes.Any(o => !double.IsFinite(o.X) || !double.IsFinite(o.Y) || !double.IsFinite(o.Angle) || !double.IsFinite(o.Width) || !double.IsFinite(o.Height) || !(o.Width > 0) || (!o.Circle && !(o.Height > 0))))
+                throw new ArgumentException("Each opening has its centre's x and y about the point, and a width and height (a rectangle) or a diameter (a circle) more than 0.");
+            p = p with { Openings = holes.Count == 0 ? null : holes };
         }
         if (p.Reinforcement != "None" && (!(p.Fy > 0) || !(p.Diameter > 0) || !(p.Spacing > 0)))
             throw new ArgumentException("Shear reinforcement needs its yield stress (fy), bar diameter and spacing, each more than 0.");
@@ -830,7 +848,15 @@ public static class SlabDefs
             var lines = Section(m, PunchingPerimeter).Lines;
             for (var i = 0; i < corners.Count; i++)
                 lines.Add(Line(["PUNCHINGSHEARPERIMETER", Quote(p.Point), Quote(p.Story), "POINTNUM", (i + 1).ToString(CultureInfo.InvariantCulture),
-                    "X", N(corners[i][0]), "Y", N(corners[i][1]), "RADIUS", N(corners[i][2]), "ISNULL", Quote("No")]));
+                    "X", N(corners[i][0]), "Y", N(corners[i][1]), "RADIUS", N(corners[i][2]), "ISNULL", Quote(corners[i].Length > 3 && corners[i][3] != 0 ? "Yes" : "No")]));
+        }
+        for (var i = 0; i < (p.Openings?.Count ?? 0); i++)
+        {
+            var o = p.Openings![i];
+            List<string> l = ["PUNCHINGSHEAROPENINGS", Quote(p.Point), Quote(p.Story), "OPENNUM", (i + 1).ToString(CultureInfo.InvariantCulture), "SHAPE", Quote(o.Circle ? "Circle" : "Rectangle"),
+                "XOFFSET", N(o.X), "YOFFSET", N(o.Y), "WIDTH", N(o.Width)];
+            if (!o.Circle) l.AddRange(["HEIGHT", N(o.Height), "ANGLE", N(o.Angle)]);
+            Section(m, PunchingOpenings).Lines.Add(Line(l));
         }
         return p;
     }
@@ -841,6 +867,7 @@ public static class SlabDefs
             throw new ArgumentException($"There is no punching overwrite at point {point} on {story}.");
         RemoveRows(m, PunchingOverwrites, t => t[0] == "PUNCHINGSHEAROVERWRITES" && Is(t, point, story));
         RemoveRows(m, PunchingPerimeter, t => t[0] == "PUNCHINGSHEARPERIMETER" && Is(t, point, story));
+        RemoveRows(m, PunchingOpenings, t => t[0] == "PUNCHINGSHEAROPENINGS" && Is(t, point, story));
     }
     // ---- openings in slabs (Draw > Draw Floor/Wall Openings) ----
 

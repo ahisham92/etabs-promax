@@ -354,6 +354,39 @@ public static class DefineTables
         PropertyDefs.SetLink(m, name, PropertyDefs.EngineLinkType(row.GetValueOrDefault("LinkType") ?? ""), dofs);
     }
 
+    /// <summary>After the Engine's link of a name changes: the rows SAP2000's own tables hold of it follow, its type and each direction's
+    /// effective stiffness and damping. The rows are what a SAP2000 file is written from, so the change was in no file before (single
+    /// changes test, 2026-12-23). The mass, the weight and the other fields stay.</summary>
+    public static void SapLinkFollows(StructuralModel m, string name, string type, IReadOnlyDictionary<string, (double Stiff, double Damp)> dofs)
+    {
+        if (m.DefinitionTables?.GetValueOrDefault(SapLinkGeneral)?.Find(r => r.GetValueOrDefault("Link") == name) is not { } general) return;
+        var had = general.GetValueOrDefault("LinkType") ?? "";
+        var changed = !PropertyDefs.EngineLinkType(had).Equals(type.Trim(), StringComparison.OrdinalIgnoreCase);
+        var word = !changed ? had : type.Trim().Equals("DAMPER", StringComparison.OrdinalIgnoreCase) ? "Damper - Exponential" : SapLinkTypeTables.Keys.FirstOrDefault(k => k.Equals(type.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "Linear";
+        if (!SapLinkTypeTables.TryGetValue(word, out var own)) return;
+        general["LinkType"] = word;
+        var old = changed ? [] : (m.DefinitionTables.GetValueOrDefault(own) ?? []).Where(r => r.GetValueOrDefault("Link") == name).ToList();
+        foreach (var t in SapHinges.Keys.Where(k => k.StartsWith("Link Property Definitions ", StringComparison.Ordinal) && k != SapLinkGeneral).ToList())
+            if (HasRow(m, t, name)) Set(m, t, name, []);
+        static string N(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        var rows = new List<Dictionary<string, string>>();
+        foreach (var dof in PropertyDefs.LinkDofs.Where(dofs.ContainsKey))
+        {
+            var rot = dof[0] == 'R';
+            var mine = old.Where(r => (r.GetValueOrDefault("DOF") ?? "").Equals(dof, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (mine.Count == 0)
+            {
+                mine = [new() { ["Link"] = name, ["DOF"] = dof, ["Fixed"] = "No" }];
+                if (word != "Linear") mine[0]["NonLinear"] = "No";
+                if (word != "Linear" && dof is "U2" or "U3") mine[0]["DJ"] = "0";
+            }
+            // A fixed direction has no stiffness of its own.
+            if (!StructureExtras.Yes(mine[0], "Fixed", false)) (mine[0][rot ? "RotKE" : "TransKE"], mine[0][rot ? "RotCE" : "TransCE"]) = (N(dofs[dof].Stiff), N(dofs[dof].Damp));
+            rows.AddRange(mine);
+        }
+        if (rows.Count > 0) Set(m, own, name, rows);
+    }
+
     /// <summary>True when the table keeps a row named so (by its first field).</summary>
     public static bool HasRow(StructuralModel m, string table, string name) =>
         m.DefinitionTables?.GetValueOrDefault(table)?.Exists(r => r.GetValueOrDefault(SapHinges[table][0]) == name) == true;

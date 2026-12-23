@@ -17,8 +17,12 @@ public static partial class EdbSave
     static readonly Dictionary<int, string[]> LinkValueKeys = new()
     {
         [2] = ["TransC", "TransCExp"], [3] = ["TransOpen"], [4] = ["TransOpen"], [5] = ["TransYield", "TransRatio", "TransExp"], [6] = ["TransYield", "TransRatio"],
-        [7] = ["Slow", "Fast", "Rate", "Radius"], [8] = [],
+        [7] = ["Slow", "Fast", "Rate", "Radius"], [8] = [], [9] = ["HysType"],
     };
+
+    /// <summary>The hysteresis types of a multilinear plastic link the writer knows, by the number the file keeps (GP4,
+    /// 2026-12-23). The others have values of their own, which no save shows.</summary>
+    static readonly string[] Hysteresis = ["", "Kinematic", "Takeda"];
 
     static readonly string[] DamperLengthKeys = ["FLDamper", "FLDLength", "FDLModulus", "FDLArea"];
 
@@ -131,7 +135,7 @@ public static partial class EdbSave
         var (type, rows) = found[0];
         string[] common = ["Name", "Direction", "Fixed", "TransKE", "TransCE", "TransK", "DJ", "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3", "DefLength", "DefArea",
             "PDM2I", "PDM2J", "PDM3I", "PDM3J", "StiffLOpt", "StiffDOpt", "StiffDFact", "GUID", "Notes", "TransPoint"];
-        var known = common.Concat(LinkValueKeys[type]).Concat(type == 8 ? ["Displ", "Force"] : type == 7 ? ["TransC"] : type == 2 ? DamperLengthKeys : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var known = common.Concat(LinkValueKeys[type]).Concat(type is 8 or 9 ? ["Displ", "Force"] : type == 7 ? ["TransC"] : type == 2 ? DamperLengthKeys : []).ToHashSet(StringComparer.OrdinalIgnoreCase);
         static bool Blank(Dictionary<string, string> r, string k) => (r.GetValueOrDefault(k) ?? "").Length == 0;
         static double? Num(Dictionary<string, string> r, string k) => E2kText.TryNumber(r.GetValueOrDefault(k) ?? "", out var x) ? x : null;
         bool ZeroOrBlank(Dictionary<string, string> r, string k) => Blank(r, k) || Num(r, k) == 0;
@@ -150,16 +154,24 @@ public static partial class EdbSave
             var dof = Array.FindIndex(LinkDirections, d => d.Equals(g.Key, StringComparison.OrdinalIgnoreCase));
             var r = g.First();
             if (dof is < 0 or > 2) { why = $"direction {g.Key} (the proven ones are U1 to U3)"; return null; }
-            if (!(Blank(r, "Fixed") || r["Fixed"].Equals("No", StringComparison.OrdinalIgnoreCase)) || !ZeroOrBlank(r, "DJ") || type == 7 && !ZeroOrBlank(r, "TransC"))
-            { why = $"{g.Key} fixed, with a shear distance or friction damping"; return null; }
+            if (!(Blank(r, "Fixed") || r["Fixed"].Equals("No", StringComparison.OrdinalIgnoreCase)) || !ZeroOrBlank(r, "DJ") || type == 7 && dof != 0 && !ZeroOrBlank(r, "TransC"))
+            { why = $"{g.Key} fixed, with a shear distance, or friction damping on another direction than U1"; return null; }
             var keys = LinkValueKeys[type];
             var k = Num(r, "TransK");
-            var values = keys.Select(x => Num(r, x)).ToList();
+            var values = type == 9 ? [] : keys.Select(x => Num(r, x)).ToList();
             if (k is null && values.Any(v => v is not null) || k is not null && values.Any(v => v is null) && !(type == 7 && dof == 0 && values.All(v => v is null)))
             { why = $"{g.Key}: a nonlinear stiffness without the type's values"; return null; }
-            var points = type == 8 ? g.Select(p => (Num(p, "Displ"), Num(p, "Force"))).ToList() : [];
+            var points = type is 8 or 9 ? g.Where(p => !Blank(p, "Displ") || !Blank(p, "Force")).Select(p => (Num(p, "Displ"), Num(p, "Force"))).ToList() : [];
             if (points.Any(p => p.Item1 is null || p.Item2 is null)) { why = $"{g.Key}: a point without its deformation and force"; return null; }
             var given = k is null ? [] : values.Where(v => v is not null).Select(v => v!.Value).ToList();
+            if (type == 7 && dof == 0 && k is not null && Num(r, "TransC") is { } fc and not 0) given.Add(fc);
+            if (type == 9 && points.Count > 0)
+            {
+                var hysteresis = r.GetValueOrDefault("HysType") ?? "";
+                var code = hysteresis.Length == 0 ? 1 : Array.FindIndex(Hysteresis, h => h.Equals(hysteresis, StringComparison.OrdinalIgnoreCase));
+                if (code < 1) { why = $"{g.Key}: hysteresis type {hysteresis} (the proven ones are Kinematic and Takeda)"; return null; }
+                given.Add(code);
+            }
             // A damper's fixed length damper (FLDamper, its length, extender modulus and area) is the link's own: ETABS's
             // defaults when it is off (I11: 2000 mm, 200000 MPa, 650 mm²), so it goes with each nonlinear direction.
             if (type == 2 && k is not null)
@@ -285,15 +297,23 @@ public static partial class EdbSave
         return result;
     }
 
-    /// <summary>The links a save writes from their rows: new in the Engine's model, of a nonlinear type, rows that parse.</summary>
+    /// <summary>The links a save writes from their rows: of a type the writer knows, rows that parse, and new in the Engine's
+    /// model or given other rows than the model had when it was opened (a link of the file changed in its form, 2026-12-23).
+    /// A link whose force acceptance row alone changed is not one of them (AcceptLinks).</summary>
     static HashSet<string> RowLinks(StructuralModel before, StructuralModel target)
     {
         var had = PropertyDefs.Links(before).Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
+        var accept = AcceptLinks(before, target);
+        string Rows(StructuralModel m, string n) => string.Join("\n", EdbEdits.NonlinearLinkTypes.Keys.Select(t => EtabsLinkTables.Prefix + t).Append(LinearTable).Append(EtabsLinkTables.AcceptForce)
+            .SelectMany(t => (m.DefinitionTables?.GetValueOrDefault(t) ?? []).Where(r => r.GetValueOrDefault("Name") == n)
+                .Select(r => t + ": " + string.Join("|", r.Where(kv => kv.Value.Length > 0 && kv.Key != "GUID").OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)))));
+        bool Written(string n) => n.Length > 0 && (!had.Contains(n) || !accept.ContainsKey(n) && Rows(before, n) != Rows(target, n));
+        var links = PropertyDefs.Links(target);
         var names = EdbEdits.NonlinearLinkTypes.Keys.SelectMany(t => target.DefinitionTables?.GetValueOrDefault(EtabsLinkTables.Prefix + t) ?? [])
-            .Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0 && !had.Contains(n) && PropertyDefs.Links(target).Any(l => l.Name == n)).Distinct();
+            .Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => Written(n) && links.Any(l => l.Name == n)).Distinct();
         var linear = (target.DefinitionTables?.GetValueOrDefault(LinearTable) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "")
-            .Where(n => n.Length > 0 && !had.Contains(n) && PropertyDefs.Links(target).Any(l => l.Name == n && l.Type == "LINEAR")).Distinct()
-            .Where(n => LinearLinkFromRows(target, n, out _) is not null);
+            .Where(n => Written(n) && links.Any(l => l.Name == n && l.Type == "LINEAR")).Distinct()
+            .Where(n => LinearLinkFromRows(target, n, out _) is { } s && s.Status.Any(x => x != 0));
         return names.Where(n => LinkFromRows(target, n, out _) is not null).Concat(linear).ToHashSet(StringComparer.Ordinal);
     }
 
@@ -318,20 +338,21 @@ public static partial class EdbSave
             if (f[17].Items![d].Number == 0) continue;
             // Fixed, shear distance and friction damping are the linear link's own (0, AddNonlinearLink takes no other).
             var r = new Dictionary<string, string> { ["Name"] = name, ["Direction"] = LinkDirections[d], ["Fixed"] = "No", ["DJ"] = "0", ["TransKE"] = N(f[9].Items![d].Double), ["TransCE"] = N(f[10].Items![d].Double) };
-            if (type == 7 && d == 0 && f[18].Items![d].Number != 0) r["TransC"] = "0";
+            if (type == 7 && d == 0 && f[18].Items![d].Number != 0) r["TransC"] = N(p[EdbEdits.FrictionDamping].Double);
+            if (type == 9 && f[18].Items![d].Number != 0) r["HysType"] = Hysteresis.ElementAtOrDefault((int)f[19].Items![d].Number) ?? "";
             if (f[18].Items![d].Number != 0 && type == 2)
             {
                 var on = p[12].Double == 2;
                 r["FLDamper"] = on ? "Yes" : "No";
                 if (on) (r["FLDLength"], r["FDLModulus"], r["FDLArea"]) = (N(p[13].Double), N(p[14].Double), N(p[15].Double));
             }
-            if (f[18].Items![d].Number != 0 && type != 8)
+            if (f[18].Items![d].Number != 0 && type is not (8 or 9))
             {
                 r["TransK"] = N(f[11].Items![d].Double);
                 var keys = LinkValueKeys[type];
                 for (var v = 0; v < keys.Length; v++)
                     if (type is 2 or 3 or 4 or 5) r[keys[v]] = N(p[v * 6 + d].Double);
-                    else if (d == 1) r[keys[v]] = N(p[v * 2].Double);
+                    else if (d is 1 or 2) r[keys[v]] = N(p[v * 2 + d - 1].Double);
             }
             if (rows.Count == 0)
             {
@@ -341,10 +362,12 @@ public static partial class EdbSave
                 foreach (var k in new[] { "RotInert1", "RotInert2", "RotInert3" }) r[k] = "0";
                 (r["StiffLOpt"], r["StiffDOpt"], r["StiffDFact"]) = ("Effective from Zero", "Initial", "1");
             }
-            if (type == 8)
-                foreach (var pt in f[29].Items!.Where(x => x.Items is not null))
-                    rows.Add(new Dictionary<string, string>(rows.Count == 0 ? r : new Dictionary<string, string> { ["Name"] = name, ["Direction"] = LinkDirections[d] })
-                    { ["Displ"] = N(pt.Items![3].Double), ["Force"] = N(pt.Items[2].Double), ["TransPoint"] = (rows.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            // Each point names its direction, U1 as 1 (GP4); the direction's own values stand on its first point's row.
+            var own = type is 8 or 9 ? (f[29].Items ?? []).Where(x => x.Items is not null && x.Items[1].Number == d + 1).ToList() : [];
+            if (own.Count > 0)
+                foreach (var (pt, at) in own.Select((x, k) => (x, k)))
+                    rows.Add(new Dictionary<string, string>(at == 0 ? r : new Dictionary<string, string> { ["Name"] = name, ["Direction"] = LinkDirections[d] })
+                    { ["Displ"] = N(pt.Items![3].Double), ["Force"] = N(pt.Items[2].Double), ["TransPoint"] = (at + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) });
             else rows.Add(r);
         }
         return rows;

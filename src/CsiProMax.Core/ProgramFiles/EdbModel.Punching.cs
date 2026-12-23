@@ -29,6 +29,7 @@ public static partial class EdbModel
             if (!program.StartsWith("ETABS", StringComparison.Ordinal) && !Safe20 && !Safe227) return; // ETABS itself: SAFE 23 keeps their punching record otherwise
             var general = new List<string[]>();
             var corners = new List<string[]>();
+            var opened = new List<string[]>();
             foreach (var j in joints)
             {
                 var f = j.Items!;
@@ -42,8 +43,8 @@ public static partial class EdbModel
                 if (own is not { Class: "PunchPerimeter", Format: 1 } perimeter || rebars is not { Class: "PunchOpenings", Format: 1 } openings) continue;
                 var r = result.Items!;
                 var etabs20 = result.Format == 1 && !Safe20;
-                long check = f[49].Number, location = r[at.Location].Number, perimeterType = r[at.PerimeterType].Number, depth = perimeter.Items![15].Number, reinf = openings.Items![11].Number;
-                if (check == 0 && location == 0 && perimeterType == 0 && depth == 0 && reinf == 0) continue;
+                long check = f[49].Number, location = r[at.Location].Number, perimeterType = r[at.PerimeterType].Number, depth = perimeter.Items![15].Number, reinf = openings.Items![EdbEdits.PunchReinforcement].Number, holes = openings.Items[0].Number;
+                if (check == 0 && location == 0 && perimeterType == 0 && depth == 0 && reinf == 0 && holes == 0) continue;
                 var (p, s) = Where(j);
                 // ETABS 20.0: only the words its saves show (U2a-U2c); any other value as its number.
                 string Say(string[] list, long n, params long[] shown) => etabs20 && !shown.Contains(n) ? n.ToString(CultureInfo.InvariantCulture) : Word(list, n);
@@ -54,27 +55,41 @@ public static partial class EdbModel
                 if (depth == 1) words.AddRange(["USERDEPTH", N(EdbEdits.PunchDepth(perimeter.Items))]);
                 words.AddRange(["REINFTYPE", Q(Say(PunchingReinforcements, reinf, 0, 2))]);
                 if (reinf != 0)
-                    words.AddRange(["REINFPAT", Q(Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, Safe20 || Safe227 ? EdbEdits.Safe20PunchSpacing : 42))]);
+                    words.AddRange(["REINFPAT", Q(Say(PunchingPatterns, openings.Items[EdbEdits.PunchPattern].Number, 0)), "REINFFY", N(D(openings, EdbEdits.PunchFy)), "REINFDIA", N(D(openings, EdbEdits.PunchDiameter)), "REINFSPCG", N(D(results, Safe20 || Safe227 ? EdbEdits.Safe20PunchSpacing : 42))]);
                 general.Add([.. words]);
+                // F6-opening of 2026-12-23: a rectangle's width, height and angle, or a circle, whose own diameter ETABS's .e2k
+                // loses (it writes the empty WIDTH list, 0): it is said here as the WIDTH, so the Engine shows the true size.
+                for (var k = 0; k < holes; k++)
+                {
+                    double V(int list) => openings.Items[list].Items is { } li && li.Count > k ? li[k].Double : 0;
+                    var circle = openings.Items[1].Items is { } shapes && shapes.Count > k && shapes[k].Number == 1;
+                    var hole = new List<string> { "PUNCHINGSHEAROPENINGS", Q(p), Q(s), "OPENNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SHAPE", Q(circle ? "Circle" : "Rectangle"),
+                        "XOFFSET", N(V(2)), "YOFFSET", N(V(3)), "WIDTH", N(V(circle ? 7 : 4)) };
+                    if (!circle) hole.AddRange(["HEIGHT", N(V(5)), "ANGLE", N(V(6))]);
+                    opened.Add([.. hole]);
+                }
                 if (perimeterType != 1) continue;
                 var pf = perimeter.Items;
                 var n = (int)pf[0].Number;
                 for (var k = 0; k < n; k++)
                 {
-                    // P8: corners of radius 0 hold zeros in the five other lists; any other value has no word yet. ETABS
-                    // 20.0's U2b holds zeros in lists 5 and 6 only and leaves 3, 4 and 7 empty.
-                    var plain = new[] { 3, 4, 6, 7 }.All(l => etabs20 && l != 6 ? pf[l].Items is null or { Count: 0 } : pf[l].Items is { } li && li.Count > k && li[k].Double == 0)
-                        && pf[5].Items is { } nul && nul.Count > k && nul[k].Number == 0;
+                    // List 6 is the corner's radius and list 5 marks the segment from it as null (F6-radius of 2026-12-23).
+                    // Lists 3, 4 and 7 hold zeros (P8, the form) or nothing (F6-radius, its table; ETABS 20.0's U2b); any
+                    // other value there has no word yet.
+                    var plain = new[] { 3, 4, 7 }.All(l => pf[l].Items is null or { Count: 0 } || pf[l].Items is { } li && li.Count > k && li[k].Double == 0);
+                    var radius = pf[6].Items is { } round && round.Count > k ? round[k].Double : 0;
+                    var isNull = pf[5].Items is { } nul && nul.Count > k && nul[k].Number != 0;
                     corners.Add(["PUNCHINGSHEARPERIMETER", Q(p), Q(s), "POINTNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "X", N(pf[1].Items![k].Double), "Y", N(pf[2].Items![k].Double),
-                        "RADIUS", plain ? "0" : "unknown", "ISNULL", Q("No")]);
+                        "RADIUS", plain ? N(radius) : "unknown", "ISNULL", Q(isNull ? "Yes" : "No")]);
                 }
             }
             if (general.Count == 0) return;
             Heading("CONCRETE SLAB DESIGN PUNCHING OVERWRITES - GENERAL");
             foreach (var l in general) Line(l);
-            if (corners.Count == 0) return;
-            Heading("CONCRETE SLAB DESIGN PUNCHING OVERWRITES - USER PERIMETER");
+            if (corners.Count > 0) Heading("CONCRETE SLAB DESIGN PUNCHING OVERWRITES - USER PERIMETER");
             foreach (var l in corners) Line(l);
+            if (opened.Count > 0) Heading("CONCRETE SLAB DESIGN PUNCHING OVERWRITES - USER OPENINGS");
+            foreach (var l in opened) Line(l);
         }
     }
 }
