@@ -1023,6 +1023,7 @@ public static class SdbModel
                 {
                     var r = Row(table);
                     foreach (var (field, value, at) in fields) Add(r, field, value, $"LinkProperties[{i}].{at}");
+                    if (table.EndsWith(" 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && l.Field("Notes")?.Text is { Length: > 0 } note) Add(r, "Notes", note, $"LinkProperties[{i}].Notes");
                 }
             }
         }

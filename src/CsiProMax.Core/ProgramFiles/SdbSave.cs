@@ -3405,6 +3405,19 @@ public static partial class SdbSave
                 Handled(generalOf, had); Handled(generalOf, r);
                 if (Row(same) != Row(r)) Change(generalOf, same, r, $"material {name}");
             }
+            // An isotropic material's E, U and A, as PropMaterial.SetMPIsotropic changed one (n001, n010): its shear modulus is worked out from
+            // them and has no place of its own, so the row changed field by field was refused for it (single changes test, 2026-12-23).
+            const string basicOf = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
+            if (S(r, "SymType").Equals("Isotropic", StringComparison.OrdinalIgnoreCase) && S(had, "SymType").Equals("Isotropic", StringComparison.OrdinalIgnoreCase) && S(had, "Type") == S(r, "Type")
+                && ByKey(was, basicOf, "Material").GetValueOrDefault(name) is { } was2 && ByKey(now, basicOf, "Material").GetValueOrDefault(name) is { } now2
+                && S(now2, "E1").Length > 0 && S(now2, "U12").Length > 0 && S(now2, "A1").Length > 0 && (Value(S(was2, "E1")) != Value(S(now2, "E1")) || Value(S(was2, "U12")) != Value(S(now2, "U12"))))
+            {
+                DoMaterial($"material {name}: E {S(now2, "E1")}, U {S(now2, "U12")}, A {S(now2, "A1")}", e => e.SetMaterialIsotropic(name, D(now2, "E1"), D(now2, "U12"), D(now2, "A1")));
+                var same = new Dictionary<string, string>(was2, StringComparer.OrdinalIgnoreCase);
+                foreach (var k in new[] { "E1", "U12", "A1", "G12" }) if (now2.TryGetValue(k, out var v)) same[k] = v;
+                Handled(basicOf, was2); Handled(basicOf, now2);
+                if (Row(same) != Row(now2)) Change(basicOf, same, now2, $"material {name}");
+            }
             foreach (var (table, keys) in new (string, string[])[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", ["Fy", "Fu", "EffFy", "EffFu"]), ("MATERIAL PROPERTIES 03E - REBAR DATA", ["Fy", "Fu", "EffFy", "EffFu"]), ("MATERIAL PROPERTIES 03F - TENDON DATA", ["Fy", "Fu"]),
                 ("MATERIAL PROPERTIES 03C - ALUMINUM DATA", ["Fcy", "Fty", "Ftu", "Fsu"]), ("MATERIAL PROPERTIES 03D - COLD FORMED DATA", ["Fy", "Fu"]) })
             {
