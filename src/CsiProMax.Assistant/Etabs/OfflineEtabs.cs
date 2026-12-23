@@ -687,6 +687,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     area.Kind = AreaKind.Null;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
+        // The joints of a design strip taken off stay in the file on their own; the Engine shows them, as it does once the file
+        // is opened again, so they can be deleted or used (P0155 061520, 2026-12-23).
+        if (written && own == CsiProgram.Safe && edits.Any(e => e.StartsWith("strip ", StringComparison.Ordinal) && e.EndsWith(" taken off", StringComparison.Ordinal)))
+        {
+            var alone = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(from.Path), loneJoints: true);
+            CsiProMax.ProgramFiles.EdbModel.TakeLoneJoints(Model, ModelUnits.Same(alone.Units, Model.Units) ? alone : ModelUnits.Convert(alone, Model.Units));
+        }
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
         Unsaved = false; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));

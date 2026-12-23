@@ -249,7 +249,7 @@ static class SafeEveryOptionTests
         var md = new System.Text.StringBuilder($"# Every SAFE option on {Path.GetFileName(model)}\n\n| Command and option | Outcome | Detail |\n| --- | --- | --- |\n");
         foreach (var (c, o, d) in rows) md.Append($"| {c} | {o} | {d.Replace("|", "/").Replace('\n', ' ')} |\n");
         string Count(string o) => $"{o.ToLowerInvariant()} {rows.Count(r => r.Outcome == o)}";
-        var total = string.Join(", ", new[] { "WRITTEN", "NOTHING TO WRITE", "REFUSED", "FAILED", "NOT CALLED" }.Select(Count));
+        var total = string.Join(", ", new[] { "WRITTEN", "NOTHING TO WRITE", "KEPT BESIDE", "REFUSED", "FAILED", "NOT CALLED" }.Select(Count));
         md.Append($"\n{total}.\n");
         File.AppendAllText(live, "TOTAL\t" + total + "\n");
         File.WriteAllText(Path.Combine(report, $"every-option-{stem}.md"), md.ToString());
@@ -309,6 +309,10 @@ static class SafeEveryOptionTests
             try { said = engine.SaveIntoOpenedFile() ?? "not saved into the .FDB"; }
             catch (Exception ex) { return ("REFUSED", "the save: " + ex.Message + (ex.Message.Contains("not one the Engine writes", StringComparison.Ordinal) ? " Changed: " + EngineCases.Changed(before, Text()) : "")); }
             if (said.Contains("already holds", StringComparison.Ordinal)) return ("FAILED", $"silent drop: the Engine model changed but nothing was written into the .FDB ({watch.Elapsed.TotalSeconds:0.0} s)");
+            // Slab panels and support lines have no known place in the .FDB (docs/NOT-PROVEN.md): kept beside it and said, and
+            // there again when the file is opened.
+            if (said.Contains("are saved beside it", StringComparison.Ordinal))
+                return PanelsKept.Lines(ProgramModelOpen.ReadItself(work)!.Model).SequenceEqual(PanelsKept.Lines(engine.Model)) ? ("KEPT BESIDE", said) : ("FAILED", "opened again without what was kept beside the file");
             if (!said.StartsWith("Saved", StringComparison.Ordinal)) return ("REFUSED", "the save: " + said);
             // The written file reads back whole, every section byte for byte.
             var file = ProgramFile.Read(work);
