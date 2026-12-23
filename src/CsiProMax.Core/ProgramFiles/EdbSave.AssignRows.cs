@@ -247,15 +247,19 @@ public static partial class EdbSave
     }
 
     /// <summary>The written file read back holds each object's rows of the record tables as the Engine has them.</summary>
-    static IEnumerable<string> AssignRowsReadBack(StructuralModel back, StructuralModel target)
+    static IEnumerable<string> AssignRowsReadBack(StructuralModel back, StructuralModel target, StructuralModel before)
     {
         var said = new List<string>();
+        var had = before.LineAssigns.Select(a => (a.Label, a.Story)).ToHashSet();
         void Check(IEnumerable<Assign> mine, Dictionary<(string, string), Assign> theirs, Func<Assign, (string, string)> key, string kind, string[] tables)
         {
             foreach (var a in mine)
                 foreach (var t in tables)
                 {
                     var (ours, file) = (EdbModel.MeaningOf(a, t), theirs.TryGetValue(key(a), out var b) ? EdbModel.MeaningOf(b, t) : []);
+                    // A beam just drawn, whose mesh the Engine says nothing of, keeps the one of the file's own beam it is made from (the
+                    // beams of P0155 have a longest length of 1.2 m, and every new one was refused for it, 2026-12-23).
+                    if (t == EdbModel.FrameMeshTable && ours.Count == 0 && !had.Contains(key(a))) continue;
                     if (!EdbModel.SameMeaning(ours, file))
                         said.Add($"read back: {kind} {key(a).Item1} at {key(a).Item2} {t} is {string.Join(" ", file)}, the Engine's {string.Join(" ", ours)}");
                 }
