@@ -190,7 +190,7 @@ internal static class NumericResults
         return parts.ToDictionary(p => p.Key, p => Pick(read, p.Value), StringComparer.Ordinal);
     }
 
-    private static Read Pick(Read read, List<int> rows)
+    internal static Read Pick(Read read, List<int> rows)
     {
         if (rows.Count == read.Rows) return read;
         var part = new Read { Rows = rows.Count };
@@ -332,20 +332,29 @@ internal static class NumericResults
         {
             var checks = Solved!.Checks(call).Where(k => only is null || k.Class == only).ToList();
             // the frames' and joints' rows are laid out from a plain load case: without one the call stays with the program
-            if (checks.Count == 0) { if (only == SolvedResults.Plain && !Solved.HasPlain(call)) Solved.Drop(call, "no plain load case to check it on"); return; }
+            if (checks.Count == 0) { if (only == SolvedResults.Plain && !Solved.HasPlain(call)) GiveUp(main, call, "it has no plain load case to check it on"); return; }
             var todo = checks.Where(k => !InFolder(folder, call, k.Case)).Select(k => k.Case).ToArray();
             string? why = null;
             foreach (var chunk in todo.Chunk(CasesPerCall(call))) if (!Read(main, call, chunk, out why, out _)) break;
             foreach (var (kind, at) in checks)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                if (!InFolder(folder, call, at)) { Solved.Drop(call, $"{main.Program.Name} did not give {cases[at]} to check it on ({why ?? _diskFull ?? "no answer"})"); break; }
+                if (!InFolder(folder, call, at)) { GiveUp(main, call, $"it did not give {cases[at]} to check it on ({why ?? _diskFull ?? "no answer"})"); break; }
                 var differs = Solved.Prove(call, kind, cases[at], Load(folder, call, at));
                 TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}{(Solved.Rest(call) is { Count: > 0 } rest ? $" but {string.Join(", ", rest)}" : "")} ({watch.ElapsedMilliseconds} ms)");
                 SolvedNotes.Add(differs is null ? $"{call} ({kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{call} ({kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[at]} is not the same ({differs}).");
-                // ETABS gives the shell strains without names, a thousand times its own table's: the worked out rows are shown
-                if (differs is null && call == "AreaStrainShell") File.Delete(CaseFile(folder, call, at));
+                // ETABS gives the shell strains without names, a thousand times its own table's, and only the first mode of
+                // the modes: the worked out rows, which are whole, are shown instead
+                if (differs is null && (call == "AreaStrainShell" || kind == SolvedResults.ModesOf)) File.Delete(CaseFile(folder, call, at));
             }
+        }
+
+        /// <summary>A call is not worked out after all, and the run's report says why.</summary>
+        private void GiveUp(ICsiLink main, string call, string why)
+        {
+            Solved!.Drop(call, why);
+            SolvedNotes.Add($"{call} is read from {main.Program.Name} ({why}).");
+            TraceLine(SolvedNotes[^1]);
         }
 
         /// <summary>How long the elements that differ are read for, all calls together, before the rest are only named.</summary>
@@ -870,13 +879,57 @@ internal static class NumericResults
     }
 
     /// <summary>
+    /// A load case's rows as text for the Engine's page: a line a row, tabs between the fields. The shells of a large
+    /// model are 467,854 rows of 23 fields a load case; as a list of lists they took 10 s to write and read back
+    /// (Ahmed 2026-12-23: "in no time"), as text about one.
+    /// </summary>
+    private static string[] Written(Read read, string loadCase, List<(string Name, string[] Values)> keys, List<(string Name, double[] Values)> nums, int[] place, int fields, int obj, int elm)
+    {
+        const int Block = 20000;
+        // which key or number each field is: keys first, then the load case, then the numbers, as Tables lays them out
+        var from = Enumerable.Repeat(-1, fields).ToArray();
+        for (var k = 0; k < place.Length; k++) from[place[k]] = k;
+        var forms = nums.Select(n => n.Name == "StepNum" ? "G" : read.Width == 4 ? "G7" : "G10").ToArray();
+        static string Clean(string s) => s.AsSpan().IndexOfAny('\t', '\n', '\r') < 0 ? s : s.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+        var name = Clean(loadCase);
+        var blocks = new string[(read.Rows + Block - 1) / Block];
+        Parallel.For(0, blocks.Length, b =>
+        {
+            var o = new StringBuilder(Block * fields * 9);
+            Span<char> number = stackalloc char[40];
+            for (var i = b * Block; i < Math.Min(read.Rows, (b + 1) * Block); i++)
+            {
+                if (o.Length > 0) o.Append('\n');
+                for (var f = 0; f < fields; f++)
+                {
+                    if (f > 0) o.Append('\t');
+                    var k = from[f];
+                    if (k < 0) continue;
+                    if (k < keys.Count)
+                    {
+                        var v = keys[k].Values[i];
+                        // A joint of the analysis mesh has no object of its own: it is named by its element joint.
+                        if (k == obj && v.Length == 0 && elm >= 0) v = keys[elm].Values[i];
+                        o.Append(Clean(v));
+                    }
+                    else if (k == keys.Count) o.Append(name);
+                    else if (nums[k - keys.Count - 1].Values[i] is var x && x.TryFormat(number, out var n, forms[k - keys.Count - 1], CultureInfo.InvariantCulture)) o.Append(number[..n]);
+                    else o.Append(x.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            blocks[b] = o.ToString();
+        });
+        return blocks;
+    }
+
+    /// <summary>
     /// The tables asked for, for the load cases and combinations asked, from the folder, in the shape the Viewer reads
     /// (fields and rows, the program's field names). One table per call: the beam, column and brace forces come as one
     /// table of frame forces. A combination is built from the load cases in the folder (<see cref="Combos"/>) when its
     /// definition is given. A load case not in the folder yet (or not read) is said in the notes and left out of
     /// <paramref name="served"/>. Null when the folder is not of this analysis or does not have every table asked.
     /// </summary>
-    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null)
+    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
         var byCall = names.GroupBy(n => CallFor(n) ?? "").ToList();
@@ -890,6 +943,7 @@ internal static class NumericResults
             var name = g.Count() == 1 ? g.First() : g.Key == "FrameForce" ? "Element Forces - Frames" : g.First();
             List<string>? fields = null;
             var rows = new JsonArray();
+            var written = new List<string>();
             foreach (var c in cases)
             {
                 Read read;
@@ -906,9 +960,20 @@ internal static class NumericResults
                 }
                 else if (combos is not null && combos.TryGetValue(c, out var def))
                 {
-                    try { read = Combos.Build(g.Key, c, combos, lc => index.Cases.IndexOf(lc) is var i && i >= 0 && Have(folder, g.Key, i) ? Load(folder, g.Key, i) : throw new KeyNotFoundException(complete ? "not read in the run" : "still being read")); }
+                    string? waits = null;
+                    try
+                    {
+                        read = Combos.Build(g.Key, c, combos, lc =>
+                        {
+                            var i = index.Cases.IndexOf(lc);
+                            if (i < 0 || !Have(folder, g.Key, i)) throw new KeyNotFoundException(complete ? "not read in the run" : "still being read");
+                            if (!InFolder(folder, g.Key, i) && Worked(folder, g.Key, i) is { } from) waits ??= from.From.Unproven(g.Key, lc);
+                            return Load(folder, g.Key, i);
+                        });
+                    }
                     catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} is not built: {ex.Message}."); continue; }
                     if (checks.TryGetValue(def.Type, out var said) && said.Length > 0) notes.Add($"{name} for {c}: {said}");
+                    if (waits is not null) notes.Add($"{name} for {c}: {waits}.");
                 }
                 else { notes.Add($"{c} is neither a load case nor a combination of this model's results."); continue; }
                 var keys = read.Texts.Where(t => t.Name != "LoadCase").ToList();
@@ -922,7 +987,8 @@ internal static class NumericResults
                 var place = mine.Select(f => fields.IndexOf(f)).ToArray();
                 var obj = keys.FindIndex(k => k.Name == "Obj");
                 var elm = keys.FindIndex(k => k.Name == "Elm");
-                for (var i = 0; i < read.Rows; i++)
+                if (text) written.AddRange(Written(read, c, keys, nums, place, fields.Count, obj, elm));
+                else for (var i = 0; i < read.Rows; i++)
                 {
                     var cells = new string[fields.Count];
                     Array.Fill(cells, "");
@@ -941,7 +1007,7 @@ internal static class NumericResults
                 given[c] = given.GetValueOrDefault(c) + 1;
             }
             // A row read before a later field was added is as long as the fields it had: the Viewer reads it by index.
-            tables[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray((fields ?? []).Select(f => (JsonNode)f).ToArray()), ["rows"] = rows };
+            tables[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray((fields ?? []).Select(f => (JsonNode)f).ToArray()), [text ? "text" : "rows"] = text ? string.Join("\n", written.Where(w => w.Length > 0)) : rows };
         }
         // A load case or combination counts as given only when every table asked has it.
         served?.AddRange(cases.Where(c => given.GetValueOrDefault(c) == byCall.Count));
