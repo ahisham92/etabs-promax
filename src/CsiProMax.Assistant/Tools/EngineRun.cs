@@ -738,6 +738,10 @@ public static class EngineRun
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
             catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The results check could not be made: " + ex.Message); }
+            // The members' modes last: ETABS did not come back from them on the large model, and the check above was lost (2026-12-23).
+            if (numeric is not null && !_cancel)
+                try { var said = numeric.ProveModes(window.Link); lock (Gate) Lines.AddRange(said); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
