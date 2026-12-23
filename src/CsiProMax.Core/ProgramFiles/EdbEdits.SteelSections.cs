@@ -64,6 +64,7 @@ public sealed partial class EdbEdits
         // A size outside what ETABS was seen to follow (SteelIUnknown, PipeUnknown) is written by the same rules since Ahmed
         // 2026-12-23; the save says "not proven" beside it.
         var section = Fresh(sibling);
+        NoSource(section);
         var s = section.Items!;
         SetText(s[0], name);
         s[FrameSectionMaterial].Number = mi + 1;
@@ -119,6 +120,17 @@ public sealed partial class EdbEdits
         sections.Add(section);
         Changed();
         if (!pipe && fillet > 0) SetSteelFillet(name, d, b, tf, tw, fillet, lengthM);
+    }
+
+    /// <summary>What a section made in the form does not have, taken off a copy: its name in a property file and that file (a
+    /// copy of W14X90 was read back as W14X90), an auto select list's sizes, and a place in the section designer list. Every
+    /// section made in ETABS 23.2 has them empty (SDALL's frame sections against its AISC14 ones and auto select lists).</summary>
+    static void NoSource(Value section)
+    {
+        var f = section.Items!;
+        foreach (var k in new[] { 1, 5, 10, 11 }) SetText(f[k], "");
+        foreach (var k in new[] { 9, FsSdIndex, 58, 59 }) f[k].Number = 0;
+        section.Field("AutoSelectList")!.Items = null;
     }
 
     /// <summary>The 50-strip shear area (what OutlineShearArea is without its triangles) of a section made of bands across one axis (from, to, width; bands may overlap and
