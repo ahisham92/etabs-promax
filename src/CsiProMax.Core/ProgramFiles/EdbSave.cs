@@ -408,13 +408,15 @@ public static partial class EdbSave
         SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
         NotesPlan(planned, file, plan, edits, refused);
-        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value)) { plan.Add(step); edits.Add(step.What); }
+        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
         // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
         foreach (var (from, to) in renamed) { plan.Add(($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Add($"rename story {from} to {to}"); }
+        // The beams' overwrites after them: a beam is found by the label and story it has in the end.
+        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, beams: true)) { plan.Add(step); edits.Add(step.What); }
         foreach (var step in LabelRenameSteps(labelRenames).Reverse()) { plan.Insert(0, step); edits.Insert(0, step.What); }
         foreach (var (col, brace, _, to, x, y, story, unique) in Enumerable.Reverse(columnMoves))
         {
@@ -1099,6 +1101,10 @@ public static partial class EdbSave
         // EdbEdits.SetSafe20SlabPreference, SetSafe20DesignCode, SetAnalysisOption).
         + @"|^slab design (preference|code) |^least (tension|compression) rebar for cracking "
         + @"|^add mass source "
+        // A column section's drop panel and capital, a tee's design flange, a beam's design overwrites, Rigid Diaphragm At
+        // Top, Ignore Vertical Offsets, and a long term crack's creep from the material with its age: each value of SAFE 20.1's
+        // own forms as it saved them (Ehab's last-values-1 and -2.FDB, 2026-12-23; EdbSafeValues).
+        + @"|^frame section .+: (drop panel and column capital|design flange)$|^beam .+: design overwrites$|^analysis modeling options: |^load case .+: floor cracking analysis, long term$"
         // A concrete trapezoid or circle and a steel I's fillet radius (and the steel I itself, "add steel " above): the
         // FrameSection@14 records SAFE 20.1 itself saved (Ehab's sec-trapezoid, sec-circle, sec-steel-i and
         // sec-steel-i-fillet.FDB, issue 784, 2026-12-22, and sec-steel-i-2.FDB with its notes, 2026-12-23; EdbEdits.Safe20Sections.cs). A section's colour is the Color
@@ -1115,7 +1121,7 @@ public static partial class EdbSave
         // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
-        + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking |^active degrees of freedom ",
+        + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static EdbEdits.DeckOfType DeckOf(ShellSection sp) =>
