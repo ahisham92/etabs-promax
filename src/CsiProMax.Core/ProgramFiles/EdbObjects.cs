@@ -586,7 +586,8 @@ public static partial class EdbModel
             {
                 var (line, story) = (Q(LineName(f)), Q(Story(f.Field("Story")!.Number)));
                 foreach (var l in Children(f, "TemperatureLoad"))
-                    Line("LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                    Line(["LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
+                        , .. Safe20 && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]); // as the slab's below
                 // Point loads (FrameConcentratedLoad): a force or moment, its direction, relative distance and value.
                 foreach (var l in Children(f, "FrameConcentratedLoad"))
                 {

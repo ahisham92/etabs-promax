@@ -50,7 +50,36 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
 | Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
+| A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
 
 Not known: SAFE's rule for a trapezoid's torsion constant.
 
 SAFE 22.7's own file takes far fewer changes than SAFE 20.1's: on a real metric model 38 of 99 commands (2026-12-23).
+
+## SAFE forms built without a picture or a save
+
+Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
+**not checked against a picture of what they make**. They are not counted as identical (112 of 127 are). The evidence is
+Ehab's pictures of the forms themselves, ETABS's form and table of the same thing, SAFE's own table fields, and CSI's public
+SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structural Geometry).
+
+| Form | What the Engine does on OK | What is not known |
+| --- | --- | --- |
+| New Model: Flat Slab | The floor on the Model Datum story, columns below and above | Where SAFE puts the floor, drop panels and columns |
+| New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule and defaults. "Add Partial Tendons if Needed" is greyed |
+| New Model: Flat Slab with Perimeter Beams, Waffle Slab, Two Way or Ribbed Slab, Steel Deck | As the Flat Slab | The same |
+| New Model: Single Footing, Combined Footing | One slab the edge distances about its load or loads, the first at the first grid crossing; an area spring with the Subgrade Modulus; the point loads with their size | Where SAFE puts the footing on the grid |
+| New Model: Base Mat | A slab a bay to the edge distances outside the outer grid lines, one area spring, the typical loads at every crossing | The same; one slab or one a bay |
+| Drop Panel and Column Capital Dimensions | Kept as ETABS 23.2's fields Column Drop Panel?, Automatic Drop Panel Column 2-Axis and 3-Axis, Column Drop Panel Slab Property, and Column Capital 2-Axis, 3-Axis and Height | The capital's field names; the .FDB record |
+| Beam Design Property and Rebar Data | Bar materials and covers go into the section's rebar; the flange is kept as Flange Dimension Option, Flange Width, Slab Depth | The words of the second and third flange option; the .FDB record |
+| Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based | The table's name and fields; the .FDB record |
+| Floor Cracking Analysis Parameters | Kept as fields of the nonlinear static case | The fields' names; the .FDB record |
+| Slab Property Data, Orthotropic | Effective thickness in local 1, local 2 and for twist, kept with the slab's row | The three labels as SAFE shows them, the fields; the .FDB record |
+| Advanced Modeling Options | Kept as SAFE's own table Analysis Modeling Options | The .FDB record |
+| Line Spring Property Data | Vertical is local 2 and Rotational is about local 1, both written into the .FDB | Which local axis SAFE calls Vertical; the nonlinear option's and elasto-plastic values' record |
+| Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth | The gradient's sign and record |
+
+What the .FDB has no known record for stays with the Engine: in the .f2k, and in a file beside the .FDB
+(`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again. Every save names these items and says to set
+them in SAFE before relying on them. The .f2k tables of line springs and temperatures use the field names of SAFE's area
+springs and ETABS's temperature tables; no .f2k of SAFE's with one is at hand.
