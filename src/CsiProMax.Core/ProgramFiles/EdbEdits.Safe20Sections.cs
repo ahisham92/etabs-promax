@@ -84,7 +84,8 @@ public sealed partial class EdbEdits
         if (section.Field("TimeDependent") is { Items: { Count: > 4 } time } && time[4].Items is { Count: > 16 } creep)
         {
             SetDouble(time[1], 1);
-            foreach (var (k, v) in new[] { (1, 20.0), (2, 20.0), (3, 20.0), (7, 40.0), (8, 40.0), (16, 10.0) }) SetDouble(creep[k], v);
+            // Lengths in the file's own unit: 20, 40 and 10 in Ehab's inch file, 0.6 and 1.2 in the metre files of SAFE 22.7.
+            foreach (var (k, v) in new[] { (1, 20.0), (2, 20.0), (3, 20.0), (7, 40.0), (8, 40.0), (16, 10.0) }) SetDouble(creep[k], Math.Abs(lengthM - 0.0254) < 1e-9 ? v : v * 0.0254 / lengthM);
         }
         Safe20SteelValues(section, d, b, tf, tw, bb, tfb, 0);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
