@@ -276,6 +276,20 @@ public static class FrameTableShapes
             SectionDesigner.Set(m, target, [SdConcreteHeader, concreteLine]);
             return made;
         }
+        // A concrete rectangle with column bars: a second shape, the rebar rectangle (W10, SD2 and SWEEP, Ahmed 2026-12-23).
+        if (!convert && SdColumnLines(m, s) is { } columnLines)
+        {
+            var column = new FrameSection
+            {
+                Name = target,
+                Lines = [["MATERIAL", Quote(s.Material), "SHAPE", Quote("SD Section")], .. s.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).Select(l => l.ToList())],
+            };
+            if (PropertyDefs.FrameExtras(s).GetValueOrDefault("Color") is { Length: > 0 } columnColor)
+                column.Tables = new(StringComparer.OrdinalIgnoreCase) { ["SD Section"] = [new() { ["Color"] = columnColor }] };
+            m.FrameSections.Add(column);
+            SectionDesigner.Set(m, target, columnLines);
+            return column;
+        }
         if (!convert && SdShapeLine(s) is { } shapeLine)
         {
             var copy = new FrameSection
@@ -322,6 +336,44 @@ public static class FrameTableShapes
         if (DefineTables.Rebar(m, s.Name) is not { } bars || bars.GetValueOrDefault("TYPE") != "Beam") return null;
         if (Value(line, "D") is not { } dv || !TryNumber(dv, out var d) || Value(line, "B") is not { } bv || !TryNumber(bv, out var b) || !(d > 0) || !(b > 0) || b > d) return null;
         return ["SHAPE", "1", "MATERIAL", Quote(s.Material), "SHAPETYPE", Quote("CONCRETE RECTANGULAR"), "D", Number(d), "B", Number(b), "XC", "0", "YC", "0"];
+    }
+
+    /// <summary>
+    /// The Section Designer lines of a copy of a concrete rectangle with column bars, as ETABS 23.2's .e2k wrote SD2's FSec1
+    /// (BM300x500) and SWEEP's eleven: the concrete rectangle, then the bars' rectangle inside the cover and ties with each
+    /// edge's and corner's bar size. PATTERN "R-5-3" is 5 bars along the 2 axis and 3 along the 3 axis. Null for any other.
+    /// </summary>
+    public static List<List<string>>? SdColumnLines(StructuralModel m, FrameSection s)
+    {
+        if (s.Shape != "Concrete Rectangular" || s.Material.Length == 0 || s.Lines.FirstOrDefault(l => l.Contains("SHAPE")) is not { } line) return null;
+        if (m.Materials.Find(x => x.Name == s.Material) is not { IsConcrete: true }) return null;
+        if (s.Tables?.Keys.Any(k => !k.Equals(s.Shape, StringComparison.OrdinalIgnoreCase)) == true) return null;
+        if (DefineTables.Rebar(m, s.Name) is not { } bars || bars.GetValueOrDefault("TYPE") != "Column") return null;
+        if (Value(line, "D") is not { } dv || !TryNumber(dv, out var d) || Value(line, "B") is not { } bv || !TryNumber(bv, out var b)) return null;
+        if ((bars.GetValueOrDefault("PATTERN") ?? "").Split('-') is not ["R", var t2, var t3] || !int.TryParse(t2, out var along2) || !int.TryParse(t3, out var along3) || along2 < 2 || along3 < 2) return null;
+        if (!TryNumber(bars.GetValueOrDefault("COVER") ?? "", out var cover)) return null;
+        var sizes = DefineTables.RebarSizes(m);
+        (string Name, double Area, double Diameter)? Size(string key)
+        {
+            if (!TryNumber(bars.GetValueOrDefault(key) ?? "", out var area)) return null;
+            var near = sizes.Where(x => Math.Abs(x.Area - area) <= 1e-5 * area).ToList();
+            return near.Count > 0 ? near[0] : null;
+        }
+        if (Size("LONGBARAREA") is not { } bar || Size("CONFINEBARAREA") is not { } tie) return null;
+        // Corner bars of another size are in no save: the copy is then kept as before.
+        if (bars.ContainsKey("CORNERBARAREA") && Size("CORNERBARAREA") is var corner && corner?.Name != bar.Name) return null;
+        double depth = d - 2 * cover - 2 * tie.Diameter, width = b - 2 * cover - 2 * tie.Diameter;
+        if (!(depth > bar.Diameter) || !(width > bar.Diameter)) return null;
+        var o = new List<List<string>>
+        {
+            new() { "TYPE", Quote("FRAME"), "DESIGNTYPE", Quote("CONCRETE"), "DESIGNCHECK", Quote(bars.GetValueOrDefault("DESIGNCHECK") == "CHECK" ? "CHECK" : "DESIGN"), "NUMSHAPES", "2", "ANGLE", "90" },
+            new() { "SHAPE", "1", "MATERIAL", Quote(s.Material), "SHAPETYPE", Quote("CONCRETE RECTANGULAR"), "D", Number(d), "B", Number(b), "XC", "0", "YC", "0" },
+            new() { "SHAPE", "2", "MATERIAL", Quote(bars.GetValueOrDefault("LONGBARMATERIAL") ?? ""), "SHAPETYPE", Quote("RECT REBAR"), "D", Number(depth), "B", Number(width), "XC", "0", "YC", "0" },
+        };
+        for (var k = 1; k <= 4; k++) o.Add(["SHAPE", "2", "EDGE", k.ToString(System.Globalization.CultureInfo.InvariantCulture), "EDGEBARSIZE", Quote(bar.Name), "EDGEBARNUMBER", ((k % 2 == 1 ? along3 : along2) - 2).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        for (var k = 1; k <= 4; k++) o.Add(["SHAPE", "2", "CORNER", k.ToString(System.Globalization.CultureInfo.InvariantCulture), "CORNERBARSIZE", Quote(bar.Name)]);
+        o.Add(["SHAPE", "2", "TIEBARSIZE", Quote(tie.Name)]);
+        return o;
     }
 
     /// <summary>

@@ -71,28 +71,15 @@ public sealed partial class EdbEdits
         list.Items ??= [];
         if (list.Items.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second section designer entry named {name}");
 
-        // The rectangle rotated by the section's 90 degrees: the half width picks up the half depth times cos(pi/2).
-        var halfWidth = b / 2 + d / 2 * Math.Cos(Math.PI / 2);
-        var area = d * b;
-        double i33 = b * d * d * d / 12, i22 = d * b * b * b / 12, z33 = b * d * d / 4, z22 = d * b * b / 4;
-        var shear = area * 5 / 6 * SdShearFactor;
-        var j = RectangleTorsion(d, b);
+        var entry = SdOneShape(name, material, 9, "Rectangle1", new double[6], d / 2, b / 2, b / 2);
+        var s = entry.Items!;
+        s[3].Number = 2;
+        var halfWidth = SdRectangleProperties(section, entry, d, b);
         f[FsShape].Number = SdShape;
-        SetDoubles(f, (FsT2, 2 * halfWidth), (FsWidth, 2 * halfWidth), (33, area), (34, area), (35, j), (36, i33), (37, i22), (38, 0), (39, shear), (40, shear),
-            (41, i33 / (d / 2)), (42, i33 / (d / 2)), (43, i22 / halfWidth), (44, i22 / halfWidth), (45, z33), (46, z22),
-            (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)), (52, -90));
+        var area = d * b;
         concrete[3].Number = 1;
         if (section.Field("TimeDependent")?.Items is { Count: > 1 } time) SetDouble(time[1], area / (d + b));
 
-        var entry = SdOneShape(name, material, 9, "Rectangle1", new double[6], d / 2, halfWidth, halfWidth);
-        var s = entry.Items!;
-        s[3].Number = 2;
-        var polar = i33 + i22;
-        var sectionProperties = Blank("S_SDProperties", 3);
-        SetDoubles(sectionProperties.Items!, (0, d), (1, 2 * halfWidth), (4, area), (5, j), (6, i22), (7, i33), (9, polar), (10, shear), (11, shear),
-            (12, i22 / halfWidth), (13, i33 / (d / 2)), (14, i22 / halfWidth), (15, i33 / (d / 2)), (16, z22), (17, z33),
-            (18, Math.Sqrt(i22 / area)), (19, Math.Sqrt(i33 / area)), (20, Math.Sqrt(polar / area)), (25, area), (26, area), (30, z33), (31, z22));
-        s[25] = Named(sectionProperties, s[25].Name);
         var hinge = s[38].Items!;
         var squash = -0.85 * fc.Double * area;
         SetDoubles(hinge, (6, squash), (11, squash / 2), (13, -d / 2), (14, d / 2), (15, -halfWidth), (16, halfWidth));
@@ -106,16 +93,125 @@ public sealed partial class EdbEdits
         concreteMaterial.Items![1].Number = 6908265;
         SetDouble(concreteMaterial.Items[7], BitConverter.Int64BitsToDouble(3));
         g[9].Items = [concreteMaterial];
-        g[20] = Named(Blank("S_SDStructSteelObject", 2), g[20].Name);
-        var solid = g[22].Items!;
-        SetDoubles(solid, (0, d), (1, b));
-        var shapeProperties = Blank("S_SDProperties", 3);
-        SetDoubles(shapeProperties.Items!, (4, area), (6, i33), (7, i22), (9, polar), (10, area), (11, area), (12, i33 / (d / 2)), (13, i22 / (b / 2)),
-            (14, i33 / (d / 2)), (15, i22 / (b / 2)), (18, Math.Sqrt(i33 / area)), (19, Math.Sqrt(i22 / area)), (20, Math.Sqrt(polar / area)));
-        g[25] = Named(shapeProperties, g[25].Name);
-        g[27].Number = 1;
-        g[28].Items = [new Value { Kind = Kind.Int32, Number = 1 }, new Value { Kind = Kind.Int32, Name = "Index", Number = 1 }];
+        SdRectangleShape(g, d, b);
         list.Items.Add(entry);
         f[FsSdIndex].Number = list.Items.Count;
+    }
+
+    /// <summary>A concrete rectangle's properties as the section designer works them out, on its frame record and its section
+    /// designer entry (E1, E2, W10, W11 and SWEEP's twelve conversions); the half width turned with the section.</summary>
+    double SdRectangleProperties(Value section, Value entry, double d, double b)
+    {
+        // The rectangle rotated by the section's 90 degrees: the half width picks up the half depth times cos(pi/2) where that
+        // is a binary digit of it (W10 300.00000000000006 wide; not 600 x 600, W11).
+        var halfWidth = b / 2 + d / 2 * Math.Cos(Math.PI / 2);
+        var area = d * b;
+        double i33 = b * d * d * d / 12, i22 = d * b * b * b / 12, z33 = b * d * d / 4, z22 = d * b * b / 4;
+        var shear = area * 5 / 6 * SdShearFactor;
+        var j = RectangleTorsion(d, b);
+        // Its principal axis: turned when it is deeper than wide, none on a square (W11).
+        SetDoubles(section.Items!, (FsT2, 2 * halfWidth), (FsWidth, 2 * halfWidth), (28, 0), (33, area), (34, area), (35, j), (36, i33), (37, i22), (38, 0), (39, shear), (40, shear),
+            (41, i33 / (d / 2)), (42, i33 / (d / 2)), (43, i22 / halfWidth), (44, i22 / halfWidth), (45, z33), (46, z22),
+            (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)), (52, d > b ? -90 : -0.0));
+        var polar = i33 + i22;
+        var p = Blank("S_SDProperties", 3);
+        SetDoubles(p.Items!, (0, d), (1, 2 * halfWidth), (4, area), (5, j), (6, i22), (7, i33), (9, polar), (10, shear), (11, shear),
+            (12, i22 / halfWidth), (13, i33 / (d / 2)), (14, i22 / halfWidth), (15, i33 / (d / 2)), (16, z22), (17, z33),
+            (18, Math.Sqrt(i22 / area)), (19, Math.Sqrt(i33 / area)), (20, Math.Sqrt(polar / area)), (25, area), (26, area), (30, z33), (31, z22));
+        entry.Items![25] = Named(p, entry.Items[25].Name);
+        return halfWidth;
+    }
+
+    /// <summary>The solid rectangle's own size, properties and index in its shape record.</summary>
+    void SdRectangleShape(List<Value> g, double d, double b)
+    {
+        double area = d * b, i33 = b * d * d * d / 12, i22 = d * b * b * b / 12, polar = i33 + i22;
+        g[20] = Named(Blank("S_SDStructSteelObject", 2), g[20].Name);
+        SetDoubles(g[22].Items!, (0, d), (1, b));
+        var p = Blank("S_SDProperties", 3);
+        SetDoubles(p.Items!, (4, area), (6, i33), (7, i22), (9, polar), (10, area), (11, area), (12, i33 / (d / 2)), (13, i22 / (b / 2)),
+            (14, i33 / (d / 2)), (15, i22 / (b / 2)), (18, Math.Sqrt(i33 / area)), (19, Math.Sqrt(i22 / area)), (20, Math.Sqrt(polar / area)));
+        g[25] = Named(p, g[25].Name);
+        g[27].Number = 1;
+        g[28].Items = [new Value { Kind = Kind.Int32, Number = 1 }, new Value { Kind = Kind.Int32, Name = "Index", Number = 1 }];
+    }
+
+    /// <summary>A section to be checked has one hinge strain where one to be designed has eight (W11 and SWEEP against W10).</summary>
+    static void SdCheckHinge(List<Value> entry)
+    {
+        entry[11].Number = 0; entry[12].Number = 1; entry[18].Number = 1;
+        entry[13].Items = [DoubleValue(1)];
+    }
+
+    /// <summary>
+    /// A new section designer section of one concrete rectangle at the origin, as ETABS 23.2 saved W11 of FINALSAVES2 (2026-12-17:
+    /// 600 x 600, Concrete Column, Reinforcement to be Checked, drawn in the section designer with no bars): the frame record
+    /// of a concrete rectangle of the file (<paramref name="like"/>) with what a new section holds in place of its own.
+    /// </summary>
+    public void AddSdConcreteRectangle(string name, string like, string materialName, double d, double b, bool design, double lengthM)
+    {
+        var properties = Model.Section(PropertiesSection);
+        var sections = properties.Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var from = sections.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
+        if (!Is(from, "FrameSection", 19) || from.Items![FsShape].Number != RectangleShape || from.Items[7].Class != "ConcreteProperties") throw NoTemplate($"the frame section record of {like}");
+        var materials = properties.Field("Materials")?.Items ?? throw NoTemplate("the material list");
+        var material = materials.FindIndex(x => x.Field("Name")?.Text == materialName) + 1;
+        if (material < 1 || materials[material - 1].Field("Concrete")?.Field("Fc")?.Double is not { } fc) throw Refused($"{name} of {materialName}, which is not a concrete");
+        var list = properties.Field("SDSections") ?? throw NoTemplate("the section designer list");
+        list.Items ??= [];
+
+        var section = Fresh(from);
+        var f = section.Items!;
+        SetText(f[0], name);
+        f[FsMaterial].Number = material;
+        f[FsShape].Number = SdShape;
+        var c = f[7].Items!;
+        c[CpType].Number = 1; c[CpAlong3].Number = 3; c[CpAlong2].Number = 3; c[CpDesign].Number = design ? 1 : 0;
+        // The sizes of a new section, 25, 15, 15, 25 and 20 mm, that no shape has yet (as the auto select lists of a new model).
+        SetDoubles(f, (FsT3, d), (14, 0.025 / lengthM), (15, 0.015 / lengthM), (16, 0.015 / lengthM), (18, 0.025 / lengthM), (19, 0.02 / lengthM), (28, 0), (30, 0));
+        f[62].Number = 0;
+        section.Field("Color")!.Number = 16776960; // cyan, W11's own; the save sets the Engine's after
+        f[FsOutlines].Number = 1;
+        f[FsRebarCount].Number = 0;
+        section.Field("Rebars")!.Items = null;
+        if (section.Field("Polygons")?.Items is [{ } polygon] && polygon.Field("Points")?.Items is { Count: 4 } points && polygon.Field("Curves")?.Items is { Count: 4 } curves)
+        {
+            // About the section's middle: top left, top right, bottom right, bottom left.
+            (double X, double Y)[] corners = [(-b / 2, d / 2), (b / 2, d / 2), (b / 2, -d / 2), (-b / 2, -d / 2)];
+            for (var k = 0; k < 4; k++)
+            {
+                var (p, q) = (corners[k], corners[(k + 1) % 4]);
+                SetDoubles(points[k].Items!, (0, p.X), (1, p.Y));
+                SetDoubles(curves[k].Items![4].Items!, (0, p.X), (1, q.X));
+                SetDoubles(curves[k].Items![5].Items!, (0, p.Y), (1, q.Y));
+            }
+            foreach (var k in new[] { 0, 9, 10 }) polygon.Items![k].Number = 0;
+            SetText(polygon.Items![11], "~NothingString~");
+            f[FsPolygonCount].Number = 1;
+        }
+        else { section.Field("Polygons")!.Items = null; f[FsPolygonCount].Number = 0; }
+        if (section.Field("TimeDependent")?.Items is { Count: > 4 } time)
+        {
+            SetDouble(time[1], d * b / (d + b));
+            if (time[4].Items is { Count: > 16 } t) SetDoubles(t, (1, 0.6 / lengthM), (2, 0.6 / lengthM), (3, 0.6 / lengthM), (7, 1.2 / lengthM), (8, 1.2 / lengthM), (16, 0.3 / lengthM));
+        }
+
+        var entry = SdOneShape(name, material, 9, "Rectangle1", new double[6], d / 2, b / 2, b / 2);
+        var s = entry.Items!;
+        s[3].Number = 2;
+        if (!design) SdCheckHinge(s);
+        var halfWidth = SdRectangleProperties(section, entry, d, b);
+        var squash = -0.85 * fc * d * b;
+        SetDoubles(s[38].Items!, (6, squash), (11, squash / 2), (13, -d / 2), (14, d / 2), (15, -halfWidth), (16, halfWidth));
+        var g = s[5].Items![0].Items!;
+        g[8].Items = [SdMaterial(-1)];
+        g[9].Items = [SdMaterial(material)];
+        g[9].Items![0].Items![1].Number = 6908265;
+        SdRectangleShape(g, d, b);
+        list.Items.Add(entry);
+        f[FsSdIndex].Number = list.Items.Count;
+        sections.Add(section);
+        Changed();
     }
 }
