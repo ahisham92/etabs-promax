@@ -68,18 +68,23 @@ public static partial class EdbSave
                 continue;
             }
             // A tendon drawn with no jacking: ETABS 23.2 gives it its own (W07), the first prestress patterns and stresses
-            // in kN and m; in other units those numbers are not known yet.
+            // in kN and m. In other units they are the same stresses in the file's own (2026-12-23: a metric model is usually in N
+            // and mm, and one tendon without jacking stopped its whole save), said to be not proven.
             if (t.Jack is null)
             {
                 var transfer = now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Transfer", StringComparison.OrdinalIgnoreCase))?.Name;
                 var final = now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Final", StringComparison.OrdinalIgnoreCase))?.Name;
                 if (transfer is null || final is null) { No($"{label} with no jacking in a model with no prestress patterns"); continue; }
                 if (!now.Units.Force.Equals("KN", StringComparison.OrdinalIgnoreCase) || !now.Units.Length.Equals("M", StringComparison.OrdinalIgnoreCase))
-                { No($"{label} with no jacking in {now.Units.Force}, {now.Units.Length}; ETABS's own jacking is known in kN and m only (W07)"); continue; } // ETABS itself
-                tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
+                {
+                    if (DefaultJacking(now.Units) is not { } own) { No($"{label} with no jacking in {now.Units.Force}, {now.Units.Length}"); continue; }
+                    tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, own.Stress, "J"), Loss = new SlabDefs.TendonLoss("Fixed", own.Stressing, own.LongTerm) };
+                    label += " with the program's own jacking";
+                }
+                else tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
             }
-            var noJack = t.Jack is null;
-            Do($"{label}: {t.Section} x {t.Strands}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack));
+            var (noJack, mark) = (tendon.Jack is { Stress: 0 } && t.Jack is null, tendon.Jack is { Stress: > 0 } && t.Jack is null ? NotProvenMark : "");
+            Do($"{label}: {t.Section} x {t.Strands}{mark}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack));
 
             List<string> TendonJoints(EdbEdits e)
             {
@@ -107,6 +112,17 @@ public static partial class EdbSave
         line.StartsWith("TENDON ", StringComparison.Ordinal) ? Regex.Replace(Regex.Replace(line, " DATUMOFFSET 0(?= |$)", ""), " MINCRADIUS 1(?= |$)", "")
         : line.StartsWith("TENDONVP ", StringComparison.Ordinal) ? Regex.Replace(line, " SPANLABEL (\"[^\"]*\"|\\S+)", "")
         : line;
+
+    /// <summary>The jacking stress and fixed losses ETABS gives a tendon drawn with none, in a model's units: 216000, 27000 and
+    /// 13500 psi in a U.S. model (its own etabs-PT-SL-v20.e2k example), and W07's 1488, 186 and 93 MPa in a metric one.</summary>
+    public static (double Stress, double Stressing, double LongTerm)? DefaultJacking(Units units)
+    {
+        if (ModelUnits.ForceKn(units.Force) is not { } kn || ModelUnits.LengthM(units.Length) is not { } len) return null;
+        var us = units.Force.Equals("LB", StringComparison.OrdinalIgnoreCase) || units.Force.Equals("KIP", StringComparison.OrdinalIgnoreCase);
+        var k = (us ? 0.0044482216152605 / (0.0254 * 0.0254) : 1000) / kn * len * len; // one psi, or one MPa, in the model's units
+        double In(double v) => Math.Round(v * k, 9);
+        return us ? (In(216000), In(27000), In(13500)) : (In(1488), In(186), In(93));
+    }
 
     /// <summary>A file-only TENDONLOAD line of a tendon the Engine drew with no jacking: ETABS gives every tendon one
     /// (W07, J end, its own stresses), so the file holds it and the Engine does not.</summary>

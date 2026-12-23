@@ -42,6 +42,9 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
 and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
 
+A tendon drawn on an ETABS model with no jacking gets ETABS's own (W07, kN and m) as the same stresses in the model's units; no save in
+another unit shows them (2026-12-23). A design strip through three points or more is refused in the .EDB too: every strip we have has two.
+
 Drawn and kept in the Engine only, while the model is open: slab panels and support lines (Ahmed 2026-12-23). The panels' columns
 are ETABS 23.2's own table's; the forms' layout is not. A save writes the rest and says these are not in the file. One save of ETABS Ultimate with one of each,
 and pictures of their Properties of Object boxes, would place them.
