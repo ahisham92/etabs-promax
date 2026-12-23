@@ -44,12 +44,22 @@ public static partial class EdbSave
         if (held.Count > 0) (before.Kept ??= new(StringComparer.OrdinalIgnoreCase))[ConnectionKept] = held;
     }
 
-    /// <summary>The connection preferences of the .EDB a model was opened from (none for another file, or one that is gone).</summary>
-    public static List<(string Group, string Item, string Value)> ConnectionInFile(StructuralModel m)
+    /// <summary>The connection preferences of the .EDB a model was opened from (none for another file, or one that is gone). The file's lengths
+    /// are in its own units, <paramref name="fileUnits"/> when the model is shown in others.</summary>
+    public static List<(string Group, string Item, string Value)> ConnectionInFile(StructuralModel m, Units? fileUnits = null)
     {
-        if (m.OpenedFrom?.Path is not { } path || !path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || ModelUnits.LengthM(m.Units.Length) is not { } length || !(length > 0)) return [];
+        if (m.OpenedFrom?.Path is not { } path || !path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || ModelUnits.LengthM((fileUnits ?? m.Units).Length) is not { } length || !(length > 0)) return [];
         try { return EdbEdits.ConnectionRows(ProgramModel.ReadOnly(ProgramFile.Read(path)), length); }
         catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>Whether the steel connection design of the .EDB a model was opened from picks this material by its name. The
+    /// model's text does not say so, so deleting A992Fy50 on Ahmed's run copy was taken and then refused at the save (2026-12-23).</summary>
+    public static bool ConnectionUsesMaterial(StructuralModel m, string material)
+    {
+        if (m.OpenedFrom?.Path is not { } path || !path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return false;
+        try { return EdbEdits.ConnectionMaterials(ProgramModel.ReadOnly(ProgramFile.Read(path))).Any(v => v.Text == material); }
+        catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The changed rows the file has no known place for, as the form names them.</summary>

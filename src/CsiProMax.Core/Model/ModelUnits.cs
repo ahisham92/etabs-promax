@@ -243,7 +243,9 @@ public static partial class ModelUnits
         {
             "FX" or "FY" or "FZ" => Dim.Force,
             "MX" or "MY" or "MZ" => Dim.Moment,
-            "UX" or "UY" or "UZ" when type.StartsWith("DISP", StringComparison.Ordinal) => Dim.Len,
+            // A joint's ground displacement is TYPE "GROUNDDISP" and its temperature change "TEMP" (AnalysisDefs.LoadTokens).
+            "UX" or "UY" or "UZ" when type.Contains("DISP", StringComparison.Ordinal) => Dim.Len,
+            "TEMP" or "T" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
             _ => Dim.None,
         };
     }
@@ -257,7 +259,9 @@ public static partial class ModelUnits
             {
                 "UNIFF" or "TRAPF" => Dim.PerLen, "UNIFM" or "TRAPM" => Dim.Force, "POINTF" => Dim.Force, "POINTM" => Dim.Moment, "TEMP" or "TEMPERATURE" => Dim.Temp, _ => Dim.None,
             },
-            "T" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
+            // A moment's value has words of its own (EdbObjects: POINTM and UNIFM MVAL, TRAPM MSTART MEND).
+            "MVAL" or "MSTART" or "MEND" => type == "POINTM" ? Dim.Moment : Dim.Force, // a moment per length is a force
+            "T" or "TEMP" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
             "TEMPGRAD" => Dim.TempGradient,
             "DIST" or "DSTART" or "DEND" or "ABSDIST" => Dim.Len,
             _ => Dim.None,
@@ -270,7 +274,7 @@ public static partial class ModelUnits
         return key.ToUpperInvariant() switch
         {
             "FVAL" => type switch { "UNIFF" or "UNIFLOADSET" => Dim.Stress, "TEMP" or "TEMPERATURE" => Dim.Temp, _ => type.StartsWith("UNIF", StringComparison.Ordinal) ? Dim.Stress : Dim.None },
-            "T" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
+            "T" or "TEMP" or "TEMPTOP" or "TEMPBOT" when type.StartsWith("TEMP", StringComparison.Ordinal) => Dim.Temp,
             "TEMPGRAD" => Dim.TempGradient,
             _ => Dim.None,
         };

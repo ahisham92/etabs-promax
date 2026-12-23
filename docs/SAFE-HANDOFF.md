@@ -34,7 +34,7 @@ Ahmed 2026-12-06: a colleague takes over the SAFE work. This note records where 
   - a drop property and a drop panel;
   - gravity, local-2 and point loads on a beam;
   - a wall deleted with its pinned base corners;
-  - a change to an analysed model. The results are cleared as SAFE 20.1 clears them on unlock (`AnalysisResults.Safe20Clear`): the run's second `~LLRF` pattern and its `~LLRF` case go, cases are marked not run, the combinations' run fields go back to 0, and the mesh stays.
+  - a change to an analysed model. The results are cleared as SAFE 20.1 clears them on unlock (`AnalysisResults.Safe20Clear`): cases are marked not run, the combinations' run marks go back to 0, and the mesh stays. The run's second `~LLRF` pattern and its `~LLRF` case stay too, as in all 59 of SAFE 20.1's later saves that began from its analysed RC-PN file (2026-12-23); in this pair, unlocked after a run, SAFE dropped them, and nothing known in the file tells the two apart.
   SAFE 20.1 opened all 16 of the Engine's files through its API (`safe20-run6.log`). The files with every step, the wall deleted, and the analysed model edited were analysed, and each returned 0.
 - **SAFE 20.1: springs, modifiers, releases and more (Ehab, 2026-12-06).** safe20-edits4 (14 one-change saves by `scripts\safe20-edits4.ps1`) taught the Engine these edits:
   - an area spring (soil support) assigned to a slab: Shell@28 field 32, read as AREAASSIGN SPRINGPROP;

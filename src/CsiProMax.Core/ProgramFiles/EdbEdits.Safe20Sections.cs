@@ -96,7 +96,7 @@ public sealed partial class EdbEdits
         c[13].Number = 8;
         section.Field("Rebars")!.Items = null;
         s[86].Number = 0;
-        if (section.Field("TimeDependent") is { Items: { Count: > 4 } time } && time[4].Items is { Count: > 16 } creep)
+        if (section.Field("TimeDependent") is { Items: { Count: > 4 } time } && EdbSafeValues.Tail(time) is { } creep)
         {
             SetDouble(time[1], 1);
             // Lengths in the file's own unit: 20, 40 and 10 in Ehab's inch file, 0.6 and 1.2 in the metre files of SAFE 22.7.
