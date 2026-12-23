@@ -598,6 +598,7 @@ public static partial class SdbSave
                 c.Remove("T");
                 return c;
             }).ToList();
+        PlainJointAssigns(t);
         // Local axes: an angle row says only the angle (none for 0), and an advanced row only the fields its choices use, whoever wrote it.
         foreach (var kind in new[] { "Frame", "Area", "Link" })
         {
@@ -1273,6 +1274,8 @@ public static partial class SdbSave
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
+        ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
+        [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
         ["MATERIAL PROPERTIES 03E - REBAR DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03F - TENDON DATA"] = ["Temp"], ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["Temp"], ["MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA"] = ["Temp"] };
@@ -1993,11 +1996,7 @@ public static partial class SdbSave
                 Do($"{kind.ToLowerInvariant()} {name}: {(b is null ? "local axes no longer advanced" : "advanced local axes")}", e => e.SetLocalAxes(kind, name, angle, b));
             }
         }
-        Each("JOINT ADDED MASS ASSIGNMENTS", "Joint", r =>
-        {
-            var j = S(r, "Joint"); var v = Values(r, "Mass1", "Mass2", "Mass3", "MMI1", "MMI2", "MMI3");
-            Do($"joint {j}: mass {string.Join(" ", v.Select(N))}", e => e.AddJointMass(j, v)); return null;
-        });
+        JointAssignSteps(was, now, Do, No, Handled);
         Each("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED", "Joint", r =>
         {
             var j = S(r, "Joint"); var v = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
@@ -2049,6 +2048,8 @@ public static partial class SdbSave
                 else Delete($"delete joint pattern {name}", e => e.DeleteJointPattern(name));
             }
         }
+
+        PatternValueSteps(was, now, Do, Handled); // before a joint pattern goes, after a new one is there
 
         // New loads on joints and frames (point and temperature), in any pattern.
         foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY" })

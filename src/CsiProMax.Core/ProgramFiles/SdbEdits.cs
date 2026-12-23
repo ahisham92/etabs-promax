@@ -1520,6 +1520,7 @@ public sealed partial class SdbEdits
         foreach (var fr in root.Field("Frames")?.Items ?? []) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
         foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
+        foreach (var list in JointAssignLists) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } ap) skip.Add(ap);
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
             throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
         RemoveJoint(place);
@@ -3350,6 +3351,7 @@ public sealed partial class SdbEdits
             if (Is(l, "TYTLoad", 1) && BitConverter.ToInt32(l.Items![6].Bytes, 0) is var by && by > p)
                 if (by == p + 1) throw Refused($"deleting joint pattern {name}, which a temperature load uses");
                 else BitConverter.GetBytes(by - 1).CopyTo(l.Items[6].Bytes, 0);
+        PatternValuesAfter(name, p + 1);
         list.RemoveAt(p);
         Recount("JointPatterns");
     }
@@ -3656,6 +3658,7 @@ public sealed partial class SdbEdits
         f[JObjects].Items = null;
         f[JNumber].Number = 0;
         NewObject(joint, JFlags, JFlags2);
+        NoJointAssigns(joint);
         points.Add(joint);
         Recount("Points");
         return name;
@@ -4382,6 +4385,7 @@ public sealed partial class SdbEdits
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
+        JointAssignsAfter(place);
         // The joint a nonlinear static case monitors is a place too (W5, W10); when it goes itself, the case monitors SAP2000's
         // own choice for a new case, the first joint at the highest Z.
         foreach (var c in root.Field("LoadCases")?.Items ?? [])
