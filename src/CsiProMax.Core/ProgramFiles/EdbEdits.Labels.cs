@@ -27,4 +27,22 @@ public sealed partial class EdbEdits
         Rename(IsSafe20 ? [5, 6, 7] : [6, 7, 8], areas, "area"); // SAFE 20.1 keeps walls, floors and openings one list earlier
         Changed();
     }
+
+    /// <summary>Gives frames that share a label (a bay) a new one on the same two plan points, reaching down as many stories, as
+    /// a story deleted or inserted past some of them needs (Ahmed's fault hunt, 2026-12-23). ETABS gives a column it stretches a new
+    /// label too (S02: C3 became C199); no save shows a label parted in two, and the save says so.</summary>
+    public void SplitLabel(IReadOnlyList<string> unique, string label)
+    {
+        var records = unique.Select(FindFrame).ToList();
+        var of = records.Select(f => (List: (int)f.Items![8].Number, Bay: (int)f.Items[FBay].Number)).Distinct().ToList();
+        if (of.Count != 1) throw Refused($"label {label} for frames of {of.Count} labels");
+        var bays = Model.Section(BaysSection).Items!.ElementAtOrDefault(of[0].List)?.Items;
+        if (bays?.ElementAtOrDefault(of[0].Bay - 1) is not { } bay || !Is(bay, "LineBay", 1)) throw NoTemplate($"the line of frame {unique[0]}");
+        if (new[] { 1, 2, 3, 4 }.Any(i => Model.Section(BaysSection).Items!.ElementAtOrDefault(i)?.Items?.Any(b => b.Items![1].Text == label) == true)) throw Refused($"a second line labelled {label}");
+        var fresh = Fresh(bay);
+        SetText(fresh.Items![1], label);
+        bays.Add(fresh);
+        foreach (var f in records) f.Items![FBay].Number = bays.Count;
+        Changed();
+    }
 }

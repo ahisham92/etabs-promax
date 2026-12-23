@@ -407,7 +407,7 @@ public sealed partial class EdbEdits
     /// tower's counts drop by one, every story number below goes one up, and what is on the new top story is on the top
     /// (a joint's field 20 flag, an area's 64 and a beam's or column's 127 go to 1; a brace's stays 0). A story lower down
     /// is refused by name until ETABS's own save of one is captured.</summary>
-    public void DeleteStory(string name)
+    public void DeleteStory(string name, bool more = false)
     {
         var stories = Stories();
         if (!stories.All(s => Is(s, "Story", 3))) throw Refused("stories not of format 3, the one S04 had");
@@ -452,8 +452,11 @@ public sealed partial class EdbEdits
         {
             if (!of.Any(Passes) || bayLists.ElementAtOrDefault((int)of.Key.Kind)?.Items?.ElementAtOrDefault((int)of.Key.Bay - 1) is not { } bay) continue;
             if (!Is(bay, "LineBay", 1)) throw Refused($"line {bay.Field("Name")?.Text} of format {bay.Format}");
-            if (!of.All(Passes)) throw Refused($"deleting story {name}, which line {bay.Field("Name")?.Text} runs past on one story and not on another");
-            bay.Items![6].Number--;
+            if (of.All(Passes)) { bay.Items![6].Number--; continue; }
+            // Several stories deleted in one save: each may be run past by another of the line's frames, so its number is read off
+            // its joints after the last. On its own the save has given the frames that run past a label of their own (SplitLabel).
+            if (!more && unsettled.Count == 0) throw Refused($"deleting story {name}, which line {bay.Field("Name")?.Text} runs past on one story and not on another");
+            unsettled.Add(bay);
         }
         if (height != 0) Raise(TendonAndRebarHeights(n => n < number, stories.Take(k).Select(st => st.Field("Elevation")!.Double).ToList()), -height);
         if (lone.Count > 0)
@@ -521,7 +524,25 @@ public sealed partial class EdbEdits
         foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) foreach (var i in new[] { 20, 22 }) if (a.Items![i].Number > number || Bottom(a, i, 22)) a.Items[i].Number--;
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) foreach (var i in new[] { 11, 13 }) if (a.Items![i].Number > number || Bottom(a, i, 13)) a.Items[i].Number--;
         foreach (var st in Model.Section(LoadsSection).All("SelectedStory").Concat(Model.Section(DesignSection).All("SelectedStory"))) if (st.Items![0].Number > number) st.Items[0].Number--;
+        if (!more) SettleSpans(name);
         Changed();
+    }
+
+    readonly HashSet<Value> unsettled = [];
+
+    void SettleSpans(string name)
+    {
+        if (unsettled.Count == 0) return;
+        var joints = List(ObjectsSection, JointList, "joints");
+        var bayLists = Model.Section(BaysSection).Items!;
+        foreach (var of in List(ObjectsSection, FrameList, "frames").GroupBy(f => bayLists.ElementAtOrDefault((int)f.Items![8].Number)?.Items?.ElementAtOrDefault((int)f.Items[FBay].Number - 1)))
+        {
+            if (of.Key is not { } bay || !unsettled.Contains(bay)) continue;
+            var spans = of.Select(f => f.Items![FJoints].Items!.Max(j => joints[(int)j.Number - 1].Items![JStory].Number) - f.Items[FStory].Number).Distinct().ToList();
+            if (spans.Count != 1) throw Refused($"deleting story {name}, after which the frames of line {bay.Field("Name")?.Text} reach down by {string.Join(" and ", spans)} stories");
+            bay.Items![6].Number = spans[0];
+        }
+        unsettled.Clear();
     }
 }
 
