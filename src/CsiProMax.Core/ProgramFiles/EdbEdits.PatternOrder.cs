@@ -28,7 +28,7 @@ public sealed partial class EdbEdits
             if (c.Items is { Count: > MultiStepPattern } ci && ci[MultiStepPattern].Number >= 0 && ci[MultiStepPattern].Number < moved.Length) ci[MultiStepPattern].Number = moved[ci[MultiStepPattern].Number] - 1;
         list.Clear();
         list.AddRange(now);
-        NotProvenInEtabs("the order of the load patterns");
+        if (IsEtabsFile) NotProvenInEtabs("the order of the load patterns"); // SAFE's is said by its step
         Changed();
     }
 
