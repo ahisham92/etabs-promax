@@ -279,3 +279,16 @@ set_slab_line_release shear_right	set_slab_line_release|{"name":"CPM-LR","story"
 set_slab_line_release moment_right	set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","points":[[3,0],[3,5]],"shear_left":true,"moment_left":true,"moment_right":true}
 set_slab_line_release delete	set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","points":[[{X+3},{Y}],[{X+3},{Y+5}]],"shear_left":true,"moment_left":true};;SAVE;;set_slab_line_release|{"name":"CPM-LR","story":"{TOP}","delete":true}
 save_model_as file	save_model_as|{"file":"cpm-coverage-save-as.FDB"}
+single change: Analysis Options - Automatic Mesh Settings for Floors: Maximum Mesh Size	set_program_form|{"table":"Analysis Options - Automatic Mesh Settings for Floors","values":{"Maximum Mesh Size":"0.8"}}
+single change: Analysis Options - Cracking Analysis Options: Minimum Tension Ratio	set_program_form|{"table":"Analysis Options - Cracking Analysis Options","values":{"Minimum Tension Ratio":"0.002"}}
+single change: Analysis Options - SAPFire Options: Solver Option	set_program_form|{"table":"Analysis Options - SAPFire Options","values":{"Solver Option":"Multithreaded"}}
+single change: Analysis Options - SAPFire Options: Number Analysis Threads	set_program_form|{"table":"Analysis Options - SAPFire Options","values":{"Number Analysis Threads":"2"}}
+single change: Analysis Options - Automatic Rectangular Mesh Options for Walls: Maximum Mesh Size	set_program_form|{"table":"Analysis Options - Automatic Rectangular Mesh Options for Walls","values":{"Maximum Mesh Size":"0.8"}}
+single change: Analysis Options - Design and Response Recovery Options: Number Design Threads	set_program_form|{"table":"Analysis Options - Design and Response Recovery Options","values":{"Number Design Threads":"2"}}
+single change: Preferences - Tolerance: MaxInclVertCol	set_program_form|{"table":"Preferences - Tolerance","values":{"MaxInclVertCol":"25"}}
+single change: live load reduction: Curves	set_live_load_reduction|{"method":"Curves","curves":[{"dl_ll":1,"points":[[0,1],[50,0.6]]}]}
+single change: live load reduction: code=Eurocode 1991:2002	set_live_load_reduction|{"method":"Code","code":"Eurocode 1991:2002"}
+single change: live load reduction: code=UBC97	set_live_load_reduction|{"method":"Code","code":"UBC97"}
+single change: slab design preference PhiShear	set_program_form|{"design":"slab","items":{"e2k:PHISHEARACI":"0.7"}}
+single change: slab design preference SlabType	set_program_form|{"design":"slab","items":{"e2k:SLABTYPE":"One Way"}}
+single change: slab design preference InnerLayer	set_program_form|{"design":"slab","items":{"e2k:INNERLAYER":"A"}}

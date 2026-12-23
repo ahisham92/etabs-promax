@@ -1277,6 +1277,35 @@ static partial class SdbSaves26Tests
                 Equal("the new hinge", Convert.ToHexString(Of("KIND")), Convert.ToHexString(Of("ROWS")));
                 foreach (var (name, was) in before) Equal(name, was, Convert.ToHexString(Of(name)));
             });
+        // FH1 (2026-12-23) has a user specified moment, which was read as a ratio of 1 and so lost at the next save.
+        if (File.Exists(Path.Combine(folder, "FH1.sdb"))) yield return ("sdb saves26: a force controlled hinge with a user specified moment is read as SAP2000 exports it and written back as it has it (CPM_SAP_SAVES26)", () =>
+        {
+            const string table = "HINGES DEF 05 - NONINTERACTING - FORCE CONTROL";
+            var model = ProgramModel.Open(Path.Combine(folder, "FH1.sdb"));
+            var e = new SdbEdits(model);
+            List<Value> list = model.Section(1).Field("BR")!.Field("HingeProperties")!.Items!;
+            string Of(string name) => Convert.ToHexString(list.Single(h => h.Field("Name")!.Text == name).Items![^1].Bytes);
+            string Row(string name)
+            {
+                var s2k = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text);
+                return string.Join(" ", s2k[table].Single(r => r["HingeName"] == name).Where(f => f.Key != "HingeName").Select(f => $"{f.Key}={f.Value}"));
+            }
+            void Put(string name, string row) => e.PutHingeRows(name, new SdbEdits.HingeRows([(table, [SdbEdits.HingeKind.Fields(row)])]));
+            const string rest = "IOPos=0.5 LSPos=0.8 CPPos=1 IONeg=-0.5 LSNeg=-0.8 CPNeg=-1";
+            const string own = "DOFType=\"Moment M3\" Symmetric=No DropLoad=No MaxType=Value MomentPos=123 MomentNeg=-124 " + rest;
+            Equal("SAP2000's", own.Replace("\"", ""), Row("FH1"));
+            Put("AGAIN", own);
+            // Four marks of the unused interaction surface are 2 in one made in SAP2000's form (3 in S10's FH8) and 4 in every one made by table.
+            var (its, ours) = (Convert.FromHexString(Of("FH1")), Convert.FromHexString(Of("AGAIN")));
+            foreach (var i in new[] { 3847, 4691, 5535, 5923 }) { Equal("the mark at " + i, "2 4", its[i] + " " + ours[i]); ours[i] = its[i]; }
+            Equal("written again", Convert.ToHexString(its), Convert.ToHexString(ours));
+            Put("RATIO", own.Replace("MaxType=Value MomentPos=123 MomentNeg=-124", "MaxType=Ratio RatioPos=1 RatioNeg=1"));
+            Put("AGAIN", own.Replace("MaxType=Value MomentPos=123 MomentNeg=-124", "MaxType=Ratio RatioPos=1 RatioNeg=1"));
+            Equal("back to a ratio", Of("RATIO"), Of("AGAIN"));
+            var axial = own.Replace("Moment M3", "Axial P").Replace("MomentPos", "ForcePos").Replace("MomentNeg", "ForceNeg");
+            Put("AXIAL", axial);
+            Equal("an axial one", axial.Replace("\"", ""), Row("AXIAL"));
+        });
         if (File.Exists(Path.Combine(folder, "Z6a.sdb"))) yield return ("sdb saves26: an auto select list and the frame on it keep their sections when a section before them goes (CPM_SAP_SAVES26)", () =>
         {
             var model = ProgramModel.Open(Path.Combine(folder, "Z6a.sdb"));

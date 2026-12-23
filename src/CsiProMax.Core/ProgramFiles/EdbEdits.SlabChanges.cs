@@ -68,7 +68,7 @@ public sealed partial class EdbEdits
         // own RC-PN file's Plank1 differs from Slab1 in field 5 (one-way 1) and 6 (Membrane 3), COL from SLAB in its
         // m11-m12 modifiers (100), and its own drop panel save in the deck record's field 19 (Ahmed 2026-12-17).
         if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
-        if (p.Field("Deck")?.Items is not { Count: > 19 } d || !(d[19].Number is 0 or 1 || (IsSafe20 || IsSafe227) && d[19].Number is 2 or 5 or 6)) throw Refused($"property {name}, which is ribbed, a waffle or of a type no save shows");
+        if (p.Field("Deck")?.Items is not { Count: > 19 } d || !(d[19].Number is 0 or 1 or 2 or 5 or 6 || !IsSafe20 && d[19].Number is 3 or 4)) throw Refused($"property {name}, which is ribbed, a waffle or of a type no save shows");
         return p;
     }
 }

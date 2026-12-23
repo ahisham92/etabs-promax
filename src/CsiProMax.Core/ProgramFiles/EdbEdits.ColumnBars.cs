@@ -30,7 +30,9 @@ public sealed partial class EdbEdits
             if (bars[at].Field("Area") is not { Kind: Kind.Double } area || c[17 + k].Kind != Kind.Int32 || c[20 + k].Kind != Kind.Double)
                 throw NoTemplate($"frame section {section}'s bar size fields");
             c[17 + k].Number = at + 1;
-            c[20 + k].Bytes = (byte[])area.Bytes.Clone();
+            // The area the section's own words give stays where it is this bar's to six places: 314.2 beside the bar's single-precision
+            // 314.2000122 read back as another area, and a circle's new size was refused for it (2026-12-23).
+            if (Math.Abs(c[20 + k].Double - area.Double) > 1e-6 * area.Double) c[20 + k].Bytes = (byte[])area.Bytes.Clone();
         }
         DrawColumnBars(s);
         NotProven($"bar sizes of column section {section}");

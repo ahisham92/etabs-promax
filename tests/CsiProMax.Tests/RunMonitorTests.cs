@@ -805,6 +805,28 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("open: a file the program did not open is said, not taken for the model still in it (ETABS showed its Open Model File box in the timed run of 2026-12-23)", () =>
+        {
+            var was = CsiTools.InFile;
+            var model = new StuckModel();
+            var link = new WrappedApi(new MemoryEtabs(), model);
+            int frames = link.Frames().Count, areas = link.Areas().Count;
+            try
+            {
+                CsiTools.InFile = _ => (frames + 5, areas);
+                var said = "";
+                try { CsiTools.OpenFile(link, "open the copy", "/models/other.EDB"); } catch (EtabsException ex) { said = ex.Message; }
+                Check(model.File.Asked == 1 && said.Contains("did not open other.EDB") && said.Contains("Do not save it"), "said: " + said);
+                CsiTools.InFile = _ => (frames, areas);
+                CsiTools.OpenFile(link, "open the copy", "/models/other.EDB"); // a copy of the same model has as many
+                CsiTools.InFile = _ => null;
+                CsiTools.OpenFile(link, "open the copy", "/models/other.EDB"); // a file that cannot be read is not judged
+                model.FrameObj.N = 3; model.File.Opens = () => model.FrameObj.N = 9;
+                CsiTools.InFile = _ => throw new Exception("the file is not read when the objects changed");
+                CsiTools.OpenFile(link, "open the copy", "/models/other.EDB");
+            }
+            finally { CsiTools.InFile = was; }
+        });
         yield return ("numeric results: a results file the Engine has open is replaced as soon as it is free, and the run does not give the results up (the timed run of 2026-12-23)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-held-" + Guid.NewGuid().ToString("N")[..6]);
@@ -922,6 +944,22 @@ static class RunMonitorTests
                                   new() { Name = "BAD", Lines = [["LOADCASE", "\"NONE\"", "SF", "1"]] }]);
             Check(Combos.IsSumTable("Story Forces") && Combos.IsSumTable("Diaphragm Forces") && !Combos.IsSumTable("Story Drifts"), "which tables are sums");
             var notes = new List<string>();
+            // ETABS's own Diaphragm Forces of the m5 model (2026-12-23): the place of the joint is not added up, and the combination's
+            // maximum row has the smallest values.
+            string[] at1 = ["Story2", "1", "9", "0", "0", "6"], at3 = ["Story1", "3", "6", "6", "0", "3"];
+            string[] dia = ["Story", "Label", "UniqueName", "X-Coor", "Y-Coor", "Z-Coor", "OutputCase", "CaseType", "StepType", "StepNumber", "FXA", "FYA", "FXR", "FYR", "FXDia", "FYDia"];
+            static string[] Row(string[] at, string c, string type, string step, params string[] v) => [.. at, c, type, step, "", .. v];
+            var held = new TableData(dia, [
+                Row(at1, "Dead", "LinStatic", "", "0", "0", "21.9217", "19.8057", "21.9217", "19.8057"), Row(at1, "PX", "LinStatic", "", "20", "0", "-10.0096", "-0.3352", "9.9904", "-0.3352"),
+                Row(at3, "Dead", "LinStatic", "", "21.9217", "-19.8057", "-7.5356", "7.1639", "14.3861", "-12.6418"), Row(at3, "PX", "LinStatic", "", "9.9904", "-0.34", "-14.9662", "0.1979", "-4.9758", "-0.142")]);
+            var etabs = new TableData(dia, [
+                Row(at1, "ENV", "Combination", "Max", "0", "0", "-10.0096", "-0.3352", "9.9904", "-0.3352"), Row(at1, "ENV", "Combination", "Min", "20", "0", "21.9217", "19.8057", "21.9217", "19.8057"),
+                Row(at3, "ENV", "Combination", "Max", "9.9904", "-19.8057", "-14.9662", "0.1979", "-4.9758", "-12.6418"), Row(at3, "ENV", "Combination", "Min", "21.9217", "-0.34", "-7.5356", "7.1639", "14.3861", "-0.142")]);
+            var diaDefs = Combos.Of([new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"Dead\"", "SF", "1"], ["LOADCASE", "\"PX\"", "SF", "1"]] }, new() { Name = "LIN", Lines = [["LOADCASE", "\"Dead\"", "SF", "1.2"], ["LOADCASE", "\"PX\"", "SF", "1"]] }]);
+            var diaBuilt = Combos.WithCombos(held, diaDefs, ["ENV", "LIN"], [], "Diaphragm Forces").Rows;
+            var off = Combos.CompareRows(dia, diaBuilt.Where(r => r[6] == "ENV").ToList(), etabs);
+            Check(off.Rows == 4 && Combos.Same(off.Diff, off.Scale), $"Diaphragm Forces of an envelope are ETABS's: {off}");
+            Check(diaBuilt.Where(r => r[6] == "LIN").Select(r => r[3]).SequenceEqual(["0", "6"]), "the joint stays where it is in a sum");
             var all = Combos.WithCombos(cases, defs, ["U1", "E1", "BAD"], notes, "Story Forces");
             var u1 = all.Rows.Where(r => r[1] == "U1").ToList();
             Check(u1.Count == 2 && u1[0][5] == "20" && u1[1][5] == "33.6" && u1[0][2] == "Combination" && u1[0][4] == "Top", "linear: " + string.Join(" | ", u1.Select(r => string.Join(",", r))));
@@ -1029,6 +1067,17 @@ sealed class GoneAfter(ICsiLink inner, int calls) : TesterBugTests.Forward(inner
 }
 
 /// <summary>A link whose program objects come wrapped, as ComEtabs hands ETABS 23's (EtabsApi).</summary>
+/// <summary>A program that answers an open with 0 and keeps the model it had, unless told otherwise.</summary>
+public sealed class StuckModel
+{
+    public sealed class Counted { public int N; public int Count() => N; }
+    public sealed class Files { public int Asked; public Action? Opens; public int OpenFile(string FileName) { Asked++; Opens?.Invoke(); return 0; } }
+    public Counted FrameObj { get; } = new();
+    public Counted AreaObj { get; } = new();
+    public Counted PointObj { get; } = new();
+    public Files File { get; } = new();
+}
+
 sealed class WrappedApi(ICsiLink inner, object api) : TesterBugTests.Forward(inner)
 {
     public override object? Raw(string what, Func<dynamic, object?> work) => work(api);
