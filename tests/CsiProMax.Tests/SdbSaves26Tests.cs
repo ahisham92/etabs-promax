@@ -1156,6 +1156,69 @@ static partial class SdbSaves26Tests
                 finally { File.Delete(output); }
             }
         });
+        // Hinges of every type on frames (2026-12-23): NL4b has the other five directions and force controlled ones, NL6 interacting, fibre and parametric.
+        foreach (var save in new[] { "NL4b", "NL6", "NQ1", "NQ2a", "NQ2b", "NQ2c", "NQ2d", "NQ2e", "NQ2f", "NQ3", "NQ4Z1", "NQ4Z2", "NQ4S10" })
+            if (File.Exists(Path.Combine(folder, save + ".sdb"))) yield return ($"sdb frame hinges: {save}'s, taken off and assigned again, are SAP2000's own byte for byte (CPM_SAP_SAVES26)", () => HingesAgain(Path.Combine(folder, save + ".sdb")));
+        // Assign > Tendon (2026-12-23): TQ1 the group a tendon loads, TQ1D that group deleted, TQ2 force limits, TQ2D none, TQ3 its prestress, TQ4 its other
+        // loads and TQ5 its temperature.
+        foreach (var save in new[] { "TQ0", "TQ1", "TQ1D", "TQ2", "TQ2D", "TQ3", "TQ4", "TQ5" })
+            if (File.Exists(Path.Combine(folder, save + ".$2k"))) yield return ($"sdb tendon loads: {save} reads as SAP2000's own export (CPM_SAP_SAVES26)", () =>
+            {
+                static string Tendons(string text) => XRows(CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => t.Key.StartsWith("TENDON L", StringComparison.Ordinal) || t.Key.StartsWith("TENDON M", StringComparison.Ordinal)
+                    || t.Key.EndsWith("TENSION AND COMPRESSION LIMITS", StringComparison.Ordinal) || t.Key.StartsWith("CABLE", StringComparison.Ordinal) || t.Key.StartsWith("FRAME LOADS", StringComparison.Ordinal) || t.Key == "FRAME MATERIAL TEMPERATURES"));
+                Equal("read", Tendons(File.ReadAllText(Path.Combine(folder, save + ".$2k"))), Tendons(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text));
+            });
+        foreach (var (onto, from) in new[] { ("TQ0", "TQ1"), ("TQ1", "TQ1D"), ("TQ1", "TQ0"), ("TQ0", "TQ2"), ("TQ2", "TQ2D"), ("TQ2D", "TQ2"), ("TQ0", "TQ3"), ("TQ3", "TQ0"), ("TQ0", "TQ4"), ("TQ4", "TQ0"), ("TQ0", "TQ5"), ("TQ5", "TQ0") })
+            if (File.Exists(Path.Combine(folder, onto + ".sdb")) && File.Exists(Path.Combine(folder, from + ".sdb"))) yield return ($"sdb tendon loads: {onto} becomes {from} (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
+        // A tendon drawn in one go with its loads, prestress, limits and temperatures: TQ1 and TQ2 taken off, and drawn again from SAP2000's own rows.
+        foreach (var save in new[] { "TQ1", "TQ2", "TQ3", "TQ4", "TQ5" })
+            if (File.Exists(Path.Combine(folder, save + ".sdb"))) yield return ($"sdb tendon loads: {save}'s tendons drawn again with all they carry (CPM_SAP_SAVES26)", () =>
+            {
+                string own = Path.Combine(folder, save + ".sdb"), temp = Path.Combine(Path.GetTempPath(), "cpm-tq-" + Guid.NewGuid().ToString("N")[..8]), without = temp + "a.sdb", output = temp + "b.sdb";
+                try
+                {
+                    Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                    var less = Read(own);
+                    foreach (var rows in less.Values) rows.RemoveAll(x => x.GetValueOrDefault("Tendon") is "TQ1" or "TQ2");
+                    foreach (var (to, rows) in new[] { (without, less), (output, Read(own)) })
+                    {
+                        var r = SdbSave.Save(to == without ? own : without, rows, to);
+                        if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                    }
+                    static string Tendons(Dictionary<string, List<Dictionary<string, string>>> t) => XRows(t.Where(x => x.Key.Contains("TENDON", StringComparison.Ordinal)), (_, f) => f == "GUID");
+                    Equal("drawn again", Tendons(Read(own)), Tendons(Read(output)));
+                }
+                finally { File.Delete(without); File.Delete(output); }
+            });
+        // Displacement Inertia Loading, which SAP2000 has no table word for: DIL0's spectrum given the load pattern its form gave DIL2, and back.
+        foreach (var (onto, from) in new[] { ("DIL0", "DIL2"), ("DIL2", "DIL0") })
+            if (File.Exists(Path.Combine(folder, onto + ".sdb")) && File.Exists(Path.Combine(folder, from + ".sdb"))) yield return ($"sdb displacement inertia: {onto} becomes {from} (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
+        if (File.Exists(Path.Combine(folder, "DIL2.sdb"))) yield return ("sdb displacement inertia: DIL2 reads as SAP2000's own .$2k (CPM_SAP_SAVES26)", () =>
+        {
+            const string loads = "CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS";
+            string Of(string text) => string.Join("\n", CsiProMax.CsiTables.CsiTableText.Parse(text)[loads].Select(x => string.Join(";", x.Where(f => f.Value.Length > 0).Select(f => $"{f.Key}={f.Value}").Order(StringComparer.Ordinal))).Order(StringComparer.Ordinal));
+            var text = SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "DIL2.sdb"))).Text;
+            Equal("the spectrum loads", Of(File.ReadAllText(Path.Combine(folder, "DIL2.$2k"))), Of(text));
+            var read = CsiProMax.S2k.S2kReader.Read(text);
+            var c = CsiProMax.Model.AnalysisDefs.ReadCase(read.Model.LoadCases.Find(x => x.Name == "RS-SYS") ?? throw new Exception("not read: " + string.Join("; ", read.Notes.Where(n => n.Contains("RS-")))));
+            Equal("in the Engine", "pattern Bollard UNIFRS 1", $"{c.Loads[0].Kind} {c.Loads[0].Name} {c.Loads[0].Function} {c.Loads[0].Factor}");
+        });
+        if (File.Exists(Path.Combine(folder, "DIL2.sdb"))) yield return ("sdb displacement inertia: the spectrum keeps its load pattern when another pattern goes in before it (CPM_SAP_SAVES26)", () =>
+        {
+            const string loads = "CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS", patterns = "LOAD PATTERN DEFINITIONS";
+            var output = Path.Combine(Path.GetTempPath(), "cpm-dil-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                var own = Path.Combine(folder, "DIL2.sdb");
+                var rows = Read(own);
+                rows[patterns].Add(new(StringComparer.OrdinalIgnoreCase) { ["LoadPat"] = "CPM-NEW", ["DesignType"] = "Live", ["SelfWtMult"] = "0" });
+                var r = SdbSave.Save(own, rows, output);
+                if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                Equal("the load", "Bollard", Read(output)[loads].First(x => x["Case"] == "RS-SYS")["LoadName"]);
+            }
+            finally { File.Delete(output); }
+        });
         yield return ("sdb followers: axes by two joints turn when one of the joints moves, and it is not deleted; axes in another system are not written as GLOBAL (CPM_SAP_SAVES26)", () =>
         {
             var m = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
@@ -1214,6 +1277,35 @@ static partial class SdbSaves26Tests
                 Equal("the new hinge", Convert.ToHexString(Of("KIND")), Convert.ToHexString(Of("ROWS")));
                 foreach (var (name, was) in before) Equal(name, was, Convert.ToHexString(Of(name)));
             });
+        // FH1 (2026-12-23) has a user specified moment, which was read as a ratio of 1 and so lost at the next save.
+        if (File.Exists(Path.Combine(folder, "FH1.sdb"))) yield return ("sdb saves26: a force controlled hinge with a user specified moment is read as SAP2000 exports it and written back as it has it (CPM_SAP_SAVES26)", () =>
+        {
+            const string table = "HINGES DEF 05 - NONINTERACTING - FORCE CONTROL";
+            var model = ProgramModel.Open(Path.Combine(folder, "FH1.sdb"));
+            var e = new SdbEdits(model);
+            List<Value> list = model.Section(1).Field("BR")!.Field("HingeProperties")!.Items!;
+            string Of(string name) => Convert.ToHexString(list.Single(h => h.Field("Name")!.Text == name).Items![^1].Bytes);
+            string Row(string name)
+            {
+                var s2k = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text);
+                return string.Join(" ", s2k[table].Single(r => r["HingeName"] == name).Where(f => f.Key != "HingeName").Select(f => $"{f.Key}={f.Value}"));
+            }
+            void Put(string name, string row) => e.PutHingeRows(name, new SdbEdits.HingeRows([(table, [SdbEdits.HingeKind.Fields(row)])]));
+            const string rest = "IOPos=0.5 LSPos=0.8 CPPos=1 IONeg=-0.5 LSNeg=-0.8 CPNeg=-1";
+            const string own = "DOFType=\"Moment M3\" Symmetric=No DropLoad=No MaxType=Value MomentPos=123 MomentNeg=-124 " + rest;
+            Equal("SAP2000's", own.Replace("\"", ""), Row("FH1"));
+            Put("AGAIN", own);
+            // Four marks of the unused interaction surface are 2 in one made in SAP2000's form (3 in S10's FH8) and 4 in every one made by table.
+            var (its, ours) = (Convert.FromHexString(Of("FH1")), Convert.FromHexString(Of("AGAIN")));
+            foreach (var i in new[] { 3847, 4691, 5535, 5923 }) { Equal("the mark at " + i, "2 4", its[i] + " " + ours[i]); ours[i] = its[i]; }
+            Equal("written again", Convert.ToHexString(its), Convert.ToHexString(ours));
+            Put("RATIO", own.Replace("MaxType=Value MomentPos=123 MomentNeg=-124", "MaxType=Ratio RatioPos=1 RatioNeg=1"));
+            Put("AGAIN", own.Replace("MaxType=Value MomentPos=123 MomentNeg=-124", "MaxType=Ratio RatioPos=1 RatioNeg=1"));
+            Equal("back to a ratio", Of("RATIO"), Of("AGAIN"));
+            var axial = own.Replace("Moment M3", "Axial P").Replace("MomentPos", "ForcePos").Replace("MomentNeg", "ForceNeg");
+            Put("AXIAL", axial);
+            Equal("an axial one", axial.Replace("\"", ""), Row("AXIAL"));
+        });
         if (File.Exists(Path.Combine(folder, "Z6a.sdb"))) yield return ("sdb saves26: an auto select list and the frame on it keep their sections when a section before them goes (CPM_SAP_SAVES26)", () =>
         {
             var model = ProgramModel.Open(Path.Combine(folder, "Z6a.sdb"));
@@ -1258,7 +1350,7 @@ static partial class SdbSaves26Tests
             var v2 = SdbSave.DefaultHingeM3 with { Direction = 2 };
             void No(string what, Action edit) { try { edit(); } catch (Exception x) when (x.Message.Contains("Shear V2")) { return; } throw new Exception(what + " was written"); }
             e.AddHingeM3("V2", v2);
-            No("a V2 hinge on a frame", () => e.AssignUserHinge(bare, "V2", 0.1));
+            e.AssignUserHinge(bare, "V2", 0.1);
             No("a V2 hinge in place of an M3 one frames have", () => e.SetHingeM3("CPM-H10", v2));
         });
         if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: what no save shows of multi-step loads, additional modal damping, typed surfaces and auto select lists is said to be not proven (CPM_SAP_SAVES26)", () =>
@@ -1413,6 +1505,38 @@ static partial class SdbSaves26Tests
             yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));
             yield return ($"sdb xsaves: {onto} changed into {from} gives its rows and records (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
         }
+    }
+
+    /// <summary>Every user hinge of a file taken off its frame and assigned again in the order SAP2000 generated them: the hinge properties and the
+    /// frames' hinge records are the file's own.</summary>
+    static void HingesAgain(string file)
+    {
+        var m = ProgramModel.Open(file);
+        var root = m.Section(1);
+        var edits = new SdbEdits(m);
+        List<Value> Props() => root.Field("BR")!.Field("HingeProperties")!.Items!;
+        string Name(int place) => Props()[place - 1].Field("Name")!.Text;
+        var frames = root.Field("Frames")!.Items!;
+        List<string> State() => [.. Props().Select(h => h.Field("Name")!.Text + " " + Convert.ToHexString(h.Items![^1].Bytes)), .. HingesOf(root).Select((a, i) => (a.Field("Hinges")?.Items ?? []).Any(h => BitConverter.ToInt32(h.Items![0].Bytes, 4) == 0) ? "deleted by SAP2000 itself" : frames[i].Field("Name")!.Text + " " + Bytes(a))];
+        // A hinge given in the window has 6 and 0.3 where one given by table has 0 and 1 (P12 against NQ2f): neither is a choice of the user.
+        foreach (var b in HingesOf(root).SelectMany(a => a.Field("Hinges")?.Items ?? []).Select(h => h.Items![0].Bytes)) { BitConverter.TryWriteBytes(b.AsSpan(8), 0); if (BitConverter.ToInt32(b, 36) != 2) BitConverter.TryWriteBytes(b.AsSpan(48), 1.0); }
+        var was = State();
+        var hinges = HingesOf(root).SelectMany((a, i) => (a.Field("Hinges")?.Items ?? []).Select(h => (h.Items![0].Bytes, At: SdbEdits.PlaceOf(h)))
+            .Select(b => (Made: BitConverter.ToInt32(b.Bytes, 4), Frame: frames[i].Field("Name")!.Text, Hinge: Name(BitConverter.ToInt32(b.Bytes, 0)), b.At))).Where(x => x.Made > 0).OrderBy(x => x.Made).ToList();
+        if (hinges.Count < 2) throw new Exception($"{hinges.Count} hinges in {file}");
+        foreach (var f in hinges.Select(x => x.Frame).Distinct()) edits.ClearUserHinges(f);
+        var wrong = new List<string>();
+        foreach (var x in hinges)
+            try { edits.AssignUserHinge(x.Frame, x.Hinge, x.At); } catch (Exception e) { wrong.Add(e.Message); }
+        foreach (var b in HingesOf(root).SelectMany(a => a.Field("Hinges")?.Items ?? []).Select(h => h.Items![0].Bytes)) { BitConverter.TryWriteBytes(b.AsSpan(8), 0); if (BitConverter.ToInt32(b, 36) != 2) BitConverter.TryWriteBytes(b.AsSpan(48), 1.0); }
+        var now = State();
+        foreach (var (a, b) in was.Zip(now))
+            if (a != b)
+            {
+                var at = a.Zip(b).TakeWhile(p => p.First == p.Second).Count();
+                wrong.Add($"{a.Split(' ')[0][..Math.Min(12, a.Split(' ')[0].Length)]} {a.Length}/{b.Length} at {at}: {a[at..Math.Min(a.Length, at + 40)]} / {b[at..Math.Min(b.Length, at + 40)]}");
+            }
+        if (wrong.Count > 0 || was.Count != now.Count) throw new Exception(string.Join("\n", wrong));
     }
 
     /// <summary>A weld constraint on P01 is the record SAP2000 saved in Q3d, byte for byte (Ahmed 2026-12-23): UX, UZ and RZ in GLOBAL, tolerance 0.013.
@@ -1613,6 +1737,11 @@ static partial class SdbSaves26Tests
             if (from is ['C', '1', _]) found.RemoveAll(x => x.EndsWith("/Exposure/11 bytes 333:0>128,334:0>68,335:0>64", StringComparison.Ordinal));
             // C2g and C2i: the library steel of the section, and what the frame's hinge keeps of a length no row gives (6 and 0.3 on P12, 0 and 1 here).
             if (from is "C2g" or "C2i") found.RemoveAll(x => x.StartsWith("/Materials/5/", StringComparison.Ordinal) || x.Contains("/Hinges/") && x.Contains(" bytes 8:6>0,48:51>0,"));
+            // TQ5's temperatures were given tendons first: the same three, by the rows above, in another order.
+            if (from is "TQ5") found.RemoveAll(x => x.StartsWith("/MaterialTemperatures/", StringComparison.Ordinal));
+            // DIL0 and DIL2: what the form's OK writes besides the choice (an empty modal target, names of the two cases after it, and no 60 days
+            // in the settings, which stay gone when the case goes back to accelerations).
+            if (from is "DIL0" or "DIL2") found.RemoveAll(x => x.StartsWith("/LoadCases/6/TargetForce/", StringComparison.Ordinal) || x.Contains("/Name2 ", StringComparison.Ordinal) || from == "DIL0" && x.StartsWith("/LoadCases/6/NonlinearDisp/0/5 ", StringComparison.Ordinal));
             // P1 has an HL-93K of an older form, which SAP2000 made a general vehicle when it opened the file.
             if (onto == "P1") found.RemoveAll(x => x.StartsWith("/BridgeMisc/Vehicles/", StringComparison.Ordinal));
             if (found.Count > 0) throw new Exception($"records: {found.Count} differ: " + string.Join(" | ", found.Take(12)));

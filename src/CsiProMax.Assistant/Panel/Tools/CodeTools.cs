@@ -102,6 +102,11 @@ public abstract class ETABSCodeToolBase : IEtabsTool
         var (run, errors) = ScriptCompiler.Compile(code);
         if (run is null) return ToolResult.Error("The code did not compile:\n" + errors);
 
+        // Code that opens a model or starts one behind a form the engineer left open ended ETABS (PC session, 2026-12-23). // ETABS itself
+        if (CsiProMax.Assistant.Etabs.OpenForms.OpensModel(code))
+            try { CsiProMax.Assistant.Etabs.OpenForms.Check(app.Link, "run code that opens another model"); }
+            catch (CsiProMax.Assistant.Etabs.EtabsException ex) { return ToolResult.Error(ex.Message); }
+
         var log = new StringBuilder();
         // wait_for_job shows the end of the log as progress while a long snippet runs.
         if (Bridge.Jobs.Running is { } job) job.Log = log;
