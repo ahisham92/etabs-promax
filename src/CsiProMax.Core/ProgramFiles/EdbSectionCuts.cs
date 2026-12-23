@@ -29,7 +29,10 @@ namespace CsiProMax.ProgramFiles;
 ///   Side 0 and DefaultPlace 1 as the Wall cut's, and the same axes in both (1 0 0 / 0 0 -1 / 0 1 0). No .e2k was
 ///   exported with them, so their words follow E1's Wall Design line: CUTFOR "Spandrel Design" (or "Slab Design")
 ///   DESIGNANGLE 0 CUTSIDE "Top"; the reader and the writer keep the same words.
-/// Any other shape (a turn about Z or a turn at the default place, a Spandrel or Slab cut at a user place or an angle,
+/// - by one quadrilateral, for analysis, at a user place, turned about Z, on either side (SC1 of 2026-12-23, SCut1 and SCut2, saved by
+///   Draw Section Cut's Save Left and Save Right Side Cut): E2's record with field 7 = 1 on the negative side, DefaultPlace 0 with X Y Z,
+///   the turn in the double after Z and the axes turned by it.
+/// Any other shape (another turn about Z or a turn at the default place, a Spandrel or Slab cut at a user place or an angle,
 /// another side, more quadrilaterals) is not known and is named.
 /// </summary>
 public static class EdbSectionCuts
@@ -40,7 +43,7 @@ public static class EdbSectionCuts
     /// At: the user place of a design cut or an analysis cut by a group, null for the default place.
     /// TurnY, TurnX: an analysis cut's turn about Y and about X in degrees (FS10, FS11), only at a user place.
     /// Axes: a design cut's design type, Wall (E1), Spandrel (W02) or Slab (W03).</summary>
-    public sealed record Cut(string Name, string Group, bool Design = false, double Angle = 0, (double X, double Y, double Z)? At = null, double[][]? Quad = null, double TurnY = 0, double TurnX = 0, string Axes = "Wall", double TurnZ = 0);
+    public sealed record Cut(string Name, string Group, bool Design = false, double Angle = 0, (double X, double Y, double Z)? At = null, double[][]? Quad = null, double TurnY = 0, double TurnX = 0, string Axes = "Wall", double TurnZ = 0, bool Negative = false);
 
     /// <summary>A design cut's ResultType by its design type: Wall 2 (E1), Spandrel 3 (W02), Slab 4 (W03).</summary>
     internal static readonly string[] DesignTypes = ["", "", "Wall", "Spandrel", "Slab"];
@@ -63,7 +66,7 @@ public static class EdbSectionCuts
         if (c.Design)
             return [head + $" CUTFOR \"{c.Axes} Design\"" + (c.At is { } at ? $" X {N(at.X)} Y {N(at.Y)} Z {N(at.Z)}" : "") + $" DESIGNANGLE {N(c.Angle)} CUTSIDE \"Top\""];
         if (c.Quad is null) return [head + " CUTFOR \"Analysis\"" + (c.At is { } p ? $" X {N(p.X)} Y {N(p.Y)} Z {N(p.Z)}" : "") + $" ROTABOUTZ {N(c.TurnZ)} ROTABOUTYY {N(c.TurnY)} ROTABOUTXXX {N(c.TurnX)}"];
-        var lines = new List<string> { head + " CUTFOR \"Analysis\" ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0 CUTSIDE \"Positive 3 Axis\"" };
+        var lines = new List<string> { head + " CUTFOR \"Analysis\"" + (c.At is { } u ? $" X {N(u.X)} Y {N(u.Y)} Z {N(u.Z)}" : "") + $" ROTABOUTZ {N(c.TurnZ)} ROTABOUTYY 0 ROTABOUTXXX 0 CUTSIDE \"{(c.Negative ? "Negative" : "Positive")} 3 Axis\"" };
         for (var i = 0; i < 4; i++) lines.Add($"SECTIONCUT {E2kText.Quote(c.Name)} QUADPOINT {i + 1} QUADX {N(c.Quad[i][0])} QUADY {N(c.Quad[i][1])} QUADZ {N(c.Quad[i][2])}");
         return lines;
     }
@@ -73,14 +76,14 @@ public static class EdbSectionCuts
     public static Cut? Read(Value cut, IReadOnlyList<string> groups)
     {
         if (cut.Items is not { Count: 31 } f || f[1].Kind != Kind.Text) return null;
-        if (f[2].Number != 1 || f[4].Number != 0 || f[7].Number != 0) return null;
+        if (f[2].Number != 1 || f[4].Number != 0 || f[7].Number is not (0 or 1) || f[7].Number == 1 && f[3].Number != 257) return null;
         var place = f[5].Number;
         if (place < 1 || place > groups.Count) return null;
         var group = groups[(int)place - 1];
         // Fields 19 on: two blank vectors, the axes, six doubles and three bytes, all 0 but the axes of a design cut.
         static bool Zero(Value x) => x.Kind == Kind.Double ? x.Double == 0 : x.Items is null ? x.Number == 0 && (x.Bytes is not { Length: > 0 } b || b.All(y => y == 0)) : x.Items.All(Zero);
         if (!Zero(f[19]) || !Zero(f[20]) || Enumerable.Range(22, 9).Any(i => !Zero(f[i]))) return null;
-        // 15-17: the turns about Z, Y and X (FS10, FS11 for Y and X; Z by the form's order, in no save); 18 always 0.
+        // 15-17: the turns about Z, Y and X (FS10, FS11 for Y and X; Z on SC1's quadrilateral cuts, on a group's by the form's order, in no save); 18 always 0.
         if (f[18].Double != 0) return null;
         var turnZ = f[15].Double;
         var (turnY, turnX) = (f[16].Double, f[17].Double);
@@ -90,15 +93,15 @@ public static class EdbSectionCuts
             return new Cut(f[1].Text, group);
         if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 0 && Zero(f[21]))
             return new Cut(f[1].Text, group, At: at, TurnY: turnY, TurnX: turnX, TurnZ: turnZ);
-        if (turnY != 0 || turnX != 0 || turnZ != 0) return null;
+        if (turnY != 0 || turnX != 0 || turnZ != 0 && definedBy != 257) return null;
         if (definedBy == 1 && type == 2 && side == 0 && quads is null && f[21].Items is { Count: 9 } axes && Same(axes, Axes(angle)) && (byDefault == 1 ? at == (0, 0, 0) : byDefault == 0))
             return new Cut(f[1].Text, group, true, angle, byDefault == 0 ? at : null);
         // W02, W03: Spandrel or Slab at the default place, angle 0.
         if (definedBy == 1 && type is 3 or 4 && angle == 0 && side == 0 && quads is null && byDefault == 1 && at == (0, 0, 0) && f[21].Items is { Count: 9 } sa && Same(sa, SpandrelSlabAxes))
             return new Cut(f[1].Text, group, true, Axes: DesignTypes[type]);
         if (definedBy == 257 && type == 1 && angle == 0 && side == 1 && quads is [{ Class: "SectionCutQuad", Items: [{ Items: { Count: 4 } x }, { Items: { Count: 4 } y }, { Items: { Count: 4 } z }] }]
-            && byDefault == 1 && at == (0, 0, 0) && Zero(f[21]))
-            return new Cut(f[1].Text, group, Quad: Enumerable.Range(0, 4).Select(i => new[] { x[i].Double, y[i].Double, z[i].Double }).ToArray());
+            && (byDefault == 1 ? at == (0, 0, 0) && Zero(f[21]) : byDefault == 0 && f[21].Items is { Count: 9 } turned && turned.Zip(Turned(f[15].Double)).All(v => Math.Abs(v.First.Double - v.Second) < 1e-6)))
+            return new Cut(f[1].Text, group, At: byDefault == 0 ? at : null, TurnZ: f[15].Double, Negative: f[7].Number == 1, Quad: Enumerable.Range(0, 4).Select(i => new[] { x[i].Double, y[i].Double, z[i].Double }).ToArray());
         return null;
     }
 
@@ -113,6 +116,13 @@ public static class EdbSectionCuts
         return [0, c, -s, 0, s, c, 1, 0, 0];
     }
 
+    /// <summary>The axes of a quadrilateral cut at a user place turned about Z, by rows (SC1).</summary>
+    internal static double[] Turned(double angle)
+    {
+        var (s, c) = Math.SinCos(angle * Math.PI / 180);
+        return [c, -s, 0, s, c, 0, 0, 0, 1];
+    }
+
     /// <summary>The cut the Engine's lines for one cut say, when they are ETABS's words of a proven shape.</summary>
     public static Cut? Parse(string name, IReadOnlyList<string> lines)
     {
@@ -125,7 +135,9 @@ public static class EdbSectionCuts
         if (E2kText.Value(t, "DEFINEDBY") == "Quads" && lines.Count == 5)
         {
             var quad = lines.Skip(1).Select(E2kText.Tokenize).Select(w => new[] { Num(w, "QUADX"), Num(w, "QUADY"), Num(w, "QUADZ") }).ToArray();
-            if (quad.All(p => p.All(double.IsFinite))) cut = new Cut(name, group, Quad: quad);
+            if (quad.All(p => p.All(double.IsFinite)))
+                cut = new Cut(name, group, Quad: quad, At: E2kText.Value(t, "X") is null ? null : (Num(t, "X"), Num(t, "Y"), Num(t, "Z")), TurnZ: Num(t, "ROTABOUTZ"), Negative: E2kText.Value(t, "CUTSIDE") == "Negative 3 Axis");
+            if (cut is { At: null } && cut.TurnZ != 0) return null;
         }
         else if (E2kText.Value(t, "CUTFOR") is "Wall Design" or "Spandrel Design" or "Slab Design" && lines.Count == 1)
         {
@@ -170,15 +182,13 @@ public sealed partial class EdbEdits
         SetText(f[1], c.Name);
         (f[2].Number, f[3].Number, f[4].Number, f[5].Number, f[6].Number) = (1, c.Quad is null ? 1 : 257, 0, place, type);
         SetDouble(f[8], c.Design ? c.Angle : 0);
+        if ((c.TurnZ != 0 && c.At is null) || (c.Negative || c.TurnZ != 0 && (!IsSafe20 && !IsSafe227 || c.Design)) && c.Quad is null) throw Refused($"section cut {c.Name} turned about Z or on the negative side other than as SC1's quadrilateral cuts");
+        f[7].Number = c.Negative ? 1 : 0;
+        SetDouble(f[15], c.TurnZ);
         f[9].Number = c.Quad is null ? 0 : 1;
         f[11].Number = c.At is null ? 1 : 0;
         if (c.At is { } at) { SetDouble(f[12], at.X); SetDouble(f[13], at.Y); SetDouble(f[14], at.Z); }
-        if (c.TurnZ != 0)
-        {
-            if (!IsSafe20 && !IsSafe227 || c.Design || c.Quad is not null || c.At is null) throw Refused($"section cut {c.Name} turned about Z, which no save shows");
-            SetDouble(f[15], c.TurnZ);
-            NotProven($"section cut {c.Name} turned about Z");
-        }
+        if (c.TurnZ != 0 && c.Quad is null) NotProven($"section cut {c.Name} turned about Z");
         if (c.TurnY != 0 || c.TurnX != 0)
         {
             if (c.Design || c.Quad is not null || c.At is null) throw Refused($"section cut {c.Name} turned about Y or X other than as an analysis cut by a group at a user place (FS10, FS11)");
@@ -195,7 +205,7 @@ public sealed partial class EdbEdits
         var vector = Model.Layouts.Of("VectorSpecification", 1, Model.Version) ?? throw NoTemplate("the vector layout");
         foreach (var k in new[] { 19, 20 }) f[k] = new Value { Kind = Kind.Record, Name = f[k].Name, Class = "VectorSpecification", Format = 1, Items = BlankFields(vector) };
         f[21].Rows = 3; f[21].Columns = 3;
-        f[21].Items = (!c.Design ? new double[9] : type == 2 ? EdbSectionCuts.Axes(c.Angle) : EdbSectionCuts.SpandrelSlabAxes).Select(DoubleValue).ToList();
+        f[21].Items = (!c.Design ? c.Quad is not null && c.At is not null ? EdbSectionCuts.Turned(c.TurnZ) : new double[9] : type == 2 ? EdbSectionCuts.Axes(c.Angle) : EdbSectionCuts.SpandrelSlabAxes).Select(DoubleValue).ToList();
         if (EdbSectionCuts.Read(cut, groups) is null) throw NoTemplate($"a section cut of the shapes ETABS saved (I08, Q01, E1, E2, FS10, FS11, W02, W03) for {c.Name}");
         list.Items.Add(cut);
         Changed();
@@ -254,14 +264,16 @@ public static partial class EdbSave
         // FS10, FS11: an analysis cut by a group at a user place, turned about Y or X; no save shows a turn about Z (written on
         // SAFE 20.1's file only, as not proven) or a turn at the default place.
         if (!quads && user) return new(name, group, At: (V("LocX"), V("LocY"), V("LocZ")), TurnY: V("RotAboutY"), TurnX: V("RotAboutX"), TurnZ: V("RotAboutZ"));
-        if (user || !Zeros(r, "RotAboutZ", "RotAboutY", "RotAboutX", "LocX", "LocY", "LocZ")) return null;
+        // SC1: a quadrilateral cut at a user place turned about Z, on either side.
+        if (user ? !quads || !Zeros(r, "RotAboutY", "RotAboutX") : !Zeros(r, "RotAboutZ", "RotAboutY", "RotAboutX", "LocX", "LocY", "LocZ")) return null;
         if (!quads) return new(name, group);
         // E2: one quadrilateral of four corners, the positive side.
-        if (!Is(r, "ElemSide", "", "Positive", "Positive 3 Axis")) return null;
+        if (!Is(r, "ElemSide", "", "Positive", "Positive 3 Axis", "Negative", "Negative 3 Axis")) return null;
         var corners = (r.GetValueOrDefault("Quads") ?? "").Split('|');
         if (corners.Length != 1) return null;
         var points = corners[0].Split(';').Select(p => p.Split(',').Select(x => E2kText.TryNumber(x, out var v) ? v : double.NaN).ToArray()).ToArray();
-        return points.Length == 4 && points.All(p => p.Length == 3 && p.All(double.IsFinite)) ? new(name, group, Quad: points) : null;
+        return points.Length == 4 && points.All(p => p.Length == 3 && p.All(double.IsFinite))
+            ? new(name, group, Quad: points, At: user ? (V("LocX"), V("LocY"), V("LocZ")) : null, TurnZ: user ? V("RotAboutZ") : 0, Negative: Is(r, "ElemSide", "Negative", "Negative 3 Axis")) : null;
     }
 
     /// <summary>The Engine's own cut lines (SECTIONCUT "name" GROUP "group") put in ETABS's words when the line and its row

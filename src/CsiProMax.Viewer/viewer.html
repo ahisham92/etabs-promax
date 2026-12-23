@@ -1039,6 +1039,8 @@ function load(pack, keep) {
   frames.forEach(f => { grow(f.a); grow(f.b); }); areas.forEach(a => a.pts.forEach(grow));
   grids = {X: [], Y: []}; gridsGuessed = false;
   for (const g of m.grids || []) (g[1] === "Y" ? grids.Y : grids.X).push({label: String(g[0]), dir: g[1] === "Y" ? "Y" : "X", at: g[2]});
+  // Grid lines at an angle (ETABS's General Grids), each from its start to its end in the model's axes (Ahmed 2026-12-23).
+  grids.G = (m.general_grids || []).map(g => ({label: String(g[0]), dir: "G", a: [g[1], g[2]], b: [g[3], g[4]], end: g[5] !== false, vis: g[6] !== false}));
   if (!grids.X.length && !grids.Y.length) guessGrids();
   grids.X.sort((a, b) => a.at - b.at); grids.Y.sort((a, b) => a.at - b.at);
   // In the Modeler the grids and stories are where the next object goes, so the views take them in too.
@@ -2552,6 +2554,15 @@ function auxLines(p) {
     for (const g of grids.X) { seg(G, [g.at, s.y0, z], [g.at, s.y1, z], dash); bub.push({at: [g.at, s.y1, z], from: [g.at, s.y0, z], label: g.label, dir: "X"}); }
     for (const g of grids.Y) { seg(G, [s.x0, g.at, z], [s.x1, g.at, z], dash); bub.push({at: [s.x0, g.at, z], from: [s.x1, g.at, z], label: g.label, dir: "Y"}); }
   }
+  if (p.mode === "plan" || p.mode === "3d") {
+    // A line at an angle runs a little past both its ends, as X and Y lines do, with its bubble at the end it has it.
+    const z = p.mode === "plan" ? (elevationOf(p.story) ?? lo[2]) : s.z0;
+    for (const g of (grids.G || []).filter(g => g.vis)) {
+      const L = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) || 1, e = Math.min(L * 0.1, Math.abs(s.x1 - s.x0) * 0.06), ux = (g.b[0] - g.a[0]) / L * e, uy = (g.b[1] - g.a[1]) / L * e;
+      const a = [g.a[0] - ux, g.a[1] - uy, z], b = [g.b[0] + ux, g.b[1] + uy, z];
+      seg(G, a, b, dash); bub.push({at: g.end ? b : a, from: g.end ? a : b, label: g.label, dir: "G"});
+    }
+  }
   return {grid: G.out(), level: L.out(), sup: S.out(), ground: D.out(), bub, lev};
 }
 
@@ -2817,7 +2828,7 @@ function drawPane(p, n, vr, dpr, T, now) {
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
   curDefK = deformK() * (res.anim && res.mode === "deformed" ? Math.sin(now / 420) : 1);
-  const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, supports.length, geometryStamp, P ? P.manifest.created : ""].join("|");
+  const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : ""].join("|");
   if (gl) {
     uploadObjects(p); // every window shares one object texture, so each fills it before it draws
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
@@ -6168,7 +6179,7 @@ function buildTree() {
     node("project", "Project", null, `<div class="leaf">Program<span class="n">${esc(progLabel(program) + (man.etabs && !/modeler/i.test(man.etabs) ? " " + man.etabs : ""))}</span></div><div class="leaf">Units<span class="n">${esc(unitsText)}</span></div><div class="leaf">${esc(tw.analysed)}</div>`) +
     node("layout", "Structure Layout", null,
       node("stories", program === "sap2000" ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
-      node("grids", gridsGuessed ? "Column lines" : program === "sap2000" ? "Grid Systems" : "Grids", grids.X.length + grids.Y.length, lines("X") + lines("Y")), true) +
+      node("grids", gridsGuessed ? "Column lines" : program === "sap2000" ? "Grid Systems" : "Grids", grids.X.length + grids.Y.length + (grids.G || []).length, lines("X") + lines("Y") + (grids.G || []).map(g => `<div class="leaf">${esc(g.label)}</div>`).join("")), true) +
     node("props", "Properties", null,
       node("mat", "Materials", (m.materials || []).length, plain(m.materials || [])) +
       node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames)) +
@@ -7370,7 +7381,7 @@ function modelerMenus(m) {
     ["Draw Floors (click corners)", "d:floor"], ["Draw Rectangular Floors (two corners)", "d:rect"], ["Quick Draw Floors (click in a bay)", "d:qfloor"], ["Draw Circular Floors (centre, then edge)", "d:circ"], 0,
     ["Draw Walls (click start and end)", "d:wall"], ["Quick Draw Walls (click a grid line)", "d:qwall"], 0,
     only(ES, ["Draw Braces (click bottom and top)", "d:brace"]), ["Draw Joints (click a point)", "d:joint"], 0, only(["etabs", "safe"], ["Design Strips...", "m:ex:strips"]), ["Tendons...", "m:ex:tendons"], only(["etabs", "safe"], ["Slab Rebar...", "m:ex:slabrebar"]), 0, ["Snap and Story Options...", "m:drawHelp"]];
-  if (etnOn()) m.Draw = etnDrawMenu();
+  if (etnOn()) m.Draw = drawByClicks(etnDrawMenu());
   if (program === "safe") m.Draw = safeDrawMenu();
   if (program === "sap2000") m.Draw = sapDrawMenu();
   // ETABS 23.2's Detailing menu, item for item (etqDetailingMenu); the Engine's schedules in Engine Commands.
@@ -8877,12 +8888,11 @@ function etnAct(a) {
   if (a === "check") return etnCheckModel();
   if (a === "messages") return etnMessages();
   if (a === "log") return etnRunWindow(etn.last, true);
-  // ETABS 23.2 Ultimate has these four on in its Draw menu (Draw/draw-menu-ultimate.jpg, Ahmed's PC 2026-12-14), so they
-  // are on here too. ETABS's tables for slab panels, support lines and strain gauges were never captured (the table dump
-  // in live-bridge/program-tables is from ETABS Plus, which has none), so the Engine cannot write them into the .EDB or
-  // the .e2k: each says so by name and changes nothing (Ahmed 2026-12-15).
-  const etnNoTable = {slabPanels: "slab panels", supportLines: "support lines", lineGauge: "line strain gauges", quadGauge: "quad strain gauges"};
-  if (etnNoTable[a]) return hmSay(`Not drawn: the Engine cannot write ${etnNoTable[a]} into the model yet, because ${progLabel("etabs")}'s own table for them has not been captured. Nothing was changed.`, true);
+  // ETABS 23.2 Ultimate has these four on in its Draw menu (Draw/draw-menu-ultimate.jpg, Ahmed's PC 2026-12-14). They are
+  // drawn by clicks and kept with the Engine's model (panelKinds; Ahmed 2026-12-23): the save names them, since no file
+  // we have shows where the .EDB keeps them.
+  const panelOf = {slabPanels: "d:spanel", supportLines: "d:suppline", lineGauge: "d:lgauge", quadGauge: "d:qgauge"};
+  if (panelOf[a]) return act(panelOf[a]);
   if (a === "lock") {
     if (engine.running) return hmSay("The model is locked while it runs.", true);
     if (engine.res) return engineClear();
@@ -9148,7 +9158,7 @@ function etnDrawMenu() {
     ["Draw Floor/Wall Objects", [["Draw Floor/Wall (Plan, Elev, 3D)", "d:floor"], ["Draw Rectangular Floor/Wall (Plan, Elev)", "d:rect"], ["Quick Draw Floor/Wall (Plan, Elev, 3D)", "d:qfloor"], ["Quick Draw Area Around Point (Plan)", "d:qarea"], ["Import User Mesh as Shell Object...", "m:umesh"], ["Draw Walls (Plan)", "d:wall"], ["Quick Draw Walls (Plan)", "d:qwall"], ["Draw Wall Openings (Plan, Elev, 3D)", "d:wopen"]]], 0,
     ["Draw Links", "d:link"], ["Draw Tendons", "m:ex:tendons"], ["Draw Slab Rebar", "m:ex:slabrebar"], ["Draw Slab Panels", "m:etn:slabPanels"], ["Draw Support Lines", "m:etn:supportLines"], ["Draw Design Strips", "m:ex:strips"], 0,
     ["Draw Grids", "d:grid"], ["Draw Dimension Lines", "d:dim"], ["Draw Reference Points", "d:refpt"], ["Draw Reference Planes", "d:refpl"], 0,
-    ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
+    ["Draw Section Cut...", "d:cut", "", !etsCutOn()], 0,
     ["Draw Developed Elevation Definition...", "m:edx:devel"], 0,
     ["Draw Wall Stacks (Plan, Elev, 3D)...", "m:edx:stack"], ["Auto Draw Cladding...", "m:edx:clad"], ["Draw Line Strain Gauge", "m:etn:lineGauge"], ["Draw Quad Strain Gauge", "m:etn:quadGauge"], 0,
     ["Snap Options...", "m:snapOpts"], ["Draw Using Snap Only", "m:etn:snapOnly"], 0,
@@ -9165,9 +9175,13 @@ function safeDrawMenu() {
   const out = etnDrawMenu().filter(x => !x || !drop.has(x[1])).map(x => !x || !Array.isArray(x[1]) ? x
     : [x[0].replace("/Brace", ""), x[1].filter(y => !y || y[1] !== "d:qbrace").map(y => !y ? y : [y[0].replace("/Brace", ""), ...y.slice(1)]), ...x.slice(2)]);
   // Draw Tendons, Draw Slab Rebar and Draw Design Strips draw by clicks, with their Properties of Object (pictured).
+  return drawByClicks(out).filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
+}
+// ETABS's own three draw the same way (Ahmed 2026-12-23, "try to find solutions without saves"): CSI's ETABS help gives
+// Draw Tendons and Draw Design Strips the same Properties of Object box and clicks. Their lists stay in Edit > Add/Edit.
+function drawByClicks(items) {
   const clickDraw = {"m:ex:tendons": "d:stendon", "m:ex:slabrebar": "d:srebar", "m:ex:strips": "d:sstrip"};
-  out.forEach((x, i) => { if (x && clickDraw[x[1]]) out[i] = [x[0], clickDraw[x[1]], ...x.slice(2)]; });
-  return out.filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
+  return items.map(x => x && clickDraw[x[1]] ? [x[0], clickDraw[x[1]], ...x.slice(2)] : x);
 }
 // ---- Engine Commands (Ctrl+Alt+E): the Engine's own items that ETABS's menus have not got. ETABS has no "Engine
 // Extras" menu (Ahmed 2026-12-15: every menu identical), so each ETABS menu builder hands its Engine-only items to
@@ -9230,7 +9244,7 @@ function sapDrawMenu() {
     ["Draw Poly Area", "d:floor"], ["Draw Rectangular Area", "d:rect", "", in3d], ["Quick Draw Area", "d:qfloor", "", in3d], 0,
     ["Draw 1 Joint Link", "d:slink1"], ["Draw 2 Joint Link", "d:slink2"], ["Quick Draw Link", "d:sqlink"], 0,
     ["Draw Isolated Foundation", "d:sfoundI", "", !sapFoundHas("Isolated Footing")], ["Draw Strip Foundation", "d:sfoundS", "", !sapFoundHas("Combined Footing")], 0,
-    ["Draw Section Cut...", "m:st:cut", "", !engine.res], 0,
+    ["Draw Section Cut...", "d:cut", "", !etsCutOn()], 0,
     ["Draw Developed Elevation Definition...", "m:sapDevel"], ["Draw Reference Point", "m:sapRefPoint", "", in3d], ["Draw/Edit General Reference Line", "m:sapGrl"], 0,
     // Snap to (picture 05a): SAP2000 shows no ticks here; its snap buttons show which are on.
     ["Snap to", sapSnapItems.map(([label, key]) => [label, "m:sapSnap:" + key])], 0,
@@ -11451,11 +11465,11 @@ function eteEditMenu() {
     // ETABS 23.2 Ultimate (edit-links-reverse.jpg, Ahmed's PC 2026-12-14): Edit Links holds Reverse Link Connectivity
     // only (Divide Links left it: edit_links refuses a divide on an ETABS model, Ehab 2026-12-07), then the Add/Edit
     // submenus for tendons (greyed as pictured), slab rebar, slab panels, support lines and design strips. Their
-    // submenus are not pictured: slab rebar and design strips hold the Engine's own forms, slab panels and support lines
-    // have nothing in the Engine yet and are greyed.
+    // submenus are not pictured: all but tendons hold the Engine's own lists (slab panels and support lines since
+    // 2026-12-23).
     ["Edit Links", [["Reverse Link Connectivity", "m:ete:revLinks", "", !links]], "", !frames.some(f => f.other === "link")], 0,
-    ["Add/Edit Tendons", [], "", true], 0, ["Add/Edit Slab Rebar", [["Slab Rebar...", "m:ex:slabrebar"]]], 0, ["Add/Edit Slab Panels", [], "", true], 0,
-    ["Add/Edit Support Lines", [], "", true], 0, ["Add/Edit Design Strips", [["Design Strips...", "m:ex:strips"]]], 0,
+    ["Add/Edit Tendons", [], "", true], 0, ["Add/Edit Slab Rebar", [["Slab Rebar...", "m:ex:slabrebar"]]], 0, ["Add/Edit Slab Panels", [["Slab Panels...", "m:ex:slabpanels"]]], 0,
+    ["Add/Edit Support Lines", [["Support Lines...", "m:ex:supportlines"]]], 0, ["Add/Edit Design Strips", [["Design Strips...", "m:ex:strips"]]], 0,
     ["Auto Relabel All", "m:ete:relabel"]];
 }
 // SAFE 20.1's Edit menu: ETABS's (the same platform), with Edit Grid Systems... for Edit Stories and Grid Systems
@@ -11600,6 +11614,21 @@ function eteNextLabel(list) {
   const nextOf = s => /^\d+$/.test(s) ? String(+s + 1) : /^[A-Y]$/i.test(s) ? String.fromCharCode(s.charCodeAt(0) + 1) : /\d+$/.test(s) ? s.replace(/\d+$/, n => String(+n + 1)) : s + "1";
   let n = last ? nextOf(last) : "1"; while (taken.has(n)) n = nextOf(n); return n;
 }
+// Grid lines at an angle added to a system's General Grids (Ahmed 2026-12-23), each [[x1, y1], [x2, y2]] in the model's
+// axes and turned into the system's own; labels follow on as GG1, GG2 ... Returns how many were added, 0 when refused.
+async function addGeneralGrids(sys, lines, no) {
+  const defs = await hmDefs(), sd = ((defs && defs.grid_system_data) || []).find(s => s.name === sys) || {name: sys}, have = (sd.general_grids || []).slice();
+  const used = new Set(have.map(g => g.label).concat(((defs && defs.grids) || []).filter(g => (g.system || sys) === sys).map(g => g.label)));
+  const r = (sd.rotation || 0) * Math.PI / 180, own = p => { const x = p[0] - (sd.origin_x || 0), y = p[1] - (sd.origin_y || 0); return [x * Math.cos(r) + y * Math.sin(r), y * Math.cos(r) - x * Math.sin(r)].map(v => { const k = +v.toPrecision(12); return Math.abs(k) < 1e-9 ? 0 : k; }); };
+  const near = (g, a, b) => Math.hypot(g.x1 - a[0], g.y1 - a[1]) <= tol() * 10 && Math.hypot(g.x2 - b[0], g.y2 - b[1]) <= tol() * 10; let n = 0, k = 1;
+  for (const [p, q_] of lines) { const a = own(p), b = own(q_); if (have.some(g => near(g, a, b))) continue; while (used.has("GG" + k)) k++; used.add("GG" + k);
+    have.push({label: "GG" + k, x1: a[0], y1: a[1], x2: b[0], y2: b[1], visible: true, bubble: "End"}); n++; }
+  if (!n) { no("Each of these lines is already a grid line."); return 0; }
+  const j = await hmRun("define_grid_system", {name: sys, general_grids: have}, true);
+  if (!j.ok) { no(j.error); return 0; }
+  hmSay(`${n} grid line${n === 1 ? "" : "s"} at an angle added to ${sys}. Edit > Undo steps back.`);
+  return n;
+}
 // Edit > Add Grid Lines at Selected Joints (pictured 2026-12-22, B1-add-grid-lines): the grid system, Parallel To X (ticked),
 // Parallel To Y, At Angle(s) From X; OK, Close, Apply. A line parallel to X stands at the joint's Y.
 async function eteGridForm() {
@@ -11608,9 +11637,22 @@ async function eteGridForm() {
   const go = async d => {
     const along = q(d, "#gjX").checked, across = q(d, "#gjY").checked; formError(d, "");
     if (!along && !across && !q(d, "#gjA").checked) { formError(d, "Tick at least one orientation."); return false; }
-    if (q(d, "#gjA").checked) { formError(d, "At Angle(s): grid lines at an angle are general grid lines, and the Engine does not write those yet. Add them in the program itself."); return false; }
+    const angles = q(d, "#gjA").checked ? q(d, "#gjT").value.split(";").map(s => s.trim()).filter(Boolean).map(Number) : [];
+    if (q(d, "#gjA").checked && (!angles.length || !angles.every(isFinite))) { formError(d, "Give one or more angles in degrees, with a semicolon between them."); return false; }
     if (q(d, "#gjS").value !== systems[0]) { formError(d, `Grid lines are added to ${systems[0]} here; use Edit Stories and Grid Systems for ${q(d, "#gjS").value}.`); return false; }
-    await eteGridAtJoints(across, along);
+    if (along || across) await eteGridAtJoints(across, along);
+    // At an angle: a general grid line through each joint, as long as the grids or the model reach that way.
+    if (angles.length) {
+      const js = eteJoints().map(n => pointXyz.get(String(n))).filter(Boolean), lines = [], box = [[Math.min(lo[0], ...grids.X.map(g => g.at)), Math.max(hi[0], ...grids.X.map(g => g.at))], [Math.min(lo[1], ...grids.Y.map(g => g.at)), Math.max(hi[1], ...grids.Y.map(g => g.at))]];
+      for (const p of js) for (const a of angles) {
+        const r = a * Math.PI / 180, u = [Math.cos(r), Math.sin(r)].map(v => Math.abs(v) < 1e-12 ? 0 : v); let t0 = -Infinity, t1 = Infinity;
+        for (const i of [0, 1]) if (u[i]) { const s = [(box[i][0] - p[i]) / u[i], (box[i][1] - p[i]) / u[i]]; t0 = Math.max(t0, Math.min(...s)); t1 = Math.min(t1, Math.max(...s)); }
+        if (!(t1 - t0 > tol())) { t0 = -Math.max(box[0][1] - box[0][0], box[1][1] - box[1][0], 1) / 2; t1 = -t0; }
+        const at = t => [p[0] + u[0] * t, p[1] + u[1] * t], L = [at(t0), at(t1)];
+        if (!lines.some(o => [0, 1].every(i => Math.hypot(o[i][0] - L[i][0], o[i][1] - L[i][1]) <= tol() * 10))) lines.push(L);
+      }
+      const n = await addGeneralGrids(systems[0], lines, m => formError(d, m)); if (!n) return false;
+    }
   };
   const d = dialog("Add Grid Lines at Selected Joints", `<fieldset><div style="display:grid;grid-template-columns:90px 1fr;align-items:center;padding:6px"><span>Grid System</span><select id="gjS">${opts(systems, systems[0])}</select></div></fieldset>
     <fieldset><legend>Orientation</legend><label style="display:block;margin:4px 0"><input type="checkbox" id="gjX" checked> Parallel To&nbsp; X</label><label style="display:block;margin:4px 0"><input type="checkbox" id="gjY"> Parallel To&nbsp; Y</label>
@@ -14206,7 +14248,7 @@ async function sapDoPasteFrame(c, d, picked, gpick) {
   if (has("section") && o.section) { j = await hmRun("set_section", {frames: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
   if (Object.keys(args).length > 2 || Object.keys(tables).length) { j = await hmRun("assign_frame_data", args, true); if (!j.ok) return sapDone(j); }
   if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
-  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: []}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
 // SAP2000 26.3's Joint Assigns Paste Options and Area Assigns Paste Options (pictured 2026-12-17: Assign/Joint Assigns
@@ -14273,7 +14315,7 @@ async function sapDoPasteOther(kind, c, d, picked, gpick) {
     for (const name of cs.length ? cs : [""]) { j = await hmRun("assign_joint_constraint", {objects: to, constraint: name}, true); if (!j.ok) return sapDone(j); }
   }
   if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
-  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: kind === "j" ? [] : to, joints: kind === "j" ? to : []}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: kind === "j"}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
 Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
@@ -24758,6 +24800,8 @@ async function hmExtras(what, direct) {
         [["OK", d => { const xy = id => q(d, id).value.trim().split(/[\s,;]+/).map(parseFloat);
           return submit(d, "draw_slab_rebar", {name: q(d, "#xN").value.trim(), story: q(d, "#xSt").value, from: xy("#xF"), to: xy("#xT"), width_left: fnum(d, "#xWL"), width_right: fnum(d, "#xWR"),
             vertical_offset: fnum(d, "#xVO"), layer: q(d, "#xY").value, bar_size: q(d, "#xBS").value, material: q(d, "#xMt").value, total_bars: Math.round(fnum(d, "#xTB")), max_spacing: fnum(d, "#xMS")}, after); }, true], ["Cancel"]], {width: 500})},
+    slabpanels: panelList("slab_panel", "Slab Panels", "Slab Panel"),
+    supportlines: panelList("support_line", "Support Lines", "Support Line"),
     hyperstatic: {title: "Hyperstatic Load Cases", list: xd.hyperstatic_cases, tool: "define_hyperstatic_case", form: (c, after) =>
       dialog("Hyperstatic Load Case Data", `<div class="g2"><span>Load Case Name</span><input id="xN" value="${esc(c ? c.name : (xd.prestress_cases[0] || "PT") + "-HP")}" ${c ? "disabled" : ""}><span>Linear static case (prestress)</span><select id="xBC">${opts(xd.prestress_cases, c ? c.base_case : xd.prestress_cases[0])}</select><span>Scale factor</span><input id="xSF" type="number" step="any" value="${c ? c.scale : 1}"></div>${xd.prestress_cases.length ? "" : '<p class="kv">Add a load pattern of type Prestress-Final first: its linear static case is the base case.</p>'}`,
         [["OK", d => submit(d, "define_hyperstatic_case", {name: q(d, "#xN").value.trim(), base_case: q(d, "#xBC").value, scale: fnum(d, "#xSF")}, after), true], ["Cancel"]], {width: 420})},
@@ -24766,6 +24810,14 @@ async function hmExtras(what, direct) {
     const names = hmJoints(); if (!names.length) return hmSay("Select the members whose joints go in the constraint first.", true);
     return dialog("Assign Joint Constraints", `<fieldset><legend>Constraint</legend><select id="zS">${opts([["", "None (take the joints out)"]].concat(xd.constraints.map(c => [c.name, `${c.name} (${c.type})`])), (xd.constraints[0] || {}).name || "")}</select></fieldset><p class="kv">${names.length} selected joints.</p>`,
       [["OK", d => submit(d, "assign_joint_constraint", {objects: names, constraint: q(d, "#zS").value}), true], ["Cancel"]], {width: 400});
+  }
+  // Edit > Add/Edit Slab Panels and Support Lines: the ones drawn, by their points in plan (Ahmed 2026-12-23).
+  function panelList(kind, title, one) {
+    return {title, list: (xd.panel_objects || []).filter(x => x.kind === kind), tool: "draw_panel_object", del: n => ({kind, name: n, delete: true}), form: (c, after) =>
+      dialog(`${one} Data`, `<div class="g2"><span>Name</span><input id="xN" value="${esc(c ? c.name : "")}" placeholder="next free name" ${c ? "disabled" : ""}><span>Story</span><select id="xSt">${opts(xd.stories, c ? c.story : xd.slab_story)}</select></div>
+        <fieldset><legend>Points, X Y in ${esc(u.l)}, one per line</legend><textarea id="xP" rows="6" style="width:100%">${esc(c ? c.points.map(p => p[0] + " " + p[1]).join("\n") : "")}</textarea></fieldset>`,
+        [["OK", d => submit(d, "draw_panel_object", {kind, ...(q(d, "#xN").value.trim() ? {name: q(d, "#xN").value.trim()} : {}), story: q(d, "#xSt").value,
+          points: q(d, "#xP").value.trim().split(/\n+/).map(l => l.trim().split(/[\s,;]+/).map(parseFloat)).filter(l => l.length > 1)}, after), true], ["Cancel"]], {width: 380})};
   }
   const k = kinds[what]; if (!k) return;
   if (what === "classes" && program === "sap2000") return hmSapVehicleClasses(xd, again, k);
@@ -25556,13 +25608,13 @@ async function hmGrids(system) {
 // picture, Reference Points, Reference Planes and Quick Cartesian Grids are File > New Model's (nmGridData's), here on
 // the model's own system (Ahmed 2026-12-15: Edit uses the real form). OK writes the lines as the old form did
 // (define_grids for the first system, define_grid_system for another) and what changed of the origin, story range and
-// reference geometry through define_grid_system. The Engine has no general grid line yet, so OK refuses one.
+// reference geometry through define_grid_system. The General Grids table is define_grid_system's general_grids (2026-12-23).
 function etGridData(defs, sys, first, mine) {
   const ul = hmU().l, small = /^(ft|in)$/.test(ul) ? "in" : "mm", k = (lenK[small] || 1) / (lenK[ul] || 1), u = {L: ul, S: small};
   const sd = (defs.grid_system_data || []).find(s => s.name === sys) || {name: sys, origin_x: 0, origin_y: 0, rotation: 0, bubble_size: first ? (defs.grid_system || {}).bubble_size || 0 : 0, reference_points: [], reference_planes: []};
   const line = dir => mine.filter(r => r.direction === dir).map(r => ({id: r.label, at: r.coordinate, visible: r.visible !== false, bubble: r.bubble || (dir === "X" ? "End" : "Start")})).sort((a, b) => a.at - b.at);
   const g = {name: sys, x: line("X"), y: line("Y"), refPts: (sd.reference_points || []).map(r => ({x: r.x, y: r.y, vis: r.visible !== false})), refPlanes: (sd.reference_planes || []).map(r => ({z: r.z, label: r.label, vis: r.visible !== false}))};
-  const refsWas = JSON.stringify([g.refPts, g.refPlanes]), general = [];
+  const refsWas = JSON.stringify([g.refPts, g.refPlanes]), general = (sd.general_grids || []).map(r => ({id: r.label, x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, vis: r.visible !== false, bub: r.bubble || "End"})), genRows = () => general.map(r => ({label: r.id, x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, visible: r.vis, bubble: r.bub})), genWas = JSON.stringify(genRows());
   // The stories top first, the base last, as Story Data lists them.
   const stories = [...(defs.stories || []).map(s => s.name).reverse(), (defs.base || {}).name || "Base"], ranged = !!(sd.top_story || sd.bottom_story);
   const box = (id, v) => `<input id="${id}" type="number" step="any" value="${+(v || 0)}">`;
@@ -25615,7 +25667,9 @@ function etGridData(defs, sys, first, mine) {
   async function etGridDataOk(d) {
     formError(d, "");
     const bad = nmReadGrids(rect, g, asSpacing()); if (bad) return formError(d, bad);
-    readGen(); if (general.length) return formError(d, "General grid lines are not in the Engine yet: delete them from General Grids to go on.");
+    readGen();
+    if (general.length && safe) return formError(d, "General grid lines are not written to a SAFE model yet: delete them from General Grids to go on.");
+    if (general.some(r => !r.id)) return formError(d, "Give every general grid line a Grid ID.");
     const name = q(d, "#gN").value.trim() || sys;
     if (!first && name !== sys) return formError(d, "Only the model's first grid system is renamed here; " + sys + " keeps its name.");
     const ox = fnum(d, "#gOx"), oy = fnum(d, "#gOy"), rz = fnum(d, "#gOr"), b = fnum(d, "#gB");
@@ -25634,6 +25688,8 @@ function etGridData(defs, sys, first, mine) {
     const grids = [...g.x.map(r => ({label: String(r.id).trim(), direction: "X", coordinate: r.at, visible: r.visible, bubble: r.bubble})), ...g.y.map(r => ({label: String(r.id).trim(), direction: "Y", coordinate: r.at, visible: r.visible, bubble: r.bubble}))];
     const j = await hmRun(first ? "define_grids" : "define_grid_system", first ? {system_name: name, bubble_size: bubble, grids} : {name: sys, bubble_size: bubble, grids}, true);
     if (!j.ok) return formError(d, j.error);
+    // The lines at an angle last, once the X and Y lines have their labels and the system its name.
+    if (JSON.stringify(genRows()) !== genWas) { const k = await hmRun("define_grid_system", {name: first ? name : sys, general_grids: genRows()}, true); if (!k.ok) return formError(d, k.error); }
     d.close(); hmSay((hm.state && hm.state.undo ? "Done: " + hm.state.undo : "Done") + ". Edit > Undo steps back.");
   }
   refill(); paintGen();
@@ -28499,20 +28555,32 @@ function etdList(title, legend, names, acts, more, okText) {
   return d;
 }
 // ---- Define > Performance Checks (ETABS 23.2, pictured on Ahmed's PC 2026-12-22, B3-performance-check-*.png) ----
-// The list, then Performance Check Data. No model file with a performance check has been read yet, so OK of a changed list says
-// so and keeps nothing.
+// The list, then Performance Check Data. Kept as the lines of ETABS's own .e2k (PERF1, 2026-12-23), which the .EDB is written from.
+const etdPerfSec = "PERFORMANCE CHECKS NEW", etdPerfWords = [["Frame Hinges", "INCLUDEFRAMEHINGES"], ["Strain Gauges", "INCLUDESTRAINGAUGES"], ["Wall Hinges", "INCLUDEWALLHINGES"], ["Pier and Spandrel Forces", "INCLUDEPIERSPANDRELFORCES"], ["Links", "INCLUDELINKS"], ["Panel Zones", "INCLUDEPANELZONES"]];
+function etdPerfRead(lines) {
+  return [...etdByName(lines)].map(([name, ts]) => {
+    const c = ts.find(t => t[0] === "PERFORMANCECHECKNEW") || [], mean = e2v(c, "DEMANDCOMBOMETHOD") === "Mean";
+    return {name, group: e2v(c, "GROUP") || "All", mean, k: mean ? e2v(c, "STDDEV") || "0" : "", off: etdPerfWords.filter(w => e2v(c, w[1]) === "No").map(w => w[0]),
+      sets: ts.filter(t => t[0] === "PERFORMANCECHECKNEWDEMANDSET").map(t => ({name: e2u(t[2]), combo: e2u(t[3] || "Maximum"), rows: ts.filter(x => x[0] === "PERFORMANCECHECKNEWDEMANDSETLOAD" && e2u(x[2]) === e2u(t[2])).map(x => ({case: e2u(x[3]), step: x[4] ?? ""}))}))};
+  });
+}
+function etdPerfLines(c) {
+  const Q = s => `"${s}"`, n = Q(c.name);
+  return [`PERFORMANCECHECKNEW  ${n}  GROUP ${Q(c.group)}  DEMANDCOMBOMETHOD ${Q(c.mean ? "Mean" : "Maximum")}${c.mean ? `  STDDEV ${+c.k}` : ""}${etdPerfWords.filter(w => c.off.includes(w[0])).map(w => `  ${w[1]} "No"`).join("")}`,
+    ...c.sets.map(s => `PERFORMANCECHECKNEWDEMANDSET  ${n}  ${Q(s.name)}  ${Q(s.combo)}`), ...c.sets.flatMap(s => s.rows.map(r => `PERFORMANCECHECKNEWDEMANDSETLOAD  ${n}  ${Q(s.name)}  ${Q(r.case)}${r.step === "" ? "" : "  " + r.step}`))];
+}
 async function hmEtabsPerfChecks() {
   const defs = await hmDefs(), groups = ["All", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))], cases = (defs.load_cases || []).filter(etdPerfCase);
-  const list = []; let d, changed = false;
+  const list = etdPerfRead((await etdItems(etdPerfSec)).lines); let d, changed = false;
   const paint = n => { const L = q(d, "#etdL"); L.innerHTML = list.map(c => `<option>${esc(c.name)}</option>`).join(""); if (list.length) L.value = n && list.some(c => c.name === n) ? n : list[0].name; L.onchange(); };
   const edit = (c, was) => etdPerfData(c, list.filter(x => x !== was).map(x => x.name), groups, cases, r => { changed = true; if (was) list[list.indexOf(was)] = r; else list.push(r); paint(r.name); });
   const find = n => list.find(c => c.name === n), next = () => etdNext(list.map(c => c.name), "PC");
-  d = etdList("Define Performance Checks", "Performance Checks", [], [
+  d = etdList("Define Performance Checks", "Performance Checks", list.map(c => c.name), [
     ["Add New Performance Check...", () => edit({name: next(), group: "All", mean: false, k: "", sets: [], off: []})],
     ["Add Copy of Performance Check...", n => edit({...structuredClone(find(n)), name: next()}), n => !!n],
     ["Modify/Show Performance Check...", n => edit(structuredClone(find(n)), find(n)), n => !!n],
     ["Delete Performance Check", n => { list.splice(list.indexOf(find(n)), 1); changed = true; paint(); }, n => !!n]]);
-  [...d.querySelectorAll(".db button, .df button")].filter(b => b.textContent.trim() === "OK").forEach(b => { b.onclick = () => { if (!changed || !list.length) return d.close(); formError(d, `The Engine does not keep performance checks yet: no ${progLabel("etabs")} model with one has been read. Nothing was changed.`); }; });
+  [...d.querySelectorAll(".db button, .df button")].filter(b => b.textContent.trim() === "OK").forEach(b => { b.onclick = async () => { if (!changed) return d.close(); const j = await hmRun("define_e2k_item", {section: etdPerfSec, lines: list.flatMap(etdPerfLines)}, true); if (!j.ok) return formError(d, j.error); d.close(); hmSay("Done. Edit > Undo steps back."); }; });
   return d;
 }
 function etdPerfData(c, taken, groups, cases, done) {
@@ -28548,6 +28616,57 @@ function etdPerfData(c, taken, groups, cases, done) {
   q(d, "#pcTA").onclick = () => { g.add(); last(); }; q(d, "#pcTD").onclick = () => { g.del(); last(); };
   const mean = () => { const on = !!q(d, "[name=pcM]:checked").value; q(d, "#pcK").disabled = !on; if (on && !q(d, "#pcK").value) q(d, "#pcK").value = "0"; if (!on) q(d, "#pcK").value = ""; };
   d.querySelectorAll("[name=pcM]").forEach(x => x.onchange = mean); mean(); paint(); return d;
+}
+// ---- Draw > Draw Section Cut (ETABS 23.2, pictured 2026-12-23, etabs-section-cut-forces) ----
+// ETABS greys it until the active view shows a force or stress plot. The line is drawn in plan; Save Left / Right Side Cut each add a
+// section cut SCut1, SCut2... at once: a quadrilateral 100 mm below and above the line, a group of its own name with the objects cut,
+// the forces at the line's middle turned to the line (SC1.EDB: left is the negative 3 side, right the positive). The integrated forces
+// are the program's: they are read from it after the cut is saved and the model run, and stay empty here.
+const etsCutOn = () => !!engine.res && ["forces", "shell"].includes(res.mode);
+const etsCutKinds = [["Columns", o => o.kind === "column"], ["Beams", o => o.kind === "beam"], ["Braces", o => o.kind === "brace"], ["Floors", o => o.type === "a" && o.kind !== "wall"], ["Walls", o => o.kind === "wall"], ["Links", o => o.kind === "link"]];
+// The objects the quadrilateral over the line a-b, h below to h above, passes through.
+function etsCutObjects(a, b, h, kinds) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), loc = p => [((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L, ((p[1] - a[1]) * dx - (p[0] - a[0]) * dy) / L, p[2] - a[2]], e = 1e-6 * Math.max(1, L);
+  const within = (s, z) => s >= -e && s <= L + e && z >= -h - e && z <= h + e;
+  // Where the segment p-q meets the plane of the cut: [along, height] of its one point, or of its two ends when it lies in it.
+  const meets = (p, q) => { if (Math.abs(p[1]) <= e && Math.abs(q[1]) <= e) return [[p[0], p[2]], [q[0], q[2]]]; if (p[1] * q[1] > 0 && Math.min(Math.abs(p[1]), Math.abs(q[1])) > e) return []; const t = p[1] / (p[1] - q[1]); return [[p[0] + t * (q[0] - p[0]), p[2] + t * (q[2] - p[2])]]; };
+  const hit = m => m.length && (m.some(x => within(...x)) || Math.min(...m.map(x => x[0])) <= L + e && Math.max(...m.map(x => x[0])) >= -e && Math.min(...m.map(x => x[1])) <= h + e && Math.max(...m.map(x => x[1])) >= -h - e);
+  return [...frames.map(o => [o, [[o.a, o.b]]]), ...areas.map(o => [o, o.pts.map((p, i) => [p, o.pts[(i + 1) % o.pts.length]])])]
+    .filter(([o, edges]) => etsCutKinds.some(k => kinds.includes(k[0]) && k[1](o)) && hit(edges.flatMap(([p, q]) => meets(loc(p), loc(q))))).map(x => x[0]);
+}
+async function etsCutForces(a, b) {
+  const U = modelU(), Lu = U.length || "m", Fu = U.force || "kN", h = {mm: 100, cm: 10, m: .1, in: 100 / 25.4, ft: 100 / 304.8}[Lu] || .1, N = v => +(+v).toPrecision(10);
+  const box = (id, v, grey) => `<input id="${id}" value="${esc(v)}" ${grey ? 'disabled class="grey"' : ""} style="width:78px">`, sum = side => `<table style="border-spacing:4px 2px"><tr><th></th><th colspan="3" style="font-weight:400">${side} Side</th></tr><tr><th></th><th style="font-weight:400">1</th><th style="font-weight:400">2</th><th style="font-weight:400">Z</th></tr>${["Force", "Moment"].map(w => `<tr><td>${side === "Left" ? w : ""}</td>${[1, 2, 3].map(() => `<td><input disabled class="grey" style="width:78px"></td>`).join("")}<td>${side === "Right" ? (w === "Force" ? Fu : Fu + "-" + Lu) : ""}</td></tr>`).join("")}<tr><td></td><td colspan="3" style="text-align:center"><button type="button" data-side="${side}">Save ${side} Side Cut</button></td></tr></table>`;
+  const d = dialog("Section Cut Forces", `<fieldset><canvas id="scV" width="660" height="86" style="border:1px solid #888;background:#fff;display:block;margin:auto"></canvas><div style="text-align:right;padding:4px 60px 0 0">Transparency <input type="range" id="scT" min="0" max="100" value="0" style="width:110px;vertical-align:middle"></div></fieldset>
+    <div style="display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px"><fieldset><legend>Section Cutting Line</legend><table><tr><td></td><td>Start Point</td><td>End Point</td></tr>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scA" + i, N(a[i]), i === 2)}</td><td>${box("scB" + i, N(b[i]), i === 2)}</td><td>${Lu}</td></tr>`).join("")}</table></fieldset>
+      <div><fieldset><legend>Load Case</legend><input disabled class="grey" value="${esc(res.case || "")}" style="width:100%"></fieldset><fieldset><legend>Objects to Include</legend><div style="display:grid;grid-template-columns:1fr 1fr 1fr">${etsCutKinds.map(k => `<label><input type="checkbox" data-kind="${k[0]}" checked> ${k[0]}</label>`).join("")}</div></fieldset></div>
+      <fieldset><legend>Resultant Force Location and Angle</legend><table>${["X", "Y", "Z"].map((x, i) => `<tr><td>Global ${x}</td><td>${box("scR" + i, "")}</td><td>${Lu}</td></tr>`).join("")}<tr><td>Angle</td><td>${box("scR3", "")}</td><td>deg</td></tr></table></fieldset></div>
+    <fieldset><legend>Integrated Forces</legend><div style="display:flex;justify-content:space-around">${sum("Left")}${sum("Right")}</div></fieldset>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><label><input type="checkbox" id="scAuto"> Auto Refresh Results</label><button type="button" id="scF" style="width:70px">Refresh</button></div>`, [["OK"], ["Cancel"]], {width: 740});
+  const line = () => [[0, 1, 2].map(i => +q(d, "#scA" + i).value), [0, 1, 2].map(i => +q(d, "#scB" + i).value)], kinds = () => [...d.querySelectorAll("[data-kind]:checked")].map(x => x.dataset.kind);
+  const bad = () => { const [p, e] = line(); return ![...p, ...e, ...[0, 1, 2, 3].map(i => +q(d, "#scR" + i).value)].every(isFinite) ? "The line, the location and the angle are numbers." : Math.hypot(e[0] - p[0], e[1] - p[1]) < 1e-9 ? "The start and the end of the line are at one place." : ""; };
+  const middle = () => { const [p, e] = line(); [0, 1, 2].forEach(i => q(d, "#scR" + i).value = N((p[i] + e[i]) / 2)); q(d, "#scR3").value = N(Math.atan2(e[1] - p[1], e[0] - p[0]) * 180 / Math.PI); };
+  // The floors and walls cut, seen from above along the line.
+  const paint = () => {
+    const c = q(d, "#scV"), g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height); if (bad()) return;
+    const [p, e] = line(), L = Math.hypot(e[0] - p[0], e[1] - p[1]), cx = (e[0] - p[0]) / L, cy = (e[1] - p[1]) / L, k = (c.width - 24) / L, at = v => [12 + ((v[0] - p[0]) * cx + (v[1] - p[1]) * cy) * k, c.height / 2 - ((v[1] - p[1]) * cx - (v[0] - p[0]) * cy) * k];
+    g.save(); g.globalAlpha = 1 - q(d, "#scT").value / 100; g.beginPath(); g.rect(12, 8, c.width - 24, c.height - 16); g.clip();
+    for (const o of etsCutObjects(p, e, h, kinds())) { const pts = (o.type === "a" ? o.pts : [o.a, o.b]).map(at); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); if (o.type === "a") { g.closePath(); g.fillStyle = "#00a2ff"; g.fill(); } g.strokeStyle = "#004a80"; g.stroke(); }
+    g.restore(); g.strokeStyle = "#c00"; g.beginPath(); g.moveTo(12, c.height / 2); g.lineTo(c.width - 12, c.height / 2); g.stroke();
+  };
+  ["scA0", "scA1", "scB0", "scB1"].forEach(i => q(d, "#" + i).onchange = () => { if (!bad()) middle(); paint(); });
+  d.querySelectorAll("[data-kind]").forEach(x => x.onchange = paint); q(d, "#scT").oninput = paint;
+  q(d, "#scF").onclick = () => { formError(d, bad()); paint(); };
+  d.querySelectorAll("[data-side]").forEach(b => b.onclick = async () => {
+    const w = bad(); if (w) return formError(d, w); const [p, e] = line(), cut = etsCutObjects(p, e, h, kinds()); if (!cut.length) return formError(d, "The line cuts no object of the kinds ticked.");
+    formError(d, ""); const sd = (await hmRun("structure_definitions", {}, true)).result || {}, taken = [...(sd.section_cuts || []), ...(sd.groups || [])].map(x => x.name), name = etdNext(taken, "SCut");
+    let j = await hmRun("define_group", {name}, true); if (!j.ok) return formError(d, j.error);
+    j = await hmRun("assign_group_data", {group: name, objects: cut.map(o => o.name)}, true);
+    if (j.ok) j = await hmRun("define_section_cut", {name, group: name, defined_by: "Quadrilateral", quads: [[[p[0], p[1], p[2] - h], [e[0], e[1], e[2] - h], [e[0], e[1], e[2] + h], [p[0], p[1], p[2] + h]]], user_location: true, x: +q(d, "#scR0").value, y: +q(d, "#scR1").value, z: +q(d, "#scR2").value, rot_z: +q(d, "#scR3").value, elem_side: b.dataset.side === "Left" ? "Negative" : "Positive"}, true);
+    if (!j.ok) { formError(d, j.error); return hmRun("define_group", {name, delete: true}, true); }
+    hmSay(`Section cut ${name} saved (${cut.length} object${cut.length === 1 ? "" : "s"}). Its forces come with the next run.`);
+  });
+  middle(); paint(); return d;
 }
 const etdAgain = (d, f) => () => { if (d && d.close) d.close(); f(); };
 // A grid typed in place, as ETABS's Define forms have it (Loads Applied, Define Combination of Load Case/Combo Results,
@@ -33259,7 +33378,8 @@ function sapRayleigh(f1, x1, f2, x2) {
 function sapModalProportional(at, had, warn) {
   const st = {SpecifyType: "Direct", MassCoeff: "0", StiffCoeff: "0", Period1: "1", Period2: "0.1", Damping1: "0", Damping2: "0", ...had};
   const w = [["Direct", "Direct Specification"], ["Period", "Specify Modal Damping by Period"], ["Frequency", "Specify Modal Damping by Frequency"]];
-  let ratio = +st.Mode4Ratio > 0;
+  // SAP2000's own words for a ratio are Period Ratio and Frequency Ratio (its table's field note), a tick box on its form.
+  let ratio = +st.Mode4Ratio > 0; st.SpecifyType = st.SpecifyType.replace(/ Ratio$/, "");
   for (const i of [1, 2]) { if (!had["Period" + i] && +st["Frequency" + i] > 0) st["Period" + i] = String(1 / st["Frequency" + i]); if (!(+st["Frequency" + i] > 0)) st["Frequency" + i] = String(1 / st["Period" + i]); if (!st["Ratio" + i]) st["Ratio" + i] = i === 1 ? "1" : "0.1"; }
   const box = id => `<input id="${id}" style="width:78px">`;
   at.innerHTML = sapCaseFs("Mass and Stiffness Proportional Modal Damping by Coefficients", `<div style="display:grid;grid-template-columns:1fr 90px 90px;gap:6px 12px;align-items:center"><span></span><span style="text-align:center">Mass<br>Proportional<br>Coefficient</span><span style="text-align:center">Stiffness<br>Proportional<br>Coefficient</span>
@@ -33270,12 +33390,12 @@ function sapModalProportional(at, had, warn) {
   const put = (id, on, v) => { const x = q(at, id); x.value = v; x.readOnly = !on; x.disabled = !on; x.className = on ? "" : "grey"; };
   const col = () => ratio ? "Ratio" : st.SpecifyType;
   const paint = () => {
-    const t = st.SpecifyType, by = t !== "Direct"; if (t !== "Period") ratio = false;
+    const t = st.SpecifyType, by = t !== "Direct"; if (!by) ratio = false;
     w.forEach(([v]) => [["M", "MassCoeff"], ["K", "StiffCoeff"]].forEach(([c, k]) => { put(`#mp${c}${v}`, v === "Direct" && t === v, v === t && !ratio ? sapCaseNum(st[k]) : ""); }));
-    [1, 2].forEach(i => { put("#mpP" + i, t === "Period", t === "Period" ? sapCaseNum(st[col() + i]) : ""); put("#mpF" + i, t === "Frequency", t === "Frequency" ? sapCaseNum(st["Frequency" + i]) : ""); put("#mpD" + i, by, by ? sapCaseNum(st["Damping" + i]) : ""); });
-    [["#mpHp", t === "Period"], ["#mpHf", t === "Frequency"], ["#mpHd", by], ["#mpQL", t === "Period"]].forEach(([i, on]) => q(at, i).className = on ? "" : "kv");
-    q(at, "#mpQL span").textContent = by ? "Specify as Period Ratio, T/T_mode, for This Mode" : "Specify as Ratio for This Mode";
-    q(at, "#mpQ").disabled = t !== "Period"; q(at, "#mpQ").checked = ratio; put("#mpQm", ratio, ratio ? st.Mode4Ratio || "1" : ""); q(at, "#mpR").disabled = !by || ratio;
+    [1, 2].forEach(i => { put("#mpP" + i, t === "Period", t === "Period" ? sapCaseNum(st[col() + i]) : ""); put("#mpF" + i, t === "Frequency", t === "Frequency" ? sapCaseNum(st[col() + i]) : ""); put("#mpD" + i, by, by ? sapCaseNum(st["Damping" + i]) : ""); });
+    [["#mpHp", t === "Period"], ["#mpHf", t === "Frequency"], ["#mpHd", by], ["#mpQL", by]].forEach(([i, on]) => q(at, i).className = on ? "" : "kv");
+    q(at, "#mpQL span").textContent = t === "Frequency" ? "Specify as Frequency Ratio, f/f_mode, for This Mode" : by ? "Specify as Period Ratio, T/T_mode, for This Mode" : "Specify as Ratio for This Mode";
+    q(at, "#mpQ").disabled = !by; q(at, "#mpQ").checked = ratio; put("#mpQm", ratio, ratio ? st.Mode4Ratio || "1" : ""); q(at, "#mpR").disabled = !by || ratio;
   };
   const read = () => {
     const t = st.SpecifyType;
@@ -33289,7 +33409,7 @@ function sapModalProportional(at, had, warn) {
     });
     const of = k => ({[k + "1"]: st[k + "1"], Damping1: st.Damping1, [k + "2"]: st[k + "2"], Damping2: st.Damping2});
     // By ratio the coefficients follow from the mode's own period, which the analysis finds.
-    if (ratio) { const m = Math.round(+sapCaseRead(at, "#mpQm")); if (!(m >= 1)) throw new Error("Give the mode of the period ratio, 1 or above."); st.Mode4Ratio = String(m); return {SpecifyType: t, ...of("Ratio"), Mode4Ratio: String(m)}; }
+    if (ratio) { const m = Math.round(+sapCaseRead(at, "#mpQm")); if (!(m >= 1)) throw new Error("Give the mode of the ratio, 1 or above."); st.Mode4Ratio = String(m); return {SpecifyType: t + " Ratio", ...of("Ratio"), Mode4Ratio: String(m)}; }
     const f = i => t === "Period" ? 1 / st["Period" + i] : +st["Frequency" + i];
     [st.MassCoeff, st.StiffCoeff] = sapRayleigh(f(1), +st.Damping1, f(2), +st.Damping2).map(String);
     [1, 2].forEach(i => st[(t === "Period" ? "Frequency" : "Period") + i] = String(1 / st[t + i]));
@@ -33357,24 +33477,28 @@ function sapNonlinearPar(kind, row, save) {
 function sapDirectDamping(row, extra, modals, save) {
   let add = extra ? {...extra} : null;
   const st = {SpecifyType: "Direct", MassCoeff: "0", StiffCoeff: "0", ...(row.Period1 || row.Frequency1 ? {} : {Period1: "1", Period2: "0.1", Damping1: "0", Damping2: "0"}), ...row}, w = [["Direct", "Direct Specification"], ["Period", "Specify Damping by Period"], ["Frequency", "Specify Damping by Frequency"]];
+  // Specify As Period Ratio: the first and second as ratios of a mode's period, which the analysis finds (SAP2000's columns
+  // Ratio1, Ratio2 and Mode4Ratio), as the modal form above has it and SAP2000 saved it (CD1, 2026-12-23).
+  let ratio = +st.Mode4Ratio > 0; st.SpecifyType = st.SpecifyType.replace(/ Ratio$/, ""); [1, 2].forEach(i => { if (!st["Ratio" + i]) st["Ratio" + i] = i === 1 ? "1" : "0.1"; if (!st["Damping" + i]) st["Damping" + i] = "0"; });
   if (st.SpecifyType === "Period") [1, 2].forEach(i => { if (+st["Period" + i] > 0) st["Frequency" + i] = String(1 / st["Period" + i]); });
   if (st.SpecifyType === "Frequency") [1, 2].forEach(i => { if (+st["Frequency" + i] > 0) st["Period" + i] = String(1 / st["Frequency" + i]); });
   const box = (id, unit) => `<span style="white-space:nowrap"><input id="${id}" style="width:86px"> ${unit || ""}</span>`;
   const d = dialog("Direct Integration Damping", `<div>${sapCaseFs("Viscous Proportional Damping", `<div style="display:grid;grid-template-columns:1fr 130px 130px;gap:6px 14px;align-items:center"><span></span><span style="text-align:center">Mass Proportional<br>Coefficient</span><span style="text-align:center">Stiffness Proportional<br>Coefficient</span>
       ${w.map(([v, l]) => `<label><input type="radio" name="ddT" value="${v}" ${st.SpecifyType === v ? "checked" : ""}> ${l}</label>${box("ddM" + v, v === "Direct" ? "1/sec" : "")}${box("ddK" + v, v === "Direct" ? "sec" : "")}`).join("")}
-      <label id="ddQL" class="kv" style="grid-column:1 / span 2;margin-left:16px"><input id="ddQ" type="checkbox" disabled> Specify As Period Ratio, T / T_mode, for This Mode</label><input id="ddQm" class="grey" disabled style="width:86px"></div>
+      <label id="ddQL" class="kv" style="grid-column:1 / span 2;margin-left:16px"><input id="ddQ" type="checkbox" disabled> <span>Specify As Period Ratio, T / T_mode, for This Mode</span></label><input id="ddQm" class="grey" disabled style="width:86px"></div>
     <div style="display:grid;grid-template-columns:60px 1fr 1fr 90px 100px;gap:6px 10px;align-items:center;margin-top:10px"><span></span><span>Period</span><span>Frequency</span><span>Damping</span><span></span>
       ${[1, 2].map(i => `<span>${i === 1 ? "First" : "Second"}</span>${box("ddP" + i, "sec")}${box("ddF" + i, "cyc/sec")}${box("ddD" + i)}${i === 1 ? `<button id="ddR" style="grid-row:2 / span 2;grid-column:5">Recalculate<br>Coefficients</button>` : ""}`).join("")}</div>`)}
     ${sapCaseFs("Additional Modal Damping", `<label><input id="ddA" type="checkbox" ${add ? "checked" : ""}> Include Additional Modal Damping</label><div id="ddX" style="display:grid;grid-template-columns:1fr 200px;gap:6px;margin:6px 0 0 24px;align-items:center"><span>Modal Load Case</span><select id="ddC">${opts(modals, add && add.modal || modals[0])}</select><label style="margin-left:6px"><input id="ddU" type="checkbox"> Maximum Considered Modal Frequency</label><span><input id="ddW" style="width:90px"> 1/sec</span></div><div style="text-align:center;margin-top:10px"><button id="ddP">Modify/Show Modal Damping Parameters...</button></div>`)}<div id="ddK"></div></div>`,
-    [["OK", d => sapCaseOk(d, () => { read(); const t = st.SpecifyType, r = {SpecifyType: t, MassCoeff: st.MassCoeff, StiffCoeff: st.StiffCoeff}; if (t !== "Direct") [1, 2].forEach(i => { r[t + i] = st[t + i]; r["Damping" + i] = st["Damping" + i]; });
+    [["OK", d => sapCaseOk(d, () => { read(); const t = st.SpecifyType, r = ratio ? {SpecifyType: t + " Ratio", Ratio1: st.Ratio1, Damping1: st.Damping1, Ratio2: st.Ratio2, Damping2: st.Damping2, Mode4Ratio: st.Mode4Ratio} : {SpecifyType: t, MassCoeff: st.MassCoeff, StiffCoeff: st.StiffCoeff}; if (t !== "Direct" && !ratio) [1, 2].forEach(i => { r[t + i] = st[t + i]; r["Damping" + i] = st["Damping" + i]; });
       if (add) { add.modal = q(d, "#ddC").value; add.max = q(d, "#ddU").checked ? sapCaseRead(d, "#ddW") : ""; if (add.max && !(+add.max > 0)) throw new Error("Give a maximum considered modal frequency above 0."); }
       save(r, add); })], ["Cancel"]], {width: 590});
   dfInto(d, "#ddK", true);
   const paint = () => {
-    const t = st.SpecifyType;
-    w.forEach(([v]) => [["M", "MassCoeff"], ["K", "StiffCoeff"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${v}`); x.value = v === t ? (v === "Direct" ? String(+(+st[k]).toPrecision(8)) : sapCaseNum(st[k])) : ""; x.disabled = v !== t; x.readOnly = v !== "Direct"; x.className = v === "Direct" && v === t ? "" : "grey"; }));
-    [1, 2].forEach(i => [["P", "Period"], ["F", "Frequency"], ["D", "Damping"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${i}`), on = t !== "Direct" && (k === "Damping" || k === t); x.disabled = t === "Direct"; x.readOnly = !on; x.className = on ? "" : "grey"; x.value = t === "Direct" ? "" : sapCaseNum(st[k + i]); }));
-    q(d, "#ddR").disabled = t === "Direct"; q(d, "#ddQ").disabled = t !== "Period"; q(d, "#ddQL").className = t === "Period" ? "" : "kv"; if (t !== "Period") q(d, "#ddQ").checked = false;
+    const t = st.SpecifyType; if (t === "Direct") ratio = false;
+    w.forEach(([v]) => [["M", "MassCoeff"], ["K", "StiffCoeff"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${v}`); x.value = v === t && !ratio ? (v === "Direct" ? String(+(+st[k]).toPrecision(8)) : sapCaseNum(st[k])) : ""; x.disabled = v !== t; x.readOnly = v !== "Direct"; x.className = v === "Direct" && v === t ? "" : "grey"; }));
+    [1, 2].forEach(i => [["P", "Period"], ["F", "Frequency"], ["D", "Damping"]].forEach(([c, k]) => { const x = q(d, `#dd${c}${i}`), on = t !== "Direct" && (k === "Damping" || k === t); x.disabled = t === "Direct"; x.readOnly = !on; x.className = on ? "" : "grey"; x.value = t === "Direct" || ratio && k !== t && k !== "Damping" ? "" : sapCaseNum(st[(ratio && k === t ? "Ratio" : k) + i]); }));
+    q(d, "#ddR").disabled = t === "Direct" || ratio; q(d, "#ddQ").disabled = t === "Direct"; q(d, "#ddQL").className = t === "Direct" ? "kv" : ""; q(d, "#ddQL span").textContent = t === "Frequency" ? "Specify As Frequency Ratio, f / f_mode, for This Mode" : "Specify As Period Ratio, T / T_mode, for This Mode"; q(d, "#ddQ").checked = ratio;
+    const m = q(d, "#ddQm"); m.disabled = !ratio; m.className = ratio ? "" : "grey"; m.value = ratio ? st.Mode4Ratio || "1" : "";
   };
   const read = () => {
     const t = st.SpecifyType;
@@ -33382,18 +33506,20 @@ function sapDirectDamping(row, extra, modals, save) {
     [1, 2].forEach(i => {
       // A box left as it was shown keeps its full number.
       const keep = (id, k) => { if (q(d, id).value !== sapCaseNum(st[k])) st[k] = sapCaseRead(d, id); if (!(+st[k] >= 0)) throw new Error("Give a number in every box."); };
-      keep(`#dd${t[0]}${i}`, t + i); keep(`#ddD${i}`, "Damping" + i);
-      if (!(+st[t + i] > 0)) throw new Error(`Give a ${t.toLowerCase()} above 0.`);
+      const c = ratio ? "Ratio" : t; keep(`#dd${t[0]}${i}`, c + i); keep(`#ddD${i}`, "Damping" + i);
+      if (!(+st[c + i] > 0)) throw new Error(`Give a ${c.toLowerCase()} above 0.`);
+      if (ratio) return;
       st[(t === "Period" ? "Frequency" : "Period") + i] = String(1 / st[t + i]);
     });
+    if (ratio) { const m = +sapCaseRead(d, "#ddQm"); if (!(m >= 1) || m !== Math.round(m)) throw new Error("Give the mode of the ratio, a whole number from 1."); if (+st.Ratio1 === +st.Ratio2) throw new Error("The two ratios must differ."); st.Mode4Ratio = String(m); return; }
     const [w1, w2] = [1, 2].map(i => 2 * Math.PI * st["Frequency" + i]), [x1, x2] = [+st.Damping1, +st.Damping2], den = w2 * w2 - w1 * w1;
     if (Math.abs(den) < 1e-12) throw new Error(`The two ${t === "Period" ? "periods" : "frequencies"} must differ.`);
     st.MassCoeff = String(2 * w1 * w2 * (x1 * w2 - x2 * w1) / den); st.StiffCoeff = String(2 * (x2 * w2 - x1 * w1) / den);
   };
   d.querySelectorAll("[name=ddT]").forEach(r => r.onchange = () => { st.SpecifyType = r.value; paint(); });
   q(d, "#ddR").onclick = () => sapCaseOk(d, () => { read(); formError(d, ""); paint(); });
-  // Live with Specify Damping by Period (pictured 2026-12-22, p5-damping-by-period); what it opens is not pictured.
-  q(d, "#ddQ").onchange = () => { q(d, "#ddQ").checked = false; sapCaseNo("Specify As Period Ratio"); };
+  // Live with Specify Damping by Period (pictured 2026-12-22, p5-damping-by-period).
+  q(d, "#ddQ").onchange = () => { ratio = q(d, "#ddQ").checked; paint(); };
   let most = add && add.max || "100";
   const more = () => {
     const on = !!add, cut = on && q(d, "#ddU").checked; q(d, "#ddX").className = on ? "" : "kv";
@@ -33512,6 +33638,32 @@ function sapMoreDisplacements(monitored, rotational, list, gens, save) {
   q(d, "#mdTo").onclick = () => { sel.push(...taken("#mdA")); paint(); }; q(d, "#mdFrom").onclick = () => { const out = taken("#mdS"); sel = sel.filter(g => !out.includes(g)); paint(); };
   paint();
   return d;
+}
+// Consider Collapse of a nonlinear direct history: the objects taken out while it runs, each with the time its removal starts
+// and how long it takes. The form is not checked against a picture (Ahmed 2026-12-23: go on without one); its values are where SAP2000 saved them (CD2, CD3): the columns are those of
+// SAP2000's own table "Case - Direct History 9 - Collapse - Objects to Remove" (IsCollapse, ObjectType, ObjectName, RemoveTime, Duration).
+function sapCollapse(list, save) {
+  const kinds = ["Group", "Point", "Frame", "Area", "Solid", "Link", "Cable", "Tendon"], own = list.map(r => ({ObjectType: r.ObjectType || "Frame", ObjectName: r.ObjectName, RemoveTime: r.RemoveTime || "0", Duration: r.Duration || "0"})); let pick = own.length ? 0 : -1;
+  const d = dialog("Collapse - Objects to Remove", sapCaseFs("Objects to Remove", `<div style="display:flex;gap:14px"><div style="height:210px;flex:1;overflow:auto;border:1px solid var(--line)"><table class="list hmgrid"><thead><tr><th>Object Type</th><th>Object Name</th><th>Remove Time (sec)</th><th>Duration (sec)</th></tr></thead><tbody id="coT"></tbody></table></div><div style="display:flex;flex-direction:column;gap:8px;width:70px"><button id="coA">Add</button><button id="coD">Delete</button></div></div>`),
+    [["OK", d => sapCaseOk(d, () => {
+      const seen = new Set();
+      for (const r of own) {
+        if (!String(r.ObjectName).trim()) throw new Error("Give every object its name.");
+        const t = parseFloat(r.RemoveTime), u = parseFloat(r.Duration), k = r.ObjectType + " " + r.ObjectName;
+        if (!(t >= 0) || !(u >= 0)) throw new Error(`${k}: the remove time and the duration are 0 or more.`);
+        if (seen.has(k)) throw new Error(`${k} is in the list twice.`); seen.add(k);
+        r.RemoveTime = String(t); r.Duration = String(u); r.ObjectName = String(r.ObjectName).trim();
+      }
+      save(own);
+    })], ["Cancel"]], {width: 560});
+  const paint = () => {
+    q(d, "#coT").innerHTML = own.map((r, i) => `<tr data-i="${i}" class="${i === pick ? "on" : ""}"><td><select data-k="ObjectType">${opts(kinds, r.ObjectType)}</select></td>${["ObjectName", "RemoveTime", "Duration"].map(k => `<td><input data-k="${k}" value="${esc(r[k])}" style="width:90px"></td>`).join("")}</tr>`).join("");
+    d.querySelectorAll("#coT tr").forEach(tr => { const i = +tr.dataset.i; tr.onclick = () => { pick = i; d.querySelectorAll("#coT tr").forEach(x => x.className = x === tr ? "on" : ""); }; tr.querySelectorAll("[data-k]").forEach(x => x.onchange = () => own[i][x.dataset.k] = x.value); });
+    q(d, "#coD").disabled = pick < 0;
+  };
+  q(d, "#coA").onclick = () => { own.push({ObjectType: "Frame", ObjectName: "", RemoveTime: "0", Duration: "0"}); pick = own.length - 1; paint(); };
+  q(d, "#coD").onclick = () => { own.splice(pick, 1); pick = Math.min(pick, own.length - 1); paint(); };
+  paint(); return d;
 }
 // Design Load Type, the Design... button of a load case (pictures sap-case-design-*, 2026-12-22). auto: what the program would say.
 const sapDesignActions = ["Non-Composite", "Short-Term Composite", "Long-Term Composite", "Staged", "Other"];
@@ -33646,6 +33798,7 @@ async function hmSapCase(c, a, xd, after, copy) {
   if (md.kind === "P") md.prop = rows(mdT + " 4 - Proportional Damping")[0]; let rsEcc = rows("Case - Response Spectrum 6 - Eccentricity Overrides");
   let visc = row("Case - Direct History 3 - Viscous Proportional Damping"), integ = row("Case - Direct History 4 - Integration Parameters"), nlDir = row("Case - Direct History 5 - Nonlinear Parameters"), nlFna = row("Case - Modal History 6 - Nonlinear Parameters"), nlSt = {...row("Case - Static 4 - Nonlinear Parameters")};
   let nlApp = {...row("Case - Static 2 - Nonlinear Load Application")}, nlMore = rows("Case - Static 7 - Additional Controlled Displacements");
+  let gone = rows("Case - Direct History 9 - Collapse - Objects to Remove").filter(r => r.ObjectName);
   // A direct integration history's additional modal damping: its general row and tables 6 to 8.
   const DH = "Case - Direct History ", g7 = row(DH + "1 - General"), dhI = rows(DH + "7 - Modal Interpolated Damping"), dhP = rows(DH + "6 - Modal Proportional Damping"), dhO = rows(DH + "8 - Modal Damping Overrides");
   let dirMd = !/^(|none)$/i.test(g7.MDampType || "") || !g7.MDampType && (dhI.length || dhP.length) ? {modal: defRow.ModalCase || modals[0], max: +g7.MaxModFreq > 0 ? g7.MaxModFreq : "", md: {kind: dhI.length ? "I" : dhP.length ? "P" : "C", damp: +g7.MConstDamp || 0, inter: dhI.map(r => [r.Frequency || String(1 / r.Period), r.Damping]), prop: dhP[0], over: dhO.map(r => [r.Mode, r.Damping])}} : null;
@@ -33685,7 +33838,7 @@ async function hmSapCase(c, a, xd, after, copy) {
         ${fs("cTM", "Type of Modes", radio("cSm", "Modal - Eigen", "Eigen Vectors", type !== "Modal - Ritz") + radio("cSm", "Modal - Ritz", "Ritz Vectors", type === "Modal - Ritz"))}
         ${fs("cDC", "Directional Combination", [["SRSS", "SRSS"], ["CQC3", "CQC3"], ["ABS", "Absolute"]].map(([v, l]) => radio("cDcb", v, l, (c && c.dir_combo || "SRSS") === v)).join("") + `<div style="display:flex;justify-content:space-between;align-items:center;margin-left:20px"><span id="cSFl" class="kv">Scale Factor</span><input id="cSF" class="grey" disabled style="width:70px"></div>`)}
         ${fs("cGeo", "Geometric Nonlinearity Parameters", [["None", "None"], ["P-Delta", "P-Delta"], ["P-Delta and Large Displacements", "P-Delta plus Large Displacements"]].map(([v, l]) => radio("cG", v, l, (c && !rowOnly && c.geometric || {"P-Delta": "P-Delta", "Large Displ": "P-Delta and Large Displacements"}[nlSt.GeoNonLin] || "None") === v)).join(""), "grid-column:1 / span 2")}
-        ${fs("cHT", "History Type", `<div style="display:flex;gap:10px"><div id="cHTb"></div><label id="cColl"><input id="cCol" type="checkbox"> Consider Collapse</label></div>`, "grid-column:1")}</div>
+        ${fs("cHT", "History Type", `<div style="display:flex;gap:10px"><div id="cHTb"></div><label id="cColl"><input id="cCol" type="checkbox"> Consider Collapse</label><button id="cColB" type="button">Modify/Show...</button></div>`, "grid-column:1")}</div>
         ${fs("cMS", "Mass Source", `<div id="cMSb"></div>`)}
         ${fs("cShow", "Show Stages", `<div style="text-align:center"><button id="cTree">Show Stages In Tree View...</button></div>`)}
         ${fs("cEcc", "Diaphragm Eccentricity", `<div style="display:grid;grid-template-columns:1fr 80px;gap:6px;align-items:center"><span>Eccentricity Ratio</span><input id="cEc" value="${esc(sapCaseNum(isRs && c.eccentricity || 0))}"><span>Override Eccentricities</span><button id="cOv">Override...</button></div>`)}
@@ -33757,6 +33910,10 @@ async function hmSapCase(c, a, xd, after, copy) {
       } else if (g7.MDampType) one(DH + "1 - General", {MDampType: "None"});
       one("Case - Direct History 4 - Integration Parameters", integ);
       if (type.startsWith("Nonlinear")) one("Case - Direct History 5 - Nonlinear Parameters", {...nlDir, ...(Object.keys(nlDir).length || geo !== "None" ? {GeoNonLin: geo} : {})});
+      if (type === "Nonlinear Direct History" && q(d, "#cCol").checked) {
+        if (!gone.length) throw new Error("Consider Collapse: list the objects to remove (Modify/Show...).");
+        out[DH + "9 - Collapse - Objects to Remove"] = gone.map(r => ({IsCollapse: "Yes", ...r}));
+      }
     }
     if (type === "Nonlinear Static") { one("Case - Static 4 - Nonlinear Parameters", Object.keys(nlSt).length ? {SolScheme: "Iterative Events", ...sapCaseNl.static, ...nlSt, GeoNonLin: geo} : {}); one("Case - Static 2 - Nonlinear Load Application", nlApp); if (nlMore.length) out["Case - Static 7 - Additional Controlled Displacements"] = nlMore; }
     if (type === "Modal - Eigen" || type === "Modal - Ritz") {
@@ -33952,7 +34109,7 @@ async function hmSapCase(c, a, xd, after, copy) {
     show("#cBk", fam === "Buckling"); show("#cMo", type === "Modal - Eigen"); show("#cOP", ["Response Spectrum", "Staged Construction"].includes(fam) || freq || his || nlStat || nlMs);
     show("#cAT", stat || his || fam === "Multi-step Static"); show("#cSol", his || freq); show("#cTM", fam === "Modal"); show("#cDC", fam === "Response Spectrum");
     q(d, "#cTop").style.display = his ? "grid" : "block";
-    show("#cGeo", nlStat || nlMs || type === "Nonlinear Direct History" || staged); show("#cHT", his); show("#cEcc", fam === "Response Spectrum"); show("#cColl", type === "Nonlinear Direct History");
+    show("#cGeo", nlStat || nlMs || type === "Nonlinear Direct History" || staged); show("#cHT", his); show("#cEcc", fam === "Response Spectrum"); show("#cColl", type === "Nonlinear Direct History"); show("#cColB", type === "Nonlinear Direct History");
     q(d, "#cHT").style.gridColumn = type === "Nonlinear Direct History" ? "1 / span 2" : "1"; q(d, "#cSol").style.gridRow = type === "Nonlinear Direct History" ? "1" : "1 / span 2";
     // A staged case: its stages take the place of the loads, with the geometric options beside them and the stage's data over the whole width.
     if (staged) q(d, "#cLeft").append(q(d, "#cStg")); else q(d, "#cLeft2").prepend(q(d, "#cStg"));
@@ -34001,7 +34158,8 @@ async function hmSapCase(c, a, xd, after, copy) {
   };
   q(d, "#cDes").onclick = () => sapCaseDesign(defRow, desAuto(), x => { ["DesTypeOpt", "DesignType", "DesActOpt", "DesignAct"].forEach(k => defRow[k] = x[k]); });
   q(d, "#cTree").onclick = () => sapStageTree(q(d, "#cN").value, stages, () => { pickS = Math.min(pickS, stages.length - 1); if (pickS < 0 && stages.length) pickS = 0; pickO = -1; stageGrids(); });
-  q(d, "#cOv").onclick = () => sapEccOverrides("", "case", rsEcc, L => { rsEcc = L; formError(d, ""); }); q(d, "#cCol").onchange = () => { q(d, "#cCol").checked = false; sapCaseNo("Consider Collapse"); };
+  q(d, "#cOv").onclick = () => sapEccOverrides("", "case", rsEcc, L => { rsEcc = L; formError(d, ""); }); const colB = () => { q(d, "#cColB").disabled = !q(d, "#cCol").checked; }, colForm = () => sapCollapse(gone, L => { gone = L; });
+  q(d, "#cCol").checked = gone.length > 0; colB(); q(d, "#cCol").onchange = () => { colB(); if (q(d, "#cCol").checked && !gone.length) colForm(); }; q(d, "#cColB").onclick = colForm;
   q(d, "#cAF").onclick = () => sapAddFrequencies(q(d, "#cN").value, af, modals, x => { af = x; paint(); });
   q(d, "#cF").onchange = () => {
     const f = q(d, "#cF").value;
@@ -35996,13 +36154,18 @@ const sapQuickTendons = [["Straight Tendon 1", "M2 10H52", "M2 10H98"], ["Straig
   ["Parabolic Tendon 1", "M2 4Q27 28 52 4", "M2 4Q22 26 38 11 50 -1 62 11 78 26 98 4"], ["Parabolic Tendon 2", "M2 16Q27 -8 52 16", "M2 16Q50 -8 98 16"], ["Parabolic Tendon 3", "M2 5Q34 5 52 15", "M2 5Q60 5 98 15"], ["Parabolic Tendon 4", "M2 15Q22 5 52 5", "M2 15Q40 5 98 5"], ["Circular Tendon 1", "M2 4Q27 28 52 4", "M2 4Q50 28 98 4"], ["Circular Tendon 2", "M2 16Q27 -8 52 16", "M2 16Q50 -8 98 16"]];
 // What the options give, from Ahmed's PC on 2026-12-22 (s4-*.png over one and two spans of a 10 m line, and save S4a): ends 0.3048 m
 // (1 ft) above the line and each span's low points as far below it. As [place along the line 0 to 1, side of it +1 or -1, segment].
-// Parabolic Tendon 1 opens the Parabolic Calculator; Circular Tendon 1 is one arc whatever the spans. The others are not pictured.
+// Parabolic Tendon 1 opens the Parabolic Calculator; Circular Tendon 1 is one arc whatever the spans.
+// NOT CHECKED AGAINST SAP2000 (Ahmed 2026-12-23: go on without a save): three spans or more repeat what two spans give, and
+// Circular Tendon 2 and Parabolic Tendon 2 to 4 follow the little pictures of the Quick Start form itself: the same 1 ft,
+// 2 an arch over the whole line, 3 level at its start and down to its end, 4 up to its level end.
 function sapQuickPoints(i, n) {
   const spans = f => [[0, 1, "Start of Tendon"], ...Array.from({length: n}, (_, k) => [...f.map(x => [(k + x) / n, -1, "Linear"]), [(k + 1) / n, 1, "Linear"]]).flat()];
-  return i === 0 && n === 1 ? [[0, 0, "Start of Tendon"], [1, 0, "Linear"]] : i === 1 && n < 3 ? spans([1 / 2]) : i === 2 && n < 3 ? spans([1 / 3, 2 / 3]) : i === 7 && n < 3 ? [[0, 1, "Start of Tendon"], [0.5, -1, "Circle Intermediate Point"], [1, 1, "Circle End Point"]] : null;
+  return i === 0 ? [[0, 0, "Start of Tendon"], [1, 0, "Linear"]] : i === 1 ? spans([1 / 2]) : i === 2 ? spans([1 / 3, 2 / 3]) : i === 7 || i === 8 ? [[0, 1, "Start of Tendon"], [0.5, -1, "Circle Intermediate Point"], [1, 1, "Circle End Point"]].map(([x, y, t]) => [x, i === 8 ? -y : y, t]) : null;
 }
-// The calculator's control points for Parabolic Tendon 1: [place, offset, slope], null where the program works it out.
-const sapParabolicStart = n => n === 1 ? [[0, 1, null], [0.5, -1, null], [1, 1, null]] : n === 2 ? [[0, 1, null], [0.225, -1, 0], [0.425, null, null], [0.5, 1, 0], [0.575, null, null], [0.775, -1, 0], [1, 1, null]] : null;
+// The calculator's control points for the parabolic options (3: Parabolic Tendon 1; an inside span has its low point in the
+// middle and its bends at the same 0.15 of a span from its supports as the two-span picture): [place, offset, slope], null where the program works it out.
+const sapParabolicStart = (n, i = 3) => i === 4 ? [[0, -1, null], [0.5, 1, null], [1, -1, null]] : i === 5 ? [[0, 1, 0], [1, -1, null]] : i === 6 ? [[0, -1, null], [1, 1, 0]] : n === 1 ? [[0, 1, null], [0.5, -1, null], [1, 1, null]] : n === 2 ? [[0, 1, null], [0.225, -1, 0], [0.425, null, null], [0.5, 1, 0], [0.575, null, null], [0.775, -1, 0], [1, 1, null]]
+  : [[0, 1, null], ...Array.from({length: n}, (_, k) => [...(k ? [[k + 0.15, null, null]] : []), [k + (k ? k === n - 1 ? 0.55 : 0.5 : 0.45), -1, 0], ...(k < n - 1 ? [[k + 0.85, null, null], [k + 1, 1, 0]] : [])]).flat(), [n, 1, null]].map(([x, y, s]) => [+(x / n).toFixed(9), y, s]);
 // Works out the offsets and slopes marked Prog Calc: between two control points one parabola, so the rise is the mean of the two
 // slopes times the run, and neighbours share a slope (S4a's seven points and both one-span pictures to the last digit shown).
 // Three points with no slope given leave one free: SAP2000's middle one is level when the ends are level with each other.
@@ -36028,13 +36191,13 @@ function sapTendonQuick(angle, spans, setAngle, then) {
   const d = dialog("Tendon Quick Start Templates", `${sapGeoCss}<div class="sapGeo"><div style="display:grid;grid-template-columns:1fr 128px;gap:8px"><fieldset><legend>Define Tendon In This Tendon Line Object Local Plane</legend><div style="display:flex;gap:8px;align-items:center">Plane <select id="tqP" style="width:60px">${opts(["1-2", "1-3"], "1-2")}</select> Angle <input type="text" id="tqA" disabled style="width:70px" value="${sapPt(angle)}"><button type="button" id="tqM">Modify Axes...</button></div></fieldset>
         <fieldset><legend>Number of Spans</legend><select id="tqN" style="width:100%">${opts(Array.from({length: 10}, (_, i) => String(i + 1)), String(spans))}</select></fieldset></div>
       <fieldset style="min-height:350px"><legend>Select A Quick Start Option</legend><div class="r" style="grid-template-columns:1fr 74px 106px;gap:7px 10px"><span></span><span style="text-align:center">Single Span</span><span style="text-align:center">Multiple Span</span>${sapQuickTendons.map(([n, a, b], i) => `<label><input type="radio" name="tqO" value="${i}"${i ? "" : " checked"}> ${n}</label>${svg(54, a)}${svg(100, b)}`).join("")}</div></fieldset></div>`,
-    [["OK", d => { const i = +q(d, "[name=tqO]:checked").value; const n = +q(d, "#tqN").value; if (i === 3 ? !sapParabolicStart(n) : !sapQuickPoints(i, n)) { formError(d, `${sapQuickTendons[i][0]}${q(d, "#tqN").value !== "1" ? " over " + q(d, "#tqN").value + " spans" : ""}: no SAP2000 26.3 picture shows the points this option gives, so the Engine does not make them. Give the points in Tendon Layout Data.`); return false; } then(i, n, q(d, "#tqP").value); }], ["Cancel"]], {width: 510});
+    [["OK", d => { const i = +q(d, "[name=tqO]:checked").value; const n = +q(d, "#tqN").value; then(i, n, q(d, "#tqP").value); }], ["Cancel"]], {width: 510});
   q(d, "#tqM").onclick = () => sapTendonAxis(sapGeoNum(d, "#tqA") || 0, a => { setAngle(a); q(d, "#tqA").value = sapPt(a); }); return d;
 }
 function sapTendonCalculator(name, len, U, units, angle, setAngle, quick, use, from) {
   let k = U.k(units), rows; const ft = 0.3048 * (lenK[U.u.l] || 1), calc = "Prog Calc";
-  const start = n => { rows = n ? sapParabolas(sapParabolicStart(n).map(([x, y, s]) => [x * len, y === null ? calc : "Specified", (y || 0) * ft, s === null ? calc : "Specified", s || 0])) : [[0, "Specified", 0, "Specified", 0], [len, "Specified", 0, "Specified", 0]]; };
-  start(from && from.spans);
+  const start = (n, i) => { rows = n ? sapParabolas(sapParabolicStart(n, i).map(([x, y, s]) => [x * len, y === null ? calc : "Specified", (y || 0) * ft, s === null ? calc : "Specified", s || 0])) : [[0, "Specified", 0, "Specified", 0], [len, "Specified", 0, "Specified", 0]]; };
+  start(from && from.spans, from && from.option);
   const d = dialog("Define Parabolic Tendon Layout For Line Object " + name, `${sapGeoCss}<div class="sapGeo"><div class="mb"></div><div style="display:grid;grid-template-columns:1fr 200px;gap:8px"><fieldset><legend>Define Tendon In This Tendon Line Object Local Plane</legend><div style="display:flex;gap:8px;align-items:center">Plane <select id="tcP" style="width:60px">${opts(["1-2", "1-3"], from ? from.plane : "1-2")}</select> Angle <input type="text" id="tcA" disabled style="width:80px" value="${sapPt(angle)}"><button type="button" id="tcM">Modify Axes...</button></div></fieldset>
         <fieldset><legend>Number of Control Points</legend><div class="r" style="grid-template-columns:1fr 70px"><span>Number of Points</span><input type="text" id="tcN" value="${rows.length}"></div></fieldset></div>
       <fieldset><legend>Tendon Layout Data</legend><div class="tb" id="tcT" style="height:180px;overflow-y:auto"></div><div style="font-size:12px;margin:4px 0">Notes: &nbsp; 1. This form defines parabolic tendons in the tendon object local 1-2 or 1-3 plane.<br><span style="margin-left:43px">2. Use the Modify Axes button to rotate the tendon object local 2 and 3 axes about the 1 axis.</span></div>
@@ -36057,7 +36220,7 @@ function sapTendonCalculator(name, len, U, units, angle, setAngle, quick, use, f
   const why = "SAP2000 has room for one slope or offset more or fewer here than its parabolas fix, and no picture shows what it chooses. Set Coord 2 Type and Slope Type so that each point past the first has one Prog Calc value.";
   const solve = () => { const r = sapParabolas(rows); formError(d, r ? "" : why); if (r) { rows = r; paint(); } return !!r; }, count = () => { q(d, "#tcN").value = rows.length; formError(d, ""); paint(); };
   q(d, "#tcM").onclick = () => sapTendonAxis(sapGeoNum(d, "#tcA") || 0, a => { setAngle(a); q(d, "#tcA").value = sapPt(a); });
-  q(d, "#tcQ").onclick = () => quick(+q(d, "#tcQN").value, (i, n, plane) => { if (i && i !== 3) return formError(d, `${sapQuickTendons[i][0]} is not a tendon of parabolas: choose it from Quick Start... on Tendon Data.`); q(d, "#tcQN").value = n; q(d, "#tcP").value = plane; start(i ? n : 0); count(); });
+  q(d, "#tcQ").onclick = () => quick(+q(d, "#tcQN").value, (i, n, plane) => { if (i && !(i >= 3 && i <= 6)) return formError(d, `${sapQuickTendons[i][0]} is not a tendon of parabolas: choose it from Quick Start... on Tendon Data.`); q(d, "#tcQN").value = n; q(d, "#tcP").value = plane; start(i ? n : 0, i); count(); });
   q(d, "#tcC").onclick = () => { start(); count(); }; q(d, "#tcR").onclick = solve;
   // Done: each parabola as its middle point and its end point (s4-calc-after-done and S4a).
   q(d, "#tcG").onclick = () => {
@@ -36158,7 +36321,7 @@ async function sapTendonForm() {
   // Points given along the line and off it in the tendon's 1-2 or 1-3 plane.
   const lay = (pts, plane) => { const ax = sapLineAxes(I, J, angle), off = plane === "1-3" ? ax.three : ax.two; rows = pts.map(([x, y, t]) => ({t, p: I.map((v, i) => v + (J[i] - v) * x / len + off[i] * y)})); at = 0; formError(d, ""); show(); };
   const calculator = from => sapTendonCalculator(name, len, U, units, angle, setAngle, (n, then) => sapTendonQuick(angle, n, setAngle, then), lay, from);
-  q(d, "#tdQ").onclick = () => sapTendonQuick(angle, 1, setAngle, (i, n, plane) => i === 3 ? calculator({spans: n, plane}) : lay(sapQuickPoints(i, n).map(([x, y, t]) => [x * len, y * 0.3048 * (lenK[U.u.l] || 1), t]), plane));
+  q(d, "#tdQ").onclick = () => sapTendonQuick(angle, 1, setAngle, (i, n, plane) => i >= 3 && i <= 6 ? calculator({spans: n, plane, option: i}) : lay(sapQuickPoints(i, n).map(([x, y, t]) => [x * len, y * 0.3048 * (lenK[U.u.l] || 1), t]), plane));
   q(d, "#tdP").onclick = () => calculator();
   q(d, "#tdAM").onclick = () => sapTendonAxis(angle, setAngle); q(d, "#tdS").onclick = () => sapTendonTable(name, line(), systems, U, units); q(d, "#tdR").onclick = plot;
   q(d, "#tdV").ondblclick = () => dialog("Tendon Layout Display", `<div style="background:#fff;height:420px">${q(d, "#tdV").innerHTML}</div>`, [["OK"]], {width: 1000});
@@ -37510,8 +37673,8 @@ const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
 // "DXF Import - Architectural Grid" form (E9 picture, 2026-12-14): Grid System, DXF File Units, Select Layers for Grids,
 // Select Blocks (greyed there), Global Up Direction (greyed there) and Ignore Lines Shorter Than. Each LINE (and each
 // LWPOLYLINE segment) of the layers picked, as long as the limit or longer, becomes a grid line of the system: one along
-// Y an X grid at its x, one along X a Y grid at its y. A slanted line is a general grid line, which the Engine does not
-// write yet, so it is named and left out.
+// Y an X grid at its x, one along X a Y grid at its y. A slanted line becomes a general grid line from its
+// start to its end (2026-12-23).
 function etDxfParse(text) {
   const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set(), points = new Set();
   let ent = null, poly = null;
@@ -37703,17 +37866,17 @@ async function etDxfGrids(path, system) {
     [["OK", d => {
       const picked = [...q(d, "#dgL").selectedOptions].map(o => o.value), sys = q(d, "#dgS").value, k = (uLen[lu] || 1) / (uLen[q(d, "#dgU").value] || 1), min = +q(d, "#dgM").value || 0;
       if (!picked.length) { formError(d, "Select the layers that hold the grid lines."); return false; }
-      const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b)), xs = [], ys = []; let slanted = 0;
+      const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b)), xs = [], ys = [], slanted = [];
       dx.lines.filter(l => picked.includes(l.layer)).forEach(l => { const x1 = l.x1 * k, y1 = l.y1 * k, x2 = l.x2 * k, y2 = l.y2 * k; if (Math.hypot(x2 - x1, y2 - y1) < min) return;
-        if (near(x1, x2)) { if (!xs.some(v => near(v, x1))) xs.push(x1); } else if (near(y1, y2)) { if (!ys.some(v => near(v, y1))) ys.push(y1); } else slanted++; });
-      if (!xs.length && !ys.length) { formError(d, "The layers picked have no lines along X or Y" + (slanted ? ` (${slanted} slanted lines are general grid lines, which are not written yet)` : "") + "."); return false; }
+        if (near(x1, x2)) { if (!xs.some(v => near(v, x1))) xs.push(x1); } else if (near(y1, y2)) { if (!ys.some(v => near(v, y1))) ys.push(y1); } else slanted.push([[x1, y1], [x2, y2]]); });
+      if (!xs.length && !ys.length && !slanted.length) { formError(d, "The layers picked have no lines for grids."); return false; }
       const first = sys === systems[0], have = (defs.grids || []).filter(g => (g.system || systems[0]) === sys), used = have.map(g => g.label);
       const next = (dir, start) => { let v = start; while (used.includes(v)) v = dir === "X" ? etGridLabels(v, 2)[1] : String(+v + 1 || v + "1"); used.push(v); return v; };
       const add = xs.filter(x => !have.some(g => g.direction === "X" && near(g.coordinate, x))).sort((a, b) => a - b).map(x => ({label: next("X", "A"), direction: "X", coordinate: x}))
         .concat(ys.filter(y => !have.some(g => g.direction === "Y" && near(g.coordinate, y))).sort((a, b) => a - b).map(y => ({label: next("Y", "1"), direction: "Y", coordinate: y})));
       const grids = have.map(g => ({label: g.label, direction: g.direction, coordinate: g.coordinate, visible: g.visible !== false, bubble: g.bubble})).concat(add);
-      hmRun(first ? "define_grids" : "define_grid_system", first ? {system_name: sys, grids} : {name: sys, grids}, true).then(r => { if (!r.ok) return formError(d, r.error); d.close();
-        hmSay(`Added ${add.length} grid lines from ${path.split(/[\\/]/).pop()} to ${sys}` + (slanted ? `; ${slanted} slanted lines are general grid lines, which are not written yet` : "") + "."); });
+      hmRun(first ? "define_grids" : "define_grid_system", first ? {system_name: sys, grids} : {name: sys, grids}, true).then(async r => { if (!r.ok) return formError(d, r.error); if (slanted.length && !await addGeneralGrids(sys, slanted, m => formError(d, m))) return; d.close();
+        hmSay(`Added ${add.length} grid lines from ${path.split(/[\\/]/).pop()} to ${sys}` + (slanted.length ? `, and its ${slanted.length} slanted lines as general grid lines` : "") + "."); });
       return false; }], ["Cancel"]], {width: 560});
   return d;
 }
@@ -40205,7 +40368,7 @@ function hmImportReport(r) {
 
 // ---- Draw: clicks in a plan view, snapped to grid crossings, joints and grid lines ----
 const drawKinds = {reshape: "reshape", qsec: "beam", circ: "slab", column: "column", beam: "beam", qbeam: "beam", wall: "wall", qwall: "wall", floor: "slab", rect: "slab", qfloor: "slab", brace: "brace", qbrace: "brace", joint: "joint",
-  link: "link", dim: "dim", grid: "grid", wopen: "wopen", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab"};
+  link: "link", dim: "dim", cut: "dim", grid: "grid", wopen: "wopen", refpt: "refpt", refpl: "refpl", devel: "devel", stack: "stack", qarea: "slab", lgauge: "gauge", qgauge: "gauge", spanel: "slab", suppline: "slab"};
 const drawing = () => tool.startsWith("d:");
 const drawKind = () => tool.slice(2);
 function drawHint() {
@@ -40373,6 +40536,13 @@ function snapAt(p, x, y) {
   // Joints and grid intersections (and the first point, which closes a floor).
   const pts = [];
   if (snapOpt.grid) for (const gx of grids.X) for (const gy of grids.Y) pts.push({q: [gx.at, gy.at], what: gridPointName(gx, gy, p.story), kind: "grid"});
+  if (snapOpt.grid) for (const g of (grids.G || []).filter(g => g.vis)) {
+    const at = (q, what) => { if (q) pts.push({q: [q[0], q[1]], what, kind: "grid"}); };
+    at(g.a, "end of Grid Line " + g.label); at(g.b, "end of Grid Line " + g.label);
+    const [dx, dy] = [g.b[0] - g.a[0], g.b[1] - g.a[1]], on = t => t >= -1e-9 && t <= 1 + 1e-9 ? [g.a[0] + dx * t, g.a[1] + dy * t] : null;
+    if (Math.abs(dx) > 1e-12) for (const o of grids.X) at(on((o.at - g.a[0]) / dx), "Grid Point " + o.label + " " + g.label);
+    if (Math.abs(dy) > 1e-12) for (const o of grids.Y) at(on((o.at - g.a[1]) / dy), "Grid Point " + o.label + " " + g.label);
+  }
   if (snapOpt.joints) for (const pt of points) if (Math.abs(pt[3] - z) < 1e-6) pts.push({q: [pt[1], pt[2]], what: "Joint", kind: "joint"});
   if (hm.chain.length) pts.push({q: hm.chain[0], what: "First Point", kind: "first"});
   let hit = nearest(pts, tolPx); if (hit) return exact(snapBoth(hit, pts));
@@ -40404,6 +40574,7 @@ function snapAt(p, x, y) {
     let bd = lineTol, onLine = null;
     for (const g of grids.X) { const sx = M.to([g.at, raw[1], z]), dd = Math.abs(sx[0] - x); if (dd < bd) { bd = dd; onLine = {q: [g.at, raw[1]], what: "Grid Line " + g.label + st}; } }
     for (const g of grids.Y) { const sy = M.to([raw[0], g.at, z]), dd = Math.abs(sy[1] - y); if (dd < bd) { bd = dd; onLine = {q: [raw[0], g.at], what: "Grid Line " + g.label + st}; } }
+    for (const g of (grids.G || []).filter(g => g.vis)) { const sg = {a: [g.a[0], g.a[1], z], b: [g.b[0], g.b[1], z]}, dd = segPx(sg); if (dd < bd) { const f = segFoot(sg, raw); if (f.t >= 0 && f.t <= 1) { bd = dd; onLine = {q: f.q, what: "Grid Line " + g.label + st}; } } }
     if (onLine) return round(onLine);
   }
   // Extensions of frames and shell edges beyond their ends.
@@ -41429,12 +41600,96 @@ async function draw3dClick(p, x, y, dbl) {
 const edx = {curves: [], refPts: [], refPlanes: [], dims: [], devs: [], umesh: [], devName: "", stack: null, stackShapes: null, linkProps: null};
 // What the Properties of Object box keeps for these draw commands, in the model's length unit.
 const edxS = {linkProp: "", linkOff: 0, dimOff: 0, gridOff: 0, wo: {W: 0, H: 0, B: 0, L: 0}, woLock: {W: false, H: false, B: false, L: false}, rpX: 0, rpY: 0, rpZ: 0, rplZ: 0, qaProp: "", qaAng: 0, qaX: 0, qaY: 0, qaTrim: true, stackAng: 0, stackTop: "", stackBot: ""};
-const edxKinds = ["link", "dim", "grid", "wopen", "refpt", "refpl", "devel", "stack", "qarea", "stendon", "srebar", "sstrip"];
+const edxKinds = ["link", "dim", "cut", "grid", "wopen", "refpt", "refpl", "devel", "stack", "qarea", "stendon", "srebar", "sstrip", "lgauge", "qgauge", "spanel", "suppline"];
+// ETABS Ultimate's Draw Line Strain Gauge, Draw Quad Strain Gauge, Draw Slab Panels and Draw Support Lines (Ahmed
+// 2026-12-23). Built without a picture (docs/NOT-PROVEN.md): the gauges by the columns of ETABS 23.2's own gauge tables
+// (two or four joints, a property, a line gauge's angle), the panels by its Slab Panel Geometry (corners in plan) and
+// the support lines by points in plan, as Draw Design Strips takes them.
+const panelKinds = {
+  lgauge: {kind: "line_gauge", word: "line strain gauge", type: "Line Strain Gauge", n: 2, table: "Line Gauge Property Definitions", color: "#d9480f"},
+  qgauge: {kind: "quad_gauge", word: "quad strain gauge", type: "Quad Strain Gauge", n: 4, table: "Quad Gauge Property Definitions", color: "#d9480f"},
+  spanel: {kind: "slab_panel", word: "slab panel", type: "Slab Panel", least: 3, color: "#2b8a3e"},
+  suppline: {kind: "support_line", word: "support line", type: "Support Line", least: 2, color: "#7048e8"},
+};
+const panelS = {props: {}, prop: {}, angle: 0};
+async function panelProps(k) {
+  const x = panelKinds[k]; if (!x.table) return [];
+  const j = await hmPost({tool: "definition_data", args: {}}).catch(() => ({ok: false}));
+  if (j.ok) panelS.props[k] = ((j.result.tables || {})[x.table] || {rows: []}).rows; const names = (panelS.props[k] || []).map(r => r.Name);
+  if (panelS.prop[k] && !names.includes(panelS.prop[k])) panelS.prop[k] = "";
+  return names;
+}
+async function panelBox(box) {
+  const k = drawKind(), x = panelKinds[k], names = await panelProps(k); if (drawKind() !== k) return;
+  box.hidden = false; $("similar").value = hm.similar;
+  box.innerHTML = `<div class="dt"><b>Properties of Object</b><button class="x" title="Close">&#10005;</button></div><div class="g2" style="padding:6px 8px"><span>Type of Object</span><input class="grey" readonly value="${x.type}">${x.table
+    ? `<span>Property</span><span style="display:flex;gap:4px"><select id="pnP" style="flex:1;min-width:0">${opts(["None"].concat(names), panelS.prop[k] || "None")}</select><button id="pnE" title="Define the strain gauge properties">...</button></span>` : ""}${k === "lgauge" ? `<span>Local Axis, deg</span><input id="pnA" type="number" step="any" value="${panelS.angle}">` : ""}</div>`;
+  if (x.table) { q(box, "#pnP").onchange = e => { panelS.prop[k] = e.target.value === "None" ? "" : e.target.value; e.target.blur(); }; q(box, "#pnE").onclick = () => gaugeProps(k, () => panelBox(box)); }
+  if (k === "lgauge") q(box, "#pnA").onchange = e => { const v = parseFloat(e.target.value); if (isFinite(v)) panelS.angle = v; e.target.blur(); };
+  pobjWire(box);
+}
+function panelHint(k, where) {
+  const x = panelKinds[k], n = hm.chain.length;
+  if (x.n) return n ? `Click the ${x.word}'s ${["", "second", "third", "fourth"][n]} joint.` : `Click the ${x.word}'s first joint, in a plan view ${where} or by points in an elevation or the 3-D view (${x.n} joints).`;
+  return `Click the ${k === "spanel" ? "corners" : "points"} of the ${x.word} in order in a plan view ${where}; Enter, a right click or a double click ends it.`;
+}
+async function panelClick(p, q, st) {
+  const k = drawKind(), x = panelKinds[k], last = hm.chain[hm.chain.length - 1];
+  if (!x.n && p.mode !== "plan") return hmSay(edxHint(p), true);
+  if (!hm.chain.length) panelS.story = st[0] || (stories.slice().reverse().find(s => s.z <= q[2] + 1e-6) || {}).name;
+  if (last && Math.hypot(last[0] - q[0], last[1] - q[1], last[2] - q[2]) < 1e-6) return;
+  hm.chain.push(q); draw(); $("hint").textContent = edxHint(p);
+  if (hm.chain.length === x.n) return panelDone(p);
+}
+async function panelDone(p) {
+  const k = drawKind(), x = panelKinds[k], pts = hm.chain.map(c => c.map(v => +(+v).toPrecision(12)));
+  if (pts.length < (x.n || x.least)) { hmSay(`A ${x.word} has ${x.n || x.least} points${x.n ? "" : " at least"}.`, true); if (!x.n) { hm.chain = []; draw(); } return; }
+  hm.chain = []; draw(); $("hint").textContent = edxHint(p);
+  // A gauge belongs to the story its highest point is at, as every other object does.
+  const top = Math.max(...pts.map(c => c[2])), story = x.n ? (stories.find(s => s.z >= top - 1e-6) || {name: panelS.story}).name : panelS.story;
+  const j = await hmRun("draw_panel_object", {kind: x.kind, story, points: pts, ...(panelS.prop[k] ? {property: panelS.prop[k]} : {}), ...(k === "lgauge" && panelS.angle ? {angle: panelS.angle} : {})});
+  if (j.ok) hmSay(`${x.type} ${j.result.name} drawn. It stays with the Engine's model: no file shows where ${progLabel(program)} keeps it, so the save leaves it out and says so.`);
+}
+// The strain gauge properties: a list, then each one's data by ETABS 23.2's own table columns (Direction, Type for a quad
+// gauge, Enable Acceptance and the IO, LS and CP values each way, Color, Notes). U1, Shear and Pier are
+// ETABS's own words (GA1.e2k, 2026-12-23); the others follow its result tables' names (docs/NOT-PROVEN.md).
+async function gaugeProps(k, after) {
+  const x = panelKinds[k], names = await panelProps(k), again = async () => { await gaugeProps(k, after); }, done = () => after && after();
+  return listForm(`Define ${x.type} Properties`, "Properties", names, [
+    ["Add New Property...", (n, l) => form(null, l)], ["Modify/Show Property...", (n, l) => n && form(n, l)],
+    ["Delete Property", async (n, l) => { if (!n || !(await hmRun("define_table_rows", {table: x.table, name: n, rows: []})).ok) return; await done(); l.close(); again(); }],
+  ], (n, l) => form(n, l));
+  function form(n, l) {
+    const r = panelS.props[k].find(v => v.Name === n) || {}, on = /^y/i.test(r.Enable || ""), qd = k === "qgauge";
+    let i = 1; while (names.includes((qd ? "QGauge" : "LGauge") + i)) i++;
+    const cell = (id, v) => `<td><input id="${id}" type="number" step="any" value="${esc(v ?? "")}" style="width:90px"></td>`;
+    const d = dialog(`${x.type} Property Data`, `<fieldset><legend>General Data</legend><div class="g2"><span>Property Name</span><input id="gpN" value="${esc(n || (qd ? "QGauge" : "LGauge") + i)}" ${n ? "disabled" : ""}>
+        ${qd ? `<span>Type</span><select id="gpT">${opts(["Shear", "Rotation"], r.Type || "Shear")}</select>` : ""}<span>Direction</span><select id="gpD">${opts(qd ? ["Pier", "Spandrel"] : ["U1", "U2", "U3", "R1", "R2", "R3"], r.Direction || (qd ? "Pier" : "U1"))}</select>
+        <span>Display Color</span><input id="gpC" type="color" value="${/^#[0-9a-f]{6}$/i.test(r.Color || "") ? r.Color : "#ff0000"}"><span>Property Notes</span><input id="gpM" value="${esc(r.Notes || "")}"></div></fieldset>
+      <fieldset><legend>Acceptance Criteria (Strain)</legend><label><input type="checkbox" id="gpE" ${on ? "checked" : ""}> Enable Acceptance Criteria</label>
+        <table class="list hmgrid"><tr><th></th><th>Positive</th><th>Negative</th></tr>${[["Immediate Occupancy", "IO"], ["Life Safety", "LS"], ["Collapse Prevention", "CP"]].map(([w, a]) => `<tr><td>${w}</td>${cell("gp" + a + "P", r[a + "Pos"])}${cell("gp" + a + "N", r[a + "Neg"])}</tr>`).join("")}</table></fieldset>`,
+      [["OK", async d => {
+        const name = q(d, "#gpN").value.trim(), en = q(d, "#gpE").checked, row = {Direction: q(d, "#gpD").value, Enable: en ? "Yes" : "No", Color: q(d, "#gpC").value, Notes: q(d, "#gpM").value.trim()};
+        if (!name) return formError(d, "Give the property a name.");
+        if (!n && names.includes(name)) return formError(d, `There is a property ${name} already.`);
+        if (qd) row.Type = q(d, "#gpT").value;
+        if (en) for (const s of ["P", "N"]) {
+          const v = ["IO", "LS", "CP"].map(a => parseFloat(q(d, "#gp" + a + s).value)); if (v.some(z => !isFinite(z))) return formError(d, "Give every acceptance value.");
+          if (Math.abs(v[0]) > Math.abs(v[1]) || Math.abs(v[1]) > Math.abs(v[2])) return formError(d, "The acceptance values go up from Immediate Occupancy to Collapse Prevention.");
+          ["IO", "LS", "CP"].forEach((a, z) => row[a + (s === "P" ? "Pos" : "Neg")] = String(v[z]));
+        }
+        const j = await hmRun("define_table_rows", {table: x.table, name, rows: [row]}, true); if (!j.ok) return formError(d, j.error);
+        panelS.prop[k] = name; await done(); l.close(); d.close(); again(); return true;
+      }, true], ["Cancel"]], {width: 420});
+    const paint = () => d.querySelectorAll("table input").forEach(e => e.disabled = !q(d, "#gpE").checked); q(d, "#gpE").onchange = paint; paint(); return d;
+  }
+}
 const edxCurveTypes = ["Straight Line", "Circular Curve", "Multilinear Curve", "Spline Curve", "Bezier Curve"];
 // Draw Beam's Line Drawing Type as ETABS 23.2 lists it (pc-captures/etabs-objects/misc, 2026-12-04), and the curve each makes.
 const edxLineTypes = ["Arc (3 Points)", "Arc (Center & 2 Points)", "Bezier", "Multilinear", "Spline", "Straight Line"];
 const edxLineCurve = {"Arc (3 Points)": "Circular Curve", "Arc (Center & 2 Points)": "Circular Curve", "Bezier": "Bezier Curve", "Multilinear": "Multilinear Curve", "Spline": "Spline Curve"};
 function edxLoad(m) {
+  edx.panels = (m.panel_objects || []).map(o => ({kind: String(o[0]), name: String(o[1]), story: String(o[2]), pts: o[3] || []}));
   const on = program === "etabs";
   edx.curves = on ? m.curves || [] : []; edx.linkProps = null;
   edx.refPts = on ? (m.ref_points || []).map(r => ({x: +r[0], y: +r[1], vis: r[2] !== false})) : [];
@@ -41482,10 +41737,26 @@ function edxWallStrips(a, tri, edge, L) {
   }
   edge(B[0], -1, U[0], -1, a.id); edge(B[B.length - 1], -1, U[U.length - 1], -1, a.id);
 }
+// Strain gauges, slab panels, support lines and slab rebar over the model: a plan view shows its own story's.
+function panelDraw(p, g, to, T) {
+  if (!edx.panels || !edx.panels.length || p.mode === "elev") return;
+  g.save(); g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "bottom";
+  for (const o of edx.panels) {
+    if (p.mode === "plan" && o.story !== p.story) continue;
+    const s = o.pts.map(to); if (s.length < 2 || s.some(v => !v[3])) continue;
+    const rebar = o.kind === "slab_rebar", x = Object.values(panelKinds).find(v => v.kind === o.kind) || {color: "#1971c2"}, closed = o.kind === "slab_panel" || o.kind === "quad_gauge";
+    g.strokeStyle = g.fillStyle = x.color; g.lineWidth = rebar ? 2 : 1.5; g.setLineDash(o.kind === "support_line" ? [8, 3] : o.kind === "slab_panel" ? [5, 4] : []);
+    g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (closed) g.closePath(); g.stroke();
+    if (closed) { g.globalAlpha = 0.08; g.fill(); g.globalAlpha = 1; }
+    g.fillText(o.name, (s[0][0] + s[1][0]) / 2 + 4, (s[0][1] + s[1][1]) / 2 - 3);
+  }
+  g.restore();
+}
 // Drawn over the model, as ETABS draws them: reference points as small crosses in plan, reference planes as level lines
 // in elevation and outlines in 3-D, the user's dimension lines with their length (Set View Options > Dimension Lines),
 // developed elevation lines in plan, and the shells' user mesh (Set View Options > Shell User Mesh).
 function edxDraw(p, g, to, T) {
+  panelDraw(p, g, to, T);
   if (program !== "etabs") return;
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null, line = pts => { const s = pts.map(to); if (s.some(v => !v[3])) return false; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); return true; };
   g.save(); g.setLineDash([]); g.font = "10.5px Segoe UI, sans-serif";
@@ -41532,6 +41803,7 @@ function edxDraw(p, g, to, T) {
 function edxHint(p) {
   const k = drawKind(), where = p && p.mode === "plan" ? storiesWhere(p.story) : "";
   if (k === "link") return hm.chain.length ? "Click the link's second joint." : `Click the link's first joint, then its second, in a plan view ${where} or by points in an elevation or the 3-D view.`;
+  if (k === "cut") return hm.chain.length ? "Click the end point of the section cutting line." : "Click the start point of the section cutting line in a plan view, then its end point.";
   if (k === "dim") return ["Click the first point the dimension line measures.", "Click the second point.", "Click where the dimension line is drawn (its offset from the two points)."][Math.min(2, hm.chain.length)];
   if (k === "wopen") return edxS.woLock.W && edxS.woLock.H ? "Click a wall in an elevation or the 3-D view: the opening goes there (its locked sizes and distances from Properties of Object)." : hm.chain.length ? "Click the opening's opposite corner on the wall." : "Click one corner of the opening on a wall in an elevation or the 3-D view, then the opposite corner.";
   if (k === "grid") return hm.chain.length ? "Click the grid line's second point (along X or Y)." : "Click the grid line's first point in a plan view, then its second: an X or Y grid line goes there, moved by the Plan Offset Normal.";
@@ -41539,6 +41811,7 @@ function edxHint(p) {
   if (k === "refpl") return "Click a story level in a plan or an elevation view: a reference plane goes at its height plus the Vertical Offset Z.";
   if (k === "devel") return `Click the points of developed elevation ${edx.devName} in order in a plan view; Enter, a right click or a double click ends it.`;
   if (k === "stendon" || k === "sstrip") return `Click the points of the ${k === "stendon" ? "tendon" : "design strip"} in order in a plan view ${where}; Enter, a right click or a double click ends it.`;
+  if (panelKinds[k]) return panelHint(k, where);
   if (k === "srebar") return hm.chain.length ? "Click the slab rebar's end point." : `Click the slab rebar's start point in a plan view ${where}, then its end point.`;
   if (k === "stack") return `Click the point the wall stack stands on (its local origin) ${where || "at a story level"}.`;
   if (k === "qarea") { const DL = etDU("secLen"); return `Click a point: a rectangular floor ${num(DL.show(edxS.qaX))} × ${num(DL.show(edxS.qaY))} ${DL.label} is drawn round it ${where}.`; }
@@ -41554,7 +41827,7 @@ function edxPoint(p, x, y) {
 }
 async function edxClick(p, x, y, dbl) {
   const k = drawKind();
-  if (dbl) return k === "devel" || k === "stendon" || k === "sstrip" ? edxEnter(p) : undefined;
+  if (dbl) return k === "devel" || k === "stendon" || k === "sstrip" || k === "spanel" || k === "suppline" ? edxEnter(p) : undefined;
   const s = edxPoint(p, x, y);
   if (!s) return hmSay(p.mode === "plan" || elevDraws(p) || p.mode === "3d" ? "Click a grid crossing, a joint or a point on a grid line." : edxHint(p), true);
   const st = p.mode === "plan" ? drawStories(p) : s.story ? [s.story] : [], q = s.q;
@@ -41586,8 +41859,14 @@ async function edxClick(p, x, y, dbl) {
     const flat = p.mode === "plan" && Math.abs(a[2] - q[2]) < 1e-9;
     return hmRun("add_links", flat ? {links: [[a[0] + nx, a[1] + ny, q[0] + nx, q[1] + ny]], stories: st, property: prop} : {links: [[a[0] + nx, a[1] + ny, a[2], q[0] + nx, q[1] + ny, q[2]]], property: prop});
   }
+  if (panelKinds[k]) return panelClick(p, q, st);
   if (p.mode !== "plan" && k !== "refpl" && k !== "stack") return hmSay(edxHint(p) + " (in a plan view)", true);
   if (safeDrawKinds.includes(k)) return safeDrawClick(p, q, st);
+  if (k === "cut") {
+    if (!hm.chain.length) { hm.chain = [q]; draw(); $("hint").textContent = edxHint(p); return; }
+    const a = hm.chain[0]; hm.chain = []; $("hint").textContent = edxHint(p); draw();
+    return Math.hypot(q[0] - a[0], q[1] - a[1]) < 1e-9 ? hmSay("Click an end point away from the start point.", true) : etsCutForces(a, [q[0], q[1], a[2]]);
+  }
   if (k === "dim") {
     if (hm.chain.length < 2) { hm.chain.push(q); draw(); $("hint").textContent = edxHint(p); return; }
     const [a, b] = hm.chain; hm.chain = []; $("hint").textContent = edxHint(p);
@@ -41602,7 +41881,12 @@ async function edxClick(p, x, y, dbl) {
     const a = hm.chain[0]; hm.chain = []; $("hint").textContent = edxHint(p);
     const dx = q[0] - a[0], dy = q[1] - a[1], L = Math.hypot(dx, dy), tol = 1e-6 * Math.max(1, L);
     if (L < 1e-9) return hmSay("Click a second point away from the first.", true);
-    if (Math.abs(dx) > tol && Math.abs(dy) > tol) return hmSay("A grid line drawn at an angle is a general grid line, which the Engine does not add yet: draw it along X or Y.", true);
+    if (Math.abs(dx) > tol && Math.abs(dy) > tol) {
+      // Drawn at an angle: a general grid line between the two points, moved by the Plan Offset Normal.
+      if (program !== "etabs") return hmSay("Draw a grid line along X or Y.", true);
+      const nx = -dy / L * edxS.gridOff, ny = dx / L * edxS.gridOff, defs = await hmDefs();
+      return addGeneralGrids(((defs && defs.grid_system) || {}).name || "G1", [[[a[0] + nx, a[1] + ny], [q[0] + nx, q[1] + ny]]], m => hmSay(m, true));
+    }
     const dir = Math.abs(dx) <= tol ? "X" : "Y", off = edxS.gridOff * (dir === "X" ? -Math.sign(dy) : Math.sign(dx)), at = (dir === "X" ? a[0] : a[1]) + off;
     const list = grids[dir] || [], labels = list.map(g => String(g.label)), last = labels[labels.length - 1] || (dir === "X" ? "@" : "0");
     let label = /^\d+$/.test(last) ? String(+last + 1) : /^[A-Z]$/.test(last) ? String.fromCharCode(last.charCodeAt(0) + 1) : last + "'";
@@ -41652,6 +41936,7 @@ function edxEnter(p) {
   }
   if ((k === "beam" || k === "wall") && edxCurving() && hm.chain.length >= 2) { edxCurveDone(p); return true; }
   if (k === "stendon" || k === "sstrip") { safeDrawDone(p); return true; }
+  if (panelKinds[k]) { panelDone(p); return true; }
   return false;
 }
 // The Line Drawing Type of Draw Beam/Column/Brace and Draw Walls (Properties of Object): a curve is drawn by its points,
@@ -41692,6 +41977,8 @@ async function edxLinkProp() {
 // edxS in the model's units: row() shows a length, rowA() an angle as it is.
 async function edxBox(box) {
   if (safeDrawKinds.includes(drawKind())) return safeDrawBox(box);
+  if (panelKinds[drawKind()]) return panelBox(box);
+  if (drawKind() === "cut") { box.hidden = true; return; } // ETABS has no properties for the cutting line
   const k = drawKind(), DL = etDU("secLen"), U = esc(DL.label), rowA = (l, id, v) => `<span>${l}</span><input id="${id}" value="${esc(String(v))}">`, row = (l, id, v) => rowA(l, id, DL.show(v)), ro = (l, v) => `<span>${l}</span><b style="font-weight:400">${esc(v)}</b>`;
   // No Stories row: as pictured (Draw Links, Quick Draw Area Around Point), the story choice is the status bar's.
   const grid = ro("Grid System", (hm.defs && hm.defs.grid_system) || "G1");
@@ -41764,7 +42051,7 @@ async function safeDrawBox(box) {
   const k = drawKind(), DL = etDU("secLen"), U = esc(DL.label), S = safeDrawS, xd = await safeDrawDefs();
   const ro = (l, v) => `<span>${l}</span><input class="grey" readonly value="${esc(v)}">`, sel = (l, id, list, v) => `<span>${l}</span><select id="${id}">${list.length ? opts(list, v) : `<option value="">(define one first)</option>`}</select>`;
   const len = (l, id, v) => `<span>${l}, ${U}</span><input id="${id}" type="number" step="any" value="${esc(String(+(+DL.show(v)).toPrecision(6)))}">`;
-  const rows = k === "stendon" ? ro("Type of Object", "Tendon") + sel("Property", "sdP", (xd.tendon_sections || []).map(t => t.name), S.tProp) + sel("Tendon Layer", "sdTL", ["A", "B"], S.tLayer)
+  const rows = k === "stendon" ? ro("Type of Object", "Tendon") + sel("Property", "sdP", (xd.tendon_sections || []).map(t => t.name), S.tProp) + (program === "etabs" ? "" : sel("Tendon Layer", "sdTL", ["A", "B"], S.tLayer))
       + len("Plan Offset X", "sdOX", S.tOffX) + len("Plan Offset Y", "sdOY", S.tOffY) + sel("Line Drawing Type", "sdLT", ["Straight Line"], "Straight Line")
     : k === "srebar" ? ro("Type of Object", "Slab Rebar") + sel("Slab Rebar Layer", "sdRL", ["A", "B"], S.rLayer) + sel("Rebar Size", "sdRS", xd.bar_sizes || [], S.rSize) + sel("Rebar Material", "sdRM", xd.rebar_materials || [], S.rMat)
       + len("Width Left", "sdWL", S.rWL) + len("Width Right", "sdWR", S.rWR) + len("Vert. Offset from Datum", "sdVO", S.rOff) + sel("Specification Type", "sdST", ["Total Number Bars", "Maximum Spacing"], S.rSpec)
@@ -41789,9 +42076,10 @@ async function safeDrawClick(p, q, st) {
     const a = hm.chain[0], S = safeDrawS; hm.chain = []; draw(); $("hint").textContent = edxHint(p);
     if (Math.hypot(a[0] - q[0], a[1] - q[1]) < 1e-9) return hmSay("Click an end point away from the start point.", true);
     const xd = await safeDrawDefs(); if (!S.rSize || !S.rMat) return hmSay("Define a rebar size and a rebar material first (Define menu).", true);
-    // SAFE's Vert. Offset from Datum is negative below the slab top (-2 in, as pictured); draw_slab_rebar takes the depth.
+    // SAFE's Vert. Offset from Datum is negative below the slab top (-2 in, as pictured and as its file keeps it: Ehab's
+    // slab-rebar.FDB); on an ETABS model draw_slab_rebar takes the depth.
     const args = {name: safeNextName((xd.slab_rebar || []).map(x => x.name || x), "SR"), story: st[0], from: [+a[0].toPrecision(12), +a[1].toPrecision(12)], to: [+q[0].toPrecision(12), +q[1].toPrecision(12)],
-      width_left: S.rWL, width_right: S.rWR, vertical_offset: +(-S.rOff).toPrecision(12), layer: S.rLayer, bar_size: S.rSize, material: S.rMat};
+      width_left: S.rWL, width_right: S.rWR, vertical_offset: +(program === "safe" ? S.rOff : -S.rOff).toPrecision(12), layer: S.rLayer, bar_size: S.rSize, material: S.rMat};
     if (S.rSpec === "Total Number Bars") args.total_bars = S.rBars; else args.max_spacing = S.rSpace;
     const j = await hmRun("draw_slab_rebar", args); if (j.ok) safeDrawXd = null; return;
   }
