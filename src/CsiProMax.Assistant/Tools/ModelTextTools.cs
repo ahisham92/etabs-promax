@@ -176,6 +176,11 @@ public static class ModelTextTools
         // for SAP2000's colours, notes and other table values of a definition, and a combination written by hand on D19011
         // lost them for every section and material (every-command run, 2026-12-23).
         if (old.OpenedFrom is not null) next = OnlyChanged(old, oldText, next);
+        // CSI's names are the same in any capitals: "Dead" typed in a combination is the model's own DEAD (D19011).
+        foreach (var line in next.Combos.SelectMany(c => c.Lines))
+            for (var i = 0; i + 1 < line.Count; i++)
+                if (line[i] == "LOADCASE" && line[i + 1].Trim('"') is var typed && !next.LoadCases.Exists(c => c.Name == typed)
+                    && next.LoadCases.Find(c => c.Name.Equals(typed, StringComparison.OrdinalIgnoreCase)) is { } own) line[i + 1] = "\"" + own.Name + "\"";
         link.Restore(next, link.Path);
         result["applied"] = true;
         return result;
