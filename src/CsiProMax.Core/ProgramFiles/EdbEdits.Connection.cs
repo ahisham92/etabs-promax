@@ -110,6 +110,36 @@ public sealed partial class EdbEdits
         ConnectionKnown(group, item, value) && ConnectionField(model, group, item) is { } field && ConnectionValue(group, item, value, lengthM) is var (text, number)
         && (field.Kind == Kind.Text ? field.Text == text : field.Kind == Kind.Double ? Math.Abs(field.Double - number) <= 1e-9 * Math.Abs(number) : field.Number == number);
 
+    static readonly string[] ConnectionItems =
+    [
+        "Bolt Types", "Bolt Size", "Hole Types", "Weld Material", "Weld Thickness, [1/16]D", "Plate Material", "Plate Thickness, T", "Anchor Rod Heads and Nuts", "Anchor Rod Material [ASTM]",
+        "Anchor Rod Size", "Pedestal Material", "Embedment Length, hef", "Width Increment, dN", "Height Increment, dB", "Min Width, Nmin", "Min Height, Bmin", "Max Width, Nmax", "Max Height, Bmax",
+        "Offset, Leh", "Offset, Lev", "Offset, a", "Offset, b", "Bolts Clearance, c", "Number of Bolt Column, N", "Offset, G", "Length, Leh", "Length, Lev", "Bolt Spacing, S", "Length, a",
+        "Pref. Number of Bolts, n", "Plate Offset, b", "Offset, Gt", "Coping Depth, dct", "Coping Depth, dcb", "Consider Eccentricity", "Bolt Column Gap, g",
+    ];
+
+    /// <summary>The preferences as the file holds them, in the Engine's form's words and inches, so that the form opens on the file's
+    /// own values and not on the program's defaults (2026-12-23). A value with no word of the form's is left out.</summary>
+    public static List<(string Group, string Item, string Value)> ConnectionRows(ProgramModel model, double lengthM)
+    {
+        var rows = new List<(string, string, string)>();
+        foreach (var (group, item) in ConnectionBlocks.Keys.SelectMany(g => ConnectionItems.Select(i => (g, i))).Concat([("Schedule", "Default Mode"), ("Schedule", "Horizontal"), ("Schedule", "Partial"), ("", "Design Code")]))
+        {
+            if (ConnectionField(model, group, item) is not { } field) continue;
+            string Of(double v) => E2kText.Number(double.Parse(v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture));
+            var value = group.Length == 0 ? new[] { "AISC 360-10", "AISC 360-16", "AISC 360-22" }.FirstOrDefault(c => ConnectionHolds(model, group, item, c, lengthM))
+                : group == "Schedule" ? item == "Default Mode" ? ConnectionModes.FirstOrDefault(m => m.Value == field.Text).Key : Of(field.Double * lengthM / 0.0254)
+                : ConnectionPlace(group, item)!.Value.As switch
+                {
+                    ConnectionAs.Word => field.Text, ConnectionAs.YesNo => field.Number == 1 ? "Yes" : "No",
+                    ConnectionAs.Pick => field.Number >= 0 && field.Number < ConnectionLists[item].Length ? ConnectionLists[item][field.Number] : null,
+                    ConnectionAs.Length => Of(field.Double * lengthM / 0.0254), ConnectionAs.Weld => Of(Math.Abs(lengthM - 0.0254) < 1e-9 ? field.Double : field.Double * lengthM / 0.025), _ => Of(field.Double),
+                };
+            if (value is { Length: > 0 }) rows.Add((group, item, value));
+        }
+        return rows;
+    }
+
     // The record's field of a row, or null when the file has no such record.
     static Value? ConnectionField(ProgramModel model, string group, string item)
     {
@@ -139,54 +169,6 @@ public sealed partial class EdbEdits
             ConnectionAs.Weld => ("", Math.Abs(lengthM - 0.0254) < 1e-9 ? number : Math.Round(number * 0.025 / lengthM, 9)),
             _ => ("", number),
         };
-    }
-
-    /// <summary>The rows of the form that the file holds away from the form's own defaults, as the Engine keeps them (lengths in
-    /// inches): so a file saved with changed preferences opens with them in the form (2026-12-23).</summary>
-    public static List<(string Group, string Item, string Value)> ConnectionRows(ProgramModel model, double lengthM)
-    {
-        var rows = new List<(string, string, string)>();
-        var inches = Math.Abs(lengthM - 0.0254) < 1e-9 || Math.Abs(lengthM - 0.3048) < 1e-9;
-        void Row(string group, string item, string standard, string? metric = null)
-        {
-            if (ConnectionField(model, group, item) is not { } field) return;
-            var place = group is "" or "Schedule" ? (ConnectionAs?)null : ConnectionPlace(group, item)!.Value.As;
-            if (!E2kText.TryNumber(standard, out var usual)) usual = double.NaN;
-            var value = group == "" ? (field.Text ?? "") is var c && c.StartsWith("AISC_360_", StringComparison.Ordinal) ? "AISC 360-" + c[9..] : ""
-                : item == "Default Mode" ? ConnectionModes.FirstOrDefault(x => x.Value == field.Text).Key ?? ""
-                : place switch
-                {
-                    ConnectionAs.Word => field.Text ?? "",
-                    ConnectionAs.YesNo => field.Number == 1 ? "Yes" : "No",
-                    ConnectionAs.Pick => ConnectionLists[item].ElementAtOrDefault((int)field.Number) ?? "",
-                    ConnectionAs.Number => E2kText.Number(field.Double),
-                    ConnectionAs.Weld => E2kText.Number(Math.Round(field.Double * lengthM / (inches ? 0.0254 : 0.025), 6)),
-                    // A default is the form's inches, or 25 mm for each of them rounded to 0.1 (31.25 -> 31.3).
-                    _ => Math.Abs(field.Double * lengthM - usual * (inches ? 0.0254 : 0.025)) < 6e-5 ? standard : E2kText.Number(Math.Round(field.Double * lengthM / 0.0254, 9)),
-                };
-            if (value.Length > 0 && value != standard && (inches || value != metric)) rows.Add((group, item, value));
-        }
-        Row("", "Design Code", "AISC 360-22");
-        Row("Schedule", "Default Mode", "Auto"); Row("Schedule", "Horizontal", "10"); Row("Schedule", "Partial", "30");
-        foreach (var group in ConnectionBlocks.Keys)
-        {
-            var (beam, footing) = (group.StartsWith("Beam-Beam|", StringComparison.Ordinal), group == "Column-Footing");
-            Row(group, "Bolt Size", "7/8", "M32"); Row(group, "Weld Material", "E70XX"); Row(group, "Weld Thickness, [1/16]D", footing ? "6" : "4"); Row(group, "Plate Material", "A992Fy50");
-            Row(group, "Plate Thickness, T", footing ? "1" : beam ? "0.375" : "0.5");
-            if (footing)
-            {
-                foreach (var (item, usual, metric) in new[] { ("Min Width, Nmin", "10", ""), ("Min Height, Bmin", "10", ""), ("Anchor Rod Size", "1", "M25"), ("Embedment Length, hef", "20", ""), ("Anchor Rod Material [ASTM]", "F1554 Gr 36", ""),
-                    ("Anchor Rod Heads and Nuts", "Square", ""), ("Pedestal Material", "4000Psi", ""), ("Width Increment, dN", "1", ""), ("Height Increment, dB", "1", ""), ("Max Width, Nmax", "100", ""), ("Max Height, Bmax", "100", ""),
-                    ("Offset, Leh", "2.5", ""), ("Offset, Lev", "2.5", ""), ("Offset, a", "2", ""), ("Offset, b", "2", ""), ("Bolts Clearance, c", "1.5", "") }) Row(group, item, usual, metric);
-                continue;
-            }
-            Row(group, "Bolt Types", "A325-N"); Row(group, "Hole Types", "STD"); Row(group, "Length, Leh", "1.5"); Row(group, "Length, Lev", "1.25"); Row(group, "Bolt Spacing, S", "3"); Row(group, "Pref. Number of Bolts, n", "4");
-            Row(group, "Length, a", beam ? "2.5" : "2");
-            if (ConnectionPlace(group, "Consider Eccentricity") is not null) Row(group, "Consider Eccentricity", "Yes");
-            if (ConnectionPlace(group, "Number of Bolt Column, N") is not null) Row(group, "Number of Bolt Column, N", "1 column");
-            if (beam) Row(group, "Plate Offset, b", "0"); else Row(group, "Bolt Column Gap, g", "3");
-        }
-        return rows;
     }
 
     /// <summary>Sets one row of the connection preferences; lengths come in inches, as the Engine's form keeps them, and

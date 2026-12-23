@@ -28,8 +28,11 @@ public sealed class SolvedMembers
     /// <summary>A frame section with its modifiers applied (<c>Weight</c>: per length, of its material).</summary>
     public sealed record Section(string Name, int Material, double A, double As2, double As3, double J, double I22, double I33, double WeightPerLength, string? Why);
 
-    /// <summary>A shell section: its thicknesses, its six stiffness modifiers (f11 f22 f12 m11 m22 m12) and its weight per area.</summary>
-    public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why);
+    /// <summary>
+    /// A shell section: its thicknesses, its six stiffness modifiers (f11 f22 f12 m11 m22 m12) and its weight per area;
+    /// for a thick one also the modifiers of its two transverse shears.
+    /// </summary>
+    public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why, bool Thick = false, double Shear13 = 1, double Shear23 = 1);
 
     public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown }
 
@@ -65,11 +68,16 @@ public sealed class SolvedMembers
     /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>
     private static readonly byte[] Body = [0xE1, 0xAB, 0, 0, 1, 0, 0, 0];
 
+    /// <summary>Whether thick shells are read too (<see cref="ThickPlate"/>): for SAFE, whose slabs are thick unless told otherwise.</summary>
+    private bool _thick;
+
     /// <summary>Reads the analysis model; throws <see cref="InvalidDataException"/> when it is not laid out as ETABS 23.2 writes it.</summary>
-    public static SolvedMembers Open(string path)
+    /// <param name="path">The .Y_ file.</param>
+    /// <param name="thick">Whether thick shells are read too; without it their elements are left to the program.</param>
+    public static SolvedMembers Open(string path, bool thick = false)
     {
         var b = File.ReadAllBytes(path);
-        var m = new SolvedMembers();
+        var m = new SolvedMembers { _thick = thick };
         try { m.Read(b); }
         catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
         { throw new InvalidDataException("The analysis model file is not laid out as expected: " + ex.Message, ex); }
@@ -198,13 +206,14 @@ public sealed class SolvedMembers
         int mat = I32(b, p + 8) - 1, type = I32(b, p + 16), n = I32(b, p + 44);
         if (F64(b, p) != 1 || I32(b, p + 12) != 0 || I32(b, p + 36) != 0 || I32(b, p + 40) != 0 || n is not (0 or 10) || p + 48 + 8 * n > at + size)
             return No($"shell section {name} is not a single plate");
-        if (type != 1) return No($"shell section {name} is a thick shell"); // no thick shell has been proven against ETABS yet
+        if (type != 1 && !(type == 2 && _thick)) return No($"shell section {name} is a thick shell"); // no thick shell has been proven against ETABS yet
         if (mat < 0 || mat >= Materials.Count) return No($"shell section {name} has no material");
         var mods = new double[] { 1, 1, 1, 1, 1, 1 };
         if (n == 10) for (var k = 0; k < 6; k++) mods[k] = F64(b, p + 48 + 8 * k);
         double t = F64(b, p + 20), tb = F64(b, p + 28);
         if (!(t > 0 && tb > 0) || mods.Any(x => !(x >= 0))) return No($"shell section {name} has no thickness");
-        return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why);
+        return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why,
+            type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1);
     }
 
     /// <summary>A list inside an element's record: int32 2006 or 2007, 1, 2, a byte 1, a count and the records.</summary>

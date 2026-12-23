@@ -13,8 +13,9 @@ namespace CsiProMax.ProgramFiles;
 /// - a steel I's torsion constant (2 b tf^3 + (d - tf) tw^3) / 3, the same with a fillet, which has no mesh;
 /// - a fillet drawn as three chords of 30 degrees, every property from that outline;
 /// - a circle drawn with 24 sides, its torsion constant 2 I and its shear areas 0.9 of its area.
-/// A trapezoid's torsion constant follows no rule known yet, so sizes in the proportion of one of the three
-/// saves have the save's times the size to the fourth power, and the others ETABS's mesh value, said to be not proven.
+/// A trapezoid's torsion constant follows no exact rule known yet, so sizes in the proportion of one of the three
+/// saves have the save's times the size to the fourth power, and the others the closest rule found, within 0.12% of the
+/// three saves (Safe20TrapezoidTorsionNear), said to be not proven.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -28,6 +29,20 @@ public sealed partial class EdbEdits
     /// <summary>The torsion constant of a trapezoid in the proportion of one of the saves, or null.</summary>
     static double? Safe20TrapezoidTorsion(double depth, double top, double bottom) =>
         Safe20Trapezoids.Where(t => Math.Abs(top / depth - t.Top / t.D) < 1e-9 && Math.Abs(bottom / depth - t.Bottom / t.D) < 1e-9).Select(t => (double?)(t.J * Math.Pow(depth / t.D, 4))).FirstOrDefault();
+
+    /// <summary>
+    /// The torsion constant of any other trapezoid by the closest rule found to SAFE 20.1's three (2026-12-23): ETABS's
+    /// warping mesh (TrapezoidTorsion) with about 90 elements instead of 400 and every cut corner split along, plus the area
+    /// times the square of the distance from the centroid to the middle of the depth. It is 0.06% over the save of 36 x 24 / 18,
+    /// 0.12% over 30 x 24 / 12 and 0.06% under 24 x 20 / 18, where ETABS's own value is 1.3%, 3.9% and 1.0% under. The number
+    /// of elements was chosen to fit the three, so it is not SAFE's exact rule: no mesh or closed formula tried gives them to
+    /// the digit.
+    /// </summary>
+    public static double Safe20TrapezoidTorsionNear(double depth, double top, double bottom)
+    {
+        double area = depth * (top + bottom) / 2, off = depth * (bottom + 2 * top) / (3 * (top + bottom)) - depth / 2;
+        return TrapezoidTorsion(depth, top, bottom, 90, true, out _, out _) + area * off * off;
+    }
 
     /// <summary>Why SAFE 20.1's file does not get a steel I of these sizes, or null: only sizes that are no steel I.</summary>
     public static string? Safe20SteelIUnknown(double d, double b, double tf, double tw, double? bottomWidth = null, double? bottomThickness = null) =>
@@ -188,30 +203,19 @@ public sealed partial class EdbEdits
         SetDouble(s[29], yc - d / 2);
         SetDouble(s[31], yp - d / 2);
         var outline = TrapezoidOutline(d, b, bb);
-        // The torsion constant follows no rule found yet: the saves' own proportions have SAFE's, the others ETABS's mesh value,
-        // 1 to 4% under SAFE's on the three saves (Ahmed 2026-12-23: tried without a save, and said).
+        // The torsion constant follows no exact rule found yet: the saves' own proportions have SAFE's, the others the closest
+        // rule, within 0.12% of the three saves (Ahmed 2026-12-23: tried without a save, and said).
         var known = Safe20TrapezoidTorsion(d, b, bb);
-        var torsion = known ?? TrapezoidTorsion(d, b, bb);
-        if (known is null) NotProven($"the torsion constant of trapezoid {name}, {N(torsion)} by ETABS's rule (SAFE's own is 1 to 4% more on its three saves)"); // ETABS itself
+        var torsion = known ?? Safe20TrapezoidTorsionNear(d, b, bb);
+        if (known is null) NotProven($"the torsion constant of trapezoid {name}, {N(torsion)} by the closest rule found (within 0.12% of SAFE's own on its three saves)");
         Safe20Values(section, area, area, torsion, i33, i22, Safe20ShearArea(outline, false, i33), Safe20ShearArea(outline, true, i22),
             d - yc, yc, w / 2, z33, d * (b * b + b * bb + bb * bb) / 12, i33, i22);
         Safe20Outline(section, outline, steel: false);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);
 
         var c = s[7].Items!;
-        int alongTop = (int)c[14].Number, alongSide = (int)c[15].Number;
-        if (alongTop < 2 || alongSide < 2) throw Refused($"bars of {like} ({alongTop} along the top, {alongSide} along the sides)");
-        var inset = Safe20BarInset(c);
-        var cos = d / Math.Sqrt(d * d + (b - bb) * (b - bb) / 4);
-        double Left(double y) => (w - bb) / 2 - (b - bb) / 2 * y / d + inset * cos;
-        double Right(double y) => w - Left(y);
-        var (yTop, yBottom) = (d - inset, inset);
-        var bars = new List<(double X, double Y)>();
-        for (var k = 0; k < alongTop; k++) bars.Add((Left(yTop) + k * (Right(yTop) - Left(yTop)) / (alongTop - 1), yTop));
-        for (var k = 1; k < alongSide - 1; k++) { var y = yTop - k * (yTop - yBottom) / (alongSide - 1); bars.Add((Right(y), y)); }
-        for (var k = 0; k < alongTop; k++) bars.Add((Right(yBottom) - k * (Right(yBottom) - Left(yBottom)) / (alongTop - 1), yBottom));
-        for (var k = 1; k < alongSide - 1; k++) { var y = yBottom + k * (yTop - yBottom) / (alongSide - 1); bars.Add((Left(y), y)); }
-        Safe20Bars(section, bars);
+        if (c[14].Number < 2 || c[15].Number < 2) throw Refused($"bars of {like} ({c[14].Number} along the top, {c[15].Number} along the sides)");
+        Safe20Bars(section, SideBars(c, d, b, bb));
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
         Changed();
     }
@@ -246,9 +250,8 @@ public sealed partial class EdbEdits
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], r);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
         if (rebar is not null) SetConcreteRebar(name, rebar);
-        var (count, ring) = ((int)c[13].Number, r - Safe20BarInset(c));
-        if (count < 3 || ring <= 0) throw Refused($"{count} bars in circle {name}");
-        Safe20Bars(section, Enumerable.Range(0, count).Select(k => (r + ring * Math.Cos(2 * Math.PI * k / count), r + ring * Math.Sin(2 * Math.PI * k / count))).ToList());
+        if (c[13].Number < 3 || r - Safe20BarInset(c) <= 0) throw Refused($"{c[13].Number} bars in circle {name}");
+        Safe20Bars(section, RingBars(c, d));
         Changed();
     }
 
@@ -323,10 +326,34 @@ public sealed partial class EdbEdits
             SetDouble(bar.Field("Diameter")!, Math.Sqrt(4 * area / Math.PI));
             return bar;
         }).ToList();
-        section.Items![IsSafe227 ? 90 : 86].Number = bars.Count;
+        section.Items![IsSafe20 ? 86 : 90].Number = bars.Count;
     }
 
     static double Safe20Area(Value v) => v.Kind == Kind.Single ? BitConverter.ToSingle(v.Bytes) : v.Double;
+
+    // The bars of a rectangle or trapezoid from the top left on, clockwise: along the top, the right side, the bottom and the
+    // left side, on the cover line, evenly.
+    static List<(double X, double Y)> SideBars(List<Value> c, double d, double b, double bb)
+    {
+        int alongTop = (int)c[14].Number, alongSide = (int)c[15].Number;
+        double inset = Safe20BarInset(c), w = Math.Max(b, bb), cos = d / Math.Sqrt(d * d + (b - bb) * (b - bb) / 4);
+        double Left(double y) => (w - bb) / 2 - (b - bb) / 2 * y / d + inset * cos;
+        double Right(double y) => w - Left(y);
+        var (yTop, yBottom) = (d - inset, inset);
+        var bars = new List<(double X, double Y)>();
+        for (var k = 0; k < alongTop; k++) bars.Add((Left(yTop) + k * (Right(yTop) - Left(yTop)) / (alongTop - 1), yTop));
+        for (var k = 1; k < alongSide - 1; k++) { var y = yTop - k * (yTop - yBottom) / (alongSide - 1); bars.Add((Right(y), y)); }
+        for (var k = 0; k < alongTop; k++) bars.Add((Right(yBottom) - k * (Right(yBottom) - Left(yBottom)) / (alongTop - 1), yBottom));
+        for (var k = 1; k < alongSide - 1; k++) { var y = yBottom + k * (yTop - yBottom) / (alongSide - 1); bars.Add((Left(y), y)); }
+        return bars;
+    }
+
+    // The bars of a circle, evenly round the cover line from the right side on.
+    static List<(double X, double Y)> RingBars(List<Value> c, double d)
+    {
+        var (count, r, ring) = ((int)c[13].Number, d / 2, d / 2 - Safe20BarInset(c));
+        return Enumerable.Range(0, count).Select(k => (r + ring * Math.Cos(2 * Math.PI * k / count), r + ring * Math.Sin(2 * Math.PI * k / count))).ToList();
+    }
 
     // From the face to the middle of a bar: the cover, the tie and half the bar.
     static double Safe20BarInset(List<Value> c) =>

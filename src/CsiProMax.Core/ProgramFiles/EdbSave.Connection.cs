@@ -13,17 +13,6 @@ public static partial class EdbSave
 {
     const string ConnectionKept = "model|STEEL CONNECTION PREFERENCES";
 
-    /// <summary>Puts the file's own preferences that are not the form's defaults into the model read from it, so the form shows
-    /// them (2026-12-23: W30a opened with every default).</summary>
-    public static void TakeConnection(StructuralModel model, ProgramModel records)
-    {
-        if (!records.File.Program.StartsWith("ETABS", StringComparison.Ordinal) || ModelUnits.LengthM(model.Units.Length) is not { } m || !(m > 0)) return; // ETABS itself
-        var rows = EdbEdits.ConnectionRows(records, m);
-        if (rows.Count == 0) return;
-        (model.Kept ??= new(StringComparer.OrdinalIgnoreCase))[ConnectionKept] =
-            [.. rows.Select(r => new Dictionary<string, string>(StringComparer.Ordinal) { ["Group"] = r.Group, ["Item"] = r.Item, ["Value"] = r.Value })];
-    }
-
     /// <summary>The connection rows the Engine set or changed: group, item, value (inches, as the Engine's form keeps them).</summary>
     static List<(string Group, string Item, string Value)> ConnectionChanges(StructuralModel was, StructuralModel now)
     {
@@ -42,6 +31,14 @@ public static partial class EdbSave
         var opened = ProgramModel.Open(file);
         var held = rows.Where(r => EdbEdits.ConnectionHolds(opened, r.GetValueOrDefault("Group") ?? "", r.GetValueOrDefault("Item") ?? "", r.GetValueOrDefault("Value") ?? "", m)).ToList();
         if (held.Count > 0) (before.Kept ??= new(StringComparer.OrdinalIgnoreCase))[ConnectionKept] = held;
+    }
+
+    /// <summary>The connection preferences of the .EDB a model was opened from (none for another file, or one that is gone).</summary>
+    public static List<(string Group, string Item, string Value)> ConnectionInFile(StructuralModel m)
+    {
+        if (m.OpenedFrom?.Path is not { } path || !path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || ModelUnits.LengthM(m.Units.Length) is not { } length || !(length > 0)) return [];
+        try { return EdbEdits.ConnectionRows(ProgramModel.ReadOnly(ProgramFile.Read(path)), length); }
+        catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>The changed rows the file has no known place for, as the form names them.</summary>

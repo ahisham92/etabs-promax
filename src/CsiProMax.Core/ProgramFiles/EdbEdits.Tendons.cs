@@ -17,16 +17,19 @@ public sealed partial class EdbEdits
 
     /// <summary>What ETABS 23.2 gives a tendon drawn with no jacking (W07, kN and m): jacked from the J end at
     /// 1487999.9999999998 with fixed losses of 185999.99999999997 at stressing and 92999.99999999999 long term, the first
-    /// prestress patterns. The stresses are the file's own numbers, so they hold only in a file in kN and m.</summary>
+    /// prestress patterns. The stresses are the file's own numbers; in other units SetTendon turns
+    /// them (its stressUnit).</summary>
     public static readonly (double Stress, double Stressing, double LongTerm) TendonDefaultsKnM = (1487999.9999999998, 185999.99999999997, 92999.99999999999);
 
     /// <summary>Adds a tendon on a story through its joints (or puts the Engine's values on the tendon of that name), as
     /// ETABS 23.2 keeps one: a straight plan segment between each two points at the height <paramref name="datum"/>, a
     /// support at each end of each span (None at the ends, type 5 between spans, at its distance as a fraction), the spans'
     /// heights as elevations, 20 drawing steps a span and the joints' connected objects. A tendon with no jacking
-    /// (<paramref name="jack"/> null) gets what ETABS gave W07.</summary>
+    /// (<paramref name="jack"/> null) gets what ETABS gave W07, with <paramref name="defaultPatterns"/>; with none of
+    /// those either, its two pattern places are 0, as for a tendon that loads nothing (no save shows it).</summary>
+    /// <param name="stressUnit">What 1 kN/m2 is in the file's units: 1 in kN and m, 0.001 in N and mm.</param>
     public void SetTendon(string name, string story, IReadOnlyList<string> joints, double datum, IReadOnlyList<SlabDefs.TendonSpan> spans,
-        string section, int strands, bool bonded, SlabDefs.TendonJack? jack, SlabDefs.TendonLoss? loss, SlabDefs.TendonJack? defaultPatterns = null)
+        string section, int strands, bool bonded, SlabDefs.TendonJack? jack, SlabDefs.TendonLoss? loss, SlabDefs.TendonJack? defaultPatterns = null, double stressUnit = 1)
     {
         if (joints.Count < 2) throw Refused($"tendon {name} through {joints.Count} point(s)");
         if (spans.Count < 1) throw Refused($"tendon {name} with no span");
@@ -56,8 +59,7 @@ public sealed partial class EdbEdits
         if (Math.Abs(spans.Sum(sp => sp.Length) - length) > 1e-6 * Math.Max(1, length)) throw Refused($"tendon {name}'s spans of {N(spans.Sum(sp => sp.Length))} on a tendon {N(length)} long");
         var sectionPlace = PropertyList("Tendons", "the tendon section list").FindIndex(t => t.Field("Name")?.Text == section) + 1;
         if (sectionPlace == 0) throw new InvalidDataException($"The model has no tendon section {section}.");
-        var patterns = jack ?? defaultPatterns ?? throw Refused($"tendon {name} with no jacking and no prestress patterns to give it");
-        var (final, transfer) = (PatternIndex(patterns.FinalPattern), PatternIndex(patterns.TransferPattern));
+        var (final, transfer) = (jack ?? defaultPatterns) is { } patterns ? (PatternIndex(patterns.FinalPattern), PatternIndex(patterns.TransferPattern)) : (0, 0);
 
         // The list: none at all in a model with no tendon (W00), a list once ETABS has one (W01).
         var holder = Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } s4 && s4[EdbModel.TendonList].Kind == Kind.List
@@ -156,9 +158,9 @@ public sealed partial class EdbEdits
         if (jack is null)
         {
             // W07: ETABS's own jacking and fixed losses, with the first prestress patterns (the caller names them).
-            SetDouble(load.Field("Stress")!, TendonDefaultsKnM.Stress);
-            SetDouble(load.Field("Fixed")!.Field("Stressing")!, TendonDefaultsKnM.Stressing);
-            SetDouble(load.Field("Fixed")!.Field("LongTerm")!, TendonDefaultsKnM.LongTerm);
+            SetDouble(load.Field("Stress")!, TendonDefaultsKnM.Stress * stressUnit);
+            SetDouble(load.Field("Fixed")!.Field("Stressing")!, TendonDefaultsKnM.Stressing * stressUnit);
+            SetDouble(load.Field("Fixed")!.Field("LongTerm")!, TendonDefaultsKnM.LongTerm * stressUnit);
         }
         else
         {
@@ -168,8 +170,8 @@ public sealed partial class EdbEdits
                 SetDouble(load.Field("Percent")!.Field("Stressing")!, loss!.Stressing);
                 SetDouble(load.Field("Percent")!.Field("LongTerm")!, loss.LongTerm);
                 // The fixed record keeps ETABS's defaults beside percentage losses (W06).
-                SetDouble(load.Field("Fixed")!.Field("Stressing")!, TendonDefaultsKnM.Stressing);
-                SetDouble(load.Field("Fixed")!.Field("LongTerm")!, TendonDefaultsKnM.LongTerm);
+                SetDouble(load.Field("Fixed")!.Field("Stressing")!, TendonDefaultsKnM.Stressing * stressUnit);
+                SetDouble(load.Field("Fixed")!.Field("LongTerm")!, TendonDefaultsKnM.LongTerm * stressUnit);
             }
             else if (lossType == 2)
             {
