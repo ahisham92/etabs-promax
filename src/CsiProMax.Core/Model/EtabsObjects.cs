@@ -63,6 +63,25 @@ public sealed class ReferencePoint
     public List<string> Extra { get; set; } = [];
 }
 
+/// <summary>A general grid line of a grid system (Grid System Data's General Grids, a line at any angle from X1, Y1 to
+/// X2, Y2 in the system's own axes): GENGRID "G2" LABEL "GG1" X1 0 Y1 0 X2 12000 Y2 12000 VISIBLE "Yes" BUBBLELOC "End"
+/// in $ GRIDS, after the system's X and Y lines (ETABS 23.2's save E7, 2026-12-14; written for Ahmed 2026-12-23).</summary>
+public sealed class GeneralGridLine
+{
+    public string System { get; set; } = "G1";
+    public string Label { get; set; } = "";
+    public double X1 { get; set; }
+    public double Y1 { get; set; }
+    public double X2 { get; set; }
+    public double Y2 { get; set; }
+    public bool Visible { get; set; } = true;
+    public bool BubbleAtEnd { get; set; } = true;
+    public List<string> Extra { get; set; } = [];
+
+    /// <summary>The line in another system, everything else the same (a grid system's copy).</summary>
+    public GeneralGridLine In(string system) => new() { System = system, Label = Label, X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2, Visible = Visible, BubbleAtEnd = BubbleAtEnd, Extra = [.. Extra] };
+}
+
 /// <summary>Draw > Draw Reference Planes: REFERENCEPLANE "G1" Z 4500 VISIBLE "Yes" LABEL "RP1" in $ GRIDS.</summary>
 public sealed class ReferencePlane
 {
