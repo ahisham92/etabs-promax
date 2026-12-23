@@ -418,8 +418,7 @@ static class SapTemplateTests
         yield return ("sap2000 forms: File > Print Setup for Graphics is the Print box as pictured, no longer refused", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            var notYet = html[html.IndexOf("const sapFileNotYet = {", StringComparison.Ordinal)..html.IndexOf("const sapFileImport = [", StringComparison.Ordinal)];
-            Check(!notYet.Contains("printSetup"), "Print Setup is still refused");
+            Check(!html.Contains("sapFileNotYet", StringComparison.Ordinal), "the File menu still refuses items by a list");
             var form = html[html.IndexOf("function sapPrintSetup()", StringComparison.Ordinal)..];
             form = form[..form.IndexOf("\n}\n", StringComparison.Ordinal)];
             var at = -1;
