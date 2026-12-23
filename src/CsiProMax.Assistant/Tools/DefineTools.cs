@@ -237,12 +237,12 @@ public static class DefineTools
                 ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, name).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
-        if (m.Target == ProgramOptions.Safe)
-            tables[StagedCases.Table] = new JsonObject
-            {
-                ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, StagedCases.Table).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
-                ["rows"] = new JsonArray(StagedCases.Rows(m).Select(x => (JsonNode)Obj(x)).ToArray()),
-            };
+        // SAFE's staged construction cases, from the cases themselves: its model keeps no rows of them (StagedCases.cs).
+        var staged = m.Target != ProgramOptions.Safe ? null : new JsonObject
+        {
+            ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, StagedCases.Table).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
+            ["rows"] = new JsonArray(StagedCases.Rows(m).Select(x => (JsonNode)Obj(x)).ToArray()),
+        };
         // SAFE's own definition and option tables (the Engine's SAFE forms): every one SAFE writes, with SAFE's field names
         // (as [name, name]; the rows are kept by them), the API key of each field, the choices SAFE wrote, the rows the forms
         // set, and the rows of SAFE's own file the model was read from (file_rows: what SAFE has where a form set nothing).
@@ -278,6 +278,7 @@ public static class DefineTools
         return new JsonObject
         {
             ["program"] = m.Target,
+            ["staged_cases"] = staged,
             ["rebar_sizes"] = new JsonArray(DefineTables.RebarSizes(m).Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["area"] = x.Area, ["diameter"] = x.Diameter }).ToArray()),
             ["section_rebar"] = sections,
             ["tables"] = tables,

@@ -28436,7 +28436,10 @@ Object.assign(etabsAutoForms.wind, {
 // The table of a code: its form's, or ETABS's table named after it (User Loads, the codes behind More...).
 const etabsAutoTable = (kind, code) => (etabsAutoForms[kind][code] || {}).table || `Load Pattern Definitions - Auto ${kind === "wind" ? "Wind" : "Seismic"} - ${code}`;
 const etabsNotional = "Load Pattern Definitions - Auto Notional Loads";
-async function etabsLoadRows() { const j = await hmRun("definition_data", {}, true); return (j.ok && j.result && j.result.tables) || {}; }
+async function etabsLoadRows() {
+  const r = (await hmRun("definition_data", {}, true)).result || {};
+  return r.staged_cases ? {...(r.tables || {}), "Load Case Definitions - Nonlinear Staged Construction": r.staged_cases} : r.tables || {}; // SAFE's staged cases (StagedCases.cs)
+}
 // The Auto Lateral Load a pattern has: the code whose table has its rows ("" for a type without one).
 function etabsPatternCode(tables, p) {
   const kind = /^Seismic/.test(p.type) ? "seismic" : p.type === "Wind" ? "wind" : p.type === "Notional" ? "notional" : "";
