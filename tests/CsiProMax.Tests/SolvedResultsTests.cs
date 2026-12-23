@@ -26,6 +26,45 @@ static class SolvedResultsTests
         new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"Dead\"", "SF", "1"], ["LOADCASE", "\"PX\"", "SF", "1"]] },
     ];
 
+    /// <summary>The same two of the SAP2000 model, whose load cases are named in capitals.</summary>
+    static readonly CsiProMax.Model.LoadCombo[] SapCombinations =
+    [
+        new() { Name = "LIN", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"], ["LOADCASE", "\"LIVE\"", "SF", "1.6"], ["LOADCASE", "\"PX\"", "SF", "1"]] },
+        new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"DEAD\"", "SF", "1"], ["LOADCASE", "\"PX\"", "SF", "1"]] },
+    ];
+
+    /// <summary>The combinations, linear and envelope, built from the load cases are the program's own, row by row.</summary>
+    static void Same(ETABSv1.SolvedFake fake, string results, Dictionary<string, Combos.Def> defs, string[] cases)
+    {
+        foreach (var call in new[] { "JointDispl", "JointReact", "FrameForce", "AreaForceShell" })
+            foreach (var combo in new[] { "LIN", "ENV" })
+            {
+                var built = Combos.Build(call, combo, defs, c => NumericResults.Load(results, call, Array.IndexOf(cases, c)));
+                var (fields, rows) = fake.Rows(call, [combo]);
+                // Each row by its element, joint, station and Max or Min: the program lists an envelope's in its own order.
+                var keys = new[] { "Elm", "PointElm", "ElmSta", "StepType" }.Where(f => fields.Contains(f)).ToArray();
+                string Said(string f, string v) => f == "ElmSta" ? ETABSv1.SolvedFake.Number(v).ToString("F6", System.Globalization.CultureInfo.InvariantCulture) : f == "StepType" && v == "Single Value" ? "" : v;
+                var seen = new Dictionary<string, int>();
+                string Nth(string key) => key + "#" + (seen[key] = seen.GetValueOrDefault(key) + 1);
+                var theirs = rows.ToDictionary(r => Nth(string.Join("|", keys.Select(k => Said(k, r[Array.IndexOf(fields, k)])))));
+                seen.Clear();
+                Check(built.Rows == rows.Count, $"{call} {combo}: {built.Rows} rows, the program gave {rows.Count}");
+                foreach (var name in SolvedResults.Fields[call].Names.Take(SolvedResults.Fields[call].Worked))
+                {
+                    var mine = built.Numbers.First(n => n.Name == name).Values;
+                    var k = Array.IndexOf(fields, name);
+                    var big = rows.Max(r => Math.Abs(ETABSv1.SolvedFake.Number(r[k])));
+                    seen.Clear();
+                    for (var i = 0; i < built.Rows; i++)
+                    {
+                        var key = Nth(string.Join("|", keys.Select(f => f == "ElmSta" ? built.Numbers.First(n => n.Name == f).Values[i].ToString("F6", System.Globalization.CultureInfo.InvariantCulture) : built.Texts.First(t => t.Name == f).Values[i])));
+                        Check(theirs.TryGetValue(key, out var r), $"{call} {combo}: the program has no row {key}");
+                        Check(Math.Abs(mine[i] - ETABSv1.SolvedFake.Number(r![k])) <= 1e-9 * Math.Max(big, 1e-6), $"{call} {combo} {key} {name}: {mine[i]}, the program gave {r[k]}");
+                    }
+                }
+            }
+    }
+
     /// <summary>The model's files in a folder of their own, with the program that answers from what ETABS gave.</summary>
     static void With(Action<string, ETABSv1.SolvedFake, ICsiLink> work, string sample = "m5")
     {
@@ -134,6 +173,7 @@ static class SolvedResultsTests
                     var off = Worst(folder, fake, call, c, out _, cases);
                     Check(off < 1e-9, $"{call} {c}: off by {off:0.0e0} of the largest");
                 }
+            Same(fake, Path.Combine(folder, "results"), Combos.Of(SapCombinations), cases);
         }, "s5"));
 
         yield return ("results worked out at once: ETABS's own combinations of the small model, linear and envelope, are built the same from them (Ahmed 2026-11-29: 'must be 100% identical')", () => With((folder, fake, link) =>
@@ -142,33 +182,7 @@ static class SolvedResultsTests
             w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
             var results = Path.Combine(folder, "results");
             var defs = Combos.Of(Combinations);
-            foreach (var call in new[] { "JointDispl", "JointReact", "FrameForce", "AreaForceShell" })
-                foreach (var combo in new[] { "LIN", "ENV" })
-                {
-                    var built = Combos.Build(call, combo, defs, c => NumericResults.Load(results, call, Array.IndexOf(Cases, c)));
-                    var (fields, rows) = fake.Rows(call, [combo]);
-                    // Each row by its element, joint, station and Max or Min: the program lists an envelope's in its own order.
-                    var keys = new[] { "Elm", "PointElm", "ElmSta", "StepType" }.Where(f => fields.Contains(f)).ToArray();
-                    string Said(string f, string v) => f == "ElmSta" ? ETABSv1.SolvedFake.Number(v).ToString("F6", System.Globalization.CultureInfo.InvariantCulture) : f == "StepType" && v == "Single Value" ? "" : v;
-                    var seen = new Dictionary<string, int>();
-                    string Nth(string key) => key + "#" + (seen[key] = seen.GetValueOrDefault(key) + 1);
-                    var theirs = rows.ToDictionary(r => Nth(string.Join("|", keys.Select(k => Said(k, r[Array.IndexOf(fields, k)])))));
-                    seen.Clear();
-                    Check(built.Rows == rows.Count, $"{call} {combo}: {built.Rows} rows, ETABS gave {rows.Count}");
-                    foreach (var name in SolvedResults.Fields[call].Names.Take(SolvedResults.Fields[call].Worked))
-                    {
-                        var mine = built.Numbers.First(n => n.Name == name).Values;
-                        var k = Array.IndexOf(fields, name);
-                        var big = rows.Max(r => Math.Abs(ETABSv1.SolvedFake.Number(r[k])));
-                        seen.Clear();
-                        for (var i = 0; i < built.Rows; i++)
-                        {
-                            var key = Nth(string.Join("|", keys.Select(f => f == "ElmSta" ? built.Numbers.First(n => n.Name == f).Values[i].ToString("F6", System.Globalization.CultureInfo.InvariantCulture) : built.Texts.First(t => t.Name == f).Values[i])));
-                            Check(theirs.TryGetValue(key, out var r), $"{call} {combo}: ETABS has no row {key}");
-                            Check(Math.Abs(mine[i] - ETABSv1.SolvedFake.Number(r![k])) <= 1e-9 * Math.Max(big, 1e-6), $"{call} {combo} {key} {name}: {mine[i]}, ETABS gave {r[k]}");
-                        }
-                    }
-                }
+            Same(fake, results, defs, Cases);
         }));
 
         yield return ("results worked out at once: what cannot be worked out is still read from the program, and nothing else is (Ahmed 2026-12-23)", () => With((folder, fake, link) =>
