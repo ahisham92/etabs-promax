@@ -52,6 +52,12 @@ static class EdbSecondFrameTests
             try { ModelOps.Join(m, parts); } catch (ArgumentException ex) { why = ex.Message; }
             Check(why.Contains("second frame"), "joined: " + why);
         });
+        yield return ("second frame: the SAP2000 and SAFE text files say which frame did not go across", () =>
+        {
+            var m = E2kReader.Read(TwoFrames());
+            Check(CsiProMax.S2k.S2kWriter.Write(m, "two.s2k").Notes.Any(n => n.Contains("B1") && n.Contains("second frame")), "the .s2k says nothing");
+            Check(CsiProMax.F2k.F2kWriter.Write(m).Notes.Any(n => n.Contains("B1") && n.Contains("second frame")), "the .f2k says nothing");
+        });
         yield return ("second frame: ETABS's FP1 is read with both frames on B1 (needs the capture)", () =>
         {
             if (!File.Exists(Saved)) return;

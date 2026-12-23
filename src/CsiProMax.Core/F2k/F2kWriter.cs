@@ -690,6 +690,9 @@ public static class F2kWriter
                 ("UniqueName", l.Label), ("Shape", shapeOf.GetValueOrDefault(l.Section, "Concrete Rectangular")), ("Auto Select List", "N.A."), ("Section Property", l.Section)))));
         // Each beam's and column's end offsets and insertion point, as SAFE writes them for every frame.
         LineAssign? AssignOf(PhysicalFrame f) => m.LineAssigns.Find(x => x.Label == f.Label && string.Equals(x.Story, f.Story, StringComparison.OrdinalIgnoreCase));
+        foreach (var l in lineRows)
+            foreach (var second in AssignOf(l.Source)?.Seconds ?? [])
+                notes.Add($"Frame {l.Source.Label} has a second frame on its line ({second.Section ?? "no section"}), which was left out: draw it in SAFE if it is meant.");
         if (lineRows.Count > 0)
         {
             tables.Add(CsiTableText.Table("FRAME ASSIGNMENTS - END LENGTH OFFSETS", lineRows.Select(l =>
