@@ -14203,7 +14203,7 @@ async function hmSapFrameHinges() {
     else {
       const head = ["Hinge Property", "Location Type", "Relative<br>Distance", `Absolute<br>Distance<br>${u.l}`, ...(adv ? ["Length<br>Overwrite Type", "Relative<br>Length", `Absolute<br>Length<br>${u.l}`, "Save Individual<br>Fiber Response?"] : [])];
       const cols = adv ? "170px 180px 90px 90px 110px 90px 90px 110px" : "190px 220px 100px 100px";
-      const loc = r => r.DistType === "AbsDistI" ? sapHgeLoc[1] : r.DistType === "AbsDistJ" ? sapHgeLoc[2] : sapHgeLoc[0];
+      const loc = r => r.DistType === "IEndOffset" ? sapHgeLoc[1] : r.DistType === "JEndOffset" ? sapHgeLoc[2] : sapHgeLoc[0];
       const fmt = r => [r.AssignProp === "Auto" ? `Auto ${r.Auto ? r.Auto.dof : ""}`.trim() : r.AssignProp, loc(r), r.DistType === "RelDist" ? r.RelDist : "", r.DistType === "RelDist" ? "" : r.AbsDist, ...(adv ? [r.LenOWType || "None", r.LenOWType === "Relative" ? r.LenOWRel : "", r.LenOWType === "Absolute" ? r.LenOWAbs : "", r.SaveFibResp || "Yes"] : [])];
       box.innerHTML = lg + `<div style="display:flex;gap:16px"><div><div style="display:grid;grid-template-columns:${cols};text-align:center;font-size:12px;align-items:end">${head.map(h => `<span>${h}</span>`).join("")}</div>
         <div id="uIn" style="display:grid;grid-template-columns:${cols};gap:1px"><select id="uP">${opts(["Auto", ...props], "Auto")}</select><select id="uL">${opts(sapHgeLoc, sapHgeLoc[0])}</select><input id="uR" value="0"><input id="uA" disabled>${adv ? `<select id="uO">${opts(sapHgeLen, "None")}</select><input id="uOR" disabled><input id="uOA" disabled><select id="uF">${opts(["Yes", "No"], "Yes")}</select>` : ""}</div>
@@ -14218,7 +14218,7 @@ async function hmSapFrameHinges() {
         const l = q(d, "#uL").value, rel = l === sapHgeLoc[0], R = q(d, "#uR").value.trim(), A = q(d, "#uA").value.trim();
         if (rel && !(+R >= 0 && +R <= 1 && R !== "")) { formError(d, "The relative distance is from 0 to 1."); return null; }
         if (!rel && !(+A >= 0 && A !== "")) { formError(d, "The absolute distance is 0 or more."); return null; }
-        const r = {AssignProp: q(d, "#uP").value, GenHinge: "", DistType: rel ? "RelDist" : l === sapHgeLoc[1] ? "AbsDistI" : "AbsDistJ", RelDist: rel ? R : "0", AbsDist: rel ? "0" : A,
+        const r = {AssignProp: q(d, "#uP").value, GenHinge: "", DistType: rel ? "RelDist" : l === sapHgeLoc[1] ? "IEndOffset" : "JEndOffset", RelDist: rel ? R : "0", AbsDist: rel ? "0" : A,
           LenOWType: adv ? q(d, "#uO").value : old?.LenOWType || "None", LenOWRel: adv && q(d, "#uO").value === "Relative" ? q(d, "#uOR").value.trim() || "0" : old?.LenOWRel || "0",
           LenOWAbs: adv && q(d, "#uO").value === "Absolute" ? q(d, "#uOA").value.trim() || "0" : old?.LenOWAbs || "0", SaveFibResp: adv ? q(d, "#uF").value : old?.SaveFibResp || "Yes"};
         if (r.AssignProp === "Auto") { if (!rel) { formError(d, "An auto hinge is placed by its relative distance."); return null; } r.Auto = await sapAutoHinge(old?.Auto); if (!r.Auto) return null; }
@@ -14229,7 +14229,7 @@ async function hmSapFrameHinges() {
       q(d, "#uDel").onclick = () => { if (pick < 0) return; rows.splice(pick, 1); pick = -1; paint(); };
       q(d, "#uAdv").onchange = () => { adv = q(d, "#uAdv").checked; paint(); };
       d.querySelectorAll("#uList [data-i]").forEach(x => x.onclick = () => { pick = +x.dataset.i; const r = rows[pick]; paint();
-        q(d, "#uP").value = r.AssignProp; q(d, "#uL").value = r.DistType === "AbsDistI" ? sapHgeLoc[1] : r.DistType === "AbsDistJ" ? sapHgeLoc[2] : sapHgeLoc[0];
+        q(d, "#uP").value = r.AssignProp; q(d, "#uL").value = r.DistType === "IEndOffset" ? sapHgeLoc[1] : r.DistType === "JEndOffset" ? sapHgeLoc[2] : sapHgeLoc[0];
         if (adv) { q(d, "#uO").value = r.LenOWType || "None"; q(d, "#uOR").value = r.LenOWRel || ""; q(d, "#uOA").value = r.LenOWAbs || ""; q(d, "#uF").value = r.SaveFibResp || "Yes"; }
         ins(); if (r.DistType === "RelDist") q(d, "#uR").value = r.RelDist; else q(d, "#uA").value = r.AbsDist; });
       ins();

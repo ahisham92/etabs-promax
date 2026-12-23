@@ -761,9 +761,9 @@ public static partial class SdbSave
         // A user hinge's rows as SAP2000 exports them (P12): the distribution row says only User Defined, and the hinge row
         // has no generated hinge, actual distance or absolute distance (SAP2000's own, or unused at a relative distance).
         foreach (var (t, keep) in new[] { ("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", new[] { "Frame", "HgeDistrTyp" }),
-            ("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", new[] { "Frame", "HgeDistrTyp", "AssignProp", "SaveFibResp", "DistType", "RelDist", "LenOWType" }) })
+            ("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", new[] { "Frame", "HgeDistrTyp", "AssignProp", "SaveFibResp", "DistType", "RelDist", "DistFromEnd", "LenOWType" }) })
             if (engine.TryGetValue(t, out var hr))
-                engine[t] = hr.Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
+                engine[t] = hr.Select(HingePlaceAsExported).Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
                     || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         // Hinge overwrites as SAP2000 exports them (HO1 to HO5): a row for each frame with a hinge, the defaults where the Engine gives none, and no
         // value the choices do not use.
@@ -995,6 +995,7 @@ public static partial class SdbSave
         CasesAsExported(file, engine);
         WindsAsExported(engine);
         AreaAssignsAsExported(engine);
+        TendonTablesAsExported(engine);
         KeptCasesAsExported(engine);
         CodedFunctionsAsExported(file, engine, readBack);
         // A colour form put back to the program's default (set_program_form with an empty Darkness): SAP2000's is 0.5, in every
@@ -1025,6 +1026,9 @@ public static partial class SdbSave
             // An advanced axes row has only the fields its choices use: the first vector of the user's own, or the first two joints, in the
             // file's table lost their numbers here and were written as 0, 0, 0 (link form check 2026-12-23).
             if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED") fields = null;
+            // Force limits, the loads of cables and tendons and a frame's hinges are already as SAP2000 exports them, with the fields their choices use:
+            // a file with no tension limit on any tendon has no Tension column (TQ2D).
+            if (fields is not null && (OwnColumns(table) || table.Equals("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", StringComparison.OrdinalIgnoreCase))) fields = null;
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
@@ -1460,6 +1464,8 @@ public static partial class SdbSave
     static List<(string What, Action<SdbEdits> Step)> Plan(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now,
         List<string> refused, List<string> edits, out List<string> addedPatterns)
     {
+        // Cables and tendons are frames in the file, so their loads, temperatures and limits are written by the frames' steps.
+        (was, now) = (AsFrames(was), AsFrames(now));
         var plan = new List<(string, Action<SdbEdits>)>();
         var deletes = new List<(string, Action<SdbEdits>)>();
         // Definitions go in before the objects that use them, materials before the sections made of them: one save may
@@ -1730,6 +1736,8 @@ public static partial class SdbSave
             }
         }
         foreach (var (step, edit) in curveSteps) Do(step, edit);
+        var drawnAt = plan.Count; // new cables and tendons go in here, before the loads on them
+        void Draw(string what, Action<SdbEdits> step) { plan.Insert(drawnAt++, (what, step)); edits.Add(what); }
         foreach (var name in wasFrames.Keys.Where(n => !nowFrames.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
             Handled("CONNECTIVITY - FRAME", wasFrames[name]);
@@ -2158,9 +2166,12 @@ public static partial class SdbSave
             }
             foreach (var r in left)
             {
-                if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) { No($"{userHinges} {f}: {Row(r)}"); continue; }
-                var (h, d) = (S(r, "AssignProp"), D(r, "RelDist"));
-                hingeAssigns.Add(($"frame {f}: hinge {h} at relative distance {N(d)}", e => e.AssignUserHinge(f, h, d)));
+                var (kind, over) = (Array.IndexOf(SdbEdits.HingeEnds, S(r, "DistType")), Math.Max(1, Array.IndexOf(SdbEdits.HingeLengths, S(r, "LenOWType"))));
+                if (S(r, "HgeDistrTyp") != "User Defined" || kind < 1) { No($"{userHinges} {f}: {Row(r)}"); continue; }
+                double Of(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
+                var h = S(r, "AssignProp");
+                var at = new SdbEdits.HingeAt(kind, Of(kind == 1 ? "RelDist" : "DistFromEnd"), over, over == 1 ? 0 : Of(over == 2 ? "LenOWAbs" : "LenOWRel"), !S(r, "SaveFibResp").Equals("No", StringComparison.OrdinalIgnoreCase));
+                hingeAssigns.Add(($"frame {f}: hinge {h} at {(kind == 1 ? "relative distance " : "")}{N(at.Distance)}{(kind == 1 ? "" : kind == 2 ? " from the I-end" : " from the J-end")}", e => e.AssignUserHinge(f, h, at)));
             }
         }
         // Hinge overwrites (HO1 to HO5, 2026-12-23), after the hinges: a frame with none has no row in SAP2000. A row taken off is SAP2000's defaults.
@@ -2356,6 +2367,8 @@ public static partial class SdbSave
                 }
             }
         }
+
+        TendonForceSteps(was, now, owned, Do, No, Handled);
 
         // An area's edge releases, all of them together (Q3b, 2026-12-23).
         {
@@ -2938,7 +2951,7 @@ public static partial class SdbSave
             foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
                 foreach (var x in T(now, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
             var section = S(sect, "CableSect");
-            Do($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
+            Draw($"add cable {name} from {ji} to {jj} ({section}, {type} {N(value)})", e => e.AddCable(name, ji, jj, section, type, value, min));
             if (shaped) CableShape(name, shape!, type, value);
         }
 
@@ -3731,21 +3744,30 @@ public static partial class SdbSave
             // P1-P3, S1-S2 on the pile model and D19011, sloping and level, Ehab 2026-12-07); the last ends at joint J.
             // Its ends may stand off the joints, square to the line between them (S4a, 2026-12-22): AddTendon checks that.
             var path = TendonPath(segs);
-            if (sect is null || path is null || ends.Contains(null) || general is not null && S(general, "LoadGroup") is not ("" or "ALL" or "All") || others.Count > 0)
-            { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a tendon from joint I to joint J of linear, parabola and circle segments, load group ALL, was in the saves"); continue; }
+            if (sect is null || path is null || ends.Contains(null) || others.Count > 0)
+            { No($"tendon {name} ({string.Join(", ", segs.Select(x => S(x, "SegType")))}{(others.Count > 0 ? "; " + string.Join(", ", others) : "")}): only a tendon from joint I to joint J of linear, parabola and circle segments was in the saves"); continue; }
             var section = S(sect, "TendonSect");
             var start = (D(segs[0], "XGlobal"), D(segs[0], "YGlobal"), D(segs[0], "ZGlobal"));
-            Do($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => { e.AddTendon(name, ji, jj, section, maxDisc, path, start); if (angle != 0) e.SetFrameLocalAngle(name, angle); });
+            Draw($"add tendon {name} from {ji} to {jj} ({section}{(path.Count > 1 ? $", {path.Count} segments" : "")})", e => { e.AddTendon(name, ji, jj, section, maxDisc, path, start); if (angle != 0) e.SetFrameLocalAngle(name, angle); });
+            if (general is not null && S(general, "LoadGroup") is { Length: > 0 } loads && !loads.Equals("ALL", StringComparison.OrdinalIgnoreCase)) Do($"tendon {name}: loads group {loads}", e => e.SetTendonLoadGroup(name, loads));
         }
 
         // A tendon the file has given another shape in Tendon Data (Quick Start, the Parabolic Calculator or its points typed;
-        // S4a, 2026-12-22). Its load group is kept: another group is left to the comparison below.
+        // S4a, 2026-12-22), or another group to load (TQ1).
         const string Layout1 = "TENDON LAYOUT DATA 01 - GENERAL", Layout2 = "TENDON LAYOUT DATA 02 - SEGMENTS";
         foreach (var name in wasTendonObjects.Keys.Where(n => n.Length > 0 && !tendonsDone.Contains(n)))
         {
             List<Dictionary<string, string>> Of(Dictionary<string, List<Dictionary<string, string>>> t, string table) => T(t, table).Where(x => S(x, "Tendon") == name).ToList();
             var (a, b, ga, gb) = (Of(was, Layout2), Of(now, Layout2), Of(was, Layout1).FirstOrDefault(), Of(now, Layout1).FirstOrDefault());
-            if (b.Count == 0 || gb is null || ga is null || S(ga, "LoadGroup") != S(gb, "LoadGroup")) continue;
+            if (gb is null || ga is null) continue;
+            if (S(ga, "LoadGroup") != S(gb, "LoadGroup"))
+            {
+                // One that loaded a group now deleted loads ALL by itself (TQ1D).
+                var (from, to) = (S(ga, "LoadGroup"), S(gb, "LoadGroup"));
+                Handled(Layout1, ga); Handled(Layout1, gb);
+                if (!(to == "ALL" && owned.Contains(("GroupName", from)))) Do($"tendon {name}: loads group {to}", e => e.SetTendonLoadGroup(name, to));
+            }
+            if (b.Count == 0) continue;
             static string Say(Dictionary<string, string> x) => string.Join(" ", S(x, "SegType"), S(x, "XGlobal"), S(x, "YGlobal"), S(x, "ZGlobal"));
             if (a.Select(Say).SequenceEqual(b.Select(Say)) && S(ga, "MaxDiscLen") == S(gb, "MaxDiscLen")) continue;
             var path = TendonPath(b);

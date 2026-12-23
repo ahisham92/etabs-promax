@@ -44,7 +44,6 @@ public static class SdbModel
         ["LOAD CASE DEFINITIONS"] = ["AutoType"],
         ["SECTION CUTS 1 - GENERAL"] = ["GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC", "AdvanceAxes", "DesignType", "DesignAngle", "ElemSide", "NumQuads"],
         ["TENDON SECTION DEFINITIONS"] = ["ModelOpt", "PreType", "Specify", "Diameter"],
-        ["TENDON LAYOUT DATA 01 - GENERAL"] = ["LoadGroup"],
         ["MATERIAL PROPERTIES 03G - OTHER DATA"] = ["FAngle", "DAngle"],
         ["FRAME INSERTION POINT ASSIGNMENTS"] = ["CoordSys", "JtOffsetXI", "JtOffsetYI", "JtOffsetZI", "JtOffsetXJ", "JtOffsetYJ", "JtOffsetZJ", "Mirror2", "Mirror3", "Transform"],
         ["FRAME OFFSET ALONG LENGTH ASSIGNMENTS"] = ["Type"],
@@ -255,6 +254,8 @@ public static class SdbModel
             Waves();
             Dimensions();
             Database();
+            TendonForcesAndLimits();
+            CableAndTendonTables();
 
             var text = new StringBuilder();
             var sources = new List<Source>();
@@ -1631,7 +1632,7 @@ public static class SdbModel
                 var frame = frames[i].Field("Name")!.Text;
                 var held = a.Field("Hinges")?.Items ?? [];
                 if (dt.Number != 5 || held.Count == 0 || held.Any(h => h.Items?[0].Bytes is not { Length: 56 } b || BitConverter.ToInt32(b, 8) is not (6 or 0)))
-                { notes.Add($"Frame {frame}'s hinges are not user-defined Moment M3 hinges; they are not learnt yet, so they are left out."); continue; }
+                { notes.Add($"Frame {frame}'s hinges are not user-defined ones; they are not learnt yet, so they are left out."); continue; }
                 // The property of each hinge: a generated one names the property it was made from.
                 var sources = held.Select(h =>
                 {
@@ -1662,10 +1663,13 @@ public static class SdbModel
                     Add(r, "Frame", frame, $"Frames[{i}].Name");
                     Add(r, "HgeDistrTyp", "User Defined", from + ".DistType 5");
                     Add(r, "AssignProp", sources[n]!.Field("Name")!.Text, from + $".Hinges[{n}] byte 0 (the hinge property's place)");
-                    Add(r, "SaveFibResp", "Yes", "P12");
-                    Add(r, "DistType", "RelDist", "P12");
-                    Add(r, "RelDist", N(BitConverter.ToDouble(held[n].Items![0].Bytes, 16)), from + $".Hinges[{n}] byte 16");
-                    Add(r, "LenOWType", "None", "P12");
+                    var at = SdbEdits.PlaceOf(held[n]);
+                    Add(r, "SaveFibResp", at.Fibres ? "Yes" : "No", from + $".Hinges[{n}] last byte (NQ1)");
+                    Add(r, "DistType", Word("Hinge location type", at.Kind, (1, "RelDist"), (2, "IEndOffset"), (3, "JEndOffset")), from + $".Hinges[{n}] byte 32");
+                    Add(r, at.Kind == 1 ? "RelDist" : "DistFromEnd", N(at.Distance), from + $".Hinges[{n}] byte {(at.Kind == 1 ? 16 : 24)}");
+                    Add(r, "LenOWType", Word("Hinge length overwrite", at.Over, (1, "None"), (2, "AbsLen"), (3, "RelLen")), from + $".Hinges[{n}] byte 36");
+                    // SAP2000's own text says the kind of length but not the length.
+                    if (at.Over is 2 or 3) Add(r, at.Over == 2 ? "LenOWAbs" : "LenOWRel", N(at.Length), from + $".Hinges[{n}] byte {(at.Over == 2 ? 48 : 40)}");
                 }
             }
         }
@@ -1824,6 +1828,7 @@ public static class SdbModel
             var g = Row("TENDON LAYOUT DATA 01 - GENERAL");
             Add(g, "Tendon", name, from + ".Name");
             Add(g, "MaxDiscLen", N(pt.Field("MaxDiscLength")!.Double), from + ".PTTendon.MaxDiscLength");
+            Add(g, "LoadGroup", Name(List(model, "Groups"), pt.Field("LoadGroup")!.Number, $"Tendon {name}'s load group"), from + ".PTTendon.LoadGroup -> Groups");
             var segments = List(pt, "Segments");
             for (var k = 0; k < segments.Count; k++)
             {
@@ -2981,6 +2986,66 @@ public static class SdbModel
             }
             SixPartLoads("FrameDeformationLoads", "FRAME LOADS - DEFORMATION", SdbEdits.DeformationNames, Start);
             SixPartLoads("FrameTargetForceLoads", "FRAME LOADS - TARGET FORCE", SdbEdits.TargetForceNames, Start);
+        }
+
+        /// <summary>The prestress of tendons and the force limits of tendons and frames (TQ2 and TQ3, 2026-12-23).</summary>
+        void TendonForcesAndLimits()
+        {
+            var loads = model.Field("TendonForceLoads")?.Items ?? [];
+            for (var i = 0; i < loads.Count; i++)
+            {
+                var (l, from) = (loads[i], $"TendonForceLoads[{i}]");
+                var p = SdbEdits.PrestressIn(l);
+                var row = Row(SdbSave.TendonForces);
+                Add(row, "Tendon", Object(frames, l.Field("Frame")!.Number, "A prestress's tendon"), from + ".Frame -> Frames");
+                Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A prestress's pattern"), from + ".Pattern -> LoadPatterns");
+                Add(row, "LoadType", Word("Prestress type", l.Field("Kind")!.Number, (0, "Force"), (1, "Stress")), from + ".Kind");
+                Add(row, p.Stress ? "Stress" : "Force", N(p.Value), from + ".Value");
+                Add(row, "JackFrom", Word("Prestress jacked from", p.Jack, (1, "I-End"), (2, "J-End"), (3, "Both")), from + ".JackFrom");
+                for (var k = 0; k < SdbEdits.PrestressLosses.Length; k++) Add(row, SdbEdits.PrestressLosses[k], N(p.Losses[k]), $"{from}.{SdbEdits.PrestressLosses[k]}");
+                Add(row, "AutoBridge", "No", "TQ3");
+            }
+            for (var i = 0; i < frames.Count; i++)
+            {
+                if (frames[i].Items is not { } f || f.Count <= SdbEdits.FLimits || f[SdbEdits.FLimits].Bytes is not { Length: 18 } b || b[0] == 0 && b[1] == 0) continue;
+                var (row, from) = (Row(SdbSave.ForceLimits), $"Frames[{i}].{SdbEdits.FLimits}");
+                Add(row, "Frame", f[0].Text, $"Frames[{i}].Name");
+                Add(row, "TensLimit", b[0] != 0 ? "Yes" : "No", from + " byte 0");
+                Add(row, "CompLimit", b[1] != 0 ? "Yes" : "No", from + " byte 1");
+                if (b[0] != 0) Add(row, "Tension", N(BitConverter.ToDouble(b, 2)), from + " bytes 2-9");
+                if (b[1] != 0) Add(row, "Compression", N(BitConverter.ToDouble(b, 10)), from + " bytes 10-17");
+            }
+        }
+
+        /// <summary>Cables and tendons are frames in the file; SAP2000 exports their loads, temperatures and limits in tables of their own, named by
+        /// Cable or Tendon, with the load along them only (TQ2, TQ4 and TQ5, 2026-12-23).</summary>
+        void CableAndTendonTables()
+        {
+            var kinds = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var f in frames)
+                if (At(f, 42).Number == 2) kinds[f.Items![0].Text] = "Cable";
+                else if (f.Field("PTTendon")?.Field("Segments")?.Items is { Count: > 0 }) kinds[f.Items![0].Text] = "Tendon";
+            if (kinds.Count == 0) return;
+            foreach (var end in SdbSave.FrameKinds)
+                foreach (var name in new[] { "FRAME" + end, "CABLE" + end })
+                {
+                    if (!tables.TryGetValue(name, out var t)) continue;
+                    foreach (var row in t.Rows.Where(r => r.Count > 0 && r[0].Key == "Frame" && kinds.ContainsKey(r[0].Value)).ToList())
+                    {
+                        var kind = kinds[row[0].Value];
+                        t.Rows.Remove(row);
+                        var own = Row(kind.ToUpperInvariant() + end);
+                        foreach (var (key, value, from) in row)
+                        {
+                            if (key is "Cable" or "Tendon") continue;
+                            if (end is " LOADS - DEFORMATION" && key is not ("Frame" or "LoadPat" or "IncludeU1" or "U1")) continue;
+                            if (end is " LOADS - TARGET FORCE" && key is not ("Frame" or "LoadPat" or "IncludeP" or "P" or "RelLocP")) continue;
+                            if (end is " LOADS - DISTRIBUTED" && (key.Contains("Dist", StringComparison.Ordinal) || key is "FOverLB" or "MOverLB")) continue;
+                            own.Add((key == "Frame" ? kind : key is "FOverLA" or "MOverLA" ? key[..^1] : key, value, from));
+                        }
+                    }
+                    if (t.Rows.Count == 0) tables.Remove(name);
+                }
         }
 
         void MassSource()
