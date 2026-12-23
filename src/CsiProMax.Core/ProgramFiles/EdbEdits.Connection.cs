@@ -16,6 +16,9 @@ namespace CsiProMax.ProgramFiles;
 /// - W30 (ETABS 23.2, 2026-12-23, one change on each list, with pictures of the lists): Bolt Types, Hole Types, Number of Bolt
 ///   Column, N, the anchor rods' material and heads are the place in the form's list, from 0; the schedule's Default Mode is a word;
 ///   a combination picked for the connection design has it in its own record. Proven.
+/// - CP1 (ETABS 23.2, 2026-12-23): our own changed file open in the form, all 18 rows of Partial Depth pictured at the values
+///   read here, then Length a 62.5 -> 65 and Plate Thickness 9.4 -> 12 saved at these places. The two coping depths are both
+///   50 there, so which is which stays not proven, as do the other blocks' own rows.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -47,9 +50,9 @@ public sealed partial class EdbEdits
         ["Auto"] = "AutoDepth", ["Horizontal"] = "Horizontal", ["Partial Depth with Top"] = "PartialDepthWithTop", ["Full Depth"] = "FullDepth", ["Partial Depth"] = "PartialDepth",
     };
 
-    /// <summary>True for the rows whose place ETABS's own saves show (U2, W30) or that it read and kept (NP02).</summary>
+    /// <summary>True for the rows whose place ETABS's own saves show (U2, W30, CP1) or that it read and kept (NP02).</summary>
     public static bool ConnectionProven(string group, string item) => group.Length == 0 || group == "Combinations" || group == "Schedule" && item is "Horizontal" or "Default Mode"
-        || group == "Beam-Beam|Partial Depth" && item == "Bolt Spacing, S" || ConnectionLists.ContainsKey(item);
+        || group == "Beam-Beam|Partial Depth" && !item.StartsWith("Coping Depth", StringComparison.Ordinal) || ConnectionLists.ContainsKey(item);
 
     static (int At, ConnectionAs As)? ConnectionPlace(string group, string item)
     {
