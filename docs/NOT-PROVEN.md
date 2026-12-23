@@ -18,6 +18,32 @@ drawn from other shapes than one concrete rectangle.
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
 - 159 trapezoids almost a rectangle or very wide, 84 fillet radii and 12 small angles: ETABS's own values are in the list.
-- A second frame on a column, a brace or a reversed beam: ETABS opens it without a message. It drops a second frame on one line when it
+- A second frame on a column, a brace or a reversed beam: ETABS opens the file (NP01). It drops a second frame on one line when it
   opens and saves the file again, also in FP1, a file it wrote itself, so the save says that.
 - The connection's Design Code and the plate schedule's Horizontal depth: ETABS read ours and kept them.
+
+## SAFE 20.1's own file (.FDB)
+
+SAFE was only ever seen saving the changes in Ehab's files (branch `ehab/safe20-own-saves`). These are written from the
+nearest record: ETABS's save of the same thing where it keeps the same record, SAFE's own table or .f2k otherwise. They are
+built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPROVEN_OUT` to keep it), for someone with SAFE
+20.1 to open once.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Frames: added mass, partial fixity, insertion point, end offsets, output stations, line spring | ETABS's Frame record, whose fields SAFE keeps 8 places earlier from field 127 on | One beam with each, set in SAFE |
+| A brace, a column drawn between two points, a column above another one, a beam's end moved to another joint, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
+| Column sections: bar sizes | ETABS's column bar record | A column section with other longitudinal and tie bars |
+| A story added | ETABS's S01 and S02 | A second story in a SAFE model |
+| Floors: three corners, a corner moved, reversed, made an opening | Floors of 4 to 49 corners in SAFE files; ETABS's G03, E5, FS17 | A triangle, Reshape, Reverse (if SAFE has it) and Opening on one floor |
+| A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
+| A null line and its slab line release | ETABS's R27 to R29 | One drawn in SAFE |
+| Punching: Stud Rails, the Radial pattern, Edge 2 to 4 and Corner 2 to 4 | ETABS 20.0 and 23.2 (P5, U2c), the same PunchOpenings record; the places counted on from Ehab's Edge 1 and Corner 1 | `punch-reinf-2`, `punch-edge-3`, `punch-corner-3` |
+| Slab design preferences other than phi shear, Clear Cover Top and the code | The same record's fields in the order of SAFE's table | `slab-pref-2`: Clear Cover Bottom |
+| Design strips: None, Column or Middle where the strips crossing are not all marked, another rebar material, a column beside the strip's line | Ehab's strips | A strip crossing two unmarked ones, made Column |
+| Tendons: another slab depth or place, no jacking, layer Other | `tendon-new` and `tendon-layer-b` | A tendon in a slab that is not 10 in deep |
+| A trapezoid of a size SAFE was not seen to make | ETABS's torsion rule; SAFE's own constant was 1.3%, 4.1% and 1.0% more on its three saves, by a rule not found | Two more sizes |
+| Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
+
+Not written into SAFE 20.1's file: section sizes in a model not in inches, a steel I with two flanges and a fillet radius,
+and the trapezoid torsion rule itself.

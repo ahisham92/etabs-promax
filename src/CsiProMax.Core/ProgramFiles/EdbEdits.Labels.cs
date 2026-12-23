@@ -24,7 +24,7 @@ public sealed partial class EdbEdits
                     throw Refused($"{what} label {twice.Key} on two bays after the relabel");
         }
         Rename([1, 2, 3, 4], lines, "frame");
-        Rename([6, 7, 8], areas, "area");
+        Rename(IsSafe20 ? [5, 6, 7] : [6, 7, 8], areas, "area"); // SAFE 20.1 keeps walls, floors and openings one list earlier
         Changed();
     }
 }

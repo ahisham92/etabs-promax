@@ -34,20 +34,39 @@ public static partial class EdbSave
             // SAFE 20.1: a tendon whose strands, jacking stress or losses alone changed is written in place, as SAFE 20.1
             // saved tendon-2 and tendon-loss (EdbEdits.SetSafe20TendonLoad); anything else about it goes the ETABS way below.
             if (safe20 && key is not null && SlabDefs.Tendons(was).Find(o => o.Name == t.Name && o.Story == t.Story) is { Jack: not null } old && t.Jack is { } jk && t.Loss is { } ls
-                && TendonKey(old with { Strands = t.Strands, Jack = old.Jack with { Stress = jk.Stress }, Loss = ls }) == TendonKey(t))
+                && TendonKey(old with { Strands = t.Strands, Jack = old.Jack with { Stress = jk.Stress }, Loss = ls, Layer = t.Layer }) == TendonKey(t))
             {
-                var (tn, ts, n, st) = (t.Name, t.Story, t.Strands, jk.Stress);
-                Do($"{label}: strands {n}, jacking {E2kText.Number(st)}, {ls.Method} losses", e => e.SetSafe20TendonLoad(tn, ts, n, st, ls));
+                var (tn, ts, n, st, layer) = (t.Name, t.Story, t.Strands, jk.Stress, t.Layer);
+                Do($"{label}: strands {n}, jacking {E2kText.Number(st)}, {ls.Method} losses" + (layer == old.Layer ? "" : $", layer {layer}"), e => { e.SetSafe20TendonLoad(tn, ts, n, st, ls); e.SetSafe20TendonLayer(tn, ts, layer); });
                 continue;
             }
             var si = now.StoryIndex(t.Story);
             if (si <= 0) { No($"{label} (not on a story above the base)"); continue; }
             var z = now.Elevation(si);
             if (Math.Abs(t.Datum - z) > 1e-9 * Math.Max(1, Math.Abs(z))) { No($"{label} at height {E2kText.Number(t.Datum)}, off its story's level {E2kText.Number(z)}"); continue; }
-            if (safe20 && (key is not null ? $"{label} changed otherwise than in its strands, jacking stress and losses in SAFE 20.1's own file" : EdbEdits.Safe20TendonRefusal(now, t)) is { } why) { No(why); continue; }
             var points = t.Points.Select(now.Point).ToList();
             if (points.Any(p => p is null) || points.Count != t.Plan.Count) { No($"{label} (a point it names is not in the model)"); continue; }
             var tendon = t;
+            if (safe20)
+            {
+                // SAFE's own jacking when none is given: what its Draw Tendons gave tendon-new.FDB, in the file's units.
+                if (t.Jack is null)
+                {
+                    var (tr, fi) = (now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Transfer", StringComparison.OrdinalIgnoreCase))?.Name, now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Final", StringComparison.OrdinalIgnoreCase))?.Name);
+                    if (tr is null || fi is null || ModelUnits.ForceKn(now.Units.Force) is not { } kn || ModelUnits.LengthM(now.Units.Length) is not { } len) { No($"{label} with no jacking in a model with no prestress patterns"); continue; }
+                    var psi = 0.0044482216152605 / kn / Math.Pow(0.0254 / len, 2);
+                    tendon = t with { Jack = new SlabDefs.TendonJack(tr, fi, 216000 * psi, "J"), Loss = t.Loss ?? new SlabDefs.TendonLoss("Fixed", 27000 * psi, 13500 * psi) };
+                }
+                if (EdbEdits.Safe20TendonRefusal(now, tendon) is { } why) { No(why); continue; }
+                var (depth, units, redrawn) = (SlabDefs.SlabThicknessAt(now, t.Story, t.Plan)!.Value, now.Units, key is not null);
+                var unlike = t.Jack is null ? "with no jacking given" : redrawn ? "drawn again with other values" : EdbEdits.Safe20TendonUnlike(now, tendon);
+                Do($"draw {label}: {t.Section} x {t.Strands}", e =>
+                {
+                    if (redrawn) e.DeleteTendon(tendon.Name, tendon.Story);
+                    e.DrawSafe20Tendon(tendon, TendonJoints(e), units, depth, unlike);
+                });
+                continue;
+            }
             // A tendon drawn with no jacking: ETABS 23.2 gives it its own (W07), the first prestress patterns and stresses
             // in kN and m; in other units those numbers are not known yet.
             if (t.Jack is null)
@@ -60,7 +79,9 @@ public static partial class EdbSave
                 tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
             }
             var noJack = t.Jack is null;
-            Do(safe20 ? $"draw {label}: {t.Section} x {t.Strands}" : $"{label}: {t.Section} x {t.Strands}", e =>
+            Do($"{label}: {t.Section} x {t.Strands}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack));
+
+            List<string> TendonJoints(EdbEdits e)
             {
                 var joints = new List<string>();
                 foreach (var p in points)
@@ -74,9 +95,8 @@ public static partial class EdbSave
                     }
                     joints.Add(j);
                 }
-                if (safe20) { e.DrawSafe20Tendon(tendon, joints); return; }
-                e.SetTendon(tendon.Name, tendon.Story, joints, tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack);
-            });
+                return joints;
+            }
         }
     }
 
