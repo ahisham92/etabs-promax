@@ -284,6 +284,10 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         }
     }
 
+    /// <summary>A form open in the engineer's window. A window this link started for itself has nobody at it, and its pop-ups are
+    /// answered by the ones that watch it (ScratchDialogs), so none is looked for there.</summary>
+    public string? OpenForm() => _start is null && ProcessId is int pid ? OpenForms.Of(pid, Program.Name) : null;
+
     private static bool Running(int pid)
     {
         try { using var p = Process.GetProcessById(pid); return !p.HasExited; }

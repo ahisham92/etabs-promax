@@ -9,6 +9,9 @@ public interface ICsiLink
     /// <summary>The CSI program behind this link. A link that is not told is ETABS (or its stand-in).</summary>
     CsiProgram Program => CsiProgram.Etabs;
 
+    /// <summary>The title of a form open in the engineer's window of the program, null when there is none (<see cref="OpenForms"/>).</summary>
+    string? OpenForm() => null;
+
     ModelInfo Info();
     IReadOnlyList<StoryRow> Stories();
     IReadOnlyList<FrameRow> Frames();
