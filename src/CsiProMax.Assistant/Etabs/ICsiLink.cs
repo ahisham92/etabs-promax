@@ -66,6 +66,48 @@ public sealed record LoadPatternRow(string Name, string Type, double SelfWeight)
 public sealed record TableName(string Key, string Name, bool Empty, int Import = -1);
 public sealed record TableData(IReadOnlyList<string> Fields, IReadOnlyList<string[]> Rows);
 
+/// <summary>
+/// One table put together from pieces read a few load cases at a time. ETABS leaves out the columns a piece does not need:
+/// the Diaphragm Forces of a plain load case have no StepType and StepNumber, those of the modes have. The pieces were
+/// put one under the other by place, so on Ahmed's large model (timed run of 2026-12-23) the plain cases' forces stood two
+/// columns to the left and no combination was built. Each value goes under its own column's name; what a piece lacks is blank.
+/// </summary>
+internal sealed class TablePieces
+{
+    private readonly List<string> _fields = [];
+    private List<string[]> _rows = [];
+
+    public int Rows => _rows.Count;
+
+    public void Add(TableData piece)
+    {
+        if (piece.Fields.Count == 0) return;
+        if (_fields.Count == 0) _fields.AddRange(piece.Fields);
+        if (_fields.SequenceEqual(piece.Fields, StringComparer.Ordinal)) { _rows.AddRange(piece.Rows); return; }
+        var was = _fields.ToList();
+        for (int i = 0, after = -1; i < piece.Fields.Count; i++)
+        {
+            var at = _fields.IndexOf(piece.Fields[i]);
+            // a column the pieces before did not have goes after the one it follows here
+            if (at < 0) _fields.Insert(at = after + 1, piece.Fields[i]);
+            after = at;
+        }
+        if (_fields.Count != was.Count) { var to = was.Select(f => _fields.IndexOf(f)).ToArray(); _rows = _rows.Select(r => Moved(r, to)).ToList(); }
+        var own = piece.Fields.Select(f => _fields.IndexOf(f)).ToArray();
+        _rows.AddRange(piece.Rows.Select(r => Moved(r, own)));
+    }
+
+    private string[] Moved(string[] row, int[] to)
+    {
+        var o = new string[_fields.Count];
+        Array.Fill(o, "");
+        for (var i = 0; i < row.Length && i < to.Length; i++) o[to[i]] = row[i];
+        return o;
+    }
+
+    public TableData Whole() => new(_fields, _rows);
+}
+
 /// <summary>ETABS said no, or isn't there: the message is written for the engineer.</summary>
 public sealed class EtabsException(string message) : Exception(message)
 {
