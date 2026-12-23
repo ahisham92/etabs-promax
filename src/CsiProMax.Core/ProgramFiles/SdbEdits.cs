@@ -4311,9 +4311,10 @@ public sealed partial class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
-        // Gravity loads name their frame by place; no save shows one renumbered or deleted with its frame.
+        // Gravity loads name their frame by place, as every other load of a frame does: they go with it or move down one (Renumbered). No save
+        // shows that for this kind, so it is named as not proven (Ahmed 2026-12-23: nothing refused for want of a save).
         if ((root.Field("FrameGravityLoads")?.Items ?? []).Any(r => r.Field("Frame")?.Number >= place))
-            throw Refused($"deleting frame {name} at or before a frame with a gravity load; no SAP2000 26.3 save shows those renumbered");
+            NotProven($"frame {name} deleted at or before a frame with a gravity load");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which load case {staged.Case} names");
