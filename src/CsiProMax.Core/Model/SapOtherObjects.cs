@@ -401,6 +401,7 @@ public static class SapOtherObjects
         if (plan.Count > 0 && !CsiProMax.ProgramFiles.SdbModel.Colors.Values.Any(c => c.Equals(color, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException($"'{color}' is not one of SAP2000's colours ({string.Join(", ", CsiProMax.ProgramFiles.SdbModel.Colors.Values.Distinct())}).");
         if (plan.Count > 0 && !coordSys.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)
+            && !(m.DefinitionTables?.GetValueOrDefault("Coordinate Systems") ?? []).Exists(r => r.GetValueOrDefault("Name")?.Equals(coordSys, StringComparison.OrdinalIgnoreCase) == true)
             && !(m.Kept?.TryGetValue(KeptKey("COORDINATE SYSTEMS"), out var systems) == true && systems.Any(r => r.GetValueOrDefault("Name")?.Equals(coordSys, StringComparison.OrdinalIgnoreCase) == true)))
             throw new ArgumentException($"The model has no coordinate system '{coordSys}': GLOBAL or one defined in the model.");
         m.Kept ??= new(StringComparer.OrdinalIgnoreCase);

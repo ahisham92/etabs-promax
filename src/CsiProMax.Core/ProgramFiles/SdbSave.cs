@@ -2004,39 +2004,7 @@ public static partial class SdbSave
             var j = S(r, "Joint"); var v = Values(r, "U1", "U2", "U3", "R1", "R2", "R3");
             Do($"joint {j}: springs {string.Join(" ", v.Select(N))}", e => e.AddJointSprings(j, v)); return null;
         });
-        foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
-        {
-            Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
-            if (ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - DIAPHRAGM", old, r, $"diaphragm {name}"); continue; }
-            // Any axis, in any system, one for each level or not (DD1, 2026-12-23).
-            var (axis, system, levels) = (S(r, "Axis") is { Length: > 0 } ax ? ax : "Z", S(r, "CoordSys"), Yes(r, "MultiLevel"));
-            if (!SdbEdits.DiaphragmAxes.Contains(axis, StringComparer.OrdinalIgnoreCase)) { No($"diaphragm {name} about axis {axis}"); continue; }
-            owned.Add(("Name", name));
-            Do($"add diaphragm {name}{(axis == "Z" ? "" : " about " + axis)}{(system is "" or "GLOBAL" ? "" : " in " + system)}{(levels ? ", one for each level" : "")}", e => e.AddDiaphragm(name, axis, system, levels));
-        }
-        foreach (var (name, r) in ByKey(was, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name"))
-        {
-            Handled("CONSTRAINT DEFINITIONS - DIAPHRAGM", r);
-            if (ByKey(now, "CONSTRAINT DEFINITIONS - DIAPHRAGM", "Name").ContainsKey(name)) continue;
-            owned.Add(("Constraint", name));
-            Delete($"delete diaphragm {name}", e => e.DeleteConstraint(name));
-        }
-        // Body constraints in GLOBAL, as SAP2000 26.3's P1 save shows them (SdbEdits.AddBody, 2026-12-14).
-        foreach (var (name, r) in ByKey(now, "CONSTRAINT DEFINITIONS - BODY", "Name"))
-        {
-            Handled("CONSTRAINT DEFINITIONS - BODY", r);
-            if (ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name").TryGetValue(name, out var old)) { Handled("CONSTRAINT DEFINITIONS - BODY", old); if (Row(old) != Row(r)) Change("CONSTRAINT DEFINITIONS - BODY", old, r, $"body constraint {name}"); continue; }
-            var bodyDofs = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(k => Yes(r, k)).ToArray();
-            owned.Add(("Name", name));
-            Do($"add body constraint {name}", e => e.AddBody(name, bodyDofs, S(r, "CoordSys")));
-        }
-        foreach (var (name, r) in ByKey(was, "CONSTRAINT DEFINITIONS - BODY", "Name"))
-        {
-            Handled("CONSTRAINT DEFINITIONS - BODY", r);
-            if (ByKey(now, "CONSTRAINT DEFINITIONS - BODY", "Name").ContainsKey(name)) continue;
-            owned.Add(("Constraint", name));
-            Delete($"delete body constraint {name}", e => e.DeleteConstraint(name));
-        }
+        ConstraintSteps(was, now, owned, Do, Delete, No, Handled);
         // A joint may be in several constraints: one row per joint and constraint, so rows are matched whole.
         {
             var (gone, added) = Diff(T(was, "JOINT CONSTRAINT ASSIGNMENTS"), T(now, "JOINT CONSTRAINT ASSIGNMENTS"));
@@ -2907,7 +2875,10 @@ public static partial class SdbSave
                 var wasAssigns = T(was, "CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
                 var wasLoaded = T(was, "CASE - MOVING LOAD 2 - LANES LOADED").Where(x => S(x, "Case") == name).ToList();
                 var wasFactors = T(was, "CASE - MOVING LOAD 3 - MULTILANE FACTORS").Where(x => S(x, "Case") == name).ToList();
-                if (factors.Count > 0 && factors.Count <= wasFactors.Count && !SameRows(wasFactors, factors))
+                // A lane added gives the case its last factor, 1, by itself, unless the case has factors of its own to number again (C1n).
+                static bool Ones(List<Dictionary<string, string>> rows) => rows.All(x => D(x, "ScaleFactor") == 1);
+                if (factors.Count > wasFactors.Count && Ones(factors) && Ones(wasFactors)) factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
+                else if (factors.Count > 0 && !SameRows(wasFactors, factors))
                 {
                     wasFactors.Concat(factors).ToList().ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
                     var multi = MultiLane(factors);
