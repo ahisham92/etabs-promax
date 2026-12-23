@@ -70,8 +70,11 @@ public sealed class SolvedShells(SolvedMembers members)
         o[2] = sign * (q[0] * q[2] * a + (q[0] * q[3] + q[1] * q[2]) * c + q[1] * q[3] * b);
     }
 
-    /// <summary>The element's own plane (axes 1, 2 and 3 as rows) and its corners in it; false when it has no area.</summary>
-    private bool Plane(SolvedMembers.Shell el, Span<double> r, Span<double> xy)
+    /// <summary>
+    /// The element's own plane (axes 1, 2 and 3 as rows), its corners in it and how far each corner lies off it (a
+    /// quadrilateral a little out of flat); false when it has no area.
+    /// </summary>
+    private bool Plane(SolvedMembers.Shell el, Span<double> r, Span<double> xy, Span<double> off)
     {
         var n = el.Joints.Length;
         var xyz = members.Xyz;
@@ -99,6 +102,7 @@ public sealed class SolvedShells(SolvedMembers members)
         for (var k = 0; k < n; k++)
             for (var i = 0; i < 2; i++)
                 xy[2 * k + i] = r[3 * i] * (p[3 * k] - c[0]) + r[3 * i + 1] * (p[3 * k + 1] - c[1]) + r[3 * i + 2] * (p[3 * k + 2] - c[2]);
+        for (var k = 0; k < n; k++) off[k] = n == 3 ? 0 : r[6] * (p[3 * k] - c[0]) + r[7] * (p[3 * k + 1] - c[1]) + r[8] * (p[3 * k + 2] - c[2]);
         return true;
     }
 
@@ -107,7 +111,7 @@ public sealed class SolvedShells(SolvedMembers members)
     /// those of the curved shapes' points: in the plane, the part of it the rotation about the normal gives, and the
     /// rotations that bend the element.
     /// </summary>
-    private static bool Points(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, Span<double> um, Span<double> ub, Span<double> qm, Span<double> qd, Span<double> qb)
+    private static bool Points(SolvedMembers.Shell el, double[][] u, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, ReadOnlySpan<double> off, Span<double> um, Span<double> ub, Span<double> qm, Span<double> qd, Span<double> qb)
     {
         var n = el.Joints.Length;
         for (var k = 0; k < n; k++)
@@ -119,6 +123,8 @@ public sealed class SolvedShells(SolvedMembers members)
             ub[3 * k] = r[6] * j[0] + r[7] * j[1] + r[8] * j[2];
             ub[3 * k + 1] = -(r[3] * j[3] + r[4] * j[4] + r[5] * j[5]);
             ub[3 * k + 2] = r[0] * j[3] + r[1] * j[4] + r[2] * j[5];
+            // a corner off the plane is tied stiffly to its place in it: the joint's rotations move it along
+            um[3 * k] += ub[3 * k + 1] * off[k]; um[3 * k + 1] += ub[3 * k + 2] * off[k];
             qm[2 * k] = um[3 * k]; qm[2 * k + 1] = um[3 * k + 1];
             qb[2 * k] = ub[3 * k + 1]; qb[2 * k + 1] = ub[3 * k + 2];
         }
@@ -158,11 +164,11 @@ public sealed class SolvedShells(SolvedMembers members)
         var n = el.Joints.Length;
         var sec = members.ShellSections[el.Section];
         var mat = members.Materials[sec.Material];
-        Span<double> r = stackalloc double[9], xy = stackalloc double[8];
+        Span<double> r = stackalloc double[9], xy = stackalloc double[8], off = stackalloc double[4];
         Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
         Span<double> sm = stackalloc double[16], sd = stackalloc double[16], sb = stackalloc double[16], tm = stackalloc double[12], tb = stackalloc double[12];
-        if (!Plane(el, r, xy) || !Points(el, u, r, xy, um, ub, qm, qd, qb)) return false;
-        if (start is not null && !Points(el, start, r, xy, tm, tb, sm, sd, sb)) return false;
+        if (!Plane(el, r, xy, off) || !Points(el, u, r, xy, off, um, ub, qm, qd, qb)) return false;
+        if (start is not null && !Points(el, start, r, xy, off, tm, tb, sm, sd, sb)) return false;
 
         double hot = 0, face = 0;
         foreach (var t in el.Loads)
@@ -276,6 +282,7 @@ public sealed class SolvedShells(SolvedMembers members)
                 fb[3 * c + 1] += -0.25 * sx * along + 0.5 * sy * across; fb[3 * c + 2] += -0.25 * sy * along - 0.5 * sx * across;
             }
         }
+        for (var k = 0; k < n; k++) { fb[3 * k + 1] += off[k] * fm[3 * k]; fb[3 * k + 2] += off[k] * fm[3 * k + 1]; }
         for (var k = 0; k < n; k++)
             for (var a = 0; a < 3; a++)
             {
@@ -360,11 +367,11 @@ public sealed class SolvedShells(SolvedMembers members)
         var sec = members.ShellSections[el.Section];
         var mat = members.Materials[sec.Material];
 
-        Span<double> r = stackalloc double[9], xy = stackalloc double[8];
-        if (!Plane(el, r, xy)) return false;
+        Span<double> r = stackalloc double[9], xy = stackalloc double[8], off = stackalloc double[4];
+        if (!Plane(el, r, xy, off)) return false;
 
         Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
-        if (!Points(el, u, r, xy, um, ub, qm, qd, qb)) return false;
+        if (!Points(el, u, r, xy, off, um, ub, qm, qd, qb)) return false;
 
         // strains at the inner points; the drilling rotation's part adds nothing on average over the element
         Span<double> lx = stackalloc double[4], ly = stackalloc double[4], qx = stackalloc double[8], qy = stackalloc double[8];

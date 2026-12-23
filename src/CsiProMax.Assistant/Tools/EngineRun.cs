@@ -566,6 +566,7 @@ public static class EngineRun
             else mon.Skip("design", "no design was asked");
             if (Cancelled()) return;
             mon.Begin("results");
+            var sinceResults = System.Diagnostics.Stopwatch.StartNew();
             Say("Reading every result and design table");
             // The pack beside the model (the same file every run, as the pack written after a run in the program), with
             // the comments a reviewer made on the last one carried in.
@@ -592,6 +593,46 @@ public static class EngineRun
             var envelopes = PackTables.MultistepEnvelopes(window.Link, stepNotes);
             lock (Gate) Lines.AddRange(stepNotes);
             var oneRead = need > 0 ? CsiProMax.Assistant.Etabs.PackSession.Start(window.Link) : null;
+            // The joint and member results are ready the moment the analysis is done (Ahmed 2026-12-23: "you click run then it
+            // returns the results in no time"): worked out from the program's own displacements when they are shown
+            // (SolvedResults), so the model is shown with them first, and the story, modal and design tables follow.
+            NumericResults.Writer? numeric = null;
+            List<string> wantedCalls = [];
+            var shown = false;
+            if (need > 0 && !CheckLoss && copyName is not null && stamp is not null)
+            {
+                var caseNames = window.Link.LoadCases();
+                wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
+                if (wantedCalls.Count > 0)
+                {
+                    var analysedFile = AnalysedStampFile(folder, copyName);
+                    DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
+                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
+                    // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
+                    // Structa's reader): checked against one load case read through the API first (YJointResults).
+                    if (program.Key == "etabs" && YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
+                    try
+                    {
+                        var served = numeric.Fast(window.Link, wantedCalls);
+                        if (served.Count > 0)
+                        {
+                            // only the tables read later are named in it: nothing is read from the program for it but the model
+                            var opened = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp, quick: true, zip: false,
+                                onlyLater: true,
+                                later: t => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && served.Contains(c));
+                            lock (Gate)
+                            {
+                                _first = opened.Content; shown = true;
+                                Lines.Add($"The joint and member results are shown on the model {sinceResults.Elapsed.TotalSeconds:0} s after the results step began; they say so until they are proven against {program.Name}. The story, modal and design results follow.");
+                            }
+                            Say($"The joint and member results are shown; proving them against {program.Name}");
+                            numeric.Prove(window.Link, first: true);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be written ({ex.Message}), so the joint and member tables are read as tables."); numeric = null; }
+                    catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) Lines.Add("The joint and member results could not be shown first, so they come with the rest: " + ex.Message); }
+                }
+            }
             if (need > 0)
             {
                 Say("Reading the story, modal and design results first");
@@ -608,7 +649,7 @@ public static class EngineRun
                     lock (Gate)
                     {
                         _first = first.Content;
-                        Lines.Add($"The first results are shown on the model ({first.Tables.Count} tables in {watchFirst.Elapsed.TotalSeconds:0} s: stories, modes, base reactions{(first.Tables.Any(DesignResults.IsDesignTable) ? ", design" : "")}). The joint and member tables follow.");
+                        Lines.Add($"The first results are shown on the model ({first.Tables.Count} tables in {watchFirst.Elapsed.TotalSeconds:0} s: stories, modes, base reactions{(first.Tables.Any(DesignResults.IsDesignTable) ? ", design" : "")}).{(shown ? "" : " The joint and member tables follow.")}");
                     }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException) { lock (Gate) Lines.Add("The first results could not be read on their own, so they come with the rest: " + ex.Message); }
@@ -620,34 +661,23 @@ public static class EngineRun
             // calls, a load case at a time, by this window and a helper window, into a results folder beside the run copy.
             // Measured on his model: joints for all 111 load cases 55 s, shell forces 5 to 10 s a case, where the display
             // tables took minutes and refused the shells of 10 cases at once. The Engine shows them from that folder.
-            NumericResults.Writer? numeric = null;
             HashSet<string> numericCalls = new(StringComparer.Ordinal);
-            if (need > 0 && !CheckLoss && copyName is not null && stamp is not null)
+            if (numeric is not null)
             {
-                var resultsFolder = NumericResults.Folder(folder, copyName);
-                var caseNames = window.Link.LoadCases();
-                var wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
-                if (wantedCalls.Count > 0)
+                Say($"Reading the joint and member results of {window.Link.LoadCases().Count} load cases that are not worked out from the displacements");
+                try
                 {
-                    Say($"Reading the joint and member results of {caseNames.Count} load cases with {program.Name}'s numeric results calls");
-                    var analysedFile = AnalysedStampFile(folder, copyName);
-                    DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
-                    numeric = new NumericResults.Writer(resultsFolder, AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
-                    // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
-                    // Structa's reader): checked against one load case read through the API first (YJointResults).
-                    if (program.Key == "etabs" && YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
-                    try
-                    {
-                        numericCalls = numeric.Probe(window.Link, wantedCalls);
-                        if (numeric.YNote is { } yNote) { lock (Gate) Lines.Add(yNote); Say(yNote); }
-                        // Said now, not after the tables: a call that did not work is read as a table, which takes far longer.
-                        foreach (var f in numeric.Failures) lock (Gate) Lines.Add("Not read by numbers (read as a table instead): " + f);
-                        // The disk the results need against what is free, said before the long read (gap list 2026-12-02).
-                        if (numeric.Space() is { } space) { lock (Gate) Lines.Add(space); Say(space); }
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be written ({ex.Message}), so the joint and member tables are read as tables."); numeric = null; }
-                    numeric?.Helpers(helpers);
+                    numeric.Prove(window.Link, first: false);
+                    foreach (var said in numeric.SolvedNotes) lock (Gate) Lines.Add(said);
+                    numericCalls = numeric.Probe(window.Link, wantedCalls);
+                    if (numeric.YNote is { } yNote) { lock (Gate) Lines.Add(yNote); Say(yNote); }
+                    // Said now, not after the tables: a call that did not work is read as a table, which takes far longer.
+                    foreach (var f in numeric.Failures) lock (Gate) Lines.Add("Not read by numbers (read as a table instead): " + f);
+                    // The disk the results need against what is free, said before the long read (gap list 2026-12-02).
+                    if (numeric.Space() is { } space) { lock (Gate) Lines.Add(space); Say(space); }
                 }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The results folder could not be written ({ex.Message}), so the joint and member tables are read as tables."); numeric = null; }
+                numeric?.Helpers(helpers);
             }
             bool ByNumbers(TableName t) => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && numericCalls.Contains(c);
             lock (Gate) Lines.Add(numericCalls.Count > 0
