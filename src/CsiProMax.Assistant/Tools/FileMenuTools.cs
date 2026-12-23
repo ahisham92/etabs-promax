@@ -41,12 +41,12 @@ public static class FileMenuTools
             """{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"length":{"type":"string"},"force":{"type":"string"},"temperature":{"type":"string","enum":["F","C"]}}}""",
             Ask.Always, ExportE2k, a => $"Export the model to {Path.GetFileName(a.Text("path"))}"),
         new("export_tables_file",
-            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml); format s2k writes the same table text to an .s2k, as SAP2000's File > Export > SAP2000 .s2k Text File does. 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
-            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
+            "Writes the model's database tables to a file at 'path', as ETABS's File > Export > ETABS Database Tables to Text (format text: each table as TABLE: \"name\" then one line of Field=Value pairs per row) or to XML (format xml); format s2k writes the same table text to an .s2k, as SAP2000's File > Export > SAP2000 .s2k Text File does; format sassi writes the structure as SAP2000's File > Export > SASSI House File does (frames and shells). 'tables' picks some by name (default every table with rows). " + RowOptions, // ETABS itself
+            """{"type":"object","required":["path","format"],"properties":{"path":{"type":"string"},"format":{"type":"string","enum":["text","xml","s2k","sassi"]},"tables":{"type":"array","items":{"type":"string"}},""" + RowSchema + "}}",
             Ask.Always, ExportTables, a => $"Export the model's tables to {Path.GetFileName(a.Text("path"))}"),
         new("write_export_file",
-            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml; File > Print Tables and Create Report: .rtf, .html, .txt) at 'path'. Only those file types.",
-            """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"}}}""",
+            "Writes a file the Engine's page made of the model (File > Export: .dxf, .igs, .stl, .obj, .ifc, .sdnf, .html; Options > Database: the table and field keys .xml and an edited format file .xml; File > Print Tables and Create Report: .rtf, .html, .txt) at 'path'. Only those file types. 'open' true opens an .rtf once written.",
+            """{"type":"object","required":["path","text"],"properties":{"path":{"type":"string"},"text":{"type":"string"},"open":{"type":"boolean"}}}""",
             Ask.Always, WriteExport, a => $"Write {Path.GetFileName(a.Text("path"))}"),
         new("write_picture_file",
             "Writes a picture the Engine's page took (File > Capture Picture: the screen, the Engine's window or its current view) at 'path', from 'base64' (the file's bytes, already in the file's format: .bmp, .dib, .jpg, .jpeg, .jpe, .jfif, .gif, .tif, .tiff, .png, .emf, .pdf; a .dxf comes as 'text'). Only those file types.",
@@ -281,6 +281,15 @@ public static class FileMenuTools
     private static JsonNode ExportTables(JsonElement a, ICsiLink e)
     {
         var o = Offline(e);
+        // SAP2000's File > Export > SASSI House File: no tables, the structure for SASSI's HOUSE module.
+        if (a.Text("format").Equals("sassi", StringComparison.OrdinalIgnoreCase))
+        {
+            CsiProMax.S2k.SassiHouse.Result house;
+            try { house = CsiProMax.S2k.SassiHouse.Write(o.ForSave); } catch (InvalidDataException x) { throw new ToolInputException(x.Message); }
+            var to = FilePath(a, ".txt");
+            Write(to, p => File.WriteAllText(p, house.Text, new UTF8Encoding(false)));
+            return new JsonObject { ["saved"] = to, ["nodes"] = house.Nodes, ["beams"] = house.Beams, ["shells"] = house.Shells, ["notes"] = new JsonArray(house.Notes.Select(n => (JsonNode)n).ToArray()) };
+        }
         var xml = a.Text("format").Equals("xml", StringComparison.OrdinalIgnoreCase);
         // s2k: SAP2000's File > Export > SAP2000 .s2k Text File writes the tables picked in the same CSI table text.
         var s2k = a.Text("format").Equals("s2k", StringComparison.OrdinalIgnoreCase);
@@ -343,7 +352,10 @@ public static class FileMenuTools
         // ACadSharp writes it out as a DWG.
         if (ext == ".dwg") Write(path, p => DxfToDwg(text, p));
         else Write(path, p => File.WriteAllText(p, text, new UTF8Encoding(false)));
-        return new JsonObject { ["saved"] = path, ["bytes"] = new FileInfo(path).Length };
+        var answer = new JsonObject { ["saved"] = path, ["bytes"] = new FileInfo(path).Length };
+        // Documentation to Word's "Open Word File after Documentation is Created": a document only.
+        if (ext == ".rtf" && Open(path, a) is { } opened) answer["opened"] = opened;
+        return answer;
     }
 
     /// <summary>Writes DXF text as a DWG file (AutoCAD 2004 format).</summary>

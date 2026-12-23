@@ -949,6 +949,9 @@ public sealed partial class SdbEdits
         for (var i = 0; i < sections.Count; i++)
         {
             Field($"FrameSections[{i}].Material", sections[i].Field("Material"));
+            // A Cover Plated I's plates keep a material each (Z3 CPM-CP1, 2026-12-23).
+            if (sections[i].Field("Bridge")?.Field("Parts")?.Items is { } parts)
+                for (var k = 0; k < parts.Count; k++) if (parts[k].Field("Material") is { Number: > 0 } pm) Field($"FrameSections[{i}].Parts[{k}].Material", pm);
             if (sections[i].Field("Concrete") is { Items: not null } c)
             {
                 Field($"FrameSections[{i}].Concrete.RebarMatL", c.Field("RebarMatL"));
@@ -2319,7 +2322,7 @@ public sealed partial class SdbEdits
         Unlocked();
         var cases = List("LoadCases");
         var c = cases.FirstOrDefault(x => x.Field("Name")?.Text == loadCase) ?? throw new InvalidDataException($"The model has no load case {loadCase}.");
-        if (!Is(c, "ANALYSISCASEARRAY", 9) || c.Field("Type")?.Number is not (1 or 10)) throw Refused($"the loads of case {loadCase}, which is not a linear static or buckling case");
+        if (!Is(c, "ANALYSISCASEARRAY", 9) || c.Field("Type")?.Number is not (1 or 10 or 13 or 17)) throw Refused($"the loads of case {loadCase}, which is not a linear static or buckling case");
         var list = c.Field("Loads")!;
         if (list.Items is not { Count: > 0 } old || old.Any(l => !Is(l, "LAARRAY", 2) || l.Field("LoadType")?.Number != 1 || l.Items![8].Kind != Kind.Raw))
             throw Refused($"the loads of case {loadCase}, which hold entries other than load patterns");
@@ -2806,7 +2809,8 @@ public sealed partial class SdbEdits
         r.Field("Frame")!.Number = place;
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         r.Field("CoordSys")!.Number = LoadSystem(4, system);
-        if (!IsGlobal(system)) NotProven($"the gravity load on frame {frame} in {pattern}: in {system}");
+        // Its fields were put right by NP3 and by the other loads' order; SAP2000 has not opened one in this order yet.
+        if (PatternPlace1(pattern) != 1 || !IsGlobal(system)) NotProven($"the gravity load on frame {frame} in {pattern}{(IsGlobal(system) ? "" : " in " + system)}");
         SetDouble(r.Field("X")!, x);
         SetDouble(r.Field("Y")!, y);
         SetDouble(r.Field("Z")!, z);
@@ -2937,7 +2941,9 @@ public sealed partial class SdbEdits
     public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity, bool moment = false, string system = "GLOBAL")
     {
         if (direction is < 1 or > 11) throw Refused($"a frame point load in direction {direction}");
-        if (direction is not (4 or 5 or 6 or Gravity) || !IsGlobal(system)) NotProven($"the point load on frame {frame} in {pattern}: {LoadWay(direction, system)}");
+        // SAP2000 has no projected point load: it opened one (NP3, 2026-12-23) and named its direction "Force".
+        if (direction is 7 or 8 or 9 or 11) throw new ArgumentException("A frame point load has no projected direction in SAP2000.");
+        if (!IsGlobal(system)) NotProven($"the point load on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         if (relativeDistance is < 0 or > 1) throw new ArgumentException("A relative distance is from 0 to 1.");
         Unlocked();
         var r = Blank("TYFCLoad", 2);
@@ -3227,9 +3233,7 @@ public sealed partial class SdbEdits
     {
         var (name, group) = (cut.Name, cut.Group);
         if (cut.Type is < 1 or > 4) throw Refused($"section cut {name} of result type {cut.Type}");
-        if (new[] { cut.A, cut.B, cut.C }.Count(a => a != 0) > 1) NotProven($"section cut {name} turned about more than one axis");
         if (cut.Type != 1 && (cut.A != 0 || cut.B != 0 || cut.C != 0)) throw Refused($"design section cut {name} with analysis angles");
-        if (cut.Type is 3 or 4 && cut.DesignAngle != 0) NotProven($"{(cut.Type == 3 ? "spandrel" : "slab")} section cut {name} at a design angle");
         Unlocked();
         var g = List("Groups").FindIndex(x => x.Field("Name")?.Text == group);
         if (g < 0) throw new InvalidDataException($"The model has no group {group}.");
@@ -3240,7 +3244,7 @@ public sealed partial class SdbEdits
         // S11 (2026-12-22, SC-2Q) has two: NumQuads 2 and two SECTIONCUTQUADARRAY, the rest the same. Only that was in the
         // saves: quadrilaterals of four corners, analysis results at the default place, not turned.
         if (cut.Quad is { } quad && (quad.Count == 0 || quad.Count % 4 != 0 || quad.Any(p => p.Length != 3))) throw Refused($"section cut {name} by quadrilaterals other than ones of four corners");
-        if (cut is { Quad: not null } and not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0, Advanced: false }) NotProven($"section cut {name} by quadrilaterals, for design, turned or at a place of its own");
+        if (cut is { Quad: not null } and not { Type: 1, Advanced: false }) NotProven($"section cut {name} by quadrilaterals, for design or with advanced axes");
         // Advanced local axes as SAP2000 26.3 saved SC-ADV (S11): its defaults, axis 1 to coordinate Z and plane 31 to X and Y.
         if (cut.Advanced && cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 })
             NotProven($"section cut {name} with advanced local axes on a design cut, a user location or a turned cut");
@@ -3936,7 +3940,70 @@ public sealed partial class SdbEdits
             record.Items[53].Number = 0;
             return;
         }
-        record.Items![FSection].Number = SectionPlace(section);
+        var place = SectionPlace(section);
+        // An auto select list (Z6a and Z6b B1, AUTO1 of I1 to I5, 2026-12-23): the list's place is in the first bytes of field 9 and the
+        // frame's section is the list's Median, also where the list starts from another; any other section clears field 9.
+        var list = List("FrameSections")[(int)place - 1];
+        if (record.Items![9] is { Kind: Kind.Double } nine)
+        {
+            var auto = list.Field("Shape")!.Number == 12;
+            SetDouble(nine, BitConverter.Int64BitsToDouble(auto ? place : 0));
+            if (auto) place = MedianOf((int)place) + 1;
+        }
+        else if (list.Field("Shape")!.Number == 12) throw NoTemplate("a frame's auto select list");
+        record.Items![FSection].Number = place;
+    }
+
+    /// <summary>The place, from 0, of the section an auto select list starts at when nothing else is chosen: the middle one by
+    /// area (<paramref name="list"/>: the list's own place, from 1).</summary>
+    int MedianOf(int list)
+    {
+        var sections = List("FrameSections");
+        var listed = (root.Field("AutoSelectLists")?.Items ?? []).Where(x => x.Field("AutoSection")!.Number == list).Select(x => (int)x.Field("Section")!.Number - 1).ToList();
+        if (listed.Count == 0) throw Refused($"auto select list {sections[list - 1].Field("Name")?.Text}, which has no sections");
+        return listed.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((listed.Count - 1) / 2);
+    }
+
+    /// <summary>Adds an auto select list, or gives an existing one other sections or another starting section, as SAP2000 26.3 saved
+    /// AUTO1 in Z6a (Median) and Z6b (Overwrite... to I5) (SAPSAVES26, Ahmed's PC 2026-12-23): the Median section's own record under
+    /// the list's name with shape 12; the last four bytes of field 56 hold the starting section's place (from 1), and field 57 is
+    /// 256 for Median and 257 for a section chosen; one AUTOARRAY entry for each section.</summary>
+    public void SetAutoSelect(string name, IReadOnlyList<string> sectionsOf, string? start = null, long? color = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sectionsOf.Count == 0) throw Refused($"auto select list {name} with no sections");
+        var places = sectionsOf.Select(n => sections.FindIndex(s => s.Field("Name")?.Text == n) is >= 0 and var k ? k : throw new InvalidDataException($"The model has no frame section {n}.")).ToList();
+        if (sectionsOf.FirstOrDefault(n => sections[places[sectionsOf.ToList().IndexOf(n)]].Field("Shape")!.Number == 12) is { } nested) throw Refused($"auto select list {name} holding the list {nested}");
+        if (start is not null && !sectionsOf.Contains(start)) throw Refused($"auto select list {name} starting from {start}, which is not in it");
+        if (Model.Layouts.Of("AUTOARRAY", 1, Model.Version) is null || root.Field("AutoSelectLists") is not { } lists) throw NoTemplate("an auto select list");
+        var median = places.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((places.Count - 1) / 2);
+        var section = Clone(sections[median]);
+        var f = section.Items!;
+        if (!Is(section, "SECTIONARRAY", 7) || f[56] is not { Kind: Kind.Double } first || f[57].Items is not null) throw NoTemplate("a frame section record of the shape SAP2000 26.3 saved");
+        SetText(section.Field("Name")!, name);
+        SetText(f[1], "");
+        foreach (var k in new[] { "Notes", "LibraryFile", "FileSection" }) SetText(section.Field(k)!, "");
+        section.Field("Shape")!.Number = 12;
+        SetDouble(first, BitConverter.Int64BitsToDouble((long)((start is null ? median : places[sectionsOf.ToList().IndexOf(start)]) + 1) << 32));
+        f[57].Number = start is null ? 256 : 257;
+        foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
+        var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
+        if (at >= 0 && sections[at].Field("Shape")!.Number != 12) throw Refused($"frame section {name} turned into an auto select list");
+        section.Field("Color")!.Number = color ?? (at >= 0 ? sections[at] : section).Field("Color")!.Number;
+        if (at >= 0) sections[at] = section; else { at = sections.Count; sections.Add(section); }
+        Recount("FrameSections");
+        lists.Items ??= [];
+        lists.Items.RemoveAll(x => x.Field("AutoSection")!.Number == at + 1);
+        foreach (var k in places)
+        {
+            var entry = Blank("AUTOARRAY", 1);
+            entry.Field("AutoSection")!.Number = at + 1;
+            entry.Field("Section")!.Number = k + 1;
+            lists.Items.Add(entry);
+        }
+        lists.Rows = lists.Items.Count;
+        Recount("AutoSelectLists");
     }
 
     /// <summary>Deletes a frame as SAP2000 did in the series (frame 43): the frame, its hinge assignment, and its place in
@@ -4455,6 +4522,68 @@ public sealed partial class SdbEdits
         return Plate(b, tf) + Plate(bb, tfb) + Plate(b == bb && tf == tfb ? d - 2 * tf : d - tf - tfb, tw);
     }
 
+    /// <summary>One cover plate of a Cover Plated I: its width, thickness and material.</summary>
+    public sealed record CoverPlate(double Width, double Thick, string Material);
+
+    /// <summary>Adds a Cover Plated I (shape 23, "Built Up I"), as SAP2000 26.3 saved CPM-CP1 (both plates) and CPM-CP2 (the
+    /// top one alone) in Z3 (pc-captures/tonight SAPSAVES26, 2026-12-23): the section record in the I's material with its own
+    /// sizes 0 but the total depth and width, and its parts in the record's list: the I (type 1, its place and three yield
+    /// stresses, 0 for the material's own), the top plate (2) and the bottom plate (3). The steel I <paramref name="like"/>
+    /// itself is the record copied. The properties are the row's.</summary>
+    public void AddCoverPlatedSection(string name, string like, (double Top, double Web, double Bottom) fy, CoverPlate? top, CoverPlate? bottom, IReadOnlyDictionary<string, double> fields, long? color = null)
+    {
+        Unlocked();
+        var sections = List("FrameSections");
+        if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        if (top is null && bottom is null) throw Refused($"Cover Plated I {name} with no cover plate");
+        var place = sections.FindIndex(s => s.Field("Name")?.Text == like);
+        if (place < 0) throw new InvalidDataException($"The model has no frame section {like}.");
+        var sibling = sections[place];
+        if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 1 || sibling.Field("Concrete")?.Class is not null) throw Refused($"Cover Plated I {name} on {like}, which is not a steel I section");
+        if (Model.Layouts.Of("S_BuiltUpItem", 1, Model.Version) is null) throw NoTemplate("a Cover Plated I's part");
+        var section = Clone(sibling);
+        var f = section.Items!;
+        SetText(section.Field("Name")!, name);
+        SetText(f[1], "");
+        SetText(section.Field("Notes")!, "");
+        SetText(section.Field("LibraryFile")!, "");
+        SetText(section.Field("FileSection")!, "");
+        section.Field("Shape")!.Number = 23;
+        foreach (var at in Enumerable.Range(11, 16).Concat(Enumerable.Range(27, 28)).Append(62).Append(63)) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
+        for (var at = 77; at <= 79 && at < f.Count; at++) if (f[at].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[at].Number = 0;
+        foreach (var (field, value) in fields)
+            SetDouble(int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) ? f[at] : section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
+        foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
+        if (section.Field("TimeDependent") is { Items: { Count: 4 } time } && time[1].Kind == Kind.Double) { time[0].Number = 0; SetDouble(time[1], 0.25); SetDouble(time[2], 1); SetDouble(time[3], 1); }
+        Value Part(int type)
+        {
+            var part = Blank("S_BuiltUpItem", 1);
+            part.Field("Type")!.Number = type;
+            return part;
+        }
+        long Material(string material) => sections.Count >= 0 && List("Materials").FindIndex(m => m.Field("Name")?.Text == material) is >= 0 and var m ? m + 1 : throw new InvalidDataException($"The model has no material {material}.");
+        var items = new List<Value> { Part(1) };
+        items[0].Field("Section")!.Number = place + 1;
+        SetDouble(items[0].Field("FyTop")!, fy.Top); SetDouble(items[0].Field("FyWeb")!, fy.Web); SetDouble(items[0].Field("FyBottom")!, fy.Bottom);
+        foreach (var (type, plate) in new[] { (2, top), (3, bottom) })
+            if (plate is not null)
+            {
+                if (plate.Width <= 0 || plate.Thick <= 0) throw Refused($"a cover plate {N(plate.Width)} x {N(plate.Thick)}");
+                var part = Part(type);
+                SetDouble(part.Field("Thick")!, plate.Thick); SetDouble(part.Field("Width")!, plate.Width);
+                part.Field("Material")!.Number = Material(plate.Material);
+                items.Add(part);
+            }
+        var bridge = section.Field("Bridge") ?? throw NoTemplate("a section's list of parts");
+        bridge.Field("HasParts")!.Number = 1;
+        bridge.Field("PartCount")!.Number = items.Count;
+        var list = bridge.Field("Parts")!;
+        list.Rows = items.Count; list.Items = items;
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
     /// <summary>A doubly symmetric I's I22, Z22 and Z33 in SAP2000's own arithmetic, to the last bit on FSEC1 (pile, 26.3)
     /// and P19c's CPM-W10 (pc-captures/sap-forms/P19, 2026-12-16): I22 = (2 b³ tf + hw tw³)/12, Z22 = (d tw² + 2 (tf b² -
     /// tf tw²))/4, Z33 = tw d²/4 + (b - tw) tf (d - tf), hw = d - 2 tf.</summary>
@@ -4875,7 +5004,7 @@ public sealed partial class SdbEdits
         // Forces in global X (4), Y (5), Z (6, big test D19011) and gravity (10) and a moment about local 2 were in the files. The other
         // directions have the numbers the area loads have (sap-cmd2 D07 to D12), and another system its place in the model's list.
         if (direction is < 1 or > 11) throw Refused($"a line {(moment ? "moment" : "load")} in direction {direction}");
-        if ((moment ? direction != 2 : direction is not (4 or 5 or 6 or Gravity)) || !IsGlobal(system)) NotProven($"the line {(moment ? "moment" : "load")} on frame {frame} in {pattern}: {LoadWay(direction, system)}");
+        if (!IsGlobal(system)) NotProven($"the line {(moment ? "moment" : "load")} on frame {frame} in {pattern}: {LoadWay(direction, system)}");
         Unlocked();
         var frames = List("Frames");
         var patterns = List("LoadPatterns");

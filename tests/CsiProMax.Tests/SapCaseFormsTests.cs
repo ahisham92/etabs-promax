@@ -101,7 +101,7 @@ static class SapCaseFormsTests
                 "dialog(\"Direct Integration Damping\"", "\"Viscous Proportional Damping\"", "Specify As Period Ratio, T / T_mode, for This Mode", "Include Additional Modal Damping", "Recalculate<br>Coefficients",
                 "dialog(\"Time Integration Parameters\"", "Hilber - Hughes - Taylor", "Chung and Hulbert", "dialog(\"Hysteretic Damping\"", "Constant Hysteretic Damping for all Frequencies",
                 "Additional Frequencies for ${name}", "Signed Fractional Deviation", "Frequency (Hz)", "dialog(\"Results Saved for Nonlinear Static Load Cases\"", "Two or More Times In Each Stage",
-                "Minimum Number of Steps for Analysis of Time Dependent Items", "StagedConst: \"Staged Construction\", LinMSStat: \"Multi-step Static\", LinSteady: \"Steady-State\", LinPower: \"Power Spectral Density\"");
+                "Minimum Number of Steps for Analysis of Time Dependent Items", "StagedConst: \"Staged Construction\", LinMSStat: \"Multi-step Static\", NonMSStat: \"Multi-step Static\", LinSteady: \"Steady-State\", LinPower: \"Power Spectral Density\"");
             Has(Body(v, "async function hmSapCase("), "Load Case Data", "Nonlinear Modal History (FNA)", "\"Time Factor\"", "\"Arrival Time\"", "\"Phase Angle\"", "\"Coord Sys\"", "Show Stages In Tree View...", "of ${stages.length}", "sapPut(t, name, now)");
         });
         yield return ("sap forms: a case's interpolated damping and a staged case, kept as SAP2000's rows, go into the .s2k as SAP2000 writes them (W2, W7)", () =>

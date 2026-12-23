@@ -102,7 +102,6 @@ public sealed partial class SdbEdits
             var n = lanes.Items.Count;
             // A seventh lane and on go round the six colours again; the colour is only how a lane is drawn (Ahmed 2026-12-23: try what
             // has no save).
-            if (n >= LaneColors.Length) NotProven($"lane {name} as the model's lane number {n + 1}");
             var moving = List("LoadCases").Where(IsMovingCase).ToList();
             if (n == 1 && moving.Count > 0) NotProven($"lane {name} as the second lane while moving load case {moving[0].Field("Name")?.Text} is in the model");
             if (!LaneFactorsAsSaved(n)) throw Refused($"lane {name}: a load case's lane factors are not the defaults the saves show");
@@ -200,7 +199,6 @@ public sealed partial class SdbEdits
             if (mine < 0) throw NoTemplate("a lane of the shape SAP2000 26.3 saved");
             lanes[at].Items![mine] = its;
         }
-        NotProven($"lane {name} changed");
     }
 
     /// <summary>The cable CableObj.AddByCoord drew on the pile model (C02: 139, CAB1, joint 2 to a new joint 5 m along
@@ -579,7 +577,7 @@ public sealed partial class SdbEdits
     internal static string? CableSwitches(string cableType, int segments, double added, double projected, bool deformed, bool frames) =>
         deformed && frames ? "both on its deformed geometry and by straight frame objects"
         : deformed && projected != 0 ? "on its deformed geometry with a projected load"
-        : frames && (segments != 1 || added != 0 || projected != 0 || !cableType.Equals("Undeformed Length", StringComparison.OrdinalIgnoreCase)) ? "modelled by straight frame objects with segments, added loads or another type"
+        : frames && (added != 0 || projected != 0 || !cableType.Equals("Undeformed Length", StringComparison.OrdinalIgnoreCase)) ? "modelled by straight frame objects with added loads or another type"
         : null;
 
     /// <summary>Reverses a cable, as EditFrame.ChangeConnectivity(cable, J, I) does (P15i CPM-CAB4 from P15h, 2026-12-16):

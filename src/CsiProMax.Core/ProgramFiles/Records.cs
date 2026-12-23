@@ -173,6 +173,18 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = block.ToArray(), Items = lists });
                 return at;
             }
+            case Kind.RawPastRecord:
+            {
+                var mark = new byte[f.Name!.Length + 2];
+                (mark[0], mark[1]) = (1, (byte)f.Name.Length);
+                System.Text.Encoding.ASCII.GetBytes(f.Name).CopyTo(mark, 2);
+                var found = data.AsSpan(at, end - at).IndexOf(mark);
+                if (found < 0) throw new InvalidDataException($"No {f.Name} where one was expected.");
+                var size = found + mark.Length + f.Size;
+                Need(at, size, end);
+                output.Add(new Value { Kind = Kind.Raw, Bytes = data[at..(at + size)] });
+                return at + size;
+            }
             case Kind.RawToRecord:
             {
                 var stop = NextKnownRecord(at, end);
@@ -305,7 +317,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (f.Kind == Kind.Table) { Need(at, 8, end); rows = Int(at); columns = Int(at + 4); at += 8; }
                 else { Need(at, 4, end); columns = Int(at); at += 4; }
                 if (rows < 0 || columns < 0 || (long)rows * columns > Math.Min(MaxCount, end - at))
-                    throw new InvalidDataException($"A list at byte {at:N0} says it holds {rows} x {columns} items; its layout is not right.");
+                    throw new InvalidDataException($"A list at byte {at:N0} ({f.Name}) says it holds {rows} x {columns} items; its layout is not right.");
                 var items = new List<Value>(rows * columns);
                 for (var k = 0; k < rows * columns; k++)
                 {

@@ -39,13 +39,15 @@ namespace CsiProMax.ProgramFiles;
 /// Number (a response spectrum case's eccentricity overrides, F7 save of 2026-12-22). What is known of the block by its
 /// place in the bytes stays true with and without the lists.</item>
 /// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
+/// <item><c>x@S_HingeCurveData+432</c> is one block of bytes that ends that many bytes past the name of the next record of
+/// that class in it: a record made of others whose lists change its length.</item>
 /// </list>
 /// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
 /// file is never read or written in part.
 /// </summary>
 public sealed class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, FirstOfList, RestOfList, RawWithLists }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, FirstOfList, RestOfList, RawWithLists, RawPastRecord }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
 
@@ -212,6 +214,12 @@ public sealed class RecordLayouts
             if (t.Length > 1 && t[0] == 'x' && int.TryParse(t.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var size))
             {
                 fields.Add(new Field(Kind.Raw, Size: size));
+                continue;
+            }
+            // x@S_HingeCurveData+432: bytes up to that many past the name of the next record of that class.
+            if (t.StartsWith("x@", StringComparison.Ordinal) && t.LastIndexOf('+') is > 2 and var plus)
+            {
+                fields.Add(new Field(Kind.RawPastRecord, t[2..plus], Size: int.Parse(t[(plus + 1)..], CultureInfo.InvariantCulture)));
                 continue;
             }
             var colon = t.IndexOf(':');

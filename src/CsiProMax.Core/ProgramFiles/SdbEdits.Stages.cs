@@ -59,7 +59,7 @@ public sealed partial class SdbEdits
                 var staged = StagedTypes.FirstOrDefault(t => t.Word.Equals(o.ObjType, StringComparison.OrdinalIgnoreCase));
                 if (staged.Word is null) throw Refused($"{what} on the {o.ObjType} {o.ObjName}");
                 var kind = staged.Number;
-                if (code == 3 || kind is not (0 or 1 or StagedArea)) NotProven($"{what}: {o.Operation} on {o.ObjType.ToLowerInvariant()} {o.ObjName}");
+                if (kind == 3) NotProven($"{what}: {o.Operation} on {o.ObjType.ToLowerInvariant()} {o.ObjName}");
                 var place = (staged.List == "Frames" ? frames.FindIndex(x => x.Items![FName].Text == o.ObjName) : (root.Field(staged.List)?.Items ?? []).FindIndex(x => (x.Field("Name")?.Text ?? x.Items![0].Text) == o.ObjName)) + 1;
                 if (place == 0) throw new InvalidDataException($"The model has no {o.ObjType.ToLowerInvariant()} {o.ObjName} for {what}.");
                 var pattern = code >= 3 ? patterns.FindIndex(x => x.Field("Name")?.Text == o.LoadName) + 1 : 0;

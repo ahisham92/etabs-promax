@@ -174,7 +174,7 @@ public sealed partial class SdbEdits
         var list = HingeProperties();
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no hinge property {name}.");
-        if (ReadHingeM3(list[p]) is null && KindOf(list[p]) is null) throw Refused($"deleting hinge property {name}, of a type SAP2000 was not seen to save");
+        if (ReadHingeM3(list[p]) is null && KindOf(list[p]) is null && ReadHingeRows(list[p], List("Materials")) is null) throw Refused($"deleting hinge property {name}, of a type SAP2000 was not seen to save");
         if (IsGenerated(list[p]) || HingesOnFrames().Any(b => BinaryPrimitives.ReadInt32LittleEndian(b) == p + 1)) throw Refused($"deleting hinge property {name}, which a frame has");
         list.RemoveAt(p);
         HingePlaces(p + 1, -1);
