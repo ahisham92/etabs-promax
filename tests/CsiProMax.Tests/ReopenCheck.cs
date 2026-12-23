@@ -62,7 +62,7 @@ static class ReopenCheck
         foreach (var l in E2kWriter.Write(m).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '$'))
         {
             var t = E2kText.Tokenize(l).Select(w => E2kText.TryNumber(w, out var v) ? v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture) : w).ToList();
-            var head = t[0] switch { "LINEASSIGN" or "AREAASSIGN" or "POINTASSIGN" => 3, "STORY" => 2, _ => t.Count };
+            var head = t[0] switch { "LINEASSIGN" or "AREAASSIGN" or "POINTASSIGN" => 3, "STORY" => 2, "COMBO" when t.Count > 3 && t[2] == "TYPE" => 2, _ => t.Count };
             if (t.Count <= head || (t.Count - head) % 2 != 0) { atoms.Add(string.Join(" ", t)); continue; }
             for (var i = head; i < t.Count; i += 2)
                 atoms.Add(string.Join(" ", t.Take(head)) + " " + t[i] + " " + (t[i] == "RELEASE" && t[i + 1] == "\"PINNED\"" ? "\"M2I M2J M3I M3J\"" : t[i] == "RELEASE" ? "\"" + string.Join(" ", E2kText.Unquote(t[i + 1]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal)) + "\"" : t[i + 1]));
