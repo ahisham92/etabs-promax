@@ -27,7 +27,9 @@ static class SafeNewModelTests
                 "<span>Vertical Load, P (${w})</span>", "<span>Typical Point Load (Dead)</span>", "<legend>Load Spacing</legend>", "<legend>Load Values</legend>", "Slab Thickness</span>${num(\"footing_thickness\", u.S)}<span>Subgrade Modulus</span>",
                 "if (q(f, \"#tSpec\")) q(f, \"#tSpec\").closest(\".nmrow\").remove();", "q(f, '[data-k=\"s_gravcol\"]').value = \"A-GravCol\"; q(f, '[data-k=\"s_gravbm\"]').value = \"A-GravBm\";",
                 "if (plan.safe) Object.assign(quick, plan.safe, {diaphragm: \"none\"});",
-                "if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(", "dialog(\"Quick Tendon Layout\",", "<span>Tendon Property</span>${pick(\"pt_property\", [\"Tendon1\"])}" })
+                "if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(", "dialog(\"Quick Tendon Layout\",", "<span>Tendon Property</span>${pick(\"pt_property\", [\"Tendon1\"])}",
+                "program === \"safe\" ? [\"slab\", await safeSlabCode(init.conc)] : [\"concrete\", init.conc]", "|| nmSafeTemplates.find(t => t[0] === kind) || [kind,", "if (program === \"safe\" && /_edge$/.test(k) && n < 0)",
+                "if ((o.value === \"Deck1\") !== (o.parentNode.dataset.k === \"s_deck\")) o.remove();" })
                 Check(html.Contains(w, StringComparison.Ordinal), "SAFE's New Model is not as pictured: " + w);
         });
         yield return ("safe new model 12-21: a SAFE template builds one floor at the Model Datum story, columns below and above, the base named and placed as Story Dimensions say", () =>
@@ -94,6 +96,12 @@ static class SafeNewModelTests
                 Check(t.Count(x => x.Layer == "A") == 6 && t.Count(x => x.Layer == "B") == 15, "the tendons are not two a band and one a metre");
                 Check(CsiProMax.Checks.ModelChecks.Run(m).TrueForAll(f => !f.Message.Contains("PT-", StringComparison.Ordinal)), "a tendon's pattern is said to have no loads");
             }));
+        yield return ("safe new model 12-23: a beam with no width and a part of a secondary beam are refused, not built", () =>
+        {
+            foreach (var (template, quick, said) in new[] { ("flat_slab_perimeter_beams", "\"beam_y_width\":0,", "beam width"), ("two_way_or_ribbed_slab", "\"beam_x_width\":0,", "beam width"), ("steel_deck", "\"secondary_number\":2.5,", "whole number") })
+                try { Built(new OfflineEtabs(), template, slab + quick); Check(false, template + " was built with " + quick); }
+                catch (Exception ex) when (ex.Message.Contains(said, StringComparison.Ordinal)) { }
+        });
         yield return ("safe new model 12-23: a point load's size for punching goes into the .f2k and comes back", () =>
         {
             var m = Built(new OfflineEtabs(), "single_footing", soil + "\"dead_p\":210,\"live_p\":110,");
