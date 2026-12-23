@@ -1,0 +1,41 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+public sealed partial class EdbEdits
+{
+    /// <summary>Puts a frame section made under its passing name in the place of the one it stands for, under that one's name, GUID
+    /// and colour (EdbSave.SectionChanges.cs), wherever in the list it stands: nothing names it by place yet.</summary>
+    internal void PutSectionInPlace(string name)
+    {
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        var made = sections.FirstOrDefault(s => s.Field("Name")?.Text == Passing(name)) ?? throw NoTemplate($"the changed frame section {name}");
+        sections.Remove(made);
+        sections.Add(made);
+        var colour = sections.FirstOrDefault(s => s.Field("Name")?.Text == name)?.Field("Color")?.Number;
+        PutInPlaceOf(sections, name, "frame section");
+        if (colour is { } c && made.Field("Color") is { } own) own.Number = c;
+        for (var k = 0; k < unproven.Count; k++) unproven[k] = unproven[k].Replace(Passing(name), name, StringComparison.Ordinal);
+    }
+
+    static List<Value>? NotionalOf(ProgramModel model, string name, bool frame) =>
+        model.Section(PropertiesSection).Field(frame ? "FrameSections" : "Shells")?.Items?.FirstOrDefault(s => s.Field("Name")?.Text == name)?.Field("TimeDependent")?.Items is { Count: > 3 } t ? t : null;
+
+    /// <summary>The factor on the automatic notional size: the number after the user's value, 1 in every file seen.</summary>
+    internal static double? NotionalFactorOf(ProgramModel model, string name, bool frame) => NotionalOf(model, name, frame)?[2].Double;
+
+    internal void SetNotionalFactor(string name, bool frame, double factor)
+    {
+        SetDouble((NotionalOf(Model, name, frame) ?? throw NoTemplate($"the notional size of {name}"))[2], factor);
+        Changed();
+    }
+
+    /// <summary>A section's or slab's notional size: the user's value, or null for the program's own (the flag 0).</summary>
+    internal void SetNotionalSize(string name, bool frame, double? value)
+    {
+        var t = NotionalOf(Model, name, frame) ?? throw NoTemplate($"the notional size of {name}");
+        t[0].Number = value is null ? 0 : 1;
+        if (value is { } v) SetDouble(t[1], v);
+        Changed();
+    }
+}
