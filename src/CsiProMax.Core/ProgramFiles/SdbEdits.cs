@@ -3704,7 +3704,7 @@ public sealed partial class SdbEdits
     /// location X, Y, Z, 56-79 the angles A, B, C. The tail holds the cut's axes, row by row: unit axes turned by the one
     /// angle given (A about Z, B about Y, C about X); a wall cut's (0, cos t, -sin t / 0, sin t, cos t / 1, 0, 0) for design
     /// angle t; a spandrel's or slab's (1, -0, 0 / 0, 0, -1 / 0, 1, 0). A plain analysis cut at the default place keeps the
-    /// zero axes x062 showed. Two angles at once, and a spandrel or slab angle, were not in the save and are refused.</summary>
+    /// zero axes x062 showed. Two angles at once were not in the save and are named not proven.</summary>
     public void AddSectionCut(SdbCut cut)
     {
         var (name, group) = (cut.Name, cut.Group);
@@ -3724,6 +3724,7 @@ public sealed partial class SdbEdits
         // Advanced local axes as SAP2000 26.3 saved SC-ADV (S11): its defaults, axis 1 to coordinate Z and plane 31 to X and Y.
         if (cut.Advanced && cut is not { Type: 1, DefaultLoc: true, A: 0, B: 0, C: 0 })
             NotProven($"section cut {name} with advanced local axes on a design cut, a user location or a turned cut");
+        if (new[] { cut.A, cut.B, cut.C }.Count(v => v != 0) > 1) NotProven($"section cut {name} turned by two or three angles");
         if (cut.Axes is { } own) NotProven($"section cut {name} with advanced local axes other than SAP2000's defaults ({own.Say})");
         var c = Blank("SECTIONCUTARRAY", 1);
         SetText(c.Field("Name")!, name);
