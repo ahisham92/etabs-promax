@@ -885,6 +885,11 @@ public static partial class SdbSave
         CasesAsExported(file, engine);
         WindsAsExported(engine);
         KeptCasesAsExported(engine);
+        CodedFunctionsAsExported(file, engine, readBack);
+        // A colour form put back to the program's default (set_program_form with an empty Darkness): SAP2000's is 0.5, in every
+        // file it saved here, for the screen and the printers alike.
+        foreach (var r in engine.GetValueOrDefault("OPTIONS - COLORS - DISPLAY") ?? [])
+            if (S(r, "Darkness").Length == 0 && r.ContainsKey("DeviceType")) r["Darkness"] = "0.5";
         var o = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in engine)
         {
@@ -903,6 +908,7 @@ public static partial class SdbSave
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
+            if (fields is not null && SapFunctionRecords.Of(table) is not null) fields.UnionWith(rows.SelectMany(r => r.Keys));
             // A hinge's scale factors are in its row only when it does not use the yield values (X3a and X3b beside S14b, 2026-12-22): dropped, the change was written as 1.
             if (fields is not null && table.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             // An advanced axes row has only the fields its choices use: the first vector of the user's own, or the first two joints, in the
@@ -2170,11 +2176,48 @@ public static partial class SdbSave
             var wasFunctions = Groups(was, table, "Name");
             foreach (var (name, rows) in Groups(now, table, "Name"))
             {
-                if (wasFunctions.ContainsKey(name)) continue;
+                // One the file has in another table, a code's spectrum made a user function, is changed in its place below.
+                if (wasFunctions.ContainsKey(name) || was.Any(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) && kv.Value.Exists(r => S(r, "Name") == name))) continue;
                 rows.ForEach(x => Handled(table, x));
                 var xs = rows.Select(x => D(x, xKey)).ToArray(); var ys = rows.Select(x => D(x, yKey)).ToArray();
                 double? damping = type == "RS" && rows[0].ContainsKey("FuncDamp") ? D(rows[0], "FuncDamp") : null;
                 Do($"add {type} function {name}", e => e.AddFunction(name, type, xs, ys, damping));
+            }
+        }
+        // A code's spectrum or a generated history (Q1t to Q1x and Q2, 2026-12-23), new or in the place of the file's function
+        // of that name, and a user function with new points.
+        {
+            static (string X, string Y) Axes(int type) => type switch { 1 => ("Period", "Accel"), 2 => ("Time", "Value"), _ => ("Frequency", "Value") };
+            var wasOf = was.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals("FUNCTION - PLOT FUNCTIONS", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(kv => kv.Value.GroupBy(r => S(r, "Name")).Select(g => (Table: kv.Key, Name: g.Key, Rows: g.ToList()))).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            foreach (var (table, all) in now.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                var shape = SapFunctionRecords.Of(table);
+                var type = shape?.Type ?? table.ToUpperInvariant() switch
+                {
+                    "FUNCTION - RESPONSE SPECTRUM - USER" => 1, "FUNCTION - TIME HISTORY - USER" => 2, "FUNCTION - POWER SPECTRAL DENSITY - USER" => 3, "FUNCTION - STEADY STATE - USER" => 4, _ => 0,
+                };
+                if (type == 0) continue;
+                foreach (var g in all.GroupBy(r => S(r, "Name")).ToList())
+                {
+                    var (name, rows) = (g.Key, g.ToList());
+                    var had = wasOf.TryGetValue(name, out var old);
+                    if (shape is null && !had) continue; // a new user function, above
+                    if (had && old.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && old.Rows.Count == rows.Count && old.Rows.Zip(rows).All(p => Row(p.First) == Row(p.Second))) continue;
+                    rows.ForEach(x => Handled(table, x));
+                    if (had) old.Rows.ForEach(x => Handled(old.Table, x));
+                    var (xKey, yKey) = Axes(type);
+                    if (shape is null or { HasPoints: true } && rows.Exists(x => S(x, xKey).Length == 0)) { No($"function {name} without its points"); continue; }
+                    var curve = shape is null or { HasPoints: true };
+                    double[] xs = curve ? [.. rows.Select(x => D(x, xKey))] : [], ys = curve ? [.. rows.Select(x => D(x, yKey))] : [];
+                    double? damping = type == 1 && S(rows[0], "FuncDamp").Length > 0 ? D(rows[0], "FuncDamp") : null;
+                    var words = shape is null ? "user" : table[(table.LastIndexOf(" - ", StringComparison.Ordinal) + 3)..];
+                    Do($"{(had ? "change" : "add")} {words} function {name}", e =>
+                    {
+                        if (shape is not null) e.SetCodedFunction(name, shape, rows[0], xs, ys, damping, had);
+                        else e.ChangeFunction(name, type, xs, ys, damping);
+                    });
+                }
             }
         }
         // A deleted function of any kind goes with its points (P15g CPM-PSDU; SdbEdits.DeleteFunction: the last one only).
