@@ -1681,23 +1681,73 @@ public sealed partial class SdbEdits
         Recount("TimeVaryings");
     }
 
-    /// <summary>Deletes the last coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060). Joints are kept in
-    /// global coordinates, so none moves.</summary>
+    /// <summary>Deletes a coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060: the last one, nothing else in the file
+    /// changed). Joints given in it are given in GLOBAL, where they stay. One a load, constraint, reference line or an object's axes
+    /// are in is refused by its name. One before others moves the places after it down by one everywhere they are named
+    /// (<see cref="NamedSystems"/>), which no save shows yet.</summary>
     public void DeleteCoordinateSystem(string name)
     {
         var systems = List("CoordSystems");
         var c = systems.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no coordinate system {name}.");
-        if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
-        if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
-        if ((root.Field("Constraints")?.Items ?? []).FirstOrDefault(x => ConstraintRest(x).Length > 0 && ConstraintSystemOf(x) == systems.Count) is { } user) throw Refused($"deleting {name}, the system of constraint {user.Field("Name")?.Text}");
+        var place = systems.IndexOf(c) + 1;
+        if (place == 1) throw Refused("deleting the global system");
+        var named = NamedSystems().ToList();
+        if (named.Find(x => x.Place == place) is { What: not null } user) throw Refused($"deleting {name}, the system of {user.What}");
+        var last = place == systems.Count;
         // A joint defined in it is given in GLOBAL, where it stays.
-        foreach (var f in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == systems.Count).Select(p => p.Items!))
+        foreach (var f in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3)).Select(p => p.Items!))
         {
-            (f[JSystem].Number, f[JRound].Number) = (1, 1);
-            SetPlace(f, f[JX].Double, f[JY].Double, f[JZ].Double);
+            if (f[JSystem].Number > place) f[JSystem].Number--;
+            else if (f[JSystem].Number == place)
+            {
+                (f[JSystem].Number, f[JRound].Number) = (1, 1);
+                SetPlace(f, f[JX].Double, f[JY].Double, f[JZ].Double);
+            }
         }
-        systems.RemoveAt(systems.Count - 1);
+        foreach (var x in named) if (x.Place > place) x.Set(x.Place - 1);
+        systems.RemoveAt(place - 1);
         Recount("CoordSystems");
+        if (!last) NotProven($"coordinate system {name} deleted before others, whose places move down");
+    }
+
+    /// <summary>Everything of the file that names a coordinate system by its place, but the joints' own coordinates: what it is, the
+    /// place, and how to give it another. These are the records whose CoordSys the reader gives (SdbModel); a load's own axes are -1 or 0.</summary>
+    IEnumerable<(string What, long Place, Action<long> Set)> NamedSystems()
+    {
+        static (string, long, Action<long>) Whole(string what, Value v) => (what, v.Number, n => v.Number = n);
+        static (string, long, Action<long>) Inside(string what, Value v, int at) => (what, BitConverter.ToInt32(v.Bytes, at), n =>
+        {
+            var b = (byte[])v.Bytes.Clone();
+            BitConverter.TryWriteBytes(b.AsSpan(at), (int)n);
+            v.Bytes = b;
+        });
+        IEnumerable<Value> All(string list) => root.Field(list)?.Items ?? [];
+        foreach (var l in All("GeneralReferenceLines")) yield return Whole($"general reference line {l.Field("Name")?.Text}", l.Items![2]);
+        foreach (var x in All("Constraints"))
+            if (ConstraintRest(x).Length > 0) yield return ($"constraint {x.Field("Name")?.Text}", ConstraintSystemOf(x), n =>
+            {
+                var rest = ConstraintRest(x);
+                BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), (int)n);
+                SetConstraintRest(x, rest);
+            });
+        foreach (var x in All("JointMasses")) if (x.Items is { Count: > 3 } i && i[3].Bytes.Length >= 4) yield return Inside("a joint's added mass", i[3], 0);
+        foreach (var l in All("JointForceLoads")) if (l.Items is { Count: > 6 } i) yield return Whole("a joint load", i[6]);
+        foreach (var l in All("JointGroundDisplacements")) if (l.Items?[^1] is { Bytes.Length: 8 } i) yield return Inside("a joint's ground displacement", i, 0);
+        foreach (var (list, what) in new[] { ("FrameGravityLoads", "a frame gravity load"), ("LinkGravityLoads", "a link gravity load"), ("AreaGravityLoads", "an area gravity load"), ("AreaUniformToFrameLoads", "an area uniform to frame load") })
+            foreach (var l in All(list)) if (l.Field("CoordSys") is { } v) yield return Whole(what, v);
+        foreach (var (list, what) in new[] { ("FrameDistributedLoads", "a frame distributed load"), ("FramePointLoads", "a frame point load"), ("AreaUniformLoads", "an area uniform load") })
+            foreach (var l in All(list)) yield return Whole(what, l.Items![1]);
+        foreach (var x in All("ShellSections")) if (x.Items is { Count: > 13 } i && i[12].Bytes is { Length: >= 4 } kind && BitConverter.ToInt32(kind, 0) == 2) yield return Whole($"area section {x.Field("Name")?.Text}", i[13]);
+        foreach (var x in All("LoadCases"))
+            foreach (var l in x.Field("Loads")?.Items ?? []) if (l.Items is { Count: > 5 } i) yield return Whole($"load case {x.Field("Name")?.Text}", i[5]);
+        foreach (var (kind, list) in new[] { ("Frame", "Frames"), ("Area", "Areas"), ("Link", "Links") })
+            foreach (var x in All(list))
+            {
+                var at = AxesAt(kind);
+                if (x.Items is null || x.Items.Count <= at.Angle || x.Items[at.Angle].Bytes is not { Length: 9 } angle || angle[8] == 0) continue;
+                if (at.Axis is { } axis && x.Items[axis].Items is { Count: > 1 } a) yield return Whole($"{kind.ToLowerInvariant()} {x.Items[0].Text}'s local axes", a[1]);
+                if (x.Items[at.InPlane].Items is { Count: > 1 } b) yield return Whole($"{kind.ToLowerInvariant()} {x.Items[0].Text}'s local axes", b[1]);
+            }
     }
 
     /// <summary>Deletes a group, as GroupDef.Delete does (x061a, x061: G2, the last and empty; sap-cmd4 F04, Ahmed

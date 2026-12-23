@@ -110,6 +110,79 @@ static class SapFormsRoundB
                     return m;
                 }, m => Check(Rows(m, table).Single(r => r["Link"] == "L1") is { } r && (r["PlVecX"], r["PlVecY"], r["PlVecZ"]) == ("1", "2", "3"), "the vector is not in the file"));
             });
+        if (File.Exists(Path.Combine(folder, "DD1.sdb")))
+        {
+            // DD1 has GLOBAL, CSYS1 and CSYS2, each with constraints in it. With CSYS1 gone, CSYS2 is second in place of third.
+            static void OutOf(StructuralModel m, string system) { foreach (var c in m.Extras!.Constraints.Where(c => c.CoordSys == system)) c.CoordSys = ""; }
+            static void Remove(StructuralModel m, string system)
+            {
+                foreach (var (t, k) in new[] { ("Coordinate Systems", "Name"), ("Grid Lines", "CoordSys"), ("General Grids", "CoordSys") })
+                    m.DefinitionTables!.GetValueOrDefault(t)?.RemoveAll(r => r.GetValueOrDefault(k) == system);
+            }
+            yield return ("SAP2000 forms B: a coordinate system deleted before another reaches the .SDB, the other's constraints still in it (CPM_SAP_SAVES26)", () =>
+                Saved("DD1", m => { OutOf(m, "CSYS1"); Remove(m, "CSYS1"); return m; }, m =>
+                {
+                    Check(m.DefinitionTables!["Coordinate Systems"].Select(r => r["Name"]).Where(n => n != "GLOBAL").SequenceEqual(["CSYS2"]), "CSYS1 is still there");
+                    var inTwo = SdbSave.Open(Path.Combine(folder, "DD1.sdb")).Extras!.Constraints.Where(c => c.CoordSys == "CSYS2").Select(c => c.Name).ToList();
+                    Check(inTwo.Count > 0 && m.Extras!.Constraints.Where(c => c.CoordSys == "CSYS2").Select(c => c.Name).SequenceEqual(inTwo), "CSYS2's constraints are in another system");
+                }));
+            yield return ("SAP2000 forms B: a coordinate system a constraint is in is not deleted, and the refusal names the constraint (CPM_SAP_SAVES26)", () =>
+            {
+                var source = Path.Combine(folder, "DD1.sdb");
+                var output = Path.Combine(Path.GetTempPath(), $"cpm-formsb-{Guid.NewGuid():N}.sdb");
+                var m = SdbSave.Open(source);
+                Remove(m, "CSYS1");
+                try { var r = SdbSave.Save(source, m, output); Check(!r.Written && r.Refused.Any(x => x.Contains("the system of constraint", StringComparison.Ordinal)), string.Join("; ", r.Refused)); }
+                finally { File.Delete(output); }
+            });
+            yield return ("SAP2000 forms B: every record in the last coordinate system stays in it when one before it is deleted (CPM_SAP_SAVES26)", () =>
+            {
+                var file = ProgramModel.Open(Path.Combine(folder, "DD1.sdb"));
+                var e = new SdbEdits(file);
+                Dictionary<string, List<Dictionary<string, string>>> Tables() => CsiTableText.Parse(SdbModel.S2k(file.Section(1), file.File.Program, file.File.Version).Text);
+                var t = Tables();
+                string First(string table, string key) => t[table][0][key];
+                var (joint, frame, area, pattern) = (First("JOINT COORDINATES", "Joint"), First("CONNECTIVITY - FRAME", "Frame"), First("CONNECTIVITY - AREA", "Area"), First("LOAD PATTERN DEFINITIONS", "LoadPat"));
+                foreach (var c in t.Where(x => x.Key.StartsWith("CONSTRAINT DEFINITIONS", StringComparison.Ordinal)).SelectMany(x => x.Value).Where(r => r.GetValueOrDefault("CoordSys") == "CSYS1")) e.SetConstraintSystem(c["Name"], "GLOBAL");
+                e.AddJoint(1, 2, 3, "IN2");
+                e.SetJointSystem("IN2", "CSYS2", true, 2, 30, 3); // CSYS2 is cylindrical
+                e.AddJoint(4, 5, 6, "IN1");
+                e.SetJointSystem("IN1", "CSYS1", false, 4, 5, 6);
+                e.AddJointForce(joint, pattern, [1, 2, 3, 0, 0, 0], "CSYS2");
+                e.AddJointGroundDisplacement(joint, pattern, [0.01, 0, 0, 0, 0, 0], "CSYS2");
+                e.AddFrameGravity(frame, pattern, 0, 0, -1, "CSYS2");
+                e.AddFrameLoad(frame, pattern, 5, 5, direction: 4, system: "CSYS2");
+                e.AddFramePointForce(frame, pattern, 0.5, 7, 4, system: "CSYS2");
+                e.AddAreaLoad(area, pattern, 3, 4, "CSYS2");
+                e.AddAreaGravity(area, pattern, 0, 0, -1, "CSYS2");
+                e.AddAreaToFrame(area, pattern, 2, 4, "Two way", "CSYS2");
+                static List<string> InTwo(Dictionary<string, List<Dictionary<string, string>>> x) => [.. x.SelectMany(k => k.Value.Where(r => r.Values.Contains("CSYS2"))
+                    .Select(r => k.Key + ": " + string.Join(" ", r.Select(f => f.Key + "=" + f.Value)))).Order(StringComparer.Ordinal)];
+                var before = Tables();
+                e.DeleteCoordinateSystem("CSYS1");
+                var after = Tables();
+                Check(InTwo(before).Count >= 13 && InTwo(before).SequenceEqual(InTwo(after)), "not in CSYS2 any more: " + string.Join("; ", InTwo(before).Except(InTwo(after)).Take(3)));
+                Check(!after.Any(k => k.Value.Any(r => r.Values.Contains("CSYS1"))), "something still names CSYS1");
+                var joint1 = file.Section(1).Field("Points")!.Items!.Single(p => p.Field("Name")!.Text == "IN1");
+                Check((joint1.Field("X")!.Double, joint1.Field("Y")!.Double, joint1.Field("Z")!.Double) == (4, 5, 6) && after["JOINT COORDINATES"].Single(j => j["Joint"] == "IN1")["CoordSys"] == "GLOBAL", "the joint given in CSYS1 moved");
+            });
+        }
+        if (File.Exists(Path.Combine(folder, "C2b.sdb")))
+            yield return ("SAP2000 forms B: a joint given in a coordinate system that is deleted reaches the .SDB in GLOBAL, where it was (CPM_SAP_SAVES26)", () =>
+            {
+                double[] place = [];
+                Saved("C2b", m =>
+                {
+                    place = SapOtherObjects.Joints(m)["J-CS1"];
+                    DefineTables.Set(m, "Grid Lines", "CSYS1", []);
+                    DefineTables.Set(m, "Coordinate Systems", "CSYS1", []);
+                    return m;
+                }, m =>
+                {
+                    Check(SapOtherObjects.Joints(m)["J-CS1"].SequenceEqual(place), "J-CS1 moved");
+                    Check(m.DefinitionTables!["Coordinate Systems"].Select(r => r["Name"]).Where(n => n != "GLOBAL").SequenceEqual(["CSYS2"]), "CSYS1 is still there");
+                });
+            });
         if (File.Exists(Path.Combine(folder, "V1.sdb")))
             yield return ("SAP2000 forms B: another integration method takes all its numbers, the ones like the old method's too (CPM_SAP_SAVES26)", () =>
             {
