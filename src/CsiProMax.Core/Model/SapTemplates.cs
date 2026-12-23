@@ -84,9 +84,11 @@ public static class SapTemplates
         // These two are built from SAP2000's own tables of each default model, at the model's origin only.
         if (kind == SapUnderground.Kind || kind == SapPipesPlates.Kind)
         {
-            var what = kind == SapUnderground.Kind ? "Underground Concrete" : "Pipes and Plates";
-            if (f.Host is not null) throw new ArgumentException($"Add to Model From Template: {what} brings materials, sections and loads of its own, and no SAP2000 save shows how it adds them to a model yet. Make it with File > New Model.");
-            if (Placed(f.Origin)) throw new ArgumentException($"Locate Origin...: {what} is built at the model's origin only for now.");
+            var pipe = kind == SapPipesPlates.Kind;
+            var what = pipe ? "Pipes and Plates" : "Underground Concrete";
+            // The pipe is added to a model as SAP2000 adds its Beam (S9beam, 2026-12-23): not proven, no save of a pipe added (docs/NOT-PROVEN.md).
+            if (f.Host is not null && !pipe) throw new ArgumentException($"Add to Model From Template: {what} brings materials, sections and loads of its own, and no SAP2000 save shows how it adds them to a model yet. Make it with File > New Model.");
+            if (Placed(f.Origin) && !pipe) throw new ArgumentException($"Locate Origin...: {what} is built at the model's origin only for now.");
         }
         if (kind == SapUnderground.Kind) return SapUnderground.Build(f, type);
         if (kind == SapPipesPlates.Kind) return SapPipesPlates.Build(f, type);
@@ -182,9 +184,16 @@ public static class SapTemplates
     public static (StructuralModel Model, int Joints, int Frames, int Areas, string System) AddTo(StructuralModel m, Form f)
     {
         f.Host = m;
-        var origin = f.Origin ?? new double[6];
+        var origin = (f.Origin ?? new double[6]).ToArray();
+        var made = Build(f);
+        // The template is made in kN and m; a model in other units takes it in those, with its place.
+        if (!ModelUnits.Same(made.Units, m.Units))
+        {
+            made = ModelUnits.Convert(made, m.Units);
+            for (var i = 0; i < 3; i++) origin[i] = m.FromMetres(origin[i]);
+        }
         var place = At(origin);
-        var template = new SapSheet(S2kWriter.Write(Build(f)).Text);
+        var template = new SapSheet(S2kWriter.Write(made).Text);
         var written = S2kWriter.Write(m).Text;
         var sheet = new SapSheet(written);
         var tol = SapFoundations.Tolerance(m);
@@ -207,6 +216,18 @@ public static class SapTemplates
         var objects = new Dictionary<string, Dictionary<string, string>> { ["Frame"] = new(StringComparer.Ordinal), ["Area"] = new(StringComparer.Ordinal) };
         foreach (var (key, table) in new[] { ("Frame", "CONNECTIVITY - FRAME"), ("Area", "CONNECTIVITY - AREA") })
             foreach (var r in template.Rows(table)) objects[key][r[key]] = sheet.Next(key.ToLowerInvariant(), table, key);
+        // A template with a section of its own (the pipe) brings it and its material when the model has none of that name, as
+        // SAP2000 brings an underground wall's WALL and 4000Psi (S9ug, 2026-12-23).
+        var section = template.Rows("AREA SECTION PROPERTIES").Find(r => f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase) && template.Rows("AREA SECTION ASSIGNMENTS").Exists(a => a.GetValueOrDefault("Section") == r.GetValueOrDefault("Section")));
+        if (section is not null && !m.ShellSections.Exists(x => x.Name == section["Section"]))
+        {
+            var material = section.GetValueOrDefault("Material") ?? "";
+            var bring = !m.Materials.Exists(x => x.Name == material);
+            foreach (var (table, rows) in template.Have.Where(t => t.Key.StartsWith("AREA SECTION PROPERT", StringComparison.Ordinal) || bring && t.Key.StartsWith("MATERIAL PROPERTIES", StringComparison.Ordinal)))
+                foreach (var r in rows)
+                    if (table.StartsWith("AREA", StringComparison.Ordinal) ? r.GetValueOrDefault("Section") == section["Section"] : r.GetValueOrDefault("Material") == material)
+                        sheet.Add(table, [.. r.Select(c => (c.Key, c.Value))]);
+        }
         foreach (var (table, rows) in template.Have)
         {
             var key = rows.Count == 0 || table == "JOINT COORDINATES" ? null : rows[0].Keys.First();
