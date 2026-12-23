@@ -480,9 +480,31 @@ What would prove it, from any PC with SAFE (20.1, and 22 or 23):
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not. With a proof, `SolvedResults.EachCase` goes back to one check of each kind.
+
+## Spectra and time functions by code (ETABS)
+
+ETABS 23.2's own saves FN1 to FN4 (2026-12-23) hold 471 functions of every table it has, and the Engine writes each of them the same
+byte for byte (`EdbFunctionCodesTests`). What they do not show:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
 | KBC 2016's Fv on ETABS with Ss under 0.3: the form takes Fv from the table's column of Ss, at most 0.3, as ETABS does | ETABS's F219 to F226, all with Ss 0.58, where Fv is the column of 0.3 and not S1's 0.25; SAP2000 takes S1's | A KBC 2016 function with Ss 0.15 and one with S1 0.4, site class SD |
 | Mexico CFE-93 and CFE-2008: soil I and III in zones A, C and D | The code's own table; soil II of every zone and all three of zone B are ETABS's (F245 to F275) | One function of each |
 | SP 14.13330.2014: soil I at 8 and 9, soil III and IV at 8 and 9 (one step of seismicity lower or higher), and the nonlinear soil factor | ETABS's soil I, III and IV at 7 and soil II at 6 to 9 (F360 to F373) | Those functions |
 | SNiP KR 20-02:2018: Tc of soil I, and the height of the vertical spectrum (3% above ETABS's one) | ETABS's soils II and III (F355 to F359); the vertical's turn at 0.45 s and its fall are ETABS's | A vertical function with ag 1 and one with ag 0.4, soil I and II |
 | Eurocode 8-2004, vertical: ETABS's one save of it (F126) has a plateau 1.2 times the code's (S of ground B), and the form keeps to the code's S = 1 | EN 1998-1, 3.2.2.5 (5) | A vertical function made in ETABS's own form |
 | KDS 41 17 00: the long period | SAP2000's TL of 5 s, which its form and file show; ETABS's functions made by its table turn at 8 s (F227 to F244) | A function made in ETABS's own form |
+| NCh2369 and Peru E.030 zones 1 and 2; NCh433 zones 2 and 3; Peru 2014 zones 1, 3 and 4; TSC-2007 zones 2 to 4; Venezuela zones 1, 2 and 4 to 7; NSR-10 groups 1 to 3; Guatemala's distance of 2 km or less | The list's order, with the numbers of the choices ETABS saved | One function with each |
+| Site class SF of KBC, S6 of KDS and ZF of TSC-2018 | The list's order | One function with each, with its own Fa and Fv |
+| Eurocode 8-2004: spectrum type 2; Singapore's ground types C and S1 | The list's order (type 1, and Singapore's D as 2, are ETABS's) | One function with each |
+| NCh2369: where its damping is kept | SAP2000's record | A function with a damping of 0.03 set in ETABS's form |
+| KBC 2016: site class SC and SD with rock less than 20 m down | SAP2000's function for SC | One of each |
+
+These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site by latitude and
+longitude, zip code or island; a site class F without its own coefficients; ASCE 7-22's vertical spectrum; Eurocode 8 for other countries than CEN Default
+(Norway, Portugal and Singapore too, unless S, Tb, Tc and Td are given); the Italian 3274's SLD levels; KDS's zone User; Mexico CFE-2008 with I 0.9 or
+0.7; Peru 2014's A1 and A2; SNiP's soil I; TSC-2018 with an R, D or I; Venezuela's factors 0.65 and 0.85. A function of each made in ETABS's own form
+would show it.
+
+ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
+Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.

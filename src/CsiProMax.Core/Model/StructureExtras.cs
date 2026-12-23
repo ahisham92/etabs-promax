@@ -112,8 +112,9 @@ public static class StructureExtras
         if (m.DefinitionTables.Count == 0) m.DefinitionTables = null;
     }
 
-    /// <summary>The row as it goes into ETABS: without the fields only SAP2000 has.</summary>
+    /// <summary>The row as it goes into ETABS: without the fields only SAP2000 has, a function's lists in ETABS's own words.</summary>
     public static Dictionary<string, string> ForEtabs(string table, IReadOnlyDictionary<string, string> row) =>
+        EtabsFunctions.IsTable(table) ? ProgramFiles.EtabsFunctionRecords.InEtabsWords(table, row) :
         row.Where(kv => !(SapOnly.TryGetValue(table, out var s) && s.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     public static bool Yes(IReadOnlyDictionary<string, string> row, string key, bool fallback) =>

@@ -1252,6 +1252,13 @@ public static partial class EdbModel
                 var type = I(f, 3);
                 var code = I(f, 4);
                 var hz = I(f, 8) == 1 ? "HZ" : "CPS";
+                if (EtabsFunctionRecords.Shaped(f) is { } shape)
+                {
+                    Line(["FUNCTION", name, .. EtabsFunctionRecords.Words(shape, EtabsFunctionRecords.Read(f, shape), type == 1 ? f.Field("DampRatio")!.Double : 0)]);
+                    if (f.Field("NPoints") is { } count && Records(f, f.Items!.IndexOf(count) + 1) is { Count: > 0 } own)
+                        Line("FUNCTION", name, "TIMEVAL", Q(string.Join("  ", own.Select(p => N(p.Field("Time")!.Double) + "  " + N(p.Field("Value")!.Double)))));
+                    continue;
+                }
                 switch (type)
                 {
                     case 2:

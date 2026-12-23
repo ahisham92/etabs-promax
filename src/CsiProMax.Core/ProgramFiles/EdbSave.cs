@@ -102,6 +102,7 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         TakeSafeCodeFactors(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
+        EtabsFunctionRecords.IntoModel(model, records);
         TakePanels(model, records);
         TakeConnection(model, records);
         TakeJoistCode(model, records); // DesignCodes.cs
@@ -149,6 +150,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
+        if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
@@ -3911,11 +3913,13 @@ public static partial class EdbSave
                 // A row taken away is no loss when the text model no longer says it either (the definition went with it).
                 .Concat(gone.Where(r => said1.Any(t => Holds(t, r)))).ToList();
             // A code or generated function written as ETABS's own from these rows (CodeFunctions) is in the text model as ETABS words it.
-            if (EdbEdits.FunctionCodes.TryGetValue(table, out var coded))
+            if (EtabsFunctionRecords.Of(table) is { } coded)
             {
                 var functions = FunctionsOf(target);
                 shown = shown.Where(r => !(functions.TryGetValue(r.GetValueOrDefault("Name") ?? "", out var f)
-                    && (f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) == coded.Words)).ToList();
+                    && ((f.Words.GetValueOrDefault("SPECTYPE") ?? f.Words.GetValueOrDefault("HISTTYPE")) is var type && type == coded.Word
+                        // Kept as the points of its curve, which the save says (FunctionPlan).
+                        || type == "USER" && f.Points.Count > 0 && EtabsFunctionRecords.Completed(coded, EtabsFunctions.Parameters(target, coded.Table, r["Name"])) is null))).ToList();
             }
             shown = shown.Where(r => !CaseRow(table, r, before, target)).ToList();
             // A user function's rows are written with its FUNCTION lines (FunctionPlan; EdbSave.Fsd.cs).
