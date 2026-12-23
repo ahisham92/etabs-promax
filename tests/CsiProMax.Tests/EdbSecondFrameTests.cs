@@ -76,13 +76,13 @@ static class EdbSecondFrameTests
             var off = Record(output).Zip(Record(Saved)).Where(p => p.First != p.Second).ToList();
             var known = off.Where(p => !System.Text.RegularExpressions.Regex.IsMatch(p.First, "^/(0|1|22|144/0) ")).ToList(); // GUIDs, the name, and field 22, a stray number
             Check(known.Count == 0, $"{known.Count} fields off: " + string.Join("; ", known.Take(12).Select(p => p.First + " / " + p.Second)));
-            // The same on a column, which no save shows: written, and said to be not proven.
+            // The same on a column: ETABS opened it (NP01, 2026-12-23), and drops it at its next save as it does in its own FP1.
             {
                 var c = EdbSave.Open(Base);
                 var column = c.LineAssigns.First(a => c.Line(a.Label)!.Kind == LineKind.Column && a.Story == "Story2");
                 column.Seconds = [new SecondFrame { Section = "COL400", Extra = [ModelEdit.LineAssignDefaults(LineKind.Column, c.Units)] }];
                 var r = EdbSave.Save(Base, c, output + ".column");
-                Check(r.Written && EdbSave.NotProven(r.Edits).Count == 1 && EdbSave.NotProvenSaid(r.Edits, "ETABS").Contains(column.Label), "a second column: " + string.Join(" | ", r.Refused.Concat(r.Edits)));
+                Check(r.Written && EdbSave.NotProven(r.Edits).Count == 0 && r.Edits.Any(e => e.Contains(column.Label) && e.Contains("drops a second frame")), "a second column: " + string.Join(" | ", r.Refused.Concat(r.Edits)));
                 Check(EdbSave.Open(output + ".column").LineAssigns.First(a => a.Label == column.Label && a.Story == "Story2").Seconds is [{ Section: "COL400" }], "the second column read back");
                 File.Delete(output + ".column");
             }

@@ -30,12 +30,14 @@ public static partial class EdbSave
             foreach (var gone in file.Skip(has.Count)) Do($"delete the {label}", e => e.DeleteFrame(gone));
             foreach (var s in has.Skip(had.Count))
             {
-                if (s.Section is not { Length: > 0 } section || now.Line(a.Label)?.Kind is not { } kind) { No($"new {label}"); continue; }
+                if (s.Section is not { Length: > 0 } section || now.Line(a.Label) is null) { No($"new {label}"); continue; }
                 var left = Rest(s.Extra, "MAXSTASPC", ["MINNUMSTA", "CARDINALPT", "AUTOMESH", "MESHATINTERSECTIONS"]);
                 if (left.Length > 0) { No($"new {label}: {left}"); continue; }
                 var (spacing, cardinal) = (Number(s.Extra, "MAXSTASPC"), (int)(Number(s.Extra, "CARDINALPT") ?? 10));
-                // FP1 shows the beam. A column or a brace is made the same way, on its own bay and joints: not proven by a save.
-                Do($"new {label}: {section}{(kind == LineKind.Beam && !s.Turned ? "" : NotProvenMark)}", e =>
+                // FP1 shows the beam; a column, a brace and a reversed beam are made the same way, and ETABS opened them without a
+                // message (NP01, 2026-12-23). ETABS keeps a second frame only until the file is opened and saved again: it then
+                // took them out of NP01 and out of FP1, its own file, alike. The step says so.
+                Do($"new {label}: {section} (ETABS drops a second frame on one line when it opens and saves the file again)", e => // ETABS itself
                 {
                     var under = names.Frames.GetValueOrDefault(key) ?? newFrames.GetValueOrDefault(key) ?? throw new NotSupportedException($"a second frame on {a.Label} at {a.Story}, which the file does not have");
                     var made = e.AddSecondFrame(under, section);
