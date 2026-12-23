@@ -1302,9 +1302,10 @@ public static partial class EdbModel
             }
         }
 
-        // 12, 32 and 35 from ETABS 23.2's own save of Notional, Prestress-Final and Prestress-Transfer patterns (L08, 2026-12-05).
-        internal static readonly string[] PatternTypes = [.. new[] { "", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", "Notional" },
-            .. Enumerable.Repeat("", 19), "Prestress-Final", "", "", "Prestress-Transfer"];
+        // 12, 32 and 35 from ETABS 23.2's own save of Notional, Prestress-Final and Prestress-Transfer patterns (L08, 2026-12-05);
+        // 13, 33, 36 and 37 from its save of the other four (LC0, 2026-12-23). They are not the numbers of CSI's API past 13.
+        internal static readonly string[] PatternTypes = [.. new[] { "", "Dead", "Super Dead", "Live", "Reducible Live", "Seismic", "Wind", "Snow", "Other", "", "Temperature", "Roof Live", "Notional", "Pattern Live" },
+            .. Enumerable.Repeat("", 18), "Prestress-Final", "Construction", "", "Prestress-Transfer", "Pattern Live - Auto", "Seismic (Drift)"];
 
         /// <summary>Load patterns, not the program's own (a name starting "~"), then the definitions of their automatic
         /// seismic and wind loads (SEISMIC, WIND and WINDEXPOSURE lines).</summary>
@@ -1801,6 +1802,12 @@ public static partial class EdbModel
                             "MASSSOURCE", Q(MassSourceName(Text(c.Field("MassSourceGuid"))) ?? "Previous"));
                         Stages(name, c);
                         StagedOptions(name, c);
+                        break;
+                    // The case ETABS makes with a Pattern Live - Auto pattern, in the words of its own .e2k (LC0, 2026-12-23).
+                    case 4:
+                        Line("LOADCASE", name, "TYPE", Q(ModelEdit.MultiStepStatic));
+                        foreach (var l in loads.Where(l => l.Field("LoadType")!.Number == 1))
+                            Line(["LOADCASE", name, "LOADPAT", Q(Name(patterns, l.Field("LoadName")!.Number)), .. D(l, 18) == 1 ? Array.Empty<string>() : ["SF", N(D(l, 18))]]);
                         break;
                     default:
                         Line("LOADCASE", name, "TYPE", Q("Type" + type), "INITCOND", init);

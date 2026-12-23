@@ -913,6 +913,19 @@ public static class S2kWriter
             // SAP2000 26 has no concrete tee or L in this table ("Error reading section shape; record skipped" for
             // Shape="Concrete Tee", 0.4.54 field run): they go across as its General shape, with their own properties.
             else if (OpenName(shape) is { } open && OpenShape(open, d, b, tf, tw, s.Number("DIS") ?? 0) is { } parts) { name = open is "Concrete Tee" or "Concrete L" ? "General" : open; p = Composite(parts); }
+            // A General section with its own properties, as its form gives them (a section of the file changed to General was left out and so
+            // deleted, single changes test 2026-12-23).
+            else if (shape == "general" && !DefineTables.HasRow(m, DefineTables.SapFrameGeneral, s.Name) && FrameTableShapes.Rows(s).FirstOrDefault() is { } own && double.TryParse(own.GetValueOrDefault("Area"), NumberStyles.Float, CultureInfo.InvariantCulture, out var ownArea) && ownArea > 0)
+            {
+                double Of(string k) => double.TryParse(own.GetValueOrDefault(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+                var gm = PropertyDefs.Modifiers(s.Lines, PropertyDefs.FrameModifiers);
+                shapes[s.Name] = "General";
+                rows.Add(Row([("SectionName", s.Name), ("Material", s.Material), ("Shape", "General"), .. new[] { ("t3", "t3"), ("t2", "t2"), ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("I23", "I23"), ("AS2", "As2"), ("AS3", "As3"),
+                    ("S33Top", "S33Pos"), ("S33Bot", "S33Neg"), ("S22Left", "S22Pos"), ("S22Right", "S22Neg"), ("Z33", "Z33"), ("Z22", "Z22") }.Select(f => (f.Item1, N(Of(f.Item2)))),
+                    ("R33", N(Of("R33") > 0 ? Of("R33") : Math.Sqrt(Of("I33") / ownArea))), ("R22", N(Of("R22") > 0 ? Of("R22") : Math.Sqrt(Of("I22") / ownArea))), ("Color", own.GetValueOrDefault("Color") is { Length: > 0 } c ? c : "Yellow"), ("Notes", own.GetValueOrDefault("Notes") ?? ""),
+                    .. new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => (k, N(gm[k.ToUpperInvariant()])))]));
+                continue;
+            }
             else
             {
                 if (m.LineAssigns.Exists(x => x.Section == s.Name) && !DefineTables.HasRow(m, DefineTables.SapFrameGeneral, s.Name))

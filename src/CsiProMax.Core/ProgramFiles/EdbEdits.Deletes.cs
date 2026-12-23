@@ -319,8 +319,12 @@ public sealed partial class EdbEdits
         // 2026-12-06: two joints of column C350 removed, the cases' monitored joint 527 became 525).
         var monitors = List(LoadsSection, LoadCaseList, "load cases").Where(c => c.Class == "LoadCase" && c.Items!.Count > 20)
             .SelectMany(c => c.Items![20].Items ?? []).Where(v => v.Class == "ControlDisplacement").Select(v => v.Field("Point")!).ToList();
-        if (monitors.Any(p => p.Number == number))
-            throw Refused($"removing joint {joints[number - 1].Items![JName].Text}, which a load case monitors; ETABS's own delete of such a joint is not proven");
+        // The watched joint itself gone: the case watches none, 0 as every case that never had one (single changes, 2026-12-23).
+        foreach (var p in monitors.Where(p => p.Number == number))
+        {
+            p.Number = 0;
+            NotProvenInEtabs($"joint {joints[number - 1].Items![JName].Text}, which a load case watches, removed: the case now watches no joint");
+        }
         foreach (var p in monitors) if (p.Number > number) p.Number--;
         // A joint a link stands on does not go; the links' joints move up with the others below (tonight's E2: CPM-K1's
         // 32 and 33 became 31 and 32 when joint 31 went).

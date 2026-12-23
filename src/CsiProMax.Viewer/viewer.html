@@ -30000,8 +30000,19 @@ const fnTypes = (spectrum, codes) => spectrum ? [...codes.map(c => [c, c]), ["fi
   : [["file", "From File"], ["points", "User Defined"], ["sine", "Sine"], ["cosine", "Cosine"], ["ramp", "Ramp"], ["sawtooth", "Sawtooth"], ["triangular", "Triangular"], ["periodic", "User Periodic"]];
 async function fnCodes() {
   const r = ((await hmPost({tool: "lateral_codes", args: {kind: "seismic"}}).catch(() => null)) || {}).result;
-  return r ? r.codes.filter(c => !["User Coefficient", "User Loads"].includes(c.code)) : [];
+  return r ? r.codes.filter(c => !["User Coefficient", "User Loads"].includes(c.code)).map(fnSpectrumInputs) : [];
 }
+// A code's inputs for its spectrum, where they are not those of its seismic load: Italian NTC takes the site's PGA, F0 and Tc*
+// (it took Eurocode 8's ag and ground type until 2026-12-23), and NBCC 2005 and 2010 have no S(5.0) or S(10.0).
+const fnSpectrumInputs = c => {
+  if (/^NBCC 20(05|10)$/.test(c.code)) return {...c, inputs: c.inputs.filter(i => !["Sa50", "Sa100"].includes(i.key))};
+  if (!/^Italian NTC/.test(c.code)) return c;
+  const n = (key, name, def, choices) => ({key, name, default: def, choices});
+  return {...c, all: true, inputs: [n("PGA", "ag/g, PGA", "0.1972"), n("F0", "F0", "2.4438"), n("TcStar", "Tc* (s)", "0.3332"),
+    n("SpecType", "Spectrum Type", "Design Horizontal", ["Elastic Horizontal", "Elastic Vertical", "Design Horizontal", "Design Vertical"]),
+    n("SoilType", "Soil Type", "B", ["A", "B", "C", "D", "E"]), n("Topography", "Topography", "T1", ["T1", "T2", "T3", "T4"]),
+    n("hOverH", "h/H", "1"), n("Xi", "Damping, xi (%)", "5"), n("q", "Behavior Factor, q", "1")]};
+};
 async function hmFunctions(kind) {
   if (program === "sap2000") return hmSapFunctions(kind);
   if (program === "etabs") return hmEtabsFunctions(kind);
@@ -30103,7 +30114,7 @@ async function hmFunction(kind, f, after, type, codesIn) {
     if (table) return fnGraph(q(d, "#fG"), pts);
     const j = (await hmPost({tool: "define_function", args}).catch(() => null)) || {};
     const p = j.ok && j.result ? j.result.points : null;
-    fnGraph(q(d, "#fG"), p); if (!p && j.error) hmSay(j.error, true);
+    fnGraph(q(d, "#fG"), p); if (!p && j.error) hmSay(j.error, true); else if (p && j.result.note) hmSay(j.result.note);
     return p;
   };
   if (table) {
@@ -30116,6 +30127,8 @@ async function hmFunction(kind, f, after, type, codesIn) {
   }
   if (from === "code") {
     const c = codes.find(x => x.code === code);
+    // An input the code no longer has (a function made before 2026-12-23) goes; NTC's are all sent, as its site values belong together.
+    if (c) { for (const k of Object.keys(values)) if (!c.inputs.some(i => i.key === k)) delete values[k]; if (c.all) c.inputs.forEach(i => values[i.key] = values[i.key] ?? i.default); }
     q(d, "#fCI").innerHTML = !c ? "" : c.inputs.filter(i => !["Dir", "Ecc", "TopStory", "BottomStory", "Period", "System", "Ct", "x", "UserT", "R", "I", "Omega", "Cd", "CuCap", "K", "Min"].includes(i.key)).map(i => `<span title="${esc(i.about || "")}">${esc(i.name)}</span>` +
       (i.choices ? `<select data-k="${esc(i.key)}">${opts(i.choices.map(x => [x, x]), values[i.key] ?? i.default)}</select>` : `<input data-k="${esc(i.key)}" value="${esc(values[i.key] ?? i.default)}">`)).join("");
     d.querySelectorAll("#fCI [data-k]").forEach(x => x.onchange = () => { values[x.dataset.k] = x.value; preview(); });
