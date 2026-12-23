@@ -36,6 +36,9 @@ public sealed partial class EdbEdits
     /// <summary>The hysteresis types by the number ETABS 23.2 keeps in the high four bytes of field 11 (J01, K01).</summary>
     public static readonly string[] HingeHysteresisTypes = ["Isotropic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading"];
 
+    /// <summary>The hinge just made under its passing name, put in the place of the one it changes.</summary>
+    internal void PutHingeInPlaceOf(string name) => PutInPlaceOf(Model.Section(LoadsSection).Items![HingePropertyList].Items!, name, "hinge property");
+
     /// <summary>The single-degree-of-freedom hinge tables and the degree of freedom J01 shows for each.</summary>
     public static readonly IReadOnlyDictionary<string, int> HingeDofTables = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {

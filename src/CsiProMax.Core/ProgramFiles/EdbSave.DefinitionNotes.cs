@@ -64,7 +64,8 @@ public static partial class EdbSave
         // angle) was dropped with no word (fault hunt of 2026-12-23): it is said by name.
         var left = target.FrameSections.Where(f => !fillets.ContainsKey(f.Name)).Select(f => (f.Name, f.Shape, R: RowFillet(f))).Where(f => f.R is not null and not 0).ToList();
         var shells = ShellColours(target);
-        if (notes.Count + colours.Count + fillets.Count + left.Count + shells.Count == 0) return;
+        var groupColours = GroupColours(target);
+        if (notes.Count + colours.Count + fillets.Count + left.Count + groupColours.Count + shells.Count == 0) return;
         var opened = ProgramModel.Open(file);
         foreach (var (name, shape, r) in left)
             if (EdbEdits.FilletOf(opened, name) != r)
@@ -111,6 +112,23 @@ public static partial class EdbSave
             plan.Add((what, e => e.SetShellColour(name, colour)));
             edits.Add(what);
         }
+        // A group's colour stands in no line ETABS's text file has, so a changed one said "nothing was written" (single changes, 2026-12-23).
+        foreach (var (name, colour) in groupColours.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            if (EdbEdits.GroupColourOf(opened, name) == colour) continue;
+            var what = $"group {name}: colour {EdbModel.ColourNames[colour]}";
+            plan.Add((what, e => e.SetGroupColour(name, colour)));
+            edits.Add(what);
+        }
+    }
+
+    /// <summary>Each group's colour the Engine's own line gives (GROUP "name" COLOR "Blue"); a group read from the file has none.</summary>
+    static Dictionary<string, int> GroupColours(StructuralModel m)
+    {
+        var colours = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var t in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading).SelectMany(r => r.Lines).Select(E2k.E2kText.Tokenize))
+            if (t.Count >= 4 && t[0] == "GROUP" && t[2] == "COLOR" && E2k.E2kText.Unquote(t[3]) is var c && ColourNumber(c == "Gray" ? "Gray8Dark" : c) is { } k) colours[E2k.E2kText.Unquote(t[1])] = k;
+        return colours;
     }
 
     /// <summary>The written notes and colours read back against the Engine's rows.</summary>
@@ -119,7 +137,8 @@ public static partial class EdbSave
         var (notes, colours) = RowNotes(target);
         var fillets = RowFillets(target);
         var shells = ShellColours(target);
-        if (notes.Count + colours.Count + fillets.Count + shells.Count == 0) yield break;
+        var groupColours = GroupColours(target);
+        if (notes.Count + colours.Count + fillets.Count + groupColours.Count + shells.Count == 0) yield break;
         var back = ProgramModel.Open(ProgramFile.Read(written));
         foreach (var (name, colour) in shells)
             if (EdbEdits.ShellColourOf(back, name) is var got && got != colour) yield return $"shell property {name}: the file's colour is {got}, the Engine's {colour}";
@@ -129,6 +148,8 @@ public static partial class EdbSave
             if (EdbEdits.NotesOf(back, kind, name) is var got && got != text) yield return $"{kind} {name}: the file's notes are \"{got}\", the Engine's \"{text}\"";
         foreach (var (name, colour) in colours)
             if (EdbEdits.FrameColourOf(back, name) is var got && got != colour) yield return $"frame section {name}: the file's colour is {got}, the Engine's {colour}";
+        foreach (var (name, colour) in groupColours)
+            if (EdbEdits.GroupColourOf(back, name) is var got && got != colour) yield return $"group {name}: the file's colour is {got}, the Engine's {colour}";
     }
 
     /// <summary>A frame section's modifier line as the file reads back (every-button test 2026-12-06, CPM-W): only the

@@ -115,7 +115,7 @@ public static partial class EdbSave
     {
         IEnumerable<string> Names(StructuralModel m) => EdbEdits.InteractingHingeTables.Keys.SelectMany(t => m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0);
         var had = Names(before).ToHashSet(StringComparer.Ordinal);
-        return Names(target).Where(n => !had.Contains(n)).Distinct().Where(n => InteractingHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
+        return Names(target).Where(n => !had.Contains(n) || HingeChanged(before, target, EdbEdits.InteractingHingeTables.Keys, n)).Distinct().Where(n => InteractingHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
     }
 
     static void InteractingHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
@@ -123,7 +123,7 @@ public static partial class EdbSave
         foreach (var name in RowInteractingHinges(was, now).Order(StringComparer.Ordinal))
         {
             var h = InteractingHingeFromRows(now, name, out _)!;
-            Do($"add hinge definition {name}", e => e.AddInteractingHinge(name, h));
+            HingeStep(was, EdbEdits.InteractingHingeTables.Keys, name, "hinge definition", Do, (e, name) => e.AddInteractingHinge(name, h));
         }
     }
 
