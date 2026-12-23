@@ -545,7 +545,7 @@ static class SapOtherObjectsTests
             {
                 (new { kind = "cable", objects = new[] { c }, cable_type = "Sagging", value = 1.0 }, "not one of SAP2000's cable types"),
                 (new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Start of Tendon", "Parabola Intermediate Point", "Parabola Intermediate Point" }, points = new[] { new[] { 0.0, 2, 0 }, new[] { 5.0, 2, -0.5 }, new[] { 10.0, 2, 0 } } }, "is followed by its Parabola End Point"),
-                (new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Start of Tendon", "Linear" }, points = new[] { new[] { 0.0, 2, 0 }, new[] { 9.0, 2, 0 } } }, "ends at its joint J"),
+                (new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Start of Tendon", "Linear" }, points = new[] { new[] { 10.0, 2, 0 }, new[] { 0.0, 2, 0 } } }, "toward its joint J"),
                 (new { kind = "tendon", objects = new[] { t }, seg_types = new[] { "Linear", "Linear" }, points = new[] { new[] { 0.0, 2, 0 }, new[] { 10.0, 2, 0 } } }, "Start of Tendon"),
             })
                 try { Run(link, "set_cable_tendon_shape", args); throw new Exception("took " + JsonSerializer.Serialize(args)); }
