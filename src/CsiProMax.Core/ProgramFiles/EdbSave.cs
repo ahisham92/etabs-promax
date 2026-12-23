@@ -3725,7 +3725,7 @@ public static partial class EdbSave
         }
         // Notes and a frame section's colour are written from the rows and read back (EdbSave.DefinitionNotes.cs).
         foreach (var x in m.Materials) Add("material", x.Name, WithoutNotes("material", x.Tables));
-        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutNotes("frame section", x.Tables));
+        foreach (var x in m.FrameSections) Add("frame section", x.Name, WithoutSafeType(m, x, WithoutNotes("frame section", x.Tables)));
         foreach (var x in m.ShellSections) Add("shell property", x.Name, WithoutNotes("shell property", x.Tables, x.IsDeck));
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, FrameRowDifferences).
@@ -3733,6 +3733,16 @@ public static partial class EdbSave
         foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
         foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
         return d;
+    }
+
+    /// <summary>A SAFE concrete section's Section Type (its form's Column or Beam) is no loss when its rebar, which the .FDB
+    /// has, says the same: every OK in Frame Section Property Data was refused at the save (2026-12-23).</summary>
+    static Dictionary<string, List<Dictionary<string, string>>>? WithoutSafeType(StructuralModel m, FrameSection s, Dictionary<string, List<Dictionary<string, string>>>? tables)
+    {
+        if (m.Target != ProgramOptions.Safe || tables?.GetValueOrDefault(s.Shape) is not [var row] || row.GetValueOrDefault("DesignType") is not { } type || type != (DefineTables.Rebar(m, s.Name)?.GetValueOrDefault("TYPE") ?? "Column")) return tables;
+        var copy = new Dictionary<string, List<Dictionary<string, string>>>(tables, StringComparer.OrdinalIgnoreCase);
+        if (row.Count == 1) copy.Remove(s.Shape); else copy[s.Shape] = [row.Where(kv => kv.Key != "DesignType").ToDictionary(kv => kv.Key, kv => kv.Value)];
+        return copy.Count > 0 ? copy : null;
     }
 
     /// <summary>
