@@ -19,6 +19,7 @@ public static class E2kReader
         RawSection? raw = null;
         var sawHeading = false;
         var state = new ReadState();
+        var panels = new List<string>(); // slab panels and support lines (PanelsKept), put in once the stories are read
 
         foreach (var fullLine in text.Split('\n'))
         {
@@ -27,6 +28,7 @@ public static class E2kReader
             {
                 var name = line.TrimStart()[1..].Trim();
                 if (name.StartsWith("File ", StringComparison.OrdinalIgnoreCase) && !sawHeading) continue;
+                if (name.StartsWith(PanelsKept.Mark, StringComparison.Ordinal)) { panels.Add(name); continue; }
                 sawHeading = true;
                 if (heading.Length > 0) previous = heading;
                 heading = S.Canonical(name);
@@ -70,6 +72,7 @@ public static class E2kReader
         if (model.Stories.Count > 0 && model.Stories[0].Height != 0)
             model.Stories.Insert(0, new Story { Name = "Base" });
         PanelObjectsText.Take(model); // strain gauges
+        foreach (var line in panels) PanelsKept.TakeLine(model, line);
         return model;
     }
 
