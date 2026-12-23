@@ -202,6 +202,8 @@ public static partial class EdbSave
             foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
             planned = WithTables(E2kReader.Read(renamedText.Replace("\u0001", "")), target);
         }
+        // Stories deleted with their structure kept: the file's own model is read as after them, and they go first (EdbSave.KeptStories.cs).
+        var keptStories = KeptStories(before, planned, names);
         // Pier and spandrel labels renamed in place, the same way (EdbSave.Labels.cs).
         var labelRenames = PierSpandrelRenames(before, target);
         if (labelRenames.Count > 0) planned = WithTables(E2kReader.Read(WithFileLabels(E2kWriter.Write(planned), labelRenames)), target);
@@ -507,6 +509,7 @@ public static partial class EdbSave
             plan.Add(($"label {ls.Count + ars.Count} new objects with the labels the relabel freed", e => e.RenameLabels(ls, ars)));
             edits.Add($"label {ls.Count + ars.Count} new objects with the labels the relabel freed");
         }
+        foreach (var (what, step) in Enumerable.Reverse(keptStories)) { plan.Insert(0, (what, step)); edits.Insert(0, what); }
         // SAFE's .FDB takes only the edits proven on SAFE's own files: each written into the 12 SAFE 23.01 project
         // files and SAFE 22.7's and 23.1's own saves (colleague's field test, 2026-12-05), read back as the change and
         // every section written back byte for byte (Ahmed 2026-12-06). Any other step is refused by name.
