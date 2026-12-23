@@ -92,6 +92,10 @@ public sealed partial class SdbEdits
         SetDouble(l.Field("Length")!, along[^1]);
         holder.Items ??= [];
         holder.Items.Add(l);
+        // The elevation keeps the line's place among the reference lines and the way its first piece runs (DD2: GR1 to GR30 have 1 to 29,
+        // and GR13 0.707, 0.707); the seed is a first line, along X.
+        e.Items[3].Number = holder.Items.Count;
+        if (e.Items[11].Items is { Count: 3 } way) { SetDouble(way[0], (plan[1].X - plan[0].X) / along[1]); SetDouble(way[1], (plan[1].Y - plan[0].Y) / along[1]); }
         Count(holder);
     }
 
