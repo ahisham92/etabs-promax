@@ -16,12 +16,13 @@ public sealed partial class EdbEdits
             "frame section" => properties.Field("FrameSections")?.Items,
             "slab or wall property" => properties.Field("Shells")?.Items,
             "point spring" => properties.Field("PointSprings")?.Items,
-            "line spring" => properties.Field("LineSprings")?.Items,
+            "line spring" => properties.Field("Unknown8")?.Items, // the line spring list (EdbEdits.LineSprings.cs)
             "area spring" => properties.Field("AreaSprings")?.Items,
             "load pattern" => List(LoadsSection, LoadPatternList, "load patterns"),
             "load case" => List(LoadsSection, LoadCaseList, "load cases"),
             "combination" => ItemsAt(LoadsSection, ComboList),
             "group" => List(GroupsSection, 0, "groups"),
+            "diaphragm" => Model.Section(1).Items![DiaphragmList].Items,
             _ => throw NoTemplate($"a list of {kind}s"),
         } ?? throw NoTemplate($"the {kind} list");
         if (list.Any(d => string.Equals(NameOf(d)?.Text, to, StringComparison.OrdinalIgnoreCase) && NameOf(d)?.Text != from)) throw Refused($"a second {kind} named {to}");
@@ -30,6 +31,8 @@ public sealed partial class EdbEdits
         // A definition of another kind may have the same name (a load pattern and its own case) and keeps it. The name written
         // anywhere else than at the head of a definition may be how something calls this one, which no save shows.
         var own = Texts(record).Where(v => v.Text == from).ToHashSet<Value>(ReferenceEqualityComparer.Instance);
+        // A case's DesignName stays as it was (Modal renamed by ETABS, RN1 of 2026-12-23).
+        if (kind == "load case") own.RemoveWhere(v => v.Name == "DesignName");
         // A material's grade is a word of its own, and may be the old name (CPM-MW1 on 00-base, 2026-12-23).
         var kept = !grade && kind == "material" && record.Field("Grade") is { Text: not null } g && own.Remove(g) ? g : null;
         var heads = Heads().ToHashSet<Value>(ReferenceEqualityComparer.Instance);
@@ -50,6 +53,7 @@ public sealed partial class EdbEdits
                 foreach (var d in part.Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
             foreach (var part in Model.Section(LoadsSection).Items ?? [])
                 foreach (var d in part.Items ?? []) if ((d.Field("Name") ?? (d.Items is { Count: > 0 } di ? di[0] : null)) is { Text: not null } n) yield return n;
+            foreach (var d in Model.Section(1).Items![DiaphragmList].Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
             foreach (var part in Model.Section(GroupsSection).Items ?? [])
                 foreach (var d in part.Items ?? []) if (d.Field("Name") is { Text: not null } n) yield return n;
         }
