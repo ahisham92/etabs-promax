@@ -244,7 +244,7 @@ public static class AnalysisDefs
         var init = V("INITCOND");
         var geo = V("GEONONLIN");
         // ETABS 23.2's own .e2k words for the same (request 10, C06-all): NLGEOMTYPE "PDelta", CONSTDAMP,
-        // ECCENRATIOTYPICAL, NUMBEROUTPUTSTEPS and OUTPUTSTEPSIZE.
+        // ECCENRATIOTYPICAL, NUMBEROUTPUTSTEPS and OUTPUTSTEPSIZE; MODECOMBO and MODALDAMPTYPE "None" (GP5 and GP3b, 2026-12-23).
         if (geo is null && V("NLGEOMTYPE") is { } nl && !nl.Equals("None", StringComparison.OrdinalIgnoreCase)) geo = nl.Contains("Large", StringComparison.OrdinalIgnoreCase) ? "PDELTA LARGE DISP" : "PDELTA";
         return new CaseDef(c.Name, CaseType(c), loads)
         {
@@ -252,8 +252,8 @@ public static class AnalysisDefs
             // "PRESET" is for a linear one: no case to start from either way. Taken as a case's name, SAP2000's file named a
             // case "NONE" that does not exist and the case was lost (ETABS objects thread, 2026-12-04).
             InitialCase = init is null or "PRESET" or "NONE" ? null : init, MaxModes = I("MAXMODES", I("NUMMODES", I("NUMBUCKLINGMODES", 12))), MinModes = I("MINMODES", 1),
-            ModalCase = V("MODALCASE") ?? "Modal", ModalCombo = V("MODALCOMBO") ?? "CQC", DirCombo = V("DIRCOMBO") ?? "SRSS",
-            Damping = D("DAMPING", D("CONSTDAMP", 0.05)), Eccentricity = D("ECCRATIO", D("ECCENRATIOTYPICAL", 0)),
+            ModalCase = V("MODALCASE") ?? "Modal", ModalCombo = V("MODALCOMBO") ?? V("MODECOMBO") switch { null => "CQC", "NRC10" => "NRC 10 Percent", "DoubleSum" => "Double Sum", var own => own }, DirCombo = V("DIRCOMBO") ?? "SRSS",
+            Damping = D("DAMPING", D("CONSTDAMP", V("MODALDAMPTYPE") == "None" ? 0 : 0.05)), Eccentricity = D("ECCRATIO", D("ECCENRATIOTYPICAL", 0)),
             Steps = I("NUMSTEPS", I("NUMBEROUTPUTSTEPS", 100)), StepSize = D("STEPSIZE", D("OUTPUTSTEPSIZE", 0.01)),
             Geometric = geo is null ? "None" : geo.Contains("LARGE") ? "P-Delta and Large Displacements" : "P-Delta",
         };
