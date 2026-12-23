@@ -359,7 +359,7 @@ internal static class NumericResults
                 SolvedNotes.Add(differs is null ? $"{call} ({kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{call} ({kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[at]} is not the same ({differs}).");
                 // ETABS gives the shell strains without names, a thousand times its own table's, and only the first mode of
                 // the modes: the worked out rows, which are whole, are shown instead
-                if (differs is null && (call == "AreaStrainShell" || kind == SolvedResults.ModesOf)) File.Delete(CaseFile(folder, call, at));
+                if (differs is null && (call == "AreaStrainShell" || kind == SolvedResults.ModesOf)) WhenFree(() => File.Delete(CaseFile(folder, call, at)));
             }
         }
 
@@ -567,7 +567,10 @@ internal static class NumericResults
             };
             var file = Path.Combine(folder, "index.json");
             File.WriteAllText(file + ".part", index.ToJsonString());
-            File.Move(file + ".part", file, overwrite: true);
+            // An index on the way only says how far the read is: one that cannot be replaced now is written again at the end,
+            // and the results stay read by numbers (the first run on m5, 2026-12-23, gave them all up for one refused write).
+            try { MoveIn(file + ".part", file); }
+            catch (Exception ex) when (!complete && File.Exists(file) && (ex is IOException or UnauthorizedAccessException)) { TraceLine($"index.json could not be replaced now ({ex.Message}); it is written again at the end"); }
         }
 
         /// <summary>Reads jobs from the list on one window; false when the window went away (what it held is back on the list).</summary>
@@ -689,6 +692,35 @@ internal static class NumericResults
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
     }
 
+    /// <summary>How long a results file another reader has open is waited for before it counts as refused.</summary>
+    internal static TimeSpan HeldTime { get; set; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>
+    /// Puts a file written aside in its place. The Engine reads the folder while the run writes it, and Windows does not
+    /// let a file be replaced while it is open ("Access to the path is denied", the timed run of 2026-12-23), so it is
+    /// tried again until the reader is done with it.
+    /// </summary>
+    internal static void MoveIn(string part, string file) => WhenFree(() => File.Move(part, file, overwrite: true));
+
+    private static void WhenFree(Action act)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try { act(); return; }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && watch.Elapsed < HeldTime) { Thread.Sleep(50); }
+        }
+    }
+
+    /// <summary>Opens a results file so that the run can still write or replace it meanwhile.</summary>
+    private static FileStream OpenShared(string file) => new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+    internal static string ReadShared(string file)
+    {
+        using var r = new StreamReader(OpenShared(file));
+        return r.ReadToEnd();
+    }
+
     // ---- The files. A load case's file holds its numbers; the names of its rows (objects, elements, joints, step
     // types) are the same for most load cases and are kept once for each call in a keys file the case files name
     // (Ahmed's model, 2026-11-29: the names were written again for each of the 109 load cases, about 23 MB a case of shells).
@@ -718,7 +750,7 @@ internal static class NumericResults
         try
         {
             if (!File.Exists(f) || new FileInfo(f).Length < 9) return false;
-            using var r = new BinaryReader(File.OpenRead(f));
+            using var r = new BinaryReader(OpenShared(f));
             var first = r.ReadInt32();
             if (first >= 0) return true;
             if (first != Version2) return false;
@@ -739,7 +771,7 @@ internal static class NumericResults
         if (!InFolder(folder, call, caseIndex)) return false;
         try
         {
-            using var r = new BinaryReader(File.OpenRead(CaseFile(folder, call, caseIndex)));
+            using var r = new BinaryReader(OpenShared(CaseFile(folder, call, caseIndex)));
             if (r.ReadInt32() != Version2) return false;
             r.ReadInt32();
             return r.ReadByte() == Width(call);
@@ -798,7 +830,7 @@ internal static class NumericResults
                 }
             }
         }
-        File.Move(part, file, overwrite: true);
+        MoveIn(part, file);
     }
 
     /// <summary>The same names in the same order give the same keys file.</summary>
@@ -827,7 +859,7 @@ internal static class NumericResults
     internal static Read Load(string folder, string call, int caseIndex)
     {
         if (!InFolder(folder, call, caseIndex) && Worked(folder, call, caseIndex) is { } worked) return worked.From.Rows(call, worked.Case);
-        using var r = new BinaryReader(File.OpenRead(CaseFile(folder, call, caseIndex)), Encoding.UTF8);
+        using var r = new BinaryReader(OpenShared(CaseFile(folder, call, caseIndex)), Encoding.UTF8);
         var first = r.ReadInt32();
         if (first >= 0) return LoadOld(r, first);
         if (first != Version2) throw new IOException($"{call} {caseIndex}.bin is not a results file this version reads.");
@@ -837,7 +869,7 @@ internal static class NumericResults
         var id = r.ReadString();
         if (id.Length > 0)
         {
-            using var k = new BinaryReader(File.OpenRead(KeysFile(folder, call, id)), Encoding.UTF8);
+            using var k = new BinaryReader(OpenShared(KeysFile(folder, call, id)), Encoding.UTF8);
             var rows = k.ReadInt32();
             var count = k.ReadInt32();
             for (var j = 0; j < count; j++)
@@ -889,7 +921,7 @@ internal static class NumericResults
         {
             var f = Path.Combine(folder, "index.json");
             if (!File.Exists(f)) return null;
-            var j = JsonNode.Parse(File.ReadAllText(f))!;
+            var j = JsonNode.Parse(ReadShared(f))!;
             return (j["stamp"]!.GetValue<string>(), (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).ToList(),
                 (j["calls"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).ToHashSet(StringComparer.Ordinal));
         }
@@ -899,7 +931,7 @@ internal static class NumericResults
     /// <summary>Whether the run that reads the folder has finished it (a folder written before 0.4.96 is finished when it has an index).</summary>
     internal static bool Complete(string folder)
     {
-        try { return JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "index.json")))?["complete"] is not JsonValue v || v.GetValue<bool>(); }
+        try { return JsonNode.Parse(ReadShared(Path.Combine(folder, "index.json")))?["complete"] is not JsonValue v || v.GetValue<bool>(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or FormatException) { return false; }
     }
 
@@ -952,14 +984,15 @@ internal static class NumericResults
     /// (fields and rows, the program's field names). One table per call: the beam, column and brace forces come as one
     /// table of frame forces. A combination is built from the load cases in the folder (<see cref="Combos"/>) when its
     /// definition is given. A load case not in the folder yet (or not read) is said in the notes and left out of
-    /// <paramref name="served"/>. Null when the folder is not of this analysis or does not have every table asked.
+    /// <paramref name="served"/>; <paramref name="reading"/> is false once the run that reads the folder has ended. Null when the folder is not of this analysis or does not have every table asked.
     /// </summary>
-    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false)
+    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false, bool reading = true)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
         var byCall = names.GroupBy(n => CallFor(n) ?? "").ToList();
         if (byCall.Any(g => g.Key.Length == 0 || !index.Calls.Contains(g.Key))) return null;
-        var complete = Complete(folder);
+        // Nothing is "still being read" once no run is reading, whether or not that run could finish the folder.
+        var complete = !reading || Complete(folder);
         var checks = ComboChecks(folder);
         var tables = new JsonObject();
         var given = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -1049,7 +1082,7 @@ internal static class NumericResults
         {
             var f = Path.Combine(folder, ComboCheckFile);
             if (!File.Exists(f)) return [];
-            return (JsonNode.Parse(File.ReadAllText(f)) as JsonObject ?? []).ToDictionary(kv => kv.Key, kv => kv.Value?["said"]?.GetValue<string>() ?? "", StringComparer.Ordinal);
+            return (JsonNode.Parse(ReadShared(f)) as JsonObject ?? []).ToDictionary(kv => kv.Key, kv => kv.Value?["said"]?.GetValue<string>() ?? "", StringComparer.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return []; }
     }
