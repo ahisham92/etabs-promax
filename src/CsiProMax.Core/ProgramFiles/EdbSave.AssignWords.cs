@@ -131,6 +131,15 @@ public static partial class EdbSave
             for (var i = 4; i < l.Tokens.Count; i++)
                 if (l.Tokens[i] == "TEMP" && E2kText.Value(l.Tokens, "TYPE") == "TEMP") l.Tokens[i] = "T";
 
+        // A load along global Z is kept as gravity with its sign turned: ETABS saved 6.5 along Z as -6.5 GRAV (AS1a's B22 and F12). // ETABS itself
+        foreach (var t in m.LineLoads.Select(l => l.Tokens).Concat(m.AreaLoads.Select(l => l.Tokens)))
+            if (t.IndexOf("DIR") is >= 0 and var dir && dir + 1 < t.Count && E2kText.Unquote(t[dir + 1]) == "Z")
+            {
+                t[dir + 1] = "\"GRAV\"";
+                for (var i = 0; i + 1 < t.Count; i++)
+                    if (t[i] is "FVAL" or "MVAL" or "FSTART" or "FEND" or "MSTART" or "MEND" && E2kText.TryNumber(t[i + 1], out var v)) t[i + 1] = E2kText.Number(-v);
+            }
+
         static bool Creep(Assign a, Dictionary<string, string> row, string key)
         {
             var extra = a is LineAssign l ? l.Extra : ((AreaAssign)a).Extra;
