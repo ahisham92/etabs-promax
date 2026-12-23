@@ -230,6 +230,10 @@ static class EngineCases
         }
         // Compared as the save compares its own read-back: the model's lines, however they are spaced or ordered.
         var apart = CsiProMax.ProgramFiles.EdbSave.Differences(again, ModelFile.FromJson(ModelFile.ToJson(model)));
+        // A joint an object stands on, set free: the Engine keeps its empty assignment, and the file's text has no line for a
+        // joint with nothing on it. The joint itself is there (set_supports free on SAFE 20.1's RC-PN, 2026-12-23).
+        var used = again.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(again.Areas.SelectMany(a => a.PointNames)).ToHashSet(StringComparer.Ordinal);
+        apart = apart.Where(d => !(d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && CsiProMax.E2k.E2kText.Tokenize(d["only in the Engine: ".Length..]) is ["POINTASSIGN", var p, _, "USERJOINT", "\"Yes\""] && used.Contains(p.Trim('"')))).ToList();
         return apart.Count == 0 ? null : $"{apart.Count} differences: {string.Join(" | ", apart.Take(8))}";
     }
 
