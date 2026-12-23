@@ -34,6 +34,8 @@ Still not written: a punching overwrite's own openings, a perimeter corner's rad
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
+  angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119); such a file is put right at its next save.
 - A definition in use given another name: a material, a frame section, a slab (a wall section is in the same list), a load pattern, a load
   case, a combination, a group, a diaphragm and a line spring. ETABS changes the name in its own record and nothing else (RN1, RN5). It
   leaves the load case of a renamed pattern with its old name.
