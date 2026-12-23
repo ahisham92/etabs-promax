@@ -196,6 +196,8 @@ do not show is written from the nearest of them, and the save names it:
 | A history in the frequency domain, periodic, or with a padding factor other than 2 | C1j: a transient one | One of each |
 | SAP2000's own vehicles beside HL-93K (HL-93M, HL-93S, P5 to P13, H and HS loads), and any at a scale other than 1 | P2 and P17b: SAP2000 itself turned HL-93K and P5 into general vehicles with their loads. The others are written that way with the loads of AASHTO LRFD 3.6.1.2 and 3.6.1.3.1, the AASHTO Standard Specifications 3.7 and Caltrans's permit loads | Each vehicle added by its table, saved and opened again |
 | Frequencies added to a steady state or power spectral density case | V5: the same case with none added | One case with each of the three kinds |
+| Response spectrum of ASCE 7-22, Direction Vertical (number 2) | Q1 to Q5: number 1 is Horizontal; the export leaves the field out for every other number | One ASCE 7-22 function with Vertical picked in its form |
+| Response spectrum of Italian NTC 2008 and 2018, Limit State SLC and Usage Class IV (number 4) | Q1 and Q2: numbers 1 to 3 in the list's order | One NTC 2018 function with SLC and IV |
 | Plate, Rod, Beam, Equal, Local and Line constraints, and a constraint changed (a Weld stays refused: no save shows where its tolerance is) | P1, x055 and DD1: bodies and diaphragms, in the same record, with the numbers CSI's published API gives the other kinds | One constraint of each kind |
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |

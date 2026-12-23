@@ -279,6 +279,15 @@ public static class CaseTools
                 foreach (var c in m.LoadCases) foreach (var l in c.Lines) for (var i = 0; i + 1 < l.Count; i++) if (l[i] == "FUNC" && E2kText.Unquote(l[i + 1]) == was) l[i + 1] = E2kText.Quote(name);
             }
             if (SapFunctions.Find(m, name) is { } other && SapFunctions.KindOf(other) is "psd" or "steady") throw new ArgumentException($"There is already a function named {name}.");
+            // A choice of SAP2000's code whose curve the Engine does not know (Q5, 2026-12-23): its values alone, as SAP2000's
+            // own export has the function; SAP2000 works the curve out.
+            if (points.Count == 0 && kind == "spectrum" && ProgramFiles.SapFunctionRecords.Of(sapTable) is { HasPoints: false })
+            {
+                AnalysisDefs.DeleteFunction(m, name);
+                if (!sapValues.ContainsKey("FuncDamp") && SapFunctions.Tables[sapTable].Contains("FuncDamp")) sapValues["FuncDamp"] = f.Damping.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                SapFunctions.Set(m, sapTable, name, sapValues, points);
+                return (JsonNode)new JsonObject { ["done"] = $"The {kind} function {name}: SAP2000 works out its curve from these values.", ["points"] = 0 }; // SAP2000 itself
+            }
             AnalysisDefs.SetFunction(m, f);
             AnalysisDefs.SetFunctionSource(m, name, source);
             // SAP2000's own rows: set by the SAP2000 form; any other change of the function makes it a plain one again.
