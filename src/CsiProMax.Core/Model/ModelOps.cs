@@ -237,6 +237,19 @@ public static class ModelOps
         return made;
     }
 
+    /// <summary>The second frames of a part of a cut frame keep their releases and offsets only at the frame's own ends, as the first does.</summary>
+    private static void SecondEnds(LineAssign part, bool first, bool last)
+    {
+        foreach (var s in part.Seconds ?? [])
+        {
+            var x = new LineAssign { Extra = s.Extra };
+            var (i, j) = PropertyDefs.ReleasesOf(x);
+            PropertyDefs.SetReleases(x, first ? i : [], last ? j : []);
+            if (!first) PropertyDefs.Remove(x.Extra, "LENGTHOFFI");
+            if (!last) PropertyDefs.Remove(x.Extra, "LENGTHOFFJ");
+        }
+    }
+
     /// <summary>
     /// Edit > Edit Frames > Divide Frames: a beam into <paramref name="parts"/> equal beams, each keeping the section and
     /// assignments; uniform loads go on every part. A load at a place along the beam (a point or trapezoidal load) cannot
@@ -285,6 +298,7 @@ public static class ModelOps
             PropertyDefs.SetReleases(a, k == 0 ? ri : [], k == parts - 1 ? rj : []);
             if (k > 0) PropertyDefs.Remove(a.Extra, "LENGTHOFFI");
             if (k < parts - 1) PropertyDefs.Remove(a.Extra, "LENGTHOFFJ");
+            SecondEnds(a, k == 0, k == parts - 1);
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; m.LineLoads.Add(c); }
             if (curve is not null) m.Curves!.Add(EtabsObjects.Part(curve, part.Label, bounds[k], bounds[k + 1]));
@@ -339,6 +353,7 @@ public static class ModelOps
             PropertyDefs.SetReleases(a, k == 0 ? ri : [], k == n - 1 ? rj : []);
             if (k > 0) PropertyDefs.Remove(a.Extra, "LENGTHOFFI");
             if (k < n - 1) PropertyDefs.Remove(a.Extra, "LENGTHOFFJ");
+            SecondEnds(a, k == 0, k == n - 1);
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; c.Story = story; m.LineLoads.Add(c); }
             made.Add(new Obj(true, part.Label, story));
@@ -606,7 +621,9 @@ public static class ModelOps
         else (line.PointI, line.PointJ) = (line.PointJ, line.PointI);
         var (ri, rj) = PropertyDefs.ReleasesOf(assign);
         PropertyDefs.SetReleases(assign, rj, ri);
-        foreach (var l in assign.Extra)
+        // A second frame on the line turns with it.
+        foreach (var s in assign.Seconds ?? []) { var x = new LineAssign { Extra = s.Extra }; var (i2, j2) = PropertyDefs.ReleasesOf(x); PropertyDefs.SetReleases(x, j2, i2); }
+        foreach (var l in assign.Extra.Concat((assign.Seconds ?? []).SelectMany(s => s.Extra)))
             for (var k = 0; k + 1 < l.Count; k += 2)
                 l[k] = l[k] switch { "LENGTHOFFI" => "LENGTHOFFJ", "LENGTHOFFJ" => "LENGTHOFFI", _ => l[k] };
         PropertyDefs.SetHinges(m, target.Label, o.Story, hinges);
@@ -651,6 +668,7 @@ public static class ModelOps
                         if (Loads(a.Label) != Loads(b.Label)) throw new ArgumentException($"{left[x]} and {left[y]} carry different loads: one beam cannot keep both. Make their loads the same first.");
                         if (PropertyDefs.HingesOf(m, a.Label, story).Count + PropertyDefs.HingesOf(m, b.Label, story).Count > 0) throw new ArgumentException($"{left[x]} or {left[y]} has hinges at places along it: take them off first.");
                         var ga0 = m.LineAssigns.First(g => g.Label == a.Label && g.Story == story); var gb = m.LineAssigns.First(g => g.Label == b.Label && g.Story == story);
+                        if (ga0.Seconds is { Count: > 0 } || gb.Seconds is { Count: > 0 }) throw new ArgumentException($"{(ga0.Seconds is { Count: > 0 } ? left[x] : left[y])} has a second frame on its line, which one beam cannot keep: join them in the program.");
                         var (ri, rj) = PropertyDefs.ReleasesOf(ga0); var (bi, bj) = PropertyDefs.ReleasesOf(gb);
                         var farB = b.PointI == far2 ? bi : bj;
                         var nl = new LineObject { Label = ModelEdit.NextName(m.Lines.Select(l => l.Label), Prefix(a.Label, "B")), Kind = LineKind.Beam, PointI = a.PointJ == shared[0] ? a.PointI : far2, PointJ = a.PointJ == shared[0] ? far2 : a.PointJ };
