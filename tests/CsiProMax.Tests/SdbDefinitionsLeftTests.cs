@@ -30,7 +30,7 @@ static class SdbDefinitionsLeftTests
         var now = Read(from);
         foreach (var (table, rows) in Read(to).Where(kv => tables(kv.Key))) now[table] = rows;
         also?.Invoke(now);
-        var output = Path.Combine(Path.GetTempPath(), $"cpm-{to}-{Guid.NewGuid():N}.sdb");
+        var output = Path.Combine(Path.GetTempPath(), $"cpm-{Path.GetFileName(to)}-{Guid.NewGuid():N}.sdb");
         try
         {
             var r = SdbSave.Save(Path.Combine(Folder, from + ".sdb"), now, output);
@@ -149,5 +149,34 @@ static class SdbDefinitionsLeftTests
         foreach (var (from, to, what) in new[] { ("DD4", "DD5", "an R and a T line added to"), ("DD5", "DD6", "an R line deleted from"), ("DD6", "DD7", "the move and turn of") })
             if (Has(from, to)) yield return ($"sap definitions: {to}'s rows, {what} a cylindrical system, written into {from} are SAP2000's records byte for byte (CPM_SAP_SAVES26)", () =>
                 Records("CoordSystems", Written(from, to, Grids, notProven: []), ProgramModel.Open(File_(to))));
+        // NP4 (2026-12-23): 50 files the Engine wrote with no save to compare, opened and saved by SAP2000 26.3 in NP4/<name>/<name>.sdb.
+        static string Np4(string name) => $"NP4/{name}/{name}";
+        if (Has("P01", Np4("A07-combination-type-changed-where-others-us"))) yield return ("sap definitions: a combination in a combination in a third, the first an Envelope, is kept as SAP2000 put it right (NP4 A07; CPM_SAP_SAVES26)", () =>
+            Records("Combinations", Written("P01", Np4("A07-combination-type-changed-where-others-us"), t => t == "COMBINATION DEFINITIONS", notProven: []), ProgramModel.Open(File_(Np4("A07-combination-type-changed-where-others-us")))));
+        if (Has("P01", Np4("C10-general-reference-line-changed"))) yield return ("sap definitions: a reference line whose elevation SAP2000 put first is deleted, the grid lines' elevations staying (NP4 C10; CPM_SAP_SAVES26)", () =>
+        {
+            var model = ProgramModel.Open(File_(Np4("C10-general-reference-line-changed")));
+            new SdbEdits(model).DeleteReferenceLine("CPM-GRL");
+            Near("DevelopedElevations", model, ProgramModel.Open(File_("P01")));
+            if ((model.Section(1).Field("GeneralReferenceLines")!.Items ?? []).Count != 0) throw new Exception("the line is still there");
+        });
+        if (Has("DD1")) yield return ("sap definitions: a system without plan lines gets SAP2000's own before a reference line goes into it, and one short of an axis is refused (CPM_SAP_SAVES26)", () =>
+        {
+            var (mine, sap) = (ProgramModel.Open(File_("DD1")), ProgramModel.Open(File_("DD1")));
+            Value System(ProgramModel m) => m.Section(1).Field("CoordSystems")!.Items!.Single(c => c.Field("Name")?.Text == "CSYS1");
+            void Emptied(Value c) { var g = c.Field("GeneralGrids")!; g.Items = null; g.Rows = g.Columns = 0; c.Items![30].Number = 0; foreach (var i in new[] { 18, 19, 20 }) c.Items[i].Bytes = new byte[8]; }
+            void Line(ProgramModel m) => new SdbEdits(m).SetReferenceLine("CPM-NEW", "CSYS1", [new(0, 0), new(6, 0)], [new(0, 0), new(6, 0)], 3, 5, null, true);
+            Emptied(System(mine));
+            Line(mine);
+            Near("CoordSystems", mine, sap);
+            var elevation = mine.Section(1).Field("DevelopedElevations")!.Items![^1];
+            if (elevation.Items![3].Number != 1 || elevation.Items[8].Number != 2) throw new Exception("the elevation does not name the first reference line and the second system, as SAP2000's GR1 does (DD2); C14, which named a second line, did not open");
+            var less = ProgramModel.Open(File_("DD1"));
+            Emptied(System(less));
+            var z = System(less).Field("ZGrids")!;
+            z.Items = [new Value { Kind = z.Items![0].Kind, Name = z.Items[0].Name }]; z.Rows = z.Columns = 1;
+            try { Line(less); } catch (Exception ex) when (ex.Message.Contains("Z grid line", StringComparison.Ordinal)) { return; }
+            throw new Exception("a system with no Z line is not refused");
+        });
     }
 }

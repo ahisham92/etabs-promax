@@ -94,7 +94,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Deletes a vehicle class no moving load case uses; the cases' places after it move down one, as <see cref="DeleteVehicle"/>
-    /// moves them. No save shows a class deleted on its own.</summary>
+    /// moves them. SAP2000 opened such a file and saved the same records (NP4 M02, 2026-12-23).</summary>
     public void DeleteVehicleClass(string name)
     {
         Unlocked();
@@ -106,7 +106,6 @@ public sealed partial class SdbEdits
         foreach (var a in assigned) if (a.Number > at + 1) a.Number--;
         holder!.Items!.RemoveAt(at);
         if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
-        NotProven($"vehicle class {name} deleted");
     }
 
     /// <summary>Deletes a vehicle with the class of its name that holds only it (as AddStandardVehicle made them). Classes name

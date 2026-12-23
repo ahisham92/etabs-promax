@@ -17,7 +17,14 @@ namespace CsiProMax.ProgramFiles;
 /// - a case's floor cracking: its CrackSec record, which holds the form's own defaults (30 iterations, 0.005, creep 2,
 ///   shrinkage 0.0005, aging 0.8); its two yes/no say whether creep and shrinkage are the user's, and the age is before them.
 /// - 2D Plate (UZ, RX, RY only): the run record's six active degrees of freedom, as ETABS keeps a plane model's.
-/// docs/NOT-PROVEN.md lists them with the save that settles each, and what is still kept beside the file.
+/// Seen since in SAFE 20.1's own save of its forms (Ehab's last-values-1 and -2, 2026-12-23), so proven for SAFE 20.1:
+/// - a column section's drop panel and capital and a tee's design flange: the end of its TimeDependent record. The slab of
+///   a drop panel is its place in the slab list.
+/// - a beam's design overwrites: LLRF is the frame's field 14; the cover type, the two covers and Ignore PT are four fields
+///   of its AutoMesh record.
+/// - Rigid Diaphragm At Top and Ignore Vertical Offsets: fields 46 and 21 of the run record.
+/// - creep and shrinkage From Material Properties: the second of the two yes/no off, the first left on.
+/// docs/NOT-PROVEN.md lists the others with the save that settles each.
 /// </summary>
 public static class EdbSafeValues
 {
@@ -27,14 +34,27 @@ public static class EdbSafeValues
     static readonly string[] Cracks = ["No Cracked Analysis", "Cracked (Short Term)", "Cracked (Long Term)"];
     // The fields of CrackSec format 4 (SAFE 20.1): the kind, the iterations, the tolerance, creep, shrinkage, aging.
     static readonly (int At, string Field)[] Crack = [(1, "Maximum Iterations"), (2, "Relative Convergence Tolerance"), (5, "Creep Coefficient"), (6, "Shrinkage Strain"), (9, "Aging Coefficient")];
-    // How a long term crack's creep and shrinkage are given: the two yes/no after them (1 in every file, beside the form's
-    // own user values 2 and 0.0005), both 0 for the materials' own; the age is the days before them (2000 in every file).
+    // How a long term crack's creep and shrinkage are given: the second yes/no after them, 0 for the materials' own (Ehab's
+    // last-values-1: the first stays 1); the age is the days before them (2000 in every file).
     static readonly string[] CreepFrom = ["From Material Properties", "User Specified"];
     const string Creep = "Creep and Shrinkage Option", Age = "Age";
-    internal const int CrackAge = 4, CreepUser = 7, ShrinkageUser = 8;
+    internal const int CrackAge = 4, CreepUser = 8;
     const string OptionU2 = "Nonlinear Option for U2", Plate = "Two Dimensional Only";
     // The forms' own tables by their whole names: SAFE's line springs have a table of the model too, of the same name.
     const string Slabs = SafeKept.Prefix + SafeKept.Slabs, CrackedCase = SafeKept.Prefix + SafeKept.CrackedCase, LineSprings = SafeKept.Prefix + SafeKept.LineSprings, Modeling = SafeKept.Prefix + SafeKept.Modeling;
+    const string Beams = SafeKept.Prefix + SafeKept.BeamOverwrites, Sections = SafeKept.Prefix + SafeKept.Sections;
+    const string Rigid = "Rigid Diaphragm At Top", Offsets = "Ignore Vertical Offsets";
+    internal const string DropOn = "Column Drop Panel?", DropSlab = "Column Drop Panel Slab Property", CapitalOn = "Include Column Capital?", FlangeOption = "Flange Dimension Option", CoverType = "Cover Specification Type", IgnorePt = "Ignore PT?", Llrf = "LLRF";
+    /// <summary>The sizes of a drop panel, a capital, a design flange and a beam's covers, with the record's name or place of each.</summary>
+    internal static readonly (string Place, string Field)[] DropSizes = [("Drop2", "Automatic Drop Panel Column 2-Axis"), ("Drop3", "Automatic Drop Panel Column 3-Axis")],
+        CapitalSizes = [("Capital2", "Column Capital 2-Axis"), ("Capital3", "Column Capital 3-Axis"), ("CapitalHeight", "Column Capital Height")],
+        FlangeSizes = [("FlangeWidth", "Flange Width"), ("FlangeDepth", "Slab Depth")];
+    internal static readonly (int At, string Field)[] Covers = [(8, "Cover Top"), (9, "Cover Bottom")];
+    static readonly string[] Flanges = ["", "Analysis Property", "Slab Property", "User Specified"], CoverTypes = ["", "From Preferences", "User Specified"];
+    // The shape number of each column section with a Drop Panel form, and of the concrete tee.
+    static readonly Dictionary<long, string> ColumnShapes = new() { [8] = "Concrete Rectangular", [9] = "Concrete Circle", [62] = "Concrete Trapezoid" };
+    internal const long TeeShape = 40;
+    internal const int RunOffsets = 21, RunRigid = 46, FrameLlrf = 14, CoverAt = 7, PtAt = 10;
     static readonly bool[] PlateDof = [false, false, true, true, true, false];
 
     public sealed record Row(string Table, string Name, Dictionary<string, string> Values);
@@ -74,13 +94,41 @@ public static class EdbSafeValues
                 foreach (var (at, field) in Crack.Take(kind == 2 ? 5 : 2)) row[field] = E2kText.Number(k.Items[at].Kind == Kind.Double ? k.Items[at].Double : k.Items[at].Number);
                 if (kind == 2)
                 {
-                    var user = k.Items[CreepUser].Number != 0 || k.Items[ShrinkageUser].Number != 0;
+                    var user = k.Items[CreepUser].Number != 0;
                     row[Creep] = CreepFrom[user ? 1 : 0];
                     if (!user) row[Age] = E2kText.Number(k.Items[CrackAge].Double);
                 }
                 rows.Add(new(CrackedCase, name, row));
             }
-        if (Dof(file) is { } dof && dof.Select(x => x.Number != 0).SequenceEqual(PlateDof)) rows.Add(new(Modeling, "", new() { [Plate] = "Yes" }));
+        var modeling = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (Dof(file) is { } dof && dof.Select(x => x.Number != 0).SequenceEqual(PlateDof)) modeling[Plate] = "Yes";
+        if (Run(file) is { } run) { if (run[RunRigid].Number != 0) modeling[Rigid] = "Yes"; if (run[RunOffsets].Number != 0) modeling[Offsets] = "Yes"; }
+        if (modeling.Count > 0) rows.Add(new(Modeling, "", modeling));
+        foreach (var s in properties.All("FrameSection"))
+            if (s.Field("TimeDependent") is { } t && t.Field("FlangeOption") is not null && s.Field("Name")?.Text is { } name)
+            {
+                void Sizes(Dictionary<string, string> to, (string Place, string Field)[] of) { foreach (var (place, field) in of) to[field] = E2kText.Number(t.Field(place)!.Double); }
+                var row = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (ColumnShapes.TryGetValue(s.Field("Shape")!.Number, out var shape))
+                {
+                    if (t.Field("DropPanel")!.Number != 0)
+                    {
+                        row[DropOn] = "Yes"; Sizes(row, DropSizes);
+                        if (t.Field("DropSlab")!.Number is > 0 and var at && properties.Field("Shells")?.Items is { } slabs && at <= slabs.Count) row[DropSlab] = slabs[(int)at - 1].Field("Name")!.Text;
+                    }
+                    if (t.Field("Capital")!.Number != 0) { row[CapitalOn] = "Yes"; Sizes(row, CapitalSizes); }
+                }
+                else if (s.Field("Shape")!.Number == TeeShape && t.Field("FlangeOption")!.Number is 2 or 3)
+                {
+                    shape = "Concrete Tee"; row[FlangeOption] = Flanges[t.Field("FlangeOption")!.Number];
+                    if (t.Field("FlangeOption")!.Number == 3) Sizes(row, FlangeSizes);
+                }
+                if (row.Count > 0) rows.Add(new(Sections + shape, name, Named(row, name)));
+            }
+        // Naming a beam needs the lines and stories: only when one has an overwrite.
+        if (file.Section(4).All("Frame").Any(f => Overwrites(f) is not null))
+            foreach (var (name, f) in BeamsOf(file))
+                if (Overwrites(f) is { } row) { row["Unique Name"] = name; rows.Add(new(Beams, name, row)); }
         return rows;
     }
 
@@ -91,15 +139,16 @@ public static class EdbSafeValues
         {
             m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
             if (!m.DefinitionTables.TryGetValue(r.Table, out var list)) m.DefinitionTables[r.Table] = list = [];
-            if (!list.Exists(x => (x.GetValueOrDefault("Name") ?? "") == r.Name)) list.Add(r.Values);
+            if (!list.Exists(x => NameOf(x) == r.Name)) list.Add(r.Values);
         }
     }
 
     /// <summary>
-    /// The steps that make the file say what the model does. A value the file has no known place for (a drop
-    /// panel) makes no step: it stays beside the file (SafeKept.Write).
+    /// The steps that make the file say what the model does. A value the file has no known place for (a load case's floor
+    /// cracking in SAFE 22.7) makes no step: it stays beside the file (SafeKept.Write).
     /// </summary>
-    public static IEnumerable<(string What, Action<EdbEdits> Step)> Plan(StructuralModel target, ProgramModel file)
+    /// <param name="beams">The beams' overwrites, which come last of all steps; false, everything else.</param>
+    public static IEnumerable<(string What, Action<EdbEdits> Step)> Plan(StructuralModel target, ProgramModel file, bool beams)
     {
         if (target.Target != ProgramOptions.Safe) yield break;
         var was = Rows(file).ToDictionary(r => (r.Table, r.Name), r => r.Values);
@@ -107,10 +156,23 @@ public static class EdbSafeValues
         foreach (var key in was.Keys.Union(now.Keys))
         {
             var (a, b) = (was.GetValueOrDefault(key), now.GetValueOrDefault(key)); var (table, name) = key;
-            if (table == Modeling || Same(a, b) || !Holds(file, table)) continue; // the degrees of freedom go with the .e2k's own line (Words)
+            if (table == Beams != beams || Same(a, b) || !Holds(file, table)) continue;
             b ??= [];
-            if (table == Slabs) { if (target.ShellSections.Exists(s => s.Name == name)) yield return ($"slab property {name}: orthotropic thicknesses", e => e.SetOrthotropic(name, b)); }
-            else if (table == CrackedCase) { if (target.LoadCases.Exists(c => c.Name == name)) yield return ($"load case {name}: floor cracking analysis", e => e.SetFloorCracking(name, b)); }
+            if (table == Modeling)
+            {
+                // The degrees of freedom of a 2D plate go with the .e2k's own line (DofWords).
+                foreach (var (field, at) in new[] { (Rigid, RunRigid), (Offsets, RunOffsets) })
+                    if (b.ContainsKey(field) is var on && on != (a?.ContainsKey(field) == true)) yield return ($"analysis modeling options: {field} {(on ? "on" : "off")}", e => e.SetModelingOption(at, on));
+            }
+            else if (table == Beams) { if (target.LineAssigns.Exists(l => l.Label + "@" + l.Story == name)) yield return ($"beam {name.Replace("@", " at ", StringComparison.Ordinal)}: design overwrites{(b.GetValueOrDefault(CoverType) == CoverTypes[1] ? ", cover from the preferences" : "")}", e => e.SetBeamOverwrites(name, b)); }
+            else if (table.StartsWith(Sections, StringComparison.Ordinal))
+            {
+                if (!target.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == table)) continue;
+                if (table == Sections + "Concrete Tee") yield return ($"frame section {name}: design flange", e => e.SetDesignFlange(name, b));
+                else yield return ($"frame section {name}: drop panel and column capital", e => e.SetDropPanel(name, b));
+            }
+            else if (table == Slabs) { if (target.ShellSections.Exists(s => s.Name == name)) yield return ($"slab property {name}: orthotropic thicknesses", e => e.SetOrthotropic(name, b)); }
+            else if (table == CrackedCase) { if (target.LoadCases.Exists(c => c.Name == name)) yield return ($"load case {name}: floor cracking analysis{(CrackKind(b.GetValueOrDefault("Cracking Analysis")) == 2 && CreepOption(b) == 0 ? ", long term" : "")}", e => e.SetFloorCracking(name, b)); }
             else if (!PropertyDefs.Springs(target).Exists(s => s.Name == name)) continue;
             else if (table == LineSprings) yield return ($"line spring {name}: elasto-plastic values", e => e.SetSpringOptions(name, true, b, plastic: true));
             else
@@ -128,7 +190,8 @@ public static class EdbSafeValues
     }
 
     /// <summary>False for a floor cracking record of another format than SAFE 20.1's (SAFE 22.7's has two fields more): it stays beside the file.</summary>
-    static bool Holds(ProgramModel file, string table) => table != CrackedCase || file.Section(6).All("CrackSec").Any(k => k.Format == 4);
+    static bool Holds(ProgramModel file, string table) => table == CrackedCase ? file.Section(6).All("CrackSec").Any(k => k.Format == 4)
+        : !table.StartsWith(Sections, StringComparison.Ordinal) || table == Sections + "Concrete Tee" || ColumnShapes.ContainsValue(table[Sections.Length..]);
 
     /// <summary>The model's rows with only the fields the file has a place for, and none at its default.</summary>
     static IEnumerable<Row> Wanted(StructuralModel m)
@@ -140,7 +203,8 @@ public static class EdbSafeValues
                 Slabs => all.GetValueOrDefault("Orthotropic?") == "Yes" ? ["Orthotropic?", .. Thicknesses] : [],
                 CrackedCase => Array.IndexOf(Cracks, all.GetValueOrDefault("Cracking Analysis")) switch { 1 => ["Cracking Analysis", .. Crack.Take(2).Select(c => c.Field)], 2 => ["Cracking Analysis", Creep, .. all.GetValueOrDefault(Creep) == CreepFrom[0] ? [Age] : Array.Empty<string>(), .. Crack.Select(c => c.Field)], _ => [] },
                 LineSprings => all.GetValueOrDefault(OptionU2) == Options[3] ? [OptionU2, .. Plastic] : [],
-                Modeling => all.GetValueOrDefault(Plate) == "Yes" ? [Plate] : [],
+                Modeling => new[] { Plate, Rigid, Offsets }.Where(f => all.GetValueOrDefault(f) == "Yes").ToArray(),
+                _ when table == Beams || table.StartsWith(Sections, StringComparison.Ordinal) => Meant(table, all),
                 _ when !SafeKept.Own(table) => [],
                 _ => all.GetValueOrDefault("NonlinOpt3") == Options[3] ? ["NonlinOpt3", "Notes", .. Plastic] : (string[])["NonlinOpt2", "NonlinOpt3", "Notes"],
             };
@@ -152,7 +216,21 @@ public static class EdbSafeValues
 
     /// <summary>The file says every value the model gives (it may say more: a default the model left out).</summary>
     static bool Same(Dictionary<string, string>? file, Dictionary<string, string>? model) =>
-        model is null ? file is null : file is not null && model.All(kv => Equal(file.GetValueOrDefault(kv.Key), kv.Value)) && file.All(kv => kv.Key is "Name" || model.ContainsKey(kv.Key) || kv.Key is not ("Notes" or "NonlinOpt2" or "NonlinOpt3"));
+        model is null ? file is null : file is not null && model.All(kv => Equal(file.GetValueOrDefault(kv.Key), kv.Value)) && file.All(kv => model.ContainsKey(kv.Key) || !(kv.Key is "Notes" or "NonlinOpt2" or "NonlinOpt3" or CoverType || kv.Key == Llrf && kv.Value != "1"
+            || kv.Value == "Yes" && kv.Key is DropOn or CapitalOn or IgnorePt or Plate or Rigid or Offsets));
+
+    /// <summary>The fields of a section's or beam's form that say something: not the sizes of what is off, nor a default.</summary>
+    internal static string[] Meant(string table, IReadOnlyDictionary<string, string> row)
+    {
+        bool On(string f) => row.GetValueOrDefault(f) == "Yes";
+        if (table == Beams) return [.. row.GetValueOrDefault(CoverType) switch { "From Preferences" => new[] { CoverType }, "User Specified" => [CoverType, "Cover Top", "Cover Bottom"], _ => [] }, .. row.GetValueOrDefault(Llrf) is { Length: > 0 } v && !Equal(v, "1") ? [Llrf] : Array.Empty<string>(), .. On(IgnorePt) ? [IgnorePt] : Array.Empty<string>()];
+        if (row.GetValueOrDefault(FlangeOption) is "Slab Property" or "User Specified") return row[FlangeOption] == "User Specified" ? [FlangeOption, "Flange Width", "Slab Depth"] : [FlangeOption];
+        return [.. On(DropOn) ? [DropOn, DropSlab, .. DropSizes.Select(d => d.Field)] : Array.Empty<string>(), .. On(CapitalOn) ? [CapitalOn, .. CapitalSizes.Select(d => d.Field)] : Array.Empty<string>()];
+    }
+    /// <summary>Whether a value of a row says nothing, though it is not empty (<see cref="Meant"/>); a tee's bars and covers always do.</summary>
+    internal static bool Idle(string table, IReadOnlyDictionary<string, string> row, string field) =>
+        field is not ("Name" or "Unique Name" or "Longitudinal Rebar Material" or "Shear Rebar Material") && (table == Beams || table.StartsWith(Sections, StringComparison.Ordinal) && !(row.ContainsKey(FlangeOption) && field.StartsWith("Cover ", StringComparison.Ordinal))) && !Meant(table, row).Contains(field);
+    internal static string NameOf(IReadOnlyDictionary<string, string> row) => row.GetValueOrDefault("Name") ?? row.GetValueOrDefault("Unique Name") ?? "";
 
     public static bool Equal(string? a, string? b) => a == b || E2kText.TryNumber(a, out var x) && E2kText.TryNumber(b, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y));
 
@@ -169,6 +247,70 @@ public static class EdbSafeValues
     internal static int? Flag(Value s) => (s.Format switch { 8 => 37, 10 => 39, _ => 0 }) is > 0 and var at && s.Items?.Count > at && Enumerable.Range(FirstThickness, 3).All(i => s.Items[i].Kind == Kind.Double) ? at : null;
     internal static Value? CrackOf(Value loadCase) => loadCase.All("CrackSec").FirstOrDefault(k => k.Format == 4 && k.Items is { Count: > 9 });
     internal static List<Value>? Dof(ProgramModel file) => file.Section(1).All("RunArray").ToList() is [var run] && run.Field("ActiveDOF")?.Items is { Count: 6 } d ? d : null;
+    internal static List<Value>? Run(ProgramModel file) => file.Section(1).All("RunArray").ToList() is [{ Format: 11, Items: { Count: > RunRigid } run }] && run[RunRigid].Kind == Kind.Int32 && run[RunOffsets].Kind == Kind.Byte ? run : null;
+
+    /// <summary>Every beam by its label@story, as the .e2k names it.</summary>
+    internal static IEnumerable<(string Name, Value Frame)> BeamsOf(ProgramModel file)
+    {
+        static List<Value> List(Value section, int at) => (section.Items![at].Items ?? []).Where(v => v.Class is not null).ToList();
+        var lines = List(file.Section(3), 2);
+        var stories = List(file.Section(1), 33) is [var tower, ..] ? List(tower, 10).Where(s => s.Field("Name")!.Text != "~NothingString~").Select(s => s.Field("Name")!.Text).ToList() : [];
+        foreach (var f in List(file.Section(4), 1))
+            if (f.Field("Kind2")?.Number == 2 && f.Field("LineBay")!.Number is > 0 and var line && line <= lines.Count && f.Field("Story")!.Number is > 0 and var story && story <= stories.Count)
+                yield return (lines[(int)line - 1].Field("Name")!.Text + "@" + stories[(int)story - 1], f);
+    }
+
+    static List<Value>? Cover(Value frame) => frame.Field("AutoMesh") is { Class: "S_FrameAutoMesh", Items: { Count: > PtAt } a } && a[CoverAt].Kind == Kind.Int32 && a[8].Kind == Kind.Double && a[9].Kind == Kind.Double && a[PtAt].Kind == Kind.Byte ? a : null;
+
+    /// <summary>A beam's overwrites, null when all are the defaults. A column keeps the factor SAFE itself worked out in the same field, with its area after it.</summary>
+    static Dictionary<string, string>? Overwrites(Value frame)
+    {
+        if (frame.Field("Kind2")?.Number != 2 || frame.Items![FrameLlrf].Kind != Kind.Double) return null;
+        var row = new Dictionary<string, string>(StringComparer.Ordinal);
+        var factor = frame.Items[FrameLlrf].Double;
+        if (factor > 0 && factor != 1 && frame.Items[FrameLlrf + 1].Double == 0) row[Llrf] = E2kText.Number(factor);
+        if (Cover(frame) is { } a)
+        {
+            if (a[CoverAt].Number is 1 or 2) row[CoverType] = CoverTypes[a[CoverAt].Number];
+            if (a[CoverAt].Number == 2) foreach (var (at, field) in Covers) row[field] = E2kText.Number(a[at].Double);
+            if (a[PtAt].Number != 0) row[IgnorePt] = "Yes";
+        }
+        return row.Count > 0 ? row : null;
+    }
+
+    /// <summary>A beam's overwrites put in, or all back at the defaults with an empty row. False when its record is of another shape.</summary>
+    internal static bool Put(Value frame, IReadOnlyDictionary<string, string> row, Action<Value, double> set)
+    {
+        if (Cover(frame) is not { } a || frame.Items![FrameLlrf].Kind != Kind.Double) return false;
+        if (E2kText.TryNumber(row.GetValueOrDefault(Llrf), out var factor)) set(frame.Items[FrameLlrf], factor);
+        else if (frame.Items[FrameLlrf + 1].Double == 0) set(frame.Items[FrameLlrf], 1);
+        a[CoverAt].Number = Math.Max(0, row.GetValueOrDefault(CoverType) is { Length: > 0 } type ? Array.IndexOf(CoverTypes, type) : 0);
+        foreach (var (at, field) in Covers) if (E2kText.TryNumber(row.GetValueOrDefault(field), out var v)) set(a[at], v);
+        a[PtAt].Number = row.GetValueOrDefault(IgnorePt) == "Yes" ? 1 : 0;
+        return true;
+    }
+
+    /// <summary>A new beam never takes the overwrites of the one its record is copied from.</summary>
+    internal static void NoOverwrites(Value frame) { if (Overwrites(frame) is not null) Put(frame, new Dictionary<string, string>(), EdbEdits.SetSize); }
+
+    /// <summary>The same for a new section's drop panel, capital and design flange.</summary>
+    internal static void NoDropPanel(Value section)
+    {
+        if (section.Class != "FrameSection" || section.Field("TimeDependent") is not { } t || t.Field("DropPanel") is not { } drop) return;
+        t.Field("FlangeOption")!.Number = 1;
+        t.Field("Flange")!.Number = drop.Number = t.Field("Capital")!.Number = t.Field("DropSlab")!.Number = 0;
+    }
+
+    /// <summary>A slab property taken out of its list: the drop panels made of a later one follow it.</summary>
+    internal static void SlabGone(ProgramModel file, long at)
+    {
+        foreach (var s in file.Section(2).All("FrameSection"))
+            if (s.Field("TimeDependent")?.Field("DropSlab") is { } slab && slab.Number >= at) slab.Number = slab.Number == at ? 0 : slab.Number - 1;
+    }
+
+    /// <summary>The last fields of a section's TimeDependent record by ETABS's own places: ETABS has them in a group, SAFE one after the other.</summary>
+    internal static List<Value>? Tail(List<Value> time) => time.Count > 4 ? time[4].Items is { Count: > 16 } group ? group : time.Count > 22 ? time.Skip(5).ToList() : null : null;
+    internal static int Flange(string? word) => Math.Max(1, word is null ? 1 : Array.IndexOf(Flanges, word));
 
     /// <summary>
     /// The 2D plate option in the words of the .e2k's ACTIVEDOF line, which the writer and its read-back know: UZ RX RY
@@ -178,7 +320,7 @@ public static class EdbSafeValues
     {
         if (m.Target != ProgramOptions.Safe) return null;
         const string plate = "UZ RX RY";
-        var on = Wanted(m).Any(r => r.Table == Modeling);
+        var on = Wanted(m).Any(r => r.Table == Modeling && r.Values.ContainsKey(Plate));
         return on && now != plate ? plate : !on && now == plate ? "UX UY UZ RX RY RZ" : null;
     }
 
@@ -193,6 +335,59 @@ public static class EdbSafeValues
 
 public sealed partial class EdbEdits
 {
+    internal static void SetSize(Value v, double to) => SetDouble(v, to);
+
+    Value SafeSectionTail(string name)
+    {
+        var s = Model.Section(PropertiesSection).All("FrameSection").FirstOrDefault(p => p.Field("Name")?.Text == name) ?? throw NoTemplate($"frame section {name}");
+        return s.Field("TimeDependent") is { } t && t.Field("DropPanel") is not null ? t : throw NoTemplate($"frame section {name}'s record of a known shape");
+    }
+
+    /// <summary>A column section's drop panel and column capital, each off when the row does not have it (<see cref="EdbSafeValues"/>).</summary>
+    public void SetDropPanel(string name, IReadOnlyDictionary<string, string> row)
+    {
+        var t = SafeSectionTail(name);
+        var (drop, capital) = (row.GetValueOrDefault(EdbSafeValues.DropOn) == "Yes", row.GetValueOrDefault(EdbSafeValues.CapitalOn) == "Yes");
+        var slab = 0;
+        if (drop && row.GetValueOrDefault(EdbSafeValues.DropSlab) is { Length: > 0 } of)
+            slab = (Model.Section(PropertiesSection).Field("Shells")?.Items ?? []).FindIndex(p => p.Field("Name")?.Text == of) + 1 is > 0 and var at ? at : throw Refused($"the drop panel of frame section {name}: slab {of}, which the file has not got");
+        t.Field("DropPanel")!.Number = drop ? 1 : 0;
+        if (drop) t.Field("DropSlab")!.Number = slab; // off, the slab and the sizes stay as SAFE leaves them (CAP of last-values-1)
+        t.Field("Capital")!.Number = capital ? 1 : 0;
+        SafeSizes(t, row, [.. EdbSafeValues.DropSizes, .. EdbSafeValues.CapitalSizes]);
+    }
+
+    /// <summary>A concrete tee's design flange: the section's own, the slab's, or the user's width and depth.</summary>
+    public void SetDesignFlange(string name, IReadOnlyDictionary<string, string> row)
+    {
+        var t = SafeSectionTail(name);
+        var option = EdbSafeValues.Flange(row.GetValueOrDefault(EdbSafeValues.FlangeOption));
+        t.Field("FlangeOption")!.Number = option;
+        if (option > 1) t.Field("Flange")!.Number = 1;
+        SafeSizes(t, row, EdbSafeValues.FlangeSizes);
+    }
+
+    void SafeSizes(Value t, IReadOnlyDictionary<string, string> row, (string Place, string Field)[] sizes)
+    {
+        foreach (var (place, field) in sizes) if (E2kText.TryNumber(row.GetValueOrDefault(field), out var v)) SetDouble(t.Field(place)!, v);
+        Changed();
+    }
+
+    /// <summary>A beam's design overwrites, by its label@story.</summary>
+    public void SetBeamOverwrites(string name, IReadOnlyDictionary<string, string> row)
+    {
+        var frame = EdbSafeValues.BeamsOf(Model).FirstOrDefault(b => b.Name == name).Frame ?? throw NoTemplate($"beam {name}");
+        if (!EdbSafeValues.Put(frame, row, SetDouble)) throw NoTemplate($"beam {name}'s record of a known shape");
+        Changed();
+    }
+
+    /// <summary>Rigid Diaphragm At Top or Ignore Vertical Offsets, by its place in the run record.</summary>
+    public void SetModelingOption(int at, bool on)
+    {
+        (EdbSafeValues.Run(Model) ?? throw NoTemplate("the run record of a known shape"))[at].Number = on ? 1 : 0;
+        Changed();
+    }
+
     /// <summary>A line or area spring's nonlinear option with its elasto-plastic values, and its notes (<see cref="EdbSafeValues"/>).</summary>
     /// <param name="plastic">The row is a line spring's elasto-plastic one; an empty row takes the option off.</param>
     public void SetSpringOptions(string name, bool line, IReadOnlyDictionary<string, string> row, bool plastic)
@@ -233,7 +428,7 @@ public sealed partial class EdbEdits
         var c = Model.Section(6).All("LoadCase").FirstOrDefault(p => p.Field("Name")?.Text == name) ?? throw NoTemplate($"load case {name}");
         var k = EdbSafeValues.CrackOf(c) ?? throw NoTemplate($"load case {name}'s floor cracking record of format 4");
         k.Items![0].Number = EdbSafeValues.CrackKind(row.GetValueOrDefault("Cracking Analysis"));
-        if (EdbSafeValues.CreepOption(row) is >= 0 and var user) k.Items[EdbSafeValues.CreepUser].Number = k.Items[EdbSafeValues.ShrinkageUser].Number = user;
+        if (EdbSafeValues.CreepOption(row) is >= 0 and var user) k.Items[EdbSafeValues.CreepUser].Number = user;
         if (E2kText.TryNumber(row.GetValueOrDefault("Age"), out var age)) SetDouble(k.Items[EdbSafeValues.CrackAge], age);
         foreach (var (at, field) in EdbSafeValues.CrackFields)
             if (E2kText.TryNumber(row.GetValueOrDefault(field), out var v))

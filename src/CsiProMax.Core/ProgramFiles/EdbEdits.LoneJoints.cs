@@ -17,6 +17,9 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
+        // Taken already by a delete before this step, with the object that stood on it (template undone after a save on a SAFE 22.7
+        // model, command test, 2026-12-23): the read-back still checks the whole model.
+        if (!joints.Exists(j => j.Items![JName].Text == unique)) return;
         var joint = Find(joints, JName, unique, "joint", "Joint", 8);
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         var number = joints.IndexOf(joint) + 1;
@@ -32,5 +35,15 @@ public sealed partial class EdbEdits
         RemoveJoint(number, joints, frames, shells, groups);
         DropOrphanPoints(joints);
         Changed();
+    }
+
+    /// <summary>Takes out a joint SAFE made for a strip that is gone, with its plan point, when nothing is connected to it any
+    /// more. A joint the user drew (field 15 = 1) stays, as SAFE 20.1 keeps one (its save 16).</summary>
+    internal void RemoveStripEnd(string unique)
+    {
+        var joints = List(ObjectsSection, JointList, "joints");
+        if (joints.Find(j => j.Items![JName].Text == unique) is not { } joint || !Is(joint, "Joint", 8) || joint.Items![JUserJoint].Number != 0
+            || joint.Items[JConnected].Number != 0 || joint.Items[JForces].Items is { Count: > 0 }) return;
+        RemoveLoneJoint(unique, drawnAgain: true);
     }
 }

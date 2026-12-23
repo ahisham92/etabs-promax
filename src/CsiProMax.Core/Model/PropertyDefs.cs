@@ -176,9 +176,7 @@ public static class PropertyDefs
         if (tables is not null) ProgramTables.SetMaterialTables(mat, tables);
         if (was is not null && was != name)
         {
-            foreach (var d in m.FrameSections.Cast<Definition>().Concat(m.ShellSections))
-                foreach (var l in d.Lines)
-                    for (var i = 0; i + 1 < l.Count; i++) if (l[i] == "MATERIAL" && Unquote(l[i + 1]) == was) l[i + 1] = Quote(name);
+            MaterialRenamed(m, was, name);
             // The program's tables kept as read (SAP2000's MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA and
             // the like) name it too: they follow, as the program renames them (cloud .SDB option run on P01, 2026-12-17:
             // a renamed steel left its 03J row under the old name).
@@ -186,8 +184,41 @@ public static class PropertyDefs
                 foreach (var r in rows)
                     if (r.TryGetValue("Material", out var mn) && mn == was) r["Material"] = name;
             SafeKept.MaterialNow(m, was, name);
+            SafeRenameFollow.Now(m, "material", was, name);
         }
         return mat;
+    }
+
+    /// <summary>A material renamed: every section made of it follows, by any of its material words: a deck's slab and sheet
+    /// (CONCMATERIAL, DECKMATERIAL), a composite wall's two, a section's bars (LONGBARMATERIAL, REBARMATERIAL...). Only
+    /// MATERIAL did, so the decks and bars of Ahmed's run copy and of 00-base named a material that was gone (2026-12-23).</summary>
+    public static void MaterialRenamed(StructuralModel m, string was, string name)
+    {
+        static bool Word(string w) => w.EndsWith("MATERIAL", StringComparison.Ordinal) || w.EndsWith("MATERIALCOMP", StringComparison.Ordinal);
+        foreach (var d in m.FrameSections.Cast<Definition>().Concat(m.ShellSections)) foreach (var l in d.Lines) Follow(l, Word, was, name);
+        FollowInText(m, Word, was, name);
+        // The steel connection design's concrete is picked by name (C 50MPa on Ahmed's run copy).
+        foreach (var r in (m.Kept ?? []).Values.SelectMany(rows => rows))
+            if (r.GetValueOrDefault("Item") == "Pedestal Material" && r.GetValueOrDefault("Value") == was) r["Value"] = name;
+    }
+
+    /// <summary>A load pattern renamed: the lines kept as text that load it (shell uniform load sets, the mass source) follow,
+    /// as the cases do (00-base's load set kept the old name and the save refused it, 2026-12-23).</summary>
+    public static void PatternRenamed(StructuralModel m, string was, string name) => FollowInText(m, w => w == "LOADPAT", was, name);
+
+    static bool Follow(List<string> line, Func<string, bool> word, string was, string name)
+    {
+        var any = false;
+        for (var i = 0; i + 1 < line.Count; i++)
+            if (word(line[i]) && Unquote(line[i + 1]) == was) { line[i + 1] = Quote(name); any = true; }
+        return any;
+    }
+
+    static void FollowInText(StructuralModel m, Func<string, bool> word, string was, string name)
+    {
+        foreach (var r in m.Passthrough)
+            for (var i = 0; i < r.Lines.Count; i++)
+                if (r.Lines[i].Contains(Quote(was), StringComparison.Ordinal) && Tokenize(r.Lines[i]) is var t && Follow(t, word, was, name)) r.Lines[i] = "  " + string.Join(" ", t);
     }
 
     // ---- frame sections of every shape ----
@@ -217,6 +248,8 @@ public static class PropertyDefs
             throw new ArgumentException("The web is wider than the section.");
         var line = new List<string> { "MATERIAL", Quote(material), "SHAPE", Quote(def.Name) };
         foreach (var k in def.Dims) if (dims.TryGetValue(k, out var v)) line.AddRange([k, Number(v)]);
+        // A SAFE section's own notional size stays, as a slab's does (every section of Ahmed's SAFE 22.7 file has one, 2026-12-23).
+        if (m.Target == "safe" && old?.Get("NOTIONALUSERVALUE") is { } notional) line.AddRange(["NOTIONALUSERVALUE", notional]);
         var sec = old ?? new FrameSection();
         if (old is null) m.FrameSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && FrameModifiers.Contains(l[0])).ToList() ?? [];
@@ -608,8 +641,11 @@ public static class PropertyDefs
             raw = new RawSection { Heading = k.Heading, After = m.Passthrough.LastOrDefault(r => r.Heading.EndsWith("SPRING PROPERTIES", StringComparison.Ordinal))?.Heading ?? "WALL PROPERTIES" };
             m.Passthrough.Add(raw);
         }
+        // A changed spring keeps its place in the list: the objects of the .EDB name it by that place, and a renamed one put
+        // last read as one deleted and another added (the area spring of Ahmed's run copy, 2026-12-23).
+        var at = raw.Lines.FindIndex(l => Tokenize(l) is { Count: >= 2 } t && t[0] == k.Word && Unquote(t[1]) == name);
         raw.Lines.RemoveAll(l => Tokenize(l) is { Count: >= 2 } t && t[0] == k.Word && Unquote(t[1]) == name);
-        raw.Lines.Add("  " + Line([k.Word, Quote(name), "STIFFNESSOPTION", Quote("USERDEFINED")], [.. k.Keys.SelectMany(x => new[] { x, Number(values.TryGetValue(x, out var v) ? v : 0) })]));
+        raw.Lines.Insert(at < 0 ? raw.Lines.Count : at, "  " + Line([k.Word, Quote(name), "STIFFNESSOPTION", Quote("USERDEFINED")], [.. k.Keys.SelectMany(x => new[] { x, Number(values.TryGetValue(x, out var v) ? v : 0) })]));
     }
 
     public static IEnumerable<string> SpringUsers(StructuralModel m, string kind, string name) => kind switch

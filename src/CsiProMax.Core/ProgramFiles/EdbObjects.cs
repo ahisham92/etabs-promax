@@ -161,8 +161,8 @@ public static partial class EdbModel
         {
             foreach (var f in frames)
             {
-                // SAFE 20.1's Frame@14 has the two 8 places earlier (EdbEdits.FAt).
-                var at = Safe20 ? 121 : 129;
+                // Frames before ETABS 23 (Frame@14 to 16, SAFE 20.1's too) have the two 8 places earlier (EdbEdits.FAt).
+                var at = f.Format <= 16 ? 121 : 129;
                 if (f.Items is not { Count: > 130 } items || items[at].Items is not { Count: 2 } shear || items[at + 1].Items is not { Count: 2 } moment) continue;
                 if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
                 var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
@@ -433,19 +433,18 @@ public static partial class EdbModel
                         words.AddRange(["LENGTHOFFI", N(Ratio(0) * length), "LENGTHOFFJ", N(Ratio(1) * length)]);
                         if (Ratio(2) != 0) words.AddRange(["RIGIDZONE", N(Ratio(2))]);
                     }
-                    // The labels list of six eight-byte slots (field 64): M2 releases in the lower half of the third and M3
-                    // in its upper half (1 I, 2 J, 3 both; R30, R31), the pier and spandrel labels in the sixth. Other
-                    // releases are not proven, so not written.
-                    // SAFE 20.1's Frame@14 keeps the six slots eight places earlier, at 56 (safe20-edits4/07).
-                    var slots = f.Items[SafeFile && f.Format == 14 ? 56 : 64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
-                    if (slots is not null && BitConverter.ToInt64(slots[2].Bytes) is var release && release != 0 && (release & 0xFFFFFFFF) <= 3 && release >> 32 <= 3)
-                        words.AddRange(["RELEASE", Q(EdbSave.ReleaseText((int)(release & 0xFFFFFFFF), (int)(release >> 32)))]);
+                    // The labels list of six eight-byte slots (field 64): the releases in the first three (EdbEdits.SetFrameReleases;
+                    // P, V2, V3 and T were left out until 2026-12-23), the pier and spandrel labels in the sixth.
+                    // Frame@14 to 16 keep the six slots eight places earlier, at 56 (safe20-edits4/07; ETABS 20.2's own Default file, whose
+                    // 72 releases were lost as it was read, 2026-12-23).
+                    var slots = f.Items[f.Format <= 16 ? 56 : 64].Items is { Count: 6 } six && six.All(v => v.Kind == Kind.Double) ? six : null;
+                    if (slots is not null && EdbEdits.ReleasesOf(slots) is { } release) words.AddRange(["RELEASE", Q(EdbSave.ReleaseText(release))]);
                     var angle = f.Field("Angle")!.Double;
                     if (angle != 0) words.AddRange(["ANG", N(angle)]);
                     var cardinal = f.Field("CardinalPoint")!.Number;
                     if (cardinal != 10) words.AddRange(["CARDINALPT", Whole(cardinal)]);
                     // The flag beside the cardinal point (field 61): 1 transforms the stiffness for the offsets.
-                    if (I(f, SafeFile && f.Format == 14 ? 53 : 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
+                    if (I(f, f.Format <= 16 ? 53 : 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
                     // The sixth slot: the pier label's place in the lower half, the spandrel label's in the upper (R33, SP1).
