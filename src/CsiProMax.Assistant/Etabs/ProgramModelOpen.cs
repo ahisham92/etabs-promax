@@ -57,13 +57,14 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakeNotRun(model, records);
             // SAFE 20.1's slab rebar objects (Ehab's saves, issue 784, 2026-12-21).
             CsiProMax.ProgramFiles.EdbSave.TakeSlabRebars(model, records);
-            if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); SafeKept.Read(model, path); }
-            model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
+            var keptAside = "";
+            if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); keptAside = SafeKept.Read(model, path); }
+            model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model), Rest = SafeKept.RestStamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
-            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}."]);
+            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. keptAside.Length > 0 ? new[] { keptAside } : []]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
     }
