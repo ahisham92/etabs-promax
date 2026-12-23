@@ -136,7 +136,7 @@ static class Safe20SectionTests
         .Select(v => v.Kind == RecordLayouts.Kind.Double ? v.Double : 0).ToList();
 
     /// <summary>A copy of a SAFE file with its unit words made kN and m, its numbers as they are.</summary>
-    static void Metric(string from, string to)
+    internal static void Metric(string from, string to)
     {
         var model = ProgramModel.Open(from);
         var units = model.Section(1).Items![1].Items!;
