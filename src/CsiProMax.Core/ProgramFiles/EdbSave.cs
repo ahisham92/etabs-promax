@@ -1507,7 +1507,8 @@ public static partial class EdbSave
             // ETABS: the same fields a new material of that type is given, and its curves emptied as a new one's are, for the
             // program to work out from the new strength. Changing the C 50MPa of Ahmed's run copy was refused (2026-12-23). E alone
             // (38 of series 2), Fy or Fu alone (145 to 147) and a steel's, a concrete's and a rebar's strength (RN2, 2026-12-23) are ETABS's
-            // own saves; a tendon's, and a weight, U, A or grade, are not proven.
+            // own saves, and so are a steel's and a concrete's weight, U and A (RN10, the same day); a tendon's, a rebar's weight or A, and
+            // a grade are not proven.
             foreach (var m in now.Materials)
             {
                 if (was.Materials.Find(x => x.Name == m.Name) is not { } old || old.Type != m.Type || !(m.IsConcrete || m.Type is "Steel" or "Rebar" or "Tendon")) continue;
@@ -1519,7 +1520,7 @@ public static partial class EdbSave
                 var (mn, type, concrete) = (m.Name, m.Type, m.IsConcrete);
                 var (wt, ev, uv, av, fc) = (m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("U"), m.Number("A"), m.Number("FC"));
                 var (fy, fu, fye, fue) = (m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
-                var seen = type != "Tendon" && grade is null && Same("WEIGHTPERVOLUME") && Same("U") && Same("A");
+                var seen = type != "Tendon" && grade is null && (type != "Rebar" || Same("WEIGHTPERVOLUME") && Same("U") && Same("A"));
                 Do($"material {mn}: values changed{(seen ? "" : NotProvenMark)}", e =>
                 {
                     if (type is "Rebar" or "Tendon") e.SetUniaxialMaterial(mn, grade, wt, ev, av, fy, fu, fye, fue);
@@ -2955,7 +2956,7 @@ public static partial class EdbSave
         OptionPlan(was, now, lineDiffs, takenLines, Do);
         if (names.Safe20 || names.Safe227) { Safe20SlabPreferencePlan(was, now, lineDiffs, takenLines, Do, No); Safe20CrackingPlan(was, now, Do, No); }
         if (names.Safe20) Safe20ColourPlan(was, now, Do);
-        SpringDeletePlan(now, lineDiffs, takenLines, Delete, names.Safe20 || names.Safe227); // point springs, and SAFE's line springs, taken away (EdbSave.SpringDeletes.cs)
+        SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point, line and area springs taken away (EdbSave.SpringDeletes.cs)
         LlrfPlan(was, now, lineDiffs, takenLines, Do, No);
         ConnectionPlan(was, now, Do);
         CurvePlan(was, now, (l, st) => names.Frames.GetValueOrDefault((l, st)) ?? newFrames.GetValueOrDefault((l, st)), Do);

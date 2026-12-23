@@ -25,7 +25,7 @@ static class EdbOwnDefinitionTests
     static void Unlike(Value a, Value b, string path, List<string> differ)
     {
         if (b.Name is "Guid" or "SSCurves" or "Polygons" || path.EndsWith("FrameSection/88", StringComparison.Ordinal)) return;
-        if (b.Class == "MaterialTemperature") { Unlike(a.Field("E")!.Items![0], b.Field("E")!.Items![0], path + "/E", differ); return; }
+        if (b.Class == "MaterialTemperature") { foreach (var k in new[] { "E", "U", "A" }) if (b.Field(k)?.Items is { Count: > 0 } theirs) Unlike(a.Field(k)!.Items![0], theirs[0], path + "/" + k, differ); return; }
         if (a.Items is { } x && b.Items is { } y)
         {
             if (x.Count != y.Count) { differ.Add($"{path}: {x.Count} and {y.Count} items"); return; }
@@ -95,7 +95,9 @@ static class EdbOwnDefinitionTests
             if (File.Exists(from) && File.Exists(to)) yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs(from, to, counts));
         }
         foreach (var (before, after, what) in new[] { ("RN0", "RN1", "seven kinds of definition in use renamed"), ("RN0", "RN2", "a steel's, a concrete's and a rebar's values changed"),
-                     ("RN0", "RN3", "a group, a diaphragm and a material deleted before others"), ("RN4", "RN5", "a group and a combination in use renamed") })
+                     ("RN0", "RN3", "a group, a diaphragm and a material deleted before others"), ("RN4", "RN5", "a group and a combination in use renamed"),
+                     ("RN7", "RN8", "a point and an area spring in use renamed"), ("RN7", "RN9", "a point spring, an area spring and a material deleted before ones in use"),
+                     ("RN7", "RN10", "a steel's and a concrete's weight, U and A changed") })
             if (File.Exists($"{renames}/{before}/{before}.EDB") && File.Exists($"{renames}/{after}/{after}.EDB"))
                 yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs($"{renames}/{before}/{before}.EDB", $"{renames}/{after}/{after}.EDB", _ => true));
         if (File.Exists($"{renames}/RN3/RN3.EDB"))
