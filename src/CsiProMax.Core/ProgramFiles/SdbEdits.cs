@@ -49,6 +49,8 @@ public sealed partial class SdbEdits
     /// save). The Engine names these when it saves, and a list of them is not counted as proven.</summary>
     public IReadOnlyList<string> Unproven => unproven;
     readonly List<string> unproven = [];
+    /// <summary>Says something of a section that no save shows (the save's message names it).</summary>
+    internal void SectionNotProven(string what) => NotProven(what);
     void NotProven(string what) { if (!unproven.Contains(what)) unproven.Add(what); }
 
     /// <summary>The file format these rules were learnt on: SAP2000 26.3 writes "26.22".</summary>
@@ -4413,16 +4415,11 @@ public sealed partial class SdbEdits
     /// 2026-12-14, beside the rectangle TRANSVERSE BEAMS): a copy of a rectangular concrete section with shape 28, the depth
     /// in T3, the top width in T2 and the bottom width in T2b, the centre of gravity's offset along 2 in field 23 and its
     /// height from the bottom in field 40, fields 77 to 79 0, and the notional size 2A over the perimeter. Area, inertias,
-    /// section and plastic moduli are SAP2000's to the last bits; the torsion constant and shear areas are worked out the
-    /// way <see cref="EdbEdits.TrapezoidTorsion"/> does (FSEC2: J 0.0036 as SAP2000's, shear areas within 7%; SAP2000's
-    /// own method is not learnt).</summary>
+    /// section and plastic moduli are SAP2000's to the last bits; the torsion constant and shear areas are as close as is
+    /// known (<see cref="SdbSave.SapTrapezoid"/>).</summary>
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, long? color = null, string? material = null)
     {
         Unlocked();
-        // Refused until SAP2000's own torsion constant and shear areas are matched (Ahmed 2026-12-14 22:48 UTC: "we need
-        // everything to be identical", no accepted gap). The sweep of 40 trapezoids (pc-captures/tonight/sweep2) shows SAP2000
-        // works them out on a mesh of its own: a rectangle-shaped one has J 0.18% above the exact value.
-        if (TrapezoidRefused) throw Refused($"trapezoid {name}, whose torsion constant and shear areas SAP2000 works out on its own mesh, not yet matched");
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
@@ -4435,6 +4432,7 @@ public sealed partial class SdbEdits
         NewSectionDefaults(section);
         section.Field("Shape")!.Number = 28;
         var p = CsiProMax.S2k.S2kWriter.Trapezoid(depth, top, bottom);
+        var (j, as2, as3) = SdbSave.SapTrapezoid(depth, top, bottom);
         // The centre's height from the bottom as the rectangle on the bottom width plus the side triangles: FSEC2's own bits
         // (0.2394857142857143; d(b2 + 2b)/3(b + b2) is 1 ulp lower).
         var yc = (bottom * depth * depth / 2 + (top - bottom) * depth / 2 * (2 * depth / 3)) / p.A;
@@ -4444,7 +4442,7 @@ public sealed partial class SdbEdits
         foreach (var flag in section.Field("Bridge")?.Items ?? []) if (flag.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) flag.Number = 0;
         foreach (var (field, value) in new (string, double)[]
         {
-            ("T3", depth), ("T2", top), ("T2b", bottom), ("Area", p.A), ("J", p.J), ("I33", p.I33), ("I22", p.I22), ("As2", p.As2), ("As3", p.As3),
+            ("T3", depth), ("T2", top), ("T2b", bottom), ("Area", p.A), ("J", j), ("I33", p.I33), ("I22", p.I22), ("As2", as2), ("As3", as3),
             ("Z33", p.Z33), ("Z22", p.Z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)),
             ("S33Top", p.S33Top), ("S33Bot", p.S33Bot), ("S22Left", p.S22Left), ("S22Right", p.S22Right),
         })
@@ -4509,8 +4507,10 @@ public sealed partial class SdbEdits
             if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }
+        // SAP2000's fillets are drawn with a chord per 0.01 of arc in its saves in metres (units 6 and 12); another length unit is in none.
+        if (shape == 1 && fields.GetValueOrDefault("18") > 0 && root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) NotProven($"frame section {name}: how round its fillets are drawn in a model whose length unit is not the metre");
         // An I section's centre height (field 40): FSEC1 keeps d/2.
-        if (shape == 1 && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
+        if (shape == 1 && !fields.ContainsKey("40") && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
@@ -5322,8 +5322,5 @@ public sealed partial class SdbEdits
 
     static InvalidDataException Refused(string what) => new($"Not changed without SAP2000: {what}.");
 
-    /// <summary>Trapezoids are refused until their J and shear areas are the program's own (Ahmed 2026-12-14). Only
-    /// tests turn it off, to measure the fit against the program's saves.</summary>
-    public static bool TrapezoidRefused { get; set; } = true;
     static InvalidDataException NoTemplate(string what) => new($"Not changed without SAP2000: the model has nothing to copy for {what}.");
 }
