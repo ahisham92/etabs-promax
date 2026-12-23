@@ -181,7 +181,7 @@ static class EdbExactRefusalTests
             }
         });
 
-        yield return ("edb sections: sizes ETABS was not seen to follow the rules on are refused by name", () =>
+        yield return ("edb sections: sizes ETABS was not seen to follow the rules on are named as not proven", () =>
         {
             Check(EdbEdits.SteelIUnknown(500, 200, 16, 10, 0.001) is null && EdbEdits.SteelIUnknown(0.5, 0.2, 0.016, 0.01, 1) is null, "a 500 x 200 x 16 x 10 I is refused");
             Check(EdbEdits.SteelIUnknown(420, 1000, 5, 20, 0.001)!.Contains("a flange thinner", StringComparison.Ordinal), "a 5 mm flange on 1000 mm");

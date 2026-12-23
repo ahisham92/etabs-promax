@@ -46,8 +46,8 @@ static class EdbSaveFormRowsTests
                 for (var k = 9; k < theirs.Count; k++)
                     if (theirs[k].Kind == RecordLayouts.Kind.Double && k != 38 && Math.Abs(ours[k].Double - theirs[k].Double) > Math.Max(1e-12 * Math.Abs(theirs[k].Double), 1e-15)) off.Add($"{k}: {ours[k].Double} / ETABS {theirs[k].Double}"); // ETABS itself
                 Check(off.Count == 0, "written: " + string.Join(" | ", off));
-                try { new EdbEdits(model).SetSteelFillet("CPM-W", 0.5, 0.2, 0.016, 0.01, 0.0133); throw new Exception("the fillet radius was written"); }
-                catch (InvalidDataException e) { Check(e.Message.Contains(EdbEdits.FilletRefusal), e.Message); }
+                try { new EdbEdits(model).SetSteelFillet("CPM-W", 0.5, 0.2, 0.016, 0.01, 0.0951); throw new Exception("a fillet wider than the flange was written"); }
+                catch (InvalidDataException e) { Check(e.Message.Contains("does not fit"), e.Message); }
             });
         foreach (var what in new[] { "material", "steel-i", "deck", "link-accept" })
             yield return ($"edb save: form rows ({what}) by the Engine's tool on the run copy are written", () =>
@@ -73,14 +73,13 @@ static class EdbSaveFormRowsTests
                             ctx.Call("define_material_data", steel);
                             ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check"}}""");
                             Save();
-                            // The fillet radius ETABS made on this size (U03) is written; another is refused by name (Ahmed 2026-12-14, 2026-12-22).
+                            // The fillet radius ETABS made on this size (U03) is written; another is written by the rules and said to be not proven (Ahmed 2026-12-23).
                             ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.012"}}""");
                             Save();
                             Check(EdbEdits.FilletOf(ProgramModel.Open(work), "CPM-W") == 0.012, "the fillet radius is not in the file");
                             ctx.Call("define_frame_shape", """{"name":"CPM-W","shape":"Steel I/Wide Flange","material":"CPM-S355","dims":{"D":0.5,"B":0.2,"TF":0.016,"TW":0.01},"modifiers":{"I3MOD":0.9},"extras":{"Color":"Cyan","Notes":"field check","FilletRad":"0.0133"}}""");
-                            try { Save(); throw new Exception("the fillet radius was saved"); }
-                            catch (Exception e) when (e.Message.Contains(EdbEdits.FilletRefusal)) { }
-                            Check(EdbEdits.FilletOf(ProgramModel.Open(work), "CPM-W") == 0.012, "the refused fillet radius is in the file");
+                            Save();
+                            Check(engine.LastSave.Contains("Not proven") && engine.LastSave.Contains("fillet radius"), engine.LastSave);
                             break;
                         case "deck":
                             ctx.Call("define_deck", """{"name":"CPM-DECK","deck_type":"Filled","slab_material":""" + Q(conc) + ""","deck_material":""" + Q(engine.Model.Materials.First(m => m.Type == "Steel").Name) + ""","slab_depth":0.0875,"rib_depth":0.075,"rib_width_top":0.175,"rib_width_bottom":0.125,"rib_spacing":0.3,"shear_thickness":0.001,"unit_weight":0.11,"stud_diameter":0.019,"stud_height":0.15,"stud_fu":400000,"extras":{"Notes":"field test"}}""");
