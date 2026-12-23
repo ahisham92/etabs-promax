@@ -180,6 +180,9 @@ public static class S2kWriter
         var areaConnect = new List<IReadOnlyList<(string, string)>>();
         var areaSections = new List<IReadOnlyList<(string, string)>>();
         var diaphragms = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        // Each area's assigns by its name: a search of the whole list per area is slow on a big model.
+        var assignOf = new Dictionary<(string, string), AreaAssign>();
+        foreach (var x in m.AreaAssigns) assignOf.TryAdd((x.Label, x.Story), x);
         foreach (var a in areas)
         {
             var name = Name(a.Label, a.Story);
@@ -190,12 +193,12 @@ public static class S2kWriter
             areaConnect.Add(row);
             Group(a.Story, "Area", name);
             if (a.Section is { Length: > 0 } section && shells.Contains(section))
-                areaSections.Add(Row(("Area", name), ("Section", section), ("MatProp", m.AreaAssigns.Find(y => y.Label == a.Label && y.Story == a.Story) is { } amoA && AssignTables.Row(amoA, "Area Assignments - Material Overwrites").GetValueOrDefault("Material") is { Length: > 0 } amo ? amo : "Default")));
+                areaSections.Add(Row(("Area", name), ("Section", section), ("MatProp", assignOf.GetValueOrDefault((a.Label, a.Story)) is { } amoA && AssignTables.Row(amoA, "Area Assignments - Material Overwrites").GetValueOrDefault("Material") is { Length: > 0 } amo ? amo : "Default")));
             // SAP2000's None (Assign > Area > Sections): P1's area 62, "Area=62   Section=None   MatProp=Default".
             else if (IsNone(a.Section) && !shells.Contains("None")) areaSections.Add(Row(("Area", name), ("Section", "None"), ("MatProp", "Default")));
             else notes.Add($"Area {name} has no section that went across ({a.Section ?? "none"}); SAP2000 gives it its default.");
             // A slab on a rigid diaphragm: its corners join that story's diaphragm constraint.
-            var assign = m.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story);
+            var assign = assignOf.GetValueOrDefault((a.Label, a.Story));
             if (assign?.Diaphragm is { Length: > 0 } d && a.Kind == AreaKind.Floor)
             {
                 var constraint = d + "_" + a.Story;
