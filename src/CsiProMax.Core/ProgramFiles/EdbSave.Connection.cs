@@ -33,6 +33,14 @@ public static partial class EdbSave
         if (held.Count > 0) (before.Kept ??= new(StringComparer.OrdinalIgnoreCase))[ConnectionKept] = held;
     }
 
+    /// <summary>The connection preferences of the .EDB a model was opened from (none for another file, or one that is gone).</summary>
+    public static List<(string Group, string Item, string Value)> ConnectionInFile(StructuralModel m)
+    {
+        if (m.OpenedFrom?.Path is not { } path || !path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || ModelUnits.LengthM(m.Units.Length) is not { } length || !(length > 0)) return [];
+        try { return EdbEdits.ConnectionRows(ProgramModel.ReadOnly(ProgramFile.Read(path)), length); }
+        catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return []; }
+    }
+
     /// <summary>The changed rows the file has no known place for, as the form names them.</summary>
     static List<string> ConnectionUnwritten(StructuralModel was, StructuralModel now) =>
         [.. ConnectionChanges(was, now).Where(c => !EdbEdits.ConnectionKnown(c.Group, c.Item, c.Value)).Select(c => $"{c.Group} {c.Item} \"{c.Value}\"".Trim())];

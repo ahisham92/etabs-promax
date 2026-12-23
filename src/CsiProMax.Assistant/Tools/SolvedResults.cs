@@ -96,17 +96,39 @@ internal sealed class SolvedResults
         }
         foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Unknown) _pressedPatterns.Add(l.Pattern);
         _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
+        _way = (!_sap, ThickPlate.Ways[0]);
         _heatFrames = _heatFramePatterns.Count > 0; _heatShells = _heatShellPatterns.Count > 0;
     }
 
     /// <summary>Whether SAP2000 wrote the files: it has no tie between a wall's corner and the frame that ends at it, as ETABS has.</summary>
     private readonly bool _sap;
 
-    private static bool IsSap(string log)
+    private static bool IsSap(string log) => Wrote(log, "SAP2000");
+
+    /// <summary>Whether the .LOG beside the files names a program as the one that ran them.</summary>
+    private static bool Wrote(string log, string program)
     {
-        try { return File.Exists(log) && File.ReadLines(log).FirstOrDefault(l => l.Trim().Length > 0)?.TrimStart().StartsWith("SAP2000", StringComparison.OrdinalIgnoreCase) == true; }
+        try { return File.Exists(log) && File.ReadLines(log).FirstOrDefault(l => l.Trim().Length > 0)?.TrimStart().StartsWith(program, StringComparison.OrdinalIgnoreCase) == true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
+
+    /// <summary>
+    /// Whether a model file is SAFE's. SAFE runs on the same engine as ETABS and writes the same result files (its .Y of
+    /// SAFE 23.1 reads as ETABS's), but no analysed SAFE model has been there to prove what is worked out from them
+    /// (Ahmed 2026-12-23: build it, "we will check later"; docs/NOT-PROVEN.md). So each of its load cases is a class of
+    /// its own (<see cref="EachCase"/>).
+    /// </summary>
+    internal static bool IsSafe(string model) => Path.GetExtension(model).Equals(".fdb", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether every load case is set against the program's own numbers, not one of each kind: for SAFE until a model of
+    /// it is proven. The first is checked before anything is shown, the others say they are not proven until theirs is, and
+    /// one that differs sends the whole call back to the program.
+    /// </summary>
+    internal bool EachCase => IsSafe(_edb);
+
+    /// <summary>How the shells are worked out where the evidence does not say: SAFE's own numbers choose (<see cref="Prove"/>).</summary>
+    private (bool Ties, ThickPlate.Way Thick) _way;
 
     /// <summary>The flattest shell elements, the flattest first.</summary>
     private readonly List<string> _flat;
@@ -144,7 +166,7 @@ internal sealed class SolvedResults
         {
             if (Size(y.Units.Force, Forces) is not { } f || Size(force, Forces) is not { } pf || Size(y.Units.Length, Lengths) is not { } l || Size(length, Lengths) is not { } pl)
             { why = $"units {y.Units.Force}, {y.Units.Length} and {force}, {length} are not known"; return null; }
-            var m = SolvedMembers.Open(y.BasePath + ".Y_");
+            var m = SolvedMembers.Open(y.BasePath + ".Y_", thick: IsSafe(edb));
             if (m.JointNames.Count != y.Joints.Count || y.Joints.Any(j => j.Name != m.JointNames[j.Index])) { why = "the joints of the analysis model are not in the order expected"; return null; }
             var made = new SolvedResults(y, m, folder, cases, loads, f == pf ? 1 : f / pf, l == pl ? 1 : l / pl) { _edb = edb };
             return made;
@@ -183,7 +205,7 @@ internal sealed class SolvedResults
                     ["classes"] = new JsonObject(s.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
                     ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1),
                 };
-            var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls };
+            var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick };
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
             NumericResults.MoveIn(file + ".part", file);
@@ -215,6 +237,7 @@ internal sealed class SolvedResults
                 var edb = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(folder))!, o["model"]!.GetValue<string>());
                 if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at };
+                made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
                 foreach (var (call, v) in o["calls"] as JsonObject ?? [])
                 {
                     made._calls[call] = (v!["classes"] as JsonObject ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<string>(), StringComparer.Ordinal);
@@ -231,15 +254,19 @@ internal sealed class SolvedResults
 
     // ---- what can be worked out ----
 
-    /// <summary>The class a load case is checked by, for a call; null when the call does not come this way for it.</summary>
-    internal string? ClassOf(string call, string loadCase)
+    /// <summary>The class a load case is checked by, for a call: its kind, and with <see cref="EachCase"/> its own name too; null when the call does not come this way for it.</summary>
+    internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is { } kind ? EachCase ? $"{kind}: {loadCase}" : kind : null;
+
+    /// <summary>What kind of load case it is for a call (plain, temperature, steps, modes); null when the call does not come this way for it.</summary>
+    private string? KindOf(string call, string loadCase)
     {
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
         {
             EtabsY.CaseKind.LinearStatic when c.Steps == 1 => Plain,
             EtabsY.CaseKind.LinearMultiStep => Steps,
-            EtabsY.CaseKind.Modal => ModesOf,
+            // its API gives the first mode only, so the others could not each be checked
+            EtabsY.CaseKind.Modal when !EachCase => ModesOf,
             _ => null,
         };
         if (c.Kind is not (EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep) || c.Kind == EtabsY.CaseKind.LinearStatic && c.Steps != 1) return null;
@@ -310,7 +337,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>The load case each class of a call is checked on: the first of its class that moves the model.</summary>
-    internal IEnumerable<(string Class, int Case)> Checks(string call)
+    internal IEnumerable<(string Class, string Kind, int Case)> Checks(string call)
     {
         List<string> todo;
         lock (_lock) todo = _calls.TryGetValue(call, out var c) ? c.Where(x => x.Value == Waiting).Select(x => x.Key).ToList() : [];
@@ -318,12 +345,14 @@ internal sealed class SolvedResults
         {
             var of = Enumerable.Range(0, _cases.Count).Where(i => ClassOf(call, _cases[i]) == k).ToList();
             // zeros are the same however they are worked out: a load case with nothing in it proves nothing of the others
-            if (of.Count > 0) yield return (k, of.FirstOrDefault(i => Moves(_cases[i]), of[0]));
+            if (of.Count == 0) continue;
+            var at = of.FirstOrDefault(i => Moves(_cases[i]), of[0]);
+            yield return (k, KindOf(call, _cases[at])!, at);
         }
     }
 
     /// <summary>Whether a call has a plain load case worked out, which its rows are laid out from.</summary>
-    internal bool HasPlain(string call) { lock (_lock) return _calls.TryGetValue(call, out var c) && c.GetValueOrDefault(Plain) is Waiting or Proven; }
+    internal bool HasPlain(string call) { lock (_lock) return _calls.TryGetValue(call, out var c) && _cases.Any(x => KindOf(call, x) == Plain && c.GetValueOrDefault(ClassOf(call, x)!) is Waiting or Proven); }
 
     /// <summary>
     /// The factor of each load pattern of the analysis model in one step of a load case; null when it cannot be told.
@@ -411,7 +440,7 @@ internal sealed class SolvedResults
             }
             else
             {
-                var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => ClassOf(call, _cases[i]) == Plain && NumericResults.InFolder(_folder, call, i), -1);
+                var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => KindOf(call, _cases[i]) == Plain && NumericResults.InFolder(_folder, call, i), -1);
                 if (plain < 0) throw new IOException($"the program's own rows of {call} are not in the results folder");
                 var api = NumericResults.Load(_folder, call, plain);
                 string[] T(string n) => api.Texts.FirstOrDefault(t => t.Name == n).Values ?? [];
@@ -563,7 +592,7 @@ internal sealed class SolvedResults
         }
         var factors = Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
         var (frames, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
-        var shells = new SolvedShells(_m, ties: !_sap);
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
         {
@@ -618,7 +647,7 @@ internal sealed class SolvedResults
         var h = tb / 2;
         o[0] = e1 - h * k1; o[1] = e2 - h * k2; o[2] = e3 - h * k3;
         o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
-        o[6] *= 1.2 / (mat.G * t); o[7] *= 1.2 / (mat.G * t);
+        o[6] *= 1.2 / (mat.G * t * sec.Shear13); o[7] *= 1.2 / (mat.G * t * sec.Shear23);
     }
 
     private static (double, double, double) Strain(SolvedMembers.Material mat, double[] mods, int from, double size, double a, double b, double c)
@@ -638,6 +667,7 @@ internal sealed class SolvedResults
         string? why;
         double times = 1;
         List<string> off = [];
+        if (EachCase && IsShell(call)) Choose(call, loadCase, api);
         try
         {
             var mine = Rows(call, loadCase, _byObject.Contains(call), withRest: false);
@@ -672,9 +702,39 @@ internal sealed class SolvedResults
             }
             // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
             if (why is null && (times != 1 || !_times.ContainsKey(call))) _times[call] = times;
-            if (_calls.TryGetValue(call, out var classes)) classes[kind] = why ?? Proven;
+            if (_calls.TryGetValue(call, out var classes))
+            {
+                classes[ClassOf(call, loadCase)!] = why ?? Proven;
+                // no model of the program is proven: one load case that differs says the others cannot be trusted either
+                if (EachCase && why is not null) foreach (var k in classes.Keys.ToList()) classes[k] = why;
+            }
         }
         return why;
+    }
+
+    /// <summary>
+    /// Takes the way of working out the shells that gives the program's own numbers for a load case, when the one in use
+    /// does not: the ties at the walls' corners for the joint forces, and how a thick shell bends (<see cref="ThickPlate"/>).
+    /// What a call already found the same rests on is left as it is.
+    /// </summary>
+    private void Choose(string call, string loadCase, NumericResults.Read api)
+    {
+        bool settled;
+        lock (_lock) settled = _calls.Any(c => IsShell(c.Key) && c.Value.Values.Contains(Proven));
+        var thick = !settled && _m.ShellSections.Any(s => s.Thick) ? ThickPlate.Ways : [_way.Thick];
+        bool[] ties = call == "AreaJointForceShell" ? [_way.Ties, !_way.Ties] : [_way.Ties];
+        lock (_lock) if (_calls.TryGetValue(call, out var had) && had.Values.Contains(Proven)) return;
+        if (thick.Count * ties.Length < 2) return;
+        var (best, least) = (_way, int.MaxValue);
+        foreach (var way in from b in ties from t in thick select (b, t))
+        {
+            _way = way;
+            List<string> off = [];
+            try { if (Compare(api, Rows(call, loadCase, _byObject.Contains(call), withRest: false), off, out _) is null && off.Count < least) (best, least) = (way, off.Count); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or IndexOutOfRangeException or AggregateException) { }
+            if (least == 0) break;
+        }
+        _way = best;
     }
 
     /// <summary>A call is given up: every class of it, with why.</summary>

@@ -64,6 +64,8 @@ public static class E2kWriter
         foreach (var section in passthrough.ToList()) Section(text, section.Heading, section.Lines);
         foreach (var section in log) Section(text, section.Heading, section.Lines);
 
+        // Slab panels and support lines, which ETABS reads as comments (PanelsKept, Ahmed 2026-12-23).
+        foreach (var line in PanelsKept.Lines(model)) text.Append("\r\n").Append(line).Append("\r\n");
         text.Append("\r\n$ ").Append(S.End).Append("\r\n");
         return text.ToString();
     }

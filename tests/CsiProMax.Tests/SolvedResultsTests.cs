@@ -86,6 +86,13 @@ static class SolvedResultsTests
 
     static NumericResults.Writer Writer(string folder) => new(Path.Combine(folder, "results"), "S", Cases, _ => { }) { YModel = Path.Combine(folder, "m5.EDB") };
 
+    /// <summary>The same for a model said to be SAFE's.</summary>
+    static NumericResults.Writer Safe(string folder, string[] cases, string name = "m5")
+    {
+        File.WriteAllBytes(Path.Combine(folder, name + ".FDB"), new byte[16]);
+        return new(Path.Combine(folder, "results"), "S", cases, _ => { }) { YModel = Path.Combine(folder, name + ".FDB") };
+    }
+
     /// <summary>The largest difference of a load case's rows from ETABS's, each column against its largest value; angles left out.</summary>
     static double Worst(string folder, ETABSv1.SolvedFake fake, string call, string loadCase, out bool worked, string[]? cases = null)
     {
@@ -376,6 +383,136 @@ static class SolvedResultsTests
             finally { File.Delete(file); }
         });
 
+        // SAFE: no analysed model of it is there, so ETABS's and SAP2000's small models stand in for its files and its answers.
+        yield return ("results worked out at once: on a SAFE model nothing is shown before a load case of it was checked, and every load case is (not proven on SAFE itself, Ahmed 2026-12-23)", () => With((folder, fake, link) =>
+        {
+            var w = Safe(folder, Cases);
+            var results = Path.Combine(folder, "results");
+            var served = w.Fast(link, Calls);
+            Check(served.Order().SequenceEqual(Calls.Order()), "every call is ready: " + string.Join(", ", served) + "; " + string.Join("; ", w.SolvedNotes));
+            foreach (var call in Calls) Check(fake.Asked.Any(a => a.Call == call && a.Cases.SequenceEqual(["Dead"])), call + " was checked on a load case before it is shown");
+            Check(w.Solved!.Unproven("AreaForceShell", "Dead") is null && w.Solved.Unproven("AreaForceShell", "Live")!.Contains("not proven yet"), "the load cases not checked yet say so");
+            w.Prove(link, true); w.Prove(link, false);
+            foreach (var call in Calls)
+                foreach (var c in Worked)
+                {
+                    Check(fake.Asked.Any(a => a.Call == call && a.Cases.Contains(c)), $"{call} {c} was checked");
+                    Check(w.Solved.Has(call, c) && w.Solved.Unproven(call, c) is null, $"{call} {c} is found the same");
+                    Check(Worst(folder, fake, call, c, out _) < 1e-9, $"{call} {c} is the program's");
+                }
+            Check(!w.Solved.Has("JointDispl", "Modal"), "the modes are read from SAFE: its API may give one only to check");
+            fake.Asked.Clear();
+            Check(w.Probe(link, Calls).SetEquals(Calls), "every call is by numbers");
+            w.Finish(link, []);
+            Check(fake.Asked.All(a => a.Cases.All(c => c is "Modal" or "P-DELTA")), "what was checked is not read twice: " + string.Join(", ", fake.Asked.Select(a => a.Call + " " + string.Join("/", a.Cases))));
+        }));
+
+        yield return ("results worked out at once: on a SAFE model one load case that differs sends the whole call back to SAFE", () => With((folder, fake, link) =>
+        {
+            fake.ChangedCase = (call, c) => c == "Live" && call is "AreaForceShell" or "JointDispl" && c == "Live" ? 1.001 : 1;
+            var w = Safe(folder, Cases);
+            Check(w.Fast(link, Calls).Count == Calls.Length, "the first load case is the same");
+            w.Prove(link, true); w.Prove(link, false);
+            Check(!w.Solved!.Calls.Contains("AreaForceShell") && !w.Solved.Calls.Contains("JointDispl"), "both calls are given up: " + string.Join(", ", w.Solved.Calls));
+            Check(!w.Solved.Has("AreaForceShell", "PX"), "for every load case");
+            w.Probe(link, Calls); w.Finish(link, []);
+            foreach (var call in new[] { "AreaForceShell", "JointDispl" })
+                foreach (var c in Worked) Check(Worst(folder, fake, call, c, out var worked) < 1e-12 && !worked, $"{call} {c} is SAFE's own");
+            Check(w.YNote is null, "and its joints are not taken from the .Y files on one load case: " + w.YNote);
+        }));
+
+        yield return ("results worked out at once: SAFE's own numbers choose whether a wall's corner is tied to the frame that ends at it", () => With((folder, fake, link) =>
+        {
+            string[] cases = ["DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA"];
+            // SAP2000's files, with no such ties, said to be SAFE's: ETABS's way is tried first
+            var log = Path.Combine(folder, "s5.LOG");
+            File.WriteAllText(log, File.ReadAllText(log).Replace("SAP2000", "SAFE"));
+            var w = Safe(folder, cases, "s5");
+            var calls = Calls.Where(c => c != "AreaStrainShell").ToArray();
+            Check(w.Fast(link, calls).Count == calls.Length, string.Join("; ", w.SolvedNotes));
+            w.Prove(link, true); w.Prove(link, false);
+            foreach (var c in cases.Take(4)) Check(w.Solved!.Has("AreaJointForceShell", c) && w.Solved.Unproven("AreaJointForceShell", c) is null, "the joint forces are found the same: " + c + "; " + string.Join("; ", w.SolvedNotes));
+        }, "s5"));
+
+        yield return ("SAFE 23.1's own result index reads as ETABS's: its load cases, their steps and where the displacements are", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-safe-y-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                // samples/safe231-result-index.zip: the index of a run on a tester's PC (2026-11-27), 882 joints and no equations
+                ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/safe231-result-index.zip"), folder);
+                var d = EtabsY.YDirectory.Load(Path.Combine(folder, "large.Y"), EtabsY.YManifest.Load(Path.Combine(folder, "large.Y$$")));
+                Check(d.Version == 83 && d.Notes.Count == 0, $"version {d.Version}; {string.Join("; ", d.Notes)}");
+                Check(d.Cases.Select(c => c.Name).SequenceEqual(["DEAD", "LIVE", "~LLRF"]), "its load cases");
+                Check(d.Cases.All(c => c.ParsedExactly && c.Kind == EtabsY.CaseKind.LinearStatic && c.Steps == 1 && c.Results["Displ"].Single().Length == 882 * 6 * 8), "six doubles a joint in each");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
+        yield return ("a thick shell made stiff in shear is the thin shell ETABS proved, whichever way it is worked out", () => With((folder, _, _) =>
+        {
+            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "m5.Y_"));
+            using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB"));
+            var u = y.GetDisplacements(y.Case("PX"))!;
+            var none = new double[m.Patterns.Count];
+            (double[] Forces, double[] Joints) Of(CsiProMax.ProgramFiles.ThickPlate.Way way)
+            {
+                var s = new CsiProMax.ProgramFiles.SolvedShells(m, true, way);
+                var f = new double[32 * m.Shells.Count]; var j = new double[24 * m.Shells.Count];
+                for (var k = 0; k < m.Shells.Count; k++) Check(s.Work(k, u, none, f.AsSpan(32 * k, 32)) && s.Joints(k, u, null, none, j.AsSpan(24 * k, 24)), "element " + m.Shells[k].Name);
+                return (f, j);
+            }
+            var thin = Of(default);
+            for (var k = 0; k < m.ShellSections.Count; k++) m.ShellSections[k] = m.ShellSections[k] with { Thick = true, Shear13 = 1e6, Shear23 = 1e6 };
+            foreach (var way in CsiProMax.ProgramFiles.ThickPlate.Ways.Where(w => !w.HasFlag(CsiProMax.ProgramFiles.ThickPlate.Way.MeanOut)))
+            {
+                var thick = Of(way);
+                for (var c = 0; c < (way == default ? 6 : 8); c++) // its own shears are left out: a strain of nearly nothing times 1e6
+                {
+                    double Big(double[] a) => Enumerable.Range(0, a.Length / 8).Max(i => Math.Abs(a[8 * i + c]));
+                    var off = Enumerable.Range(0, thin.Forces.Length / 8).Max(i => Math.Abs(thin.Forces[8 * i + c] - thick.Forces[8 * i + c]));
+                    Check(off <= 1e-4 * Big(thin.Forces), $"{way}, force {c + 1}: off by {off / Big(thin.Forces):0.0e0}");
+                }
+                var worst = thin.Joints.Zip(thick.Joints).Max(p => Math.Abs(p.First - p.Second));
+                Check(worst <= 1e-4 * thin.Joints.Max(Math.Abs), $"{way}, joint forces: off by {worst / thin.Joints.Max(Math.Abs):0.0e0}");
+            }
+        }));
+
+        yield return ("a thick shell gives a deep cantilever strip its bending and its shear, and holds a plain curve exactly", () =>
+        {
+            const double E = 30e6, L = 4, B = 0.5, T = 1; const int N = 8;
+            var mat = new CsiProMax.ProgramFiles.SolvedMembers.Material("C", E, E / 2, 0, 0, 0, null);
+            var sec = new CsiProMax.ProgramFiles.SolvedMembers.ShellSection("S", 0, T, T, [1, 1, 1, 1, 1, 1], 0, null, true);
+            foreach (var way in CsiProMax.ProgramFiles.ThickPlate.Ways)
+            {
+                // a skew one holds it only with the book's own way, a square one with every way
+                double[] skew = way.HasFlag(CsiProMax.ProgramFiles.ThickPlate.Way.MeanOut) ? [0, 0, 1, 0.1, 1.2, 1.1, -0.1, 0.9] : [0, 0, 1, 0, 1, 1, 0, 1]; var d = new double[12]; var five = new double[20];
+                for (var k = 0; k < 4; k++) { d[3 * k] = skew[2 * k] * skew[2 * k] / 2; d[3 * k + 1] = skew[2 * k]; }
+                Check(CsiProMax.ProgramFiles.ThickPlate.Forces(4, skew, d, sec, mat, way, five), "the element");
+                for (var g = 0; g < 4; g++) Check(Math.Abs(five[5 * g] / (E / 12) - 1) < 1e-9 && Enumerable.Range(1, 4).All(a => Math.Abs(five[5 * g + a]) < 1e-9 * E), $"{way}: a curvature of 1 is E t3/12 at every point");
+                // the strip, held at one end and pushed by 1 at the other: joints 2i and 2i+1 across it
+                double h = L / N; double[] xy = [-h / 2, -B / 2, h / 2, -B / 2, h / 2, B / 2, -h / 2, B / 2];
+                var ke = new double[12, 12]; var row = new double[12];
+                for (var i = 0; i < 12; i++) { var one = new double[12]; one[i] = 1; CsiProMax.ProgramFiles.ThickPlate.Joints(4, xy, one, sec, mat, way, row); for (var j = 0; j < 12; j++) ke[j, i] = row[j]; }
+                for (var i = 0; i < 12; i++) for (var j = 0; j < i; j++) Check(Math.Abs(ke[i, j] - ke[j, i]) < 1e-9 * E, $"{way}: the stiffness is the same both ways");
+                int n = 6 * N; var k2 = new double[n, n + 1];
+                for (var e = 0; e < N; e++)
+                {
+                    int[] joint = [2 * e, 2 * e + 2, 2 * e + 3, 2 * e + 1];
+                    for (var i = 0; i < 12; i++) for (var j = 0; j < 12; j++)
+                    {
+                        int a = 3 * joint[i / 3] + i % 3 - 6, b = 3 * joint[j / 3] + j % 3 - 6;
+                        if (a >= 0 && b >= 0) k2[a, b] += ke[i, j];
+                    }
+                }
+                k2[n - 6, n] = k2[n - 3, n] = 0.5;
+                for (var c = 0; c < n; c++) for (var r = 0; r < n; r++) if (r != c) { var by = k2[r, c] / k2[c, c]; for (var j = c; j <= n; j++) k2[r, j] -= by * k2[c, j]; }
+                var tip = k2[n - 3, n] / k2[n - 3, n - 3];
+                double bend = L * L * L / (3 * E * B * T * T * T / 12), shear = L / (5.0 / 6 * E / 2 * B * T);
+                Check(Math.Abs(tip / (bend + shear) - 1) < 0.01, $"{way}: the end moves {tip}, bending gives {bend} and shear {shear}");
+            }
+        });
+
         yield return ("results worked out at once: the run shows them first, and the Engine says when they are not proven yet", () =>
         {
             var root = SourceText.Root();
@@ -417,6 +554,8 @@ namespace ETABSv1
         public List<(string Call, string[] Cases, string Name)> Asked = [];
         /// <summary>What an element's values are multiplied by, for a program that works it out otherwise.</summary>
         public Func<string, string, double> Changed = (_, _) => 1;
+        /// <summary>And what a load case's are, by the call and the case.</summary>
+        public Func<string, string, double> ChangedCase = (_, _) => 1;
 
         /// <summary>The factor of a load case's pattern.</summary>
         public Func<string, string, double> Factor = (_, _) => 1;
@@ -465,7 +604,7 @@ namespace ETABSv1
             int lc = Array.IndexOf(fields, "LoadCase"), elm = Array.IndexOf(fields, "Elm"), values = Array.IndexOf(fields, "StepNum") + 1;
             return (fields, rows.Where(r => cases.Contains(r[lc]) && (element == "All" || r[elm] == element || r[0] == element)).Select(r =>
             {
-                var by = Changed(call, r[elm]);
+                var by = Changed(call, r[elm]) * ChangedCase(call, r[lc]);
                 return by == 1 ? r : r.Select((x, i) => i < values ? x : (Number(x) * by).ToString("R", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             }).ToList());
         }

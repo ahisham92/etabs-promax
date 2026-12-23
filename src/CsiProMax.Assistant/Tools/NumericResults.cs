@@ -249,7 +249,7 @@ internal static class NumericResults
             foreach (var c in ordered)
             {
                 if (Solved?.Calls.Contains(c) == true) { _calls.Add(c); continue; }
-                if (keep && Current(folder, c, 0)) { _calls.Add(c); kept++; continue; }
+                if ((keep || Checked(c)) && Current(folder, c, 0)) { _calls.Add(c); kept++; continue; }
                 // Tried twice: a call that does not work at all is read as a table, one that failed once is not.
                 string? why = null;
                 for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _); attempt++) { }
@@ -265,7 +265,7 @@ internal static class NumericResults
                 for (var i = solved ? 0 : 1; i < cases.Count; i++)
                     if (solved && (Solved!.Has(c, cases[i]) || InFolder(folder, c, i))) Interlocked.Increment(ref _done);
                     else if (fromY.TryGetValue(c, out var taken) && taken.Contains(i)) continue;
-                    else if (keep && Current(folder, c, i)) kept++;
+                    else if ((keep || Checked(c)) && Current(folder, c, i)) kept++;
                     else todo.Add(i);
                 foreach (var chunk in todo.Chunk(CasesPerCall(c))) _work.Enqueue(new Job(c, chunk, 0));
             }
@@ -276,6 +276,9 @@ internal static class NumericResults
         }
 
         private bool? _keep;
+
+        /// <summary>Whether a call's load cases in the folder were read by this run to check them one by one (SAFE's), so they are not read again.</summary>
+        private bool Checked(string call) => Solved is { EachCase: true } && SolvedResults.Fields.ContainsKey(call);
 
         /// <summary>The results folder made ready, once: kept when it is of this same analysis, else emptied.</summary>
         private bool Begin()
@@ -316,7 +319,8 @@ internal static class NumericResults
             foreach (var c in calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c)))
             {
                 if (Solved.Take(c) is { } not) { SolvedNotes.Add($"{c} is read from {main.Program.Name} ({not})."); TraceLine(SolvedNotes[^1]); continue; }
-                if (!IsShell(c)) Check(main, c, only: SolvedResults.Plain);
+                // SAFE's shells too: nothing of it is shown before one load case of it was found the same (no model of it has been proven)
+                if (!IsShell(c) || Solved.EachCase) Check(main, c, only: SolvedResults.Plain);
                 // strains an older version read are in the size ETABS's API gives them, not its table's: read again
                 if (c == "AreaStrainShell" && anew && Directory.Exists(strains)) WhenFree(() => Directory.Delete(strains, true));
             }
@@ -351,24 +355,30 @@ internal static class NumericResults
 
         private void Check(ICsiLink main, string call, string? only)
         {
-            var checks = Solved!.Checks(call).Where(k => only is null || k.Class == only).ToList();
+            var checks = Solved!.Checks(call).Where(k => only is null || k.Kind == only).ToList();
+            if (only is not null && Solved.EachCase && checks.Count > 1) checks.RemoveRange(1, checks.Count - 1);
             // the frames' and joints' rows are laid out from a plain load case: without one the call stays with the program
             if (checks.Count == 0) { if (only == SolvedResults.Plain && !Solved.HasPlain(call)) GiveUp(main, call, "it has no plain load case to check it on"); return; }
             var todo = checks.Where(k => !InFolder(folder, call, k.Case)).Select(k => k.Case).ToArray();
             string? why = null;
             foreach (var chunk in todo.Chunk(CasesPerCall(call))) if (!Read(main, call, chunk, out why, out _)) break;
-            foreach (var (kind, at) in checks)
+            var same = new List<string>();
+            foreach (var (_, kind, at) in checks)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 if (!InFolder(folder, call, at)) { GiveUp(main, call, $"it did not give {cases[at]} to check it on ({why ?? _diskFull ?? "no answer"})"); break; }
+                // a call given up while its load cases are checked one by one: the ones read are the program's own
+                if (Solved.EachCase && !Solved.Has(call, cases[at])) break;
                 var differs = Solved.Prove(call, kind, cases[at], Load(folder, call, at));
                 TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}{(Solved.Rest(call) is { Count: > 0 } rest ? $" but {string.Join(", ", rest.Take(12))}{(rest.Count > 12 ? ", ..." : "")}" : "")} ({watch.ElapsedMilliseconds} ms)");
-                SolvedNotes.Add(differs is null ? $"{call} ({kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{call} ({kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[at]} is not the same ({differs}).");
+                if (differs is null && Solved.EachCase) same.Add(cases[at]); // said once for all of them
+                else SolvedNotes.Add(differs is null ? $"{call} ({kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{call} ({kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[at]} is not the same ({differs}).");
                 // ETABS gives the shell strains without names, a thousand times its own table's, and only the first mode of
                 // the modes: the worked out rows, which are whole, are shown instead. Strains that differ are read again, in
                 // the size of the table once another load case has shown it.
                 if (call == "AreaStrainShell" || differs is null && kind == SolvedResults.ModesOf) WhenFree(() => File.Delete(CaseFile(folder, call, at)));
             }
+            if (same.Count > 0) SolvedNotes.Add($"{call} worked out from the displacements is {main.Program.Name}'s own, checked row by row on {string.Join(", ", same.Take(6))}{(same.Count > 6 ? $" and {same.Count - 6} more load cases" : "")}.");
         }
 
         /// <summary>A call is not worked out after all, and the run's report says why.</summary>
@@ -438,7 +448,8 @@ internal static class NumericResults
         {
             var done = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
             var joint = calls.Where(YJointResults.Calls.ContainsKey).ToList();
-            if (YModel is null || joint.Count == 0 || cases.Count == 0) return done;
+            // checked on one load case only, which is not enough for a program no model of has been proven (SAFE)
+            if (YModel is null || joint.Count == 0 || cases.Count == 0 || SolvedResults.IsSafe(YModel)) return done;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             using var y = YJointResults.Open(YModel, out var why);
             if (y is null) { YNote = "Joint results read through the program: the .Y files could not be read (" + why + ")."; TraceLine(YNote); return done; }
