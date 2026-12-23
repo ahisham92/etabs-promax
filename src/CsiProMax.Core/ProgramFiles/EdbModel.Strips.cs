@@ -8,8 +8,8 @@ namespace CsiProMax.ProgramFiles;
 /// STRIP "CPM-STRIP2" STORY "LVL 02-TOC" NUMSEGS 1 POINT "760" WALEFT 1 WARIGHT 1 AUTOWIDEN "No", then POINT "762" WBLEFT
 /// WBRIGHT, from the strip's two joints (field 6, places in the joint list), its story (field 42) and its segment's widths
 /// (fields 6-9, N12 the start's left 1.2); and its design overwrites line. Before this a strip the Engine wrote did not
-/// read back (every-button test 2026-12-06: CPM-STRIP). Only what the captures showed is read: a strip of one segment,
-/// and the overwrites line only for the design values every capture held (Column, RLLF, design Yes, PT ignored No, cover
+/// read back (every-button test 2026-12-06: CPM-STRIP). Only what the captures showed is read: a strip of one segment
+/// or more (SAFE 22.7's CSB1 of two, 2026-12-23), and the overwrites line only for the design values every capture held (Column, RLLF, design Yes, PT ignored No, cover
 /// from the preferences, layer A, no auto widen; tonight's E2 added Middle Strip and Design No, S1 No Design and Ignore PT Yes), which are the ones the writer gives a new strip (EdbEdits.AddStrip).
 /// </summary>
 public static partial class EdbModel
@@ -20,28 +20,31 @@ public static partial class EdbModel
     {
         List<Value> Strips4 => s4?.Items is { Count: > StripList } ? Records(s4, StripList) : [];
 
-        /// <summary>A strip of one segment on two joints the file has, or null.</summary>
-        (string Name, string Story, string A, string B, Value Segment)? OneSegmentStrip(Value s)
+        /// <summary>A strip through two or more joints the file has, a segment between each two, or null.</summary>
+        (string Name, string Story, List<string> Through, List<Value> Segments)? StripOf(Value s)
         {
             var f = s.Items!;
             // SAFE 20.1's strip (format 19.16) keeps no story of its own: it is its joints' (a strip added through its
             // Strip Object Connectivity table, safe20-edits6/01, Ehab 2026-12-06).
             var safe20 = program.Trim() == "SAFE" && f.Count <= 42;
-            if ((f.Count <= 42 && !safe20) || f[5].Items is not [{ } segment] || f[6].Items is not [var ja, var jb]) return null;
-            if (ja.Number < 1 || ja.Number > joints.Count || jb.Number < 1 || jb.Number > joints.Count) return null;
-            var (a, b) = (Where(joints[(int)ja.Number - 1]), Where(joints[(int)jb.Number - 1]));
-            return (s.Field("Name")!.Text, safe20 ? a.Story : Story(f[42].Number), a.Point, b.Point, segment);
+            if ((f.Count <= 42 && !safe20) || f[5].Items is not { Count: > 0 } segments || f[6].Items is not { } on || on.Count != segments.Count + 1) return null;
+            if (on.Any(j => j.Number < 1 || j.Number > joints.Count)) return null;
+            var through = on.Select(j => Where(joints[(int)j.Number - 1])).ToList();
+            return (s.Field("Name")!.Text, safe20 ? through[0].Story : Story(f[42].Number), through.Select(p => p.Point).ToList(), segments);
         }
 
         void StripObjects()
         {
-            var strips = Strips4.Select(OneSegmentStrip).Where(x => x is not null).Select(x => x!.Value).ToList();
+            var strips = Strips4.Select(StripOf).Where(x => x is not null).Select(x => x!.Value).ToList();
             if (strips.Count == 0) return;
             Heading("STRIP GEOMETRY");
-            foreach (var (name, story, a, b, g) in strips)
+            foreach (var (name, story, through, segments) in strips)
             {
-                Line("STRIP", Q(name), "STORY", Q(story), "NUMSEGS", "1", "POINT", Q(a), "WALEFT", N(D(g, 6)), "WARIGHT", N(D(g, 7)), "AUTOWIDEN", Q("No"));
-                Line("STRIP", Q(name), "STORY", Q(story), "POINT", Q(b), "WBLEFT", N(D(g, 8)), "WBRIGHT", N(D(g, 9)));
+                Line("STRIP", Q(name), "STORY", Q(story), "NUMSEGS", N(segments.Count), "POINT", Q(through[0]), "WALEFT", N(D(segments[0], 6)), "WARIGHT", N(D(segments[0], 7)), "AUTOWIDEN", Q("No"));
+                // Where the next segment starts, its start widths follow on the same line (SlabDefs.SetStrip).
+                for (var k = 1; k < through.Count; k++)
+                    Line(["STRIP", Q(name), "STORY", Q(story), "POINT", Q(through[k]), "WBLEFT", N(D(segments[k - 1], 8)), "WBRIGHT", N(D(segments[k - 1], 9)),
+                        .. k < segments.Count ? new[] { "WALEFT", N(D(segments[k], 6)), "WARIGHT", N(D(segments[k], 7)) } : []]);
             }
         }
 
@@ -50,7 +53,7 @@ public static partial class EdbModel
             var lines = new List<string[]>();
             foreach (var s in Strips4)
             {
-                if (OneSegmentStrip(s) is not { } strip) continue;
+                if (StripOf(s) is not { } strip) continue;
                 var f = s.Items!;
                 // The design values of every captured strip (N07-N12 and the strip series): fields 2, 3, 4, 7, 9-12, 31 and
                 // 35 at 1, field 8 at 0. Another value's word is not known yet, so such a strip has no line here.

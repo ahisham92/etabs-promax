@@ -92,15 +92,25 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Project information, the log, the order of load cases, dimension lines | ETABS's records | One of each |
 | A line or area spring's nonlinear option (None, Compression Only, Tension Only, Elasto-Plastic) and notes, the four elasto-plastic values | Real SAFE 22.7 rafts hold 0, 1 and 2 at the option's place, and an ETABS file whose table says None for all holds 0; the four values are the record's last four, 1 in every new spring | An area and a line spring Elasto-Plastic with 2, 3, 4 and 5, and one Tension Only |
 | A slab's Orthotropic option and effective thicknesses 1, 2 and 12 | The three thicknesses after the waffle ribs (8 in in every property) and the yes/no after them | A slab made orthotropic with 5, 6 and 7 in |
-| A nonlinear case's floor cracking: short or long term, tolerance, iterations, creep, shrinkage, aging | The case's own CrackSec record, which holds the form's defaults (SAFE 20.1 only) | `last-values-1`, below |
+| A nonlinear case's floor cracking: short or long term, tolerance, iterations, creep, shrinkage, aging; creep and shrinkage from the material, and its age | The case's own CrackSec record, which holds the form's defaults (SAFE 20.1 only); the two yes/no beside creep and shrinkage are off for the material's own, the age is the 2000 days before them | `last-values-1`, below |
+| A strip through three points or more | Strips CSB1 and CSB2 of a real SAFE 22.7 raft, of two segments: the stations and support numbers run on along the strip, every joint on it lists it | One strip with a bend |
 | Advanced Modeling Options: 2D Plate | The six active degrees of freedom, as ETABS keeps a plane model | 2D Plate ticked in SAFE |
 | A temperature with a gradient on a beam or column | ETABS's Frame temperature record: the number after the temperature, as a floor's | One beam with 20 at the top and 10 at the bottom |
 
 Not known: SAFE's rule for a trapezoid's torsion constant.
 
-### Kept beside the .FDB: 20 values only a save can place
+### Kept beside the .FDB: 18 values only a save can place
 
-Their fields hold 0 in every file we have, among a dozen others that hold 0 too, so a place would be a guess. They stay in
+No place for them can be worked out (1,003 ETABS and SAFE files looked through, 2026-12-23):
+
+- The drop panel, column capital and design flange (11): the section record has ten numbers and five yes/no of one kind, all 0
+  in every file. SAFE would open any of them filled in, and could take a panel's size as another property without a word.
+- A beam's design overwrites (5): a SAFE 20.1 file has no record for them at all. One added where SAFE does not look for it could
+  stop SAFE opening the file.
+- The rigid diaphragm and the vertical offsets (2): yes/no among other run options that are 0 in every file; the wrong one would
+  change the analysis without a word.
+
+They stay in
 `<name>.FDB.not-proven.json` and the .f2k, and every save says so. Two saves settle them all, from SAFE 20.1's RC-PN example,
 each value a number of its own:
 
@@ -109,10 +119,8 @@ each value a number of its own:
 | Drop panel (on, 2-axis, 3-axis, its slab property) and column capital (on, 2-axis, 3-axis, height): 8 | Column `DROP` with a drop panel of 101 x 103 in, column `CAP` with a capital of 41 x 43 x 13 in |
 | A beam's design flange (option, width, slab depth): 3 | Tee `TEE1` user specified, 47 in wide, slab 7 in; tee `TEE2` automatic from the slab |
 | Beam design overwrites (cover type, top, bottom, LLRF, Ignore PT): 5 | One beam with covers 2.1 and 2.3 in, LLRF 0.83, Ignore PT on |
-| Creep and shrinkage from the material, and its age: 2 | Case `CRACK`, long term, from the material, age 777 days, aging 0.77, tolerance 0.006, 33 iterations |
+| Creep and shrinkage from the material, and its age (in the .FDB now, not proven) | Case `CRACK`, long term, from the material, age 777 days, aging 0.77, tolerance 0.006, 33 iterations |
 | Rigid diaphragm at the top of columns and walls, vertical offsets ignored: 2 | The first ticked; `last-values-2` is the same with the second ticked too |
-
-A strip drawn through three points or more is not written into the .FDB either: a save of one strip with a bend settles it.
 
 ## SAP2000 26.3's files and windows
 
@@ -147,7 +155,7 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | Drop Panel and Column Capital Dimensions | Kept as ETABS 23.2's fields Column Drop Panel?, Automatic Drop Panel Column 2-Axis and 3-Axis, Column Drop Panel Slab Property, and Column Capital 2-Axis, 3-Axis and Height | The capital's field names; the place in the .FDB |
 | Beam Design Property and Rebar Data | Bar materials and covers go into the section's rebar; the flange is kept as Flange Dimension Option, Flange Width, Slab Depth | The words of the second and third flange option; the .FDB record |
 | Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based | The table's name and fields; the .FDB record |
-| Floor Cracking Analysis Parameters | Kept as fields of the nonlinear static case | The fields' names; how the material's creep is said |
+| Floor Cracking Analysis Parameters | Kept as fields of the nonlinear static case | The fields' names |
 | Slab Property Data, Orthotropic | Effective thickness in local 1, local 2 and for twist, kept with the slab's row | The three labels as SAFE shows them, the fields |
 | Advanced Modeling Options | Kept as SAFE's own table Analysis Modeling Options | The last two options' place in the .FDB |
 | Line Spring Property Data | Vertical is local 2 and Rotational is about local 1, both written into the .FDB | Which local axis SAFE calls Vertical |

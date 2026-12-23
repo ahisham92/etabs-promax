@@ -2899,14 +2899,34 @@ public static partial class EdbSave
             takenLines.Add(gone.Text);
             takenLines.UnionWith(lineDiffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } t && t[1] == gone.Words[1]));
         }
-        // A new design strip of one span, the same width either side at each end, with the design values ETABS gives one.
-        foreach (var head in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !FileHas("STRIP", x.Words[1])).ToList())
+        // The points and widths of a design strip in its STRIP lines, in order: the first names its segments and its start,
+        // each further one the end of a segment and, where another follows, that one's start (two points or more, Ahmed 2026-12-23).
+        (string Story, List<string> Points, List<EdbEdits.StripWidths> Widths)? StripLines(IEnumerable<List<string>> lines)
         {
-            var sname = Uq(head.Words[1]);
-            var tail = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && x.Words[1] == head.Words[1] && x.Words.Contains("WBLEFT")).ToList();
-            var story = E2kText.Value(head.Words, "STORY") is { } st ? Uq(st) : "";
-            if (tail.Count != 1 || Number(head.Words, "WALEFT") is not { } wa || Number(head.Words, "WARIGHT") is not { } war || Number(tail[0].Words, "WBLEFT") is not { } wb || Number(tail[0].Words, "WBRIGHT") is not { } wbr
-                || E2kText.Value(head.Words, "POINT") is not { } pa || E2kText.Value(tail[0].Words, "POINT") is not { } pb) continue;
+            var rows = lines.ToList();
+            if (rows.FindIndex(t => t.Contains("NUMSEGS")) is not (>= 0 and var at) || Number(rows[at], "NUMSEGS") is not { } n || n < 1 || rows.Count != n + 1) return null;
+            rows = [rows[at], .. rows.Where((_, k) => k != at)];
+            var points = rows.Select(t => E2kText.Value(t, "POINT")).ToList();
+            if (points.Any(p => p is null) || E2kText.Value(rows[0], "STORY") is not { } st) return null;
+            var widths = new List<EdbEdits.StripWidths>();
+            for (var k = 1; k < rows.Count; k++)
+            {
+                if (Number(rows[k - 1], "WALEFT") is not { } l || Number(rows[k - 1], "WARIGHT") is not { } r || Number(rows[k], "WBLEFT") is not { } el || Number(rows[k], "WBRIGHT") is not { } er) return null;
+                widths.Add(new(l, r, el, er));
+            }
+            return (Uq(st), points.Select(p => Uq(p!)).ToList(), widths);
+        }
+        List<List<string>> StripLinesOf(StructuralModel m, string quoted) => Lines(m).Keys.Select(E2kText.Tokenize).Where(t => t.Count > 2 && t[0] == "STRIP" && t[1] == quoted).ToList();
+        // What of a strip no ETABS save shows; SAFE's writer names it itself. // ETABS itself
+        string StripMark(List<EdbEdits.StripWidths> widths) => now.Target == ProgramOptions.Safe ? "" : (widths.Count > 1, widths.Exists(w => !w.OneEachSide)) switch
+        {
+            (true, _) => $" (through {widths.Count + 1} points){NotProvenMark}", (_, true) => $" (widths left and right differ){NotProvenMark}", _ => "",
+        };
+        // A new design strip, with the design values ETABS gives one.
+        foreach (var byStrip in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && !FileHas("STRIP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        {
+            var sname = Uq(byStrip.Key);
+            if (StripLines(byStrip.Select(x => x.Words)) is not var (story, points, widths)) continue;
             // A strip on joints this save adds (the every-button test draws it on new points, 2026-12-06): found once the
             // joints are in, by the name the save gave them or by where they are.
             string? JointOf(EdbEdits e, string point)
@@ -2919,30 +2939,21 @@ public static partial class EdbSave
                 e.NewPointName = null;
                 return made;
             }
-            if (!names.Joints.ContainsKey((Uq(pa), story)) && now.Point(Uq(pa)) is null || !names.Joints.ContainsKey((Uq(pb), story)) && now.Point(Uq(pb)) is null) continue;
-            var (qa, qb) = (Uq(pa), Uq(pb));
-            // Every strip of ETABS's own saves has one width each side; SAFE's writer names it itself. // ETABS itself
-            Do($"add strip {sname} on {story}{(now.Target != ProgramOptions.Safe && (wa != war || wb != wbr) ? $" (widths left and right differ){NotProvenMark}" : "")}", e => e.AddStrip(sname, JointOf(e, qa) ?? throw new InvalidDataException($"The model has no joint {qa} at {story}."),
-                JointOf(e, qb) ?? throw new InvalidDataException($"The model has no joint {qb} at {story}."), new EdbEdits.StripWidths(wa, war, wb, wbr)));
-            takenLines.Add(head.Text); takenLines.Add(tail[0].Text);
+            if (points.Exists(p => !names.Joints.ContainsKey((p, story)) && now.Point(p) is null)) continue;
+            Do($"add strip {sname} on {story}{StripMark(widths)}", e => e.AddStrip(sname, points.Select(p => JointOf(e, p) ?? throw new InvalidDataException($"The model has no joint {p} at {story}.")).ToList(), widths));
+            foreach (var x in byStrip) takenLines.Add(x.Text);
         }
-        // A strip of the file between the same two points with other widths (Ahmed 2026-12-23).
+        // A strip of the file through the same points with other widths (Ahmed 2026-12-23).
         foreach (var byStrip in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && FileHas("STRIP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
         {
-            var mine = Lines(now).Keys.Select(E2kText.Tokenize).Where(t => t.Count > 2 && t[0] == "STRIP" && t[1] == byStrip.Key).ToList();
-            var theirs = Lines(was).Keys.Select(E2kText.Tokenize).Where(t => t.Count > 2 && t[0] == "STRIP" && t[1] == byStrip.Key).ToList();
-            List<string>? Start(List<List<string>> rows) => rows.Find(t => E2kText.Value(t, "NUMSEGS") == "1");
-            List<string>? End(List<List<string>> rows) => rows.Count == 2 ? rows.Find(t => t.Contains("WBLEFT")) : null;
-            if (Start(mine) is not { } s1 || End(mine) is not { } e1 || Start(theirs) is not { } s0 || End(theirs) is not { } e0
-                || E2kText.Value(s1, "POINT") != E2kText.Value(s0, "POINT") || E2kText.Value(e1, "POINT") != E2kText.Value(e0, "POINT") || E2kText.Value(s1, "STORY") != E2kText.Value(s0, "STORY")
-                || Number(s1, "WALEFT") is not { } l1 || Number(s1, "WARIGHT") is not { } r1 || Number(e1, "WBLEFT") is not { } l2 || Number(e1, "WBRIGHT") is not { } r2) continue;
+            if (StripLines(StripLinesOf(now, byStrip.Key)) is not var (story, points, widths) || StripLines(StripLinesOf(was, byStrip.Key)) is not var (story0, points0, _) || story != story0 || !points.SequenceEqual(points0)) continue;
             var sname = Uq(byStrip.Key);
-            Do($"strip {sname}: widths{(now.Target != ProgramOptions.Safe && (l1 != r1 || l2 != r2) ? $" (left and right differ){NotProvenMark}" : "")}", e => e.SetStripWidths(sname, new EdbEdits.StripWidths(l1, r1, l2, r2)));
+            Do($"strip {sname}: widths{StripMark(widths)}", e => e.SetStripWidths(sname, widths));
             foreach (var d in lineDiffs.Where(d => (d.StartsWith("only in the file: ", StringComparison.Ordinal) ? "only in the file: ".Length : d.IndexOf(": ", StringComparison.Ordinal) + 2) is var at && E2kText.Tokenize(d[at..]) is ["STRIP", var n, ..] && n == byStrip.Key)) takenLines.Add(d);
         }
         // A strip the Engine took off (define_strip delete, 0.4.115 every-option test): its two lines and its overwrites.
         foreach (var head in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the file: ".Length..])))
-                     .Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !Lines(now).Keys.Any(l => l.StartsWith("STRIP " + x.Words[1] + " ", StringComparison.Ordinal))).ToList())
+                     .Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && x.Words.Contains("NUMSEGS") && !Lines(now).Keys.Any(l => l.StartsWith("STRIP " + x.Words[1] + " ", StringComparison.Ordinal))).ToList())
         {
             var sname = Uq(head.Words[1]);
             Delete(-1, $"strip {sname} taken off", e => e.RemoveStrip(sname)); // first, so the joints it stood on can go too (a new SAFE model, 2026-12-23)
