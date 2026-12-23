@@ -1207,7 +1207,6 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var c = ConcreteData(section);
-        if (List("FrameSections").First(s => s.Field("Name")?.Text == section).Field("Shape")!.Number is not (8 or 3)) NotProven($"beam rebar of {section}, a circle or a trapezoid");
         c.Field("RebarMatL")!.Number = MaterialPlace(longitudinal);
         c.Field("RebarMatC")!.Number = MaterialPlace(confinement);
         c.Items![3].Number = 2;
@@ -1554,7 +1553,6 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>The loads that name an area by place: uniform ones, and surface pressures (S9ug, 2026-12-23).</summary>
-    static readonly string[] AreaLoadLists = ["AreaUniformLoads", "AreaPressureLoads"];
 
     /// <summary>After an object of a kind is removed from place <paramref name="place"/>: its own loads go, and every place
     /// after it in the joints' connected objects, the loads and the groups moves down by one (pile P12, 2026-12-05).</summary>
@@ -1574,13 +1572,8 @@ public sealed partial class SdbEdits
             foreach (var r in springs) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
             if (springs.Count == 0) { sl.Items = null; sl.Rows = sl.Columns = 0; } else Count(sl);
         }
-        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); } // loads, offsets, steel overwrites (D19011 D07)
-        else foreach (var held in AreaLoadLists) if (root.Field(held) is { Items: { } loads } list)
-        {
-            loads.RemoveAll(l => l.Field("Area")?.Number == place);
-            foreach (var l in loads) if (l.Field("Area") is { } at && at.Number > place) at.Number--;
-            if (loads.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
-        }
+        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (D19011 D07)
+        else if (kind == AreaObject) AreaGone(place);
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(kind)].Items is [var n, { Items: { } l } holder])
             {
@@ -1733,6 +1726,10 @@ public sealed partial class SdbEdits
         foreach (var (c, block) in cuts)
             if (BinaryPrimitives.ReadInt32LittleEndian(block.AsSpan(6)) is var at && at > place) { BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(6), at - 1); SetCutBlock(c, block); }
         StagedObjectGoes(0, place, $"group {name}");
+        // An area's automatic mesh names its group by place (Q1m2: ALL is 1).
+        foreach (var mesh in root.Field("AreaMeshes")?.Items ?? [])
+            if (mesh.Field("MeshGroup")!.Number is var by && by == place) throw Refused($"deleting group {name}, which the automatic mesh of area {List("Areas")[(int)mesh.Field("Area")!.Number - 1].Items![AName].Text} uses");
+            else if (by > place) mesh.Field("MeshGroup")!.Number--;
         // A lane's load group (W4) and the groups moving load results are saved for (W8, X10a, X10b) are places in the list too.
         foreach (var lane in root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [])
             if (lane.Field("LoadGroup") is { } of)
@@ -1790,7 +1787,7 @@ public sealed partial class SdbEdits
             joists.RemoveAt(gone);
             Recount("Joists");
             foreach (var left in sections.Where(v => v.Field("Shape")!.Number == 15 && v.Items![6].Number > gone + 1)) left.Items![6].Number--;
-            NotProven($"steel joist {name} deleted");
+            // J1b (2026-12-23): the joist's own record goes with it, and the later ones' places move down.
         }
         foreach (var f in frames) if (f.Items?[FSection] is { } at && at.Number > place) at.Number--;
         foreach (var (v, at) in halves)
@@ -3370,6 +3367,15 @@ public sealed partial class SdbEdits
                 if (by.Number == p + 1) throw Refused($"deleting joint pattern {name}, which a strain load uses");
                 else by.Number--;
         PatternValuesAfter(name, p + 1);
+        // So do an area's material temperature, thickness and joint offset overwrites (Q1i, Q1j, Q1k).
+        foreach (var x in root.Field("MaterialTemperatures")?.Items ?? [])
+            if (x.Field("JtPattern")!.Number is var at && at == p + 1) throw Refused($"deleting joint pattern {name}, which a material temperature uses");
+            else if (at > p) x.Field("JtPattern")!.Number--;
+        foreach (var a in root.Field("Areas")?.Items ?? [])
+            foreach (var (block, byte0) in new[] { (AEdgeThick, 8), (AOffsetHow, 4) })
+                if (a.Items!.Count > block && a.Items[block].Bytes is { } b && b.Length >= byte0 + 4 && BitConverter.ToInt32(b, byte0) is var at && at > p)
+                    if (at == p + 1) throw Refused($"deleting joint pattern {name}, which area {a.Items[AName].Text}'s overwrites use");
+                    else SetInt(a.Items[block], byte0, at - 1);
         list.RemoveAt(p);
         Recount("JointPatterns");
     }
@@ -4043,6 +4049,7 @@ public sealed partial class SdbEdits
 
         var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         var frame = Fresh(template);
+        if (frame.Field("RebarRatio")?.Items is not null) SetCreepRatio(frame, null); // the other frame's own
         var f = frame.Items!;
         SetText(f[FName], name);
         f[FJointI].Number = points.IndexOf(i) + 1;
@@ -4178,23 +4185,16 @@ public sealed partial class SdbEdits
         if (corners is not null && (corners.Count != joints.Count || corners.Except(joints).Any())) NotProven($"area {name} put on joints {string.Join(", ", corners)}");
         var order = corners?.ToList() ?? Enumerable.Reverse(joints).ToList();
         var section = Item(List("ShellSections"), (int)a[ASection].Number, "area section").Field("Name")!.Text!;
-        // Its uniform loads stay with it (the Engine keeps them; pile area 62), moved to its new place at the end.
-        var place = areas.IndexOf(record) + 1;
-        var loads = AreaLoadLists.SelectMany(n => (root.Field(n)?.Items ?? []).Where(l => l.Field("Area")?.Number == place).Select(l => (List: n, Load: Clone(l)))).ToList();
-        if (loads.Exists(l => l.List == "AreaPressureLoads")) NotProven($"area {name} turned over with a surface pressure, which stays on the same face");
+        // Its uniform loads and assigns stay with it (the Engine keeps them; pile area 62), moved to its new place at the end.
+        var kept = AreaKept(record, areas.IndexOf(record) + 1);
+        if (root.Field("AreaPressureLoads")?.Items?.Exists(l => l.Field("Area")?.Number == areas.IndexOf(record) + 1) == true) NotProven($"area {name} turned over with a surface pressure, which stays on the same face");
         // So do its local axes when they are turned or advanced and it only goes to other joints (C2d A-AX, moved on new joints, 2026-12-23).
         var moved = corners is not null && corners.Except(joints).Any();
         var (angle, axes) = (BitConverter.ToDouble(a[AAngle].Bytes, 0), AdvancedRow("Area", record, PointName));
         DeleteArea(name, keepJoints: true);
         AddArea(order, section, name);
         if (moved && (angle != 0 || axes is not null)) SetLocalAxes("Area", name, angle, axes);
-        foreach (var held in loads.GroupBy(l => l.List))
-        {
-            var list = root.Field(held.Key)!;
-            list.Items ??= [];
-            foreach (var (_, l) in held) { l.Field("Area")!.Number = areas.Count; list.Items.Add(l); }
-            Count(list);
-        }
+        kept(areas[^1], areas.Count);
     }
 
     /// <summary>The concrete design overwrite SAP2000 26.3 adds for a new frame (D19011 N01-N04, 2026-12-05), after its
@@ -4484,6 +4484,7 @@ public sealed partial class SdbEdits
         SetText(f[AName], name);
         f[ANumJoints].Number = corners.Count;
         SetIntList(f[AJoints], corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray());
+        WithoutAreaAssigns(area);
         f[ASection].Number = shellPlace;
         f[AAnalysed].Number = 0;
         area.Field("Number2")!.Number = 0;
@@ -5034,7 +5035,6 @@ public sealed partial class SdbEdits
         SetText(joist.Field("Name")!, name);
         joists[at] = joist;
         Recount("Joists");
-        NotProven($"steel joist {name} changed");
     }
 
     /// <summary>A solid circle's properties as SAP2000 keeps them (x019): shear areas are 0.9 of the area.</summary>

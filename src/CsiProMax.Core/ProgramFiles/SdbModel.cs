@@ -231,6 +231,7 @@ public static class SdbModel
             Areas();
             SolidObjects();
             AreaSprings();
+            AreaAssigns();
             LinkObjects();
             ObjectModifiers();
             Patterns();
@@ -2099,6 +2100,98 @@ public static class SdbModel
                 Add(row, "Face", r.Field("Face")!.Number switch { -1 => "Bottom", -2 => "Top", var n => n.ToString(CultureInfo.InvariantCulture) }, from + ".Face");
                 Add(row, "Dir1Type", r.Field("LocalOneType")!.Number == 2 ? "Normal To Face" : Kind("Dir1Type", r.Field("LocalOneType")!.Number), from + ".LocalOneType");
                 Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward");
+            }
+        }
+
+        /// <summary>Assign > Area's small kinds as SAP2000 26.3's exports of Q1h to Q1o give them (2026-12-23; SdbEdits.AreaAssigns).</summary>
+        void AreaAssigns()
+        {
+            var objects = List(model, "Areas");
+            string? Pattern(long at) => at > 0 ? Name(List(model, "JointPatterns"), at, "An area assign's joint pattern") : "None";
+            string I(long n) => n.ToString(CultureInfo.InvariantCulture);
+            var masses = Nested(model, "AreaMasses")?.Items ?? [];
+            for (var i = 0; i < masses.Count; i++)
+            {
+                var row = Row(SdbEdits.AreaMassTable);
+                Add(row, "Area", Object(objects, masses[i].Field("Area")!.Number, "An added mass's area"), $"AreaMasses[{i}].Area");
+                Add(row, "MassPerArea", N(masses[i].Field("MassPerArea")!.Double), $"AreaMasses[{i}].MassPerArea");
+            }
+            var temperatures = Nested(model, "MaterialTemperatures")?.Items ?? [];
+            for (var i = 0; i < temperatures.Count; i++)
+            {
+                var (t, from) = (temperatures[i], $"MaterialTemperatures[{i}]");
+                if (Word("A material temperature's object", t.Field("Kind")!.Number, (SdbEdits.TemperatureFrame, "Frame"), (SdbEdits.TemperatureArea, "Area")) is not { } kind) continue;
+                var row = Row(kind == "Frame" ? SdbEdits.FrameTemperatureTable : SdbEdits.AreaTemperatureTable);
+                Add(row, kind, Object(kind == "Frame" ? List(model, "Frames") : objects, t.Field("Object")!.Number, "A material temperature's object"), from + ".Object");
+                Add(row, "Temp", N(t.Field("Temp")!.Double), from + ".Temp");
+                Add(row, "JtPattern", Pattern(t.Field("JtPattern")!.Number), from + ".JtPattern");
+            }
+            var frames = List(model, "Frames");
+            for (var i = 0; i < frames.Count; i++)
+                if (frames[i].Field("RebarRatio")?.Items is [_, { Items: [{ } ratio, ..] }, ..])
+                {
+                    var row = Row(SdbEdits.FrameCreepTable);
+                    Add(row, "Frame", frames[i].Field("Name")!.Text, $"Frames[{i}].Name");
+                    Add(row, "IsUser", "Yes", $"Frames[{i}].RebarRatio");
+                    Add(row, "UserRatio", N(ratio.Double), $"Frames[{i}].RebarRatio.UserRatio");
+                }
+            var meshes = Nested(model, "AreaMeshes")?.Items ?? [];
+            for (var i = 0; i < meshes.Count; i++)
+            {
+                var (m, from) = (meshes[i], $"AreaMeshes[{i}]");
+                var type = m.Field("Type")!.Number;
+                if (Word("An area's automatic mesh", type, [.. SdbEdits.MeshTypes.Select((w, k) => (k + 1L, w))]) is not { } word) continue;
+                var row = Row(SdbEdits.AreaMeshTable);
+                void Yes(string field) => Add(row, field, m.Field(field)!.Number != 0 ? "Yes" : "No", from + "." + field);
+                void Size(string field) => Add(row, field, N(m.Field(field)!.Double), from + "." + field);
+                Add(row, "Area", Object(objects, m.Field("Area")!.Number, "An automatic mesh's area"), from + ".Area");
+                Add(row, "MeshType", word, from + ".Type");
+                Add(row, "MeshGroup", Name(List(model, "Groups"), m.Field("MeshGroup")!.Number, "An automatic mesh's group"), from + ".MeshGroup");
+                if (type == 1) { Add(row, "Number1", I(m.Field("Number1")!.Number), from + ".Number1"); Add(row, "Number2", I(m.Field("Number2")!.Number), from + ".Number2"); }
+                if (type == 2) { Size("Max1"); Size("Max2"); }
+                if (type == 3) { Yes("PtsFromLine"); Yes("PtsFromPt"); }
+                if (type == 5) Size("RotAngle");
+                if (type == 6) Size("GenMaxSize");
+                foreach (var k in new[] { "LocalEdge", "LocalFace", "SuppEdge", "SuppFace", "SubMesh" }) Yes(k);
+                if (m.Field("SubMesh")!.Number != 0) Size("SubMeshSize");
+            }
+            for (var i = 0; i < objects.Count; i++)
+            {
+                var (a, from) = (objects[i], $"Areas[{i}]");
+                var name = a.Field("Name")!.Text;
+                if (a.Items!.Count < 26 || At(a, 22).Bytes is not { Length: 20 } edge || At(a, 24).Bytes is not { Length: 16 } offset) continue;
+                if (BitConverter.ToInt32(edge, 0) != 0)
+                {
+                    var row = Row(SdbEdits.AreaEdgeTable);
+                    Add(row, "Area", name, from + ".Name");
+                    Add(row, "Constrained", "Yes", from + ".22 bytes 0-3");
+                }
+                Overwrites(SdbEdits.AreaThickTable, "Thick", edge, 4, 23);
+                Overwrites(SdbEdits.AreaOffsetTable, "Offset", offset, 0, 25);
+                if (a.Field("RebarRatio")?.Items is [_, { Items: [{ } ratio, ..] }, ..])
+                {
+                    var row = Row(SdbEdits.AreaCreepTable);
+                    Add(row, "Area", name, from + ".Name");
+                    Add(row, "UserRatio", N(ratio.Double), from + ".RebarRatio.UserRatio");
+                }
+                void Overwrites(string table, string field, byte[] block, int at, int values)
+                {
+                    var how = BitConverter.ToInt32(block, at);
+                    if (how == 0 || Word($"Area {name}'s {field}Over", how, (1, "Pattern"), (2, "Object")) is not { } word) return;
+                    var numbers = At(a, values).Items ?? [];
+                    for (var k = 0; k < (how == 2 ? numbers.Count : 1); k += 4)
+                    {
+                        var row = Row(table);
+                        Add(row, "Area", name, from + ".Name");
+                        Add(row, field + "Over", word, $"{from}.{values - 1} byte {at}");
+                        if (how == 1)
+                        {
+                            Add(row, field + "Pat", Pattern(BitConverter.ToInt32(block, at + 4)), $"{from}.{values - 1} byte {at + 4}");
+                            Add(row, field + "PatSF", N(BitConverter.ToDouble(block, at + 8)), $"{from}.{values - 1} byte {at + 8}");
+                        }
+                        else for (var c = k; c < numbers.Count && c < k + 4; c++) Add(row, field + I(c - k + 1), N(numbers[c].Double), $"{from}.{values}[{c}]");
+                    }
+                }
             }
         }
 
