@@ -63,6 +63,7 @@ public static partial class EdbModel
                 if (f.Class != "Frame") continue;
                 var a = lines.GetValueOrDefault((LineName(f), Story(f.Field("Story")!.Number)));
                 if (a is null) continue;
+                PutFrameOverwrites(model, a, f); // DesignOverwrites.cs
                 if (f.Field("Mass") is { Class: "FrameMass", Items: { Count: 3 } m }) Put(a, FrameMassTable, new() { ["AddedMass"] = N(m[2].Double) });
                 if (f.Field("Fixity") is { Class: "FrameFixity", Items: { Count: 3 } fx } && fx[2].Items is { Count: 12 } springs)
                 {
@@ -123,6 +124,7 @@ public static partial class EdbModel
                 Rows(AreaThicknessTable, EdbEdits.ThicknessesOf(s).Select(t => new Dictionary<string, string> { ["PointNumber"] = Corner(t.Key), ["Thickness"] = N(t.Value) }));
                 var (moved, own) = EdbEdits.AreaOffsetsOf(s);
                 Rows(AreaInsertionTable, moved.Select(o => new Dictionary<string, string> { ["CoordSys"] = own ? "Local" : "Global", ["PointNumber"] = Corner(o.Key), ["Offset1"] = N(o.Value[0]), ["Offset2"] = N(o.Value[1]), ["Offset3"] = N(o.Value[2]) }));
+                if (area is not null) PutSlabOverwrites(area, s);
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
                     Put(area, AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
                 // Edge releases (E1, AS1a), in the table of ETABS's and SAFE's own form. Without them a floor deleted and put

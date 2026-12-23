@@ -39,8 +39,7 @@ public static class EtabsFunctionInputs
                 var v = new Dictionary<string, string> { ["Ss"] = T(ss), ["S1"] = T(s1), ["SiteClass"] = site, ["Fa"] = T(fa), ["Fv"] = T(fv) };
                 if (code.Name == "KBC 2016")
                 {
-                    // ETABS's form has no long period; its curve turns at 5 s.
-                    if (N("TL") != 5) return null;
+                    // ETABS's form has no long period, and its curve goes on as 1/T (its own points to 10 s, 2026-12-23).
                     v["SiteClass"] = "S" + site;
                     v["Depth"] = ">= 20 m";
                     return (rs + "Korean KBC 2016", v, 1);

@@ -3847,6 +3847,7 @@ public sealed partial class EdbEdits
         auto.Number = 0;
         var bytes = new[] { offsetI / length, offsetJ / length, rigidFactor }.SelectMany(BitConverter.GetBytes).ToArray();
         for (var k = 0; k < 24; k++) f[at + k].Number = bytes[k];
+        CompositeUnbraced(record, 1 - (offsetI + offsetJ) / length);
         Changed();
     }
 
