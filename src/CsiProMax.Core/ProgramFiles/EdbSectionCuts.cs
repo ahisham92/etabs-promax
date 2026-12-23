@@ -51,7 +51,8 @@ public static class EdbSectionCuts
     /// <summary>W02's and W03's axes of a Spandrel or Slab design cut at the default place, angle 0.</summary>
     internal static readonly double[] SpandrelSlabAxes = [1, 0, 0, 0, 0, -1, 0, 1, 0];
 
-    /// <summary>A Spandrel or Slab design cut of the one shape W02 and W03 show: by a group, default place, angle 0.</summary>
+    /// <summary>A design cut an ETABS save shows: a Wall cut (E1), or a Spandrel or Slab cut by a group at the default place at
+    /// angle 0 (W02, W03). Another Spandrel or Slab cut is written with E1's place and angle and said to be not proven (2026-12-23).</summary>
     public static bool ProvenDesign(Cut c) => c.Axes == "Wall" || c.Axes is "Spandrel" or "Slab" && c.Angle == 0 && c.At is null && c.Quad is null;
 
     /// <summary>ETABS's own line for a cut by a group for analysis at the default place.</summary>
@@ -89,16 +90,16 @@ public static class EdbSectionCuts
         var (turnY, turnX) = (f[16].Double, f[17].Double);
         var (definedBy, type, angle, side, quads, byDefault) = (f[3].Number, f[6].Number, f[8].Double, f[9].Number, f[10].Items, f[11].Number);
         (double, double, double) at = (f[12].Double, f[13].Double, f[14].Double);
-        if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 1 && at == (0, 0, 0) && turnY == 0 && turnX == 0 && turnZ == 0 && Zero(f[21]))
-            return new Cut(f[1].Text, group);
+        if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 1 && at == (0, 0, 0) && Zero(f[21]))
+            return new Cut(f[1].Text, group, TurnY: turnY, TurnX: turnX, TurnZ: turnZ);
         if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 0 && Zero(f[21]))
             return new Cut(f[1].Text, group, At: at, TurnY: turnY, TurnX: turnX, TurnZ: turnZ);
         if (turnY != 0 || turnX != 0 || turnZ != 0 && definedBy != 257) return null;
         if (definedBy == 1 && type == 2 && side == 0 && quads is null && f[21].Items is { Count: 9 } axes && Same(axes, Axes(angle)) && (byDefault == 1 ? at == (0, 0, 0) : byDefault == 0))
             return new Cut(f[1].Text, group, true, angle, byDefault == 0 ? at : null);
-        // W02, W03: Spandrel or Slab at the default place, angle 0.
-        if (definedBy == 1 && type is 3 or 4 && angle == 0 && side == 0 && quads is null && byDefault == 1 && at == (0, 0, 0) && f[21].Items is { Count: 9 } sa && Same(sa, SpandrelSlabAxes))
-            return new Cut(f[1].Text, group, true, Axes: DesignTypes[type]);
+        // W02, W03: Spandrel or Slab at the default place, angle 0. An angle or a user place as the Wall cut's (E1), in no save.
+        if (definedBy == 1 && type is 3 or 4 && side == 0 && quads is null && (byDefault == 1 ? at == (0, 0, 0) : byDefault == 0) && f[21].Items is { Count: 9 } sa && Same(sa, TurnedSpandrelSlabAxes(angle)))
+            return new Cut(f[1].Text, group, true, angle, byDefault == 0 ? at : null, Axes: DesignTypes[type]);
         if (definedBy == 257 && type == 1 && angle == 0 && side == 1 && quads is [{ Class: "SectionCutQuad", Items: [{ Items: { Count: 4 } x }, { Items: { Count: 4 } y }, { Items: { Count: 4 } z }] }]
             && (byDefault == 1 ? at == (0, 0, 0) && Zero(f[21]) : byDefault == 0 && f[21].Items is { Count: 9 } turned && turned.Zip(Turned(f[15].Double)).All(v => Math.Abs(v.First.Double - v.Second) < 1e-6)))
             return new Cut(f[1].Text, group, At: byDefault == 0 ? at : null, TurnZ: f[15].Double, Negative: f[7].Number == 1, Quad: Enumerable.Range(0, 4).Select(i => new[] { x[i].Double, y[i].Double, z[i].Double }).ToArray());
@@ -114,6 +115,14 @@ public static class EdbSectionCuts
         var r = angle * Math.PI / 180;
         var (c, s) = (Math.Cos(r), Math.Sin(r));
         return [0, c, -s, 0, s, c, 1, 0, 0];
+    }
+
+    /// <summary>A Spandrel or Slab design cut's axes at an angle about Z: W02's and W03's turned as E1's Wall axes are (the angle in no save).</summary>
+    internal static double[] TurnedSpandrelSlabAxes(double angle)
+    {
+        if (angle == 0) return SpandrelSlabAxes;
+        var (s, c) = Math.SinCos(angle * Math.PI / 180);
+        return [c, 0, s, s, 0, -c, 0, 1, 0];
     }
 
     /// <summary>The axes of a quadrilateral cut at a user place turned about Z, by rows (SC1).</summary>
@@ -143,10 +152,9 @@ public static class EdbSectionCuts
         {
             var at = E2kText.Value(t, "X") is null ? ((double, double, double)?)null : (Num(t, "X"), Num(t, "Y"), Num(t, "Z"));
             cut = new Cut(name, group, true, Num(t, "DESIGNANGLE"), at, Axes: E2kText.Value(t, "CUTFOR")![..^" Design".Length]);
-            if (!ProvenDesign(cut)) return null;
         }
         else if (lines.Count == 1)
-            cut = E2kText.Value(t, "X") is null ? new Cut(name, group) : new Cut(name, group, At: (Num(t, "X"), Num(t, "Y"), Num(t, "Z")), TurnY: Num(t, "ROTABOUTYY"), TurnX: Num(t, "ROTABOUTXXX"), TurnZ: Num(t, "ROTABOUTZ"));
+            cut = new Cut(name, group, At: E2kText.Value(t, "X") is null ? null : (Num(t, "X"), Num(t, "Y"), Num(t, "Z")), TurnY: Num(t, "ROTABOUTYY"), TurnX: Num(t, "ROTABOUTXXX"), TurnZ: Num(t, "ROTABOUTZ"));
         // Only lines that are exactly what ETABS writes for that cut.
         return cut is not null && Lines(cut).Select(Words).SequenceEqual(lines.Select(Words)) ? cut : null;
     }
@@ -172,8 +180,8 @@ public sealed partial class EdbEdits
         list.Items ??= [];
         if (list.Items.Any(x => x.Items?[1].Text == c.Name)) throw Refused($"a second section cut named {c.Name}");
         var type = c.Design ? Array.IndexOf(EdbSectionCuts.DesignTypes, c.Axes) : 1;
-        if (c.Design && (type < 2 || !EdbSectionCuts.ProvenDesign(c)))
-            throw Refused($"section cut {c.Name} for {c.Axes} design other than by a group at the default place at angle 0 (W02, W03)");
+        if (c.Design && (type < 2 || c.Quad is not null)) throw Refused($"section cut {c.Name} for {c.Axes} design other than by a group");
+        if (c.Design && !EdbSectionCuts.ProvenDesign(c)) NotProvenInEtabs($"section cut {c.Name} for {c.Axes} design at a place or an angle of its own");
         var fields = Model.Layouts.Of("SectionCut", 1, Model.Version) ?? throw NoTemplate("the section cut layout");
         var cut = new Value { Kind = Kind.Record, Class = "SectionCut", Format = 1, Items = BlankFields(fields) };
         var f = cut.Items!;
@@ -182,16 +190,19 @@ public sealed partial class EdbEdits
         SetText(f[1], c.Name);
         (f[2].Number, f[3].Number, f[4].Number, f[5].Number, f[6].Number) = (1, c.Quad is null ? 1 : 257, 0, place, type);
         SetDouble(f[8], c.Design ? c.Angle : 0);
-        if ((c.TurnZ != 0 && c.At is null) || (c.Negative || c.TurnZ != 0 && (!IsSafe20 && !IsSafe227 || c.Design)) && c.Quad is null) throw Refused($"section cut {c.Name} turned about Z or on the negative side other than as SC1's quadrilateral cuts");
+        if (c.TurnZ != 0 && (c.Quad is not null && c.At is null || c.Design) || c.Negative && c.Quad is null) throw Refused($"section cut {c.Name} turned about Z or on the negative side other than as SC1's quadrilateral cuts");
         f[7].Number = c.Negative ? 1 : 0;
         SetDouble(f[15], c.TurnZ);
         f[9].Number = c.Quad is null ? 0 : 1;
         f[11].Number = c.At is null ? 1 : 0;
         if (c.At is { } at) { SetDouble(f[12], at.X); SetDouble(f[13], at.Y); SetDouble(f[14], at.Z); }
-        if (c.TurnZ != 0 && c.Quad is null) NotProvenIn227($"section cut {c.Name} turned about Z");
+        // The three turns stand side by side in the record (FS10 about Y, FS11 about X, SC1 about Z); about Z on a cut by a group, and
+        // any turn at the default place, is in no ETABS save (single changes, 2026-12-23).
+        if (c.TurnZ != 0 && c.Quad is null) { if (IsSafe20 || IsSafe227) NotProvenIn227($"section cut {c.Name} turned about Z"); else NotProvenInEtabs($"section cut {c.Name} turned about Z"); }
+        else if (c.At is null && (c.TurnY != 0 || c.TurnX != 0)) NotProvenInEtabs($"section cut {c.Name} turned at the default place");
         if (c.TurnY != 0 || c.TurnX != 0)
         {
-            if (c.Design || c.Quad is not null || c.At is null) throw Refused($"section cut {c.Name} turned about Y or X other than as an analysis cut by a group at a user place (FS10, FS11)");
+            if (c.Design || c.Quad is not null) throw Refused($"section cut {c.Name} turned about Y or X other than as an analysis cut by a group (FS10, FS11)");
             SetDouble(f[16], c.TurnY); SetDouble(f[17], c.TurnX);
         }
         if (c.Quad is { Length: 4 } q)
@@ -205,9 +216,28 @@ public sealed partial class EdbEdits
         var vector = Model.Layouts.Of("VectorSpecification", 1, Model.Version) ?? throw NoTemplate("the vector layout");
         foreach (var k in new[] { 19, 20 }) f[k] = new Value { Kind = Kind.Record, Name = f[k].Name, Class = "VectorSpecification", Format = 1, Items = BlankFields(vector) };
         f[21].Rows = 3; f[21].Columns = 3;
-        f[21].Items = (!c.Design ? c.Quad is not null && c.At is not null ? EdbSectionCuts.Turned(c.TurnZ) : new double[9] : type == 2 ? EdbSectionCuts.Axes(c.Angle) : EdbSectionCuts.SpandrelSlabAxes).Select(DoubleValue).ToList();
+        f[21].Items = (!c.Design ? c.Quad is not null && c.At is not null ? EdbSectionCuts.Turned(c.TurnZ) : new double[9] : type == 2 ? EdbSectionCuts.Axes(c.Angle) : EdbSectionCuts.TurnedSpandrelSlabAxes(c.Angle)).Select(DoubleValue).ToList();
         if (EdbSectionCuts.Read(cut, groups) is null) throw NoTemplate($"a section cut of the shapes ETABS saved (I08, Q01, E1, E2, FS10, FS11, W02, W03) for {c.Name}");
         list.Items.Add(cut);
+        Changed();
+    }
+
+    /// <summary>A section cut changed (define_section_cut on one the file has; single changes, 2026-12-23): made anew and put in the old
+    /// one's place in the list with its GUID, as ETABS keeps a definition changed in its form. Nothing else holds a cut by its place.</summary>
+    public void ChangeSectionCut(EdbSectionCuts.Cut c)
+    {
+        var list = Model.Section(GroupsSection).Field("SectionCuts") ?? throw NoTemplate("the section cut list");
+        var old = list.Items?.Find(x => x.Items?[1].Text == c.Name) ?? throw new InvalidDataException($"The model has no section cut {c.Name}.");
+        var groups = List(GroupsSection, 0, "groups").Select(g => g.Field("Name")?.Text ?? "").ToList();
+        if (EdbSectionCuts.Read(old, groups) is null) throw Refused($"changing section cut {c.Name}, which is not of a shape ETABS's saves show");
+        var at = list.Items.IndexOf(old);
+        list.Items.RemoveAt(at);
+        try { AddSectionCut(c); }
+        catch { list.Items.Insert(at, old); throw; }
+        var made = list.Items[^1];
+        list.Items.RemoveAt(list.Items.Count - 1);
+        SetText(made.Items![0], old.Items![0].Text!);
+        list.Items.Insert(at, made);
         Changed();
     }
 
@@ -251,22 +281,19 @@ public static partial class EdbSave
         if (Is(r, "ResultType", "Design"))
         {
             if (quads || !Is(r, "ElemSide", "", "Top") || !Zeros(r, "RotAboutY", "RotAboutX")) return null;
-            // W02, W03: Spandrel or Slab axes, by a group at the default place, no angle and no turn.
-            if (Is(r, "DesignType", "Spandrel", "Slab"))
-                return !user && Zeros(r, "DesignAngle", "RotAboutZ", "LocX", "LocY", "LocZ") ? new(name, group, true, Axes: r["DesignType"]) : null;
-            // E1: Wall axes, the Top side, the angle (DesignAngle, or the rotation about Z it was given as); no other turn.
-            if (!Is(r, "DesignType", "", "Wall")) return null;
+            // E1: Wall axes, the Top side, the angle (DesignAngle, or the rotation about Z it was given as); no other turn. W02, W03:
+            // Spandrel or Slab axes at the default place and angle 0; at a place or an angle of its own as the Wall cut's, not proven.
+            if (!Is(r, "DesignType", "", "Wall", "Spandrel", "Slab")) return null;
             var angle = r.ContainsKey("DesignAngle") ? V("DesignAngle") : V("RotAboutZ");
             if (r.ContainsKey("DesignAngle") && !Zeros(r, "RotAboutZ") && V("RotAboutZ") != angle) return null;
-            return new(name, group, true, angle, user ? (V("LocX"), V("LocY"), V("LocZ")) : null);
+            return new(name, group, true, angle, user ? (V("LocX"), V("LocY"), V("LocZ")) : null, Axes: r.GetValueOrDefault("DesignType") is { Length: > 0 } type ? type : "Wall");
         }
         if (!Is(r, "ResultType", "", "Analysis") || r.ContainsKey("DesignType") || r.ContainsKey("DesignAngle")) return null;
-        // FS10, FS11: an analysis cut by a group at a user place, turned about Y or X; no save shows a turn about Z (written on
-        // SAFE 20.1's file only, as not proven) or a turn at the default place.
-        if (!quads && user) return new(name, group, At: (V("LocX"), V("LocY"), V("LocZ")), TurnY: V("RotAboutY"), TurnX: V("RotAboutX"), TurnZ: V("RotAboutZ"));
+        // FS10, FS11: an analysis cut by a group at a user place, turned about Y or X; no save shows a turn about Z or a turn at the
+        // default place, which are written and said to be not proven.
+        if (!quads && (user || Zeros(r, "LocX", "LocY", "LocZ"))) return new(name, group, At: user ? (V("LocX"), V("LocY"), V("LocZ")) : null, TurnY: V("RotAboutY"), TurnX: V("RotAboutX"), TurnZ: V("RotAboutZ"));
         // SC1: a quadrilateral cut at a user place turned about Z, on either side.
         if (user ? !quads || !Zeros(r, "RotAboutY", "RotAboutX") : !Zeros(r, "RotAboutZ", "RotAboutY", "RotAboutX", "LocX", "LocY", "LocZ")) return null;
-        if (!quads) return new(name, group);
         // E2: one quadrilateral of four corners, the positive side.
         if (!Is(r, "ElemSide", "", "Positive", "Positive 3 Axis", "Negative", "Negative 3 Axis")) return null;
         var corners = (r.GetValueOrDefault("Quads") ?? "").Split('|');
@@ -308,7 +335,7 @@ public static partial class EdbSave
         var (a, b) = (CutLines(was), CutLines(now));
         foreach (var (name, lines) in b)
         {
-            if (a.TryGetValue(name, out var old)) { if (string.Join("\n", old) != string.Join("\n", lines)) No($"changing section cut {name}"); continue; }
+            if (a.TryGetValue(name, out var old)) { if (string.Join("\n", old) != string.Join("\n", lines)) { if (EdbSectionCuts.Parse(name, lines) is { } changed) Do($"change section cut {name}", e => e.ChangeSectionCut(changed)); else No($"changing section cut {name} to {CutWhat(now, name, null)}"); } continue; }
             var t = E2kText.Tokenize(lines[0]);
             var group = E2kText.Value(t, "GROUP") is { } g ? E2kText.Unquote(g) : null;
             if (EdbSectionCuts.Parse(name, lines) is { } cut) Do($"add section cut {name} by {(cut.Quad is null ? "group " + cut.Group : "a quadrilateral")}{(cut.Design ? $", {cut.Axes} Design at {E2kText.Number(cut.Angle)} degrees" : "")}{(!cut.Design && cut.At is not null ? $", analysis at a user place turned {E2kText.Number(cut.TurnY)} about Y and {E2kText.Number(cut.TurnX)} about X" : "")}", e => e.AddSectionCut(cut));

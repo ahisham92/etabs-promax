@@ -151,4 +151,13 @@ public static partial class EdbSave
     static string? CaseNotWritten(LoadCase got, LoadCase meant) =>
         Meaning(got) != Meaning(meant) ? $"read back: case {meant.Name} is {Meaning(got)}, the Engine's {Meaning(meant)}"
         : ModesChanged(got, meant) is { Count: > 0 } modes && AnalysisDefs.CaseType(meant).StartsWith("Modal", StringComparison.Ordinal) ? $"read back: case {meant.Name} has another {string.Join(", ", modes.Keys)}" : null;
+
+    /// <summary>The joint a load case watches (LOADCONTROL ... JOINT "1" "Story2") left out when its story or its point is gone from the
+    /// model: the case then watches none, as the file has it once the joint is deleted (single changes, 2026-12-23).</summary>
+    static void WatchedJointsGone(StructuralModel m)
+    {
+        foreach (var c in m.LoadCases)
+            c.Lines.RemoveAll(l => l.Contains("LOADCONTROL") && l.IndexOf("JOINT") is var at && at > 0 && at + 2 < l.Count
+                && (m.Point(E2kText.Unquote(l[at + 1])) is null || !m.Stories.Exists(x => x.Name == E2kText.Unquote(l[at + 2]))));
+    }
 }

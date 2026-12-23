@@ -77,7 +77,7 @@ public static partial class EdbSave
     static HashSet<string> RowParametricHinges(StructuralModel before, StructuralModel target)
     {
         var had = ParametricNames(before).ToHashSet(StringComparer.Ordinal);
-        return ParametricNames(target).Where(n => !had.Contains(n)).Distinct().Where(n => ParametricHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
+        return ParametricNames(target).Where(n => !had.Contains(n) || HingeChanged(before, target, EdbEdits.ParametricHingeTables.Keys, n)).Distinct().Where(n => ParametricHingeFromRows(target, n, out _) is not null).ToHashSet(StringComparer.Ordinal);
     }
 
     static void ParametricHingePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
@@ -85,7 +85,7 @@ public static partial class EdbSave
         foreach (var name in RowParametricHinges(was, now).Order(StringComparer.Ordinal))
         {
             var dof = ParametricHingeFromRows(now, name, out _)!.Value;
-            Do($"add hinge definition {name}", e => e.AddParametricHinge(name, dof));
+            HingeStep(was, EdbEdits.ParametricHingeTables.Keys, name, "hinge definition", Do, (e, name) => e.AddParametricHinge(name, dof));
         }
     }
 
