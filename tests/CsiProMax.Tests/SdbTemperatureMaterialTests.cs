@@ -50,6 +50,64 @@ static class SdbTemperatureMaterialTests
             Check(again.Field("Damping")!.Class == "S_MaterialDamping" && again.Field("Standards")!.Class == "S_StandardsData", "the fields after the list moved");
         });
 
+        yield return ("SAP2000 material temperatures: a material keeps its values at each temperature through the Engine, and one row when made plain again (Ahmed 2026-12-23)", () =>
+        {
+            var m = CsiProMax.S2k.S2kReader.Read(SapFilesWindowsTests.Small).Model;
+            Dictionary<string, string> At(string t, params (string, string)[] more) => new(more.Select(x => KeyValuePair.Create(x.Item1, x.Item2))) { ["Temp"] = t };
+            var c40 = m.Materials.First(x => x.Name == "C40");
+            CsiProMax.Model.ProgramTables.SetMaterialTables(c40, new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                [CsiProMax.Model.ProgramTables.SapTemperatures] = [At("200", ("E1", "18000000"), ("UnitWeight", "24"), ("Fc", "21000")), At("20", ("E1", "1"))],
+            });
+            Dictionary<string, List<Dictionary<string, string>>> Rows() => CsiProMax.CsiTables.CsiTableText.Parse(CsiProMax.S2k.S2kWriter.Write(m).Text);
+            var t = Rows();
+            var basic = t["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"].Where(r => r["Material"] == "C40").ToList();
+            Check(t["MATERIAL PROPERTIES 01 - GENERAL"].First(r => r["Material"] == "C40")["TempDepend"] == "Yes", "the material is not temperature dependent");
+            Check(t["MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES"].Where(r => r["Material"] == "C40").Select(r => r["Temp"]).SequenceEqual(["20", "200"]), "the temperatures are not 20 and 200");
+            // The first temperature is the material itself; the shear modulus follows E.
+            Check(basic is [var r20, var r200] && r20["E1"] == "30000000" && r200["E1"] == "18000000" && r200["G12"] == "7500000" && r200["UnitWeight"] == "24", "the values at each temperature are not the ones given");
+            var again = CsiProMax.S2k.S2kReader.Read(CsiProMax.S2k.S2kWriter.Write(m).Text).Model;
+            Check(again.Materials.First(x => x.Name == "C40").Tables![CsiProMax.Model.ProgramTables.SapTemperatures] is [var a, var b] && a["Temp"] == "20" && b["E1"] == "18000000" && b["Fc"] == "21000", "the temperatures did not read back");
+            Check(!CsiProMax.Model.ProgramTables.MaterialRows(m).Keys.Any(k => k.Contains(CsiProMax.Model.ProgramTables.SapTemperatures)), "ETABS was given SAP2000's temperatures"); // ETABS itself
+            m = again;
+            CsiProMax.Model.ProgramTables.SetMaterialTables(m.Materials.First(x => x.Name == "C40"), new Dictionary<string, List<Dictionary<string, string>>> { [CsiProMax.Model.ProgramTables.SapTemperatures] = [] });
+            t = Rows();
+            Check(t["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"].Where(r => r["Material"] == "C40").ToList() is [var one] && !one.ContainsKey("Temp") && !(t.GetValueOrDefault("MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES") ?? []).Exists(r => r["Material"] == "C40"), "the plain material kept its temperatures: " + string.Join(" / ", t.Where(x => x.Key.StartsWith("MATERIAL PROPERTIES")).SelectMany(x => x.Value.Select(r => x.Key[20..24] + string.Join(",", r.Select(kv => kv.Key + "=" + kv.Value))))));
+        });
+
+        yield return ("SAP2000 forms: frequency domain history, NBCC 95 Other, the Chinese wind sources, user exposure widths and material temperatures are taken, not refused", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(page.Contains("function sapFrequencyIntegration(") && page.Contains("function sapTempRow("), "a form is missing");
+            Check(page.Contains("after({ExpWidth: \"User\"}, rows)"), "user exposure widths are not kept");
+            Check(!page.Contains("does not save properties at more than one temperature yet"), "the temperatures are still refused");
+        });
+
+        // The DB save's materials at several temperatures, changed and saved, when given.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "DB.sdb")))
+            yield return ("SAP2000 .SDB: DB-TD-ST given a fourth temperature and then made plain, and A992Fy50 given two, save and read back (CPM_SAP_SAVES26)", () =>
+            {
+                const string temps = CsiProMax.Model.ProgramTables.SapTemperatures;
+                var from = Path.Combine(saves, "DB.sdb");
+                var to = Path.Combine(Path.GetTempPath(), "cpm-td-" + Guid.NewGuid().ToString("N") + ".sdb");
+                try
+                {
+                    var m = SdbSave.Open(from);
+                    var st = m.Materials.First(x => x.Name == "DB-TD-ST").Tables!;
+                    st[temps].Insert(2, new(st[temps][1]) { ["Temp"] = "200", ["E1"] = "1500000" });
+                    var plain = m.Materials.First(x => x.Name == "A992Fy50");
+                    CsiProMax.Model.ProgramTables.SetMaterialTables(plain, new Dictionary<string, List<Dictionary<string, string>>> { [temps] = [new() { ["Temp"] = "0" }, new() { ["Temp"] = "150", ["E1"] = "1600000" }] });
+                    var r = SdbSave.Save(from, m, to);
+                    Check(r.Written, "temperatures: " + string.Join("; ", r.Refused));
+                    m = SdbSave.Open(to);
+                    Check(m.Materials.First(x => x.Name == "DB-TD-ST").Tables![temps].Count == 4 && m.Materials.First(x => x.Name == "A992Fy50").Tables![temps][1]["E1"] == "1600000", "the temperatures are not in the file");
+                    m.Materials.First(x => x.Name == "DB-TD-ST").Tables!.Remove(temps);
+                    r = SdbSave.Save(to, m, to);
+                    Check(r.Written, "plain again: " + string.Join("; ", r.Refused));
+                }
+                finally { File.Delete(to); }
+            });
+
         // The whole P4.sdb (project files pc-captures/sap-forms/P4), when given: every section reads and writes back the same.
         if (Environment.GetEnvironmentVariable("CPM_SAP_P4") is { Length: > 0 } p4)
             yield return ("SAP2000 .SDB: P4.sdb opens for change (every section reads whole and writes back the same)", () =>

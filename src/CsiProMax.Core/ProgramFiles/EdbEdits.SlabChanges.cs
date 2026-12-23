@@ -29,7 +29,13 @@ public sealed partial class EdbEdits
     {
         var p = SlabRecord(name);
         // A stiff slab, mat or footing (2, 5, 6) made a plain slab or drop panel: the same field, no save of SAFE's shows the change.
-        if (p.Field("Deck")!.Items![19].Number > 1) NotProven($"slab type of {name} changed to {slabType}");
+        if (p.Field("Deck")!.Items![19].Number > 1)
+        {
+            NotProven($"slab type of {name} changed to {slabType}");
+            // SAFE 20.1 keeps a stiff slab's membrane and bending thickness at 0; a plain slab or drop panel has its thickness there.
+            foreach (var field in new[] { "MembraneThickness", "BendingThickness" })
+                if (p.Field(field)!.Double == 0) SetDouble(p.Field(field)!, p.Field("SlabThickness")!.Double);
+        }
         p.Field("Deck")!.Items![19].Number = slabType switch { "Slab" => 0, "Drop" => 1, _ => throw Refused($"slab type {slabType}; Slab and Drop are proven here") };
         Changed();
     }

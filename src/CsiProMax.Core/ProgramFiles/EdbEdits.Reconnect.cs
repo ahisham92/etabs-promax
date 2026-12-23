@@ -8,7 +8,7 @@ public sealed partial class EdbEdits
 {
     /// <summary>Puts end <paramref name="end"/> (0 = I, 1 = J) of level beam <paramref name="frame"/> on joint
     /// <paramref name="joint"/>, as ETABS 23.2 saved ChangeConnectivity of beam B1@Story1 from its column's joint to a new
-    /// lone point (M03): the frame keeps its place, curve and local axes along the same line; its end joint and length
+    /// lone point (M03): the frame keeps its place, curve (moved in SAFE's file) and local axes along the same line; its end joint and length
     /// change; the old joint no longer lists it and the new one does; and it moves to a new bay at the end of the beam bay
     /// list, a copy of its old one with the plan point changed, left selected, under the lowest free B label (B13) or
     /// <see cref="NewLabel"/>. The old bay goes when no other frame uses it, as with a reverse (X01), and stays when one does (M03).</summary>
@@ -58,7 +58,7 @@ public sealed partial class EdbEdits
 
     (Value Record, int Bay, List<Value> Bays) ReconnectTarget(string frame)
     {
-        NotProven($"the end of beam {frame} moved to another joint");
+        NotProvenIn227($"the end of beam {frame} moved to another joint");
         var record = FindFrame(frame);
         var f = record.Items!;
         if (f[FKind].Number != BeamKind) throw Refused($"moving an end of frame {frame}, which is not a beam; ETABS's own save (M03) moved a level beam's end");
@@ -111,6 +111,16 @@ public sealed partial class EdbEdits
         var axes = f[FAxes].Items!;
         if (Math.Abs(axes[0].Double - dx / length) > 1e-12 || Math.Abs(axes[3].Double - dy / length) > 1e-12) BeamAxes(f[FAxes], dx / length, dy / length);
         SetDouble(f[FLength], length);
+        // SAFE's own save of a beam's end moved (safe20-edits5/01, Safe20MovePoint) has the curve on the new joint and its end
+        // flags at 0. ETABS 23.2 kept the curve as it was (M03).
+        if (IsSafe20 || IsSafe227)
+        {
+            var (a, b) = end == 0 ? (t, o) : (o, t);
+            var curve = f[FCurve];
+            StraightCurve(curve, a[JX].Double, a[JY].Double, a[JZ].Double, b[JX].Double, b[JY].Double, b[JZ].Double);
+            if (curve.Items![8].Items is { Count: >= 1 } c8) SetDouble(c8[0], 0);
+            if (curve.Items[9].Items is { Count: >= 2 } c9) SetDouble(c9[1], 0);
+        }
         return t[JNumber].Number;
     }
 }

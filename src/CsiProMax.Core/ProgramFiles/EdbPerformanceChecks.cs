@@ -48,6 +48,19 @@ public static class EdbPerformanceChecks
         return checks;
     }
 
+    /// <summary>A load case renamed: the checks' lines that take it follow.</summary>
+    public static void RenameCase(StructuralModel m, string was, string name)
+    {
+        foreach (var section in m.Passthrough.Where(x => x.Heading == Heading))
+            section.Lines = section.Lines.Select(line =>
+            {
+                var t = E2kText.Tokenize(line);
+                if (t.Count < 4 || t[0] != LoadKey || E2kText.Unquote(t[3]) != was) return line;
+                t[3] = E2kText.Quote(name);
+                return "  " + string.Join("  ", t);
+            }).ToList();
+    }
+
     /// <summary>A kept line as ETABS writes it into a .e2k.</summary>
     public static string ForEtabs(string line)
     {
@@ -113,6 +126,16 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Lets a check go of its load cases and its group, so that they can be deleted in the same save: SetPerformanceCheck
+    /// writes the check again, with what it takes now, in the same save.</summary>
+    public void ReleasePerformanceCheck(string name)
+    {
+        var check = PerformanceChecks().Find(c => c.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no performance check {name}.");
+        check.Field("Group")!.Number = 1;
+        foreach (var (_, place) in PerformanceCheckCases().Where(x => x.Check == name).ToList()) place.Number = 0;
+        Changed();
+    }
+
     public void DeletePerformanceCheck(string name)
     {
         var list = Model.Section(WindowsSection).Field("PerformanceChecks");
@@ -124,15 +147,22 @@ public sealed partial class EdbEdits
 
 public static partial class EdbSave
 {
-    static void PerformanceCheckPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    /// <summary>The checks' steps. A check deleted, or one that no longer takes a load case or group this save deletes, goes before
+    /// those deletes (<paramref name="First"/>); what is added or changed comes with the other steps, after the new cases.</summary>
+    static void PerformanceCheckPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> First, Action<string, Action<EdbEdits>> Do)
     {
         var (a, b) = (EdbPerformanceChecks.Of(was), EdbPerformanceChecks.Of(now));
-        foreach (var c in a.Where(c => b.All(x => x.Name != c.Name))) Do($"delete performance check {c.Name}", e => e.DeletePerformanceCheck(c.Name));
+        foreach (var c in a.Where(c => b.All(x => x.Name != c.Name))) First($"delete performance check {c.Name}", e => e.DeletePerformanceCheck(c.Name));
         foreach (var c in b)
         {
             var old = a.Find(x => x.Name == c.Name);
             if (old is null) Do($"add performance check {c.Name}", e => e.SetPerformanceCheck(c));
-            else if (EdbPerformanceChecks.Text(old) != EdbPerformanceChecks.Text(c)) Do($"change performance check {c.Name}", e => e.SetPerformanceCheck(c, c.Name));
+            else if (EdbPerformanceChecks.Text(old) != EdbPerformanceChecks.Text(c))
+            {
+                var let = old.Sets.SelectMany(s => s.Loads).Select(l => l.Case).Except(c.Sets.SelectMany(s => s.Loads).Select(l => l.Case)).Distinct().Concat(old.Group != c.Group ? [old.Group] : []).ToList();
+                if (let.Count > 0) First($"performance check {c.Name}: {string.Join(", ", let)} taken out", e => e.ReleasePerformanceCheck(c.Name));
+                Do($"change performance check {c.Name}", e => e.SetPerformanceCheck(c, c.Name));
+            }
         }
     }
 }

@@ -38,9 +38,15 @@ public static class ProgramCarry
             if (rows.Count == 0) continue;
             try
             {
+                // Set by SAP2000's own API call and never through the table (SapAfterTables.AutoCombinations says why).
+                if (Sap2000.SapAfterTables.AutoCombinations(e, table, rows) is var (set, not))
+                {
+                    if (not.Length > 0) refused.Add($"{table}: {not}");
+                    if (set > 0) done.Add($"{table}: {set} row{(set == 1 ? "" : "s")}");
+                    continue;
+                }
                 EditableTables.Put(e, table, carried.Keys.GetValueOrDefault(table) ?? "", rows.Select(r => (IReadOnlyDictionary<string, string>)r).ToList(),
                     $"put back what the text file does not carry of '{table}'");
-                if (Sap2000.SapAfterTables.AutoCombinations(e, table, rows) is { } not) refused.Add($"{table}: {not}");
                 done.Add($"{table}: {rows.Count} row{(rows.Count == 1 ? "" : "s")}");
             }
             catch (EtabsException ex) { refused.Add($"{table}: {ex.Message}"); }

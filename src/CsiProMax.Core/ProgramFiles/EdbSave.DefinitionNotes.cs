@@ -51,16 +51,22 @@ public static partial class EdbSave
     {
         var (notes, colours) = RowNotes(target);
         var fillets = RowFillets(target);
-        if (notes.Count + colours.Count + fillets.Count == 0) return;
+        // A fillet radius on a shape RowFillets does not write (a steel I with two different flanges, a tee, a channel, an
+        // angle) was dropped with no word (fault hunt of 2026-12-23): it is said by name.
+        var left = target.FrameSections.Where(f => !fillets.ContainsKey(f.Name)).Select(f => (f.Name, f.Shape, R: RowFillet(f))).Where(f => f.R is not null and not 0).ToList();
+        if (notes.Count + colours.Count + fillets.Count + left.Count == 0) return;
         var opened = ProgramModel.Open(file);
-        foreach (var (name, (d, b, tf, tw, r)) in fillets.OrderBy(x => x.Key, StringComparer.Ordinal))
+        foreach (var (name, shape, r) in left)
+            if (EdbEdits.FilletOf(opened, name) != r)
+                refused.Add($"frame section {name}: a fillet radius of {N(r!.Value)} on this {shape}; it is written only on a steel I{(target.Target == ProgramOptions.Safe ? "" : " with two equal flanges")}");
+        foreach (var (name, (d, b, tf, tw, bb, tfb, r)) in fillets.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             if (EdbEdits.FilletOf(opened, name) == r) continue;
             // SAFE 20.1's fillet is known from its own save (EdbEdits.Safe20Sections.cs, Ehab 2026-12-22).
             if (EdbEdits.IsSafe20File(opened))
             {
                 if (EdbEdits.FilletOf(opened, name) is null && r == 0) continue;
-                if (EdbEdits.Safe20FilletUnknown(d, b, tf, tw, r) is { } why) { refused.Add($"frame section {name}: {why}"); continue; }
+                if (EdbEdits.Safe20FilletUnknown(d, b, tf, tw, r, bb, tfb) is { } why) { refused.Add($"frame section {name}: {why}"); continue; }
                 var fillet = $"frame section {name}: fillet radius {N(r)}";
                 plan.Add((fillet, e => e.SetSafe20Fillet(name, r, ModelUnits.LengthM(target.Units.Length) ?? 1)));
                 edits.Add(fillet);
@@ -118,18 +124,22 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>The fillet radius a frame section's row gives (FilletRad), or null.</summary>
+    static double? RowFillet(FrameSection f) =>
+        f.Tables?.Values.Where(rows => rows.Count == 1).Select(rows => rows[0].GetValueOrDefault("FilletRad")).FirstOrDefault(v => v is not null) is { } text && E2k.E2kText.TryNumber(text, out var r) ? r : null;
+
     /// <summary>A steel I's fillet radius from its row (FilletRad), with its sizes (equal flanges, as AddSteelSection writes;
     /// SAFE 20.1's also with two different ones, EdbEdits.SetSafe20Fillet).</summary>
-    static Dictionary<string, (double D, double B, double Tf, double Tw, double R)> RowFillets(StructuralModel m)
+    static Dictionary<string, (double D, double B, double Tf, double Tw, double Bb, double Tfb, double R)> RowFillets(StructuralModel m)
     {
-        var found = new Dictionary<string, (double, double, double, double, double)>(StringComparer.Ordinal);
+        var found = new Dictionary<string, (double, double, double, double, double, double, double)>(StringComparer.Ordinal);
         foreach (var f in m.FrameSections.Where(f => f.Shape == "Steel I/Wide Flange"))
         {
-            var text = f.Tables?.Values.Where(rows => rows.Count == 1).Select(rows => rows[0].GetValueOrDefault("FilletRad")).FirstOrDefault(v => v is not null);
-            if (text is null || !E2k.E2kText.TryNumber(text, out var r)) continue;
+            if (RowFillet(f) is not { } r) continue;
             if (f.Number("D") is not { } d || f.Number("B") is not { } b || f.Number("TF") is not { } tf || f.Number("TW") is not { } tw) continue;
-            if (m.Target != ProgramOptions.Safe && ((f.Number("BB") ?? f.Number("BBOTTOM")) is { } bb && bb != b || (f.Number("TFB") ?? f.Number("TFBOTTOM")) is { } tb && tb != tf)) continue;
-            found[f.Name] = (d, b, tf, tw, r);
+            var (bb, tfb) = (f.Number("BB") ?? f.Number("BBOTTOM") ?? b, f.Number("TFB") ?? f.Number("TFBOTTOM") ?? tf);
+            if (m.Target != ProgramOptions.Safe && (bb != b || tfb != tf)) continue;
+            found[f.Name] = (d, b, tf, tw, bb, tfb, r);
         }
         return found;
     }

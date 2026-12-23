@@ -10,8 +10,7 @@ namespace CsiProMax.ProgramFiles;
 /// point's lines in the two models and writes the point's whole overwrite, or takes it away (all at the defaults) when
 /// the Engine deleted it. CHECK "Yes" is refused, as neither ETABS nor SAFE has
 /// it (their help and lists: Program Determined and No). What no save of ETABS 23.2 shows stays refused by name: a bare "Edge" or "Corner" (ETABS keeps Edge 1 to 4 and Corner 1 to 4, and says which), a user perimeter's
-/// rounded corner (P8's corners are all of radius 0), a specified support size or effective depth the Engine has no
-/// word for, and a point the file has no joint at.
+/// rounded corner (P8's corners are all of radius 0), and a point the file has no joint at.
 /// </summary>
 public static partial class EdbSave
 {
@@ -54,8 +53,18 @@ public static partial class EdbSave
         var pattern = Array.IndexOf(EdbModel.PunchingPatterns, p.Pattern);
         if (reinf < 0 || pattern < 0) return $"REINFTYPE \"{p.Reinforcement}\" REINFPAT \"{p.Pattern}\"";
         if (p.Perimeter is { } c && c.Any(k => k.Length > 2 && k[2] != 0)) return "a user perimeter with a rounded corner: no save of ETABS 23.2 shows where it keeps the radius";
-        edit = new EdbEdits.Punching(check, location, p.Perimeter?.Select(k => (k[0], k[1])).ToList(), reinf, pattern, p.Fy, p.Diameter, p.Spacing);
+        edit = new EdbEdits.Punching(check, location, p.Perimeter?.Select(k => (k[0], k[1])).ToList(), reinf, pattern, p.Fy, p.Diameter, p.Spacing,
+            p.Depth, p.Size is { } s ? (s[0], s[1], s[2]) : null);
         return null;
+    }
+
+    /// <summary>Whether a frame, an area, a tendon or a joint of its own stands on the plan point at the story.</summary>
+    static bool OnStory(StructuralModel m, string point, string story)
+    {
+        var lines = m.Lines.Where(l => l.PointI == point || l.PointJ == point).Select(l => l.Label).ToHashSet(StringComparer.Ordinal);
+        var areas = m.Areas.Where(a => a.PointNames.Contains(point)).Select(a => a.Label).ToHashSet(StringComparer.Ordinal);
+        return m.LineAssigns.Any(a => a.Story == story && lines.Contains(a.Label)) || m.AreaAssigns.Any(a => a.Story == story && areas.Contains(a.Label))
+            || SlabDefs.Tendons(m).Any(t => t.Story == story && t.Points.Contains(point)) || m.PointAssigns.Any(a => a.Story == story && a.Point == point);
     }
 
     /// <summary>The points whose punching overwrite the Engine set, changed or deleted: each written or refused by name.
@@ -71,13 +80,19 @@ public static partial class EdbSave
             var p = after.ContainsKey(key) ? list.Find(x => x.Point == point && x.Story == story) : null;
             var what = $"the punching shear overwrite at point {point} on {story}";
             if (after.ContainsKey(key) && p is null) { No(what + " (a perimeter without its overwrite line)"); continue; }
-            if (after.GetValueOrDefault(key) is { } text && E2kText.Tokenize(text.Split("\n")[0]) is var t && (t.Contains("USERXDIM") || t.Contains("USERDEPTH")))
-            { No(what + " (a specified support size or effective depth)"); continue; }
             if (PunchingOf(p, out var edit) is { } why) { No($"{what} ({why})"); continue; }
-            // The joint of an object this save draws is found once the steps before have made it (a floor divided and put back
-            // whole on Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites, 2026-12-23).
-            if (joint(point, story) is null && (p is null || now.Point(point) is null)) { No(what + " (the file has no joint there)"); continue; }
-            Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(joint(point, story) ?? throw new NotSupportedException(what + " (the file has no joint there) is not written into the .EDB by the Engine yet"), edit));
+            if (joint(point, story) is not { } unique)
+            {
+                // A joint this same save draws (a tendon's end, a new floor's corner, a new column's top): found once it is
+                // made (every-command run on the run copy, 2026-12-23: an overwrite at a new tendon's first point was refused
+                // when both went into one save), and so is a floor's corner divided and put back whole (SAFE 22.7 file 2).
+                if (p is null || now.Point(point) is not { } at || now.StoryIndex(story) is not (var k and >= 0) || !OnStory(now, point, story))
+                { No(what + " (the file has no joint there)"); continue; }
+                var z = now.Elevation(k);
+                Do($"set {what}", e => e.SetPunching(joint(point, story) ?? e.JointAt(at.X, at.Y, z, at.Below) ?? throw new NotSupportedException($"point {point} at {story} was not made in this save"), edit));
+                continue;
+            }
+            Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(unique, edit));
         }
     }
 }

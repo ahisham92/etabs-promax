@@ -73,6 +73,27 @@ static class StripWidthsTests
                     var first = segment[11].Items![0].Items![8].Items![17].Items!;
                     Check(Near(Math.Round(first[1].Double / k), 60) && Near(Math.Round(first[4].Double / k), 170) && Near(Math.Round(last[1].Double / k), 100) && Near(Math.Round(last[4].Double / k), 220),
                         $"the cuts are {first[1].Double} to {first[4].Double} at the start, {last[1].Double} to {last[4].Double} at the end");
+
+                    // Through three points, bent at the middle one, its segments' stations running on along it as a real SAFE 22.7
+                    // strip of two segments holds them; other widths for it; and taken off again.
+                    var bent = new[] { new[] { 0.0, 130 * k }, new[] { 400 * k, 130 * k }, new[] { 800 * k, 330 * k } };
+                    Strip("CPM-3", 60, 60, 60, 60, bent);
+                    said = engine.SaveIntoOpenedFile() ?? "";
+                    var three = SlabDefs.Strips(Open().Model).Single(s => s.Name == "CPM-3");
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal) && three.Plan.Count == 3 && Near(three.Plan[1][0], 400 * k) && Near(three.Plan[2][1], 330 * k) && Widths(three) == Of(60, 60, 60, 60), $"a strip through three points: {three.Plan.Count} points, {Widths(three)}. {said}");
+                    Check(said.Contains("ot proven", StringComparison.Ordinal) && said.Contains(program == "SAFE" ? "more than two points" : "through 3 points", StringComparison.Ordinal), "it is not said to be not proven: " + said);
+                    model = ProgramModel.Open(work);
+                    var kept = model.Section(4).Items![5].Items!.Single(s => s.Field("Name")?.Text == "CPM-3").Items!;
+                    var stations = kept[5].Items!.Select(g => g.Items![11].Items!.Select(st => st.Items!).ToList()).ToList();
+                    Check(kept[6].Items!.Count == 3 && stations.Count == 2 && Near(stations[1][0][0].Double, stations[0][^1][0].Double) && Near(stations[1][^1][0].Double, (400 + Math.Sqrt(200000)) * k)
+                        && stations[1].Max(st => st[4].Number) > stations[0].Max(st => st[4].Number), "the second segment's stations do not run on from the first's");
+                    Check(Math.Abs(stations[1][0][9].Items![0].Double) < 100 * k, "the second segment's cuts are not measured in it");
+                    Strip("CPM-3", 60, 60, 90, 90, bent);
+                    said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal) && Now("CPM-3") == Of(60, 60, 90, 90), "other widths for a strip of three points: " + said);
+                    Run(engine, "define_strip", new { name = "CPM-3", delete = true });
+                    said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal) && !SlabDefs.Strips(Open().Model).Exists(s => s.Name == "CPM-3"), "a strip of three points is not taken off: " + said);
                 }
                 finally { Directory.Delete(dir, true); }
             });

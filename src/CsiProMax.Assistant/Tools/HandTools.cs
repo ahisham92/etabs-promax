@@ -78,6 +78,14 @@ public static class HandTools
 
     // ---- what the forms show ----
 
+    // SAFE's temperature forms show the model's own unit, F or C.
+    static JsonObject UnitsOf(StructuralModel m)
+    {
+        var units = new JsonObject { ["force"] = m.Units.Force, ["length"] = m.Units.Length };
+        if (m.Target == ProgramOptions.Safe) units["temperature"] = m.Units.Temperature;
+        return units;
+    }
+
     public static JsonObject Definitions(StructuralModel m)
     {
         var used = m.LineAssigns.Select(a => a.Section).Concat(m.LineAssigns.SelectMany(a => a.Seconds ?? []).Select(b => b.Section)).Concat(m.AreaAssigns.Select(a => a.Section)).Where(s => s is not null).GroupBy(s => s!).ToDictionary(g => g.Key, g => g.Count());
@@ -85,7 +93,7 @@ public static class HandTools
         bool IsBeam(string name) => concrete.Any(l => l.Contains("\"" + name + "\"", StringComparison.Ordinal) && l.Contains("\"Beam\"", StringComparison.Ordinal));
         return new JsonObject
         {
-            ["units"] = new JsonObject { ["force"] = m.Units.Force, ["length"] = m.Units.Length },
+            ["units"] = UnitsOf(m),
             ["base"] = new JsonObject { ["name"] = m.Stories[0].Name, ["elevation"] = m.Stories[0].Elevation },
             ["stories"] = new JsonArray(m.Stories.Skip(1).Select((s, i) =>
             {
@@ -210,6 +218,7 @@ public static class HandTools
             var levels = new Dictionary<string, double>(StringComparer.Ordinal);
             for (var i = 0; i < m.Stories.Count; i++) if (!gone.Contains(m.Stories[i].Name)) levels[R(m.Stories[i].Name)] = m.Elevation(i);
             m.Stories = list;
+            PanelObjects.FollowStories(m, levels, rename, gone);
             CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
             StoryGridOptions.SetSplices(m, splices);
             return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
@@ -654,6 +663,7 @@ public static class HandTools
                 foreach (var x in m.LineAssigns.Where(x => x.Section == was)) x.Section = name;
                 foreach (var x in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) x.Section = name;
                 RenameIn(m, "CONCRETE SECTIONS", was!, name);
+                SafeKept.SectionNow(m, was!, name);
             }
             return Done($"changed {name}");
         });
@@ -680,6 +690,7 @@ public static class HandTools
             {
                 section.Name = name;
                 foreach (var x in m.AreaAssigns.Where(x => x.Section == was)) x.Section = name;
+                SafeKept.SlabNow(m, was!, name);
             }
             return Done($"changed {name}");
         });
@@ -729,12 +740,14 @@ public static class HandTools
                 foreach (var l in m.LineLoads) Retag(l.Tokens, was!, name);
                 foreach (var l in m.AreaLoads) Retag(l.Tokens, was!, name);
                 foreach (var l in m.PointLoads) Retag(l.Tokens, was!, name);
+                // Every case that loads the pattern follows, not only the one of its name: SAFE's own case of LIVE is named
+                // Live, and lost its load once the pattern was renamed (random edits, 2026-12-23).
+                foreach (var line in m.LoadCases.SelectMany(c => c.Lines))
+                    for (var i = 0; i + 1 < line.Count; i += 2)
+                        if (line[i] == "LOADPAT" && E2kText.Unquote(line[i + 1]) == was) line[i + 1] = E2kText.Quote(name);
                 if (m.LoadCases.Find(c => c.Name == was) is { } loadCase)
                 {
                     loadCase.Name = name;
-                    foreach (var line in loadCase.Lines)
-                        for (var i = 0; i + 1 < line.Count; i += 2)
-                            if (line[i] == "LOADPAT" && E2kText.Unquote(line[i + 1]) == was) line[i + 1] = E2kText.Quote(name);
                     RenameCase(m, was!, name);
                 }
             }
@@ -825,13 +838,16 @@ public static class HandTools
                     InUse(m.LineAssigns.Count(x => x.Section == name) + m.LineAssigns.Sum(x => x.Seconds?.Count(s => s.Section == name) ?? 0), "members");
                     if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
                     SectionDesigner.Set(m, name, []);
+                    SafeKept.SectionNow(m, name, name);
                     DropCarried(m, "FRAME SECTION", "SectionName", name);
                     if (m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS") is { } raw) raw.Lines.RemoveAll(l => l.Contains("CONCRETESECTION \"" + name + "\"", StringComparison.Ordinal) || l.Contains("CONCRETESECTION  \"" + name + "\"", StringComparison.Ordinal));
                     break;
                 case "shell_section":
                     InUse(m.AreaAssigns.Count(x => x.Section == name), "floors and walls");
+                    InUse(SafeKept.DropPanelsOf(m, name), "drop panels of column sections");
                     if (m.ShellSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no slab or wall section named '{name}'.");
                     DropCarried(m, "AREA SECTION", "Section", name);
+                    SafeKept.SlabNow(m, name, name);
                     break;
                 case "load_pattern":
                     if (!m.LoadPatterns.Exists(p => p.Name == name)) throw new ToolInputException($"There is no load pattern named '{name}'.");
