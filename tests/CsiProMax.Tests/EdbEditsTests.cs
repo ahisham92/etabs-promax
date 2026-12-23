@@ -890,7 +890,10 @@ static partial class EdbEditsTests
             back = Open(back.Write());
             var r = back.Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-LINK").Items!;
             Check(r[3].Number == 6 && r[9].Items![0].Double == 500000 && r[9].Items[1].Double == 1000 && r[10].Items![1].Double == 20 && r[13].Items!.All(x => x.Double == 0), "the rubber isolator's KE and CE, the matrix 0");
-            Refused(() => new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7), "other than U1 and U2", "a friction isolator with U1 only refused");
+            // A friction isolator with U1 only is written too since 2026-12-23 (it was refused): its stiffness, no direction of friction.
+            new EdbEdits(back).AddLinearLink("CPM-L3", "Link1", [(0, 1, 0)], 7);
+            var only = Open(back.Write()).Section(2).Field("Links")!.Items!.Single(x => x.Items![0].Text == "CPM-L3").Items!;
+            Check(only[3].Number == 7 && only[9].Items![0].Double == 1 && string.Join("", only[17].Items!.Select(x => x.Number)) == "100000", "a friction isolator with U1 only");
         });
 
         yield return ("EDB edits: nonlinear links from the form's rows (gap, Wen, friction, multilinear elastic), as ETABS 23.2 saved I01 of batch I", () =>
