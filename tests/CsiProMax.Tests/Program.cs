@@ -1339,6 +1339,7 @@ foreach (var (name, body) in EdbFormRowsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveObjects2Tests.All()) Test(name, body);
 foreach (var (name, body) in EdbStoryDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in EdbDefinitionChangeTests.All()) Test(name, body);
+foreach (var (name, body) in FunctionInputsTests.All()) Test(name, body);
 foreach (var (name, body) in OpenFormsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFrameReleaseTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveSteelLoadsTests.All()) Test(name, body);
