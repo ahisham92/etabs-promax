@@ -689,12 +689,21 @@ public static partial class EdbSave
         {
             "POINT" or "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')),
             // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
-            // point (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
-            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t[1].Trim('"') is var n && ends.Contains(n)
-                && !m.Lines.Any(l => l.PointI == n || l.PointJ == n) && !m.Areas.Any(a => a.PointNames.Contains(n)),
+            // point at that story (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
+            // The overwrite is the joint's, so what stands on the same plan point at another story does not keep it (ETABS's FS26).
+            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !StandsAt(m, t[1].Trim('"'), t[2].Trim('"')),
             "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
             _ => false,
         };
+    }
+
+    /// <summary>Whether a frame's end or an area's corner is at this plan point on this story.</summary>
+    public static bool StandsAt(StructuralModel m, string point, string story)
+    {
+        var at = m.StoryIndex(story);
+        return m.LineAssigns.Any(a => m.Line(a.Label) is { } l && m.StoryIndex(a.Story) is var s && (l.PointJ == point && s == at || l.PointI == point && s - l.StoriesBelowI == at))
+            || m.AreaAssigns.Any(a => m.Areas.Find(x => x.Label == a.Label) is { } f && m.StoryIndex(a.Story) is var s
+                && f.PointNames.Where((p, k) => p == point && s - f.StoriesBelow.ElementAtOrDefault(k) == at).Any());
     }
 
     /// <summary>For each definition the Engine added ("MATERIAL \"name\""), the keywords the Engine's own lines give it.</summary>
