@@ -55,6 +55,7 @@ public static partial class EdbSave
     /// (plan points, joint assignments, joint loads, group entries) of the deleted objects' ends.</summary>
     public static void DropLoneJoints(StructuralModel m, IReadOnlyList<string> dropped)
     {
+        var gone = new HashSet<string>(StringComparer.Ordinal);
         foreach (var line in dropped)
         {
             var t = E2kText.Tokenize(line);
@@ -65,11 +66,14 @@ public static partial class EdbSave
                 case "POINTASSIGN": m.PointAssigns.RemoveAll(a => a.Point == U(1) && a.Story == U(2)); break;
                 case "POINTLOAD": m.PointLoads.RemoveAll(l => l.Object == U(1) && l.Story == U(2)); break;
                 case "GROUP" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER":
-                    foreach (var r in m.Passthrough)
-                        r.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") == line);
+                    gone.Add(Normal(line));
                     break;
             }
         }
+        // The dropped lines come with their numbers written one way (Normal), so the kept ones are compared so too: 0.50 is 0.5.
+        if (gone.Count > 0)
+            foreach (var r in m.Passthrough)
+                r.Lines.RemoveAll(l => l.TrimStart() is var s && (s.StartsWith("GROUP", StringComparison.Ordinal) || s.StartsWith("PUNCHINGSHEAR", StringComparison.Ordinal)) && gone.Contains(Normal(s)));
     }
 
     /// <summary>The link lines the Engine's linear values make: its type, an active direction, a stiffness or damping.</summary>
@@ -487,7 +491,8 @@ public static partial class EdbSave
             {
                 step(writer);
                 if (safe20 && writer.Unproven.Count == known && Safe20Unproven(what)) writer.SayNotProven(what);
-                if (safe227 && !SafeWrites(what) && !SafeDerived(what)) writer.SayNotProven(what);
+                // A derived step is one no SAFE save shows (SafeDerived), so it is named too: a first modal case, a used pattern's loads.
+                if (safe227 && !SafeWrites(what)) writer.SayNotProven(what);
             }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException)
             {
@@ -554,7 +559,8 @@ public static partial class EdbSave
         // places (R10-R12): read back without them is right, and the Engine drops them the same way.
         const string engineOnly = "only in the Engine: ";
         var ends = DeletedEnds(before, target);
-        var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends, target)).Select(d => d[engineOnly.Length..]).ToList();
+        var joints = new Lazy<Dictionary<(string Point, string Story), string>>(() => EdbModel.E2kWithNames(ProgramFile.Read(bytes)).Names.Joints);
+        var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends, (p, s) => joints.Value.ContainsKey((p, s)))).Select(d => d[engineOnly.Length..]).ToList();
         if (dropped.Count > 0)
         {
             DropLoneJoints(target, dropped);
@@ -678,7 +684,9 @@ public static partial class EdbSave
         return ends;
     }
 
-    static bool LoneEnd(string line, HashSet<string> ends, StructuralModel m)
+    /// <summary>Whether a line the file read back lacks went with the objects the Engine deleted. <paramref name="stands"/> says
+    /// whether the written file still has a joint, by its plan point and story.</summary>
+    public static bool LoneEnd(string line, HashSet<string> ends, Func<string, string, bool> stands)
     {
         if (ends.Count == 0) return false;
         var t = E2kText.Tokenize(line);
@@ -686,10 +694,10 @@ public static partial class EdbSave
         return t[0] switch
         {
             "POINT" or "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')),
-            // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
-            // point (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
-            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t[1].Trim('"') is var n && ends.Contains(n)
-                && !m.Lines.Any(l => l.PointI == n || l.PointJ == n) && !m.Areas.Any(a => a.PointNames.Contains(n)),
+            // A deleted floor's or column's own corner takes its punching overwrite with it, when its joint is gone from the file
+            // (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23). The overwrite is the
+            // joint's at its own story: the same plan point used at another story keeps only that story's.
+            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !stands(t[1].Trim('"'), t[2].Trim('"')),
             "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
             _ => false,
         };
@@ -1851,8 +1859,15 @@ public static partial class EdbSave
             // gives a frame just drawn SAFE's own).
             if (names.Safe227 && Number(a.Extra, "LENGTHOFFI") is not null)
             {
-                var (nk, noff, ncp, ntr, nst) = ((a.Label, a.Story), UserOffsets(a)!.Value, Number(a.Extra, "CARDINALPT"), E2kText.Unquote(Text(a.Extra, "TRANSFORMSTIFF") ?? "") == "Yes", Number(a.Extra, "MAXSTASPC"));
-                Do($"new frame {a.Label} at {a.Story}: offsets, insertion point and stations of the one copied", e => { if (newFrames.GetValueOrDefault(nk) is { } f) e.Safe227CopiedFrame(f, noff, ncp, ntr, nst is not null); });
+                var (nk, noff, ncp, ntr, nst, nmin) = ((a.Label, a.Story), UserOffsets(a)!.Value, Number(a.Extra, "CARDINALPT"), E2kText.Unquote(Text(a.Extra, "TRANSFORMSTIFF") ?? "") == "Yes", Number(a.Extra, "MAXSTASPC"), Number(a.Extra, "MINNUMSTA"));
+                Do($"new frame {a.Label} at {a.Story}: offsets, insertion point and stations of the one copied", e => { if (newFrames.GetValueOrDefault(nk) is { } f) { e.Safe227CopiedFrame(f, noff, ncp, ntr); e.Safe227Stations(f, nst, nmin); } });
+            }
+            // One with automatic end offsets starts as a new one: only stations other than a new frame's are set.
+            else if (names.Safe227 && now.Line(a.Label) is { } drawn && (Number(a.Extra, "MINNUMSTA") is { } least && (least != 3 || drawn.Kind == LineKind.Beam)
+                || Number(a.Extra, "MAXSTASPC") is not null && drawn.Kind != LineKind.Beam))
+            {
+                var (nk, nst, nmin) = ((a.Label, a.Story), Number(a.Extra, "MAXSTASPC"), Number(a.Extra, "MINNUMSTA"));
+                Do($"new frame {a.Label} at {a.Story}: output stations", e => { if (newFrames.GetValueOrDefault(nk) is { } f) e.Safe227Stations(f, nst, nmin); });
             }
             var key = (a.Label, a.Story);
             if (Text(a.Extra, "RELEASE") is { } rel)
