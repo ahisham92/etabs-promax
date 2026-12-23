@@ -21,20 +21,24 @@ public sealed partial class EdbEdits
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        if (!Is(sibling, "FrameSection", 19)) throw Refused($"a section like {like}, which is not of the proven format");
+        // SAFE 20.1's older record holds the web twice, so every place after it is one later (AddSafe20SteelI).
+        var older = Is(sibling, "FrameSection", 14);
+        if (!older && !Is(sibling, "FrameSection", 19)) throw Refused($"a section like {like}, which is not of the proven format");
         var materials = Model.Section(PropertiesSection).Field("Materials")!.Items!;
         var mi = materials.FindIndex(m => m.Field("Name")?.Text == material);
         if (mi < 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel section in {material}, which is not a steel");
         if (SdShapes.SteelProfile(tube, d, b, tf, tw) is not { } shape) throw Refused($"a steel {(tube ? "tube" : "channel")} of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
-        var section = Fresh(sibling);
-        NoSource(section);
+        var section = older ? Safe20Section(name, like, material, steel: true) : Fresh(sibling);
+        if (!older) NoSource(section);
         var s = section.Items!;
         SetText(s[0], name);
         s[FrameSectionMaterial].Number = mi + 1;
+        int At(int place) => older ? place + 1 : place;
         s[8].Number = tube ? 6 : 2;
-        for (var k = 12; k <= 32; k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
-        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (17, b), (18, tf), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
+        for (var k = 12; k <= At(32); k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (At(16), tw), (At(17), b), (At(18), tf) }) SetDouble(s[k], v);
+        if (!older) SetDouble(s[19], 0.02 / lengthM);
         var v0 = SdShapes.Work([shape], _ => 1);
         var (area, i33, i22) = (v0.Area, v0.I33, v0.I22);
         double centre = v0.X + b / 2, plastic = b / 2, shear = 0, warping = 0; // from the web's back; the tube is the same both ways
@@ -45,14 +49,25 @@ public sealed partial class EdbEdits
             shear = b / 2 - (tw / 2 - 3 * flange * flange * tf / all);
             warping = tf * flange * flange * flange * height * height / 12 * (3 * flange * tf + 2 * height * tw) / all;
         }
-        foreach (var (index, value) in new (int, double)[]
+        foreach (var (place, value) in new (int, double)[]
         {
             (27, b / 2 - centre), (29, b / 2 - plastic), (31, shear), (33, area), (34, area), (35, SdShapes.Torsion([shape], _ => 1)), (36, i33), (37, i22), (38, 0),
             (39, v0.As2), (40, v0.As3), (41, i33 / (d / 2)), (42, i33 / (d / 2)), (43, i22 / centre), (44, i22 / (b - centre)), (45, v0.Z33), (46, v0.Z22),
             (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)), (52, i33 >= i22 ? 90 : 0), (68, warping),
-        }) if (s[index].Kind == Kind.Double) SetDouble(s[index], value);
-        DrawSteelOutline(section, lengthM); // EdbEdits.SteelOutlines.cs
-        if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
+        }) if (s[At(place)].Kind == Kind.Double) SetDouble(s[At(place)], value);
+        if (older)
+        {
+            // The sum of b t3 / 3 of the plates, as SAFE 20.1 gives its steel I; a tube's is its closed ring's.
+            SetDouble(s[36], tube ? SdShapes.Torsion([shape], _ => 1) : (2 * b * tf * tf * tf + (d - tf) * tw * tw * tw) / 3);
+            Safe20Outline(section, [.. shape.Outline.Select(p => (p.X + b / 2, p.Y + d / 2))], steel: true);
+            section.Field("Rebars")!.Items = null;
+            s[86].Number = 0;
+        }
+        else
+        {
+            DrawSteelOutline(section, lengthM); // EdbEdits.SteelOutlines.cs
+            if (section.Field("Rebars") is { } rebars) { rebars.Items = null; s[90].Number = 0; }
+        }
         section.Field("Color")!.Number = NewColour;
         sections.Add(section);
         NotProven($"steel {(tube ? "tube" : "channel")} {name}");

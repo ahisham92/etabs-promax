@@ -511,7 +511,8 @@ public static partial class EdbModel
                     continue;
                 }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
-                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe]); continue; }
+                string[] notional = f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1 ? ["NOTIONALUSERVALUE", N(td.Items[1].Double)] : [];
+                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe, .. notional]); continue; } // a tee's too (P0155, 2026-12-23)
                 if (Text(f.Field("FileSection")) is { } fromFile)
                 {
                     words.AddRange(["SHAPE", Q(fromFile)]);
@@ -525,7 +526,7 @@ public static partial class EdbModel
                     words.AddRange(["SHAPE", Q(Tee(f) ? "Concrete Tee" : ShapeName(f, MaterialType(I(f, 6))))]);
                     words.AddRange(Tee(f) ? ["D", N(f.Field("T3")!.Double), "B", N(f.Field("T2")!.Double), "TF", N(D(f, 14)), "TW", N(D(f, 15))] : ShapeSizes(f, MaterialType(I(f, 6)) != 2));
                 }
-                if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
+                words.AddRange(notional);
                 Line([.. words]);
             }
             foreach (var f in all)

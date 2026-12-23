@@ -1552,6 +1552,15 @@ public static partial class EdbSave
                 Do($"add nonprismatic section {f.Name} of {segments.Count} segment(s)", e => { e.AddNonprismaticSection(f.Name, segments, npSeed); e.SetFrameSectionModifiers(f.Name, npMods); });
                 continue;
             }
+            // A steel channel or tube by the values of the shape drawn alone (EdbEdits.AddSteelProfile, 2026-12-23).
+            if (f.Shape is "Steel Channel" or "Steel Tube" && (was.FrameSections.LastOrDefault(w => Rect(w) && (!names.Safe20 || outlined(w.Name))) ?? was.FrameSections.LastOrDefault()) is { } profileLike)
+            {
+                var tube = f.Shape == "Steel Tube";
+                if (f.Number("D") is not { } pd || f.Number("B") is not { } pb || f.Number("TF") is not { } ptf || f.Number("TW") is not { } ptw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                var profileMods = FrameModifiers(f.Lines);
+                Do($"add {f.Shape.ToLowerInvariant()} {f.Name} {N(pd)} x {N(pb)}{SizeNotProven(EdbEdits.SteelProfileDoubt)}", e => { e.AddSteelProfile(f.Name, profileLike.Name, f.Material, tube, pd, pb, ptf, ptw, lengthM); e.SetFrameSectionModifiers(f.Name, profileMods); });
+                continue;
+            }
             // SAFE 20.1's own steel I, trapezoid and circle (EdbEdits.Safe20Sections.cs, Ehab's four section saves of 2026-12-22),
             // on a copy of a concrete column rectangle.
             if (names.Safe20 && f.Shape is "Steel I/Wide Flange" or "Concrete Trapezoid" or "Concrete Circle" || !names.Safe20 && f.Shape == "Concrete Circle")
@@ -1593,15 +1602,6 @@ public static partial class EdbSave
                 var angleSaid = SizeNotProven(EdbEdits.AngleUnknown(ad, ab, atf, atw, lengthM));
                 var angleMods = FrameModifiers(f.Lines);
                 Do($"add steel angle {f.Name} {N(ad)} x {N(ab)} x {N(atf)} like {angleLike.Name}{angleSaid}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw, lengthM); e.SetFrameSectionModifiers(f.Name, angleMods); });
-                continue;
-            }
-            // A steel channel or tube by the values of the shape drawn alone (EdbEdits.AddSteelProfile, 2026-12-23).
-            if (!names.Safe20 && f.Shape is "Steel Channel" or "Steel Tube" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } profileLike)
-            {
-                var tube = f.Shape == "Steel Tube";
-                if (f.Number("D") is not { } pd || f.Number("B") is not { } pb || f.Number("TF") is not { } ptf || f.Number("TW") is not { } ptw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
-                var profileMods = FrameModifiers(f.Lines);
-                Do($"add {f.Shape.ToLowerInvariant()} {f.Name} {N(pd)} x {N(pb)}{SizeNotProven(EdbEdits.SteelProfileDoubt)}", e => { e.AddSteelProfile(f.Name, profileLike.Name, f.Material, tube, pd, pb, ptf, ptw, lengthM); e.SetFrameSectionModifiers(f.Name, profileMods); });
                 continue;
             }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
