@@ -267,21 +267,60 @@ public sealed partial class EdbEdits
     /// as for a new strip of these widths, its place, overwrites and joints as they are.</summary>
     public void SetStripWidths(string name, StripWidths w)
     {
+        SetStripWidths(name, [w]);
+    }
+
+    /// <summary>The same for a strip through more points: the widths of each of its segments.</summary>
+    public void SetStripWidths(string name, IReadOnlyList<StripWidths> widths)
+    {
         var strips = List(ObjectsSection, StripList, "strips");
         var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
-        if (strip.Items![5].Items is not { Count: 1 } segments || strip.Items[6].Items is not { Count: 2 } ends) throw Refused($"strip {name}'s widths: it has more than one segment, which no save shows changed");
-        CheckStripWidths(w);
+        if (strip.Items![5].Items is not { } segments || segments.Count != widths.Count || strip.Items[6].Items is not { } ends || ends.Count != widths.Count + 1) throw Refused($"strip {name}'s widths: its segments are not the {widths.Count} given");
+        foreach (var w in widths) CheckStripWidths(w);
         var joints = List(ObjectsSection, JointList, "joints");
-        var start = joints[(int)ends[0].Number - 1].Items!;
-        var g = segments[0].Items!;
-        SetDoubles(g, (6, w.Left), (7, w.Right), (8, w.EndLeft), (9, w.EndRight));
-        var (stations, spacing) = StripStations(start[JStory].Number, g[0].Double, g[1].Double, g[2].Double, g[3].Double, start[JZ].Double, g[4].Double, w, joints);
-        if (IsSafe20) Safe20Cuts(stations, strip);
-        g[10].Number = stations.Count;
-        g[11].Items = stations;
-        SetDouble(strip.Items[13], spacing);
-        StripWidthsNotProven(w);
+        // SAFE 20.1's own cut records are copied from the strip before its stations are worked again.
+        var like = IsSafe20 ? Fresh(strip) : strip;
+        SetDouble(strip.Items[13], StripSegments(strip, segments, ends.Select(e => joints[(int)e.Number - 1]).ToList(), widths, joints, like));
+        foreach (var w in widths) StripWidthsNotProven(w);
+        if (widths.Count > 1) NotProven(MorePoints);
         Changed();
+    }
+
+    const string MorePoints = "a strip through more than two points";
+
+    /// <summary>
+    /// The segments of a strip from joint to joint, each with its place, widths and stations. A strip through more than two
+    /// points is written as two strips of a real SAFE 22.7 raft hold their two segments (Ahmed 2026-12-23: from the
+    /// nearest evidence): one segment after the other, both with a station at the joint between them; a station's distance
+    /// (field 0) and its support numbers (fields 4 to 6) run on along the whole strip, its two cuts' distances start again
+    /// in each segment. Returns the station spacing.
+    /// </summary>
+    double StripSegments(Value strip, List<Value> segments, List<Value> through, IReadOnlyList<StripWidths> widths, List<Value> joints, Value? like)
+    {
+        double along = 0, spacing = 0;
+        long support = 0;
+        for (var k = 0; k < segments.Count; k++)
+        {
+            var g = segments[k].Items!; var fa = through[k].Items!; var fb = through[k + 1].Items!; var w = widths[k];
+            double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
+            var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+            SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, w.Left), (7, w.Right), (8, w.EndLeft), (9, w.EndRight), (12, z), (13, z));
+            (var stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, w, joints, strip);
+            if (IsSafe20) Safe20Cuts(stations, like!);
+            if (k > 0)
+                foreach (var s in stations.Select(s => s.Items!))
+                {
+                    SetDouble(s[0], along + s[0].Double);
+                    if (support == 0) continue;
+                    if (s[4].Number > 0) s[4].Number += support;
+                    foreach (var n in new[] { 5, 6 }) s[n].Number = s[n].Number < 0 ? support : s[n].Number + support;
+                }
+            support = Math.Max(support, stations.Max(s => s.Items![4].Number));
+            along += length;
+            g[10].Number = stations.Count;
+            g[11].Items = stations;
+        }
+        return spacing;
     }
 
     static void CheckStripWidths(StripWidths w)
@@ -289,44 +328,49 @@ public sealed partial class EdbEdits
         if (w.Left < 0 || w.Right < 0 || w.EndLeft < 0 || w.EndRight < 0 || w.Left + w.Right <= 0 || w.EndLeft + w.EndRight <= 0) throw Refused("a strip with no width");
     }
 
-    public void AddStrip(string name, string jointI, string jointJ, StripWidths widths)
+    public void AddStrip(string name, string jointI, string jointJ, StripWidths widths) => AddStrip(name, [jointI, jointJ], [widths]);
+
+    /// <summary>The joints a strip runs through, all on one level, no two in a row at one place.</summary>
+    List<Value> StripJoints(List<Value> joints, IReadOnlyList<string> names)
     {
+        var through = names.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
+        for (var k = 1; k < through.Count; k++)
+        {
+            if (through[k] == through[k - 1]) throw Refused("a strip from a joint to itself");
+            var fa = through[0].Items!; var fb = through[k].Items!;
+            if (fa[JStory].Number != fb[JStory].Number || fa[JZ].Double != fb[JZ].Double)
+                throw Refused($"a strip from joint {names[0]} to joint {names[k]} on another level; the series drew one on a level");
+        }
+        return through;
+    }
+
+    /// <summary>A strip through two joints or more, with the widths of each segment between them.</summary>
+    public void AddStrip(string name, IReadOnlyList<string> jointNames, IReadOnlyList<StripWidths> widths)
+    {
+        if (jointNames.Count < 2 || widths.Count != jointNames.Count - 1) throw new ArgumentException("A strip runs through at least two joints, with widths for each segment.");
         var items = Model.Section(ObjectsSection).Items;
         if (items is null || items.Count <= StripList || items[StripList].Kind is not (Kind.List or Kind.ListNoFlag))
             throw new InvalidDataException($"Section {ObjectsSection} has no list of strips where the program keeps it.");
         var strips = items[StripList].Items ??= [];
         if (strips.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second strip named {name}");
-        CheckStripWidths(widths);
-        StripWidthsNotProven(widths);
-        if (IsSafe20) { Safe20AddStrip(strips, name, jointI, jointJ, widths); return; }
+        foreach (var w in widths) { CheckStripWidths(w); StripWidthsNotProven(w); }
+        if (widths.Count > 1) NotProven(MorePoints);
+        if (IsSafe20) { Safe20AddStrip(strips, name, jointNames, widths); return; }
         var joints = List(ObjectsSection, JointList, "joints");
-        var a = Find(joints, JName, jointI, "joint", "Joint", 8);
-        var b = Find(joints, JName, jointJ, "joint", "Joint", 8);
-        if (a == b) throw Refused("a strip from a joint to itself");
-        var fa = a.Items!; var fb = b.Items!;
-        if (fa[JStory].Number != fb[JStory].Number || fa[JZ].Double != fb[JZ].Double)
-            throw Refused($"a strip from joint {jointI} to joint {jointJ} on another level; the series drew one on a level");
+        var through = StripJoints(joints, jointNames);
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var rebars = materials.Select((m, k) => (m, k)).Where(t => t.m.Field("Type")?.Number == RebarMaterialType).ToList();
         // The first rebar material in the model's list: the run copy's N06 (2026-12-05), with FY 550 then FY 420, took FY 550.
         if (rebars.Count == 0) throw Refused("a strip in a model with no rebar material; the strips of ETABS's saves took the first one");
 
-        double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
-        var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-        var segment = Blank("S_StripSegment", 2);
-        var g = segment.Items!;
-        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, widths.Left), (7, widths.Right), (8, widths.EndLeft), (9, widths.EndRight), (12, z), (13, z));
-        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, widths, joints);
-        g[10].Number = stations.Count;
-        g[11].Items = stations;
-
+        var segments = widths.Select(_ => Blank("S_StripSegment", 2)).ToList();
         var strip = Blank("S_PTStressCheckData", 2);
         var f = strip.Items!;
         SetText(f[0], name);
         f[2].Number = 1; f[3].Number = 1; f[4].Number = 1;
-        f[5].Items = [segment];
-        var ia = joints.IndexOf(a) + 1; var ib = joints.IndexOf(b) + 1;
-        f[6].Items = [new Value { Kind = Kind.Int32, Number = ia }, new Value { Kind = Kind.Int32, Number = ib }];
+        f[5].Items = segments;
+        f[6].Items = through.Select(j => new Value { Kind = Kind.Int32, Number = joints.IndexOf(j) + 1 }).ToList();
+        var spacing = StripSegments(strip, segments, through, widths, joints, null);
         foreach (var k in new[] { 7, 9, 10, 11, 12, 31, 35 }) f[k].Number = 1;
         SetDouble(f[13], spacing);
         f[14].Number = rebars[0].k + 1;
@@ -344,11 +388,9 @@ public sealed partial class EdbEdits
         span.Items![12] = Named(Blank("S_StripSpanDesignData", 1), span.Items[12].Name);
         f[41].Items = [span];
         // The strip's story number (series one story: 1; run copy N06 LVL 03-TOC 4, N07-N11 LVL 02-TOC 5).
-        f[42].Number = fa[JStory].Number; f[43].Number = 1;
+        f[42].Number = through[0].Items![JStory].Number; f[43].Number = 1;
         strips.Add(strip);
-        StripEndsConnectable(joints, a, b);
-        Connect(a, StripObject, strips.Count);
-        Connect(b, StripObject, strips.Count);
+        ConnectStrip(joints, through, strips.Count);
         Changed();
     }
 
@@ -356,14 +398,11 @@ public sealed partial class EdbEdits
     /// a copy of the last strip of one segment with the new name, ends, widths and stations, joined to its two joints as
     /// SAFE 20.1 joined CPM-S1 added through its Strip Object Connectivity table (safe20-edits6/01, Ehab 2026-12-06). The
     /// stations are worked as for ETABS; SAFE 20.1 works its strips' stations again when it changes them.</summary>
-    void Safe20AddStrip(List<Value> strips, string name, string jointI, string jointJ, StripWidths widths)
+    void Safe20AddStrip(List<Value> strips, string name, IReadOnlyList<string> jointNames, IReadOnlyList<StripWidths> widths)
     {
         var joints = List(ObjectsSection, JointList, "joints");
-        var a = Find(joints, JName, jointI, "joint", "Joint", 8);
-        var b = Find(joints, JName, jointJ, "joint", "Joint", 8);
-        if (a == b) throw Refused("a strip from a joint to itself");
-        var fa = a.Items!; var fb = b.Items!;
-        if (fa[JStory].Number != fb[JStory].Number || fa[JZ].Double != fb[JZ].Double) throw Refused($"a strip from joint {jointI} to joint {jointJ} on another level");
+        var through = StripJoints(joints, jointNames);
+        var fa = through[0].Items!; var fb = through[1].Items!;
         // The copy is of a strip running the same way (its layer, A or B, and its covers go with the direction: CSA5 for
         // CPM-S1 along x).
         double dx = fb[JX].Double - fa[JX].Double, dy = fb[JY].Double - fa[JY].Double;
@@ -374,17 +413,10 @@ public sealed partial class EdbEdits
         var strip = Fresh(like);
         var f = strip.Items!;
         SetText(f[0], name);
-        f[6].Items![0].Number = joints.IndexOf(a) + 1;
-        f[6].Items![1].Number = joints.IndexOf(b) + 1;
-        var g = f[5].Items![0].Items!;
-        double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
-        var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-        SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, widths.Left), (7, widths.Right), (8, widths.EndLeft), (9, widths.EndRight), (12, z), (13, z));
-        var (stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, widths, joints);
-        Safe20Cuts(stations, like);
-        g[10].Number = stations.Count;
-        g[11].Items = stations;
-        SetDouble(f[13], spacing);
+        while (f[6].Items!.Count < through.Count) f[6].Items!.Add(new Value { Kind = f[6].Items![0].Kind });
+        while (f[5].Items!.Count < widths.Count) f[5].Items!.Add(Fresh(like.Items![5].Items![0]));
+        for (var k = 0; k < through.Count; k++) f[6].Items![k].Number = joints.IndexOf(through[k]) + 1;
+        SetDouble(f[13], StripSegments(strip, f[5].Items!, through, widths, joints, like));
         foreach (var k in new[] { 24, 38 }) if (f[k].Kind is Kind.Byte or Kind.Int32) f[k].Number = 0;
         foreach (var span in f[35].Items ?? [])
             if (span.Items is { Count: > 12 } sp && sp[12].Items is { Count: > 1 } design) { design[0].Number = 0; design[1].Items = null; }
@@ -392,7 +424,7 @@ public sealed partial class EdbEdits
         // A strip drawn between two new points, as SAFE 20.1's own Draw > Design Strips put CSA1 on its new joints 37 and 54
         // (Ehab's strip-new.FDB, issue 784, 2026-12-17): each joint lists the strip alone, holds 0 in field 15 and 1 first
         // in field 20, and its plan point is left unselected.
-        foreach (var end in new[] { a, b }.Distinct())
+        foreach (var end in through.Distinct())
             if (added.Contains(end) && Connections(end).Types.Items is null)
             {
                 var e = end.Items!;
@@ -401,10 +433,16 @@ public sealed partial class EdbEdits
                 var points = List(BaysSection, PointNameList, "plan points");
                 if (e[JNumber].Number >= 1 && e[JNumber].Number <= points.Count && points[(int)e[JNumber].Number - 1].Field("Selected") is { } selected) selected.Number = 0;
             }
-        StripEndsConnectable(joints, a, b);
-        Connect(a, StripObject, strips.Count);
-        Connect(b, StripObject, strips.Count);
+        ConnectStrip(joints, through, strips.Count);
         Changed();
+    }
+
+    /// <summary>Every joint a strip runs through lists it, the ones between its segments as its ends do.</summary>
+    void ConnectStrip(List<Value> joints, List<Value> through, int number)
+    {
+        var each = through.Distinct().ToArray();
+        StripEndsConnectable(joints, each);
+        foreach (var joint in each) Connect(joint, StripObject, number);
     }
 
     /// <summary>The cuts of worked stations given SAFE 20.1's own design record, from a strip of the file.</summary>
@@ -534,7 +572,7 @@ public sealed partial class EdbEdits
     /// kept as N06 kept its ends (start mark 3, end mark 4 numbered as a support). What the series did not show is
     /// refused: a column within the strip's width off its line or a wall corner inside it. A beam crossing it is a
     /// break of mark 4 numbered as a support (N06).</summary>
-    (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, StripWidths widths, List<Value> joints)
+    (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, StripWidths widths, List<Value> joints, Value? self = null)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
         // Divided by the length last, as ETABS does (N07: 0.2715044878105723 to the last digit).
@@ -585,7 +623,7 @@ public sealed partial class EdbEdits
         // a column there 7 as well: CSA1 of Ehab's strip-new.FDB (issue 784, 2026-12-17) on no column line has its four
         // supports where CSB5 to CSB8 cross it, and RC-PN's CSA5-CSA8 have 7 at their columns, which turn 6 once CSB5-CSB8
         // are deleted (strip-nocross-base.FDB).
-        var stripSupports = IsSafe20 ? StripCrossings(x1, y1, x2, y2, length, tolerance) : [];
+        var stripSupports = IsSafe20 ? StripCrossings(x1, y1, x2, y2, length, tolerance, self) : [];
         // An end where no column stands (every-button test 2026-12-06: CPM-STRIP, drawn by hand on the run copy) is kept
         // as ETABS's N06 kept its ends, neither on a column: the start a station of its own (mark 3) counted with no
         // support, the end one (mark 4) numbered as the next support.
@@ -713,11 +751,11 @@ public sealed partial class EdbEdits
 
     /// <summary>Where the strips of the file cross a new strip's line (from x1, y1 along it), each within its own segment:
     /// SAFE 20.1's supports of mark 7.</summary>
-    List<double> StripCrossings(double x1, double y1, double x2, double y2, double length, double tolerance)
+    List<double> StripCrossings(double x1, double y1, double x2, double y2, double length, double tolerance, Value? self)
     {
         var found = new List<double>();
         double dx = x2 - x1, dy = y2 - y1;
-        foreach (var strip in List(ObjectsSection, StripList, "strips"))
+        foreach (var strip in List(ObjectsSection, StripList, "strips").Where(s => s != self))
             foreach (var segment in strip.Items![5].Items ?? [])
             {
                 var g = segment.Items!;
