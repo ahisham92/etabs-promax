@@ -197,7 +197,7 @@ static class SapFilesWindowsTests
             Check(live[ModelTables.Patterns].Count == 1 && live[ModelTables.FrameLoads].Count == 1 && live[ModelTables.Frames].Count == 2, "the LIVE rows only");
         });
 
-        yield return ("sap2000 files and windows: Pipes and Plates' Straight pipe is added to a model, in its units, with its section and grid", () =>
+        yield return ("sap2000 files and windows: Pipes and Plates' Straight pipe is added to a model, in its units, with its section and no grid, as SF1-pipe has it", () =>
         {
             foreach (var mm in new[] { false, true })
             {
@@ -206,7 +206,7 @@ static class SapFilesWindowsTests
                 var link = new OfflineEtabs(m); var k = mm ? 1000.0 : 1.0;
                 int joints = SapObjects(m, "JOINT COORDINATES"), shells = m.ShellSections.Count;
                 var r = Run(EditTools.All, "add_template", link, new { kind = "sap_pipes_plates", sap = new { type = "Straight Pipe", origin = new[] { 10.0, 5, 1, 90, 0, 0 } } });
-                Check((int)r["joints"]! == 264 && (int)r["areas"]! == 240 && (string)r["coordinate_system"]! == "CSYS1", $"264 joints, 240 areas, CSYS1 ({r.ToJsonString()})");
+                Check((int)r["joints"]! == 264 && (int)r["areas"]! == 240 && (string)r["coordinate_system"]! == "", $"264 joints, 240 areas, no system of its own ({r.ToJsonString()})");
                 var t = CsiTableText.Parse(S2kWriter.WriteOwn(link.Model).Text);
                 var made = t["JOINT COORDINATES"].Skip(joints).Select(x => (X: V(x, "XorR"), Y: V(x, "Y"), Z: V(x, "Z"))).ToList();
                 Check(made.Count == 264 && made.All(p => Math.Abs(Math.Sqrt((p.X / k - 10) * (p.X / k - 10) + (p.Z / k - 1) * (p.Z / k - 1)) - 0.15) < 1e-6 && p.Y / k > 5 - 1e-6 && p.Y / k < 5.6 + 1e-6), $"the pipe runs along Y from 5 to 5.6 about X 10, Z 1 ({made.Count}, {made[0]})");
@@ -215,7 +215,26 @@ static class SapFilesWindowsTests
                 Check(t["AREA SECTION ASSIGNMENTS"].Count(x => x["Section"] == section) == 240, "every area of the pipe has it");
                 // A second pipe uses the section that is there now.
                 r = Run(EditTools.All, "add_template", link, new { kind = "sap_pipes_plates", sap = new { origin = new[] { 20.0, 5, 1, 0, 0, 0 } } });
-                Check((string)r["coordinate_system"]! == "CSYS2" && link.Model.ShellSections.Count == shells + 1, "a second pipe on the same section");
+                Check(link.Model.ShellSections.Count == shells + 1, "a second pipe on the same section");
+            }
+            // SAP2000's own file of the pipe added to SF1 (not in the repo): the same joints, areas and section, in the same order.
+            if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "SF1-pipe.sdb")) && File.Exists(Path.Combine(saves, "SF1.sdb")))
+            {
+                var ours = new OfflineEtabs(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(saves, "SF1.sdb")));
+                Run(EditTools.All, "add_template", ours, new { kind = "sap_pipes_plates", sap = new { type = "Straight Pipe" } });
+                Dictionary<string, List<Dictionary<string, string>>> Text(StructuralModel x) => new(CsiProMax.ProgramFiles.SdbSave.Tables(x).ToDictionary(t => t.Key, t => t.Value.Select(r => new Dictionary<string, string>(r)).ToList()), StringComparer.OrdinalIgnoreCase);
+                var (a, b) = (Text(ours.Model), Text(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(saves, "SF1-pipe.sdb"))));
+                string N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? (Math.Round(d, 7) + 0.0).ToString(CultureInfo.InvariantCulture) : v;
+                foreach (var name in new[] { "JOINT COORDINATES", "CONNECTIVITY - AREA", "AREA SECTION PROPERTIES", "AREA SECTION ASSIGNMENTS", "COORDINATE SYSTEMS" })
+                {
+                    List<string> Lines(Dictionary<string, List<Dictionary<string, string>>> t) => t[name].Select(x => string.Join(" ", x.Where(c => c.Key is not ("GUID" or "Notes" or "NumJoints")).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key}={N(c.Value)}"))).ToList();
+                    var (x, y) = (Lines(a), Lines(b));
+                    Check(x.SequenceEqual(y), $"{name}: {x.Count} and {y.Count} rows, first other: {x.Except(y).FirstOrDefault()} / {y.Except(x).FirstOrDefault()}");
+                }
+                // And it goes into SF1.sdb itself.
+                var file = Path.Combine(Path.GetTempPath(), $"cpm-pipe-{Guid.NewGuid():N}.sdb");
+                try { CsiProMax.ProgramFiles.SdbSave.Save(Path.Combine(saves, "SF1.sdb"), ours.Model, file); Check(CsiProMax.ProgramFiles.SdbSave.Open(file).DefinitionTables is not null && Text(CsiProMax.ProgramFiles.SdbSave.Open(file))["CONNECTIVITY - AREA"].Count == 242, "the pipe is in the saved .sdb"); }
+                finally { File.Delete(file); }
             }
             // Another template on a model in mm stands where it was told to, too.
             var beam = ModelUnits.Convert(Link().Model, new CsiProMax.Model.Units { Force = "KN", Length = "mm", Temperature = "C" }); beam.Target = "sap2000";
@@ -267,19 +286,26 @@ static class SapFilesWindowsTests
                         Check(made.Model.LineAssigns.Count > 0 && made.Model.LineAssigns.All(x => made.Model.FrameSections.Exists(s => s.Name == x.Section)) && made.Model.Grids.Count > 0 && ModelUnits.Same(made.Model.Units, units), $"{made.Model.LineAssigns.Count} frames, {made.Model.Grids.Count} grid lines");
                         // A file with no objects needs the program's generic one to copy a frame from: the test has none, so it stops here without CPM_BLANK_FILES.
                         if (made.StartFile is null || CsiProMax.ProgramFiles.BlankFiles.For("sap2000") is null) continue;
-                        // Grid lines in a file that had none are refused by name at the save (SF1; docs/NOT-PROVEN.md).
-                        if (back.Grids.Count == 0) continue;
                         made.SaveAsProgramFile(Path.Combine(folder.FullName, name + " new.SDB"));
                         Check(CsiProMax.ProgramFiles.SdbSave.Open(Path.Combine(folder.FullName, name + " new.SDB")).LineAssigns.Count == made.Model.LineAssigns.Count, "the new model's file lost frames");
                     }
                     catch (Exception x) { bad.Add($"{name}: {x.Message}"); }
                 }
                 Check(bad.Count == 0, string.Join("\n", bad));
+                // The first grid lines of a model made with none are SAP2000's own records, byte for byte (SF1 opened and saved as SF1-link).
+                if (File.Exists(Path.Combine(saves, "SF1.sdb")) && File.Exists(Path.Combine(saves, "SF1-link.sdb")))
+                {
+                    static byte[] Bytes(CsiProMax.ProgramFiles.ProgramModel p) { using var s = new MemoryStream(); foreach (var k in new[] { "CoordSystems", "DevelopedElevations" }) CsiProMax.ProgramFiles.RecordReader.Write(p.Section(1).Field(k)!, s); return s.ToArray(); }
+                    CsiProMax.ProgramFiles.ProgramModel Of(string n) => CsiProMax.ProgramFiles.ProgramModel.Open(Path.Combine(saves, n));
+                    var none = Of("SF1.sdb"); var edits = new CsiProMax.ProgramFiles.SdbEdits(none);
+                    edits.FirstGridLines("GLOBAL", [.. new[] { (0, 0.0), (0, 12), (1, 0), (1, 12), (2, 0), (2, 3) }.Select(l => new CsiProMax.ProgramFiles.SdbEdits.SystemLine(l.Item1, "", l.Item2, true, 8421504, true, false))]);
+                    Check(Bytes(none).AsSpan().SequenceEqual(Bytes(Of("SF1-link.sdb"))), "the first grid lines are not SAP2000's records");
+                }
             }
             finally { Environment.SetEnvironmentVariable("CPM_SAP_SETTINGS", was); folder.Delete(true); }
         });
 
-        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are those of SAP2000's help", () =>
+        yield return ("sap2000 files and windows: Advanced Report Writer reads its tables from an exported file, and its forms are SAP2000's own as pictured", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-saprep");
             try
@@ -290,6 +316,10 @@ static class SapFilesWindowsTests
                 Check(names.Exists(n => n.Equals("CONNECTIVITY - FRAME 2", StringComparison.OrdinalIgnoreCase)), string.Join(", ", names));
                 var rows = Run(TableTools.All, "model_tables", link, new { file = path, rows = new[] { "CONNECTIVITY - FRAME" } })["tables"]!.AsArray();
                 Check(rows.Count == 1 && rows[0]!["rows"]!.AsArray().Count == 2 && (string)rows[0]!["fields"]![0]! == "Frame", rows.ToJsonString());
+                // The model's own tables by SAP2000's names, with the lengths and middles it adds (SF1d.rtf).
+                rows = Run(TableTools.All, "model_tables", Link(), new { own = true, rows = new[] { "Connectivity - Frame", "Joint Coordinates" } })["tables"]!.AsArray();
+                string Row(string table) { var t = rows.First(x => (string)x!["name"]! == table)!; return string.Join("|", t["fields"]!.AsArray()) + " " + string.Join("|", t["rows"]![0]!.AsArray()); }
+                Check(Row("Connectivity - Frame").Contains("Length|CentroidX|CentroidY|CentroidZ") && Row("Connectivity - Frame").Contains("2|1|0|0") && Row("Joint Coordinates").Contains("GlobalX|GlobalY|GlobalZ"), Row("Connectivity - Frame") + "\n" + Row("Joint Coordinates"));
                 string? why = null; File.WriteAllText(Path.Combine(folder.FullName, "a.mdb"), "x");
                 try { Run(TableTools.All, "model_tables", link, new { file = Path.Combine(folder.FullName, "a.mdb") }); } catch (ToolInputException x) { why = x.Message; }
                 Check(why?.Contains(".mdb") == true, $"an .mdb is refused by name ({why})");
@@ -297,9 +327,11 @@ static class SapFilesWindowsTests
             finally { folder.Delete(true); }
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             var form = html[html.IndexOf("function sapReportWriter()", StringComparison.Ordinal)..html.IndexOf("async function sapCreateReport", StringComparison.Ordinal)];
-            foreach (var w in new[] { "Create Custom Report", "Find Existing DB File...", "Convert Excel File...", "Convert Text File...", "Create New DB File...", "Send data directly to printer", "Add Selected DB Table(s) to Report", "Page Break", "Blank Line(s)...",
-                "After Selected Item", "At End of List", "Report Setup...", "Apply Formats...", "Save Formats...", "Default Formats", "Clear Filters Only", "Clear Sorts Only", "Save Named Report...", "Open Named Report...", "Change Source DB...", "Create Report...",
-                "Report Item - Section", "Report Item - Text", "Report Item - Picture", "Report Item - Blank Lines", "Report Item - Page Setup", "Report Item - Font", "Report Item - Cover Page", "Report Item - Filename", "Modify/Show Database Table Format" })
+            // The words of SAP2000 26.3's own forms, as pictured (2026-12-23).
+            foreach (var w in new[] { "Create Custom Report", "Select the Current Table Source:", "Create New Tables Using Current Model", "Existing XML File", "Existing Access File", "Existing Excel File", "Existing Text File", "List of Tables in Current Table Source",
+                "Add Selected DB Table(s) To Report", "Page Break", "Blank Line(s)", "After Selected Item", "At End of List", "Report Setup", "Apply Formats", "Save Formats", "Default Formats", "Clear Filters Only", "Clear Sorts Only", "Show Table",
+                "Save Named Report", "Open Named Report", "Change Source Path", "Create Report", "Report Section", "Heading Is Automatically Numbered", "Report Item - Text", "Report Picture", "Maximum Picture Dimensions In Report", "Report Item - Blank Lines",
+                "Report Item - Page Setup", "Header Edge Distance", "Report Item - Font", "Modify Font", "Report Item - Cover Page", "Do Not Print Cover", "Report Item - Filename", "Modify/Show Database Table Format", "Microsoft Word Rich Text File Report" })
                 Check(form.Contains(w, StringComparison.Ordinal), "Create Custom Report lacks " + w);
         });
 

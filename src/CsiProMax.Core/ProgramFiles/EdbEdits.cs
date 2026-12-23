@@ -61,7 +61,7 @@ public sealed partial class EdbEdits
     const int FrameObject = 2, AreaObject = 3;
 
     // Joint@8 fields.
-    const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JForces = 36, JDisplacements = 37, JPunch = 51;
+    internal const int JName = 0, JNumber = 1, JStory = 2, JX = 7, JY = 8, JZ = 9, JX2 = 10, JY2 = 11, JZ2 = 12, JConnected = 14, JUserJoint = 15, JRestraint = 35, JForces = 36, JDisplacements = 37, JPunch = 51;
     // Frame@17 fields.
     const int FAngle = 17, FName = 1, FBay = 2, FStory = 3, FJoints = 5, FCurve = 6, FKind = 7, FAxes = 19, FLength = 20, FSection = 21, FStations = 26, FStationsByLength = 27,
         FMaxStation = 28, FMinStations = 29, FModifier = 136, FOffset = 137, FRebarRatio = 140, FPointLoads = 145, FLoads = 146, FLoads2 = 147;
@@ -1589,6 +1589,21 @@ public sealed partial class EdbEdits
         SetText(f[9], Guid.NewGuid().ToString("D"));
         loads.Items ??= [];
         loads.Items.Insert(loads.Items.Count(l => l.Items![2].Number < pi), load);
+        Changed();
+    }
+
+    /// <summary>The size of a joint's force in a pattern (Joint Load Assignment - Force's "Size of Load for Punching Shear"):
+    /// fields 7 and 8 of its record, which SAFE 22.7's own project files hold as column sizes (0.7 and 0.9, 0.6 and 0.8 m on
+    /// a raft's 105572 forces, 0 on the rest). Which of the two is X rests on their order alone (2026-12-23).</summary>
+    public void SetJointForceSize(string joint, string pattern, double x, double y)
+    {
+        var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
+        var pi = PatternIndex(pattern);
+        var load = record.Items![JForces].Items?.FirstOrDefault(l => Is(l, "JointForceLoad", 1) && l.Items![2].Number == pi)
+            ?? throw Refused($"a load size at joint {joint} in {pattern}, where it has no force");
+        SetDouble(load.Items![7], x);
+        SetDouble(load.Items[8], y);
+        NotProven("which side of a joint load's size is X");
         Changed();
     }
 
@@ -4051,6 +4066,9 @@ public sealed partial class EdbEdits
         var items = Model.Section(section).Items;
         if (items is null || index >= items.Count || items[index].Kind is not (Kind.List or Kind.ListNoFlag))
             throw new InvalidDataException($"Section {section} has no list of {what} where the program keeps it.");
+        // A new model's file, its objects just taken out, has lists with nothing left in them: started again (SAFE 20.1 keeps
+        // an emptied list as none at all; a new SAFE model, 2026-12-23).
+        if (shapes is not null) items[index].Items ??= [];
         return items[index].Items ?? throw NoTemplate(what);
     }
 
@@ -4192,9 +4210,12 @@ public sealed partial class EdbEdits
         Unique(frames, FName, name, "frame");
         var template = frames.LastOrDefault(f => Is(f, "Frame", Safe20Frame) && f.Items![FKind].Number == ColumnKind && f.Items[FCurve].Class == "CurveData"
             && f.Items[FJoints].Items is { Count: 2 } && f.Items[Safe20FramePointLoads].Items is null && f.Items[Safe20FrameLoads].Items is null && f.Items[FModifier - 8].Class is null)
+            ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Is(f, "Frame", Safe20Frame) && f.Items![FKind].Number == ColumnKind && f.Items[FCurve].Class == "CurveData"
+                && f.Items[FJoints].Items is { Count: 2 } && f.Items[Safe20FramePointLoads].Items is null && f.Items[Safe20FrameLoads].Items is null && f.Items[FModifier - 8].Class is null)
             ?? throw NoTemplate("a column with nothing assigned");
         var columnBays = List(BaysSection, ColumnBayList, "column bays");
-        var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number) ?? throw NoTemplate("a column bay");
+        var bayTemplate = columnBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number)
+            ?? ShapesList(BaysSection, ColumnBayList).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number) ?? throw NoTemplate("a column bay");
         var point = existing is not null ? points.IndexOf(existing) + 1 : AppendPoint(points, x, y, PointName(points));
         points[point - 1].Field("Selected")!.Number = 1;
         var bay = Fresh(bayTemplate);
@@ -4214,8 +4235,10 @@ public sealed partial class EdbEdits
         var frameNumber = frames.Count + 1;
         var ends = new List<int>();
         var tj = template.Items![FJoints].Items!;
+        // The copied column's joints are those of the file it is in: a new model's first column is copied from the start file.
+        var theirs = frames.Contains(template) ? joints : ShapesList(ObjectsSection, JointList);
         var baseLevel = stories.Count;
-        foreach (var (story, z, like) in new[] { (bottom, zBottom, joints[(int)tj[0].Number - 1]), (top, zTop, joints[(int)tj[1].Number - 1]) })
+        foreach (var (story, z, like) in new[] { (bottom, zBottom, theirs[(int)tj[0].Number - 1]), (top, zTop, theirs[(int)tj[1].Number - 1]) })
         {
             if (existing is not null && joints.FirstOrDefault(j => j.Items![JNumber].Number == point && j.Items[JStory].Number == story) is { } held)
             {
@@ -4228,7 +4251,7 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             // A new joint's punching record holds no design yet: the base joint's, which has none, with its field 197 of
             // item 46 at 0, as SAFE 20.1 saved them (safe20-edits3/01).
-            if (story != bottom) { f[JPunch] = joints[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); }
+            if (story != bottom) { f[JPunch] = theirs[(int)tj[0].Number - 1].Items![JPunch].Clone(); NewGuids(f[JPunch]); }
             if (f[JPunch].Items is { Count: 51 } fresh && fresh[46].Items is { Count: > 197 } p46 && p46[197].Kind is Kind.Byte or Kind.Int32) p46[197].Number = 0;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JNumber].Number = point;

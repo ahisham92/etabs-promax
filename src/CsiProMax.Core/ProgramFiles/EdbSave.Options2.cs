@@ -44,6 +44,7 @@ public static partial class EdbSave
     /// <summary>The rows in ETABS's words: the line takes the row's values; the row is then said by the text.</summary>
     static void OptionWords(StructuralModel target)
     {
+        if (EdbSafeValues.DofWords(target, LineValue(target, "ANALYSIS OPTIONS", "ACTIVEDOF")) is { } plate) PutLineValue(target, "ANALYSIS OPTIONS", E2kText.Quote(plate), "ACTIVEDOF");
         if (target.DefinitionTables?.GetValueOrDefault(DofTable) is [var dof] && DofNames.All(k => dof.GetValueOrDefault(k) is "Yes" or "No") && DofNames.Any(k => dof[k] == "Yes"))
             PutLineValue(target, "ANALYSIS OPTIONS", E2kText.Quote(string.Join(' ', DofNames.Where(k => dof[k] == "Yes"))), "ACTIVEDOF");
         if (target.DefinitionTables?.GetValueOrDefault(ToleranceTable) is [var tol] && E2kText.TryNumber(tol.GetValueOrDefault("MergeTol"), out var merge) && merge > 0)

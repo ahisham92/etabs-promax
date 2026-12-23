@@ -472,10 +472,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // (Ahmed 2026-12-07: a new model did not save as .EDB/.SDB/.FDB). Its text file only when the program has none.
         if (Path.Length == 0 && Model.OpenedFrom is null && StartBytes(Model.Target) is not null)
         {
-            SaveAsProgramFile(System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + CsiProMax.ProgramFiles.BlankFiles.Extension(Model.Target).ToUpperInvariant()));
-            return;
+            // A new SAFE model the writer does not take whole is still saved, as its text file, and says why (2026-12-23).
+            try { SaveAsProgramFile(System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + CsiProMax.ProgramFiles.BlankFiles.Extension(Model.Target).ToUpperInvariant())); return; }
+            catch (EtabsException ex) when (Model.Target == "safe") { notInFile = ex.Message; }
         }
-        if (Path.Length == 0)
+        if (Path.Length == 0 && notInFile is null)
         {
             try { if (SaveIntoOpenedFile() is not null) return; }
             // The .EDB is left as it was; the model is still saved, as its text file (Ahmed 2026-12-05 09:46: files the
@@ -645,8 +646,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         Unsaved = false; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept))}{engineOnly}"
-            : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!)}{engineOnly}"
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept, from.Path))}{engineOnly}"
+            : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!, from.Path)}{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
             : $"{name} already holds the model; nothing to save{engineOnly}";
     }
@@ -684,7 +685,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // Written beside the target under a name of its own, and put in place only once the writer has proven it.
         var work = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "~" + System.IO.Path.GetFileNameWithoutExtension(path) + " (CSI ProMax save)" + ext);
         var was = Model.OpenedFrom;
-        var title = Model.Title;
+        var title = Model.Title; var units = SavedUnits;
         try
         {
             if (from is not null) File.Copy(from.Path, work, true);
@@ -710,6 +711,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     var start = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(work));
                     Model.Title = start.Title;
                     if (own == CsiProgram.Etabs) CsiProMax.ProgramFiles.BlankFiles.StoryOptions(start, Model);
+                    // The new model is worked in its own units and written in the file's, as an opened file shown in others is.
+                    if (own == CsiProgram.Safe) { SavedUnits = ModelUnits.Same(start.Units, Model.Units) ? null : start.Units; _own = null; }
                     Revision++;
                 }
             }
@@ -735,6 +738,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         {
             Model.OpenedFrom = was;
             if (Model.Title != title) { Model.Title = title; Revision++; }
+            if (from is null) SavedUnits = units;
             try { if (File.Exists(work)) File.Delete(work); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             if (ex is EtabsException) throw new EtabsException(ex.Message.Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal));
             throw new EtabsException($"The model could not be saved to {path}: {ex.Message}");

@@ -17,7 +17,8 @@ namespace CsiProMax.Assistant.Tools;
 /// Envelope: the largest maximum and the smallest minimum. Absolute add: the scaled absolute values added, plus or minus.
 /// SRSS: the square root of the sum of the squares, plus or minus. Range add: the positive maxima added, and the negative
 /// minima. Shell principal values (FMax, FMin, the angle, von Mises; the same for moments, stresses) are worked out from
-/// the combined components, as the program does. A combination with a modal or step-by-step case is not built.
+/// the combined components, as the program does; the maximum and minimum rows have none (zeros), as ETABS 23.2 and SAP2000
+/// 26.3 give them. A combination with a modal or step-by-step case is not built.
 /// </summary>
 public static class Combos
 {
@@ -111,12 +112,32 @@ public static class Combos
             (r.Texts.Select((t, k) => (t.Name, k)).Where(x => x.Name is not ("LoadCase" or "StepType")).Select(x => x.k).ToList(),
              r.Numbers.Select((n, k) => (n.Name, k)).Where(x => x.Name is "ObjSta" or "ElmSta").Select(x => x.k).ToList());
 
+        private (NumericResults.Read Read, List<int> Take, List<int> Texts, List<int> Stations) _first;
+        private readonly List<(string[][] Texts, double[][] Stations, int[] To)> _places = [];
+
+        /// <summary>
+        /// The combination's row of each row of a load case, -1 for none. Load cases laid out alike (most are) share it: matching
+        /// half a million shell rows by name takes longer than adding them up (Ahmed 2026-12-23).
+        /// </summary>
+        private int[] Places(NumericResults.Read r, List<int> texts, List<int> stations)
+        {
+            var t = texts.Select(k => r.Texts[k].Values).ToArray();
+            var s = stations.Select(k => r.Numbers[k].Values).ToArray();
+            static bool Same<T>(T[][] a, T[][] b) => a.Length == b.Length && a.Zip(b).All(p => ReferenceEquals(p.First, p.Second) || p.First.AsSpan().SequenceEqual(p.Second));
+            foreach (var had in _places) if (had.To.Length == r.Rows && Same(had.Texts, t) && Same(had.Stations, s)) return had.To;
+            if (Row.Count == 0) for (var j = 0; j < _first.Take.Count; j++) Row.TryAdd(Key(_first.Read, _first.Take[j], _first.Texts, _first.Stations), j);
+            var to = new int[r.Rows];
+            for (var i = 0; i < to.Length; i++) to[i] = Row.TryGetValue(Key(r, i, texts, stations), out var j) ? j : -1;
+            _places.Add((t, s, to));
+            return to;
+        }
+
         /// <summary>A load case's results on the combination's rows (the rows set by the first load case met).</summary>
         public Part Of(string name)
         {
             var r = Case(name);
             var st = r.Texts.FindIndex(t => t.Name == "StepType");
-            var steps = st < 0 ? [] : r.Texts[st].Values.Select(v => v.Trim()).Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var steps = st < 0 ? [] : r.Texts[st].Values.Select(Step).Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (steps.Any(s => !s.Equals("Max", StringComparison.OrdinalIgnoreCase) && !s.Equals("Min", StringComparison.OrdinalIgnoreCase)))
                 throw new NotBuilt($"the load case {name} has {string.Join(", ", steps)} steps, which a combination of it is not built from");
             var (tk, sk) = KeyFields(r);
@@ -129,16 +150,18 @@ public static class Combos
                 Stations = sk.Select(k => (r.Numbers[k].Name, take.Select(i => r.Numbers[k].Values[i]).ToArray())).ToList();
                 Fields = values.Select(v => v.Name).ToArray();
                 Rows = take.Count;
-                for (var j = 0; j < take.Count; j++) Row.TryAdd(Key(r, take[j], tk, sk), j);
+                _first = (r, take, tk, sk);
             }
+            var to = Places(r, tk, sk);
             var part = new Part(Rows, Fields.Length) { Multi = steps.Count > 0 };
             var at = Fields.Select(f => values.FindIndex(v => v.Name == f)).ToArray();
             var seenMax = new bool[Rows];
             var seenMin = new bool[Rows];
             for (var i = 0; i < r.Rows; i++)
             {
-                if (!Row.TryGetValue(Key(r, i, tk, sk), out var j)) continue;
-                var step = st < 0 ? "" : r.Texts[st].Values[i].Trim();
+                var j = to[i];
+                if (j < 0) continue;
+                var step = st < 0 ? "" : Step(r.Texts[st].Values[i]);
                 var isMin = step.Equals("Min", StringComparison.OrdinalIgnoreCase);
                 for (var f = 0; f < Fields.Length; f++)
                 {
@@ -166,7 +189,7 @@ public static class Combos
             foreach (var (name, values) in Stations ?? []) read.Numbers.Add((name, Enumerable.Range(0, rows).Select(i => values[Src(i)]).ToArray()));
             for (var f = 0; f < Fields.Length; f++)
                 read.Numbers.Add((Fields[f], Enumerable.Range(0, rows).Select(i => p.Multi && i % 2 == 1 ? p.Min[f][Src(i)] : p.Max[f][Src(i)]).ToArray()));
-            Principal.Work(call, read);
+            if (p.Multi) Principal.None(call, read); else Principal.Work(call, read);
             return read;
         }
     }
@@ -224,6 +247,12 @@ public static class Combos
     }
 
     /// <summary>
+    /// A row's step, empty for a load case or combination with none: ETABS 23.2's results calls name it "Single Value"
+    /// (every capture and Ahmed's run copy, 2026-12-23), which was taken for a step, so no combination of theirs was built.
+    /// </summary>
+    private static string Step(string s) => s.Trim() is var t && t.Equals("Single Value", StringComparison.OrdinalIgnoreCase) ? "" : t;
+
+    /// <summary>
     /// The largest difference of a combination as the Engine built it against the program's own, field by field over
     /// the rows both have (matched by their names, stations and step type): the field, the difference and the largest
     /// value of that field, so the difference is read against the size of the results.
@@ -236,7 +265,7 @@ public static class Combos
             var st = r.Numbers.Select((n, k) => (n.Name, k)).Where(x => x.Name is "ObjSta" or "ElmSta").Select(x => x.k).ToList();
             var d = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < r.Rows; i++)
-                d.TryAdd(string.Join("\u0001", keys.Select(k => r.Texts[k].Values[i].Trim())) + "\u0002" + string.Join("\u0001", st.Select(k => r.Numbers[k].Values[i].ToString("R", CultureInfo.InvariantCulture))), i);
+                d.TryAdd(string.Join("\u0001", keys.Select(k => r.Texts[k].Name == "StepType" ? Step(r.Texts[k].Values[i]) : r.Texts[k].Values[i].Trim())) + "\u0002" + string.Join("\u0001", st.Select(k => r.Numbers[k].Values[i].ToString("R", CultureInfo.InvariantCulture))), i);
             return d;
         }
         var a = Index(built);
@@ -467,7 +496,7 @@ public static class Combos
 }
 
 /// <summary>
-/// The principal values of a shell's forces, moments and stresses, worked out from their components as the CSI
+/// The principal values of a shell's forces, moments, stresses and strains, worked out from their components as the CSI
 /// programs give them: the maximum and minimum (centre plus or minus the radius of Mohr's circle), the angle of the
 /// maximum from axis 1 in degrees, von Mises, and the largest transverse shear with its angle.
 /// </summary>
@@ -478,13 +507,25 @@ internal static class Principal
     {
         ["AreaForceShell"] = [("F11", "F22", "F12", "FMax", "FMin", "FAngle", "FVM"), ("M11", "M22", "M12", "MMax", "MMin", "MAngle", null)],
         ["AreaStressShell"] = [("S11Top", "S22Top", "S12Top", "SMaxTop", "SMinTop", "SAngleTop", "SVMTop"), ("S11Bot", "S22Bot", "S12Bot", "SMaxBot", "SMinBot", "SAngleBot", "SVMBot")],
+        ["AreaStrainShell"] = [("E11Top", "E22Top", "G12Top", "EMaxTop", "EMinTop", "EAngleTop", "EVMTop"), ("E11Bot", "E22Bot", "G12Bot", "EMaxBot", "EMinBot", "EAngleBot", "EVMBot")],
     };
 
     private static readonly Dictionary<string, (string A, string B, string Max, string Angle)[]> Shears = new(StringComparer.Ordinal)
     {
         ["AreaForceShell"] = [("V13", "V23", "VMax", "VAngle")],
         ["AreaStressShell"] = [("S13Avg", "S23Avg", "SMaxAvg", "SAngleAvg")],
+        ["AreaStrainShell"] = [("G13Avg", "G23Avg", "GMaxAvg", "GAngleAvg")],
     };
+
+    /// <summary>
+    /// Rows of a maximum and a minimum have no principal values: the largest components do not act together. ETABS 23.2 and
+    /// SAP2000 26.3 give zeros there, in the results calls and in the tables (captures m5 and s5, 2026-12-23).
+    /// </summary>
+    public static void None(string call, NumericResults.Read r)
+    {
+        var names = Sets.GetValueOrDefault(call, []).SelectMany(s => new[] { s.Max, s.Min, s.Angle, s.Vm }).Concat(Shears.GetValueOrDefault(call, []).SelectMany(s => new[] { s.Max, s.Angle })).ToHashSet();
+        foreach (var (name, values) in r.Numbers) if (names.Contains(name)) Array.Clear(values);
+    }
 
     public static void Work(string call, NumericResults.Read r)
     {
@@ -493,14 +534,18 @@ internal static class Principal
         {
             if (F(s.A) is not { } a || F(s.B) is not { } b || F(s.C) is not { } c) continue;
             var max = F(s.Max); var min = F(s.Min); var angle = F(s.Angle); var vm = s.Vm is null ? null : F(s.Vm);
+            // A strain's shear is the whole angle, twice the shear of its circle; its von Mises value is the one ETABS gives,
+            // for a material that keeps its volume (ETABS 23.2, capture model m5, 2026-12-23).
+            var strain = call == "AreaStrainShell";
             for (var i = 0; i < r.Rows; i++)
             {
+                var shear = strain ? c[i] / 2 : c[i];
                 var centre = (a[i] + b[i]) / 2;
-                var radius = Math.Sqrt((a[i] - b[i]) / 2 * ((a[i] - b[i]) / 2) + c[i] * c[i]);
+                var radius = Math.Sqrt((a[i] - b[i]) / 2 * ((a[i] - b[i]) / 2) + shear * shear);
                 if (max is not null) max[i] = centre + radius;
                 if (min is not null) min[i] = centre - radius;
-                if (angle is not null) angle[i] = 0.5 * Math.Atan2(2 * c[i], a[i] - b[i]) * 180 / Math.PI;
-                if (vm is not null) vm[i] = Math.Sqrt(a[i] * a[i] - a[i] * b[i] + b[i] * b[i] + 3 * c[i] * c[i]);
+                if (angle is not null) angle[i] = 0.5 * Math.Atan2(2 * shear, a[i] - b[i]) * 180 / Math.PI;
+                if (vm is not null) vm[i] = strain ? Math.Sqrt((a[i] * a[i] + a[i] * b[i] + b[i] * b[i] + shear * shear) * 4 / 3) : Math.Sqrt(a[i] * a[i] - a[i] * b[i] + b[i] * b[i] + 3 * c[i] * c[i]);
             }
         }
         foreach (var s in Shears.GetValueOrDefault(call, []))
