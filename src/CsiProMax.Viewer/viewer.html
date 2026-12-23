@@ -6,10 +6,6 @@
 <title>CSI ProMax Viewer</title>
 <style>
 :root{--bg:#7d8790;--chrome:#f0f0f0;--chrome2:#f7f7f7;--menu:#f7f7f7;--bars:#d8d8d8;--form:#f0f0f0;--group:#00008b;--formline:#6e8fb8;--ftitle:#ffffff;--fbtn:#e1e1e1;--fbtnline:#adadad;--fgroup:#d5d5d5;--fdef:#0078d7;--vcap:linear-gradient(#b4cce6,#9eb9d5);--vcap-ink:#1a1a1a;--vcap-off:#696969;--ink:#1a1a1a;--mute:#5c6770;--line:#c4c8cc;--line2:#dadde0;--accent:#1f5fa8;--accent2:#3a7bd0;--accent-ink:#fff;--hot:#e5f1fb;--hotline:#a8cdee;--press:#cce4f7;--pressline:#7fb4e3;--bad:#c0392b;--ok:#1e8449;--warn:#b9770e;--title:#e9ebed;--field:#fff;--sel:#cce4f7;--zebra:#f6f8fa;--shadow:0 6px 22px rgba(0,0,0,.28)}
-:root[data-program=sap2000]{--accent:#1d6a4a;--accent2:#2f8a63;--vcap:linear-gradient(#bfd9cb,#a3c6b3)}
-:root[data-program=safe]{--accent:#8a4a12;--accent2:#b0651f;--vcap:linear-gradient(#e6d2bc,#d4b998)}
-body[data-prog=sap2000]{--accent:#2f6b3a;--accent2:#3f8a4c}
-body[data-prog=safe]{--accent:#6a3f8f;--accent2:#8558ad}
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]){--bg:#15191c;--chrome:#24292d;--chrome2:#1e2226;--menu:#2a2f34;--ink:#e6eaec;--mute:#9aa6ad;--line:#3c444a;--line2:#323a40;--hot:#2d3a46;--hotline:#4b6a86;--press:#29496a;--pressline:#4f86bd;--title:#2b3136;--field:#191d20;--bars:#24292d;--form:#24292d;--group:#8fb4ff;--formline:#4b6a86;--ftitle:#2a2f34;--fbtn:#2f353a;--fbtnline:#4a535a;--fgroup:#3c444a;--fdef:#4f9be8;--vcap:linear-gradient(#35506d,#2b4560);--vcap-ink:#e6eaec;--vcap-off:#5a636a;--sel:#244a6d;--zebra:#1d2125;--accent-ink:#fff}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -19,7 +15,7 @@ select{padding:1px 3px;height:22px}
 /* A list box (size or multiple) is as tall as its rows, as the programs' own lists are: the one-line height above is for drop-downs only. */
 select[multiple],select[size]:not([size="1"]){height:auto}
 input[type=text],input[type=number],input:not([type]){height:22px}
-button{cursor:pointer;background:var(--chrome2)}
+button{cursor:default;background:var(--chrome2)}
 button:hover:not(:disabled){background:var(--hot);border-color:var(--hotline)}
 button:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
 button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -27,7 +23,7 @@ button.primary:hover{background:var(--accent2)}
 input[type=checkbox],input[type=radio]{margin:0 5px 0 0;vertical-align:-2px;accent-color:var(--accent)}
 /* the instability checker's window */
 .inst{max-height:52vh;overflow:auto;border:1px solid var(--line);background:var(--field);margin-top:6px}
-.inst .it{padding:5px 8px;border-bottom:1px solid var(--line2);cursor:pointer}
+.inst .it{padding:5px 8px;border-bottom:1px solid var(--line2);cursor:default}
 .inst .it:hover{background:var(--hot)}
 .inst .it.on{background:var(--sel)}
 .inst .lv{display:inline-block;min-width:54px;font-weight:600;font-size:11px}
@@ -94,7 +90,7 @@ main{flex:1;display:flex;min-height:0}
 #tree details[open]>summary::before{background-size:5px 1px,0 0}
 #tree summary:hover,#tree .leaf:hover{background:var(--hot)}
 #tree .leaf{margin-left:26px;padding:1px 4px;white-space:nowrap;display:flex;gap:5px;align-items:center;cursor:default}
-#tree .leaf.go{cursor:pointer}
+#tree .leaf.go{cursor:default}
 #tree .leaf.cur{background:var(--sel);font-weight:600}
 #tree .leaf input{margin:0;padding:0}
 #tree .leaf i{width:10px;height:10px;display:inline-block;border:1px solid rgba(0,0,0,.25);flex:none}
@@ -213,7 +209,7 @@ html.live #menubar .brand{display:none}
 #tlist input{margin:4px;width:auto}
 #tnames{flex:1;overflow:auto;padding:0 0 6px}
 #tnames .grp{padding:4px 8px 1px;color:var(--mute);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-#tnames .t{padding:1px 8px 1px 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+#tnames .t{padding:1px 8px 1px 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
 #tnames .t:hover{background:var(--hot)}
 #tnames .t.on{background:var(--sel);font-weight:600}
 #tnames .t .n{color:var(--mute);font-size:11px;float:right;padding-left:6px}
@@ -225,7 +221,7 @@ html.live #menubar .brand{display:none}
 #grid table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:11.5px;width:max-content;min-width:100%}
 #grid th,#grid td{border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);padding:0 6px;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 #grid td.r{text-align:right}
-#grid thead th{position:sticky;top:0;background:var(--title);font-weight:600;cursor:pointer;z-index:1;border-bottom:1px solid var(--line)}
+#grid thead th{position:sticky;top:0;background:var(--title);font-weight:600;cursor:default;z-index:1;border-bottom:1px solid var(--line)}
 #grid thead tr.f th{top:21px;padding:1px 2px;cursor:default;background:var(--chrome)}
 #grid thead tr.f input{width:100%;height:18px;font-size:11px;padding:0 3px;border-radius:0}
 #grid thead tr.u th{top:42px;font-weight:400;color:var(--mute);cursor:default;background:var(--chrome)}
@@ -254,7 +250,7 @@ html.live #menubar .brand{display:none}
 .row{display:flex;gap:6px;margin-bottom:7px;flex-wrap:wrap;align-items:center}
 textarea{width:100%;min-height:60px;resize:vertical}
 .comment .who{color:var(--mute);font-size:11.5px}
-.comment a{color:var(--accent);cursor:pointer}
+.comment a{color:var(--accent);cursor:default}
 /* status bar */
 footer{display:flex;border-top:1px solid var(--line);background:var(--bars);color:var(--ink);white-space:nowrap;height:23px;align-items:stretch}
 footer span{padding:0 10px;border-left:1px solid var(--line2);display:flex;align-items:center}
@@ -262,8 +258,8 @@ footer #hint{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}foo
 footer #coords{font-variant-numeric:tabular-nums;min-width:230px}
 footer select{height:19px;font-size:11.5px;border-radius:0;margin:0 -4px}
 #tools{display:none!important}footer #vname{display:none}
-footer #units{border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:pointer}footer #units:hover{background:var(--hot)}
-footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:pointer}footer #fbFilter:hover:not(:disabled){background:var(--hot)}footer #fbFilter:disabled{color:var(--mute);cursor:default}footer #fbFilter b{font-weight:600;min-width:1ch}
+footer #units{border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #units:hover{background:var(--hot)}
+footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1px solid var(--line2);background:transparent;color:var(--ink);padding:0 10px;height:100%;border-radius:0;cursor:default}footer #fbFilter:hover:not(:disabled){background:var(--hot)}footer #fbFilter:disabled{color:var(--mute);cursor:default}footer #fbFilter b{font-weight:600;min-width:1ch}
 #drop{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfd8dc;z-index:4;background:#0b0d0f}
 #drop div{max-width:440px;line-height:1.6}
 #drop b{font-size:14px;color:#fff}
@@ -384,7 +380,7 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg .sdpop{position:absolute;z-index:50;background:var(--form);border:1px solid #999;box-shadow:2px 2px 6px rgba(0,0,0,.25);min-width:210px;padding:2px 0}.dlg .sdpop .sdi{padding:3px 22px 3px 26px;white-space:nowrap;cursor:default}
 .dlg .sdpop .sdi:hover{background:var(--sel)}.dlg .sdpop .sdi.off{color:#999}.dlg .sdpop hr{margin:2px 4px}
 .dlg .nmr{display:flex;justify-content:space-between;align-items:center;margin:3px 0}
-.dlg .nmi{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#2b5fb4;color:#fff;font:italic bold 11px serif;align-items:center;justify-content:center;cursor:help}
+.dlg .nmi{display:inline-flex;width:15px;height:15px;border-radius:50%;background:#2b5fb4;color:#fff;font:italic bold 11px serif;align-items:center;justify-content:center;cursor:default}
 .dlg .nmgrid{display:grid;grid-template-columns:1fr 170px 18px;gap:5px 8px;align-items:center;margin:4px 0 0 34px}
 .dlg .dis,.dlg span.dis{color:var(--mute)}
 .dlg .nmtop{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -418,7 +414,7 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 table.pg{width:100%;border-collapse:collapse;table-layout:fixed}table.pg td{border-bottom:1px solid var(--line2);padding:1px 4px;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table.pg td:first-child{width:56%;border-right:1px solid var(--line2)}table.pg tr.on td{background:var(--sel)}table.pg tr.pgh td{background:var(--form);font-weight:600}
 table.pg tr.pgoff td{color:var(--mute)}table.pg .pgg{color:var(--mute)}table.pg .pgu{color:var(--mute)}table.pg input,table.pg select{width:100%;height:18px;padding:0 3px;border-color:transparent;background:transparent}table.pg input:focus,table.pg select:focus{border-color:var(--accent)}
-.pgx{border:0;background:none;padding:0;width:14px;font-size:10px;line-height:1;cursor:pointer;color:var(--ink)}.pgs{display:inline-block;width:14px}
+.pgx{border:0;background:none;padding:0;width:14px;font-size:10px;line-height:1;cursor:default;color:var(--ink)}.pgs{display:inline-block;width:14px}
 .dlg .pgdesc{min-height:52px;border:1px solid var(--line);background:var(--field);padding:4px 6px;font-size:12px}
 .dlg table.list td.r{text-align:right;font-variant-numeric:tabular-nums}
 .ferr{color:var(--bad);margin-top:6px;max-width:560px;white-space:normal}
@@ -429,12 +425,12 @@ table.hmgrid tr.on td{background:var(--sel)}
 table.hmgrid tr.edit td{background:var(--field)}
 table.hmgrid td{padding:0 2px}
 #pobj{position:absolute;left:10px;top:34px;z-index:5;background:var(--form);border:1px solid var(--formline);box-shadow:0 4px 14px rgba(0,0,0,.3);min-width:230px}
-#pobj .dt{height:24px;display:flex;align-items:center;padding:0 0 0 8px;background:var(--ftitle);border-bottom:1px solid var(--line2);cursor:move;user-select:none}
+#pobj .dt{height:24px;display:flex;align-items:center;padding:0 0 0 8px;background:var(--ftitle);border-bottom:1px solid var(--line2);cursor:default;user-select:none}
 #pobj .dt b{font-weight:400;flex:1}
 #pobj .dt .x{width:34px;height:23px;border:0;background:none;border-radius:0;font-size:12px;color:var(--ink);cursor:default}
 #pobj .dt .x:hover{background:#e81123;color:#fff}
 #pobj .g2{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;align-items:center}
-footer select{font-size:11.5px}
+footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>select{margin:0;flex:none;align-self:center;padding-right:18px!important}
 .swatch{display:inline-block;width:14px;height:12px;border:1px solid rgba(0,0,0,.3);vertical-align:-2px;margin-right:4px}
 /* The chat (only in a page CSI ProMax serves on this PC with its AI chat on): Sketch ProMax's chat look, not ETABS's */
 #chat{--c-bg:#f2f0e8;--c-surface:#e7e4da;--c-border:#ded9cc;--c-field:#fff;--c-line:#7d786b;--c-ink:#1e1d1a;--c-mute:#5f5c55;--c-accent:#1c63bc;--c-accent2:#1958a8;--c-on:#fff;--c-bad:#c42020;padding:0;flex-direction:column;background:var(--c-bg);color:var(--c-ink);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
@@ -467,6 +463,125 @@ footer select{font-size:11.5px}
 @media (max-width:1000px){#explorer{display:none}#right{width:250px}#strip{display:none}}
 @media (max-width:700px){main{flex-direction:column}#right{width:auto;max-width:none;border-left:0;border-top:1px solid var(--line);height:36%}#tlist{display:none}}
 .idbT{border-collapse:collapse;background:#fff;font-size:12px}.idbT th,.idbT td{border:1px solid #c8c8c8;padding:1px 5px;white-space:nowrap}.idbT thead th{background:#f0f0f0;font-weight:normal;position:sticky;top:0}.idbT th[data-rh]{background:#f0f0f0;text-align:right;min-width:34px;cursor:default}.idbT th.on{background:#cfe3ff}.idbBar{display:flex;align-items:center;gap:2px;margin:4px 0}.idbBar button{min-width:26px;padding:1px 3px}
+/* ---- The programs' own look (Ahmed 2026-12-23: "forms shape, cursor and colours are way far") ----
+   Every value here is measured on pictures of ETABS 23.2, SAP2000 26.3 and SAFE 20.1. One block, last in the list, so that
+   it gives every form the same boxes, buttons, ticks and frames; a form's own rules above still place its fields. */
+:root{--chrome2:#fdfdfd;--menu:#fafafa;--bars:#f0f0f0;--ftitle:#f3f3f3;--formline:#a6a6a6;--fbtn:#fdfdfd;--fbtnline:#d0d0d0;--fgroup:#dcdcdc;--fdef:#0067c0;--w-low:#bababa;--w-acc:#0067c0;--w-box:#ececec;--w-boxlow:#838383;--w-sunk:#a0a0a0;--w-lit:#fff;--w-list:#828790;--w-dis:#8d8d8d;--w-mark:#fff;--w-menuline:#8c8c8c;--w-pics:#e8eeec;--w-on:#c5e1f7;--w-online:#3a96dd;--w-gap:#d8d8d8;--w-tab:linear-gradient(#abc3db,#b5d1e7 35%,#9cb7d2 70%,#bcd1e4);
+--w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23505050' stroke-width='1.1'/%3E%3C/svg%3E")}
+:root[data-program=sap2000]{--cap:#f0f0f0;--captab:#f0f0f0;--w-gap:#f0f0f0}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){--chrome2:#2f353a;--menu:#2a2f34;--bars:#24292d;--ftitle:#1f2327;--formline:#4a535a;--fbtn:#2f353a;--fbtnline:#4a535a;--fgroup:#3c444a;--fdef:#4f9be8;--w-low:#59636a;--w-acc:#4f9be8;--w-box:#3c444a;--w-boxlow:#8a949a;--w-sunk:#4a535a;--w-lit:#323a40;--w-list:#4a535a;--w-dis:#7d878d;--w-mark:#15191c;--w-menuline:#4a535a;--w-pics:#323a40;--w-on:#29496a;--w-online:#4f86bd;--w-gap:#1b1f22;--w-tab:linear-gradient(#35506d,#2b4560);
+--w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23c0c8cd' stroke-width='1.1'/%3E%3C/svg%3E")}:root:not([data-theme=light])[data-program=sap2000]{--cap:#24292d;--captab:#24292d;--w-gap:#24292d}}
+/* A form: Windows's own frame, a picture and the title, the thin line around everything in it. */
+.dlg{font:11px/1.3 "Microsoft Sans Serif","Liberation Sans",Arial,sans-serif;border-radius:8px;box-shadow:0 14px 34px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.16)}
+.dlg .dt{border-radius:7px 7px 0 0;border-bottom:0;font:12px "Segoe UI",Tahoma,sans-serif}
+.dlg .dt b{font-size:12px}
+.dlg .dt::before{content:"";width:16px;height:16px;margin-right:7px;flex:none;background:#0067c0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 13V6.4l4-2.2 4 2.2V13M4 9.4h8M8 4.2V13' fill='none' stroke='%23fff' stroke-width='1.3'/%3E%3C/svg%3E")}
+.dlg .dt .x{width:46px;border-radius:0 7px 0 0;font-size:13px}
+.dlg .dt .x:hover{background:#c42b1c}
+.dlg:not(.wpf)::after{content:"";position:absolute;inset:35px 5px 5px;border:1px solid var(--fgroup);pointer-events:none}
+.dlg .db{padding-top:14px}
+.dlg .df{gap:22px}
+.dlg label.kv,.dlg span.kv,.dlg .gu .un{color:var(--ink);font-size:inherit}
+.dlg fieldset{border-radius:0}
+/* The forms that stay open while objects are picked. */
+.dlg.tool{border-radius:0}
+.dlg.tool .dt{border-radius:0}.dlg.tool .dt::before{display:none}
+.dlg.tool .dt .x{width:18px;height:18px;margin-right:7px;border-radius:0;background:#c75050;color:#fff;font-size:9px;font-weight:700;line-height:18px}
+.dlg.tool .dt .x:hover{background:#e04343}
+/* Boxes: white with a darker line under them, blue while typed in; one that can only be read is sunken. */
+.dlg :where(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file]),textarea){border:1px solid var(--w-box);border-bottom-color:var(--w-boxlow);border-radius:2px;padding:1px 4px;outline:0}
+.dlg :where(input,textarea):where(:not([type=checkbox],[type=radio])):focus{border-bottom-color:var(--w-acc);box-shadow:inset 0 -1px var(--w-acc);outline:0}
+.dlg :where(input:not([type=checkbox],[type=radio]))[readonly]{background:var(--form);color:var(--ink);border-color:var(--w-sunk) var(--w-lit) var(--w-lit) var(--w-sunk);border-radius:0;box-shadow:none}
+.dlg input:not([type=checkbox],[type=radio]):disabled,.dlg textarea:disabled{opacity:1;background:var(--form);color:var(--w-dis);border-color:var(--w-lit)}
+.dlg input[type=number][step=any]{appearance:textfield;-moz-appearance:textfield}
+.dlg input[type=number][step=any]::-webkit-inner-spin-button{appearance:none;margin:0}
+/* Drop-downs and lists. */
+select:where(:not([multiple])):where(:not([size]),[size="1"]){appearance:none;background:var(--w-chev) no-repeat right 7px center/9px 6px var(--chrome2);border:1px solid var(--fbtnline);border-radius:3px;padding:0 20px 0 5px}
+select:where(:not([multiple])):where(:not([size]),[size="1"]):hover:not(:disabled){border-color:var(--w-low)}
+select:focus{outline:0}
+.dlg select:where(:not([multiple])):disabled{opacity:1;color:var(--w-dis);background-color:var(--form)}
+.dlg select[multiple],.dlg select[size]:not([size="1"]){border:1px solid var(--w-list);border-radius:0;padding:0;outline:0}
+.dlg select option:checked{background:#0078d7 linear-gradient(#0078d7,#0078d7);color:#fff}
+/* Buttons. */
+.dlg :where(button:not(.x,.pgx)){background:var(--fbtn);border:1px solid var(--fbtnline);border-bottom-color:var(--w-low);border-radius:4px;color:var(--ink)}
+.dlg .df button{border-radius:4px;border-bottom-color:var(--w-low);background:var(--fbtn)}
+.dlg .df button.primary{border-color:var(--w-acc);box-shadow:none;background:var(--fbtn);color:var(--ink)}
+.dlg button:hover:not(:disabled,.x,.pgx){background:var(--hot);border-color:var(--w-acc)}
+.dlg button:focus-visible{outline:0;border-color:var(--w-acc)}
+.dlg :where(button):disabled{opacity:1;color:var(--w-dis);background:var(--form)}
+/* Tick boxes and round ones, as Windows draws them. */
+input[type=checkbox],input[type=radio]{appearance:none;flex:none;width:13px;height:13px;border:1px solid #8a8a8a;border-radius:3px;background:var(--chrome2);padding:0;vertical-align:-2px}
+input[type=radio]{border-radius:50%}
+input[type=checkbox]:checked{border-color:var(--w-acc);background:var(--w-acc);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Cpath d='M2.2 5.7l2.3 2.2 4.3-4.6' fill='none' stroke='%23fff' stroke-width='1.3'/%3E%3C/svg%3E")}
+input[type=checkbox]:indeterminate{border-color:var(--w-acc);background:linear-gradient(var(--w-mark),var(--w-mark)) center/7px 1.5px no-repeat var(--w-acc)}
+input[type=radio]:checked{border:4px solid var(--w-acc);background:var(--w-mark)}
+input[type=checkbox]:disabled,input[type=radio]:disabled{opacity:1;border-color:#c4c4c4;background-color:var(--form)}
+input[type=checkbox]:checked:disabled{background-color:#c4c4c4}
+input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px dotted var(--ink);outline-offset:1px}
+/* Tables: plain centred headings, thin grey lines, the chosen row in Windows's blue; SAP2000's have lines between
+   their columns only and the headings on the form itself. */
+.dlg .db table.list{font-size:inherit;background:var(--field)}.dlg .db .scroll:has(>table.list){background:var(--field)}
+.dlg .db table.list th{background:var(--field);font-weight:400;text-align:center}
+.dlg .db table.list :is(th,td){border-color:var(--w-sunk)}
+.dlg .db table:is(.list,.grid) tr:is(.on,[style*="--sel"]) td{background:#0078d7;color:#fff}
+.dlg .db table:is(.list,.grid) tr:is(.on,[style*="--sel"]) td :is(input,select){color:inherit}
+.dlg .db table:is(.list,.grid) tr:is(.on,[style*="--sel"]) td option{color:var(--ink)}
+:root[data-program=sap2000] .dlg .db table.list.hmgrid th{background:var(--form);border-color:transparent}
+:root[data-program=sap2000] .dlg .db table.list.hmgrid tbody td{border-top:0;border-bottom:0}
+/* The tabs of a form. */
+.dlg .itabs{border-bottom-color:var(--fgroup)}
+.dlg .itabs button{border-radius:0;border-color:var(--fgroup);border-bottom:0;background:var(--form);border-right-width:0}.dlg .itabs button:last-child{border-right-width:1px}
+.dlg .itabs button.on{background:var(--chrome2);border-color:var(--fgroup);font-weight:400}
+/* SAP2000's Assign forms: grey square buttons and boxes, black captions, black ticks. */
+.dlg.wpf{font:12px/1.35 "Segoe UI",Tahoma,sans-serif}
+.dlg .db legend{color:var(--group)}.dlg.wpf .db legend{color:var(--ink)}
+.dlg.wpf fieldset{border-color:#d5dfe5;border-radius:3px}
+.dlg.wpf :where(button:not(.x,.pgx)),.dlg.wpf .df button,.dlg.wpf .df button.primary{background:#ddd;border:1px solid #707070;border-radius:0;color:#000}
+.dlg.wpf button:hover:not(:disabled,.x){background:#bee6fd;border-color:#3c7fb1}
+.dlg.wpf .df button:disabled,.dlg.wpf :where(button):disabled{background:#f4f4f4;border-color:#adb2b5;color:#838383}
+.dlg.wpf select:where(:not([multiple])):where(:not([size]),[size="1"]){background:var(--w-chev) no-repeat right 5px center/7px 4px,linear-gradient(#f0f0f0,#e5e5e5);border-color:#acacac;border-radius:0;color:#000}
+.dlg.wpf :where(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])){border-color:#abadb3;border-radius:0}
+.dlg.wpf :where(input:not([type=checkbox],[type=radio])):focus{border-color:#569de5;box-shadow:none}
+.dlg.wpf input[type=checkbox]{border-radius:0;border-color:#707070}.dlg.wpf input[type=radio]{border-color:#707070}
+.dlg.wpf input[type=checkbox]:checked{background-color:var(--field);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Cpath d='M2 5.4l2.5 2.6L9 2.6' fill='none' stroke='%23212121' stroke-width='1.6'/%3E%3C/svg%3E")}
+.dlg.wpf input[type=radio]:checked{border:1px solid #707070;background:radial-gradient(circle,#212121 0 2.6px,#fff 3.2px)}
+/* Menus: white, a light column of pictures at the left, the picture of a thing that is on framed in blue. */
+.menu.open{background:var(--menu);box-shadow:inset 1px 1px var(--w-menuline),inset -1px 0 var(--w-menuline)}
+.drop,.ctx,.ddm{border-color:var(--w-menuline);box-shadow:3px 3px 4px rgba(0,0,0,.28)}
+.drop{background:linear-gradient(90deg,var(--w-pics) 25px,var(--menu) 25px);padding:2px 0}
+.drop .mi{padding:3px 28px 3px 36px}
+.drop .mi .pic{position:absolute;left:3px;top:1px;width:20px;height:20px;display:flex;align-items:center;justify-content:center}
+.drop .mi .pic svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.25}
+.drop .mi.tick::before{left:7px;z-index:1}
+.drop .mi.tick:has(>.pic)::before{content:none}
+.drop .mi.tick>.pic{background:var(--w-on);box-shadow:inset 0 0 0 1px var(--w-online)}
+.drop .mi.off{opacity:1;color:var(--w-dis)}.drop .mi.off>.pic{opacity:.45;filter:grayscale(1)}
+.drop .mi kbd{color:inherit}
+.drop .mi.sub::after{content:"";right:11px;top:7px;border:4px solid transparent;border-left:4.5px solid currentColor;border-right:0}
+.drop hr{margin:3px 2px 3px 34px}
+/* Toolbars: light bands, the darker window between them; a button that is on, framed. */
+#icons,#strip{background:var(--bars)}
+#icons .grow,#strip .grow{background:var(--w-gap);align-self:stretch;margin:-3px 0}
+.ib.on{background:var(--w-on);border-color:var(--w-online)}
+.ib{border-radius:0}
+/* The Model Explorer: its tabs on grey, the tree in a white box with small framed signs and dotted lines. */
+#tree{background:var(--chrome);padding:0 5px 5px;display:flex;flex-direction:column;overflow:hidden}
+#tree .xtabs{margin:0;background:none;border-bottom:0;padding:3px 0 0;flex:none}
+#tree .xtabs button{padding:2px 8px 4px;margin:0;border-color:transparent;border-right-color:var(--line2)}#tree .xtabs button.on{background:none;border-color:transparent;font-weight:400;padding-bottom:6px;margin-top:-1px}
+#tree .xpage{flex:1;min-height:0;overflow:auto;background:var(--field);border:1px solid var(--w-boxlow);padding:3px 0 8px 4px}#tree .xpage[hidden]{display:none}
+#tree summary{line-height:15px;padding:0 2px}
+#tree summary::before{border-color:#a5acb3;border-radius:1px;background-color:var(--chrome2);background-image:linear-gradient(#3c5a9a,#3c5a9a),linear-gradient(#3c5a9a,#3c5a9a);margin-right:4px}
+#tree details details{position:relative}
+#tree details details::before{content:"";position:absolute;left:-7px;top:-4px;bottom:0;border-left:1px dotted #a5acb3}#tree details details:last-child::before{bottom:auto;height:12px}
+#tree details details::after{content:"";position:absolute;left:-7px;top:7px;width:8px;border-top:1px dotted #a5acb3}
+#tree .leaf.cur{font-weight:400}
+/* SAP2000's window tabs: blue on the active window, rounded, plain letters. */
+:root[data-program=sap2000] .pane .ptitle>span,:root[data-program=sap2000] #explorer>.dock>span{border-radius:4px 4px 0 0}
+:root[data-program=sap2000] .pane.act .ptitle>span{background:var(--w-tab);font-weight:400;box-shadow:none;border-color:#8f969c}
+/* The pointers. Windows's arrow over everything, never a hand; in Draw mode its Alternate Select arrow, which stands
+   upright (ETABS User's Guide, "Select mode" and "Draw mode"). A page cannot name that one, so it is drawn here. */
+button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:default}
+.pane.drawing canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='24'%3E%3Cpath d='M6.5 1L12 7.6H8.5V22.5H4.5V7.6H1z' fill='%23fff' stroke='%23000'/%3E%3C/svg%3E") 6 1,crosshair}
 </style>
 </head>
 <body data-prog="etabs">
@@ -644,8 +759,11 @@ function theme() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
     ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
-    : {canvas: [1, 1, 1], column: "#4b57a6", beam: "#1f8a4c", brace: "#b86a12", other: "#6a55b0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false};
+    : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? sapInk : {})};
 }
+// SAP2000's own colours on white, read from its window: every frame blue, every area dark red, grid lines grey with
+// black names in eight-sided bubbles, supports green, axes cyan.
+const sapInk = {column: "#0000ff", beam: "#0000ff", brace: "#0000ff", other: "#0000ff", floor: "#a00000", wall: "#a00000", grid: [0.56, 0.56, 0.56], gridText: "#000000", support: "#00ff00", axes: "#00ffff"};
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const css = c => Array.isArray(c) ? `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${c[3] ?? 1})` : c;
 
@@ -1059,7 +1177,7 @@ function load(pack, keep) {
   const progName = {etabs: "ETABS", sap2000: "SAP2000", safe: "SAFE"}[program];
   $("app").textContent = "CSI ProMax Engine · " + progName;
   programLook();
-  $("meta").textContent = [man.model || "Model", man.etabs ? (/modeler/i.test(man.etabs) ? man.etabs : (man.program || "ETABS") + " " + man.etabs) : "", !window.cpmLive && man.created ? "packed " + String(man.created).replace("T", " ").slice(0, 16) : "", man.by && /sample/i.test(man.by) ? man.by : ""].filter(Boolean).join(" · ");
+  $("meta").textContent = [man.model || "Model", man.etabs && !/modeler/i.test(man.etabs) ? ((man.program || "ETABS") + " " + man.etabs) : "", !window.cpmLive && man.created ? "packed " + String(man.created).replace("T", " ").slice(0, 16) : "", man.by && /sample/i.test(man.by) ? man.by : ""].filter(Boolean).join(" · ");
   document.title = (man.model || "Model") + " · " + $("app").textContent;
   unitsText = u.force && u.length ? u.force + ", " + u.length + (u.temperature ? ", " + u.temperature : "") : "";
   if (!keep) dispU = null;
@@ -2510,6 +2628,7 @@ function auxLines(p) {
   for (const sp of supports) {
     if (p.mode === "elev" && p.line && !onLine(sp.p, p.line)) continue;
     if (p.mode === "plan" && (zPlan === null || Math.abs(sp.p[2] - zPlan) > tol() * 10)) continue;
+    if (p.mode === "plan" && program === "sap2000") { sym(sp.p, [[-9, 0], [9, 0], [0, -9], [0, 9]]); continue; } // a green cross
     if (p.mode === "plan") { sym(sp.p, [[-7, -7], [7, -7], [7, -7], [7, 7], [7, 7], [-7, 7], [-7, 7], [-7, -7]].concat(sp.kind === "fixed" ? [[-7, -7], [7, 7], [7, -7], [-7, 7]] : [])); continue; }
     if (sp.kind === "fixed") { const h = [[-8, 0], [8, 0]]; for (let x = -7; x <= 9; x += 4) h.push([x, 0], [x - 4, -5]); sym(sp.p, h); }
     else { const b = sp.kind === "roller" ? -13 : -10; sym(sp.p, [[0, 0], [-6, -10], [-6, -10], [6, -10], [6, -10], [0, 0], [-9, b], [9, b]]); }
@@ -2797,7 +2916,8 @@ function drawScene(p, M, R, dpr, mode) {
     return;
   }
   // The background grid first: everything stands on it. Options > Background Grid, or Horizon in Set Display Options.
-  if (p.aux && opt.horizon) { gl.depthMask(false); thick(p.aux.ground, 1, 1, T.ground, 1, 0); gl.depthMask(true); }
+  // The mesh on the ground is in the program's 3-D view only; SAP2000 has none.
+  if (p.aux && opt.horizon && p.mode === "3d" && program !== "sap2000") { gl.depthMask(false); thick(p.aux.ground, 1, 1, T.ground, 1, 0); gl.depthMask(true); }
   const savedK = curDefK;
   // The shape before loading, faint behind the deformed one.
   if (curDefK && res.ghost) { curDefK = 0; thick(bufs.lines, 1, 1, T.ghost, 1, 0); curDefK = savedK; }
@@ -2809,7 +2929,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if (!see || contourOn) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, 1, 1, p.mode === "3d" && T.ground ? (program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, 1, 1, p.mode === "3d" && T.ground ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
@@ -2893,10 +3013,10 @@ function drawDiag2D(g, M, d) {
 const BUB = 14; // the grid bubble's radius on the screen, as the program draws it
 function bubble(g, T, x, y, label, ring) {
   // A circle with the grid line's name; in the 3-D view it lies flat on the ground (ring: its outline on the screen).
-  g.beginPath(); if (ring) ring.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); else g.arc(x, y, BUB, 0, 7);
+  g.beginPath(); if (ring) ring.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); else if (program === "sap2000") for (let i = 0; i < 8; i++) g[i ? "lineTo" : "moveTo"](x + BUB * Math.cos(Math.PI * (i + 0.5) / 4), y + BUB * Math.sin(Math.PI * (i + 0.5) / 4)); else g.arc(x, y, BUB, 0, 7);
   g.closePath(); g.fillStyle = T.bubble; g.fill(); g.strokeStyle = css(T.grid); g.lineWidth = 1; g.setLineDash([]); g.stroke();
   const fs = ring ? Math.max(9, Math.min(13, Math.min(...[0, 1].map(k => Math.max(...ring.map(q => q[k])) - Math.min(...ring.map(q => q[k]))) ) * 0.5)) : label.length > 2 ? 10.5 : 13;
-  g.fillStyle = T.gridText; g.font = fs + "px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label.slice(0, 5), x, y + 0.5);
+  g.fillStyle = T.gridText; g.font = (program === "sap2000" ? "bold " : "") + fs + "px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label.slice(0, 5), x, y + 0.5);
 }
 // The plan's dimension strings between grid lines, as the programs draw them: "8 (m)" along the top and the left.
 function drawDims(g, to, T, bub) {
@@ -2927,7 +3047,7 @@ function overlay(p, g, M, T, w, h) {
       if (b.flat) {
         // On the ground beyond the line's end, a circle seen at the view's angle.
         const u = unitv(sub(b.at, b.from)), cen = add(b.at, mul(u, b.flat)), ring = [];
-        for (let i = 0; i < 28; i++) { const t = i / 28 * Math.PI * 2, q = to([cen[0] + Math.cos(t) * b.flat, cen[1] + Math.sin(t) * b.flat, cen[2]]); if (!q[3]) { ring.length = 0; break; } ring.push(q); }
+        const sides = program === "sap2000" ? 8 : 28; for (let i = 0; i < sides; i++) { const t = (i + (sides === 8 ? 0.5 : 0)) / sides * Math.PI * 2, q = to([cen[0] + Math.cos(t) * b.flat, cen[1] + Math.sin(t) * b.flat, cen[2]]); if (!q[3]) { ring.length = 0; break; } ring.push(q); }
         const c0 = to(cen); if (ring.length && c0[3]) bubble(g, T, c0[0], c0[1], b.label, ring);
         continue;
       }
@@ -3216,7 +3336,7 @@ function drawAxes(p, g, M, T, h) {
     const dx = dot(v, M.right), dy = dot(v, M.up), l = Math.hypot(dx, dy);
     if (l < 0.08) continue;
     const ex = o[0] + dx * L, ey = o[1] - dy * L, ux = dx / l, uy = -dy / l;
-    g.strokeStyle = g.fillStyle = c; g.beginPath(); g.moveTo(o[0], o[1]); g.lineTo(ex, ey); g.stroke();
+    g.strokeStyle = g.fillStyle = T.axes || c; g.beginPath(); g.moveTo(o[0], o[1]); g.lineTo(ex, ey); g.stroke();
     g.beginPath(); g.moveTo(ex + ux * 2, ey + uy * 2); g.lineTo(ex - ux * 7 - uy * 4, ey - uy * 7 + ux * 4); g.lineTo(ex - ux * 7 + uy * 4, ey - uy * 7 - ux * 4); g.closePath(); g.fill();
     if (p.mode === "plan" || !inside) g.fillText(name, ex + ux * 10, ey + uy * 10);
   }
@@ -3249,8 +3369,8 @@ function ddMenu(btn, items) {
 function paneTitle(p) {
   const what = res.mode === "design" && dview ? "Design: " + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? `Shell ${res.comp} (${res.case})` : res.mode === "values" && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
-  if (p.mode === "plan") { const z = elevationOf(p.story); t = "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
-  else if (p.mode === "elev") t = "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
+  if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
+  else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
   else if (p.mode === "plot") return plotSpec && plotSpec.kind === "xy" ? "Plot Functions - " + plotSpec.title : "Story Response Plot - " + ((plotSpec || defaultStorySpec() || {}).title || "");
   else t = "3-D View";
   return what ? t + "  ·  " + what + (laterUnproven(res.mode, res.case) ? " (not proven yet)" : "") : t;
@@ -3868,7 +3988,7 @@ const EI = {
   zout: mag(`<path d="M4.3 6.5h4.4" stroke="${ink}" stroke-width="1.3"/>`),
   pan: `<path d="M1 4V1h3M12 1h3v3M15 12v3h-3M4 15H1v-3" fill="none" stroke="${ink}" stroke-width="1.1"/><path d="M5.2 9.6V5.4a.85.85 0 0 1 1.7 0V8V4.1a.85.85 0 0 1 1.7 0V8V4.6a.85.85 0 0 1 1.7 0v3.8V6.1a.85.85 0 0 1 1.7 0v4.2c0 1.9-1.4 3.2-3.2 3.2H8.2c-1.2 0-1.9-.6-2.6-1.5L3.9 9.9a.85.85 0 0 1 1.3-1.1z" fill="#fff" stroke="${ink}" stroke-width=".8"/>`,
   ptr: `<circle cx="2.6" cy="13.4" r="1.3" fill="${ink}"/><circle cx="5.4" cy="10.6" r="1.3" fill="${ink}"/>${pointer(8, 2.5, "#4c5a78")}`,
-  t3d: txt("3-d"), tpl: txt("Pl"), tel: txt("El"), txy: txt("xy"), txz: txt("xz"), tyz: txt("yz"), tnd: txt("nd", "#a8a8a8"),
+  t3d: txt("3-d"), tpl: `<text x="1" y="11.6" font-size="9.4" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">pl</text><text x="10.6" y="7" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">a</text><text x="10.6" y="14.6" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">n</text>`, tel: `<text x="1" y="11.6" font-size="9.4" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">el</text><text x="10.6" y="7" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">e</text><text x="10.6" y="14.6" font-size="7" fill="#3d4a7a" stroke="none" font-family="Segoe UI, Arial, sans-serif" font-weight="600">v</text>`, t2d: txt("2-d"), txy: txt("xy"), txz: txt("xz"), tyz: txt("yz"), tnd: txt("nd", "#a8a8a8"),
   rot: `<path d="M12.4 4.4A5.2 5.2 0 1 0 13 9.6" fill="none" stroke="${ink}" stroke-width="1.7"/><path d="M14.4 1.6v5h-5z" fill="${ink}" stroke="none"/>`,
   persp: `<circle cx="4.4" cy="10.3" r="2.7" fill="#fff" stroke="${ink}" stroke-width="1.3"/><circle cx="11.6" cy="10.3" r="2.7" fill="#fff" stroke="${ink}" stroke-width="1.3"/><path d="M7.1 10.1c.6-.6 1.2-.6 1.8 0M1.7 10L3.4 4.6H5M14.3 10l-1.7-5.4H11" fill="none" stroke="${ink}" stroke-width="1.1"/>`,
   up: `<path d="M8 1.6l5.6 6.2H10.4v6.6H5.6V7.8H2.4z" fill="#b5bccb" stroke="#6b7489" stroke-width=".9"/>`,
@@ -3924,6 +4044,8 @@ const EI = {
 };
 const eicon = k => `<svg viewBox="0 0 16 16">${EI[k] || I[k] || ""}</svg>`;
 const designDrops = [["dsteel", "Steel Frame Design", "steel"], ["dconc", "Concrete Frame Design", "concrete"], ["dcomp", "Composite Beam Design", "composite"], ["dcol", "Composite Column Design", "compcol"], ["dwall", "Shear Wall Design", "pier"], ["dconn", "Steel Connection Design", "connection"]];
+// The picture of each command on a toolbar, so the same command in a menu shows it too (filled in below).
+const barPics = {};
 function buildBars() {
   const live = !!window.cpmLive, sap = program === "sap2000", safe = program === "safe";
   const bar = [
@@ -3950,6 +4072,7 @@ function buildBars() {
   const html = list => list.map(b => b === "grow" ? `<span class="grow"></span>` : !b ? `<span class="sep"></span>`
     : `<button class="ib${b[4] ? " ddb" : ""}" ${b[2] ? `data-act="${b[2]}"` : ""} ${typeof b[4] === "string" ? `data-dd="${b[4]}"` : ""} ${b[3] ? `data-res="${b[3]}"` : ""} ${b[5] || !b[2] ? "disabled" : ""} title="${esc(b[1])}">${eicon(b[0])}</button>`).join("");
   $("icons").innerHTML = html(bar); $("strip").innerHTML = html(strip);
+  for (const b of bar.concat(strip)) if (Array.isArray(b) && b[2] && !String(b[2]).startsWith("dd:")) barPics[b[2]] = b[0];
   // A split button as the program's: the picture does its own action, the small arrow on its right opens the list.
   document.querySelectorAll("#icons [data-act], #strip [data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); const dd = b.dataset.dd; if (dd && e.offsetX > b.clientWidth - 11) return ddOpen(dd, b); act(b.dataset.act); });
   if (typeof syncTools === "function" && panes.length) syncTools();
@@ -3978,6 +4101,7 @@ function syncTools() {
   const on = (sel, v) => document.querySelectorAll(sel).forEach(b => b.classList.toggle("on", v));
   for (const m of ["plan", "elev", "3d"]) on(`[data-act="v:${m}"]`, p.mode === m);
   for (const t of ["select", "zoom", "pan", "orbit", "iline"]) on(`[data-act="t:${t}"]`, tool === t);
+  for (const v of panes) v.el.classList.toggle("drawing", tool.startsWith("d:") || tool.startsWith("wp:")); // Draw mode has Windows's Alternate Select pointer
   document.querySelectorAll('[data-act^="d:"]').forEach(b => b.classList.toggle("on", b.dataset.act === tool));
   for (const k of Object.keys(opt)) on(`[data-act="o:${k}"]`, opt[k]);
   on('[data-act="persp"]', p.mode === "3d" && !!p.cam.persp);
@@ -4228,8 +4352,13 @@ function ticked(a) {
   if (a === "m:ete:lockGrid") return !!ete.lockGrid;
   return {bg: bg === "black", tables: !$("dock").hidden, plot: !!p && p.mode === "plot", persp: !!p && !!p.cam.persp && p.mode === "3d", explorer: opt.explorer, side: opt.side, chat: !$("chatp").hidden, anim: res.anim}[a] || false;
 }
+// The programs' menus carry the picture of the toolbar button that does the same thing; the rest by name.
+const menuPics = [[/^set 3-?d view/i, "t3d"], [/^set plan view/i, "tpl"], [/^set elevation view/i, "tel"], [/^set 2-?d view/i, "t2d"], [/limits\.\.\.$/i, "zoom"], [/^set display options/i, "dispopt"], [/^restore full view/i, "fit"], [/^previous zoom/i, "zprev"], [/^walk$/i, "persp"], [/^show axes|^change axes location|^global axes/i, "axes"],
+  [/grid system visib|^show grid|^draw grids|^grid lines$|grid system/i, "grid"], [/^show (all|all objects)$/i, "showall"], [/^set select mode|^select object$|^pointer/i, "select"], [/reshape/i, "reshape"], [/^draw joint|special joint/i, "djoint"], [/wall stacks/i, "dgrid"], [/^materials?|material properties/i, "contour"], [/^frame sections/i, "dsteel"],
+  [/^new model/i, "new"], [/^open/i, "open"], [/^save/i, "save"], [/^print/i, "tbl"], [/^undo/i, "undo"], [/^redo/i, "redo"], [/^run analysis/i, "run"], [/lock model/i, "lock"], [/tables/i, "tbl"], [/^deformed shape/i, "defsolid"], [/^undeformed/i, "undef"], [/reactions/i, "react"], [/^frame forces/i, "frc"], [/^load assigns|show load assigns/i, "loads"]];
+const menuPic = i => { const k = !Array.isArray(i[1]) && barPics[i[1]] || (menuPics.find(([re]) => re.test(i[0])) || [])[1]; return k ? `<i class="pic">${eicon(k)}</i>` : ""; };
 function menuHtml(list) {
-  return list.map(i => !i ? "<hr>" : Array.isArray(i[1]) ? `<div class="mi sub${i[3] ? " off" : ""}">${i[0]}<div class="drop">${menuHtml(i[1])}</div></div>` : `<div class="mi ${ticked(i[1]) ? "tick" : ""} ${i[3] ? "off" : ""}" data-do="${esc(i[1])}"><span>${esc(i[0])}</span>${i[2] ? `<kbd>${i[2]}</kbd>` : ""}</div>`).join("");
+  return list.map(i => !i ? "<hr>" : Array.isArray(i[1]) ? `<div class="mi sub${i[3] ? " off" : ""}">${menuPic(i)}${i[0]}<div class="drop">${menuHtml(i[1])}</div></div>` : `<div class="mi ${ticked(i[1]) ? "tick" : ""} ${i[3] ? "off" : ""}" data-do="${esc(i[1])}">${menuPic(i)}<span>${esc(i[0])}</span>${i[2] ? `<kbd>${i[2]}</kbd>` : ""}</div>`).join("");
 }
 document.querySelectorAll(".menu").forEach(el => {
   el.addEventListener("click", e => {
@@ -4281,6 +4410,12 @@ function zoomTo(p, ids) {
 
 // ---- dialogs ----
 let dlgTop = 0;
+// Which of the programs' two kinds of form this one is, by its title (pictures of the real forms, 2026-12-23): ETABS and
+// SAFE show the forms that stay open while objects are picked (Assign, Show Loads, Replicate, Select by...) as small
+// windows with square corners, no picture and a red close button; SAP2000's Assign forms have grey square buttons and
+// boxes and black captions. Every other form is the common one.
+const toolForm = /^(joint|frame|shell|link|tendon)( load)? assign(ment)?s? *-|^assign objects to group|^show (joint|frame|shell) loads|^energy\/virtual work|^divide selected|^extrude |^replicate$|^select by |^select plan view|^set view options|^set elevation view/i;
+const formLook = title => program === "sap2000" ? (/^assign /i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
 function dialog(title, body, buttons, opts) {
   // A window of its own: title bar to drag, a body, and buttons. Modal unless it floats.
   opts = opts || {};
@@ -4288,10 +4423,14 @@ function dialog(title, body, buttons, opts) {
   // An information window replaces the one open, where it stood, as the programs keep one Object Information window.
   const was = opts.info ? [...document.querySelectorAll(".dlg.info")] : [], at = was.length ? {left: was[0].style.left, top: was[0].style.top} : null;
   was.forEach(w => w.close ? w.close() : w.remove());
-  const d = document.createElement("div"); d.className = "dlg" + (opts.float ? " float" : "") + (opts.info ? " info" : "");
+  const d = document.createElement("div"); d.className = "dlg" + (opts.float ? " float" : "") + (opts.info ? " info" : "") + formLook(title);
   d.innerHTML = `<div class="dt"><b>${esc(title)}</b><button class="x" title="Close">&#10005;</button></div><div class="db">${body}</div>` + (buttons && buttons.length ? `<div class="df">${buttons.map((b, i) => `<button data-b="${i}" class="${i === 0 ? "primary" : ""}">${esc(b[0])}</button>`).join("")}</div>` : "");
   document.body.appendChild(d);
-  if (opts.width) d.style.width = opts.width + "px";
+  if (opts.width) {
+    d.style.width = opts.width + "px";
+    // A form a little too narrow for its own words grows to them; a long table keeps its scroll bar.
+    const db = d.querySelector(".db"), more = db.scrollWidth - db.clientWidth; if (more > 0 && more < 80) d.style.width = opts.width + more + "px";
+  }
   const r = d.getBoundingClientRect(); dlgTop = (dlgTop + 24) % 120;
   d.style.left = Math.max(8, (innerWidth - r.width) / 2 + (opts.float ? dlgTop : 0)) + "px"; d.style.top = Math.max(8, (innerHeight - r.height) / 2.6 + (opts.float ? dlgTop : 0)) + "px";
   if (at) { d.style.left = at.left; d.style.top = at.top; }
@@ -5357,13 +5496,13 @@ const dialogs = {
   plan() {
     if (!stories.length) return;
     const p = panes[active], cur = p && p.mode === "plan" ? p.story : topStory();
-    dialog("Select Plan Level", `<div class="scroll" style="max-height:320px"><table class="list"><tr><th>Story</th><th>Elevation</th></tr>${stories.slice().reverse().map(s => `<tr data-s="${esc(s.name)}" style="cursor:pointer${s.name === cur ? ";background:var(--sel)" : ""}"><td>${esc(s.name)}</td><td class="r">${num(s.elevation)}</td></tr>`).join("")}</table></div>`, [["OK", d => { const r = q(d, "tr.on") || q(d, `tr[data-s="${CSS.escape(cur)}"]`); if (r) setStory(r.dataset.s); }], ["Cancel"]], {width: 300});
+    dialog("Select Plan Level", `<div class="scroll" style="max-height:320px"><table class="list"><tr><th>Story</th><th>Elevation</th></tr>${stories.slice().reverse().map(s => `<tr data-s="${esc(s.name)}" style="cursor:default${s.name === cur ? ";background:var(--sel)" : ""}"><td>${esc(s.name)}</td><td class="r">${num(s.elevation)}</td></tr>`).join("")}</table></div>`, [["OK", d => { const r = q(d, "tr.on") || q(d, `tr[data-s="${CSS.escape(cur)}"]`); if (r) setStory(r.dataset.s); }], ["Cancel"]], {width: 300});
     const d = document.querySelector(".dlg:last-of-type"); d.querySelectorAll("[data-s]").forEach(tr => { tr.onclick = () => { d.querySelectorAll("[data-s]").forEach(x => { x.classList.remove("on"); x.style.background = ""; }); tr.classList.add("on"); tr.style.background = "var(--sel)"; }; tr.ondblclick = () => { setStory(tr.dataset.s); d.close(); }; });
   },
   elev() {
     if (!allLines().length) return;
     const p = panes[active], cur = p && p.mode === "elev" && p.line ? p.line.dir + p.line.label : "";
-    dialog("Set Elevation View", `<div class="scroll" style="max-height:320px"><table class="list"><tr><th>Grid line</th><th>Direction</th><th>Ordinate</th></tr>${allLines().map(g => `<tr data-g="${esc(g.dir + g.label)}" style="cursor:pointer${g.dir + g.label === cur ? ";background:var(--sel)" : ""}"><td>${esc(g.label)}</td><td>${g.dir === "X" ? "Y-Z plane" : "X-Z plane"}</td><td class="r">${num(g.at)}</td></tr>`).join("")}</table></div>`, [["OK", d => { const r = q(d, "tr.on"); if (r) act("line:" + r.dataset.g); }], ["Cancel"]], {width: 340});
+    dialog("Set Elevation View", `<div class="scroll" style="max-height:320px"><table class="list"><tr><th>Grid line</th><th>Direction</th><th>Ordinate</th></tr>${allLines().map(g => `<tr data-g="${esc(g.dir + g.label)}" style="cursor:default${g.dir + g.label === cur ? ";background:var(--sel)" : ""}"><td>${esc(g.label)}</td><td>${g.dir === "X" ? "Y-Z plane" : "X-Z plane"}</td><td class="r">${num(g.at)}</td></tr>`).join("")}</table></div>`, [["OK", d => { const r = q(d, "tr.on"); if (r) act("line:" + r.dataset.g); }], ["Cancel"]], {width: 340});
     const d = document.querySelector(".dlg:last-of-type"); d.querySelectorAll("[data-g]").forEach(tr => { tr.onclick = () => { d.querySelectorAll("[data-g]").forEach(x => { x.classList.remove("on"); x.style.background = ""; }); tr.classList.add("on"); tr.style.background = "var(--sel)"; }; tr.ondblclick = () => { act("line:" + tr.dataset.g); d.close(); }; });
   },
   frameSections() { listDialog("Frame Sections", ["Name", "Shape", "Depth", "Width", "Members"], (P.model.frame_sections || [...new Set(frames.map(f => f.section))]).map(s => { const z = sizes[s] || []; return [s, z[0] || "", z[1] ? num(z[1]) : "", z[2] ? num(z[2]) : "", frames.filter(f => f.section === s).length]; })); },
@@ -5389,12 +5528,12 @@ const dialogs = {
   designSummary() {
     const man = (P && P.manifest) || {}, md = man.design || {}, notRun = md.not_run || [];
     const fams = design.map(f => { const r = f.list.filter(i => i.ratio !== undefined), top = r.length ? Math.max(...r.map(i => i.ratio)) : undefined;
-      return `<tr data-fam="${esc(f.key)}" style="cursor:pointer"><td>${esc(f.name)}</td><td class="r">${f.list.length}</td><td class="r">${r.length}</td><td class="r">${top === undefined ? "" : top.toFixed(3)}</td><td class="r">${r.length ? r.filter(i => i.ratio > 1).length : ""}</td><td>${esc([...f.from].join(", "))}</td></tr>`; }).join("");
+      return `<tr data-fam="${esc(f.key)}" style="cursor:default"><td>${esc(f.name)}</td><td class="r">${f.list.length}</td><td class="r">${r.length}</td><td class="r">${top === undefined ? "" : top.toFixed(3)}</td><td class="r">${r.length ? r.filter(i => i.ratio > 1).length : ""}</td><td>${esc([...f.from].join(", "))}</td></tr>`; }).join("");
     const worst = design.flatMap(f => f.list.filter(i => i.ratio !== undefined)).sort((a, b) => b.ratio - a.ratio).slice(0, 200);
     const unplaced = design.reduce((n, f) => n + f.list.filter(i => !i.objs.length && f.key !== "punching").length, 0);
     dialog("Summary of Design Results", `${design.length ? `<table class="list"><tr><th>Design</th><th>Items</th><th>With D/C</th><th>Largest D/C</th><th>Over 1.0</th><th>From</th></tr>${fams}</table>
       <p class="kv" style="margin:8px 0 3px">Largest demand/capacity ratios, worst first. Click one to select it and zoom to it.</p>
-      <div class="scroll" style="max-height:300px"><table class="list"><tr><th>Design</th><th>Story</th><th>Member, pier or spandrel</th><th>D/C</th><th>Combination</th><th>Status</th></tr>${worst.map((i, n) => `<tr data-w="${n}" style="cursor:pointer${i.ratio > 1 ? ";color:var(--bad, #c62828)" : ""}"><td>${esc(famInfo[i.fam])}</td><td>${esc(i.story)}</td><td>${esc(i.label)}</td><td class="r">${i.ratio.toFixed(3)}</td><td>${esc(i.combo)}</td><td>${esc(i.status || (i.ratio > 1 ? "Overstressed" : ""))}</td></tr>`).join("")}</table></div>
+      <div class="scroll" style="max-height:300px"><table class="list"><tr><th>Design</th><th>Story</th><th>Member, pier or spandrel</th><th>D/C</th><th>Combination</th><th>Status</th></tr>${worst.map((i, n) => `<tr data-w="${n}" style="cursor:default${i.ratio > 1 ? ";color:var(--bad, #c62828)" : ""}"><td>${esc(famInfo[i.fam])}</td><td>${esc(i.story)}</td><td>${esc(i.label)}</td><td class="r">${i.ratio.toFixed(3)}</td><td>${esc(i.combo)}</td><td>${esc(i.status || (i.ratio > 1 ? "Overstressed" : ""))}</td></tr>`).join("")}</table></div>
       ${unplaced ? `<p class="kv">${unplaced} rows name members, piers or spandrels this pack's model does not have (or no pier and spandrel labels came with it), so they are in the tables but not drawn.</p>` : ""}` : `<p class="kv">This pack has no design results.</p>`}
       ${notRun.length ? `<p class="kv">No results for: ${esc(notRun.join(", "))}. Run that design in the program (its Design menu), then make the pack again. If the program's tables stay empty, export the design tables to Excel into the model's folder, named after the model: the next pack takes them from that file.</p>` : ""}`,
       [["Close"]], {width: 720, float: true});
@@ -6166,7 +6305,7 @@ function designCard() {
   const man = (P && P.manifest) || {}, notRun = ((man.design || {}).not_run) || [];
   if (!design.length && !notRun.length) return "";
   const rows = design.map(f => { const r = f.list.filter(i => i.ratio !== undefined), top = r.length ? Math.max(...r.map(i => i.ratio)) : undefined, over = r.filter(i => i.ratio > 1).length;
-    return `<tr data-fam="${esc(f.key)}" style="cursor:pointer" title="Show it on the model"><td>${esc(f.name.replace(/ Design$/, ""))}</td><td class="r">${f.list.length}</td><td class="r">${top === undefined ? "" : top.toFixed(2)}</td><td class="r">${r.length ? over : ""}</td></tr>`; }).join("");
+    return `<tr data-fam="${esc(f.key)}" style="cursor:default" title="Show it on the model"><td>${esc(f.name.replace(/ Design$/, ""))}</td><td class="r">${f.list.length}</td><td class="r">${top === undefined ? "" : top.toFixed(2)}</td><td class="r">${r.length ? over : ""}</td></tr>`; }).join("");
   return `<div class="card"><h3><span>Design results</span>${design.length ? pill(design.some(f => f.list.some(i => i.ratio > 1)) ? "fail" : design.some(f => f.list.some(i => i.ratio !== undefined)) ? "pass" : "reported") : pill("not available")}</h3>
     ${design.length ? `<table class="list"><tr><th>Design</th><th>Items</th><th>Max D/C</th><th>&gt;1.0</th></tr>${rows}</table><div class="row" style="margin-top:6px"><button data-do-design="summary">Summary...</button><button data-do-design="show">Display...</button></div>` : ""}
     ${notRun.map(n => `<div class="kv">No results for ${esc(n)} in this pack: the design was not run, or was not kept, in the program.</div>`).join("")}</div>`;
@@ -6179,7 +6318,9 @@ function wireDesignCard(el) {
 // ---- model explorer ----
 // The Model Explorer as ETABS has it (Ahmed 2026-11-26, "CSI ProMax Engine"): Model, Display, Tables and Reports tabs;
 // the Model tree in ETABS's order: Project, Structure Layout, Properties, Structural Objects, Groups, Loads, Named
-// Output Items, Named Plots.
+// Output Items, Named Plots. SAP2000's has its own names and only the Model and Display tabs (pictured with SAP2000
+// 26.3's forms 2026-11-27): Project, Coordinate Systems, Properties, Foundations, Other Definitions, Structural Objects,
+// Groups, Loads, Named Output Items. What its nodes open to isn't pictured, so they hold the Define menu's own forms.
 let xTab = "model";
 function buildTree() {
   const open = new Set(qsa("#tree details[open]").map(d => d.dataset.k)), first = !qsa("#tree details").length;
@@ -6198,16 +6339,19 @@ function buildTree() {
   const tableRows = name => { const t = P.tables[name]; return t && t.rows ? t.rows : []; }, firstCol = name => [...new Set(tableRows(name).map(r => String(r[0])))];
   const groups = (m.groups || []).map(g => typeof g === "string" ? g : g.name).concat(firstCol("Group Definitions")).filter((g, i, a) => g && a.indexOf(g) === i);
   const cuts = firstCol("Section Cut Definitions"), joints = jointsCount();
-  const tw = theWords();
+  const tw = theWords(), sap = program === "sap2000";
+  const forms = list => list.map(([t, a]) => `<div class="leaf go" data-act="${a}">${t}</div>`).join("");
   const model = node("model", "Model", null,
     node("project", "Project", null, `<div class="leaf">Program<span class="n">${esc(progLabel(program) + (man.etabs && !/modeler/i.test(man.etabs) ? " " + man.etabs : ""))}</span></div><div class="leaf">Units<span class="n">${esc(unitsText)}</span></div><div class="leaf">${esc(tw.analysed)}</div>`) +
-    node("layout", "Structure Layout", null,
-      node("stories", program === "sap2000" ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
-      node("grids", gridsGuessed ? "Column lines" : program === "sap2000" ? "Grid Systems" : "Grids", grids.X.length + grids.Y.length + (grids.G || []).length, lines("X") + lines("Y") + (grids.G || []).map(g => `<div class="leaf">${esc(g.label)}</div>`).join("")), true) +
+    node("layout", sap ? "Coordinate Systems" : "Structure Layout", null,
+      node("stories", sap ? "X-Y Planes" : "Stories", stories.length, stories.slice().reverse().map(s => `<div class="leaf go" data-story="${esc(s.name)}">${esc(s.name)}<span class="n">${num(s.elevation)}</span></div>`).join(""), true) +
+      node("grids", gridsGuessed ? "Column lines" : sap ? "Grid Systems" : "Grids", grids.X.length + grids.Y.length + (grids.G || []).length, lines("X") + lines("Y") + (grids.G || []).map(g => `<div class="leaf">${esc(g.label)}</div>`).join("")), true) +
     node("props", "Properties", null,
       node("mat", "Materials", (m.materials || []).length, plain(m.materials || [])) +
       node("fsec", "Frame Sections", fs.length, secLeaves("f", fs, frames)) +
       node("asec", program === "sap2000" ? "Area Sections" : program === "safe" ? "Slab Properties" : "Slab and Wall Sections", as.length, secLeaves("a", as, areas))) +
+    (sap ? node("found", "Foundations", null, forms([["Foundation Properties", "m:sapFoundProps"]])) +
+      node("other", "Other Definitions", null, forms([["Joint Constraints", "m:ex:constraints"], ["Mass Source", "m:mass"]])) : "") +
     node("objects", "Structural Objects", frames.length + areas.length + joints, (kindLeaves || `<div class="leaf kv">nothing drawn yet</div>`) + `<div class="leaf go" data-act="selJoints">Joints<span class="n">${joints}</span></div><div class="leaf go" data-act="selSupports">Supports<span class="n">${supports.length}</span></div>`, true) +
     node("groups", "Groups", groups.length, plain(groups)) +
     node("loads", "Loads", null,
@@ -6215,7 +6359,7 @@ function buildTree() {
       node("cases", "Load Cases", (m.load_cases || []).length, plain(m.load_cases || [])) +
       node("combos", "Load Combinations", (m.combinations || []).length, plain(m.combinations || []))) +
     node("named", "Named Output Items", cuts.length, cuts.length ? cuts.map(c => `<div class="leaf go" data-table="Section Cut Definitions">Section Cut ${esc(c)}</div>`).join("") : `<div class="leaf kv">none</div>`) +
-    node("plots", "Named Plots", null, `<div class="leaf go" data-act="dlg:storyPlot">Story Response Plots</div><div class="leaf go" data-act="xy:history">Plot Functions</div>`), true);
+    (sap ? "" : node("plots", "Named Plots", null, forms([["Story Response Plots", "dlg:storyPlot"], ["Plot Functions", "xy:history"]]))), true);
   // Display: what the Display menu shows, one click each. Tables: by ETABS's three kinds. Reports: ETABS's Reports
   // tree (File > Create Report, its block below), the Engine's own summaries under Engine Extras; the summaries alone in
   // SAP2000 and SAFE.
@@ -6225,7 +6369,7 @@ function buildTree() {
   const all = Object.keys(P.tables).sort(), leaf = t => `<div class="leaf go" data-table="${esc(t)}">${esc(t)}</div>`;
   const tablesHtml = [["model", "Model Definition"], ["results", "Analysis Results"], ["design", "Design Results"]].map(([k, title]) => { const list = all.filter(t => kindOf(t) === k); return node("t" + k, title, list.length, list.map(leaf).join("") || `<div class="leaf kv">none</div>`, true); }).join("");
   const reports = [["dlg:coverage", "Results Coverage"], ["dlg:designSummary", "Summary of Design Results"], ["inst", "Check Model for Instabilities"]].concat(P.tables["Model Checks"] ? [["table:Model Checks", "Model Checks"]] : []);
-  $("tree").innerHTML = `<div class="xtabs">${[["model", "Model"], ["display", "Display"], ["tables", "Tables"], ["reports", "Reports"]].map(([k, t]) => `<button data-x="${k}" class="${xTab === k ? "on" : ""}">${t}</button>`).join("")}</div>
+  $("tree").innerHTML = `<div class="xtabs">${[["model", "Model"], ["display", "Display"], ["tables", "Tables"], ["reports", "Reports"]].slice(0, sap ? 2 : 4).map(([k, t]) => `<button data-x="${k}" class="${xTab === k ? "on" : ""}">${t}</button>`).join("")}</div>
     <div class="xpage" data-x="model" ${xTab === "model" ? "" : "hidden"}>${model}</div>
     <div class="xpage" data-x="display" ${xTab === "display" ? "" : "hidden"}>${display || `<div class="leaf kv">nothing to display</div>`}</div>
     <div class="xpage" data-x="tables" ${xTab === "tables" ? "" : "hidden"}>${node("tabs", "Tables", all.length, tablesHtml, true)}</div>
@@ -8088,7 +8232,7 @@ function etnOptionForm(f, was) {
     return submit(d, "set_program_form", {table: t, values}, () => hmSay(label + ": set."));
   };
   const note = text => `<fieldset><legend>Important Note</legend><div style="padding:4px 6px">${text}</div></fieldset>`;
-  const info = tip => `<span title="${esc(tip)}" style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#4a6fa5;color:#fff;font:bold 11px serif;text-align:center;line-height:16px;cursor:help">i</span>`;
+  const info = tip => `<span title="${esc(tip)}" style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#4a6fa5;color:#fff;font:bold 11px serif;text-align:center;line-height:16px;cursor:default">i</span>`;
   // ETABS on Ahmed's PC shows its 14 physical cores for analysis and 6 for design and response recovery: the fast cores
   // of a processor with two kinds. A browser on its own knows only the logical count.
   const cores = pcInfo ? pcInfo.cores : navigator.hardwareConcurrency || 4, fastCores = pcInfo ? pcInfo.fastCores : Math.max(1, Math.floor(cores / 2));
@@ -8549,10 +8693,13 @@ function etGridSystemCopy(names, done) {
 const etc = {};
 const etcUS = () => /^(in|ft)$/i.test(hmU().l);
 // Lengths are kept in inches (as the AISC forms show them) and shown in mm in a metric model.
-const etcLen = () => etcUS() ? "in" : "mm", etcToShow = v => etcUS() ? v : +(Number(v) * 25.4).toPrecision(8), etcFromShow = v => etcUS() ? Number(v) : +(Number(v) / 25.4).toPrecision(14);
+const etcLen = () => etcUS() ? "in" : "mm", etcToShow = v => etcUS() ? v : Math.round(Number(v) * 254 + 1e-6) / 10, etcFromShow = v => etcUS() ? Number(v) : +(Number(v) / 25.4).toPrecision(14);
 // ETABS's own metric defaults are 25 mm for each inch, to 0.1 (37.5, 31.3, 75; pictured in W30, 2026-12-23), M32 bolts and M25 anchor rods.
 const etcDef = r => etcUS() ? r.def : etcIsLen(r.label) ? String(etcFromShow(etcMm(r.def))) : r.label === "Bolt Size" ? "M32" : r.label === "Anchor Rod Size" ? "M25" : r.def;
 const etcMm = v => Math.round(v * 250 + 1e-6) / 10;
+// ETABS shows a length in mm to 0.1 (31.25 in the file is 31.3 in its form, W30); the value itself is kept whole, and two
+// values are one when the form shows them the same (2026-12-23).
+const etcSame = (label, a, b) => (a ?? "") === (b ?? "") || !etcUS() && etcIsLen(label) && !!a && !!b && etcToShow(a) === etcToShow(b);
 const etcYes = ["Yes", "No"], etcCols = ["1 column", "2 columns"];
 // The lists as the 23.2 form drops them down (W30, 2026-12-23; the slip-critical ones are cut off after "Cl" in the picture).
 const etcBoltTypes = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"], etcBoltSizes = ["1/2", "5/8", "3/4", "7/8", "1", "1 1/8", "1 1/4", "1 3/8", "1 1/2"];
@@ -8678,7 +8825,7 @@ async function etcPrefs() {
     q(d, "#etcP").innerHTML = etcPreview(tab, type);
     q(d, "#etcB").innerHTML = rows.map((r, i) => {
       const k = grp + "|" + etcItem(r.label), v = val(grp, r), shown = etcIsLen(r.label) ? String(etcToShow(v)) : v;
-      const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && cur[k] !== etcDef(r) ? "k" : "b";
+      const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && !etcSame(r.label, cur[k], etcDef(r)) ? "k" : "b";
       const list = r.list === "mat:S" ? mats("S") : r.list === "mat:C" ? mats("C") : r.list;
       const cell = r.grey ? esc(shown) : list && [etcYes, etcCols, etcBoltTypes, etcHoles, etcAnchors, etcHeads].includes(list) ? `<select data-i="${i}">${opts(list.includes(v) ? list : [...list, v], v)}</select>` : `<input data-i="${i}" value="${esc(shown)}" ${list ? `list="etcL${i}"` : ""}>${list ? `<datalist id="etcL${i}">${list.map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}`;
       return `<tr data-r="${i}" class="${picked.has(k) || i === at ? "on" : ""}"><td>${i === at ? "&#9654; " : ""}${String(i + 1).padStart(2, "0")}</td><td class="${cls}">${esc(etcShowLabel(r.label))}</td><td class="${cls}">${cell}</td></tr>`;
@@ -8747,7 +8894,7 @@ function etcSchedule(cur) {
       const h = Number(q(x, "#psH").value), p = Number(q(x, "#psP").value);
       if (!isFinite(h) || !isFinite(p) || h < 0 || p < 0) { formError(x, "The depths are numbers, not negative."); return false; }
       if (p < h) { formError(x, "The partial plate depth is the horizontal plate's or more."); return false; }
-      for (const [k, now] of [["Default Mode", q(x, "#psM").value], ["Horizontal", String(etcFromShow(h))], ["Partial", String(etcFromShow(p))]]) if (now !== String(v(k))) cur["Schedule|" + k] = now;
+      for (const [k, now] of [["Default Mode", q(x, "#psM").value], ["Horizontal", String(etcFromShow(h))], ["Partial", String(etcFromShow(p))]]) if (k === "Default Mode" ? now !== String(v(k)) : String(etcToShow(now)) !== String(etcToShow(v(k)))) cur["Schedule|" + k] = now;
     }], ["Cancel"]], {width: 430});
   return d;
 }
@@ -10070,7 +10217,7 @@ function etqCss() {
 .dlg table.etqT td.etqL{background:#d4d4d4;text-align:left;padding-left:14px}.dlg table.etqT tr.etqH td{background:#d4d4d4;font-weight:700;text-align:left;padding-left:3px}.dlg table.etqT tr.etlH1 td{background:#0a78d7;color:#fff;font-weight:700;text-align:left;padding-left:3px}
 .dlg table.etqT td.etqX{background:#d4d4d4}.dlg table.etqT input,.dlg table.etqT select{width:100%;border:0;background:transparent;text-align:center;text-align-last:center;color:#000;height:21px}
 .dlg .etqTabs{display:flex;gap:0;align-items:center}.dlg .etqTabs button{border:1px solid transparent;background:none;color:#1a1a9c;padding:2px 6px}.dlg .etqTabs button.on{border-color:#3a8ee6;background:#9fd0f5}.dlg .etqTabs i{border-left:1px solid #999;height:14px}
-.dlg .etqLink{color:#06c;text-decoration:underline;cursor:pointer;background:none;border:0;padding:0}.dlg .etqPrev{border:1px solid var(--line);background:#fff;margin-top:8px}.dlg .etqTool{display:flex;gap:6px;align-items:center;padding:4px;font-size:12px}.dlg .etqTool button{padding:0 4px}`;
+.dlg .etqLink{color:#06c;text-decoration:underline;cursor:default;background:none;border:0;padding:0}.dlg .etqPrev{border:1px solid var(--line);background:#fff;margin-top:8px}.dlg .etqTool{display:flex;gap:6px;align-items:center;padding:4px;font-size:12px}.dlg .etqTool button{padding:0 4px}`;
   document.head.appendChild(s);
 }
 // A rule form: its working copy w (all its sub-forms' values too); fill, the enabling of its parts, OK keeps it.
@@ -10744,7 +10891,7 @@ function winColorBox(hex, done) {
         <div>Custom colors:</div><div id="wcC" style="display:grid;grid-template-columns:repeat(8,22px);gap:3px 1px;margin:3px 0 14px">${custom.map((c, i) => cell(c, `data-cc="${i}"`, false)).join("")}</div>
         <button type="button" disabled style="width:100%">Define Custom Colors &gt;&gt;</button><div id="wcOK" style="margin-top:auto;padding-top:6px"></div></div>
       <div style="width:196px;display:flex;flex-direction:column"><div style="display:flex;gap:8px"><div id="wcF" style="position:relative;width:156px;height:160px;border:1px solid #808080;cursor:crosshair;background:linear-gradient(to bottom,rgba(128,128,128,0),#808080),linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"><span id="wcX" style="position:absolute;width:15px;height:15px;margin:-8px 0 0 -8px;font:15px/15px monospace;text-align:center;pointer-events:none">&#10012;</span></div>
-          <div style="position:relative;width:24px"><div id="wcL" style="width:10px;height:160px;border:1px solid #808080;cursor:pointer"></div><span id="wcA" style="position:absolute;left:14px;margin-top:-7px;font-size:12px;line-height:14px">&#9664;</span></div></div>
+          <div style="position:relative;width:24px"><div id="wcL" style="width:10px;height:160px;border:1px solid #808080;cursor:default"></div><span id="wcA" style="position:absolute;left:14px;margin-top:-7px;font-size:12px;line-height:14px">&#9664;</span></div></div>
         <div style="display:grid;grid-template-columns:44px 1fr 1fr;gap:4px;margin-top:8px;align-items:start"><div><div id="wcS" style="width:42px;height:30px;border:1px solid #808080"></div><div style="font-size:11px;margin-top:2px">Color|Solid</div></div>
           <div style="display:grid;grid-template-columns:auto 36px;gap:3px;align-items:center">${num("wcH", "Hue")}${num("wcT", "Sat")}${num("wcU", "Lum")}</div>
           <div style="display:grid;grid-template-columns:auto 36px;gap:3px;align-items:center">${num("wcR", "Red")}${num("wcG", "Green")}${num("wcK", "Blue")}</div></div>
@@ -12121,7 +12268,7 @@ const eteSel = (id, list, v) => `<select id="${id}" style="width:130px">${opts(l
 function eteLocation(title) {
   const U = esc(hmU().l);
   return `<fieldset><legend>${title}</legend>${eteRows([["X Coordinate", eteIn("tpX", 0, U)], ["Y Coordinate", eteIn("tpY", 0, U)], ["Rotation Angle About Z", eteIn("tpA", 0, "deg")]])}
-    <div style="margin-top:6px"><button type="button" id="tpPick">Pick Two Points to Specify Location...</button> <span title="The first point places the structure's start; the second gives its direction." style="cursor:help">&#9432;</span></div></fieldset>`;
+    <div style="margin-top:6px"><button type="button" id="tpPick">Pick Two Points to Specify Location...</button> <span title="The first point places the structure's start; the second gives its direction." style="cursor:default">&#9432;</span></div></fieldset>`;
 }
 function eteLocationWire(d) {
   q(d, "#tpPick").onclick = () => etePick(d, 2, pts => {
@@ -12182,7 +12329,7 @@ function eteTplWall(t) {
     <fieldset><legend>Section Properties</legend>${eteRows([["Wall Section", eteSel("tpS", t.walls, eteTplPick(t.walls, "Wall1"))]])}</fieldset></div></div>`,
     [["OK", d => { go(d, true); return false; }], ["Cancel"], ["Apply", d => { go(d, false); return false; }, true]], {width: 620});
   const sync = () => { const k = q(d, "#tpK").value, on = k === "openings";
-    q(d, "#tpPic").innerHTML = eteIcon2d(k) + (on ? ` <span title="L and H place the opening from the panel's bottom left corner; B and D are its width and height. Each panel of each story gets one." style="cursor:help">&#9432;</span>` : "");
+    q(d, "#tpPic").innerHTML = eteIcon2d(k) + (on ? ` <span title="L and H place the opening from the panel's bottom left corner; B and D are its width and height. Each panel of each story gets one." style="cursor:default">&#9432;</span>` : "");
     ["OL", "OH", "OB", "OD"].forEach(s => { const x = q(d, "#tp" + s); x.disabled = !on; if (on && x.value === "") x.value = 0; if (!on) x.value = ""; q(d, `#tp${s}l`).classList.toggle("dis", !on); }); };
   q(d, "#tpK").onchange = sync; sync(); eteLocationWire(d);
   function go(d, close) {
@@ -12202,7 +12349,7 @@ async function eteTpl3d() {
   const d = eteTplChooser("Add to Model - 3D Structure", "Click to Choose Structural Floor Types:", kinds, (k, d, b) => {
     chosen = k; d.querySelectorAll("[data-tk]").forEach(x => x.classList.toggle("on", x === b));
     d.querySelectorAll(".df button").forEach(x => { if (x.textContent === "OK" || x.textContent === "Apply") x.disabled = false; });
-  }, {html: `<fieldset><legend>Tower and Grid System</legend>${eteRows([["Grid System", eteSel("tpG", t.systems, t.systems[0]) + ` <span title="The template's members go on this grid system's lines, from the bottom story up to the top story." style="cursor:help">&#9432;</span>`], ["Top Story", eteSel("tpT", t.stories, t.top)], ["Bottom Story", eteSel("tpB", t.stories, t.bottom)]])}</fieldset>`,
+  }, {html: `<fieldset><legend>Tower and Grid System</legend>${eteRows([["Grid System", eteSel("tpG", t.systems, t.systems[0]) + ` <span title="The template's members go on this grid system's lines, from the bottom story up to the top story." style="cursor:default">&#9432;</span>`], ["Top Story", eteSel("tpT", t.stories, t.top)], ["Bottom Story", eteSel("tpB", t.stories, t.bottom)]])}</fieldset>`,
     buttons: [["OK", d => { if (chosen) eteTpl3dForm(d, t, chosen, true); return false; }], ["Cancel"], ["Apply", d => { if (chosen) eteTpl3dForm(d, t, chosen, false); return false; }, true]]});
   d.querySelectorAll(".df button").forEach(x => { if (x.textContent === "OK" || x.textContent === "Apply") x.disabled = true; });
   if (!t.stories.length) formError(d, "The model has no story above the base: add one with Edit > Edit Stories and Grid Systems.");
@@ -16088,7 +16235,7 @@ async function etaShellFloorMesh() {
   const T = "Area Assignments - Floor Auto Mesh Options", s = etaSmall(), f = await etaFirst("a"), r = (f.t[T] || [])[0] || {};
   const now = (etaFloorMeshOpts.find(x => x[1] === r.MeshOption) || ["d"])[0];
   const d = dialog("Shell Assignment - Floor Auto Mesh Options", `${etaCss}<div class="etaF"><fieldset><legend>Floor Meshing Options</legend>
-    <label><input type="radio" name="fmO" value="d"> Default <span title="Default option. This is the setting that will be used on all shell floor object meshing unless another choice is specified on this form. Horizontal decks and slabs with membrane behavior use the auto cookie cut at beams and walls meshing option; horizontal slabs and layered slabs use the automatic rectangular or general meshing as specified on the Automatic Mesh Options (for Floors) form; inclined floors use the no auto meshing option." style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#2a6ebb;color:#fff;text-align:center;font:bold 12px serif;margin-left:20px;cursor:help">i</span></label>
+    <label><input type="radio" name="fmO" value="d"> Default <span title="Default option. This is the setting that will be used on all shell floor object meshing unless another choice is specified on this form. Horizontal decks and slabs with membrane behavior use the auto cookie cut at beams and walls meshing option; horizontal slabs and layered slabs use the automatic rectangular or general meshing as specified on the Automatic Mesh Options (for Floors) form; inclined floors use the no auto meshing option." style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#2a6ebb;color:#fff;text-align:center;font:bold 12px serif;margin-left:20px;cursor:default">i</span></label>
     <label><input type="radio" name="fmO" value="r"> For Defining Rigid Diaphragm and Mass Only&nbsp; (No Stiffness - No Vertical Load Transfer - Applies to Horizontal Floors Only)</label>
     <label><input type="radio" name="fmO" value="n"> No Auto Meshing&nbsp; (Use Object as Structural Element)</label>
     <div style="display:flex;gap:8px;align-items:center"><label style="width:150px"><input type="radio" name="fmO" value="m"> Mesh Object Into</label><input id="fmN1" style="width:50px"><span>by</span><input id="fmN2" style="width:50px"><span>Elements (Applies for 3 or 4 noded objects only with no curved edges)</span></div>
@@ -18379,9 +18526,9 @@ function listForm(title, what, names, actions, onPick, extra) {
       <select id="hmList" size="14" style="width:100%;height:auto;min-width:220px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>
       <div id="lfR"><fieldset style="width:190px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px">${actions.map((x, i) => `<button data-a="${i}">${esc(x[0])}</button>`).join("")}</div>${extra || ""}</fieldset></div></div>`,
     [["OK"], ["Cancel"]], {width: 480});
-  // ETABS 23.2 has OK and Cancel under Click to: (pictured Slab 1, Wall 1, Deck 1).
-  if (program === "safe") dfInto(d, "#lfR");
-  if (program === "etabs") dfInto(d, "#lfR");
+  // All three programs have OK and Cancel under Click to: (pictured ETABS Slab 1, Wall 1, Deck 1; SAP2000 Materials 1,
+  // Joint Constraints 1, Section Cuts 1).
+  dfInto(d, "#lfR");
   const list = q(d, "#hmList"); if (names.length) list.selectedIndex = 0;
   d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { const x = actions[+b.dataset.a]; x[1](list.value, d); });
   list.ondblclick = () => { if (onPick && list.value) onPick(list.value, d); };
@@ -22565,7 +22712,7 @@ function hmDeck(s, pd, after, copy) {
       <text x="120" y="104" font-size="11" text-anchor="middle" font-weight="bold">${solid ? "Solid Slab" : filled ? "Filled Deck" : "Unfilled Deck"}</text></svg>`; };
   const d = dialog("Deck Property Data", `<fieldset><legend>General Data</legend><div class="ex shg">
       <span>Property Name</span><input id="dkN" value="${esc(n0)}"><span></span>
-      <span>Type</span><select id="dkT">${opts(["Filled", "Unfilled", "Solid Slab"], k.deck_type || "Filled")}</select><span class="info" id="dkI" style="cursor:help">i</span>
+      <span>Type</span><select id="dkT">${opts(["Filled", "Unfilled", "Solid Slab"], k.deck_type || "Filled")}</select><span class="info" id="dkI" style="cursor:default">i</span>
       <span>Slab Material</span><span id="dkSW"></span><button id="dkSb" class="dots">...</button>
       <span>Deck Material</span><span id="dkDW"></span><button id="dkDb" class="dots">...</button>
       <span>Modeling Type</span><select disabled><option>Membrane</option></select><span></span>
@@ -24194,7 +24341,7 @@ function hmEtabsSoilProfile(all, names, n, copy, after) {
       return `<rect x="100" y="${y0}" width="480" height="${Math.max(y1 - y0, 2)}" fill="${matColorCss(l[8])}" fill-opacity="${op}" stroke="${hi && i === at ? "#ff0" : "none"}" stroke-width="3"/>`; }).join("") + `<line x1="90" y1="160" x2="590" y2="160" stroke="#000"/>`;
   };
   const paint = () => {
-    body.innerHTML = layers.map((l, i) => `<tr data-i="${i}" style="background:${i === at ? "#1e78d7" : "#fff"}">${cols.map((c, j) => `<td><input ${j ? 'type="number" step="any"' : ""} style="text-align:center;${i === at ? "background:#1e78d7;color:#fff" : ""}" value="${esc(l[j])}"></td>`).join("")}<td data-col="${i}" style="background:${matColorCss(l[8])};width:40px;cursor:pointer"></td></tr>`).join("");
+    body.innerHTML = layers.map((l, i) => `<tr data-i="${i}" style="background:${i === at ? "#1e78d7" : "#fff"}">${cols.map((c, j) => `<td><input ${j ? 'type="number" step="any"' : ""} style="text-align:center;${i === at ? "background:#1e78d7;color:#fff" : ""}" value="${esc(l[j])}"></td>`).join("")}<td data-col="${i}" style="background:${matColorCss(l[8])};width:40px;cursor:default"></td></tr>`).join("");
     body.querySelectorAll("tr").forEach(tr => { tr.onclick = e => { if (e.target.dataset.col != null) return; read(); at = +tr.dataset.i; paint(); }; tr.querySelectorAll("input").forEach(x => x.onchange = () => { read(); draw(); }); });
     body.querySelectorAll("[data-col]").forEach(c => c.onclick = () => { read(); const i = +c.dataset.col; hmColor(layers[i][8], v => { layers[i][8] = v; paint(); }); });
     q(d, "#soDel").disabled = at < 0; draw();
@@ -24493,7 +24640,7 @@ function hmSapConstraints(xd, again) {
     return d;
   };
   const find = n => xd.constraints.find(c => c.name === n);
-  const extra = `<div style="margin-bottom:8px"><div style="color:var(--legend,#1a50b0);font-size:12px">Choose Constraint Type to Add</div><select id="kType" style="width:100%">${opts(types, "Body")}</select></div>`;
+  const extra = `<div style="margin-bottom:8px"><div style="color:var(--group)">Choose Constraint Type to Add</div><select id="kType" style="width:100%">${opts(types, "Body")}</select></div>`;
   const d = listForm("Define Constraints", "Constraints", xd.constraints.length ? xd.constraints.map(c => c.name) : ["NULL"], [["Add New Constraint...", (n, d) => one(null, q(d, "#kType").value)], ["Modify/Show Constraint...", n => n && find(n) && one(find(n))], ["Delete Constraint", n => n && find(n) && hmRun("define_constraint", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))]], n => find(n) && one(find(n)));
   // SAP2000 puts the type box above Click to:.
   const box = d.querySelectorAll("fieldset")[1]; box.insertAdjacentHTML("beforebegin", `<div style="width:190px;display:flex;flex-direction:column">${extra}</div>`);
@@ -25099,7 +25246,7 @@ async function hmStructure(kind) {
         }, true], ["Cancel"]], {width: 330});
       const body = q(d, "#gG tbody");
       const paint = () => {
-        body.innerHTML = rows.map((r, i) => `<tr style="${i === sel ? "background:#0078d7;color:#fff" : ""}"><td><input data-i="${i}" value="${esc(r.name)}" ${r.fixed || /^all$/i.test(r.was || "") ? "readonly" : ""} style="${i === sel ? "background:#0078d7;color:#fff" : ""}"></td><td data-c="${i}" style="background:${matColorCss(r.color)};cursor:pointer"></td></tr>`).join("");
+        body.innerHTML = rows.map((r, i) => `<tr style="${i === sel ? "background:#0078d7;color:#fff" : ""}"><td><input data-i="${i}" value="${esc(r.name)}" ${r.fixed || /^all$/i.test(r.was || "") ? "readonly" : ""} style="${i === sel ? "background:#0078d7;color:#fff" : ""}"></td><td data-c="${i}" style="background:${matColorCss(r.color)};cursor:default"></td></tr>`).join("");
         body.querySelectorAll("input").forEach(x => { x.onfocus = () => { if (sel !== +x.dataset.i) { sel = +x.dataset.i; paint(); body.querySelector(`input[data-i="${sel}"]`).focus(); } }; x.onchange = () => { rows[+x.dataset.i].name = x.value; }; });
         body.querySelectorAll("[data-c]").forEach(c => c.onclick = () => { sel = +c.dataset.c; hmColor(rows[sel].color, k => { rows[sel].color = k; paint(); }); });
         q(d, "#gD").disabled = !rows[sel] || rows[sel].fixed || /^all$/i.test(rows[sel].was || "");
@@ -25922,10 +26069,11 @@ async function hmSapPatterns() {
         <tr class="edit"><td><input id="spN" style="width:100%;box-sizing:border-box"></td><td><select id="spT" style="width:100%"></select></td><td><input id="spS" type="number" step="any" value="0" style="width:100%;box-sizing:border-box"></td><td><select id="spA" style="width:100%"></select></td></tr></thead></table>
         <div style="display:flex;gap:8px;margin-top:4px"><div class="scroll" style="flex:1;height:150px;border:1px solid #999"><table class="list hmgrid" style="width:100%;table-layout:fixed"><colgroup><col style="width:34%"><col style="width:25%"><col style="width:16%"><col style="width:25%"></colgroup><tbody id="spL"></tbody></table></div>
         <div style="display:flex;flex-direction:column;justify-content:center;gap:24px"><button id="spUp" title="Move Up">&#9650;</button><button id="spDn" title="Move Down">&#9660;</button></div></div></fieldset>
-      <div style="width:210px;display:flex;flex-direction:column;justify-content:space-between"><fieldset style="margin:0"><legend>Click To:</legend><div style="display:flex;flex-direction:column;gap:6px">
+      <div id="spR" style="width:210px;display:flex;flex-direction:column;justify-content:space-between"><fieldset style="margin:0"><legend>Click To:</legend><div style="display:flex;flex-direction:column;gap:6px">
         <button id="spAdd">Add New Load Pattern</button><button id="spCopy">Add Copy of Load Pattern</button><button id="spMod">Modify Load Pattern</button>
         <button id="spLat">Modify Lateral Load Pattern...</button><button id="spDel">Delete Load Pattern</button><button id="spNotes" style="margin-top:10px">Show Load Pattern Notes...</button></div></fieldset></div></div>`,
     [["OK"], ["Cancel"]], {width: 820});
+  dfInto(d, "#spR", true); // SAP2000 has OK and Cancel under Click To:
   const typeOpts = v => opts([...(more || !sapPatternTypesShort.includes(v) ? sapPatternTypes : sapPatternTypesShort), ...(more ? [] : [["More...", "More..."]])], v);
   const autoOpts = (type, v) => { const l = sapAutoList(type); q(d, "#spA").disabled = !l; q(d, "#spA").innerHTML = l ? opts(l.map(([lab, t]) => [t, lab]), v || "") : ""; };
   const fill = () => { const p = list()[pick]; if (!p) return; q(d, "#spN").value = p.name; q(d, "#spT").innerHTML = typeOpts(p.type); q(d, "#spT").value = p.type; q(d, "#spS").value = p.self; autoOpts(p.type, p.auto); };
@@ -28385,7 +28533,7 @@ function etabsItem(it, ctx) {
   if (it.chk) return wide(`<label><input type="checkbox" data-k="${esc(k)}"${on}> ${esc(it.l || "")}</label>`);
   if (it.rad) return wide(`<label><input type="radio" name="ea-${esc(k)}" data-k="${esc(k)}" value="${esc(it.v)}"${on}> ${esc(it.l || "")}</label>`);
   if (it.txt) return wide(`<span class="ea-t"${on}>${esc(it.txt)}</span>`);
-  if (it.info) return `<span title="${esc(it.info)}" style="color:#2b6cb0;cursor:help">&#9432;</span>`;
+  if (it.info) return `<span title="${esc(it.info)}" style="color:#2b6cb0;cursor:default">&#9432;</span>`;
   if (it.btn) return `${lab(it.l)}<span${it.l ? "" : ' style="grid-column:1/-1"'}${sh}><button data-act="${esc(it.act || it.sub || "")}"${on}>${esc(it.btn)}</button></span>`;
   if (it.row) return wide(`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${it.row.map(x => etabsInline(x, ctx)).join("")}</div>`);
   if (it.cols) return wide(`<div style="display:grid;grid-template-columns:repeat(${it.cols},auto);gap:4px 18px;justify-content:start">${it.items.map(x => etabsInline(x, ctx)).join("")}</div>`);
@@ -28769,7 +28917,7 @@ async function hmEtabsPerfChecks() {
   return d;
 }
 function etdPerfData(c, taken, groups, cases, done) {
-  const inc = ["Frame Hinges", "Strain Gauges", "Wall Hinges", "Pier and Spandrel Forces", "Links", "Panel Zones"], tip = t => `<span title="${t}" style="cursor:help">&#9432;</span>`; let at = c.sets.length ? 0 : -1, g = null;
+  const inc = ["Frame Hinges", "Strain Gauges", "Wall Hinges", "Pier and Spandrel Forces", "Links", "Panel Zones"], tip = t => `<span title="${t}" style="cursor:default">&#9432;</span>`; let at = c.sets.length ? 0 : -1, g = null;
   const d = dialog("Performance Check Data", `<fieldset><div class="g2" style="grid-template-columns:190px 1fr"><span>Performance Check Name</span><input id="pcN" value="${esc(c.name)}"><span>Group</span><select id="pcG">${opts(groups, c.group)}</select></div></fieldset>
     <fieldset><legend>Demand Set List</legend><div style="display:flex;gap:22px"><select id="pcL" size="6" style="width:165px;height:94px"></select><div style="display:flex;flex-direction:column;gap:8px;width:62px;padding-top:14px"><button type="button" id="pcA">Add</button><button type="button" id="pcD">Delete</button></div></div>
       <div style="color:#1a1a8c;margin:12px 0 4px">Combination Method for Demand Sets</div><div style="display:flex;align-items:center;gap:8px;padding-left:16px"><label><input type="radio" name="pcM" value="1" ${c.mean ? "checked" : ""}> Use Mean Plus Multiplier Times Standard Deviation</label><input type="text" id="pcK" style="width:66px" value="${esc(c.k)}"></div><label style="padding-left:16px"><input type="radio" name="pcM" value="" ${c.mean ? "" : "checked"}> Use Maximum Demand</label></fieldset>
@@ -29805,7 +29953,8 @@ function sapSave(d, kind, f, args, after) {
   // A number as the program writes it ("8." in the box is 8 in its table).
   if (args.sap_values) for (const k of Object.keys(args.sap_values)) { const x = String(args.sap_values[k]).trim(); args.sap_values[k] = /^-?\d+\.$/.test(x) ? String(+x) : x; }
   if (kind === "spectrum") { args.damping = fnum(d, "#sfD"); if (!(args.damping >= 0 && args.damping < 1)) { formError(d, "The damping ratio is from 0 to below 1."); return false; } }
-  if (!args.points || args.points.length < 2) { formError(d, "The function needs two points at least."); return false; }
+  const own = args.own_curve; delete args.own_curve;
+  if (!own && (!args.points || args.points.length < 2)) { formError(d, "The function needs two points at least."); return false; }
   return submit(d, "define_function", args, after);
 }
 function sapRowsPaint(d, pts, pick, onPick) {
@@ -29813,13 +29962,16 @@ function sapRowsPaint(d, pts, pick, onPick) {
   if (onPick) d.querySelectorAll("#sfRows tr").forEach(r => r.onclick = () => onPick(+r.dataset.i));
 }
 
+// A choice SAP2000 has and the Engine knows no curve for (Q5, 2026-12-23). Its file keeps the choice and never the curve, so the
+// function is saved exactly and SAP2000 works the curve out itself.
+const sapNoCurve = {set: {}, pts: [], own: true};
 // A function read from SAP2000's own file has the words of its table ("User", "Design", "BuildingHoriz"), which some of its forms
 // say at more length ("Ss and S1 User Specified"), and a few columns under another name (SapFunctionRecords.AsSaved is the way back).
 function sapFormWords(S, given) {
   const v = Object.assign({}, given), plain = x => String(x).replace(/[ ._]/g, "").toLowerCase();
   for (const [form, table] of [["Classification", "Category"], ["BehaviorFactor", "q"], ["hoverH", "hOverH"], ["Damping", "Xi"]])
     if (v[form] === undefined && v[table] !== undefined && S.items.some(i => i.k === form)) v[form] = v[table];
-  if (/^SL/.test(v.SpecLevel || "") && !v.SpecLevel.includes("/") && v.StructType) v.SpecLevel = [v.SpecLevel.slice(0, 3), v.Direction === "Vertical" ? "V" : "H", v.StructType].join("/");
+  if (v.SpecLevel && !v.SpecLevel.includes("/") && v.StructType) v.SpecLevel = [v.SpecLevel.split(" ")[0], v.Direction === "Vertical" ? "V" : "H", v.StructType].join("/");
   for (const i of S.items) {
     const list = (i.radio || i.choices || []).map(c => Array.isArray(c) ? c[0] : c), said = v[i.k];
     if (!list.length || said === undefined || list.includes(said)) continue;
@@ -29863,8 +30015,8 @@ async function hmSapCode(code, f, after) {
   const body = sapNameRow("spectrum", name, f ? f.damping : 0.05) + (S.layout === "top"
     ? `<div style="display:flex;gap:10px;margin-top:8px">${params}${listFs}</div><div style="margin-top:8px">${sapGraphBox(S.graphButton)}</div>`
     : `<div style="display:flex;gap:10px;margin-top:8px">${params}<div style="width:270px;display:flex;flex-direction:column;gap:8px">${listFs}${sapGraphBox(S.graphButton)}</div></div>`);
-  let pts = [];
-  const d = dialog(S.title, body, [["OK", d => sapSave(d, "spectrum", f, {from: "points", points: pts, sap_table: S.table, sap_values: values()}, after), true], ["Cancel"]], {width: S.layout === "top" ? 700 : 740});
+  let pts = [], own = false;
+  const d = dialog(S.title, body, [["OK", d => sapSave(d, "spectrum", f, {from: "points", points: pts, own_curve: own, sap_table: S.table, sap_values: values()}, after), true], ["Cancel"]], {width: S.layout === "top" ? 700 : 740});
   const read = () => { const v = {}; d.querySelectorAll("[data-k]").forEach(x => { if (x.type === "radio") { if (x.checked) v[x.dataset.k] = x.value; } else v[x.dataset.k] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value; });
     for (const i of S.items) if (i.k && !(i.k in v)) v[i.k] = String(v0[i.k] ?? ""); v.FuncDamp = q(d, "#sfD").value; return v; };
   let last = {};
@@ -29878,8 +30030,8 @@ async function hmSapCode(code, f, after) {
     // SAP2000 greys the label too when the box is greyed by the state, or is a calculated box left blank.
     for (const i of S.items) if (i.k) { const l = d.querySelector(`[data-l="${CSS.escape(i.k)}"]`); if (l) l.style.color = (i.en && !i.en(v)) || (i.out && (last[i.k] === "" || last[i.k] === undefined)) ? "#8d8d8d" : ""; }
     for (const [k, x] of Object.entries(last)) { const box = d.querySelector(`[data-k="${CSS.escape(k)}"]:not([type=radio])`); if (box && box.disabled && box.tagName === "INPUT" && box.type !== "checkbox") box.value = typeof x === "number" ? sapNum(x) : x; else if (box && box.disabled && box.tagName === "SELECT") box.value = x; }
-    pts = r && r.pts ? r.pts.map(p => [+p[0], +p[1]]) : [];
-    formError(d, pts.length >= 2 ? "" : "These parameters give no spectrum: check the values.");
+    pts = r && r.pts ? r.pts.map(p => [+p[0], +p[1]]) : []; own = !!(r && r.own);
+    formError(d, pts.length >= 2 ? "" : own ? "SAP2000 works this curve out itself: the function is saved, its curve is not drawn here." : "These parameters give no spectrum: check the values.");
     sapRowsPaint(d, pts, -1); sapGraph(q(d, "#sfG"), pts, q(d, "#sfXY"));
   };
   q(d, ".dt b").style.whiteSpace = "pre"; // SAP2000's own title spacing ("Response Spectrum  IS1893:2002")
@@ -30314,19 +30466,20 @@ SAP_RS["Argentina INPRES-CIRSOC 103"] = {
   title: "Argentina INPRES-CIRSOC 103 Function Definition",
   layout: "side",
   items: [
-    {k: "Z", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 4"},
-    {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "E"},
-    {k: "Category", label: "Occupation Category", choices: ["A0", "A", "B", "C"], def: "A0"},
+    {k: "Z", label: "Seismic Zone", choices: ["Zone 0", "Zone 1", "Zone 2", "Zone 3", "Zone 4"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 4"},
+    {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E", "F"], etChoices: ["A", "B", "C", "D", "E"], def: "E"},
+    {k: "Category", label: "Occupation Category", choices: ["A0", "A1", "B", "S4"], etChoices: ["A0", "A", "B", "C"], def: "A0"},
     {k: "R", label: "Response Modification Factor, R", def: "6."},
   ],
   calc(v) {
+    if (v.Z === "Zone 0" || v.SoilType === "F" || v.Category === "S4") return sapNoCurve;
     // INPRES-CIRSOC 103 Parte I (2013/2018) Table 3.1 (Ca, Cv with Na = 1, Nv = 1.2 in zones 3-4), Table 3.2 (T3).
     const z = +String(v.Z).replace(/\D/g, "") || 4, s = v.SoilType, R = RS.n(v.R);
     const grp = s === "D" ? 1 : s === "E" ? 2 : 0;
     const CA = {4: [0.37, 0.40, 0.36], 3: [0.29, 0.32, 0.35], 2: [0.18, 0.22, 0.30], 1: [0.09, 0.12, 0.19]};
     const CV = {4: [0.51 * 1.2, 0.59 * 1.2, 0.90 * 1.2], 3: [0.39 * 1.2, 0.47 * 1.2, 0.74 * 1.2], 2: [0.25, 0.32, 0.50], 1: [0.13, 0.18, 0.26]};
     const T3 = {4: 13, 3: 8, 2: 5, 1: 3}[z];
-    const Ca = CA[z][grp], Cv = CV[z][grp], gr = {A0: 1.5, A: 1.3, B: 1.0, C: 0.8}[v.Category] ?? 1;
+    const Ca = CA[z][grp], Cv = CV[z][grp], gr = {A0: 1.5, A: 1.3, A1: 1.3, B: 1.0, C: 0.8}[v.Category] ?? 1;
     const T2 = Cv / (2.5 * Ca), T1 = 0.2 * T2, f = gr / R;
     const sa = t => f * (t <= T1 ? Ca * (1 + 1.5 * t / T1) : t <= T2 ? 2.5 * Ca : t <= T3 ? Cv / t : Cv * T3 / (t * t));
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, ...RS.range(2, 4, 0.5), ...RS.range(5, 15, 1)];
@@ -30454,7 +30607,7 @@ SAP_RS["Chile Norma NCh433+DS61"] = {
   layout: "side",
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 1"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4", "5"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3", "4", "5"], def: "2"},
     {k: "Category", label: "Occupation Category", choices: ["1", "2", "3", "4"], def: "1"},
   ],
   calc(v) {
@@ -30581,11 +30734,12 @@ SAP_RS["Dominican Republic R-001"] = {
     {k: "S1", label: "Sorted Spectral Long Period, S1", def: "0.75"},
     {k: "Fa", label: "Soil Factor for Short Period, Fa", def: "1.2"},
     {k: "Fv", label: "Soil Factor for Long Period, Fv", def: "1.5"},
-    {k: "Location", label: "Location in Near Field", choices: ["FCA", "FCB", "FCC"], def: "FCC"},
-    {k: "Classification", label: "Classification by Use of Structure", choices: ["1", "2", "3", "4"], def: "4"},
+    {k: "Location", label: "Location in Near Field", choices: ["FCC", "DCC"], etChoices: ["FCA", "FCB", "FCC"], def: "FCC"},
+    {k: "Classification", label: "Classification by Use of Structure", choices: ["1", "2", "3", "4", "5"], etChoices: ["1", "2", "3", "4"], def: "4"},
     {k: "R", label: "Response Modification Factor, R", def: "5.5"},
   ],
   calc(v) {
+    if (v.Classification === "5") return sapNoCurve;
     const Ss = RS.n(v.Ss), S1 = RS.n(v.S1), Fa = RS.n(v.Fa), Fv = RS.n(v.Fv), R = RS.n(v.R);
     const I = {"1": 1.5, "2": 1.3, "3": 1.2, "4": 1.0}[v.Classification] ?? 1;
     const SDS = 2 / 3 * Fa * Ss, SD1 = 2 / 3 * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
@@ -30666,22 +30820,24 @@ SAP_RS["EuroCode8 1994"] = {
   notes: "Picture uses the 'top' arrangement (same as Chinese 2010). ENV 1998-1-1 elastic spectrum with Table 4.1 values (S, TB, TC, TD = 1.0/0.10/0.40/3.0, 1.0/0.15/0.60/3.0, 0.9/0.20/0.80/3.0 for A/B/C); all visible rows match. Subsoil Class list A/B/C from knowledge. The damping label reads 'n' in the picture (probably the Greek eta drawn small) - kept as 'n'. Grid past 1 s (0.2 s steps to 10 s) is a guess.",
 };
 
+// A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
+const EC8_OWN = v => ["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1";
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
   layout: "side",
   items: [
-    {k: "Country", label: "Country", choices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
+    {k: "Country", label: "Country", choices: ["CEN Default", "Norway", "Portugal", "Singapore", "Other"], etChoices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
     {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ag", label: "Horizontal Ground Accel.,  ag/g", def: "0.4"},
     {k: "SpecType", label: "Spectrum Type", choices: ["1", "2"], def: "1"},
-    {k: "GroundType", label: "Ground Type", choices: ["A", "B", "C", "D", "E"], def: "B"},
-    {k: "SoilFact", label: "Soil Factor, S", out: true},
+    {k: "GroundType", label: "Ground Type", choices: ["A", "B", "C", "D", "E", "S1"], etChoices: ["A", "B", "C", "D", "E"], def: "B"},
+    {k: "SoilFact", label: "Soil Factor, S", out: true, en: EC8_OWN},
     {k: "AvgOverAg", label: "Acceleration Ratio,  Avg/Ag", out: true},
-    {k: "Tb", label: "Spectrum Period, Tb", out: true},
-    {k: "Tc", label: "Spectrum Period, Tc", out: true},
-    {k: "Td", label: "Spectrum Period, Td", out: true},
-    {k: "LBFact", label: "Lower Bound Factor, Beta", out: true},
+    {k: "Tb", label: "Spectrum Period, Tb", out: true, en: EC8_OWN},
+    {k: "Tc", label: "Spectrum Period, Tc", out: true, en: EC8_OWN},
+    {k: "Td", label: "Spectrum Period, Td", out: true, en: EC8_OWN},
+    {k: "LBFact", label: "Lower Bound Factor, Beta", out: true, en: EC8_OWN},
     {k: "BehaveFact", label: "Behavior Factor, q", def: "2."},
   ],
   calc(v) {
@@ -30694,7 +30850,8 @@ SAP_RS["EuroCode8 2004"] = {
       avg = type2 ? 0.45 : 0.9;
       a = ag * avg; S = 1; TB = 0.05; TC = 0.15; TD = 1.0;
     }
-    const beta = 0.2;
+    let beta = 0.2;
+    if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
     const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * a) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * a);
     const grid = [0, ...RS.range(0.05, TB, 0.05), TB, TC, ...RS.range(0.25, 10, 0.25).filter(t => t > TC + 1e-9)];
     return {set: {SoilFact: S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta}, pts: RS.curve(sa, grid)};
@@ -30709,7 +30866,7 @@ SAP_RS["GB50111-2006"] = {
   layout: "side",
   items: [
     {k: "A", label: "Max Influence Factor, AlphaMax", def: "0.1"},
-    {k: "SI", label: "Seismic Intensity, SI", choices: ["7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], def: "7 (0.10g)"},
+    {k: "SI", label: "Seismic Intensity, SI", choices: ["6 (0.05g)", "7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], etChoices: ["7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], def: "7 (0.10g)"},
     {k: "Tg", label: "Characteristic Ground Period, Tg", def: "0.4"},
   ],
   calc(v) {
@@ -30953,7 +31110,7 @@ SAP_RS["Italian 3274"] = {
     {k: "PGA", label: "Peak Ground Acceleration", def: "0.25"},
     {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "C"},
     {k: "StructFact", label: "Structure Factor", def: "1."},
-    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
+    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
     // One SAP2000 drop-down writes three table fields: Direction and StructType follow it and are not drawn.
     {k: "Direction", label: "Direction", out: true, hidden: true},
     {k: "StructType", label: "Structure Type", out: true, hidden: true},
@@ -30964,8 +31121,8 @@ SAP_RS["Italian 3274"] = {
     const soil = {A: [1.0, 0.15, 0.4, 2.0], B: [1.25, 0.15, 0.5, 2.0], C: [1.25, 0.15, 0.5, 2.0], D: [1.35, 0.2, 0.8, 2.0], E: [1.25, 0.15, 0.5, 2.0]};
     let [S, TB, TC, TD] = soil[v.SoilType] || soil.C, amp = 2.5, a0 = ag * S;
     if (dir === "V") { S = 1.0; TB = 0.05; TC = 0.15; TD = 1.0; amp = 3.0; a0 = 0.9 * ag; }
-    // SLU: design spectrum with q (floor 0.2 ag horizontal); SLD: elastic spectrum / 2.5.
-    const div = lvl === "SLD" ? 2.5 : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
+    // SLU: design spectrum with q (floor 0.2 ag horizontal); SLD: elastic spectrum / 2.5; Elastic: the elastic one.
+    const div = lvl === "SLD" ? 2.5 : lvl === "Elastic" ? 1 : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
     const floor = lvl === "SLU" && dir === "H" ? 0.2 * ag : 0;
     const sa = t => Math.max(t < TB ? start + (plat - start) * t / TB : t <= TC ? plat : t <= TD ? plat * TC / t : plat * TC * TD / (t * t), t < TB ? 0 : floor);
     const grid = [0, TB, TC, ...RS.range(0.1, 4, 0.1).filter(t => t >= TC + 0.1 - 1e-9), TD, ...RS.range(4.5, 10, 0.5)];
@@ -31093,17 +31250,18 @@ SAP_RS["JTG/T B02-2013"] = {
   items: [
     {k: "A", label: "Peak Acceleration, A", def: "0.1"},
     {k: "Tg", label: "Characteristic Ground Period, Tg", def: "0.4"},
-    {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
+    {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical-Rock", "Vertical-Soil"], etChoices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ci", label: "Importance Coefficient, Ci", def: "0.43"},
     {k: "Cs", label: "Site Soil Coefficient, Cs", def: "1."},
   ],
   calc(v) {
+    if (v.Direction === "Vertical-Rock") return sapNoCurve;
     const A = RS.n(v.A), Tg = RS.n(v.Tg), xi = isFinite(RS.n(v.FuncDamp)) ? RS.n(v.FuncDamp) : 0.05;
     const Cd = Math.max(1 + (0.05 - xi) / (0.06 + 1.7 * xi), 0.55), Smax = 2.25 * RS.n(v.Ci) * RS.n(v.Cs) * Cd * A;
     const h = t => t < 0.1 ? Smax * (5.5 * t + 0.45) : t <= Tg ? Smax : Smax * Tg / t;
     // JTG/T B02-2013 5.2.5: vertical = horizontal x R (soil site): R = 1 (T<0.1), 1-2.5(T-0.1) (0.1..0.3), 0.5 (T>=0.3).
     const R = t => t < 0.1 ? 1 : t < 0.3 ? 1 - 2.5 * (t - 0.1) : 0.5;
-    const sa = v.Direction === "Vertical" ? t => h(t) * R(t) : h;
+    const sa = /^Vertical/.test(v.Direction) ? t => h(t) * R(t) : h;
     return {set: {}, pts: RS.curve(sa, [...JTG_GRID(Tg), 0.3])};
   },
   notes: "Direction list ['Horizontal','Vertical'] from knowledge (picture shows Horizontal). Vertical uses the soil-site ratio R(T) of 5.2.5 (rock site R = 0.65 not offered since the form has no site-type field) - a guess at SAP2000's rule. Cd = 1 + (0.05-xi)/(0.06+1.7xi) >= 0.55 from the Function Damping Ratio. Period grid past 1 s is a guess.",
@@ -31130,7 +31288,7 @@ function KBC_ITEMS(extra) {
     {k: "S1", label: "1 Sec Spectral Accel, S1", indent: true, def: "0.22"},
     ...extra,
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
+    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE"], etChoices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {sep: true},
@@ -31167,7 +31325,7 @@ SAP_RS["KDS 41 17 00:2019"] = {
     {k: "TL", label: "Long-Period Transition Period", indent: true, out: true, def: "5."},
     {k: "SWave", check: true, label: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true, def: "Yes"},
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
+    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5"], etChoices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.38", en: v => v.SiteClass === "S6"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.104", en: v => v.SiteClass === "S6"},
     {sep: true},
@@ -31219,7 +31377,7 @@ function CFE_ITEMS(classLabel, irrLabel, irrChoices) {
     {k: "Classification", label: classLabel, choices: ["1", "2"], def: "2"},
     {k: "SoilType", label: "Soil Type, S", choices: ["I", "II", "III"], def: "II"},
     {k: "BehaviorFactor", label: "Seismic Behavior Factor, Q", choices: ["1", "1.5", "2", "3", "4"], def: "3"},
-    {k: "CorrectionFactor", label: irrLabel, choices: irrChoices, def: "0.8"},
+    {k: "CorrectionFactor", label: irrLabel, choices: ["1", "0.8"], etChoices: irrChoices, def: "0.8"},
   ];
 }
 const CFE_NOTES = "Spectrum of CFE MDOC 1993 (Tabla 3.1): a = a0 + (c-a0)T/Ta, c, c(Tb/T)^r; Q' = 1+(T/Ta)(Q-1) below Ta, multiplied by the irregularity factor; reproduces all visible rows. " +
@@ -31526,11 +31684,12 @@ SAP_RS["Peru Norma E.030"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 3"},
     {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], def: "C"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3"], def: "2"},
     {k: "Configuration", label: "Structural Configuration", choices: ["Regular", "Irregular"], def: "Regular"},
     {k: "R", label: "Response Modification Factor, R", def: "7."},
   ],
   calc(v) {
+    if (v.SoilType === "4") return sapNoCurve;
     // NTE E.030 (2003): Sa = Z U C S g / R, C = 2.5 (Tp/T) <= 2.5; irregular structures use 3/4 R (SAP2000's graph applies no C/R >= 0.125 floor).
     const Z = {"Zone 1": 0.15, "Zone 2": 0.3, "Zone 3": 0.4}[v.Zone];
     const U = {A: 1.5, B: 1.3, C: 1.0}[v.Category];
@@ -31549,8 +31708,8 @@ SAP_RS["Peru NTE E.030 2014"] = {
   title: "Peru NTE E.030 2014 Function Definition",
   layout: "side",
   items: [
-    {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
-    {k: "Category", label: "Occupation Category", choices: ["A1", "A2", "B", "C"], def: "B"},
+    {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
+    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], etChoices: ["A1", "A2", "B", "C"], def: "B"},
     {k: "SoilType", label: "Soil Type", choices: ["S0", "S1", "S2", "S3"], def: "S1"},
     {k: "Ia", label: "Irregularity Factor, Ia", def: "1."},
     {k: "Ip", label: "Irregularity Factor, Ip", def: "1."},
@@ -31560,7 +31719,7 @@ SAP_RS["Peru NTE E.030 2014"] = {
     // E.030 2014/2016: Sa = Z U C S g / R, R = R0 Ia Ip; C = 2.5 (T<Tp), 2.5 Tp/T (Tp<T<TL), 2.5 Tp TL / T^2.
     const zi = {"Zone 1": 0, "Zone 2": 1, "Zone 3": 2, "Zone 4": 3}[v.Zone];
     const Z = [0.1, 0.25, 0.35, 0.45][zi];
-    const U = {A1: 1.5, A2: 1.5, B: 1.3, C: 1.0}[v.Category];
+    const U = {A: 1.5, A1: 1.5, A2: 1.5, B: 1.3, C: 1.0}[v.Category];
     const Stab = {S0: [0.8, 0.8, 0.8, 0.8], S1: [1, 1, 1, 1], S2: [1.6, 1.2, 1.15, 1.05], S3: [2.0, 1.4, 1.2, 1.1]};
     const S = (Stab[v.SoilType] || [])[zi];
     const [Tp, TL] = {S0: [0.3, 3], S1: [0.4, 2.5], S2: [0.6, 2], S3: [1, 1.6]}[v.SoilType] || [NaN, NaN];
@@ -31604,9 +31763,9 @@ SAP_RS["SP 14.13330.2014"] = {
   title: "SP 14.13330.2014 Function Definition",
   layout: "side",
   items: [
-    {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
-    {k: "Seismicity", label: "Region Seismicity", choices: ["7", "8", "9"], def: "7"},
-    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III"], def: "II"},
+    {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert", "Bridge Horiz", "Bridge Vert"], etChoices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
+    {k: "Seismicity", label: "Region Seismicity", choices: ["6", "7", "8", "9"], etChoices: ["7", "8", "9"], def: "7"},
+    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III", "IV"], etChoices: ["I", "II", "III"], def: "II"},
     {k: "K0Factor", label: "K0 Factor", def: "1."},
     {k: "K1Factor", label: "K1 Factor", def: "0.25"},
     {k: "KPsiFactor", label: "KPsi Factor", def: "1."},
@@ -31616,6 +31775,7 @@ SAP_RS["SP 14.13330.2014"] = {
       en: v => v.SoilCat === "III" && (v.Seismicity === "8" || v.Seismicity === "9") && v.NonlinSoil === "Yes"},
   ],
   calc(v) {
+    if (/^Bridge/.test(v.StructDir) || v.Seismicity === "6" || v.SoilCat === "IV") return sapNoCurve;
     // S = K0 K1 A beta Kpsi (in g), A = 1/2/4 m/s2 for 7/8/9; beta >= 0.8.
     const A = {"7": 1, "8": 2, "9": 4}[v.Seismicity] / 9.81;
     const III = v.SoilCat === "III";
@@ -31716,7 +31876,7 @@ SAP_RS["TSC-2018"] = {
     {k: "D", label: "System Overstrength, D", indent: true, def: "3."},
     {k: "I", label: "Occupancy Importance, I", indent: true, def: "1."},
     {blank: true},
-    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
+    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], etChoices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
     {k: "Fs", label: "Site Coefficient, Fs", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "F1", label: "Site Coefficient, F1", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "SpecDir", label: "Design Spectrum Direction", indent: true, choices: ["Horizontal", "Vertical"], def: "Horizontal"},
@@ -31795,11 +31955,12 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5", "Zone 6", "Zone 7"], def: "Zone 3"},
     {k: "Form", label: "Spectral form", choices: ["1", "2", "3", "4"], def: "2"},
-    {k: "Correction", label: "Correction Factor", choices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
-    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2"], def: "B2"},
+    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], etChoices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
+    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], etChoices: ["A", "B1", "B2"], def: "B2"},
     {k: "R", label: "Response Modification Factor, R", def: "2."},
   ],
   calc(v) {
+    if (v.Classification === "C") return sapNoCurve;
     // COVENIN 1756-2001 sec. 7.2: Ad = alpha phi beta A0 / R (T+ <= T <= T*), (T*/T)^p beyond;
     // below T+: alpha phi A0 [1 + T/T+ (beta - 1)] / [1 + (T/T+)^c (R - 1)], c = (R/beta)^(1/4).
     const A0 = {"Zone 1": 0.1, "Zone 2": 0.15, "Zone 3": 0.2, "Zone 4": 0.25, "Zone 5": 0.3, "Zone 6": 0.35, "Zone 7": 0.4}[v.Zone];
@@ -32015,6 +32176,7 @@ function etRsItems(code) {
     const s = i.s || i.k, si = sap && !i.nf ? sap.items.find(x => x.k === s) || {} : {};
     const out = {...si, ...i, s};
     for (const key of ["choices", "def", "out", "check", "hidden"]) if (i[key] === undefined && si[key] !== undefined) out[key] = si[key];
+    if (i.choices === undefined && si.etChoices) out.choices = si.etChoices; // SAP2000's lists are its own (Q5, 2026-12-23)
     if (i.en === undefined && si.en) { const f = si.en; out.en = v => f(etToSap(code, v)); }
     if (out.def === undefined) out.def = "";
     if (typeof out.def === "string" && /^-?\d+\.$/.test(out.def)) out.def = out.def.slice(0, -1);
@@ -33190,7 +33352,7 @@ function etabsCaseBody(spec, st, ctx, sub) {
     if (it.chk) return wrap(reg(it, `<label><input type="checkbox" @@> ${esc(it.l || "")}</label>`));
     if (it.rad) return wrap(reg(it, `<label><input type="radio" name="ec-${esc(it.rad)}-${sub ? "s" : "m"}" value="${esc(it.v)}" @@> ${esc(it.l || "")}</label>`));
     if (it.txt !== undefined) return wrap(`<span${it.txt.includes("{#") ? ` data-tx="${esc(it.txt)}"` : ""}>${esc(it.txt.replace(/\{#stages\}/, (st.lists.stages || []).length))}</span>`);
-    if (it.info) return `<span title="${esc(it.info)}" style="color:#2b6cb0;cursor:help">&#9432;</span>`;
+    if (it.info) return `<span title="${esc(it.info)}" style="color:#2b6cb0;cursor:default">&#9432;</span>`;
     if (it.btn !== undefined) return wrap(`${it.l ? `<span>${esc(it.l)}</span>` : ""}${reg(it, `<button @@>${esc(it.btn)}</button>`)}`);
     if (it.row) return wrap(`<div style="display:flex;gap:10px;align-items:${it.row.some(x => x.grid) ? "flex-start" : "center"};flex-wrap:${it.row.some(x => x.grid) ? "nowrap" : "wrap"}">${it.row.map(x => one(x, true)).join("")}</div>`);
     if (it.items) return wrap(`<div style="display:flex;flex-direction:column;gap:6px">${it.items.map(x => one(x, true)).join("")}</div>`);
@@ -40183,7 +40345,7 @@ async function etfProjectInfo() {
   for (const f of fields) {
     if (f.group !== group) { group = f.group; rows += `<tr><td style="${cell};font-weight:700">${esc(group)}</td><td style="${cell}"></td></tr>`; }
     const ro = f.key === "ModelGUID" || f.key === "CompanyLogo";
-    rows += `<tr><td style="${cell};padding-left:10px;width:150px">${esc(f.label)}</td><td style="${cell};padding:0;width:170px"><input data-k="${esc(f.key)}" value="${esc(f.value)}"${ro ? " readonly" : ""} style="width:100%;box-sizing:border-box;border:0;background:#fff;padding:1px 4px;text-overflow:ellipsis${f.key === "CompanyLogo" ? ";cursor:pointer" : ""}"></td></tr>`;
+    rows += `<tr><td style="${cell};padding-left:10px;width:150px">${esc(f.label)}</td><td style="${cell};padding:0;width:170px"><input data-k="${esc(f.key)}" value="${esc(f.value)}"${ro ? " readonly" : ""} style="width:100%;box-sizing:border-box;border:0;background:#fff;padding:1px 4px;text-overflow:ellipsis${f.key === "CompanyLogo" ? ";cursor:default" : ""}"></td></tr>`;
   }
   const d = dialog("Project Information", `<table class="etfPI" style="border-collapse:collapse;margin:6px 8px;font-size:12px">${rows}</table>
       <p style="margin:2px 8px 6px;font-size:12px">* &nbsp;Item is used on Report cover page</p>`,
@@ -42483,9 +42645,9 @@ async function safeDrawDone(p) {
     safeDrawXd = null;
     return hmExtras("tendons", {seed: {fresh: true, name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, layer: S.tLayer, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
       spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {
-        // ETABS jacks every tendon by a Prestress-Transfer and a Prestress-Final pattern (W07), so a save without them stops: say it now.
+        // ETABS jacks every tendon by a Prestress-Transfer and a Prestress-Final pattern (W07). Without them the tendon is saved but loads nothing.
         if (program !== "sap2000" && !((xd.prestress_transfer_patterns || []).length && (xd.prestress_final_patterns || []).length))
-          hmSay("The tendon is drawn. Define a Prestress-Transfer and a Prestress-Final load pattern before you save: the program's file keeps a jacking for every tendon.", true);
+          hmSay("The tendon is drawn. It loads nothing until the model has a Prestress-Transfer and a Prestress-Final load pattern and the tendon is given its jacking.", true);
       }});
   }
   const type = {"Column Strip": "Column", "Middle Strip": "Middle", "No Design": "No Design"}[S.sType];

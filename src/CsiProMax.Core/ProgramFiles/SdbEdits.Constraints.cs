@@ -6,7 +6,7 @@ namespace CsiProMax.ProgramFiles;
 /// can't do"). The saves have bodies (P1, DD1) and diaphragms (x055, DD1), and both are one record: the kind, the axis, the six degrees of freedom, the
 /// place of the coordinate system. The other kinds go in the same places with the numbers CSI's published API gives them
 /// (eConstraintType), so they are named as not proven. A weld's tolerance is read and written in the one number of the record that stands between the coordinate
-/// system and the switches, the order of SAP2000's own table (CoordSys, UX to RZ, Tolerance); it is 0 in every other kind.</summary>
+/// system and the switches, as SAP2000 saved one itself (Q3d, 2026-12-23: 0.013, the same record byte for byte); it is 0 in every other kind.</summary>
 public sealed partial class SdbEdits
 {
     /// <summary>SAP2000's constraint kinds as its tables name them: its number, whether it has an axis, and its degrees of freedom (none, along the
@@ -37,7 +37,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Adds a constraint of any kind, or gives one the model has other data; its joints stay in it.</summary>
-    public void SetConstraint(string name, string kindName, string axisName, string? system, bool[] dofs, bool multiLevel, double tolerance = 0)
+    public void SetConstraint(string name, string kindName, string axisName, string? system, bool[] dofs, bool multiLevel, double tolerance = 0, bool semiRigid = false)
     {
         var kind = Array.Find(ConstraintKinds, k => k.Name.Equals(kindName, StringComparison.OrdinalIgnoreCase));
         if (kind.Name is null) throw Refused($"constraint {name} of kind {kindName}");
@@ -63,11 +63,10 @@ public sealed partial class SdbEdits
         ints.AsSpan(6).CopyTo(rest);
         BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
         if (kind.Name == "Weld") BitConverter.TryWriteBytes(rest.AsSpan(ConstraintTolerance), tolerance);
-        if (kind.Number == 2) rest[ConstraintMultiLevel] = (byte)(multiLevel ? 1 : 0);
+        if (kind.Number == 2) (rest[ConstraintMultiLevel], rest[ConstraintSemiRigid]) = ((byte)(multiLevel ? 1 : 0), (byte)(semiRigid ? 1 : 0));
         SetConstraintRest(c, rest);
-        // New ones of every kind but a Weld, and a diaphragm given another axis: SAP2000 opened them and saved the same records (NP4 C03 to C09, C13, 2026-12-23).
+        // New ones of every kind, and a diaphragm given another axis: SAP2000 opened them and saved the same records (NP4 C03 to C09, C13; a Weld Q3d, a semi-rigid diaphragm Q4b, 2026-12-23).
         if (had && kind.Number != 2) NotProven($"{kind.Name.ToLowerInvariant()} constraint {name} changed");
-        else if (kind.Name == "Weld") NotProven($"weld constraint {name}");
     }
 
     /// <summary>Takes a constraint about to be deleted out of the auto wind loads, auto seismic loads and response spectrum

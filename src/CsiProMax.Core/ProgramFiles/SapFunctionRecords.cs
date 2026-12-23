@@ -76,8 +76,6 @@ public static class SapFunctionRecords
         if (shape.Type == 1 && said.TryGetValue("FuncDamp", out var damp) && damp.Length > 0) row["FuncDamp"] = damp;
         foreach (var p in shape.Places)
             if (said.TryGetValue(p.Column, out var v) && v.Length > 0) row[p.Column] = p.Words is { } words ? Word(words.Values, v) : v;
-        // SAP2000's import has no place for this bridge code's direction: it made every one horizontal (Q2). A vertical one is refused below.
-        if (shape.Table.EndsWith("JTGTB02-2013", StringComparison.OrdinalIgnoreCase) && said.GetValueOrDefault("Direction") == "Vertical") row["Direction"] = "Vertical";
         foreach (var (column, other, words) in shape.LeftOut)
             if (words.Contains(row.GetValueOrDefault(other, ""), StringComparer.OrdinalIgnoreCase)) row.Remove(column);
         return row;
@@ -90,7 +88,7 @@ public static class SapFunctionRecords
         static string Plain(string s) => s.Replace(" ", "").ToUpperInvariant();
         var list = words.ToList();
         return list.Find(w => w.Equals(said, StringComparison.OrdinalIgnoreCase)) ?? list.Find(w => Plain(w) == Plain(said))
-            ?? list.Find(w => (w == "User" && said.EndsWith("User Specified", StringComparison.OrdinalIgnoreCase)) || (w == "Latitude/Longitude" && Plain(said).Contains("LAT", StringComparison.Ordinal)) || (w == "Zip Code" && said.EndsWith("Zip Code", StringComparison.OrdinalIgnoreCase)) || (w == "MCE_R" && said.StartsWith("MCER", StringComparison.OrdinalIgnoreCase)) || (w == "Design" && said.Equals("Design Spectrum", StringComparison.OrdinalIgnoreCase)) || w.StartsWith(said + " (", StringComparison.OrdinalIgnoreCase))
+            ?? list.Find(w => (w == "User" && said.EndsWith("User Specified", StringComparison.OrdinalIgnoreCase)) || (w == "Latitude/Longitude" && Plain(said).Contains("LAT", StringComparison.Ordinal)) || (w == "Zip Code" && said.EndsWith("Zip Code", StringComparison.OrdinalIgnoreCase)) || (w == "Island" && said.EndsWith("Island", StringComparison.OrdinalIgnoreCase)) || (w == "MCE_R" && said.StartsWith("MCER", StringComparison.OrdinalIgnoreCase)) || (w == "Design" && said.Equals("Design Spectrum", StringComparison.OrdinalIgnoreCase)) || w.StartsWith(said + " (", StringComparison.OrdinalIgnoreCase))
             ?? (double.TryParse(said, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? list.Find(w => double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && x == y) : null) ?? said;
     }
 
@@ -163,6 +161,7 @@ public static class SapFunctionRecords
             if (!row.TryGetValue(p.Column, out var text) || text.Length == 0) continue;
             if (p.Kind is 'z' or 't')
             {
+                if (p.Column == "Island") { SdbEdits.SetText(Texts(record)[p.At], text); continue; } // its name, as the Italian code's form lists it
                 if (text.Length != 5 || !text.All(char.IsAsciiDigit)) throw new InvalidDataException($"The function's {p.Column} is \"{text}\", which is not a zip code of five digits.");
                 if (p.Kind == 't') SdbEdits.SetText(Texts(record)[p.At], text);
                 else System.Text.Encoding.ASCII.GetBytes(text).CopyTo(run, p.At + 1);

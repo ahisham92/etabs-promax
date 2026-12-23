@@ -105,8 +105,8 @@ static partial class SdbSaves26Tests
             yield return ("sdb saves26: every code's spectrum and generated history reads as Q2 exports it, and the ones added to P01 are Q2's records (CPM_SAP_SAVES26)", () =>
             {
                 static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r
-                    // A Chinese bridge code's direction is not in an import, so no save showed its choices.
-                    .Where(x => x.Value.Length > 0 && !(table.Contains("JTG", StringComparison.Ordinal) && x.Key == "Direction"))
+                    // Q030's row in SAP2000's export has no site class; its place in the file holds 5, the E of the other saves.
+                    .Where(x => x.Value.Length > 0 && !(table.Contains("AS 1170", StringComparison.Ordinal) && x.Key == "SiteClass" && x.Value == "E"))
                     // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
                     .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
                 static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
@@ -1214,6 +1214,7 @@ static partial class SdbSaves26Tests
         // saved into the file it was made from give its records.
         if (File.Exists(Path.Combine(folder, "FD04.sdb"))) yield return ("sdb xsaves: a foundation property deleted leaves the foundations drawn on theirs (CPM_SAP_SAVES26)", () => FoundationPropertyGoes(folder));
         if (File.Exists(Path.Combine(folder, "X10a.sdb"))) yield return ("sdb xsaves: a group deleted leaves a lane and moving load results on their own (CPM_SAP_SAVES26)", () => GroupBeforeAUsedOneGoes(folder));
+        if (File.Exists(Path.Combine(folder, "Q3d.sdb"))) yield return ("sdb xsaves: a weld constraint is Q3d's record (CPM_SAP_SAVES26)", () => WeldAsSaved(folder));
         foreach (var save in new[] { "Y6b", "Y6c" }.Where(s => File.Exists(Path.Combine(folder, s + ".sdb"))))
             yield return ($"sdb xsaves: {save}'s ASCE 7-22 and NBCC 2020 winds are the window's records (CPM_SAP_SAVES26)", () => WindOfTheWindow(folder, save));
         foreach (var (onto, from) in new[] { ("P01", "X1a"), ("P01", "X1a2"), ("P01", "X1a3"), ("P01", "X1a4"), ("P01", "X1a5"), ("P01", "X1a6"), ("P01", "X1c"), ("P1", "X2a"), ("P1", "X2b"), ("S14b", "X3a"), ("S14b", "X3b"), ("S14b", "X3c"),
@@ -1232,12 +1233,28 @@ static partial class SdbSaves26Tests
                      ("P01", "C1a"), ("P1", "C1b"), ("P1", "C1c"), ("P1", "C1d"), ("P1", "C1e"), ("P1", "C1f"), ("P01", "C1g"), ("P01", "C1h"), ("C1h", "C1i"), ("P01", "C1j"), ("S09b", "C1k"), ("P01", "C1l"), ("W5", "C1m"),
                      ("P23d", "C1n"), ("P01", "C1o"), ("C1o", "C1p"), ("C1o", "C1q"), ("P01", "C1r"), ("P01", "C2a"), ("S09b", "C2b"), ("P01", "C2c"), ("C2c", "C2d"), ("C2c", "C2e"), ("X4a", "C2f"), ("Y1p", "C2g"), ("Y1p", "C2i"),
                      // Frame strain, deformation and target force loads, one more in each save (Q1b to Q1d, 2026-12-23).
-                     ("Q1a", "Q1b"), ("Q1b", "Q1c"), ("Q1c", "Q1d") })
+                     ("Q1a", "Q1b"), ("Q1b", "Q1c"), ("Q1c", "Q1d"),
+                     // Diaphragms, one turned semi-rigid; loads on three frames, one frame deleted, one strain load taken off (Q4a to Q4e, 2026-12-23).
+                     ("P01", "Q4a"), ("Q4a", "Q4b"), ("Q4b", "Q4c"), ("Q4c", "Q4d"), ("Q4d", "Q4e") })
         {
             if (!File.Exists(Path.Combine(folder, from + ".sdb"))) continue;
             yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));
             yield return ($"sdb xsaves: {onto} changed into {from} gives its rows and records (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
         }
+    }
+
+    /// <summary>A weld constraint on P01 is the record SAP2000 saved in Q3d, byte for byte (Ahmed 2026-12-23): UX, UZ and RZ in GLOBAL, tolerance 0.013.
+    /// The bytes are compared, not the rows, as Q3d also holds joint panel zones.</summary>
+    static void WeldAsSaved(string folder)
+    {
+        var mine = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+        new SdbEdits(mine).SetConstraint("Q-W", "Weld", "", "GLOBAL", [true, false, true, false, false, true], false, 0.013);
+        byte[] Record(byte[] data)
+        {
+            var at = ((ReadOnlySpan<byte>)data).IndexOf("\u0003Q-W"u8);
+            return at < 0 ? throw new Exception("no Q-W") : data[at..(at + 144)];
+        }
+        Equal("weld", Convert.ToHexString(Record(ProgramFile.Read(Path.Combine(folder, "Q3d.sdb")).Data)), Convert.ToHexString(Record(ProgramFile.Read(mine.Write()).Data)));
     }
 
     /// <summary>ASCE 7-22's and NBCC 2020's winds put on P12's patterns, against the record SAP2000's window saved (Y6b and Y6c, 2026-12-23): in those

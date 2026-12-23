@@ -296,21 +296,6 @@ public sealed partial class SdbEdits
         Count(holder);
     }
 
-    /// <summary>Gives a general reference line another name, and its developed elevation, which has the line's own name.</summary>
-    public void RenameReferenceLine(string old, string name)
-    {
-        Unlocked();
-        var lines = root.Field("GeneralReferenceLines")?.Items ?? [];
-        var line = lines.Find(l => l.Field("Name")?.Text == old) ?? throw new InvalidDataException($"The model has no general reference line {old}.");
-        if (lines.Exists(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a general reference line {name}.");
-        var elevations = List("DevelopedElevations");
-        var place = (int)line.Items![3].Number;
-        if (place < 1 || place > elevations.Count || elevations[place - 1].Field("Name")?.Text != old)
-            throw Refused($"renaming general reference line {old}, whose developed elevation is not at its place");
-        SetText(line.Field("Name")!, name);
-        SetText(elevations[place - 1].Field("Name")!, name);
-    }
-
     /// <summary>Gives a system the Engine added the plan lines SAP2000 gives it when it opens the file (NP4 C12 and C13, 2026-12-23), before a
     /// reference line goes into it: the lines SAP2000 saved in another system were all in one that had them (DD2), and SAP2000 did not open the
     /// file of a line in a system without (NP4 C14). A Cartesian system with an X, a Y and a Z line is made whole here. Any other one is
@@ -347,6 +332,21 @@ public sealed partial class SdbEdits
         Count(general);
         cs.Items[30].Number = plan.Count;
         foreach (var i in new[] { 18, 19, 20 }) SetDouble(cs.Items[i], 1);
+    }
+
+    /// <summary>Gives a general reference line another name, and its developed elevation, which has the line's own name.</summary>
+    public void RenameReferenceLine(string old, string name)
+    {
+        Unlocked();
+        var lines = root.Field("GeneralReferenceLines")?.Items ?? [];
+        var line = lines.Find(l => l.Field("Name")?.Text == old) ?? throw new InvalidDataException($"The model has no general reference line {old}.");
+        if (lines.Exists(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a general reference line {name}.");
+        var elevations = List("DevelopedElevations");
+        var place = (int)line.Items![3].Number;
+        if (place < 1 || place > elevations.Count || elevations[place - 1].Field("Name")?.Text != old)
+            throw Refused($"renaming general reference line {old}, whose developed elevation is not at its place");
+        SetText(line.Field("Name")!, name);
+        SetText(elevations[place - 1].Field("Name")!, name);
     }
 
     /// <summary>Deletes a general reference line and its developed elevation (R02: the file went back to the bytes it had

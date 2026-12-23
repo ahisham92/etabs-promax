@@ -111,33 +111,60 @@ public sealed partial class SdbEdits
         Append("AreaUniformToFrameLoads", r, "Area", place, "a uniform to frame load", atEnd: true);
     }
 
-    /// <summary>A spring on a face of an area: simple, along the face's normal, inward or outward (Q1l: compression only
-    /// inward from the bottom of area 62, tension and compression outward from the top of 63).</summary>
+    /// <summary>The words for which way an area spring pulls, in the order its record numbers them: along an axis of the area,
+    /// normal to its face, along a vector.</summary>
+    internal static readonly string[] SpringDirections = ["Object Axes", "Normal To Face", "User Vector"];
+
+    /// <summary>A spring on a face of an area: simple, or a link property's, along the face's normal, one of the area's axes or a vector
+    /// (Q1l: compression only inward from the bottom of area 62, tension and compression outward from the top of 63).</summary>
     public void AddAreaSpring(string area, IReadOnlyDictionary<string, string> row)
     {
         Unlocked();
         string S(string k) => row.GetValueOrDefault(k) ?? "";
         double D(string k) => double.TryParse(S(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
-        var kind = Array.FindIndex(SpringTypes, t => t.Equals(S("SimpleType"), StringComparison.OrdinalIgnoreCase)) + 1;
+        InvalidDataException Unknown(string what) => new($"A spring on area {area} says {what}, which SAP2000 does not know ({string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value))}).");
+        var linked = S("Type") == "Link Property";
+        if (!linked && S("Type") != "Simple") throw Unknown($"Type {S("Type")}");
+        var kind = linked ? 1 : Array.FindIndex(SpringTypes, t => t.Equals(S("SimpleType"), StringComparison.OrdinalIgnoreCase)) + 1;
+        if (kind == 0) throw Unknown($"SimpleType {S("SimpleType")}");
         long face = S("Face") switch { "Bottom" => -1, "Top" => -2, var n => long.TryParse(n, out var edge) && edge >= 1 ? edge : 0 };
-        if (S("Type") != "Simple" || kind == 0 || face == 0 || S("Dir1Type") != "Normal To Face") throw Refused($"a spring on area {area} other than a simple one normal to its face ({string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value))})");
+        if (face == 0) throw Unknown($"Face {S("Face")}");
+        var way = Array.FindIndex(SpringDirections, t => t.Equals(S("Dir1Type"), StringComparison.OrdinalIgnoreCase)) + 1;
+        if (way == 0) throw Unknown($"Dir1Type {S("Dir1Type")}");
+        long axis = 2;
+        if (way == 1 && (!long.TryParse(S("Dir"), out axis) || Math.Abs(axis) is < 1 or > 3)) throw Unknown($"Dir {S("Dir")}");
         var place = AreaPlace(area);
         if (face > (List("Areas")[place - 1].Items![AJoints].Items?.Count ?? 0)) throw new InvalidDataException($"Area {area} has no edge {face}.");
+        var link = -1;
+        if (linked && (link = (root.Field("LinkProperties")?.Items ?? []).FindIndex(l => l.Field("Name")?.Text == S("LinkProp")) + 1) == 0) throw new InvalidDataException($"The model has no link property {S("LinkProp")}.");
         var r = Blank("TYSSpring", 1);
         // As Q1l has them: no link property (-1), the local axis 2 and the vector along Y, which only the other directions use.
         r.Items![0].Number = 1;
-        r.Field("Type")!.Number = 1;
-        r.Field("LocalOneType")!.Number = 2;
-        r.Items[8].Number = 2;
-        r.Field("LinkProp")!.Number = -1;
+        r.Field("Type")!.Number = linked ? 2 : 1;
+        r.Field("LocalOneType")!.Number = way;
+        r.Items[8].Number = axis;
+        r.Field("LinkProp")!.Number = link;
         SetDouble(r.Field("VecY")!, 1);
         r.Field("Solid")!.Number = place;
         r.Items[3].Number = kind;
-        SetDouble(r.Field("Stiffness")!, D("Stiffness"));
+        SetDouble(r.Field("Stiffness")!, linked ? 0 : D("Stiffness"));
         r.Field("Face")!.Number = face;
-        r.Field("Outward")!.Number = S("NormalDir").Equals("Outward", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        r.Field("Outward")!.Number = way == 2 && S("NormalDir").Equals("Outward", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        if (way == 3)
+        {
+            r.Items[SpringSystem].Number = S("CoordSys") is "" or "Local" ? 0 : SystemPlace(S("CoordSys"));
+            foreach (var v in new[] { "VecX", "VecY", "VecZ" }) SetDouble(r.Field(v)!, D(v));
+            if (D("VecX") == 0 && D("VecY") == 0 && D("VecZ") == 0) throw new InvalidDataException($"The spring on area {area} is along a vector of no length.");
+        }
+        if (linked) SetDouble(r.Field("Angle")!, D("Axis2Angle"));
+        // The API's own numbers for these (AreaObj.SetSpring: MyType 2, SpringLocalOneType 1 and 3, Dir, Vec, Ang); no save shows them.
+        if (linked) NotProven($"the spring on area {area} by link property {S("LinkProp")}");
+        if (way != 2) NotProven($"the spring on area {area} along {(way == 1 ? $"its axis {axis}" : "a vector")}");
         Append("AreaSprings", r, "Solid", place, "an area spring", atEnd: true);
     }
+
+    /// <summary>Where a spring's record keeps the system its vector is in: 0 the area's own axes, else the system's place.</summary>
+    internal const int SpringSystem = 5;
 
     const int AEdgeReleases = 6;
 

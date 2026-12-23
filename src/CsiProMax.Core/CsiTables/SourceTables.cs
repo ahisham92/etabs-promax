@@ -35,19 +35,24 @@ public static class SourceTables
     /// The kept file without its objects, for a new model started from it (2026-12-23). The writer's base never had the joints of
     /// cables, tendons, solids and links or of nothing at all, nor a frame's rows that only say the defaults, so taking the objects out of the model
     /// left those rows in what is written: the joints of X9a's cable stayed in the new model, which the Modeler does not show.
+    /// The writer's base goes the same way: a small file's own frames 1 to 11 stayed beside the template's, in the way of its frames
+    /// 1 to 11, and those had no section (S8truss3d, S9beam).
     /// </summary>
     public static void WithoutObjects(ModelSource source)
     {
-        var tables = Read(Unpack(source.Original));
+        source.Original = Pack(WithoutObjects(Unpack(source.Original)));
+        source.Written = Pack(WithoutObjects(Unpack(source.Written)));
+    }
+
+    static string WithoutObjects(string file)
+    {
+        var tables = Read(file);
         HashSet<string> Named(string table, string field) => RowsOf(tables, table).Select(r => r.Get(field) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> Ends(params string[] kinds) => kinds.SelectMany(k => RowsOf(tables, "CONNECTIVITY - " + k)).SelectMany(r => r.Pairs.Where(p => JointField.IsMatch(p.Key)).Select(p => p.Value)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var (frames, areas) = (Named("CONNECTIVITY - FRAME", "Frame"), Named("CONNECTIVITY - AREA", "Area"));
-        // A joint a frame or area has too is in the base, and goes with it.
         var joints = Named("JOINT COORDINATES", "Joint");
-        joints.ExceptWith(Ends("FRAME", "AREA"));
         string[] definitions = ["SectionName", "Section", "Case", "Name", "Material", "MassSource"];
         bool Of(Table t, Row r) =>
-            t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? false
+            t.Name.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase) ? true
             : t.Name.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) ? (r.Get("ObjectType") ?? "").ToUpperInvariant() is "CABLE" or "TENDON" or "SOLID" or "LINK" || (r.Get("ObjectType") ?? "").Equals("Joint", StringComparison.OrdinalIgnoreCase) && joints.Contains(r.Get("ObjectLabel") ?? "")
             : !definitions.Any(d => r.Get(d) is not null) && (r.Get("Joint") is { } j && joints.Contains(j) || r.Get("Frame") is { } f && frames.Contains(f) || r.Get("Area") is { } a && areas.Contains(a));
         var text = new StringBuilder();
@@ -59,7 +64,7 @@ public static class SourceTables
             foreach (var r in t.Rows) text.Append(r.Raw ?? Line(r.Pairs)).Append("\r\n");
             text.Append("\r\n");
         }
-        source.Original = Pack(text.Append("END TABLE DATA\r\n").ToString());
+        return text.Append("END TABLE DATA\r\n").ToString();
     }
 
     /// <summary>
@@ -75,7 +80,7 @@ public static class SourceTables
         WholeAreas(original);
         var baseTables = Read(Unpack(source.Written));
         var now = Read(written);
-        if (diaphragms is not null) DropDiaphragms(original, baseTables, diaphragms);
+        if (diaphragms is not null) DropDiaphragms(original, baseTables, now, diaphragms);
         LeaveGoneSystems(original, baseTables, now);
 
         // Names: the writer's to the file's, by where the objects are; then the writer's own names nothing maps
@@ -166,13 +171,15 @@ public static class SourceTables
     /// <summary>A diaphragm of the file with joints that the model no longer has as its floors' one (changed in Define >
     /// Joint Constraints into a constraint of its own, or deleted) loses the file's rows. The writer names a floor's
     /// diaphragm by its story too (D1_Z1), so its rows never paired with the file's D1 and the old axis stayed (C1f,
-    /// 2026-12-23).</summary>
-    private static void DropDiaphragms(List<Table> original, List<Table> baseTables, IReadOnlySet<string> have)
+    /// 2026-12-23). One with no joints, which the model does not hold, goes when a constraint of its name is defined now
+    /// (made semi-rigid, Q4b).</summary>
+    private static void DropDiaphragms(List<Table> original, List<Table> baseTables, List<Table> now, IReadOnlySet<string> have)
     {
         const string table = "CONSTRAINT DEFINITIONS - DIAPHRAGM";
         var joints = RowsOf(original, "JOINT CONSTRAINT ASSIGNMENTS");
         var own = RowsOf(baseTables, table).Select(r => r.Get("Name")).ToHashSet();
-        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && joints.Exists(j => j.Get("Constraint") == n)).ToHashSet();
+        var defined = RowsOf(now, table).Select(r => r.Get("Name")).ToHashSet();
+        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && (joints.Exists(j => j.Get("Constraint") == n) || defined.Contains(n))).ToHashSet();
         if (gone.Count == 0) return;
         RowsOf(original, table).RemoveAll(r => gone.Contains(r.Get("Name")));
         joints.RemoveAll(r => gone.Contains(r.Get("Constraint")));

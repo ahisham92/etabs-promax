@@ -31,6 +31,18 @@ static class EdbFrameReleaseTests
             Check(EdbSave.ReleaseMasks("M3I X") is null, "an unknown word");
         });
 
+        // ETABS 20.2's own Default file against what ETABS 23.2 writes of it: the whole file reads (its AutoDeskModel record has eight
+        // drawing lists and no connection settings), its 72 released beams and its wall's 12 in.
+        const string pair = "/mnt/project-files/edb-older-versions/older-pairs/etabs20.2-Default-";
+        if (File.Exists(pair + "original.EDB") && File.Exists(pair + "saved-23.2.$et"))
+            yield return ("edb frame releases: ETABS 20.2's Default file opens, its frames and wall as ETABS 23.2 writes them", () =>
+            {
+                static HashSet<string> Of(string text) => [.. text.Split('\n').Where(l => l.TrimStart().StartsWith("LINEASSIGN ", StringComparison.Ordinal) || l.Contains("PROPTYPE  \"Wall\"")).Select(l => string.Join(" ", E2kText.Tokenize(l)))];
+                ProgramModel.Open(pair + "original.EDB");
+                var (ours, theirs) = (Of(EdbModel.E2k(ProgramFile.Read(pair + "original.EDB"))), Of(File.ReadAllText(pair + "saved-23.2.$et")));
+                Check(theirs.Count(l => l.Contains("TI M2I M2J M3I M3J")) == 72 && theirs.SetEquals(ours), "different: " + string.Join(" | ", theirs.Except(ours).Take(3)) + " / " + string.Join(" | ", ours.Except(theirs).Take(3)));
+            });
+
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
         var copy = Path.Combine(folder, "models", "run-copy.EDB");
 
