@@ -63,6 +63,9 @@ public sealed partial class SdbEdits
             "FRAME LOADS - POINT" => ("FramePointLoads", "Frame", FramePlace(obj)),
             "FRAME LOADS - GRAVITY" => ("FrameGravityLoads", "Frame", FramePlace(obj)),
             "FRAME LOADS - TEMPERATURE" => ("FrameTemperatureLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - STRAIN" => ("FrameStrainLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - DEFORMATION" => ("FrameDeformationLoads", "Link", FramePlace(obj)),
+            "FRAME LOADS - TARGET FORCE" => ("FrameTargetForceLoads", "Link", FramePlace(obj)),
             "JOINT LOADS - FORCE" => ("JointForceLoads", "Point", PointPlace(obj)),
             "JOINT LOADS - GROUND DISPLACEMENT" => ("JointGroundDisplacements", "Point", PointPlace(obj)),
             "AREA LOADS - UNIFORM" => ("AreaUniformLoads", "Area", (long)(List("Areas").FindIndex(a => a.Items![AName].Text == obj) + 1)),
@@ -71,7 +74,7 @@ public sealed partial class SdbEdits
         var pat = PatternPlace1(pattern);
         var holder = root.Field(list) ?? throw NoTemplate($"the place of {kind}");
         long Pattern(Value l) => (l.Field("LoadPattern") ?? l.Field("Pattern") ?? l.Items![2]).Number;
-        long? Way(Value l) => l.Field("Direction")?.Number;
+        long? Way(Value l) => (l.Field("Direction") ?? l.Field("Component"))?.Number;
         static IEnumerable<double> Doubles(Value v) => v.Kind == Kind.Double ? [v.Double] : v.Items is null ? [] : v.Items.SelectMany(Doubles);
         static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1e-9, Math.Max(Math.Abs(a), Math.Abs(b)));
         var mine = (holder.Items ?? []).FirstOrDefault(l => l.Field(field)?.Number == place && Pattern(l) == pat && (direction is null || Way(l) is not { } w || w == direction)
@@ -80,7 +83,7 @@ public sealed partial class SdbEdits
         holder.Items!.Remove(mine);
         if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
         // A distributed load taken off a frame: SAP2000 opened the file and saved the same records (NP4 M01, 2026-12-23).
-        if (kind != "FRAME LOADS - DISTRIBUTED") NotProven($"a load taken off {field.Replace("Point", "joint").ToLowerInvariant()} {obj} in {pattern}");
+        if (kind != "FRAME LOADS - DISTRIBUTED") NotProven($"a load taken off {(kind.StartsWith("FRAME", StringComparison.Ordinal) ? "frame" : field.Replace("Point", "joint").ToLowerInvariant())} {obj} in {pattern}");
     }
 
     /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go. P16b: CPM-LANE, the model's

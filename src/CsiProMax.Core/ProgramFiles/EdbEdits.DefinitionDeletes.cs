@@ -31,10 +31,16 @@ public sealed partial class EdbEdits
             if (SdMaterialPlaces(sd).Contains(at)) throw Refused($"deleting material {name}, which a shape of section designer section {sd.Field("Name")?.Text} is of");
         foreach (var t in ItemsAt(PropertiesSection, 7))
             if (t.Field("Material")?.Number == at) throw Refused($"deleting material {name}, which tendon {t.Field("Name")?.Text} uses");
+        if (ConnectionMaterials(Model).Any(p => p.Text == name)) throw Refused($"deleting material {name}, which the steel connection design uses");
         // Before the end of the list: E1 of 2026-12-05 (ETABS 23.2 deleting M1 of M1, M2) took the record out and changed
         // nothing else, with nothing naming M2. A later material something names would move; that is not read yet.
         RemoveLast(list, at, name, "material", MaterialNamedAfter(at) is null ? () => { } : null);
     }
+
+    /// <summary>The materials the steel connection design picks, each by its name: its concrete and its plates' steel (C 50MPa
+    /// and A992Fy50 on Ahmed's run copy, 2026-12-23).</summary>
+    internal static IEnumerable<Value> ConnectionMaterials(ProgramModel model) => (model.SectionCount >= 10 ? model.Section(10).All("AutoDeskModel") : [])
+        .SelectMany(r => new[] { r.Field("Concrete"), r.Field("Material") }).OfType<Value>().Where(v => v.Text is { Length: > 0 });
 
     /// <summary>The first frame section, property or tendon that names a material after place <paramref name="at"/>.</summary>
     string? MaterialNamedAfter(int at)

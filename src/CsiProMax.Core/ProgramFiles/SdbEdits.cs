@@ -1521,6 +1521,7 @@ public sealed partial class SdbEdits
         foreach (var fr in root.Field("Frames")?.Items ?? []) { skip.Add(fr.Items![FJointI]); skip.Add(fr.Items[FJointJ]); }
         foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
+        foreach (var list in JointAssignLists) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } ap) skip.Add(ap);
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
             throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
         RemoveJoint(place);
@@ -1553,6 +1554,9 @@ public sealed partial class SdbEdits
         foreach (var j in orphans.OrderDescending()) RemoveJoint((int)j);
     }
 
+    /// <summary>The loads that name an area by place: uniform ones, and surface pressures (S9ug, 2026-12-23).</summary>
+    static readonly string[] AreaLoadLists = ["AreaUniformLoads", "AreaPressureLoads"];
+
     /// <summary>After an object of a kind is removed from place <paramref name="place"/>: its own loads go, and every place
     /// after it in the joints' connected objects, the loads and the groups moves down by one (pile P12, 2026-12-05).</summary>
     void Renumbered(int kind, int place)
@@ -1571,8 +1575,8 @@ public sealed partial class SdbEdits
             foreach (var r in springs) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
             if (springs.Count == 0) { sl.Items = null; sl.Rows = sl.Columns = 0; } else Count(sl);
         }
-        if (kind == FrameObject) DropAndShift("Frame", place); // loads, offsets, steel overwrites (D19011 D07)
-        else if (root.Field("AreaUniformLoads") is { Items: { } loads } list)
+        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); } // loads, offsets, steel overwrites (D19011 D07)
+        else foreach (var held in AreaLoadLists) if (root.Field(held) is { Items: { } loads } list)
         {
             loads.RemoveAll(l => l.Field("Area")?.Number == place);
             foreach (var l in loads) if (l.Field("Area") is { } at && at.Number > place) at.Number--;
@@ -3355,11 +3359,19 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The model has no joint pattern {name}.");
         if (p == 0) throw Refused($"deleting joint pattern {name}, SAP2000's own first one");
+        var pressures = (root.Field("AreaPressureLoads")?.Items ?? []).Select(l => l.Field("JointPattern")!).ToList();
+        if (pressures.Exists(v => v.Number == p + 1)) throw Refused($"deleting joint pattern {name}, which a surface pressure uses");
+        foreach (var v in pressures) if (v.Number > p + 1) v.Number--;
         // A temperature load names its joint pattern by place (C1i).
         foreach (var l in root.Field("FrameTemperatureLoads")?.Items ?? [])
             if (Is(l, "TYTLoad", 1) && BitConverter.ToInt32(l.Items![6].Bytes, 0) is var by && by > p)
                 if (by == p + 1) throw Refused($"deleting joint pattern {name}, which a temperature load uses");
                 else BitConverter.GetBytes(by - 1).CopyTo(l.Items[6].Bytes, 0);
+        foreach (var l in root.Field("FrameStrainLoads")?.Items ?? [])
+            if (l.Field("JtPattern") is { } by && by.Number > p)
+                if (by.Number == p + 1) throw Refused($"deleting joint pattern {name}, which a strain load uses");
+                else by.Number--;
+        PatternValuesAfter(name, p + 1);
         list.RemoveAt(p);
         Recount("JointPatterns");
     }
@@ -3666,6 +3678,7 @@ public sealed partial class SdbEdits
         f[JObjects].Items = null;
         f[JNumber].Number = 0;
         NewObject(joint, JFlags, JFlags2);
+        NoJointAssigns(joint);
         points.Add(joint);
         Recount("Points");
         return name;
@@ -4169,18 +4182,19 @@ public sealed partial class SdbEdits
         var section = Item(List("ShellSections"), (int)a[ASection].Number, "area section").Field("Name")!.Text!;
         // Its uniform loads stay with it (the Engine keeps them; pile area 62), moved to its new place at the end.
         var place = areas.IndexOf(record) + 1;
-        var loads = (root.Field("AreaUniformLoads")?.Items ?? []).Where(l => l.Field("Area")?.Number == place).Select(Clone).ToList();
+        var loads = AreaLoadLists.SelectMany(n => (root.Field(n)?.Items ?? []).Where(l => l.Field("Area")?.Number == place).Select(l => (List: n, Load: Clone(l)))).ToList();
+        if (loads.Exists(l => l.List == "AreaPressureLoads")) NotProven($"area {name} turned over with a surface pressure, which stays on the same face");
         // So do its local axes when they are turned or advanced and it only goes to other joints (C2d A-AX, moved on new joints, 2026-12-23).
         var moved = corners is not null && corners.Except(joints).Any();
         var (angle, axes) = (BitConverter.ToDouble(a[AAngle].Bytes, 0), AdvancedRow("Area", record, PointName));
         DeleteArea(name, keepJoints: true);
         AddArea(order, section, name);
         if (moved && (angle != 0 || axes is not null)) SetLocalAxes("Area", name, angle, axes);
-        if (loads.Count > 0)
+        foreach (var held in loads.GroupBy(l => l.List))
         {
-            var list = root.Field("AreaUniformLoads")!;
+            var list = root.Field(held.Key)!;
             list.Items ??= [];
-            foreach (var l in loads) { l.Field("Area")!.Number = areas.Count; list.Items.Add(l); }
+            foreach (var (_, l) in held) { l.Field("Area")!.Number = areas.Count; list.Items.Add(l); }
             Count(list);
         }
     }
@@ -4299,9 +4313,10 @@ public sealed partial class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
-        // Gravity loads name their frame by place; no save shows one renumbered or deleted with its frame.
+        // Gravity loads name their frame by place, as every other load of a frame does: they go with it or move down one (Renumbered). No save
+        // shows that for this kind, so it is named as not proven (Ahmed 2026-12-23: nothing refused for want of a save).
         if ((root.Field("FrameGravityLoads")?.Items ?? []).Any(r => r.Field("Frame")?.Number >= place))
-            throw Refused($"deleting frame {name} at or before a frame with a gravity load; no SAP2000 26.3 save shows those renumbered");
+            NotProven($"frame {name} deleted at or before a frame with a gravity load");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which load case {staged.Case} names");
@@ -4371,6 +4386,7 @@ public sealed partial class SdbEdits
         if ((root.Field("Links")?.Items ?? []).FirstOrDefault(l => (l.Field("Joints")?.Items ?? []).Any(j => j.Number == place)) is { } tied)
             throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which link {tied.Items![0].Text} is on");
         StagedObjectGoes(CollapsePoint, place, $"joint {points[place - 1].Items![JName].Text}");
+        AxesJointGoes(place, points[place - 1].Items![JName].Text);
         points.RemoveAt(place - 1);
         Recount("Points");
         FoundationsAfter(JointObject, place);
@@ -4395,6 +4411,7 @@ public sealed partial class SdbEdits
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
+        JointAssignsAfter(place);
         // The joint a nonlinear static case, multi-step or not, monitors is a place too (W5, W10; Z4 MSN); when it goes itself, the case monitors SAP2000's
         // own choice for a new case, the first joint at the highest Z.
         foreach (var c in root.Field("LoadCases")?.Items ?? [])
@@ -5093,8 +5110,8 @@ public sealed partial class SdbEdits
                 Collect(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Collect(l);
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -5176,9 +5193,9 @@ public sealed partial class SdbEdits
                 Renumber(item);
             }
         }
-        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads" }) if (root.Field(list) is { } l) Renumber(l);
+        foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -5576,6 +5593,8 @@ public sealed partial class SdbEdits
     {
         foreach (var list in ListsWithField(root, field).ToList())
         {
+            // A link's or an area's gravity load, and an area's temperature load, are a frame's records with that object's place in their Frame field (C2f, Q1e, Q1f).
+            if (field == "Frame" && list.Name is "LinkGravityLoads" or "AreaGravityLoads" or "AreaTemperatureLoads") continue;
             var items = list.Items!;
             foreach (var r in items.Where(r => r.Field(field)!.Number == place).ToList()) { onDropped?.Invoke(r); items.Remove(r); }
             foreach (var r in items) if (r.Field(field)!.Number > place) r.Field(field)!.Number--;
