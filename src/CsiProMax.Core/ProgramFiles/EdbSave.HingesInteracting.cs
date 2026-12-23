@@ -207,7 +207,7 @@ public static partial class EdbSave
         if (file.Items is null || ours.Items is null)
         {
             if ((file.Items?.Count ?? 0) != (ours.Items?.Count ?? 0)) return at;
-            var same = file.Kind == RecordLayouts.Kind.Double && ours.Kind == RecordLayouts.Kind.Double ? Math.Abs(file.Double - ours.Double) <= 1e-9 * Math.Max(1, Math.Abs(ours.Double)) || file.Bytes.AsSpan().SequenceEqual(ours.Bytes) : file.Number == ours.Number && file.Bytes.AsSpan().SequenceEqual(ours.Bytes);
+            var same = file.Kind == RecordLayouts.Kind.Double && ours.Kind == RecordLayouts.Kind.Double ? Math.Abs(file.Double - ours.Double) is var off && (off == 0 || off <= 1e-9 * Math.Abs(ours.Double)) || file.Bytes.AsSpan().SequenceEqual(ours.Bytes) : file.Number == ours.Number && file.Bytes.AsSpan().SequenceEqual(ours.Bytes);
             return same ? null : at;
         }
         if (file.Items.Count != ours.Items.Count) return at + " (how many)";
