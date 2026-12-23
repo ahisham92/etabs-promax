@@ -165,6 +165,7 @@ do not show is written from the nearest of them, and the save names it:
 | --- | --- | --- |
 | A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
 | Advanced local axes by two joints | C2c: axes by directions and by a vector | A frame and an area with their plane by two joints |
+| A link reversed | N08: a frame reversed, its two joints changed places and its axes worked out again | One link given Reverse Connectivity |
 | A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |

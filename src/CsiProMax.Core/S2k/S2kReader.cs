@@ -678,7 +678,7 @@ public static partial class S2kReader
         }
     }
 
-    private static bool OwnDiaphragm(Dictionary<string, string> r) => S(r, "Axis") is not ("" or "Z") || Yes(r, "SemiRigid") || Yes(r, "MultiLevel");
+    private static bool OwnDiaphragm(Dictionary<string, string> r) => S(r, "Axis") is not ("" or "Z") || Yes(r, "SemiRigid") || Yes(r, "MultiLevel") || S(r, "CoordSys").ToUpperInvariant() is not ("" or "GLOBAL");
 
     private static void Diaphragms(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, Xyz> joints,
         Dictionary<string, (string Label, string Story)> areaAt, Dictionary<string, List<string>> areaJoints, List<string> stories,
