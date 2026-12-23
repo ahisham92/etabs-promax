@@ -112,6 +112,7 @@ public sealed partial class EdbEdits
         // else in the file changed).
         RemoveLast(list, at, name, "slab or wall property", () =>
         {
+            EdbSafeValues.SlabGone(Model, at); // SAFE's drop panels name their slab by its place too
             foreach (var a in ItemsAt(ObjectsSection, ShellList))
                 if (a.Items is { Count: > SProperty2 } ai)
                     foreach (var k in new[] { SProperty, SProperty2 })

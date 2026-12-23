@@ -497,8 +497,8 @@ public static partial class EdbModel
                 else if (SdLines(f) is not null) words.AddRange(["SHAPE", Q("SD Section")]);
                 else
                 {
-                    words.AddRange(["SHAPE", Q(ShapeName(f, MaterialType(I(f, 6))))]);
-                    words.AddRange(ShapeSizes(f, MaterialType(I(f, 6)) != 2));
+                    words.AddRange(["SHAPE", Q(Tee(f) ? "Concrete Tee" : ShapeName(f, MaterialType(I(f, 6))))]);
+                    words.AddRange(Tee(f) ? ["D", N(f.Field("T3")!.Double), "B", N(f.Field("T2")!.Double), "TF", N(D(f, 14)), "TW", N(D(f, 15))] : ShapeSizes(f, MaterialType(I(f, 6)) != 2));
                 }
                 if (f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
                 Line([.. words]);
@@ -536,6 +536,9 @@ public static partial class EdbModel
 
         /// <summary>The type of a material by its 1-based place (1 steel, 2 concrete, ...), 0 when there is none.</summary>
         long MaterialType(long oneBased) => oneBased > 0 && oneBased <= materials.Count ? Records(s2, 0)[(int)oneBased - 1].Field("Type")!.Number : 0;
+
+        /// <summary>SAFE's concrete tee (TEE1 and TEE2 of Ehab's last-values-1, SAFE 20.1, 2026-12-23), whose Beam Design form holds its design flange.</summary>
+        bool Tee(Value f) => program.Trim() == "SAFE" && f.Field("Shape")!.Number == EdbSafeValues.TeeShape && MaterialType(I(f, 6)) == 2;
 
         static string ShapeName(Value f, long materialType)
         {
