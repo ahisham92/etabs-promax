@@ -218,6 +218,7 @@ public static class HandTools
             var levels = new Dictionary<string, double>(StringComparer.Ordinal);
             for (var i = 0; i < m.Stories.Count; i++) if (!gone.Contains(m.Stories[i].Name)) levels[R(m.Stories[i].Name)] = m.Elevation(i);
             m.Stories = list;
+            PanelObjects.FollowStories(m, levels, rename, gone);
             CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
             StoryGridOptions.SetSplices(m, splices);
             return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));

@@ -33,13 +33,19 @@ public sealed partial class EdbEdits
 
     /// <summary>New sections and slab properties whose notional size the Engine was given no value for keep the program's
     /// own (automatic), not the user value of the section they were copied from: every section of Ahmed's SAFE 22.7
-    /// models has a user value of 1. <paramref name="definitions"/> are their lines' first two words.</summary>
-    internal void Safe227AutoNotional(IReadOnlyCollection<string> definitions)
+    /// models has a user value of 1, and so has every section of ETABS's Example01 (2026-12-23: a new steel I there was refused
+    /// for it). <paramref name="definitions"/> are their lines' first two words.</summary>
+    internal void AutoNotional(IReadOnlyCollection<string> definitions, bool keepValue)
     {
         foreach (var (cls, word) in new[] { ("FrameSection", "FRAMESECTION "), ("ShellProperty", "SHELLPROP ") })
             foreach (var record in Model.Section(PropertiesSection).Items!.Where(l => l.Items is { Count: > 0 } i && i[0].Class == cls).SelectMany(l => l.Items!))
                 if (record.Field("Name")?.Text is { } name && definitions.Contains(word + E2kText.Quote(name)) && record.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[0].Number == 1)
+                {
                     time[0].Number = 0;
+                    // ETABS's own automatic value: a rectangle's area over half its way round, 1 on a steel section or a trapezoid.
+                    if (!keepValue && cls == "FrameSection" && record.Format == 19 && record.Field("Shape")!.Number is not SdShape and var shape)
+                        SetDouble(time[1], shape == RectangleShape && record.Field("T3")!.Double is var d && record.Field("T2")!.Double is var b ? d * b / (d + b) : 1);
+                }
     }
 
     /// <summary>What a new frame in a SAFE 22.7 file keeps of its own instead of the frame it was copied from, as the program
