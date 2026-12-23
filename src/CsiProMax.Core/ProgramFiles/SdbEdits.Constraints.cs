@@ -71,14 +71,15 @@ public sealed partial class SdbEdits
 
     /// <summary>Takes a constraint about to be deleted out of the auto wind loads, auto seismic loads and response spectrum
     /// cases that name it by its place (P1's winds, S04's Q-ECC), with its value in every list beside, and moves the later
-    /// places down by one, as the joints' entries move. No save shows one, so it is named as not proven (2026-12-23).</summary>
+    /// places down by one, as the joints' entries move. SAP2000's own save after it (Q8's DGB and DGD, 2026-12-23) says the same of winds
+    /// that had only the deleted one; one of several, an eccentricity override or a user seismic load was in no save, so that is named as not proven.</summary>
     void ConstraintLeavesLoads(string name, int place)
     {
         var diaphragm = List("Constraints")[place - 1].Field("Type")?.Number == 2;
         var order = List("Constraints").Take(place - 1).Count(x => x.Field("Type")?.Number == 2);
         var count = List("Constraints").Count(x => x.Field("Type")?.Number == 2);
         var changed = false;
-        void Out(List<Value>? fields, string key, Value? tick)
+        void Out(List<Value>? fields, string key, Value? tick, bool wind = false)
         {
             if (fields?.Find(v => v.Name == key) is not { } on) return;
             var beside = fields.Where(v => v.Kind == Kind.List).ToList();
@@ -89,24 +90,32 @@ public sealed partial class SdbEdits
                     l.Items!.RemoveAt(at);
                     if (l.Items.Count == 0) { l.Items = null; l.Rows = l.Columns = 0; } else Count(l);
                 }
-                changed = true;
             }
             if (on.Items is { Count: > 0 } places)
             {
                 var (at, had) = (places.FindIndex(x => x.Number == place), places.Count);
                 if (at >= 0) Take(at, had);
                 foreach (var x in on.Items ?? []) if (x.Number > place) { x.Number--; changed = true; }
+                changed |= at >= 0 && !(wind && had == 1);
                 if (at >= 0 && tick is not null && tick.Number == had) tick.Number = had - 1;
                 if (at >= 0 && had == 1 && key == "EccDiaphragms" && tick is not null) tick.Number = 0;
             }
             // Without an override a load keeps one value, 0, for each diaphragm (S04).
             else if (diaphragm && key == "EccDiaphragms" && beside.Exists(l => l.Items?.Count == count)) Take(order, count);
         }
-        foreach (var w in root.Field("AutoWindLoads")?.Items ?? []) if (w.Field("Exposure")?.Items is { } e) Out(e, "Diaphragms", e[0]);
+        foreach (var w in root.Field("AutoWindLoads")?.Items ?? []) if (w.Field("Exposure")?.Items is { } e) Out(e, "Diaphragms", e[0], wind: true);
         foreach (var q in root.Field("AutoSeismicLoads")?.Items ?? [])
         {
             Out(q.Items, "EccDiaphragms", q.Field("EccOverrides"));
-            if (q.Field("User")?.Items is { } user) Out(user, "Diaphragms", q.Field("User")!.Field("Count"));
+            if (q.Field("User")?.Items is not { } user) continue;
+            Out(user, "Diaphragms", q.Field("User")!.Field("Count"));
+            // SAP2000 leaves one zero in each empty list of User Loads, in every auto seismic load, when a diaphragm goes (DGD, 2026-12-23).
+            if (diaphragm && user is { Count: 9 } && user[0].Number == 0)
+                foreach (var l in user.Skip(1).Take(7).Where(l => l.Items is null))
+                {
+                    l.Items = [l == user[1] ? new Value { Kind = Kind.Int32 } : new Value { Kind = Kind.Double, Bytes = new byte[8] }];
+                    Count(l);
+                }
         }
         foreach (var c in root.Field("LoadCases")?.Items ?? [])
             if (c.Field("HystereticDamping")?.Items?.FirstOrDefault() is { Kind: Kind.Raw, Items: { } lists } block)
@@ -114,6 +123,6 @@ public sealed partial class SdbEdits
                 Out(lists, "EccDiaphragms", null);
                 if (lists.TrueForAll(l => l.Items is null)) { block.Bytes = (byte[])block.Bytes.Clone(); block.Bytes[63] = 0; block.Items = null; }
             }
-        if (changed) NotProven($"constraint {name} deleted while auto loads or response spectrum cases name it or one after it");
+        if (changed) NotProven($"constraint {name} deleted while auto loads or response spectrum cases name it beside others, or one after it");
     }
 }
