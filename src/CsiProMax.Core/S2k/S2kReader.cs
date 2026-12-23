@@ -54,10 +54,13 @@ public static partial class S2kReader
         return r => S(r, "Type") is { Length: > 0 } t ? t : byName.GetValueOrDefault(S(r, "Constraint"), "");
     }
     /// <summary>The diaphragms that are no floor's: about X or Y, or in a coordinate system of their own. Read as floors, they came back about
-    /// the global Z (Ahmed 2026-12-23).</summary>
-    private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use) => use("CONSTRAINT DEFINITIONS - DIAPHRAGM")
-        .Where(OwnDiaphragm)
-        .Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
+    /// the global Z (Ahmed 2026-12-23). One with no joint in it is no floor's either: it did not show in the Engine and could not be deleted
+    /// after a save (option row on P01 and D19011, 2026-12-23).</summary>
+    private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use)
+    {
+        var used = use("JOINT CONSTRAINT ASSIGNMENTS").Select(r => S(r, "Constraint")).ToHashSet(StringComparer.Ordinal);
+        return use("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(r => OwnDiaphragm(r) || !used.Contains(S(r, "Name"))).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
+    }
     private static double D(Dictionary<string, string> row, string key, double fallback = 0) =>
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
     private static bool Yes(Dictionary<string, string> row, string key) => S(row, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
@@ -789,6 +792,8 @@ public static partial class S2kReader
             PropertyDefs.Put(a.Extra, "LENGTHOFFJ", Number(D(r, F("LengthJ", "Offset2"))));
             PropertyDefs.Put(a.Extra, "RIGIDZONE", Number(D(r, F("RigidFactor", "RZ"))));
         }
+        foreach (var r in use("FRAME ADDED MASS ASSIGNMENTS"))
+            if (Of(r) is { } a && S(r, "MassPerLen").Length > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Assignments - Additional Mass"] = [new() { ["AddedMass"] = S(r, "MassPerLen") }] });
         foreach (var r in use("FRAME PROPERTY MODIFIERS"))
             if (Of(r) is { } a)
                 PropertyDefs.SetModifiers(a.Extra, PropertyDefs.FrameModifiers, new Dictionary<string, double>
@@ -839,6 +844,9 @@ public static partial class S2kReader
             {
                 var rows = g.Select(r => r.Where(kv => kv.Value.Length > 0 && fields.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
                     .ToDictionary(kv => fields.First(f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)), kv => kv.Value, StringComparer.Ordinal)).ToList();
+                // SAP2000 leaves the site class E of an AS 1170 spectrum out of its export, A to D are there (its own functions SA-1 to
+                // SA-5, Q9b 2026-12-23), so a row without one is E and not the form's first choice.
+                if (full.EndsWith("Response Spectrum - AS 1170 2007", StringComparison.OrdinalIgnoreCase) && rows[0].ContainsKey("ProbFact")) rows[0].TryAdd("SiteClass", "E");
                 // A From File spectrum by frequency has its points as Frequency and Accel.
                 var pts = g.Select(r => (X: r.ContainsKey(px) ? D(r, px, double.NaN) : D(r, "Frequency", double.NaN) is var fq && fq > 0 ? 1 / fq : double.NaN, Y: D(r, py, double.NaN)))
                     .Where(p => !double.IsNaN(p.X) && !double.IsNaN(p.Y)).OrderBy(p => p.X).ToList();

@@ -150,9 +150,10 @@ public static partial class S2kReader
                 var dofs = (type == "Local" ? ExtrasDefs.LocalDofs : ExtrasDefs.GlobalDofs).Where(d => Yes(r, d)).ToList();
                 try
                 {
-                    var own = ExtrasDefs.SetConstraint(m, name, type, S(r, "Axis"), ExtrasDefs.HasDofs(type) && dofs.Count == 0 ? null : dofs, type == "Weld" ? Math.Max(D(r, "Tolerance"), 1e-9) : 0);
-                    if (S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) own.CoordSys = cs;
-                    if (type == "Diaphragm") { own.MultiLevel = Yes(r, "MultiLevel"); own.SemiRigid = Yes(r, "SemiRigid"); }
+                    ExtrasDefs.SetConstraint(m, name, type, S(r, "Axis"), ExtrasDefs.HasDofs(type) && dofs.Count == 0 ? null : dofs, type == "Weld" ? Math.Max(D(r, "Tolerance"), 1e-9) : 0, "");
+                    // The file's own system, whether its table of systems is read yet or not.
+                    if (type != "Local" && S(r, "CoordSys") is { Length: > 0 } system && !system.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) m.Extras!.Constraints.Find(x => x.Name == name)!.CoordSys = system;
+                    if (type == "Diaphragm" && m.Extras?.Constraints.Find(x => x.Name == name) is { } own) { own.SemiRigid = Yes(r, "SemiRigid"); own.MultiLevel = Yes(r, "MultiLevel"); }
                     var mine = assigned.Where(a => S(a, "Constraint") == name && joints.ContainsKey(S(a, "Joint"))).Select(a => jointAt(S(a, "Joint"))).ToList();
                     if (mine.Count > 0) ExtrasDefs.AssignConstraint(m, mine, name);
                 }

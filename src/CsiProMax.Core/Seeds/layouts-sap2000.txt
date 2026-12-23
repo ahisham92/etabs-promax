@@ -327,7 +327,7 @@ S_WindBridgeAngles@2: x3 L(d):Angles L(d):Transverse L(d):Longitudinal x115   # 
 # The eccentricity overrides sit inside the general block, S04's Q-ECC (2026-12-22): the tick, the diaphragms by their
 # place in the constraints, and an eccentricity for each. The bytes round them are still one block to the edits.
 AutoSeismic@8: i s:Code x71 b:EccOverrides i L(i):EccDiaphragms L(d):EccValues x244 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 x128 o:NBCC2015 o:ASCE716 o:User
-UserSeismicLoads@1: i:Count L(i):Diaphragms L(d):X L(d):Y b L(d):FX L(d):FY L(d):MZ x40   # X7, X7b (2026-12-22): one item a diaphragm (its constraint's place); the lists are empty while the pattern has no user loads
+UserSeismicLoads@1: i:Count L(i):Diaphragms L(d):X L(d):Y L(d) L(d):FX L(d):FY L(d):MZ x40   # X7, X7b (2026-12-22): one item a diaphragm (its constraint's place); the lists are empty while the pattern has no user loads; the fourth list was seen filled only in DGD (Q8, 2026-12-23), one zero in each after a diaphragm was deleted
 
 # Named property sets, from SAP2000 26.3's save S01 of 2026-12-22 (FMOD1, FREL1, FREL2, AMOD1).
 TYNamedFModifier@1: b s:Name L(d):Modifiers
@@ -342,11 +342,11 @@ FrameRebarRatio@1: x22 L(d):UserRatio   # Q3f: frame 214, user rebar ratio for c
 # and how the thickness is overwritten (2 by object) in bytes 4-7, the four thicknesses after it, how the joint offsets are
 # (2 by object) in bytes 0-3 of the next 16, the four offsets after it (Q1j, Q1k, Q1n). S_POINTOBJECTS@3 has a joint's angles
 # about 3, 2 and 1 (A, B, C) in bytes 0, 8 and 16 of the 28 after its lists of flags (Q1q), its merge number in the last four of the 37 before Number (Q1r).
-TYFMass@1: b i:Frame d:Mass   # Q3a: frame 214 0.05, frame 215 0.06
 TYPanelZone@1: b i:Point i:Connect i:AxesFrom d:Angle x9 i:Source d:Doubler d:Major d:Minor i:LinkProperty   # Q3c, Q3c2, Q4p (2026-12-23): source 1 the column, 2 with a doubler plate, 3 springs, 4 a link property; connects 1 beams, 2 braces; axes 1 the column's, 2 at the angle
 TYELEMTEMP@1: b i:Object i:Kind d:Temp i:JtPattern   # Q1i: area 62, 20 degrees; kind 3 for an area
 TYSMass@1: b i:Area d:MassPerArea
 TYShMesh@1: b i:Area i:Type i:Number1 i:Number2 d:Max1 d:Max2 b:PtsFromLine b:PtsFromPt b:ExtendLines d:RotAngle d:GenMaxSize i:MeshGroup b:SubMesh d:SubMeshSize b:LocalEdge b:LocalFace b:SuppEdge b:SuppFace   # Q1m2: type 1 number of elements, 2 maximum size; 3 points on edges, 4 cookie cut lines, 5 cookie cut points, 6 general and the fields only those use follow the API's order (not proven)
+TYFMass@1: b i:Frame d:MassPerLen   # Q3a: frames 214 and 215, 0.05 and 0.06
 TYFSLoad@1: b i:Frame i:Pattern i:Component d:Value i:JtPattern   # component 1 Strain11 to 6 Curvature3
 TYShUFLoad@1: b i:CoordSys i:Area i:Pattern i i:Direction d:Value i:DistType i   # direction 10 Gravity, 4 X; 1 one way, 2 two way
 TYFFixity@1: b i:Frame M(d):Springs   # X1c (2026-12-22): frame 214 with springs on M2 and M3 at both ends; springs I and J of P V2 V3 T M2 M3

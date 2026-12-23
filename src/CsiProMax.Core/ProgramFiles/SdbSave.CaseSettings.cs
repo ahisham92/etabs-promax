@@ -191,6 +191,9 @@ public static partial class SdbSave
                 if (!eccen.SequenceEqual(eccenWas)) step($"{what}: {Eccentricities()}", e => e.SetSpectrumOverrides(name, eccen));
                 // The file's own settings are left as they are: only what differs is set.
                 var changed = settings.Where(x => !rowsWas.Any(w => w.Table.Equals(x.Table, StringComparison.OrdinalIgnoreCase) && SdbEdits.SameSetting(S(w.Row, x.Field), x.Value))).ToList();
+                // Each integration method has places of its own for its numbers, so another method takes them all, the ones that
+                // read the same as the old method's too (Gamma 0.6 of both: form check 2026-12-23).
+                if (changed.Exists(x => x.Field == "IntMethod")) changed.AddRange(settings.Where(x => x.Table.EndsWith("INTEGRATION PARAMETERS", StringComparison.OrdinalIgnoreCase) && !changed.Contains(x)));
                 var gone = rowsWas.Where(w => CaseSettingTables.Contains(w.Table)).SelectMany(w => w.Row.Where(kv => kv.Value.Length > 0 && !rows.Any(x => x.Table.Equals(w.Table, StringComparison.OrdinalIgnoreCase))).Select(_ => w.Table)).Distinct().ToList();
                 if (gone.Count > 0) { no($"{what} without its {string.Join(" and ", gone)}"); continue; }
                 static string Damp(IEnumerable<(string Table, Dictionary<string, string> Row)> x, int type) => string.Join("\n", x.Where(y => SdbEdits.CaseDamping.IsTable(type, y.Table)).Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));

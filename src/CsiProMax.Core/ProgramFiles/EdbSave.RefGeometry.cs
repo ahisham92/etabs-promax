@@ -62,7 +62,9 @@ public static partial class EdbSave
         var systemsNow = new HashSet<string>([now.GridSystem, .. now.MoreGridSystems.Select(g => g.Name)]);
         static string PlaneKey(ReferencePlane r) => $"{r.System}|{E2k.E2kText.Number(r.Z)}|{r.Label}|{r.Visible}|{string.Join(" ", r.Extra)}";
         static string PointKey(ReferencePoint r) => $"{r.System}|{E2k.E2kText.Number(r.X)},{E2k.E2kText.Number(r.Y)}|{r.Visible}|{string.Join(" ", r.Extra)}";
-        var planesWas = (was.ReferencePlanes ?? []).ToList();
+        // The first grid system renamed takes its own along, by the name alone (00-base, every option in a row, 2026-12-23).
+        string Renamed(string system) => system == was.GridSystem && !systemsNow.Contains(system) ? now.GridSystem : system;
+        var planesWas = (was.ReferencePlanes ?? []).Select(r => new ReferencePlane { System = Renamed(r.System), Z = r.Z, Label = r.Label, Visible = r.Visible, Extra = r.Extra }).ToList();
         var planesNow = (now.ReferencePlanes ?? []).ToList();
         foreach (var r in planesWas.Where(r => planesNow.All(n => PlaneKey(n) != PlaneKey(r)) && systemsNow.Contains(r.System)))
             Do($"delete reference plane of {r.System} at {E2k.E2kText.Number(r.Z)}", x => x.DeleteReferencePlane(r.System, r.Z));
@@ -71,7 +73,7 @@ public static partial class EdbSave
             if (r.Extra.Count > 0) { No($"reference plane words {string.Join(" ", r.Extra)}"); continue; }
             Do($"add reference plane {r.Label} of {r.System} at {E2k.E2kText.Number(r.Z)}", x => x.AddReferencePlane(r.System, r.Z, r.Label, r.Visible));
         }
-        var pointsWas = (was.ReferencePoints ?? []).ToList();
+        var pointsWas = (was.ReferencePoints ?? []).Select(r => new ReferencePoint { System = Renamed(r.System), X = r.X, Y = r.Y, Visible = r.Visible, Extra = r.Extra }).ToList();
         var pointsNow = (now.ReferencePoints ?? []).ToList();
         foreach (var r in pointsWas.Where(r => pointsNow.All(n => PointKey(n) != PointKey(r)) && systemsNow.Contains(r.System)))
             Do($"delete reference point of {r.System} at {E2k.E2kText.Number(r.X)},{E2k.E2kText.Number(r.Y)}", x => x.DeleteReferencePoint(r.System, r.X, r.Y));

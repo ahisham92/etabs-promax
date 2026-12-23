@@ -204,7 +204,10 @@ static class EdbEveryOptionTests
             try
             {
                 var file = new CsiProMax.Assistant.Etabs.OfflineEtabs();
-                file.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                // After save_model_as the Engine works in the file it saved as, so that one is opened (2026-12-23: the next case's
+                // row said LOST because the file before it was read).
+                var saved = engine.FilePath.EndsWith(".EDB", StringComparison.OrdinalIgnoreCase) && File.Exists(engine.FilePath) ? engine.FilePath : work;
+                file.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(saved)!.Model, "");
                 // The model shown in other units differs in every number: only that the file opens is told then.
                 if (file.Model.Units.Length != engine.Model.Units.Length || file.Model.Units.Force != engine.Model.Units.Force) { Row(name, "REOPENED", "opens again (shown in other units, not compared)"); return; }
                 // Compared as the save compares its own read-back (words in any order), here on the file opened anew. A joint on

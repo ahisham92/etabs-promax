@@ -698,7 +698,10 @@ public static class S2kWriter
         // Tendon sections (Define > Section Properties > Tendon Sections), as SAP2000 26.3 saves one made by
         // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05). The Engine's own only:
         // the ones the file had are SAP2000's own table rows (SlabDefs.SapTendonTable), written as they were below.
-        var tendonRows = SlabDefs.OwnTendonSections(m).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
+        // A section the form also keeps as SAP2000's own row is written once, by that row: it holds Model Tendon as Elements, the
+        // colour and the modifiers (the form check of 2026-12-23: OK on S4a's TEN1 wrote it twice, and the save refused it).
+        var sapTendons = (m.DefinitionTables?.GetValueOrDefault(SlabDefs.SapTendonTable) ?? []).Select(r => r.GetValueOrDefault("TendonSect")).ToHashSet();
+        var tendonRows = SlabDefs.OwnTendonSections(m).Where(t => !sapTendons.Contains(t.Name)).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
             ("Specify", "Area"), ("Diameter", N(Math.Sqrt(4 * t.StrandArea / Math.PI))), ("Area", N(t.StrandArea)), ("Color", "Gray8Dark"),
             ("AMod", "1"), ("A2Mod", "1"), ("A3Mod", "1"), ("JMod", "1"), ("I2Mod", "1"), ("I3Mod", "1"), ("MMod", "1"), ("WMod", "1"))).ToList();
         if (tendonRows.Count > 0) Add(tables, "TENDON SECTION DEFINITIONS", tendonRows);

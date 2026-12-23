@@ -438,9 +438,12 @@ public static class F2kWriter
                     shapeOf[s.Name] = s.Shape;
                     double d = s.Number("D") ?? 0, tw = s.Number("TW") ?? 0;
                     var tee = s.Shape == "Concrete Tee";
-                    (tee ? tees : ells).Add([.. Row(("Name", s.Name), ("Material", s.Material), ("Total Depth", N(d)), ("Total Width", N(s.Number("B") ?? 0)),
+                    var form = PropertyDefs.FrameExtras(s); // its form's own values: the web's tip, Ignore Flange and Mirror
+                    (tee ? tees : ells).Add([.. Row([("Name", s.Name), ("Material", s.Material), ("Total Depth", N(d)), ("Total Width", N(s.Number("B") ?? 0)),
                         (tee ? "Flange Thickness" : "Horizontal Leg Thickness", N(s.Number("TF") ?? 0)), (tee ? "Web Thickness at Flange" : "Vertical Leg Thickness at Corner", N(tw)),
-                        (tee ? "Web Thickness at Tip" : "Vertical Leg Thickness at Tip", N(s.Number("TWB") ?? tw)), ("Design Type", design)), .. FrameMods(s)]);
+                        (tee ? "Web Thickness at Tip" : "Vertical Leg Thickness at Tip", form.GetValueOrDefault("twb") is { Length: > 0 } tip ? tip : N(s.Number("TWB") ?? tw)),
+                        .. new[] { ("IgnoreFlangeArea", "Ignore Flange Area"), ("MirrorAbt2", "Mirror About 2-axis"), ("MirrorAbt3", "Mirror About 3-axis") }.Where(x => form.GetValueOrDefault(x.Item1) == "Yes").Select(x => (x.Item2, "Yes")),
+                        ("Design Type", design)]), .. FrameMods(s)]);
                 }
                 else
                 {

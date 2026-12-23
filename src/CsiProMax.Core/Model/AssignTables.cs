@@ -96,6 +96,32 @@ public static class AssignTables
     public static readonly string[] ManyRows = [JointForceSize, FrameTemperature, AreaTemperature, "Area Load Assignments - Non-uniform", "Area Load Assignments - Wind Pressure Coefficients", "Area Edge Release Assignments", "Area Assignments - Edge Releases", "Area Assignments - Thickness Overwrites", "Area Assignments - Insertion Point", "Area Assignments - Wall Hinge - Auto Fiber PM3", "Area Assignments - Slab Rib Locations",
         .. SapObjectTables.Tables.Where(t => t.Value.Many).Select(t => t.Key)];
 
+    /// <summary>An area's edge releases: ETABS's and SAFE's table (a row per edge), and SAP2000's (a row per released direction).</summary>
+    public const string EdgeReleases = "Area Assignments - Edge Releases", SapEdgeReleases = "Area Edge Release Assignments";
+
+    /// <summary>Gives an area's edge releases the numbers its edges have now that its corners run another way, or that a part of it
+    /// has; null for an edge that is no more.</summary>
+    /// <param name="now">An edge's number (from 1) from the one it had.</param>
+    public static void RenumberEdges(AreaAssign a, Func<int, int?> now)
+    {
+        foreach (var (table, key) in new[] { (EdgeReleases, "EdgeNumber"), (SapEdgeReleases, "Edge") })
+        {
+            if (a.Tables?.GetValueOrDefault(table) is not { } rows) continue;
+            var kept = new List<(int Edge, Dictionary<string, string> Row)>();
+            foreach (var row in rows)
+            {
+                if (!int.TryParse(row.GetValueOrDefault(key), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var was)) { kept.Add((int.MaxValue, row)); continue; }
+                if (now(was) is not { } edge) continue;
+                var moved = new Dictionary<string, string>(row, StringComparer.Ordinal) { [key] = edge.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+                moved.Remove("PointLabels"); // its two ends, in the old order
+                kept.Add((edge, moved));
+            }
+            if (kept.Count == 0) a.Tables.Remove(table);
+            else a.Tables[table] = [.. kept.OrderBy(k => k.Edge).Select(k => k.Row)];
+        }
+        if (a.Tables is { Count: 0 }) a.Tables = null;
+    }
+
     /// <summary>The kind of objects an assignment is for.</summary>
     public static string KindOf(Assign a) => a switch { LineAssign => "frame", AreaAssign => "area", _ => "joint" };
 
@@ -121,6 +147,12 @@ public static class AssignTables
                 .Where(r => r.Values.Any(v => v.Length > 0)).ToList();
             if (clean.Count == 0) a.Tables.Remove(name);
             else a.Tables[name] = clean;
+            // A joint has one set of springs in SAP2000: the row is all of it, in place of the spring read from the file and of the other kind.
+            if (name.StartsWith("Joint Spring Assignments", StringComparison.OrdinalIgnoreCase))
+            {
+                PropertyDefs.Put(a.Extra, "SPRINGPROP", null);
+                if (clean.Count > 0) foreach (var other in a.Tables.Keys.Where(k => k != name && k.StartsWith("Joint Spring Assignments", StringComparison.OrdinalIgnoreCase)).ToList()) a.Tables.Remove(other);
+            }
         }
         if (a.Tables is { Count: 0 }) a.Tables = null;
     }

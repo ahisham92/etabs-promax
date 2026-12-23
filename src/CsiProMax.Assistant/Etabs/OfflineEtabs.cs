@@ -387,6 +387,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             if (!Model.AreaAssigns.Exists(a => a.Label == label)) Model.Areas.RemoveAll(a => a.Label == label);
         }
         if (removed == 0) throw new EtabsException($"There is no {kind} {name}.");
+        // Its curve and its user mesh go with it: a deleted curved beam left its curve, and the save refused it (2026-12-23).
+        Model.Curves?.RemoveAll(c => c.Kind == (kind == "frame" ? "line" : "area") && c.Label == label && c.Story == story);
+        if (Model.Curves is { Count: 0 }) Model.Curves = null;
+        if (kind != "frame") Model.UserMeshes?.RemoveAll(u => u.Label == label && u.Story == story);
+        if (Model.UserMeshes is { Count: 0 }) Model.UserMeshes = null;
         _selected.RemoveAll(s => s.Name == name);
         Changed();
     }

@@ -255,7 +255,7 @@ public static class PropertyTools
             Ask.Changes, AddAreasBetweenLines, a => $"Add areas between {a.Texts("frames").Count} lines"),
         new("general_reference_line",
             "SAP2000's Draw > Draw/Edit General Reference Line: a named reference line through plan points [[x, y], ...] (two or more), with coord_sys (GLOBAL), max_segment_length (Maximum Segment Length; default 3 m), max_angle (Maximum Subtended Angle; 5), color (Magenta) and visible. The same name again replaces it; delete takes it off. With no name, lists the lines. Kept in SAP2000's General Reference Line tables, so it goes into the .s2k and comes back.",
-            """{"type":"object","properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"coord_sys":{"type":"string"},"max_segment_length":{"type":"number"},"max_angle":{"type":"number"},"color":{"type":"string"},"visible":{"type":"boolean"},"delete":{"type":"boolean"}}}""",
+            """{"type":"object","properties":{"name":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"coord_sys":{"type":"string"},"max_segment_length":{"type":"number"},"max_angle":{"type":"number"},"color":{"type":"string"},"visible":{"type":"boolean"},"rename_to":{"type":"string","description":"Another name for the line; everything else of it stays."},"delete":{"type":"boolean"}}}""",
             Ask.Changes, GeneralReferenceLine, a => a.Flag("delete") ? $"Delete reference line {a.Text("name")}" : $"Draw reference line {a.Text("name")}"),
         new("draw_sap_foundation",
             "SAP2000's Draw > Draw Isolated Foundation (kind isolated: a footing at each point [x, y, z], turned 'rotation' degrees about Z) and Draw > Draw Strip Foundation (kind strip: one footing through the column points in order, on one straight line). " +
@@ -567,6 +567,8 @@ public static class PropertyTools
                 // SAP2000 keeps corner 1 and runs the others the other way round.
                 area.PointNames = [area.PointNames[0], .. Enumerable.Reverse(area.PointNames.Skip(1))];
                 if (area.StoriesBelow.Count == area.PointNames.Count) area.StoriesBelow = [area.StoriesBelow[0], .. Enumerable.Reverse(area.StoriesBelow.Skip(1))];
+                // An edge keeps its release: the first is the last now.
+                foreach (var x in m.AreaAssigns.Where(x => x.Label == label)) AssignTables.RenumberEdges(x, e => area.PointNames.Count + 1 - e);
                 if (!global) continue;
                 foreach (var load in m.AreaLoads.Where(x => x.Object == label))
                 {
@@ -1025,6 +1027,7 @@ public static class PropertyTools
         if (name.Length == 0) return List(link.Model);
         var points = a.TryGetProperty("points", out var pts) && pts.ValueKind == JsonValueKind.Array
             ? pts.EnumerateArray().Select(p => p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(v => v.GetDouble()).ToArray() : []).ToList() : [];
+        if (a.Text("rename_to") is { Length: > 0 } to) return Core(() => link.Edit(m => { SapOtherObjects.RenameReferenceLine(m, name, to); return List(m); }));
         if (a.Flag("delete")) points = [];
         else if (points.Count < 2) throw new ToolInputException("A general reference line has two points or more, each [x, y].");
         return Core(() => link.Edit(m =>

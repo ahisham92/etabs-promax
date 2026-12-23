@@ -1,0 +1,130 @@
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.E2k;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// SAFE's Concrete Design Code in its own file (2026-12-23): every code whose factors the slab preferences record keeps is
+/// written by its name with its own edition's factors, and the rest are refused by name. On the new model's start file, and
+/// on real SAFE files: CPM_SAFE20_OWN = Ehab's saves folder, CPM_SAFE22_FDB = a SAFE 22.7 .FDB.
+/// </summary>
+static class SafeDesignCodeTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+    const string Table = "Concrete Slab Design Preferences - ";
+
+    static void InFolder(Action<string> body)
+    {
+        var dir = Directory.CreateTempSubdirectory("cpm-safe-code-").FullName;
+        try { body(dir); } finally { Directory.Delete(dir, true); }
+    }
+
+    static EdbSave.Result Save(string start, string output, Action<StructuralModel> change)
+    {
+        var m = EdbSave.Open(start);
+        m.Target = ProgramOptions.Safe;
+        change(m);
+        return EdbSave.Save(start, m, output);
+    }
+
+    static string CodeOf(string file) => ProgramForms.E2kPreferences(EdbSave.Open(file), "slab").GetValueOrDefault("CODE") ?? "";
+    static Value Record(string file, string name) => ProgramModel.Open(file).Section(8).Field(name)!;
+
+    // SAFE 22.7's record keeps the factors after place 50 five places later.
+    static int EdbModelPlace(string file, int at) => at + (Record(file, "ConcreteSlab").Format == 16 ? 5 : 0);
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("safe design code: a new SAFE model of each code saves as .FDB with that code", () => InFolder(dir =>
+        {
+            foreach (var code in EdbModel.Safe20Codes)
+            {
+                var link = new OfflineEtabs();
+                CsiProMax.Assistant.Tools.ModelerTools.All.Single(x => x.Name == "new_model").Run(System.Text.Json.JsonDocument.Parse("""{"title":"S","program":"safe","template":"single_footing","x_grids":[{"label":"A","at":0}],"y_grids":[{"label":"1","at":0}],"story_data":[{"name":"Story1","height":3}],"quick":{"left_edge":1,"right_edge":1,"top_edge":1,"bottom_edge":1,"footing_thickness":0.5,"subgrade":40000,"load_size":0.5,"dead_p":200,"diaphragm":"none"}}""").RootElement, link);
+                ProgramForms.SetCode(link.Model, "slab", code.Code);
+                var file = Path.Combine(dir, "new.FDB");
+                link.SaveAsProgramFile(file);
+                Check(CodeOf(file) == code.Code && Record(file, "ConcreteSlab").Items![0].Text == code.InFile && Record(file, "Concrete").Items![0].Text == code.InFile, code.Code + " came back as " + CodeOf(file));
+                File.Delete(file);
+            }
+        }));
+
+        var starts = new List<string>();
+        if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } folder && File.Exists(Path.Combine(folder, "safe20-RC-PN-asis.FDB"))) starts.Add(Path.Combine(folder, "safe20-RC-PN-asis.FDB"));
+        if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } path && File.Exists(path)) starts.Add(path);
+        foreach (var start in starts)
+        {
+            var which = Path.GetFileName(start);
+            yield return ($"safe design code: {which} takes every code and no code's factors change but the frame's one AS 3600 set", () => InFolder(dir =>
+            {
+                var slab = Record(start, "ConcreteSlab").Items!;
+                foreach (var code in EdbModel.Safe20Codes.Where(c => c.InFile != slab[0].Text && (which.StartsWith("safe20", StringComparison.Ordinal) || c.Code is "AS 3600-2018" or "Singapore CP 65-99"))) // a large file: two are enough
+                {
+                    var file = Path.Combine(dir, "code.FDB");
+                    var r = Save(start, file, m => ProgramForms.SetCode(m, "slab", code.Code));
+                    Check(r.Written && CodeOf(file) == code.Code, code.Code + ": " + string.Join(" | ", r.Refused));
+                    if (which.StartsWith("safe20", StringComparison.Ordinal)) Check((r.Unproven ?? []).Any(x => x.Contains(code.Code, StringComparison.Ordinal)) == code.Code is not ("ACI 318-19" or "ACI 318-14"), code.Code + " proven: " + string.Join(" | ", r.Unproven ?? []));
+                    var changed = ProgramFileDiff.Of(ProgramModel.Open(start), ProgramModel.Open(file), new HashSet<int>()).Where(d => d.Section == 8 && d.Path.Contains("/Concrete", StringComparison.Ordinal)).Select(d => d.Path.Split('/')[1] + "/" + d.Path.Split('/')[^1]).ToHashSet();
+                    changed.ExceptWith(["Concrete/Code", "Concrete/0", "ConcreteSlab/Code", "ConcreteSlab/0"]);
+                    if (code.Code.StartsWith("AS 3600", StringComparison.Ordinal)) changed.ExceptWith(["Concrete/30", "Concrete/31", "Concrete/32"]);
+                    Check(changed.Count == 0, code.Code + " also changed " + string.Join(", ", changed));
+                }
+            }));
+            yield return ($"safe design code: {which}, a code's own factor and back to ACI; one newer than the file refused by name", () => InFolder(dir =>
+            {
+                var (one, two) = (Path.Combine(dir, "one.FDB"), Path.Combine(dir, "two.FDB"));
+                var r = Save(start, one, m => { ProgramForms.SetCode(m, "slab", "BS 8110-97"); ProgramForms.Set(m, Table + "BS 8110-97", new Dictionary<string, string> { ["GammaConc"] = "1.4", ["GammaSteel"] = "1.15" }); });
+                Check(r.Written, "BS 8110-97 with GammaConc 1.4: " + string.Join(" | ", r.Refused));
+                Check(Record(one, "ConcreteSlab").Items![18].Double == 1.4 && Record(one, "ConcreteSlab").Items![17].Double == 1.15, "GammaConc is not at its place");
+                var back = Save(one, two, m => { ProgramForms.SetCode(m, "slab", "ACI 318-14"); ProgramForms.Set(m, Table + "ACI 318-14", new Dictionary<string, string> { ["PhiShear"] = "0.7" }); });
+                Check(back.Written && CodeOf(two) == "ACI 318-14" && Record(two, "ConcreteSlab").Items![3].Double == 0.7, "back to ACI: " + string.Join(" | ", back.Refused));
+                File.Delete(two);
+                var other = Save(one, two, m => ProgramForms.SetCode(m, "slab", "BS 8110-97"));
+                Check(!other.Written && other.Refused.Count == 0, "the file's own code is a change: " + string.Join(" | ", other.Refused));
+                // What the file keeps for its code is what the Engine reads; the default again goes back into the file.
+                Check(EdbSave.Open(one).DefinitionTables?[Table + "BS 8110-97"].Single()["GammaConc"] == "1.4", "the file's GammaConc is not read");
+                var again = Save(one, two, m => ProgramForms.Set(m, Table + "BS 8110-97", new Dictionary<string, string> { ["GammaConc"] = "" }));
+                Check(again.Written && Record(two, "ConcreteSlab").Items![18].Double == 1.5, "GammaConc back to its default: " + string.Join(" | ", again.Refused));
+                File.Delete(two);
+                // Another code starts with its own factors, whatever is set for the one before it.
+                var next = Save(one, two, m => { ProgramForms.SetCode(m, "slab", "IS 456-2000"); });
+                Check(next.Written && CodeOf(two) == "IS 456-2000" && Record(two, "ConcreteSlab").Items![EdbModelPlace(start, 69)].Double == 1.5, "from BS to IS 456: " + string.Join(" | ", next.Refused));
+                File.Delete(two);
+                // AS 3600's PhiTen is its own, not ACI's word of the same name.
+                var australian = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "AS 3600-2018"); ProgramForms.Set(m, Table + "AS 3600-2018", new Dictionary<string, string> { ["PhiTen"] = "0.8" }); });
+                Check(australian.Written && Record(two, "ConcreteSlab").Items![5].Double == 0.8 && Record(two, "ConcreteSlab").Items![1].Double == 0.9 && Record(two, "Concrete").Items![30].Double == 0.8, "AS 3600's PhiTen: " + string.Join(" | ", australian.Refused));
+                File.Delete(two);
+                foreach (var code in new[] { "Eurocode 2-2023", "KDS 14 20 00:2022", "ACI 318-25" })
+                {
+                    var no = Save(start, two, m => ProgramForms.SetCode(m, "slab", code));
+                    Check(!no.Written && no.Refused.Any(x => x.Contains(code, StringComparison.Ordinal)), code + " is not refused by name: " + string.Join(" | ", no.Refused));
+                }
+                // A code of the form's list whose factors' places are not known: its name alone, said to be not proven.
+                foreach (var code in new[] { "TS 500-2000", "Italian NTC 2008" })
+                {
+                    var named = Save(start, two, m => ProgramForms.SetCode(m, "slab", code));
+                    Check(named.Written && Record(two, "ConcreteSlab").Items![0].Text == code && (named.Unproven ?? []).Any(x => x.Contains(code, StringComparison.Ordinal)), code + " by name: " + string.Join(" | ", named.Refused));
+                    File.Delete(two);
+                }
+                // Two places hold Eurocode's 1.15, bars and tendons: which is which is not known.
+                var kept = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Eurocode 2-2004"); ProgramForms.Set(m, Table + "Eurocode 2-2004", new Dictionary<string, string> { ["GammaSteel"] = "1.1" }); });
+                Check(!kept.Written && kept.Refused.Any(x => x.Contains("GammaSteel", StringComparison.Ordinal)), "Eurocode's GammaSteel has no known place of its own");
+            }));
+        }
+        yield return ("safe design code: the form shows each code's own factors, and a new slab, wall or deck starts with the model's first concrete", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "const firstConcrete = list => program !== \"safe\" && list.includes(\"4000Psi\") ? \"4000Psi\" : list[0];", "cur && cur.material || firstConcrete(concs())", "sv && conc().includes(sv) ? sv : firstConcrete(conc()))}" })
+                Check(html.Contains(w, StringComparison.Ordinal), "not in the page: " + w);
+            var line = html[html.IndexOf("const safeCodeFactors", StringComparison.Ordinal)..html.IndexOf("const safeFactorsOf", StringComparison.Ordinal)];
+            foreach (var code in EdbModel.Safe20Codes)
+            {
+                var name = code.Aci ? "ACI 318" : code.Code;
+                var own = line[line.IndexOf("\"" + name + "\": {", StringComparison.Ordinal)..];
+                own = own[..own.IndexOf('}')];
+                foreach (var (key, _, value) in code.Factors.Where(f => f.Key.Length > 0))
+                    Check(own.Contains($"{key}: {E2kText.Number(value)}", StringComparison.Ordinal), $"{code.Code} {key} is not {value} in the form");
+            }
+        });
+    }
+}

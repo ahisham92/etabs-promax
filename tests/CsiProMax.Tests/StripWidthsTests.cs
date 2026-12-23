@@ -64,7 +64,7 @@ static class StripWidthsTests
                     Strip("CPM-T", 40, 70, 90, 30, points);
                     said = engine.SaveIntoOpenedFile() ?? "";
                     Check(said.StartsWith("Saved", StringComparison.Ordinal) && Now("CPM-T") == Of(40, 70, 90, 30), "other widths for a strip of the file: " + said);
-                    Check(said.Contains("left and right differ", StringComparison.Ordinal), "it is not said to be not proven: " + said);
+                    Check(said.Contains("left and right differ", StringComparison.Ordinal) == (program == "SAFE") && said.Contains("ot proven", StringComparison.Ordinal) == (program == "SAFE"), "it is proven in ETABS only (its own STW3, 2026-12-23): " + said);
 
                     // The cuts across it run from the right edge to the left one, each side its own width there.
                     var model = ProgramModel.Open(work);
@@ -81,7 +81,7 @@ static class StripWidthsTests
                     said = engine.SaveIntoOpenedFile() ?? "";
                     var three = SlabDefs.Strips(Open().Model).Single(s => s.Name == "CPM-3");
                     Check(said.StartsWith("Saved", StringComparison.Ordinal) && three.Plan.Count == 3 && Near(three.Plan[1][0], 400 * k) && Near(three.Plan[2][1], 330 * k) && Widths(three) == Of(60, 60, 60, 60), $"a strip through three points: {three.Plan.Count} points, {Widths(three)}. {said}");
-                    Check(said.Contains("ot proven", StringComparison.Ordinal) && said.Contains(program == "SAFE" ? "more than two points" : "through 3 points", StringComparison.Ordinal), "it is not said to be not proven: " + said);
+                    Check(said.Contains("ot proven", StringComparison.Ordinal) == (program == "SAFE") && said.Contains("more than two points", StringComparison.Ordinal) == (program == "SAFE"), "it is proven in ETABS only (its own STB1, 2026-12-23): " + said);
                     model = ProgramModel.Open(work);
                     var kept = model.Section(4).Items![5].Items!.Single(s => s.Field("Name")?.Text == "CPM-3").Items!;
                     var stations = kept[5].Items!.Select(g => g.Items![11].Items!.Select(st => st.Items!).ToList()).ToList();

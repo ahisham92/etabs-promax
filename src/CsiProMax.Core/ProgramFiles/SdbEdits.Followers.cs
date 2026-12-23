@@ -3,30 +3,18 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// What keeps numbers worked out of joints it does not name in any table: a lane's centre line (its frames' joints, L01 and L02) and the
-/// local axes that point from one joint to another. A joint moved, or a frame put on other joints, left them where they were with no word
-/// (found 2026-12-23). They are worked out again once every change of a save is made.
+/// Local axes that point from one joint to another, which keep numbers worked out of joints the object is not on. A joint moved left them where
+/// they were with no word (found 2026-12-23); SAP2000 turns them with it (AX2). They are worked out again once every change of a save is made.
+/// A lane's centre line is not: SAP2000 leaves it in the file where it was when a joint of the lane's frame moves (LM1 and LM2, 2026-12-23).
 /// </summary>
 public sealed partial class SdbEdits
 {
     /// <summary>Call before the changes; the action it gives, called after them, works out again what the changes moved.</summary>
     public Action Followers()
     {
-        var lanes = Lanes().ToDictionary(l => l.Field("Name")!.Text, l => (Ends: LaneEnds(l), Own: LaneAsMade(l)), StringComparer.Ordinal);
         var axes = JointAxes().ToDictionary(x => (x.Kind, x.Record.Items![0].Text), x => JointAxesNow(x.Kind, x.Record));
         return () =>
         {
-            foreach (var lane in Lanes())
-            {
-                var name = lane.Field("Name")!.Text;
-                if (!lanes.TryGetValue(name, out var had) || had.Ends.SequenceEqual(LaneEnds(lane))) continue;
-                var points = LanePoints(lane);
-                // Its frames were changed too, and SetLaneFrames has worked it out already, or its joints moved and it is where they were.
-                if (LaneAsMade(lane) is { } now && Near(now, points)) continue;
-                if (had.Own is null || !Near(had.Own, points)) throw Refused($"moving a frame of lane {name}, whose centre line is not the one SAP2000 makes of its frames");
-                SetLaneFrames(name, LaneFrames(lane));
-                NotProven($"lane {name} moved with its frames");
-            }
             foreach (var (kind, record) in JointAxes())
             {
                 var name = record.Items![0].Text;
@@ -34,32 +22,10 @@ public sealed partial class SdbEdits
                 var at = AxesAt(kind);
                 SetAxes(record.Items[at.Axes], now);
                 SetAxes(record.Items[at.Axes2], now);
-                NotProven($"{kind.ToLowerInvariant()} {name}'s local axes, which follow two joints, turned with them");
+                if (kind == "Link") NotProven($"link {name}'s local axes, which follow two joints, turned with them");
             }
         };
     }
-
-    List<Value> Lanes() => root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [];
-
-    List<(string Frame, double Offset, double Width)> LaneFrames(Value lane) => [.. (lane.Field("Frames")?.Items ?? [])
-        .Select(f => (Item(List("Frames"), (int)f.Field("Frame")!.Number, "frame").Items![FName].Text, f.Field("Offset")!.Double, f.Field("Width")!.Double))];
-
-    /// <summary>Where the ends of a lane's frames are, in order.</summary>
-    List<double> LaneEnds(Value lane) => [.. (lane.Field("Frames")?.Items ?? []).SelectMany(f => PlacesOf("Frame", Item(List("Frames"), (int)f.Field("Frame")!.Number, "frame"))).SelectMany(p => p)];
-
-    static List<double> LanePoints(Value lane) => [.. (lane.Field("Points")?.Items ?? []).SelectMany(p => new[] { p.Field("X")!.Double, p.Field("Y")!.Double, p.Field("Z")!.Double, p.Field("Width")!.Double })];
-
-    /// <summary>The centre line SAP2000 makes of a lane's frames where they are now; null when it is one <see cref="LaneOn"/> refuses.</summary>
-    List<double>? LaneAsMade(Value lane)
-    {
-        // LaneOn names what is not proven of a lane it makes; this one is only looked at.
-        var said = unproven.ToList();
-        try { return LanePoints(LaneOn(lane.Field("Name")!.Text, LaneFrames(lane))); }
-        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException) { return null; }
-        finally { unproven.Clear(); unproven.AddRange(said); }
-    }
-
-    static bool Near(List<double> a, List<double> b) => a.Count == b.Count && a.Zip(b).All(x => Math.Abs(x.First - x.Second) <= 1e-6 * Math.Max(1, Math.Abs(x.First)));
 
     /// <summary>The frames, areas and links whose advanced axes follow a line between two joints.</summary>
     IEnumerable<(string Kind, Value Record)> JointAxes()
@@ -82,11 +48,18 @@ public sealed partial class SdbEdits
     /// <summary>Before a joint goes: refused when an object's axes follow it, the later joints' places one lower in the others.</summary>
     void AxesJointGoes(int place, string joint)
     {
-        var ends = JointAxes().SelectMany(x => new[] { (int?)AxesAt(x.Kind).InPlane, AxesAt(x.Kind).Axis }.Where(v => v is not null).Select(v => (x.Kind, x.Record, Vector: x.Record.Items![v!.Value])))
+        var ends = JointAxes().SelectMany(x => new[] { (int?)AxesAt(x.Kind).InPlane, AxesAt(x.Kind).Axis }.Where(v => v is not null).Select(v => (Of: $"{x.Kind.ToLowerInvariant()} {x.Record.Items![0].Text}", Vector: x.Record.Items![v!.Value])))
+            .Concat((root.Field("SectionCuts")?.Items ?? []).SelectMany(c => new[] { c.Field("Vector1"), c.Field("Vector2") }.Where(v => v?.Items is { Count: 8 }).Select(v => (Of: $"section cut {c.Field("Name")!.Text}", Vector: v!))))
             .Where(x => x.Vector.Items![0].Number == 2).ToList();
-        if (ends.Find(x => x.Vector.Items![2].Number == place || x.Vector.Items[3].Number == place) is { Record: { } used } found)
-            throw Refused($"deleting joint {joint}, which {found.Kind.ToLowerInvariant()} {used.Items![0].Text}'s local axes follow");
-        foreach (var (_, _, v) in ends)
-            foreach (var k in new[] { 2, 3 }) if (v.Items![k].Number > place) v.Items[k].Number--;
+        foreach (var (of, v) in ends)
+        {
+            var (first, second) = VectorJoints(v);
+            if (first == place || second == place) throw Refused($"deleting joint {joint}, which {of}'s local axes follow");
+        }
+        foreach (var (_, v) in ends)
+        {
+            var (first, second) = VectorJoints(v);
+            PutVectorJoints(v, first > place ? first - 1 : first, second > place ? second - 1 : second);
+        }
     }
 }

@@ -45,7 +45,7 @@ public sealed partial class SdbEdits
         Emptied(holder);
     }
 
-    /// <summary>An area gravity load (Q1e: area 63 in the pattern Q-P, 0.1, 0.2 and -1.3): a frame's gravity record with the area's place.</summary>
+    /// <summary>An area gravity load (Q1e: area 63 in the pattern Q-P, 0.1, 0.2 and -1.3; Q6g the same in another system): a frame's gravity record with the area's place.</summary>
     public void AddAreaGravity(string area, string pattern, double x, double y, double z, string system = "GLOBAL")
     {
         Unlocked();
@@ -55,7 +55,6 @@ public sealed partial class SdbEdits
         r.Field("Frame")!.Number = place;
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         r.Field("CoordSys")!.Number = LoadSystem(4, system);
-        if (!IsGlobal(system)) NotProven($"the gravity load on area {area} in {pattern} in {system}");
         SetDouble(r.Field("X")!, x);
         SetDouble(r.Field("Y")!, y);
         SetDouble(r.Field("Z")!, z);
@@ -63,7 +62,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>An area temperature load, uniform or a gradient through the thickness, by a joint pattern or by none (Q1f: 15 on area 63 in
-    /// Q-P, by none).</summary>
+    /// Q-P, by none; Q6e: gradients of 3 by none and 4 by a pattern, 16 by another).</summary>
     public void AddAreaTemperature(string area, string pattern, double value, string type, string? jointPattern)
     {
         Unlocked();
@@ -78,7 +77,6 @@ public sealed partial class SdbEdits
         SetDouble(f[5], value);
         var by = JointPatternPlace(jointPattern);
         SetBytes(f[6], 0, BitConverter.GetBytes(by));
-        if (kind != 1 || by > 0) NotProven($"the temperature load on area {area} in {pattern}: {(kind == 1 ? "" : "a gradient")}{(by > 0 ? $" by joint pattern {jointPattern}" : "")}");
         Append("AreaTemperatureLoads", r, "Frame", place, "an area temperature load", atEnd: true);
     }
 
@@ -91,7 +89,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>A uniform load of an area carried to the frames on its edges, one way or two way (Q1g: 2 along gravity on area 63 in Q-P, two
-    /// way; 3 along X on area 64 in DEAD, one way): a uniform load's record with the way after the value. Its directions are a uniform load's.</summary>
+    /// way; 3 along X on area 64 in DEAD, one way; Q6g: Y of another system, projected X, projected gravity and the area's axis 3): a uniform load's record with the way after the value. Its directions are a uniform load's.</summary>
     public void AddAreaToFrame(string area, string pattern, double value, long direction, string distribution, string system = "GLOBAL")
     {
         Unlocked();
@@ -106,44 +104,74 @@ public sealed partial class SdbEdits
         r.Field("Direction")!.Number = direction;
         SetDouble(r.Field("Value")!, value);
         r.Field("DistType")!.Number = way;
-        // A uniform load's record, whose other directions SAP2000 has saved; projected X, Y, Z and another system it has not.
-        if (direction is 7 or 8 or 9 || direction > 3 && !IsGlobal(system)) NotProven($"the uniform to frame load on area {area} in {pattern}: {LoadWay(direction, system)}");
         Append("AreaUniformToFrameLoads", r, "Area", place, "a uniform to frame load", atEnd: true);
     }
 
-    /// <summary>A spring on a face of an area: simple, along the face's normal, inward or outward (Q1l: compression only
-    /// inward from the bottom of area 62, tension and compression outward from the top of 63).</summary>
+    /// <summary>The words for which way an area spring pulls, in the order its record numbers them: along an axis of the area,
+    /// normal to its face, along a vector.</summary>
+    internal static readonly string[] SpringDirections = ["Object Axes", "Normal To Face", "User Vector"];
+
+    /// <summary>A spring on a face of an area: simple, or a link property's, along the face's normal, one of the area's axes or a vector
+    /// (Q1l: compression only inward from the bottom of area 62, tension and compression outward from the top of 63;
+    /// Q6b to Q6d, 2026-12-23: each of the others, by AreaObj.SetSpring).</summary>
     public void AddAreaSpring(string area, IReadOnlyDictionary<string, string> row)
     {
         Unlocked();
         string S(string k) => row.GetValueOrDefault(k) ?? "";
         double D(string k) => double.TryParse(S(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
-        var kind = Array.FindIndex(SpringTypes, t => t.Equals(S("SimpleType"), StringComparison.OrdinalIgnoreCase)) + 1;
+        InvalidDataException Unknown(string what) => new($"A spring on area {area} says {what}, which SAP2000 does not know ({string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value))}).");
+        var linked = S("Type") == "Link Property";
+        if (!linked && S("Type") != "Simple") throw Unknown($"Type {S("Type")}");
+        var kind = linked ? 0 : Array.FindIndex(SpringTypes, t => t.Equals(S("SimpleType"), StringComparison.OrdinalIgnoreCase)) + 1;
+        if (!linked && kind == 0) throw Unknown($"SimpleType {S("SimpleType")}");
         long face = S("Face") switch { "Bottom" => -1, "Top" => -2, var n => long.TryParse(n, out var edge) && edge >= 1 ? edge : 0 };
-        if (S("Type") != "Simple" || kind == 0 || face == 0 || S("Dir1Type") != "Normal To Face") throw Refused($"a spring on area {area} other than a simple one normal to its face ({string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value))})");
+        if (face == 0) throw Unknown($"Face {S("Face")}");
+        var way = Array.FindIndex(SpringDirections, t => t.Equals(S("Dir1Type"), StringComparison.OrdinalIgnoreCase)) + 1;
+        if (way == 0) throw Unknown($"Dir1Type {S("Dir1Type")}");
+        long axis = 0;
+        if (way == 1 && (!long.TryParse(S("Dir"), out axis) || Math.Abs(axis) is < 1 or > 3)) throw Unknown($"Dir {S("Dir")}");
         var place = AreaPlace(area);
         if (face > (List("Areas")[place - 1].Items![AJoints].Items?.Count ?? 0)) throw new InvalidDataException($"Area {area} has no edge {face}.");
+        var link = 0;
+        if (linked && (link = (root.Field("LinkProperties")?.Items ?? []).FindIndex(l => l.Field("Name")?.Text == S("LinkProp")) + 1) == 0) throw new InvalidDataException($"The model has no link property {S("LinkProp")}.");
         var r = Blank("TYSSpring", 1);
-        // As Q1l has them: no link property (-1), the local axis 2 and the vector along Y, which only the other directions use.
         r.Items![0].Number = 1;
-        r.Field("Type")!.Number = 1;
-        r.Field("LocalOneType")!.Number = 2;
-        r.Items[8].Number = 2;
-        r.Field("LinkProp")!.Number = -1;
-        SetDouble(r.Field("VecY")!, 1);
+        r.Field("Type")!.Number = linked ? 2 : 1;
+        r.Field("LocalOneType")!.Number = way;
+        r.Items[8].Number = axis;
+        r.Items[SpringLink].Number = link;
+        // As Q1l's table import has them: the axis 2, the area's own axes and the vector along Y, which only the other directions use.
+        if (way == 2 && !linked) { r.Items[8].Number = 2; r.Items[SpringSystem].Number = -1; SetDouble(r.Field("VecY")!, 1); }
         r.Field("Solid")!.Number = place;
         r.Items[3].Number = kind;
-        SetDouble(r.Field("Stiffness")!, D("Stiffness"));
+        SetDouble(r.Field("Stiffness")!, linked ? 0 : D("Stiffness"));
         r.Field("Face")!.Number = face;
-        r.Field("Outward")!.Number = S("NormalDir").Equals("Outward", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        r.Field("Outward")!.Number = way == 2 && S("NormalDir").Equals("Outward", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        if (way == 3)
+        {
+            r.Items[SpringSystem].Number = S("CoordSys") is "" or "Local" or SpringLocal ? -1 : SystemPlace(S("CoordSys"));
+            foreach (var v in new[] { "VecX", "VecY", "VecZ" }) SetDouble(r.Field(v)!, D(v));
+            if (D("VecX") == 0 && D("VecY") == 0 && D("VecZ") == 0) throw new InvalidDataException($"The spring on area {area} is along a vector of no length.");
+        }
+        if (linked) SetDouble(r.Field("Angle")!, D("Axis2Angle"));
         Append("AreaSprings", r, "Solid", place, "an area spring", atEnd: true);
     }
+
+    /// <summary>Where a spring's record keeps its link property's place (0 for none) and the place of the system its vector is in (-1 the
+    /// area's own axes). Q6b and Q6d: the layout's name for the second, LinkProp, was a guess from springs that had neither.</summary>
+    internal const int SpringLink = 5, SpringSystem = 10;
+
+    /// <summary>SAP2000's word for a spring's vector in the area's own axes (Q6d).</summary>
+    internal const string SpringLocal = "Object Local";
+
+    /// <summary>True for a spring by the link property at a place: a simple one can keep a number there that means nothing (P22b's solid spring, 3).</summary>
+    static bool ByLink(Value spring) => spring.Field("Type")!.Number == 2;
 
     const int AEdgeReleases = 6;
 
     /// <summary>What an area's edge can let go, in the order its record keeps them, and the column its spring is in: the in-plane shear and
-    /// direct force (by the form's order, in no save), the bending moment, the out-of-plane shear and the twisting moment (Q3b, Q3b2, 2026-12-23).</summary>
-    internal static readonly (string Name, string Spring)[] EdgeReleases = [("In-plane", "StiffTrans"), ("Direct", "StiffTrans"), ("Moment", "StiffRot"), ("Out-of-plane", "StiffTrans"), ("Twisting", "StiffRot")];
+    /// direct force, the bending moment, the out-of-plane shear and the twisting moment (Q3b, Q3b2, 2026-12-23).</summary>
+    internal static readonly (string Name, string Spring)[] EdgeReleases = [("Direct", "StiffTrans"), ("In-plane", "StiffTrans"), ("Moment", "StiffRot"), ("Out-of-plane", "StiffTrans"), ("Twisting", "StiffRot")];
 
     /// <summary>Gives an area's edges their releases, all others let nothing go (Q3b on P01: the moment on edge 1 of area 62, with a spring of
     /// 1500 on edge 3 of area 63; Q3b2: the out-of-plane shear and the twisting moment of others). The area has a record an edge.</summary>
@@ -167,7 +195,6 @@ public sealed partial class SdbEdits
             r[0].Number = 1;
             r[1].Items![at].Number = 1;
             SetDouble(r[2].Items![at], spring);
-            if (at < 2) NotProven($"edge {edge} of area {area} released {released.ToLowerInvariant()}");
         }
     }
 }

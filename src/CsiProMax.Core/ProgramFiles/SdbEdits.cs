@@ -149,7 +149,9 @@ public sealed partial class SdbEdits
     /// field changed alone (Ahmed 2026-12-23: try what has no save): those are named as not proven. The rest of
     /// <see cref="SetField"/>'s rules stand, so a value with no single place, or one that changes anything else, is refused.</summary>
     /// <param name="was">The row as it is.</param>
-    public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to)
+    /// <param name="ownOnly">The row is of a definition just added: the file's other materials are left as they are, not written again
+    /// as SAP2000's import of the whole table does (C2i: a steel added in SAP2000 leaves Y1p's rebar and tendon alone, 2026-12-23).</param>
+    public void ChangeRow(string table, IReadOnlyDictionary<string, string> was, IReadOnlyDictionary<string, string> to, bool ownOnly = false)
     {
         Unlocked();
         var rows = CsiTables.CsiTableText.Parse(Tables().Text).GetValueOrDefault(table.ToUpperInvariant()) ?? throw Refused($"the table {table}: it is not read from the file yet");
@@ -160,12 +162,12 @@ public sealed partial class SdbEdits
         if (row < 0) throw new InvalidDataException($"{table} has no row of {name} as it was.");
         foreach (var (field, text) in to)
         {
-            PutField(table, row, field, text);
+            PutField(table, row, field, text, ownOnly);
             if (!Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
         }
     }
 
-    string PutField(string table, int row, string field, string text)
+    string PutField(string table, int row, string field, string text, bool ownOnly = false)
     {
         var before = Tables();
         var source = before.Sources.FirstOrDefault(s => s.Table.Equals(table, StringComparison.OrdinalIgnoreCase) && s.Row == row
@@ -181,7 +183,7 @@ public sealed partial class SdbEdits
             write();
             if (Gives(before.Text, source.Table, row, field, text))
             {
-                if (source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
+                if (!ownOnly && source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
                 return source.From;
             }
             leaf.Bytes = kept;
@@ -1532,6 +1534,8 @@ public sealed partial class SdbEdits
     /// x043: area 1, the only one, leaves no list): its joints no longer list it.</summary>
     public void DeleteArea(string name) => DeleteArea(name, keepJoints: false);
 
+    static bool NotZero(Value v) => v.Items is { } items ? items.Any(NotZero) : v.Number != 0 || v.Bytes.Any(b => b != 0);
+
     void DeleteArea(string name, bool keepJoints)
     {
         Unlocked();
@@ -1681,23 +1685,75 @@ public sealed partial class SdbEdits
         Recount("TimeVaryings");
     }
 
-    /// <summary>Deletes the last coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060). Joints are kept in
-    /// global coordinates, so none moves.</summary>
+    /// <summary>Deletes a coordinate system but GLOBAL, as CoordSys.Delete does (x060a, x060: the last one, nothing else in the file
+    /// changed). Joints given in it are given in GLOBAL, where they stay. One a load, constraint, reference line or an object's axes
+    /// are in is refused by its name (SAP2000 refuses it for a constraint too: CU, 2026-12-23). One before others moves the places after it
+    /// down by one everywhere they are named (<see cref="NamedSystems"/>), as SAP2000's own save does (CB, CD, 2026-12-23), but for a joint
+    /// given in a later one: SAP2000 leaves its old place there and so shows it in GLOBAL; here it stays in its own system.</summary>
     public void DeleteCoordinateSystem(string name)
     {
         var systems = List("CoordSystems");
         var c = systems.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no coordinate system {name}.");
-        if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
-        if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
-        if ((root.Field("Constraints")?.Items ?? []).FirstOrDefault(x => ConstraintRest(x).Length > 0 && ConstraintSystemOf(x) == systems.Count) is { } user) throw Refused($"deleting {name}, the system of constraint {user.Field("Name")?.Text}");
+        var place = systems.IndexOf(c) + 1;
+        if (place == 1) throw Refused("deleting the global system");
+        var named = NamedSystems().ToList();
+        if (named.Find(x => x.Place == place) is { What: not null } user) throw Refused($"deleting {name}, the system of {user.What}");
         // A joint defined in it is given in GLOBAL, where it stays.
-        foreach (var f in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == systems.Count).Select(p => p.Items!))
+        foreach (var f in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3)).Select(p => p.Items!))
         {
-            (f[JSystem].Number, f[JRound].Number) = (1, 1);
-            SetPlace(f, f[JX].Double, f[JY].Double, f[JZ].Double);
+            if (f[JSystem].Number > place) f[JSystem].Number--;
+            else if (f[JSystem].Number == place)
+            {
+                (f[JSystem].Number, f[JRound].Number) = (1, 1);
+                SetPlace(f, f[JX].Double, f[JY].Double, f[JZ].Double);
+            }
         }
-        systems.RemoveAt(systems.Count - 1);
+        foreach (var x in named) if (x.Place > place) x.Set(x.Place - 1);
+        systems.RemoveAt(place - 1);
         Recount("CoordSystems");
+    }
+
+    /// <summary>Everything of the file that names a coordinate system by its place, but the joints' own coordinates: what it is, the
+    /// place, and how to give it another. These are the records whose CoordSys the reader gives (SdbModel); a load's own axes are -1 or 0.</summary>
+    IEnumerable<(string What, long Place, Action<long> Set)> NamedSystems()
+    {
+        static (string, long, Action<long>) Whole(string what, Value v) => (what, v.Number, n => v.Number = n);
+        static (string, long, Action<long>) Inside(string what, Value v, int at) => (what, BitConverter.ToInt32(v.Bytes, at), n =>
+        {
+            var b = (byte[])v.Bytes.Clone();
+            BitConverter.TryWriteBytes(b.AsSpan(at), (int)n);
+            v.Bytes = b;
+        });
+        IEnumerable<Value> All(string list) => root.Field(list)?.Items ?? [];
+        foreach (var l in All("GeneralReferenceLines")) yield return Whole($"general reference line {l.Field("Name")?.Text}", l.Items![2]);
+        foreach (var x in All("Constraints"))
+            if (ConstraintRest(x).Length > 0) yield return ($"constraint {x.Field("Name")?.Text}", ConstraintSystemOf(x), n =>
+            {
+                var rest = ConstraintRest(x);
+                BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), (int)n);
+                SetConstraintRest(x, rest);
+            });
+        foreach (var x in All("JointMasses")) if (x.Items is { Count: > 3 } i && i[3].Bytes.Length >= 4) yield return Inside("a joint's added mass", i[3], 0);
+        foreach (var l in All("JointForceLoads")) if (l.Items is { Count: > 6 } i) yield return Whole("a joint load", i[6]);
+        foreach (var l in All("JointGroundDisplacements")) if (l.Items?[^1] is { Bytes.Length: 8 } i) yield return Inside("a joint's ground displacement", i, 0);
+        foreach (var (list, what) in new[] { ("FrameGravityLoads", "a frame gravity load"), ("LinkGravityLoads", "a link gravity load"), ("AreaGravityLoads", "an area gravity load"), ("AreaUniformToFrameLoads", "an area uniform to frame load") })
+            foreach (var l in All(list)) if (l.Field("CoordSys") is { } v) yield return Whole(what, v);
+        foreach (var (list, what) in new[] { ("FrameDistributedLoads", "a frame distributed load"), ("FramePointLoads", "a frame point load"), ("AreaUniformLoads", "an area uniform load") })
+            foreach (var l in All(list)) yield return Whole(what, l.Items![1]);
+        foreach (var x in All("ShellSections")) if (x.Items is { Count: > 13 } i && i[12].Bytes is { Length: >= 4 } kind && BitConverter.ToInt32(kind, 0) == 2) yield return Whole($"area section {x.Field("Name")?.Text}", i[13]);
+        foreach (var x in All("JointSprings")) if (x.Items is { Count: > 3 } i) yield return Whole("a joint's springs", i[3]);
+        // Along a direction of a system; an area's own directions and a user vector name none (AreaSprings, PR 1162).
+        foreach (var x in All("AreaSprings")) if (x.Field("LocalOneType")?.Number == 3) yield return Whole("a spring on an area", x.Items![SpringSystem]);
+        foreach (var x in All("LoadCases"))
+            foreach (var l in x.Field("Loads")?.Items ?? []) if (l.Items is { Count: > 5 } i) yield return Whole($"load case {x.Field("Name")?.Text}", i[5]);
+        foreach (var (kind, list) in new[] { ("Frame", "Frames"), ("Area", "Areas"), ("Link", "Links") })
+            foreach (var x in All(list))
+            {
+                var at = AxesAt(kind);
+                if (x.Items is null || x.Items.Count <= at.Angle || x.Items[at.Angle].Bytes is not { Length: 9 } angle || angle[8] == 0) continue;
+                if (at.Axis is { } axis && x.Items[axis].Items is { Count: > 1 } a) yield return Whole($"{kind.ToLowerInvariant()} {x.Items[0].Text}'s local axes", a[1]);
+                if (x.Items[at.InPlane].Items is { Count: > 1 } b) yield return Whole($"{kind.ToLowerInvariant()} {x.Items[0].Text}'s local axes", b[1]);
+            }
     }
 
     /// <summary>Deletes a group, as GroupDef.Delete does (x061a, x061: G2, the last and empty; sap-cmd4 F04, Ahmed
@@ -3239,8 +3295,9 @@ public sealed partial class SdbEdits
     internal static readonly string[] DiaphragmAxes = ["X", "Y", "Z", "Auto"];
 
     /// <summary>The place of a constraint's coordinate system in the bytes after its switches (1 GLOBAL, then the systems in
-    /// their order: DD1's DXCSYS1 2, DXCSYS2 3), and of a diaphragm's "assign a different diaphragm to each level" (DMULTI).</summary>
-    internal const int ConstraintSystem = 18, ConstraintMultiLevel = 58;
+    /// their order: DD1's DXCSYS1 2, DXCSYS2 3), and of a diaphragm's "assign a different diaphragm to each level" (DMULTI)
+    /// and "semi-rigid" (Q4b, 2026-12-23: Q-D2, the only change from Q4a).</summary>
+    internal const int ConstraintSystem = 18, ConstraintMultiLevel = 58, ConstraintSemiRigid = 73;
 
     /// <summary>A constraint's coordinate system, by its place.</summary>
     internal static long ConstraintSystemOf(Value c) => BitConverter.ToInt32(ConstraintRest(c), ConstraintSystem);
@@ -3254,7 +3311,7 @@ public sealed partial class SdbEdits
 
     /// <summary>Adds a diaphragm constraint about an axis (X, Y, Z or Auto) of a coordinate system, one for each level or not,
     /// as the Constraint Definitions - Diaphragm table saved DD1's thirteen (2026-12-23).</summary>
-    public void AddDiaphragm(string name, string axis, string? system, bool multiLevel)
+    public void AddDiaphragm(string name, string axis, string? system, bool multiLevel, bool semiRigid = false)
     {
         var code = Array.FindIndex(DiaphragmAxes, a => a.Equals(axis, StringComparison.OrdinalIgnoreCase)) + 1;
         if (code == 0) throw Refused($"diaphragm {name} about axis {axis}");
@@ -3272,6 +3329,7 @@ public sealed partial class SdbEdits
         var rest = (byte[])DiaphragmZ.Clone();
         BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
         rest[ConstraintMultiLevel] = (byte)(multiLevel ? 1 : 0);
+        rest[ConstraintSemiRigid] = (byte)(semiRigid ? 1 : 0);
         SetConstraintRest(c, rest);
         list.Add(c);
         Recount("Constraints");
@@ -3318,17 +3376,15 @@ public sealed partial class SdbEdits
         var list = List("Constraints");
         var c = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (c < 0) throw new InvalidDataException($"The model has no constraint {name}.");
-        // An auto load keeps its rigid diaphragms by their constraint's place (P1's winds, S04's Q-ECC); no save shows one renumbered.
-        var used = (root.Field("AutoWindLoads")?.Items ?? []).Select(w => w.Field("Exposure")?.Field("Diaphragms")).Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("EccDiaphragms")))
-            .Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("User")?.Field("Diaphragms")))
-            .Concat((root.Field("LoadCases")?.Items ?? []).Select(x => x.Field("HystereticDamping")?.Items?.FirstOrDefault()?.Items?.Find(l => l.Name == "EccDiaphragms")));
-        if (used.Any(d => d?.Items?.Any(x => x.Number >= c + 1) == true)) throw Refused($"deleting constraint {name} while an auto wind or seismic load or a response spectrum case is on it or on a diaphragm after it");
+        ConstraintLeavesLoads(name, c + 1);
         list.RemoveAt(c);
         Recount("Constraints");
         if (root.Field("ConstraintJoints")?.Items is not { } joints) return;
         joints.RemoveAll(x => x.Field("Constraint")?.Number == c + 1);
         foreach (var x in joints) if (x.Field("Constraint") is { } f && f.Number > c + 1) f.Number--;
-        Recount("ConstraintJoints");
+        // With no joint left in any, SAP2000 writes no list (DGD, 2026-12-23).
+        if (joints.Count > 0) Recount("ConstraintJoints");
+        else if (root.Field("ConstraintJoints") is { } empty) { empty.Items = null; empty.Rows = empty.Columns = 0; }
     }
 
     /// <summary>Adds a joint pattern, as PatternDef.SetPattern does (x033: JP2 after Default): a copy of the first one.</summary>
@@ -3412,8 +3468,8 @@ public sealed partial class SdbEdits
         bool Advanced = false, bool Negative = false, CutOwnAxes? Axes = null);
 
     /// <summary>A cut's advanced local axes other than SAP2000's defaults: the local plane (31, 12...) and its two vectors, each a choice
-    /// (1 Coord Dir, 2 Two Joints, 3 User Vector), its two directions (1 X, 2 Y, 3 Z, negative the other way) or joint places, and its vector.
-    /// S11 shows the defaults only; the places of the rest are read from that record's own fields (Ahmed 2026-12-23: try what has no save).</summary>
+    /// (1 Coord Dir, 2 Two Joints, 3 User Vector), its two directions (1 X, 2 Y, 3 Z, negative the other way), and its vector or the places of its two joints
+    /// (where an object's own axes keep them, AX1, 2026-12-23). S11 shows the defaults only; the places of the rest are read from that record's own fields (Ahmed 2026-12-23: try what has no save).</summary>
     public sealed record CutOwnAxes(int Plane, (int Choice, long One, long Two, double[] Vector) Axis, (int Choice, long One, long Two, double[] Vector) InPlane, string Say);
 
     static readonly string[] AxisChoices = ["Coord Dir", "Two Joints", "User Vector"];
@@ -3450,7 +3506,7 @@ public sealed partial class SdbEdits
         foreach (var (v, pre, option) in new[] { (a, "Ax", "AxOption1"), (b, "Pl", "PlOption1") })
         {
             row[option] = AxisChoices[v[0].Number - 1];
-            if (v[0].Number == 2) (row[pre + "VecJt1"], row[pre + "VecJt2"]) = (joint(v[2].Number), joint(v[3].Number));
+            if (v[0].Number == 2) (row[pre + "VecJt1"], row[pre + "VecJt2"]) = (joint(VectorJoints(pre == "Ax" ? c.Field("Vector1")! : c.Field("Vector2")!).First), joint(VectorJoints(pre == "Ax" ? c.Field("Vector1")! : c.Field("Vector2")!).Second));
             else if (v[0].Number == 3) for (var k = 0; k < 3; k++) row[pre + "Vec" + "XYZ"[k]] = N(v[5 + k].Double);
             else if (pre == "Ax") row["AxCoordDir"] = Way(v[2].Number);
             else (row["CoordDir1"], row["CoordDir2"]) = (Way(v[2].Number), Way(v[3].Number));
@@ -3508,7 +3564,9 @@ public sealed partial class SdbEdits
             if (cut.Axes is { } axes)
             {
                 var (choice, one, two, vector) = v == "Vector1" ? axes.Axis : axes.InPlane;
-                (vec.Items[0].Number, vec.Items[2].Number, vec.Items[3].Number) = (choice, one, two);
+                vec.Items[0].Number = choice;
+                // Two joints stand beside the directions, which stay SAP2000's defaults.
+                if (choice == 2) PutVectorJoints(vec, (int)one, (int)two); else (vec.Items[2].Number, vec.Items[3].Number) = (one, two);
                 for (var k = 0; k < 3; k++) SetDouble(vec.Items[5 + k], vector[k]);
             }
             c.Items![c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
@@ -3744,14 +3802,14 @@ public sealed partial class SdbEdits
             var corners = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint")).ToList();
             var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+            if (EdgesCross(after) && !EdgesCross(before)) throw Refused($"moving joint {name} so that the edges of area {a.Items[AName].Text} cross: SAP2000 26.3 itself takes such an area off when it saves");
             var shape = AreaGeometry(after) ?? throw NoTemplate($"area {a.Items[AName].Text}'s corners");
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
             // A turned area's axes turn about its new axis 3 by its own angle (SetAreaLocalAngle); no save moved one.
             if (a.Items[AAngle].Bytes[8] != 0)
             {
-                // Advanced axes follow the area's new axis 3 and their own vector (SdbEdits.LocalAxes).
+                // Advanced axes follow the area's new axis 3 and their own vector, as C2e has them (SdbEdits.LocalAxes).
                 reshaped.Add((a, shape with { Axes = AxesAtPlaces("Area", a, after) }));
-                NotProven($"joint {name} moved with area {a.Items[AName].Text}, whose local axes are advanced");
                 continue;
             }
             if (!level && BinaryPrimitives.ReadDoubleLittleEndian(a.Items[AAngle].Bytes) is var turn && a.Items[AAngle].Bytes.Any(b => b != 0) && shape.Axes is { Length: 9 } m0)
@@ -3760,7 +3818,9 @@ public sealed partial class SdbEdits
                 shape = shape with { Axes = [.. Enumerable.Range(0, 9).Select(k => (k % 3) switch { 0 => c * m0[k] + s * m0[k + 1], 1 => c * m0[k] - s * m0[k - 1], _ => m0[k] })] };
                 NotProven($"joint {name} moved with turned area {a.Items[AName].Text}");
             }
-            reshaped.Add((a, level ? shape with { Axes = null } : shape));
+            // A level area keeps its axes, unless the move turned it over (AR2's ML0X).
+            var over = level && AreaGeometry(before)?.Axes is { } had && shape.Axes is { } has && had[8] * has[8] < 0;
+            reshaped.Add((a, level && !over ? shape with { Axes = null } : shape));
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
         var lengthOnly = new List<(Value Frame, double Length)>();
@@ -3776,11 +3836,15 @@ public sealed partial class SdbEdits
             var (i, j) = (End(FJointI), End(FJointJ));
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+            // Field 51 stays as it was where the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb; a level beam or a
+            // column that a moved joint tilts becomes a brace (LM2, 2026-12-23), as one made there is.
+            var (wasI, wasJ) = (Was(FJointI), Was(FJointJ));
+            var (old, turnedTo) = (OrientationOf(wasJ.X - wasI.X, wasJ.Y - wasI.Y, wasJ.Z - wasI.Z), OrientationOf(ex, ey, ez));
+            if (old != turnedTo && g[FOrientation].Number == old) g[FOrientation].Number = turnedTo;
             if (g[FAngle].Bytes[8] != 0 && length > 0)
             {
-                // Advanced axes follow the frame's new axis 1 and their own vector (SdbEdits.LocalAxes).
+                // Advanced axes follow the frame's new axis 1 and their own vector, as C2e and AX3 have them (SdbEdits.LocalAxes).
                 moved.Add((fr, length, AxesAtPlaces("Frame", fr, [[i.X, i.Y, i.Z], [j.X, j.Y, j.Z]])));
-                NotProven($"joint {name} moved with frame {frameName}, whose local axes are advanced");
                 continue;
             }
             if (g[FAngle].Bytes.Any(b => b != 0))
@@ -3804,7 +3868,6 @@ public sealed partial class SdbEdits
                 continue;
             }
             var sine = Math.Sqrt(ex * ex + ey * ey) / length;
-            // Field 51 stays as it was: the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb.
             // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
@@ -3853,6 +3916,13 @@ public sealed partial class SdbEdits
         }
     }
 
+    /// <summary>Column, level beam or brace, as SAP2000's own frames have it.</summary>
+    static long OrientationOf(double dx, double dy, double dz)
+    {
+        double across = Math.Sqrt(dx * dx + dy * dy), length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        return length == 0 ? 0 : across / length < 1e-3 ? Vertical : Math.Abs(dz) / length < 1e-3 ? Level : 3;
+    }
+
     /// <summary>The corners moved onto the plane through their mean that fits them best (least squares): its normal is the
     /// covariance matrix's eigenvector of the smallest eigenvalue.</summary>
     static double[][] OntoBestPlane(double[][] q)
@@ -3874,11 +3944,14 @@ public sealed partial class SdbEdits
             }
         double[] d1 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], d2 = [q[3 % n][0] - q[1][0], q[3 % n][1] - q[1][1], q[3 % n][2] - q[1][2]];
         double[] nv = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
-        for (var it = 0; it < 6; it++)
+        // Six turns are enough for a nearly flat area; a corner far off its plane (LM2's area 1086, 2026-12-23) needs more.
+        for (var it = 0; it < 500; it++)
         {
+            var before = nv;
             double[] x = [adj[0, 0] * nv[0] + adj[0, 1] * nv[1] + adj[0, 2] * nv[2], adj[1, 0] * nv[0] + adj[1, 1] * nv[1] + adj[1, 2] * nv[2], adj[2, 0] * nv[0] + adj[2, 1] * nv[1] + adj[2, 2] * nv[2]];
             var xl = Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
             nv = [x[0] / xl, x[1] / xl, x[2] / xl];
+            if (it >= 5 && Math.Abs(Math.Abs(nv[0] * before[0] + nv[1] * before[1] + nv[2] * before[2]) - 1) < 1e-16 && Enumerable.Range(0, 3).All(i => Math.Abs(Math.Abs(nv[i]) - Math.Abs(before[i])) < 1e-16)) break;
         }
         var len = Math.Sqrt(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
         nv = [nv[0] / len, nv[1] / len, nv[2] / len];
@@ -3892,8 +3965,32 @@ public sealed partial class SdbEdits
     /// <summary>A flat area's centre, perimeter, area and (sloped) axes, as SAP2000 keeps them.</summary>
     public sealed record AreaShape(double[] Centre, double Perimeter, double Area, double[]? Axes);
 
+    /// <summary>True when two edges of an area cross. SAP2000 26.3 does not keep such an area: it took 16 of AR1's 20 off when it saved the file
+    /// (every flat one), and gave the other four sizes that are not theirs (2026-12-23).</summary>
+    public static bool EdgesCross(double[][] corners)
+    {
+        var n = corners.Length;
+        if (n < 4) return false;
+        var q = OntoBestPlane(corners);
+        static double[] Sub(double[] a, double[] b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        static double[] Cross(double[] a, double[] b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        double[] up = [0, 0, 0];
+        for (var i = 1; i < n - 1; i++) if (Cross(Sub(q[i], q[0]), Sub(q[i + 1], q[0])) is var c && Dot(c, c) > Dot(up, up)) up = c;
+        var small = 1e-9 * Dot(up, up);
+        double Side(double[] a, double[] b, double[] p) => Dot(Cross(Sub(b, a), Sub(p, a)), up) is var s && Math.Abs(s) > small ? s : 0;
+        for (var i = 0; i < n; i++)
+            for (var j = i + 2; j < n; j++)
+            {
+                if (i == 0 && j == n - 1) continue;
+                var (a, b, c, d) = (q[i], q[i + 1], q[j], q[(j + 1) % n]);
+                if (Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0) return true;
+            }
+        return false;
+    }
+
     /// <summary>Works out a flat area's shape from its corners: the area and centre from the triangles fanned from the
-    /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0), axis 1 = Z x 3 and axis 2 = 3 x 1
+    /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0) (see below for an inward corner), axis 1 = Z x 3 and axis 2 = 3 x 1
     /// (both scaled by the reciprocal of their length). A warped area's size and centre are taken on its least-squares plane.
     /// On every area of D19011 and the pile model these agree with SAP2000's to the 15th-16th significant digit
     /// (2026-12-05; Ahmed 2026-12-04: a 16th or 17th digit difference counts as written). Null for a nearly-but-not-exactly
@@ -3906,9 +4003,14 @@ public sealed partial class SdbEdits
         var n = q.Length;
         if (n < 3) return null;
         var normal = Cross(Sub(q[1], q[0]), Sub(q[2], q[0]));
+        // The plane is that of the first three corners, unless the area turns inwards at its second corner, where they face the other way: then
+        // it is that of the last corner and the first two (85 areas of AR1 and AR2, 2026-12-23: level, sloped, upright and warped).
+        double[] whole = [0, 0, 0];
+        for (var k = 1; k < n - 1; k++) { var c = Cross(Sub(q[k], q[0]), Sub(q[k + 1], q[0])); whole = [whole[0] + c[0], whole[1] + c[1], whole[2] + c[2]]; }
+        if (n > 3 && (Len(normal) == 0 || normal[0] * whole[0] + normal[1] * whole[1] + normal[2] * whole[2] < 0)) normal = Cross(Sub(q[1], q[0]), Sub(q[n - 1], q[0]));
         var nl = Len(normal);
         var warped = false;
-        for (var k = 3; k < n; k++)
+        for (var k = 2; k < n; k++)
         {
             var d = Sub(q[k], q[0]);
             if (Math.Abs(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / nl > 1e-9) warped = true;
@@ -4189,8 +4291,17 @@ public sealed partial class SdbEdits
         // So do its local axes when they are turned or advanced and it only goes to other joints (C2d A-AX, moved on new joints, 2026-12-23).
         var moved = corners is not null && corners.Except(joints).Any();
         var (angle, axes) = (BitConverter.ToDouble(a[AAngle].Bytes, 0), AdvancedRow("Area", record, PointName));
+        // Each edge keeps its releases: the edge between the same two joints, or the same edge when it goes to other joints.
+        List<Value>? edges = null;
+        if (a[AEdgeReleases].Items is { } had && had.Count == joints.Count && had.Any(NotZero))
+        {
+            var n = joints.Count;
+            int Was(int k) => moved ? k : Enumerable.Range(0, n).First(e => new[] { joints[e], joints[(e + 1) % n] }.ToHashSet().SetEquals([order[k], order[(k + 1) % n]]));
+            edges = [.. Enumerable.Range(0, n).Select(k => Clone(had[Was(k)]))];
+        }
         DeleteArea(name, keepJoints: true);
         AddArea(order, section, name);
+        if (edges is not null) areas[^1].Items![AEdgeReleases].Items = edges;
         if (moved && (angle != 0 || axes is not null)) SetLocalAxes("Area", name, angle, axes);
         kept(areas[^1], areas.Count);
     }
@@ -4309,10 +4420,8 @@ public sealed partial class SdbEdits
         var frames = List("Frames");
         var frame = Find(frames, FName, name, "frame", "S_LINEOBJECTS", 4);
         var place = frames.IndexOf(frame) + 1;
-        // Gravity loads name their frame by place, as every other load of a frame does: they go with it or move down one (Renumbered). No save
-        // shows that for this kind, so it is named as not proven (Ahmed 2026-12-23: nothing refused for want of a save).
-        if ((root.Field("FrameGravityLoads")?.Items ?? []).Any(r => r.Field("Frame")?.Number >= place))
-            NotProven($"frame {name} deleted at or before a frame with a gravity load");
+        // Gravity loads name their frame by place, as every other load of a frame does: they go with it or move down one (Renumbered),
+        // as SAP2000 saved it: frame 215 of 214, 215 and 216, each with gravity, strain and deformation loads (Q4d, 2026-12-23).
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which load case {staged.Case} names");
@@ -4464,6 +4573,7 @@ public sealed partial class SdbEdits
         // and axes come from AreaGeometry, which agrees with SAP2000's own on every area of D19011 and the pile model; a
         // joint with nothing connected yet starts its lists as a frame's does.
         var q = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
+        if (EdgesCross(q)) throw Refused($"an area whose edges cross (joints {string.Join(", ", joints)}): SAP2000 26.3 itself takes such an area off when it saves");
         var shape = AreaGeometry(q) ?? throw NoTemplate("the area's corners");
         var shellPlace = ShellSectionPlace(section);
         name ??= NextNumber(areas, AName);
@@ -4485,13 +4595,19 @@ public sealed partial class SdbEdits
         WithoutAreaAssigns(area);
         f[ASection].Number = shellPlace;
         f[AAnalysed].Number = 0;
+        // The copied area's edge releases are not its own: all 0, as each of the 405,812 edges with none in SAP2000's saves has them.
+        static void NoRelease(Value v) { if (v.Items is { } items) items.ForEach(NoRelease); else if (v.Kind == Kind.Double) SetDouble(v, 0); else v.Number = 0; }
+        foreach (var edge in (f[AEdgeReleases].Items ?? []).Where(NotZero)) edge.Items!.ForEach(NoRelease);
         area.Field("Number2")!.Number = 0;
         NewObject(area, AFlags, AFlags2);
         if (f[ACentre].Items?.Count != 3) throw NoTemplate("an area's centre");
         for (var t = 0; t < 3; t++) SetDouble(f[ACentre].Items![t], shape.Centre[t]);
         SetDouble(f[APerimeter], shape.Perimeter);
         SetDouble(f[AArea], shape.Area);
-        if (shape.Axes is { } m && !(level && m[8] > 0))
+        // A level area facing up keeps its template's axes only when the template is one too: one facing down, or a sloped one, gave it its own
+        // (found with AR1's areas, 2026-12-23).
+        var alike = new[] { AAxes, AAxes2 }.All(at => f[at].Items is not { Count: 9 } t || t[8].Double > 1 - 1e-12 && t[0].Double > 1 - 1e-12);
+        if (shape.Axes is { } m && !(level && m[8] > 0 && alike))
             foreach (var at in new[] { AAxes, AAxes2 })
             {
                 // A level area facing up keeps its template's (SAP2000's fixed matrix, x051); any other takes its own, in a

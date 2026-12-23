@@ -32,6 +32,7 @@ public static partial class EdbModel
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
+        writer.PutSafeShapes(model); // a tee whose web tapers and a General section, or each save wrote them again
     }
 
     internal sealed partial class Writer
@@ -79,6 +80,10 @@ public static partial class EdbModel
                 var area = areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number)));
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
                     Put(area, AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
+                // Edges released for moment (E1), in the table of ETABS's and SAFE's own form. Without them a floor deleted and put
+                // back by Undo came back with no release and no word of it (SAFE fault hunt, 2026-12-23).
+                if (area is not null && EdbEdits.EdgesReleased(s).Moment is { Count: > 0 } released)
+                    AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.EdgeReleases] = [.. released.Select(e => new Dictionary<string, string> { ["EdgeNumber"] = e.ToString(CultureInfo.InvariantCulture), ["RBending"] = "Yes" })] });
                 // Material overwrite: field 31, the material from 1 (A09); auto edge constraint off: field 58 = 0 (A11).
                 if (s.Items is { Count: > EdbEdits.SEdgeConstraint } si)
                 {
