@@ -16,6 +16,7 @@ static class Safe20LoneJointTests
             Check(EdbSave.Safe20Derived("joint 102 at Story1: taken out (nothing stands on it)"), "a lone joint taken out");
             Check(EdbSave.Safe20Derived("joint 102 at Story1"), "a lone joint put in, as before");
             Check(!EdbSave.Safe20Derived("joint 102 at Story1: taken out (a column stands on it)"), "only a joint nothing stands on");
+            Check(EdbSave.Safe20Derived("group PunchingCheck: 1 new member(s) added"), "a joint made again by Undo goes back into its group (delete_objects frames, saved, then undone)");
         });
     }
 }
