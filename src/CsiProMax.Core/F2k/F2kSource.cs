@@ -97,7 +97,6 @@ public static class F2kSource
         var changed = baseNames.Union(nowByName.Keys, StringComparer.OrdinalIgnoreCase)
             .Where(t => Base(t) is not { } b || nowByName.GetValueOrDefault(t) is not { } w || !Same(b, w)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var defined = Defined(m);
         var output = new List<string>();
         var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in order)
@@ -112,7 +111,7 @@ public static class F2kSource
             else if (!changed.Contains(t)) rows = source;
             // Written when the file was read, and nothing now: all taken away, but for definitions the model still has
             // (the writer leaves out a material or section no object uses any more; the engineer did not delete it).
-            else rows = Rows(source, before ?? [], written ?? [], Definition(t) ? defined : null);
+            else rows = Rows(source, before ?? [], written ?? [], Definition(t) ? Defined(m, t) : null);
             if (rows.Count > 0) output.Add(CsiTableText.Table(t, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList())));
         }
         // Tables the model has now that the file had none of.
@@ -203,11 +202,14 @@ public static class F2kSource
         table.StartsWith("MATERIAL PROPERTIES", StringComparison.OrdinalIgnoreCase) || table.Contains("SECTION PROPERT", StringComparison.OrdinalIgnoreCase)
         || table.Contains("PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The names of every material, section and property the model has.</summary>
-    private static HashSet<string> Defined(StructuralModel m)
+    /// <summary>The names of the materials, sections and properties the model has that <paramref name="table"/> can define: a
+    /// slab named COL does not keep a deleted frame section COL in the file (random edits, 2026-12-23).</summary>
+    private static HashSet<string> Defined(StructuralModel m, string table)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (table.StartsWith("FRAME SECTION", StringComparison.OrdinalIgnoreCase)) { names.UnionWith(m.FrameSections.Select(x => x.Name)); return names; }
         names.UnionWith(m.Materials.Select(x => x.Name));
+        if (table.StartsWith("MATERIAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) return names;
         names.UnionWith(m.FrameSections.Select(x => x.Name));
         names.UnionWith(m.ShellSections.Select(x => x.Name));
         names.UnionWith(SlabDefs.TendonSectionList(m).Select(x => x.Name));

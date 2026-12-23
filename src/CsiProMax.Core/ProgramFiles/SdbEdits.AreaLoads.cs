@@ -6,7 +6,7 @@ public sealed partial class SdbEdits
 {
     /// <summary>The lists that name an area by place, with the field that does.</summary>
     static readonly (string List, string Area)[] AreaLists =
-        [("AreaUniformLoads", "Area"), ("AreaGravityLoads", "Frame"), ("AreaTemperatureLoads", "Frame"), ("AreaUniformToFrameLoads", "Area"), ("AreaSprings", "Solid")];
+        [("AreaUniformLoads", "Area"), ("AreaPressureLoads", "Area"), ("AreaModifiers", "Area"), ("AreaMasses", "Area"), ("AreaMeshes", "Area"), ("AreaGravityLoads", "Frame"), ("AreaTemperatureLoads", "Frame"), ("AreaUniformToFrameLoads", "Area"), ("AreaSprings", "Solid")];
 
     /// <summary>An area temperature load's type by its number, and the column that holds its value: 1 is the uniform one (Q1f), 3 the gradient
     /// along local axis 3, the number AreaObj.SetLoadTemperature gives it (not in a save).</summary>
@@ -24,7 +24,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>After an area went from its place: its records go, and those of later areas name a place one lower.</summary>
-    void AreaListsAfter(int place)
+    void AreaListsAfter(long place)
     {
         foreach (var (list, field) in AreaLists)
         {
@@ -86,7 +86,7 @@ public sealed partial class SdbEdits
     int JointPatternPlace(string? name)
     {
         if (name is null or "" || name.Equals("None", StringComparison.OrdinalIgnoreCase)) return 0;
-        var at = List("JointPatterns").FindIndex(x => x.Field("Name")?.Text == name);
+        var at = List("JointPatterns").FindIndex(x => x.Field("Name")?.Text is { } n && n.Equals(name, StringComparison.OrdinalIgnoreCase));
         return at < 0 ? throw new InvalidDataException($"The model has no joint pattern {name}.") : at + 1;
     }
 

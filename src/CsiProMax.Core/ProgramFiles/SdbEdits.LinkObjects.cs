@@ -127,18 +127,8 @@ public sealed partial class SdbEdits
     public void AddLinkDeformation(string link, string pattern, IReadOnlyList<double?> values, IReadOnlyList<double>? places = null)
     {
         Unlocked();
-        if (values.Count != 6 || places is { Count: not 6 }) throw new ArgumentException("A link's load has six values.");
-        var r = Blank(places is null ? "TYDefLoad" : "TYTFLoad", 1);
-        r.Items![0].Number = 1;
         var place = LinkPlace(link);
-        r.Field("Link")!.Number = place;
-        r.Field("Pattern")!.Number = PatternPlace1(pattern);
-        var include = r.Field("Include")!;
-        include.Items = [.. values.Select(v => new Value { Kind = RecordLayouts.Kind.Byte, Number = v is null ? 0 : 1 })];
-        Count(include);
-        SetDoubles(r.Field("Values")!, [.. values.Select(v => v ?? 0)]);
-        // A force the load does not have keeps a relative distance of 1 (C2f).
-        if (places is not null) SetDoubles(r.Field("RelLoc")!, [.. places.Select((p, i) => values[i] is null ? 1 : p)]);
+        var r = SixPartLoad(place, pattern, values, places, 1);
         Append(places is null ? "LinkDeformationLoads" : "LinkTargetForceLoads", r, "Link", place, "a link load", atEnd: true);
     }
 
@@ -153,8 +143,9 @@ public sealed partial class SdbEdits
         var l = Find(links, 0, name, "link", "S_NLLINKOBJECTS", 3);
         var place = links.IndexOf(l) + 1;
         // A group keeps its links by place in a list no save has shown.
-        if (place < links.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
-            throw Refused($"deleting link {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        if ((root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items: { Count: > 0 } held }] && (place < links.Count || held.Exists(v => v.Number == place)))) is { } group)
+            throw Refused($"deleting link {name} while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        StagedObjectGoes(6, place, $"link {name}");
         var joints = l.Items![2].Items!.Select(j => j.Number).Where(j => j > 0).Distinct().ToList();
         // A one-joint link is listed twice at its joint, once in a file of an Engine before 2026-12-23.
         int Listed(long j) { var p = Item(points, (int)j, "joint").Items!; return (p[JTypes].Items ?? []).Where((t, k) => t.Number == LinkObject && p[JObjects].Items![k].Number == place).Count(); }
@@ -188,6 +179,7 @@ public sealed partial class SdbEdits
         // A spring on a face of an area or solid names a link property by its place too, -1 for none.
         var springs = field == 3 ? new[] { "AreaSprings", "SolidSprings" }.SelectMany(k => root.Field(k)?.Items ?? []).Select(r => r.Field("LinkProp")!).ToList() : [];
         if (springs.Any(p => p.Number == place)) throw Refused($"deleting {what}, which a spring on an area or a solid has");
+        if (field == 3) PanelZonesAfterLink(place, what);
         foreach (var p in springs) if (p.Number > place) p.Number--;
         foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
     }
