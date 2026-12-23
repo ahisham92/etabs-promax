@@ -28,6 +28,8 @@ public sealed partial class EdbEdits
     public void SetSlabType(string name, string slabType)
     {
         var p = SlabRecord(name);
+        // A stiff slab, mat or footing (2, 5, 6) made a plain slab or drop panel: the same field, no save of SAFE's shows the change.
+        if (p.Field("Deck")!.Items![19].Number > 1) NotProven($"slab type of {name} changed to {slabType}");
         p.Field("Deck")!.Items![19].Number = slabType switch { "Slab" => 0, "Drop" => 1, _ => throw Refused($"slab type {slabType}; Slab and Drop are proven here") };
         Changed();
     }
@@ -40,7 +42,7 @@ public sealed partial class EdbEdits
         // own RC-PN file's Plank1 differs from Slab1 in field 5 (one-way 1) and 6 (Membrane 3), COL from SLAB in its
         // m11-m12 modifiers (100), and its own drop panel save in the deck record's field 19 (Ahmed 2026-12-17).
         if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
-        if (p.Field("Deck")?.Items is not { Count: > 19 } d || d[19].Number is not (0 or 1)) throw Refused($"property {name}, which is not a plain slab or a drop panel");
+        if (p.Field("Deck")?.Items is not { Count: > 19 } d || !(d[19].Number is 0 or 1 || (IsSafe20 || IsSafe227) && d[19].Number is 2 or 5 or 6)) throw Refused($"property {name}, which is ribbed, a waffle or of a type no save shows");
         return p;
     }
 }

@@ -25,7 +25,7 @@ DISPLAYARRAY@2: x61 L(d) L(d) L(d) L(d) L(d) d L(d) x132 o
 # it, and the points it draws. Shown: ten display flags per point, 0 in R01 and the first 1 in S00-C1 (a session's
 # window state, like the joints' and frames' display flags SAP2000 rewrites on opening).
 S_GenRefLine@1: b s:Name i i i:NumPlan L(o):PlanPoints i:NumElevation L(o):ElevationPoints i:NumPlanDisc L(o):PlanDisc i:NumElevationDisc L(o):ElevationDisc i:NumDrawing L(o):DrawingPoints d:DiscLength d:DiscAngle d:Length b i:Color b:Visible
-S_GenRefLineDefinePoint@1: d:X d:Y d:Z d:S d*7 L(b):Shown
+S_GenRefLineDefinePoint@1: d:X d:Y d:Z d:S i:CurveType d:CurveLength d:Radius d d d d i L(b):Shown
 S_GenRefLineDiscPoint@1: d:X d:Y d:Z d:S
 S_GenRefLineDrawingPoint@1: d:X d:Y d:Z d:S d L(b):Shown
 S_LoadPatternObjectAssignData@2: x163
@@ -72,7 +72,7 @@ S_StandardsData@1: i b b
 SECTIONARRAY@7: s:Name s s:Notes s:LibraryFile s:FileSection i:Material i o:Concrete i:Shape i s d:T3 d:T2 d:Tf d:Tw d:T2b d:Tfb d*10 d:Area d:J d:I33 d:I22 d:As2 d:As3 d:Z33 d:Z22 d:R33 d:R22 d d d d d d d:S33Top d:S33Bot d:S22Left d:S22Right d*8 L(d):Modifiers d i b i:Color b b d d:Cw d*5 b b b o:Bridge o:TimeDependent i L(o):Tendons b b b b d*5   # SAP2000 26: five more numbers at the end, 0 on every sample section
 SECTIONARRAY@6: s:Name s s:Notes s:LibraryFile s:FileSection i:Material i o:Concrete i:Shape i s d:T3 d:T2 d:Tf d:Tw d:T2b d:Tfb d*10 d:Area d:J d:I33 d:I22 d:As2 d:As3 d:Z33 d:Z22 d:R33 d:R22 d d d d d d d:S33Top d:S33Bot d:S22Left d:S22Right d*8 L(d):Modifiers d i b i:Color b b d d:Cw d*5 b b b o:Bridge o:TimeDependent i L(o):Tendons b b b b
 S_CP@1: b i:RebarMatL i:RebarMatC i d d d d d d i:ReinfConfig i:LateralReinf d:Cover i:NumBarsCirc i:NumBars3Dir i:NumBars2Dir b i:BarSizeL i:BarSizeC d:SpacingC i:NumCBars2 i:NumCBars3 i
-S_SectionBridge@1: i i i i i b b:HasParts i:PartCount L(o):Parts b i   # Parts: a Built Up I's (Z3 CPM-CP1, CPM-CP2, 2026-12-23), none on every other section
+S_SectionBridge@1: i i i i i b b:HasParts i:PartCount L(o):Parts i:NumDims L(d):Dims   # Dims: a precast girder's sizes (P9 CPM-PCI, 14 of them), none on every other section. Parts: a Built Up I's (Z3 CPM-CP1, CPM-CP2, 2026-12-23), none on every other section
 S_BuiltUpItem@1: i:Type i:Section d:FyTop d:FyWeb d:FyBottom d:Thick d:Width i:Material x26   # Z3: Type 1 the I section, 2 the top plate, 3 the bottom one
 S_SectTimeDependentParam@1: i:TypeSize d d d
 S_TendonLayoutData@4: i b b b b d*12 b d o:Pick
@@ -86,7 +86,7 @@ AUTOARRAY@1: i:AutoSection i:Section   # SAP2000 26.3: one per section in an aut
 JOISTDATAARRAY@1: s:Name i:Material i:JoistType d:Depth d:UnitWt d i i:Color b d:AnalysisI33 d:MinSpan d:MaxSpan d:MomCap d:ShearCap i:NumCapacities L(o):Capacities i b
 JOISTCAPACITYARRAY@1: d:SpanLength d:TLCap d:LLDeflCap d:I33
 SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x5 i:NumLayers L(o):Layers b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i:DrillDOF b o:TimeDependent
-SOLIDPROPERTYARRAY@1: s:Name s s:Notes i i:Material L(d):MaterialAngles i:Color b b:IncompatibleModes L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
+SOLIDPROPERTYARRAY@1: s:Name s s:Notes i:NoIncompatible i:Material L(d):MaterialAngles i:Color b b L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
 NLLINKPROPARRAY@5: s:Name s:Guid s:Notes x235 L(d):Stiffness L(d):Damping x282 L(b):Dofs L(b):Fixed L(b):Nonlinear (x2068 L(b) x1) i:Color x62   # sap-writer-z z004/z005 (2026-12-05): a linear link; Stiffness and Damping are the 6x6 upper triangles by rows (U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20); the link list is the first byte of what was x3
 # Frequency dependent link properties (P1, pc-captures/tonight, SAP2000 26.3, 2026-12-14: CPM-FD1 made in Define > Section
 # Properties > Frequency Dependent Links with the window's defaults): the list sits in the byte after the link properties,
@@ -294,8 +294,8 @@ TYCJoint@1: b i:Point i:Constraint   # x055: joints 14 and 15 in constraint 1
 CONSTRAINTARRAY@2: s:Name i:Type i:Axis L(b) x32 d d L(d) L(d) d b L(i) x14   # SAP2000 fills the two numbers, the lists and the next number itself, with the place of the joints in it (S04, 2026-12-22: 40, 15 and 20)   # x055: diaphragm D1 about Z
 TYJFLoad@1: b i:Point i:Pattern i:CoordSys L(d):Values b i i s:Guid   # x052: joint 14, DEAD, 10, 0, -20, 0, 0, 5
 TYJGDLoad@1: b i:Point i:Pattern i:CoordSys L(d):Values x8   # P1 (pc-captures/tonight, 2026-12-14): PointObj.SetLoadDispl joint 52 DEAD U3 -0.01, GLOBAL
-TYGLoad@1: b i:Frame i:Pattern i:CoordSys i d:X d:Y d:Z   # P1: FrameObj.SetLoadGravity frame 213 (the first) DEAD, MultiplierZ -1, GLOBAL (system 1, as frame point loads keep it; the next int 0)
-TYFCLoad@2: b i i:Frame i i i i i i d:RelDist d:Value d x11 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity
+TYGLoad@1: b i:CoordSys i:Frame i:Pattern i d:X d:Y d:Z   # the order of the frame line load and the area load; NP3 (2026-12-23), opened by SAP2000 with 1, 3, 1, gave the third frame in DEAD. P1: FrameObj.SetLoadGravity frame 213 (the first) DEAD, MultiplierZ -1, GLOBAL (system 1, as frame point loads keep it; the next int 0)
+TYFCLoad@2: b i:CoordSystem i:Frame i i:LoadPattern i i:Type i:Direction i d:RelDist d:Value d x11 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity; NP1 (2026-12-23) told the system, pattern and type apart
 TYTLoad@1: b i:Frame i i i d x13   # x059: frame 31, DEAD, temperature 20
 CABLEPROPERTYARRAY@1: s:Name s:Guid s:Notes i:Material d:Area b L(d):Modifiers b i:Color b   # sap-kinds-am C01 (2026-12-06): PropCable.SetProp CAB1, A992Fy50, area 0.001; Red
 TENDONPROPERTYARRAY@1: s:Name s:Guid s:Notes i:Material d:Area b i i L(d):Modifiers b i:Color i b b   # big test D19011 (2026-12-05): 6T22(BEAM), A416Gr270, area 0.0185, eight modifiers 1, Green

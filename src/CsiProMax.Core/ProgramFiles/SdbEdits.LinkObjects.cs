@@ -25,7 +25,8 @@ public sealed partial class SdbEdits
         var points = List("Points");
         var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
         var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
-        if (i == j) throw Refused($"link {name} from a joint to itself (a one-joint link): P19a showed a link between two joints only");
+        // A one-joint link, joined to the ground: its joint twice, no length and SAP2000's default axes for it, axis 1 along Z (Ahmed
+        // 2026-12-23: try what has no save; P19a showed a link between two joints).
         var prop = List("LinkProperties").FindIndex(x => x.Field("Name")?.Text == property);
         if (prop < 0) throw new InvalidDataException($"The model has no link property {property}.");
         var list = List("Links", create: true);
@@ -41,13 +42,13 @@ public sealed partial class SdbEdits
         var (a, b) = (i.Items!, j.Items!);
         double dx = b[JX].Double - a[JX].Double, dy = b[JY].Double - a[JY].Double, dz = b[JZ].Double - a[JZ].Double;
         SetDouble(f[6], Math.Sqrt(dx * dx + dy * dy + dz * dz));
-        var axes = FrameAxes(dx, dy, dz);
+        var axes = i == j ? FrameAxes(0, 0, 1) : FrameAxes(dx, dy, dz);
         SetAxes(f[15], axes);
         SetAxes(f[16], axes);
         list.Add(link);
         Recount("Links");
         Connect(i, LinkObject, list.Count);
-        Connect(j, LinkObject, list.Count);
+        if (i != j) Connect(j, LinkObject, list.Count);
         return name;
     }
 
@@ -78,6 +79,43 @@ public sealed partial class SdbEdits
         link.Items![4].Number = place;
     }
 
+    /// <summary>Gives a link's property a stiffness modifier of its own, the number in field 5 (Y3c of X4a, 2026-12-23: 2 on L1).</summary>
+    public void SetLinkModifier(string name, double modifier)
+    {
+        Unlocked();
+        var link = List("Links").FirstOrDefault(l => l.Items is { Count: > 0 } f && f[0].Text == name) ?? throw new InvalidDataException($"The model has no link {name}.");
+        if (!Is(link, "S_NLLINKOBJECTS", 3)) throw Refused($"link {name}'s property modifier, a {link.Class} of format {link.Format}: Y3c showed format 3 only");
+        SetDouble(link.Items![5], modifier);
+    }
+
+    /// <summary>Deletes a link between two joints, as LinkObj.Delete does (Y3a of X4a, 2026-12-23: L1, the first of two): its joints
+    /// no longer list it, a joint made with it and left with nothing connected goes too, as with a solid (X8d), and the later links' places
+    /// in their joints move down one.</summary>
+    public void DeleteLink(string name)
+    {
+        Unlocked();
+        var points = List("Points");
+        var links = List("Links");
+        var l = Find(links, 0, name, "link", "S_NLLINKOBJECTS", 3);
+        var place = links.IndexOf(l) + 1;
+        // A group keeps its links by place in a list no save has shown.
+        if (place < links.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
+            throw Refused($"deleting link {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        var joints = l.Items![2].Items!.Select(j => j.Number).Where(j => j > 0).Distinct().ToList();
+        var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
+            && Item(points, (int)j, "joint").Items![JFree].Number == 0
+            && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
+        foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
+        links.RemoveAt(place - 1);
+        foreach (var p in points)
+            for (var k = 0; k < (p.Items![JTypes].Items?.Count ?? 0); k++)
+                if (p.Items[JTypes].Items![k].Number == LinkObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
+        var list = root.Field("Links")!;
+        if (links.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
+        else Recount("Links");
+        foreach (var j in orphans.OrderDescending()) RemoveJoint((int)j);
+    }
+
     /// <summary>A property at a 1-based place is going: the links' later places (field 3 the property, 4 the frequency
     /// dependent one) move down one, and one that has it is refused.</summary>
     void LinkPropertyGoes(int field, int place, string what)
@@ -88,7 +126,7 @@ public sealed partial class SdbEdits
         foreach (var l in links) if (l.Items![field].Number > place) l.Items[field].Number--;
     }
 
-    /// <summary>True for a link that is, but for its name, GUID, two joints, properties, length and local axes, P19a's CPM-L1:
+    /// <summary>True for a link that is, but for its name, GUID, two joints, properties, modifier, length and local axes, P19a's CPM-L1:
     /// a link between two joints with SAP2000's defaults, the one kind the .SDB writer adds (AddLink) and SdbModel reads
     /// as table rows.</summary>
     public static bool IsPlainLink(Value link)
@@ -97,7 +135,7 @@ public sealed partial class SdbEdits
         if (f[2].Items is not [{ Number: > 0 }, { Number: > 0 }, { Number: 0 }]) return false;
         var copy = Clone(link);
         var seed = RecordReaderSeed();
-        foreach (var k in new[] { 0, 1, 2, 3, 4, 6, 15, 16 }) copy.Items![k] = seed.Items![k];
+        foreach (var k in new[] { 0, 1, 2, 3, 4, 5, 6, 15, 16 }) copy.Items![k] = seed.Items![k];
         // The first of field 10's marks is 1 as drawn and 0 once SAP2000 has saved the opened file again (X4b and X4d of X4a, 2026-12-22): the same link.
         if (copy.Items![10].Items is [{ Number: 0 or 1 }, ..] marks && seed.Items![10].Items is [var mark, ..]) marks[0] = mark;
         using var a = new MemoryStream();

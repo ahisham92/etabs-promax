@@ -1,3 +1,5 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>Renames and deletes as SAP2000 26.3 saved them in P16b from P16a (pc-captures/sap-forms/P16, 2026-12-16):
@@ -42,6 +44,36 @@ public sealed partial class SdbEdits
         if (mine.Count > 1) throw Refused($"frame {frame}'s {mine.Count} temperature loads in {pattern}");
         loads.Remove(mine[0]);
         if (loads.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+    }
+
+    /// <summary>Takes one load off a frame, area or joint as a temperature load goes (P16b): its record out of its list, which nothing else
+    /// refers to. No save has shown the other kinds, so each is not proven. The record is found by its object, pattern, direction and values.</summary>
+    public void DeleteLoad(string kind, string obj, string pattern, long? direction, IReadOnlyList<double> values)
+    {
+        Unlocked();
+        var (list, field, place) = kind switch
+        {
+            "FRAME LOADS - DISTRIBUTED" => ("FrameDistributedLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - POINT" => ("FramePointLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - GRAVITY" => ("FrameGravityLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - TEMPERATURE" => ("FrameTemperatureLoads", "Frame", FramePlace(obj)),
+            "JOINT LOADS - FORCE" => ("JointForceLoads", "Point", PointPlace(obj)),
+            "JOINT LOADS - GROUND DISPLACEMENT" => ("JointGroundDisplacements", "Point", PointPlace(obj)),
+            "AREA LOADS - UNIFORM" => ("AreaUniformLoads", "Area", (long)(List("Areas").FindIndex(a => a.Items![AName].Text == obj) + 1)),
+            _ => throw Refused($"deleting a load of {kind}"),
+        };
+        var pat = PatternPlace1(pattern);
+        var holder = root.Field(list) ?? throw NoTemplate($"the place of {kind}");
+        long Pattern(Value l) => (l.Field("LoadPattern") ?? l.Field("Pattern") ?? l.Items![2]).Number;
+        long? Way(Value l) => l.Field("Direction")?.Number;
+        static IEnumerable<double> Doubles(Value v) => v.Kind == Kind.Double ? [v.Double] : v.Items is null ? [] : v.Items.SelectMany(Doubles);
+        static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1e-9, Math.Max(Math.Abs(a), Math.Abs(b)));
+        var mine = (holder.Items ?? []).FirstOrDefault(l => l.Field(field)?.Number == place && Pattern(l) == pat && (direction is null || Way(l) is not { } w || w == direction)
+                && Doubles(l).ToList() is var d && values.All(v => d.Any(x => Near(x, v))))
+            ?? throw new InvalidDataException($"{obj} has no such load in {pattern} ({kind}).");
+        holder.Items!.Remove(mine);
+        if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+        NotProven($"a load taken off {field.Replace("Point", "joint").ToLowerInvariant()} {obj} in {pattern}");
     }
 
     /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go. P16b: CPM-LANE, the model's

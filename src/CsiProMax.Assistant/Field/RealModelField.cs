@@ -326,7 +326,7 @@ public static class RealModelField
                 // each of these rows back through the program's tables and the difference stayed (Ehab's SAP2000 24 field
                 // test, issue #802, 2026-12-15: the same 1/10/14/13 differences before and after the carry on four CSI
                 // examples). Named by version as the program's own change, never passed as the same; anything else fails.
-                var (own, rest) = ProgramOwnImport(program, lost);
+                var (own, rest) = ProgramOwnImport(program, lost, a.Model.Any(t => t.Key.StartsWith("Auto Wave 1 ", StringComparison.OrdinalIgnoreCase) && t.Value.Rows.Count > 0));
                 var version = FieldTest.IsLive(ctx.Link) ? ProgramVersionHere(program, ctx.Link) : "";
                 var ownWords = own.Count == 0 ? "" : $"{program.Name}{(version.Length > 0 ? " " + version : "")} changes {own.Count} itself on any import, its own tables' as well as the text file's (each row was put back through its tables and came back changed): " + string.Join(" | ", own.Take(25));
                 FieldContext.Expect(rest.Count == 0, $"{rest.Count} difference(s) after putting back {carried!.Count} row(s) of {carried.Rows.Count} table(s): " + string.Join(" | ", rest.Take(25)) + (ownWords.Length > 0 ? ". Also: " + ownWords : ""));
@@ -678,10 +678,11 @@ public static class RealModelField
     /// State is defined in Design Type Concrete. The flag GenerateAutoCombos for this DesignType is reset to false" (the
     /// field test's one-change capture 37 of Auto Combination Option Data 01 - General).</item>
     /// </list>
+    /// Without a wave load in the model (waves false), its wave characteristics are SAP2000's own default.
     /// A table gone whole, a preference's field filled and every other difference stay in the rest: no capture shows why.
     /// ETABS and SAFE: none (the rest is all).
     /// </summary>
-    internal static (List<string> Own, List<string> Left) ProgramOwnImport(CsiProgram program, IReadOnlyList<string> lost)
+    internal static (List<string> Own, List<string> Left) ProgramOwnImport(CsiProgram program, IReadOnlyList<string> lost, bool waves = true)
     {
         var own = new List<string>(); var rest = new List<string>();
         if (program.Key != CsiProgram.Sap2000.Key) { rest.AddRange(lost); return (own, rest); }
@@ -729,6 +730,9 @@ public static class RealModelField
             if (used.Contains(i)) continue;
             var m = System.Text.RegularExpressions.Regex.Match(lost[i], @"^" + System.Text.RegularExpressions.Regex.Escape(TimeDependent) + @": (?<k>.+) AutoValSize is '(?<v>[^']*)', not '0'$");
             if (m.Success) { own.Add($"{TimeDependent}: {m.Groups["k"].Value}: AutoValSize 0 is worked out by SAP2000 ({m.Groups["v"].Value})"); continue; }
+            // The wave every SAP2000 model comes with, in a model with no wave load (TS 500 CFD Ex001: depth 45 and height 18 came back 1800 and
+            // 720, again after the row was put back): SAP2000 24 makes its own default again, and no load reads it.
+            if (!waves && lost[i].StartsWith("Auto Wave 3 - ", StringComparison.OrdinalIgnoreCase)) { own.Add(lost[i] + " (SAP2000's own default wave made again; no load pattern of the model is a wave load)"); continue; }
             rest.Add(lost[i]);
         }
         return (own, rest);

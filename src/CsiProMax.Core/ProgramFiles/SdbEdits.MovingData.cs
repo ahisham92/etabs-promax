@@ -123,23 +123,35 @@ public sealed partial class SdbEdits
     /// <summary>The results a group is picked for in Moving Load Case Results Saved, by SAP2000's own field names.</summary>
     internal static readonly string[] MovingResultGroups = ["Displs", "Reactions", "Frames", "ShellRes", "ShellStr", "PlnAsoStr", "SolidStr", "LinkFD"];
 
-    /// <summary>Where BR's field 1 keeps the group of a kind of result: the reactions' at byte 0 (X10a), the frame forces' at 4 (X10b, 2026-12-22).
-    /// The five kinds after them have no save with a group.</summary>
-    internal static readonly (string Field, int At)[] MovingResultPlaces = [("Reactions", 0), ("Frames", 4)];
+    /// <summary>Where BR's field 1 keeps the group of a kind of result: the reactions' at byte 0 (X10a), the frame forces' at 4 (X10b, 2026-12-22),
+    /// then the shell resultants', shell stresses', plane and asolid, solid and link ones' (Y7a to Y7e, 2026-12-23).</summary>
+    internal static readonly (string Field, int At)[] MovingResultPlaces = [("Reactions", 0), ("Frames", 4), ("ShellRes", 8), ("ShellStr", 12), ("PlnAsoStr", 16), ("SolidStr", 20), ("LinkFD", 24)];
+
+    /// <summary>Where the corresponding values of each kind but the frame forces are (the block of BR and the byte), not proven: the frame
+    /// forces' switch (W8) has one of two kinds before it and five after it, in the order of the groups.</summary>
+    internal static readonly (string Field, int Block, int At)[] MovingResultCorrespondence = [("DisplsC", 1, 29), ("ReactionsC", 1, 30), ("ShellResC", 3, 0), ("ShellStrC", 3, 1), ("PlnAsoStrC", 3, 2), ("SolidStrC", 3, 3), ("LinkFDC", 3, 4)];
 
     /// <summary>Moving Load Case Results Saved: whether section cuts are saved and the refinement level, 0 Exact (S02); the group
     /// displacements, reactions and frame forces are kept for (W8, X10a, X10b), corresponding values of frame forces, and loads allowed to reduce the response (W8).</summary>
-    public void SetMovingResultsSaved(bool sectionCuts, int refinement, string displacements = "ALL", bool frameCorrespondence = false, bool reduce = false, string reactions = "ALL", string frames = "ALL")
+    public void SetMovingResultsSaved(bool sectionCuts, int refinement, string displacements = "ALL", bool frameCorrespondence = false, bool reduce = false, IReadOnlyDictionary<string, string>? groups = null)
     {
         Unlocked();
         var br = root.Field("BR") ?? throw NoTemplate("Moving Load Case Results Saved's place");
         br.Field("SectionCuts")!.Number = sectionCuts ? 1 : 0;
         br.Field("RefinementLevel")!.Number = refinement;
-        int Group(string name) => name.Equals("ALL", StringComparison.OrdinalIgnoreCase) ? 1 : List("Groups").FindIndex(x => x.Field("Name")?.Text == name) is var at and >= 0 ? at + 1
+        int Group(string name) => name.Equals("ALL", StringComparison.OrdinalIgnoreCase) ? 1 : name.Equals("None", StringComparison.OrdinalIgnoreCase) ? NoGroup() : List("Groups").FindIndex(x => x.Field("Name")?.Text == name) is var at and >= 0 ? at + 1
             : throw new InvalidDataException($"The model has no group {name}.");
+        // A result that is not saved: no group, 0, as SAP2000 numbers what is not there.
+        int NoGroup() { NotProven("Moving Load Case Results Saved with a kind of result not saved"); return 0; }
         var group = Group(displacements);
-        SetBytes(br.Items![1], 0, BitConverter.GetBytes(Group(reactions)));
-        SetBytes(br.Items[1], 4, BitConverter.GetBytes(Group(frames)));
+        if (br.Items![1].Bytes.Length != 31 || br.Items[3].Bytes.Length != 5) throw NoTemplate("Moving Load Case Results Saved's own places");
+        foreach (var (field, block, at) in MovingResultCorrespondence)
+        {
+            var on = groups?.GetValueOrDefault(field) == "Yes";
+            if (on) NotProven("Moving Load Case Results Saved with corresponding values of anything but frame forces");
+            if (on || br.Items[block].Bytes[at] != 0) SetBytes(br.Items[block], at, [(byte)(on ? 1 : 0)]);
+        }
+        foreach (var (field, at) in MovingResultPlaces) SetBytes(br.Items![1], at, BitConverter.GetBytes(Group(groups?.GetValueOrDefault(field) is { Length: > 0 } g ? g : "ALL")));
         (br.Field("DisplacementGroup") ?? throw NoTemplate("Moving Load Case Results Saved's displacement group")).Number = group;
         br.Field("FrameCorrespondence")!.Number = frameCorrespondence ? 1 : 0;
         br.Field("Reduce")!.Number = reduce ? 1 : 0;

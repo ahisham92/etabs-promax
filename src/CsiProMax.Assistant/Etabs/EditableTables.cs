@@ -362,7 +362,7 @@ public static class EditableTables
                     Refused($"ApplyEditedTables answered {applied} ({fatal} fatal, {errors} errors, {warnings} warnings)", log, [(key, fields, kept)]);
                     try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
                     string restored = Tools.CsiTools.RestoreRows(m, key, readFields, readRows);
-                    throw new EtabsException($"{program} did not apply '{key}' ({fatal} fatal, {errors} errors), so it cannot {what}. {restored} Its import log: {LogCut(log)}" + About(m, key, rows));
+                    throw new EtabsException($"{program} did not apply '{key}' ({fatal} fatal, {errors} errors), so it cannot {what}. {restored} Its import log: {LogCut(log)}" + (applied == 1 && log.Trim().Length == 0 && program == CsiProgram.Sap2000.Name ? " " + NoResultsUntilRestart : "") + About(m, key, rows));
                 }
                 return leftOut.Count == 0 ? log : $"{LeftOutWords} ({program} {version}): {string.Join(", ", leftOut)}. " + log;
             }
@@ -640,6 +640,10 @@ public static class EditableTables
     /// </summary>
     public const string NoImportAfterText = "SAP2000 26 does this in a session that has opened an .s2k text file (File > Open or File > Import): it then refuses every table import until it is restarted. " +
         "Save the model as an .sdb, close SAP2000, open the .sdb in a new SAP2000 and try again.";
+
+    /// <summary>What follows an answer of 1 with no log: SAP2000 24 lists no result table after it, in any model, until it is started again, though
+    /// the analysis itself is complete (Ehab's probe on 24.0.0, issue #802, 2026-12-23).</summary>
+    internal const string NoResultsUntilRestart = "After such an answer SAP2000 may show no results until it is restarted: save the model, close SAP2000 and open the model in a new one.";
 
     /// <summary>True when the table <paramref name="key"/> has a row whose LoadPat is <paramref name="pattern"/>.</summary>
     private static bool HasRow(dynamic m, string key, string pattern)
