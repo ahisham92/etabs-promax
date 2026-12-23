@@ -148,12 +148,13 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | New Model: Base Mat | A slab a bay to the edge distances outside the outer grid lines, one area spring, the typical loads at every crossing | The same; one slab or one a bay |
 | Drop Panel and Column Capital Dimensions | Kept as ETABS 23.2's fields Column Drop Panel?, Automatic Drop Panel Column 2-Axis and 3-Axis, Column Drop Panel Slab Property, and Column Capital 2-Axis, 3-Axis and Height | The capital's field names; the place in the .FDB |
 | Beam Design Property and Rebar Data | Bar materials and covers go into the section's rebar; the flange is kept as Flange Dimension Option, Flange Width, Slab Depth | The words of the second and third flange option; the .FDB record |
-| Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based | The table's name and fields; the .FDB record |
+| Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based; with several beams it opens with the first one's and OK gives them all the same | The table's name and fields; the .FDB record; what SAFE shows for beams that differ |
 | Floor Cracking Analysis Parameters | Kept as fields of the nonlinear static case | The fields' names; how the material's creep is said |
 | Slab Property Data, Orthotropic | Effective thickness in local 1, local 2 and for twist, kept with the slab's row | The three labels as SAFE shows them, the fields |
+| Load Case Data: mass source, design load type, load application, results saved, nonlinear parameters other than the defaults | Refused at OK by name, nothing changed | Their places in a SAFE case's record |
 | Advanced Modeling Options | Kept as SAFE's own table Analysis Modeling Options | The last two options' place in the .FDB |
 | Line Spring Property Data | Vertical is local 2 and Rotational is about local 1, both written into the .FDB | Which local axis SAFE calls Vertical |
-| Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth | The gradient's sign and record |
+| Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth; Add to Existing sums into one load | The gradient's sign and record; one record or two after Add to Existing |
 
 What the .FDB has no known record for stays with the Engine: in the .f2k, and in a file beside the .FDB
 (`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again. Every save names these items and says to set
