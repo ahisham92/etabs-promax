@@ -858,7 +858,7 @@ public static partial class EdbModel
                         // writes them: an unfilled deck has no slab or studs, a solid slab no sheet.
                         var deckType = I(deck, 1);
                         bool slab = deckType != 2, sheet = deckType != 3;
-                        words.AddRange(["DECKTYPE", Q(deckType switch { 2 => "Unfilled", 3 => "SolidSlab", _ => "Filled" })]);
+                        words.AddRange(["DECKTYPE", Q(deckType switch { 2 => "Unfilled", 3 => "Solid Slab", _ => "Filled" })]);
                         if (slab) words.AddRange(["CONCMATERIAL", Q(Material(I(s, 3)))]);
                         if (sheet) words.AddRange(["DECKMATERIAL", Q(Material(I(deck, 5)))]);
                         if (slab) words.AddRange(["DECKSLABDEPTH", N(D(deck, 6))]);
@@ -871,6 +871,7 @@ public static partial class EdbModel
                         // A layered slab or wall (defs-L L10-L12, ETABS 23.2): the property's line says only its material
                         // and modelling type, then one line per layer; the layer keeps its material's place from 0.
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Layered")]);
+                        if (kind == 1 && I(deck, 19) != 0) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19)))]); // no save shows ETABS's own word for it
                         Line([.. words]);
                         foreach (var l in layerList.Items ?? [])
                             Line(["SHELLPROP", name, .. EdbEdits.LayerWords(new EdbEdits.ShellLayer(l.Field("Name")!.Text, Material(l.Field("Material")!.Number + 1),
@@ -904,7 +905,7 @@ public static partial class EdbModel
                         // slab-waffle.FDB (8, Ehab 2026-12-22) show, with the same fields.
                         else if (kind == 1 && I(deck, 19) == WaffleSlab && s.Format is 8 or >= 10)
                             words.AddRange(["SLABTYPE", Q("Waffle"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
-                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACINGDIR1", N(D(s, 29)), "SLABRIBSPACINGDIR2", N(D(s, 30))]);
+                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING1", N(D(s, 29)), "SLABRIBSPACING2", N(D(s, 30))]);
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);

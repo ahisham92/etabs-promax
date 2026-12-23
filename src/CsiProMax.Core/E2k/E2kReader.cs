@@ -149,7 +149,9 @@ public static class E2kReader
                 Definition(model.FrameSections, Name(0)).Lines.Add(rest.Skip(1).ToList());
                 return true;
             case "SHELLPROP":
-                Definition(model.ShellSections, Name(0)).Lines.Add(rest.Skip(1).ToList());
+                var shell = Definition(model.ShellSections, Name(0));
+                shell.Lines.Add(rest.Skip(1).ToList());
+                PropertyDefs.OwnWords(shell);
                 return true;
             case "POINT" when rest.Count >= 3:
             {
