@@ -1163,7 +1163,9 @@ static partial class SdbSaves26Tests
                      // temperatures, a history in the frequency domain, spectra in another system and rotating, a nonlinear case with no modal one, a hyperstatic case,
                      // MultiLane factors, combinations, limit states. C2: joints and objects in another system, advanced local axes and objects moved with them, links' axes and loads, hinges.
                      ("P01", "C1a"), ("P1", "C1b"), ("P1", "C1c"), ("P1", "C1d"), ("P1", "C1e"), ("P1", "C1f"), ("P01", "C1g"), ("P01", "C1h"), ("C1h", "C1i"), ("P01", "C1j"), ("S09b", "C1k"), ("P01", "C1l"), ("W5", "C1m"),
-                     ("P23d", "C1n"), ("P01", "C1o"), ("C1o", "C1p"), ("C1o", "C1q"), ("P01", "C1r"), ("P01", "C2a"), ("S09b", "C2b"), ("P01", "C2c"), ("C2c", "C2d"), ("C2c", "C2e"), ("X4a", "C2f"), ("Y1p", "C2g"), ("Y1p", "C2i") })
+                     ("P23d", "C1n"), ("P01", "C1o"), ("C1o", "C1p"), ("C1o", "C1q"), ("P01", "C1r"), ("P01", "C2a"), ("S09b", "C2b"), ("P01", "C2c"), ("C2c", "C2d"), ("C2c", "C2e"), ("X4a", "C2f"), ("Y1p", "C2g"), ("Y1p", "C2i"),
+                     // Frame strain, deformation and target force loads, one more in each save (Q1b to Q1d, 2026-12-23).
+                     ("Q1a", "Q1b"), ("Q1b", "Q1c"), ("Q1c", "Q1d") })
         {
             if (!File.Exists(Path.Combine(folder, from + ".sdb"))) continue;
             yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));

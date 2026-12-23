@@ -1573,7 +1573,7 @@ public sealed partial class SdbEdits
             foreach (var r in springs) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
             if (springs.Count == 0) { sl.Items = null; sl.Rows = sl.Columns = 0; } else Count(sl);
         }
-        if (kind == FrameObject) DropAndShift("Frame", place); // loads, offsets, steel overwrites (D19011 D07)
+        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); } // loads, offsets, steel overwrites (D19011 D07)
         else foreach (var held in AreaLoadLists) if (root.Field(held) is { Items: { } loads } list)
         {
             loads.RemoveAll(l => l.Field("Area")?.Number == place);
@@ -3368,6 +3368,10 @@ public sealed partial class SdbEdits
             if (Is(l, "TYTLoad", 1) && BitConverter.ToInt32(l.Items![6].Bytes, 0) is var by && by > p)
                 if (by == p + 1) throw Refused($"deleting joint pattern {name}, which a temperature load uses");
                 else BitConverter.GetBytes(by - 1).CopyTo(l.Items[6].Bytes, 0);
+        foreach (var l in root.Field("FrameStrainLoads")?.Items ?? [])
+            if (l.Field("JtPattern") is { } by && by.Number > p)
+                if (by.Number == p + 1) throw Refused($"deleting joint pattern {name}, which a strain load uses");
+                else by.Number--;
         list.RemoveAt(p);
         Recount("JointPatterns");
     }
@@ -5111,7 +5115,7 @@ public sealed partial class SdbEdits
             }
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Collect(l);
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f) places.Add(f);
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -5195,7 +5199,7 @@ public sealed partial class SdbEdits
         }
         foreach (var list in new[] { "LoadCases", "FrameDistributedLoads", "FramePointLoads", "AreaUniformLoads", "AreaPressureLoads" }) if (root.Field(list) is { } l) Renumber(l);
         // Joint forces name their pattern in "Pattern"; temperature loads in their 3rd field.
-        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
+        foreach (var l in new[] { "JointForceLoads", "JointGroundDisplacements", "FrameGravityLoads", "LinkGravityLoads", "LinkDeformationLoads", "LinkTargetForceLoads", "FrameStrainLoads", "FrameDeformationLoads", "FrameTargetForceLoads" }.SelectMany(n => root.Field(n)?.Items ?? []))
             if (l.Field("Pattern") is { Kind: Kind.Int32 } f && f.Number >= 2) f.Number++;
         foreach (var (list, at) in new[] { ("FrameTemperatureLoads", 2) })
             foreach (var l in root.Field(list)?.Items ?? [])
@@ -5593,6 +5597,8 @@ public sealed partial class SdbEdits
     {
         foreach (var list in ListsWithField(root, field).ToList())
         {
+            // A link's or an area's gravity load, and an area's temperature load, are a frame's records with that object's place in their Frame field (C2f, Q1e, Q1f).
+            if (field == "Frame" && list.Name is "LinkGravityLoads" or "AreaGravityLoads" or "AreaTemperatureLoads") continue;
             var items = list.Items!;
             foreach (var r in items.Where(r => r.Field(field)!.Number == place).ToList()) { onDropped?.Invoke(r); items.Remove(r); }
             foreach (var r in items) if (r.Field(field)!.Number > place) r.Field(field)!.Number--;
