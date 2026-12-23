@@ -172,11 +172,13 @@ public static partial class EdbSave
         var wasJoints = before.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
         // Joint Assignments - Floor Meshing Option (INCLUDEINANALYSISMESH, joint field 48 as ETABS saved joint 31 in 141 of
         // series 3): every-command test 2026-12-06, define_table_rows set it on LVL 02-TOC joints and nothing wrote it.
-        static bool InMesh(PointAssign? a) => a?.Extra.SelectMany(l => l.Select((w, i) => (w, i, l))).Any(t => t.w.Equals("INCLUDEINANALYSISMESH", StringComparison.OrdinalIgnoreCase) && t.i + 1 < t.l.Count && E2kText.Unquote(t.l[t.i + 1]).Equals("Yes", StringComparison.OrdinalIgnoreCase)) == true;
         foreach (var key in now.PointAssigns.Select(a => (a.Point, a.Story)).Union(wasJoints.Keys).Distinct().ToList())
         {
             var (inWas, inNow) = (InMesh(wasJoints.GetValueOrDefault(key)), InMesh(now.PointAssigns.FirstOrDefault(a => a.Point == key.Point && a.Story == key.Story)));
             if (inWas == inNow) continue;
+            // A joint of a story that is deleted goes with it (S04, S05): asked of it as a step, the joint was gone and the whole save
+            // was refused (fault hunt of 2026-12-23, the run copy's own ROOF-TOC and LVL 02-TOC).
+            if (!inNow && now.Stories.All(s => s.Name != key.Story)) continue;
             var label = $"joint {key.Point} at {key.Story}";
             if (!names.Joints.TryGetValue(key, out var unique))
             {
