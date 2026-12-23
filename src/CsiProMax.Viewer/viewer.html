@@ -8734,10 +8734,13 @@ function etGridSystemCopy(names, done) {
 const etc = {};
 const etcUS = () => /^(in|ft)$/i.test(hmU().l);
 // Lengths are kept in inches (as the AISC forms show them) and shown in mm in a metric model.
-const etcLen = () => etcUS() ? "in" : "mm", etcToShow = v => etcUS() ? v : +(Number(v) * 25.4).toPrecision(8), etcFromShow = v => etcUS() ? Number(v) : +(Number(v) / 25.4).toPrecision(14);
+const etcLen = () => etcUS() ? "in" : "mm", etcToShow = v => etcUS() ? v : Math.round(Number(v) * 254 + 1e-6) / 10, etcFromShow = v => etcUS() ? Number(v) : +(Number(v) / 25.4).toPrecision(14);
 // ETABS's own metric defaults are 25 mm for each inch, to 0.1 (37.5, 31.3, 75; pictured in W30, 2026-12-23), M32 bolts and M25 anchor rods.
 const etcDef = r => etcUS() ? r.def : etcIsLen(r.label) ? String(etcFromShow(etcMm(r.def))) : r.label === "Bolt Size" ? "M32" : r.label === "Anchor Rod Size" ? "M25" : r.def;
 const etcMm = v => Math.round(v * 250 + 1e-6) / 10;
+// ETABS shows a length in mm to 0.1 (31.25 in the file is 31.3 in its form, W30); the value itself is kept whole, and two
+// values are one when the form shows them the same (2026-12-23).
+const etcSame = (label, a, b) => (a ?? "") === (b ?? "") || !etcUS() && etcIsLen(label) && !!a && !!b && etcToShow(a) === etcToShow(b);
 const etcYes = ["Yes", "No"], etcCols = ["1 column", "2 columns"];
 // The lists as the 23.2 form drops them down (W30, 2026-12-23; the slip-critical ones are cut off after "Cl" in the picture).
 const etcBoltTypes = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"], etcBoltSizes = ["1/2", "5/8", "3/4", "7/8", "1", "1 1/8", "1 1/4", "1 3/8", "1 1/2"];
@@ -8811,7 +8814,7 @@ async function etcAct(a) {
     const f = design.find(x => x.key === "connection"), items = f ? [...f.items.values()] : [], bad = items.filter(x => (x.ratio || 0) > 1 || /fail|error|o\/s|ng/i.test(String(x.status || ""))).length;
     return dialog("ETABS", `<p style="max-width:380px">${items.length} connections were designed.<br>${bad ? `${bad} connection${bad === 1 ? "" : "s"} did not pass.` : "All connections passed."}</p>`, [["OK"]], {width: 420});
   }
-  if (a === "resetOw") return dialog("ETABS", `<p style="max-width:380px">Reset all steel connection design overwrites to the program's defaults?</p>`, [["OK", () => { hmSay("The steel connection design overwrites are back to the program's defaults."); }], ["Cancel"]], {width: 420});
+  if (a === "resetOw") return dialog("ETABS", `<p style="max-width:380px">Reset all steel connection design overwrites to the program's defaults?</p>`, [["OK", () => { hmSay("The Engine keeps no steel connection design overwrites, so it has none to reset; any the opened file has stay in it. Reset those in the program itself."); }], ["Cancel"]], {width: 420});
   if (a === "delete") return dialog("ETABS", `<p style="max-width:380px">Delete all steel connection design results?</p>`, [["OK", () => { design = design.filter(f => f.key !== "connection"); hmSay("The steel connection design results are deleted."); }], ["Cancel"]], {width: 420});
 }
 const etcAllItems = () => Object.entries(etcTabs).flatMap(([tab, x]) => Object.entries(x.types).flatMap(([type, [, rows]]) => rows.map(r => [etcGroup(tab, type), etcItem(r.label)])));
@@ -8863,7 +8866,7 @@ async function etcPrefs() {
     q(d, "#etcP").innerHTML = etcPreview(tab, type);
     q(d, "#etcB").innerHTML = rows.map((r, i) => {
       const k = grp + "|" + etcItem(r.label), v = val(grp, r), shown = etcIsLen(r.label) ? String(etcToShow(v)) : v;
-      const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && cur[k] !== etcDef(r) ? "k" : "b";
+      const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && !etcSame(r.label, cur[k], etcDef(r)) ? "k" : "b";
       const list = r.list === "mat:S" ? mats("S") : r.list === "mat:C" ? mats("C") : r.list;
       const cell = r.grey ? esc(shown) : list && [etcYes, etcCols, etcBoltTypes, etcHoles, etcAnchors, etcHeads].includes(list) ? `<select data-i="${i}">${opts(list.includes(v) ? list : [...list, v], v)}</select>` : `<input data-i="${i}" value="${esc(shown)}" ${list ? `list="etcL${i}"` : ""}>${list ? `<datalist id="etcL${i}">${list.map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}`;
       return `<tr data-r="${i}" class="${picked.has(k) || i === at ? "on" : ""}"><td>${i === at ? "&#9654; " : ""}${String(i + 1).padStart(2, "0")}</td><td class="${cls}">${esc(etcShowLabel(r.label))}</td><td class="${cls}">${cell}</td></tr>`;
@@ -8932,7 +8935,7 @@ function etcSchedule(cur) {
       const h = Number(q(x, "#psH").value), p = Number(q(x, "#psP").value);
       if (!isFinite(h) || !isFinite(p) || h < 0 || p < 0) { formError(x, "The depths are numbers, not negative."); return false; }
       if (p < h) { formError(x, "The partial plate depth is the horizontal plate's or more."); return false; }
-      for (const [k, now] of [["Default Mode", q(x, "#psM").value], ["Horizontal", String(etcFromShow(h))], ["Partial", String(etcFromShow(p))]]) if (now !== String(v(k))) cur["Schedule|" + k] = now;
+      for (const [k, now] of [["Default Mode", q(x, "#psM").value], ["Horizontal", String(etcFromShow(h))], ["Partial", String(etcFromShow(p))]]) if (k === "Default Mode" ? now !== String(v(k)) : String(etcToShow(now)) !== String(etcToShow(v(k)))) cur["Schedule|" + k] = now;
     }], ["Cancel"]], {width: 430});
   return d;
 }
@@ -9581,7 +9584,7 @@ async function sapGrlForm() {
   q(d, "#grChg").onclick = async () => {
     const from = q(d, "#grL").value, to = q(d, "#grN").value.trim(), l = lines.find(x => x.name === from);
     if (!l || !to || to === from) return;
-    await hmRun("general_reference_line", {name: to, points: l.points}); const j = await hmRun("general_reference_line", {name: from, delete: true});
+    const j = await hmRun("general_reference_line", {name: from, rename_to: to}, true); if (!j.ok) return formError(d, j.error); formError(d, "");
     lines = ((j || {}).result || {}).lines || lines; paint();
   };
   q(d, "#grDel").onclick = async () => { const n = q(d, "#grL").value; if (!n) return; if (n === added) { added = null; paint(); return; } const j = await hmRun("general_reference_line", {name: n, delete: true}); lines = ((j || {}).result || {}).lines || []; paint(); };
@@ -13620,7 +13623,7 @@ function hmSapCoupled6x6(now, cs, done) {
     <div style="display:grid;grid-template-columns:24px repeat(6,auto);gap:6px 6px;align-items:center"><span></span>${n.map(x => `<b style="font-weight:normal;text-align:center">${x}</b>`).join("")}
     ${n.map((r, i) => `<span>${r}</span>${n.map((c, j) => cell(i, j)).join("")}`).join("")}</div></fieldset>
     <div style="text-align:center"><button id="cOff" style="width:220px">Clear Off-Diagonal Terms</button></div>`,
-    [["OK", d => { const m = {}; d.querySelectorAll("input[data-i]").forEach(x => { const i = +x.dataset.i, j = +x.dataset.j; if (j >= i) m[sapCoupledField(i, j)] = x.value.trim() || "0"; }); done(m); return true; }, true], ["Cancel"]], {width: 1240});
+    [["OK", d => { const m = {}; d.querySelectorAll("input[data-i]").forEach(x => { const i = +x.dataset.i, j = +x.dataset.j; if (j >= i) m[sapCoupledField(i, j)] = x.value.trim() || "0"; }); done(m); return true; }], ["Cancel"]], {width: 1240});
   const mirror = () => d.querySelectorAll("input[data-i]").forEach(x => { const i = +x.dataset.i, j = +x.dataset.j; if (j < i) x.value = q(d, `input[data-i="${j}"][data-j="${i}"]`).value; });
   d.querySelectorAll("input[data-i]").forEach(x => x.oninput = mirror); mirror();
   q(d, "#cOff").onclick = () => { d.querySelectorAll("input[data-i]").forEach(x => { if (x.dataset.i !== x.dataset.j) x.value = "0"; }); };
@@ -13701,6 +13704,7 @@ async function hmSapJointLocalAxes() {
 }
 // Joint (and Frame/Area/Solid/Link) Advanced Axes: the local plane, its axial and plane reference vectors each by
 // Coordinate Direction, Two Joints or User Vector.
+// Its OK closes it (a third part of true in a button leaves its form open, so OK looked dead: form check 2026-12-23).
 function hmSapAdvancedAxes(title, now, csys, done, opt) {
   opt = opt || {};
   const joints = ["None", ...[...pointXyz.keys()]], a = {...now}, sides = opt.planeOnly ? ["Pl"] : ["Ax", "Pl"], reset = opt.reset || sapAdvDefault;
@@ -13713,7 +13717,7 @@ function hmSapAdvancedAxes(title, now, csys, done, opt) {
   const d = dialog(title, `<div class="sapF">${sapFormCss}<fieldset><legend>Local Plane</legend><div style="display:flex;gap:60px;align-items:center"><span>Plane</span><select id="xP" style="width:150px">${opts((opt.planes || sapPlanes).map(p => [p, `Plane ${p[0]}-${p[1]}`]), a.LocalPlane)}</select></div></fieldset>
     ${opt.planeOnly ? side("Pl", "Plane") : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 16px"><div>${side("Ax", "Axial")}</div><div>${side("Pl", "Plane")}</div></div>`}
     <button id="xR" class="reset">Reset Form to Default Values</button></div>`,
-    [["OK", d => { read(); done(a); return true; }, true], ["Cancel"]], {width: opt.planeOnly ? 480 : 880});
+    [["OK", d => { read(); done(a); return true; }], ["Cancel"]], {width: opt.planeOnly ? 480 : 880});
   const sel = (id, list, v) => `<select id="${id}" style="width:150px">${opts(list, v)}</select>`, inp = (id, v) => `<input id="${id}" style="width:110px" value="${esc(String(v))}">`;
   const line = (l, c) => `<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0"><span>${l}</span>${c}</div>`;
   function read() {
@@ -14132,7 +14136,6 @@ async function hmSapFrameHinges() {
       <p style="margin:8px 0 0;text-decoration:underline">Existing Hinge Assignments on Currently Selected Frame Objects</p><p style="margin:2px 0">Number of Selected Frame Objects:&nbsp; ${names.length}</p><p style="margin:2px 0">Total Number of Hinges on All Selected Frame Objects:&nbsp; ${count}</p>
       <div style="text-align:center"><button id="hFill" style="width:440px" ${names.length === 1 && count ? "" : "disabled"}>Fill Form with Hinges on Selected Frame Object</button></div></fieldset></div>`,
     sapOkCloseApply(async d => {
-      keep();
       const fib = q(d, "#hFib") ? (q(d, "#hFib").checked ? "Yes" : "No") : "Yes", add = q(d, "[name=hO]:checked").value === "add";
       const t0 = {HgeDistrTyp: type, IsHgeLenRel: "No", HgeLenRel: "0", HgeLenAbs: "0"};
       let list = [];
@@ -14155,9 +14158,8 @@ async function hmSapFrameHinges() {
       const keepNative = add ? (now.find(o => o.object === names[0]) || {}).hinges || [] : [];
       return sapSetEach("assign_frame_data", names, tablesOf, {hinges: add && auto.length === 0 ? undefined : [...keepNative, ...auto]});
     }), {width: 1000});
-  function keep() { if (type === "User Defined" && pick >= 0) rowFrom(pick); }
+  // The boxes over the list change a hinge only by Modify Hinge..., as SAP2000's do: OK took them for the picked one, so the hinge just added was lost (2026-12-23).
   const cell = (id, html) => `<span id="${id}">${html}</span>`;
-  function rowFrom(i) { const r = rows[i]; if (!r) return; const v = id => q(d, id) ? q(d, id).value : ""; Object.assign(r, {AssignProp: v("#uP"), DistType: v("#uL") === sapHgeLoc[0] ? "RelDist" : v("#uL") === sapHgeLoc[1] ? "AbsDistI" : "AbsDistJ"}); }
   function paint() {
     q(d, "#hPic").innerHTML = sapHgePic[type] || "";
     q(d, "#hConv").disabled = !/^(Nonlinear|Distributed|Equal)/.test(type);
@@ -14212,7 +14214,7 @@ async function hmSapFrameHinges() {
     if (q(d, "#hRel")) q(d, "#hRel").onchange = () => { const rel = q(d, "#hRel").checked; q(d, "#hLu").textContent = rel ? "" : u.l; q(d, "#hLen").value = rel ? "0.1" : "0.3"; };
     if (q(d, "[name=hS]")) { const sp = () => { const n = q(d, "[name=hS]:checked").value === "num"; q(d, "#hMax").disabled = n; q(d, "#hNum").disabled = !n; if (n && !q(d, "#hNum").value) q(d, "#hNum").value = "5"; }; d.querySelectorAll("[name=hS]").forEach(r => r.onchange = sp); sp(); }
   }
-  d.querySelectorAll("[name=hT]").forEach(r => r.onchange = () => { keep(); type = r.value; pick = -1; paint(); });
+  d.querySelectorAll("[name=hT]").forEach(r => r.onchange = () => { type = r.value; pick = -1; paint(); });
   // Convert to User Hinge: the hinges the chosen distribution places, as User Defined rows.
   q(d, "#hConv").onclick = () => {
     const av = q(d, "#hAv") ? q(d, "#hAv").value : "None", p = av === "None" ? "Auto" : av, at = [];
@@ -14494,7 +14496,7 @@ async function hmSapPasteFrame() {
     <div style="display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0;flex:1"><legend>Selected Load Patterns</legend><button id="pLoad" style="width:100%">Select Load</button><div id="pLN" style="margin:4px 0 80px"></div><button id="pLAll" style="width:100%">Select All</button></fieldset>
       <fieldset style="margin:0"><legend>Groups</legend><label><input type="checkbox" id="pG"> Group Assigns</label><button id="pGs" style="width:100%;margin-top:4px" disabled>Select Groups...</button><div id="pGN" class="kv"></div></fieldset></div></div>
     <div style="text-align:right;margin-top:8px"><button id="pAll">Check/Uncheck All</button></div>`,
-    [["OK", d => { sapDoPasteFrame(c, d, picked, gpick); return true; }, true], ["Cancel"]], {width: 680});
+    [["OK", d => { sapDoPasteFrame(c, d, picked, gpick); return true; }], ["Cancel"]], {width: 680});
   const ok = () => [...d.querySelectorAll("button")].find(b => b.textContent === "OK");
   const count = () => { q(d, "#pLN").textContent = `${picked.length} of ${pats.length} Selected`; q(d, "#pGN").textContent = `${gpick.length} of ${groups.length} Selected`; q(d, "#pGs").disabled = !q(d, "#pG").checked;
     const b = ok(); if (b) b.disabled = !d.querySelector("[data-p]:checked") && !(q(d, "#pG").checked && gpick.length); };
@@ -14555,7 +14557,7 @@ async function hmSapPasteOther(kind) {
     <div style="display:flex;flex-direction:column;gap:8px"><fieldset style="margin:0;flex:1"><legend>Selected Load Patterns</legend><button id="pLoad" style="width:100%">Select Load</button><div id="pLN" style="margin:4px 0 40px"></div><button id="pLAll" style="width:100%">Select All</button></fieldset>
       <fieldset style="margin:0"><legend>Groups</legend><label><input type="checkbox" id="pG"> Group Assigns</label><button id="pGs" style="width:100%;margin-top:4px" disabled>Select Groups...</button><div id="pGN" class="kv"></div></fieldset></div></div>
     <div style="text-align:right;margin-top:8px"><button id="pAll">Check/Uncheck All</button></div>`,
-    [["OK", d => { sapDoPasteOther(kind, c, d, picked, gpick); return true; }, true], ["Cancel"]], {width: 600});
+    [["OK", d => { sapDoPasteOther(kind, c, d, picked, gpick); return true; }], ["Cancel"]], {width: 600});
   const ok = () => [...d.querySelectorAll("button")].find(b => b.textContent === "OK");
   const count = () => { q(d, "#pLN").textContent = `${picked.length} of ${pats.length} Selected`; q(d, "#pGN").textContent = `${gpick.length} of ${groups.length} Selected`; q(d, "#pGs").disabled = !q(d, "#pG").checked;
     const b = ok(); if (b) b.disabled = !d.querySelector("[data-p]:checked") && !(q(d, "#pG").checked && gpick.length); };
@@ -22446,7 +22448,9 @@ async function hmSapSolidProperties() {
 async function sapXAxes(kind) {
   const names = sapXPick(kind); if (!names.length && !sapXOther(kind)) return;
   const K = kind === "solid" ? "Solid" : "Link", T1 = K + " Local Axes Assignments 1 - Typical", T2 = K + " Local Axes Assignments 2 - Advanced";
-  const csys = await sapCsys(), {obj} = await sapXNow(names, kind), r1 = sapXRow(obj, T1), r2 = sapXRow(obj, T2);
+  const csys = await sapCsys(), {obj} = await sapXNow(names, kind), r1 = {...sapXRow(obj, T1)}, r2 = sapXRow(obj, T2);
+  // A .sdb's own rows have no AdvanceAxes: the advanced row says it (C2f's link LS, 2026-12-23).
+  if (Object.keys(r2).length) r1.AdvanceAxes = "Yes";
   const dflt = kind === "solid" ? {...sapAdvDefault, LocalPlane: "31", AxCoordDir: "+Z", CoordDir1: "+X", CoordDir2: "+Y"} : {...sapAdvDefault, LocalPlane: "12", AxCoordDir: "+Z", CoordDir1: "+Z", CoordDir2: "+X"};
   let adv = Object.keys(r2).length ? {...dflt, ...r2} : {...dflt};
   const rot = kind === "solid" ? [["AngleA", "Rotation about Z"], ["AngleB", "Rotation about Y"], ["AngleC", "Rotation about X"]] : [["Angle", "Angle"]];
@@ -24648,7 +24652,8 @@ function hmEtabsPzCurve(name, s, u, after) {
 function hmSapConstraints(xd, again) {
   const types = ["Body", "Diaphragm", "Plate", "Rod", "Beam", "Equal", "Local", "Weld", "Line"], prefix = {Diaphragm: "DIAPH"};
   const axisT = ["Diaphragm", "Plate", "Rod", "Beam"], u = hmU();
-  const one = (c, type) => {
+  const one = async (c, type) => {
+    const systems = await sapCsys();
     const t = c ? c.type : type, names = xd.constraints.map(x => x.name);
     let k = 1; const pre = prefix[t] || t.toUpperCase(); while (names.includes(pre + k)) k++;
     const fs = (legend, body) => `<fieldset style="margin:0 0 8px"><legend>${legend}</legend>${body}</fieldset>`;
@@ -24658,7 +24663,7 @@ function hmSapConstraints(xd, again) {
     const dofs = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px">${[0, 1, 2].map(i => `<label><input type="checkbox" data-d="${dk[i]}" ${on(dk[i]) ? "checked" : ""}> Translation ${g[i]}</label><label><input type="checkbox" data-d="${dk[i + 3]}" ${on(dk[i + 3]) ? "checked" : ""}> Rotation ${g[i]}</label>`).join("")}</div>`;
     const axis = c && c.axis ? c.axis : t === "Diaphragm" ? "Z" : "Auto", ax = a => `<label style="display:block;margin:3px 0"><input type="radio" name="kA" value="${a}" ${axis === a ? "checked" : ""}> ${a === "Auto" ? "Auto" : a + " Axis"}</label>`;
     const body = fs("", line("Constraint Name", `<input id="kN" style="width:110px" value="${esc(c ? c.name : pre + k)}" ${c ? "disabled" : ""}>`))
-      + (local ? "" : fs("", line("Coordinate System", `<select id="kC" style="width:110px">${opts(["GLOBAL"], "GLOBAL")}</select>`)))
+      + (local ? "" : fs("", line("Coordinate System", `<select id="kC" style="width:110px">${opts(systems, c && c.coord_sys || "GLOBAL")}</select>`)))
       + (axisT.includes(t) ? fs("Constraint Axis", `<div style="display:grid;grid-template-columns:1fr 1fr">${`<div>${ax("X")}${ax("Y")}${ax("Z")}</div><div>${ax("Auto")}</div>`}</div>`) : fs("Constrained DOFs", dofs))
       + (t === "Diaphragm" ? fs("Semi-rigid Diaphragm Option", `<label><input type="checkbox" id="kS" ${c && c.semi_rigid ? "checked" : ""}> Semi-rigid</label><p class="kv" style="margin:4px 0 0 20px;color:#888">Note:  Defined for application of seismic and wind loads. Option is only active when the Coordinate System is Global and the Constraint Axis is Z Axis.</p>`)
           + `<label style="display:flex;gap:6px;margin:4px 0"><input type="checkbox" id="kM" ${c && c.multi_level ? "checked" : ""} style="flex:none"><span style="white-space:normal">Assign a different diaphragm constraint to each different selected Z level</span></label>` : "")
@@ -24667,11 +24672,12 @@ function hmSapConstraints(xd, again) {
       const args = {name: q(d, "#kN").value.trim(), type: t};
       if (axisT.includes(t)) args.axis = q(d, "[name=kA]:checked").value; else args.dofs = [...d.querySelectorAll("[data-d]:checked")].map(x => x.dataset.d);
       if (!axisT.includes(t) && !args.dofs.length) { formError(d, "Tick at least one degree of freedom."); return false; }
+      if (!local) args.coord_sys = q(d, "#kC").value;
       if (t === "Weld") args.tolerance = fnum(d, "#kT");
       if (t === "Diaphragm") { args.semi_rigid = q(d, "#kS").checked && !q(d, "#kS").disabled; args.multi_level = q(d, "#kM").checked; }
       return submit(d, "define_constraint", args, again);
     }, true], ["Cancel"]], {width: t === "Diaphragm" ? 320 : 300});
-    if (t === "Diaphragm") { const sync = () => { const z = q(d, "[name=kA]:checked").value === "Z"; q(d, "#kS").disabled = !z; if (!z) q(d, "#kS").checked = false; }; d.querySelectorAll("[name=kA]").forEach(r => r.onchange = sync); sync(); }
+    if (t === "Diaphragm") { const sync = () => { const z = q(d, "[name=kA]:checked").value === "Z" && q(d, "#kC").value === "GLOBAL"; q(d, "#kS").disabled = !z; if (!z) q(d, "#kS").checked = false; }; d.querySelectorAll("[name=kA]").forEach(r => r.onchange = sync); q(d, "#kC").onchange = sync; sync(); }
     return d;
   };
   const find = n => xd.constraints.find(c => c.name === n);
@@ -24885,7 +24891,7 @@ function hmSapPaths(xd, again) {
     q(d, "#pSgn").onclick = () => { items.forEach(x => x.offset = -x.offset); paint(); };
     q(d, "#pMove").onclick = () => dialog("Move Path", `<fieldset><legend>Path Centerline Move Options</legend><label style="display:block"><input type="radio" name="mpO" value="by" checked> Change Offset By Specified Amount</label><label style="display:block"><input type="radio" name="mpO" value="start"> Move Start to Specified Offset</label></fieldset>
       <fieldset><legend id="mpL">Change Path Centerline Offset By:</legend><div style="display:flex;justify-content:space-between;align-items:center"><span>Centerline Offset</span><input id="mpV" type="number" step="any" value="0" style="width:110px"></div></fieldset>`,
-      [["OK", m => { const v = parseFloat(q(m, "#mpV").value) || 0, by = q(m, "[name=mpO]:checked").value === "by", shift = by ? v : v - (items[0] ? items[0].offset : 0); items.forEach(x => x.offset = +(x.offset + shift).toPrecision(12)); paint(); }, true], ["Cancel"]], {width: 320});
+      [["OK", m => { const v = parseFloat(q(m, "#mpV").value) || 0, by = q(m, "[name=mpO]:checked").value === "by", shift = by ? v : v - (items[0] ? items[0].offset : 0); items.forEach(x => x.offset = +(x.offset + shift).toPrecision(12)); paint(); }], ["Cancel"]], {width: 320});
     q(d, "#pC").onclick = () => hmSay("The path's display colour is SAP2000's own; the Engine keeps it as the file has it.");
     paint();
     return d;
@@ -25716,7 +25722,8 @@ async function hmSapGridSystems() {
     if (!global && fresh && !T.X.length) { [0, 1, 2, 3].forEach(i => { T.X.push(mk(String.fromCharCode(65 + i), i * 6)); T.Y.push(mk(i + 1, i * 6, {bubble: "Start"})); }); [0, 1, 2, 3, 4].forEach(i => T.Z.push(mk("Z" + (i + 1), i * 3))); }
     const was = JSON.stringify(T);
     let spacing = false, pick = {X: -1, Y: -1, Z: -1};
-    const gs = defs.grid_system || {};
+    // A system of its own keeps its own bubble size and Hide All, on its first line's row (S09b, 2026-12-23).
+    const ownLine = gl.find(r => r.CoordSys === sys && r.BubbleSize) || {}, gs = global || !gl.some(r => r.CoordSys === sys) ? defs.grid_system || {} : {...defs.grid_system, bubble_size: +ownLine.BubbleSize || (defs.grid_system || {}).bubble_size, hide_all: /^no/i.test(ownLine.AllVisible || "") ? "Yes" : "No"};
     const table = dir => `<fieldset style="margin:0 0 6px"><legend id="sgL${dir}">${ax(dir)} Grid Data</legend><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;height:120px;overflow:auto;border:1px solid #888;background:#fff"><table class="list hmgrid" id="sg${dir}" style="width:100%"></table></div>
       <div style="display:flex;flex-direction:column;gap:6px;margin-top:20px"><button data-add="${dir}" style="width:60px">Add</button><button data-del="${dir}" style="width:60px">Delete</button></div></div></fieldset>`;
     const d = dialog("Define Grid System Data", `<div style="display:flex;gap:12px"><div style="flex:1">
@@ -25745,7 +25752,8 @@ async function hmSapGridSystems() {
             const jc = await hmRun("define_table_rows", {table: "Coordinate Systems", name: sys, rows: [r]}, true); if (!jc.ok) { formError(d, jc.error); return false; }
           }
           // A cylindrical system's T lines give their angle as TAngle, not XRYZCoord (P4 CPM-CYL, SAP2000 26.3, 2026-12-14).
-          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: ax(dir), GridID: g.id.trim(), ...(cyl && dir === "Y" ? {TAngle: String(g.at)} : {XRYZCoord: String(g.at)}), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble, AllVisible: q(d, "#sgH").checked ? "No" : "Yes", BubbleSize: String(bubble || "")})));
+          const rows = ["X", "Y", "Z"].flatMap(dir => T[dir].map(g => ({CoordSys: sys, AxisDir: ax(dir), GridID: g.id.trim(), ...(cyl && dir === "Y" ? {TAngle: String(g.at)} : {XRYZCoord: String(g.at)}), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble})));
+          if (rows.length) Object.assign(rows[0], {AllVisible: q(d, "#sgH").checked ? "No" : "Yes"}, bubble ? {BubbleSize: String(bubble)} : {});
           const j = await hmRun("define_table_rows", {table: "Grid Lines", name: sys, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
         }
         again();
@@ -29986,7 +29994,8 @@ function sapSave(d, kind, f, args, after) {
   // A number as the program writes it ("8." in the box is 8 in its table).
   if (args.sap_values) for (const k of Object.keys(args.sap_values)) { const x = String(args.sap_values[k]).trim(); args.sap_values[k] = /^-?\d+\.$/.test(x) ? String(+x) : x; }
   if (kind === "spectrum") { args.damping = fnum(d, "#sfD"); if (!(args.damping >= 0 && args.damping < 1)) { formError(d, "The damping ratio is from 0 to below 1."); return false; } }
-  if (!args.points || args.points.length < 2) { formError(d, "The function needs two points at least."); return false; }
+  const own = args.own_curve; delete args.own_curve;
+  if (!own && (!args.points || args.points.length < 2)) { formError(d, "The function needs two points at least."); return false; }
   return submit(d, "define_function", args, after);
 }
 function sapRowsPaint(d, pts, pick, onPick) {
@@ -29994,13 +30003,16 @@ function sapRowsPaint(d, pts, pick, onPick) {
   if (onPick) d.querySelectorAll("#sfRows tr").forEach(r => r.onclick = () => onPick(+r.dataset.i));
 }
 
+// A choice SAP2000 has and the Engine knows no curve for (Q5, 2026-12-23). Its file keeps the choice and never the curve, so the
+// function is saved exactly and SAP2000 works the curve out itself.
+const sapNoCurve = {set: {}, pts: [], own: true};
 // A function read from SAP2000's own file has the words of its table ("User", "Design", "BuildingHoriz"), which some of its forms
 // say at more length ("Ss and S1 User Specified"), and a few columns under another name (SapFunctionRecords.AsSaved is the way back).
 function sapFormWords(S, given) {
   const v = Object.assign({}, given), plain = x => String(x).replace(/[ ._]/g, "").toLowerCase();
   for (const [form, table] of [["Classification", "Category"], ["BehaviorFactor", "q"], ["hoverH", "hOverH"], ["Damping", "Xi"]])
     if (v[form] === undefined && v[table] !== undefined && S.items.some(i => i.k === form)) v[form] = v[table];
-  if (/^SL/.test(v.SpecLevel || "") && !v.SpecLevel.includes("/") && v.StructType) v.SpecLevel = [v.SpecLevel.slice(0, 3), v.Direction === "Vertical" ? "V" : "H", v.StructType].join("/");
+  if (v.SpecLevel && !v.SpecLevel.includes("/") && v.StructType) v.SpecLevel = [v.SpecLevel.split(" ")[0], v.Direction === "Vertical" ? "V" : "H", v.StructType].join("/");
   for (const i of S.items) {
     const list = (i.radio || i.choices || []).map(c => Array.isArray(c) ? c[0] : c), said = v[i.k];
     if (!list.length || said === undefined || list.includes(said)) continue;
@@ -30044,8 +30056,8 @@ async function hmSapCode(code, f, after) {
   const body = sapNameRow("spectrum", name, f ? f.damping : 0.05) + (S.layout === "top"
     ? `<div style="display:flex;gap:10px;margin-top:8px">${params}${listFs}</div><div style="margin-top:8px">${sapGraphBox(S.graphButton)}</div>`
     : `<div style="display:flex;gap:10px;margin-top:8px">${params}<div style="width:270px;display:flex;flex-direction:column;gap:8px">${listFs}${sapGraphBox(S.graphButton)}</div></div>`);
-  let pts = [];
-  const d = dialog(S.title, body, [["OK", d => sapSave(d, "spectrum", f, {from: "points", points: pts, sap_table: S.table, sap_values: values()}, after), true], ["Cancel"]], {width: S.layout === "top" ? 700 : 740});
+  let pts = [], own = false;
+  const d = dialog(S.title, body, [["OK", d => sapSave(d, "spectrum", f, {from: "points", points: pts, own_curve: own, sap_table: S.table, sap_values: values()}, after), true], ["Cancel"]], {width: S.layout === "top" ? 700 : 740});
   const read = () => { const v = {}; d.querySelectorAll("[data-k]").forEach(x => { if (x.type === "radio") { if (x.checked) v[x.dataset.k] = x.value; } else v[x.dataset.k] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value; });
     for (const i of S.items) if (i.k && !(i.k in v)) v[i.k] = String(v0[i.k] ?? ""); v.FuncDamp = q(d, "#sfD").value; return v; };
   let last = {};
@@ -30059,8 +30071,8 @@ async function hmSapCode(code, f, after) {
     // SAP2000 greys the label too when the box is greyed by the state, or is a calculated box left blank.
     for (const i of S.items) if (i.k) { const l = d.querySelector(`[data-l="${CSS.escape(i.k)}"]`); if (l) l.style.color = (i.en && !i.en(v)) || (i.out && (last[i.k] === "" || last[i.k] === undefined)) ? "#8d8d8d" : ""; }
     for (const [k, x] of Object.entries(last)) { const box = d.querySelector(`[data-k="${CSS.escape(k)}"]:not([type=radio])`); if (box && box.disabled && box.tagName === "INPUT" && box.type !== "checkbox") box.value = typeof x === "number" ? sapNum(x) : x; else if (box && box.disabled && box.tagName === "SELECT") box.value = x; }
-    pts = r && r.pts ? r.pts.map(p => [+p[0], +p[1]]) : [];
-    formError(d, pts.length >= 2 ? "" : "These parameters give no spectrum: check the values.");
+    pts = r && r.pts ? r.pts.map(p => [+p[0], +p[1]]) : []; own = !!(r && r.own);
+    formError(d, pts.length >= 2 ? "" : own ? "SAP2000 works this curve out itself: the function is saved, its curve is not drawn here." : "These parameters give no spectrum: check the values.");
     sapRowsPaint(d, pts, -1); sapGraph(q(d, "#sfG"), pts, q(d, "#sfXY"));
   };
   q(d, ".dt b").style.whiteSpace = "pre"; // SAP2000's own title spacing ("Response Spectrum  IS1893:2002")
@@ -30495,19 +30507,20 @@ SAP_RS["Argentina INPRES-CIRSOC 103"] = {
   title: "Argentina INPRES-CIRSOC 103 Function Definition",
   layout: "side",
   items: [
-    {k: "Z", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 4"},
-    {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "E"},
-    {k: "Category", label: "Occupation Category", choices: ["A0", "A", "B", "C"], def: "A0"},
+    {k: "Z", label: "Seismic Zone", choices: ["Zone 0", "Zone 1", "Zone 2", "Zone 3", "Zone 4"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 4"},
+    {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E", "F"], etChoices: ["A", "B", "C", "D", "E"], def: "E"},
+    {k: "Category", label: "Occupation Category", choices: ["A0", "A1", "B", "S4"], etChoices: ["A0", "A", "B", "C"], def: "A0"},
     {k: "R", label: "Response Modification Factor, R", def: "6."},
   ],
   calc(v) {
+    if (v.Z === "Zone 0" || v.SoilType === "F" || v.Category === "S4") return sapNoCurve;
     // INPRES-CIRSOC 103 Parte I (2013/2018) Table 3.1 (Ca, Cv with Na = 1, Nv = 1.2 in zones 3-4), Table 3.2 (T3).
     const z = +String(v.Z).replace(/\D/g, "") || 4, s = v.SoilType, R = RS.n(v.R);
     const grp = s === "D" ? 1 : s === "E" ? 2 : 0;
     const CA = {4: [0.37, 0.40, 0.36], 3: [0.29, 0.32, 0.35], 2: [0.18, 0.22, 0.30], 1: [0.09, 0.12, 0.19]};
     const CV = {4: [0.51 * 1.2, 0.59 * 1.2, 0.90 * 1.2], 3: [0.39 * 1.2, 0.47 * 1.2, 0.74 * 1.2], 2: [0.25, 0.32, 0.50], 1: [0.13, 0.18, 0.26]};
     const T3 = {4: 13, 3: 8, 2: 5, 1: 3}[z];
-    const Ca = CA[z][grp], Cv = CV[z][grp], gr = {A0: 1.5, A: 1.3, B: 1.0, C: 0.8}[v.Category] ?? 1;
+    const Ca = CA[z][grp], Cv = CV[z][grp], gr = {A0: 1.5, A: 1.3, A1: 1.3, B: 1.0, C: 0.8}[v.Category] ?? 1;
     const T2 = Cv / (2.5 * Ca), T1 = 0.2 * T2, f = gr / R;
     const sa = t => f * (t <= T1 ? Ca * (1 + 1.5 * t / T1) : t <= T2 ? 2.5 * Ca : t <= T3 ? Cv / t : Cv * T3 / (t * t));
     const grid = [...RS.range(0, 1, 0.1), 1.2, 1.5, ...RS.range(2, 4, 0.5), ...RS.range(5, 15, 1)];
@@ -30635,7 +30648,7 @@ SAP_RS["Chile Norma NCh433+DS61"] = {
   layout: "side",
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 1"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4", "5"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3", "4", "5"], def: "2"},
     {k: "Category", label: "Occupation Category", choices: ["1", "2", "3", "4"], def: "1"},
   ],
   calc(v) {
@@ -30762,11 +30775,12 @@ SAP_RS["Dominican Republic R-001"] = {
     {k: "S1", label: "Sorted Spectral Long Period, S1", def: "0.75"},
     {k: "Fa", label: "Soil Factor for Short Period, Fa", def: "1.2"},
     {k: "Fv", label: "Soil Factor for Long Period, Fv", def: "1.5"},
-    {k: "Location", label: "Location in Near Field", choices: ["FCA", "FCB", "FCC"], def: "FCC"},
-    {k: "Classification", label: "Classification by Use of Structure", choices: ["1", "2", "3", "4"], def: "4"},
+    {k: "Location", label: "Location in Near Field", choices: ["FCC", "DCC"], etChoices: ["FCA", "FCB", "FCC"], def: "FCC"},
+    {k: "Classification", label: "Classification by Use of Structure", choices: ["1", "2", "3", "4", "5"], etChoices: ["1", "2", "3", "4"], def: "4"},
     {k: "R", label: "Response Modification Factor, R", def: "5.5"},
   ],
   calc(v) {
+    if (v.Classification === "5") return sapNoCurve;
     const Ss = RS.n(v.Ss), S1 = RS.n(v.S1), Fa = RS.n(v.Fa), Fv = RS.n(v.Fv), R = RS.n(v.R);
     const I = {"1": 1.5, "2": 1.3, "3": 1.2, "4": 1.0}[v.Classification] ?? 1;
     const SDS = 2 / 3 * Fa * Ss, SD1 = 2 / 3 * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
@@ -30847,22 +30861,24 @@ SAP_RS["EuroCode8 1994"] = {
   notes: "Picture uses the 'top' arrangement (same as Chinese 2010). ENV 1998-1-1 elastic spectrum with Table 4.1 values (S, TB, TC, TD = 1.0/0.10/0.40/3.0, 1.0/0.15/0.60/3.0, 0.9/0.20/0.80/3.0 for A/B/C); all visible rows match. Subsoil Class list A/B/C from knowledge. The damping label reads 'n' in the picture (probably the Greek eta drawn small) - kept as 'n'. Grid past 1 s (0.2 s steps to 10 s) is a guess.",
 };
 
+// A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
+const EC8_OWN = v => ["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1";
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
   layout: "side",
   items: [
-    {k: "Country", label: "Country", choices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
+    {k: "Country", label: "Country", choices: ["CEN Default", "Norway", "Portugal", "Singapore", "Other"], etChoices: ["CEN Default", "Bulgaria", "Denmark", "Finland", "Greece", "Ireland", "Italy", "Norway", "Portugal", "Romania", "Singapore", "Slovenia", "Sweden", "United Kingdom"], def: "CEN Default"},
     {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ag", label: "Horizontal Ground Accel.,  ag/g", def: "0.4"},
     {k: "SpecType", label: "Spectrum Type", choices: ["1", "2"], def: "1"},
-    {k: "GroundType", label: "Ground Type", choices: ["A", "B", "C", "D", "E"], def: "B"},
-    {k: "SoilFact", label: "Soil Factor, S", out: true},
+    {k: "GroundType", label: "Ground Type", choices: ["A", "B", "C", "D", "E", "S1"], etChoices: ["A", "B", "C", "D", "E"], def: "B"},
+    {k: "SoilFact", label: "Soil Factor, S", out: true, en: EC8_OWN},
     {k: "AvgOverAg", label: "Acceleration Ratio,  Avg/Ag", out: true},
-    {k: "Tb", label: "Spectrum Period, Tb", out: true},
-    {k: "Tc", label: "Spectrum Period, Tc", out: true},
-    {k: "Td", label: "Spectrum Period, Td", out: true},
-    {k: "LBFact", label: "Lower Bound Factor, Beta", out: true},
+    {k: "Tb", label: "Spectrum Period, Tb", out: true, en: EC8_OWN},
+    {k: "Tc", label: "Spectrum Period, Tc", out: true, en: EC8_OWN},
+    {k: "Td", label: "Spectrum Period, Td", out: true, en: EC8_OWN},
+    {k: "LBFact", label: "Lower Bound Factor, Beta", out: true, en: EC8_OWN},
     {k: "BehaveFact", label: "Behavior Factor, q", def: "2."},
   ],
   calc(v) {
@@ -30875,7 +30891,8 @@ SAP_RS["EuroCode8 2004"] = {
       avg = type2 ? 0.45 : 0.9;
       a = ag * avg; S = 1; TB = 0.05; TC = 0.15; TD = 1.0;
     }
-    const beta = 0.2;
+    let beta = 0.2;
+    if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
     const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * a) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * a);
     const grid = [0, ...RS.range(0.05, TB, 0.05), TB, TC, ...RS.range(0.25, 10, 0.25).filter(t => t > TC + 1e-9)];
     return {set: {SoilFact: S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta}, pts: RS.curve(sa, grid)};
@@ -30890,7 +30907,7 @@ SAP_RS["GB50111-2006"] = {
   layout: "side",
   items: [
     {k: "A", label: "Max Influence Factor, AlphaMax", def: "0.1"},
-    {k: "SI", label: "Seismic Intensity, SI", choices: ["7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], def: "7 (0.10g)"},
+    {k: "SI", label: "Seismic Intensity, SI", choices: ["6 (0.05g)", "7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], etChoices: ["7 (0.10g)", "7 (0.15g)", "8 (0.20g)", "8 (0.30g)", "9 (0.40g)"], def: "7 (0.10g)"},
     {k: "Tg", label: "Characteristic Ground Period, Tg", def: "0.4"},
   ],
   calc(v) {
@@ -31134,7 +31151,7 @@ SAP_RS["Italian 3274"] = {
     {k: "PGA", label: "Peak Ground Acceleration", def: "0.25"},
     {k: "SoilType", label: "Soil Type", choices: ["A", "B", "C", "D", "E"], def: "C"},
     {k: "StructFact", label: "Structure Factor", def: "1."},
-    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
+    {k: "SpecLevel", label: "Spec Level/Direction/Structure", choices: ["SLU/H/Building", "SLU/V/Building", "Elastic/H/Building", "Elastic/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "Elastic/H/Bridge", "Elastic/V/Bridge"], etChoices: ["SLU/H/Building", "SLU/V/Building", "SLD/H/Building", "SLD/V/Building", "SLU/H/Bridge", "SLU/V/Bridge", "SLD/H/Bridge", "SLD/V/Bridge"], def: "SLU/H/Building"},
     // One SAP2000 drop-down writes three table fields: Direction and StructType follow it and are not drawn.
     {k: "Direction", label: "Direction", out: true, hidden: true},
     {k: "StructType", label: "Structure Type", out: true, hidden: true},
@@ -31145,8 +31162,8 @@ SAP_RS["Italian 3274"] = {
     const soil = {A: [1.0, 0.15, 0.4, 2.0], B: [1.25, 0.15, 0.5, 2.0], C: [1.25, 0.15, 0.5, 2.0], D: [1.35, 0.2, 0.8, 2.0], E: [1.25, 0.15, 0.5, 2.0]};
     let [S, TB, TC, TD] = soil[v.SoilType] || soil.C, amp = 2.5, a0 = ag * S;
     if (dir === "V") { S = 1.0; TB = 0.05; TC = 0.15; TD = 1.0; amp = 3.0; a0 = 0.9 * ag; }
-    // SLU: design spectrum with q (floor 0.2 ag horizontal); SLD: elastic spectrum / 2.5.
-    const div = lvl === "SLD" ? 2.5 : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
+    // SLU: design spectrum with q (floor 0.2 ag horizontal); SLD: elastic spectrum / 2.5; Elastic: the elastic one.
+    const div = lvl === "SLD" ? 2.5 : lvl === "Elastic" ? 1 : q, plat = a0 * amp / div, start = lvl === "SLD" ? a0 / 2.5 : a0;
     const floor = lvl === "SLU" && dir === "H" ? 0.2 * ag : 0;
     const sa = t => Math.max(t < TB ? start + (plat - start) * t / TB : t <= TC ? plat : t <= TD ? plat * TC / t : plat * TC * TD / (t * t), t < TB ? 0 : floor);
     const grid = [0, TB, TC, ...RS.range(0.1, 4, 0.1).filter(t => t >= TC + 0.1 - 1e-9), TD, ...RS.range(4.5, 10, 0.5)];
@@ -31274,17 +31291,18 @@ SAP_RS["JTG/T B02-2013"] = {
   items: [
     {k: "A", label: "Peak Acceleration, A", def: "0.1"},
     {k: "Tg", label: "Characteristic Ground Period, Tg", def: "0.4"},
-    {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical"], def: "Horizontal"},
+    {k: "Direction", label: "Direction", choices: ["Horizontal", "Vertical-Rock", "Vertical-Soil"], etChoices: ["Horizontal", "Vertical"], def: "Horizontal"},
     {k: "Ci", label: "Importance Coefficient, Ci", def: "0.43"},
     {k: "Cs", label: "Site Soil Coefficient, Cs", def: "1."},
   ],
   calc(v) {
+    if (v.Direction === "Vertical-Rock") return sapNoCurve;
     const A = RS.n(v.A), Tg = RS.n(v.Tg), xi = isFinite(RS.n(v.FuncDamp)) ? RS.n(v.FuncDamp) : 0.05;
     const Cd = Math.max(1 + (0.05 - xi) / (0.06 + 1.7 * xi), 0.55), Smax = 2.25 * RS.n(v.Ci) * RS.n(v.Cs) * Cd * A;
     const h = t => t < 0.1 ? Smax * (5.5 * t + 0.45) : t <= Tg ? Smax : Smax * Tg / t;
     // JTG/T B02-2013 5.2.5: vertical = horizontal x R (soil site): R = 1 (T<0.1), 1-2.5(T-0.1) (0.1..0.3), 0.5 (T>=0.3).
     const R = t => t < 0.1 ? 1 : t < 0.3 ? 1 - 2.5 * (t - 0.1) : 0.5;
-    const sa = v.Direction === "Vertical" ? t => h(t) * R(t) : h;
+    const sa = /^Vertical/.test(v.Direction) ? t => h(t) * R(t) : h;
     return {set: {}, pts: RS.curve(sa, [...JTG_GRID(Tg), 0.3])};
   },
   notes: "Direction list ['Horizontal','Vertical'] from knowledge (picture shows Horizontal). Vertical uses the soil-site ratio R(T) of 5.2.5 (rock site R = 0.65 not offered since the form has no site-type field) - a guess at SAP2000's rule. Cd = 1 + (0.05-xi)/(0.06+1.7xi) >= 0.55 from the Function Damping Ratio. Period grid past 1 s is a guess.",
@@ -31311,7 +31329,7 @@ function KBC_ITEMS(extra) {
     {k: "S1", label: "1 Sec Spectral Accel, S1", indent: true, def: "0.22"},
     ...extra,
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
+    {k: "SiteClass", label: "Site Class", choices: ["SA", "SB", "SC", "SD", "SE"], etChoices: ["SA", "SB", "SC", "SD", "SE", "SF"], def: "SB"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.", en: v => v.SiteClass === "SF"},
     {sep: true},
@@ -31348,7 +31366,7 @@ SAP_RS["KDS 41 17 00:2019"] = {
     {k: "TL", label: "Long-Period Transition Period", indent: true, out: true, def: "5."},
     {k: "SWave", check: true, label: "Depth to MR >20m and S-Wave Velocity >=360m/s", indent: true, def: "Yes"},
     {sep: true},
-    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
+    {k: "SiteClass", label: "Site Class", choices: ["S1", "S2", "S3", "S4", "S5"], etChoices: ["S1", "S2", "S3", "S4", "S5", "S6"], def: "S2"},
     {k: "Fa", label: "Site Coefficient, Fa", indent: true, out: true, def: "1.38", en: v => v.SiteClass === "S6"},
     {k: "Fv", label: "Site Coefficient, Fv", indent: true, out: true, def: "1.104", en: v => v.SiteClass === "S6"},
     {sep: true},
@@ -31400,7 +31418,7 @@ function CFE_ITEMS(classLabel, irrLabel, irrChoices) {
     {k: "Classification", label: classLabel, choices: ["1", "2"], def: "2"},
     {k: "SoilType", label: "Soil Type, S", choices: ["I", "II", "III"], def: "II"},
     {k: "BehaviorFactor", label: "Seismic Behavior Factor, Q", choices: ["1", "1.5", "2", "3", "4"], def: "3"},
-    {k: "CorrectionFactor", label: irrLabel, choices: irrChoices, def: "0.8"},
+    {k: "CorrectionFactor", label: irrLabel, choices: ["1", "0.8"], etChoices: irrChoices, def: "0.8"},
   ];
 }
 const CFE_NOTES = "Spectrum of CFE MDOC 1993 (Tabla 3.1): a = a0 + (c-a0)T/Ta, c, c(Tb/T)^r; Q' = 1+(T/Ta)(Q-1) below Ta, multiplied by the irregularity factor; reproduces all visible rows. " +
@@ -31707,11 +31725,12 @@ SAP_RS["Peru Norma E.030"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], def: "Zone 3"},
     {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], def: "C"},
-    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3"], def: "2"},
+    {k: "SoilType", label: "Soil Type", choices: ["1", "2", "3", "4"], etChoices: ["1", "2", "3"], def: "2"},
     {k: "Configuration", label: "Structural Configuration", choices: ["Regular", "Irregular"], def: "Regular"},
     {k: "R", label: "Response Modification Factor, R", def: "7."},
   ],
   calc(v) {
+    if (v.SoilType === "4") return sapNoCurve;
     // NTE E.030 (2003): Sa = Z U C S g / R, C = 2.5 (Tp/T) <= 2.5; irregular structures use 3/4 R (SAP2000's graph applies no C/R >= 0.125 floor).
     const Z = {"Zone 1": 0.15, "Zone 2": 0.3, "Zone 3": 0.4}[v.Zone];
     const U = {A: 1.5, B: 1.3, C: 1.0}[v.Category];
@@ -31730,8 +31749,8 @@ SAP_RS["Peru NTE E.030 2014"] = {
   title: "Peru NTE E.030 2014 Function Definition",
   layout: "side",
   items: [
-    {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
-    {k: "Category", label: "Occupation Category", choices: ["A1", "A2", "B", "C"], def: "B"},
+    {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3"], etChoices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4"], def: "Zone 2"},
+    {k: "Category", label: "Occupation Category", choices: ["A", "B", "C"], etChoices: ["A1", "A2", "B", "C"], def: "B"},
     {k: "SoilType", label: "Soil Type", choices: ["S0", "S1", "S2", "S3"], def: "S1"},
     {k: "Ia", label: "Irregularity Factor, Ia", def: "1."},
     {k: "Ip", label: "Irregularity Factor, Ip", def: "1."},
@@ -31741,7 +31760,7 @@ SAP_RS["Peru NTE E.030 2014"] = {
     // E.030 2014/2016: Sa = Z U C S g / R, R = R0 Ia Ip; C = 2.5 (T<Tp), 2.5 Tp/T (Tp<T<TL), 2.5 Tp TL / T^2.
     const zi = {"Zone 1": 0, "Zone 2": 1, "Zone 3": 2, "Zone 4": 3}[v.Zone];
     const Z = [0.1, 0.25, 0.35, 0.45][zi];
-    const U = {A1: 1.5, A2: 1.5, B: 1.3, C: 1.0}[v.Category];
+    const U = {A: 1.5, A1: 1.5, A2: 1.5, B: 1.3, C: 1.0}[v.Category];
     const Stab = {S0: [0.8, 0.8, 0.8, 0.8], S1: [1, 1, 1, 1], S2: [1.6, 1.2, 1.15, 1.05], S3: [2.0, 1.4, 1.2, 1.1]};
     const S = (Stab[v.SoilType] || [])[zi];
     const [Tp, TL] = {S0: [0.3, 3], S1: [0.4, 2.5], S2: [0.6, 2], S3: [1, 1.6]}[v.SoilType] || [NaN, NaN];
@@ -31785,9 +31804,9 @@ SAP_RS["SP 14.13330.2014"] = {
   title: "SP 14.13330.2014 Function Definition",
   layout: "side",
   items: [
-    {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
-    {k: "Seismicity", label: "Region Seismicity", choices: ["7", "8", "9"], def: "7"},
-    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III"], def: "II"},
+    {k: "StructDir", label: "Structure Type and Direction", choices: ["Building Horiz", "Building Vert", "Bridge Horiz", "Bridge Vert"], etChoices: ["Building Horiz", "Building Vert"], def: "Building Horiz"},
+    {k: "Seismicity", label: "Region Seismicity", choices: ["6", "7", "8", "9"], etChoices: ["7", "8", "9"], def: "7"},
+    {k: "SoilCat", label: "Soil Category", choices: ["I", "II", "III", "IV"], etChoices: ["I", "II", "III"], def: "II"},
     {k: "K0Factor", label: "K0 Factor", def: "1."},
     {k: "K1Factor", label: "K1 Factor", def: "0.25"},
     {k: "KPsiFactor", label: "KPsi Factor", def: "1."},
@@ -31797,6 +31816,7 @@ SAP_RS["SP 14.13330.2014"] = {
       en: v => v.SoilCat === "III" && (v.Seismicity === "8" || v.Seismicity === "9") && v.NonlinSoil === "Yes"},
   ],
   calc(v) {
+    if (/^Bridge/.test(v.StructDir) || v.Seismicity === "6" || v.SoilCat === "IV") return sapNoCurve;
     // S = K0 K1 A beta Kpsi (in g), A = 1/2/4 m/s2 for 7/8/9; beta >= 0.8.
     const A = {"7": 1, "8": 2, "9": 4}[v.Seismicity] / 9.81;
     const III = v.SoilCat === "III";
@@ -31897,7 +31917,7 @@ SAP_RS["TSC-2018"] = {
     {k: "D", label: "System Overstrength, D", indent: true, def: "3."},
     {k: "I", label: "Occupancy Importance, I", indent: true, def: "1."},
     {blank: true},
-    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
+    {k: "SiteClass", label: "Site Class", choices: ["ZA", "ZB", "ZC", "ZD", "ZE"], etChoices: ["ZA", "ZB", "ZC", "ZD", "ZE", "ZF"], def: "ZB"},
     {k: "Fs", label: "Site Coefficient, Fs", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "F1", label: "Site Coefficient, F1", indent: true, out: true, en: v => v.SiteClass === "ZF"},
     {k: "SpecDir", label: "Design Spectrum Direction", indent: true, choices: ["Horizontal", "Vertical"], def: "Horizontal"},
@@ -31976,11 +31996,12 @@ SAP_RS["Venezuela COVENIN 1756-2:2019"] = {
   items: [
     {k: "Zone", label: "Seismic Zone", choices: ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5", "Zone 6", "Zone 7"], def: "Zone 3"},
     {k: "Form", label: "Spectral form", choices: ["1", "2", "3", "4"], def: "2"},
-    {k: "Correction", label: "Correction Factor", choices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
-    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2"], def: "B2"},
+    {k: "Correction", label: "Correction Factor", choices: ["0.70", "0.75", "0.80", "0.90", "0.95", "1.00"], etChoices: ["0.65", "0.70", "0.75", "0.80", "0.85", "0.90", "0.95", "1.00"], def: "0.80"},
+    {k: "Classification", label: "Classification by Use", choices: ["A", "B1", "B2", "C"], etChoices: ["A", "B1", "B2"], def: "B2"},
     {k: "R", label: "Response Modification Factor, R", def: "2."},
   ],
   calc(v) {
+    if (v.Classification === "C") return sapNoCurve;
     // COVENIN 1756-2001 sec. 7.2: Ad = alpha phi beta A0 / R (T+ <= T <= T*), (T*/T)^p beyond;
     // below T+: alpha phi A0 [1 + T/T+ (beta - 1)] / [1 + (T/T+)^c (R - 1)], c = (R/beta)^(1/4).
     const A0 = {"Zone 1": 0.1, "Zone 2": 0.15, "Zone 3": 0.2, "Zone 4": 0.25, "Zone 5": 0.3, "Zone 6": 0.35, "Zone 7": 0.4}[v.Zone];
@@ -32196,6 +32217,7 @@ function etRsItems(code) {
     const s = i.s || i.k, si = sap && !i.nf ? sap.items.find(x => x.k === s) || {} : {};
     const out = {...si, ...i, s};
     for (const key of ["choices", "def", "out", "check", "hidden"]) if (i[key] === undefined && si[key] !== undefined) out[key] = si[key];
+    if (i.choices === undefined && si.etChoices) out.choices = si.etChoices; // SAP2000's lists are its own (Q5, 2026-12-23)
     if (i.en === undefined && si.en) { const f = si.en; out.en = v => f(etToSap(code, v)); }
     if (out.def === undefined) out.def = "";
     if (typeof out.def === "string" && /^-?\d+\.$/.test(out.def)) out.def = out.def.slice(0, -1);
@@ -33951,7 +33973,9 @@ function sapTimeIntegration(row, save) {
   const d = dialog("Time Integration Parameters", `<div>${sapCaseFs("Method", `<div style="display:grid;grid-template-columns:1fr 70px 90px;gap:6px 12px;align-items:center">${sapCaseMethods.map(([v, l, ps]) => ps.map((p, i) => `${i ? "<span></span>" : `<label><input type="radio" name="tiM" value="${v}" ${st.IntMethod === v ? "checked" : ""}> ${l}</label>`}<span data-l="${v}">${p === "AlphaM" ? "Alpha-m" : p}</span><input data-m="${v}" data-f="${p}">`).join("")).join("")}</div>`)}<div id="tiK"></div></div>`,
     [["OK", d => sapCaseOk(d, () => { read(); save({IntMethod: st.IntMethod, ...Object.fromEntries(sapCaseMethods.find(m => m[0] === st.IntMethod)[2].map(f => [f, st[f]]))}); })], ["Cancel"]], {width: 390});
   dfInto(d, "#tiK", true);
-  const hht = () => { const a = +st.Alpha; st.Gamma = String(+(0.5 - a).toPrecision(12)); st.Beta = String(+((1 - a) * (1 - a) / 4).toPrecision(12)); };
+  // Gamma and Beta as SAP2000 worked them out from an Alpha of -0.1 alone: 0.6 and 0.2475 (V1 CPM-NLD). A case saved with
+  // zeros keeps them until its Alpha is changed (S06).
+  const kept = {...st}, hht = () => { const a = +st.Alpha; if (kept.IntMethod === "HilberHughesTaylor" && +kept.Alpha === a) { st.Gamma = kept.Gamma; st.Beta = kept.Beta; return; } st.Gamma = String(+(0.5 - a).toPrecision(12)); st.Beta = String(+((1 - a * a) / 4).toPrecision(12)); };
   const read = () => { if (st.IntMethod !== "HilberHughesTaylor") sapCaseMethods.find(m => m[0] === st.IntMethod)[2].forEach(f => st[f] = sapCaseRead(d, `[data-m=${st.IntMethod}][data-f=${f}]`)); else { const a = +sapCaseRead(d, "[data-m=HilberHughesTaylor][data-f=Alpha]"); if (a > 0 || a < -1 / 3) throw new Error("Alpha is from -1/3 to 0."); st.Alpha = String(a); hht(); } };
   const paint = () => {
     if (st.IntMethod === "HilberHughesTaylor") hht();
@@ -34260,7 +34284,7 @@ async function hmSapCase(c, a, xd, after, copy) {
         ${fs("cSol", "Solution Type", `<div id="cSolb"></div>`, "grid-column:2;grid-row:1 / span 2")}
         ${fs("cTM", "Type of Modes", radio("cSm", "Modal - Eigen", "Eigen Vectors", type !== "Modal - Ritz") + radio("cSm", "Modal - Ritz", "Ritz Vectors", type === "Modal - Ritz"))}
         ${fs("cDC", "Directional Combination", [["SRSS", "SRSS"], ["CQC3", "CQC3"], ["ABS", "Absolute"]].map(([v, l]) => radio("cDcb", v, l, (c && c.dir_combo || "SRSS") === v)).join("") + `<div style="display:flex;justify-content:space-between;align-items:center;margin-left:20px"><span id="cSFl" class="kv">Scale Factor</span><input id="cSF" class="grey" disabled style="width:70px"></div>`)}
-        ${fs("cGeo", "Geometric Nonlinearity Parameters", [["None", "None"], ["P-Delta", "P-Delta"], ["P-Delta and Large Displacements", "P-Delta plus Large Displacements"]].map(([v, l]) => radio("cG", v, l, (c && !rowOnly && c.geometric || {"P-Delta": "P-Delta", "Large Displ": "P-Delta and Large Displacements"}[nlSt.GeoNonLin] || "None") === v)).join(""), "grid-column:1 / span 2")}
+        ${fs("cGeo", "Geometric Nonlinearity Parameters", [["None", "None"], ["P-Delta", "P-Delta"], ["P-Delta and Large Displacements", "P-Delta plus Large Displacements"]].map(([v, l]) => radio("cG", v, l, ({"P-Delta": "P-Delta", "Large Displ": "P-Delta and Large Displacements"}[nlDir.GeoNonLin] || c && !rowOnly && c.geometric || {"P-Delta": "P-Delta", "Large Displ": "P-Delta and Large Displacements"}[nlSt.GeoNonLin] || "None") === v)).join(""), "grid-column:1 / span 2")}
         ${fs("cHT", "History Type", `<div style="display:flex;gap:10px"><div id="cHTb"></div><label id="cColl"><input id="cCol" type="checkbox"> Consider Collapse</label><button id="cColB" type="button">Modify/Show...</button></div>`, "grid-column:1")}</div>
         ${fs("cMS", "Mass Source", `<div id="cMSb"></div>`)}
         ${fs("cShow", "Show Stages", `<div style="text-align:center"><button id="cTree">Show Stages In Tree View...</button></div>`)}
@@ -42662,9 +42686,9 @@ async function safeDrawDone(p) {
     safeDrawXd = null;
     return hmExtras("tendons", {seed: {fresh: true, name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, layer: S.tLayer, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
       spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {
-        // ETABS jacks every tendon by a Prestress-Transfer and a Prestress-Final pattern (W07), so a save without them stops: say it now.
+        // ETABS jacks every tendon by a Prestress-Transfer and a Prestress-Final pattern (W07). Without them the tendon is saved but loads nothing.
         if (program !== "sap2000" && !((xd.prestress_transfer_patterns || []).length && (xd.prestress_final_patterns || []).length))
-          hmSay("The tendon is drawn. Define a Prestress-Transfer and a Prestress-Final load pattern before you save: the program's file keeps a jacking for every tendon.", true);
+          hmSay("The tendon is drawn. It loads nothing until the model has a Prestress-Transfer and a Prestress-Final load pattern and the tendon is given its jacking.", true);
       }});
   }
   const type = {"Column Strip": "Column", "Middle Strip": "Middle", "No Design": "No Design"}[S.sType];

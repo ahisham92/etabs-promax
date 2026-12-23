@@ -342,6 +342,9 @@ public static class HandTools
                 foreach (var g in m.Grids) if (g.System == wasSystem) g.System = sys;
                 foreach (var d in m.DimensionLines ?? []) if (d.DefaultSystem == wasSystem) d.DefaultSystem = sys;
                 foreach (var g in m.GeneralGrids ?? []) if (g.System == wasSystem) g.System = sys;
+                // Its reference points and planes too (00-base, every option in a row, 2026-12-23).
+                foreach (var g in m.ReferencePoints ?? []) if (g.System == wasSystem) g.System = sys;
+                foreach (var g in m.ReferencePlanes ?? []) if (g.System == wasSystem) g.System = sys;
                 m.GridSystem = sys;
             }
             if (Num(a, "bubble_size") is double size && size > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(size), quoted: false);

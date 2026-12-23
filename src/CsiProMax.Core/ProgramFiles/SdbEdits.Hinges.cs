@@ -240,6 +240,34 @@ public sealed partial class SdbEdits
         PlaceUserHinge(assign, generated, props.IndexOf(prop) + 1, place, relativeDistance, given.YieldForce && given.YieldDispl);
     }
 
+    /// <summary>Takes every user hinge off a frame, with the hinges generated for it, before the ones it has now are assigned again
+    /// (one of several moved, changed or removed in Assign > Frame > Hinges, form check 2026-12-23). A frame left with none is as the
+    /// frames of the file that never had one: SAP2000's default distribution.</summary>
+    public void ClearUserHinges(string frame)
+    {
+        Unlocked();
+        var frames = List("Frames");
+        var hinges = HingeList();
+        if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+        var assign = hinges[frames.IndexOf(Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4))];
+        if (!Is(assign, "S_FrameHingeAssign", 2) || assign.Field("DistType")!.Number != 5 || assign.Field("Hinges")!.Items is not { Count: > 0 } held)
+            throw Refused($"changing the hinges of frame {frame}, whose hinges are not user defined");
+        var generated = held.Select(h => (int)BinaryPrimitives.ReadInt32LittleEndian(h.Items![0].Bytes.AsSpan(4))).OrderDescending().ToList();
+        var props = HingeProperties();
+        if (generated.Any(g => g < 1 || g > props.Count || !IsGenerated(props[g - 1]))) throw Refused($"changing the hinges of frame {frame}: a hinge generated for it is not in the list");
+        assign.Field("DistType")!.Number = 1;
+        assign.Field("Generated")!.Number = 0;
+        SetList(assign.Field("Hinges")!, []);
+        SetList(assign.Field("Results")!, []);
+        foreach (var g in generated)
+        {
+            props.RemoveAt(g - 1);
+            HingePlaces(g, -1);
+        }
+        Count(root.Field("BR")!.Field("HingeProperties")!);
+        NotProven($"frame {frame}: its hinges changed, all written again as newly assigned");
+    }
+
     /// <summary>A property's fields as the hinge generated from it on a frame has them: its own scale factors, or, where it uses the yield
     /// values, those the hinge has already (<paramref name="had"/>, Y1d) or the ones SAP2000 works out of a steel I section (P12).</summary>
     HingeM3 ForFrame(HingeM3 given, Value record, string frame, (HingeM3 Property, HingeM3 Generated)? had)

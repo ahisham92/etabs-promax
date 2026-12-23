@@ -230,4 +230,23 @@ public sealed partial class SdbEdits
         if (place < 0) throw new InvalidDataException($"The model has no tendon section {section}.");
         record.Items![FSection].Number = place + 1;
     }
+
+    /// <summary>Changes a tendon or cable section the file has: its material, area, how the size is given, colour and eight
+    /// modifiers, and a tendon's model option and prestress type. The places are the ones a new section is written to and a
+    /// file's own is read from (DB-T1 to DB-T4, DB-CB1 to DB-CB3, 2026-12-23).</summary>
+    public void ChangeRodSection(bool tendon, string name, string material, double area, bool byDiameter, long color, IReadOnlyList<double> modifiers, bool elements = false, bool postTension = true)
+    {
+        Unlocked();
+        if (!(area > 0)) throw new ArgumentException("A section's area is more than 0.");
+        var list = SectionPlace(tendon ? 1 : 0).Items?.FirstOrDefault(x => x.Name == (tendon ? "TendonSections" : "CableSections"))?.Items ?? [];
+        var s = list.Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no {(tendon ? "tendon" : "cable")} section {name}.");
+        s.Field("Material")!.Number = MaterialPlace(material);
+        SetDouble(s.Field("Area")!, area);
+        s.Items![5].Number = byDiameter ? 0 : 1;
+        SetDoubles(s.Field("Modifiers")!, [.. modifiers]);
+        s.Field("Color")!.Number = color;
+        if (!tendon) return;
+        s.Items[6].Number = elements ? 2 : 1;
+        s.Items[7].Number = postTension ? 2 : 1;
+    }
 }
