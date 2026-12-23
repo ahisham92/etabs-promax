@@ -202,6 +202,28 @@ public static class ProgramForms
     /// <summary>The field of SAP2000's Program Control table that holds each design's code.</summary>
     public static readonly (string Kind, string Field)[] SapCodeFields = [("steel", "SteelCode"), ("concrete", "ConcCode"), ("aluminum", "AlumCode"), ("cold_formed", "ColdCode"), ("shell", "ConcSCode")];
 
+    /// <summary>
+    /// The codes ETABS's files and its Design Code lists write otherwise than its tables' names, which cannot hold every
+    /// sign: "IS 456:2000" is the table "... - IS 456-2000". The names are those of ETABS 23.2's own lists (pictures of the
+    /// seven Design Code lists, 2026-12). SP 16-13330-2011 is no longer in the list: it is spelled as its 2017 edition is.
+    /// </summary>
+    private static readonly Dictionary<string, string> EtabsFileCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AS 4100-2020"] = "AS 4100:2020", ["EN 1993-1-1-2022"] = "EN 1993-1-1:2022", ["EN 1993-1-1-2005"] = "EN 1993-1-1:2005/A1:2014",
+        ["IS 800-2007"] = "IS 800:2007", ["NZS 3404-1997"] = "NZS 3404:1997", ["SP 16-13330-2017"] = "SP 16.13330.2017", ["SP 16-13330-2011"] = "SP 16.13330.2011",
+        ["CSA A233-14"] = "CSA A23.3-14", ["CSA A233-19"] = "CSA A23.3-19", ["CSA A233-24"] = "CSA A23.3-24", ["EN 1992-1-1-2023"] = "EN 1992-1-1:2023",
+        ["IS 456-2000"] = "IS 456:2000", ["NZS 3101-2006"] = "NZS 3101:2006", ["Singapore CP 65-99"] = "Singapore CP 65:99", ["SP 63-13330-2012"] = "SP 63.13330.2012",
+        ["TCVN 5574-2012"] = "TCVN 5574:2012", ["TCVN 5574-2018"] = "TCVN 5574:2018",
+        ["BS 5950-90"] = "BS 5950-1990", ["IS 11384_2022"] = "IS 11384:2022", ["KDS 143180-2022"] = "KDS 14 31 80 : 2022",
+    };
+
+    /// <summary>A code as the program's file writes it. SAFE's lines keep the table's name; its file is written by EdbModel.Safe20CodeOf.</summary>
+    public static string CodeInFile(string target, string code) => target is not (ProgramOptions.Sap2000 or ProgramOptions.Safe) && EtabsFileCodes.TryGetValue(code, out var f) ? f : code;
+
+    /// <summary>The code of a design's own tables a name in the program's file stands for; the name itself when none does.</summary>
+    public static string CodeOfFile(string target, string kind, string name) =>
+        target is ProgramOptions.Sap2000 or ProgramOptions.Safe ? name : Codes(target, kind).FirstOrDefault(c => CodeInFile(target, c).Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name;
+
     /// <summary>The code of a design: chosen in the Modeler, else what the .e2k says, else "".</summary>
     public static string Code(StructuralModel m, string kind)
     {
@@ -209,8 +231,11 @@ public static class ProgramForms
         var d = Designs(m.Target).FirstOrDefault(x => x.Kind == kind);
         if (d?.E2kHeading is null) return "";
         return (m.Passthrough.Find(x => x.Heading == d.E2kHeading)?.Lines ?? []).Select(Tokenize).Where(t => t.Count > 0 && t[0] == d.E2kKeyword)
-            .Select(t => Value(t, "CODE")).FirstOrDefault(c => c is not null) ?? "";
+            .Select(t => Value(t, "CODE")).FirstOrDefault(c => c is not null) is { } inFile ? CodeOfFile(m.Target, kind, inFile) : "";
     }
+
+    /// <summary>The code of ETABS's composite walls, on a tab of its own in the wall preferences.</summary>
+    public const string CompositeWallCode = "AISC 360-22 Composite";
 
     /// <summary>Sets a design's code, refused unless the program has it.</summary>
     public static void SetCode(StructuralModel m, string kind, string code)
@@ -219,19 +244,24 @@ public static class ProgramForms
         var codes = Codes(m.Target, kind);
         var known = codes.FirstOrDefault(c => c.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"{d.Name} has no code '{code}'. Its codes: {string.Join(", ", codes)}.");
+        // ETABS keeps its composite walls' preferences by themselves, always by this code: picked for the walls, ETABS 23.2 kept
+        // the concrete walls' code as it was (edits3 209).
+        if (kind == "shear_wall" && known == CompositeWallCode)
+            throw new ArgumentException($"{known} is the code of composite walls alone, which always use it: it is not a code to pick for {d.Name}. Set its values with its own table, '{d.TablePrefix}{known}'.");
         m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
         var rows = m.Kept.TryGetValue(CodesKept, out var have) ? have : m.Kept[CodesKept] = [];
         rows.RemoveAll(r => r.GetValueOrDefault("Kind") == kind);
         rows.Add(new Dictionary<string, string> { ["Kind"] = kind, ["Code"] = known });
         if (d.E2kHeading is null) return;
+        var inFile = CodeInFile(m.Target, known);
         // The .e2k keeps the code as CODE on the design's preference lines: changed there, or a line added for it.
         var s = m.Passthrough.Find(x => x.Heading == d.E2kHeading);
         if (s is null) { s = new RawSection { Heading = d.E2kHeading, After = E2kSections.IsKnown("LOAD COMBINATIONS") ? "LOAD COMBINATIONS" : "" }; m.Passthrough.Add(s); }
         var at = s.Lines.FindIndex(l => Tokenize(l) is { Count: > 0 } t && t[0] == d.E2kKeyword && t.Contains("CODE"));
-        if (at < 0) { s.Lines.Insert(0, Line([d.E2kKeyword!, "CODE", Quote(known)])); return; }
+        if (at < 0) { s.Lines.Insert(0, Line([d.E2kKeyword!, "CODE", Quote(inFile)])); return; }
         var tokens = Tokenize(s.Lines[at]);
         var i = tokens.IndexOf("CODE");
-        if (i + 1 < tokens.Count) tokens[i + 1] = Quote(known); else tokens.Add(Quote(known));
+        if (i + 1 < tokens.Count) tokens[i + 1] = Quote(inFile); else tokens.Add(Quote(inFile));
         s.Lines[at] = "  " + string.Join("  ", tokens);
     }
 
@@ -240,8 +270,13 @@ public static class ProgramForms
     {
         var fields = Fields(m.Target, table);
         var row = m.DefinitionTables?.GetValueOrDefault(table)?.FirstOrDefault() ?? [];
-        return fields.Select(f => (f, row.GetValueOrDefault(f.Key) ?? "")).ToList();
+        var held = ProgramFiles.EdbModel.HeldValues(m, table); // what an ETABS file holds, where the engineer set nothing
+        return fields.Select(f => (f, row.GetValueOrDefault(f.Key) ?? held.GetValueOrDefault(f.Key) ?? "")).ToList();
     }
+
+    /// <summary>The fields of a design's form that the model's ETABS file holds a value for, and the items without a field.</summary>
+    public static IEnumerable<string> HeldFields(StructuralModel m, string table) => ProgramFiles.EdbModel.HeldValues(m, table).Keys;
+    public static Dictionary<string, string> HeldLabels(StructuralModel m, string kind) => ProgramFiles.EdbModel.HeldLabels(m, kind);
 
     public static List<FormField> Fields(string target, string table) =>
         IsForm(table) && Catalog(target).TryGetValue(table, out var fields)
@@ -269,6 +304,8 @@ public static class ProgramForms
         m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
         if (row.Count == 0) m.DefinitionTables.Remove(full);
         else m.DefinitionTables[full] = [row];
+        // An item the model's own preference line has goes on it too, so the text the Engine writes says the same (2026-12-23).
+        if (ProgramFiles.EdbModel.HeldWords(m, full, row) is { Kind.Length: > 0 } held) SetPreferenceItems(m, held.Kind, held.Items);
     }
 
     /// <summary>
