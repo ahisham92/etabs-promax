@@ -591,7 +591,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
         if (!written && refused.Count == 0 && !panelsChanged && SavedUnits is null
             && (keptChanged ? UnwrittenChange(from.Rest, SafeKept.RestStamp(Model)) : UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))) // a change of the kept rows alone is written below
-            if (held is { Count: > 0 }) rowsHeld = true; else throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
+            if (held is { Count: > 0 }) rowsHeld = true; else if (sap || !SaysTheSame(from.Path)) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
         if (panelsChanged)
             try { PanelsKept.Write(ForSave, from.Path); }
@@ -713,6 +713,31 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         try { SafeKept.Write(kept, path); return ""; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return $". The Engine's file beside it, {System.IO.Path.GetFileName(SafeKept.FileFor(path))}, was not written ({ex.Message.TrimEnd('.')}), so those values are only in the open model: save again"; }
+    }
+
+    /// <summary>True when the model says what the file says, only in another order or spacing: an insertion point or a slab
+    /// design code set to the value it had already. Such a save was refused as a change the file has no place for (Ahmed's
+    /// P0155 062530, SAFE every-option rerun 2026-12-23); there is nothing to save.</summary>
+    private bool SaysTheSame(string path)
+    {
+        if (ProgramModelOpen.ReadItself(path) is not { } read) return false;
+        static string Plain(StructuralModel model)
+        {
+            var m = ModelFile.FromJson(ModelFile.ToJson(model));
+            m.OpenedFrom = null;
+            if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
+            if (m.Kept is { Count: 0 }) m.Kept = null;
+            // An assignment's keyword and value pairs, on one line or several.
+            static List<List<string>> Pairs(List<List<string>> lines) => lines.All(l => l.Count % 2 == 0)
+                ? lines.SelectMany(l => l.Chunk(2)).Select(p => p.ToList()).OrderBy(p => string.Join(" ", p), StringComparer.Ordinal).ToList() : lines;
+            foreach (var a in m.LineAssigns) a.Extra = Pairs(a.Extra);
+            foreach (var a in m.AreaAssigns) a.Extra = Pairs(a.Extra);
+            foreach (var a in m.PointAssigns) a.Extra = Pairs(a.Extra);
+            foreach (var p in m.Passthrough) p.Lines = p.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(), @"\s+", " ")).ToList();
+            m.Passthrough.RemoveAll(p => p.Lines.Count == 0);
+            return ModelFile.ToJson(m);
+        }
+        return Plain(Model) == Plain(read.Model);
     }
 
     /// <summary>The file the model saves to: its program's own file (.EDB, .SDB, .FDB) when it was opened from or saved as

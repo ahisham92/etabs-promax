@@ -2190,6 +2190,10 @@ public static partial class EdbSave
                 var transformed = E2kText.Unquote(Text(a.Extra, "TRANSFORMSTIFF") ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase);
                 if (cpWas is null && cpNow is { } cp && transformed) Do($"{label}: cardinal point {N(cp)}, stiffness transformed", e => e.SetCardinalPoint(unique, (int)cp));
                 else if (cpWas is null && cpNow is { } cp2) Do($"{label}: cardinal point {N(cp2)}", e => e.SetDrawnCardinalPoint(unique, (int)cp2));
+                // A frame that holds a point already takes the new one in the same field, its offset record and stiffness flag
+                // as they are (real SAFE 22.7 file, P0155 2026-12-23: beam B1 drawn at 8, assign_frame_data cardinal 5).
+                else if (transformed == E2kText.Unquote(Text(old.Extra, "TRANSFORMSTIFF") ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase))
+                    Do($"{label}: cardinal point {N(cpNow ?? 10)}", e => e.ChangeCardinalPoint(unique, (int)(cpNow ?? 10)));
                 else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
             }
             // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
