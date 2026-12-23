@@ -9,10 +9,10 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class SdbEdits
 {
     /// <summary>SAP2000's constraint kinds as its tables name them: its number, whether it has an axis, and its degrees of freedom (none, along the
-    /// system, or along each joint's own axes).</summary>
+    /// system, or along each joint's own axes). Diaphragms go in before bodies, as SAP2000 takes them from its tables (DD1).</summary>
     internal static readonly (string Name, int Number, bool Axis, string[] Dofs)[] ConstraintKinds =
     [
-        ("Body", 1, false, ["UX", "UY", "UZ", "RX", "RY", "RZ"]), ("Diaphragm", 2, true, []), ("Plate", 3, true, []), ("Rod", 4, true, []), ("Beam", 5, true, []),
+        ("Diaphragm", 2, true, []), ("Body", 1, false, ["UX", "UY", "UZ", "RX", "RY", "RZ"]), ("Plate", 3, true, []), ("Rod", 4, true, []), ("Beam", 5, true, []),
         ("Equal", 6, false, ["UX", "UY", "UZ", "RX", "RY", "RZ"]), ("Local", 7, false, ["U1", "U2", "U3", "R1", "R2", "R3"]), ("Line", 13, false, ["UX", "UY", "UZ", "RX", "RY", "RZ"]),
     ];
 
