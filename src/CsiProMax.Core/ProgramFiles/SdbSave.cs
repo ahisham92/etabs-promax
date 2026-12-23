@@ -346,6 +346,8 @@ public static partial class SdbSave
             var d = new Dictionary<string, (double, double, double)>(StringComparer.Ordinal);
             foreach (var r in t.GetValueOrDefault("JOINT COORDINATES") ?? [])
             {
+                // A joint given in a system of its own, by its place in GLOBAL (single changes test, 2026-12-23).
+                if (!S2k.SapJointSystem.IsGlobal(r) && S2k.SapJointSystem.ToGlobal(r, t.GetValueOrDefault("COORDINATE SYSTEMS") ?? []) is var (gx, gy, gz)) { d.TryAdd(S(r, "Joint"), (gx, gy, gz)); continue; }
                 var (x, y, z) = r.ContainsKey("GlobalX") ? (S(r, "GlobalX"), S(r, "GlobalY"), S(r, "GlobalZ")) : (S(r, "XorR"), S(r, "Y"), S(r, "Z"));
                 if (double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out var b) && double.TryParse(z, NumberStyles.Float, CultureInfo.InvariantCulture, out var c))
                     d.TryAdd(S(r, "Joint"), (a, b, c));
@@ -447,9 +449,28 @@ public static partial class SdbSave
         static string InOwn(Dictionary<string, string> r) => $"{S(r, "CoordSys")}|{S(r, "CoordType")}|{S(r, "XorR")}|{S(r, "Y")}|{S(r, "T")}|{S(r, "Z")}";
         var ownSystems = Joints(now).Where(kv => !S2k.SapJointSystem.IsGlobal(kv.Value) && !(filed.TryGetValue(kv.Key, out var o) && InOwn(o) == InOwn(kv.Value))).Select(kv => (Joint: kv.Key, Row: kv.Value)).ToList();
         YieldStresses(now);
+        ShearModuli(was, now);
+        // A rotation's scale factor stands under RotAccSF, a translation's under TransAccSF: a load whose direction alone was changed keeps its factor.
+        foreach (var r in now.Where(t => t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) && t.Key.EndsWith("LOAD ASSIGNMENTS", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
+        {
+            var direction = S(r, "LoadName").Replace("Accel ", "", StringComparison.OrdinalIgnoreCase);
+            if (!S(r, "LoadType").StartsWith("Accel", StringComparison.OrdinalIgnoreCase) && r.ContainsKey("LoadType") || direction is not ("U1" or "U2" or "U3" or "R1" or "R2" or "R3")) continue;
+            var (right, other) = direction[0] == 'R' ? ("RotAccSF", "TransAccSF") : ("TransAccSF", "RotAccSF");
+            if (S(r, right).Length == 0 && S(r, other).Length > 0) { r[right] = S(r, other); r.Remove(other); }
+        }
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
+        // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
+        // combinations and stages stay on it (single changes test, 2026-12-23).
+        var retyped = Retyped(was, planned);
+        if (retyped.Count > 0)
+        {
+            var names = retyped.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+            was = was.ToDictionary(t => t.Key, t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase) || t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "Case"))).ToList() : t.Value, was.Comparer);
+        }
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        plan.InsertRange(0, retyped.Select(x => ($"load case {x.Name}: {x.Was} -> {x.To}", (Action<SdbEdits>)(e => e.SetCaseAside(x.Name)))));
+        edits.InsertRange(0, retyped.Select(x => $"load case {x.Name}: {x.Was} -> {x.To}"));
         // The code first: its preferences are changed after it.
         plan.InsertRange(0, designs);
         edits.InsertRange(0, designs.Select(d => d.What));
@@ -481,12 +502,13 @@ public static partial class SdbSave
         var follow = writer.Followers();
         foreach (var (what, step) in plan.Append(("what follows the moved joints", _ => follow())))
         {
-            try { step(writer); }
+            try { step(writer); writer.PutCasesInPlace(); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
             {
                 refused.Add($"{what}: {e.Message}");
             }
         }
+        if (refused.Count == 0) refused.AddRange(writer.CasesAside.Select(n => $"load case {n} given another type is not written into the .SDB by the Engine yet"));
         if (refused.Count > 0) return new Result(false, edits, refused);
         var bytes = model.Write();
 
@@ -534,6 +556,19 @@ public static partial class SdbSave
             }
     }
 
+    /// <summary>An isotropic material's shear modulus is E / (2 (1 + U)), in SAP2000's form and export both: a row whose E or U
+    /// was changed alone takes it (single changes test, 2026-12-23).</summary>
+    static void ShearModuli(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string table = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
+        var isotropic = (now.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") ?? []).Where(r => S(r, "SymType").Equals("Isotropic", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Material")).ToHashSet(StringComparer.Ordinal);
+        var had = (was.GetValueOrDefault(table) ?? []).ToLookup(r => S(r, "Material"));
+        foreach (var rows in (now.GetValueOrDefault(table) ?? []).Where(r => isotropic.Contains(S(r, "Material"))).GroupBy(r => S(r, "Material")))
+            foreach (var (r, old) in rows.Zip(had[rows.Key]))
+                if (S(r, "G12") == S(old, "G12") && S(r, "G12").Length > 0 && (S(r, "E1") != S(old, "E1") || S(r, "U12") != S(old, "U12")))
+                    r["G12"] = N(D(r, "E1") / (2 * (1 + D(r, "U12"))));
+    }
+
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
     /// of that circle, any other the diameter of its area, as SAP2000's own export has them (DB, 2026-12-23).</summary>
     static void RodSizes(Dictionary<string, List<Dictionary<string, string>>> tables)
@@ -560,7 +595,12 @@ public static partial class SdbSave
     static IEnumerable<string> RenameNames(Dictionary<string, List<Dictionary<string, string>>> t, string kind) => kind == "function"
         ? t.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).Select(r => S(r, "Name")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
         : kind == "pattern" ? (t.GetValueOrDefault("LOAD PATTERN DEFINITIONS") ?? []).Select(r => S(r, "LoadPat")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+        : kind == "material" ? (t.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") ?? []).Select(r => S(r, "Material")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
         : (t.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal);
+
+    /// <summary>The fields of SAP2000's tables that name a material.</summary>
+    static readonly HashSet<string> MaterialFields = new(["Material", "MatProp", "RebarMatL", "RebarMatC", "RebarMat", "RebarMaterial", "Mat", "EncaseMat", "FillMat", "SteelMat", "ConcMat", "WebMat", "TFMat", "BFMat", "ShearMat",
+        "TPMaterial", "BPMaterial", "PileMaterial", "MaterialSlb", "MaterialDck"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether a field of a row names a function (kind "function") or a load case: never a load pattern's own
     /// field, which may hold the same name as a case.</summary>
@@ -570,6 +610,7 @@ public static partial class SdbSave
             return table.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) ? key.Equals("Name", StringComparison.OrdinalIgnoreCase) : key.Equals("Function", StringComparison.OrdinalIgnoreCase);
         if (kind == "pattern")
             return key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadName", StringComparison.OrdinalIgnoreCase) && S(r, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase);
+        if (kind == "material") return MaterialFields.Contains(key);
         if (table.Equals("LOAD PATTERN DEFINITIONS", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
         if (key.Equals("LoadName", StringComparison.OrdinalIgnoreCase)) return S(r, "LoadType").Equals("Load case", StringComparison.OrdinalIgnoreCase);
         return !key.Equals("GUID", StringComparison.OrdinalIgnoreCase);
@@ -589,7 +630,7 @@ public static partial class SdbSave
     static List<(string Kind, string Old, string New)> Renames(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
         var found = new List<(string, string, string)>();
-        foreach (var kind in new[] { "function", "case", "pattern" })
+        foreach (var kind in new[] { "function", "case", "pattern", "material" })
         {
             var a = RenameNames(was, kind).ToHashSet(StringComparer.Ordinal);
             var b = RenameNames(now, kind).ToHashSet(StringComparer.Ordinal);
@@ -1114,6 +1155,14 @@ public static partial class SdbSave
         return row;
     }
 
+    /// <summary>The load cases of the file the Engine gives another type.</summary>
+    static List<(string Name, string Was, string To)> Retyped(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string cases = "LOAD CASE DEFINITIONS";
+        var had = (was.GetValueOrDefault(cases) ?? []).GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => S(g.First(), "Type"), StringComparer.Ordinal);
+        return [.. (now.GetValueOrDefault(cases) ?? []).Where(r => had.TryGetValue(S(r, "Case"), out var type) && type.Length > 0 && S(r, "Type").Length > 0 && !type.Equals(S(r, "Type"), StringComparison.OrdinalIgnoreCase)).Select(r => (S(r, "Case"), had[S(r, "Case")], S(r, "Type")))];
+    }
+
     static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
     {
         // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
@@ -1559,6 +1608,7 @@ public static partial class SdbSave
             was = WithName(was, kind, old, name);
             if (kind == "function") Do($"rename function {old} to {name}", e => e.RenameFunction(old, name));
             else if (kind == "pattern") Do($"rename load pattern {old} to {name}", e => e.RenameLoadPattern(old, name));
+            else if (kind == "material") Do($"rename material {old} to {name}", e => e.RenameMaterial(old, name));
             else Do($"rename load case {old} to {name}", e => e.RenameLoadCase(old, name));
         }
 
@@ -1889,7 +1939,7 @@ public static partial class SdbSave
                 // Switch Faces gives the same eight joints in another order (P22c, P22d, SAP2000 26.3, 2026-12-17).
                 var was8 = Enumerable.Range(1, 8).Select(k => S(old, "Joint" + k.ToString(CultureInfo.InvariantCulture))).ToList();
                 var now8 = Enumerable.Range(1, 8).Select(k => S(r, "Joint" + k.ToString(CultureInfo.InvariantCulture))).ToList();
-                if (now8.Any(j => j.Length == 0) || !now8.Order(StringComparer.Ordinal).SequenceEqual(was8.Order(StringComparer.Ordinal))) { No($"a change to solid {name}'s joints"); continue; }
+                if (now8.Any(j => j.Length == 0)) { No($"a change to solid {name}'s joints"); continue; }
                 Do($"solid {name}: corners {string.Join(" ", now8)}", e => e.SetSolidJoints(name, now8));
             }
             // A solid's property changed on a solid the file has: P20b (SAP2000 26.3, 2026-12-16) is P19b with SolidObj.SetProperty

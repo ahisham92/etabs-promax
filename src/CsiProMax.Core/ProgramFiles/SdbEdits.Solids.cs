@@ -205,7 +205,20 @@ public sealed partial class SdbEdits
         var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
         var places = corners.Select(c => (long)(points.IndexOf(c) + 1)).ToArray();
         var had = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Order().ToList();
-        if (!places.Order().SequenceEqual(had)) throw Refused($"solid {solid} moved onto other joints; only its own corners in another order (Switch Faces) was in the saves");
+        if (!places.Order().SequenceEqual(had))
+        {
+            // Other joints: listed and measured as a new solid's (AddSolid); no save moved one (single changes test, 2026-12-23).
+            if (places.Distinct().Count() != 8) throw new ArgumentException($"Solid {solid} names a joint twice.");
+            var number = List("Solids").IndexOf(s) + 1;
+            var (volumes, centre) = SolidGeometry(corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray());
+            foreach (var j in had.Distinct().Where(j => !places.Contains(j))) Disconnect(Item(points, (int)j, "joint"), SolidObject, number);
+            foreach (var c in corners.Where(c => !had.Contains(points.IndexOf(c) + 1))) { Connect(c, SolidObject, number); NewObject(c, JFlags, JFlags2); }
+            SetIntList(s.Field("Joints")!, places);
+            SetDoubles(s.Field("Weights")!, volumes);
+            SetDoubles(s.Field("Centre")!, centre);
+            NotProven($"solid {solid} moved onto other joints");
+            return;
+        }
         SetIntList(s.Field("Joints")!, places);
         // P24b (2026-12-17): after Switch Faces SAP2000 saves the first entry of the solid's last flag list as 0 (1 on a
         // solid just made by the API or a table, as in P24a).
