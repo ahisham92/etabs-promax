@@ -25,6 +25,45 @@ static class EdbShellReshapeTests
             Check(w.Number("SLABRIBSPACING1") == 900 && w.Number("SLABRIBSPACING2") == 1000 && w.Get("SLABRIBSPACINGDIR1") is null, "waffle: " + string.Join(" ", w.Lines[0]));
             Check(d.Get("DECKTYPE") == "Solid Slab" && EdbEdits.DeckTypeCode(d.Get("DECKTYPE")) == 3, "deck: " + string.Join(" ", d.Lines[0]));
         });
+        const string safeModels = "/mnt/project-files/audits/safe-single-changes/models/";
+        foreach (var (file, slab, wall, deck) in new[] { ("rc-pn.FDB", "COL", "Wall1", "Deck1"), ("p0155-062530.FDB", "RC S 300 C40", "WALL1", "") })
+            if (File.Exists(safeModels + file))
+                yield return ($"fdb save: a slab made ribbed and a mat, a deck and colours changed in {file}, each read back and said as not proven (needs the model)", () =>
+                {
+                    var output = Path.Combine(Path.GetTempPath(), "cpm-reshape-" + Guid.NewGuid().ToString("N") + ".FDB");
+                    void Save(string name, Action<ShellSection> change, bool proven = false)
+                    {
+                        var m = EdbSave.Open(safeModels + file);
+                        change(m.ShellSections.Single(s => s.Name == name));
+                        var r = EdbSave.Save(safeModels + file, m, output);
+                        Check(r.Written && r.Refused.Count == 0, name + " refused: " + string.Join("; ", r.Refused));
+                        Check(proven || (r.Unproven ?? []).Any(u => u.Contains(name, StringComparison.Ordinal)), name + " is not said as not proven: " + string.Join("; ", r.Unproven ?? []));
+                    }
+                    static void Put(ShellSection s, params string[] pairs)
+                    {
+                        for (var i = 0; i < pairs.Length; i += 2)
+                            if (s.Lines[0].IndexOf(pairs[i]) is >= 0 and var at) s.Lines[0][at + 1] = pairs[i + 1]; else s.Lines[0].AddRange([pairs[i], pairs[i + 1]]);
+                    }
+                    try
+                    {
+                        Save(slab, s => Put(s, "SLABTYPE", "\"Mat\""));
+                        Check(ProgramModel.Open(ProgramFile.Read(output)).Section(2).Field("Shells")!.Items!.Single(x => x.Field("Name")!.Text == slab).Field("Deck")!.Items![19].Number == 5, "the mat's number");
+                        Save(slab, s =>
+                        {
+                            var t = s.Number("SLABTHICKNESS")!.Value;
+                            string N(double v) => (v * t).ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                            var at = s.Lines[0].IndexOf("SLABTHICKNESS");
+                            s.Lines[0].RemoveRange(at, 2);
+                            var type = s.Lines[0].IndexOf("SLABTYPE");
+                            s.Lines[0].RemoveRange(type, 2);
+                            s.Lines[0].InsertRange(type, ["SLABTYPE", "\"Ribbed\"", "OVERALLDEPTH", N(2), "SLABTHICKNESS", N(1), "SLABRIBWIDTHTOP", N(0.6), "SLABRIBWIDTHBOTTOM", N(0.5), "SLABRIBSPACING", N(3), "SLABRIBPARALLELTOAXIS", "1"]);
+                        });
+                        if (deck.Length > 0) Save(deck, s => Put(s, "DECKSLABDEPTH", "4.25"));
+                        Save(wall, s => s.Tables = new(StringComparer.OrdinalIgnoreCase) { ["Wall Property Definitions - Specified"] = [new() { ["Color"] = "Yellow" }] }, proven: true);
+                        Check(EdbEdits.ShellColourOf(ProgramModel.Open(ProgramFile.Read(output)), wall) == 65535, "the wall's colour");
+                    }
+                    finally { File.Delete(output); }
+                });
         var (before, after) = (Path.Combine(Saves, "GP5a", "GP5a.EDB"), Path.Combine(Saves, "GP5b", "GP5b.EDB"));
         if (!File.Exists(before) || !File.Exists(after)) yield break;
         yield return ("edb save: slabs, decks, a wall and diaphragms changed as ETABS changed them, field by field (GP5a to GP5b)", () =>
