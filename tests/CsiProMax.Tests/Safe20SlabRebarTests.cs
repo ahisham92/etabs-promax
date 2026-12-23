@@ -65,5 +65,23 @@ static class Safe20SlabRebarTests
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 24, 0, 7)) is null && EdbEdits.Safe20SlabRebarRefusal(model, B("A", 0, 0, 0, 7)) is not null, "a spacing that does not divide the width, or no width");
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("Top", 24, 24, 4, 0))?.Contains("layers A and B") == true, "a layer other than A or B");
         });
+
+        yield return ("safe20 slab rebar: drawn in a file in kN and m, and said to be not proven", () =>
+        {
+            string metric = Path.Combine(Path.GetTempPath(), "cpm-safe20-metric-rebar.FDB"), output = Path.Combine(Path.GetTempPath(), "cpm-safe20-metric-rebar-out.FDB");
+            try
+            {
+                Safe20SectionTests.Metric(start, metric);
+                var model = EdbSave.Open(metric);
+                var b = new SlabDefs.SlabRebar("CPM-SR", "Story1", [2, 3], [8, 3], 0.6, 0.6, -0.05, "A", "#5", "A615Gr60", 4, 0);
+                SlabDefs.SetSlabRebar(model, b);
+                var r = EdbSave.Save(metric, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                Check((r.Unproven ?? []).Any(u => u.Contains("not the inch", StringComparison.Ordinal)), "not said to be not proven");
+                var record = ProgramModel.Open(output).Section(4).Items![11].Items!.Single();
+                Check(Math.Abs(record.Items![12].Double - 0.3048) < 1e-12 && Math.Abs(record.Items[13].Double - 0.3048) < 1e-12, "SAFE's 12 in is 0.3048 m");
+            }
+            finally { File.Delete(metric); File.Delete(output); }
+        });
     }
 }
