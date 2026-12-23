@@ -776,6 +776,20 @@ static partial class SdbSaves26Tests
                 e.SetCollapse("CPM-NLD", []);
             });
         }
+        if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: a nonlinear multi-step case keeps its monitored joint when an earlier joint goes (CPM_SAP_SAVES26)", () =>
+        {
+            var root = ProgramModel.Open(Path.Combine(folder, "Z4.sdb")) is var mine ? mine.Section(1) : throw new Exception();
+            var e = new SdbEdits(mine);
+            var points = root.Field("Points")!.Items!;
+            var c = root.Field("LoadCases")!.Items!.Single(x => x.Field("Name")!.Text == "MSN");
+            int Place() => BitConverter.ToInt32(c.Field("NonlinearDisp")!.Items![0].Items![0].Bytes, 4);
+            string Watched() => points[Place() - 1].Field("Name")!.Text;
+            var (joint, place) = (Watched(), Place());
+            // Frame 45 has a joint of its own before the monitored one.
+            e.DeleteFrame("45");
+            if (Place() != place - 1) throw new Exception($"the monitored place is {Place()}, not {place - 1}");
+            Equal("monitored joint", joint, Watched());
+        });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>

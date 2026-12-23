@@ -4137,10 +4137,10 @@ public sealed partial class SdbEdits
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
-        // The joint a nonlinear static case monitors is a place too (W5, W10); when it goes itself, the case monitors SAP2000's
+        // The joint a nonlinear static case, multi-step or not, monitors is a place too (W5, W10; Z4 MSN); when it goes itself, the case monitors SAP2000's
         // own choice for a new case, the first joint at the highest Z.
         foreach (var c in root.Field("LoadCases")?.Items ?? [])
-            if (c.Field("Type")?.Number == 2 && CaseBlock(c, "Monitor") is { Bytes.Length: > MonitoredJoint + 4 } monitor && BitConverter.ToInt32(monitor.Bytes, MonitoredJoint) is var watched && watched >= place)
+            if (c.Field("Type")?.Number is 2 or 17 && CaseBlock(c, "Monitor") is { Bytes.Length: > MonitoredJoint + 4 } monitor && BitConverter.ToInt32(monitor.Bytes, MonitoredJoint) is var watched && watched >= place)
             {
                 if (watched > place) watched--;
                 else if (points.Count > 0) watched = points.FindIndex(p => p.Field("Z")!.Double == points.Max(q => q.Field("Z")!.Double)) + 1;
