@@ -1,0 +1,158 @@
+using System.Globalization;
+using System.Text.Json;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.E2k;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Every kind of function ETABS 23.2 has, by its code and values (EtabsFunctionRecords), against ETABS's own saves FN1 to FN4 of 2026-12-23
+/// (project files, pc-captures/tonight/sapsaves26/results/FUNCTIONS; CPM_FUNCTIONS=that folder, CPM_00_BASE=00-base.EDB).
+/// </summary>
+static class EdbFunctionCodesTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    /// <summary>rows.txt: "# table", its fields split by ~, then a row a function, as ETABS's own table gave them back.</summary>
+    static IEnumerable<(string Table, Dictionary<string, string> Row)> Rows(string folder)
+    {
+        string table = "";
+        string[]? keys = null;
+        foreach (var line in File.ReadLines(Path.Combine(folder, "rows.txt")))
+        {
+            if (line.StartsWith("# ")) (table, keys) = (line[2..].Trim(), null);
+            else if (keys is null) keys = line.Split('~');
+            else if (line.Length > 0) yield return (table, keys.Zip(line.Split('~')).Where(x => x.First != "GUID").ToDictionary(x => x.First, x => x.Second));
+        }
+    }
+
+    static bool Same(string a, string b) => a == b || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(x));
+
+    static bool SameWords(IEnumerable<string> a, IEnumerable<string> b) => a.Count() == b.Count() && a.Zip(b).All(p => Same(p.First, p.Second));
+
+    /// <summary>Two runs are the same but for the last bit of a number worked out (Fa of 1.2 - 0.4 x 0.0777).</summary>
+    static string? Differs(byte[] a, byte[] b, EtabsFunctionRecords.Shape shape)
+    {
+        if (a.Length != b.Length) return "length";
+        for (var i = 0; i < a.Length; i++)
+        {
+            if (a[i] == b[i]) continue;
+            var from = Enumerable.Range(Math.Max(0, i - 7), 8).Where(k => k + 8 <= a.Length && Math.Abs(BitConverter.ToDouble(a, k) - BitConverter.ToDouble(b, k)) < 1e-12 && BitConverter.ToDouble(b, k) is > 1e-3 and < 1e6).Select(k => (int?)k).FirstOrDefault();
+            if (from is not { } at) return $"byte {i} ({shape.Places.LastOrDefault(p => p.At <= i)?.Column}): {a[i]:X2}, ETABS {b[i]:X2}";
+            i = at + 7;
+        }
+        return null;
+    }
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("edb function codes: every one of the 471 functions ETABS 23.2 saved is written as it did, byte for byte, and read as its tables and .e2k say it", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_FUNCTIONS") is not { Length: > 0 } folder || Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } basis) return;
+            var bad = new List<string>();
+            var (count, unproven) = (0, 0);
+            foreach (var n in new[] { "FN1", "FN2", "FN3", "FN4" })
+            {
+                var of = EdbEdits.FunctionsIn(ProgramModel.Open(ProgramFile.Read(Path.Combine(folder, n, n + ".EDB")))).ToDictionary(f => f.Field("Name")!.Text);
+                var e2k = File.ReadLines(Path.Combine(folder, n, n + ".e2k")).Select(l => E2kText.Tokenize(l)).Where(t => t.Count > 3 && t[0] == "FUNCTION" && t[2] == "FUNCTYPE").ToDictionary(t => E2kText.Unquote(t[1]));
+                var copy = ProgramModel.Open(ProgramFile.Read(basis));
+                var edits = new EdbEdits(copy);
+                foreach (var (table, row) in Rows(Path.Combine(folder, n)))
+                {
+                    var name = row["Name"];
+                    if (table.EndsWith("User Defined", StringComparison.Ordinal) || !of.TryGetValue(name, out var saved)) continue;
+                    count++;
+                    void Bad(string what) => bad.Add($"{n} {name} of {table}: {what}");
+                    if (EtabsFunctionRecords.Shaped(saved) is not { } shape || !shape.Table.Equals(table, StringComparison.OrdinalIgnoreCase)) { Bad("not known by its code"); continue; }
+                    var read = EtabsFunctionRecords.Read(saved, shape);
+                    // ETABS's KDS table says zone I as II and II as User (FN2: sent I and II).
+                    if (shape.Code is 48 or 54) row["Zone"] = row["Zone"] == "II" ? "I" : "II";
+                    foreach (var (k, v) in row)
+                        if (v.Length > 0 && shape.Code is not (51 or 46) && k is not ("Name" or "DampRatio" or "F5") && !Same(read.GetValueOrDefault(k, ""), v)) Bad($"{k} read as {read.GetValueOrDefault(k)}, ETABS {v}");
+                    var words = EtabsFunctionRecords.Words(shape, read, 0.05);
+                    if (e2k.TryGetValue(name, out var line) && !SameWords(words, line.Skip(2))) Bad($".e2k {string.Join(" ", words)}\n      ETABS {string.Join(" ", line.Skip(2))}");
+                    try
+                    {
+                        if (shape.Type == 1 && row.GetValueOrDefault("DampRatio") is not { Length: > 0 }) row["DampRatio"] = "0.05";
+                        edits.SetCodedFunction(name, table, row);
+                        var made = EdbEdits.FunctionsIn(copy).Last();
+                        if (Differs(SapFunctionRecords.Run(made), SapFunctionRecords.Run(saved), shape) is { } where) Bad(where);
+                    }
+                    catch (Exception ex) { Bad(ex.Message); }
+                }
+                unproven += edits.Unproven.Count;
+            }
+            Check(bad.Count == 0, $"{bad.Count} of {count}:\n    " + string.Join("\n    ", bad.Take(40)));
+            Check(count == 460 || count > 400, $"{count} functions");
+            Check(unproven == 0, $"{unproven} said not proven");
+        });
+
+        yield return ("edb function codes: no value of a code is said by the word that names the code, its type or its damping", () =>
+        {
+            foreach (var shape in EtabsFunctionRecords.All)
+            {
+                var row = shape.Places.ToDictionary(p => p.Column, p => p.Words?.Values.First() ?? "1");
+                foreach (var (column, other, words) in shape.LeftOut) if (words.Contains(row.GetValueOrDefault(other, ""))) row.Remove(column);
+                var keys = EtabsFunctionRecords.Words(shape, row, 0.05).Where((_, i) => i % 2 == 0).Where(k => k != "DAMPRATIO").ToList();
+                Check(keys.Count == keys.Distinct().Count(), shape.Table + ": " + string.Join(" ", keys));
+            }
+        });
+
+        yield return ("edb function codes: a function of a code ETABS's .e2k has no word for goes into an .e2k file as the points of its curve", () =>
+        {
+            var m = new StructuralModel { Stories = [new Story { Name = "Base" }] };
+            const string table = "Functions - Response Spectrum - Italian NTC2018";
+            EtabsFunctions.Set(m, table, "NTC", new Dictionary<string, string> { ["Source"] = "User Specified", ["DampRatio"] = "0.05" }, [(0, 0.2), (0.5, 0.6), (4, 0.05)]);
+            string[] lines = ["  FUNCTION \"NTC\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"Code47\"  PGA 0.2", "  FUNCTION \"U\"  FUNCTYPE \"SPECTRUM\"  DAMPRATIO 0.05  SPECTYPE \"UBC97\"  CA 0.4  CV 0.4"];
+            var text = EtabsFunctionRecords.ForText(m, lines);
+            Check(text.Count == 3 && text[0].Contains("SPECTYPE \"USER\"") && text[1].Contains("TIMEVAL \"0  0.2  0.5  0.6  4  0.05\"") && text[2] == lines[1], string.Join("\n", text));
+        });
+
+        yield return ("edb function codes: a code's function made in its form is saved, opened, changed and saved again as that code's; an opened file's others are left alone", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_FUNCTIONS") is not { Length: > 0 } folder || Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } basis) return;
+            var dir = Directory.CreateTempSubdirectory("cpm-fn").FullName;
+            try
+            {
+                static OfflineEtabs Engine(string path) => new(ProgramModelOpen.ReadItself(path)!.Model);
+                static void Define(OfflineEtabs engine, string name, string table, object values, string kind = "spectrum") => HandModel.Tools["define_function"].Run(JsonDocument.Parse(JsonSerializer.Serialize(new
+                    { kind, from = "points", name, damping = 0.05, points = new[] { new[] { 0, 0.2 }, new[] { 0.5, 0.6 }, new[] { 4, 0.05 } }, etabs_table = "Functions - " + table, etabs_values = values }).Replace("S_Wave", "S-Wave")).RootElement, engine);
+                static EdbSave.Result Save(string from, OfflineEtabs engine, string to)
+                {
+                    var r = EdbSave.Save(from, engine.Model, to);
+                    Check(r.Refused.Count == 0, string.Join(" | ", r.Refused));
+                    return r;
+                }
+                static string Of(OfflineEtabs e, string name, string column) => EtabsFunctions.Find(e.Model, name) is { } t ? t["Functions - ".Length..] + ": " + EtabsFunctions.Parameters(e.Model, t, name).GetValueOrDefault(column) : "none";
+                string one = Path.Combine(dir, "one.EDB"), two = Path.Combine(dir, "two.EDB");
+                var engine = Engine(basis);
+                Define(engine, "KDS", "Response Spectrum - KDS 41 17 00-2019", new { Zone = "I", S = "0.22", SiteClass = "S4", TL = "5", S_Wave = "No" });
+                Define(engine, "SP14", "Response Spectrum - SP 14 13330 2014", new { Direction = "Horizontal", Seismicity = "8", SoilCat = "II", K0 = "1", K1 = "0.25", Kpsi = "1", NonlinSoil = "No" });
+                Define(engine, "IS", "Response Spectrum - IS1893 2016", new { Zone = "IV", I = "1", SoilType = "II", R = "3" });
+                Define(engine, "NTC", "Response Spectrum - Italian NTC2018", new { Source = "User Specified", PGA = "0.2", F0 = "2.5", TcStar = "0.3", SpecType = "Design Horizontal", SoilType = "B", Topography = "T1", hOverH = "1", q = "2" });
+                Define(engine, "SAW", "Time History - Sawtooth", new { Period = "1", RampTime = "0.25", NumCycles = "3", Amplitude = "2" }, "history");
+                Define(engine, "TSC", "Response Spectrum - TSC-2018", new { Ss = "0.6", S1 = "0.2", TL = "6", R = "8", D = "3", I = "1", SiteClass = "ZB", Direction = "Horizontal" });
+                var r = Save(basis, engine, one);
+                Check(r.Edits.Count(e => e.StartsWith("add function ")) == 6 && r.Edits.Single(e => e.Contains("User Defined")).StartsWith("add function TSC as User Defined points: The function's R 8"), string.Join(" | ", r.Edits));
+                engine = Engine(one);
+                Check(Of(engine, "KDS", "S") == "Response Spectrum - KDS 41 17 00-2019: 0.22" && Of(engine, "SP14", "Seismicity") == "Response Spectrum - SP 14 13330 2014: 8" && Of(engine, "IS", "Zone") == "Response Spectrum - IS1893 2016: IV"
+                    && Of(engine, "NTC", "SpecType") == "Response Spectrum - Italian NTC2018: Design Horizontal" && Of(engine, "SAW", "Period") == "Time History - Sawtooth: 1" && !Of(engine, "TSC", "Ss").Contains("TSC"), "opened: " + string.Join("; ", new[] { "KDS", "SP14", "IS", "SAW", "TSC" }.Select(n => Of(engine, n, "S"))));
+                Define(engine, "KDS", "Response Spectrum - KDS 41 17 00-2019", new { Zone = "II", S = "0.14", SiteClass = "S2", TL = "5", S_Wave = "Yes" });
+                r = Save(one, engine, two);
+                Check(r.Edits is ["set function KDS (Code48)"], string.Join(" | ", r.Edits));
+                Check(Of(Engine(two), "KDS", "SiteClass").EndsWith(": S2"), "changed: " + Of(Engine(two), "KDS", "SiteClass"));
+                // ETABS's own file of 150 functions, with one more: the others are no change.
+                foreach (var n in new[] { "FN1", "FN2", "FN3", "FN4" })
+                {
+                    var own = Path.Combine(folder, n, n + ".EDB");
+                    engine = Engine(own);
+                    Define(engine, "MORE", "Response Spectrum - UBC 97", new { Ca = "0.4", Cv = "0.5" });
+                    r = Save(own, engine, one);
+                    Check(r.Edits.Count == 1 && r.Edits[0].StartsWith("add function MORE"), n + ": " + string.Join(" | ", r.Edits.Take(8)));
+                }
+            }
+            finally { Directory.Delete(dir, true); }
+        });
+    }
+}

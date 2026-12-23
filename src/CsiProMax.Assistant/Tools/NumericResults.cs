@@ -354,7 +354,7 @@ internal static class NumericResults
             foreach (var c in Solved.Calls)
             {
                 if (first && IsShell(c) && c != "AreaForceShell") continue;
-                var had = !Solved.Checks(c).Any(); // proven by an earlier run of this same analysis, or by the first part of this one
+                var had = Solved.Checks(c).All(k => Solved.MemberModes(c, cases[k.Case])); // proven by an earlier run of this same analysis, or by the first part of this one
                 Check(main, c, only: null);
                 // the flat elements take a call each, so they wait until the story results are shown; the view says so meanwhile
                 if (!first && (!had || !Solved.HasRest(c))) Rest(main, c);
@@ -364,9 +364,35 @@ internal static class NumericResults
             WriteIndex(complete: false);
         }
 
+        /// <summary>
+        /// The frames' and shells' modes set against the program, when everything else has been read and checked: on a large
+        /// model ETABS may not come back from them (<see cref="SolvedResults.MemberModes"/>), and is then asked nothing more.
+        /// What is not proven stays shown and says so. What was found, in words.
+        /// </summary>
+        public List<string> ProveModes(ICsiLink main)
+        {
+            var said = new List<string>();
+            if (Solved is null) return said;
+            string? silent = null;
+            foreach (var c in Solved.Calls.OrderBy(c => Array.IndexOf(Order, c)).ToList())
+                foreach (var (_, kind, at) in Solved.Checks(c).Where(k => Solved.MemberModes(c, cases[k.Case])).ToList())
+                {
+                    var why = silent;
+                    if (why is null && !InFolder(folder, c, at) && !Read(main, c, [at], out why, out _)) silent = why;
+                    if (why is not null || !InFolder(folder, c, at)) { said.Add($"{c} for {cases[at]} is worked out from the modes' displacements and not proven: {main.Program.Name} did not give it ({why ?? _diskFull ?? "no answer"})."); continue; }
+                    var differs = Solved.Prove(c, kind, cases[at], Load(folder, c, at));
+                    TraceLine($"{c} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}");
+                    said.Add(differs is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{c} for {cases[at]} is {main.Program.Name}'s, the first mode only: what was worked out is not the same ({differs}).");
+                    // the worked out rows have every mode, the program's the first one: those are shown when they are the same
+                    if (differs is null) WhenFree(() => File.Delete(CaseFile(folder, c, at)));
+                }
+            if (said.Count > 0) { Solved.Save(); WriteIndex(complete: true); }
+            return said;
+        }
+
         private void Check(ICsiLink main, string call, string? only)
         {
-            var checks = Solved!.Checks(call).Where(k => only is null || k.Kind == only).ToList();
+            var checks = Solved!.Checks(call).Where(k => (only is null || k.Kind == only) && !Solved.MemberModes(call, cases[k.Case])).ToList();
             if (only is not null && Solved.EachCase && checks.Count > 1) checks.RemoveRange(1, checks.Count - 1);
             // the frames' and joints' rows are laid out from a plain load case: without one the call stays with the program
             if (checks.Count == 0) { if (only == SolvedResults.Plain && !Solved.HasPlain(call)) GiveUp(main, call, "it has no plain load case to check it on"); return; }
@@ -407,7 +433,7 @@ internal static class NumericResults
         private void Rest(ICsiLink main, string call)
         {
             var elements = Solved!.Rest(call);
-            var at = Enumerable.Range(0, cases.Count).Where(i => Solved.Has(call, cases[i])).ToList();
+            var at = Enumerable.Range(0, cases.Count).Where(i => Solved.Has(call, cases[i]) && !Solved.MemberModes(call, cases[i])).ToList();
             // a call whose every load case is the program's own has no elements left to read
             if (elements.Count == 0 || at.Count == 0) return;
             _rest.Start();

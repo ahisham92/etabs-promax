@@ -93,10 +93,12 @@ public static class SapFunctionRecords
     }
 
     /// <summary>The record's fixed fields from field 3 on, each with its bytes, the fields inside the codes' blocks too. ETABS's
-    /// function record (EtabsFunctionRecords) ends with its points, which are not among them.</summary>
+    /// function record (EtabsFunctionRecords) has its points among them, which are left out, and goes on after them.</summary>
     static IEnumerable<Value> Fields(Value record)
     {
-        foreach (var v in record.Items!.Skip(3).TakeWhile(v => v.Name != "NPoints")) foreach (var f in Inside(v)) yield return f;
+        var points = record.Items!.ToList().FindIndex(v => v.Name == "NPoints");
+        for (var i = 3; i < record.Items!.Count; i++)
+            if (points < 0 || i != points && i != points + 1) foreach (var f in Inside(record.Items[i])) yield return f;
         static IEnumerable<Value> Inside(Value v) => v.Items is { } items ? items.SelectMany(Inside) : [v];
     }
 
@@ -110,6 +112,7 @@ public static class SapFunctionRecords
         Kind.Int64 => BitConverter.GetBytes(v.Number),
         Kind.Byte => [(byte)v.Number],
         Kind.Text => [], // a zip code or an island, which has a length of its own
+        Kind.Record => [], // an empty one
         _ => throw new InvalidDataException($"A function's field is a {v.Kind}, which no save showed."),
     };
 
