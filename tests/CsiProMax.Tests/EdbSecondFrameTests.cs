@@ -12,6 +12,16 @@ using CsiProMax.ProgramFiles;
 /// </summary>
 static class EdbSecondFrameTests
 {
+    /// <summary>One bay with a beam B1 that has a second frame on its line, as the reader takes FP1's text.</summary>
+    static string TwoFrames()
+    {
+        var m = Templates.ConcreteFrame("Two frames", [6, 6], [5], 1, 3);
+        var b1 = m.LineAssigns.First(a => a.Label == "B1");
+        b1.Extra = [["LENGTHOFFI", "0.2", "RIGIDZONE", "0.5", "RELEASE", "\"M3I M3J\"", "MAXSTASPC", "0.5"]];
+        b1.Seconds = [new SecondFrame { Section = b1.Section, Extra = [["LENGTHOFFI", "0.2", "RIGIDZONE", "0.5", "RELEASE", "\"M3I M3J\"", "MAXSTASPC", "0.5"]] }];
+        return E2kWriter.Write(m);
+    }
+
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
     const string Base = "/mnt/project-files/pc-captures/tonight/verify/demcbl/VD02-spandrel.EDB";
@@ -19,6 +29,15 @@ static class EdbSecondFrameTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("second frame: its longest station spacing and end offsets turn into the new units with the first frame's", () =>
+        {
+            var m = E2kReader.Read(TwoFrames());
+            Check(m.LineAssigns.Single(a => a.Label == "B1") is { Seconds.Count: 1 }, "the second frame is read");
+            var mm = ModelUnits.Convert(m, new CsiProMax.Model.Units { Force = m.Units.Force, Length = "MM", Temperature = m.Units.Temperature });
+            var b1 = mm.LineAssigns.Single(a => a.Label == "B1");
+            foreach (var x in new[] { b1.Extra, b1.Seconds!.Single().Extra })
+                Check(PropertyDefs.Value(x, "MAXSTASPC") == "500" && PropertyDefs.Value(x, "LENGTHOFFI") == "200", "in mm: " + string.Join(" ", x.SelectMany(l => l)));
+        });
         yield return ("second frame: ETABS's FP1 is read with both frames on B1 (needs the capture)", () =>
         {
             if (!File.Exists(Saved)) return;
