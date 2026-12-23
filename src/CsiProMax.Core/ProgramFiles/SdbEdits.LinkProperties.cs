@@ -1,0 +1,361 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using Kind = CsiProMax.ProgramFiles.RecordLayouts.Kind;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>Link properties of every kind the saves show, from SAP2000's own table rows and back to them. Gap, hook, plastic (Wen), sliding
+/// (friction) isolator, multilinear elastic and multilinear plastic links, rotational inertias, the length and area for springs, shear
+/// distances, fixed directions and the stiffness options come from SC1a, SC1b and SC1k (SAP2000 26.3, 2026-12-23); linear, damper and
+/// rubber isolator links from P1, P7, P9 and P15. A record is only read when these fields give the same bytes again
+/// (<see cref="ReadLink"/>), so nothing a link holds is passed over.</summary>
+public sealed partial class SdbEdits
+{
+    /// <summary>One direction of a link: U1 to R3 by number.</summary>
+    public sealed record LinkDof(int Dof)
+    {
+        public bool Fixed { get; init; }
+        public bool Nonlinear { get; init; }
+        public double KE { get; init; }
+        public double CE { get; init; }
+        /// <summary>The nonlinear stiffness.</summary>
+        public double K { get; init; }
+        /// <summary>The type's own values, in the order of <see cref="LinkValues"/>.</summary>
+        public double[] Values { get; init; } = [];
+        /// <summary>A multilinear direction's points, force then deformation, as its rows give them.</summary>
+        public IReadOnlyList<(double Force, double Displ)> Points { get; init; } = [];
+        /// <summary>A multilinear plastic direction's hysteresis: 1 Kinematic, 2 Takeda, 3 Pivot, and the pivot's Alpha1, Alpha2, Beta1, Beta2 and Eta.</summary>
+        public int Hysteresis { get; init; }
+        public double[]? Pivot { get; init; }
+    }
+
+    /// <summary>A link property as its rows give it.</summary>
+    public sealed record LinkShape(int Type)
+    {
+        public double Mass { get; init; }
+        public double Weight { get; init; }
+        public double[] Inertia { get; init; } = [0, 0, 0];
+        public double DefLength { get; init; } = 1;
+        public double DefArea { get; init; } = 1;
+        public double[] PDelta { get; init; } = [0, 0, 0, 0];
+        /// <summary>The distances to shear of U2 and U3.</summary>
+        public double[] Shear { get; init; } = [0, 0];
+        public int StiffL { get; init; } = 2;
+        public int StiffD { get; init; } = 1;
+        public double DampingFactor { get; init; } = 1;
+        public long Color { get; init; } = 8421504;
+        /// <summary>A damper's choice of a fixed length one, its length, modulus and area.</summary>
+        public double[] Fluid { get; init; } = [];
+        public IReadOnlyList<LinkDof> Dofs { get; init; } = [];
+        /// <summary>A linear link's stiffness and damping between two directions, by their place in the 6x6 upper triangle.</summary>
+        public IReadOnlyList<(int Place, double K, double C)> Coupled { get; init; } = [];
+    }
+
+    /// <summary>The link types by the number the record starts with, as LinkType says them, and the table of their directions.</summary>
+    public static readonly (int Type, string Word, string Table)[] LinkTypes =
+    [
+        (1, "Linear", "LINK PROPERTY DEFINITIONS 02 - LINEAR"), (2, "Damper - Exponential", "LINK PROPERTY DEFINITIONS 04 - DAMPER"),
+        (3, "Gap", "LINK PROPERTY DEFINITIONS 05 - GAP"), (4, "Hook", "LINK PROPERTY DEFINITIONS 06 - HOOK"),
+        (5, "Plastic (Wen)", "LINK PROPERTY DEFINITIONS 10 - PLASTIC (WEN)"), (6, "Rubber Isolator", "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"),
+        (7, "Friction Isolator", "LINK PROPERTY DEFINITIONS 08 - SLIDING ISOLATOR"), (8, "MultiLinear Elastic", "LINK PROPERTY DEFINITIONS 03 - MULTILINEAR"),
+        (9, "MultiLinear Plastic", "LINK PROPERTY DEFINITIONS 11 - MULTILINEAR PLASTIC"),
+    ];
+
+    public static readonly string[] LinkDirections = ["U1", "U2", "U3", "R1", "R2", "R3"];
+
+    /// <summary>What a nonlinear direction of a type has beside its stiffness: the word of its column (Trans* or Rot* where it starts so)
+    /// and its place in the record's list of 30.</summary>
+    public static IReadOnlyList<(string Word, int Place)> LinkValues(int type, int dof) => type switch
+    {
+        2 => [("*C", dof), ("CExp", 6 + dof)],
+        3 or 4 => [("*Open", dof)],
+        5 => [("*Yield", dof), ("Ratio", 6 + dof), ("YieldExp", 12 + dof)],
+        6 when dof is 1 or 2 => [("*Yield", dof - 1), ("Ratio", dof + 1)],
+        7 when dof == 0 => [("*C", 17)],
+        7 when dof is 1 or 2 => [("Slow", dof - 1), ("Fast", dof + 1), ("Rate", dof + 3), ("Radius", dof + 5)],
+        _ => [],
+    };
+
+    /// <summary>Whether a direction of a type may be nonlinear: an isolator's rotations have no such choice in the program's form, nor a rubber one's U1.</summary>
+    public static bool MayBeNonlinear(int type, int dof) => type switch { 1 => false, 2 or 3 or 4 or 5 or 8 or 9 => true, 6 => dof is 1 or 2, 7 => dof < 3, _ => false };
+
+    public static string LinkColumn(string word, int dof) => word.Replace("*", dof < 3 ? "Trans" : "Rot", StringComparison.Ordinal);
+
+    /// <summary>StiffLOpt and StiffDOpt: 2 Effective from Zero and 1 Initial (SC1a), 3 Nonlinear and 2 Tangent (SC1k). The last word of each,
+    /// Effective, is the one before in the form's list: no save has it. The form's longer words are taken too.</summary>
+    public static readonly (int Number, string Word, string Form)[] StiffLWords = [(1, "Effective", "Effective Stiffness"), (2, "Effective from Zero", "Effective Stiffness from Zero, Else Nonlinear"), (3, "Nonlinear", "Nonlinear Stiffness")];
+    public static readonly (int Number, string Word, string Form)[] StiffDWords = [(0, "Effective", "Effective Stiffness"), (1, "Initial", "Initial Stiffness"), (2, "Tangent", "Tangent Stiffness")];
+    public static readonly (int Number, string Word)[] LinkHysteresis = [(1, "Kinematic"), (2, "Takeda"), (3, "Pivot")];
+
+    // The parts of the record: after the notes, the type, mass, three inertias, weight, two shear distances and lists of six (effective
+    // stiffness and damping, nonlinear stiffness, fixed directions); after the damping, the list of 30 and the P-delta list; at its end the
+    // length and area for springs, the two stiffness options and the damping factor.
+    const int LinkInertiaAt = 17, LinkShearAt = 49, LinkFixedAt = 229, LinkLengthAt = 6, LinkAreaAt = 14, LinkStiffLAt = 46, LinkStiffDAt = 50, LinkFactorAt = 54;
+
+    static int LinkPlace(int i, int j) => j * (j + 1) / 2 + i;
+
+    static void PutDouble(byte[] b, int at, double v) => BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(at), v);
+    static double GetDouble(byte[] b, int at) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(at));
+
+    /// <summary>The record of a link property, made on SAP2000's own record of a new linear one.</summary>
+    static Value LinkRecord(string name, LinkShape s)
+    {
+        var link = Clone(LinkTemplate());
+        SetText(link.Field("Name")!, name);
+        link.Field("Color")!.Number = s.Color;
+        var (a, b, d) = (link.Items![3].Bytes, link.Items[6].Bytes, link.Items[^1].Bytes);
+        BinaryPrimitives.WriteInt32LittleEndian(a, s.Type);
+        PutDouble(a, LinkMassAt, s.Mass);
+        for (var i = 0; i < 3; i++) PutDouble(a, LinkInertiaAt + 8 * i, s.Inertia[i]);
+        PutDouble(a, LinkWeightAt, s.Weight);
+        for (var i = 0; i < 2; i++) PutDouble(a, LinkShearAt + 8 * i, s.Shear[i]);
+        for (var i = 0; i < 4; i++) PutDouble(b, LinkPDeltaAt + 8 * i, s.PDelta[i]);
+        void Thirty(int place, double v) => PutDouble(b, LinkB30At + 8 * place, v);
+        // A plastic (Wen) link starts at a ratio of 0 and an exponent of 2, as the same program family's own does.
+        if (s.Type == 5) for (var i = 0; i < 6; i++) { Thirty(6 + i, 0); Thirty(12 + i, 2); }
+        for (var i = 0; i < s.Fluid.Length; i++) Thirty(12 + i, s.Fluid[i]);
+        var (stiffness, damping) = (link.Field("Stiffness")!.Items!, link.Field("Damping")!.Items!);
+        var points = new List<Value>();
+        foreach (var x in s.Dofs.OrderBy(x => x.Dof))
+        {
+            link.Field("Dofs")!.Items![x.Dof].Number = 1;
+            if (x.Fixed) { a[LinkFixedAt + x.Dof] = 1; continue; }
+            if (s.Type == 1) { SetDouble(stiffness[LinkPlace(x.Dof, x.Dof)], x.KE); SetDouble(damping[LinkPlace(x.Dof, x.Dof)], x.CE); continue; }
+            PutDouble(a, LinkEffectiveKAt + 8 * x.Dof, x.KE);
+            PutDouble(a, LinkEffectiveCAt + 8 * x.Dof, x.CE);
+            if (!x.Nonlinear) continue;
+            link.Field("Fixed")!.Items![x.Dof].Number = 1; // the layout's name for the list of nonlinear directions
+            PutDouble(a, LinkNonlinearKAt + 8 * x.Dof, x.K);
+            var values = LinkValues(s.Type, x.Dof);
+            for (var i = 0; i < values.Count; i++) Thirty(values[i].Place, x.Values[i]);
+            if (s.Type == 9) link.Field("Nonlinear")!.Items![x.Dof].Number = x.Hysteresis;
+            if (x.Pivot is { Length: 5 } pivot) for (var i = 0; i < 5; i++) SetDouble(link.Items[10 + x.Dof].Items![i], pivot[i]);
+            foreach (var (force, displ) in x.Points)
+                points.Add(new Value
+                {
+                    Kind = Kind.Record, Class = "NLLINKMULTILINEARPOINTS", Format = 1,
+                    Items = [new Value { Kind = Kind.Byte, Number = 1 }, new Value { Kind = Kind.Int32, Name = "Dof", Number = x.Dof + 1 }, Number(force, "Force"), Number(displ, "Displ")],
+                });
+        }
+        foreach (var (place, k, c) in s.Coupled) { SetDouble(stiffness[place], k); SetDouble(damping[place], c); }
+        if (points.Count > 0)
+        {
+            link.Field("NumPoints")!.Number = points.Count;
+            var list = link.Field("Points")!;
+            (list.Items, list.Rows, list.Columns) = (points, 1, points.Count);
+        }
+        PutDouble(d, LinkLengthAt, s.DefLength);
+        PutDouble(d, LinkAreaAt, s.DefArea);
+        BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(LinkStiffLAt), s.StiffL);
+        BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(LinkStiffDAt), s.StiffD);
+        PutDouble(d, LinkFactorAt, s.DampingFactor);
+        return link;
+
+        static Value Number(double v, string name) { var x = new Value { Kind = Kind.Double, Name = name, Bytes = new byte[8] }; SetDouble(x, v); return x; }
+    }
+
+    /// <summary>A link property's fields, or null when its record holds anything they do not say (a type no save shows, another hysteresis).</summary>
+    public static LinkShape? ReadLink(Value link)
+    {
+        if (!Is(link, "NLLINKPROPARRAY", 5)) return null;
+        var (a, b, d) = (link.Items![3].Bytes, link.Items[6].Bytes, link.Items[^1].Bytes);
+        var type = BinaryPrimitives.ReadInt32LittleEndian(a);
+        if (LinkTypes.All(t => t.Type != type)) return null;
+        double Thirty(int place) => GetDouble(b, LinkB30At + 8 * place);
+        double[] Several(byte[] from, int at, int count) => [.. Enumerable.Range(0, count).Select(i => GetDouble(from, at + 8 * i))];
+        var points = (link.Field("Points")!.Items ?? []).Where(p => p.Items is not null).ToLookup(p => (int)p.Field("Dof")!.Number - 1, p => (p.Field("Force")!.Double, p.Field("Displ")!.Double));
+        var (stiffness, damping) = (link.Field("Stiffness")!.Items!, link.Field("Damping")!.Items!);
+        var dofs = new List<LinkDof>();
+        for (var i = 0; i < 6; i++)
+        {
+            if (link.Field("Dofs")!.Items![i].Number == 0) continue;
+            if (a[LinkFixedAt + i] != 0) { dofs.Add(new LinkDof(i) { Fixed = true }); continue; }
+            var nonlinear = link.Field("Fixed")!.Items![i].Number != 0;
+            dofs.Add(new LinkDof(i)
+            {
+                Nonlinear = nonlinear,
+                KE = type == 1 ? stiffness[LinkPlace(i, i)].Double : GetDouble(a, LinkEffectiveKAt + 8 * i),
+                CE = type == 1 ? damping[LinkPlace(i, i)].Double : GetDouble(a, LinkEffectiveCAt + 8 * i),
+                K = nonlinear ? GetDouble(a, LinkNonlinearKAt + 8 * i) : 0,
+                Values = nonlinear ? [.. LinkValues(type, i).Select(v => Thirty(v.Place))] : [],
+                Points = [.. points[i]],
+                Hysteresis = nonlinear ? (int)link.Field("Nonlinear")!.Items![i].Number : 0,
+                Pivot = nonlinear && link.Field("Nonlinear")!.Items![i].Number == 3 ? [.. link.Items[10 + i].Items!.Take(5).Select(v => v.Double)] : null,
+            });
+        }
+        var coupled = new List<(int, double, double)>();
+        for (var j = 1; j < 6; j++)
+            for (var i = 0; i < j; i++)
+                if (LinkPlace(i, j) is var p && (stiffness[p].Double != 0 || damping[p].Double != 0)) coupled.Add((p, stiffness[p].Double, damping[p].Double));
+        var shape = new LinkShape(type)
+        {
+            Mass = GetDouble(a, LinkMassAt), Weight = GetDouble(a, LinkWeightAt), Inertia = Several(a, LinkInertiaAt, 3), Shear = Several(a, LinkShearAt, 2), PDelta = Several(b, LinkPDeltaAt, 4),
+            DefLength = GetDouble(d, LinkLengthAt), DefArea = GetDouble(d, LinkAreaAt), StiffL = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(LinkStiffLAt)), StiffD = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(LinkStiffDAt)),
+            DampingFactor = GetDouble(d, LinkFactorAt), Color = link.Field("Color")!.Number, Fluid = type == 2 ? Several(b, LinkB30At + 8 * 12, 4) : [], Dofs = dofs, Coupled = coupled,
+        };
+        if (dofs.Exists(x => x.Nonlinear && (!MayBeNonlinear(type, x.Dof) || type == 9 && LinkHysteresis.All(h => h.Number != x.Hysteresis)))
+            || StiffLWords.All(w => w.Number != shape.StiffL) || StiffDWords.All(w => w.Number != shape.StiffD)) return null;
+        // The same bytes again but for the name, the GUID and the notes, or the record holds more than was read.
+        var again = LinkRecord(link.Field("Name")!.Text, shape);
+        SetText(again.Field("Guid")!, link.Field("Guid")!.Text);
+        SetText(again.Field("Notes")!, link.Field("Notes")!.Text);
+        var mine = Clone(link);
+        ShortPoints(mine); ShortPoints(again);
+        // A place of the list of 30 no nonlinear direction uses holds the 0, 1 or 2 its maker left there (P15b: a damper made by table has 0 where
+        // the window writes 1): it says nothing of the link.
+        var used = dofs.Where(x => x.Nonlinear).SelectMany(x => LinkValues(type, x.Dof)).Select(v => v.Place).Concat(type == 2 ? [12, 13, 14, 15] : []).ToHashSet();
+        for (var i = 0; i < 18; i++) if (!used.Contains(i) && Thirty(i) is 0 or 1 or 2) PutDouble(again.Items![6].Bytes, LinkB30At + 8 * i, Thirty(i));
+        return Written(mine).AsSpan().SequenceEqual(Written(again)) ? shape : null;
+    }
+
+    /// <summary>A link with no points has a list of one empty record when a table made it, and no list once the program changes it (P15a to
+    /// P15b, 2026-12-15): the second is written.</summary>
+    static void ShortPoints(Value link)
+    {
+        if (link.Field("Points") is { Items: [{ Items: null }] } list) (list.Items, list.Rows, list.Columns) = (null, 0, 0);
+    }
+
+    /// <summary>A link property from its general row and its directions' rows, or why it cannot be written.</summary>
+    public static (LinkShape? Shape, string? Why, List<string> NotProven) LinkOf(IReadOnlyDictionary<string, string> general, IReadOnlyList<IReadOnlyDictionary<string, string>> rows, long color)
+    {
+        var unproven = new List<string>();
+        string T(IReadOnlyDictionary<string, string> r, string k) => r.TryGetValue(k, out var v) ? v.Trim() : "";
+        double N(IReadOnlyDictionary<string, string> r, string k, double or = 0) => double.TryParse(T(r, k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : or;
+        bool Yes(IReadOnlyDictionary<string, string> r, string k) => T(r, k).Equals("Yes", StringComparison.OrdinalIgnoreCase);
+        var word = T(general, "LinkType");
+        var type = LinkTypes.FirstOrDefault(t => t.Word.Equals(word, StringComparison.OrdinalIgnoreCase)).Type;
+        if (type == 0) return (null, $"{word}; Define > Section Properties > Link/Support Properties: no SAP2000 26.3 save shows a {word} link's .SDB records yet", unproven);
+        int? Option(string field, (int Number, string Word, string Form)[] words, int or) => T(general, field) is not { Length: > 0 } v ? or
+            : words.Where(w => w.Word.Equals(v, StringComparison.OrdinalIgnoreCase) || w.Form.Equals(v, StringComparison.OrdinalIgnoreCase)).Select(w => (int?)w.Number).FirstOrDefault();
+        if (Option("StiffLOpt", StiffLWords, 2) is not { } stiffL || Option("StiffDOpt", StiffDWords, 1) is not { } stiffD)
+            return (null, $"{word}: {T(general, "StiffLOpt")} and {T(general, "StiffDOpt")} are not stiffness options the program has", unproven);
+        if (stiffL == 1) unproven.Add("the stiffness for linear load cases taken as Effective");
+        if (stiffD == 0) unproven.Add("the stiffness for proportional damping taken as Effective");
+        var dofs = new List<LinkDof>();
+        var coupled = new List<(int, double, double)>();
+        foreach (var group in rows.GroupBy(r => T(r, "DOF").ToUpperInvariant()))
+        {
+            var r = group.First();
+            var dof = Array.IndexOf(LinkDirections, group.Key);
+            if (dof < 0)
+            {
+                // A linear link's term between two directions, U1R2 as the program says it (Y3b, a frequency dependent link's).
+                var (i, j) = group.Key.Length == 4 ? (Array.IndexOf(LinkDirections, group.Key[..2]), Array.IndexOf(LinkDirections, group.Key[2..])) : (-1, -1);
+                if (type != 1 || i < 0 || j <= i) return (null, $"{word}: a row for direction {group.Key}", unproven);
+                var field = FdField(group.Key);
+                if ((N(r, field + "KE"), N(r, field + "CE")) is var (k, c) && (k != 0 || c != 0)) { coupled.Add((LinkPlace(i, j), k, c)); unproven.Add($"its {group.Key} term"); }
+                continue;
+            }
+            if (Yes(r, "Fixed")) { dofs.Add(new LinkDof(dof) { Fixed = true }); continue; }
+            var start = dof < 3 ? "Trans" : "Rot";
+            var nonlinear = type != 1 && Yes(r, "NonLinear");
+            if (nonlinear && !MayBeNonlinear(type, dof)) return (null, $"{word}: a nonlinear {group.Key}, which the program's form does not have", unproven);
+            var hysteresis = nonlinear && type == 9 ? T(r, "HysType") is { Length: > 0 } h ? LinkHysteresis.FirstOrDefault(x => x.Word.Equals(h, StringComparison.OrdinalIgnoreCase)).Number : 1 : 0;
+            if (nonlinear && type == 9 && hysteresis == 0) return (null, $"{word}: {group.Key}'s {T(r, "HysType")} hysteresis, whose place in the file no save shows (Kinematic, Takeda and Pivot are written)", unproven);
+            var (force, displ) = dof < 3 ? ("Force", "Displ") : ("Moment", "Rotation");
+            var points = nonlinear && type is 8 or 9 ? group.Where(x => T(x, force).Length > 0 || T(x, displ).Length > 0).Select(x => (N(x, force), N(x, displ))).ToList() : [];
+            if (nonlinear && type is 8 or 9 && points.Count < 2) return (null, $"{word}: {group.Key} is nonlinear and has no force-deformation points", unproven);
+            dofs.Add(new LinkDof(dof)
+            {
+                Nonlinear = nonlinear, KE = N(r, start + "KE"), CE = N(r, start + "CE"), K = nonlinear && type is not (8 or 9) ? N(r, start + "K") : 0,
+                Values = nonlinear ? [.. LinkValues(type, dof).Select(v => N(r, LinkColumn(v.Word, dof), v.Word is "CExp" or "Radius" ? 1 : v.Word == "YieldExp" ? 2 : 0))] : [],
+                Hysteresis = hysteresis, Points = points,
+                Pivot = hysteresis == 3 ? [N(r, "PivotAlpha1", 10), N(r, "PivotAlpha2", 10), N(r, "PivotBeta1", 0.7), N(r, "PivotBeta2", 0.7), N(r, "PivotEta")] : null,
+            });
+        }
+        if (type == 5 && dofs.Exists(x => !x.Nonlinear && !x.Fixed)) unproven.Add("a direction that is not nonlinear in a plastic (Wen) link");
+        // A fluid damper's choice is 2 with one and 1 without (P7, P9); its length, modulus and area stand after it either way.
+        var damper = rows.FirstOrDefault(r => T(r, "FLDamper").Length > 0);
+        double[] fluid = type != 2 ? [] : [damper is not null && Yes(damper, "FLDamper") ? 2 : 1, damper is null ? 2 : N(damper, "FLDLength", 2), damper is null ? 20394323.84444841 : N(damper, "FLDModulus", 20394323.84444841), damper is null ? 0.00065 : N(damper, "FLDArea", 0.00065)];
+        double Shear(string dof) => rows.FirstOrDefault(r => T(r, "DOF").Equals(dof, StringComparison.OrdinalIgnoreCase)) is { } r ? N(r, "DJ") : 0;
+        return (new LinkShape(type)
+        {
+            Mass = N(general, "Mass"), Weight = N(general, "Weight"), Inertia = [N(general, "RotInert1"), N(general, "RotInert2"), N(general, "RotInert3")],
+            DefLength = N(general, "DefLength", 1), DefArea = N(general, "DefArea", 1), PDelta = [N(general, "PDM2I"), N(general, "PDM2J"), N(general, "PDM3I"), N(general, "PDM3J")],
+            Shear = [Shear("U2"), Shear("U3")], StiffL = stiffL, StiffD = stiffD, DampingFactor = N(general, "StiffDFact", 1), Color = color, Fluid = fluid, Dofs = dofs, Coupled = coupled,
+        }, null, unproven);
+    }
+
+    /// <summary>A link property's rows as SAP2000 exports them: the general row, then each direction's in its type's own table, each field with
+    /// where it stands in the record.</summary>
+    public static List<(string Table, List<(string Field, string Value, string At)> Fields)> LinkRows(string name, LinkShape link, string? color)
+    {
+        var all = new List<(string, List<(string, string, string)>)>();
+        List<(string Field, string Value, string At)> r = [];
+        void Row(string table) => all.Add((table, r = []));
+        void Text(string field, string value, string at) => r.Add((field, value, at));
+        void Field(string field, double v, string at) => r.Add((field, v.ToString("R", CultureInfo.InvariantCulture), at));
+        var (_, word, own) = LinkTypes.First(t => t.Type == link.Type);
+        Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
+        Text("Link", name, "Name");
+        Text("LinkType", word, "3 (type number)");
+        Field("Mass", link.Mass, $"3 bytes {LinkMassAt}");
+        Field("Weight", link.Weight, $"3 bytes {LinkWeightAt}");
+        for (var q = 0; q < 3; q++) Field("RotInert" + (q + 1), link.Inertia[q], $"3 bytes {LinkInertiaAt + 8 * q}");
+        Field("DefLength", link.DefLength, $"end bytes {LinkLengthAt}");
+        Field("DefArea", link.DefArea, $"end bytes {LinkAreaAt}");
+        foreach (var (field, q) in new[] { ("PDM2I", 0), ("PDM2J", 1), ("PDM3I", 2), ("PDM3J", 3) }) Field(field, link.PDelta[q], $"6 bytes {LinkPDeltaAt + 8 * q}");
+        if (link.Type != 1)
+        {
+            Text("StiffLOpt", StiffLWords.First(w => w.Number == link.StiffL).Word, $"end bytes {LinkStiffLAt}");
+            Text("StiffDOpt", StiffDWords.First(w => w.Number == link.StiffD).Word, $"end bytes {LinkStiffDAt}");
+        }
+        Field("StiffDFact", link.DampingFactor, $"end bytes {LinkFactorAt}");
+        if (color is not null) Text("Color", color, "Color");
+        foreach (var d in link.Dofs)
+        {
+            Row(own);
+            Text("Link", name, "Name");
+            Text("DOF", LinkDirections[d.Dof], "Dofs");
+            Text("Fixed", d.Fixed ? "Yes" : "No", $"3 byte {LinkFixedAt + d.Dof}");
+            if (d.Fixed) continue; // a fixed direction's row says nothing else (SC1k)
+            if (link.Type != 1) Text("NonLinear", d.Nonlinear ? "Yes" : "No", "Fixed (the list of nonlinear directions)");
+            var t = d.Dof < 3 ? "Trans" : "Rot";
+            Field(t + "KE", d.KE, link.Type == 1 ? "Stiffness" : "3 effective stiffness");
+            Field(t + "CE", d.CE, link.Type == 1 ? "Damping" : "3 effective damping");
+            if (d.Dof is 1 or 2) Field("DJ", link.Shear[d.Dof - 1], $"3 bytes {LinkShearAt + 8 * (d.Dof - 1)}");
+            if (!d.Nonlinear) continue;
+            if (link.Type is not (8 or 9)) Field(t + "K", d.K, "3 nonlinear stiffness");
+            var values = LinkValues(link.Type, d.Dof);
+            for (var q = 0; q < values.Count; q++) Field(LinkColumn(values[q].Word, d.Dof), d.Values[q], $"6 list of 30 [{values[q].Place}]");
+            if (link.Type == 2 && d.Dof == 0)
+            {
+                // 2 with a fluid damper, 1 without (P7, P9); one made by table holds 0 and is exported as Yes, with no values (P1).
+                Text("FLDamper", link.Fluid[0] is 2 or 0 ? "Yes" : "No", "6 list of 30 [12]");
+                if (link.Fluid[0] is 2 or 0 && link.Fluid[1] != 0) { Field("FLDLength", link.Fluid[1], "6 list of 30 [13]"); Field("FLDModulus", link.Fluid[2], "6 list of 30 [14]"); Field("FLDArea", link.Fluid[3], "6 list of 30 [15]"); }
+            }
+            if (link.Type == 9) Text("HysType", LinkHysteresis.First(h => h.Number == d.Hysteresis).Word, "Nonlinear");
+            if (d.Pivot is { } pivot) foreach (var (field, q) in new[] { ("PivotAlpha1", 0), ("PivotAlpha2", 1), ("PivotBeta1", 2), ("PivotBeta2", 3), ("PivotEta", 4) }) Field(field, pivot[q], $"{10 + d.Dof}.{q}");
+            // The first point is in the direction's own row, each other one in a row of its own (SC1a).
+            for (var q = 0; q < d.Points.Count; q++)
+            {
+                if (q > 0) { Row(own); Text("Link", name, "Name"); Text("DOF", LinkDirections[d.Dof], "Points"); }
+                Field(d.Dof < 3 ? "Force" : "Moment", d.Points[q].Force, "Points");
+                Field(d.Dof < 3 ? "Displ" : "Rotation", d.Points[q].Displ, "Points");
+            }
+        }
+        foreach (var (place, k, c) in link.Coupled)
+        {
+            // Between two directions, named as a frequency dependent link's terms are (Y3b).
+            var second = Enumerable.Range(1, 5).Last(x => LinkPlace(0, x) <= place);
+            var dof = LinkDirections[place - LinkPlace(0, second)] + LinkDirections[second];
+            Row(own);
+            Text("Link", name, "Name");
+            Text("DOF", dof, $"Stiffness[{place}]");
+            Field(FdField(dof) + "KE", k, $"Stiffness[{place}]");
+            Field(FdField(dof) + "CE", c, $"Damping[{place}]");
+        }
+        return all;
+    }
+
+    /// <summary>Adds a link property at the end of the file's list.</summary>
+    public void AddLinkProperty(string name, LinkShape shape, IReadOnlyList<string>? notProven = null)
+    {
+        Unlocked();
+        var list = List("LinkProperties", create: true);
+        if (list.Exists(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a link property {name}.");
+        list.Add(LinkRecord(name, shape));
+        Recount("LinkProperties");
+        foreach (var what in notProven ?? []) NotProven($"link property {name.TrimStart('\u0001')}: {what}");
+    }
+}

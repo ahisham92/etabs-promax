@@ -99,6 +99,8 @@ public static partial class SdbSave
     {
         "I/Wide Flange" when Num(r, "FilletRadius") > 0 && (Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf")) => "its shear areas with a fillet radius and flanges of two sizes, 0.3% off SAP2000's on the one it saved",
         "I/Wide Flange" when Num(r, "FilletRadius") > 0 && FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius")) => "its shear area along the 2 axis, within about 1% of SAP2000's",
+        "Box/Tube" when Num(r, "FilletRadius") > 0 => "its shear areas with a corner radius, within about 1% of SAP2000's" + (Num(r, "FilletRadius") == 0.014 ? "" : ", and the number of chords its corners are drawn with"),
+        "Angle" when Num(r, "FilletRadius") > 0 && Num(r, "tf") > Num(r, "tw") => "its torsion constant with a fillet radius and the horizontal leg the thicker",
         _ => null,
     };
 

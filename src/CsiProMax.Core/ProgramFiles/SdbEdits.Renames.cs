@@ -43,19 +43,30 @@ public sealed partial class SdbEdits
         NotProven($"{kind} {name} renamed to {newName}");
     }
 
-    /// <summary>A material renamed in its place: sections, objects and tendons name it by place. No save shows it
-    /// (single changes test, 2026-12-23).</summary>
+    /// <summary>The notes of a material, section, link property, load pattern or load case: a text of its own in the record. Only an area
+    /// section's and a combination's were changed alone in a save, so the others are named not proven.</summary>
+    public void SetNotes(string list, string what, string name, string note)
+    {
+        Unlocked();
+        var one = List(list).Find(v => (v.Field("Name") ?? v.Items?[0])?.Text == name) ?? throw new InvalidDataException($"The model has no {what} {name}.");
+        var at = one.Field("Notes") ?? throw Refused($"{what} {name}'s notes: their place in the file is not known");
+        if (at.Text == note) return;
+        SetText(at, note);
+        if (list != "ShellSections") NotProven($"{what} {name}'s notes");
+    }
+
+    /// <summary>A material renamed in its place: sections, objects and tendons name it by place, as SAP2000 renamed
+    /// one a section uses (SC1i, 2026-12-23).</summary>
     public void RenameMaterial(string name, string newName)
     {
         Unlocked();
         var m = MaterialNamed(name);
         if (List("Materials").Any(v => v.Field("Name")?.Text == newName)) throw new InvalidDataException($"The model already has a material {newName}.");
         SetText(m.Field("Name")!, newName);
-        NotProven($"material {name} renamed to {newName}");
     }
 
     /// <summary>Renames a load pattern: its own name only, since loads, cases and mass sources name patterns by place and its load case keeps
-    /// its own name. No save shows one renamed, so it is named not proven (single changes test, 2026-12-23).</summary>
+    /// its own name, as SAP2000 renamed one (SC1i, 2026-12-23).</summary>
     public void RenameLoadPattern(string name, string newName)
     {
         Unlocked();
@@ -63,7 +74,6 @@ public sealed partial class SdbEdits
         var p = patterns.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load pattern {name}.");
         if (patterns.Any(v => v.Field("Name")?.Text == newName)) throw new InvalidDataException($"The model already has a load pattern {newName}.");
         SetText(p.Field("Name")!, newName);
-        NotProven($"load pattern {name} renamed to {newName}");
     }
 
     /// <summary>Takes a frame's temperature load out, as FrameObj.DeleteLoadTemperature does (P16b: frame 213 in DEAD, the
