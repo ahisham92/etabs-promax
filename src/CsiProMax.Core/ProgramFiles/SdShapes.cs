@@ -258,6 +258,10 @@ public sealed class SdShapes
         return new(kind, material, size, x, y, o, Around(o)) { Turn = turn };
     }
 
+    /// <summary>A steel channel or tube about its own middle, for a frame section of that shape; null for sizes that make none.</summary>
+    internal static Shape? SteelProfile(bool tube, double d, double b, double tf, double tw) =>
+        d > 0 && b > 0 && tf > 0 && tw > 0 && 2 * tf < d && (tube ? 2 : 1) * tw < b && Outline(tube ? Kind.Tube : Kind.Channel, [d, b, tf, tw], 0) is { } o ? Drawn(tube ? Kind.Tube : Kind.Channel, "", [d, b, tf, tw], 0, 0, o) : null;
+
     // Top left first, clockwise (E9's rectangle).
     static (double X, double Y)[] Box(double b, double d) => [(-b / 2, d / 2), (b / 2, d / 2), (b / 2, -d / 2), (-b / 2, -d / 2)];
 

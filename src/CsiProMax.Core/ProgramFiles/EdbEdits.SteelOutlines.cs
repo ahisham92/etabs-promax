@@ -27,6 +27,8 @@ public sealed partial class EdbEdits
                 if (!(bb > 0 && tfb > 0 && tf + tfb < d)) return null;
                 var i = IOutline(d, b, tf, tw, bb, tfb);
                 return [[.. i[10..], .. i[..10]]];
+            case 2 or 6 when SdShapes.SteelProfile(s[FsShape].Number == 6, d, b, tf, tw) is { } profile:
+                return [[.. profile.Outline.Select(p => (p.X + b / 2, p.Y + d / 2))]];
             case 4 when tf > 0 && tw > 0 && tf < d && tw < b:
                 return [[.. AngleOutline(d, b, tf, tw), (0, tf)]];
             case 7 when tw > 0 && 2 * tw < d:
