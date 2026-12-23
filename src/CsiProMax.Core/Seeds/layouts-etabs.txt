@@ -171,7 +171,7 @@ HingeNonlinearProperty.19.14@5: b b i:NPoints i b:IsSymmetric b d d d d d b i:Cu
 HingeSSCurve@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d) N(b (i i L(d) L(d))*4 i i d*10 o:BRB b:BRBIsSymmetric d o:Degrading b:DegradingIsSymmetric d:StiffnessWeighting d:LargerSmallerWeighting)
 HingeSSCurve<HingeNonlinearProperty@2: L(d):Displacement L(d):Force L(d) L(i) L(d):PositiveAcceptance L(d):NegativeAcceptance L(d) L(d)   # inside a nonlinear property the hysteresis is the property's (I02)
 S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d d b i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
-S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i Z(i i:Index) b
+S_SDSectionObject@2: b s:Name h:ShapeType i i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:Properties b i:NumParts L(i):Parts b
 S_SDMaterialModel@1: i i:Color i o:Rebar1 d*5 i o:Rebar2 d*3
 S_SDRebar@2: i i:BarSize d:Area d:Diameter d*5 b*7
 S_SDCaltransObject@1: d*7 i i i L(o):Regions L(d) i i i   # regions and rings: edits3/162 (a Caltrans section made with a hinge, Ahmed 2026-12-04)
