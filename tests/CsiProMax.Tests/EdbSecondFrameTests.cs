@@ -69,7 +69,7 @@ static class EdbSecondFrameTests
                 var k = link.Model.Elevation(1) / 3;
                 EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new { kind = "plan", story = "Story2", frames = Array.Empty<double[]>(), areas = Array.Empty<double[][]>(), column = "A-LatCol",
                     joints = new[] { new[] { k, k } }, columns = new[] { new[] { 3 * k, 3 * k, 30 } }, openings = new[] { new[] { new[] { 4 * k, k }, new[] { 5 * k, k }, new[] { 5 * k, 2 * k }, new[] { 4 * k, 2 * k } } },
-                    strips = new[] { new { layer = "B", points = new[] { new[] { 0, 6 * k }, new[] { 12 * k, 6 * k } }, left = k, right = 2 * k } } }), link);
+                    strips = new[] { new { layer = "B", points = new[] { new[] { 0, 6 * k }, new[] { 12 * k, 6 * k } }, left = k, right = k } } }), link);
                 var r = EdbSave.Save(small, link.Model, output);
                 Check(r.Written && r.Refused.Count == 0, "not written: " + string.Join(" | ", r.Refused));
                 var back = EdbSave.Open(output);
