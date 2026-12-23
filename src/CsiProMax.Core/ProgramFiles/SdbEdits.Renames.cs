@@ -30,6 +30,18 @@ public sealed partial class SdbEdits
         SetText(c.Field("Name")!, newName);
     }
 
+    /// <summary>Renames a load pattern: its own name only, since loads, cases and mass sources name patterns by place and its load case keeps
+    /// its own name. No save shows one renamed, so it is named not proven (single changes test, 2026-12-23).</summary>
+    public void RenameLoadPattern(string name, string newName)
+    {
+        Unlocked();
+        var patterns = List("LoadPatterns");
+        var p = patterns.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load pattern {name}.");
+        if (patterns.Any(v => v.Field("Name")?.Text == newName)) throw new InvalidDataException($"The model already has a load pattern {newName}.");
+        SetText(p.Field("Name")!, newName);
+        NotProven($"load pattern {name} renamed to {newName}");
+    }
+
     /// <summary>Takes a frame's temperature load out, as FrameObj.DeleteLoadTemperature does (P16b: frame 213 in DEAD, the
     /// only one): the record goes, and the list with it when it was the last.</summary>
     public void DeleteFrameTemperature(string frame, string pattern) => DeleteFrameTemperature(frame, pattern, null, null);
