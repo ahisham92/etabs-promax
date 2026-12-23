@@ -352,9 +352,14 @@ public static partial class EdbSave
         (model.Kept ??= new(StringComparer.OrdinalIgnoreCase))[EdbModel.PreferencesKept] = EdbModel.PreferencesBesideText(records);
 
     /// <summary>The forms' rows in the words the plan compares: an item of the code the model designs by goes from its row to
-    /// its word, so a row that says what the file holds is no change. What has no known place stays in its row and is named.</summary>
-    static void PreferenceRows(StructuralModel before, StructuralModel target)
+    /// its word, so a row that says what the file holds is no change. What has no known place stays in its row and is named.
+    /// Gives the tables whose rows became words, for a save with nothing to write to say that the file holds them (HeldRows).</summary>
+    static List<string> PreferenceRows(StructuralModel before, StructuralModel target)
     {
+        // A line spaced or ordered otherwise, or that a form wrote again with the values it had, says no more than the file does
+        // (AISC 360-16 with its limit of 0.95 set twice on the run copy, 2026-12-23).
+        static string Lines(StructuralModel m, string? heading) => string.Join("\n", (m.Passthrough.Find(x => x.Heading == heading)?.Lines ?? []));
+        var said = ProgramForms.Designs(ProgramOptions.Etabs).Where(d => d.E2kHeading is not null && Lines(before, d.E2kHeading) != Lines(target, d.E2kHeading)).Select(d => d.Name + " Preferences").ToList();
         // A model the Engine did not open from this file has nothing beside its text: it is as the file has it.
         foreach (var row in before.Kept?.GetValueOrDefault(EdbModel.PreferencesKept) ?? [])
             if (target.Kept?.GetValueOrDefault(EdbModel.PreferencesKept)?.Exists(r => r["Kind"] == row["Kind"]) != true)
@@ -366,7 +371,7 @@ public static partial class EdbSave
             foreach (var (label, value) in ProgramForms.PreferenceExtras(target, kind))
                 if (EdbModel.Preferences[kind].FirstOrDefault(p => p.Label == label) is { } p && EdbModel.WordText(p, value) is { } word)
                     PutWords(target, kind, new(EdbModel.WordsOf(target, kind), StringComparer.OrdinalIgnoreCase) { [p.Word] = word });
-        if (target.DefinitionTables is not { } tables) return;
+        var tables = target.DefinitionTables ?? [];
         foreach (var table in tables.Keys.ToList())
         {
             var (kind, items) = EdbModel.PreferencesOf(target, table);
@@ -375,6 +380,7 @@ public static partial class EdbSave
             foreach (var (key, text) in row)
                 if (text.Length == 0) left.Remove(key);
                 else if (items.FirstOrDefault(p => p.Key.Length > 0 && p.Key == key) is { } p && EdbModel.WordText(p, text) is { } word) { words[p.Word] = word; left.Remove(key); }
+            if (left.Count < row.Count) said.Add(table);
             if (left.Count == 0) tables.Remove(table); else tables[table] = [left];
             PutWords(target, kind, words);
         }
@@ -382,6 +388,7 @@ public static partial class EdbSave
         foreach (var d in ProgramForms.Designs(ProgramOptions.Etabs).Where(d => d.E2kHeading is not null))
             if (ProgramForms.E2kPreferences(target, d.Kind) is { Count: > 0 } now && ProgramForms.E2kPreferences(before, d.Kind) is { Count: > 0 } was && !(now.Count == was.Count && now.All(w => was.GetValueOrDefault(w.Key) == w.Value)))
                 PutWords(target, d.Kind, EdbModel.WordsOf(target, d.Kind));
+        return said;
     }
 
     static void PutWords(StructuralModel m, string kind, Dictionary<string, string> words)

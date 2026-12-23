@@ -43,7 +43,7 @@ public sealed partial class EdbEdits
             if (frame.Items is { } f && f.Count > LabelsAt(frame) && f[LabelsAt(frame)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double
                 && (BitConverter.ToInt64(slots[FPierSlot].Bytes) & 0xFFFFFFFF) == place)
                 throw Refused($"deleting pier label {name}, which frame {f[FName].Text} still has");
-        if (PierOverwrites(Model).Any(w => w.Field("PierNumber")?.Number == place)) throw Refused($"deleting pier label {name}, which has pier design overwrites");
+        if (PierOverwrites(Model.Section(DesignSection)).Any(w => w.Field("PierNumber")?.Number == place)) throw Refused($"deleting pier label {name}, which has pier design overwrites");
         list.RemoveAt(place - 1);
         Changed();
     }

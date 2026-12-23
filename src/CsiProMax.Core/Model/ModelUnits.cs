@@ -135,6 +135,16 @@ public static partial class ModelUnits
         ["SpliceHt"] = Dim.Len, ["QuadX"] = Dim.Len, ["QuadY"] = Dim.Len, ["QuadZ"] = Dim.Len,
         // The size of a joint's force for punching shear (Joint Loads Assignments - Force), a footing template's column (2026-12-23).
         ["XDim"] = Dim.Len, ["YDim"] = Dim.Len,
+        // Design overwrites, which are read from the .EDB since 2026-12-23: a spandrel's lengths, a slab's and a strip's covers, a steel
+        // and a composite beam's camber, deflection limits, depths, strengths and construction loads.
+        ["ThkLeft"] = Dim.Len, ["DepthLeft"] = Dim.Len, ["CovBotLeft"] = Dim.Len, ["CovTopLeft"] = Dim.Len, ["SlabWidthLeft"] = Dim.Len, ["SlabDepthLeft"] = Dim.Len,
+        ["ThkRight"] = Dim.Len, ["DepthRight"] = Dim.Len, ["CovBotRight"] = Dim.Len, ["CovTopRight"] = Dim.Len, ["SlabWidthRight"] = Dim.Len, ["SlabDepthRight"] = Dim.Len,
+        ["Dir1TopCov"] = Dim.Len, ["Dir1BotCov"] = Dim.Len, ["Dir2TopCov"] = Dim.Len, ["Dir2BotCov"] = Dim.Len, ["TopCov"] = Dim.Len, ["BotCov"] = Dim.Len,
+        ["SpecCamber"] = Dim.Len, ["DLAbs"] = Dim.Len, ["LLAbs"] = Dim.Len, ["TotalAbs"] = Dim.Len, ["CamberAbs"] = Dim.Len,
+        ["SDLandLLAbs"] = Dim.Len, ["PCDLLimitAbs"] = Dim.Len, ["SDLLLimitAbs"] = Dim.Len, ["LLLimitAbs"] = Dim.Len, ["NetLimitAbs"] = Dim.Len,
+        ["MaxDepth"] = Dim.Len, ["MinDepth"] = Dim.Len, ["MaxWidth"] = Dim.Len, ["MinWidth"] = Dim.Len, ["BeamFy"] = Dim.Stress, ["BeamFu"] = Dim.Stress,
+        ["Pnc"] = Dim.Force, ["Pnt"] = Dim.Force, ["Vn2"] = Dim.Force, ["Vn3"] = Dim.Force, ["Mn3"] = Dim.Moment, ["Mn2"] = Dim.Moment,
+        ["AddDLLoad"] = Dim.Stress, ["AddLLLoad"] = Dim.Stress, ["ColateralLoad"] = Dim.Stress,
     };
 
     /// <summary>The kind of a program table field, or none.</summary>
