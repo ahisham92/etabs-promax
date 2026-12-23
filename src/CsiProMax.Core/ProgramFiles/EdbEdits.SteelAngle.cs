@@ -67,6 +67,7 @@ public sealed partial class EdbEdits
         if (materials[mi].Field("Type")!.Number != SteelType) throw Refused($"a steel angle in {material}, which is not a steel");
         if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tf >= d || tw >= b) throw Refused($"a steel angle of sizes {N(d)} {N(b)} {N(tf)} {N(tw)}");
         var section = Fresh(sibling);
+        NoSource(section);
         var s = section.Items!;
         SetText(s[0], name);
         s[FrameSectionMaterial].Number = mi + 1;

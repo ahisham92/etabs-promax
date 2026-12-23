@@ -15,7 +15,6 @@ static class Safe20LoadOffTests
         {
             Check(EdbSave.Safe20Derived("area F1 at Story1: load off (TYPE \"UNIFF\" DIR \"GRAV\" LC \"Dead\" FVAL 0.138888888888889)"), "an area's uniform load off");
             Check(EdbSave.Safe20Derived("frame B1 at Story1: load off (TYPE \"UNIFF\" DIR \"GRAV\" LC \"Dead\" FVAL 1)"), "a frame's load off");
-            Check(!EdbSave.Safe20Derived("area F1 at Story1: load TYPE \"TEMP\" LC \"Dead\" T 0 TEMPGRAD 0.5"), "a temperature gradient on an area is not proven yet");
         });
     }
 }

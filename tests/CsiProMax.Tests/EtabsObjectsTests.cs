@@ -97,6 +97,11 @@ $ AREA CURVE DATA
     public static IEnumerable<(string Name, Action Body)> All()
     {
         // SAP2000's Edit > Change Labels: only the labels given change, two can be swapped, and a label in use is refused.
+        yield return ("etabs objects: a point spring made from Assign > Joint > Springs has one nonlinear option, not one named for U2", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("""{point: [["NonlinOpt", "Nonlinear Option"]], line: [["NonlinOpt2", "Nonlinear Option for U2"]"""), "the point spring's option is for vertical translation (ETABS: Applies to Translation Z Only)");
+        });
         yield return ("etabs objects: labels are changed one by one, swapped, and a label in use is refused", () =>
         {
             var link = new OfflineEtabs(ModelerCheck.Scratch());

@@ -33,6 +33,8 @@ public sealed class JointConstraint
     public bool SemiRigid { get; set; }
     public bool MultiLevel { get; set; }
     public List<string> Joints { get; set; } = [];
+    /// <summary>The coordinate system it is in, "" for GLOBAL (SAP2000's CoordSys; Ahmed 2026-12-23).</summary>
+    public string CoordSys { get; set; } = "";
 }
 
 /// <summary>A lane (Define > Moving Loads > Lanes) along frames (label@story), at an offset from them, of a width.</summary>

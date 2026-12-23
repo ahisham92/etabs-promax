@@ -54,13 +54,15 @@ public static partial class EdbSave
         if (GaugeKinds.All(k => GaugeRows(before, k.Table).Count + GaugeRows(target, k.Table).Count + PanelObjects.All(before, PanelObjects.Of(k.Key)).Count + PanelObjects.All(target, PanelObjects.Of(k.Key)).Count == 0)) return;
         var lists = EdbEdits.HasGaugeLists(ProgramModel.Open(file));
         void Step(string what, Action<EdbEdits> step) { plan.Add((what, step)); edits.Add(what); }
+        // A gauge deleted goes before the save's other steps: what stands on its joints takes them with it when it goes, as it does with no gauge there.
+        void First(string what, Action<EdbEdits> step) { plan.Insert(0, (what, step)); edits.Add(what); }
         foreach (var (quad, key, table) in GaugeKinds)
         {
             var kind = PanelObjects.Of(key);
             var (was, now) = (PanelObjects.All(before, kind), PanelObjects.All(target, kind));
             var (hadRows, rows) = (GaugeRows(before, table), GaugeRows(target, table));
             if (!lists && now.Count + rows.Count > 0) { refused.Add($"the {kind.Word}s and their properties: the file has no list of them (ETABS 23.2's has)"); continue; } // ETABS itself
-            foreach (var g in was.Where(g => !now.Exists(n => n.Name == g.Name))) Step($"{kind.Word} {g.Name} deleted", e => e.DeleteGauge(quad, g.Name));
+            foreach (var g in was.Where(g => !now.Exists(n => n.Name == g.Name))) First($"{kind.Word} {g.Name} deleted", e => e.DeleteGauge(quad, g.Name));
             foreach (var row in rows)
             {
                 var name = row.GetValueOrDefault("Name") ?? "";

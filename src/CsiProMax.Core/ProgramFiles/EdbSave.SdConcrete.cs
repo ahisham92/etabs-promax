@@ -45,7 +45,8 @@ public static partial class EdbSave
         if (W(h, "TYPE") != "FRAME" || W(h, "DESIGNTYPE") != "CONCRETE" || W(h, "NUMSHAPES") != "1" || (D(h, "ANGLE") ?? 90) != 90 || W(h, "DESIGNCHECK") is not ("CHECK" or "DESIGN")) return null;
         if (W(s, "SHAPETYPE") != "CONCRETE RECTANGULAR" || (D(s, "XC") ?? 0) != 0 || (D(s, "YC") ?? 0) != 0 || (D(s, "ROT") ?? 0) != 0 || D(s, "D") is not > 0 || D(s, "B") is not > 0) return null;
         if (s.Where((_, i) => i % 2 == 0).Any(k => k is not ("SHAPE" or "MATERIAL" or "SHAPETYPE" or "D" or "B" or "XC" or "YC" or "ROT"))) return null;
-        return W(s, "MATERIAL") is { Length: > 0 } mat && m.Materials.Find(x => x.Name == mat) is { IsConcrete: true } ? (mat, D(s, "D")!.Value, D(s, "B")!.Value, W(h, "DESIGNCHECK") == "DESIGN") : null;
+        // Of another material than the section's own, its values count by both: SdDrawnShapes.
+        return W(s, "MATERIAL") is { Length: > 0 } mat && mat == f.Material && m.Materials.Find(x => x.Name == mat) is { IsConcrete: true } ? (mat, D(s, "D")!.Value, D(s, "B")!.Value, W(h, "DESIGNCHECK") == "DESIGN") : null;
     }
 
     /// <summary>A section designer section of the shapes the writer has a record for (EdbEdits.SdShapes.cs), or null with why not;

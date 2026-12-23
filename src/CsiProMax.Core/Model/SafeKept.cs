@@ -76,8 +76,8 @@ public static class SafeKept
             var there = file.Find(r => r.Table == table && r.Name == name);
             var rest = row.Where(kv => kv.Value.Length > 0 && !ProgramFiles.EdbSafeValues.Equal(there?.Values.GetValueOrDefault(kv.Key), kv.Value)
                 && !(kv.Value is "No" or "None" && (table == Prefix + Modeling || Own(table)))).ToList();
-            // How a long term crack's creep is given is said only when it is not by the values themselves, which the file has.
-            if (there is not null && table == Prefix + CrackedCase && row.GetValueOrDefault("Creep and Shrinkage Option") != "From Material Properties") rest.RemoveAll(kv => kv.Key == "Creep and Shrinkage Option");
+            // How creep is given says nothing of a short term crack, nor the age of creep that is the user's own value.
+            if (there is not null && table == Prefix + CrackedCase && !(row.GetValueOrDefault("Cracking Analysis") == "Cracked (Long Term)" && row.GetValueOrDefault("Creep and Shrinkage Option") == "From Material Properties")) rest.RemoveAll(kv => kv.Key is "Creep and Shrinkage Option" or "Age");
             if (!rest.Exists(kv => kv.Key != "Name")) continue;
             left.Add(new(table, name, rest.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value), there is not null));
         }
@@ -112,6 +112,51 @@ public static class SafeKept
         if (m.DefinitionTables.Count == 0) m.DefinitionTables = null;
     }
 
+    /// <summary>
+    /// A frame section renamed, given another shape or deleted: what its Drop Panel or Beam Design form set goes with it, to a
+    /// shape with the same form, or goes away.
+    /// </summary>
+    public static void SectionNow(StructuralModel m, string was, string name) =>
+        Move(m, t => t.StartsWith(Sections, StringComparison.Ordinal), was, m.FrameSections.Find(s => s.Name == name) is { } now ? Sections + now.Shape : "", name);
+
+    /// <summary>A slab renamed or deleted: its orthotropic thicknesses go with it, and the drop panels made of it follow its name.</summary>
+    public static void SlabNow(StructuralModel m, string was, string name)
+    {
+        Move(m, t => t == Slabs, was, m.ShellSections.Exists(s => s.Name == name) ? Slabs : "", name);
+        Renamed(m, was, name, "Column Drop Panel Slab Property");
+    }
+
+    /// <summary>A line spring renamed or deleted: its elasto-plastic values go with it.</summary>
+    public static void LineSpringNow(StructuralModel m, string was, string name) =>
+        Move(m, t => t == LineSprings, was, PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name) ? LineSprings : "", name);
+
+    /// <summary>A rebar material renamed: the beams' design data follow its name.</summary>
+    public static void MaterialNow(StructuralModel m, string was, string name) => Renamed(m, was, name, "Longitudinal Rebar Material", "Shear Rebar Material");
+
+    /// <summary>The sections whose drop panel is made of this slab.</summary>
+    public static int DropPanelsOf(StructuralModel m, string slab) => Of(m).Count(x => x.Row.GetValueOrDefault("Column Drop Panel Slab Property") == slab);
+
+    static void Renamed(StructuralModel m, string was, string name, params string[] fields)
+    {
+        if (was == name) return;
+        foreach (var row in (m.DefinitionTables ?? []).Where(t => Has(t.Key)).SelectMany(t => t.Value))
+            foreach (var f in fields) if (row.GetValueOrDefault(f) == was) row[f] = name;
+    }
+
+    static void Move(StructuralModel m, Func<string, bool> from, string was, string to, string name)
+    {
+        Dictionary<string, string>? had = null;
+        foreach (var t in (m.DefinitionTables ?? []).Keys.Where(Has).ToList())
+        {
+            var bare = Full(t)![Prefix.Length..];
+            if (!from(bare) || bare == to && was == name || m.DefinitionTables![t].Find(r => r.GetValueOrDefault("Name") == was) is not { } row) continue;
+            Set(m, Prefix + bare, was, []);
+            if (Tables.TryGetValue(to, out var fields) && fields.SequenceEqual(Tables[bare])) had = row;
+            if (m.DefinitionTables is null) break;
+        }
+        if (had is not null) Set(m, Prefix + to, name, [had]);
+    }
+
     /// <summary>The rows of items the model still has: a section, slab, case or beam since deleted takes its row with it.</summary>
     public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> Of(StructuralModel m)
     {
@@ -127,13 +172,40 @@ public static class SafeKept
                     Modeling => true,
                     LineSprings => PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name),
                     Slabs => m.ShellSections.Exists(s => s.Name == name),
-                    CrackedCase => m.LoadCases.Exists(c => c.Name == name),
+                    CrackedCase => m.LoadCases.Exists(c => c.Name == name && AnalysisDefs.CaseType(c).StartsWith("Nonlinear", StringComparison.Ordinal)),
                     BeamOverwrites => m.LineAssigns.Exists(a => a.Label + "@" + a.Story == name),
                     _ => m.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == bare),
                 };
                 if (there) yield return (bare, name, row);
             }
         }
+    }
+
+    /// <summary>
+    /// Takes off the rows of load cases and beams that a change deleted, so that a new one given the same name does not
+    /// start with the old one's floor cracking or design overwrites. The other tables' items are deleted and made again by
+    /// their own forms, so their rows stay.
+    /// </summary>
+    public static void Prune(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe || m.DefinitionTables is null) return;
+        foreach (var bare in new[] { CrackedCase, BeamOverwrites })
+        {
+            if (!m.DefinitionTables.TryGetValue(Prefix + bare, out var rows)) continue;
+            var stay = Of(m).Where(x => x.Table == bare).Select(x => x.Row).ToHashSet();
+            if (rows.All(stay.Contains)) continue;
+            rows.RemoveAll(r => !stay.Contains(r));
+            if (rows.Count == 0) m.DefinitionTables.Remove(Prefix + bare);
+            if (m.DefinitionTables.Count == 0) { m.DefinitionTables = null; return; }
+        }
+    }
+
+    /// <summary>A renamed load case keeps its floor cracking.</summary>
+    public static void RenameCase(StructuralModel m, string was, string name)
+    {
+        if (was == name || m.DefinitionTables?.GetValueOrDefault(Prefix + CrackedCase) is not { } rows) return;
+        rows.RemoveAll(r => r.GetValueOrDefault("Name") == name && rows.Exists(x => x.GetValueOrDefault("Name") == was));
+        foreach (var r in rows.Where(r => r.GetValueOrDefault("Name") == was)) r["Name"] = name;
     }
 
     /// <summary>A spring's nonlinear option and notes; its colour alone is not worth a line in every save.</summary>
@@ -153,7 +225,7 @@ public static class SafeKept
         // A beam section's bar materials and covers are written into the .FDB; only its design flange is kept here.
         var all = rows.Where(x => !Own(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.ContainsKey("Flange Dimension Option") || x.Row["Flange Dimension Option"] != "Analysis Property").Select(x => x.Table switch
         {
-            Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => x.Part ? $"{x.Name}'s creep and shrinkage from the material properties" : $"{x.Name}'s floor cracking analysis",
+            Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
             BeamOverwrites => $"{x.Name}'s beam design overwrites",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
         }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Where(s => s.Length > 0).ToList();
@@ -163,31 +235,72 @@ public static class SafeKept
     /// <summary>The Engine's own file beside a .FDB that holds these rows.</summary>
     public static string FileFor(string fdb) => fdb + ".not-proven.json";
 
-    static string Json(StructuralModel m, string fdb) => JsonSerializer.Serialize(Beside(m, fdb));
+    /// <summary>Where the rows go that were kept for the .FDB as it was before something else changed it (<see cref="Read"/>).</summary>
+    public static string AsideFor(string fdb) => fdb + ".not-proven.aside.json";
+
     sealed record Kept(string Table, string Name, Dictionary<string, string> Row, bool Part = false);
+    /// <summary>The file beside the .FDB: the stamp of the .FDB it was written for, the units of the rows, and the rows. The first ones were the list of rows alone.</summary>
+    sealed record KeptFile(string Stamp, string Force, string Length, string Temperature, List<Kept> Rows);
+
+    static KeptFile Load(string fdb)
+    {
+        var text = File.ReadAllText(FileFor(fdb));
+        var file = text.TrimStart().StartsWith('[') ? new KeptFile("", "", "", "", JsonSerializer.Deserialize<List<Kept>>(text) ?? []) : JsonSerializer.Deserialize<KeptFile>(text) ?? throw new JsonException("empty");
+        // The first files gave a form's table without the prefix, so a line spring's elasto-plastic row stood under the name
+        // of the spring's own table: only it has this field.
+        return file with { Rows = (file.Rows ?? []).Select(k => Full(k.Table) is null && Full(Prefix + k.Table) is { } full && (!Own(k.Table) || k.Row.ContainsKey("Nonlinear Option for U2")) ? k with { Table = full } : k).ToList() };
+    }
+
+    static string FdbStamp(string fdb)
+    {
+        if (!File.Exists(fdb)) return "";
+        using var s = File.OpenRead(fdb);
+        return s.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s));
+    }
+
+    /// <summary>The model's stamp without these rows: a save tells a change of them from a change of the rest.</summary>
+    public static string RestStamp(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe) return "";
+        var was = m.DefinitionTables;
+        m.DefinitionTables = was?.Where(t => !Has(t.Key) && !Own(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
+        try { return ModelFile.Stamp(m); } finally { m.DefinitionTables = was; }
+    }
 
     /// <summary>True when the file beside the .FDB says something else than the model, both in the same units.</summary>
     public static bool Changed(StructuralModel m, string fdb)
     {
-        var now = Json(m, fdb);
-        try { return now != (File.Exists(FileFor(fdb)) ? File.ReadAllText(FileFor(fdb)) : "[]"); } catch (IOException) { return now != "[]"; }
+        var now = JsonSerializer.Serialize(Beside(m, fdb));
+        try { return now != (File.Exists(FileFor(fdb)) ? JsonSerializer.Serialize(Load(fdb).Rows) : "[]"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return true; }
     }
 
-    /// <summary>Writes the file beside the .FDB, or takes it away when there is nothing to keep. The rows are in the units of <paramref name="m"/>, the file's own.</summary>
+    /// <summary>Writes the file beside the .FDB just saved, or takes it away when there is nothing to keep. The rows are in the units of <paramref name="m"/>, the file's own.</summary>
     public static void Write(StructuralModel m, string fdb)
     {
-        var text = Json(m, fdb);
-        if (text != "[]") File.WriteAllText(FileFor(fdb), text);
+        var rows = Beside(m, fdb);
+        if (rows.Count > 0) File.WriteAllText(FileFor(fdb), JsonSerializer.Serialize(new KeptFile(FdbStamp(fdb), m.Units.Force, m.Units.Length, m.Units.Temperature, rows)));
         else if (File.Exists(FileFor(fdb))) File.Delete(FileFor(fdb));
     }
 
-    /// <summary>Puts the kept rows back into a model just read from its .FDB; one of an item SAFE has since deleted stays out.</summary>
-    public static void Read(StructuralModel m, string fdb)
+    /// <summary>
+    /// Puts the kept rows back into a model just read from its .FDB; one of an item SAFE has since deleted stays out. When the
+    /// .FDB is not the one they were kept for (saved in SAFE since, or another file of that name), none is put back: they are
+    /// copied aside, and what is returned says so. "" otherwise.
+    /// </summary>
+    public static string Read(StructuralModel m, string fdb)
     {
-        if (!File.Exists(FileFor(fdb))) return;
+        if (!File.Exists(FileFor(fdb))) return "";
         try
         {
-            foreach (var k in JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(fdb))) ?? [])
+            var file = Load(fdb);
+            if (file.Stamp.Length > 0 && (file.Stamp != FdbStamp(fdb) || !ModelUnits.Same(m.Units, new Units { Force = file.Force, Length = file.Length, Temperature = file.Temperature })))
+            {
+                var at = FileFor(fdb);
+                try { File.Copy(at, AsideFor(fdb), true); at = AsideFor(fdb); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                var names = file.Rows.Select(k => (k.Name.Length > 0 ? k.Name + ": " : "") + k.Table.Replace(Prefix, "", StringComparison.Ordinal)).Distinct().ToList();
+                return $"{Path.GetFileName(fdb)} was changed since the Engine last saved it, so the values the Engine kept beside it were not put back ({string.Join("; ", names.Take(6))}{(names.Count > 6 ? $" and {names.Count - 6} more" : "")}). They are in {Path.GetFileName(at)}; set again those you still want.";
+            }
+            foreach (var k in file.Rows)
             {
                 // The rest of a row the file itself holds: gone from the file (changed in SAFE), it goes with it.
                 if (k.Part)
@@ -207,12 +320,56 @@ public static class SafeKept
                 Set(m, k.Table, k.Name, [k.Row.Where(kv => kv.Key != Tables[Full(k.Table)![Prefix.Length..]][0]).ToDictionary(kv => kv.Key, kv => kv.Value)]);
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or KeyNotFoundException or NullReferenceException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or KeyNotFoundException or NullReferenceException) { }
         var gone = (m.DefinitionTables ?? []).Where(t => Has(t.Key)).ToList();
         var stay = Of(m).Select(x => x.Row).ToHashSet();
         foreach (var (t, rows) in gone) { rows.RemoveAll(r => !stay.Contains(r)); if (rows.Count == 0) m.DefinitionTables!.Remove(t); }
         if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
+        return "";
     }
+
+    /// <summary>
+    /// Called before an edit; what it returns is called after it. A row goes with its item: a section, slab, case or beam that
+    /// has another name now (its story's name too) takes its row along, and one the edit deleted takes it off, so a new item
+    /// of that name does not get it. Null when the model has no such row.
+    /// </summary>
+    public static Action? Follow(StructuralModel m)
+    {
+        var had = All(m).ToList();
+        if (had.Count == 0) return null;
+        // Each item itself with its name before: all are read before any row changes, so names that change places do not mix.
+        static string Beam(LineAssign a) => a.Label + "@" + a.Story;
+        var (frames, slabs, cases, beams, materials) = (m.FrameSections.Select(x => (x, x.Name)).ToList(), m.ShellSections.Select(x => (x, x.Name)).ToList(), m.LoadCases.Select(x => (x, x.Name)).ToList(),
+            m.LineAssigns.Select(x => (x, Name: Beam(x))).ToList(), m.Materials.Select(x => (x, x.Name)).ToList());
+        return () =>
+        {
+            static Dictionary<string, string> Moved<T>(List<(T Item, string Name)> was, Func<T, string> now)
+            {
+                var map = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (item, name) in was) if (now(item) != name) map[name] = now(item);
+                return map;
+            }
+            var (frame, slab, lc, beam, material) = (Moved(frames, x => x.Name), Moved(slabs, x => x.Name), Moved(cases, x => x.Name), Moved(beams, Beam), Moved(materials, x => x.Name));
+            var mine = had.Select(x => x.Row).ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach (var (table, name, row) in had)
+            {
+                foreach (var f in new[] { "Longitudinal Rebar Material", "Shear Rebar Material" }) if (row.TryGetValue(f, out var v) && material.TryGetValue(v, out var to)) row[f] = to;
+                if (row.TryGetValue("Column Drop Panel Slab Property", out var drop) && slab.TryGetValue(drop, out var dropTo)) row["Column Drop Panel Slab Property"] = dropTo;
+                if (Own(table) || Tables[table[Prefix.Length..]][0] is not { Length: > 0 } key) continue;
+                var map = table[Prefix.Length..] switch { Slabs => slab, CrackedCase => lc, BeamOverwrites => beam, LineSprings => new(), _ => frame };
+                if (!map.TryGetValue(name, out var next) || row.GetValueOrDefault(key) != name) continue;
+                // A form that moved the row itself (Move) has put it under its new name already.
+                if (m.DefinitionTables?.GetValueOrDefault(table)?.Exists(r => ReferenceEquals(r, row)) != true) continue;
+                m.DefinitionTables?.GetValueOrDefault(table)?.RemoveAll(r => !mine.Contains(r) && r.GetValueOrDefault(key) == next);
+                row[key] = next;
+            }
+            var stay = All(m).Select(x => x.Row).ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach (var (t, rows) in (m.DefinitionTables ?? []).Where(t => Has(t.Key) || Own(t.Key)).ToList())
+                if (rows.RemoveAll(r => mine.Contains(r) && !stay.Contains(r)) > 0 && rows.Count == 0) m.DefinitionTables!.Remove(t);
+            if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
+        };
+    }
+
 
     /// <summary>
     /// Lays the rows over the .f2k's tables: the fields on the item's first written row, the item's other rows (a case's

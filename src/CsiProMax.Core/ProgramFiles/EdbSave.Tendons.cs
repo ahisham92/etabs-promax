@@ -19,9 +19,12 @@ public static partial class EdbSave
 
     static void TendonPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No, bool safe20 = false)
     {
-        var before = SlabDefs.Tendons(was).ToDictionary(t => (t.Name, t.Story), TendonKey);
+        // The file's tendons as the story steps leave them, raised with their stories (EdbEdits.TendonAndRebarHeights).
+        double Up(string story) => (was.StoryIndex(story), now.StoryIndex(story)) is var (a, b) && a >= 0 && b >= 0 && Math.Abs(now.Elevation(b) - was.Elevation(a)) is var by and > 1e-9 ? now.Elevation(b) - was.Elevation(a) : 0;
+        var held = SlabDefs.Tendons(was).Select(t => SlabDefs.Raised(t, Up(t.Story))).ToList();
+        var before = held.ToDictionary(t => (t.Name, t.Story), TendonKey);
         var after = SlabDefs.Tendons(now);
-        foreach (var t in SlabDefs.Tendons(was).Where(t => !after.Exists(a => a.Name == t.Name && a.Story == t.Story)))
+        foreach (var t in held.Where(t => !after.Exists(a => a.Name == t.Name && a.Story == t.Story)))
         {
             // A tendon deleted, as ETABS 23.2 saved W06 (EdbEdits.TendonDelete.cs).
             var (tn, ts) = (t.Name, t.Story);
@@ -33,7 +36,7 @@ public static partial class EdbSave
             var label = $"tendon {t.Name} at {t.Story}";
             // SAFE 20.1: a tendon whose strands, jacking stress or losses alone changed is written in place, as SAFE 20.1
             // saved tendon-2 and tendon-loss (EdbEdits.SetSafe20TendonLoad); anything else about it goes the ETABS way below.
-            if (safe20 && key is not null && SlabDefs.Tendons(was).Find(o => o.Name == t.Name && o.Story == t.Story) is { Jack: not null } old && t.Jack is { } jk && t.Loss is { } ls
+            if (safe20 && key is not null && held.Find(o => o.Name == t.Name && o.Story == t.Story) is { Jack: not null } old && t.Jack is { } jk && t.Loss is { } ls
                 && TendonKey(old with { Strands = t.Strands, Jack = old.Jack with { Stress = jk.Stress }, Loss = ls, Layer = t.Layer }) == TendonKey(t))
             {
                 var (tn, ts, n, st, layer) = (t.Name, t.Story, t.Strands, jk.Stress, t.Layer);
@@ -112,6 +115,17 @@ public static partial class EdbSave
         line.StartsWith("TENDON ", StringComparison.Ordinal) ? Regex.Replace(Regex.Replace(line, " DATUMOFFSET 0(?= |$)", ""), " MINCRADIUS 1(?= |$)", "")
         : line.StartsWith("TENDONVP ", StringComparison.Ordinal) ? Regex.Replace(line, " SPANLABEL (\"[^\"]*\"|\\S+)", "")
         : line;
+
+    /// <summary>The jacking stress and fixed losses ETABS gives a tendon drawn with none, in a model's units: 216000, 27000 and
+    /// 13500 psi in a U.S. model (its own etabs-PT-SL-v20.e2k example), and W07's 1488, 186 and 93 MPa in a metric one.</summary>
+    public static (double Stress, double Stressing, double LongTerm)? DefaultJacking(Units units)
+    {
+        if (ModelUnits.ForceKn(units.Force) is not { } kn || ModelUnits.LengthM(units.Length) is not { } len) return null;
+        var us = units.Force.Equals("LB", StringComparison.OrdinalIgnoreCase) || units.Force.Equals("KIP", StringComparison.OrdinalIgnoreCase);
+        var k = (us ? 0.0044482216152605 / (0.0254 * 0.0254) : 1000) / kn * len * len; // one psi, or one MPa, in the model's units
+        double In(double v) => Math.Round(v * k, 9);
+        return us ? (In(216000), In(27000), In(13500)) : (In(1488), In(186), In(93));
+    }
 
     /// <summary>A file-only TENDONLOAD line of a tendon the Engine drew with no jacking: ETABS gives every tendon one
     /// (W07, J end, its own stresses), so the file holds it and the Engine does not.</summary>

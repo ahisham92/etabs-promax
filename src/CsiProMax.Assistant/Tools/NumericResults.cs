@@ -311,13 +311,18 @@ internal static class NumericResults
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var keep = Begin();
             string? why = null;
-            Solved = (keep ? SolvedResults.Of(folder) : null) ?? SolvedResults.Make(main, YModel, folder, cases, out why);
+            Solved = keep ? SolvedResults.Of(folder) : null;
+            var anew = Solved is null;
+            Solved ??= SolvedResults.Make(main, YModel, folder, cases, out why);
             if (Solved is null) { SolvedNotes.Add($"The joint and member results are read from {main.Program.Name}: its result files could not be used ({why})."); TraceLine(SolvedNotes[^1]); return []; }
+            var strains = Path.Combine(folder, "AreaStrainShell");
             foreach (var c in calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c)))
             {
                 if (Solved.Take(c) is { } not) { SolvedNotes.Add($"{c} is read from {main.Program.Name} ({not})."); TraceLine(SolvedNotes[^1]); continue; }
                 // SAFE's shells too: nothing of it is shown before one load case of it was found the same (no model of it has been proven)
                 if (!IsShell(c) || Solved.EachCase) Check(main, c, only: SolvedResults.Plain);
+                // strains an older version read are in the size ETABS's API gives them, not its table's: read again
+                if (c == "AreaStrainShell" && anew && Directory.Exists(strains)) WhenFree(() => Directory.Delete(strains, true));
             }
             Solved.Save();
             foreach (var c in Solved.Calls) _calls.Add(c);
@@ -369,8 +374,9 @@ internal static class NumericResults
                 if (differs is null && Solved.EachCase) same.Add(cases[at]); // said once for all of them
                 else SolvedNotes.Add(differs is null ? $"{call} ({kind} load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{call} ({kind} load cases) is read from {main.Program.Name}: what was worked out for {cases[at]} is not the same ({differs}).");
                 // ETABS gives the shell strains without names, a thousand times its own table's, and only the first mode of
-                // the modes: the worked out rows, which are whole, are shown instead
-                if (differs is null && (call == "AreaStrainShell" || kind == SolvedResults.ModesOf)) WhenFree(() => File.Delete(CaseFile(folder, call, at)));
+                // the modes: the worked out rows, which are whole, are shown instead. Strains that differ are read again, in
+                // the size of the table once another load case has shown it.
+                if (call == "AreaStrainShell" || differs is null && kind == SolvedResults.ModesOf) WhenFree(() => File.Delete(CaseFile(folder, call, at)));
             }
             if (same.Count > 0) SolvedNotes.Add($"{call} worked out from the displacements is {main.Program.Name}'s own, checked row by row on {string.Join(", ", same.Take(6))}{(same.Count > 6 ? $" and {same.Count - 6} more load cases" : "")}.");
         }
@@ -633,6 +639,10 @@ internal static class NumericResults
                     return true;
                 }
                 var read = Call(link, call, names);
+                // the size of ETABS's own table, as the load cases worked out beside it have
+                if (Solved?.Times(call) is { } times && times != 1)
+                    foreach (var (name, v) in read.Numbers)
+                        if (name is not "StepNum" && !name.Contains("Angle", StringComparison.Ordinal)) for (var k = 0; k < v.Length; k++) v[k] /= times;
                 var parts = at.Length == 1 && read.Texts.All(t => t.Name != "LoadCase") ? new Dictionary<string, Read> { [names[0]] = read } : Split(read, names);
                 foreach (var i in at) { Keep(folder, call, i, parts[cases[i]]); _missing.TryRemove((call, i), out _); }
                 _inARow[call] = 0;
