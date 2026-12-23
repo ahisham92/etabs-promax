@@ -74,8 +74,10 @@ public static partial class EdbSave
             if (after.GetValueOrDefault(key) is { } text && E2kText.Tokenize(text.Split("\n")[0]) is var t && (t.Contains("USERXDIM") || t.Contains("USERDEPTH")))
             { No(what + " (a specified support size or effective depth)"); continue; }
             if (PunchingOf(p, out var edit) is { } why) { No($"{what} ({why})"); continue; }
-            if (joint(point, story) is not { } unique) { No(what + " (the file has no joint there)"); continue; }
-            Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(unique, edit));
+            // The joint of an object this save draws is found once the steps before have made it (a floor divided and put back
+            // whole on Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites, 2026-12-23).
+            if (joint(point, story) is null && (p is null || now.Point(point) is null)) { No(what + " (the file has no joint there)"); continue; }
+            Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(joint(point, story) ?? throw new NotSupportedException(what + " (the file has no joint there) is not written into the .EDB by the Engine yet"), edit));
         }
     }
 }

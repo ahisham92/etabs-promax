@@ -46,6 +46,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Frames: added mass, partial fixity, insertion point, end offsets, output stations, line spring | ETABS's Frame record, whose fields SAFE keeps 8 places earlier from field 127 on | One beam with each, set in SAFE |
 | A brace, a column drawn between two points, a column above another one, a beam's end moved to another joint, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
 | Column sections: bar sizes | ETABS's column bar record | A column section with other longitudinal and tie bars |
+| A wall property's thickness or modelling type changed | The thicknesses a new wall property gets (`CPM-W8` from Wall1) and a slab's modelling type | One wall property made thicker |
 | A story added | ETABS's S01 and S02 | A second story in a SAFE model |
 | Floors: three corners, a corner moved, reversed, made an opening | Floors of 4 to 49 corners in SAFE files; ETABS's G03, E5, FS17 | A triangle, Reshape, Reverse (if SAFE has it) and Opening on one floor |
 | A second uniform load of one pattern on a floor, a temperature gradient | ETABS's load records | Both on one floor |
@@ -116,6 +117,7 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | New beams and columns | ETABS's new frame: automatic end offsets, insertion point 8 (beams) and 10 (columns), one station every 0.5 m | One of each drawn in SAFE 22.7 |
 | New floors, walls, openings, mats and footings, decks | ETABS's saves | One of each |
 | A concrete circle | Six circles of a real model saved by ETABS 22.7, 0.8 to 1.5 m | A circle made in SAFE 22.7 |
+| A wall reversed; a wall property's thickness or modelling type changed | ETABS 23.2's G03 and E6 for the wall; the thicknesses a new wall property gets for the property | Reverse Wall Local 3 Axis on one wall, and one wall property made thicker, in SAFE 22.7 |
 | Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
 | SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
 | Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |

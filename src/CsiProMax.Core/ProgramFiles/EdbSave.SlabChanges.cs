@@ -47,6 +47,22 @@ public static partial class EdbSave
                 if (!smods.SequenceEqual(AreaModifiers(wall.Lines))) Do($"slab property {sn} modifiers", e => e.SetShellPropertyModifiers(sn, smods));
                 continue;
             }
+            // A wall that stays a wall: its thickness, modelling type, material and modifiers (Wall1 of Ahmed's P0155 061520,
+            // SAFE every-option rerun 2026-12-23: refused as "a change the Engine has no step for").
+            if (was.ShellSections.Find(w => w.Name == sp.Name) is { } from && from.Get("PROPTYPE") == "Wall" && sp.Get("PROPTYPE") == "Wall"
+                && from.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" or "Membrane"
+                && from.Number("WALLTHICKNESS") is { } t1 && sp.Number("WALLTHICKNESS") is { } t2 && t2 > 0)
+            {
+                string[] keys = ["MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", .. AreaModifierKeys];
+                if (WithoutKeys(sp.Lines, keys) != WithoutKeys(from.Lines, keys)) continue;
+                var pn = sp.Name;
+                if (t2 != t1) Do($"wall property {pn} thickness {N(t2)}", e => e.SetWallThickness(pn, t2));
+                if (sp.Get("MODELINGTYPE") is { } pm && pm != from.Get("MODELINGTYPE")) Do($"wall property {pn} modelling type {pm}", e => e.SetSlabModeling(pn, pm));
+                if (sp.Material is { } pmat && pmat != from.Material) Do($"wall property {pn} material {pmat}", e => e.SetSectionMaterial(pn, pmat, frame: false));
+                var pmods = AreaModifiers(sp.Lines);
+                if (!pmods.SequenceEqual(AreaModifiers(from.Lines))) Do($"wall property {pn} modifiers", e => e.SetShellPropertyModifiers(pn, pmods));
+                continue;
+            }
             if (was.ShellSections.Find(w => w.Name == sp.Name) is not { } old || old.Get("PROPTYPE") != "Slab" || sp.Get("PROPTYPE") != "Slab") continue;
             if ((old.Get("SLABTYPE") is not ("Slab" or "Drop" or "Stiff" or "Mat" or "Footing") || sp.Get("SLABTYPE") is not ("Slab" or "Drop"))
                 && !(old.Get("SLABTYPE") is "Stiff" or "Mat" or "Footing" && sp.Get("SLABTYPE") == old.Get("SLABTYPE"))) continue;
