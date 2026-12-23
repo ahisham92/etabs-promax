@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using CsiProMax.Model;
 
 namespace CsiProMax.ProgramFiles;
@@ -25,6 +26,25 @@ public static partial class EdbSave
             if (EdbEdits.AutoSelectOf(records, s.Name) is { Sizes.Count: > 0 } held)
                 (s.Tables ??= new(StringComparer.OrdinalIgnoreCase))[AutoSelectTable] =
                     [.. held.Sizes.Select((size, i) => i == 0 && held.Start is { } start ? new Dictionary<string, string> { ["StartSect"] = start, ["IncludedSec"] = size } : new Dictionary<string, string> { ["IncludedSec"] = size })];
+    }
+
+    /// <summary>The program's text names a list's sizes too (AUTOSECTION, eight a line): sizes the form changed go on those lines, or the
+    /// file read back differed from the Engine's own text (RC-PN's A-LatCol, 2026-12-23). Lines something else changed stay as they are.</summary>
+    static void AutoSelectLines(StructuralModel before, StructuralModel target)
+    {
+        static bool Its(string line, string name) => E2kText.Tokenize(line) is { Count: > 2 } t && t[0] == "AUTOSECTION" && E2kText.Unquote(t[1]) == name;
+        static List<string> Named(StructuralModel m, string name) =>
+            [.. m.Passthrough.SelectMany(p => p.Lines).Where(l => Its(l, name)).SelectMany(l => E2kText.Tokenize(l).Skip(2).Select(E2kText.Unquote))];
+        foreach (var s in target.FrameSections)
+        {
+            if (AutoSizes(s) is not { Count: > 0 } sizes) continue;
+            var said = Named(target, s.Name);
+            if (said.Count == 0 || said.SequenceEqual(sizes) || !said.SequenceEqual(Named(before, s.Name))) continue;
+            var block = target.Passthrough.First(p => p.Lines.Exists(l => Its(l, s.Name)));
+            var at = block.Lines.FindIndex(l => Its(l, s.Name));
+            block.Lines.RemoveAll(l => Its(l, s.Name));
+            block.Lines.InsertRange(at, sizes.Chunk(8).Select(some => $"  AUTOSECTION {E2kText.Quote(s.Name)} {string.Join(" ", some.Select(E2kText.Quote))}"));
+        }
     }
 
     static void AutoSelectPlan(StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits, List<string> refused)

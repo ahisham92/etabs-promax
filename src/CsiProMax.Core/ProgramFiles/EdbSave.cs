@@ -166,6 +166,7 @@ public static partial class EdbSave
         if (safe20 || safe227) Safe20OptionWords(file, before, target); // EdbSave.Safe20Preferences.cs
         RunOptionWords(file, before, target); // EdbSave.RunOptions.cs
         LlrfWords(target);
+        AutoSelectLines(before, target); // EdbSave.AutoSelect.cs
         LayerLines(target);
         target.ShellSections.ForEach(PropertyDefs.OwnWords);
         TrapezoidLines(before, target);
@@ -3410,6 +3411,8 @@ public static partial class EdbSave
                 && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } np && nonprismaticWritten.Contains(E2kText.Unquote(np[1]))) continue;
             // A copy's SDSECTION lines are written with it (CopyToSdSection) and proven by the read-back.
             if (word == "SDSECTION" && d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]) is { Count: > 1 } sdt && sdWritten.Contains(sdt[1])) continue;
+            // A list's changed sizes are written by AutoSelectPlan from the form's rows; the read-back checks them.
+            if (word == "AUTOSECTION" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } sized && now.FrameSections.Exists(x => x.Name == E2kText.Unquote(sized[1]) && AutoSizes(x).Count > 0)) continue;
             if (IsPunchingWord(word)) continue; // written or named point by point by PunchingPlan (EdbSave.Punching.cs)
             if (word is "SEISMIC" or "WIND" or "WINDEXPOSURE" && E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: > 1 } at && autos.ContainsKey(E2kText.Unquote(at[1]))) continue;
             refused.Add(d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ") + " is not written into the .EDB yet");
