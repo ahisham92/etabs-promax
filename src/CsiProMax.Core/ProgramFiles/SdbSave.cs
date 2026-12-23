@@ -163,6 +163,19 @@ public static partial class SdbSave
         return f;
     }
 
+    /// <summary>A plastic modulus of bands one after another (each from, to, width) about the line that halves the area: SAP2000 26.3's own on
+    /// its 37 channels, 36 angles and 34 tees of sap-sectprops.csv, P4, P5 and DA, to 15 digits (2026-12-23).</summary>
+    static double PlasticModulus(params (double From, double To, double Width)[] bands)
+    {
+        double half = bands.Sum(x => (x.To - x.From) * x.Width) / 2, below = 0, at = bands[^1].To;
+        foreach (var (from, to, width) in bands)
+        {
+            if (below + (to - from) * width >= half) { at = from + (half - below) / width; break; }
+            below += (to - from) * width;
+        }
+        return bands.Sum(x => x.Width * (at > x.From && at < x.To ? ((at - x.From) * (at - x.From) + (x.To - at) * (x.To - at)) / 2 : (x.To - x.From) * Math.Abs((x.From + x.To) / 2 - at)));
+    }
+
     /// <summary>An angle's torsion constant as SAP2000 26.3 makes it, also with legs of two thicknesses (Roark's L).</summary>
     public static double AngleTorsion(double d, double b, double tf, double tw) =>
         b * tf * tf * tf * (1.0 / 3 - 0.21 * tf / b) + (d - tf) * tw * tw * tw * (1.0 / 3 - 0.105 * tw / (d - tf)) + 0.07 * Math.Min(tf, tw) * Math.Pow(Math.Max(tf, tw), 3);
@@ -172,24 +185,27 @@ public static partial class SdbSave
     /// the centroid (fields 39, 40), centre of gravity offsets (22, 23), shear centre eccentricities (24, 25; a channel's
     /// also from the web's back, 62), an angle's I23 and principal values (47 to 49, 54) and the warping constant of the
     /// angle and tee and their torsion constants are SAP2000's own to the last digits (P4 and P5, unequal legs too); the
-    /// tee's Z33 is within 1e-6. A channel's warping constant is SAP2000's own too (its API's 30 channels, 2026-12-14).
-    /// An angle with legs of two thicknesses is refused (null): its warping constant is not learnt. "Notional" is twice the
+    /// plastic moduli are the exact ones of the plates (<see cref="PlasticModulus"/>). A channel's warping constant is SAP2000's own too (its API's 30 channels, 2026-12-14).
+    /// An angle with legs of two thicknesses warps as one of their average thickness, area over the middle lines' length: the
+    /// API's 30 such angles (pc-captures/tonight/sap-sectprops.csv) and DA's two, to the last digits (2026-12-23). "Notional" is twice the
     /// area over the outline (time-dependent row).</summary>
     static Dictionary<string, double>? OpenShapeFields(long code, double d, double b, double tf, double tw)
     {
         if (d <= 0 || b <= 0 || tf <= 0 || tw <= 0 || tw >= b || (code == 2 ? 2 * tf : tf) >= d) return null;
-        // Only what is SAP2000's own to the last digits goes in (Ahmed 2026-12-14: "keep refused until exact"): an angle with
-        // legs of two thicknesses has its torsion constant learnt but not its warping constant (P5 CPM-L3, the API's 30
-        // angles of pc-captures/tonight/sap-sectprops.csv), so it stays refused.
-        if (code == 4 && tf != tw) return null;
         var word = code switch { 2 => "Channel", 3 => "Tee", _ => "Angle" };
         var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw };
         if (CsiProMax.S2k.S2kWriter.PropsOf("steel " + word.ToLowerInvariant(), dims) is not { } p) return null;
+        var (z33, z22) = code switch
+        {
+            2 => (PlasticModulus((0, tf, b), (tf, d - tf, tw), (d - tf, d, b)), PlasticModulus((0, tw, d), (tw, b, 2 * tf))),
+            3 => (PlasticModulus((0, d - tf, tw), (d - tf, d, b)), PlasticModulus((0, (b - tw) / 2, tf), ((b - tw) / 2, (b + tw) / 2, d), ((b + tw) / 2, b, tf))),
+            _ => (PlasticModulus((0, tf, b), (tf, d, tw)), PlasticModulus((0, tw, d), (tw, b, tf))),
+        };
         static double Plate(double l, double t, double k) => l * t * t * t * (1.0 / 3 - k * t / l);
         var f = new Dictionary<string, double>(StringComparer.Ordinal) { ["T3"] = d, ["T2"] = b, ["Tf"] = tf, ["Tw"] = tw };
         var (top, bot, left, right) = (p.S33Top > 0 ? p.S33Top : p.S33, p.S33Bot > 0 ? p.S33Bot : p.S33, p.S22Left > 0 ? p.S22Left : p.S22, p.S22Right > 0 ? p.S22Right : p.S22);
         foreach (var (k, v) in new[] { ("Area", p.A), ("I33", p.I33), ("I22", p.I22), ("S33Top", top), ("S33Bot", bot), ("S22Left", left), ("S22Right", right),
-            ("Z33", p.Z33), ("Z22", p.Z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)), ("As2", d * tw) })
+            ("Z33", z33), ("Z22", z22), ("R33", Math.Sqrt(p.I33 / p.A)), ("R22", Math.Sqrt(p.I22 / p.A)), ("As2", d * tw) })
             f[k] = v;
         if (code == 2)
         {
@@ -239,7 +255,7 @@ public static partial class SdbSave
             f["As3"] = b * tf;
             f["22"] = b / 2 - xb; f["23"] = yb - d / 2; f["24"] = xb - xsc; f["25"] = ysc - yb; f["39"] = xb; f["40"] = yb;
             f["47"] = i23; f["48"] = mid + rad; f["49"] = mid - rad; f["54"] = theta;
-            f["Cw"] = (Math.Pow(tf * (b - tw / 2), 3) + Math.Pow(tw * (d - tf / 2), 3)) / 36;
+            f["Cw"] = tf == tw ? (Math.Pow(tf * (b - tw / 2), 3) + Math.Pow(tw * (d - tf / 2), 3)) / 36 : Math.Pow(a / (lv + lh), 3) * (lv * lv * lv + lh * lh * lh) / 36;
             f["Notional"] = 2 * a / (2 * b + 2 * d);
         }
         return f;
@@ -1184,13 +1200,15 @@ public static partial class SdbSave
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
     /// <summary>The sizes of a section whose shape the file has none of, which SAP2000's export of it has no column for: D19011's
     /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15); an I's
-    /// fillet radius goes the same way (2026-12-23).</summary>
+    /// fillet radius goes the same way, and a channel's shear centre tick, which wrote the channel ticked (2026-12-23).</summary>
     static bool SectionSize(string table, Dictionary<string, string> r, string key) =>
         table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") switch
         {
             "Trapezoidal" => key.Equals("t2b", StringComparison.OrdinalIgnoreCase),
             "I/Wide Flange" when Num(r, "FilletRadius") > 0 => key is "t2" or "tf" or "tw" or "t2b" or "tfb" or "FilletRadius",
             // The same for a file's first steel I, tube or pipe (C2g C2-STEEL on Y1p, 2026-12-23).
+            "Channel" when key is "t2" or "IncludeSCAn" => true,
+            "Angle" when key is "t2" => true,
             "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" => key.ToLowerInvariant() is "tf" or "tw" or "t2b" or "tfb" or "filletradius",
             _ => false,
         };
@@ -2340,15 +2358,12 @@ public static partial class SdbSave
                 material = like is null ? S(r, "Material") : null;
                 like ??= wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "FromFile") != "Yes");
             }
-            // A new channel unticked in Include Shear Center Offset in Analysis: a copied record's field 76 is not learnt for a
-            // new channel (P5 learnt it on an existing one only), so it is refused by name rather than written ticked.
-            if (shape == "Channel" && S(r, "IncludeSCAn") == "No") { No($"frame section {name} (a new channel with Include Shear Center Offset in Analysis unticked)"); continue; }
-            // An I or a cold formed shape in a file with no I to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
-            if ((like is not null || shape == "I/Wide Flange" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
+            // An I, a channel, an angle or a cold formed shape in a file with no steel shape to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
+            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Angle" || ColdFormedCodes.ContainsKey(shape)) && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
                 if (fields is null && ColdFormedCodes.ContainsKey(shape)) { No($"frame section {name} ({shape}: its sizes are not complete, or leave no flat part between the corners)"); continue; }
-                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? (shape == "I/Wide Flange" ? "its fillets do not fit between its flanges" : "a fillet radius, which only an I is written with") : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? (shape == "I/Wide Flange" ? "its fillets do not fit between its flanges" : "a fillet radius, which only an I is written with") : "sizes not complete")})"); continue; }
                 var unproven = ColdFormedUnproven(shape, r) ?? ShapeUnproven(shape, r);
                 var offset = shape is "Cold Formed C" or "Cold Formed Hat" && S(r, "IncludeSCAn") == "No"; // field 76 alone (P5)
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
@@ -2356,6 +2371,7 @@ public static partial class SdbSave
                 {
                     e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material);
                     if (offset) e.SetShearCentreOffset(name, false);
+                    if (shape == "Channel") e.SetShearCentreOffset(name, S(r, "IncludeSCAn") != "No");
                     if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}");
                     if (offset) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
                 });

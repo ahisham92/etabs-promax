@@ -4706,10 +4706,10 @@ public sealed partial class SdbEdits
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         // A cold formed shape's record is an I's again with its shape and fields set (P6 CPM-CFC and P10's five beside P6's I CPM-IFIL; DA).
         var cold = SdbSave.ColdFormedCodes.Values.Contains((int)shape);
-        // No section to copy (like null): an I/Wide Flange or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
+        // No section to copy (like null): an I/Wide Flange, a channel, an angle or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
         // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material.
-        if (like is null && (material is null || shape != 1 && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
-        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
+        if (like is null && (material is null || shape is not (1 or 2 or 4) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
         var open = shape is 2 or 3 or 4 || cold;
@@ -4756,13 +4756,13 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
     }
 
-    /// <summary>Unticks Include Shear Center Offset in Analysis of a cold formed C or hat: the record's field 76 alone, as a
-    /// channel's (P5: CPM-C4 beside CPM-C2 of the same sizes, 2026-12-14).</summary>
+    /// <summary>Unticks Include Shear Center Offset in Analysis of a channel, a cold formed C or a hat, or ticks it: the record's field 76
+    /// alone (P5's CPM-C4 beside CPM-C2, 2026-12-14; DA's DA-CN2 beside DA-CN1, both new, 2026-12-23).</summary>
     public void SetShearCentreOffset(string name, bool on)
     {
         Unlocked();
         var section = List("FrameSections").FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
-        if (!Is(section, "SECTIONARRAY", 7) || section.Field("Shape")!.Number is not (17 or 22)) throw Refused($"the shear centre offset of {name}, which is not a cold formed C or a hat");
+        if (!Is(section, "SECTIONARRAY", 7) || section.Field("Shape")!.Number is not (2 or 17 or 22)) throw Refused($"the shear centre offset of {name}, which is not a channel, a cold formed C or a hat");
         section.Items![76].Number = on ? 1 : 0;
     }
 
