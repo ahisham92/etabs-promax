@@ -19,10 +19,8 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Slab rebar in ETABS's .EDB on layer A or B, or with a number of bars given | ETABS's own save of one on layer Other with a largest spacing (RB1); SAFE 20.1's own for the two layers and the number of bars | One of each drawn in ETABS Ultimate, saved (ETABS Plus's table refuses layers A and B) |
 | A rebar the model has given another weight or A, a material another grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E, of a strength and of a steel's and a concrete's weight, U and A changed (38 of series 2, 145 to 147, RN2, RN10) | Each changed once in Define > Materials, saved |
 | A line spring deleted | ETABS's own delete of a point and an area spring (RN9): the later places come down one | A line spring deleted before one a beam has |
-| A link property the model has given other values, directions or another type (2026-12-23) | A new link's record (I01, I11, H01 to H06) put in the old one's place with its GUID; what the change does not name stays, as SAP2000's own changed links did (P15a, P15b) | Script LC0: saves LC1 and LC2 |
-| A new damper, plastic (Wen), multilinear elastic or multilinear plastic link with no nonlinear direction, and a friction isolator with other directions than U1 and U2 | The values I01 and I11 show beside the nonlinear direction; for the type number of multilinear plastic, 9, the list of CSI's own API, whose 1 to 8 are the file's | Scripts GP4 and LC0 |
-| A point, line or area spring the model has given other stiffnesses | The numbers a new spring is given, in their place (RN7's springs) | Script LC0: save LC1 |
-| A load pattern's type changed to or from Notional, Prestress-Final or Prestress-Transfer | A new pattern of each type (J02, L08, H00) | Script LC0: save LC2 |
+| A new multilinear elastic or multilinear plastic link with no nonlinear direction, and a friction isolator with other directions than U1 and U2 | ETABS's own damper and Wen link with nothing nonlinear (LC0), and its multilinear and three-direction friction links with nonlinear ones (GP4) | Each made in ETABS with no nonlinear direction, saved |
+| A load pattern changed to or from Pattern Live - Auto: its load case stays as it is | ETABS's own new one (LC0), with a multi-step case; it added another such case at each table edit (LC2) | The type changed in the Load Patterns form, saved |
 | A material deleted that comes before one that bars, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's and a slab's material (RN3, RN9): the place came down one | A material deleted in ETABS from a model whose bars and deck use a later one |
 | A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
 | A story added above a design strip | ETABS's own delete of one (STS2): the strip counts its story from the top, as a joint, a beam and a tendon do | A story added in ETABS to a model with a design strip under it |
@@ -35,10 +33,12 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A diaphragm added to a model ETABS has deleted one from | ETABS's own added diaphragm (24 of series 2); the base keeps a deleted one's entries (RN3), which the new one takes | A diaphragm deleted and another added in ETABS, saved |
 | A group deleted before one a section cut, a performance check or a stage takes | ETABS's own delete of a group before another (RN3), with nothing taking either | Such a group deleted, saved |
 
-Still not written: a load pattern of type Pattern Live, Pattern Live - Auto, Seismic (Drift) or Construction (the number the file keeps for each is not known; script LC0 asks ETABS); a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- A link property, a point, line or area spring and a load pattern's type changed after they were saved, a damper and a Wen link with nothing
+  nonlinear, and the pattern types Pattern Live, Pattern Live - Auto, Seismic (Drift) and Construction (LC0, LC1, LC2).
 - Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
   angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119); such a file is put right at its next save.
 - A definition in use given another name: a material, a frame section, a slab (a wall section is in the same list), a load pattern, a load

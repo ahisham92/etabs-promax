@@ -15,14 +15,14 @@ public sealed partial class EdbEdits
         var pattern = patterns.FirstOrDefault(p => Is(p, "LoadPattern", 4) && p.Items![0].Text == name) ?? throw new InvalidDataException($"The model has no load pattern {name}.");
         var was = (int)pattern.Field("Type")!.Number;
         // A notional pattern carries its base pattern, ratio and direction (fields 12-14: 0, 0.002 and 1 on every other
-        // pattern of ETABS's), and a change from one puts those back. The 1 a new Prestress-Final pattern's case has in field 7
-        // (AddPrestressFinalPattern, H00) is on every case of 00-base and of J02, so a change of type leaves it as it is. No
-        // ETABS save shows such a change (2026-12-23).
-        int[] own = [NotionalPatternType, PrestressFinalPattern, 35]; // 35: Prestress-Transfer (EdbModel.Writer.PatternTypes)
-        if (type is { } t && t != was && (own.Contains(t) || own.Contains(was)))
+        // pattern of ETABS's), and a change from one puts those back. Nothing else moves with the type (ETABS's own LC2,
+        // 2026-12-23: Super Dead to Notional, Prestress-Final and Construction, Notional and Prestress-Final to Other).
+        if (type is { } t && t != was)
         {
-            NotProvenInEtabs($"load pattern {name} changed to or from a notional or prestress pattern");
             if (was == NotionalPatternType) { pattern.Items![12].Number = 0; SetDouble(pattern.Items[13], 0.002); pattern.Items[14].Number = 1; }
+            // ETABS adds multi-step cases of its own to such a pattern at each table edit (LC2: LC-PAUTO1 to 5); the case it
+            // has for one changed to this type is in no save, so the pattern keeps its own case.
+            if (t == PatternLiveAuto || was == PatternLiveAuto) NotProvenInEtabs($"load pattern {name} changed to or from Pattern Live - Auto");
         }
         if (pattern.Field("AutoSeismic")?.Number is not (null or 0) || pattern.Field("AutoWind")?.Number is not (null or 0))
             if (type is { } t2 && t2 != was) throw Refused($"changing the type of load pattern {name}, which has an automatic lateral load");

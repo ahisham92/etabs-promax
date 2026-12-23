@@ -119,8 +119,8 @@ public sealed partial class EdbEdits
     {
         if (type is < 1 or > 9) throw Refused($"link type {type}");
         // A friction isolator made with U1 and U2 linear only: ETABS 23.2 still marks U2 nonlinear, with every friction
-        // value 0 and field 15's seventh value 0 (H05b of batch H). Other directions were not saved: U3 is written as U2, the
-        // other sliding direction, and U1 alone with nothing nonlinear.
+        // value 0 and field 15's seventh value 0 (H05b of batch H). U3 is the other sliding direction, its
+        // flag and values beside U2's (GP4, 2026-12-23), and U1 alone has nothing nonlinear; neither was saved with effective values only.
         if (type == 7 && !dofs.Select(d => d.Dof).OrderBy(x => x).SequenceEqual([0, 1])) NotProvenInEtabs($"friction isolator link {name} with directions other than U1 and U2");
         if (dofs.Count == 0 || dofs.Any(d => d.Dof is < 0 or > 5 || d.Stiffness < 0 || d.Damping < 0) || dofs.Select(d => d.Dof).Distinct().Count() != dofs.Count)
             throw Refused("a linear link without its directions, or with a negative value");
@@ -143,11 +143,9 @@ public sealed partial class EdbEdits
         if (type == 7)
             foreach (var (dof, _, _) in dofs.Where(d => d.Dof is 1 or 2)) { f[18].Items![dof].Number = 1; SetDouble(f[15].Items![5 + dof], 0); }
         // A damper, plastic (Wen) or multilinear link with effective values only (2026-12-23). The values its form gives a
-        // direction that is not nonlinear are those I01 and I11 show beside the nonlinear one: a damper's exponent 1 and its
-        // fixed length damper off, Wen's ratio 0 and exponent 2. No ETABS save shows such a link with nothing nonlinear yet.
-        // 9 for multilinear plastic is the type number of CSI's own API (PropLink.GetTypeOAPI), whose 1 to 8 are the file's.
-        if (type is 2 or 5 or 8 or 9) NotProvenInEtabs($"{(type switch { 2 => "damper", 5 => "plastic (Wen)", 8 => "multilinear elastic", _ => "multilinear plastic" })} link {name} with no nonlinear direction");
-        if (type == 2) SetDoubles(f[15].Items!, (12, 1), (13, 2000), (14, 200000), (15, 650));
+        // direction that is not nonlinear are ETABS's own (LC0, 2026-12-23): a damper's exponent 1, Wen's ratio 0 and exponent 2.
+        // 9 is multilinear plastic (GP4, 2026-12-23).
+        if (type is 8 or 9) NotProvenInEtabs($"multilinear {(type == 8 ? "elastic" : "plastic")} link {name} with no nonlinear direction");
         if (type == 5) for (var i = 0; i < 6; i++) SetDoubles(f[15].Items!, (6 + i, 0), (12 + i, 2));
         f[LinkColour].Number = BatchHLinkColour;
         list.Add(copy);

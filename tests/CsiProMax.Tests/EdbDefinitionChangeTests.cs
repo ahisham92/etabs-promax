@@ -7,7 +7,8 @@ using CsiProMax.ProgramFiles;
 /// <summary>
 /// A link, spring or load pattern the file has already, given another value or type (2026-12-23), checked in the record itself:
 /// what the change does not name stays, and the definition keeps its place and its GUID, which is what the objects that use it
-/// go by. EdbSingleChangeTests says that a change is written; this says that it loses nothing. Needs 00-base (CPM_00_BASE).
+/// go by. EdbSingleChangeTests says that a change is written; this says that it loses nothing. Needs 00-base (CPM_00_BASE); with
+/// CPM_LINK_CHANGES, the folder of ETABS's own saves LC0, LC1 and LC2, the changed records are held against ETABS's.
 /// </summary>
 static class EdbDefinitionChangeTests
 {
@@ -16,6 +17,9 @@ static class EdbDefinitionChangeTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        if (Environment.GetEnvironmentVariable("CPM_LINK_CHANGES") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "LC0.EDB")))
+            foreach (var save in new[] { "LC1", "LC2" })
+                yield return ($"edb definition change: links, springs and load patterns changed as ETABS saved them ({save})", () => AsEtabs(saves, save));
         if (Environment.GetEnvironmentVariable("CPM_00_BASE") is not { Length: > 0 } file || !File.Exists(file)) yield break;
         yield return ("edb definition change: a gap's stiffness changed keeps its opening, mass, place and GUID", () => On(file, Gap));
         yield return ("edb definition change: a linear link keeps its coupled terms, and loses those of a direction taken off", () => On(file, Coupled));
@@ -24,6 +28,39 @@ static class EdbDefinitionChangeTests
         yield return ("edb definition change: springs given other stiffnesses in place", () => On(file, Springs));
         yield return ("edb definition change: load patterns to and from notional and prestress", () => On(file, Patterns));
     }
+
+    /// <summary>The changes script LC0 made in ETABS 23.2 (2026-12-23), made by the Engine in LC0's own file: the links, springs
+    /// and patterns are ETABS's, value for value. GUIDs and colours aside: a call of the API gives a link new ones, the Engine keeps them.</summary>
+    static void AsEtabs(string saves, string save) => On(Path.Combine(saves, "LC0.EDB"), b =>
+    {
+        b.Save(e =>
+        {
+            object linear(double k, double c) => new { U1 = new { stiffness = k, damping = c }, U2 = new { stiffness = 2000.0 } };
+            object other = new { U1 = new { stiffness = 5000.0, damping = 20.0 }, U2 = new { stiffness = 1000.0, damping = 10.0 } };
+            Dictionary<string, string>[] gap(string name, string ke, string open) =>
+            [
+                new() { ["Name"] = name, ["Direction"] = "U1", ["Fixed"] = "No", ["TransKE"] = ke, ["TransCE"] = "0", ["TransK"] = "3000", ["TransOpen"] = open },
+                new() { ["Name"] = name, ["Direction"] = "U2", ["Fixed"] = "No", ["TransKE"] = "2000", ["TransCE"] = "0" },
+            ];
+            if (save == "LC1")
+            {
+                Link(e, "LC-LIN", "LINEAR", linear(1500, 7));
+                Rows(e, "LC-GAP", "GAP", "Gap", linear(1200, 0), gap("LC-GAP", "1200", "0.02"));
+                Tool(e, "define_spring", new { kind = "point", name = "LC-PS", values = new { UX = 150, UY = 300, UZ = 450 } });
+                foreach (var (kind, name) in new[] { ("line", "LC-LS"), ("area", "LC-AS") }) Tool(e, "define_spring", new { kind, name, values = new { U1 = 150, U2 = 300, U3 = 450 } });
+                return;
+            }
+            Rows(e, "LC-LIN", "GAP", "Gap", linear(1000, 0), gap("LC-LIN", "1000", "0.01"));
+            Link(e, "LC-LIN2", "DAMPER", other); Link(e, "LC-LIN3", "PLASTIC (WEN)", other); Link(e, "LC-GAP", "LINEAR", linear(1000, 5));
+            foreach (var (name, type) in new[] { ("LC-SDL", "Notional"), ("LC-SDL2", "Prestress-Final"), ("LC-SDL3", "Construction"), ("LC-NOT", "Other"), ("LC-PTF", "Other") })
+                Tool(e, "define_load_pattern", new { name, was = name, type, self_weight = 0 });
+        });
+        var diffs = ProgramFileDiff.Of(b.Now, ProgramModel.Open(Path.Combine(saves, save + ".EDB")), new HashSet<int> { 9, 10, 11 })
+            .Where(d => !d.Path.StartsWith("/FrameSections", StringComparison.Ordinal) && !d.Path.EndsWith("LinkProperty@8/30", StringComparison.Ordinal)
+                // ETABS adds a multi-step case to a Pattern Live - Auto pattern at each table edit of the script.
+                && !(d.Section == 6 && d.Path == "/3")).ToList();
+        Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(12).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
+    });
 
     sealed class Bench(string source, string folder)
     {
@@ -91,7 +128,7 @@ static class EdbDefinitionChangeTests
         Check(f[9].Items![0].Double == 1500 && f[10].Items![0].Double == 2, "the effective values are the new ones");
         Check(f[11].Items![0].Double == 3000 && f[15].Items![0].Double == 12 && f[18].Items![0].Number == 1, $"nonlinear stiffness {Numbers(f[11])}, opening {Numbers(f[15])}, flags {Numbers(f[18])}");
         Check(f[4].Double == was[4].Double && f[6].Double == was[6].Double && f[2].Text == "gap" && f[30].Number == was[30].Number, "mass, weight, notes and colour stay");
-        Check(r.Unproven?.Any(x => x.Contains("T-GAP")) == true, "it is said not proven");
+        Check(r.Unproven?.Any(x => x.Contains("T-GAP")) != true, "it is said not proven");
         Check(b.Of("Links", "T-LAST").Place == place + 1, "the link after it stays after it");
     }
 
@@ -120,7 +157,7 @@ static class EdbDefinitionChangeTests
         Check(f[1].Text == guid && f[3].Number == 1 && f[13].Items![0].Double == 40 && f[9].Items!.Concat(f[11].Items!).All(x => x.Double == 0) && f[18].Items!.All(x => x.Number == 0) && f[15].Items![0].Double == 0, "the gap's own values are gone");
         Check(f[2].Text == "gap" && Math.Abs(f[4].Double - 0.01) < 1e-12, "its notes and mass stay");
         f = b.Of("Links", "T-LAST").Fields;
-        Check(f[3].Number == 2 && f[9].Items![0].Double == 7 && f[13].Items!.All(x => x.Double == 0) && Numbers(f[15]).StartsWith("0,0,0,0,0,0,1,1,1,1,1,1,1,2000,200000,650,0", StringComparison.Ordinal), "the damper: " + Numbers(f[15]));
+        Check(f[3].Number == 2 && f[9].Items![0].Double == 7 && f[13].Items!.All(x => x.Double == 0) && Numbers(f[15]).StartsWith("0,0,0,0,0,0,1,1,1,1,1,1,0,0,0,0,0", StringComparison.Ordinal), "the damper: " + Numbers(f[15]));
     }
 
     static void FormRows(Bench b)

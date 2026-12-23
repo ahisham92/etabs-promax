@@ -5,8 +5,8 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// A link property the file has, changed (2026-12-23: the writer refused every change to one, 9 of the 212 single changes).
 /// The changed link is made with the step that adds a new one and takes the old one's place, name and GUID (PutInPlaceOf).
-/// What the Engine's lines do not say stays as the file has it: SAP2000's own saves P15a and P15b changed only the values the
-/// form changed, and its link record holds the same fields. No ETABS save shows a changed link yet.
+/// What the Engine's lines do not say stays as the file has it. ETABS's own saves of changed links are the same records (LC1
+/// and LC2, 2026-12-23): only the values given move, and one given another type holds nothing of the old type.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -55,7 +55,6 @@ public sealed partial class EdbEdits
             for (var i = 0; i <= j; i++, k++)
                 if (made.Items[17].Items![i].Number == 0 || made.Items[17].Items![j].Number == 0) { SetDouble(made.Items[13].Items![k], 0); SetDouble(made.Items[14].Items![k], 0); }
         PutInPlaceOf(list, name, "link property");
-        NotProvenInEtabs($"link property {name} changed");
     }
 
     /// <summary>The file's value where the change does not touch it, the new one where it does, list item by list item.</summary>
