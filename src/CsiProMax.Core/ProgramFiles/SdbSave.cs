@@ -440,6 +440,7 @@ public static partial class SdbSave
         var filed = Joints(was);
         static string InOwn(Dictionary<string, string> r) => $"{S(r, "CoordSys")}|{S(r, "CoordType")}|{S(r, "XorR")}|{S(r, "Y")}|{S(r, "T")}|{S(r, "Z")}";
         var ownSystems = Joints(now).Where(kv => !S2k.SapJointSystem.IsGlobal(kv.Value) && !(filed.TryGetValue(kv.Key, out var o) && InOwn(o) == InOwn(kv.Value))).Select(kv => (Joint: kv.Key, Row: kv.Value)).ToList();
+        YieldStresses(now);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
@@ -507,6 +508,14 @@ public static partial class SdbSave
         if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
             try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return new Result(true, edits, [], back) { NotProven = writer.Unproven };
+    }
+
+    /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set.</summary>
+    static void YieldStresses(Dictionary<string, List<Dictionary<string, string>>> tables)
+    {
+        foreach (var r in tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? [])
+            foreach (var (table, key) in new[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", "EffFy"), ("MATERIAL PROPERTIES 03E - REBAR DATA", "EffFy"), ("MATERIAL PROPERTIES 03F - TENDON DATA", "Fy") })
+                if ((tables.GetValueOrDefault(table) ?? []).FirstOrDefault(x => S(x, "Material") == S(r, "Material")) is { } own && S(own, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(own, key);
     }
 
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
@@ -2815,11 +2824,49 @@ public static partial class SdbSave
                 if (type == 2 && Differs(concrete, "Fc")) e.SetConcreteStrength(name, D(Want(concrete)!, "Fc"));
                 if (type == 6 && Differs(rebar, "Fy", "Fu", "EffFy", "EffFu")) { var w = Want(rebar)!; e.SetRebarStrengths(name, D(w, "Fy"), D(w, "Fu"), D(w, "EffFy"), D(w, "EffFu")); }
                 if (type == 7 && Differs(tendon, "Fy", "Fu")) { var w = Want(tendon)!; e.SetTendonStrengths(name, D(w, "Fy"), D(w, "Fu")); }
+                if (S(r, "Grade").Length > 0) e.SetMaterialGrade(name, S(r, "Grade"));
                 if (Yes(r, "TempDepend")) e.SetMaterialTemperatures(name, AtTemperatures(name));
                 // The rest the Engine gives, over SAP2000's defaults: strain hardening, damping, acceptance strains, notes (CPM-S355
                 // of the every-command run lost them on P01, 2026-12-23).
                 else FillNew(e, now, name, "Material", t => t.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase), k => k is not ("Material" or "Type" or "TempDepend" or "Color" or "GUID"));
             });
+        }
+        // A material of the file given another grade or other strengths. The coupled model's yield stress is the same number shown
+        // again, so the strengths go in by their own step and not field by field.
+        foreach (var (name, r) in ByKey(now, "MATERIAL PROPERTIES 01 - GENERAL", "Material").Where(kv => wasMaterials.ContainsKey(kv.Key)))
+        {
+            var had = wasMaterials[name];
+            if (Yes(r, "TempDepend") || Yes(had, "TempDepend")) continue;
+            const string generalOf = "MATERIAL PROPERTIES 01 - GENERAL", coupledOf = "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA";
+            if (S(had, "Grade") != S(r, "Grade") && S(had, "Type") == S(r, "Type"))
+            {
+                var grade = S(r, "Grade");
+                DoMaterial($"material {name}'s grade: {(grade.Length > 0 ? grade : "none")}", e => e.SetMaterialGrade(name, grade));
+                var same = new Dictionary<string, string>(had, StringComparer.OrdinalIgnoreCase);
+                if (grade.Length > 0) same["Grade"] = grade; else same.Remove("Grade");
+                Handled(generalOf, had); Handled(generalOf, r);
+                if (Row(same) != Row(r)) Change(generalOf, same, r, $"material {name}");
+            }
+            foreach (var (table, keys) in new (string, string[])[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", ["Fy", "Fu", "EffFy", "EffFu"]), ("MATERIAL PROPERTIES 03E - REBAR DATA", ["Fy", "Fu", "EffFy", "EffFu"]), ("MATERIAL PROPERTIES 03F - TENDON DATA", ["Fy", "Fu"]) })
+            {
+                if (ByKey(was, table, "Material").GetValueOrDefault(name) is not { } o || ByKey(now, table, "Material").GetValueOrDefault(name) is not { } n || keys.Any(k => S(n, k).Length == 0) || keys.All(k => Value(S(o, k)) == Value(S(n, k)))) continue;
+                var v = keys.Select(k => D(n, k)).ToArray();
+                DoMaterial($"material {name}: {string.Join(", ", keys.Select(k => $"{k} {S(n, k)}"))}", e =>
+                {
+                    if (table.Contains("STEEL")) e.SetSteelStrengths(name, v[0], v[1], v[2], v[3]);
+                    else if (table.Contains("REBAR")) e.SetRebarStrengths(name, v[0], v[1], v[2], v[3]);
+                    else e.SetTendonStrengths(name, v[0], v[1]);
+                });
+                var same = new Dictionary<string, string>(o, StringComparer.OrdinalIgnoreCase);
+                foreach (var k in keys) same[k] = S(n, k);
+                Handled(table, o); Handled(table, n);
+                if (Row(same) != Row(n)) Change(table, same, n, $"material {name}");
+                if (ByKey(was, coupledOf, "Material").GetValueOrDefault(name) is { } co && ByKey(now, coupledOf, "Material").GetValueOrDefault(name) is { } cn)
+                {
+                    var stressed = new Dictionary<string, string>(co, StringComparer.OrdinalIgnoreCase) { ["YieldStress"] = S(cn, "YieldStress") };
+                    if (Row(stressed) == Row(cn)) { Handled(coupledOf, co); Handled(coupledOf, cn); }
+                }
+            }
         }
         // A material's values at each temperature of table 01T, from its rows with that Temp in tables 02 and 03 (P4 CPM-TD, DB, 2026-12-23).
         List<(double Temperature, IReadOnlyDictionary<string, string> Values)> AtTemperatures(string name)
