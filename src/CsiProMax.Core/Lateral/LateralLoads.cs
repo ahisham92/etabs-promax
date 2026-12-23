@@ -641,7 +641,7 @@ public static class LateralLoads
                 var v = new[] { a.Num("Sa02"), a.Num("Sa05"), a.Num("Sa10"), a.Num("Sa20"), a.Num("Sa50"), a.Num("Sa100") };
                 // NBCC 2005 and 2010, 4.1.8.4.(7): straight lines to S(2.0), then half of it from 4 s on; they have no S(5.0) or S(10.0).
                 // 2015, 4.1.8.4.(9): straight lines, up to 0.2 s the larger of S(0.2) and S(0.5). 2020: the same, but log-log between the
-                // periods, as ETABS's own form of the code draws it. All four gave one curve until 2026-12-23.
+                // periods, which the program's own form shows from 0.2 to 0.5 s only (Nbcc2020NotProven). All four gave one curve until 2026-12-23.
                 if (code.Name.EndsWith("2005", StringComparison.Ordinal) || code.Name.EndsWith("2010", StringComparison.Ordinal))
                 {
                     if (new[] { "Sa50", "Sa100" }.Any(k => values.Any(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)))) throw new ArgumentException($"{code.Name} has no S(5.0) or S(10.0): from 4 s on it is half of S(2.0). Leave them out.");
@@ -674,6 +674,9 @@ public static class LateralLoads
 
     public static readonly string[] NtcCodes = ["Italian NTC 2008", "Italian NTC 2018"];
 
+    /// <summary>What an answer says of a NBCC 2020 spectrum until a save with the program's own points is compared (2026-12-23).</summary>
+    public const string Nbcc2020NotProven = "Not proven: between S(0.5), S(1.0), S(2.0), S(5.0) and S(10.0) the NBCC 2020 curve is log-log, which the program's own form shows only from 0.2 to 0.5 s. Compare the points with the program's own NBCC 2020 function before you rely on them.";
+
     /// <summary>The inputs of an Italian NTC spectrum, by the names of ETABS's own function table, with its form's values.</summary>
     public static readonly IReadOnlyDictionary<string, string> NtcInputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -684,7 +687,7 @@ public static class LateralLoads
     /// The spectrum of NTC 2008 and NTC 2018, 3.2.3.2 (the same in both), in g, from the site's own PGA (ag/g), F0 and Tc*. The Engine
     /// gave Eurocode 8's curve for these two until 2026-12-23: its inputs (ag, ground type) are not the Italian code's, so they are
     /// refused here. Ss and Cc of table 3.2.V (3.2.IV in 2018), St of 3.2.VI (3.2.V), Tc = Cc Tc*, Tb = Tc/3, Td = 4 ag + 1.6; vertical
-    /// 1.35 F0 √ag with 0.05, 0.15 and 1.0 s; design 1/q in place of η, at least 0.2 ag. The curves of ETABS's own form are the same.
+    /// 1.35 F0 √ag with 0.05, 0.15 and 1.0 s; design 1/q in place of η, at least 0.2 ag. The picture of the program's own form shows these values.
     /// </summary>
     static List<(double T, double Sa)> NtcPoints(string code, Dictionary<string, string> values, double last)
     {

@@ -44,7 +44,7 @@ static class FunctionInputsTests
             }
             (string, string)[] all = [.. v, ("Sa50", "0.131"), ("Sa100", "0.0502")];
             Near(At(Curve("NBCC 2015", all), 3), 0.405, "2015 at 3 s");
-            // ETABS's own list of the form's points: 0.3 s 1.7667, 3 s 0.2891.
+            // The picture of the program's form shows the points from 0.2 to 0.5 s; 3 s is the same rule carried on (docs/NOT-PROVEN.md).
             Near(At(Curve("NBCC 2020", all), 0.3), 1.766653, "2020 at 0.3 s"); Near(At(Curve("NBCC 2020", all), 3), 0.28913, "2020 at 3 s");
         });
         yield return ("function inputs: IS 1893:2002 and 2016 share Sa/g, and ETABS's two forms scale it", () =>
@@ -53,6 +53,24 @@ static class FunctionInputsTests
             Near(EtabsFunctionInputs.OfCode("IS 1893:2002", new Dictionary<string, string>())!.Value.Factor, 0.24, "2002: Z");
             var v = EtabsFunctionInputs.OfCode("IS 1893:2016", new Dictionary<string, string>())!.Value;
             Near(v.Factor, 0.024, "2016: Z/2 I/R"); Check(v.Values["Zone"] == "IV", "zone IV is 0.24");
+        });
+        yield return ("function inputs: a NBCC 2020 spectrum says which part of it is not proven, in the preview too, and 2015 says nothing", () =>
+        {
+            foreach (var (code, says) in new[] { ("NBCC 2020", true), ("NBCC2020", true), ("NBCC 2015", false), ("Italian NTC 2018", false) })
+                foreach (var preview in new[] { true, false })
+                {
+                    var link = new OfflineEtabs(Templates.ConcreteFrame("Functions", [6], [4], 1, 3.2));
+                    var answer = CaseTools.All.Single(t => t.Name == "define_function").Run(JsonDocument.Parse(JsonSerializer.Serialize(new { name = "F", kind = "spectrum", from = "code", code, preview })).RootElement, link)!.ToJsonString();
+                    Check(answer.Contains("Not proven") == says, $"{code}, preview {preview}: {answer[..Math.Min(300, answer.Length)]}");
+                }
+        });
+        yield return ("function inputs: the form for a code's spectrum asks for the inputs its spectrum takes", () =>
+        {
+            // SAFE's form is this one: it sent Eurocode 8's ag for NTC, and showed S(5.0) for NBCC 2005 (2026-12-23).
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            var part = page[page.IndexOf("const fnSpectrumInputs", StringComparison.Ordinal)..];
+            part = part[..part.IndexOf("async function hmFunctions", StringComparison.Ordinal)];
+            foreach (var (key, value) in LateralLoads.NtcInputs) Check(System.Text.RegularExpressions.Regex.IsMatch(part, $"n\\(\"{key}\", \"[^\"]*\", \"{System.Text.RegularExpressions.Regex.Escape(value)}\""), $"{key} with {value} is in the form");
         });
         yield return ("function inputs: define_function by a code or a wave keeps ETABS's own table; SAP2000's model and values ETABS works out itself keep points", () =>
         {
