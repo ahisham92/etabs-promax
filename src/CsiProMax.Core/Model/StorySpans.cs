@@ -89,6 +89,46 @@ public static class StorySpans
         m.Points.RemoveAll(p => gone.Contains(p.Name));
     }
 
+    /// <summary>The lowest free label for a line of this kind, as ETABS names a new one (R02 of the run copy: C114, the first gap).</summary>
+    static string FreeLabel(StructuralModel m, LineKind kind)
+    {
+        var prefix = kind == LineKind.Beam ? "B" : kind == LineKind.Column ? "C" : "D";
+        var taken = m.Lines.Select(l => l.Label).Concat(m.Areas.Select(a => a.Label)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var n = 1;
+        while (taken.Contains(prefix + n)) n++;
+        return prefix + n;
+    }
+
+    /// <summary>Gives a line's frames on these stories a label of their own, on the same two plan points, with all that names
+    /// them by label and story: assignments, loads, groups, hinges, design overwrites and table rows.</summary>
+    public static LineObject SplitLine(StructuralModel m, string label, string to, IReadOnlySet<string> stories)
+    {
+        var line = m.Lines.First(l => l.Label == label);
+        var made = new LineObject { Label = to, Kind = line.Kind, PointI = line.PointI, PointJ = line.PointJ, StoriesBelowI = line.StoriesBelowI, Extra = line.Extra.ToList() };
+        m.Lines.Insert(m.Lines.IndexOf(line) + 1, made);
+        foreach (var a in m.LineAssigns.Where(a => a.Label == label && stories.Contains(a.Story))) a.Label = to;
+        foreach (var l in m.LineLoads.Where(l => l.Object == label && stories.Contains(l.Story))) l.Object = to;
+        void Follow(List<string> lines)
+        {
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (!lines[i].Contains('"' + label + '"', StringComparison.Ordinal)) continue;
+                var t = E2k.E2kText.Tokenize(lines[i]);
+                var changed = false;
+                for (var k = 1; k + 1 < t.Count; k++)
+                    if (E2k.E2kText.IsQuoted(t[k]) && E2k.E2kText.Unquote(t[k]) == label && E2k.E2kText.IsQuoted(t[k + 1]) && stories.Contains(E2k.E2kText.Unquote(t[k + 1])) && t[k - 1] is not ("AREA" or "POINT"))
+                        (t[k], changed) = (E2k.E2kText.Quote(to), true);
+                if (changed) lines[i] = "  " + E2k.E2kText.Line(t);
+            }
+        }
+        foreach (var raw in m.Passthrough) Follow(raw.Lines);
+        foreach (var lines in m.UnparsedLines.Values) Follow(lines);
+        if (m.Areas.All(a => a.Label != label))
+            foreach (var row in (m.DefinitionTables?.Values ?? Enumerable.Empty<List<Dictionary<string, string>>>()).Concat(m.Kept?.Values ?? Enumerable.Empty<List<Dictionary<string, string>>>()).SelectMany(rows => rows))
+                if (row.TryGetValue("Label", out var named) && named == label && row.TryGetValue("Story", out var on) && stories.Contains(on)) row["Label"] = to;
+        return made;
+    }
+
     /// <param name="before">The story names before the change, bottom first (the base first).</param>
     /// <param name="after">The story names after it, bottom first.</param>
     /// <param name="rename">Old name to new name for the stories renamed.</param>
@@ -102,20 +142,27 @@ public static class StorySpans
         // The number of stories below for an end that was d stories under a top on story 'now', or -1 when it cannot follow.
         // An end on the story directly under a new one goes up onto the new story (S02: the 44 columns from Tunnel ROOF to
         // ST-00-GF-TOC hang from CPM-S2, one story each); an end lower down stays, and the span grows (the 110 from the base).
+        // An end on a story that goes comes down to the nearest one kept under it (S05).
         int Span(string now, int d)
         {
             var top = Old(now);
             if (d <= 0 || top < d) return d;
-            var bottom = New(before[top - d]);
             var newTop = IndexOf(after, now);
-            if (bottom < 0 || newTop < 0) return -1;
-            while (bottom + 1 < newTop && added.Contains(after[bottom + 1])) bottom++;
-            return newTop - bottom;
+            var (at, bottom) = (top - d, New(before[top - d]));
+            if (bottom >= 0) while (bottom + 1 < newTop && added.Contains(after[bottom + 1])) bottom++;
+            while (bottom < 0 && at > 0) bottom = New(before[--at]);
+            return bottom < 0 || newTop <= bottom ? -1 : newTop - bottom;
         }
-        foreach (var line in m.Lines.Where(l => l.StoriesBelowI > 0))
+        foreach (var line in m.Lines.Where(l => l.StoriesBelowI > 0).ToList())
         {
-            var spans = m.LineAssigns.Where(a => a.Label == line.Label).Select(a => Span(a.Story, line.StoriesBelowI)).Distinct().ToList();
-            if (spans is [> 0 and var span]) line.StoriesBelowI = span;
+            var spans = m.LineAssigns.Where(a => a.Label == line.Label).Select(a => (a.Story, Span: Span(a.Story, line.StoriesBelowI))).ToList();
+            if (spans.Count == 0 || spans.Any(x => x.Span < 1)) continue;
+            // Frames of one label that now reach down by different numbers of stories (a column over two stories that runs past
+            // the deleted one, and another of the same label above it): a label has one number, so the changed ones get a label of
+            // their own, as ETABS gave the columns it stretched (S02: C3 became C199). Ahmed's fault hunt, 2026-12-23.
+            var groups = spans.GroupBy(x => x.Span).OrderByDescending(g => g.Key == line.StoriesBelowI).ThenByDescending(g => g.Count()).ThenByDescending(g => g.Key).ToList();
+            line.StoriesBelowI = groups[0].Key;
+            foreach (var g in groups.Skip(1)) SplitLine(m, line.Label, FreeLabel(m, line.Kind), g.Select(x => x.Story).ToHashSet(StringComparer.Ordinal)).StoriesBelowI = g.Key;
         }
         // An auto seismic or wind load's top or bottom story that is deleted becomes the nearest story kept, down from a top
         // and up from a bottom: ETABS gave N_X, Wind and the others LVL 05-TOC for ROOF-TOC when ROOF-TOC was deleted (S04).

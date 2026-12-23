@@ -31,6 +31,7 @@ public static partial class EdbModel
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
+        writer.PutSafeShapes(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -501,6 +502,7 @@ public static partial class EdbModel
                     continue;
                 }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
+                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe]); continue; }
                 if (Text(f.Field("FileSection")) is { } fromFile)
                 {
                     words.AddRange(["SHAPE", Q(fromFile)]);
@@ -595,7 +597,7 @@ public static partial class EdbModel
             foreach (var f in Records(s2, 2))
             {
                 var c = f.Field("Concrete");
-                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9)) continue;
+                if (c?.Items is null || f.Field("Shape")!.Number is not (8 or 9) && !SafeTee(f)) continue;
                 var name = Q(f.Field("Name")!.Text);
                 var words = new List<string> { "CONCRETESECTION", name, "LONGBARMATERIAL", Q(Material(I(c, 1))), "CONFINEBARMATERIAL", Q(Material(I(c, 2))) };
                 if (I(c, 3) == 1)

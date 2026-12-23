@@ -1741,8 +1741,8 @@ public sealed partial class SdbEdits
         foreach (var (list, what) in new[] { ("FrameDistributedLoads", "a frame distributed load"), ("FramePointLoads", "a frame point load"), ("AreaUniformLoads", "an area uniform load") })
             foreach (var l in All(list)) yield return Whole(what, l.Items![1]);
         foreach (var x in All("ShellSections")) if (x.Items is { Count: > 13 } i && i[12].Bytes is { Length: >= 4 } kind && BitConverter.ToInt32(kind, 0) == 2) yield return Whole($"area section {x.Field("Name")?.Text}", i[13]);
-        // Along a direction of a system; an area's own directions and a user vector name none (AreaSprings, PR 1162).
         foreach (var x in All("JointSprings")) if (x.Items is { Count: > 3 } i) yield return Whole("a joint's springs", i[3]);
+        // Along a direction of a system; an area's own directions and a user vector name none (AreaSprings, PR 1162).
         foreach (var x in All("AreaSprings")) if (x.Field("LocalOneType")?.Number == 3) yield return Whole("a spring on an area", x.Items![SpringSystem]);
         foreach (var x in All("LoadCases"))
             foreach (var l in x.Field("Loads")?.Items ?? []) if (l.Items is { Count: > 5 } i) yield return Whole($"load case {x.Field("Name")?.Text}", i[5]);
@@ -3468,8 +3468,8 @@ public sealed partial class SdbEdits
         bool Advanced = false, bool Negative = false, CutOwnAxes? Axes = null);
 
     /// <summary>A cut's advanced local axes other than SAP2000's defaults: the local plane (31, 12...) and its two vectors, each a choice
-    /// (1 Coord Dir, 2 Two Joints, 3 User Vector), its two directions (1 X, 2 Y, 3 Z, negative the other way) or joint places, and its vector.
-    /// S11 shows the defaults only; the places of the rest are read from that record's own fields (Ahmed 2026-12-23: try what has no save).</summary>
+    /// (1 Coord Dir, 2 Two Joints, 3 User Vector), its two directions (1 X, 2 Y, 3 Z, negative the other way), and its vector or the places of its two joints
+    /// (where an object's own axes keep them, AX1, 2026-12-23). S11 shows the defaults only; the places of the rest are read from that record's own fields (Ahmed 2026-12-23: try what has no save).</summary>
     public sealed record CutOwnAxes(int Plane, (int Choice, long One, long Two, double[] Vector) Axis, (int Choice, long One, long Two, double[] Vector) InPlane, string Say);
 
     static readonly string[] AxisChoices = ["Coord Dir", "Two Joints", "User Vector"];
@@ -3506,7 +3506,7 @@ public sealed partial class SdbEdits
         foreach (var (v, pre, option) in new[] { (a, "Ax", "AxOption1"), (b, "Pl", "PlOption1") })
         {
             row[option] = AxisChoices[v[0].Number - 1];
-            if (v[0].Number == 2) (row[pre + "VecJt1"], row[pre + "VecJt2"]) = (joint(v[2].Number), joint(v[3].Number));
+            if (v[0].Number == 2) (row[pre + "VecJt1"], row[pre + "VecJt2"]) = (joint(VectorJoints(pre == "Ax" ? c.Field("Vector1")! : c.Field("Vector2")!).First), joint(VectorJoints(pre == "Ax" ? c.Field("Vector1")! : c.Field("Vector2")!).Second));
             else if (v[0].Number == 3) for (var k = 0; k < 3; k++) row[pre + "Vec" + "XYZ"[k]] = N(v[5 + k].Double);
             else if (pre == "Ax") row["AxCoordDir"] = Way(v[2].Number);
             else (row["CoordDir1"], row["CoordDir2"]) = (Way(v[2].Number), Way(v[3].Number));
@@ -3564,7 +3564,9 @@ public sealed partial class SdbEdits
             if (cut.Axes is { } axes)
             {
                 var (choice, one, two, vector) = v == "Vector1" ? axes.Axis : axes.InPlane;
-                (vec.Items[0].Number, vec.Items[2].Number, vec.Items[3].Number) = (choice, one, two);
+                vec.Items[0].Number = choice;
+                // Two joints stand beside the directions, which stay SAP2000's defaults.
+                if (choice == 2) PutVectorJoints(vec, (int)one, (int)two); else (vec.Items[2].Number, vec.Items[3].Number) = (one, two);
                 for (var k = 0; k < 3; k++) SetDouble(vec.Items[5 + k], vector[k]);
             }
             c.Items![c.Items.FindIndex(x => x.Name == v)] = new Value { Kind = Kind.Record, Name = v, Class = vec.Class, Format = vec.Format, Items = vec.Items };
@@ -3805,9 +3807,8 @@ public sealed partial class SdbEdits
             // A turned area's axes turn about its new axis 3 by its own angle (SetAreaLocalAngle); no save moved one.
             if (a.Items[AAngle].Bytes[8] != 0)
             {
-                // Advanced axes follow the area's new axis 3 and their own vector (SdbEdits.LocalAxes).
+                // Advanced axes follow the area's new axis 3 and their own vector, as C2e has them (SdbEdits.LocalAxes).
                 reshaped.Add((a, shape with { Axes = AxesAtPlaces("Area", a, after) }));
-                NotProven($"joint {name} moved with area {a.Items[AName].Text}, whose local axes are advanced");
                 continue;
             }
             if (!level && BinaryPrimitives.ReadDoubleLittleEndian(a.Items[AAngle].Bytes) is var turn && a.Items[AAngle].Bytes.Any(b => b != 0) && shape.Axes is { Length: 9 } m0)
@@ -3832,11 +3833,15 @@ public sealed partial class SdbEdits
             var (i, j) = (End(FJointI), End(FJointJ));
             double ex = j.X - i.X, ey = j.Y - i.Y, ez = j.Z - i.Z;
             var length = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+            // Field 51 stays as it was where the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb; a level beam or a
+            // column that a moved joint tilts becomes a brace (LM2, 2026-12-23), as one made there is.
+            var (wasI, wasJ) = (Was(FJointI), Was(FJointJ));
+            var (old, turnedTo) = (OrientationOf(wasJ.X - wasI.X, wasJ.Y - wasI.Y, wasJ.Z - wasI.Z), OrientationOf(ex, ey, ez));
+            if (old != turnedTo && g[FOrientation].Number == old) g[FOrientation].Number = turnedTo;
             if (g[FAngle].Bytes[8] != 0 && length > 0)
             {
-                // Advanced axes follow the frame's new axis 1 and their own vector (SdbEdits.LocalAxes).
+                // Advanced axes follow the frame's new axis 1 and their own vector, as C2e and AX3 have them (SdbEdits.LocalAxes).
                 moved.Add((fr, length, AxesAtPlaces("Frame", fr, [[i.X, i.Y, i.Z], [j.X, j.Y, j.Z]])));
-                NotProven($"joint {name} moved with frame {frameName}, whose local axes are advanced");
                 continue;
             }
             if (g[FAngle].Bytes.Any(b => b != 0))
@@ -3860,7 +3865,6 @@ public sealed partial class SdbEdits
                 continue;
             }
             var sine = Math.Sqrt(ex * ex + ey * ey) / length;
-            // Field 51 stays as it was: the pile model keeps 2 on its 66 sloping frames and 1 on columns off plumb.
             // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
@@ -3907,6 +3911,13 @@ public sealed partial class SdbEdits
             SetDouble(g[AArea], shape.Area);
             if (shape.Axes is { } m) { SetAxes(g[AAxes], m); SetAxes(g[AAxes2], m); }
         }
+    }
+
+    /// <summary>Column, level beam or brace, as SAP2000's own frames have it.</summary>
+    static long OrientationOf(double dx, double dy, double dz)
+    {
+        double across = Math.Sqrt(dx * dx + dy * dy), length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        return length == 0 ? 0 : across / length < 1e-3 ? Vertical : Math.Abs(dz) / length < 1e-3 ? Level : 3;
     }
 
     /// <summary>The corners moved onto the plane through their mean that fits them best (least squares): its normal is the

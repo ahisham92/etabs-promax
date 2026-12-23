@@ -1,0 +1,79 @@
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Load cases SAFE's .FDB already has that the Engine changed (define_load_case, define_hyperstatic_case, Load Case Data):
+/// loads, start, geometric nonlinearity, modes, and a hyperstatic case's base, scale and support. The form writes a case's
+/// lines anew without the words it does not know (results saved, monitored joint, solution scheme), so a case is compared by
+/// what its lines mean, as a new one is, and the file's own values of the rest stay (EdbEdits.CaseChanges.cs).
+/// </summary>
+public static partial class EdbSave
+{
+    static readonly string[] ChangedCaseTypes = ["Linear Static", "Nonlinear Static", "Nonlinear Static Staged Construction", "Modal - Eigen", "Modal - Ritz", "Hyperstatic"];
+
+    /// <summary>The words of a case's lines the steps write; another word must say what the file says.</summary>
+    static readonly string[] ChangedCaseWords = ["TYPE", "INITCOND", "GEONONLIN", "NLGEOMTYPE", "SF", "HYPERSTATICCASE", "HYPERSTATICSF", "HYPERSTATICSUPPORT", .. EdbEdits.ModalWords];
+
+    /// <summary>The cases both models have whose lines differ in words the writer knows. Any other change is left to the read-back, which names its line.</summary>
+    static List<(LoadCase Was, LoadCase Now)> ChangedCases(StructuralModel was, StructuralModel now) =>
+        [.. now.LoadCases.Select(c => (Was: was.LoadCases.Find(w => w.Name == c.Name)!, Now: c)).Where(x => x.Was is not null && Text(x.Was) != Text(x.Now) && Known(x.Was, x.Now))];
+
+    static string Text(LoadCase c) => string.Join("\n", c.Lines.Select(l => string.Join(" ", l.Select(Norm))));
+
+    static bool Known(LoadCase was, LoadCase now)
+    {
+        var type = AnalysisDefs.CaseType(now);
+        if (!ChangedCaseTypes.Contains(type) || AnalysisDefs.CaseType(was) != type) return false;
+        static IEnumerable<(string Word, string Value)> Pairs(IEnumerable<List<string>> lines) =>
+            lines.SelectMany(l => Enumerable.Range(0, (l.Count + 1) / 2).Select(k => (l[2 * k], 2 * k + 1 < l.Count ? Norm(l[2 * k + 1]) : "")));
+        // Only a case of load patterns has its loads written: a modal case's accelerations, a stage's operations stay as they are.
+        var patterns = type is "Linear Static" or "Nonlinear Static";
+        static string Loads(LoadCase c, bool all) => string.Join("\n", c.Lines.Where(l => l.Count > 0 && (l[0] == "ACCEL" || l[0] == "STAGE" || all && l[0] == "LOADPAT")).Select(l => string.Join(" ", l.Select(Norm))));
+        if (type.StartsWith("Modal", StringComparison.Ordinal) ? !AnalysisDefs.ReadCase(was).Loads.SequenceEqual(AnalysisDefs.ReadCase(now).Loads) : Loads(was, !patterns) != Loads(now, !patterns)) return false;
+        var had = Pairs(was.Lines).ToHashSet();
+        return Pairs(now.Lines).All(p => ChangedCaseWords.Contains(p.Word) || patterns && p.Word == "LOADPAT" || had.Contains(p) || p.Word == "ACCEL");
+    }
+
+    static void CaseChangePlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<int, string, Action<EdbEdits>> Delete)
+    {
+        foreach (var (w, c) in ChangedCases(was, now))
+        {
+            var (a, b, name) = (AnalysisDefs.ReadCase(w), AnalysisDefs.ReadCase(c), c.Name);
+            var (said, steps) = (new List<string>(), new List<Action<EdbEdits>>());
+            void Step(string what, Action<EdbEdits> step) { said.Add(what); steps.Add(step); }
+            if (a.Type is "Linear Static" or "Nonlinear Static" && !a.Loads.SequenceEqual(b.Loads))
+            {
+                var loads = b.Loads.Select(l => (l.Name, l.Factor)).ToList();
+                Step("loads " + (loads.Count == 0 ? "none" : string.Join(" + ", loads.Select(l => $"{N(l.Factor)} {l.Name}"))), e => e.SetCaseLoads(name, loads));
+            }
+            if (a.InitialCase != b.InitialCase) Step(b.InitialCase is { } from ? $"starts from {from}" : "starts from zero", e => e.SetCaseStart(name, b.InitialCase));
+            if (a.Geometric != b.Geometric) Step($"geometric nonlinearity {b.Geometric}", e => e.SetCaseGeometric(name, b.Geometric));
+            if (a.Type.StartsWith("Modal", StringComparison.Ordinal) && ModesChanged(w, c) is { Count: > 0 } modes) Step(string.Join(", ", modes.Select(m => $"{m.Key} {N(m.Value)}")), e => e.SetCaseModes(name, modes));
+            if (a.Type == "Hyperstatic" && Hyperstatic(c) is var (baseCase, scale, support) && Hyperstatic(w) != (baseCase, scale, support) && baseCase is not null)
+                Step($"hyperstatic of {baseCase} x {N(scale)} on {support ?? "Springs"}", e => e.SetHyperstaticCase(name, baseCase, scale, support ?? "Springs"));
+            // Before a pattern or case that this save deletes goes, no case may load it or start from it any more.
+            var goes = a.Type is "Linear Static" or "Nonlinear Static" ? a.Loads.Where(l => l.Kind == "pattern" && now.LoadPatterns.All(p => p.Name != l.Name)).Select(l => l.Name).Distinct().ToList() : [];
+            var startGoes = a.InitialCase is { } start && now.LoadCases.All(x => x.Name != start);
+            if (goes.Count > 0 || startGoes) Delete(1, $"load case {name}: taken off {string.Join(", ", startGoes ? goes.Append(a.InitialCase) : goes)}, deleted in this save", e => e.FreeLoadCase(name, goes, startGoes));
+            if (steps.Count > 0) Do($"load case {name}: {string.Join("; ", said)}", e => { foreach (var s in steps) s(e); });
+        }
+        // A new linear or modal case that starts from a nonlinear one: added from zero above, then started.
+        foreach (var c in now.LoadCases.Where(c => was.LoadCases.All(w => w.Name != c.Name) && AnalysisDefs.CaseType(c) is "Linear Static" or "Modal - Eigen"))
+            if (AnalysisDefs.ReadCase(c).InitialCase is { } from) { var name = c.Name; Do($"load case {name}: starts from {from}", e => e.SetCaseStart(name, from)); }
+    }
+
+    /// <summary>A modal case's numbers that <paramref name="now"/> gives and <paramref name="other"/> has otherwise.</summary>
+    static Dictionary<string, double> ModesChanged(LoadCase other, LoadCase now)
+    {
+        static double? Of(LoadCase c, string word) => c.Lines.Select(l => E2kText.Value(l, word)).FirstOrDefault(v => v is not null) is { } v && E2kText.TryNumber(v, out var x) ? x : null;
+        return EdbEdits.ModalWords.Select(k => (Key: k, Now: Of(now, k), Other: Of(other, k))).Where(x => x.Now is { } n && x.Other is { } o && Math.Abs(n - o) > 1e-12 * Math.Max(1, Math.Abs(n)) + 1e-15)
+            .ToDictionary(x => x.Key, x => x.Now!.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>What a changed case written does not say as the Engine does, or null.</summary>
+    static string? CaseNotWritten(LoadCase got, LoadCase meant) =>
+        Meaning(got) != Meaning(meant) ? $"read back: case {meant.Name} is {Meaning(got)}, the Engine's {Meaning(meant)}"
+        : ModesChanged(got, meant) is { Count: > 0 } modes && AnalysisDefs.CaseType(meant).StartsWith("Modal", StringComparison.Ordinal) ? $"read back: case {meant.Name} has another {string.Join(", ", modes.Keys)}" : null;
+}

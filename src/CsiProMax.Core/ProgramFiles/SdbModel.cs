@@ -1641,10 +1641,18 @@ public static class SdbModel
                 }).ToList();
                 if (sources.Contains(null)) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var from = $"BR.FrameHinges[{i}]";
-                // Its hinge overwrites (table 09): every frame of a save has SAP2000's own (no division, 0.2, no load drop, 0.1), so which number
-                // is which is not known and the table is left out; other values are said.
-                if (a.Field("Overwrites")?.Items is { Count: 5 } over && !(over[0].Number == 0 && over[1].Double == 0.2 && over[2].Number == 1 && over[3].Number == 0 && over[4].Double == 0.1))
-                    notes.Add($"Frame {frame}'s hinge overwrites are not SAP2000's defaults; no save shows how they are kept, so they are not shown (the file keeps them).");
+                // Its hinge overwrites as SAP2000 exports them (HO1 to HO5, 2026-12-23): the length only with the division, the stiffness ratio only
+                // where a hinge may drop load.
+                if (a.Field("Overwrites")?.Items is { Count: 5 } over)
+                {
+                    static string YesNo(Value v) => v.Number != 0 ? "Yes" : "No";
+                    var ro = Row("FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES");
+                    Add(ro, "Frame", frame, $"Frames[{i}].Name");
+                    Add(ro, "AutoDivide", YesNo(over[0]), from + ".Overwrites 0");
+                    if (over[0].Number != 0) { Add(ro, "RelLength", N(over[1].Double), from + ".Overwrites 1"); Add(ro, "UseHngLenOW", YesNo(over[2]), from + ".Overwrites 2"); }
+                    Add(ro, "NoLoadDrop", YesNo(over[3]), from + ".Overwrites 3");
+                    if (over[3].Number == 0) Add(ro, "LimNegStiff", N(over[4].Double), from + ".Overwrites 4");
+                }
                 var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
                 Add(r0, "Frame", frame, $"Frames[{i}].Name");
                 Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
@@ -2164,7 +2172,7 @@ public static class SdbModel
                 var type = r.Field("Type")!.Number;
                 Add(row, "Type", type switch { 1 => "Simple", 2 => "Link Property", _ => Kind("Type", type) }, from + ".Type");
                 if (type == 2)
-                    Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Field("LinkProp")!.Number, "An area spring's link property"), from + ".LinkProp");
+                    Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Items![SdbEdits.SpringLink].Number, "An area spring's link property"), from + ".5");
                 else
                 {
                     Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
@@ -2178,7 +2186,7 @@ public static class SdbModel
                     case 1: Add(row, "Dir", r.Items![8].Number.ToString(CultureInfo.InvariantCulture), from + ".8"); break;
                     case 3:
                         var system = r.Items![SdbEdits.SpringSystem].Number;
-                        Add(row, "CoordSys", system == 0 ? "Local" : Object(List(model, "CoordSystems"), system, "An area spring's coordinate system"), from + ".5");
+                        Add(row, "CoordSys", system == -1 ? SdbEdits.SpringLocal : Object(List(model, "CoordSystems"), system, "An area spring's coordinate system"), from + ".LinkProp");
                         foreach (var v in new[] { "VecX", "VecY", "VecZ" }) Add(row, v, N(r.Field(v)!.Double), $"{from}.{v}");
                         break;
                     default: Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward"); break;
@@ -3156,7 +3164,7 @@ public static class SdbModel
                 var (l, from) = (shared[i], $"AreaUniformToFrameLoads[{i}]");
                 var row = Start("AREA LOADS - UNIFORM TO FRAME", l.Field("Area")!.Number, l.Field("Pattern")!.Number, from);
                 Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A uniform to frame load's coordinate system"), from + ".CoordSys -> CoordSystems");
-                Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions), from + ".Direction");
+                Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions)?.Replace(" Projected", " Proj", StringComparison.Ordinal), from + ".Direction");
                 Add(row, "UnifLoad", N(l.Field("Value")!.Double), from + ".Value");
                 Add(row, "DistType", SdbEdits.ToFrameWays.ElementAtOrDefault((int)l.Field("DistType")!.Number - 1) ?? Word("Uniform to frame distribution", l.Field("DistType")!.Number), from + ".DistType");
             }
