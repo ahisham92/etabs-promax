@@ -102,8 +102,13 @@ public sealed partial class EdbEdits
         s[5].Items = [.. shapes.Select((shape, i) =>
         {
             var record = SdShapeRecord(shape, i + 1, name, Material, Bar);
-            // A shape's parts, numbered through the section: itself, and the bars of its own (S04).
-            var parts = shape.Solid && shape.Bars.Length > 0 ? 2 : 1;
+            // A shape's parts, numbered through the section: itself, and the bars of its own (S04); two for each place of a tee's, an
+            // L's, a box's and a cross's sides, and a wall's each bar and corner (SDBAR).
+            var parts = !shape.Solid || shape.BarMaterial.Length == 0 || shape.Kind == SdShapes.Kind.ConcretePipe ? 1 : shape.Kind switch
+            {
+                SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Cross => 17, SdShapes.Kind.Box => 33,
+                SdShapes.Kind.Wall => 5 + SdBarCounts(shape, Bar).Sides.Sum(), _ => 2,
+            };
             record.Field("NumParts")!.Number = parts;
             record.Field("Parts")!.Items = [.. Enumerable.Range(part + 1, parts).Select(n => new Value { Kind = Kind.Int32, Number = n })];
             part += parts;
@@ -144,18 +149,17 @@ public sealed partial class EdbEdits
         f[FsPolygonCount].Number = solids.Count;
     }
 
-    // The bars of each side of a shape between its corners, all of them, and their area. A side's length is less the cover, the
-    // tie and half a bar at each end for a shape's own bars (S04: 3 and 1 at 150 on 600 x 400), less a bar for a bar shape (SD2).
+    // The bars of each side of a shape between its corners, all ETABS counts, and their area. Its own bars by number are counted on a
+    // rectangle by the corners alone, and a pipe's not at all (SDBAR); a bar shape's side is less a bar (SD2).
     static (int[] Sides, int All, double Area) SdBarCounts(SdShapes.Shape shape, Func<string, (Value Size, int Place)> bar)
     {
         double Size(string n, string field) => bar(n).Size.Field(field)!.Double;
-        var sides = shape.Counts.Length > 0 ? shape.Counts : [.. shape.Spacings.Select((at, i) =>
-        {
-            var length = shape.Size[i % 2 == 0 ? 1 : 0] - Size(shape.Bars[i], "Diameter");
-            if (shape.Covers.Length > 0) length -= 2 * (shape.Covers[i] + Size(shape.Tie, "Diameter"));
-            return SdShapes.Between(length, at);
-        })];
-        return (sides, sides.Sum() + shape.Corners.Length, sides.Select((n, i) => n * Size(shape.Bars[i], "Area")).Sum() + shape.Corners.Sum(c => Size(c, "Area")));
+        var own = shape.BarMaterial.Length > 0;
+        var sides = shape.Counts.Length > 0 ? shape.Counts : own ? SdShapes.OwnCounts(shape, n => Size(n, "Diameter"))
+            : [.. shape.Spacings.Select((at, i) => Math.Max(1, (int)Math.Floor((shape.Size[i % 2 == 0 ? 1 : 0] - Size(shape.Bars[i], "Diameter")) / at + 1e-9)))];
+        if (shape.Kind == SdShapes.Kind.ConcretePipe) return (sides, sides[0], 0);
+        var counted = own && shape.Counts.Length > 0 && shape.Kind != SdShapes.Kind.Circle ? new int[sides.Length] : sides;
+        return (sides, counted.Sum() + shape.Corners.Length, counted.Select((n, i) => n * Size(shape.Bars[i], "Area")).Sum() + shape.Corners.Sum(c => Size(c, "Area")));
     }
 
     Value SdShapeRecord(SdShapes.Shape shape, int number, string section, Func<string, int> material, Func<string, (Value Size, int Place)> bar)
@@ -195,18 +199,19 @@ public sealed partial class EdbEdits
             if (concrete) own.Items![1].Number = gray;
             o[concrete ? 9 : 8].Items = [own];
             // The bars' material holds the bar's size too.
-            if (shape.Bars.Length > 0)
+            if (shape.Bars.Length > 0 || shape.BarMaterial.Length > 0)
             {
                 o[15].Number = 0;
                 var bars1 = concrete ? SdMaterial(material(shape.BarMaterial)) : own;
-                bars1.Items![3] = Named(One(shape.Bars[0]), bars1.Items[3].Name);
+                if (shape.Bars.Length > 0 && shape.Kind != SdShapes.Kind.ConcretePipe) bars1.Items![3] = Named(One(shape.Bars[concrete && shape.Kind == SdShapes.Kind.Rectangle ? 3 : 0]), bars1.Items[3].Name);
                 o[8].Items = [bars1];
             }
         }
         var solid = o[22].Items!;
         var bars = o[21].Items!;
-        // The sides as the record holds them: the lines' edges 4, 1, 2, 3 (SD2, as SdSides reads them).
-        int[] edge = shape.Bars.Length == 4 ? [3, 0, 1, 2] : [0];
+        // A rectangle's sides are held as the lines' edges 4, 3, 2, 1 and its corners as 1, 4, 3, 2; a wall's and a polygon's as they are (SDBAR).
+        var back = shape.Kind is SdShapes.Kind.Rectangle or SdShapes.Kind.BarRectangle;
+        int[] edge = back ? [3, 2, 1, 0] : [.. Enumerable.Range(0, shape.Bars.Length)], corner = back ? [0, 3, 2, 1] : [.. Enumerable.Range(0, shape.Corners.Length)];
         // A solid shape's own bars, one of each for every corner of its outline (SDALL).
         var places = shape.Kind switch
         {
@@ -225,14 +230,14 @@ public sealed partial class EdbEdits
             {
                 var (sides, all, _) = SdBarCounts(shape, bar);
                 solid[17].Items = [.. edge.Select(e => DoubleValue(shape.Covers[e]))];
-                if (shape.Corners.Length > 0) solid[18].Items = [.. shape.Corners.Select(One)];
+                if (shape.Corners.Length > 0) solid[18].Items = [.. corner.Select(c => One(shape.Corners[c]))];
                 solid[19].Items = [.. edge.Select(e => One(shape.Bars[e]))];
                 if (shape.Spacings.Length > 0) (solid[20].Items, solid[21].Items) = ([.. edge.Select(e => DoubleValue(shape.Spacings[e]))], Wholes(1));
-                else if (shape.Corners.Length > 0) (solid[21].Items, solid[22].Items) = (Wholes(2), [.. edge.Select(e => Whole(sides[e]))]);
-                solid[23].Number = all;
-                solid[26] = Named(One(shape.Tie), solid[26].Name);
+                else if (shape.Kind is not (SdShapes.Kind.Circle or SdShapes.Kind.ConcretePipe)) (solid[21].Items, solid[22].Items) = (Wholes(2), [.. edge.Select(e => Whole(sides[e]))]);
+                solid[23].Number = shape.Kind == SdShapes.Kind.Wall ? 0 : all;
             }
         }
+        if (concrete && shape.Tie.Length > 0) solid[26] = Named(One(shape.Tie), solid[26].Name);
         switch (shape.Kind)
         {
             case SdShapes.Kind.Rectangle or SdShapes.Kind.Wall: SetDoubles(solid, (0, z[0]), (1, z[1])); break;
@@ -268,7 +273,7 @@ public sealed partial class EdbEdits
                 // SD2 by number, S25 by spacing: corners 1 to 4, then the four sides.
                 var (between, total, _) = SdBarCounts(shape, bar);
                 SetDoubles(bars, (0, z[0]), (1, z[1]));
-                bars[6].Items = [.. shape.Corners.Select(One)];
+                bars[6].Items = [.. corner.Select(c => One(shape.Corners[c]))];
                 bars[7].Items = [.. edge.Select(e => One(shape.Bars[e]))];
                 bars[8].Items = [.. edge.Select((e, i) => DoubleValue(shape.Spacings.Length > 0 ? shape.Spacings[e] : (z[i % 2] - bar(shape.Bars[e]).Size.Field("Diameter")!.Double) / (between[e] + 1)))];
                 bars[9].Items = [.. edge.Select(_ => Whole(shape.Spacings.Length > 0 ? 1 : 2))];
