@@ -45,7 +45,7 @@ static class EdbNewColumnRestraintTests
             static List<Value> Joints(ProgramModel m) => m.Section(4).Items![0].Items!.Where(j => j.Class == "Joint").ToList();
             var joint = Joints(m).First(j => j.Items![35].Class is null).Items![0].Text!;
             var e = new EdbEdits(m);
-            foreach (var (dofs, code) in new[] { (new[] { "UZ" }, 35), (["UX", "UY", "UZ"], 33), (["UX", "UY", "UZ", "RX", "RY", "RZ"], 32), (["UZ"], 35), (["RX", "RY"], 31), (["UX", "UY"], 31), (["UX", "UY", "UZ", "RZ"], 33), (["RX", "RY", "RZ"], 34) })
+            foreach (var (dofs, code) in new[] { (new[] { "UZ" }, 35), (["UX", "UY", "UZ"], 33), (["UX", "UY", "UZ", "RX", "RY", "RZ"], 32), (["UZ"], 35), (["RX", "RY"], 31), (["UX", "UY"], 31), (["UX", "UY", "UZ", "RZ"], 33), (["RX", "RY", "RZ"], 34), (["UX", "RX", "RY", "RZ"], 34), (["UX", "UY", "RX", "RY", "RZ"], 34) })
             {
                 e.SetRestraint(joint, dofs.ToHashSet());
                 var back = ProgramModel.Open(ProgramFile.Read(m.Write()));
@@ -54,8 +54,8 @@ static class EdbNewColumnRestraintTests
                 var flags = string.Join("", r.Items[2].Items!.Select(f => f.Number));
                 Check(flags == string.Concat(new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(d => dofs.Contains(d) ? "1" : "0")), $"{string.Join(" ", dofs)}: flags {flags}");
             }
-            // A set no save of ETABS showed is written by SAP2000's rule and said; taking the restraint off leaves no record.
-            Check(e.Unproven.Any(u => u.Contains("restraint UX UY UZ RZ")) && e.Unproven.All(u => !u.Contains("restraint RX RY on")), "the sets no save showed are said");
+            // ETABS's own save of all 63 sets (AS1a, 2026-12-23) shows the rule, so none is said; taking the restraint off leaves no record.
+            Check(e.Unproven.All(u => !u.Contains("restraint")), "every set is ETABS's own");
             Check(EdbEdits.RestraintCode(new HashSet<string>()) is null, "no direction has a code");
             e.RemoveRestraint(joint);
             Check(Joints(ProgramModel.Open(ProgramFile.Read(m.Write()))).First(j => j.Items![0].Text == joint).Items![35].Class is null, "the restraint is still on");

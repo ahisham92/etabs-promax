@@ -971,6 +971,7 @@ public static partial class EdbSave
             ? raw + " NOTES " + E2kText.Quote(cn) : raw;
         // An area that is only ever an opening is one whatever its type word: ETABS 23.2 keeps a floor made an opening as
         // AREA "A2" AREA ... with no property (F1, 2026-12-14), its own export writes openings as FLOOR (Ahmed's real model).
+        // A wall made one is AREA too (AS1b's W7, 2026-12-23).
         var openings = m.AreaAssigns.GroupBy(x => x.Label).Where(g => g.All(SlabDefs.IsOpening)).Select(g => E2kText.Quote(g.Key)).ToHashSet(StringComparer.Ordinal);
         var noSection = NoSectionAreas(m, openings);
         foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => WithNotes(Regex.Replace(l.Trim(), @"\s+", " ")))))
@@ -978,7 +979,7 @@ public static partial class EdbSave
             var line = raw;
             if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal) || PanelObjectsText.IsLine(line)) continue; // the gauges: EdbSave.Gauges.cs
             line = Normal(line);
-            if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] == "FLOOR" && openings.Contains(at[1]))
+            if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] is "FLOOR" or "PANEL" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
             // A steel I's own bottom flange: BB and TFB as the file reads, BBOTTOM and TFBOTTOM as define_frame_shape gives it.
             if (line.StartsWith("FRAMESECTION ", StringComparison.Ordinal)) line = line.Replace(" BBOTTOM ", " BB ", StringComparison.Ordinal).Replace(" TFBOTTOM ", " TFB ", StringComparison.Ordinal);
@@ -1204,7 +1205,7 @@ public static partial class EdbSave
         // A strip taken off: his strip-new.FDB the other way round (issue 784, 2026-12-17; EdbEdits.CheckSafe20StripUncrossed).
         + @"|^strip .+ taken off$"
         // An area's moment release along one edge: the ShellEdgeRelease record SAFE 20.1 itself saved for edge 1 of slab 1
-        // (Ehab's area-edge-release.FDB, issue 784, 2026-12-21), the same record as ETABS's (EdbEdits.SetEdgeMomentRelease).
+        // (Ehab's area-edge-release.FDB, issue 784, 2026-12-21), the same record as ETABS's (EdbEdits.SetEdgeRelease).
         + @"|^area .+: edge release edge [0-9]+ moment( taken off)?$"
         // A point's punching shear location (and check): joint field 49 and PunchResult@1 field 197, as SAFE 20.1 itself
         // saved joint 1 made Interior (Ehab's punching-ow.FDB, issue 784, 2026-12-17; EdbEdits.SetSafe20Punching).
@@ -1260,7 +1261,10 @@ public static partial class EdbSave
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
         + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
-        + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in ",
+        + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
+        // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
+        + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*offsets |stiffness (not )?transformed |end offsets back to automatic)"
+        + @"|^area .+: (considered for floor cracking |thickness overwrites |joint offsets |edge release )|^joint .+: temperature ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static EdbEdits.DeckOfType DeckOf(ShellSection sp) =>
@@ -2386,9 +2390,7 @@ public static partial class EdbSave
                 else if (cpWas is null && cpNow is { } cp2) Do($"{label}: cardinal point {N(cp2)}", e => e.SetDrawnCardinalPoint(unique, (int)cp2));
                 // A frame that holds a point already takes the new one in the same field, its offset record and stiffness flag
                 // as they are (real SAFE 22.7 file, P0155 2026-12-23: beam B1 drawn at 8, assign_frame_data cardinal 5).
-                else if (transformed == E2kText.Unquote(Text(old.Extra, "TRANSFORMSTIFF") ?? "").Equals("Yes", StringComparison.OrdinalIgnoreCase))
-                    Do($"{label}: cardinal point {N(cpNow ?? 10)}", e => e.ChangeCardinalPoint(unique, (int)(cpNow ?? 10)));
-                else No($"{label}: cardinal point {(cpNow is { } x ? N(x) : "10")}");
+                else Do($"{label}: cardinal point {N(cpNow ?? 10)}", e => e.ChangeCardinalPoint(unique, (int)(cpNow ?? 10)));
             }
             // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
             var (offIWas, offINow) = (Number(old.Extra, "LENGTHOFFI"), Number(a.Extra, "LENGTHOFFI"));
@@ -2401,7 +2403,7 @@ public static partial class EdbSave
                 // (133 of series 3), so they are set over (0.4.115 every-option test: offset_j and rigid_zone after offset_i).
                 else if (offINow is not null || offJNow is not null || rigidNow is not null)
                     Do($"{label}: end offsets {N(offINow ?? 0)} {N(offJNow ?? 0)} {N(rigidNow ?? 0)}", e => e.SetEndOffsets(unique, offINow ?? 0, offJNow ?? 0, rigidNow ?? 0));
-                else No($"{label}: end offsets back to automatic");
+                else Do($"{label}: end offsets back to automatic", e => e.AutomaticEndOffsets(unique));
             }
             // Output stations (Assign > Frame > Output Stations; A05 of request 18): a least number is written.
             var (staWas, staNow) = (Text(old.Extra, "MINNUMSTA") + "|" + Text(old.Extra, "MAXSTASPC"), Text(a.Extra, "MINNUMSTA") + "|" + Text(a.Extra, "MAXSTASPC"));
@@ -2419,9 +2421,7 @@ public static partial class EdbSave
             // A beam's connection type, as ETABS 20.0 keeps it (EdbSave.MomentBeam.cs).
             MomentBeamStep(label, unique, old.Extra, a.Extra, Do, No);
             FrameWordSteps(label, unique, old.Extra, a.Extra, Do);
-            string[] handled = [.. FrameWordsWritten, .. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP", "SPECMOMENTBEAM", "RBSTYPE",
-                // The stiffness transform and the local offset system come with a new cardinal point (above), not alone.
-                .. cpWas != cpNow && cpWas is null ? new[] { "TRANSFORMSTIFF", "OFFSETSYS" } : []];
+            string[] handled = [.. FrameWordsWritten, .. FrameModifierKeys, "RELEASE", "PIER", "SPANDREL", "CARDINALPT", "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE", "MINNUMSTA", "MAXSTASPC", "SPRINGPROP", "SPECMOMENTBEAM", "RBSTYPE"];
             if (!SameRest(old.Extra, a.Extra, "ANG", handled)) No($"{label}: other assignments ({Rest(a.Extra, "ANG", handled)})");
         }
 
@@ -2462,7 +2462,8 @@ public static partial class EdbSave
                 }
                 // Corners other objects share: the floor turned where it stands, as ETABS 23.2 saved FS17 (EdbEdits.OpeningInPlace.cs);
                 // SAFE 20.1's always so, which keeps its loads.
-                else if (fl is { Kind: AreaKind.Floor } && others == 1 && (sharedPoints.Count > 0 || names.Safe20 || !bare)) { var olab = a.Label; Do($"{label}: made an opening", e => e.FloorToOpeningInPlace(unique, olab)); }
+                // A wall too: AS1b's W7 (2026-12-23).
+                else if (fl is { Kind: AreaKind.Floor or AreaKind.Wall } && others == 1 && (fl.Kind == AreaKind.Wall || sharedPoints.Count > 0 || names.Safe20 || !bare)) { var olab = a.Label; Do($"{label}: made an opening", e => e.FloorToOpeningInPlace(unique, olab)); }
                 else No($"{label}: made an opening ({(fl?.Kind == AreaKind.Floor ? sharedPoints.Count > 0 ? "its corners are other objects' too" : "not a flat four-corner floor of one story" : $"a {fl?.Kind}")})");
                 continue;
             }
@@ -2654,8 +2655,8 @@ public static partial class EdbSave
                 No($"deleting or changing a {kind} load ({key})");
             }
         }
-        // A load's direction as the file numbers it: local 1 to 3, global X and Y, gravity.
-        static long? DirectionCode(string? dir) => dir switch { "1" => 1, "2" => 2, "3" => 3, "X" => 4, "Y" => 5, "GRAV" => 6, _ => null };
+        // A load's direction as the file numbers it: local 1 to 3, global X and Y, gravity, then the projected three (AS1a).
+        static long? DirectionCode(string? dir) => dir switch { "1" => 1, "2" => 2, "3" => 3, "X" => 4, "Y" => 5, "GRAV" => 6, "XPROJ" => 7, "YPROJ" => 8, "GRAVPROJ" => 9, _ => null };
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
         // The step that takes one of the file's loads off its object, read back from the tokens the reader gave it; null
         // for a kind the writer does not take off (it stays refused by name below).
@@ -2682,6 +2683,8 @@ public static partial class EdbSave
 
         // Joint forces, one new load where the joint had none in that pattern.
         var removedJointLoads = new HashSet<string>(StringComparer.Ordinal);
+        // A joint the file never had a point for (one no object is at, joints 214 and 216 of AS1a) is not one the Engine deleted.
+        bool JointGone(string point) => now.Point(point) is null && was.Point(point) is not null;
         {
             var a = was.PointLoads.Select(Key).GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
             // A joint force taken off or changed: its record out of the joint's list first (EdbEdits.LoadRemoves).
@@ -2692,8 +2695,15 @@ public static partial class EdbSave
                 {
                     var key = Key(l);
                     if (left.GetValueOrDefault(key) <= 0 || autos.ContainsKey(l.Pattern) || goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) continue;
+                    if (E2kText.Value(l.Tokens, "TYPE") == "TEMP" && Number(l.Tokens, "T") is { } degrees && Joint(l.Object, l.Story) is { } warm && now.Stories.Any(st => st.Name == l.Story) && !JointGone(l.Object))
+                    {
+                        for (var i = 0; i < left[key]; i++) Do($"joint {l.Object} at {l.Story}: temperature off in {l.Pattern}", e => e.RemoveJointTemperature(warm, l.Pattern, degrees));
+                        a[key] -= left[key];
+                        removedJointLoads.Add(key);
+                        continue;
+                    }
                     var shift = E2kText.Value(l.Tokens, "TYPE") == "GROUNDDISP";
-                    if (!shift && E2kText.Value(l.Tokens, "TYPE") != "FORCE" || Joint(l.Object, l.Story) is not { } holder || now.Stories.All(st => st.Name != l.Story) || now.Point(l.Object) is null) continue;
+                    if (!shift && E2kText.Value(l.Tokens, "TYPE") != "FORCE" || Joint(l.Object, l.Story) is not { } holder || now.Stories.All(st => st.Name != l.Story) || JointGone(l.Object)) continue;
                     var (fv, pattern) = ((shift ? new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" } : ["FX", "FY", "FZ", "MX", "MY", "MZ"]).Select(k => Number(l.Tokens, k) ?? 0).ToArray(), l.Pattern);
                     for (var i = 0; i < left[key]; i++)
                         if (shift) Do($"joint {l.Object} at {l.Story}: ground displacement off in {pattern}", e => e.RemoveJointGroundDisplacement(holder, pattern, fv));
@@ -2709,6 +2719,11 @@ public static partial class EdbSave
                 if (a.GetValueOrDefault(key) > 0) { a[key]--; continue; }
                 var label = $"joint {l.Object} at {l.Story}";
                 var unique = Joint(l.Object, l.Story);
+                if ((unique is not null || now.Point(l.Object) is not null) && E2kText.Value(l.Tokens, "TYPE") == "TEMP" && Number(l.Tokens, "T") is { } given)
+                {
+                    Do($"{label}: temperature {N(given)} in {l.Pattern}", e => e.AddJointTemperature(unique ?? DrawnJoint(e, now, l.Object, l.Story, "temperature"), l.Pattern, given));
+                    continue;
+                }
                 // On a joint this save draws, by where it is (the every single change's start on the run copy, 2026-12-23).
                 if ((unique is not null || now.Point(l.Object) is not null) && E2kText.Value(l.Tokens, "TYPE") == "GROUNDDISP")
                 {

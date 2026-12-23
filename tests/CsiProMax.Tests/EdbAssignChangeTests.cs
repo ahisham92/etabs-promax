@@ -55,6 +55,24 @@ static class EdbAssignChangeTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("edb save: a load along global Z is gravity with its sign turned, as ETABS saved AS1a's (2026-12-23)", () =>
+        {
+            if (Base is null) return;
+            In(dir =>
+            {
+                var m = EdbSave.Open(Base);
+                var (f, a) = (m.LineAssigns[0], m.AreaAssigns[0]);
+                m.LineLoads.Clear(); m.AreaLoads.Clear();
+                m.LineLoads.Add(new LineLoad { Object = f.Label, Story = f.Story, Tokens = ["TYPE", "\"TRAPF\"", "DIR", "\"Z\"", "LC", "\"Dead\"", "FSTART", "6.5", "FEND", "2", "RDSTART", "0", "RDEND", "1"] });
+                m.AreaLoads.Add(new AreaLoad { Object = a.Label, Story = a.Story, Tokens = ["TYPE", "\"UNIFF\"", "DIR", "\"Z\"", "LC", "\"Dead\"", "FVAL", "0.006"] });
+                var next = Path.Combine(dir, "z.EDB");
+                var r = EdbSave.Save(Base, m, next);
+                Check(r.Written, string.Join(" | ", r.Refused));
+                var back = EdbSave.Open(next);
+                var said = string.Join(" ", back.LineLoads.Single().Tokens) + " / " + string.Join(" ", back.AreaLoads.Single().Tokens);
+                Check(said.Contains("\"GRAV\"") && said.Contains("FSTART -6.5 FEND -2") && said.Contains("FVAL -0.006"), said);
+            });
+        });
         yield return ("edb edits: modifiers, a restraint, a line load in global X and ground displacements of an object that has some", () =>
         {
             var m = ProgramModel.Open(ProgramFile.Read(EdbEditsTests.Model()));
@@ -68,7 +86,7 @@ static class EdbAssignChangeTests
             Check(string.Join(" ", List(2)[0].Items!.Single(v => v.Class == "ShellModifier").Field("Values")!.Items!.Select(v => v.Double)) == "1 1 1 0.7 0.7 1 1 1 1 1", "the area's one record holds the new values");
             Check(e.Unproven.Count == 0, "modifiers are proven places");
             e.AddFrameDistributedLoad("1", "Dead", false, 4, 0, 1, 2, 2, true);
-            Check(e.Unproven.Count == 1 && List(1)[0].Items!.SelectMany(v => v.Items ?? []).Any(l => l.Class == "FrameDistributedLoad" && l.Items![6].Number == 4), "global X is 4 and said");
+            Check(e.Unproven.Count == 0 && List(1)[0].Items!.SelectMany(v => v.Items ?? []).Any(l => l.Class == "FrameDistributedLoad" && l.Items![6].Number == 4), "global X is 4 (AS1a)");
             e.AddJointGroundDisplacement("5", "Dead", 0, 0, -10, 0, 0, 0);
             e.AddJointGroundDisplacement("5", "Live", 5, 0, 0, 0, 0, 0);
             e.RemoveJointGroundDisplacement("5", "Dead", [0, 0, -10, 0, 0, 0]);
