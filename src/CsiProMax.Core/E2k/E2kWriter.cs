@@ -41,6 +41,10 @@ public static class E2kWriter
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Where(l => !InternalTableSetName(l)).ToList() }).ToList();
         passthrough = passthrough.Select(r => r.Heading != ProgramFiles.EdbPerformanceChecks.Heading ? r
             : new RawSection { Heading = r.Heading, After = r.After, Lines = r.Lines.Select(ProgramFiles.EdbPerformanceChecks.ForEtabs).ToList() }).ToList();
+        // A code's function that has no word in ETABS's text goes into a file as the points of its curve.
+        if (path is not null)
+            passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
+                : new RawSection { Heading = r.Heading, After = r.After, Lines = ProgramFiles.EtabsFunctionRecords.ForText(model, r.Lines) }).ToList();
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
         EmitPassthroughAfter(text, passthrough, "");
 
