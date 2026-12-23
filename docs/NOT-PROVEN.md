@@ -23,6 +23,8 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A beam drawn from the other end along a line another beam stands on | ETABS's own reversed beams (X01, X02), which stand on a line of their own | Such a beam drawn on another story, saved |
 | A curved beam that goes up or down with its story | A straight beam's ends (33 of series 2, R16); every point of the curve by the same change | A story's height changed in a model with a curved beam, saved |
 | A group deleted before others, and a diaphragm deleted | The last group deleted by ETABS; section cuts, performance checks and stage groups after it move down one place | A group with others after it, and a diaphragm nothing is on, deleted and saved |
+| SAFE 22.7: the old results cleared when a model that was run is changed (cases and combinations marked not run, the run's own ~LLRF pattern and case taken off) | ETABS 23.2's two pairs of one model run and then unlocked; two unlocked SAFE 22.7 files keep ~LLRF and the marks | One SAFE 22.7 model saved after its run, then unlocked and saved again |
+| SAFE 22.7: an edge release given or taken off | ETABS's E1 and SAFE 20.1's area-edge-release.FDB, the same record | Edge 1 of one slab released for moment in SAFE 22.7, saved |
 
 Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.

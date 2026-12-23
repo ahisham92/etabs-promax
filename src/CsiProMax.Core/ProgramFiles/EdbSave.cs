@@ -517,18 +517,24 @@ public static partial class EdbSave
         var nothingPlanned = plan.Count == 0 && inPlace.Count == 0;
 
         ProgramModel model;
+        var resultsCleared = false;
         try
         {
             model = ProgramModel.Open(file);
             // A changed model has no results any more, as ETABS drops them when the engineer unlocks it.
             if (!nothingPlanned)
             {
-                edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
+                var cleared = AnalysisResults.Clear(model);
+                resultsCleared = cleared.Count > 0;
+                edits.AddRange(cleared.Select(line => "results cleared: " + line));
                 edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
             }
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
+        // SAFE 22.7 has no save of one model before and after it was unlocked, and two of its unlocked files keep the ~LLRF
+        // pattern and the run marks this takes off (real-file fault hunt, 2026-12-23).
+        if (safe227 && resultsCleared) writer.SayNotProven("the old analysis results cleared as ETABS clears them (the cases marked not run, the run's own ~LLRF pattern and case taken off)");
         foreach (var r in inPlace) writer.SayNotProven(r.What); // no save of SAFE's own shows one
         foreach (var (what, step) in plan)
         {
@@ -1139,7 +1145,7 @@ public static partial class EdbSave
         + @"|^strip .+ taken off$"
         // An area's moment release along one edge: the ShellEdgeRelease record SAFE 20.1 itself saved for edge 1 of slab 1
         // (Ehab's area-edge-release.FDB, issue 784, 2026-12-21), the same record as ETABS's (EdbEdits.SetEdgeMomentRelease).
-        + @"|^area .+: edge release edge [0-9]+ moment$"
+        + @"|^area .+: edge release edge [0-9]+ moment( taken off)?$"
         // A point's punching shear location (and check): joint field 49 and PunchResult@1 field 197, as SAFE 20.1 itself
         // saved joint 1 made Interior (Ehab's punching-ow.FDB, issue 784, 2026-12-17; EdbEdits.SetSafe20Punching).
         + @"|^(set|take away) the punching shear overwrite at point "
@@ -1447,7 +1453,9 @@ public static partial class EdbSave
                 var mn = m.Name;
                 Do($"material {mn}: values changed", e =>
                 {
-                    if (basic) e.SetMaterialValues(mn, null, wt, ev, uv, av);
+                    // Only what changed: the rest stays as the file has it to the last digit (the text has 12 decimals; 2026-12-23).
+                    double? New(double? a, string word) => Same(a, old.Number(word)) ? null : a;
+                    if (basic) e.SetMaterialValues(mn, null, New(wt, "WEIGHTPERVOLUME"), New(ev, "E"), New(uv, "U"), New(av, "A"));
                     if (strength && fc is { } f) e.ChangeConcreteStrength(mn, f);
                 });
             }
