@@ -142,6 +142,23 @@ public static partial class EdbModel
             return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = columnBars };
         }
 
+        /// <summary>Puts on their story the user's joints nothing is connected to. The program's text has no line for one, so a
+        /// joint drawn by itself (add_joints) was in the saved file but gone from the Engine when the file was opened again:
+        /// Align, Merge and Delete no longer found it (SAFE rerun on RC-PN, 2026-12-23). A joint on one of the program's own
+        /// points, or on a point an object of the model uses, is left out as before. Call after <see cref="Write"/>.</summary>
+        public void PutLoneJoints(StructuralModel model)
+        {
+            var used = model.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(model.Areas.SelectMany(a => a.PointNames)).Concat((model.Links ?? []).SelectMany(l => new[] { l.PointI, l.PointJ })).Concat(StorySpans.Openings(model).SelectMany(o => o.Points)).ToHashSet(StringComparer.Ordinal);
+            var points = model.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            var have = model.PointAssigns.Select(a => (a.Point, a.Story)).ToHashSet();
+            foreach (var j in joints)
+            {
+                if (I(j, 15) == 0 || j.Field("NumConnected")!.Number != 0 || OwnPoint(j.Field("Number")!.Number)) continue;
+                var (point, story) = Where(j);
+                if (points.Contains(point) && !used.Contains(point) && have.Add((point, story))) model.PointAssigns.Add(new PointAssign { Point = point, Story = story });
+            }
+        }
+
         /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on
         /// Ahmed's run copy, 2026-12-05: shear left only gave 129 [1,0]) on its assignment, as the program's table
         /// row: the .e2k has no keyword for it. Call after <see cref="Write"/>.</summary>

@@ -273,6 +273,10 @@ public sealed partial class SdbEdits
         var m = Turn(aboutZ, aboutY, aboutX);
         var table = f[29].Items ?? throw Refused("a coordinate system with no turn matrix");
         for (var i = 0; i < 9; i++) SetDouble(table[i], m[i] + 0.0);
+        // A joint defined in it stays where it is in GLOBAL, so its three numbers in the system are worked out again.
+        var place = systems.IndexOf(c) + 1;
+        foreach (var j in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == place).Select(p => p.Items!))
+            SetPlace(j, j[JX].Double, j[JY].Double, j[JZ].Double);
     }
 
     /// <summary>The X and Y lines of a system without a plan line of their own, when every plan line there is belongs to another line.</summary>

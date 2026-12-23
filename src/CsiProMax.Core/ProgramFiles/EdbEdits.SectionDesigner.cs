@@ -612,7 +612,12 @@ public sealed partial class EdbEdits
                 {
                     if (t <= tolerance || t >= length - tolerance) continue;
                     if (sf[SKind].Number == FloorKind) corners.Add((t, MarkAreaCorner));
-                    else if (!supports.Any(s => Math.Abs(s - t) <= tolerance)) throw Refused("a strip along which a wall corner falls in a general floor mesh; the series had none");
+                    else if (!supports.Any(s => Math.Abs(s - t) <= tolerance))
+                    {
+                        // No save shows a wall's corner along a strip in a general mesh: a break as a floor's corner makes.
+                        corners.Add((t, MarkAreaCorner));
+                        NoSaveShows("a strip's stations at a wall's corner");
+                    }
                     continue;
                 }
                 var (at, across) = (Math.Clamp(t / length, 0, 1), Across(j));

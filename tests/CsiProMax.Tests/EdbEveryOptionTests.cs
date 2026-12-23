@@ -258,6 +258,7 @@ static class EdbEveryOptionTests
                 else
                 {
                     Row(name, "WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
+                    ReopenCheck.Row(name, engine.Model, work);
                     // CPM_EVERY_OPTION_KEEP=<folder>: a copy of the .EDB each written case made, for opening in the program itself.
                     if (Environment.GetEnvironmentVariable("CPM_EVERY_OPTION_KEEP") is { Length: > 0 } keepDir)
                     {
