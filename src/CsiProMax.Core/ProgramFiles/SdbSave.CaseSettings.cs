@@ -241,6 +241,9 @@ public static partial class SdbSave
             Fill(Of(prefix + "1 - GENERAL", name, one: true)[0], ("SolType", "Direct"), ("FirstFreq", "0"), ("LastFreq", "1"), ("NumFreqInc", "1"), ("DampingType", "Constant"));
             if (!engine.Any(t => t.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && t.Key.EndsWith("INTERPOLATED DAMPING", StringComparison.OrdinalIgnoreCase) && t.Value.Exists(x => S(x, "Case") == name)))
                 Fill(Of(prefix + "6 - CONSTANT DAMPING", name, one: true)[0], ("MassCoeff", "0"), ("StiffCoeff", "0.05"));
+            // SAP2000's own export says nothing in this field (V5); its table 3 of a case that adds none has no row.
+            foreach (var g in Of(prefix + "1 - GENERAL", name)) g.Remove("AddFreqs");
+            if (engine.TryGetValue(prefix + "3 - ADDED FREQUENCIES GENERAL", out var adds)) adds.RemoveAll(x => S(x, "Case") == name && !Yes(x, "AddMFreq") && !Yes(x, "AddMDev") && !Yes(x, "AddSpFreq"));
             var loads = Of(prefix + "2 - LOAD ASSIGNMENTS", name);
             foreach (var l in loads)
             {
@@ -354,11 +357,11 @@ public static partial class SdbSave
         foreach (var (t, x) in rows.Concat(rowsWas)) handled(t, x);
         var what = $"{S(r, "Type")} load case {name}";
         if (old is null) { handled(definitions, r); own(name); }
-        else foreach (var key in new[] { "ModalCase", "InitialCond", "DesignAct" }) if (S(r, key).Length > 0) old[key] = S(r, key); else old.Remove(key);
+        else foreach (var key in S(r, "InitialCond").Length > 0 ? new[] { "ModalCase", "DesignAct" } : ["ModalCase", "InitialCond", "DesignAct"]) if (S(r, key).Length > 0) old[key] = S(r, key); else old.Remove(key);
         var prefix = $"CASE - {(steady ? "STEADY STATE" : "POWER SPECTRAL DENSITY")} ";
         List<Dictionary<string, string>> Rows(string table) => rows.Where(x => x.Table.Equals(prefix + table, StringComparison.OrdinalIgnoreCase)).Select(x => x.Row).ToList();
-        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("6 - CONSTANT DAMPING");
-        if (rows.Count != general.Count + loads.Count + damping.Count || general.Count > 1 || damping.Count > 1)
+        List<Dictionary<string, string>> general = Rows("1 - GENERAL"), loads = Rows("2 - LOAD ASSIGNMENTS"), damping = Rows("6 - CONSTANT DAMPING"), more = Rows("3 - ADDED FREQUENCIES GENERAL"), deviations = Rows("4 - ADDED FREQUENCY DEVIATIONS"), specified = Rows("5 - ADDED SPECIFIED FREQUENCIES");
+        if (rows.Count != general.Count + loads.Count + damping.Count + more.Count + deviations.Count + specified.Count || more.Count > 1 || general.Count > 1 || damping.Count > 1)
         { no($"{what}: {string.Join(", ", rows.Select(x => x.Table).Distinct())} (frequencies by first, last and number, constant damping and loads are in SAP2000's saves)"); return; }
         var g = general.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
         var d = damping.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
@@ -381,10 +384,16 @@ public static partial class SdbSave
         double first = Or(g, "FirstFreq", 0), last = Or(g, "LastFreq", 1), mass = Or(d, "MassCoeff", 0), stiffness = Or(d, "StiffCoeff", 0.05);
         var steps = (int)Or(g, "NumFreqInc", 1);
         var modal = S(r, "ModalCase");
+        var adds = more.FirstOrDefault() ?? new(StringComparer.OrdinalIgnoreCase);
+        var added = new SdbEdits.MoreFrequencies(Yes(adds, "AddMFreq"), Yes(adds, "AddMDev"), Yes(adds, "AddSpFreq"), deviations.Select(x => D(x, "Deviation")).ToList(), specified.Select(x => D(x, "Frequency")).ToList());
+        if ((added.Modes || added.Deviations) && modal.Length == 0) { no($"{what} with frequencies added from the modes and no modal case named"); return; }
+        if (added.Deviations != (added.Deviation.Count > 0) || added.Specified != (added.Frequency.Count > 0)) { no($"{what}: frequencies are added with their list, and a list with its choice on"); return; }
+        var addedWas = more.Count > 0 || rowsWas.Any(x => x.Table.EndsWith("3 - ADDED FREQUENCIES GENERAL", StringComparison.OrdinalIgnoreCase));
         step($"{(old is null ? "add " : "")}{what}: {N(first)} to {N(last)} in {steps}, {(modes ? "by modes of " + modal : "directly")}, {list.Count} loads", e =>
         {
             if (old is null) e.AddFrequencyCase(name, steady ? 11 : 12);
             e.SetFrequencyCase(name, modes, modal, first, last, steps, mass, stiffness, list);
+            if (addedWas) e.SetAddedFrequencies(name, added);
             if (old is null && S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField(definitions, e.FindRow(definitions, "Case", name), "RunCase", "No");
         });
     }
@@ -402,7 +411,7 @@ public static partial class SdbSave
             // A new modal case is a copy of one of the file's, with that one's start.
             if (old is null ? start is null && !(type == "LinModal" && was.Values.Any(x => S(x, "Type") == type && Start(x) is not null)) : S(r, "InitialCond").Length == 0 || start == Start(old)) continue;
             var from = start is null ? "" : now.TryGetValue(start, out var s) ? S(s, "Type") : "none";
-            if (start is not null && !(from == "NonStatic" && type is "LinStatic" or "NonStatic" or "LinMSStat" or "NonMSStat" or "LinModal" or "LinDirHist" or "NonDirHist" or "LinBuckling" or "LinMoving" || from == type && type is "NonModHist" or "NonDirHist"))
+            if (start is not null && !(from == "NonStatic" && type is "LinStatic" or "NonStatic" or "LinMSStat" or "NonMSStat" or "LinModal" or "LinDirHist" or "NonDirHist" or "LinBuckling" or "LinMoving" or "LinSteady" or "LinPower" || from == type && type is "NonModHist" or "NonDirHist"))
                 no($"{type} load case {name} from {start} (SAP2000 26.3's saves start one from a nonlinear static case, or from another nonlinear case of its kind)");
             else step($"{type} load case {name} from {(start is null ? "zero" : "the end of " + start)}", e => e.SetInitialCase(name, start));
             if (old is not null) old["InitialCond"] = S(r, "InitialCond");

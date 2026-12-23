@@ -2377,6 +2377,18 @@ public static class SdbModel
                 Add(d, "MassCoeff", N(BitConverter.ToDouble(hd.Bytes, 4)), from + ".HystereticDamping bytes 4-11");
                 Add(d, "StiffCoeff", N(BitConverter.ToDouble(hd.Bytes, 12)), from + ".HystereticDamping bytes 12-19");
             }
+            // Frequencies asked for beside the even ones: which kinds (three flags) and the two lists, in the order of SAP2000's tables 3 to 5.
+            if (SdbEdits.AddedFrequencies(c) is { } added && (added.Modes || added.Deviations || added.Specified))
+            {
+                var at = from + ".AdditionalFrequencies";
+                var a = Row($"CASE - {kind} 3 - ADDED FREQUENCIES GENERAL");
+                Add(a, "Case", name, from + ".Name");
+                Add(a, "AddMFreq", added.Modes ? "Yes" : "No", at + " byte 0");
+                Add(a, "AddMDev", added.Deviations ? "Yes" : "No", at + " byte 1");
+                Add(a, "AddSpFreq", added.Specified ? "Yes" : "No", at + " byte 2");
+                foreach (var (table, field, values) in new[] { ("4 - ADDED FREQUENCY DEVIATIONS", "Deviation", added.Deviation), ("5 - ADDED SPECIFIED FREQUENCIES", "Frequency", added.Frequency) })
+                    foreach (var v in values) { var x = Row($"CASE - {kind} {table}"); Add(x, "Case", name, from + ".Name"); Add(x, field, N(v), at); }
+            }
             var loads = List(c, "Loads");
             for (var k = 0; k < loads.Count; k++)
             {
