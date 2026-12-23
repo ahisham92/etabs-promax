@@ -6,24 +6,25 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>SAP2000's own vehicles other than P1's HL-93K, and a vehicle changed from one kind to another (Ahmed 2026-12-23: "No way for
 /// things you can't do"). SAP2000 26.3 itself keeps such a vehicle as a general one: it turned the HL-93K of P1 and the permit load P5 of P17a, both
 /// from its Vehicles 1 table, into general vehicles with their loads when it opened those files (P2, P17b). The Engine writes the
-/// others that way from the start, with the loads of the code, so no number of a vehicle type is guessed.</summary>
+/// others that way from the start, with the loads of the code, so no number of a vehicle type is guessed. SAP2000 opened HL-93M, HL-93S, P7, P9, P13,
+/// HS20-44, H15-44 and HL-93K at two scales so written and kept every load (NP4 A01 to A05, 2026-12-23); it was not seen to work the loads out itself.</summary>
 public sealed partial class SdbEdits
 {
-    /// <summary>A standard vehicle: whether it is for every response or only for negative moments at supports and interior reactions,
-    /// and its loads in kip and feet (uniform in kip/ft), front to back.</summary>
-    sealed record StandardVehicle(string Type, bool OtherResponses, VehicleLoad[] Loads);
+    /// <summary>A standard vehicle: its loads in kip and feet (uniform in kip/ft), front to back. It is for every response: the Engine wrote
+    /// HL-93S for negative moments at supports and interior reactions alone, and SAP2000 ticked the other responses too (NP4 A01, 2026-12-23).</summary>
+    sealed record StandardVehicle(string Type, VehicleLoad[] Loads);
 
     // AASHTO LRFD 3.6.1.2 (design truck 8, 32, 32 kip at 14 ft and 14 to 30 ft; tandem 25, 25 kip at 4 ft; lane load 0.64 kip/ft; 3.6.1.3.1: 90% of
     // two trucks 50 ft apart or more with 14 ft between the 32 kip axles, and of the lane load), AASHTO Standard Specifications 3.7.4 and 3.7.6 (H15, H20,
     // HS15, HS20) and Caltrans's permit loads (26 kip, then 48 kip at 18 ft each; P17a's P5 has two of them).
     static readonly StandardVehicle[] StandardVehicles =
     [
-        new("HL-93K", true, [Lead(8, 0.64), Fixed(32, 14, 0.64), Between(32, 14, 30, 0.64), Trail(0.64)]),
-        new("HL-93M", true, [Lead(25, 0.64), Fixed(25, 4, 0.64), Trail(0.64)]),
-        new("HL-93S", false, [Lead(7.2, 0.576), Fixed(28.8, 14, 0.576), Fixed(28.8, 14, 0.576), Between(7.2, 50, 0, 0.576), Fixed(28.8, 14, 0.576), Fixed(28.8, 14, 0.576), Trail(0.576)]),
-        new("P5", true, Permit(2)), new("P7", true, Permit(3)), new("P9", true, Permit(4)), new("P11", true, Permit(5)), new("P13", true, Permit(6)),
-        new("HS20-44", true, [Lead(8), Fixed(32, 14), Between(32, 14, 30)]), new("HS15-44", true, [Lead(6), Fixed(24, 14), Between(24, 14, 30)]),
-        new("H20-44", true, [Lead(8), Fixed(32, 14)]), new("H15-44", true, [Lead(6), Fixed(24, 14)]),
+        new("HL-93K", [Lead(8, 0.64), Fixed(32, 14, 0.64), Between(32, 14, 30, 0.64), Trail(0.64)]),
+        new("HL-93M", [Lead(25, 0.64), Fixed(25, 4, 0.64), Trail(0.64)]),
+        new("HL-93S", [Lead(7.2, 0.576), Fixed(28.8, 14, 0.576), Fixed(28.8, 14, 0.576), Between(7.2, 50, 0, 0.576), Fixed(28.8, 14, 0.576), Fixed(28.8, 14, 0.576), Trail(0.576)]),
+        new("P5", Permit(2)), new("P7", Permit(3)), new("P9", Permit(4)), new("P11", Permit(5)), new("P13", Permit(6)),
+        new("HS20-44", [Lead(8), Fixed(32, 14), Between(32, 14, 30)]), new("HS15-44", [Lead(6), Fixed(24, 14), Between(24, 14, 30)]),
+        new("H20-44", [Lead(8), Fixed(32, 14)]), new("H15-44", [Lead(6), Fixed(24, 14)]),
     ];
 
     static VehicleLoad Lead(double axle, double uniform = 0) => new("Leading Load", uniform, axle, 0, 0);
@@ -62,8 +63,6 @@ public sealed partial class SdbEdits
     public void SetConvertedVehicle(string name, string type, double scale, IReadOnlyList<VehicleLoad> loads)
     {
         SetGeneralVehicle(name, loads, false, true);
-        if (StandardVehicles.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is { OtherResponses: false })
-            VehicleHead(root.Field("BridgeMisc")!.Field("Vehicles")!.Items!.Find(x => x.Field("Name")?.Text == name)!, false);
         NotProven($"vehicle {name}: SAP2000's {type}{(scale == 1 ? "" : $" times {N(scale)}")}, kept as a general vehicle with its loads from the code");
     }
 
