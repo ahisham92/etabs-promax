@@ -1260,7 +1260,7 @@ public static partial class EdbSave
         + @"|^group .+: colour "
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
-        + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
         + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*offsets |stiffness (not )?transformed |end offsets back to automatic)"
@@ -2006,7 +2006,7 @@ public static partial class EdbSave
                         return newJoints[(p.Name, nstory)] = j;
                     }
                     var (n1, n2) = (End(np1), End(np2));
-                    e.NewLabel = nlab; newFrames[(nlab, nstory)] = e.AddNullLine(n1, n2); e.NewLabel = null;
+                    e.NewLabel = nlab; newFrames[(nlab, nstory)] = e.OwnMesh(e.AddNullLine(n1, n2)); e.NewLabel = null;
                 });
                 continue;
             }
@@ -2026,7 +2026,7 @@ public static partial class EdbSave
                 Do($"{label}: {section}", e =>
                 {
                     e.NewLabel = lab; e.NewPointName = pointName;
-                    var made = newFrames[(lab, story)] = e.AddColumn(p.X, p.Y, zb, zt, section);
+                    var made = newFrames[(lab, story)] = e.OwnMesh(e.AddColumn(p.X, p.Y, zb, zt, section));
                     e.NewLabel = null; e.NewPointName = null;
                     // Its joints, for a beam of the same save that ends on them (every-button run, CPM-Roof 2026-12-05).
                     if (e.LastColumnJoints is [var jb, var jt]) { newJoints.TryAdd((p.Name, below), jb); newJoints.TryAdd((p.Name, story), jt); }
@@ -2051,7 +2051,7 @@ public static partial class EdbSave
                 var beamSpacing = Number(a.Extra, "MAXSTASPC");
                 Do($"{label}: {section}", e =>
                 {
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(ji, jj, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddFrame(ji, jj, section)); e.NewLabel = null;
                     NewFrameSpacing(e, made, beamSpacing);
                     if (beamAngle != 0) e.SetFrameAngle(made, beamAngle);
                     // No CARDINALPT in the Engine is 10, centroid: a copied beam that had one drawn at 8 goes back (replicate after a
@@ -2085,7 +2085,7 @@ public static partial class EdbSave
                         return newJoints[(p.Name, story)] = j;
                     }
                     var (a1, a2) = (End(pi), End(pj));
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddFrame(a1, a2, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddFrame(a1, a2, section)); e.NewLabel = null;
                     NewFrameSpacing(e, made, newSpacing);
                     if ((int)(newCardinal ?? 10) is var cp && e.CardinalPointOf(made) != cp) e.SetDrawnCardinalPoint(made, cp);
                     if (newOffsets is var (oi, oj, rz)) e.SetEndOffsets(made, oi, oj, rz);
@@ -2114,7 +2114,7 @@ public static partial class EdbSave
                         return newJoints[(p.Name, st)] = j;
                     }
                     var (j1, j2) = (End(bi, below, zb), End(bj2, story, zt));
-                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.AddBrace(j1, j2, section); e.NewLabel = null;
+                    e.NewLabel = lab; var made = newFrames[(lab, story)] = e.OwnMesh(e.AddBrace(j1, j2, section)); e.NewLabel = null;
                     if (braceAngle != 0) e.SetFrameAngle(made, braceAngle);
                 });
                 continue;
@@ -3980,6 +3980,11 @@ public static partial class EdbSave
             }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : null) ?? r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
+            // A hinge whose rows the program would not take either is refused with what is wrong in them, not as a writer still to come.
+            foreach (var hinge in names)
+                if (HingeWhy(target, table, hinge) is { Length: > 0 } hingeWhy) said.Add($"hinge {hinge} is not written into the .EDB: {hingeWhy}");
+            names.RemoveAll(n => HingeWhy(target, table, n) is { Length: > 0 });
+            if (names.Count == 0 && shown.All(r => HingeWhy(target, table, r.GetValueOrDefault("Name") ?? "") is { Length: > 0 })) continue;
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
