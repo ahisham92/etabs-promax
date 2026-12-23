@@ -103,6 +103,13 @@ model settings (.sdbi, the whole model file) are the same, and Capture Picture h
 | Pipes and Plates' Straight pipe added to a model, or placed by Locate Origin | The pipe's own new model (2026-12-04), and the wall S9ug and beam S9beam added to a model: section and material by name, the grid in a new CSYS | The pipe added to a model that has objects |
 | Advanced Report Writer (Create Custom Report and its forms): where each control stands, the look of the report it writes. Its table formats and named reports are the Engine's own files, as SAP2000's .fmt is binary; Access .mdb files are refused by name | The help's page of every form | The pictures and SF1d.rtf of 2026-12-23, not yet matched |
 
+### Load patterns, kept in the .SDB (run on D19011, 2026-12-23)
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Reducible Live, Snow, Temperature, Roof Live and Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (4, 7, 10, 11, 12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
+| The number of modes of the model's own modal case changed | The modal case's own record | MODAL saved with another Max Number of Modes |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
