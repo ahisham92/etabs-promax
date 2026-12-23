@@ -492,6 +492,15 @@ public static partial class S2kReader
                     if (mine.Count == 0) continue;
                     rows[table] = ProgramTables.ManyRows.Contains(table) ? mine : [mine[0]];
                 }
+                // Material Properties are Temperature Dependent: its values at each temperature of table 01T.
+                if (S(r, "TempDepend").Equals("Yes", StringComparison.OrdinalIgnoreCase))
+                    rows[ProgramTables.SapTemperatures] = use("MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES").Where(x => S(x, "Material") == name).Select(x => S(x, "Temp")).Distinct().Select(t =>
+                    {
+                        var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Temp"] = t };
+                        foreach (var sap in ProgramTables.MaterialTables.Keys.Select(ProgramTables.SapMaterialTable).OfType<string>().Where(x => x.StartsWith("MATERIAL PROPERTIES 02", StringComparison.Ordinal) || x.StartsWith("MATERIAL PROPERTIES 03", StringComparison.Ordinal)).Distinct())
+                            foreach (var (k, v) in use(sap).Where(x => S(x, "Material") == name && S(x, "Temp") == t).SelectMany(x => x)) if (k != "Material") row.TryAdd(k, v);
+                        return row;
+                    }).ToList();
                 try { if (rows.Count > 0) ProgramTables.SetMaterialTables(mat, rows); }
                 catch (ArgumentException ex) { notes.Add($"Material {name}: {ex.Message}"); }
             }
