@@ -159,7 +159,7 @@ static class SafeEveryOptionTests
         ("define_grids", "define_grids", """define_grids|{"grids":{GRIDS}}"""),
         ("add_stories", "add_stories", """add_stories|{"stories":[{"name":"CPM-S1","height":{HEIGHT}}]}"""),
         ("define_stories rename", "define_stories", """define_stories|{"stories":{STORIES}}"""),
-        ("add_template", "add_template", """add_template|{"kind":"flat_slab","x":{X6},"y":{Y4},"story":"{STORY}","top_story":"{STORY}","bottom_story":"{STORY}"}"""),
+        ("add_template", "add_template", """add_grids|{"grids":[{"label":"CPM-GA","direction":"X","coordinate":{X6}},{"label":"CPM-G1","direction":"Y","coordinate":{Y4}}]};;define_material|{"name":"C30/37","fc":{FC},"elastic_modulus":{EC},"unit_weight":{GAMMA}};;add_template|{"kind":"flat_slab","x":{X6},"y":{Y4},"story":"{STORY}","top_story":"{STORY}","bottom_story":"{STORY}"}"""),
         // Assign menu.
         ("set_section frame", "set_section", """set_section|{"frames":["{BEAM}"],"section":"{FRAMESEC2}"}"""),
         ("set_section area", "set_section", """set_section|{"areas":["{FLOOR}"],"section":"{SLABSEC2}"}"""),
@@ -171,7 +171,7 @@ static class SafeEveryOptionTests
         ("assign_frame_data modifiers", "assign_frame_data", """assign_frame_data|{"objects":["{BEAM}"],"modifiers":{"I2MOD":0.35,"I3MOD":0.35,"JMOD":0.5}}"""),
         ("assign_frame_data releases", "assign_frame_data", """assign_frame_data|{"objects":["{BEAM}"],"release_j":["M3"]}"""),
         ("assign_frame_data angle", "assign_frame_data", """assign_frame_data|{"objects":["{BEAM}"],"angle":30}"""),
-        ("assign_frame_data cardinal", "assign_frame_data", """assign_frame_data|{"objects":["{BEAM}"],"cardinal":8}"""),
+        ("assign_frame_data cardinal", "assign_frame_data", """assign_frame_data|{"objects":["{BEAM}"],"cardinal":8};;SAVE;;assign_frame_data|{"objects":["{BEAM}"],"cardinal":5}"""),
         ("assign_frame_data end offsets", "assign_frame_data", """assign_frame_data|{"objects":["{BEAM}"],"offset_i":{OFFSET},"offset_j":{OFFSET},"rigid_zone":0.5}"""),
         ("assign_frame_data line spring", "assign_frame_data", """define_spring|{"kind":"line","name":"CPM-LS2","values":{"U3":{K}}};;SAVE;;assign_frame_data|{"objects":["{BEAM}"],"spring":"CPM-LS2"}"""),
         ("assign_shell_data modifiers", "assign_shell_data", """assign_shell_data|{"objects":["{FLOOR}"],"modifiers":{"M11MOD":0.25,"M22MOD":0.25,"M12MOD":0.25}}"""),
@@ -213,7 +213,7 @@ static class SafeEveryOptionTests
         ("reverse_objects area", "reverse_objects", """reverse_objects|{"kind":"area","objects":["{FLOOR}"]}"""),
         ("relabel_objects", "relabel_objects", """add_beams|{"lines":[[{X0},{Y4},{X2},{Y4}],[{X0},{Y6},{X2},{Y6}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>L;;SAVE;;delete_objects|{"frames":["{L}"]};;SAVE;;relabel_objects|{}"""),
         ("edit_model_text", "edit_model_text", """edit_model_text|{"section":"LOAD PATTERNS","text":"{PATTERNTEXT}"}"""),
-        ("set_program_form", "set_program_form", """set_program_form|{"design":"slab","code":"ACI 318-14"}"""),
+        ("set_program_form", "set_program_form", """set_program_form|{"design":"slab","code":"ACI 318-14"};;SAVE;;set_program_form|{"design":"slab","code":"ACI 318-19"}"""),
     ];
 
     static void Run(string model, string report)
@@ -232,7 +232,9 @@ static class SafeEveryOptionTests
             throw new Exception($"{rows.Count} of {rows.Count} cases FAILED: " + ModelReadable.Failure(model, unread));
         }
         var map = Map(model);
-        foreach (var (name, tool, steps) in Cases)
+        // CPM_SHARD_IN=i/n: every n-th case from the i-th, as CPM_SHARD does for whole tests (this list is one test).
+        var shard = Environment.GetEnvironmentVariable("CPM_SHARD_IN")?.Split('/').Select(int.Parse).ToArray() is [var i, var n] ? (i, n) : (0, 1);
+        foreach (var (name, tool, steps) in Cases.Where((_, at) => at % shard.Item2 == shard.Item1))
         {
             if (only is not null && !only.IsMatch(name)) continue;
             // A case that calls a command hidden on a SAFE model (ToolPrograms: links, braces, auto lateral loads, dimension
@@ -247,7 +249,7 @@ static class SafeEveryOptionTests
         var md = new System.Text.StringBuilder($"# Every SAFE option on {Path.GetFileName(model)}\n\n| Command and option | Outcome | Detail |\n| --- | --- | --- |\n");
         foreach (var (c, o, d) in rows) md.Append($"| {c} | {o} | {d.Replace("|", "/").Replace('\n', ' ')} |\n");
         string Count(string o) => $"{o.ToLowerInvariant()} {rows.Count(r => r.Outcome == o)}";
-        var total = string.Join(", ", new[] { "WRITTEN", "NOTHING TO WRITE", "REFUSED", "FAILED", "NOT CALLED" }.Select(Count));
+        var total = string.Join(", ", new[] { "WRITTEN", "NOTHING TO WRITE", "KEPT BESIDE", "REFUSED", "FAILED", "NOT CALLED" }.Select(Count));
         md.Append($"\n{total}.\n");
         File.AppendAllText(live, "TOTAL\t" + total + "\n");
         File.WriteAllText(Path.Combine(report, $"every-option-{stem}.md"), md.ToString());
@@ -283,7 +285,8 @@ static class SafeEveryOptionTests
                 if (step == "SAVE")
                 {
                     var s = engine.SaveIntoOpenedFile() ?? "";
-                    if (!s.StartsWith("Saved", StringComparison.Ordinal)) return ("FAILED", "the setup's save: " + s);
+                    // A setup that sets what the file has already (its beam's insertion point is 8, its code ACI 318-14) has nothing to save.
+                    if (!s.StartsWith("Saved", StringComparison.Ordinal) && !s.Contains("already holds the model", StringComparison.Ordinal)) return ("FAILED", "the setup's save: " + s);
                     before = Text();
                     continue;
                 }
@@ -304,13 +307,18 @@ static class SafeEveryOptionTests
             if (Text() == before) return ("NOTHING TO WRITE", $"the input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)");
             string said;
             try { said = engine.SaveIntoOpenedFile() ?? "not saved into the .FDB"; }
-            catch (Exception ex) { return ("REFUSED", "the save: " + ex.Message); }
+            catch (Exception ex) { return ("REFUSED", "the save: " + ex.Message + (ex.Message.Contains("not one the Engine writes", StringComparison.Ordinal) ? " Changed: " + EngineCases.Changed(before, Text()) : "")); }
             if (said.Contains("already holds", StringComparison.Ordinal)) return ("FAILED", $"silent drop: the Engine model changed but nothing was written into the .FDB ({watch.Elapsed.TotalSeconds:0.0} s)");
+            // Slab panels and support lines have no known place in the .FDB (docs/NOT-PROVEN.md): kept beside it and said, and
+            // there again when the file is opened.
+            if (said.Contains("are saved beside it", StringComparison.Ordinal))
+                return PanelsKept.Lines(ProgramModelOpen.ReadItself(work)!.Model).SequenceEqual(PanelsKept.Lines(engine.Model)) ? ("KEPT BESIDE", said) : ("FAILED", "opened again without what was kept beside the file");
             if (!said.StartsWith("Saved", StringComparison.Ordinal)) return ("REFUSED", "the save: " + said);
             // The written file reads back whole, every section byte for byte.
             var file = ProgramFile.Read(work);
             var whole = RecordCoverage.Check(file, RecordLayouts.Shipped(file.Program)).Where(r => !r.Same).ToList();
             if (whole.Count > 0) return ("FAILED", "the written file does not read back whole: " + string.Join("; ", whole.Select(r => $"section {r.Section}: {r.Stopped ?? "not the same"}")));
+            if (EngineCases.Reopened(work, engine.Model) is { } lost) return ("FAILED", "opened again, the file is not the Engine's model: " + lost);
             return ("WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
         }
         catch (Exception ex) { return ("FAILED", ex.GetType().Name + ": " + ex.Message); }

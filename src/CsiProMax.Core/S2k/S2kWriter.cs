@@ -47,7 +47,7 @@ public static class S2kWriter
     {
         var own = WriteOwn(m, fileName);
         if (m.Source is not { Program: "sap2000" } source) return own;
-        try { return own with { Text = SourceTables.Merge(source, own.Text, own.AsFiled) }; }
+        try { return own with { Text = SourceTables.Merge(source, own.Text, own.AsFiled, m.Diaphragms.Select(d => d.Name).ToHashSet(StringComparer.Ordinal)) }; }
         catch (Exception ex) when (ex is FormatException or InvalidDataException or IOException)
         {
             return own with { Notes = [.. own.Notes, $"The SAP2000 file this model was opened from could not be read back ({ex.Message}); its tables were written from the model."] };
@@ -526,7 +526,7 @@ public static class S2kWriter
         foreach (var c in m.Extras?.Constraints ?? [])
         {
             var row = new List<(string, string)> { ("Name", c.Name) };
-            if (c.Type != "Local") row.Add(("CoordSys", "GLOBAL"));
+            if (c.Type != "Local") row.Add(("CoordSys", c.CoordSys.Length > 0 ? c.CoordSys : "GLOBAL"));
             if (ExtrasDefs.HasAxis(c.Type)) row.Add(("Axis", c.Axis));
             if (c.Type == "Diaphragm") { row.Add(("MultiLevel", c.MultiLevel ? "Yes" : "No")); if (c.SemiRigid) row.Add(("SemiRigid", "Yes")); }
             if (ExtrasDefs.HasDofs(c.Type))
@@ -608,7 +608,7 @@ public static class S2kWriter
         if (quadRows.Count > 0) Add(tables, "SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", quadRows);
 
         // Loads.
-        var patternTypes = m.LoadPatterns.ToDictionary(p => p.Name, p => DesignType(p.Type), StringComparer.OrdinalIgnoreCase);
+        var patternTypes = m.LoadPatterns.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => DesignType(g.First().Type), StringComparer.OrdinalIgnoreCase);
         Add(tables, "LOAD PATTERN DEFINITIONS", m.LoadPatterns.Select(p => Row(("LoadPat", p.Name), ("DesignType", DesignType(p.Type)), ("SelfWtMult", N(p.SelfWeight)))));
 
         var frameLoads = new List<IReadOnlyList<(string, string)>>();
@@ -834,6 +834,39 @@ public static class S2kWriter
                 if (ProgramTables.SapMaterialTable(table) is not { } sap) { notes.Add($"Material {mat.Name}: SAP2000 has no table for its {table}; it stays in the .cpm."); continue; }
                 if (!more.TryGetValue(sap, out var list)) more[sap] = list = [];
                 list.AddRange(rows.Select(r => (IReadOnlyList<(string, string)>)ProgramTables.With(Row(("Material", mat.Name)), r.ToDictionary(kv => kv.Key, kv => ProgramTables.SapValue(table, kv.Key, kv.Value, toSap: true), StringComparer.Ordinal), ProgramTables.SapField)));
+            }
+            if (mat.Tables?.GetValueOrDefault(ProgramTables.SapTemperatures) is { Count: > 0 } temperatures) AtTemperatures(mat, temperatures);
+        }
+        // Material Properties are Temperature Dependent, as SAP2000 26.3 writes it (DB-TD-ST, 2026-12-23): TempDepend=Yes, a
+        // row per temperature in table 01T, and the material's row of tables 02 and 03 once per temperature with its Temp.
+        // The first temperature has the material's own values.
+        void AtTemperatures(Material mat, List<Dictionary<string, string>> rows)
+        {
+            const string list = "MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES";
+            general[^1] = [.. general[^1].Select(f => f.Item1 == "TempDepend" ? ("TempDepend", "Yes") : f)];
+            if (!more.TryGetValue(list, out var listed)) more[list] = listed = [];
+            listed.AddRange(rows.Select(r => Row(("Material", mat.Name), ("Temp", r["Temp"]))));
+            foreach (var table in new[] { basic, steel, concrete, rebar }.Concat(more.Where(x => x.Key.StartsWith("MATERIAL PROPERTIES 03", StringComparison.Ordinal)).Select(x => x.Value)))
+            {
+                var at = table.FindIndex(r => r.Count > 0 && r[0] == ("Material", mat.Name));
+                if (at < 0) continue;
+                var own = table[at];
+                table.RemoveAt(at);
+                table.InsertRange(at, rows.Select((given, i) =>
+                {
+                    string Value((string Field, string Value) f)
+                    {
+                        if (i == 0) return f.Value;
+                        double? Of(string k) => double.TryParse(given.GetValueOrDefault(k) ?? own.FirstOrDefault(x => x.Item1 == k).Item2, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : null;
+                        var v = given.GetValueOrDefault(f.Field) ?? "";
+                        // The mass follows the weight, and an isotropic material's shear modulus E and U.
+                        if (f.Field == "UnitMass" && Of("UnitWeight") is { } w) return v.Length > 0 && Of("UnitMass") is { } mass && Math.Abs(mass - w / g) <= 1e-6 * Math.Abs(mass) ? v : N(w / g);
+                        if (v.Length > 0 && (f.Field != "G12" || own.Any(x => x.Item1 == "G13"))) return v;
+                        if (f.Field == "G12" && Of("E1") is { } e && Of("U12") is { } u) return N(e / (2 * (1 + u)));
+                        return f.Value;
+                    }
+                    return (IReadOnlyList<(string, string)>)[own[0], ("Temp", given["Temp"]), .. own.Skip(1).Select(f => (f.Item1, Value(f)))];
+                }));
             }
         }
         Add(tables, "MATERIAL PROPERTIES 01 - GENERAL", general);
@@ -1115,7 +1148,7 @@ public static class S2kWriter
     private static void Combinations(StructuralModel m, List<string> tables, List<string> notes)
     {
         var combos = m.Combos.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var cases = m.LoadCases.ToDictionary(c => c.Name, c => Get(c.Lines, "TYPE") ?? "", StringComparer.OrdinalIgnoreCase);
+        var cases = m.LoadCases.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => Get(g.First().Lines, "TYPE") ?? "", StringComparer.OrdinalIgnoreCase);
         var rows = new List<IReadOnlyList<(string, string)>>();
         foreach (var c in m.Combos)
         {

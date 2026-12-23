@@ -39,6 +39,8 @@ static class EdbStoryDeleteTests
             ctx.Offer(HandTools.All);
             ctx.Tool("define_stories", JsonSerializer.Serialize(new { stories = stories.Where(s => s != gone).Select(s => new { name = s.Name, was = s.Name, height = s.Height }) }));
             Check(ctx.Steps.All(s => s.Ok), string.Join("; ", ctx.Steps.Where(s => !s.Ok).Select(s => s.Name + ": " + s.Detail)));
+            // The save takes out of the model what the file lost with the deleted objects, so what must stay is counted first.
+            var supports = engine.Model.PointAssigns.Where(p => p.Restraint is { Length: > 0 } && EdbSave.StandsAt(engine.Model, p.Point, p.Story)).Select(p => $"{p.Point}@{p.Story} {p.Restraint}").Order().ToList();
             var output = work + ".out.EDB";
             var r = EdbSave.Save(work, engine.Model, output);
             Check(r.Written, $"{gone.Name} not written: " + string.Join(" | ", r.Refused.Take(60)));
@@ -47,6 +49,8 @@ static class EdbStoryDeleteTests
             Check(back.Stories.All(s => s.Name != gone.Name) && back.Stories.Count == stories.Count, "stories: " + string.Join(", ", back.Stories.Select(s => s.Name)));
             var left = EdbSave.Differences(back, engine.Model).Where(d => !d.Contains("File saved as")).ToList();
             Check(left.Count == 0, $"{left.Count} differences: " + string.Join(" | ", left.Take(8)));
+            var lost = supports.Except(back.PointAssigns.Where(p => p.Restraint is { Length: > 0 }).Select(p => $"{p.Point}@{p.Story} {p.Restraint}")).ToList();
+            Check(supports.Count > 0 && lost.Count == 0, $"{lost.Count} of {supports.Count} supports lost: " + string.Join(", ", lost.Take(5)));
             if (which == "lowest") Check(r.Unproven?.Any(u => u.Contains("lowest story")) == true, "the lowest story is not said to be not proven");
         }
         finally

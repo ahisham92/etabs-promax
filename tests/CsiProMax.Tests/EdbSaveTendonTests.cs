@@ -91,6 +91,15 @@ static class EdbSaveTendonTests
             finally { File.Delete(output); File.Delete(output + "2"); }
         });
 
+        yield return ("edb tendons: the jacking ETABS gives a tendon with none is the same stress in every unit", () =>
+        {
+            // W07 (kN, m) and ETABS's own example in lb and in (216000, 27000 and 13500 psi).
+            Check(EdbSave.DefaultJacking(new() { Force = "N", Length = "MM", Temperature = "C" }) == (1488, 186, 93), "N, mm");
+            Check(EdbSave.DefaultJacking(new() { Force = "KN", Length = "M", Temperature = "C" }) == (1488000, 186000, 93000), "kN, m");
+            Check(EdbSave.DefaultJacking(new() { Force = "LB", Length = "IN", Temperature = "F" }) == (216000, 27000, 13500), "lb, in");
+            Check(EdbSave.DefaultJacking(new() { Force = "KIP", Length = "IN", Temperature = "F" }) == (216, 27, 13.5), "kip, in");
+        });
+
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
         var saves = Path.Combine(folder, "etabs-saves", "run-copy");

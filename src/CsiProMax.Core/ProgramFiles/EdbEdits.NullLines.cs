@@ -74,6 +74,8 @@ public sealed partial class EdbEdits
         // R26: field 11 is 7, no insertion offsets (fields 31-46, the bytes of the I and J offsets), cardinal point 10.
         f[11].Number = 7;
         for (var k = 31; k <= 46; k++) f[k].Number = 0;
+        // SAFE 20.1's Frame@14 has the J offset as one number (field 39), so its rigid zone factor is fields 40 to 47 (SetEndOffsets).
+        if (frame.Format == Safe20Frame) for (var k = 39; k <= 47; k++) Zero(f[k]);
         frame.Field("CardinalPoint")!.Number = 10;
         if (f[FAt(FAutoMesh)].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = 0;
         if (f[FStationsByLength].Number == 1)
@@ -83,7 +85,7 @@ public sealed partial class EdbEdits
         frames.Add(frame);
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
-        NotProven($"null line {name}");
+        NotProvenIn227($"null line {name}");
         Changed();
         return name;
     }
@@ -99,7 +101,7 @@ public sealed partial class EdbEdits
         if (f.Items![FAt(129)].Items is not { Count: 2 } a || f.Items[FAt(130)].Items is not { Count: 2 } b) throw NoTemplate("a frame's slab line release fields");
         a[0].Number = shearLeft ? 1 : 0; a[1].Number = shearRight ? 1 : 0;
         b[0].Number = momentLeft ? 1 : 0; b[1].Number = momentRight ? 1 : 0;
-        NotProven($"slab line release on {frame}");
+        NotProvenIn227($"slab line release on {frame}");
         Changed();
     }
 }

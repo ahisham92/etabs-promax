@@ -97,12 +97,12 @@ static class Safe20PunchingTests
         {
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "Story1", Perimeter: [[0, 0, 1], [1, 0], [1, 1]]), out _)?.Contains("rounded corner", StringComparison.Ordinal) == true, "a rounded corner is not refused");
             Check(EdbSave.PunchingOf(new SlabDefs.Punching("1", "Story1", "Yes"), out _)?.Contains("only Program Determined and No", StringComparison.Ordinal) == true, "Yes is not refused");
-            // In no SAFE save yet: Stud Rails and the Radial pattern, written as ETABS keeps them and said to be not proven.
+            // Stud Rails and the Radial pattern, written as ETABS keeps them: SAFE 20.1 read both from our file (issue 784, 2026-12-23).
             foreach (var (type, pattern, word) in new[] { (2, 0, "Stud Rails"), (1, 1, "Radial") })
             {
                 var e = new EdbEdits(ProgramModel.Open(start));
                 e.SetPunching("1", new EdbEdits.Punching(0, 0, null, type, pattern, 50000, 0.5, 3));
-                Check(e.Unproven.Any(x => x.Contains(word, StringComparison.Ordinal)), word + " is not said to be not proven: " + string.Join(" | ", e.Unproven));
+                Check(e.Unproven.Count == 0, word + " is said to be not proven, though SAFE 20.1 read it: " + string.Join(" | ", e.Unproven));
             }
         });
     }
