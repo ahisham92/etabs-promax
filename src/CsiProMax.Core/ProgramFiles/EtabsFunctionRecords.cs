@@ -197,8 +197,7 @@ public static class EtabsFunctionRecords
     /// <summary>A column the seed has no place for that says what ETABS's function is anyway: the KDS form's long period of 5 s, and R, D and I
     /// of TSC-2018 as nought, which is how ETABS's own table took them (FN3).</summary>
     static bool NothingSaid(Shape shape, string column, string value) =>
-        column == "TL" && shape.Code is 48 or 54 && Num(value) == 5 || column is "R" or "D" or "I" && shape.Code == 46 && Num(value) == 0
-        || column == "Z" && shape.Code == 43; // IS 1893:2016's form shows the zone's factor (WorkedOut writes it)
+        column == "TL" && shape.Code is 48 or 54 && Num(value) == 5 || column is "R" or "D" or "I" && shape.Code == 46 && Num(value) == 0;
 
     /// <summary>The values a row may leave to its code: site coefficients from the edition's own tables, and the soil factor and periods of
     /// Eurocode 8's recommended spectra (EN 1998-1 tables 3.2 and 3.3) and of TCVN 9386, which has the same Type 1.</summary>
