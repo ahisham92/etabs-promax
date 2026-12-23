@@ -195,7 +195,8 @@ public static partial class ModelUnits
         }
         foreach (var a in m.PointAssigns.Cast<Assign>().Concat(m.LineAssigns).Concat(m.AreaAssigns))
         {
-            foreach (var line in a.Extra) Tokens(line, k => k.Equals("LENGTHOFFI", StringComparison.OrdinalIgnoreCase) || k.Equals("LENGTHOFFJ", StringComparison.OrdinalIgnoreCase) || k.Equals("MAXSTASPC", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
+            // A further frame on the same line has its own lengths (its longest station spacing, its end offsets).
+            foreach (var line in a.Extra.Concat((a as LineAssign)?.Seconds?.SelectMany(f => f.Extra) ?? [])) Tokens(line, k => k.Equals("LENGTHOFFI", StringComparison.OrdinalIgnoreCase) || k.Equals("LENGTHOFFJ", StringComparison.OrdinalIgnoreCase) || k.Equals("MAXSTASPC", StringComparison.OrdinalIgnoreCase) ? Dim.Len : Dim.None, K);
             Tables(a.Tables, K);
         }
         foreach (var l in m.PointLoads) Tokens(l.Tokens, k => PointLoadDim(l.Tokens, k), K);
