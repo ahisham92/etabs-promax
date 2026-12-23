@@ -42,7 +42,8 @@ public static partial class EdbSave
         // A link's end moved in plan takes its joint along (G08a, EdbEdits.MoveLinkEnd): not a lone joint to take out.
         var kept = (now.Links ?? []).Select(k => k.Label).ToHashSet();
         ends.UnionWith((was.Links ?? []).Where(k => kept.Contains(k.Label)).SelectMany(k => new[] { k.PointI, k.PointJ }));
-        foreach (var ((point, story), unique) in names.Joints.Where(j => was.Point(j.Key.Point) is not null && now.Point(j.Key.Point) is null && !ends.Contains(j.Key.Point)).OrderBy(j => j.Key.Point, StringComparer.Ordinal).ThenBy(j => j.Key.Story, StringComparer.Ordinal).ToList())
+        // The joints of a deleted story go with it (EdbEdits.DeleteStory, S05).
+        foreach (var ((point, story), unique) in names.Joints.Where(j => was.Point(j.Key.Point) is not null && now.Point(j.Key.Point) is null && !ends.Contains(j.Key.Point) && now.Stories.Exists(s => s.Name == j.Key.Story)).OrderBy(j => j.Key.Point, StringComparer.Ordinal).ThenBy(j => j.Key.Story, StringComparer.Ordinal).ToList())
         {
             var (x, y, below) = (was.Point(point)!.X, was.Point(point)!.Y, was.Point(point)!.Below);
             var again = now.Points.Any(p => p.X == x && p.Y == y && p.Below == below && was.Point(p.Name) is null);
