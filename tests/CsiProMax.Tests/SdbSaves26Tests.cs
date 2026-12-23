@@ -15,6 +15,17 @@ static partial class SdbSaves26Tests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // Q9 (2026-12-23): SAP2000 26.3 closed when the form of an ASCE 7-22 spectrum the Engine had written as vertical was opened. Its
+        // export leaves that word out, as it does AS 1170's site class E, so neither is written until a save shows its number.
+        yield return ("a code spectrum's choice SAP2000 leaves out of its own export is refused by name, not written", () =>
+        {
+            foreach (var (table, column, word) in new[] { ("ASCE 7-22", "Direction", "Vertical"), ("AS 1170 2007", "SiteClass", "E") })
+            {
+                var place = SapFunctionRecords.Of("Function - Response Spectrum - " + table)!.Places.First(p => p.Column == column);
+                if (place.Words!.Values.Contains(word)) throw new Exception($"{table} {column} {word} is written again.");
+            }
+            if (SapFunctionRecords.All.SelectMany(s => s.Places).FirstOrDefault(p => p.Guessed.Count > 0) is { } guess) throw new Exception($"{guess.Column} has a guessed number.");
+        });
         if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is not { Length: > 0 } folder) yield break;
         // Q1 (2026-12-23): one kind of area load or spring a save, each on the save before it, by SAP2000's own tables.
         foreach (var (before, after, list, add) in new (string, string, string, Action<SdbEdits>)[]
@@ -139,8 +150,7 @@ static partial class SdbSaves26Tests
             yield return ("sdb saves26: every code's spectrum and generated history reads as Q2 exports it, and the ones added to P01 are Q2's records (CPM_SAP_SAVES26)", () =>
             {
                 static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r
-                    // Q030's row in SAP2000's export has no site class; its place in the file holds 5, the E of the other saves.
-                    .Where(x => x.Value.Length > 0 && !(table.Contains("AS 1170", StringComparison.Ordinal) && x.Key == "SiteClass" && x.Value == "E"))
+                    .Where(x => x.Value.Length > 0)
                     // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
                     .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
                 static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
