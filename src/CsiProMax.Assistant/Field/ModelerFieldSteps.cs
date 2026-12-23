@@ -1311,6 +1311,9 @@ public static class ModelerFieldSteps
                 Same(ctx, a, "the old .cpm");
                 FieldContext.Expect(modeler.Model.Target == "sap2000", $"the old .cpm of a SAP2000 model opened for {modeler.Model.Target}");
             }, "tool open_model_file opens an old .cpm, for the program it holds");
+            // SAP2000's saved model settings (.sdbi): the list as it is on this PC, and nothing written to its folder.
+            ctx.Tool("list_model_settings", "{}", a => FieldContext.Expect(a["settings"] is System.Text.Json.Nodes.JsonArray && a["folder"] is not null, "no list of settings: " + a.ToJsonString()));
+            ctx.Refused("save_model_settings", """{"name":"a/b"}""", "cannot be a file's name", "tool save_model_settings says no to a name no file can have");
             ctx.Tool("save_model", "{}", _ =>
             {
                 var now = Path.ChangeExtension(old, CsiProMax.Model.ModelFile.Sap2000);

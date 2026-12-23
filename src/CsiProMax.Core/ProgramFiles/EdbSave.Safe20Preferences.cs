@@ -64,6 +64,7 @@ public static partial class EdbSave
     {
         foreach (var (key, value) in CrackingChanges(was, now))
             if (key == "MinTenRat" && E2kText.TryNumber(value, out var ratio)) Do($"least tension rebar for cracking {E2kText.Number(ratio)}", e => e.SetAnalysisOption("cracking-min-tension", value));
+            else if (key == "MinCompRat" && E2kText.TryNumber(value, out var compression)) Do($"least compression rebar for cracking {E2kText.Number(compression)}", e => e.SetAnalysisOption("cracking-min-compression", value));
             else No($"the {CrackingTable} item {key} {value}");
     }
 

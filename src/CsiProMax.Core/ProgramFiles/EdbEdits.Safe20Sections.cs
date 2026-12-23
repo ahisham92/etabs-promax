@@ -216,8 +216,12 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>The torsion constant of a circle over its diameter to the fourth, in ETABS 22.7's own circles.</summary>
+    const double Circle227Torsion = 0.095695112654, Circle227TorsionLarge = 0.0969135933022;
+
     /// <summary>Adds a concrete circle (sec-circle.FDB) to SAFE 20.1's file: a column section, its bars evenly round the
-    /// cover line from the right side on.</summary>
+    /// cover line from the right side on. SAFE 22.7's (format 19) follows the six circles of a real model saved by ETABS 22.7,
+    /// 0.8 to 1.5 m: the same outline, areas and moduli, and ETABS's own torsion constant.</summary>
     /// <param name="rebar">The section's bars in the .e2k's words (PATTERN C-8, COVER...), or null for the copied column's.</param>
     public void AddSafe20Circle(string name, string like, string material, double diameter, IReadOnlyDictionary<string, string>? rebar, double lengthM)
     {
@@ -232,10 +236,11 @@ public sealed partial class EdbEdits
         c[10].Number = 2;                                                   // the bars in a circle
         c[13].Number = 8;
         c[14].Number = c[15].Number = 3;
-        const int sides = 24;
+        // ETABS 22.7 draws its circle of 1.5 m with 32 sides and those of 0.8 to 1.2 m with 24.
+        var sides = IsSafe227 && d * lengthM >= 1.5 - 1e-9 ? 32 : 24;
         var outline = Enumerable.Range(0, sides).Select(k => (Math.PI * (1 - 2.0 * k / sides)) is var a ? (r + r * Math.Cos(a), r + r * Math.Sin(a)) : default).ToArray();
         double area = Math.PI * d * d / 4, inertia = Math.PI * d * d * d * d / 64, drawn = OutlineProperties(outline).I33;
-        Safe20Values(section, area, OutlineProperties(outline).A, 2 * inertia, inertia, inertia, 0.9 * area, 0.9 * area, r, r, r, d * d * d / 6, d * d * d / 6, drawn, drawn);
+        Safe20Values(section, area, OutlineProperties(outline).A, IsSafe227 ? (sides == 32 ? Circle227TorsionLarge : Circle227Torsion) * d * d * d * d : 2 * inertia, inertia, inertia, 0.9 * area, 0.9 * area, r, r, r, d * d * d / 6, d * d * d / 6, drawn, drawn);
         SetDouble(section.Field("PrincipalAngle")!, 0);                     // of a round shape only the program's own rounding
         Safe20Outline(section, outline, steel: false);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], r);
@@ -250,11 +255,11 @@ public sealed partial class EdbEdits
     // A copy of a concrete column rectangle of SAFE 20.1's file under a new name and material, with what every one of the four saves has.
     Value Safe20Section(string name, string like, string material, bool steel)
     {
-        if (!IsSafe20) throw Refused($"frame section {name} in a file other than SAFE 20.1's");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"frame section {name} in a file other than SAFE's own");
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
         var sibling = sections.FirstOrDefault(x => x.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        if (!Is(sibling, "FrameSection", 14) || sibling.Field("Shape")!.Number != 8 || sibling.Items![7] is not { Class: "ConcreteProperties", Items: { Count: > 22 } c } || c[3].Number != 1
+        if (!Is(sibling, "FrameSection", IsSafe227 ? 19 : 14) || sibling.Field("Shape")!.Number != 8 || sibling.Items![7] is not { Class: "ConcreteProperties", Items: { Count: > 22 } c } || c[3].Number != 1
             || sibling.Field("Polygons")?.Items is not [{ Items: { Count: > 9 } } polygon] || polygon.Field("Points")?.Items is not { Count: > 0 } || polygon.Field("Curves")?.Items is not { Count: > 0 }
             || sibling.Field("Rebars")?.Items is not { Count: > 0 })
             throw Refused($"a section like {like}, which is not a concrete column rectangle with an outline and bars");
@@ -265,13 +270,13 @@ public sealed partial class EdbEdits
         section.Items[FrameSectionMaterial].Number = number;
         polygon = section.Field("Polygons")!.Items![0];
         polygon.Items![0].Number = number;
-        section.Items[63].Number = 0;
+        if (IsSafe20) section.Items[63].Number = 0;
         section.Field("Color")!.Number = Safe20SectionColour;
         return section;
     }
 
     // The properties, one place after ETABS's: area 34 to principal angle 53.
-    static void Safe20Values(Value section, double area, double drawnArea, double j, double i33, double i22, double as2, double as3, double toTop, double toBottom, double toSide, double z33, double z22, double drawn33, double drawn22)
+    void Safe20Values(Value section, double area, double drawnArea, double j, double i33, double i22, double as2, double as3, double toTop, double toBottom, double toSide, double z33, double z22, double drawn33, double drawn22)
     {
         var s = section.Items!;
         foreach (var (index, value) in new (int, double)[]
@@ -279,7 +284,7 @@ public sealed partial class EdbEdits
             (34, area), (35, drawnArea), (36, j), (37, i33), (38, i22), (39, 0), (40, as2), (41, as3), (42, i33 / toTop), (43, i33 / toBottom), (44, i22 / toSide), (45, i22 / toSide),
             (46, z33), (47, z22), (48, Math.Sqrt(i33 / area)), (49, Math.Sqrt(i22 / area)), (51, Math.Max(drawn33, drawn22)), (52, Math.Min(drawn33, drawn22)), (53, i33 >= i22 ? 90 : 0),
         })
-            SetDouble(s[index], value);
+            SetDouble(s[IsSafe227 ? index - 1 : index], value); // SAFE 22.7's FrameSection@19 has them where ETABS does
     }
 
     // The outline's corners and sides, each a straight line from one corner to the next.
@@ -305,7 +310,7 @@ public sealed partial class EdbEdits
         }).ToList();
     }
 
-    static void Safe20Bars(Value section, List<(double X, double Y)> bars)
+    void Safe20Bars(Value section, List<(double X, double Y)> bars)
     {
         var template = section.Field("Rebars")!.Items![0];
         var area = Safe20Area(section.Items![7].Items![20]);
@@ -318,7 +323,7 @@ public sealed partial class EdbEdits
             SetDouble(bar.Field("Diameter")!, Math.Sqrt(4 * area / Math.PI));
             return bar;
         }).ToList();
-        section.Items![86].Number = bars.Count;
+        section.Items![IsSafe227 ? 90 : 86].Number = bars.Count;
     }
 
     static double Safe20Area(Value v) => v.Kind == Kind.Single ? BitConverter.ToSingle(v.Bytes) : v.Double;

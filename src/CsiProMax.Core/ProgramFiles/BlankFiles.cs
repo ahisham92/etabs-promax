@@ -91,6 +91,10 @@ public static class BlankFiles
         NoObjects(m);
     }
 
+    /// <summary>Leaves the first X and the first Y grid line of each system: no SAP2000 save shows the last one deleted, so a
+    /// file started from another keeps those two (2026-12-23, docs/NOT-PROVEN.md).</summary>
+    public static void FirstGrids(StructuralModel m) => m.Grids = [.. m.Grids.GroupBy(g => (g.System, g.Direction)).Select(g => g.First())];
+
     /// <summary>
     /// The first of the two writes of a new model's save: the program's generic file's own model (<paramref name="file"/>)
     /// with every object and load on an object taken out, so the file's objects are gone before the Engine's go in under
@@ -145,6 +149,11 @@ public static class BlankFiles
     {
         var (frames, areas, joints) = (m.Lines.Select(x => x.Label).ToHashSet(StringComparer.Ordinal), m.Areas.Select(x => x.Label).ToHashSet(StringComparer.Ordinal), m.Points.Select(x => x.Name).ToHashSet(StringComparer.Ordinal));
         var links = (m.Links ?? []).Select(x => x.Label).ToHashSet(StringComparer.Ordinal);
+        // SAP2000's cables, tendons, solids and links are rows of its own tables.
+        if (m.Target == "sap2000")
+            foreach (var kind in SapOtherObjects.Kinds)
+                if (m.Kept?.GetValueOrDefault(SapOtherObjects.KeptKey(SapOtherObjects.Connectivity(kind))) is { Count: > 0 } drawn)
+                    SapOtherObjects.Delete(m, kind, drawn.Select(r => r.GetValueOrDefault(char.ToUpperInvariant(kind[0]) + kind[1..]) ?? "").ToHashSet(StringComparer.Ordinal));
         m.Points.Clear(); m.Lines.Clear(); m.Areas.Clear();
         m.PointAssigns.Clear(); m.LineAssigns.Clear(); m.AreaAssigns.Clear();
         m.PointLoads.Clear(); m.LineLoads.Clear(); m.AreaLoads.Clear();

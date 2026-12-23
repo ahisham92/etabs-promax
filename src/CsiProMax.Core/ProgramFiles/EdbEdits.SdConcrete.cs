@@ -24,7 +24,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
-    const double SdShearFactor = 1.000004947649479;
+    internal const double SdShearFactor = 1.000004947649479;
     const int ConcreteMaterialType = 2;
 
     /// <summary>Copy to SD Section of a concrete rectangle with beam rebar: a new section <paramref name="name"/>.</summary>
@@ -133,7 +133,7 @@ public sealed partial class EdbEdits
             (14, i33 / (d / 2)), (15, i22 / (b / 2)), (18, Math.Sqrt(i33 / area)), (19, Math.Sqrt(i22 / area)), (20, Math.Sqrt(polar / area)));
         g[25] = Named(p, g[25].Name);
         g[27].Number = 1;
-        g[28].Items = [new Value { Kind = Kind.Int32, Number = 1 }, new Value { Kind = Kind.Int32, Name = "Index", Number = 1 }];
+        g[28].Items = [new Value { Kind = Kind.Int32, Number = 1 }];
     }
 
     /// <summary>A section to be checked has one hinge strain where one to be designed has eight (W11 and SWEEP against W10).</summary>

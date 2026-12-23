@@ -41,7 +41,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
     }
@@ -56,7 +56,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         return new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) }.Write();
     }
@@ -75,6 +75,8 @@ public static partial class EdbModel
         public Dictionary<string, string?[]> ColumnBars { get; init; } = [];
         /// <summary>The file is SAFE 20.1's own (format 19.16): steps proven on its saves only, such as a group renamed in place.</summary>
         public bool Safe20 { get; init; }
+        /// <summary>The file is SAFE 22.7's own (format 23.01), written with ETABS 23.2's steps (Safe227Records).</summary>
+        public bool Safe227 { get; init; }
     }
 
     /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
@@ -87,7 +89,7 @@ public static partial class EdbModel
             if (file.Sections is null || n > file.Sections.Length) throw new InvalidDataException($"The file has no section {n}.");
             var start = (int)file.Sections[n - 1];
             var end = n < file.Sections.Length ? (int)file.Sections[n] : file.Data.Length;
-            return reader.ReadSection(n, start, end);
+            return Safe227Records.Of(file, n, reader.ReadSection(n, start, end));
         }
         var writer = new Writer(file.Program, file.Version2, Section(1), Section(2), Section(5), Section(6), Section(7), Section(8), Section(3), Section(4)) { S9 = Section(9), S10 = Section(10), S11 = Section(11) };
         var text = writer.Write();
@@ -609,7 +611,7 @@ public static partial class EdbModel
         }
 
         // S_SDSection@5 and S_SDSectionObject@2 fields (V03, V03b of the big test, 2026-12-06).
-        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdSolidRectangle = 9, SdRectRebar = 32;
+        const int SdFrame = 1, SdDesign = 3, SdAngle = 6, SdSteel = 1, SdConcrete = 2, SdOther = 7, SdCompositeColumn = 13;
 
         /// <summary>
         /// The SDSECTION lines of a concrete section designer section of solid rectangles, as ETABS 23.2's .e2k wrote FSec1
@@ -625,104 +627,134 @@ public static partial class EdbModel
                 "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
             for (var i = 0; i < shapes.Count; i++)
             {
-                var shape = shapes[i];
-                if (shape is { Class: "S_SDSectionObject", Format: 2 } && shape.Field("ShapeType")!.Number == SdRectRebar)
-                {
-                    if (SdRectRebarLines(shape, i + 1) is not { } bars) return null;
-                    o.AddRange(bars);
-                    continue;
-                }
-                if (shape is { Class: "S_SDSectionObject", Format: 2 } && shape.Field("ShapeType")!.Number != SdSolidRectangle)
-                {
-                    if (SdOtherLines(shape, i + 1) is not { } other) return null;
-                    o.AddRange(other);
-                    continue;
-                }
-                if (shape is not { Class: "S_SDSectionObject", Format: 2 } || shape.Field("ShapeType")!.Number != SdSolidRectangle || shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid) return null;
-                if ((shape.Field("RebarMaterial")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
-                var mat = Material(I(mm, 0));
-                if (mat.Length == 0) return null;
-                o.Add(["SHAPE", (i + 1).ToString(CultureInfo.InvariantCulture), "MATERIAL", Q(mat), "SHAPETYPE", Q("CONCRETE RECTANGULAR"),
-                    "D", N(solid.Field("Width")!.Double), "B", N(solid.Field("Depth")!.Double), "XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)]);
+                if (shapes[i] is not { Class: "S_SDSectionObject", Format: 2 } || SdOtherLines(shapes[i], i + 1) is not { } shape) return null;
+                o.AddRange(shape);
             }
             return o;
         }
 
-        /// <summary>The lines of a steel shape, an arc, a polygon without bars, a bar or a reference shape, in the words ETABS 23.2's
-        /// .e2k gives them (V03 and V03b; E9 of 2026-12-14; cpm-forms-scratch-sd2.e2k), or null for one no save showed.</summary>
+        /// <summary>The lines of one shape, in the words ETABS 23.2's .e2k gives them (V03 and V03b; E9 of 2026-12-14; SDALL of
+        /// 2026-12-23, one section for each shape; cpm-forms-scratch-sd2.e2k), or null for one no save showed.</summary>
         List<List<string>>? SdOtherLines(Value shape, int number)
         {
-            var kind = shape.Field("ShapeType")!.Number;
-            if (kind == SdRectRebar) return SdRectRebarLines(shape, number);
+            var kind = (SdShapes.Kind)shape.Field("ShapeType")!.Number;
             var n = number.ToString(CultureInfo.InvariantCulture);
+            var sizes = Records(s2, 1);
             string? Of(string list) => (shape.Field(list)!.Items ?? []) is [{ Class: "S_SDMaterialModel" } mm] && Material(I(mm, 0)) is { Length: > 0 } mat ? Q(mat) : null;
+            string? Size(Value? bar) => bar?.Items is { Count: > 1 } b && b[1].Number is >= 1 and var at && at <= sizes.Count ? sizes[(int)at - 1].Field("Name")?.Text : null;
             var words = new List<string> { "SHAPE", n };
-            string[] place = ["XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)];
-            if (kind is 40 or 41 or 42)
+            List<string> place = ["XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double)];
+            // The turn is a double over two whole numbers (S02 of SDALL).
+            var turn = BitConverter.Int64BitsToDouble((shape.Items![12].Number << 32) | (shape.Items[11].Number & 0xFFFFFFFFL));
+            if (turn != 0) place.AddRange(["ROT", N(turn)]);
+            if (kind is SdShapes.Kind.RefPoint or SdShapes.Kind.RefLine or SdShapes.Kind.RefCircle)
             {
                 if (shape.Field("Ref") is not { Class: "S_SDRefObject" } r) return null;
                 words.Add("SHAPETYPE");
-                if (kind == 40) words.AddRange([Q("REF POINT"), .. place]);
-                else if (kind == 42) words.AddRange([Q("REF CIRCLE"), "D", N(D(r, 0)), .. place]);
+                if (kind == SdShapes.Kind.RefPoint) words.AddRange([Q("REF POINT"), .. place]);
+                else if (kind == SdShapes.Kind.RefCircle) words.AddRange([Q("REF CIRCLE"), "D", N(D(r, 0)), .. place]);
                 else if (r.Field("X")!.Items is [{ } x1, { } x2] && r.Field("Y")!.Items is [{ } y1, { } y2]) words.AddRange([Q("REF LINE"), "X1", N(x1.Double), "Y1", N(y1.Double), "X2", N(x2.Double), "Y2", N(y2.Double)]);
                 else return null;
                 return [words];
             }
-            if (Of(kind == 24 ? "RebarMaterial" : "Material") is not { } material) return null;
-            words.AddRange(["MATERIAL", material, "SHAPETYPE"]);
-            if (kind == 24)
+            var concrete = kind is SdShapes.Kind.Rectangle or SdShapes.Kind.Circle or SdShapes.Kind.Sector or SdShapes.Kind.Polygon or SdShapes.Kind.Wall or SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box or SdShapes.Kind.ConcretePipe or SdShapes.Kind.Cross;
+            if (Of(concrete ? "RebarMaterial" : "Material") is not { } material) return null;
+            words.AddRange(["MATERIAL", material]);
+            if (concrete)
             {
-                if (shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid || solid.Field("X")!.Items is not { Count: > 0 } xs || solid.Field("Y")!.Items is not { } ys || ys.Count != xs.Count) return null;
-                // A corner or a side with a bar has more lines, which no save showed beside its record.
-                if (new[] { "PointRebars1", "PointRebars2" }.Any(k => (solid.Field(k)!.Items ?? []).Any(b => b.Items is { Count: > 1 } bar && bar[1].Number > 0))) return null;
-                words.AddRange([Q("POLYGON"), "NUMCORNERPTS", xs.Count.ToString(CultureInfo.InvariantCulture)]);
-                return [words, .. xs.Select((x, k) => new List<string> { "SHAPE", n, "POLYCORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "X", N(x.Double), "Y", N(ys[k].Double) })];
+                if (shape.Field("Solid") is not { Class: "S_SDSolidObject" } solid) return null;
+                double S(int k) => D(solid, k);
+                string[]? name = kind switch
+                {
+                    SdShapes.Kind.Rectangle => ["CONCRETE RECTANGULAR", "D", N(S(0)), "B", N(S(1))],
+                    SdShapes.Kind.Circle => ["CONCRETE CIRCLE", "D", N(S(0))],
+                    SdShapes.Kind.Tee or SdShapes.Kind.Ell or SdShapes.Kind.Box => [kind == SdShapes.Kind.Tee ? "CONC TEE" : kind == SdShapes.Kind.Ell ? "CONC L" : "CONC BOX", "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))],
+                    SdShapes.Kind.Cross => ["CONC CROSS", "D", N(S(0)), "B", N(S(1)), "TW", N(S(3)), "TF", N(S(2))],
+                    SdShapes.Kind.ConcretePipe when S(2) == S(3) => ["CONC PIPE", "D", N(S(0)), "T", N(S(2))],
+                    SdShapes.Kind.Wall => ["WALL STRAIGHT", "B", N(S(0)), "T", N(S(1))],
+                    SdShapes.Kind.Sector when shape.Field("PieArc") is { Class: "S_SDPiePieArcObject" } pie => ["SECTOR", "R", N(D(pie, 0) / 2), "SA", N(D(pie, 1)), "ROTN", N(D(pie, 2))],
+                    SdShapes.Kind.Polygon when solid.Field("X")!.Items is { Count: > 0 } corners => ["POLYGON", "NUMCORNERPTS", corners.Count.ToString(CultureInfo.InvariantCulture)],
+                    _ => null,
+                };
+                if (name is null) return null;
+                List<string> type = ["SHAPETYPE", Q(name[0]), .. name.Skip(1)];
+                var barred = new[] { "PointRebars1", "PointRebars2" }.Any(k => (solid.Field(k)!.Items ?? []).Any(b => b.Items is { Count: > 1 } bar && bar[1].Number > 0));
+                if (kind == SdShapes.Kind.Polygon)
+                {
+                    // A corner or a side with a bar has more lines, which no save showed beside its record.
+                    if (barred || turn != 0 || solid.Field("Y")!.Items is not { } ys || solid.Field("X")!.Items is not { } xs || ys.Count != xs.Count) return null;
+                    return [[.. words, .. type], .. xs.Select((x, k) => new List<string> { "SHAPE", n, "POLYCORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "X", N(x.Double), "Y", N(ys[k].Double) })];
+                }
+                if (!barred) return [[.. words, .. type, .. place]];
+                // Bars of its own: a rectangle's sides and corners, or a circle's ring (S04, S05, S07 of SDALL).
+                if (Of("Material") is not { } steelBars || Size(solid.Items![26]) is not { } tie || solid.Items[17].Items is not { } covers || solid.Items[19].Items is not { } sides) return null;
+                var own = new List<List<string>> { new([.. words, "REBARMATERIAL", steelBars, .. type, .. place]) };
+                if (kind == SdShapes.Kind.Circle && covers.Count == 1 && sides.Count == 1 && Size(sides[0]) is { } ring)
+                    own.Add(["SHAPE", n, "EDGE", "1", "EDGEBARSIZE", Q(ring), "EDGEBARCOVER", N(covers[0].Double), "NBARS", solid.Items[23].Number.ToString(CultureInfo.InvariantCulture), "STARTANGLE", "0"]);
+                else if (kind == SdShapes.Kind.Rectangle && SdSides(n, sides, solid.Items[18].Items, solid.Items[20].Items, solid.Items[21].Items, solid.Items[22].Items, covers) is { } four) own.AddRange(four);
+                else return null;
+                own.Add(["SHAPE", n, "TIEBARSIZE", Q(tie)]);
+                return own;
             }
-            if (kind == 30)
+            words.Add("SHAPETYPE");
+            if (kind is SdShapes.Kind.Bar or SdShapes.Kind.BarLine or SdShapes.Kind.BarRectangle or SdShapes.Kind.BarCircle or SdShapes.Kind.BarArc)
             {
-                var sizes = Records(s2, 1);
-                if (shape.Field("RebarObject")?.Field("Bars1")?.Items is not [{ Items: { Count: > 1 } bar }] || bar[1].Number is not (>= 1 and var at) || at > sizes.Count) return null;
-                words.AddRange([Q("REBAR"), "BARSIZE", Q(sizes[(int)at - 1].Field("Name")!.Text), .. place]);
-                return [words];
+                if (shape.Field("RebarObject") is not { Class: "S_SDRebarObject", Items: { Count: > 11 } r }) return null;
+                string? first = Size((r[kind == SdShapes.Kind.Bar ? 6 : 7].Items ?? []).FirstOrDefault()), ends = r[5].Number == 1 ? "NO" : "YES";
+                if (first is null) return null;
+                switch (kind)
+                {
+                    case SdShapes.Kind.Bar: return [[.. words, Q("REBAR"), "BARSIZE", Q(first), .. place]];
+                    case SdShapes.Kind.BarLine when r[3].Items is [{ } x1, { } x2] && r[4].Items is [{ } y1, { } y2] && r[8].Items is [{ } every]:
+                        return [[.. words, Q("LINE REBAR"), "BARSIZE", Q(first), "SPACING", N(every.Double), "ENDBAR", Q(ends), "X1", N(x1.Double), "Y1", N(y1.Double), "X2", N(x2.Double), "Y2", N(y2.Double)]];
+                    case SdShapes.Kind.BarArc when r[8].Items is [{ } every] && shape.Field("PieArc") is { Class: "S_SDPiePieArcObject" } arc:
+                        return [[.. words, Q("CIRCULAR ARC REBAR"), "R", N(D(arc, 0) / 2), "SA", N(D(arc, 1)), "ROTN", N(D(arc, 2)), "BARSIZE", Q(first), "SPACING", N(every.Double), "ENDBAR", Q(ends), .. place]];
+                    case SdShapes.Kind.BarCircle when Size(r[^1]) is { } ties:
+                        return [[.. words, Q("CIRCULAR REBAR"), "D", N(r[0].Double), .. place], ["SHAPE", n, "EDGE", "1", "EDGEBARSIZE", Q(first), "NBARS", r[11].Number.ToString(CultureInfo.InvariantCulture), "STARTANGLE", "0"], ["SHAPE", n, "TIEBARSIZE", Q(ties)]];
+                    case SdShapes.Kind.BarRectangle when Size(r[^1]) is { } ties && SdSides(n, r[7].Items, r[6].Items, r[8].Items, r[9].Items, r[10].Items, null) is { } four:
+                        return [[.. words, Q("RECT REBAR"), "D", N(r[0].Double), "B", N(r[1].Double), .. place], .. four, ["SHAPE", n, "TIEBARSIZE", Q(ties)]];
+                    default: return null;
+                }
             }
             if (shape.Field("StructSteel") is not { Class: "S_SDStructSteelObject" } steel) return null;
-            double S(int k) => D(steel, k);
-            switch (kind)
+            double Z(int k) => D(steel, k);
+            string[]? sized = kind switch
             {
-                // An angle and an I: depth, width, flange, web; the I's bottom flange (4, 5) as its top, as V03b's was.
-                case 4: words.AddRange([Q("STEEL ANGLE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
-                case 1 when S(4) == S(1) && S(5) == S(2): words.AddRange([Q("STEEL I/WIDE FLANGE"), "D", N(S(0)), "B", N(S(1)), "TF", N(S(2)), "TW", N(S(3))]); break;
-                // A pipe: the diameter twice (0, 1) and the wall twice (2, 3), as V03b's FSec3.
-                case 7 when S(1) == S(0) && S(3) == S(2): words.AddRange([Q("STEEL PIPE"), "D", N(S(0)), "T", N(S(2))]); break;
-                case 11 when shape.Field("PieArc") is { Class: "S_SDPiePieArcObject" } arc: words.AddRange([Q("ARC"), "R", N(S(9)), "T", N(S(8)), "SA", N(S(10)), "ROTN", N(D(arc, 2))]); break;
-                default: return null;
-            }
-            words.AddRange(place);
-            return [words];
-        }
+                // Depth, width, flange, web; an I's and a tube's bottom flange (4, 5) as its top, as V03b's and SDALL's were.
+                SdShapes.Kind.Angle => ["STEEL ANGLE", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                SdShapes.Kind.Channel => ["STEEL CHANNEL", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                SdShapes.Kind.SteelTee => ["STEEL TEE", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                SdShapes.Kind.SteelI or SdShapes.Kind.Tube when Z(4) == Z(1) && Z(5) == Z(2) => [kind == SdShapes.Kind.Tube ? "STEEL TUBE" : "STEEL I/WIDE FLANGE", "D", N(Z(0)), "B", N(Z(1)), "TF", N(Z(2)), "TW", N(Z(3))],
+                // A pipe: the diameter twice (0, 1) and the wall twice (2, 3) on a copied one (V03b), once each on a drawn one (S21).
+                SdShapes.Kind.Pipe when Z(1) == Z(0) && Z(3) == Z(2) || Z(1) == 0 && Z(2) == 0 => ["STEEL PIPE", "D", N(Z(0)), "T", N(Z(3))],
+                SdShapes.Kind.Plate when Z(0) == Z(2) => ["PLATE", "B", N(Z(1)), "T", N(Z(0))],
+                SdShapes.Kind.Rod => ["STEEL ROD", "D", N(Z(0))],
+                SdShapes.Kind.Arc when shape.Field("PieArc") is { Class: "S_SDPiePieArcObject" } arc => ["ARC", "R", N(Z(9)), "T", N(Z(8)), "SA", N(Z(10)), "ROTN", N(D(arc, 2))],
+                _ => null,
+            };
+            return sized is null ? null : [[.. words, Q(sized[0]), .. sized.Skip(1), .. place]];
 
-        /// <summary>A rebar rectangle's lines, as the .e2k of SWEEP and SD2 (2026-12-14) writes them: its size and place, the bar size
-        /// and count of each edge (edge 1 is the record's second side), each corner's size, and the ties'.</summary>
-        List<List<string>>? SdRectRebarLines(Value shape, int number)
-        {
-            if (shape.Field("RebarObject") is not { Class: "S_SDRebarObject", Items: { Count: > 11 } r } || (shape.Field("Material")!.Items ?? []) is not [{ Class: "S_SDMaterialModel" } mm]) return null;
-            var (mat, sizes) = (Material(I(mm, 0)), Records(s2, 1));
-            string? Size(Value? bar) => bar?.Items is { Count: > 1 } b && b[1].Number is >= 1 and var at && at <= sizes.Count ? sizes[(int)at - 1].Field("Name")?.Text : null;
-            if (mat.Length == 0 || r[6].Items is not { Count: 4 } corners || r[7].Items is not { Count: 4 } edges || r[10].Items is not { Count: 4 } counts || Size(r[^1]) is not { } tie) return null;
-            var n = number.ToString(CultureInfo.InvariantCulture);
-            var o = new List<List<string>> { new() { "SHAPE", n, "MATERIAL", Q(mat), "SHAPETYPE", Q("RECT REBAR"), "D", N(r[0].Double), "B", N(r[1].Double), "XC", N(shape.Field("X")!.Double), "YC", N(shape.Field("Y")!.Double) } };
-            for (var k = 0; k < 4; k++)
+            // Four sides, by number or by spacing (edge 1 is the record's second side), then the corners.
+            List<List<string>>? SdSides(string n, List<Value>? bars, List<Value>? corners, List<Value>? spacings, List<Value>? by, List<Value>? counts, List<Value>? covers)
             {
-                if (Size(edges[(k + 1) % 4]) is not { } size) return null;
-                o.Add(["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARSIZE", Q(size), "EDGEBARNUMBER", counts[(k + 1) % 4].Number.ToString(CultureInfo.InvariantCulture)]);
+                if (bars is not { Count: 4 } || corners is not { Count: 4 } || spacings is not { Count: 4 } || by is not { Count: 4 } || counts is not { Count: 4 }) return null;
+                var o = new List<List<string>>();
+                for (var k = 0; k < 4; k++)
+                {
+                    var side = (k + 1) % 4;
+                    if (Size(bars[side]) is not { } size) return null;
+                    List<string> line = ["SHAPE", n, "EDGE", (k + 1).ToString(CultureInfo.InvariantCulture), "EDGEBARSIZE", Q(size)];
+                    line.AddRange(by[side].Number == 1 ? ["EDGEBARSPACING", N(spacings[side].Double)] : ["EDGEBARNUMBER", counts[side].Number.ToString(CultureInfo.InvariantCulture)]);
+                    if (covers is not null) line.AddRange(["EDGEBARCOVER", N(covers[side].Double)]);
+                    o.Add(line);
+                }
+                for (var k = 0; k < 4; k++)
+                {
+                    if (Size(corners[k]) is not { } size) return null;
+                    o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARSIZE", Q(size)]);
+                }
+                return o;
             }
-            for (var k = 0; k < 4; k++)
-            {
-                if (Size(corners[k]) is not { } size) return null;
-                o.Add(["SHAPE", n, "CORNER", (k + 1).ToString(CultureInfo.InvariantCulture), "CORNERBARSIZE", Q(size)]);
-            }
-            o.Add(["SHAPE", n, "TIEBARSIZE", Q(tie)]);
-            return o;
         }
 
         /// <summary>
@@ -740,8 +772,9 @@ public static partial class EdbModel
             var shapes = sd.Field("Shapes")!.Items ?? [];
             if (shapes.Count == 0 || shapes.Count != sd.Field("NumShapes")!.Number) return null;
             if (I(sd, SdDesign) == SdConcrete) return SdConcreteLines(f, sd, shapes);
-            if (I(sd, SdDesign) != SdSteel) return null;
-            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q("STEEL"), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
+            var type = I(sd, SdDesign) switch { SdSteel => "STEEL", SdOther => "OTHER", SdCompositeColumn => "COMPOSITECOLUMN", _ => "" };
+            if (type.Length == 0) return null;
+            var o = new List<List<string>> { new() { "TYPE", Q("FRAME"), "DESIGNTYPE", Q(type), "NUMSHAPES", shapes.Count.ToString(CultureInfo.InvariantCulture), "ANGLE", N(D(sd, SdAngle)) } };
             for (var i = 0; i < shapes.Count; i++)
             {
                 var shape = shapes[i];

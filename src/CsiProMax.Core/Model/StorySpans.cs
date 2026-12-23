@@ -136,6 +136,10 @@ public static class StorySpans
         foreach (var (heading, lines) in m.UnparsedLines)
             if (heading.Trim().Equals("LOAD PATTERNS", StringComparison.OrdinalIgnoreCase))
                 for (var i = 0; i < lines.Count; i++) lines[i] = Follow(lines[i]);
+        // The joint a nonlinear case watches (LOADCASE "Case-1" LOADCONTROL ... JOINT "197" "Story1") is on the renamed story too
+        // (SAFE 22.7's every-option test on a real model, 2026-12-23). One on a story that is deleted is left as it was.
+        foreach (var line in m.LoadCases.SelectMany(c => c.Lines))
+            if (line.Contains("MONITOREDDISPL") && line.IndexOf("JOINT") is > 0 and var at && at + 2 < line.Count) line[at + 2] = E2k.E2kText.Quote(R(E2k.E2kText.Unquote(line[at + 2])));
         // Areas keep their stories below as they were: ETABS 23.2 left the bays of the 86 walls from the base up to
         // ST-00-GF-TOC at 2 stories in S02, though their bottoms stayed at the base.
     }
