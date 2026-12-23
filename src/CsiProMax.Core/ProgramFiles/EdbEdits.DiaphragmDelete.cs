@@ -5,8 +5,8 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// A diaphragm nothing is on, deleted (define_diaphragm delete: D1 of the seventeen on Ahmed's run copy, 2026-12-23): the
 /// opposite of <see cref="AddDiaphragm"/> (24 of series 2), its record and its entry in each story's per-diaphragm lists
-/// taken out. Floors, joints and user loads name a diaphragm by its place, so a later one moves down one wherever it is
-/// named, as ETABS does for the other definitions (E1-E4 of 2026-12-05). No save of ETABS shows it: said not proven.
+/// taken out, but not in the base's, which ETABS leaves as they were (RN3). Floors, joints and user loads name a diaphragm by its place, so a later one moves down one wherever it is
+/// named, as ETABS 23.2 did when it deleted RN-DA before RN-DB, which a floor is on (RN3, 2026-12-23).
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -16,7 +16,7 @@ public sealed partial class EdbEdits
         var at = DefinitionAt(diaphragms, d => d.Field("Name")?.Text, name, "diaphragm");
         if (diaphragms.Count == 1) throw Refused($"deleting diaphragm {name}, the only one of the model");
         var stories = Stories();
-        foreach (var story in stories)
+        foreach (var story in stories.SkipLast(1))
             for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++)
                 if (!Is(story, "Story", 3) || story.Items![k].Items?.Count != diaphragms.Count) throw NoTemplate($"story {story.Field("Name")?.Text}'s list {k} with one entry per diaphragm");
         var areas = ItemsAt(ObjectsSection, ShellList).Select(a => a.Field("Diaphragm")).OfType<Value>().ToList();
@@ -28,8 +28,8 @@ public sealed partial class EdbEdits
         diaphragms.RemoveAt(at - 1);
         foreach (var story in stories)
         {
-            for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++) story.Items![k].Items!.RemoveAt(at - 1);
-            foreach (var d in story.Items![StoryDiaphragms].Items!) if (Is(d, "StoryDiaphragm", 1)) { d.Items![0].Number = 0; d.Items[1].Number = 1; d.Items[2].Items = null; }
+            if (story != stories[^1]) for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++) story.Items![k].Items!.RemoveAt(at - 1);
+            foreach (var d in story.Items![StoryDiaphragms].Items ?? []) if (Is(d, "StoryDiaphragm", 1)) { d.Items![0].Number = 0; d.Items[1].Number = 1; d.Items[2].Items = null; }
         }
         foreach (var d in areas) if (d.Number > at) d.Number--;
         foreach (var d in loads) if (d.Number > at) d.Number--;
