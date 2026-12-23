@@ -32,6 +32,8 @@ public static class EngineRun
 
     private static readonly object Gate = new();
     private static readonly List<string> Lines = [];
+    /// <summary>The results this run could not bring back or prove, in words: the Run Report names them, and never says "no warnings" then.</summary>
+    private static readonly List<string> _short = [];
     private static string _phase = "", _program = "", _error = "", _packFile = "";
     private static bool _running, _done;
 
@@ -161,7 +163,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.Path };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -701,7 +703,7 @@ public static class EngineRun
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
             {
                 built = back!;
-                lock (Gate) Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}");
+                lock (Gate) { Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}"); _short.Add("Only the first results were read: " + ex.Message); }
             }
             finally { oneRead?.Dispose(); Pack.Reading = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
@@ -734,13 +736,14 @@ public static class EngineRun
                     lock (Gate) Lines.AddRange(comboLines);
                 }
                 File.WriteAllText(Path.Combine(folder, ResultsCheck.FileName), string.Join(Environment.NewLine, whole.Lines) + Environment.NewLine);
+                if (!whole.Whole) lock (Gate) _short.AddRange(whole.Lines.Skip(1).Where(l => !l.Contains(" is the same as ", StringComparison.Ordinal)));
                 lock (Gate) Lines.Add(whole.Whole ? "Results check: every result the program holds came back." : $"Results check: {whole.Gaps} gaps, named in \"{ResultsCheck.FileName}\" beside the run copy: {string.Join("; ", whole.Lines.Skip(1).Take(4))}{(whole.Gaps > 4 ? "; ..." : "")}");
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
-            catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The results check could not be made: " + ex.Message); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
             // The members' modes last: ETABS did not come back from them on the large model, and the check above was lost (2026-12-23).
             if (numeric is not null && !_cancel)
-                try { var said = numeric.ProveModes(window.Link); lock (Gate) Lines.AddRange(said); }
+                try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
@@ -977,6 +980,9 @@ public static class EngineRun
         var failed = steps.FirstOrDefault(s => s.State == "failed");
         var trouble = RunLog.Trouble(mon.LogLines);
         if (!mon.Cancelled && RunLog.Plain(error) is { } plain && !trouble.Any(t => t?["kind"]?.GetValue<string>() == plain["kind"]?.GetValue<string>())) trouble.Insert(0, plain);
+        List<string> missing;
+        lock (Gate) missing = [.. _short];
+        if (!mon.Cancelled && error.Length == 0 && ResultsMissing(missing, program.Name) is { } few) trouble.Add(few);
         JsonArray design;
         lock (Gate) design = RunLog.DesignTrouble((_pack ?? new JsonObject())["tables"] as JsonObject);
         var inst = mon.Instabilities;
@@ -1000,6 +1006,18 @@ public static class EngineRun
         if (inst is not null && instErrors + instWarnings > 0) report["instabilities"] = inst.DeepClone();
         return report;
     }
+
+    /// <summary>
+    /// The Run Report's entry for results that did not come back or were not proven; null when there is none. The large
+    /// timed run of 2026-12-23 said "no warnings" with five results missing and its check not made.
+    /// </summary>
+    internal static JsonObject? ResultsMissing(IReadOnlyList<string> said, string program) => said.Count == 0 ? null : new JsonObject
+    {
+        ["kind"] = "results", ["level"] = "warning", ["meaning"] = "Some results were not read, or could not be checked",
+        ["said"] = new JsonArray(said.Take(6).Select(s => (JsonNode)(s.Length > 300 ? s[..300] + "..." : s)).Append(said.Count > 6 ? (JsonNode)$"... and {said.Count - 6} more, in the run's lines" : null).Where(n => n is not null).ToArray()),
+        ["objects"] = new JsonArray(),
+        ["todo"] = $"Run again without changing the model: the finished analysis is kept, so {program} only reads what is missing. Until then, look at these results in {program} itself.",
+    };
 
     /// <summary>The Run Monitor's Cancel: the job stops, and the program it started is ended at once (its licence freed).</summary>
     public static JsonObject Cancel()
