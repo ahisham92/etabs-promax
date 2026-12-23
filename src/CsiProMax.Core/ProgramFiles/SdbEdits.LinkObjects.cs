@@ -88,6 +88,60 @@ public sealed partial class SdbEdits
         SetDouble(link.Items![5], modifier);
     }
 
+    /// <summary>The lists of the links' loads with the field that names the link by place (C2f, 2026-12-23).</summary>
+    static readonly (string List, string Link)[] LinkLoadLists = [("LinkGravityLoads", "Frame"), ("LinkDeformationLoads", "Link"), ("LinkTargetForceLoads", "Link")];
+
+    int LinkPlace(string name) => List("Links").FindIndex(l => l.Items is { Count: > 0 } f && f[0].Text == name) is >= 0 and var at ? at + 1 : throw new InvalidDataException($"The model has no link {name}.");
+
+    /// <summary>Takes a link's loads of one kind out, as every other load goes: its records from their list.</summary>
+    public void ClearLinkLoads(string name, string kind)
+    {
+        Unlocked();
+        var (list, field) = LinkLoadLists.First(x => x.List == kind);
+        var place = LinkPlace(name);
+        if (root.Field(list) is not { Items: { } loads } holder || loads.RemoveAll(l => l.Field(field)?.Number == place) == 0) return;
+        if (loads.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+    }
+
+    /// <summary>A link's gravity load, as LinkObj.SetLoadGravity gives it (C2f: LB in DEAD, 0.1, 0.2 and -1.3): a frame's gravity record with
+    /// the link's place, in a list of its own.</summary>
+    public void AddLinkGravity(string link, string pattern, double x, double y, double z, string system = "GLOBAL")
+    {
+        Unlocked();
+        var r = Blank("TYGLoad", 1);
+        r.Items![0].Number = 1;
+        var place = LinkPlace(link);
+        r.Field("Frame")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        r.Field("CoordSys")!.Number = LoadSystem(4, system);
+        SetDouble(r.Field("X")!, x);
+        SetDouble(r.Field("Y")!, y);
+        SetDouble(r.Field("Z")!, z);
+        Append("LinkGravityLoads", r, "Frame", place, "a link gravity load", atEnd: true);
+    }
+
+    /// <summary>A link's deformation load (C2f: LA in DEAD, U1 0.011, U3 0.013, R3 0.016) or target force (LB, P 5.1, V3 0, M3 0.6 at half its
+    /// length): which of the six it has, their values and, for a target force, where along the link each is.</summary>
+    /// <param name="values">Six values, null for one the load does not have.</param>
+    /// <param name="places">A target force's relative distances; null for a deformation load.</param>
+    public void AddLinkDeformation(string link, string pattern, IReadOnlyList<double?> values, IReadOnlyList<double>? places = null)
+    {
+        Unlocked();
+        if (values.Count != 6 || places is { Count: not 6 }) throw new ArgumentException("A link's load has six values.");
+        var r = Blank(places is null ? "TYDefLoad" : "TYTFLoad", 1);
+        r.Items![0].Number = 1;
+        var place = LinkPlace(link);
+        r.Field("Link")!.Number = place;
+        r.Field("Pattern")!.Number = PatternPlace1(pattern);
+        var include = r.Field("Include")!;
+        include.Items = [.. values.Select(v => new Value { Kind = RecordLayouts.Kind.Byte, Number = v is null ? 0 : 1 })];
+        Count(include);
+        SetDoubles(r.Field("Values")!, [.. values.Select(v => v ?? 0)]);
+        // A force the load does not have keeps a relative distance of 1 (C2f).
+        if (places is not null) SetDoubles(r.Field("RelLoc")!, [.. places.Select((p, i) => values[i] is null ? 1 : p)]);
+        Append(places is null ? "LinkDeformationLoads" : "LinkTargetForceLoads", r, "Link", place, "a link load", atEnd: true);
+    }
+
     /// <summary>Deletes a link between two joints, as LinkObj.Delete does (Y3a of X4a, 2026-12-23: L1, the first of two): its joints
     /// no longer list it, a joint made with it and left with nothing connected goes too, as with a solid (X8d), and the later links' places
     /// in their joints move down one.</summary>
@@ -106,6 +160,11 @@ public sealed partial class SdbEdits
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
             && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == j)).ToList();
         foreach (var j in joints) Disconnect(Item(points, (int)j, "joint"), LinkObject, place);
+        foreach (var (loads, field) in LinkLoadLists)
+        {
+            ClearLinkLoads(name, loads);
+            foreach (var r in root.Field(loads)?.Items ?? []) if (r.Field(field) is { } n && n.Number > place) n.Number--;
+        }
         links.RemoveAt(place - 1);
         FoundationsAfter(LinkObject, place);
         foreach (var p in points)

@@ -475,8 +475,21 @@ public static partial class SdbSave
     {
         var refused = new List<string>();
         var edits = new List<string>();
+        // A joint given in a system of its own keeps it (C2b); the plan works on its place in GLOBAL.
+        static Dictionary<string, Dictionary<string, string>> Joints(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("JOINT COORDINATES") ?? []).GroupBy(r => S(r, "Joint")).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        var filed = Joints(was);
+        static string InOwn(Dictionary<string, string> r) => $"{S(r, "CoordSys")}|{S(r, "CoordType")}|{S(r, "XorR")}|{S(r, "Y")}|{S(r, "T")}|{S(r, "Z")}";
+        var ownSystems = Joints(now).Where(kv => !S2k.SapJointSystem.IsGlobal(kv.Value) && !(filed.TryGetValue(kv.Key, out var o) && InOwn(o) == InOwn(kv.Value))).Select(kv => (Joint: kv.Key, Row: kv.Value)).ToList();
         var planned = AsExported(was, now);
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        foreach (var (joint, r) in ownSystems)
+        {
+            var round = S(r, "CoordType").StartsWith("Cyl", StringComparison.OrdinalIgnoreCase);
+            var system = S(r, "CoordSys").Length > 0 ? S(r, "CoordSys") : "GLOBAL";
+            var what = $"joint {joint} given in {system}{(round ? ", by radius and angle" : "")}";
+            plan.Add((what, e => e.SetJointSystem(joint, system, round, D(r, "XorR"), D(r, round && S(r, "T").Length > 0 ? "T" : "Y"), D(r, "Z"))));
+            edits.Add(what);
+        }
         // A pattern's seismic or wind code, after the pattern itself (SdbSave.Lateral.cs).
         foreach (var (what, step, refusal) in codes ?? [])
             if (step is null) refused.Add(refusal!);
@@ -507,7 +520,7 @@ public static partial class SdbSave
 
         // The proof: the written file, read back, holds the Engine's tables.
         var back = Open(ProgramFile.Read(bytes), title);
-        var differ = Differences(WithoutAuto(Tables(back), coded), NewAsSaved(was, WithoutAuto(Tables(back), coded), AsExported(WithoutAuto(Tables(back), coded), now, readBack: true)), addedPatterns);
+        var differ = Differences(Plain(WithoutAuto(Tables(back), coded)), NewAsSaved(was, WithoutAuto(Tables(back), coded), AsExported(WithoutAuto(Tables(back), coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         if (differ.Count > 0) { var text = Differences(WithoutAuto(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), coded), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
         // The foundation properties, which the tables do not carry, read back as the Engine has them.
@@ -598,6 +611,32 @@ public static partial class SdbSave
         v.Length > 0 && (char.IsDigit(v[0]) || v[0] is '-' or '.') && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
             ? (Math.Round(d, 12) is var r && r == 0 ? "0" : r.ToString("G10", CultureInfo.InvariantCulture)) : v.ToUpperInvariant(); // SAP2000 names ignore case ("8 (top center)")
 
+    /// <summary>Rows that say one thing in more than one way, said in one: every joint at its place in GLOBAL, whatever system it was given in
+    /// (one whose system the model has not stays as it is, to be refused by name), local axes by the fields their choices use, and a
+    /// temperature load with its joint pattern (Ahmed 2026-12-23).</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> Plain(Dictionary<string, List<Dictionary<string, string>>> t)
+    {
+        if (t.TryGetValue("JOINT COORDINATES", out var placed) && placed.Exists(r => !S2k.SapJointSystem.IsGlobal(r)))
+            t["JOINT COORDINATES"] = placed.Select(r =>
+            {
+                if (S2k.SapJointSystem.IsGlobal(r) || S2k.SapJointSystem.ToGlobal(r, t.GetValueOrDefault("COORDINATE SYSTEMS") ?? []) is not var (x, y, z)) return r;
+                var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["CoordSys"] = "GLOBAL", ["CoordType"] = "Cartesian", ["XorR"] = N(x), ["Y"] = N(y), ["Z"] = N(z), ["GlobalX"] = N(x), ["GlobalY"] = N(y), ["GlobalZ"] = N(z) };
+                c.Remove("T");
+                return c;
+            }).ToList();
+        // Local axes: an angle row says only the angle (none for 0), and an advanced row only the fields its choices use, whoever wrote it.
+        foreach (var kind in new[] { "Frame", "Area", "Link" })
+        {
+            var (t1, t2) = ($"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 1 - TYPICAL", $"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 2 - ADVANCED");
+            if (t.TryGetValue(t1, out var angles)) t[t1] = [.. angles.Where(r => D(r, "Angle") != 0).Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = S(r, kind), ["Angle"] = S(r, "Angle") })];
+            if (t.TryGetValue(t2, out var advanced)) t[t2] = [.. advanced.Select(r => SdbEdits.PlainAxesRow(kind, r))];
+        }
+        // A temperature load says which joint pattern multiplies it, None for none (C1h, C1i).
+        if (t.TryGetValue("FRAME LOADS - TEMPERATURE", out var heated) && heated.Exists(r => S(r, "JtPattern").Length == 0))
+            t["FRAME LOADS - TEMPERATURE"] = [.. heated.Select(r => S(r, "JtPattern").Length > 0 ? r : new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["JtPattern"] = "None" })];
+        return t;
+    }
+
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
     /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
     /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
@@ -608,23 +647,23 @@ public static partial class SdbSave
         const string jointTable = "JOINT COORDINATES";
         // A joint in another coordinate system, or in radius and angle, is the same joint at its place in GLOBAL, which is what the record keeps
         // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
-        foreach (var t in new[] { file, engine })
-            if (t.TryGetValue(jointTable, out var placed) && placed.Exists(r => !S2k.SapJointSystem.IsGlobal(r)))
-                t[jointTable] = placed.Select(r =>
+        Plain(file);
+        Plain(engine);
+        // A link's load says of each of its six parts whether it is there, as SAP2000's export does (C2f).
+        foreach (var (table, names) in new[] { ("LINK LOADS - DEFORMATION", new[] { "U1", "U2", "U3", "R1", "R2", "R3" }), ("LINK LOADS - TARGET FORCE", ["P", "V2", "V3", "T", "M2", "M3"]) })
+            if (engine.TryGetValue(table, out var linkRows))
+                engine[table] = [.. linkRows.Select(r =>
                 {
-                    if (S2k.SapJointSystem.IsGlobal(r) || S2k.SapJointSystem.ToGlobal(r, t.GetValueOrDefault("COORDINATE SYSTEMS") ?? []) is not var (x, y, z)) return r;
-                    var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["CoordSys"] = "GLOBAL", ["CoordType"] = "Cartesian", ["XorR"] = N(x), ["Y"] = N(y), ["Z"] = N(z), ["GlobalX"] = N(x), ["GlobalY"] = N(y), ["GlobalZ"] = N(z) };
-                    c.Remove("T");
+                    var c = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Link"] = S(r, "Link"), ["LoadPat"] = S(r, "LoadPat") };
+                    foreach (var k in names)
+                    {
+                        var on = S(r, "Include" + k) is { Length: > 0 } said ? said.Equals("Yes", StringComparison.OrdinalIgnoreCase) : S(r, k).Length > 0;
+                        c["Include" + k] = on ? "Yes" : "No";
+                        if (on) c[k] = S(r, k).Length > 0 ? S(r, k) : "0";
+                        if (on && table.EndsWith("FORCE", StringComparison.Ordinal)) c["RelLoc" + k] = S(r, "RelLoc" + k).Length > 0 ? S(r, "RelLoc" + k) : "0.5";
+                    }
                     return c;
-                }).ToList();
-        // Local axes: an angle row says only the angle (none for 0), and an advanced row only the fields its choices use, whoever wrote it.
-        foreach (var t in new[] { file, engine })
-            foreach (var kind in new[] { "Frame", "Area", "Link" })
-            {
-                var (t1, t2) = ($"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 1 - TYPICAL", $"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 2 - ADVANCED");
-                if (t.TryGetValue(t1, out var angles)) t[t1] = [.. angles.Where(r => D(r, "Angle") != 0).Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = S(r, kind), ["Angle"] = S(r, "Angle") })];
-                if (t.TryGetValue(t2, out var advanced)) t[t2] = [.. advanced.Select(r => SdbEdits.PlainAxesRow(kind, r))];
-            }
+                })];
         List<Dictionary<string, string>> Gone(string table, string key)
         {
             var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
@@ -1197,7 +1236,9 @@ public static partial class SdbSave
     /// <summary>A trapezoid's bottom width, which SAP2000's export of a file with no trapezoid has no column for: D19011's
     /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15).</summary>
     static bool TrapezoidBottom(string table, Dictionary<string, string> r, string key) =>
-        key.Equals("t2b", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") == "Trapezoidal" && table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase);
+        table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && (key.Equals("t2b", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") == "Trapezoidal"
+            // The same for a file's first steel I, tube or pipe (C2g C2-STEEL on Y1p, 2026-12-23).
+            || S(r, "Shape") is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" && key.ToLowerInvariant() is "tf" or "tw" or "t2b" or "tfb" or "filletradius");
     /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>
     // A response spectrum or modal history case names its modal case in "Load Case Definitions" (P17a CPM-RSM
     // ModalCase=CPM-MOD): a file with no such case has no ModalCase column, and dropping it lost the Engine's modal case
@@ -1341,6 +1382,62 @@ public static partial class SdbSave
             Handled("LOAD PATTERN DEFINITIONS", wasPatterns[name]);
             owned.Add(("LoadPat", name));
             deletedPatterns.Add(name);
+        }
+
+        // A new coordinate system with its own grid lines (Define > Coordinate Systems/Grids > Add New System; S09b CSYS1 and CSYS2),
+        // before the loads and axes that are given in one (C2a CSYS-T).
+        var newSystems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        {
+            var had = ByKey(was, "COORDINATE SYSTEMS", "Name");
+            // A general grid's lines: straight ones and arcs, in the program's colours or the user's (F5 GEN1, F8 GEN2, 2026-12-22); null when refused.
+            string[] given = ["Blue", "Green", "Cyan"]; // the colours SAP2000 gave F5's three lines, in turn
+            List<SdbEdits.GeneralLine>? General(string name)
+            {
+                var own = T(now, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var g in own) Handled("GENERAL GRIDS", g);
+                static bool Arc(Dictionary<string, string> g) => S(g, "LineType").Equals("Arc", StringComparison.OrdinalIgnoreCase);
+                if (own.Find(g => !(Arc(g) ? S(g, "XC").Length > 0 && S(g, "YC").Length > 0 : S(g, "LineType") is "" or "Straight" or "STRAIGHT")) is { } other) { No($"general grid {name}'s line {S(other, "GridID")} ({Row(other)}): it is neither straight nor an arc with a centre"); return null; }
+                return own.Select((g, n) => new SdbEdits.GeneralLine(S(g, "GridID"), D(g, "X1"), D(g, "Y1"), D(g, "X2"), D(g, "Y2"), !S(g, "PrimaryGrid").Equals("No", StringComparison.OrdinalIgnoreCase),
+                    Color(S(g, "LineColor") is { Length: > 0 } lc ? lc : given[n % 3]), D(g, "BubbleSize"), Yes(g, "SwitchBub"), !S(g, "Visible").Equals("No", StringComparison.OrdinalIgnoreCase), Arc(g) ? (D(g, "XC"), D(g, "YC")) : null, Yes(g, "ColorByUser"))).ToList();
+            }
+            static bool IsGeneral(Dictionary<string, string> r) => S(r, "Type").Equals("General", StringComparison.OrdinalIgnoreCase);
+            // A system the file has turned General, or a general one's lines changed (F8b CSYS1, S5a GLOBAL).
+            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => IsGeneral(kv.Value) && had.ContainsKey(kv.Key)))
+            {
+                newSystems.Add(name);
+                string Lines(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", T(t, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).Select(Row));
+                static string Place(Dictionary<string, string> x) => Row(x.Where(kv => kv.Key != "Type").ToDictionary(kv => kv.Key, kv => kv.Value));
+                var before = had[name];
+                if (Place(before) != Place(r)) { No($"general system {name} turned or moved ({Row(r)})"); continue; }
+                Handled("COORDINATE SYSTEMS", before); Handled("COORDINATE SYSTEMS", r);
+                foreach (var t in new[] { was, now }) foreach (var g in T(t, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GRID LINES", g);
+                foreach (var g in T(was, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GENERAL GRIDS", g);
+                var same = IsGeneral(before) && Lines(was) == Lines(now);
+                if (General(name) is { } drawn && !same) Do($"{(IsGeneral(before) ? "general grid" : "convert to general grid")} {name} with {drawn.Count} lines", e => e.SetGeneralSystem(name, drawn));
+            }
+            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !had.ContainsKey(kv.Key)))
+            {
+                newSystems.Add(name);
+                Handled("COORDINATE SYSTEMS", r);
+                var rows = T(now, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var g in rows) Handled("GRID LINES", g);
+                if (IsGeneral(r))
+                {
+                    if (rows.Count > 0) { No($"general grid {name} with Z grid lines: SAP2000 26.3 refuses Grid Lines rows on a general system (F8, 2026-12-22)"); continue; }
+                    double At0(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+                    var fresh = General(name);
+                    if (fresh is not null) Do($"add general grid {name} with {fresh.Count} lines", e => e.AddGeneralSystem(name, At0("X"), At0("Y"), At0("Z"), At0("AboutZ"), At0("AboutY"), At0("AboutX"), fresh));
+                    continue;
+                }
+                var cylindrical = S(r, "Type").Equals("Cylindrical", StringComparison.OrdinalIgnoreCase);
+                if (rows.Find(g => S(g, "AxisDir") == "T" && S(g, "TAngle").Length == 0 || S(g, "AxisDir") is not ("X" or "Y" or "Z" or "R" or "T")) is { } odd) { No($"grid line {Row(odd)}"); continue; }
+                double Of(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
+                var lines = rows.Select(g => new SdbEdits.SystemLine(S(g, "AxisDir") switch { "X" or "R" => 0, "Y" or "T" => 1, _ => 2 }, S(g, "GridID"), D(g, S(g, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"),
+                    S(g, "LineType") is "" or "Primary", Color(S(g, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(g, "Visible") != "No", S(g, "BubbleLoc") == "Start")).ToList();
+                double? bubble = rows.Select(g => S(g, "BubbleSize")).FirstOrDefault(v => v.Length > 0) is { } b ? double.Parse(b, CultureInfo.InvariantCulture) : null;
+                var shown = !rows.Exists(g => S(g, "AllVisible") == "No");
+                Do($"add {(cylindrical ? "cylindrical" : "Cartesian")} system {name} with {lines.Count} grid lines", e => e.AddCoordinateSystem(name, Of("X"), Of("Y"), Of("Z"), Of("AboutZ"), Of("AboutY"), Of("AboutX"), cylindrical, lines, bubble, shown));
+            }
         }
 
         // Joints: new ones, moved ones, deleted ones (by name).
@@ -1580,7 +1677,7 @@ public static partial class SdbSave
         foreach (var name in goneLinks)
         {
             owned.Add(("Link", name));
-            foreach (var t in new[] { "CONNECTIVITY - LINK", "LINK PROPERTY ASSIGNMENTS" })
+            foreach (var t in was.Keys.Where(k => k.Equals("CONNECTIVITY - LINK", StringComparison.OrdinalIgnoreCase) || k.StartsWith("LINK ", StringComparison.OrdinalIgnoreCase) && !k.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase) && !k.StartsWith("LINK FREQUENCY", StringComparison.OrdinalIgnoreCase)).ToList())
                 foreach (var x in T(was, t).Where(x => S(x, "Link") == name)) Handled(t, x);
             Delete($"delete link {name}", e => e.DeleteLink(name));
         }
@@ -1933,6 +2030,28 @@ public static partial class SdbSave
             }
         }
 
+        // Joint patterns (Define > Joint Patterns), as PatternDef.SetPattern adds one (sap-writer x033: JP2 after Default;
+        // SdbEdits.AddJointPattern), and one deleted (X8g, 2026-12-22); before the loads, which may name one (C1h).
+        {
+            const string jp = "JOINT PATTERN DEFINITIONS";
+            var a = ByKey(was, jp, "Pattern");
+            var b = ByKey(now, jp, "Pattern");
+            foreach (var (name, r) in b)
+            {
+                Handled(jp, r);
+                if (a.TryGetValue(name, out var old)) { Handled(jp, old); if (Row(old) != Row(r)) No($"a change to joint pattern {name}"); continue; }
+                if (r.Keys.Any(k => !k.Equals("Pattern", StringComparison.OrdinalIgnoreCase) && !k.Equals("GUID", StringComparison.OrdinalIgnoreCase) && S(r, k).Length > 0)) { No($"joint pattern {name} ({Row(r)})"); continue; }
+                owned.Add(("Pattern", name));
+                Do($"add joint pattern {name}", e => e.AddJointPattern(name));
+            }
+            foreach (var (name, old) in a.Where(kv => !b.ContainsKey(kv.Key)))
+            {
+                Handled(jp, old);
+                if (now.Any(t => t.Key != jp && (t.Key.StartsWith("JOINT PATTERN", StringComparison.OrdinalIgnoreCase) && t.Value.Any(r => S(r, "Pattern") == name) || t.Value.Any(r => S(r, "JointPat") == name || S(r, "JtPattern") == name)))) No($"deleting joint pattern {name}, which the model's assignments use");
+                else Delete($"delete joint pattern {name}", e => e.DeleteJointPattern(name));
+            }
+        }
+
         // New loads on joints and frames (point and temperature), in any pattern.
         foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY" })
         {
@@ -2033,27 +2152,6 @@ public static partial class SdbSave
         {
             rows.ForEach(x => Handled("REBAR SIZES", x));
             Delete($"delete rebar size {name}", e => e.DeleteRebarSize(name));
-        }
-        // Joint patterns (Define > Joint Patterns), as PatternDef.SetPattern adds one (sap-writer x033: JP2 after Default;
-        // SdbEdits.AddJointPattern), and one deleted (X8g, 2026-12-22).
-        {
-            const string jp = "JOINT PATTERN DEFINITIONS";
-            var a = ByKey(was, jp, "Pattern");
-            var b = ByKey(now, jp, "Pattern");
-            foreach (var (name, r) in b)
-            {
-                Handled(jp, r);
-                if (a.TryGetValue(name, out var old)) { Handled(jp, old); if (Row(old) != Row(r)) No($"a change to joint pattern {name}"); continue; }
-                if (r.Keys.Any(k => !k.Equals("Pattern", StringComparison.OrdinalIgnoreCase) && !k.Equals("GUID", StringComparison.OrdinalIgnoreCase) && S(r, k).Length > 0)) { No($"joint pattern {name} ({Row(r)})"); continue; }
-                owned.Add(("Pattern", name));
-                Do($"add joint pattern {name}", e => e.AddJointPattern(name));
-            }
-            foreach (var (name, old) in a.Where(kv => !b.ContainsKey(kv.Key)))
-            {
-                Handled(jp, old);
-                if (now.Any(t => t.Key != jp && (t.Key.StartsWith("JOINT PATTERN", StringComparison.OrdinalIgnoreCase) && t.Value.Any(r => S(r, "Pattern") == name) || t.Value.Any(r => S(r, "JointPat") == name || S(r, "JtPattern") == name)))) No($"deleting joint pattern {name}, which the model's assignments use");
-                else Delete($"delete joint pattern {name}", e => e.DeleteJointPattern(name));
-            }
         }
         foreach (var (table, type, xKey, yKey) in new[] { ("FUNCTION - RESPONSE SPECTRUM - USER", "RS", "Period", "Accel"), ("FUNCTION - TIME HISTORY - USER", "TH", "Time", "Value"),
             ("FUNCTION - POWER SPECTRAL DENSITY - USER", "PSD", "Frequency", "Value"), ("FUNCTION - STEADY STATE - USER", "SS", "Frequency", "Value") })
@@ -2642,7 +2740,6 @@ public static partial class SdbSave
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
-        var lateHyperstatic = new List<(string Name, string Base)>();
         // A new hyperstatic case (AddHyperstaticCase, P17a CPM-HYP). What that save did not show stays refused by name.
         foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").Equals("Hyperstatic", StringComparison.OrdinalIgnoreCase)))
         {
@@ -2651,9 +2748,8 @@ public static partial class SdbSave
             var baseCase = S(r, "BaseCase");
             var scale = S(r, "Scale") is { Length: > 0 } sf ? D(r, "Scale") : 1;
             if (scale != 1) { No($"hyperstatic case {name} with scale {N(scale)} (SAP2000's hyperstatic case has no scale factor)"); continue; }
-            if (baseCase.Length == 0 || !nowCases.TryGetValue(baseCase, out var b) || S(b, "Type") is not ("LinStatic" or "NonStatic")) { No($"hyperstatic case {name} on {baseCase} (SAP2000 takes a linear or nonlinear static base case)"); continue; }
-            // A new nonlinear base case is added further down, so this one goes in after it.
-            if (!wasCases.ContainsKey(baseCase) && S(b, "Type") == "NonStatic") { lateHyperstatic.Add((name, baseCase)); continue; }
+            if (baseCase.Length == 0) { Do($"add hyperstatic case {name} with no base case", e => e.AddHyperstaticCase(name, null)); continue; }
+            if (!nowCases.TryGetValue(baseCase, out var b) || S(b, "Type") != "LinStatic") { No($"hyperstatic case {name} on {baseCase}: SAP2000 26.3 itself takes only a linear static base case, and refused a nonlinear one (C1m, 2026-12-23)"); continue; }
             Do($"add hyperstatic case {name} on {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
         }
         // History, response spectrum and buckling cases, new or changed (SdbSave.CaseSettings.cs).
@@ -2767,7 +2863,6 @@ public static partial class SdbSave
                     if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", "No");
                 });
         }
-        foreach (var (name, baseCase) in lateHyperstatic) Do($"add hyperstatic case {name} on {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
         CaseStarts(wasCases, nowCases, Do, No);
         // A new case's own design type and bridge design action (Design..., the case form of 2026-12-22; sap-vars v060, v061, w004).
         foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key)))
@@ -2793,8 +2888,8 @@ public static partial class SdbSave
                 if (design == 0 || kind == 0 || !nowCases.ContainsKey(name)) No($"load case {name} in the automatic combinations ({Row(r)})");
                 else Do($"load case {name} in the automatic {S(r, "DesignType")} {S(r, "LSType")} combinations", e => e.UseInLimitState(name, design, kind));
             }
-            // A model with none of these rows says nothing of them, so nothing is taken out.
-            if (has.Count > 0)
+            // A model with none of these rows and no general one says nothing of them, so nothing is taken out (C1r has the general one alone).
+            if (has.Count > 0 || T(now, "AUTO COMBINATION OPTION DATA 01 - GENERAL").Count > 0)
                 foreach (var r in T(was, limitStates).Where(r => !has.Contains(State(r)) && nowCases.ContainsKey(S(r, "LCName")) && State(r) is { Design: > 0, Kind: > 0 }))
                 {
                     var (design, kind, name) = State(r);
@@ -2812,61 +2907,6 @@ public static partial class SdbSave
                 if (g.Any(r => S(r, "LoadType") != "Load pattern")) { No($"loads of case {g.Key}"); continue; }
                 var loads = g.Select(r => (S(r, "LoadName"), D(r, "LoadSF"))).ToList(); var c = g.Key;
                 Do($"case {c}: loads {string.Join(", ", loads.Select(l => N(l.Item2) + " " + l.Item1))}", e => e.SetCaseLoads(c, loads));
-            }
-        }
-
-        // A new coordinate system with its own grid lines (Define > Coordinate Systems/Grids > Add New System; S09b CSYS1 and CSYS2).
-        var newSystems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        {
-            var had = ByKey(was, "COORDINATE SYSTEMS", "Name");
-            // A general grid's lines: straight ones and arcs, in the program's colours or the user's (F5 GEN1, F8 GEN2, 2026-12-22); null when refused.
-            string[] given = ["Blue", "Green", "Cyan"]; // the colours SAP2000 gave F5's three lines, in turn
-            List<SdbEdits.GeneralLine>? General(string name)
-            {
-                var own = T(now, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
-                foreach (var g in own) Handled("GENERAL GRIDS", g);
-                static bool Arc(Dictionary<string, string> g) => S(g, "LineType").Equals("Arc", StringComparison.OrdinalIgnoreCase);
-                if (own.Find(g => !(Arc(g) ? S(g, "XC").Length > 0 && S(g, "YC").Length > 0 : S(g, "LineType") is "" or "Straight" or "STRAIGHT")) is { } other) { No($"general grid {name}'s line {S(other, "GridID")} ({Row(other)}): it is neither straight nor an arc with a centre"); return null; }
-                return own.Select((g, n) => new SdbEdits.GeneralLine(S(g, "GridID"), D(g, "X1"), D(g, "Y1"), D(g, "X2"), D(g, "Y2"), !S(g, "PrimaryGrid").Equals("No", StringComparison.OrdinalIgnoreCase),
-                    Color(S(g, "LineColor") is { Length: > 0 } lc ? lc : given[n % 3]), D(g, "BubbleSize"), Yes(g, "SwitchBub"), !S(g, "Visible").Equals("No", StringComparison.OrdinalIgnoreCase), Arc(g) ? (D(g, "XC"), D(g, "YC")) : null, Yes(g, "ColorByUser"))).ToList();
-            }
-            static bool IsGeneral(Dictionary<string, string> r) => S(r, "Type").Equals("General", StringComparison.OrdinalIgnoreCase);
-            // A system the file has turned General, or a general one's lines changed (F8b CSYS1, S5a GLOBAL).
-            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => IsGeneral(kv.Value) && had.ContainsKey(kv.Key)))
-            {
-                newSystems.Add(name);
-                string Lines(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", T(t, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).Select(Row));
-                static string Place(Dictionary<string, string> x) => Row(x.Where(kv => kv.Key != "Type").ToDictionary(kv => kv.Key, kv => kv.Value));
-                var before = had[name];
-                if (Place(before) != Place(r)) { No($"general system {name} turned or moved ({Row(r)})"); continue; }
-                Handled("COORDINATE SYSTEMS", before); Handled("COORDINATE SYSTEMS", r);
-                foreach (var t in new[] { was, now }) foreach (var g in T(t, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GRID LINES", g);
-                foreach (var g in T(was, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GENERAL GRIDS", g);
-                var same = IsGeneral(before) && Lines(was) == Lines(now);
-                if (General(name) is { } drawn && !same) Do($"{(IsGeneral(before) ? "general grid" : "convert to general grid")} {name} with {drawn.Count} lines", e => e.SetGeneralSystem(name, drawn));
-            }
-            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !had.ContainsKey(kv.Key)))
-            {
-                newSystems.Add(name);
-                Handled("COORDINATE SYSTEMS", r);
-                var rows = T(now, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
-                foreach (var g in rows) Handled("GRID LINES", g);
-                if (IsGeneral(r))
-                {
-                    if (rows.Count > 0) { No($"general grid {name} with Z grid lines: SAP2000 26.3 refuses Grid Lines rows on a general system (F8, 2026-12-22)"); continue; }
-                    double At0(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
-                    var fresh = General(name);
-                    if (fresh is not null) Do($"add general grid {name} with {fresh.Count} lines", e => e.AddGeneralSystem(name, At0("X"), At0("Y"), At0("Z"), At0("AboutZ"), At0("AboutY"), At0("AboutX"), fresh));
-                    continue;
-                }
-                var cylindrical = S(r, "Type").Equals("Cylindrical", StringComparison.OrdinalIgnoreCase);
-                if (rows.Find(g => S(g, "AxisDir") == "T" && S(g, "TAngle").Length == 0 || S(g, "AxisDir") is not ("X" or "Y" or "Z" or "R" or "T")) is { } odd) { No($"grid line {Row(odd)}"); continue; }
-                double Of(string k) => S(r, k).Length == 0 ? 0 : D(r, k);
-                var lines = rows.Select(g => new SdbEdits.SystemLine(S(g, "AxisDir") switch { "X" or "R" => 0, "Y" or "T" => 1, _ => 2 }, S(g, "GridID"), D(g, S(g, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"),
-                    S(g, "LineType") is "" or "Primary", Color(S(g, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(g, "Visible") != "No", S(g, "BubbleLoc") == "Start")).ToList();
-                double? bubble = rows.Select(g => S(g, "BubbleSize")).FirstOrDefault(v => v.Length > 0) is { } b ? double.Parse(b, CultureInfo.InvariantCulture) : null;
-                var shown = !rows.Exists(g => S(g, "AllVisible") == "No");
-                Do($"add {(cylindrical ? "cylindrical" : "Cartesian")} system {name} with {lines.Count} grid lines", e => e.AddCoordinateSystem(name, Of("X"), Of("Y"), Of("Z"), Of("AboutZ"), Of("AboutY"), Of("AboutX"), cylindrical, lines, bubble, shown));
             }
         }
 
@@ -3242,6 +3282,25 @@ public static partial class SdbSave
         const string LinkAxes1 = "LINK LOCAL AXES ASSIGNMENTS 1 - TYPICAL", LinkAxes2 = "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED";
         (double Angle, Dictionary<string, string>? Advanced) LinkAxes(Dictionary<string, List<Dictionary<string, string>>> t, string link) =>
             (T(t, LinkAxes1).FirstOrDefault(x => S(x, "Link") == link) is { } r ? D(r, "Angle") : 0, T(t, LinkAxes2).FirstOrDefault(x => S(x, "Link") == link));
+        // A link's loads: gravity, a deformation and a target force (C2f, 2026-12-23).
+        (string Table, string List)[] linkLoads = [("LINK LOADS - GRAVITY", "LinkGravityLoads"), ("LINK LOADS - DEFORMATION", "LinkDeformationLoads"), ("LINK LOADS - TARGET FORCE", "LinkTargetForceLoads")];
+        void LinkLoads(string link, string table, bool had)
+        {
+            var kind = linkLoads.First(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)).List;
+            var rows = T(now, table).Where(x => S(x, "Link") == link).ToList();
+            Do($"link {link}: {table} {(rows.Count == 0 ? "taken off" : string.Join("; ", rows.Select(x => string.Join(" ", x.Where(kv => kv.Key != "Link" && !kv.Key.StartsWith("Include", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value)))))}", e =>
+            {
+                if (had) e.ClearLinkLoads(link, kind);
+                foreach (var x in rows)
+                    if (kind == "LinkGravityLoads") e.AddLinkGravity(link, S(x, "LoadPat"), D(x, "MultiplierX"), D(x, "MultiplierY"), D(x, "MultiplierZ"), S(x, "CoordSys"));
+                    else
+                    {
+                        string[] names = kind == "LinkDeformationLoads" ? ["U1", "U2", "U3", "R1", "R2", "R3"] : ["P", "V2", "V3", "T", "M2", "M3"];
+                        e.AddLinkDeformation(link, S(x, "LoadPat"), [.. names.Select(k => S(x, k).Length > 0 && !S(x, "Include" + k).Equals("No", StringComparison.OrdinalIgnoreCase) || S(x, "Include" + k).Equals("Yes", StringComparison.OrdinalIgnoreCase) ? D(x, k) : (double?)null)],
+                            kind == "LinkDeformationLoads" ? null : [.. names.Select(k => S(x, "RelLoc" + k).Length > 0 ? D(x, "RelLoc" + k) : 0.5)]);
+                    }
+            });
+        }
         var wasLinkObjects = ByKey(was, "CONNECTIVITY - LINK", "Link");
         foreach (var (name, r) in ByKey(now, "CONNECTIVITY - LINK", "Link").Where(kv => kv.Key.Length > 0 && !wasLinkObjects.ContainsKey(kv.Key)))
         {
@@ -3253,7 +3312,7 @@ public static partial class SdbSave
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
             var modifier = assign.Count == 1 && S(assign[0], "PropMod").Length > 0 ? D(assign[0], "PropMod") : 1;
             var (axes1, axes2) = LinkAxes(now, name);
-            var others = now.Where(kv => kv.Key.ToUpperInvariant() is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS" or LinkAxes1 or LinkAxes2) && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
+            var others = now.Where(kv => kv.Key.ToUpperInvariant() is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS" or LinkAxes1 or LinkAxes2) && !linkLoads.Any(x => x.Table.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)) && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
             if (jj.Length == 0) jj = ji; // a one-joint link
             if (prop.Length == 0 || ji.Length == 0 || others.Count > 0)
             {
@@ -3263,6 +3322,7 @@ public static partial class SdbSave
             }
             var fd = S(assign[0], "LinkFDProp") is { Length: > 0 } given && given != "None" ? given : null;
             Do($"add link {name} from {ji} to {jj} ({prop}{(fd is null ? "" : ", " + fd)})", e => { e.AddLink(name, ji, jj, prop); if (fd is not null) e.SetLinkFdProperty(name, fd); if (modifier != 1) e.SetLinkModifier(name, modifier); if (axes1 != 0 || axes2 is not null) e.SetLocalAxes("Link", name, axes1, axes2); });
+            foreach (var (t, _) in linkLoads) if (T(now, t).Any(x => S(x, "Link") == name)) LinkLoads(name, t, had: false);
         }
         // A link the file has, given another link property (LinkObj.SetProperty), is written as SAP2000 26.3 saved it in P20a
         // (pc-captures/sap-forms/P20, 2026-12-16; SdbEdits.SetLinkProperty) when that is all that changed: its frequency
@@ -3289,6 +3349,8 @@ public static partial class SdbSave
                 Do($"link {name}'s local axes", e => e.SetLocalAxes("Link", name, angle, row));
                 if (changed.Count == 0) continue;
             }
+            foreach (var (t, _) in linkLoads) if (changed.RemoveAll(c => c.Equals(t, StringComparison.OrdinalIgnoreCase)) > 0) LinkLoads(name, t, had: true);
+            if (changed.Count == 0) continue;
             if (changed is ["LINK PROPERTY ASSIGNMENTS"] && pw is not null && pn is not null && S(pn, "LinkProp").Length > 0 && (S(pw, "LinkProp") != S(pn, "LinkProp") || Fd(pw) != Fd(pn) || Mod(pw) != Mod(pn))
                 && T(was, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1 && T(now, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1)
             {
@@ -3643,7 +3705,7 @@ public static partial class SdbSave
     };
 
     /// <summary>The stage, multi-step, steady state and power spectral density tables: every field stays, to be written or refused.</summary>
-    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, MultiStepTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+    static bool WholeCaseTable(string table) => new[] { StageTable, OperationTable, MultiStepTable, "CASE - STEADY STATE", "CASE - POWER SPECTRAL DENSITY", SdbEdits.FrequencyHistory }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Every row the tables give for a load case, by table.</summary>
     static List<(string Table, Dictionary<string, string> Row)> NonlinearRows(Dictionary<string, List<Dictionary<string, string>>> now, string name) =>

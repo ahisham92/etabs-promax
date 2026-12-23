@@ -9,7 +9,7 @@ namespace CsiProMax.ProgramFiles;
 /// after its angle a byte that says they are used, the local plane, and a vector record (TYVectorSpecification) of the kind S11's section cut SC-ADV
 /// showed: the choice (1 Coord Dir, 2 Two Joints, 3 User Vector), the coordinate system's place, two directions or joint
 /// places, and the user vector. Objects never given any keep SAP2000's defaults there: plane 12 to Z then X for a frame or link, 32 to Z then Y for an
-/// area, and those give back exactly the axes SAP2000 saved for them. No save shows other ones yet, so they are named "not proven".
+/// area, and those give back exactly the axes SAP2000 saved for them. C2c to C2e (2026-12-23) show directions and a user vector.
 /// </summary>
 public sealed partial class SdbEdits
 {
@@ -59,11 +59,13 @@ public sealed partial class SdbEdits
         {
             if (V(pre + "CoordSys") is { Length: > 0 } s && !s.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes in coordinate system {s}");
             var choice = V(pre + "Option1") is { Length: > 0 } o ? Array.FindIndex(AxisChoices, c => c.Equals(o, StringComparison.OrdinalIgnoreCase)) + 1 : 1;
+            AxisVector Directions(int by) => new(by, V(d1).Length > 0 ? Way(V(d1)) : d.One, d2 is not null && V(d2).Length > 0 ? Way(V(d2)) : d.Two,
+                [.. new[] { "VecX", "VecY", "VecZ" }.Select((k, i) => V(pre + k).Length > 0 ? Num(pre + k) : by == 3 ? 0 : d.Xyz[i])]);
             return choice switch
             {
-                1 => d with { Choice = 1, One = V(d1).Length > 0 ? Way(V(d1)) : d.One, Two = d2 is not null && V(d2).Length > 0 ? Way(V(d2)) : d.Two },
+                1 => Directions(1),
                 2 => d with { Choice = 2, One = Joint(pre + "VecJt1"), Two = Joint(pre + "VecJt2") },
-                3 => d with { Choice = 3, Xyz = [Num(pre + "VecX"), Num(pre + "VecY"), Num(pre + "VecZ")] },
+                3 => Directions(3), // the directions stay beside a vector of the user's own (C2c F-AY)
                 _ => throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes by {V(pre + "Option1")}"),
             };
         }
@@ -83,10 +85,14 @@ public sealed partial class SdbEdits
         void Put(string pre, AxisVector v)
         {
             row[pre + "Option1"] = v.Choice is >= 1 and <= 3 ? AxisChoices[v.Choice - 1] : v.Choice.ToString(CultureInfo.InvariantCulture);
-            if (v.Choice == 2) (row[pre + "VecJt1"], row[pre + "VecJt2"]) = (Joint(v.One), Joint(v.Two));
-            else if (v.Choice == 3) for (var k = 0; k < 3; k++) row[pre + "Vec" + "XYZ"[k]] = N(v.Xyz[k]);
-            else if (pre == "Ax") row["AxCoordDir"] = Way(v.One);
-            else (row["CoordDir1"], row["CoordDir2"]) = (Way(v.One), Way(v.Two));
+            // SAP2000's export has every field, whichever its choice uses (C2c, C2e, 2026-12-23).
+            row[pre + "CoordSys"] = "GLOBAL";
+            var d = pre == "Ax" ? DefaultAxes(kind).Axis! : DefaultAxes(kind).InPlane;
+            var ways = v.Choice == 2 ? d : v;
+            if (pre == "Ax") row["AxCoordDir"] = Way(ways.One);
+            else (row["CoordDir1"], row["CoordDir2"]) = (Way(ways.One), Way(ways.Two));
+            (row[pre + "VecJt1"], row[pre + "VecJt2"]) = v.Choice == 2 ? (Joint(v.One), Joint(v.Two)) : ("None", "None");
+            for (var k = 0; k < 3; k++) row[pre + "Vec" + "XYZ"[k]] = N(v.Xyz[k]);
         }
         if (at.Axis is { } axis) Put("Ax", ReadVector(record.Items[axis]));
         Put("Pl", ReadVector(record.Items[at.InPlane]));
@@ -162,7 +168,7 @@ public sealed partial class SdbEdits
     {
         var at = AxesAt(kind);
         var f = record.Items!;
-        var bytes = f[at.Angle].Bytes;
+        var bytes = f[at.Angle].Bytes is { Length: 9 } nine ? nine : throw NoTemplate($"a {kind.ToLowerInvariant()}'s local axes");
         var own = bytes.Length > 8 && bytes[8] != 0
             ? new AdvancedAxes((int)f[at.Plane].Number, ReadVector(f[at.InPlane]), at.Axis is { } ax ? ReadVector(f[ax]) : null)
             : DefaultAxes(kind);
@@ -217,6 +223,7 @@ public sealed partial class SdbEdits
         var m = AxesAtPlaces(kind, record, PlacesOf(kind, record));
         SetAxes(f[at.Axes], m);
         SetAxes(f[at.Axes2], m);
-        NotProven($"{kind.ToLowerInvariant()} {name}'s local axes {(advanced is null ? $"at {N(degrees)} degrees" : "by the advanced form")}");
+        // Directions, a user's vector and an angle alone are as SAP2000 saved them (C2c to C2e, 2026-12-23); between two joints is not.
+        if (axes.InPlane.Choice == 2 || axes.Axis?.Choice == 2) NotProven($"{kind.ToLowerInvariant()} {name}'s local axes {(advanced is null ? $"at {N(degrees)} degrees" : "by the advanced form")}");
     }
 }

@@ -218,7 +218,10 @@ public sealed partial class SdbEdits
 
     /// <summary>One load of a history or response spectrum case: a load pattern, or a ground acceleration (U1, U2 or U3) at an
     /// angle, with its function, scale, time factor and arrival time (a spectrum has neither of the last two).</summary>
-    public sealed record TimedLoad(bool Accel, string Name, string Function, double Factor, double TimeFactor = 1, double Arrival = 0, double Angle = 0);
+    public sealed record TimedLoad(bool Accel, string Name, string Function, double Factor, double TimeFactor = 1, double Arrival = 0, double Angle = 0, string System = "GLOBAL");
+
+    /// <summary>The ways a ground acceleration can go, numbered from 1; R1 to R3 are rotations (C1k RS-ROT, 2026-12-23).</summary>
+    internal static readonly string[] AccelWays = ["U1", "U2", "U3", "R1", "R2", "R3"];
 
     /// <summary>The loads of a history (types 5 to 8) or response spectrum case (4), in place of those it has: patterns and ground
     /// accelerations in one case, each with its angle, time factor and arrival time (V1 ACC-LMH, ACC-FNA and ACC-NLD, CPM-LD).</summary>
@@ -236,7 +239,7 @@ public sealed partial class SdbEdits
         var items = new List<Value>();
         foreach (var l in loads)
         {
-            var place = l.Accel ? l.Name.ToUpperInvariant() switch { "U1" => 1, "U2" => 2, "U3" => 3, _ => throw Refused($"load case {name} with an acceleration {l.Name}") }
+            var place = l.Accel ? Array.IndexOf(AccelWays, l.Name.ToUpperInvariant()) is >= 0 and var way ? way + 1 : throw Refused($"load case {name} with an acceleration {l.Name}")
                 : !history ? throw Refused($"response spectrum case {name} with the load pattern {l.Name}") : patterns.FindIndex(x => x.Field("Name")?.Text == l.Name) + 1;
             if (place == 0) throw new InvalidDataException($"The model has no load pattern {l.Name}.");
             var function = functions.FindIndex(x => x.Field("Name")?.Text == l.Function) + 1;
@@ -246,6 +249,9 @@ public sealed partial class SdbEdits
             e.Field("LoadPattern")!.Number = place;
             SetDouble(e.Field("ScaleFactor")!, l.Factor);
             SetDouble(e.Items![6], l.Accel ? l.Angle : 0);
+            // The coordinate system by place (C1k RS-SYS and RS-TWO); shown for a spectrum's accelerations only.
+            e.Items[5].Number = l.Accel ? LoadSystem(4, l.System) : 1;
+            if (history && l.Accel && (place > 3 || !IsGlobal(l.System))) NotProven($"load case {name}: {l.Name} of a history{(IsGlobal(l.System) ? "" : " in " + l.System)}");
             var twelve = new byte[12];
             BinaryPrimitives.WriteInt32LittleEndian(twelve, function);
             var last = new byte[49];
