@@ -230,6 +230,7 @@ public static class SdbModel
             FrameHinges();
             Areas();
             SolidObjects();
+            AreaSprings();
             LinkObjects();
             ObjectModifiers();
             Patterns();
@@ -1484,29 +1485,31 @@ public static class SdbModel
                 if (a.Field("DistType") is not { } dt || dt.Number is 0 or 1) continue; // 1 none, 0 a new frame of an analysed model (B01)
                 var frame = frames[i].Field("Name")!.Text;
                 var held = a.Field("Hinges")?.Items ?? [];
-                if (dt.Number != 5 || held.Count != 1 || held[0].Items?[0].Bytes is not { Length: 56 } x || BitConverter.ToInt32(x, 8) is not (6 or 0))
-                { notes.Add($"Frame {frame}'s hinges are not one user-defined Moment M3 hinge; they are not learnt yet, so they are left out."); continue; }
-                var k = BitConverter.ToInt32(x, 0);
-                if (k < 1 || k > props.Count) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
-                var p = props[k - 1];
-                if (SdbEdits.Generated(p))
+                if (dt.Number != 5 || held.Count == 0 || held.Any(h => h.Items?[0].Bytes is not { Length: 56 } b || BitConverter.ToInt32(b, 8) is not (6 or 0)))
+                { notes.Add($"Frame {frame}'s hinges are not user-defined Moment M3 hinges; they are not learnt yet, so they are left out."); continue; }
+                // The property of each hinge: a generated one names the property it was made from.
+                var sources = held.Select(h =>
                 {
-                    var src = SdbEdits.GeneratedFrom(p);
-                    if (src < 1 || src > props.Count) { notes.Add($"Frame {frame}'s generated hinge names no hinge property; left out."); continue; }
-                    p = props[src - 1];
-                }
+                    var k = BitConverter.ToInt32(h.Items![0].Bytes, 0);
+                    if (k >= 1 && k <= props.Count && SdbEdits.Generated(props[k - 1])) k = SdbEdits.GeneratedFrom(props[k - 1]);
+                    return k >= 1 && k <= props.Count ? props[k - 1] : null;
+                }).ToList();
+                if (sources.Contains(null)) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var from = $"BR.FrameHinges[{i}]";
                 var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
                 Add(r0, "Frame", frame, $"Frames[{i}].Name");
                 Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
-                var r = Row("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES");
-                Add(r, "Frame", frame, $"Frames[{i}].Name");
-                Add(r, "HgeDistrTyp", "User Defined", from + ".DistType 5");
-                Add(r, "AssignProp", p.Field("Name")!.Text, from + ".Hinges[0] byte 0 (the hinge property's place)");
-                Add(r, "SaveFibResp", "Yes", "P12");
-                Add(r, "DistType", "RelDist", "P12");
-                Add(r, "RelDist", N(BitConverter.ToDouble(x, 16)), from + ".Hinges[0] byte 16");
-                Add(r, "LenOWType", "None", "P12");
+                for (var n = 0; n < held.Count; n++)
+                {
+                    var r = Row("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES");
+                    Add(r, "Frame", frame, $"Frames[{i}].Name");
+                    Add(r, "HgeDistrTyp", "User Defined", from + ".DistType 5");
+                    Add(r, "AssignProp", sources[n]!.Field("Name")!.Text, from + $".Hinges[{n}] byte 0 (the hinge property's place)");
+                    Add(r, "SaveFibResp", "Yes", "P12");
+                    Add(r, "DistType", "RelDist", "P12");
+                    Add(r, "RelDist", N(BitConverter.ToDouble(held[n].Items![0].Bytes, 16)), from + $".Hinges[{n}] byte 16");
+                    Add(r, "LenOWType", "None", "P12");
+                }
             }
         }
 
@@ -1797,6 +1800,7 @@ public static class SdbModel
                     Add(la, "Frame", name, from + ".Name");
                     Add(la, "Angle", N(angle), from + ".34 bytes 0-7");
                 }
+                AdvancedAxes("Frame", f, from + ".34 byte 8, .35 and .36");
 
                 var s = Row("FRAME OUTPUT STATION ASSIGNMENTS");
                 Add(s, "Frame", name, from + ".Name");
@@ -1900,6 +1904,14 @@ public static class SdbModel
                         Add(more, "Joint" + (j - k + 1).ToString(CultureInfo.InvariantCulture), Object(points, joints[j].Number, $"Area {name}'s joint"), $"{from}.Joints[{j}] -> Points");
                 }
 
+                if (BitConverter.ToDouble(At(a, 17).Bytes, 0) is var turned && turned != 0)
+                {
+                    var la = Row("AREA LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
+                    Add(la, "Area", name, from + ".Name");
+                    Add(la, "Angle", N(turned), from + ".17 bytes 0-7 (x051)");
+                }
+                AdvancedAxes("Area", a, from + ".17 byte 8, .18 and .19");
+
                 var s = Row("AREA SECTION ASSIGNMENTS");
                 Add(s, "Area", name, from + ".Name");
                 // Place 0 is SAP2000's None, no section (P1 2026-12-14: area 62).
@@ -1965,6 +1977,37 @@ public static class SdbModel
             }
         }
 
+        /// <summary>The "Local Axes Assignments 2 - Advanced" row of a frame, area or link whose axes are advanced (SdbEdits.LocalAxes).</summary>
+        void AdvancedAxes(string kind, Value record, string from)
+        {
+            if (SdbEdits.AdvancedRow(kind, record, n => Object(points, n, $"{kind} {record.Items![0].Text}'s advanced axes") ?? "None") is not { } axes) return;
+            var row = Row($"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 2 - ADVANCED");
+            foreach (var (k, v) in axes) Add(row, k, v, from);
+        }
+
+        /// <summary>The springs on areas' faces, as the export of a drawn footing gives them (sap2000-objects part 3 02, SAP2000
+        /// 26.3, 2026-12-04: Simple, "Compression Only", Bottom and the edge faces 1 to 4, normal to the face, inward).
+        /// Tension only, the top face and outward are the API's own numbers beside those.</summary>
+        void AreaSprings()
+        {
+            var areas = List(model, "Areas");
+            var springs = model.Field("AreaSprings")?.Items ?? [];
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var r = springs[i];
+                var from = $"AreaSprings[{i}]";
+                var row = Row("AREA SPRING ASSIGNMENTS");
+                string Kind(string field, long n) => $"{field} {n.ToString(CultureInfo.InvariantCulture)}";
+                Add(row, "Area", Object(areas, r.Field("Solid")!.Number, "An area spring's area"), from + ".Solid");
+                Add(row, "Type", r.Field("Type")!.Number == 1 ? "Simple" : Kind("Type", r.Field("Type")!.Number), from + ".Type");
+                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                Add(row, "SimpleType", r.Items![3].Number switch { 1 => "Tension and Compression", 2 => "Compression Only", 3 => "Tension Only", var n => Kind("SimpleType", n) }, from + ".3");
+                Add(row, "Face", r.Field("Face")!.Number switch { -1 => "Bottom", -2 => "Top", var n => n.ToString(CultureInfo.InvariantCulture) }, from + ".Face");
+                Add(row, "Dir1Type", r.Field("LocalOneType")!.Number == 2 ? "Normal To Face" : Kind("Dir1Type", r.Field("LocalOneType")!.Number), from + ".LocalOneType");
+                Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward");
+            }
+        }
+
         /// <summary>Links between two joints as SAP2000 26.3 saved CPM-L1 in P19a (pc-captures/sap-forms/P19, 2026-12-16): the
         /// .$2k gives its joints and GUID, and its property with no frequency dependent property and a modifier of 1.</summary>
         void LinkObjects()
@@ -1988,6 +2031,13 @@ public static class SdbModel
                 Add(p, "LinkProp", Name(props, l.Field("Property")!.Number, $"Link {name}'s property"), from + ".Property -> LinkProperties");
                 Add(p, "LinkFDProp", l.Items![4].Number == 0 ? "None" : Name(List(model, "FDLinkProperties"), l.Items[4].Number, $"Link {name}'s frequency dependent property"), from + ".4 -> FDLinkProperties (P19a: 0; X4c: 1)");
                 Add(p, "PropMod", N(l.Items[5].Double), from + ".5 (P19a: 1; Y3c: 2)");
+                if (BitConverter.ToDouble(l.Items[11].Bytes, 0) is var turned && turned != 0)
+                {
+                    var la = Row("LINK LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
+                    Add(la, "Link", name, from + ".Name");
+                    Add(la, "Angle", N(turned), from + ".11 bytes 0-7");
+                }
+                AdvancedAxes("Link", l, from + ".11 byte 8, .12 to .14");
             }
         }
 
@@ -2455,10 +2505,10 @@ public static class SdbModel
                 var o = all[i];
                 var from = $"ComboOptions[{i}]";
                 var design = At(o, 0).Number;
-                string? Design() => Word($"Automatic combinations design", design, (1, "Steel"), (2, "Concrete"));
+                string? Design() => Word($"Automatic combinations design", design, [.. SdbEdits.DesignWords.Select((w, k) => ((long)k + 1, w))]);
                 var row = Row("AUTO COMBINATION OPTION DATA 01 - GENERAL");
                 Add(row, "DesignType", Design(), from + ".0");
-                Add(row, "AutoGen", Word("Automatic combinations flag", At(o, 1).Number, (1, "Yes")), from + ".1");
+                Add(row, "AutoGen", Word("Automatic combinations flag", At(o, 1).Number, (0, "No"), (1, "Yes")), from + ".1");
                 var states = List(o, "LimitStates");
                 for (var k = 0; k < states.Count; k++)
                 {
@@ -2624,8 +2674,11 @@ public static class SdbModel
                 var row = Row("FRAME LOADS - TEMPERATURE");
                 Add(row, "Frame", Object(frames, l.Field("Frame")!.Number, "Heated frame"), from + ".Frame -> Frames");
                 Add(row, "LoadPat", Name(patterns, f[2].Number, "A frame temperature load's pattern"), from + ".2 -> LoadPatterns");
-                Add(row, "Type", "Temperature", from + ".4");
-                Add(row, "Temp", N(f[5].Double), from + ".5");
+                // The type's number, 1 the uniform one (x059); the gradients and the joint pattern before it as SdbEdits.AddFrameTemperature writes them.
+                var kind = (int)f[4].Number;
+                Add(row, "Type", kind >= 1 && kind <= SdbEdits.TemperatureTypes.Length ? SdbEdits.TemperatureTypes[kind - 1] : Word("Frame temperature load type", kind), from + ".4");
+                Add(row, kind >= 1 && kind <= SdbEdits.TemperatureFields.Length ? SdbEdits.TemperatureFields[kind - 1] : "Temp", N(f[5].Double), from + ".5");
+                if (f[3].Number > 0) Add(row, "JtPattern", Name(List(model, "JointPatterns"), f[3].Number, "A frame temperature load's joint pattern"), from + ".3 -> JointPatterns");
             }
         }
 

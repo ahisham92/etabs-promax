@@ -606,6 +606,25 @@ public static partial class SdbSave
         // A deleted solid or cable takes the joints made with it and left with nothing connected, as SAP2000 does (X8d,
         // 2026-12-22, SdbEdits.DeleteSolid; a cable is a line object, SdbEdits.DeleteFrame); the Engine keeps them.
         const string jointTable = "JOINT COORDINATES";
+        // A joint in another coordinate system, or in radius and angle, is the same joint at its place in GLOBAL, which is what the record keeps
+        // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
+        foreach (var t in new[] { file, engine })
+            if (t.TryGetValue(jointTable, out var placed) && placed.Exists(r => !S2k.SapJointSystem.IsGlobal(r)))
+                t[jointTable] = placed.Select(r =>
+                {
+                    if (S2k.SapJointSystem.IsGlobal(r) || S2k.SapJointSystem.ToGlobal(r, t.GetValueOrDefault("COORDINATE SYSTEMS") ?? []) is not var (x, y, z)) return r;
+                    var c = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["CoordSys"] = "GLOBAL", ["CoordType"] = "Cartesian", ["XorR"] = N(x), ["Y"] = N(y), ["Z"] = N(z), ["GlobalX"] = N(x), ["GlobalY"] = N(y), ["GlobalZ"] = N(z) };
+                    c.Remove("T");
+                    return c;
+                }).ToList();
+        // Local axes: an angle row says only the angle (none for 0), and an advanced row only the fields its choices use, whoever wrote it.
+        foreach (var t in new[] { file, engine })
+            foreach (var kind in new[] { "Frame", "Area", "Link" })
+            {
+                var (t1, t2) = ($"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 1 - TYPICAL", $"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 2 - ADVANCED");
+                if (t.TryGetValue(t1, out var angles)) t[t1] = [.. angles.Where(r => D(r, "Angle") != 0).Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = S(r, kind), ["Angle"] = S(r, "Angle") })];
+                if (t.TryGetValue(t2, out var advanced)) t[t2] = [.. advanced.Select(r => SdbEdits.PlainAxesRow(kind, r))];
+            }
         List<Dictionary<string, string>> Gone(string table, string key)
         {
             var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
@@ -689,8 +708,10 @@ public static partial class SdbSave
         // SAP2000 keeps a MultiLane factor for each lane of the model on every moving load case, 1 for a new case (P17c, P17e,
         // P17f, 2026-12-16); the Engine keeps none, so its side gets the file's for a case the file has and 1s for a new one.
         if (!readBack && engine.TryGetValue("LOAD CASE DEFINITIONS", out var defRows) && defRows.Any(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase))
-            && (engine.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? []).Count == 0)
+)
         {
+            // Those the Engine does say, for some cases or some numbers of lanes, stand; the rest are filled in the same way (2026-12-23).
+            var said = engine.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? [];
             var fileFactors = file.GetValueOrDefault("CASE - MOVING LOAD 3 - MULTILANE FACTORS") ?? [];
             var laneCount = (engine.GetValueOrDefault("LANE DEFINITION DATA") ?? []).Select(r => S(r, "Lane")).Distinct(StringComparer.Ordinal).Count();
             var rows = new List<Dictionary<string, string>>();
@@ -699,8 +720,9 @@ public static partial class SdbSave
                 // A case the file has keeps its factors; a lane added after it gives it a factor of 1 for one more lane
                 // loaded (P17e, 2026-12-16: CPM-MOVE got 3 -> 1 with CPM-LANE3).
                 var had = fileFactors.Where(r => S(r, "Case") == c).ToList();
-                rows.AddRange(had.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)));
-                rows.AddRange(Enumerable.Range(had.Count + 1, Math.Max(0, laneCount - had.Count)).Select(k => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }));
+                for (var k = 1; k <= Math.Max(laneCount, had.Count); k++)
+                    rows.Add(new(said.Where(r => S(r, "Case") == c).Concat(had).FirstOrDefault(r => D(r, "NumberLanes") == k)
+                        ?? new() { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }, StringComparer.OrdinalIgnoreCase));
             }
             engine["CASE - MOVING LOAD 3 - MULTILANE FACTORS"] = rows;
         }
@@ -1613,6 +1635,7 @@ public static partial class SdbSave
                 // A new frame's are set once the plan has added it (a brace drawn pinned, every-command test 2026-12-06).
                 // Releases taken off are x045's change the other way: the six numbers are 0 again, as the base has them.
                 if (rb is null && what is not ("local axis angle" or "modifiers")) { Do($"frame {frame}: releases none", e => e.SetFrameReleases(frame, new bool[6], new bool[6])); continue; }
+                if (rb is null && what == "local axis angle") { Do($"frame {frame}: local axis angle 0", e => e.SetFrameLocalAngle(frame, 0)); continue; }
                 if (rb is null) { No($"frame {frame}: {what} taken off"); continue; }
                 switch (what)
                 {
@@ -1706,10 +1729,21 @@ public static partial class SdbSave
                 // A combination given new cases or combinations (the first row's options unchanged): a linear one's is Convert Combos to Nonlinear
                 // Cases when its one entry is a new nonlinear static case at 1 (sap-kind-cd N02, N03), else its new list.
                 var entriesNow = rows.Select(r => (S(r, "CaseName"), D(r, "ScaleFactor"))).ToList();
-                static string Options(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("CaseName" or "ScaleFactor" or "GUID" or "CaseType")).ToDictionary(kv => kv.Key, kv => kv.Value));
                 var caseNamesNow = ByKey(now, "LOAD CASE DEFINITIONS", "Case");
                 var caseNamesWas = ByKey(was, "LOAD CASE DEFINITIONS", "Case");
-                if (!Head(old).Equals(Head(rows), StringComparison.OrdinalIgnoreCase) || Options(old[0]) != Options(rows[0])) { No($"a change to combination {name}"); continue; }
+                // Another type, design use, automatic design flag or notes (SdbEdits.SetCombinationType, SetCombinationOption), after its entries.
+                var typeNow = Array.FindIndex(SdbEdits.ComboTypes, x => x.Equals(Head(rows), StringComparison.OrdinalIgnoreCase));
+                if (typeNow < 0) { No($"combination {name} ({Head(rows)})"); continue; }
+                var retyped = !Head(old).Equals(Head(rows), StringComparison.OrdinalIgnoreCase);
+                var options = ComboOptions.Where(k => !SameOption(S(old[0], k), S(rows[0], k))).Select(k => (Field: k, Value: S(rows[0], k))).ToList();
+                if (retyped || options.Count > 0)
+                {
+                    var changedCombo = name;
+                    if (Entries(kept) != Entries(rows)) Do($"combination {name}: {string.Join(", ", entriesNow.Select(x => N(x.Item2) + " " + x.Item1))}", e => e.SetCombinationEntries(changedCombo, [.. entriesNow.Select(x => (x.Item1, comboNames.Contains(x.Item1), x.Item2))]));
+                    if (retyped) Do($"combination {name}: {Head(old)} -> {Head(rows)}", e => e.SetCombinationType(changedCombo, typeNow));
+                    foreach (var (field, value) in options) Do($"combination {name}: {field} {(value.Length > 0 ? value : "none")}", e => e.SetCombinationOption(changedCombo, field, value));
+                    continue;
+                }
                 if (Head(old) == "Linear Add" && entriesNow is [(var nl, 1.0)] && !caseNamesWas.ContainsKey(nl) && caseNamesNow.TryGetValue(nl, out var nlDef) && S(nlDef, "Type").Equals("NonStatic", StringComparison.OrdinalIgnoreCase))
                 {
                     if (NonlinearStatic(now, nl, out var nlMonitor) is not { } nlLoads) { No($"nonlinear static case {nl} ({Row(nlDef)})"); continue; }
@@ -1725,8 +1759,13 @@ public static partial class SdbSave
             }
             var type = S(rows[0], "ComboType");
             var entries = rows.Select(r => (S(r, "CaseName"), comboNames.Contains(S(r, "CaseName")), D(r, "ScaleFactor"))).ToList();
-            if (Array.FindIndex(SdbEdits.ComboTypes, x => x.Equals(type, StringComparison.OrdinalIgnoreCase)) is var number && number < 0 || Yes(rows[0], "AutoDesign")) { No($"combination {name} ({type})"); continue; }
-            Do($"add combination {name}", e => e.AddCombination(name, number, entries));
+            if (Array.FindIndex(SdbEdits.ComboTypes, x => x.Equals(type, StringComparison.OrdinalIgnoreCase)) is var number && number < 0) { No($"combination {name} ({type})"); continue; }
+            var given = ComboOptions.Where(k => !SameOption(S(rows[0], k), "")).Select(k => (Field: k, Value: S(rows[0], k))).ToList();
+            Do($"add combination {name}{string.Concat(given.Select(g => $", {g.Field} {g.Value}"))}", e =>
+            {
+                e.AddCombination(name, number, entries);
+                foreach (var (field, value) in given) e.SetCombinationOption(name, field, value);
+            });
         }
         foreach (var name in wasCombos.Keys.Where(n => !nowCombos.ContainsKey(n))) Delete($"delete combination {name}", e => e.DeleteCombination(name));
         foreach (var r in T(was, "COMBINATION DEFINITIONS").Concat(T(now, "COMBINATION DEFINITIONS"))) Handled("COMBINATION DEFINITIONS", r);
@@ -1779,12 +1818,25 @@ public static partial class SdbSave
         // CompType field; record skipped"), so no save shows what it writes for one. Refused by name until a save does.
         Each("FRAME HINGE ASSIGNS 04 - AUTO FEMA 356 - CONCRETE BEAM", "Frame", r =>
             "an Auto FEMA 356 concrete beam hinge (SAP2000 26.3 refused P19e's row for its CompType, so no save shows its record)");
-        Each("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame", r =>
+        // One row per hinge, so a frame has as many as it has hinges: those it had stay first, and the new ones go on after them.
+        const string userHinges = "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES";
+        var hadHinges = T(was, userHinges).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var hingesNow = T(now, userHinges).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        foreach (var f in hadHinges.Keys.Concat(hingesNow.Keys).Distinct(StringComparer.Ordinal))
         {
-            if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) return Row(r);
-            var f = S(r, "Frame"); var h = S(r, "AssignProp"); var d = D(r, "RelDist");
-            hingeAssigns.Add(($"frame {f}: hinge {h} at relative distance {N(d)}", e => e.AssignUserHinge(f, h, d))); return null;
-        });
+            var (before, after) = (hadHinges.GetValueOrDefault(f) ?? [], hingesNow.GetValueOrDefault(f) ?? []);
+            foreach (var r in before.Concat(after)) Handled(userHinges, r);
+            var left = after.ToList();
+            var gone = before.Where(b => left.FindIndex(r => Row(r) == Row(b)) is var at && (at < 0 || !Take(at))).ToList();
+            bool Take(int at) { left.RemoveAt(at); return true; }
+            if (gone.Count > 0) { if (after.Count > 0 || !owned.Contains(("Frame", f))) No($"{(after.Count > 0 ? "changing" : "taking off")} {userHinges} of {f}"); continue; }
+            foreach (var r in left)
+            {
+                if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) { No($"{userHinges} {f}: {Row(r)}"); continue; }
+                var (h, d) = (S(r, "AssignProp"), D(r, "RelDist"));
+                hingeAssigns.Add(($"frame {f}: hinge {h} at relative distance {N(d)}", e => e.AssignUserHinge(f, h, d)));
+            }
+        }
         Each("FRAME OFFSET ALONG LENGTH ASSIGNMENTS", "Frame", r =>
         {
             var f = S(r, "Frame"); var (i, j, k) = (D(r, "LengthI"), D(r, "LengthJ"), r.ContainsKey("RigidFactor") ? D(r, "RigidFactor") : 0);
@@ -1801,6 +1853,20 @@ public static partial class SdbSave
             var a = S(r, "Area"); var angle = D(r, "Angle");
             Do($"area {a}: local axis angle {N(angle)}", e => e.SetAreaLocalAngle(a, angle)); return null;
         });
+        // Advanced local axes of frames and areas (SdbEdits.LocalAxes; Ahmed 2026-12-23), after their angles; a link's go with its other changes.
+        foreach (var kind in new[] { "Frame", "Area" })
+        {
+            var (t1, t2) = ($"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 1 - TYPICAL", $"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 2 - ADVANCED");
+            var (before, after, angles) = (ByKey(was, t2, kind), ByKey(now, t2, kind), ByKey(now, t1, kind));
+            foreach (var name in before.Keys.Union(after.Keys))
+            {
+                var (a, b) = (before.GetValueOrDefault(name), after.GetValueOrDefault(name));
+                foreach (var r in new[] { a, b }) if (r is not null) Handled(t2, r);
+                if (a is not null && b is not null && Row(a) == Row(b) || b is null && owned.Contains((kind, name))) continue;
+                var angle = angles.TryGetValue(name, out var turned) ? D(turned, "Angle") : 0;
+                Do($"{kind.ToLowerInvariant()} {name}: {(b is null ? "local axes no longer advanced" : "advanced local axes")}", e => e.SetLocalAxes(kind, name, angle, b));
+            }
+        }
         Each("JOINT ADDED MASS ASSIGNMENTS", "Joint", r =>
         {
             var j = S(r, "Joint"); var v = Values(r, "Mass1", "Mass2", "Mass3", "MMI1", "MMI2", "MMI3");
@@ -1898,16 +1964,19 @@ public static partial class SdbSave
                 foreach (var r in gone.ToList())
                 {
                     var (tf, tp) = (S(r, "Frame"), S(r, "LoadPat"));
-                    if (owned.Contains(("Frame", tf)) || added.Any(n => S(n, "Frame") == tf && S(n, "LoadPat") == tp)) continue;
-                    if (!S(r, "Type").Equals("Temperature", StringComparison.OrdinalIgnoreCase) || S(r, "JtPattern") is { Length: > 0 } jp0 && !jp0.Equals("None", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (owned.Contains(("Frame", tf))) continue;
+                    var (typeGone, valueGone) = Temperature(r);
                     Handled(table, r); gone.Remove(r);
-                    Delete($"frame {tf}: delete temperature {N(D(r, "Temp"))} in {tp}", e => e.DeleteFrameTemperature(tf, tp));
+                    // One with another in its place is taken off before that is added.
+                    var step = $"frame {tf}: delete {(typeGone == "Temperature" ? "temperature" : typeGone)} {N(valueGone)} in {tp}";
+                    if (added.Any(n => S(n, "Frame") == tf && S(n, "LoadPat") == tp)) Do(step, e => e.DeleteFrameTemperature(tf, tp, typeGone, valueGone));
+                    else Delete(step, e => e.DeleteFrameTemperature(tf, tp, typeGone, valueGone));
                 }
             foreach (var r in gone) { Handled(table, r); if (!owned.Contains(("Frame", S(r, "Frame"))) && !owned.Contains(("Joint", S(r, "Joint")))) TakeOff(table, r); }
             void TakeOff(string table, Dictionary<string, string> r)
             {
                 var on = S(r, S(r, "Frame").Length > 0 ? "Frame" : "Joint");
-                string[] fields = table switch { "FRAME LOADS - POINT" => ["RelDist", S(r, "Moment").Length > 0 ? "Moment" : "Force"], "FRAME LOADS - TEMPERATURE" => ["Temp"], "FRAME LOADS - GRAVITY" => ["MultiplierX", "MultiplierY", "MultiplierZ"],
+                string[] fields = table switch { "FRAME LOADS - POINT" => ["RelDist", S(r, "Moment").Length > 0 ? "Moment" : "Force"], "FRAME LOADS - GRAVITY" => ["MultiplierX", "MultiplierY", "MultiplierZ"],
                     "JOINT LOADS - FORCE" => ["F1", "F2", "F3", "M1", "M2", "M3"], _ => ["U1", "U2", "U3", "R1", "R2", "R3"] };
                 long? way = Directions.TryGetValue(S(r, "Dir"), out var w) ? w : null;
                 Do($"{on}: take off a load in {S(r, "LoadPat")} ({table})", e => e.DeleteLoad(table, on, S(r, "LoadPat"), way, Values(r, fields)));
@@ -1940,9 +2009,9 @@ public static partial class SdbSave
                         Do($"frame {gf}: gravity {N(mx)} {N(my)} {N(mz)} in {pattern}", e => e.AddFrameGravity(gf, pattern, mx, my, mz, S(r, "CoordSys")));
                         break;
                     default:
-                        if (S(r, "Type") != "Temperature" || S(r, "JtPattern") is { Length: > 0 } jp && jp != "None") { No($"frame temperature load {Row(r)}"); break; }
-                        var ft = S(r, "Frame"); var t = D(r, "Temp");
-                        Do($"frame {ft}: temperature {N(t)} in {pattern}", e => e.AddFrameTemperature(ft, pattern, t));
+                        var ft = S(r, "Frame"); var (heat, t) = Temperature(r); var jp = S(r, "JtPattern");
+                        if (!SdbEdits.TemperatureTypes.Contains(heat, StringComparer.OrdinalIgnoreCase)) { No($"frame temperature load {Row(r)}"); break; }
+                        Do($"frame {ft}: {(heat == "Temperature" ? "temperature" : heat)} {N(t)} in {pattern}{(jp is "" or "None" ? "" : $" by {jp}")}", e => e.AddFrameTemperature(ft, pattern, t, heat, jp));
                         break;
                 }
             }
@@ -2573,6 +2642,7 @@ public static partial class SdbSave
             if (nowCases.TryGetValue(name, out var def) && S(def, "RunCase") is { Length: > 0 } run && wasCases.TryGetValue(from, out var likeDef) && S(likeDef, "RunCase") != run)
                 Do($"modal case {name}: run {run}", e => e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", run));
         }
+        var lateHyperstatic = new List<(string Name, string Base)>();
         // A new hyperstatic case (AddHyperstaticCase, P17a CPM-HYP). What that save did not show stays refused by name.
         foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key) && S(kv.Value, "Type").Equals("Hyperstatic", StringComparison.OrdinalIgnoreCase)))
         {
@@ -2581,7 +2651,9 @@ public static partial class SdbSave
             var baseCase = S(r, "BaseCase");
             var scale = S(r, "Scale") is { Length: > 0 } sf ? D(r, "Scale") : 1;
             if (scale != 1) { No($"hyperstatic case {name} with scale {N(scale)} (SAP2000's hyperstatic case has no scale factor)"); continue; }
-            if (baseCase.Length == 0 || !nowCases.TryGetValue(baseCase, out var b) || S(b, "Type") != "LinStatic") { No($"hyperstatic case {name} on {baseCase} (only a linear static base case was in SAP2000's save, P17a)"); continue; }
+            if (baseCase.Length == 0 || !nowCases.TryGetValue(baseCase, out var b) || S(b, "Type") is not ("LinStatic" or "NonStatic")) { No($"hyperstatic case {name} on {baseCase} (SAP2000 takes a linear or nonlinear static base case)"); continue; }
+            // A new nonlinear base case is added further down, so this one goes in after it.
+            if (!wasCases.ContainsKey(baseCase) && S(b, "Type") == "NonStatic") { lateHyperstatic.Add((name, baseCase)); continue; }
             Do($"add hyperstatic case {name} on {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
         }
         // History, response spectrum and buckling cases, new or changed (SdbSave.CaseSettings.cs).
@@ -2618,7 +2690,12 @@ public static partial class SdbSave
             }
             return list.Count == 0 ? null : list;
         }
-        static List<double> MultiLane(List<Dictionary<string, string>> rows) => rows.OrderBy(x => D(x, "NumberLanes")).Select(x => D(x, "ScaleFactor")).ToList();
+        static List<double> MultiLane(List<Dictionary<string, string>> rows)
+        {
+            // By the number of lanes loaded; one with no row is SAP2000's 1.
+            var by = rows.Where(x => D(x, "NumberLanes") >= 1).GroupBy(x => (int)D(x, "NumberLanes")).ToDictionary(g => g.Key, g => D(g.Last(), "ScaleFactor"));
+            return by.Count == 0 ? [] : [.. Enumerable.Range(1, by.Keys.Max()).Select(k => by.GetValueOrDefault(k, 1))];
+        }
         static bool SameRows(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b)
         {
             static string Key(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Value.Length > 0).OrderBy(kv => kv.Key, StringComparer.Ordinal)
@@ -2636,7 +2713,7 @@ public static partial class SdbSave
                 var wasAssigns = T(was, "CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(x => S(x, "Case") == name).ToList();
                 var wasLoaded = T(was, "CASE - MOVING LOAD 2 - LANES LOADED").Where(x => S(x, "Case") == name).ToList();
                 var wasFactors = T(was, "CASE - MOVING LOAD 3 - MULTILANE FACTORS").Where(x => S(x, "Case") == name).ToList();
-                if (factors.Count > 0 && factors.Count == wasFactors.Count && !SameRows(wasFactors, factors))
+                if (factors.Count > 0 && factors.Count <= wasFactors.Count && !SameRows(wasFactors, factors))
                 {
                     wasFactors.Concat(factors).ToList().ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
                     var multi = MultiLane(factors);
@@ -2656,8 +2733,8 @@ public static partial class SdbSave
             lanes.ForEach(x => Handled("CASE - MOVING LOAD 2 - LANES LOADED", x));
             factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
             var list = Assignments(name, assigns, lanes);
-            if (list is null || S(r, "InitialCond") is not ("" or "Zero" or "ZERO") || S(r, "DesignType") is { Length: > 0 } dt && !dt.Equals("Vehicle Live", StringComparison.OrdinalIgnoreCase))
-            { No($"moving load case {name} ({assigns.Count} lane assignments{(factors.Any(x => D(x, "ScaleFactor") != 1) ? ", MultiLane factors other than 1" : "")}): assignments from zero, each with lanes, with SAP2000's MultiLane factors, were in the saves"); continue; }
+            // Its design type, when the engineer chose one, and the case it starts from go in further down, as any new case's.
+            if (list is null) { No($"moving load case {name} with {(assigns.Count == 0 ? "no lane assignment" : "an assignment of no lanes")}"); continue; }
             owned.Add(("Case", name));
             Do($"add moving load case {name}: {Says(list)}", e => e.AddMovingCase(name, list, factors.Any(x => D(x, "ScaleFactor") != 1) ? MultiLane(factors) : null));
         }
@@ -2690,6 +2767,7 @@ public static partial class SdbSave
                     if (S(r, "RunCase").Equals("No", StringComparison.OrdinalIgnoreCase)) e.SetField("LOAD CASE DEFINITIONS", e.FindRow("LOAD CASE DEFINITIONS", "Case", name), "RunCase", "No");
                 });
         }
+        foreach (var (name, baseCase) in lateHyperstatic) Do($"add hyperstatic case {name} on {baseCase}", e => e.AddHyperstaticCase(name, baseCase));
         CaseStarts(wasCases, nowCases, Do, No);
         // A new case's own design type and bridge design action (Design..., the case form of 2026-12-22; sap-vars v060, v061, w004).
         foreach (var (name, r) in nowCases.Where(kv => !wasCases.ContainsKey(kv.Key)))
@@ -2702,15 +2780,27 @@ public static partial class SdbSave
                 foreach (var (field, value) in chosen) e.SetField("LOAD CASE DEFINITIONS", at, field, value);
             });
         }
-        // A new case's place in the automatic design combinations, where the Engine's model has one (a case taken from another file).
+        // The cases in the automatic design combinations, of any design: put in, or taken out (a deleted case goes with its case).
         const string limitStates = "AUTO COMBINATION OPTION DATA 02 - USER DATA";
-        foreach (var r in T(now, limitStates).Where(r => !wasCases.ContainsKey(S(r, "LCName")) && owned.Contains(("Case", S(r, "LCName")))).ToList())
         {
-            var (design, kind) = (S(r, "DesignType").ToUpperInvariant() switch { "STEEL" => 1, "CONCRETE" => 2, _ => 0 }, S(r, "LSType").ToUpperInvariant() switch { "STRENGTH" => 1, "DEFLECTION" => 2, _ => 0 });
-            Handled(limitStates, r);
-            var name = S(r, "LCName");
-            if (design == 0 || kind == 0) No($"load case {name} in the automatic combinations ({Row(r)})");
-            else Do($"load case {name} in the automatic {S(r, "DesignType")} {S(r, "LSType")} combinations", e => e.UseInLimitState(name, design, kind));
+            static (int Design, int Kind, string Name) State(Dictionary<string, string> r) =>
+                (Array.FindIndex(SdbEdits.DesignWords, w => w.Equals(S(r, "DesignType"), StringComparison.OrdinalIgnoreCase)) + 1, S(r, "LSType").ToUpperInvariant() switch { "STRENGTH" => 1, "DEFLECTION" => 2, _ => 0 }, S(r, "LCName"));
+            var (had, has) = (T(was, limitStates).Select(State).ToHashSet(), T(now, limitStates).Select(State).ToHashSet());
+            foreach (var r in T(now, limitStates).Where(r => !had.Contains(State(r))))
+            {
+                var (design, kind, name) = State(r);
+                Handled(limitStates, r);
+                if (design == 0 || kind == 0 || !nowCases.ContainsKey(name)) No($"load case {name} in the automatic combinations ({Row(r)})");
+                else Do($"load case {name} in the automatic {S(r, "DesignType")} {S(r, "LSType")} combinations", e => e.UseInLimitState(name, design, kind));
+            }
+            // A model with none of these rows says nothing of them, so nothing is taken out.
+            if (has.Count > 0)
+                foreach (var r in T(was, limitStates).Where(r => !has.Contains(State(r)) && nowCases.ContainsKey(S(r, "LCName")) && State(r) is { Design: > 0, Kind: > 0 }))
+                {
+                    var (design, kind, name) = State(r);
+                    Handled(limitStates, r);
+                    Do($"load case {name} out of the automatic {S(r, "DesignType")} {S(r, "LSType")} combinations", e => e.UseInLimitState(name, design, kind, false));
+                }
         }
         {
             var a = T(was, "CASE - STATIC 1 - LOAD ASSIGNMENTS").GroupBy(r => S(r, "Case")).ToDictionary(g => g.Key, g => g.ToList());
@@ -3149,6 +3239,9 @@ public static partial class SdbSave
         // 2026-12-16; SdbEdits.AddLink): its connectivity and its property, with no frequency dependent property and a
         // property modifier of 1. A one-joint link, or a link with rows in any other table (local axes, loads, masses...),
         // is refused by name: P19a did not show them.
+        const string LinkAxes1 = "LINK LOCAL AXES ASSIGNMENTS 1 - TYPICAL", LinkAxes2 = "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED";
+        (double Angle, Dictionary<string, string>? Advanced) LinkAxes(Dictionary<string, List<Dictionary<string, string>>> t, string link) =>
+            (T(t, LinkAxes1).FirstOrDefault(x => S(x, "Link") == link) is { } r ? D(r, "Angle") : 0, T(t, LinkAxes2).FirstOrDefault(x => S(x, "Link") == link));
         var wasLinkObjects = ByKey(was, "CONNECTIVITY - LINK", "Link");
         foreach (var (name, r) in ByKey(now, "CONNECTIVITY - LINK", "Link").Where(kv => kv.Key.Length > 0 && !wasLinkObjects.ContainsKey(kv.Key)))
         {
@@ -3159,7 +3252,8 @@ public static partial class SdbSave
             var prop = assign.Count == 1 ? S(assign[0], "LinkProp") : "";
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
             var modifier = assign.Count == 1 && S(assign[0], "PropMod").Length > 0 ? D(assign[0], "PropMod") : 1;
-            var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS") && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
+            var (axes1, axes2) = LinkAxes(now, name);
+            var others = now.Where(kv => kv.Key.ToUpperInvariant() is not ("CONNECTIVITY - LINK" or "LINK PROPERTY ASSIGNMENTS" or LinkAxes1 or LinkAxes2) && kv.Value.Any(x => S(x, "Link") == name)).Select(kv => kv.Key).ToList();
             if (jj.Length == 0) jj = ji; // a one-joint link
             if (prop.Length == 0 || ji.Length == 0 || others.Count > 0)
             {
@@ -3168,7 +3262,7 @@ public static partial class SdbSave
                 continue;
             }
             var fd = S(assign[0], "LinkFDProp") is { Length: > 0 } given && given != "None" ? given : null;
-            Do($"add link {name} from {ji} to {jj} ({prop}{(fd is null ? "" : ", " + fd)})", e => { e.AddLink(name, ji, jj, prop); if (fd is not null) e.SetLinkFdProperty(name, fd); if (modifier != 1) e.SetLinkModifier(name, modifier); });
+            Do($"add link {name} from {ji} to {jj} ({prop}{(fd is null ? "" : ", " + fd)})", e => { e.AddLink(name, ji, jj, prop); if (fd is not null) e.SetLinkFdProperty(name, fd); if (modifier != 1) e.SetLinkModifier(name, modifier); if (axes1 != 0 || axes2 is not null) e.SetLocalAxes("Link", name, axes1, axes2); });
         }
         // A link the file has, given another link property (LinkObj.SetProperty), is written as SAP2000 26.3 saved it in P20a
         // (pc-captures/sap-forms/P20, 2026-12-16; SdbEdits.SetLinkProperty) when that is all that changed: its frequency
@@ -3189,6 +3283,12 @@ public static partial class SdbSave
             var (pw, pn) = (T(was, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name), T(now, "LINK PROPERTY ASSIGNMENTS").FirstOrDefault(x => S(x, "Link") == name));
             static double Mod(Dictionary<string, string> a) => S(a, "PropMod").Length == 0 ? 1 : D(a, "PropMod");
             static string Fd(Dictionary<string, string> a) => S(a, "LinkFDProp") is { Length: > 0 } f ? f : "None";
+            if (changed.RemoveAll(t => t.Equals(LinkAxes1, StringComparison.OrdinalIgnoreCase) || t.Equals(LinkAxes2, StringComparison.OrdinalIgnoreCase)) > 0)
+            {
+                var (angle, row) = LinkAxes(now, name);
+                Do($"link {name}'s local axes", e => e.SetLocalAxes("Link", name, angle, row));
+                if (changed.Count == 0) continue;
+            }
             if (changed is ["LINK PROPERTY ASSIGNMENTS"] && pw is not null && pn is not null && S(pn, "LinkProp").Length > 0 && (S(pw, "LinkProp") != S(pn, "LinkProp") || Fd(pw) != Fd(pn) || Mod(pw) != Mod(pn))
                 && T(was, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1 && T(now, "LINK PROPERTY ASSIGNMENTS").Count(x => S(x, "Link") == name) == 1)
             {
@@ -3553,6 +3653,24 @@ public static partial class SdbSave
     /// <summary>The load patterns and factors of a new nonlinear static case whose rows hold nothing but load patterns and
     /// the Convert's own settings; null for anything else. The monitored joint is SAP2000's default (the first joint at
     /// the highest Z): a row that names another joint is refused when written.</summary>
+    /// <summary>A frame temperature load's type and value.</summary>
+    static (string Type, double Value) Temperature(Dictionary<string, string> r)
+    {
+        var type = S(r, "Type") is { Length: > 0 } t ? t : "Temperature";
+        var at = Array.FindIndex(SdbEdits.TemperatureTypes, x => x.Equals(type, StringComparison.OrdinalIgnoreCase));
+        return (type, D(r, SdbEdits.TemperatureFields[Math.Max(0, at)]));
+    }
+
+    /// <summary>The options of a combination beside its type and entries, on its first row.</summary>
+    static readonly string[] ComboOptions = ["AutoDesign", "SteelDesign", "ConcDesign", "AlumDesign", "ColdDesign", "Notes"];
+
+    /// <summary>The same option: a design's None and the automatic flag's No may be left out.</summary>
+    static bool SameOption(string a, string b)
+    {
+        static string Said(string v) => v is "None" or "No" ? "" : v;
+        return Said(a).Equals(Said(b), StringComparison.OrdinalIgnoreCase);
+    }
+
     static List<(string Pattern, double Factor)>? NonlinearStatic(Dictionary<string, List<Dictionary<string, string>>> now, string name, out string? monitor)
     {
         monitor = null;

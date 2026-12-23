@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -25,8 +26,8 @@ namespace CsiProMax.ProgramFiles;
 /// is refused by name: no save shows where SAP2000 keeps those changed (AverageKs and NKZones, for one, stayed 27000 and
 /// 2 when ISO3x2's Ks changed).</item>
 /// <item>A delete takes the property's record out of the list: 00_base3 is 01_properties with ISO3x2 and STRIP3 taken
-/// out. The last property, and a property of a model with foundations drawn (whose assemblies name properties), are
-/// refused: no save shows either.</item>
+/// out. A property a drawn foundation has is refused by that foundation's name; beside other
+/// drawn foundations the later properties' places move down (not proven by a save).</item>
 /// </list>
 /// </summary>
 public sealed partial class SdbEdits
@@ -189,14 +190,66 @@ public sealed partial class SdbEdits
         var holder = root.Field("BridgeMisc")?.Field("FoundationProperties");
         var list = holder?.Items ?? throw new InvalidDataException($"The model has no foundation property {name}.");
         var p = list.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no foundation property {name}.");
-        if (root.Field("FoundationAssemblies")?.Items is { Count: > 0 })
-            throw Refused($"deleting foundation property {name} in a model with foundations drawn; a SAP2000 26.3 save of a property deleted beside drawn foundations is needed");
+        // A foundation drawn names its property by place from 1 (sap2000-objects part 3 02-04: 3 ISO3x2, 1 Isolated Footing,
+        // 4 STRIP3), so the places after this one move down, as SAP2000 does with every other list a delete shortens.
+        var place = list.IndexOf(p) + 1;
+        var drawn = root.Field("FoundationAssemblies")?.Items ?? [];
+        if (drawn.FirstOrDefault(a => a.Field("Property")!.Number == place) is { } user)
+            throw Refused($"deleting foundation property {name}, which the drawn foundation {user.Field("Name")!.Text} has; delete that foundation first");
+        foreach (var a in drawn) if (a.Field("Property")!.Number > place) a.Field("Property")!.Number--;
+        if (drawn.Count > 0) NotProven($"foundation property {name} deleted in a model with foundations drawn");
         list.Remove(p);
         // The last one gone: SAP2000 writes no list at all, as in a model that never had one (S12b, SAP2000 26.3, Ahmed's PC
         // 2026-12-22: P22a with CPM-FOOT3, its only footing, deleted; nothing else in the file differs).
         if (list.Count == 0) { holder!.Items = null; holder.Rows = 0; holder.Columns = 0; }
         else Count(holder!);
     }
+
+    /// <summary>After an object goes from its place (1 joint, 2 frame, 3 area, 7 link): a foundation drawn lists the objects it
+    /// made by kind and place, and the joints it was drawn at (sap2000-objects part 3 02-04), so the places after it move
+    /// down. An object of the foundation itself leaves its list, and a foundation with none left goes. No save shows
+    /// either of those two yet.</summary>
+    void FoundationsAfter(int kind, long place)
+    {
+        if (root.Field("FoundationAssemblies") is not { Items: { Count: > 0 } drawn } field) return;
+        for (var k = drawn.Count - 1; k >= 0; k--)
+        {
+            var a = drawn[k];
+            var (kinds, places, joints) = (a.Field("Kinds")!, a.Field("Places")!, a.Field("Joints")!);
+            for (var i = (kinds.Items?.Count ?? 0) - 1; i >= 0; i--)
+            {
+                if (kinds.Items![i].Number != kind) continue;
+                if (places.Items![i].Number > place) places.Items[i].Number--;
+                else if (places.Items[i].Number == place)
+                {
+                    kinds.Items.RemoveAt(i);
+                    places.Items.RemoveAt(i);
+                    NotProven($"an object of the drawn foundation {a.Field("Name")!.Text} deleted");
+                }
+            }
+            if (kind == JointObject && joints.Items is { } at)
+            {
+                at.RemoveAll(j => j.Number == place);
+                foreach (var j in at) if (j.Number > place) j.Number--;
+                a.Field("NumJoints")!.Number = at.Count;
+                Count(joints);
+            }
+            a.Field("NumObjects")!.Number = kinds.Items?.Count ?? 0;
+            Count(kinds);
+            Count(places);
+            if (kinds.Items is { Count: > 0 }) continue;
+            drawn.RemoveAt(k);
+            // The link a foundation made ends with a 2 and the foundation's place (04_strip: links 5 to 8 with 1, 2, 3, 3).
+            foreach (var l in root.Field("Links")?.Items ?? [])
+                if (l.Items![^1] is { Kind: Kind.Raw, Bytes.Length: 53 } tail && BitConverter.ToInt32(tail.Bytes, FoundationOfLink) is var of && of > k + 1)
+                    BinaryPrimitives.WriteInt32LittleEndian(tail.Bytes.AsSpan(FoundationOfLink), of - 1);
+        }
+        if (drawn.Count == 0) { field.Items = null; field.Rows = field.Columns = 0; }
+        else Count(field);
+    }
+
+    /// <summary>Where a link's last 53 bytes keep the place of the foundation that made it.</summary>
+    const int FoundationOfLink = 49;
 
     static string? Tag(string xml, string tag) => Regex.Match(xml, $"<{tag}>([^<]*)</{tag}>") is { Success: true } m ? m.Groups[1].Value : null;
 
