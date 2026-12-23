@@ -495,10 +495,9 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 | KBC 2016's Fv on ETABS with Ss under 0.3: the form takes Fv from the table's column of Ss, at most 0.3, as ETABS does | ETABS's F219 to F226 (Ss 0.58) and G227 (S1 0.4); SAP2000 takes S1's | A KBC 2016 function with Ss 0.15, site class SD |
 | SP 14.13330.2014: the nonlinear soil factor | The code; ETABS's soils I to IV at 6 to 9 are proven (G376 to G392) | A function with it on |
 | SNiP KR 20-02:2018: Tc of soil I, and agv/ag of a vertical spectrum between 0.4 g and 1 g (0.9 taken) | ETABS's soils II and III (F355 to F359, G367); agv 0.8 ag at 0.4 g and 0.9 ag at 1 g (G365, G368) | A function of soil I; a vertical one with ag 0.6 |
-| Eurocode 8-2004, vertical: ETABS gave 1.2 times the code's plateau from a record with ground B and S 1.2 (F126, G100), so the Engine writes ground A and S 1 | EN 1998-1, 3.2.2.5 (5) | ETABS's curve of a vertical function of an Engine file made after 2026-12-23 |
-| KDS 41 17 00: the long period of 5 s goes to the place ASCE 7's TL has | A function ETABS's own table made has 8 s there and turns at 8 s (F227 to F246) | ETABS's curve past 5 s of an Engine file made after 2026-12-23 |
 | NCh2369 and Peru E.030 zones 1 and 2; NCh433 zones 2 and 3; Peru 2014 zones 1, 3 and 4; TSC-2007 zones 2 to 4; Venezuela zones 1, 2 and 4 to 7; NSR-10 groups 1 to 3; Guatemala's distance of 2 km or less | The list's order, with the numbers of the choices ETABS saved | One function with each |
 | Site class SF of KBC, S6 of KDS and ZF of TSC-2018 | The list's order | One function with each, with its own Fa and Fv |
+| Eurocode 8-2004, vertical, in SAP2000: the form keeps to the code's 2.5/q; ETABS has 3.0/q, which its form here now shows | EN 1998-1, 3.2.2.5 (5) | The curve of a vertical function in SAP2000's own form |
 | Eurocode 8-2004: spectrum type 2; Singapore's ground types C and S1 | The list's order (type 1, and Singapore's D as 2, are ETABS's) | One function with each |
 | NCh2369: where its damping is kept | SAP2000's record | A function with a damping of 0.03 set in ETABS's form |
 | KBC 2016: site class SC and SD with rock less than 20 m down | SAP2000's function for SC | One of each |
