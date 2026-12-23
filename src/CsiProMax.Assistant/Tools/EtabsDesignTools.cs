@@ -43,7 +43,7 @@ public static class EtabsDesignTools
         new("design_settings",
             "ETABS's Design menu settings the Engine's forms keep: Live Load Reduction Factors (method, code, user parameters, minimum factors, application to columns, curves, stories supported; and the .e2k's RLLF line), Steel Connection Design preferences (code, each tab/type item's value, plate depth schedule), and the lateral displacement and time period targets.", // ETABS itself
             """{"type":"object","properties":{}}""",
-            Ask.Never, (a, e) => Read(Offline(e).Model)),
+            Ask.Never, (a, e) => Read(Offline(e).Model, Offline(e).SavedUnits)),
         new("set_live_load_reduction",
             "Design > Live Load Reduction Factors, as ETABS 23.2's form: method None, Code (Tributary Area, Based on Design Code: code), User (User Parameters: rate r per area, min_area Amin), Curves (User Defined Curves by tributary area: curves [{dl_ll, points [[area, factor]]}]) or Stories (User Defined by Stories Supported: stories [[number, reduction]]); default_min (Use default minimum factors), single and multiple (minimum factors), all_forces (Application to Columns: All Forces/Components rather than Axial Load Only). rate per m², areas in m².", // ETABS itself
             """{"type":"object","required":["method"],"properties":{"method":{"type":"string","enum":["None","Code","User","Curves","Stories"]},"code":{"type":"string"},"rate":{"type":"number"},"min_area":{"type":"number"},"default_min":{"type":"boolean"},"single":{"type":"number"},"multiple":{"type":"number"},"all_forces":{"type":"boolean"},"curves":{"type":"array","items":{"type":"object"}},"stories":{"type":"array","items":{"type":"array","items":{"type":"number"}}}}}""",
@@ -58,7 +58,7 @@ public static class EtabsDesignTools
 
     private static List<Dictionary<string, string>> Kept(StructuralModel m, string key) => m.Kept?.GetValueOrDefault(key) ?? [];
 
-    private static JsonNode Read(StructuralModel m)
+    private static JsonNode Read(StructuralModel m, CsiProMax.Model.Units? fileUnits)
     {
         var rllf = m.Controls.FirstOrDefault(IsRllf);
         return new JsonObject
@@ -68,7 +68,7 @@ public static class EtabsDesignTools
             ["connection"] = new JsonArray(Kept(m, ConnectionKept).Where(r => r.GetValueOrDefault("Group") != "Combinations" || m.Combos.All(c => c.Name != r.GetValueOrDefault("Item") || !EdbSave.ConnectionDesign(c))).Select(r => (JsonNode)Obj(r))
                 .Concat(m.Combos.Where(EdbSave.ConnectionDesign).Select(c => (JsonNode)new JsonObject { ["Group"] = "Combinations", ["Item"] = c.Name, ["Value"] = "Yes" }))
                 // What the opened file holds, where nothing was set since.
-                .Concat(EdbSave.ConnectionInFile(m).Where(r => !Kept(m, ConnectionKept).Any(k => (k.GetValueOrDefault("Group") ?? "") == r.Group && k.GetValueOrDefault("Item") == r.Item))
+                .Concat(EdbSave.ConnectionInFile(m, fileUnits).Where(r => !Kept(m, ConnectionKept).Any(k => (k.GetValueOrDefault("Group") ?? "") == r.Group && k.GetValueOrDefault("Item") == r.Item))
                     .Select(r => (JsonNode)new JsonObject { ["Group"] = r.Group, ["Item"] = r.Item, ["Value"] = r.Value })).ToArray()),
             ["displacement_targets"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(DefineTables.DisplacementTargets) ?? []).Select(r => (JsonNode)Obj(r)).ToArray()),
             ["period_targets"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(DefineTables.PeriodTargets) ?? []).Select(r => (JsonNode)Obj(r)).ToArray()),

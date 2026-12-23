@@ -242,6 +242,7 @@ static class PanelObjectTests
                     var said = link.SaveIntoOpenedFile() ?? "";
                     Check(said.Contains("slab panel SP1; support line SL1") && said.Contains("could stop it opening the whole model"), said);
                     Check(File.ReadAllBytes(path).SequenceEqual(bytes), "the .EDB itself changed");
+                    Check(Kept(link.ForText()) == Kept(link.Model) && Kept(link.ForText()).Contains("SP1"), "the .e2k exported from it lost them: " + Kept(link.ForText()));
                     var back = Open(path);
                     Check(Kept(back.Model) == Kept(link.Model) && Kept(back.Model).Contains("SL1") && Said(back.Model) == gauges, Kept(back.Model));
                     Check((back.SaveIntoOpenedFile() ?? "").Contains("nothing to save", StringComparison.Ordinal), "a second save: " + back.LastSave);
