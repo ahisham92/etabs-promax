@@ -67,6 +67,42 @@ static class SapFormsRoundC
             finally { File.Delete(output); }
         }
 
+        if (File.Exists(At("Q3a.sdb"))) yield return ("SAP2000 forms C: Q3a's added masses of frames 214 and 215 are read, changed, added and taken off (CPM_SAP_SAVES26)", () =>
+        {
+            const string table = "FRAME ADDED MASS ASSIGNMENTS";
+            static string All(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join(" ", (t.GetValueOrDefault(table) ?? []).Select(r => r["Frame"] + "=" + r["MassPerLen"]));
+            var opened = SdbSave.Open(At("Q3a.sdb"));
+            Check(All(Tables(opened)) == "214=0.05 215=0.06", "read: " + All(Tables(opened)));
+            var t = Saved(At("Q3a.sdb"), m =>
+            {
+                var had = m.LineAssigns.Where(a => a.Tables?.ContainsKey("Frame Assignments - Additional Mass") == true).ToList();
+                Check(had.Count == 2, $"{had.Count} frames have an added mass in the model");
+                static Dictionary<string, List<Dictionary<string, string>>> Mass(string v) => new() { ["Frame Assignments - Additional Mass"] = [new() { ["AddedMass"] = v }] };
+                AssignTables.Set(had[0], Mass("0.08"));
+                had[1].Tables!.Remove("Frame Assignments - Additional Mass");
+                AssignTables.Set(m.LineAssigns.Last(a => !had.Contains(a)), Mass("0.02"));
+            });
+            var rows = All(t);
+            Check(rows.Split(' ').Length == 2 && rows.Contains("214=0.08", StringComparison.Ordinal) && rows.EndsWith("=0.02", StringComparison.Ordinal), "saved: " + rows);
+        });
+
+        if (File.Exists(At("F3.sdb"))) yield return ("SAP2000 forms C: F3's cable takes modifiers and an added mass, not proven (CPM_SAP_SAVES26)", () =>
+        {
+            var t = Saved(At("F3.sdb"), m => SapOtherObjects.Set(m, "cable", ["CB-SAG"], new Dictionary<string, List<Dictionary<string, string>>>
+            {
+                ["Cable Property Modifiers"] = [new() { ["AMod"] = "0.8", ["MassMod"] = "0.5", ["WeightMod"] = "1.2" }],
+                ["Cable Added Mass Assignments"] = [new() { ["MassPerLen"] = "0.3" }],
+            }), "added mass");
+            Check(t["CABLE PROPERTY MODIFIERS"].Single() is var r && r["AMod"] == "0.8" && r["MassMod"] == "0.5" && r["WeightMod"] == "1.2", "modifiers");
+            Check(t["CABLE ADDED MASS ASSIGNMENTS"].Single()["MassPerLen"] == "0.3", "added mass");
+        });
+
+        if (File.Exists(At("C1f.sdb"))) yield return ("SAP2000 forms C: C1f's diaphragm goes though its auto wind loads name it (CPM_SAP_SAVES26)", () =>
+        {
+            var t = Saved(At("C1f.sdb"), m => ExtrasDefs.DeleteConstraint(m, "D1"), "D1 deleted");
+            Check(!(t.GetValueOrDefault("CONSTRAINT DEFINITIONS - DIAPHRAGM") ?? []).Exists(r => r["Name"] == "D1"), "D1 is still there");
+        });
+
         if (File.Exists(At("S4a.sdb"))) yield return ("SAP2000 forms C: S4a's tendon section becomes elements by diameter, and its tendon turns (CPM_SAP_SAVES26)", () =>
         {
             var t = Saved(At("S4a.sdb"), m =>

@@ -43,4 +43,26 @@ public static partial class SdbSave
             }
         }
     }
+
+    /// <summary>A diaphragm that is deleted takes its rows in the auto loads and response spectrum cases with it
+    /// (SdbEdits.ConstraintLeavesLoads): C1f's D1 is in seven auto winds (2026-12-23). A user wind load left without one
+    /// keeps its row with only the pattern.</summary>
+    static void NoGoneDiaphragms(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string table = "CONSTRAINT DEFINITIONS - DIAPHRAGM";
+        var gone = (was.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name")).Except((now.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name"))).ToHashSet(StringComparer.Ordinal);
+        if (gone.Count == 0) return;
+        // Out of the file's too: the delete itself takes them there, so they are no edit of their own.
+        foreach (var (name, rows) in now.Concat(was))
+        {
+            if (!name.StartsWith("AUTO ", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase)) continue;
+            var taken = rows.Where(r => S(r, "Diaphragm") is { Length: > 0 } d && gone.Contains(d)).ToList();
+            foreach (var r in taken)
+            {
+                rows.Remove(r);
+                var pattern = S(r, "LoadPat");
+                if (name.Equals("AUTO WIND - USER", StringComparison.OrdinalIgnoreCase) && !rows.Exists(x => S(x, "LoadPat") == pattern)) rows.Add(new(StringComparer.OrdinalIgnoreCase) { ["LoadPat"] = pattern });
+            }
+        }
+    }
 }
