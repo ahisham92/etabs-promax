@@ -34931,7 +34931,7 @@ function nmTemplateForm(parent, plan) {
   }
   if (program === "safe" && nmSafeOwn.includes(kind)) [left, right] = safeFootingForm(kind, v, u, num, overhangs);
   const f = dialog("Structural Geometry and Properties for " + label, `<fieldset class="nmouter"><legend>${kind === "two_way_or_ribbed_slab" ? "Ribbed Slab" : esc(label)}</legend><div class="nmcols"><div>${left}</div><div>${right}</div></div></fieldset>`,
-    [["OK", f => { nmTemplateOk(f, parent, plan); return false; }, true], ["Cancel"]], {width: kind === "combined_footing" ? 980 : 760});
+    [["OK", f => { nmTemplateOk(f, parent, plan); return false; }, true], ["Cancel"]], {width: kind === "combined_footing" ? 1030 : 760});
   if (program === "safe") safeTemplateLook(f, kind, init.units);
   const sync = () => {
     const on = (k) => { const x = q(f, `[data-k="${k}"]`); return x && x.checked; };
@@ -34991,7 +34991,7 @@ function safeQuickTendons(f, units) {
   const num = (k, l) => `<input data-k="${k}" type="number" step="any" value="${esc(String(v[k]))}"><span class="nmu">${l}</span>`, pick = (k, list) => `<select data-k="${k}">${opts(list, v[k])}</select><span></span>`;
   const layer = (p, t) => `<fieldset><legend>${t}</legend><div class="nmf"><span>Layout Type</span>${pick(p + "layout", ["None", "Distributed", "Banded"])}<span>Tendon Spacing</span>${num(p + "spacing", u.L)}<span>Band Width</span>${num(p + "band", u.L)}</div></fieldset>`;
   const d = dialog("Quick Tendon Layout", `<div class="nmcols"><div>${layer("pt_a_", "Layer A (Along X)")}</div><div>${layer("pt_b_", "Layer B (Along Y)")}</div></div>
-    <fieldset><legend>Tendon Parameters</legend><div class="nmf"><span>Tendon Property</span>${pick("pt_property", ["Tendon1"])}<span>Vertical Profile</span>${pick("pt_profile", ["Reverse Parabola", "Parabola"])}<span>Minimum Precompression Level</span>${num("pt_min_precompression", P)}<span>Maximum Precompression Level</span>${num("pt_max_precompression", P)}
+    <fieldset><legend>Tendon Parameters</legend><div class="nmf" style="grid-template-columns:1fr 140px 44px"><span>Tendon Property</span>${pick("pt_property", ["Tendon1"])}<span>Vertical Profile</span>${pick("pt_profile", ["Reverse Parabola", "Parabola"])}<span>Minimum Precompression Level</span>${num("pt_min_precompression", P)}<span>Maximum Precompression Level</span>${num("pt_max_precompression", P)}
       <span>Self Load Balancing Ratio</span>${num("pt_balance", "")}<span>CGS of Tendon from Top of Slab</span>${num("pt_cgs_top", sL)}<span>CGS of Tendon from Bottom of Slab</span>${num("pt_cgs_bottom", sL)}</div>
       <label class="dis"><input type="checkbox" disabled> Add Partial Tendons if Needed</label></fieldset>`,
     [["OK", d => { const o = {}; for (const x of d.querySelectorAll("[data-k]")) { if (x.tagName === "SELECT") { o[x.dataset.k] = x.value; continue; } const n = parseFloat(x.value); if (!(n >= 0)) { formError(d, "Give a number, 0 or more, in every box."); return false; } o[x.dataset.k] = n; } f.safePt = o; }], ["Cancel"]], {width: 640});
