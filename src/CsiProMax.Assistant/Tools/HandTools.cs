@@ -739,12 +739,14 @@ public static class HandTools
                 foreach (var l in m.LineLoads) Retag(l.Tokens, was!, name);
                 foreach (var l in m.AreaLoads) Retag(l.Tokens, was!, name);
                 foreach (var l in m.PointLoads) Retag(l.Tokens, was!, name);
+                // Every case that loads the pattern follows, not only the one of its name: SAFE's own case of LIVE is named
+                // Live, and lost its load once the pattern was renamed (random edits, 2026-12-23).
+                foreach (var line in m.LoadCases.SelectMany(c => c.Lines))
+                    for (var i = 0; i + 1 < line.Count; i += 2)
+                        if (line[i] == "LOADPAT" && E2kText.Unquote(line[i + 1]) == was) line[i + 1] = E2kText.Quote(name);
                 if (m.LoadCases.Find(c => c.Name == was) is { } loadCase)
                 {
                     loadCase.Name = name;
-                    foreach (var line in loadCase.Lines)
-                        for (var i = 0; i + 1 < line.Count; i += 2)
-                            if (line[i] == "LOADPAT" && E2kText.Unquote(line[i + 1]) == was) line[i + 1] = E2kText.Quote(name);
                     RenameCase(m, was!, name);
                 }
             }
