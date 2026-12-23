@@ -61,5 +61,12 @@ static class EngineLookTests
             Check(!Regex.IsMatch(page, "type=\"number\"[^>]*sapPobjShow"), "a number box shows SAP2000's \"0.\" as nothing");
             Check(page.Contains("${program === \"sap2000\" ? \"\" : `<span>Stories</span>"), "SAP2000's box asks for stories");
         });
+
+        yield return ("engine look: ETABS's pan and zoom pointers, its draw modes on the tabs, and Properties of Object under the explorer", () =>
+        {
+            Check(page.Contains(".pane.panning canvas{cursor:url(") && page.Contains(".pane.zooming canvas{cursor:url("), "Pan or the rubber band zoom has no pointer of its own");
+            Check(page.Contains("Line Draw Mode\" : tool === \"d:floor\"") && page.Contains("Area Draw Mode"), "the view's tab does not name the draw mode");
+            Check(page.Contains("program === \"etabs\" && !hm.pobjFloat"), "Properties of Object is not docked under the Model Explorer in ETABS");
+        });
     }
 }
