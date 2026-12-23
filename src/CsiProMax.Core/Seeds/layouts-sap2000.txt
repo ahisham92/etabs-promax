@@ -261,7 +261,8 @@ S_MeshingOptions@1: x6
 TIMEFUNCTIONARRAY@3: s:Name x107
 S_CalculatorTendon@1: i L(o):Points
 S_TendonPoint@2: i d*4
-S_SASSIControl@1: x124 L(o):SoilLayers
+# A model saved after Export > SASSI House File keeps the file's path (SF1d, SAP2000 26.3, 2026-12-23); empty before.
+S_SASSIControl@1: x117 s:HouseFile x6 L(o):SoilLayers
 S_SASSISoilLayer@1: i d*6 x6
 S_AreaHingeAssign@1: i i i b o:Overwrites g x14   # the 14 bytes are the area's own: an area with no design record has them too (SAS1, 2026-12-23)
 S_HingeOverwrites@3: b d b b d
