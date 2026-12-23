@@ -531,6 +531,7 @@ public static partial class EdbSave
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key)], safe227);
+        if (safe20 || safe227) StripEndsAlone(before, target, names, writer); // EdbSave.LoneJoints.cs
         RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
@@ -1027,7 +1028,7 @@ public static partial class EdbSave
         // Read back by SAFE 20.1 as they were made (Ehab's reading of safe20-not-proven.FDB, issue 784, 2026-12-23).
         + @"|^new brace |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least |line spring )|^reverse floor |^area .+: made an opening$|^(reshape|move) floor "
         + @"|^add (nonlinear static|hyperstatic) case |^convert combination |^load case .+: (do not run|run)$|^joint [^ ]+ at [^:]+$|^new area .+ at .+: wall opening in |^new null line |^slab line release on "
-        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ member\(s\) (added|taken out)$|^joint .+: ground displacement in "
+        + @"|^add grid line |^add story |^rename story |^joint .+: free$|^frame .+: (angle|cardinal point|end offsets|temperature) |^group .+: [0-9]+ (new )?member\(s\) (added|taken out)$|^joint .+: ground displacement in "
         // A load taken off an object: its record out of the object's own list, the exact undoing of a load SAFE 20.1 put
         // on (EdbEdits.LoadRemoves). set_loads, assign_object_loads (delete existing) and paste_object_loads on SAFE 20.1's
         // RC-PN were refused for it (every-option test, Ehab 2026-12-14).
@@ -1043,8 +1044,9 @@ public static partial class EdbSave
         // A beam's end moved under its own label: SAFE 20.1's own point move (safe20-edits5/01) without its relabel
         // (align_joints, reshape_object's beam end on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
         + @"|^move point .+, beam .+ keeps its label$"
-        // A grid line moved: the place in its record that a new grid line's is written to (add grid line above).
-        + @"|^move grid line "
+        // A joint's force taken off, one of several or the last: its record out of the joint's own list, as an area's and a
+        // frame's load is above, and no list where none is left, as every joint of RC-PN with no force has it.
+        + @"|^joint .+ at .+: force off in "
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
         // A label a deleted bay freed, taken by the new bay drawn in the same save (move_objects dz: the beam deleted at its
         // story and drawn again lower under its label): the new bay's label field put back from its stand-in, the same bay
@@ -1121,6 +1123,9 @@ public static partial class EdbSave
         @"^display colours: |^add linear link |^add table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // ETABS's own saves of the same records (E8 project information and log, E6 case order, the small sample's dimension
         // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
+        // A grid line moved, or its bubble's side and the line shown or hidden: the places in its record a new grid line's go
+        // to, which SAFE keeps as ETABS does. No save of SAFE shows either changed.
+        + @"|^move grid line |^grid line .+: bubble "
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
         + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking |^active degrees of freedom ",
@@ -2929,6 +2934,9 @@ public static partial class EdbSave
             // new): put in by the name the writer gives them, once they are in (every-button test 2026-12-06, Ahmed:
             // GROUP "Drop" AREA "F57" after replace floors).
             var lateF = new List<(string, string)>(); var lateA = new List<(string, string)>();
+            // So are its joints: a column in a group deleted, saved and drawn again (Undo) has the group on its new top joint
+            // too (SAFE 20.1's RC-PN and its PunchingCheck, 2026-12-23).
+            var lateJ = new List<(string Point, string Story)>();
             foreach (var (text, m) in byGroup)
             {
                 var key = (Uq(m[3]), Uq(m[4]));
@@ -2937,13 +2945,16 @@ public static partial class EdbSave
                 else if (m[2] == "LINE" && names.Frames.TryGetValue(key, out var fn)) gf.Add(fn);
                 else if (m[2] == "POINT" && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else if (m[2] == "AREA" && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
+                else if (m[2] == "POINT" && now.Point(key.Item1) is not null && StoryIndex(key.Item2) >= 0) lateJ.Add(key);
                 else continue;
                 taken.Add(text);
             }
             if (taken.Count == 0) continue;
             if (gj.Count + gf.Count + ga.Count > 0) Do($"group {gname}: {gj.Count + gf.Count + ga.Count} member(s) added", e => e.AddToGroup(gname, gj, gf, ga));
-            if (lateF.Count + lateA.Count > 0)
-                Late($"group {gname}: {lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname, [],
+            if (lateJ.Count + lateF.Count + lateA.Count > 0)
+                Late($"group {gname}: {lateJ.Count + lateF.Count + lateA.Count} new member(s) added", e => e.AddToGroup(gname,
+                    lateJ.Select(k => newJoints.GetValueOrDefault(k) ?? (now.Point(k.Point) is { } p ? e.JointAt(p.X, p.Y, now.Elevation(StoryIndex(k.Story)), p.Below) : null)
+                        ?? throw new NotSupportedException($"joint {k.Point} at {k.Story} in group {gname}: the joint was not made")).ToList(),
                     lateF.Select(k => newFrames.GetValueOrDefault(k) ?? throw new NotSupportedException($"frame {k.Item1} at {k.Item2} in group {gname}: the frame was not made")).ToList(),
                     lateA.Select(k => newAreas.GetValueOrDefault(k) ?? throw new NotSupportedException($"area {k.Item1} at {k.Item2} in group {gname}: the area was not made")).ToList()));
             takenLines.UnionWith(taken);

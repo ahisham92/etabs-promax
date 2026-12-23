@@ -441,6 +441,9 @@ public sealed partial class EdbEdits
     void ConnectStrip(List<Value> joints, List<Value> through, int number)
     {
         var each = through.Distinct().ToArray();
+        // A joint made for the strip is not the user's own (field 15 = 0) in SAFE 22.7's file either: a real raft's strips stand
+        // on such joints, with nothing else at them, beside a few on the user's own points.
+        if (IsSafe227) foreach (var end in each) if (added.Contains(end) && Connections(end).Types.Items is null) end.Items![JUserJoint].Number = 0;
         StripEndsConnectable(joints, each);
         foreach (var joint in each) Connect(joint, StripObject, number);
     }
@@ -495,6 +498,8 @@ public sealed partial class EdbEdits
             if (j.Number >= 1 && j.Number <= joints.Count) DisconnectStrip(joints[(int)j.Number - 1], at + 1);
         strips.RemoveAt(at);
         RenumberStrips(joints, at + 1);
+        // A SAFE file with no strip keeps no list of them, as it does for its bays (its own save 16).
+        if ((IsSafe20 || IsSafe227) && strips.Count == 0) Model.Section(ObjectsSection).Items![StripList].Items = null;
         Changed();
     }
 
