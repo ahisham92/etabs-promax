@@ -55,6 +55,19 @@ static class Safe227Tests
 
         if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is not { Length: > 0 } path || !File.Exists(path)) yield break;
 
+        yield return ("safe227: a floor taken away takes its own corner's punching overwrite with it, and a shared corner keeps its own", () =>
+        {
+            var m = EdbSave.Open(path);
+            var with = SlabDefs.PunchingList(m).Select(p => p.Point).ToHashSet();
+            bool Own(string n) => m.Areas.Count(x => x.PointNames.Contains(n)) == 1 && !m.Lines.Any(l => l.PointI == n || l.PointJ == n);
+            var floor = m.AreaAssigns.Find(s => m.Areas.Find(x => x.Label == s.Label) is { } a && a.PointNames.Any(n => with.Contains(n) && Own(n)));
+            if (floor is null) return; // Ahmed's file 1 has no such floor; file 2 has (F32)
+            var gone = m.Areas.First(x => x.Label == floor.Label).PointNames.Where(n => with.Contains(n) && Own(n)).ToHashSet();
+            var back = Saved(path, x => ModelOps.Remove(x, new ModelOps.Obj(false, floor.Label, floor.Story)), "");
+            var left = SlabDefs.PunchingList(back).Select(p => p.Point).ToHashSet();
+            Check(left.SetEquals(with.Except(gone)), $"overwrites gone: {string.Join(", ", with.Except(left))}, expected {string.Join(", ", gone)}");
+        });
+
         yield return ("safe227: a file nothing changed comes back byte for byte", () =>
         {
             var m = ProgramModel.Open(path);

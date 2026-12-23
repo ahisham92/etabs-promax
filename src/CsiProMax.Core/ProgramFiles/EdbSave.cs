@@ -64,7 +64,7 @@ public static partial class EdbSave
                 case "POINT": m.Points.RemoveAll(p => p.Name == U(1)); break;
                 case "POINTASSIGN": m.PointAssigns.RemoveAll(a => a.Point == U(1) && a.Story == U(2)); break;
                 case "POINTLOAD": m.PointLoads.RemoveAll(l => l.Object == U(1) && l.Story == U(2)); break;
-                case "GROUP":
+                case "GROUP" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER":
                     foreach (var r in m.Passthrough)
                         r.Lines.RemoveAll(l => Regex.Replace(l.Trim(), @"\s+", " ") == line);
                     break;
@@ -551,7 +551,7 @@ public static partial class EdbSave
         // places (R10-R12): read back without them is right, and the Engine drops them the same way.
         const string engineOnly = "only in the Engine: ";
         var ends = DeletedEnds(before, target);
-        var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends)).Select(d => d[engineOnly.Length..]).ToList();
+        var dropped = differ.Where(d => d.StartsWith(engineOnly, StringComparison.Ordinal) && LoneEnd(d[engineOnly.Length..], ends, target)).Select(d => d[engineOnly.Length..]).ToList();
         if (dropped.Count > 0)
         {
             DropLoneJoints(target, dropped);
@@ -674,7 +674,7 @@ public static partial class EdbSave
         return ends;
     }
 
-    static bool LoneEnd(string line, HashSet<string> ends)
+    static bool LoneEnd(string line, HashSet<string> ends, StructuralModel m)
     {
         if (ends.Count == 0) return false;
         var t = E2kText.Tokenize(line);
@@ -682,6 +682,10 @@ public static partial class EdbSave
         return t[0] switch
         {
             "POINT" or "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')),
+            // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
+            // point (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
+            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t[1].Trim('"') is var n && ends.Contains(n)
+                && !m.Lines.Any(l => l.PointI == n || l.PointJ == n) && !m.Areas.Any(a => a.PointNames.Contains(n)),
             "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
             _ => false,
         };
