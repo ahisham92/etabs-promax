@@ -236,16 +236,19 @@ public sealed partial class SdbEdits
         var list = c.Field("Loads")!;
         if (list.Items is not [{ Items: [{ Kind: Kind.Int32 }, _, _, { Kind: Kind.Double, Bytes.Length: 8 } or { Kind: Kind.Raw, Bytes.Length: 8 }, { Kind: Kind.Int32 }, _, { Kind: Kind.Double }, _, { Kind: Kind.Raw, Bytes.Length: 49 }] } first, ..])
             throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
+        // A spectrum's patterns are its Displacement Inertia Loading, one choice for the whole case (DIL2, 2026-12-23).
+        var displaced = !history && !loads[0].Accel;
+        if (!history && loads.Any(l => l.Accel == displaced)) throw Refused($"response spectrum case {name} with accelerations and load patterns together, which SAP2000's form does not offer");
         var items = new List<Value>();
         foreach (var l in loads)
         {
             var place = l.Accel ? Array.IndexOf(AccelWays, l.Name.ToUpperInvariant()) is >= 0 and var way ? way + 1 : throw Refused($"load case {name} with an acceleration {l.Name}")
-                : !history ? throw Refused($"response spectrum case {name} with the load pattern {l.Name}") : patterns.FindIndex(x => x.Field("Name")?.Text == l.Name) + 1;
+                : patterns.FindIndex(x => x.Field("Name")?.Text == l.Name) + 1;
             if (place == 0) throw new InvalidDataException($"The model has no load pattern {l.Name}.");
             var function = functions.FindIndex(x => x.Field("Name")?.Text == l.Function) + 1;
             if (function == 0) throw new InvalidDataException($"The model has no function {l.Function}.");
             var e = Clone(first);
-            e.Field("LoadType")!.Number = l.Accel ? 2 : 1;
+            e.Field("LoadType")!.Number = l.Accel ? 2 : displaced ? 5 : 1;
             e.Field("LoadPattern")!.Number = place;
             SetDouble(e.Field("ScaleFactor")!, l.Factor);
             SetDouble(e.Items![6], l.Accel ? l.Angle : 0);
@@ -260,6 +263,7 @@ public sealed partial class SdbEdits
                 BinaryPrimitives.WriteDoubleLittleEndian(twelve.AsSpan(4), l.TimeFactor);
                 BinaryPrimitives.WriteDoubleLittleEndian(last, l.Arrival);
             }
+            if (displaced) for (var at = 33; at < 49; at += 4) BinaryPrimitives.WriteInt32LittleEndian(last.AsSpan(at), 1);
             e.Items[3].Bytes = twelve[..8];
             e.Items[4].Number = BinaryPrimitives.ReadInt32LittleEndian(twelve.AsSpan(8));
             e.Items[8].Bytes = last;
@@ -268,6 +272,36 @@ public sealed partial class SdbEdits
         list.Items = items;
         c.Field("NumLoads")!.Number = items.Count;
         Count(list);
+        if (!history) Displaced(c, name, displaced);
+    }
+
+    /// <summary>A response spectrum case's choice of Standard - Acceleration Loading (1) or Advanced - Displacement Inertia Loading
+    /// (2), as SAP2000 26.3 saved it from its own form (DIL0 and DIL2, Ahmed's PC, 2026-12-23). The 60 the case's nonlinear
+    /// record starts with is gone in that save too.</summary>
+    static void Displaced(Value c, string name, bool on)
+    {
+        var block = c.Field("HystereticDamping")?.Items is { Count: > 0 } h && h[0] is { Kind: Kind.Raw, Bytes.Length: 142 } b ? b : null;
+        if (block is null || BinaryPrimitives.ReadInt32LittleEndian(block.Bytes.AsSpan(31)) is not (1 or 2))
+        {
+            if (on) throw Refused($"Displacement Inertia Loading in {name}, whose settings are not as the save showed");
+            return;
+        }
+        if (BinaryPrimitives.ReadInt32LittleEndian(block.Bytes.AsSpan(31)) == (on ? 2 : 1)) return;
+        block.Bytes = (byte[])block.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(block.Bytes.AsSpan(31), on ? 2 : 1);
+        if (on && c.Field("NonlinearDisp")?.Items is [{ Items: { Count: > 5 } parts }, ..] && parts[5] is { Kind: Kind.Raw, Bytes.Length: 78 } n && BinaryPrimitives.ReadDoubleLittleEndian(n.Bytes.AsSpan(37)) == 60)
+        {
+            n.Bytes = (byte[])n.Bytes.Clone();
+            n.Bytes.AsSpan(37, 8).Clear();
+        }
+    }
+
+    /// <summary>Whether a response spectrum case's load row is a load pattern of its Displacement Inertia Loading. SAP2000 writes no
+    /// LoadType on these rows: a pattern's has LoadSF, an acceleration's TransAccSF or RotAccSF (DIL2.$2k, 2026-12-23).</summary>
+    public static bool IsDisplaced(IReadOnlyDictionary<string, string> row)
+    {
+        string Of(string key) => row.TryGetValue(key, out var v) ? v ?? "" : "";
+        return Of("LoadType") is { Length: > 0 } type ? type.StartsWith("Load", StringComparison.OrdinalIgnoreCase) : Of("LoadSF").Length > 0 && Of("TransAccSF").Length == 0 && Of("RotAccSF").Length == 0;
     }
 
     /// <summary>Adds a history case of patterns and ground accelerations together: <see cref="AddPatternCase"/>'s record with
