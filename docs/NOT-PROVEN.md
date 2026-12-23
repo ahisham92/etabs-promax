@@ -18,6 +18,8 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Deleting the lowest story above the base (Edit > Edit Stories) | ETABS's own delete of a story higher up (S05): what stood on it comes down to the base, and a joint that stays takes the base joint's support | The lowest story deleted in ETABS, saved |
 | A frame release in P, V2 or V3, or in T at J, and a release changed or taken away | The order of the named release sets (N01), and the T, M2 and M3 releases ETABS 20.2's Default file holds | One such release given in Assign > Frame > Releases, saved |
 | Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
+| A definition the model uses given another name: a material, a frame, slab or wall section, a load pattern (with its case), a load case, a combination, a group, a spring | ETABS's own renamed pier label (R08) and story (S03): the file names each by its place in a list, so the name alone is written in its own record; the steel connection design's materials, picked by name, follow | One of each renamed in a model that uses it, saved |
+| A group deleted before others, and a diaphragm deleted | The last group deleted by ETABS; section cuts, performance checks and stage groups after it move down one place | A group with others after it, and a diaphragm nothing is on, deleted and saved |
 
 Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
@@ -191,14 +193,20 @@ do not show is written from the nearest of them, and the save names it:
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
+| A joint's added mass, by mass or by weight, in its own axes | x053 and Q1p: the same in GLOBAL, whose record names the system by its place; -1 is a load's own axes | Joint Added Mass with Coord Sys Local |
+| A joint deleted at or before one with an added mass, springs or a joint pattern value; a joint pattern deleted before one that joints have values of | x053, x054 and Q1s: those records name the joint and the pattern by place, as restraints do | The same model before and after each delete |
 | Advanced local axes by two joints | C2c: axes by directions and by a vector | A frame and an area with their plane by two joints |
+| Axes by two joints after one of the two joints moves: worked out again by SAP2000's published rule | The axes of the same objects before the move | The same model saved after the reference joint is moved |
+| A lane's centre line after a joint of its frame moves: worked out again as the lane was made. A lane whose line does not follow that rule is refused by name | P2 and P17b: lanes on frames that did not move | The same lane saved after its frame's joint is moved |
+| A surface pressure on an area whose corners are turned over | S9ug: pressures on areas as drawn | The same area saved after Reverse Local 3 |
 | A hinge on a curved frame | Y1a and C2g, straight beams (SAP2000 did not take the curve row in C2h) | One hinge on a beam drawn as an arc |
 | A Chinese 2010 wind with its three building switches not all alike, or a circular building | C1b to C1e | The Auto Wind form with one switch changed at a time |
 | A history's ground acceleration about an axis, or in another coordinate system | C1k: the same of a response spectrum | A time history case with Accel R1 and with Coord Sys CSYS1 |
 | A history in the frequency domain, periodic, or with a padding factor other than 2 | C1j: a transient one | One of each |
 | SAP2000's own vehicles beside HL-93K (HL-93M, HL-93S, P5 to P13, H and HS loads), and any at a scale other than 1 | P2 and P17b: SAP2000 itself turned HL-93K and P5 into general vehicles with their loads. The others are written that way with the loads of AASHTO LRFD 3.6.1.2 and 3.6.1.3.1, the AASHTO Standard Specifications 3.7 and Caltrans's permit loads | Each vehicle added by its table, saved and opened again |
 | Frequencies added to a steady state or power spectral density case | V5: the same case with none added | One case with each of the three kinds |
-| Plate, Rod, Beam, Equal, Local and Line constraints, and a constraint changed (a Weld stays refused: no save shows where its tolerance is) | P1, x055 and DD1: bodies and diaphragms, in the same record, with the numbers CSI's published API gives the other kinds | One constraint of each kind |
+| A frame deleted at or before one with a gravity load, and a frame strain, deformation or target force load taken off or replaced | D19011's D07 and P16b: other loads go with their frame, later places move down one | Delete a frame where another has a gravity load; take one strain load off |
+| Plate, Rod, Beam, Equal, Local, Weld and Line constraints, and a constraint changed | P1, x055 and DD1: bodies and diaphragms, in the same record, with the numbers CSI's published API gives the other kinds; a weld's tolerance in the one number the others leave at 0, after the coordinate system as in SAP2000's table | One constraint of each kind |
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
 | A cable's material overwrite | A frame's own, kept at the same place of the same kind of record | A cable with Assign > Cable > Material Property Overwrites set to one material |
@@ -250,6 +258,8 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | What | Built from | What a save would show |
 | --- | --- | --- |
 | Reducible Live, Snow, Temperature, Roof Live and Notional load patterns | A Live or Other pattern of the file, with the API's number for the type (4, 7, 10, 11, 12), which every type a save did show keeps | One pattern of each with its load case: the case's design type and action |
+| A design code changed: AISC 360-10 and 360-16, ACI 318-14 and 318-19, AISI-ASD96 and AISI-16 | D19011's and P01's own preference records, which differ in a few bytes only | One file before and after its steel, concrete and cold formed codes are changed |
+| A new steel's strain hardening and acceptance strains | The steel record of a changed material | A new steel with values other than SAP2000's defaults |
 | The number of modes of the model's own modal case changed | The modal case's own record | MODAL saved with another Max Number of Modes |
 
 ## SAFE forms built without a picture or a save
