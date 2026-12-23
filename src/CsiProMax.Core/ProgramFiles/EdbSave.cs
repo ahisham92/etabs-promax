@@ -2833,6 +2833,7 @@ public static partial class EdbSave
                     return ($"link property {link} ({def?.Type ?? "?"})", null, false);
                 return ($"{kind} link {link}", (e, n) => e.AddLinearLink(n, linearLike!, dofs!, type), false);
             }
+            bool Friction(string link) => PropertyDefs.Links(now).Find(x => x.Name == link)?.Type == "FRICTION ISOLATOR";
             static bool FixedWords(string line) => E2kText.Tokenize(line) is { Count: 6 } t && t[2] == "DOF" && t[4] == "FIXED";
             foreach (var (key, lines) in nowLinks)
             {
@@ -2851,12 +2852,13 @@ public static partial class EdbSave
                     if (!made.FromRows && sameType && before.Add is null) { No("changing " + before.What); continue; }
                     var held = lines.Where(FixedWords).Select(l => Array.IndexOf(LinkDofNames, E2kText.Unquote(E2kText.Tokenize(l)[3]))).ToHashSet();
                     if (held.Count > 0 && lines.Where(FixedWords).Except(old).Any()) { No($"changing link property {link} (a direction made fixed by its line)"); continue; }
+                    if (!made.FromRows && !sameType && Friction(link)) { var add = made.Add; made.Add = (e, n) => { add(e, n); e.SetFrictionAxial(n); }; }
                     Do($"link property {link}: {made.What[..made.What.IndexOf(" link", StringComparison.Ordinal)]}, changed", e => e.ChangeLinkProperty(link, before.Add, made.Add, made.FromRows, held));
                     continue;
                 }
                 var step = LinkStep(now, link, lines, rows);
                 if (step.Add is null || lines.Any(FixedWords) && !step.FromRows) No(step.Add is null ? step.What : $"link property {link} (a fixed direction)");
-                else Do("add " + step.What, e => step.Add(e, link));
+                else Do("add " + step.What, e => { step.Add(e, link); if (!step.FromRows && Friction(link)) e.SetFrictionAxial(link); });
             }
             foreach (var key in wasLinks.Keys.Where(k => !nowLinks.ContainsKey(k)))
             {
