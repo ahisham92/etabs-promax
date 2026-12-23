@@ -52,7 +52,7 @@ static class EdbKeptExtrasTests
             // SAFE 20.1's own file takes slab rebar (Ehab's saves, 2026-12-21): only the SAP2000 rows are said there.
             Check(CsiProMax.ProgramFiles.EdbSave.KeptExtraRefusals(was, now, safe20: true) is [var only] && only.Contains("CPM-DL1"), "SAFE 20.1 takes the slab rebar");
             var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Core", "ProgramFiles", "EdbSave.cs"));
-            Check(source.Contains("refused.AddRange(KeptExtraRefusals(before, target, safe20));", StringComparison.Ordinal), "the save plan asks for them");
+            Check(source.Contains("refused.AddRange(KeptExtraRefusals(before, target, safe20 || safe227));", StringComparison.Ordinal), "the save plan asks for them");
         });
         yield return ("tool programs: draw_sap_object is SAP2000's alone; on an ETABS model it names add_links and draw_tendon", () =>
         {

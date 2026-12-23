@@ -18,16 +18,27 @@ public static partial class EdbModel
     /// <summary>The ones SAFE's own saves changed; the others are not proven in SAFE.</summary>
     internal static readonly string[] Safe20ShownSlabPreferences = ["PHISHEARACI", "COVERTOP"];
 
+    /// <summary>How many places later than SAFE 20.1's record (format 12) a slab preferences record keeps those items: SAFE
+    /// 22.7's format 16 has five more numbers before them (4, 1.7, 0.85, 0.9, 0.65 in every file, then the items in the same
+    /// order with the same defaults; its covers 0.015 m in Ahmed's metric models for 0.75 in). Null for another format.</summary>
+    internal static int? SlabPreferenceShift(Value p) => p is { Class: "ConcreteSlabPreferences", Items.Count: > 117 } ? p.Format switch { 12 => 0, 16 => 5, _ => null } : null;
+
+    /// <summary>The place of an item in this record: the shift begins at place 50, after the resistance factors.</summary>
+    internal static int SlabPreferencePlace(Value p, int field) => field < 50 ? field : field + SlabPreferenceShift(p)!.Value;
+
     sealed partial class Writer
     {
+        bool Safe227 => program.StartsWith("SAFE", StringComparison.Ordinal) && s8.Field("ConcreteSlab")?.Format == 16;
+
         /// <summary>SAFE 20.1's slab design code and the preferences its saves show the places of.</summary>
         void Safe20SlabPreferences()
         {
-            if (!Safe20 || s8.Field("ConcreteSlab") is not { Class: "ConcreteSlabPreferences", Format: 12, Items.Count: > 112 } p || p.Field("Code") is not { } code) return;
+            if (!Safe20 && !Safe227 || s8.Field("ConcreteSlab") is not { } p || SlabPreferenceShift(p) is null) return;
+            var code = p.Items![0];
             Heading("CONCRETE SLAB DESIGN PREFERENCES");
             // The factor's word is the ACI codes' own; another code keeps other factors there.
             var known = Safe20SlabPreferenceFields.Where(f => !f.Word.StartsWith("PHI", StringComparison.Ordinal) || code.Text.StartsWith("ACI 318", StringComparison.Ordinal));
-            Line(["CONCRETESLABPREFERENCE", "CODE", Q(code.Text), .. known.SelectMany(f => new[] { f.Word, N(D(p, f.Field)) })]);
+            Line(["CONCRETESLABPREFERENCE", "CODE", Q(code.Text), .. known.SelectMany(f => new[] { f.Word, N(D(p, SlabPreferencePlace(p, f.Field))) })]);
         }
     }
 }

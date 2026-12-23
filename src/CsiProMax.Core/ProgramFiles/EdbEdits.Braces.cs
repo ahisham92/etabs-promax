@@ -62,9 +62,11 @@ public sealed partial class EdbEdits
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAt(127)].Items is { Count: > 0 };
         var template = frames.LastOrDefault(f => Plain(f) && f.Items![FSection].Number == sectionIndex) ?? frames.LastOrDefault(Plain) ?? frames.LastOrDefault(Loose);
         var fromColumn = template is null && !vertical;
-        if (fromColumn) template = frames.FirstOrDefault(PlainColumn);
-        // A column over several levels in a SAFE 20.1 file with no brace: a plain column of the file's own is copied.
-        if (IsSafe20 && vertical) template ??= frames.FirstOrDefault(PlainColumn);
+        // SAFE 22.7's model may have a load on every column: the copy's loads are taken off below.
+        bool Column(Value f) => Is(f, "Frame", FrameFormat) && f.Items![FKind].Number == ColumnKind && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAt(127)].Items is { Count: > 0 };
+        if (fromColumn) template = frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
+        // A column over several levels in a SAFE file with no brace: a plain column of the file's own is copied.
+        if ((IsSafe20 || IsSafe227) && vertical) template ??= frames.FirstOrDefault(PlainColumn) ?? (IsSafe227 ? frames.FirstOrDefault(Column) : null);
         if (template is null) throw NoTemplate("a brace");
         // The first brace bay of a model with none: ETABS's D1 (B01, B02) is a column bay with its label, its J point and
         // left selected, which the lines below set.

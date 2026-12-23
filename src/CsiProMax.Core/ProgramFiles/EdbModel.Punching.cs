@@ -26,7 +26,7 @@ public static partial class EdbModel
     {
         void PunchingOverwrites()
         {
-            if (!program.StartsWith("ETABS", StringComparison.Ordinal) && !Safe20) return; // ETABS itself: SAFE 22.7 and 23 keep their punching record otherwise
+            if (!program.StartsWith("ETABS", StringComparison.Ordinal) && !Safe20 && !Safe227) return; // ETABS itself: SAFE 23 keeps their punching record otherwise
             var general = new List<string[]>();
             var corners = new List<string[]>();
             foreach (var j in joints)
@@ -37,8 +37,8 @@ public static partial class EdbModel
                 var at = EdbEdits.PunchPlaces(result.Format);
                 // SAFE 20.1's PunchResult@1 has its location and perimeter type at ETABS 20.0's places, but it keeps the user
                 // perimeter, the reinforcement and its spacing in PunchResults itself (EdbEdits.SetSafe20Punching, Ehab's saves).
-                if (Safe20 && results.Items.Count <= EdbEdits.Safe20PunchSpacing) continue;
-                var (own, rebars) = Safe20 ? (results.Items[EdbEdits.Safe20PunchPerimeter], results.Items[EdbEdits.Safe20PunchOpenings]) : (result.Items![at.Perimeter], result.Items[at.Openings]);
+                if ((Safe20 || Safe227) && results.Items.Count <= EdbEdits.Safe20PunchSpacing) continue;
+                var (own, rebars) = Safe20 || Safe227 ? (results.Items[EdbEdits.Safe20PunchPerimeter], results.Items[EdbEdits.Safe20PunchOpenings]) : (result.Items![at.Perimeter], result.Items[at.Openings]);
                 if (own is not { Class: "PunchPerimeter", Format: 1 } perimeter || rebars is not { Class: "PunchOpenings", Format: 1 } openings) continue;
                 var r = result.Items!;
                 var etabs20 = result.Format == 1 && !Safe20;
@@ -54,7 +54,7 @@ public static partial class EdbModel
                 if (depth == 1) words.AddRange(["USERDEPTH", N(BitConverter.ToDouble(perimeter.Items.Skip(16).Take(8).Select(b => (byte)b.Number).ToArray()))]);
                 words.AddRange(["REINFTYPE", Q(Say(PunchingReinforcements, reinf, 0, 2))]);
                 if (reinf != 0)
-                    words.AddRange(["REINFPAT", Q(Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, Safe20 ? EdbEdits.Safe20PunchSpacing : 42))]);
+                    words.AddRange(["REINFPAT", Q(Say(PunchingPatterns, openings.Items[15].Number, 0)), "REINFFY", N(D(openings, 19)), "REINFDIA", N(D(openings, 20)), "REINFSPCG", N(D(results, Safe20 || Safe227 ? EdbEdits.Safe20PunchSpacing : 42))]);
                 general.Add([.. words]);
                 if (perimeterType != 1) continue;
                 var pf = perimeter.Items;

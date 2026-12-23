@@ -21,7 +21,7 @@ public static partial class EdbSave
             // A slab made a wall of one thickness (EdbEdits.SetSlabToWall, tonight's E2 CPM-S2W), then its material and
             // modifiers as for a slab.
             if (was.ShellSections.Find(w => w.Name == sp.Name) is { } slab && slab.Get("PROPTYPE") == "Slab" && sp.Get("PROPTYPE") == "Wall"
-                && slab.Get("SLABTYPE") is "Slab" or "Drop" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Number("WALLTHICKNESS") is { } wt && wt > 0
+                && slab.Get("SLABTYPE") is "Slab" or "Drop" or "Stiff" or "Mat" or "Footing" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Number("WALLTHICKNESS") is { } wt && wt > 0
                 && WithoutKeys(sp.Lines, ["PROPTYPE", "MATERIAL", "MODELINGTYPE", "WALLTHICKNESS", .. AreaModifierKeys]).Length == 0)
             {
                 var (wn, wm) = (sp.Name, sp.Get("MODELINGTYPE")!);
@@ -48,7 +48,8 @@ public static partial class EdbSave
                 continue;
             }
             if (was.ShellSections.Find(w => w.Name == sp.Name) is not { } old || old.Get("PROPTYPE") != "Slab" || sp.Get("PROPTYPE") != "Slab") continue;
-            if (old.Get("SLABTYPE") is not ("Slab" or "Drop") || sp.Get("SLABTYPE") is not ("Slab" or "Drop")) continue;
+            if ((old.Get("SLABTYPE") is not ("Slab" or "Drop" or "Stiff" or "Mat" or "Footing") || sp.Get("SLABTYPE") is not ("Slab" or "Drop"))
+                && !(old.Get("SLABTYPE") is "Stiff" or "Mat" or "Footing" && sp.Get("SLABTYPE") == old.Get("SLABTYPE"))) continue;
             if (old.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick" or "Membrane") || sp.Get("MODELINGTYPE") is not ("ShellThin" or "ShellThick" or "Membrane")) continue;
             if (WithoutKeys(sp.Lines, changeable) != WithoutKeys(old.Lines, changeable)) continue;
             if (sp.Number("SLABTHICKNESS") is not { } t || old.Number("SLABTHICKNESS") is not { } t0 || t <= 0) continue;

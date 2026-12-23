@@ -175,7 +175,7 @@ public sealed partial class EdbEdits
         if (c.At is { } at) { SetDouble(f[12], at.X); SetDouble(f[13], at.Y); SetDouble(f[14], at.Z); }
         if (c.TurnZ != 0)
         {
-            if (!IsSafe20 || c.Design || c.Quad is not null || c.At is null) throw Refused($"section cut {c.Name} turned about Z, which no save shows");
+            if (!IsSafe20 && !IsSafe227 || c.Design || c.Quad is not null || c.At is null) throw Refused($"section cut {c.Name} turned about Z, which no save shows");
             SetDouble(f[15], c.TurnZ);
             NotProven($"section cut {c.Name} turned about Z");
         }
