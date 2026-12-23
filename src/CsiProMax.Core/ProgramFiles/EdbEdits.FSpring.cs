@@ -16,16 +16,18 @@ public sealed partial class EdbEdits
 
     /// <summary>Assigns a line spring property to a frame, or takes it off (null), as ETABS 23.2 saved
     /// FrameObj.SetSpringAssignment("31", "CPM-LS9") (FS20): the property's 1-based place in field 25 of its Frame@17.
-    /// SAFE 20.1's frames and any older ETABS frame are refused by name.</summary>
+    /// SAFE 20.1's Frame@14 has the same first 60 fields, so its field 25 is taken as the same place, not proven in SAFE (Ahmed
+    /// 2026-12-23). An older ETABS frame is refused by name.</summary>
     public void SetLineSpring(string frame, string? property)
     {
-        if (!EtabsLineSprings) throw Refused($"a line spring on frame {frame}; it is proven on ETABS 23.2's own file"); // ETABS itself
+        if (!EtabsLineSprings && !IsSafe20) throw Refused($"a line spring on frame {frame}; it is proven on ETABS 23.2's own file"); // ETABS itself
         var f = FindFrame(frame);
         var springs = Model.Section(PropertiesSection).Field("Unknown8")?.Items ?? [];
         var at = property is null ? 0 : springs.FindIndex(x => x.Field("Name")?.Text == property) + 1;
         if (property is not null && at == 0) throw new InvalidDataException($"The model has no line spring {property}.");
         if (f.Items![FLineSpring].Kind != RecordLayouts.Kind.Int32) throw NoTemplate($"frame {frame}'s line spring slot");
         f.Items[FLineSpring].Number = at;
+        NotProven($"line spring on frame {frame}");
         Changed();
     }
 }

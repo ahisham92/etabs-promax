@@ -11,7 +11,7 @@ public static partial class EdbSave
     /// each is said by name instead of being called "nothing to save" (0.4.113 every-option test on 00-base, bugs 18 and
     /// 19, Ehab 2026-12-07).
     /// </summary>
-    static List<string> AreaReshapes(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names)
+    static List<string> AreaReshapes(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, bool safe20)
     {
         var said = new List<string>();
         foreach (var a in now.Areas)
@@ -19,7 +19,7 @@ public static partial class EdbSave
             if (was.Areas.Find(x => x.Label == a.Label) is not { } w || w.Kind != a.Kind) continue;
             var stories = now.AreaAssigns.Where(x => x.Label == a.Label && names.Areas.ContainsKey((a.Label, x.Story))).Select(x => x.Story).ToList();
             if (stories.Count == 0 || w.PointNames.SequenceEqual(a.PointNames) && w.StoriesBelow.SequenceEqual(a.StoriesBelow)) continue;
-            if (ReshapedCorner(was, now, a) is not null || LoneCorner(was, now, a) is not null || WallEnd(was, now, a) is not null) continue; // ReshapePlan writes it (G01r, FS14, X04)
+            if (ReshapedCorner(was, now, a) is not null || LoneCorner(was, now, a) is not null || WallEnd(was, now, a) is not null || safe20 && (FloorReversed(was, now, a) is not null || LoneCorners(was, now, a) is { Count: > 1 })) continue; // ReshapePlan writes it (G01r, FS14, X04)
             var on = string.Join(", ", stories);
             var reversed = w.PointNames.Count == a.PointNames.Count && w.PointNames.Order(StringComparer.Ordinal).SequenceEqual(a.PointNames.Order(StringComparer.Ordinal));
             said.Add(reversed
@@ -58,6 +58,20 @@ public static partial class EdbSave
                 Do($"move floor {a.Label}'s corner at {c.Story}: corner {c.Corner + 1} to {c.Name}", e => e.MoveLoneFloorCorner(lone, c.Corner, c.X, c.Y, c.Name));
             else if (WallEnd(was, now, a) is { } w && names.Areas.TryGetValue((a.Label, w.Story), out var wall))
                 Do($"reshape wall {a.Label} at {w.Story}: its end to {w.Name}", e => { e.NewLabel = a.Label; e.ReshapeWallEnd(wall, w.End, w.X, w.Y, w.Name); e.NewLabel = null; });
+            else if (now.Target == "safe" && FloorReversed(was, now, a) is { } turned && names.Areas.TryGetValue((a.Label, turned.Story), out var floor))
+                Do($"reverse floor {a.Label} at {turned.Story} (its local 3 axis)", e => e.ReverseFloor(floor, turned.Order));
+            else if (now.Target == "safe" && LoneCorners(was, now, a) is { Count: > 1 } several && names.Areas.TryGetValue((a.Label, several[0].Story), out var panel))
+                foreach (var m in several) Do($"move floor {a.Label}'s corner at {m.Story}: corner {m.Corner + 1} to {m.Name}", e => e.MoveLoneFloorCorner(panel, m.Corner, m.X, m.Y, m.Name));
+    }
+
+    /// <summary>A flat four-corner floor of one story whose corners are the same ones the other way round, and which old
+    /// corner each new one is (EdbEdits.ReverseFloor).</summary>
+    static (string Story, int[] Order)? FloorReversed(StructuralModel was, StructuralModel now, AreaObject a)
+    {
+        if (a.Kind != AreaKind.Floor || a.PointNames.Count != 4 || a.StoriesBelow.Any(b => b != 0)) return null;
+        if (was.Areas.Find(x => x.Label == a.Label) is not { Kind: AreaKind.Floor, PointNames.Count: 4 } w || w.StoriesBelow.Any(b => b != 0) || !Reversed(w, a)) return null;
+        if (now.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList() is not [var story] || !was.AreaAssigns.Any(x => x.Label == a.Label && x.Story == story)) return null;
+        return (story, a.PointNames.Select(p => w.PointNames.IndexOf(p)).ToArray());
     }
 
     /// <summary>An upright wall of one story whose one end, bottom and top, went to a new plan point: ETABS 23.2's X04
@@ -81,19 +95,30 @@ public static partial class EdbSave
 
     /// <summary>A flat four-corner floor of one story whose one corner went to a new plan point while nothing else on that
     /// story uses its old one: the corner joint moved, as ETABS 23.2 saved FS14 (EdbEdits.MoveLoneFloorCorner).</summary>
-    static (string Story, int Corner, double X, double Y, string Name)? LoneCorner(StructuralModel was, StructuralModel now, AreaObject a)
+    static (string Story, int Corner, double X, double Y, string Name)? LoneCorner(StructuralModel was, StructuralModel now, AreaObject a) =>
+        LoneCorners(was, now, a) is [var one] && !UsedOn(was, a, was.Areas.Find(x => x.Label == a.Label)!.PointNames[one.Corner], one.Story) ? one : null;
+
+    static bool UsedOn(StructuralModel m, AreaObject a, string pn, string story) =>
+        m.Areas.Any(o => o.Label != a.Label && o.PointNames.Contains(pn) && m.AreaAssigns.Any(x => x.Label == o.Label && x.Story == story))
+        || m.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && m.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
+
+    /// <summary>Such corners when several moved (a floor split in two, then put back whole: SAFE 20.1 only, not proven in SAFE,
+    /// Ahmed 2026-12-23). What else used an old corner is off the floor's story by now, deleted in the same save.</summary>
+    static List<(string Story, int Corner, double X, double Y, string Name)>? LoneCorners(StructuralModel was, StructuralModel now, AreaObject a)
     {
         if (a.Kind != AreaKind.Floor || a.PointNames.Count != 4 || a.StoriesBelow.Any(b => b != 0)) return null;
         if (was.Areas.Find(x => x.Label == a.Label) is not { Kind: AreaKind.Floor } w || w.PointNames.Count != 4 || w.StoriesBelow.Any(b => b != 0)) return null;
         var changed = Enumerable.Range(0, 4).Where(k => w.PointNames[k] != a.PointNames[k]).ToList();
-        if (changed is not [var k]) return null;
+        if (changed.Count is 0 or 4) return null;
         var stories = now.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList();
         if (stories is not [var story] || was.AreaAssigns.Where(x => x.Label == a.Label).Select(x => x.Story).ToList() is not [var before] || before != story) return null;
-        var (oldName, newName) = (w.PointNames[k], a.PointNames[k]);
-        if (was.Point(newName) is not null || now.Point(newName) is not { } p) return null;
-        bool Used(StructuralModel m, string pn) => m.Areas.Any(o => o.Label != a.Label && o.PointNames.Contains(pn) && m.AreaAssigns.Any(x => x.Label == o.Label && x.Story == story))
-            || m.Lines.Any(l => (l.PointI == pn || l.PointJ == pn) && m.LineAssigns.Any(x => x.Label == l.Label && x.Story == story));
-        if (Used(now, newName) || Used(was, oldName) || Used(now, oldName)) return null;
-        return (story, k, p.X, p.Y, newName);
+        var moved = new List<(string Story, int Corner, double X, double Y, string Name)>();
+        foreach (var k in changed)
+        {
+            var (oldName, newName) = (w.PointNames[k], a.PointNames[k]);
+            if (was.Point(newName) is not null || now.Point(newName) is not { } p || UsedOn(now, a, newName, story) || UsedOn(now, a, oldName, story)) return null;
+            moved.Add((story, k, p.X, p.Y, newName));
+        }
+        return moved;
     }
 }

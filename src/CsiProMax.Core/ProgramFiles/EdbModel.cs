@@ -28,6 +28,7 @@ public static partial class EdbModel
         var model = E2kReader.Read(writer.Write());
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
+        writer.PutDisplayColours(model);
         return model;
     }
 
@@ -69,6 +70,9 @@ public static partial class EdbModel
         public HashSet<string> AutoCombos { get; init; } = [];
         /// <summary>The further frames on a line that has one already, in the file's order (LineAssign.Seconds).</summary>
         public Dictionary<(string Label, string Story), List<string>> Seconds { get; init; } = [];
+        /// <summary>Each concrete column section's longitudinal, corner and confinement bar by name (EdbEdits.ColumnBars.cs):
+        /// the text has only their areas, so a save would write the same bars again each time.</summary>
+        public Dictionary<string, string?[]> ColumnBars { get; init; } = [];
         /// <summary>The file is SAFE 20.1's own (format 19.16): steps proven on its saves only, such as a group renamed in place.</summary>
         public bool Safe20 { get; init; }
     }

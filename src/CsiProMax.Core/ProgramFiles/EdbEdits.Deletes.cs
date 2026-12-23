@@ -116,8 +116,11 @@ public sealed partial class EdbEdits
         // A sloping wall (Kind 2, R41) is in the wall bay list too: its bay number moves up with the other walls'.
         int ListOf(List<Value> f) => (f[SOpening].Number != 0 ? OpeningBayList : f[SKind].Number == WallKind || f[SKind].Number == 2 && f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList) - (safe20 ? 1 : 0);
         var bayList = ListOf(a);
-        if (safe20 && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
-        if (bayList == FloorBayList && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
+        // A sloping wall (kind 2 on a wall's bay) goes as ETABS's own does (R41), not proven in SAFE (Ahmed 2026-12-23).
+        var sloping = safe20 && a[SOpening].Number == 0 && a[SKind].Number == 2 && a[SBayList].Number == WallBayKind;
+        if (sloping) NotProven($"sloping wall {name} deleted");
+        if (safe20 && !sloping && a[SOpening].Number == 0 && a[SKind].Number is not (FloorKind or WallKind)) throw Refused($"deleting area {name} of kind {a[SKind].Number} in {Model.File.Program.Trim()} 20.1's own file; its floors, walls and openings are proven");
+        if (bayList == FloorBayList - (safe20 ? 1 : 0) && a[SOpening].Number == 0 && a[SKind].Number != FloorKind) throw Refused($"deleting area {name} of kind {a[SKind].Number}; floors, walls and openings are proven");
         var bays = Model.Section(BaysSection).Items![bayList].Items
             ?? throw Refused($"deleting area {name}, whose bay list {bayList} is empty");
         var bay = (int)a[SBay].Number;

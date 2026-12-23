@@ -12,7 +12,6 @@ public sealed partial class EdbEdits
     /// reshape. A corner joint with anything else on it, a bay other stories use, or a place another plan point holds is refused.</summary>
     public void MoveLoneFloorCorner(string area, int corner, double x, double y, string? pointName)
     {
-        if (IsSafe20) throw Refused($"moving floor {area}'s corner in SAFE 20.1's file; ETABS 23.2's own save (FS14) is the one known");
         var joints = List(ObjectsSection, JointList, "joints");
         var shells = List(ObjectsSection, ShellList, "areas");
         var points = List(BaysSection, PointNameList, "plan points");
@@ -42,6 +41,7 @@ public sealed partial class EdbEdits
         bayPoints[corner].Number = point;
         FloorShape(f, joints);
         orphanPoints.Add(old);
+        NotProven($"corner of floor {area} moved");
         DropOrphanPoints(joints);
         Changed();
     }

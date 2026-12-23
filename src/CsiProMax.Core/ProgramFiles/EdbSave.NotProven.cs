@@ -18,9 +18,11 @@ public static partial class EdbSave
     static string SizeNotProven(string? why) => why is null ? "" : $" ({why}){NotProvenMark}";
 
     /// <summary>What a save says about them; "" when every step is proven.</summary>
-    public static string NotProvenSaid(IEnumerable<string> edits, string program)
+    /// <param name="unproven">What the writer itself named (Result.Unproven, SAFE 20.1's file).</param>
+    public static string NotProvenSaid(IEnumerable<string> edits, string program, IReadOnlyList<string>? unproven = null)
     {
         var all = NotProven(edits);
+        all.AddRange((unproven ?? []).Except(all).ToList());
         return all.Count == 0 ? "" : $". Not proven: {string.Join("; ", all.Take(6))}{(all.Count > 6 ? $" and {all.Count - 6} more" : "")}. No save of {program} has confirmed how it keeps {(all.Count == 1 ? "this" : "these")}, so open the file in {program} and check {(all.Count == 1 ? "it" : "them")} before you rely on it";
     }
 }
