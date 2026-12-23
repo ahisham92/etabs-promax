@@ -1035,14 +1035,12 @@ public sealed partial class SdbEdits
         return null;
     }
 
-    /// <summary>The project information items SAP2000 keeps by place in the ProjectInfo record (sap-writer x038,
-    /// SetProjectInfo): only the three the save set are known.</summary>
-    static readonly Dictionary<string, int> ProjectItems = new(StringComparer.OrdinalIgnoreCase) { ["Client Name"] = 1, ["Project Name"] = 2, ["Engineer"] = 8 };
-
-    /// <summary>Sets one project information item, as SapModel.SetProjectInfo does (sap-writer x038).</summary>
+    /// <summary>Sets one project information item, as SapModel.SetProjectInfo does (sap-writer x038) and as the form does: the
+    /// ProjectInfo record's first thirteen texts are the form's thirteen items in its order (save PI1, 2026-12-23).</summary>
     public void SetProjectInfo(string item, string text)
     {
-        if (!ProjectItems.TryGetValue(item, out var field)) throw Refused($"the project information item {item}; the saves showed {string.Join(", ", ProjectItems.Keys)}");
+        var field = CsiProMax.Model.ProjectInformation.SapItems.ToList().FindIndex(i => i.Equals(item, StringComparison.OrdinalIgnoreCase));
+        if (field < 0) throw Refused($"the project information item {item}; SAP2000's are {string.Join(", ", CsiProMax.Model.ProjectInformation.SapItems)}");
         var info = root.Field("ProjectInfo");
         if (info is null || !Is(info, "S_ProjectInfo", 1) || info.Items!.Count <= field) throw NoTemplate("the project information");
         SetText(info.Items[field], text);
