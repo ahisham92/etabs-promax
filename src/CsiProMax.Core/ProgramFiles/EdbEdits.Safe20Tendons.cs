@@ -216,7 +216,7 @@ public sealed partial class EdbEdits
         var place = Array.IndexOf(SlabDefs.TendonLayers, layer);
         if (place < 0) throw Refused($"tendon {name} on layer {layer}");
         if (d[11].Number == place) return;
-        if (place == 0) NotProven($"tendon {name} on layer Other");
+        if (place == 0) NotProvenIn227($"tendon {name} on layer Other");
         d[11].Number = place;
         Changed();
     }

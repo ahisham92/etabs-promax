@@ -27,6 +27,8 @@ public sealed partial class EdbEdits
         if (openings.Any(b => b.Items![1].Text == label)) throw Refused($"making floor {area} an opening labelled {label}, which another opening has");
         floors.RemoveAt((int)n - 1);
         foreach (var o in shells) if (o.Items![SBayList].Number == FloorBayKind && o.Items[SBay].Number > n) o.Items[SBay].Number--;
+        // SAFE 20.1 writes a bay list it emptied as no list (its own save of a wall deleted, safe20-edits3/12), as DeleteArea does.
+        if (IsSafe20 && floors.Count == 0) Model.Section(BaysSection).Items![FloorBayList - 1].Items = null;
         SetText(bay.Items![0], Guid.NewGuid().ToString("D"));
         SetText(bay.Items[1], label);
         openings.Add(bay);
@@ -34,7 +36,7 @@ public sealed partial class EdbEdits
         f[SBayList].Number = OpeningBayKind;
         f[SOpening].Number = 1;
         f[SProperty].Number = 0;
-        NotProven($"floor {area} made an opening");
+        NotProvenIn227($"floor {area} made an opening");
         Changed();
     }
 

@@ -55,6 +55,14 @@ static class EdbPerformanceCheckTests
             Check(!text.Contains("INCLUDELINKS"), "a word ETABS does not write went into the .e2k");
         });
 
+        yield return ("performance checks: a load case renamed keeps its place in the checks", () =>
+        {
+            var m = With(new StructuralModel(), Lines);
+            AnalysisDefs.SetCase(m, new CaseDef("NLS1", "Modal - Eigen", []));
+            AnalysisDefs.SetCase(m, new CaseDef("Push X", "Modal - Eigen", []), "NLS1");
+            Check(Said(m) == Said(With(new StructuralModel(), Lines.Select(l => l.Replace("\"NLS1\"", "\"Push X\"")))), Said(m));
+        });
+
         var folder = Environment.GetEnvironmentVariable("CPM_EDB_PERF") ?? "";
         if (!File.Exists(Path.Combine(folder, "PERF1.EDB"))) yield break;
         string P(string name) => Path.Combine(folder, name);
@@ -89,6 +97,22 @@ static class EdbPerformanceCheckTests
                 Check(EdbSave.Save(P("PERF1.EDB"), used, output + ".new").Refused.Any(x => x.Contains("performance check PC1")), "a case a check takes was deleted");
             }
             finally { File.Delete(output); File.Delete(output + ".new"); }
+        });
+        yield return ("performance checks: a load case goes in the same save as the checks that took it (CPM_EDB_PERF)", () =>
+        {
+            var output = Path.Combine(Path.GetTempPath(), $"cpm-perf-{Guid.NewGuid():N}.EDB");
+            try
+            {
+                foreach (var left in new[] { [], Lines.Skip(3).Where(l => !l.Contains("NLS1")).ToList() })
+                {
+                    var m = With(EdbModel.Read(ProgramFile.Read(P("PERF1.EDB"))), left);
+                    m.LoadCases.RemoveAll(c => c.Name == "NLS1");
+                    var r = EdbSave.Save(P("PERF1.EDB"), m, output);
+                    Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                    Check(Said(EdbModel.Read(ProgramFile.Read(output))) == Said(With(new StructuralModel(), left)), Said(EdbModel.Read(ProgramFile.Read(output))));
+                }
+            }
+            finally { File.Delete(output); }
         });
         if (File.Exists(P("E7.EDB"))) yield return ("grids: a general grid line (E7's GG1) taken out and added again is ETABS's own guide; copied, renamed and deleted with its system (CPM_EDB_PERF)", () =>
         {

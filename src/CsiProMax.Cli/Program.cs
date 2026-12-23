@@ -553,6 +553,10 @@ static StructuralModel Load(string path)
     var ext = Path.GetExtension(path).ToLowerInvariant();
     if (ext is ".s2k" or ".$2k") return CsiProMax.S2k.S2kReader.ReadFile(path).Model;
     if (ext is ".f2k" or ".$fk") return CsiProMax.F2k.F2kReader.ReadFile(path).Model;
+    // ETABS's and SAFE's own files by the Engine's own reader. Read as text they gave an empty model with no word said
+    // (cpm convert on a real SAFE 22.7 .FDB wrote an .e2k with no story in it, 2026-12-23).
+    if (ext is ".edb" or ".fdb") return CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(path));
+    if (ext is ".sdb") throw new UserError($"cpm does not read SAP2000's own file '{path}': export its .s2k from SAP2000, or open it in the Engine.");
     return E2kReader.ReadFile(path);
 }
 
