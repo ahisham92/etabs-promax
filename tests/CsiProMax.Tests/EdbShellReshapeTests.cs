@@ -64,14 +64,22 @@ static class EdbShellReshapeTests
                     }
                     finally { File.Delete(output); }
                 });
-        var (before, after) = (Path.Combine(Saves, "GP5a", "GP5a.EDB"), Path.Combine(Saves, "GP5b", "GP5b.EDB"));
-        if (!File.Exists(before) || !File.Exists(after)) yield break;
-        yield return ("edb save: slabs, decks, a wall and diaphragms changed as ETABS changed them, field by field (GP5a to GP5b)", () =>
+        const string Later = "/mnt/project-files/pc-captures/tonight/sapsaves26/results/GAPS";
+        foreach (var (what, before, after) in new[]
+        {
+            ("slabs, decks, a wall and diaphragms changed as ETABS changed them, field by field (GP5a to GP5b)", Path.Combine(Saves, "GP5a", "GP5a.EDB"), Path.Combine(Saves, "GP5b", "GP5b.EDB")),
+            ("layers on slabs of every type and on a wall, and a wall's automatic rigid zone, are ETABS's own, field by field (GP5a to GP8)", Path.Combine(Saves, "GP5a", "GP5a.EDB"), Path.Combine(Later, "GP8", "GP8.EDB")),
+        })
+        {
+        if (!File.Exists(before) || !File.Exists(after)) continue;
+        yield return ("edb save: " + what, () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-reshape-" + Guid.NewGuid().ToString("N") + ".EDB");
             try
             {
                 var (target, theirs) = (EdbSave.Open(before), EdbSave.Open(after));
+                var added = theirs.ShellSections.Select(x => x.Name).Except(target.ShellSections.Select(s => s.Name)).ToHashSet();
+                target.ShellSections.AddRange(theirs.ShellSections.Where(x => target.ShellSections.All(s => s.Name != x.Name)));
                 foreach (var s in target.ShellSections) s.Lines = theirs.ShellSections.Single(x => x.Name == s.Name).Lines;
                 foreach (var d in target.Diaphragms) d.Type = theirs.Diaphragms.Single(x => x.Name == d.Name).Type;
                 var r = EdbSave.Save(before, target, output);
@@ -86,12 +94,15 @@ static class EdbShellReshapeTests
                         var differ = Differ(x, y, "").ToList();
                         // The colour ETABS gives a changed property anew; the slab depth its SetDeck call gave the unfilled deck, which has no slab.
                         differ.RemoveAll(p => p == "/Color" || x.Field("Name")!.Text == "C DECKU" && p == "/Deck/6");
+                        // A new wall has a GUID of its own, and its thickness there too as ETABS's form gives it; its table leaves those 0.
+                        if (added.Contains(x.Field("Name")!.Text!)) differ.RemoveAll(p => p is "/Guid" or "/MembraneThickness" or "/BendingThickness");
                         Check(differ.Count == 0, $"{x.Field("Name")!.Text} differs from ETABS's at {string.Join(", ", differ)}");
                     }
                 }
             }
             finally { File.Delete(output); }
         });
+        }
     }
 
     static IEnumerable<string> Differ(Value a, Value b, string path)
