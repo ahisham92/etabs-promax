@@ -199,6 +199,7 @@ do not show is written from the nearest of them, and the save names it:
 | Plate, Rod, Beam, Equal, Local and Line constraints, and a constraint changed (a Weld stays refused: no save shows where its tolerance is) | P1, x055 and DD1: bodies and diaphragms, in the same record, with the numbers CSI's published API gives the other kinds | One constraint of each kind |
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
+| A cable's material overwrite | A frame's own, kept at the same place of the same kind of record | A cable with Assign > Cable > Material Property Overwrites set to one material |
 
 SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
 (C1m), so the Engine refuses it too, with that reason. Interpolated damping, soil interaction and a time step adjustment in a
