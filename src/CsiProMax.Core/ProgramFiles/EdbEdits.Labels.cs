@@ -30,7 +30,7 @@ public sealed partial class EdbEdits
 
     /// <summary>Gives frames that share a label (a bay) a new one on the same two plan points, reaching down as many stories, as
     /// a story deleted or inserted past some of them needs (Ahmed's fault hunt, 2026-12-23). ETABS gives a column it stretches a new
-    /// label too (S02: C3 became C199); no save shows a label parted in two, and the save says so.</summary>
+    /// label too (S02: C3 became C199); and parts the label past a deleted story (ST2D, ST3D: C10 became C10 and C11).</summary>
     public void SplitLabel(IReadOnlyList<string> unique, string label)
     {
         var records = unique.Select(FindFrame).ToList();

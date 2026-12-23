@@ -25,7 +25,7 @@ static class EdbOwnDefinitionTests
     static void Unlike(Value a, Value b, string path, List<string> differ)
     {
         if (b.Name is "Guid" or "SSCurves" or "Polygons" || path.EndsWith("FrameSection/88", StringComparison.Ordinal)) return;
-        if (b.Class == "MaterialTemperature") { Unlike(a.Field("E")!.Items![0], b.Field("E")!.Items![0], path + "/E", differ); return; }
+        if (b.Class == "MaterialTemperature") { foreach (var k in new[] { "E", "U", "A" }) if (b.Field(k)?.Items is { Count: > 0 } theirs) Unlike(a.Field(k)!.Items![0], theirs[0], path + "/" + k, differ); return; }
         if (a.Items is { } x && b.Items is { } y)
         {
             if (x.Count != y.Count) { differ.Add($"{path}: {x.Count} and {y.Count} items"); return; }
@@ -55,6 +55,42 @@ static class EdbOwnDefinitionTests
         finally { File.Delete(output); }
     }
 
+    /// <summary>The load cases and combinations of ETABS's save put into the file from before are written as ETABS wrote them:
+    /// every one of its records, but for GUIDs and what a run or the save itself sets.</summary>
+    static void CasesAsEtabs(string before, string theirs, params string[] names)
+    {
+        var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+        try
+        {
+            var (now, meant) = (EdbSave.Open(before), EdbSave.Open(theirs));
+            foreach (var n in names)
+                if (meant.LoadCases.Find(c => c.Name == n) is { } c) now.LoadCases.Add(c);
+                else now.Combos.Add(meant.Combos.Find(x => x.Name == n) ?? throw new Exception($"ETABS's save has no {n}"));
+            var r = EdbSave.Save(before, now, output);
+            Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+            Check(!r.Edits.Any(e => e.EndsWith("[not proven]", StringComparison.Ordinal)) && r.Unproven is null or { Count: 0 }, "said not proven: " + string.Join(" | ", r.Unproven ?? r.Edits));
+            static Value Record(ProgramModel m, string name) => m.Section(6).Items!.Where(l => l.Items is not null).SelectMany(l => l.Items!)
+                .First(x => x.Class is "LoadCase" or "Combo" && x.Field("Name")?.Text == name);
+            // The other case a record names by its place stands at another place in the two files.
+            string Named(ProgramModel m, Value c) => c.Class == "LoadCase" && c.Items![9].Number is > 0 and var at ? m.Section(6).Items![3].Items![(int)at - 1].Items![0].Text : "";
+            var (mine, etabs) = (ProgramModel.Open(output), ProgramModel.Open(theirs));
+            var differ = new List<string>();
+            foreach (var n in names)
+            {
+                var (a, b) = (Record(mine, n), Record(etabs, n));
+                Unlike(a, b, n, differ);
+                if (Named(mine, a) != Named(etabs, b)) differ.Add($"{n}: on modal case {Named(mine, a)} and ETABS's {Named(etabs, b)}");
+            }
+            // What the Engine has no field for and leaves at ETABS's default (a Ritz load's target ratio, the direct histories'
+            // integration and proportional damping), and two marks ETABS itself sets otherwise by its API than by its
+            // tables: field 8 (0 or -1 for no start, C03 and C04 against GP5 and GP3b) and field 10 of a direct history (W05: 1).
+            string[] own = ["/TargetMassRatio", "/TimeIntegration/", "/ProportionalDampingData/", "/8: ", "/10: ", "GP LDH: on modal case Modal and ETABS's "];
+            differ.RemoveAll(d => own.Any(d.Contains) || d.Contains("/RunState") || d.Contains("/CaseIndex") || d.Contains("/DesignName") || d.Contains("/9: "));
+            Check(differ.Count == 0, string.Join(" | ", differ.Take(12)));
+        }
+        finally { File.Delete(output); }
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("own definitions: a renamed material is followed by decks, bars and every section made of it", () =>
@@ -76,6 +112,17 @@ static class EdbOwnDefinitionTests
             Check(LoadSets.Sets(m)["Offices"] is [("CPM-D", 3.5)], "the set's pattern: " + LoadSets.Sets(m)["Offices"][0].Pattern);
         });
         // ETABS 23.2's own saves of one model before and after (2026-12-23): the Engine given the model after writes the same file.
+        const string gaps = "/mnt/project-files/pc-captures/tonight/results/GAPS";
+        foreach (var (what, save, names) in new (string, string, string[])[]
+        {
+            ("combinations: absolute add, SRSS and range add", "GP1", ["GP ABS", "GP SRSS", "GP RANGE"]),
+            ("a Ritz case with three loads", "GP2", ["GP RITZ"]),
+            ("time histories: linear modal, FNA, linear and nonlinear direct, at an angle with an arrival time", "GP3b", ["GP LMH", "GP FNA", "GP LDH", "GP NDH"]),
+            ("response spectra, each modal and directional combination", "GP5", ["GP M-SRSS", "GP M-ABS", "GP M-GMC", "GP M-10P", "GP M-DSUM", "GP D-ABS", "GP D-CQC3"]),
+        })
+            if (File.Exists($"{gaps}/GP0/GP0.EDB") && File.Exists($"{gaps}/{save}/{save}.EDB"))
+                yield return ($"own definitions: {what} as ETABS 23.2 saved them ({save})", () => CasesAsEtabs($"{gaps}/GP0/GP0.EDB", $"{gaps}/{save}/{save}.EDB", names));
+
         const string renames = "/mnt/project-files/pc-captures/tonight/results/RENAMES";
         const string strips = "/mnt/project-files/pc-captures/tonight/results/STRIPS";
         // Of the strips and the slab rebar, the records themselves and what each joint lists: STW0 and 00-base were not saved by this ETABS
@@ -95,7 +142,9 @@ static class EdbOwnDefinitionTests
             if (File.Exists(from) && File.Exists(to)) yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs(from, to, counts));
         }
         foreach (var (before, after, what) in new[] { ("RN0", "RN1", "seven kinds of definition in use renamed"), ("RN0", "RN2", "a steel's, a concrete's and a rebar's values changed"),
-                     ("RN0", "RN3", "a group, a diaphragm and a material deleted before others"), ("RN4", "RN5", "a group and a combination in use renamed") })
+                     ("RN0", "RN3", "a group, a diaphragm and a material deleted before others"), ("RN4", "RN5", "a group and a combination in use renamed"),
+                     ("RN7", "RN8", "a point and an area spring in use renamed"), ("RN7", "RN9", "a point spring, an area spring and a material deleted before ones in use"),
+                     ("RN7", "RN10", "a steel's and a concrete's weight, U and A changed") })
             if (File.Exists($"{renames}/{before}/{before}.EDB") && File.Exists($"{renames}/{after}/{after}.EDB"))
                 yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs($"{renames}/{before}/{before}.EDB", $"{renames}/{after}/{after}.EDB", _ => true));
         if (File.Exists($"{renames}/RN3/RN3.EDB"))
