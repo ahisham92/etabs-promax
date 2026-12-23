@@ -1,3 +1,4 @@
+using CsiProMax.Model;
 using System.Text.RegularExpressions;
 
 /// <summary>
@@ -91,6 +92,27 @@ static class EngineLookTests
             foreach (var key in new[] { "names", "frames", "braces", "areas", "joints" })
                 Check(read.Contains("r." + key), "newNames does not read " + key);
             Check(page.Contains("await pobjAfter(newNames(") && page.Contains("await sapPobjAfter(newNames("), "a program's box does not take the new objects from newNames");
+        });
+
+        // SAP2000 26.3's form and save PI1 (Ahmed's PC, 2026-12-23): thirteen items, the record's first thirteen texts.
+        yield return ("sap2000 project information: the form's thirteen items go into the .SDB and read back in SAP2000's order; an emptied one keeps its row", () =>
+        {
+            // SAP2000's blank file is not in the repository: where a PC or a test folder has it (CPM_BLANK_FILES), the file is checked too.
+            if (CsiProMax.ProgramFiles.BlankFiles.For("sap2000") is { } file)
+            {
+                var edits = new CsiProMax.ProgramFiles.SdbEdits(CsiProMax.ProgramFiles.ProgramModel.Open(CsiProMax.ProgramFiles.ProgramFile.Read(file)));
+                foreach (var item in ProjectInformation.SapItems) edits.SetProjectInfo(item, "w" + item);
+                var record = typeof(CsiProMax.ProgramFiles.SdbEdits).GetField("root", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(edits);
+                var texts = ((CsiProMax.ProgramFiles.Value)record!).Field("ProjectInfo")!.Items!.Select(x => x.Text).ToList();
+                Check(texts.Take(13).SequenceEqual(ProjectInformation.SapItems.Select(x => "w" + x)) && texts.Skip(13).All(x => x == ""), string.Join("|", texts));
+            }
+
+            var m = new StructuralModel { Target = "sap2000" };
+            ProjectInformation.SetSap(m, new Dictionary<string, string> { ["Client Name*"] = "Dar", ["Design Code"] = "ACI" });
+            ProjectInformation.SetSap(m, new Dictionary<string, string> { ["Client Name"] = "" });
+            var rows = m.Kept!["sap2000|PROJECT INFORMATION"];
+            Check(rows.Count == 13 && !rows[1].ContainsKey("Data") && rows[12]["Data"] == "ACI" && ProjectInformation.ReadSap(m)["Client Name"] == "", "the rows are not SAP2000's");
+            Check(page.Contains("sapProjectInfo(j.result.fields)"), "SAP2000's form is not opened");
         });
     }
 }
