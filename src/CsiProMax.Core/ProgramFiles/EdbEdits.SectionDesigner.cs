@@ -291,7 +291,7 @@ public sealed partial class EdbEdits
     /// <summary>
     /// The segments of a strip from joint to joint, each with its place, widths and stations. A strip through more than two
     /// points is written as two strips of a real SAFE 22.7 raft hold their two segments (Ahmed 2026-12-23: from the
-    /// nearest evidence): one segment after the other, both with a station at the joint between them; a station's distance
+    /// nearest evidence): one segment after the other, both with a station at the joint between them (in ETABS the second one a support of its own, mark 4: its own STB1, 2026-12-23); a station's distance
     /// (field 0) and its support numbers (fields 4 to 6) run on along the whole strip, its two cuts' distances start again
     /// in each segment. Returns the station spacing.
     /// </summary>
@@ -305,7 +305,7 @@ public sealed partial class EdbEdits
             double x1 = fa[JX].Double, y1 = fa[JY].Double, x2 = fb[JX].Double, y2 = fb[JY].Double, z = fa[JZ].Double;
             var length = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
             SetDoubles(g, (0, x1), (1, y1), (2, x2), (3, y2), (4, length), (6, w.Left), (7, w.Right), (8, w.EndLeft), (9, w.EndRight), (12, z), (13, z));
-            (var stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, w, joints, strip);
+            (var stations, spacing) = StripStations(fa[JStory].Number, x1, y1, x2, y2, z, length, w, joints, strip, bend: k > 0);
             if (IsSafe20) Safe20Cuts(stations, like!);
             if (k > 0)
                 foreach (var s in stations.Select(s => s.Items!))
@@ -367,7 +367,7 @@ public sealed partial class EdbEdits
         var strip = Blank("S_PTStressCheckData", 2);
         var f = strip.Items!;
         SetText(f[0], name);
-        f[2].Number = 1; f[3].Number = 1; f[4].Number = 1;
+        f[2].Number = 1; f[3].Number = 1; f[4].Number = segments.Count;
         f[5].Items = segments;
         f[6].Items = through.Select(j => new Value { Kind = Kind.Int32, Number = joints.IndexOf(j) + 1 }).ToList();
         var spacing = StripSegments(strip, segments, through, widths, joints, null);
@@ -415,6 +415,7 @@ public sealed partial class EdbEdits
         SetText(f[0], name);
         while (f[6].Items!.Count < through.Count) f[6].Items!.Add(new Value { Kind = f[6].Items![0].Kind });
         while (f[5].Items!.Count < widths.Count) f[5].Items!.Add(Fresh(like.Items![5].Items![0]));
+        f[4].Number = widths.Count;
         for (var k = 0; k < through.Count; k++) f[6].Items![k].Number = joints.IndexOf(through[k]) + 1;
         SetDouble(f[13], StripSegments(strip, f[5].Items!, through, widths, joints, like));
         foreach (var k in new[] { 24, 38 }) if (f[k].Kind is Kind.Byte or Kind.Int32) f[k].Number = 0;
@@ -577,7 +578,7 @@ public sealed partial class EdbEdits
     /// kept as N06 kept its ends (start mark 3, end mark 4 numbered as a support). What the series did not show is
     /// refused: a column within the strip's width off its line or a wall corner inside it. A beam crossing it is a
     /// break of mark 4 numbered as a support (N06).</summary>
-    (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, StripWidths widths, List<Value> joints, Value? self = null)
+    (List<Value> Stations, double Spacing) StripStations(long story, double x1, double y1, double x2, double y2, double z, double length, StripWidths widths, List<Value> joints, Value? self = null, bool bend = false)
     {
         double ux = (x2 - x1) / length, uy = (y2 - y1) / length;
         // Divided by the length last, as ETABS does (N07: 0.2715044878105723 to the last digit).
@@ -586,9 +587,15 @@ public sealed partial class EdbEdits
         Value Joint(Value position) => joints[(int)position.Number - 1];
         bool OnLevel(Value j) => j.Items![JStory].Number == story && Math.Abs(j.Items[JZ].Double - z) <= OnLine * Math.Max(1, Math.Abs(z));
         var tolerance = OnLine * Math.Max(1, length);
+        bool AlongOrSquare(Value a, Value b)
+        {
+            double ex = b.Items![JX].Double - a.Items![JX].Double, ey = b.Items[JY].Double - a.Items[JY].Double, e = Math.Sqrt(ex * ex + ey * ey);
+            return e > 0 && Math.Min(Math.Abs(ex * uy - ey * ux), Math.Abs(ex * ux + ey * uy)) <= 1e-3 * e;
+        }
 
         var supports = new List<double>();
         var crossings = new List<double>();
+        var startOnBeam = false;
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
         {
             var ff = frame.Items!;
@@ -621,6 +628,8 @@ public sealed partial class EdbEdits
                     // 30.2208, 32.1672 and 90.7092 m, each a station of mark 4; define_strip refused this in the 0.4.115
                     // every-command test).
                     if (t > tolerance && t < length - tolerance) crossings.Add(t);
+                    // One the strip starts on (a floor's edge beam) makes its start a mark 4 too, numbered 1 (STW1 of 2026-12-23).
+                    else if (Math.Abs(t) <= tolerance) startOnBeam = true;
                 }
             }
         }
@@ -648,19 +657,18 @@ public sealed partial class EdbEdits
         {
             var sf = shell.Items!;
             if (sf[SStory].Number != story) continue;
-            foreach (var j in (sf[SJoints].Items ?? []).Select(Joint))
+            var around = (sf[SJoints].Items ?? []).Select(Joint).ToList();
+            // A floor with no edge along the strip or square to it makes no break: ETABS's own bent strip STB1 (2026-12-23) runs
+            // at 45 degrees over a square floor, whose corners fall on both its segments, and has none.
+            if (general && !around.Where((j, i) => AlongOrSquare(j, around[(i + 1) % around.Count])).Any()) continue;
+            foreach (var j in around)
             {
                 var t = Along(j);
                 if (general)
                 {
                     if (t <= tolerance || t >= length - tolerance) continue;
                     if (sf[SKind].Number == FloorKind) corners.Add((t, MarkAreaCorner));
-                    else if (!supports.Any(s => Math.Abs(s - t) <= tolerance))
-                    {
-                        // No save shows a wall's corner along a strip in a general mesh: a break as a floor's corner makes.
-                        corners.Add((t, MarkAreaCorner));
-                        NoSaveShows("a strip's stations at a wall's corner");
-                    }
+                    // A wall's corner makes none, on the strip's line or beside it (STW1 and STW2 of 2026-12-23).
                     continue;
                 }
                 var (at, across) = (Math.Clamp(t / length, 0, 1), Across(j));
@@ -681,7 +689,7 @@ public sealed partial class EdbEdits
         if (startFree)
         {
             points.RemoveAll(p => Math.Abs(p.t) <= tolerance);
-            points.Insert(points.FindIndex(p => p.t > 0) is var at && at >= 0 ? at : points.Count, (0, MarkFreeStart));
+            points.Insert(points.FindIndex(p => p.t > 0) is var at && at >= 0 ? at : points.Count, (0, (startOnBeam || bend) && !IsSafe20 && !IsSafe227 ? MarkFreeEnd : MarkFreeStart));
         }
         else
         {
