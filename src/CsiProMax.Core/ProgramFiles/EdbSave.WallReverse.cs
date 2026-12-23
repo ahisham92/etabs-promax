@@ -21,7 +21,9 @@ public static partial class EdbSave
     static List<WallReversal> WallReverses(ProgramFile file, StructuralModel before, StructuralModel target, EdbModel.ObjectNames names)
     {
         var found = new List<WallReversal>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) return found;
+        // SAFE 22.7's records are ETABS 22.7's: a wall is reversed the same way there, said as not proven at the save (wall W2 of
+        // Ahmed's P0155 061520, 2026-12-23). SAFE 20.1's are not, so it stays refused by name there.
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && !Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file))) return found;
         foreach (var a in target.Areas)
         {
             if (a.Kind != AreaKind.Wall || before.Areas.Find(x => x.Label == a.Label) is not { Kind: AreaKind.Wall } w) continue;

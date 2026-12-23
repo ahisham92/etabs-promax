@@ -2267,6 +2267,9 @@ if (Environment.GetEnvironmentVariable("CPM_TESTS") is { Length: > 0 } only) tes
 // CPM_ONLY=words runs only the tests whose name has those words in it (while fixing; the full run is the default).
 var onlyTests = Environment.GetEnvironmentVariable("CPM_ONLY");
 if (!string.IsNullOrEmpty(onlyTests)) tests = tests.Where(t => onlyTests.Split("|").Any(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+// CPM_SHARD=i/n runs every n-th test from the i-th (0 first), so a long run on a real file is split over the cores
+// with nothing left out and nothing run twice (SAFE rerun, 2026-12-23).
+if (Environment.GetEnvironmentVariable("CPM_SHARD")?.Split('/') is [var part, var parts]) tests = tests.Where((_, i) => i % int.Parse(parts) == int.Parse(part)).ToList();
 // CPM_LIST=1 prints the tests that would run and stops (the total of checks before a run, Ahmed 2026-12-06).
 if (Environment.GetEnvironmentVariable("CPM_LIST") == "1") { foreach (var (name, _) in tests) Console.WriteLine(name); Console.WriteLine($"{tests.Count} tests"); return 0; }
 foreach (var (name, body) in tests)
