@@ -37,6 +37,24 @@ static class EdbOwnDefinitionTests
         if (!same) differ.Add($"{path}: {a.Text ?? a.Number.ToString()} and ETABS's {b.Text ?? b.Number.ToString()}");
     }
 
+    /// <summary>ETABS's file from before, given the model ETABS saved after, is written as ETABS saved it, with nothing refused or said not proven.</summary>
+    static void AsEtabs(string before, string theirs, Func<string, bool> counts)
+    {
+        var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+        try
+        {
+            var r = EdbSave.Save(before, EdbSave.Open(theirs), output);
+            Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+            Check(!r.Edits.Any(e => e.EndsWith("[not proven]", StringComparison.Ordinal)) && r.Unproven is null or { Count: 0 }, "said not proven: " + string.Join(" | ", r.Edits));
+            var differ = new List<string>();
+            var (a, b) = (ProgramModel.Open(output), ProgramModel.Open(theirs));
+            for (var s = 1; s <= 9; s++) Unlike(a.Section(s), b.Section(s), "section " + s, differ);
+            differ.RemoveAll(d => !counts(d));
+            Check(differ.Count == 0, string.Join(" | ", differ.Take(6)));
+        }
+        finally { File.Delete(output); }
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("own definitions: a renamed material is followed by decks, bars and every section made of it", () =>
@@ -59,25 +77,27 @@ static class EdbOwnDefinitionTests
         });
         // ETABS 23.2's own saves of one model before and after (2026-12-23): the Engine given the model after writes the same file.
         const string renames = "/mnt/project-files/pc-captures/tonight/results/RENAMES";
+        const string strips = "/mnt/project-files/pc-captures/tonight/results/STRIPS";
+        // Of the strips and the slab rebar, the records themselves and what each joint lists: STW0 and 00-base were not saved by this ETABS
+        // before, so its section and frame records are worked out again in every save after them. A deleted story leaves the grids as they
+        // were drawn and the last run's lists of joints and frames, which ETABS draws and works out again.
+        static bool Drawn(string d) => d.Contains("/S_PTStressCheckData", StringComparison.Ordinal) || d.Contains("/SlabRebar", StringComparison.Ordinal) || d.StartsWith("section 4/0", StringComparison.Ordinal);
+        foreach (var (before, after, what, counts) in new (string, string, string, Func<string, bool>)[]
+        {
+            ($"{renames}/RN0", "RN6", "a column's and a beam's section given another size", d => !d.Contains("/I23:", StringComparison.Ordinal) && !d.Contains("/PrincipalAngle:", StringComparison.Ordinal)), // about 1e-7, and an angle's sign
+            ($"{strips}/STW0", "STW1", "a design strip past a wall's corner", Drawn), ($"{strips}/STW0", "STW2", "a design strip beside a wall", Drawn),
+            ($"{strips}/STW0", "STW3", "a design strip of four widths", Drawn), ($"{strips}/STW0", "STB1", "a design strip with a bend", Drawn),
+            ($"{strips}/STS1", "STS2", "a story deleted above a design strip", d => !d.StartsWith("section 1/", StringComparison.Ordinal) && !d.StartsWith("section 9/", StringComparison.Ordinal) && !d.Contains("/S_PTStressCheckData/34", StringComparison.Ordinal)),
+            (Base() ?? "", "RB1", "slab rebar drawn", Drawn),
+        })
+        {
+            var (from, to) = (File.Exists(before) ? before : $"{before}/{Path.GetFileName(before)}.EDB", $"{(after == "RN6" ? renames : strips)}/{after}/{after}.EDB");
+            if (File.Exists(from) && File.Exists(to)) yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs(from, to, counts));
+        }
         foreach (var (before, after, what) in new[] { ("RN0", "RN1", "seven kinds of definition in use renamed"), ("RN0", "RN2", "a steel's, a concrete's and a rebar's values changed"),
                      ("RN0", "RN3", "a group, a diaphragm and a material deleted before others"), ("RN4", "RN5", "a group and a combination in use renamed") })
             if (File.Exists($"{renames}/{before}/{before}.EDB") && File.Exists($"{renames}/{after}/{after}.EDB"))
-                yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () =>
-                {
-                    var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
-                    try
-                    {
-                        var theirs = $"{renames}/{after}/{after}.EDB";
-                        var r = EdbSave.Save($"{renames}/{before}/{before}.EDB", EdbSave.Open(theirs), output);
-                        Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
-                        Check(!r.Edits.Any(e => e.EndsWith("[not proven]", StringComparison.Ordinal)) && r.Unproven is null or { Count: 0 }, "said not proven: " + string.Join(" | ", r.Edits));
-                        var differ = new List<string>();
-                        var (a, b) = (ProgramModel.Open(output), ProgramModel.Open(theirs));
-                        for (var s = 1; s <= 9; s++) Unlike(a.Section(s), b.Section(s), "section " + s, differ);
-                        Check(differ.Count == 0, string.Join(" | ", differ.Take(6)));
-                    }
-                    finally { File.Delete(output); }
-                });
+                yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs($"{renames}/{before}/{before}.EDB", $"{renames}/{after}/{after}.EDB", _ => true));
         if (File.Exists($"{renames}/RN3/RN3.EDB"))
             yield return ("own definitions: a diaphragm is added to and taken off a file ETABS deleted one from (RN3)", () =>
             {
