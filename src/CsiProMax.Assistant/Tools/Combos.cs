@@ -17,7 +17,8 @@ namespace CsiProMax.Assistant.Tools;
 /// Envelope: the largest maximum and the smallest minimum. Absolute add: the scaled absolute values added, plus or minus.
 /// SRSS: the square root of the sum of the squares, plus or minus. Range add: the positive maxima added, and the negative
 /// minima. Shell principal values (FMax, FMin, the angle, von Mises; the same for moments, stresses) are worked out from
-/// the combined components, as the program does. A combination with a modal or step-by-step case is not built.
+/// the combined components, as the program does; the maximum and minimum rows have none (zeros), as ETABS 23.2 and SAP2000
+/// 26.3 give them. A combination with a modal or step-by-step case is not built.
 /// </summary>
 public static class Combos
 {
@@ -111,12 +112,6 @@ public static class Combos
             (r.Texts.Select((t, k) => (t.Name, k)).Where(x => x.Name is not ("LoadCase" or "StepType")).Select(x => x.k).ToList(),
              r.Numbers.Select((n, k) => (n.Name, k)).Where(x => x.Name is "ObjSta" or "ElmSta").Select(x => x.k).ToList());
 
-        /// <summary>
-        /// A row's step, empty for a load case with none: ETABS 23.2's results calls name it "Single Value" (every capture
-        /// and Ahmed's run copy, 2026-12-23), which was taken for a step, so no combination of theirs was built.
-        /// </summary>
-        private static string Step(string s) => s.Trim() is var t && t.Equals("Single Value", StringComparison.OrdinalIgnoreCase) ? "" : t;
-
         private (NumericResults.Read Read, List<int> Take, List<int> Texts, List<int> Stations) _first;
         private readonly List<(string[][] Texts, double[][] Stations, int[] To)> _places = [];
 
@@ -194,7 +189,7 @@ public static class Combos
             foreach (var (name, values) in Stations ?? []) read.Numbers.Add((name, Enumerable.Range(0, rows).Select(i => values[Src(i)]).ToArray()));
             for (var f = 0; f < Fields.Length; f++)
                 read.Numbers.Add((Fields[f], Enumerable.Range(0, rows).Select(i => p.Multi && i % 2 == 1 ? p.Min[f][Src(i)] : p.Max[f][Src(i)]).ToArray()));
-            Principal.Work(call, read);
+            if (p.Multi) Principal.None(call, read); else Principal.Work(call, read);
             return read;
         }
     }
@@ -252,6 +247,12 @@ public static class Combos
     }
 
     /// <summary>
+    /// A row's step, empty for a load case or combination with none: ETABS 23.2's results calls name it "Single Value"
+    /// (every capture and Ahmed's run copy, 2026-12-23), which was taken for a step, so no combination of theirs was built.
+    /// </summary>
+    private static string Step(string s) => s.Trim() is var t && t.Equals("Single Value", StringComparison.OrdinalIgnoreCase) ? "" : t;
+
+    /// <summary>
     /// The largest difference of a combination as the Engine built it against the program's own, field by field over
     /// the rows both have (matched by their names, stations and step type): the field, the difference and the largest
     /// value of that field, so the difference is read against the size of the results.
@@ -264,7 +265,7 @@ public static class Combos
             var st = r.Numbers.Select((n, k) => (n.Name, k)).Where(x => x.Name is "ObjSta" or "ElmSta").Select(x => x.k).ToList();
             var d = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < r.Rows; i++)
-                d.TryAdd(string.Join("\u0001", keys.Select(k => r.Texts[k].Values[i].Trim())) + "\u0002" + string.Join("\u0001", st.Select(k => r.Numbers[k].Values[i].ToString("R", CultureInfo.InvariantCulture))), i);
+                d.TryAdd(string.Join("\u0001", keys.Select(k => r.Texts[k].Name == "StepType" ? Step(r.Texts[k].Values[i]) : r.Texts[k].Values[i].Trim())) + "\u0002" + string.Join("\u0001", st.Select(k => r.Numbers[k].Values[i].ToString("R", CultureInfo.InvariantCulture))), i);
             return d;
         }
         var a = Index(built);
@@ -515,6 +516,16 @@ internal static class Principal
         ["AreaStressShell"] = [("S13Avg", "S23Avg", "SMaxAvg", "SAngleAvg")],
         ["AreaStrainShell"] = [("G13Avg", "G23Avg", "GMaxAvg", "GAngleAvg")],
     };
+
+    /// <summary>
+    /// Rows of a maximum and a minimum have no principal values: the largest components do not act together. ETABS 23.2 and
+    /// SAP2000 26.3 give zeros there, in the results calls and in the tables (captures m5 and s5, 2026-12-23).
+    /// </summary>
+    public static void None(string call, NumericResults.Read r)
+    {
+        var names = Sets.GetValueOrDefault(call, []).SelectMany(s => new[] { s.Max, s.Min, s.Angle, s.Vm }).Concat(Shears.GetValueOrDefault(call, []).SelectMany(s => new[] { s.Max, s.Angle })).ToHashSet();
+        foreach (var (name, values) in r.Numbers) if (names.Contains(name)) Array.Clear(values);
+    }
 
     public static void Work(string call, NumericResults.Read r)
     {

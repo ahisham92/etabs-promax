@@ -723,7 +723,8 @@ public static class EngineRun
                 File.WriteAllText(Path.Combine(folder, ResultsCheck.FileName), string.Join(Environment.NewLine, whole.Lines) + Environment.NewLine);
                 lock (Gate) Lines.Add(whole.Whole ? "Results check: every result the program holds came back." : $"Results check: {whole.Gaps} gaps, named in \"{ResultsCheck.FileName}\" beside the run copy: {string.Join("; ", whole.Lines.Skip(1).Take(4))}{(whole.Gaps > 4 ? "; ..." : "")}");
             }
-            catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException or InvalidOperationException) { lock (Gate) Lines.Add("The results check could not be made: " + ex.Message); }
+            // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
+            catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The results check could not be made: " + ex.Message); }
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)

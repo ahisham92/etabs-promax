@@ -174,6 +174,8 @@ static class SolvedResultsTests
                     Check(off < 1e-9, $"{call} {c}: off by {off:0.0e0} of the largest");
                 }
             Same(fake, Path.Combine(folder, "results"), Combos.Of(SapCombinations), cases);
+            var lines = Combos.Check(link, Path.Combine(folder, "results"), Combos.Of(SapCombinations), calls.ToHashSet(), "1");
+            Check(lines.Count == 2 && lines.All(l => l.Contains("is the same as") && l.Contains("AreaForceShell")), string.Join(" / ", lines));
         }, "s5"));
 
         yield return ("results worked out at once: ETABS's own combinations of the small model, linear and envelope, are built the same from them (Ahmed 2026-11-29: 'must be 100% identical')", () => With((folder, fake, link) =>
@@ -183,6 +185,9 @@ static class SolvedResultsTests
             var results = Path.Combine(folder, "results");
             var defs = Combos.Of(Combinations);
             Same(fake, results, defs, Cases);
+            // the run's own check of them, with ETABS's names as its API gives them: null for a mesh joint's object, "Single Value" for no step
+            var lines = Combos.Check(link, results, defs, Calls.ToHashSet(), "1");
+            Check(lines.Count == 2 && lines.All(l => l.Contains("is the same as") && l.Contains("JointDispl") && l.Contains("FrameForce") && l.Contains("AreaForceShell") && !l.Contains("no rows")), string.Join(" / ", lines));
         }));
 
         yield return ("results worked out at once: what cannot be worked out is still read from the program, and nothing else is (Ahmed 2026-12-23)", () => With((folder, fake, link) =>
@@ -304,7 +309,7 @@ namespace ETABSv1
         {
             var (fields, rows) = _tables[call];
             int lc = Array.IndexOf(fields, "LoadCase"), elm = Array.IndexOf(fields, "Elm"), values = Array.IndexOf(fields, "StepNum") + 1;
-            return (fields, rows.Where(r => cases.Contains(r[lc]) && (element == "All" || r[elm] == element)).Select(r =>
+            return (fields, rows.Where(r => cases.Contains(r[lc]) && (element == "All" || r[elm] == element || r[0] == element)).Select(r =>
             {
                 var by = Changed(call, r[elm]);
                 return by == 1 ? r : r.Select((x, i) => i < values ? x : (Number(x) * by).ToString("R", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -325,7 +330,7 @@ namespace ETABSv1
                 for (var i = 3; i < ps.Length; i++)
                 {
                     var k = Array.FindIndex(fields, f => f.Equals(ps[i].Name, StringComparison.OrdinalIgnoreCase));
-                    args[i] = ps[i].ParameterType.GetElementType() == typeof(string[]) ? rows.Select(r => r[k]).ToArray() : rows.Select(r => Number(r[k])).ToArray();
+                    args[i] = ps[i].ParameterType.GetElementType() == typeof(string[]) ? rows.Select(r => r[k].Length == 0 ? null : r[k]).ToArray() /* ETABS gives a name it does not have as null */ : rows.Select(r => Number(r[k])).ToArray();
                 }
                 return 0;
             }
