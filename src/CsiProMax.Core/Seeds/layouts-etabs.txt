@@ -395,7 +395,7 @@ ShellMass@1: s:Guid i b d:Mass   # Assign > Shell > Additional Mass (A06 of requ
 JointForceLoad@1: b i i i L(d) b d d d s:Guid
 JointGroundDisplacementLoad@2: b i i i L(d) b x7 s:Guid   # field 1 the joint's place, 2 the pattern's, 4 UX UY UZ RX RY RZ (L09)
 PunchPerimeter@1: i:NumPoints L(d) L(d) L(d) L(d) L(b) L(d) L(d) d d i b*14
-PunchOpenings@1: b*19 d d
+PunchOpenings@1: i:NumOpenings L(i) L(d) L(d) L(d) L(d) L(d) L(d) i i d d   # reinforcement, pattern, fy, diameter; the lists: shape 0 Rectangle 1 Circle, X, Y, width, height, angle, diameter (F6-opening of 2026-12-23)
 PunchResult@3: o b*275 L(i) L(i) o o
 PunchResult@1: o b*202 L(i) L(i) o o
 PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o o b*6 d i o

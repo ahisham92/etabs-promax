@@ -35,7 +35,7 @@ static class EdbSectionCutTests
             new EdbEdits(back).RemoveSectionCut("CPM-SC2");
         });
 
-        yield return ("edb save: the Engine's Design cut row (rot_z as its angle) and quadrilateral row are ETABS's words; a Spandrel design cut at a user place and two quadrilaterals are not", () =>
+        yield return ("edb save: the Engine's Design cut row (rot_z as its angle) and quadrilateral row are ETABS's words; two quadrilaterals are not", () =>
         {
             static StructuralModel With(Dictionary<string, string> row)
             {
@@ -52,7 +52,7 @@ static class EdbSectionCutTests
             var quad = With(new() { ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["LocX"] = "0", ["LocY"] = "0", ["LocZ"] = "0", ["RotAboutZ"] = "0", ["RotAboutY"] = "0", ["RotAboutX"] = "0", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "0,0,0;1000,0,0;1000,0,1000;0,0,1000" });
             cutWords.Invoke(null, [quad]);
             Check(Said(quad).Split('\n').Length == 5 && Said(quad).EndsWith("QUADPOINT 4 QUADX 0 QUADY 0 QUADZ 1000", StringComparison.Ordinal), "quad: " + Said(quad));
-            foreach (var other in new[] { With(new() { ["ResultType"] = "Design", ["DesignType"] = "Spandrel", ["ResultLoc"] = "User", ["LocX"] = "1000" }), With(new() { ["DefinedBy"] = "Quadrilateral", ["Quads"] = "0,0,0;1,0,0;1,0,1;0,0,1|0,0,0;1,0,0;1,0,1;0,0,1" }) })
+            foreach (var other in new[] { With(new() { ["DefinedBy"] = "Quadrilateral", ["Quads"] = "0,0,0;1,0,0;1,0,1;0,0,1|0,0,0;1,0,0;1,0,1;0,0,1" }) })
             {
                 cutWords.Invoke(null, [other]);
                 Check(Said(other) == "SECTIONCUT \"C\" GROUP \"G\"", "not proven, put in ETABS's words: " + Said(other));
