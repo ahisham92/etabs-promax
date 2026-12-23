@@ -113,11 +113,97 @@ static class SafeKeptTests
             }
             finally { File.Delete(SafeKept.FileFor(fdb)); }
         });
+        yield return ("safe kept 12-23: a spring's own row and its elasto-plastic row both come back, the first files' names too", () =>
+        {
+            var fdb = Path.Combine(Path.GetTempPath(), "cpm-kept-" + Guid.NewGuid().ToString("N")[..8] + ".FDB");
+            try
+            {
+                OfflineEtabs Spring() { var l = Filled(rows: false); Run(l, "define_spring", new { kind = "line", name = "LP", values = new { U2 = 900.0 } }); return l; }
+                var link = Spring();
+                Run(link, "define_spring", new { kind = "line", name = "LP", values = new { U2 = 900.0 }, extras = new { NonlinOpt3 = "Tension Only" } });
+                Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.LineSprings, name = "LP", rows = new[] { new Dictionary<string, string> { ["Nonlinear Option for U2"] = "Elasto-Plastic", ["Compression Stiffness"] = "2" } } });
+                void Both(string file)
+                {
+                    File.WriteAllText(SafeKept.FileFor(fdb), file);
+                    var m = Spring().Model; m.DefinitionTables?.Remove(StructureExtras.SpringTable("line"));
+                    SafeKept.Read(m, fdb);
+                    Check(m.DefinitionTables![StructureExtras.SpringTable("line")].Single()["NonlinOpt3"] == "Tension Only" && SafeKept.Of(m).Single().Row["Compression Stiffness"] == "2", "a row is lost or in the other's table: " + file);
+                }
+                SafeKept.Write(link.Model, fdb);
+                Both(File.ReadAllText(SafeKept.FileFor(fdb)));
+                Both(JsonSerializer.Serialize(SafeKept.All(link.Model).Select(x => new { Table = x.Table.Replace(SafeKept.Prefix, ""), x.Name, x.Row })));
+            }
+            finally { File.Delete(SafeKept.FileFor(fdb)); }
+        });
+        yield return ("safe kept 12-23: a temperature gradient and a point load's size follow the units", () =>
+        {
+            var m = Filled(rows: false).Model;
+            var beam = m.LineAssigns[0]; var slab = m.AreaAssigns[0];
+            m.LineLoads.Add(new() { Object = beam.Label, Story = beam.Story, Tokens = ["TYPE", "\"TEMP\"", "LC", "\"Dead\"", "T", "15", "TEMPGRAD", "25"] });
+            m.AreaLoads.Add(new() { Object = slab.Label, Story = slab.Story, Tokens = ["TYPE", "\"TEMP\"", "LC", "\"Dead\"", "T", "10", "TEMPGRAD", "40"] });
+            (m.PointAssigns[0].Tables ??= new(StringComparer.OrdinalIgnoreCase))[AssignTables.JointForceSize] = [new() { ["LoadPattern"] = "Dead", ["XDim"] = "0.5", ["YDim"] = "0.4" }];
+            var mm = ModelUnits.Convert(m, new CsiProMax.Model.Units { Force = "kN", Length = "mm", Temperature = "F" });
+            Check(E2kText.Value(mm.LineLoads[^1].Tokens, "TEMPGRAD") == "0.045" && E2kText.Value(mm.AreaLoads[^1].Tokens, "TEMPGRAD") == "0.072", "25 C/m is not 0.045 F/mm: " + string.Join(" ", mm.LineLoads[^1].Tokens));
+            Check(mm.PointAssigns[0].Tables![AssignTables.JointForceSize][0] is var size && size["XDim"] == "500" && size["YDim"] == "400", "a point load's size does not follow the units");
+        });
+        yield return ("safe kept 12-23: a row goes with its item when that is deleted, renamed, relabelled or its story renamed", () =>
+        {
+            var link = Filled(); var m = link.Model;
+            string[] Names() => SafeKept.Of(m).Select(x => x.Name).ToArray();
+            // Two beams that change labels with each other, each with its own row.
+            var beams = m.Lines.Where(l => l.Kind == LineKind.Beam && m.LineAssigns.Exists(a => a.Label == l.Label && a.Story == "Story1")).Take(2).Select(l => l.Label).ToArray();
+            foreach (var (b, v) in new[] { (beams[0], "0.8"), (beams[1], "0.6") }) Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.BeamOverwrites, name = b + "@Story1", rows = new[] { new Dictionary<string, string> { ["LLRF"] = v } } });
+            Run(link, "relabel_objects", new { frames = new Dictionary<string, string> { [beams[0]] = beams[1], [beams[1]] = beams[0] } });
+            string Llrf(string name) => SafeKept.Of(m).Single(x => x.Table == SafeKept.BeamOverwrites && x.Name == name).Row["LLRF"];
+            Check(Llrf(beams[1] + "@Story1") == "0.8" && Llrf(beams[0] + "@Story1") == "0.6", "two beams that changed labels did not take their rows along");
+            Run(link, "define_stories", new { stories = m.Stories.Skip(1).Select(s => new { was = s.Name, name = s.Name == "Story1" ? "Level A" : s.Name, height = s.Height }).ToArray() });
+            Check(m.LineAssigns.Exists(a => a.Story == "Level A") && Llrf(beams[1] + "@Level A") == "0.8", "a beam's row stayed under the old story name: " + string.Join(", ", Names()));
+            var concrete = m.Materials.First(x => x.Type == "Concrete").Name;
+            Run(link, "define_shell_type", new { name = "SK2", was = "SK", kind = "slab", modeling = "ShellThick", slab_type = "Slab", thickness = 0.2, material = concrete });
+            Check(SafeKept.Of(m).Single(x => x.Name == "SK2").Row["Effective Thickness 1"] == "0.2" && SafeKept.Of(m).Single(x => x.Name == "CK").Row["Column Drop Panel Slab Property"] == "SK2", "a renamed slab's row, or a drop panel of that slab, kept the old name");
+            Run(link, "define_frame_section", new { name = "CK2", was = "CK", kind = "column", depth = 0.4, width = 0.4, material = concrete });
+            Check(Names().Contains("CK2") && !Names().Contains("CK"), "a renamed section left its row");
+            // Deleted and made again: the new one starts without the old one's row.
+            link.Edit(x => x.ShellSections.RemoveAll(s => s.Name == "SK2")); link.Edit(x => x.AddSlabSection("SK2", concrete, 0.3));
+            Check(!Names().Contains("SK2"), "a new slab got the row of a deleted one of its name");
+            var gone = m.LineAssigns.Single(a => a.Label == beams[0] && a.Story == "Level A");
+            link.Edit(x => x.LineAssigns.Remove(gone)); link.Edit(x => { x.LineAssigns.Add(gone); return 0; });
+            Check(!Names().Contains(beams[0] + "@Level A") && Names().Contains(beams[1] + "@Level A"), "a new beam got the row of a deleted one, or another beam lost its own");
+            Run(link, "define_spring", new { kind = "line", name = "LP", values = new { U2 = 1.0 } });
+            Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.LineSprings, name = "LP", rows = new[] { new Dictionary<string, string> { ["Nonlinear Option for U2"] = "Elasto-Plastic" } } });
+            Run(link, "define_spring", new { kind = "line", name = "LP", delete = true }); Run(link, "define_spring", new { kind = "line", name = "LP", values = new { U2 = 1.0 } });
+            Check(!Names().Contains("LP"), "a new spring got the row of a deleted one of its name");
+        });
+        yield return ("safe kept 12-23: rows kept for another .FDB of the same name are not put back, but kept aside and said", () =>
+        {
+            var fdb = Path.Combine(Path.GetTempPath(), "cpm-kept-" + Guid.NewGuid().ToString("N")[..8] + ".FDB");
+            try
+            {
+                var link = Filled(); var all = SafeKept.Of(link.Model).Count();
+                File.WriteAllText(fdb, "one"); SafeKept.Write(link.Model, fdb);
+                var same = Filled(rows: false).Model;
+                Check(SafeKept.Read(same, fdb).Length == 0 && SafeKept.Of(same).Count() == all, "the rows of the same .FDB are not put back");
+                var other = Filled(rows: false).Model; File.WriteAllText(fdb, "two");
+                var said = SafeKept.Read(other, fdb);
+                Check(!SafeKept.Of(other).Any() && File.Exists(SafeKept.AsideFor(fdb)), "the rows were put into a .FDB changed since");
+                Check(said.Contains("SK: Slab Property Definitions", StringComparison.Ordinal) && said.Contains(Path.GetFileName(SafeKept.AsideFor(fdb)), StringComparison.Ordinal), "it is not said: " + said);
+                File.WriteAllText(SafeKept.FileFor(fdb), JsonSerializer.Serialize(SafeKept.Of(link.Model).Select(x => new { x.Table, x.Name, x.Row })));
+                Check(SafeKept.Read(other, fdb).Length == 0 && SafeKept.Of(other).Count() == all, "the first files, without a stamp, are not put back");
+            }
+            finally { File.Delete(fdb); File.Delete(SafeKept.FileFor(fdb)); File.Delete(SafeKept.AsideFor(fdb)); }
+        });
+        yield return ("safe kept 12-23: viewer's Temperature form finds the depths before it takes a load off, and a point spring's option has its own name", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var form = html[html.IndexOf("function safeTemperature(", StringComparison.Ordinal)..]; form = form[..form.IndexOf("async function etaOpenWind(", StringComparison.Ordinal)];
+            Check(form.IndexOf("has no section depth", StringComparison.Ordinal) is > 0 and var refused && form.LastIndexOf("etaLoadCall(", StringComparison.Ordinal) > refused && form.Contains("gradients});", StringComparison.Ordinal), "the loads go before the depth is known");
+            Check(html.Contains("point: [[\"NonlinOpt\", \"Nonlinear Option\"]]", StringComparison.Ordinal), "a point spring's option is named for U2");
+        });
         yield return ("safe kept 12-23: every form's OK works, none says it needs a save", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var w in new[] { "async function safeSectionAfter(", "function safeQuickTendons(", "function safeCrackRow(", "safeKeptSet(\"Slab Property Definitions\", name, orthRow)", "safeKeptSet(\"Spring Property Definitions - Line Springs\", nm, epRow)",
-                "safeLine ? [[\"U2\", \"Vertical\", lu], [\"R1\", \"Rotational\", ru]]", "gradient: +((top - bot) / t)", "table: safeKeptT(t), name: \"\", rows: [v]", "layer: S.tLayer, strands: 1" })
+                "safeLine ? [[\"U2\", \"Vertical\", lu], [\"R1\", \"Rotational\", ru]]", "gradients.push(+((top - bot) / t)", "table: safeKeptT(t), name: \"\", rows: [v]", "layer: S.tLayer, strands: 1" })
                 Check(html.Contains(w, StringComparison.Ordinal), "the form lacks: " + w);
             foreach (var w in new[] { "safeTemplateRefusal", "are not captured from a SAFE save", "Tendon Layer B is not written", "is not saved yet: no SAFE 20.1 save" })
                 Check(!html.Contains(w, StringComparison.Ordinal), "a form still refuses: " + w);
@@ -132,11 +218,13 @@ static class SafeKeptTests
                     File.Copy(real, work); File.SetAttributes(work, FileAttributes.Normal);
                     var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
                     var had = SafeKept.All(engine.Model).Count(); var slab = engine.Model.ShellSections.First(s => !s.IsWall && !s.IsDeck).Name;
+                    // A slab the model keeps orthotropic already has its row (Col_Stiff of the second P0155 file).
+                    var more = SafeKept.All(engine.Model).Any(x => x.Table == SafeKept.Slabs && x.Name == slab) ? 1 : 2;
                     Run(engine, "define_spring", new { kind = "area", name = "AT", values = new { U3 = 5000.0 }, extras = new { NonlinOpt3 = "Tension Only" } });
                     Run(engine, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.Slabs, name = slab, rows = new[] { new Dictionary<string, string> { ["Orthotropic?"] = "Yes", ["Effective Thickness 1"] = "0.3", ["Effective Thickness 2"] = "0.31", ["Effective Thickness 12"] = "0.32" } } });
                     var said = engine.SaveIntoOpenedFile() ?? "";
                     var back = SafeKept.All(ProgramModelOpen.ReadItself(work)!.Model).ToList();
-                    Check(!File.Exists(SafeKept.FileFor(work)) && back.Count == had + 2 && back.Any(x => x.Name == "AT" && x.Row["NonlinOpt3"] == "Tension Only") && back.Any(x => x.Name == slab && x.Row["Effective Thickness 12"] == "0.32"), $"{had} rows became {back.Count}: {said}");
+                    Check(!File.Exists(SafeKept.FileFor(work)) && back.Count == had + more && back.Any(x => x.Name == "AT" && x.Row["NonlinOpt3"] == "Tension Only") && back.Any(x => x.Name == slab && x.Row["Effective Thickness 12"] == "0.32"), $"{had} rows became {back.Count}: {said}");
                 }
                 finally { Directory.Delete(dir, true); }
             });
@@ -201,19 +289,178 @@ static class SafeKeptTests
                 var (area, line, plastic, crack, plate) = (StructureExtras.SpringTable("area"), StructureExtras.SpringTable("line"), SafeKept.Prefix + SafeKept.LineSprings, SafeKept.Prefix + SafeKept.CrackedCase, SafeKept.Prefix + SafeKept.Modeling);
                 foreach (var (table, name, field, value) in new[] { (area, "AC", "NonlinOpt3", "Compression Only"), (area, "AC", "Notes", "soil report 3"), (area, "AP", "NonlinOpt3", "Elasto-Plastic"), (area, "AP", "Compression Strength", "0.03"), (area, "AP", "Tension Strength", "0.01"),
                     (line, "LT", "NonlinOpt2", "Tension Only"), (line, "LT", "NonlinOpt3", "Compression Only"), (line, "LT", "Notes", "wall below"), (plastic, "LP", "Tension Stiffness", "4"), (crack, "Cracked", "Maximum Iterations", "40"),
-                    (crack, "Cracked", "Creep Coefficient", "2.2"), (crack, "Cracked", "Aging Coefficient", "0.7"), (plate, "", "Two Dimensional Only", "Yes") })
+                    (crack, "Cracked", "Creep Coefficient", "2.2"), (crack, "Cracked", "Aging Coefficient", "0.7"), (crack, "Cracked", "Creep and Shrinkage Option", "User Specified"), (plate, "", "Two Dimensional Only", "Yes") })
                     Check(At(table, name, field) == value, $"{name} {field} came back as {At(table, name, field) ?? "nothing"}, not {value}");
-                // Changed, and taken off; how creep comes from the material has no known place, so that alone is kept beside.
+                // Changed, and taken off; creep from the materials has its own place too, with the age.
                 Spring("area", "AC", new { NonlinOpt3 = "None", Notes = "" });
                 Row(SafeKept.LineSprings, "LP", null); Row(SafeKept.Modeling, "", null);
                 Row(SafeKept.CrackedCase, "Cracked", new() { ["Cracking Analysis"] = "Cracked (Long Term)", ["Creep and Shrinkage Option"] = "From Material Properties", ["Age"] = "3650", ["Aging Coefficient"] = "0.7", ["Relative Convergence Tolerance"] = "0.01", ["Maximum Iterations"] = "40" });
                 said = engine.SaveIntoOpenedFile() ?? "";
-                Check(said.Contains("Cracked's creep and shrinkage from the material properties", StringComparison.Ordinal), "the creep option is not said: " + said);
+                Check(!File.Exists(SafeKept.FileFor(work)) && !said.Contains("Not in SAFE's own file", StringComparison.Ordinal) && said.Contains("load case Cracked: floor cracking", StringComparison.Ordinal), "creep from the materials is kept beside the file, or not said: " + said);
                 back = ProgramModelOpen.ReadItself(work)!.Model;
                 Check(At(area, "AC", "NonlinOpt3") is null && At(plastic, "LP", "Tension Stiffness") is null && At(plate, "", "Two Dimensional Only") is null, "a value taken off is still in the file");
-                Check(At(crack, "Cracked", "Age") == "3650" && At(crack, "Cracked", "Aging Coefficient") == "0.7", "the case's kept part is not put back with the file's");
+                Check(At(crack, "Cracked", "Creep and Shrinkage Option") == "From Material Properties" && At(crack, "Cracked", "Age") == "3650" && At(crack, "Cracked", "Aging Coefficient") == "0.7", "creep from the materials and its age are not in the file");
             }
             finally { Directory.Delete(dir, true); }
+        });
+
+        yield return ("safe20 kept 12-23: a kept change hides no other change, and a file beside that cannot be written is said", () =>
+        {
+            var dir = Directory.CreateTempSubdirectory("cpm-kept-").FullName;
+            try
+            {
+                var work = Path.Combine(dir, "a.FDB");
+                File.Copy(Path.Combine(folder, "safe20-RC-PN-asis.FDB"), work); File.SetAttributes(work, FileAttributes.Normal);
+                var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
+                var column = engine.Model.FrameSections.First(s => s.Shape == "Concrete Rectangular").Name;
+                void Drop(string size) => Run(engine, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.Sections + "Concrete Rectangular", name = column, rows = new[] { new Dictionary<string, string> { ["Column Drop Panel?"] = "Yes", ["Automatic Drop Panel Column 2-Axis"] = size } } });
+                // The file beside cannot be written (a folder has its name): the save goes on, says so, and can be done again.
+                Drop("50");
+                Directory.CreateDirectory(SafeKept.FileFor(work));
+                Run(engine, "define_spring", new { kind = "line", name = "LK", values = new { U2 = 1.0, R1 = 1.0 } });
+                var said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("was not written", StringComparison.Ordinal) && engine.Unsaved, "the file beside that was not written is not said: " + said);
+                Directory.Delete(SafeKept.FileFor(work));
+                said = engine.SaveIntoOpenedFile() ?? "";
+                Check(said.Contains("the Engine's file beside it is saved", StringComparison.Ordinal) && File.Exists(SafeKept.FileFor(work)) && !engine.Unsaved, "it is not saved the second time: " + said);
+                // A change of the .FDB alone gives the file beside its new stamp, so the rows still come back.
+                Run(engine, "define_spring", new { kind = "line", name = "LK2", values = new { U2 = 1.0, R1 = 1.0 } });
+                engine.SaveIntoOpenedFile();
+                var again = ProgramModelOpen.ReadItself(work)!;
+                Check(SafeKept.Of(again.Model).Any(x => x.Name == column) && again.Notes.Count == 1, "the rows are not back after a save of something else: " + string.Join("; ", again.Notes));
+                // A change that neither file takes, with a kept one: refused as it is alone.
+                engine.Edit(m => (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["CPM test table"] = [new() { ["Name"] = "x" }]);
+                var alone = Fails(() => engine.SaveIntoOpenedFile());
+                Drop("60");
+                var both = Fails(() => engine.SaveIntoOpenedFile());
+                Check(alone.Length > 0 && both == alone, $"the kept change hid the other: '{alone}' / '{both}'");
+                // Changed by another program since: said when it is opened.
+                using (var f = new FileStream(work, FileMode.Append)) f.WriteByte(0);
+                if (ProgramModelOpen.ReadItself(work) is { } changed) Check(changed.Notes.Count == 2 && !SafeKept.Of(changed.Model).Any(), "the open does not say that the rows were kept aside");
+            }
+            finally { Directory.Delete(dir, true); }
+        });
+
+        // The forms check of 2026-12-23 on the real page (SAFE 20.1's Load Case Data, overwrites, temperature loads).
+        yield return ("safe kept 12-23: a load case's floor cracking follows its new name, goes with it, and leaves with a changed type", () =>
+        {
+            var link = New("flat_slab", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            var m = link.Model;
+            void Case(string name, string type = "Nonlinear Static", string was = "") => Run(link, "define_load_case", new { name, was, type, loads = new[] { new { pattern = "Dead", factor = 1.0 } } });
+            string Rows() => string.Join(", ", (link.Model.DefinitionTables?.GetValueOrDefault(SafeKept.Prefix + SafeKept.CrackedCase) ?? []).Select(r => r["Name"]));
+            void Crack(string name) => Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.CrackedCase, name, rows = new[] { new Dictionary<string, string> { ["Cracking Analysis"] = "Cracked (Short Term)", ["Maximum Iterations"] = "30" } } });
+            Case("A"); Crack("A");
+            Case("B", was: "A");
+            Check(Rows() == "B", "a renamed case lost its floor cracking: " + Rows());
+            Case("A");
+            Check(Rows() == "B", "a new case took the old name's floor cracking: " + Rows());
+            Case("B", "Linear Static");
+            Check(Rows() == "", "a linear case keeps floor cracking: " + Rows());
+            Crack("A"); Run(link, "delete_definition", new { kind = "load_case", name = "A" });
+            Check(Rows() == "", "a deleted case leaves its floor cracking for the next of its name: " + Rows());
+        });
+        yield return ("safe kept 12-23: a case given nothing new keeps the file's own lines", () =>
+        {
+            var link = New("flat_slab", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            void Case(string program, double factor)
+            {
+                link.Model.Target = program;
+                Run(link, "define_load_case", new { name = "N", type = "Nonlinear Static", loads = new[] { new { pattern = "Dead", factor } } });
+            }
+            Case("safe", 1);
+            var c = link.Model.LoadCases.Find(x => x.Name == "N")!;
+            c.Lines.Add(["RESULTSSAVED", "\"Final\""]);
+            Case("safe", 1);
+            Check(link.Model.LoadCases.Find(x => x.Name == "N")!.Lines.Exists(l => l[0] == "RESULTSSAVED"), "an unchanged case lost the file's lines, so the .FDB refuses the save");
+            Case("safe", 1.5);
+            Check(AnalysisDefs.ReadCase(link.Model.LoadCases.Find(x => x.Name == "N")!).Loads.Single().Factor == 1.5, "a changed load is not taken");
+        });
+        yield return ("safe kept 12-23: beam overwrites are set on several beams in one step and go with a deleted beam", () =>
+        {
+            var link = New("flat_slab_perimeter_beams", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            var beams = link.Model.LineAssigns.Where(a => link.Model.Line(a.Label)!.Kind == LineKind.Beam).Take(2).Select(a => a.Label + "@" + a.Story).ToArray();
+            var before = link.Revision;
+            Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.BeamOverwrites, name = beams[0], names = beams, rows = new[] { new { LLRF = "0.8" } } });
+            Check(link.Revision == before + 1 && SafeKept.Of(link.Model).Count(x => x.Row["LLRF"] == "0.8") == 2, "two beams are not set in one step");
+            Run(link, "delete_objects", new { frames = new[] { beams[0] } });
+            Check(link.Model.DefinitionTables![SafeKept.Prefix + SafeKept.BeamOverwrites].Single()["Unique Name"] == beams[1], "a deleted beam leaves its overwrites for the next beam of its name");
+        });
+        yield return ("safe kept 12-23: Add to Existing Temperature sums, each object has its own gradient, and a gradient changes with the units", () =>
+        {
+            var link = New("flat_slab_perimeter_beams", Edges(0.3, new { slab_thickness = 0.2, column_size = 0.3 }));
+            var o = link.Model.LineAssigns.Where(a => link.Model.Line(a.Label)!.Kind == LineKind.Beam).Take(2).Select(a => a.Label + "@" + a.Story).ToArray();
+            string Temp(int i) => string.Join(" + ", link.Model.LineLoads.Where(l => l.Object + "@" + l.Story == o[i] && E2kText.Value(l.Tokens, "TYPE") == "TEMP").Select(l => E2kText.Value(l.Tokens, "T") + "/" + (E2kText.Value(l.Tokens, "TEMPGRAD") ?? "0")));
+            void Load(string how, double t, params double[] g) => Run(link, "assign_object_loads", g.Length > 0 ? new { kind = "frame_temperature", pattern = "Dead", objects = o, how, values = new { temperature = t }, gradients = g } : (object)new { kind = "frame_temperature", pattern = "Dead", objects = o, how, values = new { temperature = t } });
+            Load("replace", 15, 10, 20);
+            Check(Temp(0) == "15/10" && Temp(1) == "15/20", "each beam's own gradient: " + Temp(0) + ", " + Temp(1));
+            Load("add", 4);
+            Check(Temp(0) == "19/10" && Temp(1) == "19/20", "added to: " + Temp(0) + ", " + Temp(1));
+            Check(Fails(() => Load("replace", 1, 5)).Contains("one number for each object", StringComparison.Ordinal), "a gradient short was taken");
+            var inches = ModelUnits.Convert(link.Model, new CsiProMax.Model.Units { Force = "LB", Length = "IN", Temperature = "F" });
+            var l0 = inches.LineLoads.First(l => l.Object + "@" + l.Story == o[0] && E2kText.Value(l.Tokens, "TYPE") == "TEMP").Tokens;
+            Check(E2kText.TryNumber(E2kText.Value(l0, "TEMPGRAD"), out var g) && Near(g, 10 * 1.8 * 0.0254), "10 C/m is not 0.4572 F/in: " + string.Join(" ", l0));
+            Load("add", -19, -10, -20);
+            Check(Temp(0) == "" && Temp(1) == "", "loads that cancel are still there: " + Temp(0) + ", " + Temp(1));
+        });
+        yield return ("safe kept 12-23: Load Case Data, Floor Cracking and Temperature check before they change anything", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "program === \"safe\" && args ? [] : Object.entries(etabsCaseRows(st))", "const more = safeCaseNotHeld(st); if (more.length) return formError(d,",
+                "const bad = key === \"safe-floor-cracking\" ? safeCrackRow(st) : null; if (typeof bad === \"string\")", "return etaLoadCall({kind, pattern: pat, objects: n, how, values: {temperature: (top + bot) / 2}, gradients});",
+                "(st.v._FloorCrack || hadCrack)" })
+                Check(html.Contains(w, StringComparison.Ordinal), "a SAFE form changes the model before it is checked, or not at all: " + w);
+        });
+    }
+
+    /// <summary>What the forms keep follows its item (checked on the Engine's page against SAFE 20.1's RC-PN, 2026-12-23).</summary>
+    public static IEnumerable<(string, Action)> Follows()
+    {
+        yield return ("safe kept 12-23: a renamed, reshaped or deleted section, slab or line spring takes its form's values with it", () =>
+        {
+            var link = Filled(); var m = link.Model; var conc = m.Materials.First(x => x.Type == "Concrete").Name;
+            Dictionary<string, string>? Row(string table, string name) => m.DefinitionTables?.GetValueOrDefault(SafeKept.Prefix + table)?.Find(r => r.GetValueOrDefault("Name") == name);
+            const string rect = SafeKept.Sections + "Concrete Rectangular", circle = SafeKept.Sections + "Concrete Circle", tee = SafeKept.Sections + "Concrete Tee", ell = SafeKept.Sections + "Concrete L", panel = "Column Drop Panel Slab Property";
+            Run(link, "define_shell_type", new { name = "SK2", was = "SK", kind = "slab", slab_type = "Slab", thickness = 0.2, material = conc });
+            Check(Row(SafeKept.Slabs, "SK") is null && Row(SafeKept.Slabs, "SK2")?["Effective Thickness 12"] == "0.17" && Row(rect, "CK")![panel] == "SK2", "a renamed slab lost its thicknesses, or its drop panels");
+            Check(Fails(() => Run(link, "delete_definition", new { kind = "shell_section", name = "SK2" })).Contains("drop panels", StringComparison.Ordinal), "a drop panel's slab was deleted");
+            Run(link, "define_frame_section", new { name = "CK2", was = "CK", kind = "column", depth = 0.4, width = 0.4, material = conc });
+            Check(Row(rect, "CK") is null && Row(rect, "CK2")?[panel] == "SK2", "a renamed column lost its drop panel");
+            Run(link, "define_frame_shape", new { name = "CK3", was = "CK2", shape = "Concrete Circle", material = conc, dims = new { D = 0.5 } });
+            Check(Row(rect, "CK2") is null && Row(circle, "CK3")?[panel] == "SK2", "a rectangle made a circle lost its drop panel");
+            Run(link, "define_frame_shape", new { name = "CK3", was = "CK3", shape = "Concrete Tee", material = conc, dims = new { D = 0.6, B = 1.0, TF = 0.2, TW = 0.3 } });
+            Check(Row(circle, "CK3") is null && Row(tee, "CK3") is null, "a tee kept a drop panel");
+            Run(link, "define_table_rows", new { table = SafeKept.Prefix + tee, name = "CK3", rows = new[] { new Dictionary<string, string> { ["Flange Dimension Option"] = "User Specified", ["Flange Width"] = "1.2", ["Slab Depth"] = "0.2" } } });
+            Run(link, "define_frame_shape", new { name = "CK3", was = "CK3", shape = "Concrete L", material = conc, dims = new { D = 0.6, B = 1.0, TF = 0.2, TW = 0.3 } });
+            Check(Row(ell, "CK3")?["Flange Width"] == "1.2", "a tee made an L lost its design flange");
+            Run(link, "delete_definition", new { kind = "frame_section", name = "CK3" }); Run(link, "delete_definition", new { kind = "shell_section", name = "SK2" });
+            Check(Row(ell, "CK3") is null && Row(SafeKept.Slabs, "SK2") is null, "a deleted item left its row for the next one of its name");
+
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam);
+            Run(link, "define_spring", new { kind = "line", name = "L1", values = new { U2 = 900.0, R1 = 5.0 }, extras = new { Color = "Cyan" } });
+            Run(link, "define_table_rows", new { table = SafeKept.Prefix + SafeKept.LineSprings, name = "L1", rows = new[] { new Dictionary<string, string> { ["Nonlinear Option for U2"] = "Elasto-Plastic", ["Tension Strength"] = "5" } } });
+            Run(link, "assign_frame_data", new { objects = new[] { beam.Label + "@" + beam.Story }, spring = "L1" });
+            Run(link, "define_spring", new { kind = "line", name = "L2", was = "L1", values = new { U2 = 900.0, R1 = 5.0 } });
+            Check(PropertyDefs.Springs(m).Where(s => s.Kind == "line").Select(s => s.Name).SequenceEqual(["L2"]) && PropertyDefs.Value(beam.Extra, "SPRINGPROP") == "L2" && Row(SafeKept.LineSprings, "L2")?["Tension Strength"] == "5"
+                && m.DefinitionTables![StructureExtras.SpringTable("line")].Single()["Name"] == "L2", "a renamed line spring lost its beam or its values");
+        });
+        yield return ("safe forms 12-23: Section Type is no loss at the save when the rebar says it, and an unused column is a column in the .f2k", () =>
+        {
+            StructuralModel With(string? type)
+            {
+                var link = Filled(rows: false); var conc = link.Model.Materials.First(x => x.Type == "Concrete").Name;
+                Run(link, "define_frame_shape", new { name = "CK", was = "CK", shape = "Concrete Rectangular", material = conc, dims = new { D = 0.4, B = 0.4 }, extras = new Dictionary<string, string> { ["DesignType"] = type ?? "" } });
+                return link.Model;
+            }
+            Check(CsiProMax.ProgramFiles.EdbSave.ObjectTableRefusals(With(null), With("Column")).Count == 0, "OK in a column's form is refused at the save");
+            Check(CsiProMax.ProgramFiles.EdbSave.ObjectTableRefusals(With(null), With("Beam")).Count == 1, "a type the rebar does not say is lost in silence");
+            Check(CsiTableText.Parse(F2kWriter.Write(With("Column")).Text).First(t => t.Key.Equals(SafeKept.Sections + "Concrete Rectangular", StringComparison.OrdinalIgnoreCase)).Value.Find(r => r["Name"] == "CK")!["Design Type"] == "Column", "an unused column is a beam in the .f2k");
+        });
+        yield return ("safe forms 12-23: the property forms read the file's units, type and bars, and send no colour that was not picked", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "lb: \"lb\"", "if (!extras.DesignType && safeRebar.TYPE)", "if (program === \"safe\" && !colorSet) delete ex.Color;", "if (!colorSet) delete e.Color;", "async function safeBeamDesignNow(cur)",
+                "!safeDrop && safeDes, copy && cur)", "q(d, \"#dpOn\").checked) dps.selectedIndex = -1", "b.onclick = () => hmMaterials())", "return listForm(\"Define Materials\"", "{kind, name: nm, was, values, extras}" })
+                Check(html.Contains(w, StringComparison.Ordinal), "the form lacks: " + w);
         });
     }
 

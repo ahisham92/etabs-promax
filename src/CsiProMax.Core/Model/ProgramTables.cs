@@ -59,6 +59,14 @@ public static class ProgramTables
     /// <summary>The tables a material may hold many rows in (a curve, a time series); the others hold one.</summary>
     public static readonly string[] ManyRows = ["User Stress-Strain Curves", "Time Dependence - User Creep", "Time Dependence - User Shrinkage", "Time Dependence - User Stiffness"];
 
+    /// <summary>
+    /// SAP2000's Material Properties are Temperature Dependent: one row per temperature, in SAP2000's own field names, with
+    /// Temp and the values its tables 02 and 03 hold at that temperature. The first row stands for the material's own values,
+    /// so only its Temp counts. No row means the material is not temperature dependent. Only SAP2000 has it (saves
+    /// DB-TD-ST, -CO, -RB and -TN, SAP2000 26.3, 2026-12-23).
+    /// </summary>
+    public const string SapTemperatures = "Material Temperatures";
+
     /// <summary>SAP2000 26's name for an ETABS 23 material table (its numbered tables, one temperature), or null when it has none.</summary>
     public static string? SapMaterialTable(string table) => table.ToUpperInvariant() switch
     {
@@ -117,6 +125,7 @@ public static class ProgramTables
     {
         foreach (var (table, rows) in tables)
         {
+            if (table.Equals(SapTemperatures, StringComparison.OrdinalIgnoreCase)) { SetTemperatures(m, rows); continue; }
             if (!MaterialTables.TryGetValue(table, out var fields))
                 throw new ArgumentException($"There is no material table '{table}'. The tables: {string.Join(", ", MaterialTables.Keys)}.");
             var name = MaterialTables.Keys.First(k => k.Equals(table, StringComparison.OrdinalIgnoreCase));
@@ -134,6 +143,21 @@ public static class ProgramTables
         if (m.Tables is { Count: 0 }) m.Tables = null;
     }
 
+    private static void SetTemperatures(Material m, List<Dictionary<string, string>> rows)
+    {
+        var at = new List<(double Temp, Dictionary<string, string> Row)>();
+        foreach (var r in rows)
+        {
+            if (!double.TryParse(r.GetValueOrDefault("Temp"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t))
+                throw new ArgumentException($"Material {m.Name}: each row of '{SapTemperatures}' needs its Temp, a number.");
+            if (at.Exists(x => x.Temp == t)) throw new ArgumentException($"Material {m.Name} has properties at {r["Temp"]} degrees twice.");
+            at.Add((t, r.Where(kv => kv.Value is { Length: > 0 } && kv.Key != "Material").ToDictionary(kv => kv.Key, kv => kv.Value.Trim(), StringComparer.Ordinal)));
+        }
+        m.Tables ??= new(StringComparer.OrdinalIgnoreCase);
+        if (at.Count == 0) m.Tables.Remove(SapTemperatures);
+        else m.Tables[SapTemperatures] = [.. at.OrderBy(x => x.Temp).Select(x => x.Row)];
+    }
+
     /// <summary>The first row of a material's table, or an empty one.</summary>
     public static IReadOnlyDictionary<string, string> Row(Definition d, string table) =>
         d.Tables is not null && d.Tables.TryGetValue(table, out var rows) && rows.Count > 0 ? rows[0] : new Dictionary<string, string>();
@@ -143,7 +167,7 @@ public static class ProgramTables
     {
         var all = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var mat in model.Materials)
-            foreach (var (table, rows) in mat.Tables ?? [])
+            foreach (var (table, rows) in (mat.Tables ?? []).Where(t => !t.Key.Equals(SapTemperatures, StringComparison.OrdinalIgnoreCase)))
                 foreach (var row in rows)
                 {
                     var full = new Dictionary<string, string>(StringComparer.Ordinal) { ["Material"] = mat.Name };
@@ -183,6 +207,7 @@ public static class ProgramTables
         From("Acceptance Criteria", ("IOTens", "IOTENSION"), ("LSTens", "LSTENSION"), ("CPTens", "CPTENSION"), ("IOComp", "IOCOMPRESSION"), ("LSComp", "LSCOMPRESSION"), ("CPComp", "CPCOMPRESSION"));
         foreach (var (table, rows) in mat.Tables ?? [])
         {
+            if (table.Equals(SapTemperatures, StringComparison.OrdinalIgnoreCase)) continue;
             if (ManyRows.Contains(table, StringComparer.OrdinalIgnoreCase) || !o.TryGetValue(table, out var have)) { o[table] = rows.Select(r => new Dictionary<string, string>(r, StringComparer.Ordinal)).ToList(); continue; }
             foreach (var (k, v) in rows[0]) have[0][k] = v;
         }

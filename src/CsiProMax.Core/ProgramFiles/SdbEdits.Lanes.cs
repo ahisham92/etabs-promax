@@ -27,10 +27,11 @@ public sealed partial class SdbEdits
     static int LaneFactor(int k, bool moving) => moving || k == 1 ? 1 : 2;
 
     /// <summary>Whether every load case that keeps lane factors has the defaults <see cref="LaneFactor"/> gives for n lanes,
-    /// each 1.0 (L01, P17a, P17c, P17e), or the lane's own number, as three lanes made in one table have it (X8a, 2026-12-22).</summary>
+    /// each 1.0 (L01, P17a, P17c, P17e), or the lane's own number, as three lanes made in one table have it (X8a, 2026-12-22). A moving case
+    /// may have factors of the engineer's own, numbered the same way (C1n, 2026-12-23).</summary>
     bool LaneFactorsAsSaved(int n) => List("LoadCases").All(c => c.Field("LaneFactors") is not { } f || f.Items is null
         || f.Items is { } items && items.Count == n && c.Field("NumLaneFactors")?.Number == n
-            && items.Select((r, k) => r.Items![0].Number == 0 && (r.Items[1].Number == LaneFactor(k + 1, IsMovingCase(c)) || r.Items[1].Number == k + 1 && !IsMovingCase(c)) && r.Items[2].Double == 1).All(x => x));
+            && items.Select((r, k) => r.Items![0].Number == 0 && (r.Items[1].Number == LaneFactor(k + 1, IsMovingCase(c)) || r.Items[1].Number == k + 1) && (r.Items[2].Double == 1 || IsMovingCase(c))).All(x => x));
 
     /// <summary>The cable and tendon section lists sit, present or not, in the version block that holds the link
     /// properties: the cables' first, the tendons' second (C01 and D19011).</summary>

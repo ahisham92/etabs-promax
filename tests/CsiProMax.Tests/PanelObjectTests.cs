@@ -93,6 +93,17 @@ static class PanelObjectTests
             Run(link, "draw_panel_object", """{"kind":"slab_panel","name":"SP1","delete":true}""");
             Check(PanelObjects.All(link.Model, PanelObjects.Of("slab_panel")).Count == 0, "the slab panel is gone");
         });
+        yield return ("panel objects: gauges and slab panels follow their stories: a height changed, a story renamed, a story gone", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3));
+            Draw(link.Model);
+            var (a, b) = (link.Model.Stories[1].Name, link.Model.Stories[2].Name);
+            Run(link, "define_stories", $$"""{"stories":[{"name":"L1","height":3.5,"was":"{{a}}"},{"name":"{{b}}","height":3,"was":"{{b}}"}]}""");
+            Check(PanelObjects.All(link.Model, PanelObjects.Of("line_gauge")) is [{ Story: "L1" } g] && g.Points[0][2] == 0 && g.Points[1][2] == 3.5, "the line gauge");
+            Check(PanelObjects.All(link.Model, PanelObjects.Of("quad_gauge")) is [{ } q] && q.Points.All(p => p[2] == 6.5), "the quad gauge");
+            Run(link, "define_stories", """{"stories":[{"name":"L1","height":3.5,"was":"L1"}]}""");
+            Check(PanelObjects.All(link.Model, PanelObjects.Of("quad_gauge")).Count == 0 && PanelObjects.All(link.Model, PanelObjects.Of("line_gauge")).Count == 1, "the story's own gauge goes with it");
+        });
         yield return ("panel objects: strain gauges go to the .e2k in ETABS's own words and come back", () =>
         {
             var m = Templates.ConcreteFrame("Kept", [6, 6], [4], 2, 3);
@@ -177,6 +188,12 @@ static class PanelObjectTests
                     Check(Said(own) == Said(text) && Said(own).Contains("QG1") || Said(own).Contains("QRS"), Said(own) + " / " + Said(text));
                     Check(EdbSave.Save(At($"{ga}.EDB"), own, Temp()) is { Edits.Count: 0, Refused.Count: 0 }, "an untouched save");
                 });
+                yield return ($"panel objects: {ga} opened as the Engine opens it holds its gauges, and a save back takes none out", () =>
+                {
+                    var own = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(At($"{ga}.EDB"))!.Model;
+                    Check(Said(own) == Said(EdbSave.Open(At($"{ga}.EDB"))), Said(own));
+                    Check(EdbSave.Save(At($"{ga}.EDB"), own, Temp()) is { Edits.Count: 0, Refused.Count: 0 }, "an untouched save");
+                });
                 yield return ($"panel objects: {ga}'s gauges drawn in the Engine on the same model give ETABS's own records", () =>
                 {
                     var output = Temp();
@@ -195,6 +212,23 @@ static class PanelObjectTests
                     finally { File.Delete(output); }
                 });
             }
+            yield return ("panel objects: GA1 with its first story higher, and with its top story gone, is saved with the gauges on it", () =>
+            {
+                var output = Temp();
+                try
+                {
+                    var link = new OfflineEtabs(EdbSave.Open(At("GA1.EDB")));
+                    Run(link, "define_stories", """{"stories":[{"name":"Story1","height":3500,"was":"Story1"},{"name":"Story2","height":3000,"was":"Story2"}]}""");
+                    var r = EdbSave.Save(At("GA1.EDB"), link.Model, output);
+                    Check(r.Written, "height: " + string.Join("; ", r.Refused));
+                    Check(ProgramModel.Open(ProgramFile.Read(output)).Section(4).Items![9].Items![0].Field("Length")!.Double == 3500, "the gauge's length");
+                    link = new OfflineEtabs(EdbSave.Open(At("GA1.EDB")));
+                    Run(link, "define_stories", """{"stories":[{"name":"Story1","height":3000,"was":"Story1"}]}""");
+                    r = EdbSave.Save(At("GA1.EDB"), link.Model, output);
+                    Check(!r.Refused.Any(x => x.Contains("still used") || x.Contains("gauge")), "top story: " + string.Join("; ", r.Refused));
+                }
+                finally { File.Delete(output); }
+            });
             yield return ("panel objects: slab panels and support lines saved with GA1.EDB leave its bytes alone, come back, and go to a Save As; its gauges stay", () =>
             {
                 var folder = Directory.CreateTempSubdirectory("cpm-panels-").FullName;

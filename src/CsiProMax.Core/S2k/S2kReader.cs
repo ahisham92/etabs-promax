@@ -53,6 +53,11 @@ public static partial class S2kReader
                 byName.TryAdd(S(r, "Name"), type);
         return r => S(r, "Type") is { Length: > 0 } t ? t : byName.GetValueOrDefault(S(r, "Constraint"), "");
     }
+    /// <summary>The diaphragms that are no floor's: about X or Y, or in a coordinate system of their own. Read as floors, they came back about
+    /// the global Z (Ahmed 2026-12-23).</summary>
+    private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use) => use("CONSTRAINT DEFINITIONS - DIAPHRAGM")
+        .Where(r => S(r, "Axis").ToUpperInvariant() is "X" or "Y" || S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+        .Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
     private static double D(Dictionary<string, string> row, string key, double fallback = 0) =>
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
     private static bool Yes(Dictionary<string, string> row, string key) => S(row, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
@@ -495,6 +500,15 @@ public static partial class S2kReader
                     if (mine.Count == 0) continue;
                     rows[table] = ProgramTables.ManyRows.Contains(table) ? mine : [mine[0]];
                 }
+                // Material Properties are Temperature Dependent: its values at each temperature of table 01T.
+                if (S(r, "TempDepend").Equals("Yes", StringComparison.OrdinalIgnoreCase))
+                    rows[ProgramTables.SapTemperatures] = use("MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES").Where(x => S(x, "Material") == name).Select(x => S(x, "Temp")).Distinct().Select(t =>
+                    {
+                        var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Temp"] = t };
+                        foreach (var sap in ProgramTables.MaterialTables.Keys.Select(ProgramTables.SapMaterialTable).OfType<string>().Where(x => x.StartsWith("MATERIAL PROPERTIES 02", StringComparison.Ordinal) || x.StartsWith("MATERIAL PROPERTIES 03", StringComparison.Ordinal)).Distinct())
+                            foreach (var (k, v) in use(sap).Where(x => S(x, "Material") == name && S(x, "Temp") == t).SelectMany(x => x)) if (k != "Material") row.TryAdd(k, v);
+                        return row;
+                    }).ToList();
                 try { if (rows.Count > 0) ProgramTables.SetMaterialTables(mat, rows); }
                 catch (ArgumentException ex) { notes.Add($"Material {name}: {ex.Message}"); }
             }
@@ -674,7 +688,8 @@ public static partial class S2kReader
         Func<string, PointAssign> pointOf, List<string> notes)
     {
         var typeOf = ConstraintTypeOf(use);
-        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase))
+        var upright = OwnDiaphragms(use);
+        var members = use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => typeOf(r).Equals("Diaphragm", StringComparison.OrdinalIgnoreCase) && !upright.Contains(S(r, "Constraint")))
             .GroupBy(r => S(r, "Constraint")).ToDictionary(g => g.Key, g => g.Select(r => S(r, "Joint")).Where(joints.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal);
         use("CONSTRAINT DEFINITIONS - DIAPHRAGM");
         var byJoint = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

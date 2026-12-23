@@ -428,7 +428,7 @@ HingeASCE4123@1: i*2 d*9 i d*7 i d i d i d i d i b*2 d*4 b d*3 i b d i b*3 i*3 b
 HingeASCE4117@5: i*2 d*7 i d*3 i d*2 i*2 b d*5 i d*4 i d*2 i b d i d b d
 HingeASCE4113@3: i*2 d*6 i d*4 i d*2 i b i d i*3 b d i d b
 HingeCaltrans@1: i d i d*4 i*3 d*2 b d b
-TemperatureLoad@2: b i:Frame i:LoadPattern i b i d:T d d i s:Guid
+TemperatureLoad@2: b i:Frame i:LoadPattern i b i d:T i d d s:Guid   # the last two are SAFE's Top and Bottom (22 and 22 on the frames of Ahmed's SAFE 22.7 models)
 FrameDistributedLoad@1: b i i:Frame i:LoadPattern i i:ForceOrMoment i:Dir b d:RDStart d:RDEnd d:FStart d:FEnd b s:Guid
 FrameConcentratedLoad@1: b i i:Frame i:LoadPattern i i:ForceOrMoment i:Dir i d:RelDist d:Value b s:Guid   # a point load on a frame (edits2/36, ETABS 23.2)
 FrameOffset@1: b i L(i) d d d d d i

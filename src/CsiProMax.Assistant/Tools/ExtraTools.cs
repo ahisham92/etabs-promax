@@ -20,13 +20,18 @@ public static class ExtraTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_constraint",
-            "Adds, changes or deletes a joint constraint (SAP2000 Define > Joint Constraints): Body, Diaphragm, Plate, Rod, Beam, Equal, Local, Weld or Line. axis (X, Y, Z or Auto) is for diaphragm, plate, rod and beam; dofs (UX..RZ, or U1..R3 for local; default all) for body, equal, local and weld; tolerance for weld. Goes into the .s2k.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"type":{"type":"string"},"axis":{"type":"string"},"dofs":{"type":"array","items":{"type":"string"}},"tolerance":{"type":"number"},"semi_rigid":{"type":"boolean","description":"Diaphragm: Semi-rigid."},"multi_level":{"type":"boolean","description":"Diaphragm: a different diaphragm constraint for each Z level."}""" + Del + "}}",
+            "Adds, changes or deletes a joint constraint (SAP2000 Define > Joint Constraints): Body, Diaphragm, Plate, Rod, Beam, Equal, Local, Weld or Line. axis (X, Y, Z or Auto) is for diaphragm, plate, rod and beam; dofs (UX..RZ, or U1..R3 for local; default all) for body, equal, local and weld; tolerance for weld; coord_sys: a coordinate system of the model (default GLOBAL). Goes into the .s2k.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"type":{"type":"string"},"axis":{"type":"string"},"dofs":{"type":"array","items":{"type":"string"}},"tolerance":{"type":"number"},"coord_sys":{"type":"string"},"semi_rigid":{"type":"boolean","description":"Diaphragm: Semi-rigid."},"multi_level":{"type":"boolean","description":"Diaphragm: a different diaphragm constraint for each Z level."}""" + Del + "}}",
             Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteConstraint(m, name); return new JsonObject { ["deleted"] = name }; }
                 var c = ExtrasDefs.SetConstraint(m, name, a.Text("type", "Body"), a.Text("axis"), a.Texts("dofs"), a.Number("tolerance", 0));
+                if (a.Text("coord_sys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+                {
+                    var systems = (m.DefinitionTables?.GetValueOrDefault("Coordinate Systems") ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").ToList();
+                    c.CoordSys = systems.Find(x => x.Equals(cs, StringComparison.OrdinalIgnoreCase)) ?? throw new ToolInputException($"There is no coordinate system '{cs}'.{(systems.Count > 0 ? " It has GLOBAL, " + string.Join(", ", systems) + "." : "")}");
+                }
                 if (c.Type == "Diaphragm") { c.SemiRigid = a.Flag("semi_rigid"); c.MultiLevel = a.Flag("multi_level"); }
                 return new JsonObject { ["constraint"] = c.Name, ["type"] = c.Type, ["joints"] = c.Joints.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the constraint {a.Text("name")}"),
@@ -194,24 +199,27 @@ public static class ExtraTools
         new("set_punching_overwrite",
             "Adds, changes or deletes a punching shear overwrite at a point of a slab (Design > Concrete Slab Design > Punching Shear Overwrites), for ETABS and SAFE: " + // ETABS itself
             "point and story (the column or load point on the slab's story); check: Program Determined or No; location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
-            "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius], ...], left out for the program's own; " +
+            "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius], ...], left out for the program's own; or support_size: the specified support/load size [x, y, angle in degrees]; effective_depth: the user effective depth, left out for the program's own; " +
             "reinforcement: {type: None, Rebar Ties or Stud Rails, pattern: Radial or Orthogonal, fy, diameter, spacing}.",
             """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","No"]},""" +
-            """ "location":{"type":"string","enum":["Auto","Interior","Edge 1","Edge 2","Edge 3","Edge 4","Corner 1","Corner 2","Corner 3","Corner 4"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
+            """ "location":{"type":"string","enum":["Auto","Interior","Edge 1","Edge 2","Edge 3","Edge 4","Corner 1","Corner 2","Corner 3","Corner 4"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"support_size":{"type":"array","items":{"type":"number"}},"effective_depth":{"type":"number"},""" +
             """ "reinforcement":{"type":"object","properties":{"type":{"type":"string","enum":["None","Rebar Ties","Stud Rails"]},"pattern":{"type":"string","enum":["Radial","Orthogonal"]},"fy":{"type":"number"},"diameter":{"type":"number"},"spacing":{"type":"number"}}}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
                 var point = a.Need("point"); var story = a.Need("story");
                 if (a.Flag("delete")) { SlabDefs.DeletePunching(m, point, story); return new JsonObject { ["deleted"] = point + "@" + story }; }
                 if (ToolPrograms.SafePunchingCheckRefusal(m, a.Text("check", "Program Determined")) is { } noCheck) throw new ToolInputException(noCheck);
+                // SAFE's files say neither yet: its .f2k and .FDB writers have no proven place for them (2026-12-23).
+                if (m.Target == "safe" && (Has(a, "support_size") || Has(a, "effective_depth"))) throw new ToolInputException("A specified support size or effective depth is not written into SAFE's files yet: no save of SAFE shows where it keeps them."); // SAFE itself
                 var r = Has(a, "reinforcement") ? a.GetProperty("reinforcement") : default;
                 var p = SlabDefs.SetPunching(m, new SlabDefs.Punching(point, story, a.Text("check", "Program Determined"), a.Text("location", "Auto"),
                     Has(a, "perimeter") ? a.Items("perimeter").Select(c => c.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList() : null,
                     Has(a, "reinforcement") ? r.Text("type", "None") : "None", Has(a, "reinforcement") ? r.Text("pattern", "Radial") : "Radial",
-                    Has(a, "reinforcement") ? r.Number("fy", 0) : 0, Has(a, "reinforcement") ? r.Number("diameter", 0) : 0, Has(a, "reinforcement") ? r.Number("spacing", 0) : 0));
+                    Has(a, "reinforcement") ? r.Number("fy", 0) : 0, Has(a, "reinforcement") ? r.Number("diameter", 0) : 0, Has(a, "reinforcement") ? r.Number("spacing", 0) : 0,
+                    Has(a, "effective_depth") ? a.Number("effective_depth", 0) : null, Has(a, "support_size") ? a.Items("support_size").Select(v => v.GetDouble()).ToArray() : null));
                 return new JsonObject
                 {
-                    ["punching_overwrite"] = p.Name, ["check"] = p.Check, ["location"] = p.Location, ["perimeter"] = p.Perimeter is null ? "program's own" : $"{p.Perimeter.Count} corners",
+                    ["punching_overwrite"] = p.Name, ["check"] = p.Check, ["location"] = p.Location, ["perimeter"] = p.Perimeter is not null ? $"{p.Perimeter.Count} corners" : p.Size is { } s ? $"support size {s[0]} x {s[1]} at {s[2]} degrees" : "program's own", ["effective_depth"] = p.Depth is { } d ? d : "program's own",
                     ["reinforcement"] = p.Reinforcement == "None" ? "none" : $"{p.Reinforcement}, {p.Pattern}, fy {p.Fy}, diameter {p.Diameter} at {p.Spacing}",
                 };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Set")} the punching overwrite at {a.Text("point")}"),
@@ -287,7 +295,7 @@ public static class ExtraTools
                 if (kind.PropertyTable is not null && m.Target == ProgramOptions.Safe) throw new ArgumentException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no strain gauges.");
                 if (a.Flag("delete")) { PanelObjects.Delete(m, kind, a.Need("name")); return new JsonObject { ["deleted"] = a.Text("name") }; }
                 var o = PanelObjects.Set(m, kind, a.Text("name"), a.Need("story"), a.Items("points").Select(p => p.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList(), a.Text("property"), a.Number("angle", 0));
-                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = "Not proven: kept with the Engine's model, not written into the program's own file yet." };
+                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = kind.Plan ? "Not proven: kept with the Engine's model, not written into the program's own file yet." : "It goes into the program's own file with a save." };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the {a.Text("kind").Replace('_', ' ')} {a.Text("name")}".TrimEnd()),
         new("extra_definitions",
             "What the joint constraint, moving load, design strip, tendon, punching and opening forms show: the constraint types, axes and standard vehicles, and the model's constraints (with their joints), lanes, vehicles, vehicle classes, moving load cases, strips, tendon sections, tendons (with each tendon's 3D shape), punching overwrites, openings, slab line releases and slab rebar.",
@@ -329,7 +337,7 @@ public static class ExtraTools
             ["standard_vehicles"] = Strings(ExtrasDefs.StandardVehicles),
             ["constraints"] = new JsonArray(x.Constraints.Select(c => (JsonNode)new JsonObject
             {
-                ["name"] = c.Name, ["type"] = c.Type, ["axis"] = c.Axis, ["dofs"] = Strings(c.Dofs), ["tolerance"] = c.Tolerance, ["semi_rigid"] = c.SemiRigid, ["multi_level"] = c.MultiLevel, ["joints"] = Strings(c.Joints),
+                ["name"] = c.Name, ["type"] = c.Type, ["axis"] = c.Axis, ["dofs"] = Strings(c.Dofs), ["tolerance"] = c.Tolerance, ["coord_sys"] = c.CoordSys.Length > 0 ? c.CoordSys : "GLOBAL", ["semi_rigid"] = c.SemiRigid, ["multi_level"] = c.MultiLevel, ["joints"] = Strings(c.Joints),
             }).ToArray()),
             ["lanes"] = new JsonArray(x.Lanes.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["frames"] = Strings(l.Frames), ["offset"] = l.Offset, ["width"] = l.Width, ["data"] = new JsonObject(l.Data.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) }).ToArray()),
             ["vehicles"] = new JsonArray(x.Vehicles.Select(v => (JsonNode)new JsonObject
@@ -390,6 +398,7 @@ public static class ExtraTools
             {
                 ["name"] = p.Name, ["point"] = p.Point, ["story"] = p.Story, ["check"] = p.Check, ["location"] = p.Location,
                 ["perimeter"] = p.Perimeter is null ? null : new JsonArray(p.Perimeter.Select(c => (JsonNode)new JsonArray(c[0], c[1], c[2])).ToArray()),
+                ["support_size"] = p.Size is { } s ? new JsonArray(s[0], s[1], s[2]) : null, ["effective_depth"] = p.Depth,
                 ["reinforcement"] = new JsonObject { ["type"] = p.Reinforcement, ["pattern"] = p.Pattern, ["fy"] = p.Fy, ["diameter"] = p.Diameter, ["spacing"] = p.Spacing },
             }).ToArray()),
             ["punching_checks"] = Strings(SlabDefs.PunchingChecks.Where(c => ToolPrograms.SafePunchingCheckRefusal(m, c) is null)), ["punching_locations"] = Strings(SlabDefs.PunchingLocations),
@@ -403,6 +412,7 @@ public static class ExtraTools
                 ["name"] = r.Line, ["story"] = r.Story, ["shear_left"] = r.ShearLeft, ["moment_left"] = r.MomentLeft, ["shear_right"] = r.ShearRight, ["moment_right"] = r.MomentRight,
                 ["points"] = SlabDefs.NullLines(m).Find(l => l.Name == r.Line) is { } l ? new JsonArray(new JsonArray(l.I[0], l.I[1]), new JsonArray(l.J[0], l.J[1])) : null,
             }).ToArray()),
+            ["default_jacking"] = ProgramFiles.EdbSave.DefaultJacking(m.Units) is { } dj ? new JsonObject { ["stress"] = dj.Stress, ["stressing"] = dj.Stressing, ["long_term"] = dj.LongTerm } : null,
             ["panel_objects"] = new JsonArray(PanelObjects.Kinds.SelectMany(k => PanelObjects.All(m, k).Select(o => (JsonNode)new JsonObject
             {
                 ["kind"] = k.Key, ["name"] = o.Name, ["story"] = o.Story, ["property"] = o.Property, ["angle"] = o.Angle,

@@ -121,6 +121,21 @@ static class SolvedResultsTests
         return worst;
     }
 
+    /// <summary>A load case's joint movements and reactions set to nothing in the program's own files.</summary>
+    static void Quiet(string folder, string loadCase)
+    {
+        List<(string File, long From, long Length)> blocks;
+        using (var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB")))
+            blocks = y.Case(loadCase).Segments.SelectMany(s => s.Value.Select(x => (y.BasePath + "." + s.Key.TrimStart('.'), x.Start, x.Length))).Where(x => File.Exists(x.Item1)).ToList();
+        Check(blocks.Count > 0, "the load case has results in the files");
+        foreach (var (file, from, length) in blocks)
+        {
+            using var f = File.OpenWrite(file);
+            f.Position = from;
+            f.Write(new byte[Math.Min(length, f.Length - from)]);
+        }
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("results worked out at once: every joint, frame and shell result of a small model is ETABS's own, and is said to be not proven until the run has checked it (Ahmed 2026-12-23)", () => With((folder, fake, link) =>
@@ -238,6 +253,135 @@ static class SolvedResultsTests
                 Check(Worst(folder, fake, "FrameForce", c, out var worked) < 1e-9 && !worked, "the frame forces are read from ETABS: " + c);
             }
         }));
+
+        yield return ("results worked out at once: a load case with nothing in it proves nothing, so another of its class is checked", () => With((folder, fake, link) =>
+        {
+            // Dead gives nothing (its pattern at a factor of 0, no movement), and the program's own values are not the ones worked out.
+            Quiet(folder, "Dead");
+            fake.Factor = (c, _) => c == "Dead" ? 0 : 1;
+            fake.Changed = (call, _) => call is "FrameForce" or "AreaForceShell" ? 0 : 1;
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            foreach (var call in new[] { "FrameForce", "AreaForceShell" })
+                Check(!w.Solved!.Has(call, "Live"), $"{call} differs in every load case that has a value, and is not taken as proven: " + string.Join("; ", w.SolvedNotes.Where(n => n.StartsWith(call))));
+        }));
+
+        yield return ("results worked out at once: the shells' joint forces of a load case that presses on them other than along Z are read from the program", () => With((folder, fake, link) =>
+        {
+            var file = Path.Combine(folder, "m5.Y_");
+            var b = File.ReadAllBytes(file);
+            var turned = 0;
+            for (var i = 0; i + 36 < b.Length; i++)
+                if (BitConverter.ToInt32(b, i) == 6011 && BitConverter.ToInt32(b, i + 4) == 28 && BitConverter.ToInt32(b, i + 20) == 23) { b[i + 20] = 13; turned++; }
+            Check(turned > 0, "the model has loads on its shells");
+            File.WriteAllBytes(file, b);
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            w.Probe(link, Calls); w.Finish(link, []);
+            foreach (var c in Worked) Check(Worst(folder, fake, "AreaJointForceShell", c, out _) < 1e-9, c + ": the program's own");
+            Check(w.Solved!.Has("AreaJointForceShell", "PX"), "the load cases without such a load are still worked out");
+        }));
+
+        yield return ("results worked out at once: load cases can be shown while the run is checking others", () => With((folder, fake, link) =>
+        {
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            var results = Path.Combine(folder, "results");
+            var failed = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            var threads = Enumerable.Range(0, 4).Select(t => new Thread(() =>
+            {
+                for (var i = 0; i < 300; i++)
+                    try { NumericResults.Load(results, t % 2 == 0 ? "JointDispl" : "FrameForce", t < 2 ? 1 : 2); }
+                    catch (Exception ex) { failed.Enqueue(ex.GetType().Name + ": " + ex.Message); }
+            })).ToList();
+            threads.ForEach(t => t.Start()); threads.ForEach(t => t.Join());
+            Check(failed.IsEmpty, $"{failed.Count} of 1200 reads failed: " + string.Join("; ", failed.Distinct().Take(3)));
+        }));
+
+        yield return ("results worked out at once: shell strains read from ETABS are its table's too, not a thousand times them", () => With((folder, fake, link) =>
+        {
+            fake.Copy("AreaStrainShell", "Dead", "P-DELTA");
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            w.Probe(link, Calls); w.Finish(link, []);
+            var results = Path.Combine(folder, "results");
+            double Top(string c) => NumericResults.Load(results, "AreaStrainShell", Array.IndexOf(Cases, c)).Numbers.First(n => n.Name == "E11Top").Values.Max(Math.Abs);
+            Check(Math.Abs(Top("P-DELTA") / Top("Dead") - 1) < 1e-6, $"the same strains, {Top("P-DELTA")} read from ETABS and {Top("Dead")} worked out");
+        }));
+
+        yield return ("results worked out at once: one kind of load case that differs does not change the size of the strains read from ETABS for the others", () => With((folder, fake, link) =>
+        {
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            var results = Path.Combine(folder, "results");
+            var mine = NumericResults.Load(results, "AreaStrainShell", 1).Numbers.First(n => n.Name == "E11Top").Values[0];
+            // a class whose check fails before its values are looked at
+            Check(w.Solved!.Prove("AreaStrainShell", SolvedResults.Steps, "PX", new NumericResults.Read()) is not null, "it fails");
+            var element = w.Solved.Rows("AreaStrainShell", "Live").Texts.First(t => t.Name == "Elm").Values[0];
+            w.Solved.Rest("AreaStrainShell");
+            var api = NumericResults.Call(link, "AreaStrainShell", ["Live"], [], element, 1);
+            w.Solved.KeepRest("AreaStrainShell", 1, [(element, api)]);
+            var kept = NumericResults.Load(results, "AreaStrainShell from the program", 1).Numbers.First(n => n.Name == "E11Top").Values[0];
+            Check(Math.Abs(kept / mine - 1) < 1e-6, $"{kept} read from ETABS, {mine} worked out");
+        }));
+
+        yield return ("results worked out at once: a combination keeps both rows of a member at one station (each side of a point load)", () =>
+        {
+            static NumericResults.Read Frame(string[] steps, double[] v2) => new()
+            {
+                Rows = v2.Length, Texts = [("Elm", v2.Select(_ => "B1").ToArray()), ("StepType", steps)],
+                Numbers = [("ElmSta", v2.Select((_, i) => i % 3 == 0 ? 0.0 : 2).ToArray()), ("V2", v2)],
+            };
+            var cases = new Dictionary<string, NumericResults.Read>
+            {
+                ["P"] = Frame(["Single Value", "Single Value", "Single Value"], [-5, -5, 5]),
+                ["W"] = Frame(["Max", "Max", "Max", "Min", "Min", "Min"], [1, 1, 2, -1, -1, -2]),
+            };
+            var defs = Combos.Of([new() { Name = "C", Lines = [["LOADCASE", "\"P\"", "SF", "2"], ["LOADCASE", "\"W\"", "SF", "1"]] }, new() { Name = "D", Lines = [["LOADCASE", "\"P\"", "SF", "2"]] }]);
+            double[] V2(string combo) => Combos.Build("FrameForce", combo, defs, c => cases[c]).Numbers.First(n => n.Name == "V2").Values;
+            Check(V2("D").SequenceEqual([-10.0, -10, 10]), "one load case: " + string.Join(", ", V2("D")));
+            Check(V2("C").SequenceEqual([-9.0, -11, -9, -11, 12, 8]), "with one that has a largest and a smallest: " + string.Join(", ", V2("C")));
+        });
+
+        yield return ("results worked out at once: the view puts a combination's rows under the load case's own fields, and leaves out an answer from before the run's newer results", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            int from = html.IndexOf("const later = {names", StringComparison.Ordinal), to = html.IndexOf("// Whether what a view shows for a load case", StringComparison.Ordinal);
+            Check(from > 0 && to > from, "the later results are where they were");
+            // The viewer's own functions, run when node is on the PATH (GitHub's runners have it).
+            var js = "const src = " + System.Text.Json.JsonSerializer.Serialize(html[from..to]) + ";\n" + """
+                const replies=[];
+                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>x;const isShellTable=()=>false;let seen=[];
+                const readDisplacements=()=>{},readForces=()=>{},readReactions=()=>{},readShells=()=>{},syncResults=()=>{},draw=()=>{},panes=[];let pointsDirty,colourDirty;const res={};
+                const enginePost=()=>new Promise(r=>replies.push(r));${src}
+                return {ask:laterAsk,reset:p=>{P=p;laterReset();},P:()=>P,later};`)(replies);
+                (async()=>{
+                 const wait=()=>new Promise(r=>setTimeout(r,5));
+                 const pack=()=>({manifest:{deferred:['F']},tables:{}});
+                 run.reset(pack());run.ask(['F'],'Dead');
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','StepNum','P'],text:'B1\tDead\t0\t5'}},cases:['Dead'],notes:[],seconds:0});await wait();
+                 run.ask(['F'],'C');
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tC\t7'}},cases:['C'],notes:[],seconds:0});await wait();
+                 console.log(JSON.stringify(run.P().tables.F.rows));
+                 run.reset(pack());run.ask(['F'],'Dead');run.reset(pack());
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tDead\t5'}},cases:['Dead'],notes:['not proven yet'],seconds:0});await wait();
+                 console.log(JSON.stringify(run.P().tables));
+                })();
+                """;
+            var file = Path.Combine(Path.GetTempPath(), "cpm-later-" + Guid.NewGuid().ToString("N")[..8] + ".js");
+            File.WriteAllText(file, js);
+            try
+            {
+                System.Diagnostics.Process? node;
+                try { node = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node", $"\"{file}\"") { RedirectStandardOutput = true, UseShellExecute = false }); }
+                catch (System.ComponentModel.Win32Exception) { return; } // no node here
+                var said = node!.StandardOutput.ReadToEnd().Trim().Split('\n');
+                node.WaitForExit();
+                Check(said.Length == 2 && said[0].Trim() == """[["B1","Dead","0","5"],["B1","C","","7"]]""", "the combination's P is under P: " + said[0]);
+                Check(said[1].Trim() == "{}", "an answer of before the newer results is left out: " + said[1]);
+            }
+            finally { File.Delete(file); }
+        });
 
         // SAFE: no analysed model of it is there, so ETABS's and SAP2000's small models stand in for its files and its answers.
         yield return ("results worked out at once: on a SAFE model nothing is shown before a load case of it was checked, and every load case is (not proven on SAFE itself, Ahmed 2026-12-23)", () => With((folder, fake, link) =>
@@ -413,6 +557,16 @@ namespace ETABSv1
         /// <summary>And what a load case's are, by the call and the case.</summary>
         public Func<string, string, double> ChangedCase = (_, _) => 1;
 
+        /// <summary>The factor of a load case's pattern.</summary>
+        public Func<string, string, double> Factor = (_, _) => 1;
+        /// <summary>Gives a load case the rows another has.</summary>
+        public void Copy(string call, string from, string to)
+        {
+            var (fields, rows) = _tables[call];
+            var lc = Array.IndexOf(fields, "LoadCase");
+            rows.AddRange(rows.Where(r => r[lc] == from).Select(r => r.Select((x, i) => i == lc ? to : x).ToArray()).ToList());
+        }
+
         public SolvedFake(IEnumerable<string> lines)
         {
             List<string[]> rows = [];
@@ -434,7 +588,7 @@ namespace ETABSv1
         public int GetLoads(string Name, ref int NumberLoads, ref string[] LoadType, ref string[] LoadName, ref double[] SF)
         {
             if (Name is "Modal" or "MODAL" or "P-DELTA") return 1;
-            NumberLoads = 1; LoadType = ["Load"]; LoadName = [Name]; SF = [1];
+            NumberLoads = 1; LoadType = ["Load"]; LoadName = [Name]; SF = [Factor(Name, "")];
             return 0;
         }
 

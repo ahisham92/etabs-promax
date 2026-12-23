@@ -120,7 +120,11 @@ public static class PropertyDefs
         if (!uniaxial && u >= 0.5) throw new ArgumentException("Poisson's ratio U must be below 0.5.");
         var lines = new List<List<string>>
         {
-            new() { "TYPE", Quote(type), "GRADE", Quote(grade ?? old?.Get("GRADE") ?? type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) },
+            // A material the file gives no grade (SAFE 20.1's RC-PN 4000Psi) keeps none: its type was put there, which the file
+            // did not read back, so every change to the material was refused (real-file fault hunt, 2026-12-23).
+            grade is null && old is not null && old.Type == type && old.Get("GRADE") is null
+                ? new() { "TYPE", Quote(type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) }
+                : new() { "TYPE", Quote(type), "GRADE", Quote(grade ?? old?.Get("GRADE") ?? type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) },
             uniaxial ? new() { "SYMTYPE", Quote("Uniaxial"), "E", Number(e), "A", Number(Get("A", 1.17e-5)) }
                      : new() { "SYMTYPE", Quote("Isotropic"), "E", Number(e), "U", Number(u), "A", Number(Get("A", type == "Concrete" ? 9.9e-6 : 1.17e-5)) },
         };
@@ -158,7 +162,10 @@ public static class PropertyDefs
                     var at = oldLine?.IndexOf(k) ?? -1;
                     return at >= 0 && at + 1 < oldLine!.Count ? oldLine[at + 1] : defaults[k];
                 }
-                lines.Add([.. keys.SelectMany(k => new[] { k, Val(k) })]);
+                // A word the file's own line does not have (a SAFE 22.7 concrete's ENERGYDEGFACT) stays out unless it is given:
+                // the file did not read it back, so every change to the material was refused (fault hunt, 2026-12-23).
+                bool Has(string k) => oldLine is null || old!.Type != type || oldLine.Contains(k) || values.ContainsKey(k) || texts.ContainsKey(k);
+                lines.Add([.. keys.Where(Has).SelectMany(k => new[] { k, Val(k) })]);
             }
         }
         else if (old?.Lines.FirstOrDefault(l => l.Count > 0 && l[0] == "HYSTYPE") is { } keep) lines.Add(keep);
@@ -178,6 +185,7 @@ public static class PropertyDefs
             foreach (var rows in (m.Kept ?? []).Values)
                 foreach (var r in rows)
                     if (r.TryGetValue("Material", out var mn) && mn == was) r["Material"] = name;
+            SafeKept.MaterialNow(m, was, name);
         }
         return mat;
     }
@@ -224,6 +232,7 @@ public static class PropertyDefs
             foreach (var r in m.DefinitionTables?.GetValueOrDefault(DefineTables.SapFrameTimeDependent) ?? [])
                 if (r.GetValueOrDefault("SectionName") == was) r["SectionName"] = name;
         }
+        SafeKept.SectionNow(m, was ?? name, name);
         return sec;
     }
 
@@ -332,6 +341,7 @@ public static class PropertyDefs
         sec.Name = name;
         sec.Lines = [line, .. mods];
         if (was is not null && was != name) foreach (var a in m.AreaAssigns.Where(x => x.Section == was)) a.Section = name;
+        SafeKept.SlabNow(m, was ?? name, name);
         return sec;
     }
 
@@ -444,6 +454,7 @@ public static class PropertyDefs
         sec.Name = name;
         sec.Lines = [line, .. mods];
         if (was is not null && was != name) foreach (var a in m.AreaAssigns.Where(x => x.Section == was)) a.Section = name;
+        SafeKept.SlabNow(m, was ?? name, name);
         return sec;
     }
 
@@ -607,6 +618,23 @@ public static class PropertyDefs
         "line" => m.LineAssigns.Where(a => Value(a.Extra, "SPRINGPROP") == name).Select(a => a.Label + "@" + a.Story),
         _ => m.AreaAssigns.Where(a => Value(a.Extra, "SPRINGPROP") == name).Select(a => a.Label + "@" + a.Story),
     };
+
+    /// <summary>A spring renamed: its line, its own row and the objects it is assigned to follow (deleting it to make it again under the new name was refused while in use).</summary>
+    public static void RenameSpring(StructuralModel m, string kind, string was, string name)
+    {
+        if (!SpringKinds.TryGetValue(kind, out var k)) throw new ArgumentException("The spring kind is point, line or area.");
+        Name(name, "spring property");
+        if (!Springs(m).Exists(s => s.Kind == kind && s.Name == was)) throw new ArgumentException($"There is no {kind} spring '{was}'.");
+        if (was == name) return;
+        if (Springs(m).Exists(s => s.Kind == kind && s.Name == name)) throw new ArgumentException($"There is a {kind} spring '{name}' already.");
+        foreach (var r in m.Passthrough.Where(r => r.Heading == k.Heading))
+            for (var i = 0; i < r.Lines.Count; i++)
+                if (Tokenize(r.Lines[i]) is { Count: >= 2 } t && t[0] == k.Word && Unquote(t[1]) == was) { t[1] = Quote(name); r.Lines[i] = "  " + string.Join(" ", t); }
+        foreach (var x in kind switch { "point" => m.PointAssigns.Select(a => a.Extra), "line" => m.LineAssigns.Select(a => a.Extra), _ => m.AreaAssigns.Select(a => a.Extra) })
+            if (Value(x, "SPRINGPROP") == was) Put(x, "SPRINGPROP", Quote(name));
+        foreach (var r in m.DefinitionTables?.GetValueOrDefault(StructureExtras.SpringTable(kind)) ?? []) if (r.GetValueOrDefault("Name") == was) r["Name"] = name;
+        if (kind == "line") SafeKept.LineSpringNow(m, was, name);
+    }
 
     public static void DeleteSpring(StructuralModel m, string kind, string name)
     {

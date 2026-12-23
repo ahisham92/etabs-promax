@@ -25,9 +25,11 @@ public sealed partial class EdbEdits
         if (start is { Number: <= 0 }) throw NoTemplate("the size an auto select list starts at");
         frame[FSection].Number = start?.Number ?? section;
         // A steel section on a frame copied from a concrete one, or the other way: its own design (FP1's 1 beside B1's 2).
+        // Its material's type says which: its place (field 6) is 1 for a steel only where the steel is first in the list, as in FP1.
         var design = frame[FDesignProcedure];
-        if (given.Field("ShapeType")?.Number is 1 && design.Number == 2) design.Number = 1;
-        else if (given.Field("ShapeType")?.Number is 2 && design.Number is (1 or 3)) design.Number = 2;
+        var type = MaterialTypeAt((int)given.Items![FrameSectionMaterial].Number);
+        if (type == SteelType && design.Number == 2) design.Number = 1;
+        else if (type == ConcreteType && design.Number is (1 or 3)) design.Number = 2;
         SetDouble(frame[FAutoList], start is null ? 0 : BitConverter.Int64BitsToDouble(section));
     }
 }

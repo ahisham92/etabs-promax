@@ -41,7 +41,7 @@ public sealed partial class EdbEdits
         bayPoints[corner].Number = point;
         FloorShape(f, joints);
         orphanPoints.Add(old);
-        NotProven($"corner of floor {area} moved");
+        NotProvenIn227($"corner of floor {area} moved");
         DropOrphanPoints(joints);
         Changed();
     }

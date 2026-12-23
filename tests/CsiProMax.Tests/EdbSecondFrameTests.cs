@@ -12,6 +12,16 @@ using CsiProMax.ProgramFiles;
 /// </summary>
 static class EdbSecondFrameTests
 {
+    /// <summary>One bay with a beam B1 that has a second frame on its line, as the reader takes FP1's text.</summary>
+    static string TwoFrames()
+    {
+        var m = Templates.ConcreteFrame("Two frames", [6, 6], [5], 1, 3);
+        var b1 = m.LineAssigns.First(a => a.Label == "B1");
+        b1.Extra = [["LENGTHOFFI", "0.2", "RIGIDZONE", "0.5", "RELEASE", "\"M3I M3J\"", "MAXSTASPC", "0.5"]];
+        b1.Seconds = [new SecondFrame { Section = b1.Section, Extra = [["LENGTHOFFI", "0.2", "RIGIDZONE", "0.5", "RELEASE", "\"M3I M3J\"", "MAXSTASPC", "0.5"]] }];
+        return E2kWriter.Write(m);
+    }
+
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
     const string Base = "/mnt/project-files/pc-captures/tonight/verify/demcbl/VD02-spandrel.EDB";
@@ -19,6 +29,35 @@ static class EdbSecondFrameTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("second frame: its longest station spacing and end offsets turn into the new units with the first frame's", () =>
+        {
+            var m = E2kReader.Read(TwoFrames());
+            Check(m.LineAssigns.Single(a => a.Label == "B1") is { Seconds.Count: 1 }, "the second frame is read");
+            var mm = ModelUnits.Convert(m, new CsiProMax.Model.Units { Force = m.Units.Force, Length = "MM", Temperature = m.Units.Temperature });
+            var b1 = mm.LineAssigns.Single(a => a.Label == "B1");
+            foreach (var x in new[] { b1.Extra, b1.Seconds!.Single().Extra })
+                Check(PropertyDefs.Value(x, "MAXSTASPC") == "500" && PropertyDefs.Value(x, "LENGTHOFFI") == "200", "in mm: " + string.Join(" ", x.SelectMany(l => l)));
+        });
+        yield return ("second frame: cutting its beam keeps its releases and offsets at the beam's own ends, reversing turns them, and joining refuses it by name", () =>
+        {
+            var m = E2kReader.Read(TwoFrames());
+            var b1 = m.LineAssigns.Single(a => a.Label == "B1").Story;
+            string Ends(string label) => m.LineAssigns.Single(a => a.Label == label) is { Seconds: [var s] } ? $"{PropertyDefs.Value(s.Extra, "RELEASE")} {PropertyDefs.Value(s.Extra, "LENGTHOFFI")}" : "none";
+            ModelOps.Reverse(m, new ModelOps.Obj(true, "B1", b1));
+            Check(PropertyDefs.Value(m.LineAssigns.Single(a => a.Label == "B1").Seconds![0].Extra, "LENGTHOFFJ") == "0.2", "the second frame's offset is at its other end");
+            ModelOps.Reverse(m, new ModelOps.Obj(true, "B1", b1));
+            var parts = ModelOps.Divide(m, new ModelOps.Obj(true, "B1", b1), 2);
+            Check(Ends(parts[0].Label) == "M3I 0.2" && Ends(parts[1].Label) == "M3J ", $"{Ends(parts[0].Label)} and {Ends(parts[1].Label)}");
+            var why = "";
+            try { ModelOps.Join(m, parts); } catch (ArgumentException ex) { why = ex.Message; }
+            Check(why.Contains("second frame"), "joined: " + why);
+        });
+        yield return ("second frame: the SAP2000 and SAFE text files say which frame did not go across", () =>
+        {
+            var m = E2kReader.Read(TwoFrames());
+            Check(CsiProMax.S2k.S2kWriter.Write(m, "two.s2k").Notes.Any(n => n.Contains("B1") && n.Contains("second frame")), "the .s2k says nothing");
+            Check(CsiProMax.F2k.F2kWriter.Write(m).Notes.Any(n => n.Contains("B1") && n.Contains("second frame")), "the .f2k says nothing");
+        });
         yield return ("second frame: ETABS's FP1 is read with both frames on B1 (needs the capture)", () =>
         {
             if (!File.Exists(Saved)) return;
