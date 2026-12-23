@@ -1237,14 +1237,15 @@ public static partial class SdbSave
     ];
 
     /// <summary>The notes typed on what the file has. Rows are compared without their notes (<see cref="Row"/>), so a note changed alone was left
-    /// out with no word (single changes test, 2026-12-23). A row with no note keeps the file's.</summary>
+    /// out with no word (single changes test, 2026-12-23). The file's rows are the Engine's own as it opened the file, so a note they had that is
+    /// gone was cleared, and is cleared in the file too.</summary>
     static IEnumerable<(string, Action<SdbEdits>)> NotesTyped(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
         foreach (var (table, key, list, what) in WithNotes)
         {
             var had = (was.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key)).ToDictionary(g => g.Key, g => S(g.First(), "Notes"), StringComparer.Ordinal);
             foreach (var r in (now.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key)).Select(g => g.First()))
-                if (S(r, "Notes") is { Length: > 0 } note && (!had.TryGetValue(S(r, key), out var old) || old != note))
+                if (S(r, "Notes") is var note && note != (had.GetValueOrDefault(S(r, key)) ?? ""))
                     yield return ($"{what} {S(r, key)}'s notes", e => e.SetNotes(list, what, S(r, key), note));
         }
     }
@@ -1389,8 +1390,9 @@ public static partial class SdbSave
         foreach (var name in (o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Where(r => S(r, "Type").Equals("LinRespSpec", StringComparison.OrdinalIgnoreCase) && !wasCaseNames.Contains(S(r, "Case"))).Select(r => S(r, "Case")).ToList())
             if (!(o.GetValueOrDefault(userData) ?? []).Any(r => S(r, "LCName") == name) && (back.GetValueOrDefault(userData) ?? []).Where(r => S(r, "LCName") == name).ToList() is { Count: > 0 } entries)
                 (o.TryGetValue(userData, out var l) ? l : o[userData] = []).AddRange(entries);
-        // A new case's design type and action that the program determines are SAP2000's to work out: the file's word stands.
-        foreach (var r in (o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Where(r => !wasCaseNames.Contains(S(r, "Case"))))
+        // A case's design type and action that the program determines are SAP2000's to work out: the file's word stands. Also for a case the
+        // file has: one defined again whose pattern got another type was refused for the old word (P01's DEAD, 2026-12-23).
+        foreach (var r in o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? [])
             if ((back.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Find(x => S(x, "Case") == S(r, "Case")) is { } made2)
                 foreach (var (option, word) in new[] { ("DesTypeOpt", "DesignType"), ("DesActOpt", "DesignAct") })
                     if (S(r, option).Equals("Prog Det", StringComparison.OrdinalIgnoreCase) && S(made2, option).Equals("Prog Det", StringComparison.OrdinalIgnoreCase) && S(made2, word).Length > 0) r[word] = S(made2, word);

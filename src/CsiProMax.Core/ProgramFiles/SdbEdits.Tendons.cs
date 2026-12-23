@@ -114,13 +114,18 @@ public sealed partial class SdbEdits
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         if (path.Count == 0) throw new ArgumentException($"Tendon {name} has no segment.");
-        // The path's places along the chord (0 at I, 1 at J) and its corners, for the points SAP2000 puts on it.
-        var corners = new List<(double T, double X, double Y, double Z, long Type)> { (((start.X - xi) * dx + (start.Y - yi) * dy + (start.Z - zi) * dz) / (chord * chord), start.X, start.Y, start.Z, TendonStart) };
+        // The path's places along its own line, from its start (0) to its end (1), and its corners, for the points SAP2000 puts on it. SAP2000
+        // cuts that line, not the one between the joints: an end moved off them, up or past, is cut by where it is (SC2b to SC2e, 2026-12-23).
+        double ex = path[^1].X - start.X, ey = path[^1].Y - start.Y, ez = path[^1].Z - start.Z;
+        var own = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+        if (!(own > 1e-9 * chord)) throw new ArgumentException($"Tendon {name} ends where it starts.");
+        var corners = new List<(double T, double X, double Y, double Z, long Type)> { (0, start.X, start.Y, start.Z, TendonStart) };
         foreach (var (type, x, y, z) in path)
-            corners.Add((((x - xi) * dx + (y - yi) * dy + (z - zi) * dz) / (chord * chord), x, y, z, type));
-        if (Math.Abs(corners[0].T) > 1e-6 || Math.Abs(corners[^1].T - 1) > 1e-6) throw Refused($"tendon {name}, whose ends are before or past its joints along the line between them; the saves had them at the joints or square to them");
+            corners.Add((((x - start.X) * ex + (y - start.Y) * ey + (z - start.Z) * ez) / (own * own), x, y, z, type));
+        // Only a straight tendon was saved with its ends off its joints; one of several segments only with both moved alike (S4a).
+        if (path.Count > 1 && Dist((ex, ey, ez), (dx, dy, dz)) > 1e-6 * chord) NotProven($"tendon {name}: several segments with an end off its joints");
         for (var k = 1; k < corners.Count; k++)
-            if (!(corners[k].T > corners[k - 1].T)) throw Refused($"tendon {name}: a segment point that does not go on along the chord");
+            if (!(corners[k].T > corners[k - 1].T)) throw Refused($"tendon {name}: a segment point that does not go on from its start to its end");
         (double X, double Y, double Z) At(double u)
         {
             var k = 1;
@@ -156,10 +161,10 @@ public sealed partial class SdbEdits
             Shaped(cut);
             return;
         }
-        var pieces = (int)Math.Ceiling(chord / maxDiscLength - 1e-12);
+        var pieces = Math.Max(1, (int)Math.Ceiling(own / maxDiscLength - 1e-12));
         var points = Enumerable.Range(0, pieces + 1).Select(k => k == 0 ? (start.X, start.Y, start.Z) : k == pieces ? (path[^1].X, path[^1].Y, path[^1].Z) : At((double)k / pieces)).ToList();
         var lengths = Enumerable.Range(0, pieces).Select(k => Dist(points[k], points[k + 1])).ToList();
-        if ((int)Math.Ceiling(lengths.Sum() / maxDiscLength - 1e-12) != pieces) throw Refused($"tendon {name}, whose own length is cut into another number of pieces than its chord: no save shows which SAP2000 takes");
+        if ((int)Math.Ceiling(lengths.Sum() / maxDiscLength - 1e-12) != pieces) throw Refused($"tendon {name}, whose length along its curve is cut into another number of pieces than the line from its start to its end: no save shows which SAP2000 takes");
         Shaped(points);
 
         void Shaped(List<(double, double, double)> points)

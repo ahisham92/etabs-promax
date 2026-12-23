@@ -168,7 +168,50 @@ static class SdbSingleChangeTests
             yield break;
         }
         foreach (var file in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            yield return ($"sdb single changes: notes in {Path.GetFileName(file)} stay when something else of their item is changed", () => NotesStay(file));
+        foreach (var file in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             yield return ($"sdb single changes: every field of every kind in {Path.GetFileName(file)}", () => Sweep(file, folder));
+    }
+
+    // A note on one item of every kind, then each item defined again with another value by the Engine's own command: only a note the engineer
+    // cleared may go (2026-12-23).
+    static void NotesStay(string file)
+    {
+        var noted = Path.Combine(Path.GetTempPath(), "cpm-notes-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+        try
+        {
+            var model = ProgramModel.Open(file);
+            var edits = new SdbEdits(model);
+            edits.ClearResults();
+            var t = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text);
+            string? First(string table, string key, Func<Dictionary<string, string>, bool>? which = null) => t.GetValueOrDefault(table)?.Find(r => which?.Invoke(r) != false)?[key];
+            var (steel, conc) = (First("MATERIAL PROPERTIES 01 - GENERAL", "Material", r => r["Type"] == "Steel"), First("MATERIAL PROPERTIES 01 - GENERAL", "Material", r => r["Type"] == "Concrete"));
+            var (rect, area) = (First("FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName", r => r["Shape"] == "Rectangular"), First("AREA SECTION PROPERTIES", "Section", r => r["AreaType"] == "Shell"));
+            var (link, tendon) = (First("LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link", r => r["LinkType"] == "Linear"), First("TENDON SECTION DEFINITIONS", "TendonSect"));
+            var (pattern, load) = (First("LOAD PATTERN DEFINITIONS", "LoadPat"), First("LOAD CASE DEFINITIONS", "Case", r => r["Type"] == "LinStatic"));
+            var items = new List<(string List, string Name, string Tool, object Args)>();
+            void Item(string list, string? name, string tool, Func<string, object> args) { if (name is not null) items.Add((list, name, tool, args(name))); }
+            Item("Materials", steel, "define_material_data", n => new { name = n, type = "Steel", values = new { FY = 351000.0, FU = 511000.0 } });
+            Item("Materials", conc, "define_material", n => new { name = n, was = n, fc = 41000, elastic_modulus = 31000000 });
+            Item("FrameSections", rect, "define_frame_section", n => new { name = n, was = n, kind = "beam", depth = 0.61, width = 0.31, material = conc });
+            Item("ShellSections", area, "define_shell_section", n => new { name = n, was = n, kind = "slab", thickness = 0.21, material = conc });
+            Item("LinkProperties", link, "define_link", n => new { name = n, type = "Linear", dofs = new { U1 = new { stiffness = 12345 } } });
+            Item("TendonSections", tendon, "define_tendon_section", n => new { name = n, material = t["TENDON SECTION DEFINITIONS"][0]["Material"], strand_area = 0.00017 });
+            Item("LoadPatterns", pattern, "define_load_pattern", n => new { name = n, was = n, type = "Live", self_weight = 0.5 });
+            Item("LoadCases", load, "define_load_case", n => new { name = n, type = "Linear Static", loads = new[] { new { pattern, factor = 1.25 } } });
+            foreach (var i in items) edits.SetNotes(i.List, "item", i.Name, "Keep me");
+            File.WriteAllBytes(noted, model.Write());
+            var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((ProgramModelOpen.ReadItself(noted) ?? throw new Exception("not read")).Model);
+            var said = new List<string>();
+            foreach (var i in items)
+                try { HandModel.Tools[i.Tool].Invoke(System.Text.Json.JsonSerializer.SerializeToElement(i.Args), engine); }
+                catch (Exception e) { said.Add($"{i.Tool} {i.Name}: {e.Message}"); }
+            var r = SdbSave.Save(noted, engine.Model, noted + ".out");
+            Console.WriteLine($"      {items.Count} items; {string.Join("; ", r.Edits)}" + (said.Count > 0 ? " NOT RUN: " + string.Join("; ", said) : "") + string.Join("; ", r.Refused));
+            if (said.Count + r.Refused.Count > 0) throw new Exception(string.Join("; ", said.Concat(r.Refused)));
+            if (r.Edits.FirstOrDefault(e => e.EndsWith("'s notes", StringComparison.Ordinal)) is { } gone) throw new Exception("a note went with another change: " + gone);
+        }
+        finally { File.Delete(noted); File.Delete(noted + ".out"); }
     }
 
     static void Seed(string file, string into)
@@ -288,6 +331,9 @@ static class SdbSingleChangeTests
                     var r = g.First();
                     var what = $"{table}|{r.Kind}|Notes";
                     if (known.Add(what + " typed") && only?.IsMatch(what) != false) cases.Add((what, r["Notes"], "Checked 5% & rev \"B\"", r.Line, l => l[r.Line] = Changed(l[r.Line], "Notes", "Checked 5% & rev \"B\"")));
+                    // A note cleared: the old one stayed with no word (2026-12-23).
+                    if (g.FirstOrDefault(x => x["Notes"] is { Length: > 0 }) is { } noted && known.Add(what + " cleared") && only?.IsMatch(what) != false)
+                        cases.Add((what, noted["Notes"], "", noted.Line, l => l[noted.Line] = Changed(l[noted.Line], "Notes", "")));
                 }
         Console.WriteLine($"      {cases.Count} single changes");
         // The file is read once: its tables are copied for each save, as a save may change the rows it is given.
@@ -324,7 +370,7 @@ static class SdbSingleChangeTests
             var field = what[^1].Split(' ')[0];
             var key = Token.Match(lines[cases[i].Line]);
             var (k, v) = (key.Groups[1].Value, key.Groups[2].Value.Trim('"'));
-            return (saved.GetValueOrDefault(what[0]) ?? []).Exists(r => Alike(r.GetValueOrDefault(field), cases[i].To) && (k == field || Alike(r.GetValueOrDefault(k), v)));
+            return (saved.GetValueOrDefault(what[0]) ?? []).Exists(r => Alike(r.GetValueOrDefault(field) ?? (cases[i].To.Length == 0 ? "" : null), cases[i].To) && (k == field || Alike(r.GetValueOrDefault(k), v)));
         }
         var clock = Stopwatch.StartNew();
         void Say(int i, string said, double from) { var c = cases[i]; File.AppendAllText(report, $"{c.What}\t{c.Was}\t{c.To}\t{said.Replace('\n', ' ').Replace("\r", "")}\t{clock.Elapsed.TotalSeconds - from:0.0}\n"); }
