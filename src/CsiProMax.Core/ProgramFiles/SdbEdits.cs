@@ -3887,11 +3887,14 @@ public sealed partial class SdbEdits
             }
         double[] d1 = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]], d2 = [q[3 % n][0] - q[1][0], q[3 % n][1] - q[1][1], q[3 % n][2] - q[1][2]];
         double[] nv = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
-        for (var it = 0; it < 6; it++)
+        // Six turns are enough for a nearly flat area; a corner far off its plane (LM2's area 1086, 2026-12-23) needs more.
+        for (var it = 0; it < 500; it++)
         {
+            var before = nv;
             double[] x = [adj[0, 0] * nv[0] + adj[0, 1] * nv[1] + adj[0, 2] * nv[2], adj[1, 0] * nv[0] + adj[1, 1] * nv[1] + adj[1, 2] * nv[2], adj[2, 0] * nv[0] + adj[2, 1] * nv[1] + adj[2, 2] * nv[2]];
             var xl = Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
             nv = [x[0] / xl, x[1] / xl, x[2] / xl];
+            if (it >= 5 && Math.Abs(Math.Abs(nv[0] * before[0] + nv[1] * before[1] + nv[2] * before[2]) - 1) < 1e-16 && Enumerable.Range(0, 3).All(i => Math.Abs(Math.Abs(nv[i]) - Math.Abs(before[i])) < 1e-16)) break;
         }
         var len = Math.Sqrt(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
         nv = [nv[0] / len, nv[1] / len, nv[2] / len];
