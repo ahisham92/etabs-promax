@@ -853,7 +853,7 @@ public static partial class SdbSave
         // What SAP2000 gives a cable section and a cable of itself (sap-kinds-am C01-C04, 2026-12-06): the section's colour
         // and modifiers; the cable's tensions, sags and undeformed length, which it works out again on opening the file
         // (cable-check X1, X2); its output stations when none were set.
-        foreach (var (table, key) in new[] { ("CABLE SECTION DEFINITIONS", "CableSect"), ("CABLE SHAPE DATA", "Cable"), ("CABLE OUTPUT STATION ASSIGNMENTS", "Cable") })
+        foreach (var (table, key) in new[] { ("CABLE SECTION DEFINITIONS", "CableSect"), ("TENDON SECTION DEFINITIONS", "TendonSect"), ("CABLE SHAPE DATA", "Cable"), ("CABLE OUTPUT STATION ASSIGNMENTS", "Cable") })
             if (engine.TryGetValue(table, out var mine) && file.TryGetValue(table, out var theirs))
                 foreach (var r in mine)
                     if (theirs.Find(x => S(x, key) == S(r, key)) is { } had)
@@ -904,7 +904,7 @@ public static partial class SdbSave
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
             o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
-                .Select(r => fields is null ? r : r.Where(kv => fields.Contains(kv.Key) || SectionSize(table, r, kv.Key) || ColdFormedSize(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
+                .Select(r => fields is null ? r : r.Where(kv => (fields.Contains(kv.Key) && !(used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is "" or "0" or "No" or "NO")) || SectionSize(table, r, kv.Key) || ColdFormedSize(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         // A new object's level shows in the Engine as a group of the level's name; a group neither the file nor the Engine
@@ -1955,7 +1955,12 @@ public static partial class SdbSave
             var left = after.ToList();
             var gone = before.Where(b => left.FindIndex(r => Row(r) == Row(b)) is var at && (at < 0 || !Take(at))).ToList();
             bool Take(int at) { left.RemoveAt(at); return true; }
-            if (gone.Count > 0) { if (after.Count > 0 || !owned.Contains(("Frame", f))) No($"{(after.Count > 0 ? "changing" : "taking off")} {userHinges} of {f}"); continue; }
+            if (gone.Count > 0)
+            {
+                if (after.Count == 0 && owned.Contains(("Frame", f))) continue;
+                hingeAssigns.Add(($"frame {f}: {gone.Count} of its hinges changed or taken off", e => e.ClearUserHinges(f)));
+                left = after;
+            }
             foreach (var r in left)
             {
                 if (S(r, "HgeDistrTyp") != "User Defined" || S(r, "DistType") != "RelDist" || !Yes(r, "SaveFibResp") || S(r, "LenOWType") is not ("None" or "")) { No($"{userHinges} {f}: {Row(r)}"); continue; }
@@ -2605,6 +2610,27 @@ public static partial class SdbSave
             try { cc = S(r, "Color") is { Length: > 0 } cw ? Color(cw) : 255; } catch (InvalidDataException) { No($"cable section {name}'s colour {S(r, "Color")}"); continue; }
             DoSection($"add cable section {name} {N(area)} of {material}", e => e.AddCableSection(name, material, area, cc, RodMods(r), S(r, "Specify") == "Diameter"));
         }
+
+        // A tendon or cable section the file has, changed in its form (Model Tendon as Loads or as Elements, material, size, colour,
+        // modifiers): the record keeps its place, so the tendons and cables that use it stay on it (form check 2026-12-23).
+        foreach (var (table, key, tendon) in new[] { ("TENDON SECTION DEFINITIONS", "TendonSect", true), ("CABLE SECTION DEFINITIONS", "CableSect", false) })
+            foreach (var (name, r) in ByKey(now, table, key))
+            {
+                if (!ByKey(was, table, key).TryGetValue(name, out var old) || Row(old) == Row(r)) continue;
+                var what = $"{(tendon ? "tendon" : "cable")} section {name}";
+                var fields = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k is not ("GUID" or "TorsConst" or "I" or "AS") && Value(S(old, k)) != Value(S(r, k))).ToList();
+                var area = S(r, "Specify") == "Diameter" && D(r, "Area") <= 0 ? Math.PI * D(r, "Diameter") * D(r, "Diameter") / 4 : D(r, "Area");
+                Handled(table, old);
+                Handled(table, r);
+                if (fields.Contains("Notes")) { No($"{what}'s notes"); continue; }
+                if (S(r, "Specify") is not ("" or "Area" or "Diameter") || S(r, "ModelOpt") is not ("" or "Loads" or "Elements") || S(r, "PreType") is not ("" or "Prestress" or "Post Tension") || area <= 0) { No($"{what} ({Row(r)})"); continue; }
+                string Either(string k) => S(r, k).Length > 0 ? S(r, k) : S(old, k);
+                var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Concat(T(now, "MATERIAL PROPERTIES 01 - GENERAL")).Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
+                long color;
+                try { color = Color(Either("Color")); } catch (InvalidDataException) { No($"{what}'s colour {S(r, "Color")}"); continue; }
+                DoSection($"{what}: {string.Join(", ", fields.Select(k => $"{k} {S(old, k)} -> {S(r, k)}"))}",
+                    e => e.ChangeRodSection(tendon, name, material, area, Either("Specify") == "Diameter", color, RodMods(r), Either("ModelOpt") == "Elements", Either("PreType") != "Prestress"));
+            }
 
         // The eight modifiers of a cable or tendon section's row, 1 where it leaves one out (DB-CB1, DB-T4, 2026-12-23).
         static double[] RodMods(Dictionary<string, string> r) => [.. new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k).Length > 0 ? D(r, k) : 1)];
@@ -3404,6 +3430,19 @@ public static partial class SdbSave
             Handled(Layout1, ga); Handled(Layout1, gb);
             var (start, disc) = ((D(b[0], "XGlobal"), D(b[0], "YGlobal"), D(b[0], "ZGlobal")), D(gb, "MaxDiscLen"));
             Do($"tendon {name}: a new shape of {path.Count} segment{(path.Count == 1 ? "" : "s")}", e => e.SetTendonShape(name, disc, start, path));
+        }
+
+        // A tendon the file has turned, or put back to its default axes (Assign > Tendon > Local Axes): its angle is where S11's is.
+        foreach (var name in wasTendonObjects.Keys.Where(n => n.Length > 0 && !tendonsDone.Contains(n)))
+        {
+            const string Axes = "TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL";
+            var (had, has) = (T(was, Axes).Where(x => S(x, "Tendon") == name).ToList(), T(now, Axes).Where(x => S(x, "Tendon") == name).ToList());
+            if (had.Count > 1 || has.Count > 1 || had.Concat(has).Any(x => Yes(x, "AdvanceAxes"))) continue;
+            double Turn(List<Dictionary<string, string>> x) => x.Count == 1 ? Z(x[0], "Angle") : 0;
+            var (before, after) = (Turn(had), Turn(has));
+            if (had.Count + has.Count == 0 || before == after && had.Count == has.Count) continue;
+            foreach (var x in had.Concat(has)) Handled(Axes, x);
+            if (before != after) Do($"tendon {name} local axis angle {N(before)} -> {N(after)}", e => e.SetFrameLocalAngle(name, after));
         }
 
         // A tendon the file has given another section (TendonObj.SetProperty, P20d from P20c, 2026-12-16): SAP2000 changed

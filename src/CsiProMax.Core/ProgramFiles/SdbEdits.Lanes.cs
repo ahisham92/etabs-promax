@@ -276,6 +276,8 @@ public sealed partial class SdbEdits
         if (frames)
         {
             SetDouble(data[3], wt * l0 / 2); SetDouble(data[4], wt * l0 / 2); SetDouble(data[5], 0); SetDouble(data[6], 0); SetDouble(data[7], 0);
+            // The value its type is given by stays the one typed: the straight frames' zero there lost it (form check 2026-12-23).
+            if (code is >= 3 and <= 7) SetDouble(data[code], value);
             ChordAlone(c, chord);
             return;
         }
