@@ -440,8 +440,12 @@ public static partial class SdbSave
         var filed = Joints(was);
         static string InOwn(Dictionary<string, string> r) => $"{S(r, "CoordSys")}|{S(r, "CoordType")}|{S(r, "XorR")}|{S(r, "Y")}|{S(r, "T")}|{S(r, "Z")}";
         var ownSystems = Joints(now).Where(kv => !S2k.SapJointSystem.IsGlobal(kv.Value) && !(filed.TryGetValue(kv.Key, out var o) && InOwn(o) == InOwn(kv.Value))).Select(kv => (Joint: kv.Key, Row: kv.Value)).ToList();
+        var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
+        // The code first: its preferences are changed after it.
+        plan.InsertRange(0, designs);
+        edits.InsertRange(0, designs.Select(d => d.What));
         foreach (var (joint, r) in ownSystems)
         {
             var round = S(r, "CoordType").StartsWith("Cyl", StringComparison.OrdinalIgnoreCase);
@@ -967,6 +971,16 @@ public static partial class SdbSave
         return (now.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name")).Except((was.GetValueOrDefault(table) ?? []).Select(r => S(r, "Name"))).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>The Engine's row of a new pipe, tube, channel, tee or angle with the properties its record is written with
+    /// (<see cref="ShapedFields"/>, SAP2000's own); the Engine's model keeps the textbook values.</summary>
+    static Dictionary<string, string>? SteelWorkedOut(Dictionary<string, string> r)
+    {
+        if (S(r, "Shape") is not ("Pipe" or "Box/Tube" or "Channel" or "Tee" or "Angle") || ShapeCode(S(r, "Shape")) is not { } code || ShapedFields(code, r) is not { } f) return null;
+        var row = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, field) in ColdFormedValues) if (row.ContainsKey(k) && f.TryGetValue(field, out var v)) row[k] = N(v);
+        return row;
+    }
+
     static Dictionary<string, List<Dictionary<string, string>>> NewAsSaved(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> back, Dictionary<string, List<Dictionary<string, string>>> engine)
     {
         // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
@@ -1007,7 +1021,7 @@ public static partial class SdbSave
             for (var i = 0; i < newSections.Count; i++)
             {
                 var r = newSections[i];
-                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && (WorkedOut(r) ?? ColdFormedWorkedOut(r)) is { } worked) { newSections[i] = worked; continue; }
+                if (!oldShapes.ContainsKey(S(r, "SectionName")) && S(r, "FromFile") is not ("Yes" or "YES") && (WorkedOut(r) ?? ColdFormedWorkedOut(r) ?? SteelWorkedOut(r)) is { } worked) { newSections[i] = worked; continue; }
                 if (oldShapes.ContainsKey(S(r, "SectionName")) || !S(r, "Shape").Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) || S(r, "FromFile") is "Yes" or "YES") continue;
                 double V(string k) => S(r, k).Length > 0 ? D(r, k) : 0;
                 if (V("t3") <= 0) continue;
@@ -1299,6 +1313,23 @@ public static partial class SdbSave
         "JOINT RESTRAINT ASSIGNMENTS", "LOAD PATTERN DEFINITIONS", "FRAME LOADS - DISTRIBUTED", "AREA LOADS - UNIFORM", "COMBINATION DEFINITIONS",
         "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", "FRAME PROPERTY MODIFIERS", "FRAME RELEASE ASSIGNMENTS 1 - GENERAL",
     };
+
+    /// <summary>What the Engine gives a definition just added that its record does not hold yet, field by field where the reader
+    /// takes each from.</summary>
+    static void FillNew(SdbEdits e, Dictionary<string, List<Dictionary<string, string>>> now, string name, string key, Func<string, bool> tables, Func<string, bool> fields)
+    {
+        Dictionary<string, List<Dictionary<string, string>>>? got = null;
+        foreach (var (table, rows) in now.Where(kv => tables(kv.Key)))
+        {
+            if (rows.Where(x => S(x, key) == name).Take(2).ToList() is not [var want] || !want.Any(kv => fields(kv.Key) && kv.Value.Length > 0)) continue;
+            got ??= CsiTableText.Parse(SdbModel.S2k(e.Model.Section(1), e.Model.File.Program, e.Model.File.Version).Text);
+            if ((got.GetValueOrDefault(table) ?? []).Where(x => S(x, key) == name).Take(2).ToList() is not [var held]) continue;
+            bool Alike(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase)
+                || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y));
+            var to = want.Where(kv => fields(kv.Key) && kv.Value.Length > 0 && held.TryGetValue(kv.Key, out var v) && !Alike(v, kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            if (to.Count > 0) e.ChangeRow(table, held, to);
+        }
+    }
 
     /// <summary>Each difference between the two sets of tables as the writer's edit, or a refusal naming it. Order: new
     /// joints, then what refers to them, then deletions last-first.</summary>
@@ -2393,6 +2424,7 @@ public static partial class SdbSave
                     e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material);
                     if (offset) e.SetShearCentreOffset(name, false);
                     if (shape == "Channel") e.SetShearCentreOffset(name, S(r, "IncludeSCAn") != "No");
+                    FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
                     if (unproven is not null) e.SectionNotProven($"frame section {name} ({shape}): {unproven}");
                     if (offset) e.SectionNotProven($"frame section {name} ({shape}): Include Shear Center Offset in Analysis unticked, kept where a channel keeps it");
                 });
@@ -2785,6 +2817,9 @@ public static partial class SdbSave
                 if (type == 6 && Differs(rebar, "Fy", "Fu", "EffFy", "EffFu")) { var w = Want(rebar)!; e.SetRebarStrengths(name, D(w, "Fy"), D(w, "Fu"), D(w, "EffFy"), D(w, "EffFu")); }
                 if (type == 7 && Differs(tendon, "Fy", "Fu")) { var w = Want(tendon)!; e.SetTendonStrengths(name, D(w, "Fy"), D(w, "Fu")); }
                 if (Yes(r, "TempDepend")) e.SetMaterialTemperatures(name, AtTemperatures(name));
+                // The rest the Engine gives, over SAP2000's defaults: strain hardening, damping, acceptance strains, notes (CPM-S355
+                // of the every-command run lost them on P01, 2026-12-23).
+                else FillNew(e, now, name, "Material", t => t.StartsWith("MATERIAL PROPERTIES 0", StringComparison.OrdinalIgnoreCase), k => k is not ("Material" or "Type" or "TempDepend" or "Color" or "GUID"));
             });
         }
         // A material's values at each temperature of table 01T, from its rows with that Temp in tables 02 and 03 (P4 CPM-TD, DB, 2026-12-23).
