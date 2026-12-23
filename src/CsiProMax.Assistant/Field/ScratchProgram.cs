@@ -1139,6 +1139,13 @@ public sealed class ScratchProgram : IScratchWindow
                 var (done, refused) = ModelerTables.Apply(Link, cpm);
                 var answer = Convert.ToInt32(Ask(FileTimeout, "save the scratch model", m => m.File.Save(target),
                     $"{name} did not finish saving the scratch model within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
+                // SAP2000 24 gave no result after rows went in through its tables: the saved model is opened again (SapAfterTables).
+                if (answer == 0 && Sap2000.SapAfterTables.OpensAgain(_program, OlderProgram.VersionOf(Link)))
+                {
+                    var opened = Convert.ToInt32(Ask(FileTimeout, "open the scratch model again", m => m.File.OpenFile(Path.GetFullPath(target)),
+                        $"{name} did not finish opening the file within {FileTimeout.TotalMinutes:0} minutes. A message may be waiting in its window."));
+                    if (opened != 0) throw new EtabsException($"{name} could not open the scratch model again after the rows went in (it answered {opened}).");
+                }
                 // ETABS takes no slab rebar object through its tables. It was put down to the Plus licence, but ETABS
                 // Ultimate C 20.0.0 refuses them the same way (Ehab's PC, 2026-12-14), so the licence is named only when
                 // the program says it is a Plus one; otherwise it is a step of its own that fails, with what is known.
