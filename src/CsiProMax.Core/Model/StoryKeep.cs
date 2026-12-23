@@ -56,7 +56,7 @@ public static class StoryKeep
             if (m.Points.Find(There) is not { } at)
             {
                 var name = like?.Points.Find(x => There(x) && m.Point(x.Name) is null)?.Name;
-                if (name is null) { var n = 1; while (m.Point(n.ToString()) is not null) n++; name = n.ToString(); }
+                if (name is null) { var n = 1; while (m.Point(n.ToString()) is not null) n++; name = n.ToString(System.Globalization.CultureInfo.InvariantCulture); }
                 m.Points.Add(at = new PlanPoint { Name = name, X = p.X, Y = p.Y, Below = below, Extra = p.Extra.ToList() });
             }
             kept.Points[p.Name] = at.Name;

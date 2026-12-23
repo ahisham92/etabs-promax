@@ -1,3 +1,4 @@
+using System.Globalization;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -40,11 +41,20 @@ public sealed partial class EdbEdits
         var plan = List(BaysSection, PointNameList, "plan points");
         int At(string point) => plan.FindIndex(p => p.Field("Name")!.Text == point) is >= 0 and var i ? i + 1 : throw new InvalidDataException($"The model has no plan point {point}.");
         foreach (var (old, made) in points)
-            if (plan.All(p => p.Field("Name")!.Text != made))
+        {
+            var from = plan[At(old) - 1];
+            var (x, y, dz) = (from.Field("X")!.Double, from.Field("Y")!.Double, Math.Round(from.Field("DZ")!.Double + height, 9));
+            if (plan.Find(p => p.Field("Name")!.Text == made) is { } there)
             {
-                var from = plan[At(old) - 1];
-                AppendPoint(plan, from.Field("X")!.Double, from.Field("Y")!.Double, made, Math.Round(from.Field("DZ")!.Double + height, 9));
+                if (SamePlace(there.Field("X")!.Double, x) && SamePlace(there.Field("Y")!.Double, y) && SamePlace(there.Field("DZ")!.Double, dz)) continue;
+                // A plan point the text file never shows (the run copy's 16 user joints on their own, points 41 and 396 to 788) has the name
+                // the Engine found free: it takes the next free one, and stays where it is.
+                var n = 1;
+                while (points.Values.Contains(n.ToString(CultureInfo.InvariantCulture)) || named.Any(p => p.Name == n.ToString(CultureInfo.InvariantCulture)) || plan.Any(p => p.Field("Name")!.Text == n.ToString(CultureInfo.InvariantCulture))) n++;
+                SetText(there.Field("Name")!, n.ToString(CultureInfo.InvariantCulture));
             }
+            AppendPoint(plan, x, y, made, dz);
+        }
         foreach (var j in joints.Where(j => j.Items![JStory].Number == number))
         {
             var old = (int)j.Items![JNumber].Number;
@@ -55,9 +65,13 @@ public sealed partial class EdbEdits
                 // the name the Engine has for the place when it shows the joint.
                 var (x, y, dz) = (plan[old - 1].Field("X")!.Double, plan[old - 1].Field("Y")!.Double, Math.Round(plan[old - 1].Field("DZ")!.Double + height, 9));
                 var there = PointAt(plan, x, y, dz);
-                var engine = named.FirstOrDefault(p => Math.Abs(p.X - x) < 1e-6 && Math.Abs(p.Y - y) < 1e-6 && Math.Abs(p.Below - dz) < 1e-6)?.Name;
-                j.Items[JNumber].Number = there is not null ? plan.IndexOf(there) + 1
-                    : AppendPoint(plan, x, y, engine is not null && plan.All(p => p.Field("Name")!.Text != engine) ? engine : PointName(plan), dz);
+                var engine = named.FirstOrDefault(p => SamePlace(p.X, x) && SamePlace(p.Y, y) && SamePlace(p.Below, dz))?.Name;
+                if (there is null)
+                {
+                    there = plan[AppendPoint(plan, x, y, engine is not null && plan.All(p => p.Field("Name")!.Text != engine) ? engine : PointName(plan), dz) - 1];
+                    there.Items![11].Number = plan[old - 1].Items![11].Number; // the program's own mark: a diaphragm's centre is on such a point
+                }
+                j.Items[JNumber].Number = plan.IndexOf(there) + 1;
             }
             orphanPoints.Add(old);
         }
