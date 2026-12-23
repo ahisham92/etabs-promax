@@ -330,6 +330,7 @@ public static partial class S2kReader
         Releases(m, Use, frameAt, notes);
         Patterns(m, Use, notes);
         Functions(m, t, Use, notes);
+        m.Target = "sap2000"; // before its cases: a spectrum of load patterns is SAP2000's alone
         Cases(m, Use, notes);
         // Groups, constraints, springs, links, hinges, the mass source and moving loads.
         Extras(m, Use, t, joints, j => { var w = Where(j); return w.Point.Name + "@" + storyNames[w.Level]; }, frameAt, areaAt, storyNames, notes);
@@ -918,8 +919,8 @@ public static partial class S2kReader
                     { MaxModes = (int)(mo is null ? 12 : D(mo, "MaxNumModes", 12)), MinModes = (int)(mo is null ? 1 : D(mo, "MinNumModes", 1)) }
                     : null,
                 "LinRespSpec" => spectrum[name].FirstOrDefault() is var sp
-                    ? new CaseDef(name, "Response Spectrum", // SAP2000 26.3 writes no LoadType on these rows (S07, 2026-12-22): they are all accelerations, with TransAccSF.
-                        Mixed(spectrumLoads[name].Select(x => new Dictionary<string, string>(x, x.Comparer) { ["LoadType"] = "Acceleration" })).ToList())
+                    ? new CaseDef(name, "Response Spectrum", // SAP2000 26.3 writes no LoadType on these rows (S07, 2026-12-22): an acceleration has TransAccSF, a Displacement Inertia Loading's pattern LoadSF (DIL2).
+                        Mixed(spectrumLoads[name].Select(x => new Dictionary<string, string>(x, x.Comparer) { ["LoadType"] = ProgramFiles.SdbEdits.IsDisplaced(x) ? "Load pattern" : "Acceleration" })).ToList())
                     {
                         ModalCase = modalCase,
                         ModalCombo = sp is null ? "CQC" : S(sp, "ModalCombo", "CQC") is "10 Percent" ? "NRC 10 Percent" : S(sp, "ModalCombo", "CQC"), DirCombo = sp is null ? "SRSS" : S(sp, "DirCombo", "SRSS"),

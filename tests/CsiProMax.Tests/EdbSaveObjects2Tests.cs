@@ -220,6 +220,7 @@ static class EdbSaveObjects2Tests
             var back = Written("story-delete-middle", m =>
             {
                 const string gone = "LVL 02-TOC";
+                StorySpans.DropJoints(m, new HashSet<string> { gone });
                 StorySpans.KeepJoints(m, gone, "LVL 01-TOC");
                 var standing = StorySpans.PointsOn(m, new HashSet<string> { gone });
                 m.LineAssigns.RemoveAll(x => x.Story == gone); m.AreaAssigns.RemoveAll(x => x.Story == gone); m.PointAssigns.RemoveAll(x => x.Story == gone);
