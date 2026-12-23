@@ -1,0 +1,207 @@
+using System.Text.Json;
+using CsiProMax.CsiTables;
+
+namespace CsiProMax.Model;
+
+/// <summary>
+/// What SAFE's own forms set that no save, table or picture of SAFE shows a place for (Ahmed 2026-12-23: build the forms
+/// from the best evidence, without waiting for saves, and say what is not proven). Each form's values are rows of a table
+/// under <see cref="Prefix"/>, by the SAFE or ETABS field name nearest to them: SAFE 23.1's own fields first, then ETABS
+/// 23.2's of the same option, then CSI's public SAFE Database Documentation. They go into the .f2k over the rows the writer
+/// makes. SAFE's own .FDB does not take them, as no save shows the record: they stay with the Engine, in a small file
+/// beside the .FDB (<see cref="FileFor"/>), and every save says so by name. docs/NOT-PROVEN.md lists them.
+/// </summary>
+public static class SafeKept
+{
+    public const string Prefix = "SAFE not proven | ";
+    public const string BeamOverwrites = "Concrete Slab Design Overwrites - Beam Based", CrackedCase = "Load Case Definitions - Nonlinear Static",
+        Slabs = "Slab Property Definitions", Modeling = "Analysis Modeling Options", Sections = "Frame Section Property Definitions - ", LineSprings = "Spring Property Definitions - Line Springs";
+
+    static readonly string[] Drop = ["Column Drop Panel?", "Automatic Drop Panel Column 2-Axis", "Automatic Drop Panel Column 3-Axis", "Column Drop Panel Slab Property",
+        "Include Column Capital?", "Column Capital 2-Axis", "Column Capital 3-Axis", "Column Capital Height"];
+    static readonly string[] Beam = ["Longitudinal Rebar Material", "Shear Rebar Material", "Flange Dimension Option", "Flange Width", "Slab Depth", "Cover Top", "Cover Bottom"];
+
+    /// <summary>The tables with their fields, the first the item's name.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Tables = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        [Sections + "Concrete Rectangular"] = ["Name", .. Drop], [Sections + "Concrete Circle"] = ["Name", .. Drop],
+        [Sections + "Concrete Trapezoid"] = ["Name", .. Drop], [Sections + "General"] = ["Name", .. Drop],
+        [Sections + "Concrete Tee"] = ["Name", .. Beam], [Sections + "Concrete L"] = ["Name", .. Beam],
+        [Slabs] = ["Name", "Orthotropic?", "Effective Thickness 1", "Effective Thickness 2", "Effective Thickness 12"],
+        [BeamOverwrites] = ["Unique Name", "Cover Specification Type", "Cover Top", "Cover Bottom", "LLRF", "Ignore PT?"],
+        [CrackedCase] = ["Name", "Cracking Analysis", "Creep and Shrinkage Option", "Age", "Creep Coefficient", "Shrinkage Strain", "Aging Coefficient", "Relative Convergence Tolerance", "Maximum Iterations"],
+        [LineSprings] = ["Name", "Nonlinear Option for U2", "Compression Stiffness", "Compression Strength", "Tension Stiffness", "Tension Strength"],
+        [Modeling] = ["", "Two Dimensional Only", "Rigid Diaphragm At Top", "Ignore Vertical Offsets"],
+    };
+
+    /// <summary>The fields that are lengths, in the model's units.</summary>
+    static readonly HashSet<string> Lengths = ["Automatic Drop Panel Column 2-Axis", "Automatic Drop Panel Column 3-Axis", "Column Capital 2-Axis", "Column Capital 3-Axis", "Column Capital Height",
+        "Flange Width", "Slab Depth", "Cover Top", "Cover Bottom", "Effective Thickness 1", "Effective Thickness 2", "Effective Thickness 12"];
+
+    public static string? Full(string table) => table.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) && Tables.Keys.FirstOrDefault(k => k.Equals(table[Prefix.Length..].Trim(), StringComparison.OrdinalIgnoreCase)) is { } k ? Prefix + k : null;
+    public static bool Has(string table) => Full(table) is not null;
+    /// <summary>
+    /// Tables of the model itself whose rows SAFE's .FDB is not known to have a place for: a line or area spring's
+    /// nonlinear option, notes and colour (its stiffnesses are written). They stay in their own table, and are kept
+    /// beside the .FDB and said with the rest.
+    /// </summary>
+    static readonly string[] OwnTables = [StructureExtras.SpringTable("line"), StructureExtras.SpringTable("area")];
+    public static bool Own(string table) => OwnTables.Contains(table, StringComparer.OrdinalIgnoreCase);
+    static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> OwnRows(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe || m.DefinitionTables is null) yield break;
+        var springs = PropertyDefs.Springs(m);
+        foreach (var t in OwnTables)
+            foreach (var row in m.DefinitionTables.GetValueOrDefault(t) ?? [])
+                if (row.GetValueOrDefault("Name") is { } name && springs.Exists(s => s.Name == name && StructureExtras.SpringTable(s.Kind) == t)) yield return (t, name, row);
+    }
+
+    static bool IsLength(string field) => Lengths.Contains(field);
+    /// <summary>The units of a field, for a model whose units change.</summary>
+    public static ModelUnits.Dim DimOf(string field) => IsLength(field) ? ModelUnits.Dim.Len
+        : field.EndsWith("ion Stiffness", StringComparison.Ordinal) ? ModelUnits.Dim.Stress : field.EndsWith("ion Strength", StringComparison.Ordinal) ? ModelUnits.Dim.PerLen : ModelUnits.Dim.None;
+
+    /// <summary>Sets an item's row; no row, or one with only empty values, takes it off.</summary>
+    public static void Set(StructuralModel m, string table, string name, IReadOnlyList<Dictionary<string, string>> rows)
+    {
+        var full = Full(table) ?? throw new ArgumentException($"There is no table '{table}'. The tables: {string.Join(", ", Tables.Keys.Select(t => Prefix + t))}.");
+        var fields = Tables[full[Prefix.Length..]];
+        if (rows.Count > 1) throw new ArgumentException($"'{full}' holds one row for an item, not {rows.Count}.");
+        if (fields[0].Length > 0 && string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Give the item's name.");
+        var row = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (f, v) in rows.FirstOrDefault() ?? [])
+        {
+            var field = fields.FirstOrDefault(x => x.Length > 0 && x.Equals(f, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"'{full}' has no field '{f}'. Its fields: {string.Join(", ", fields.Skip(1))}.");
+            if (field == fields[0] || string.IsNullOrWhiteSpace(v)) continue;
+            if (!DimOf(field).IsNone && !(double.TryParse(v.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 0)) throw new ArgumentException($"{field} is a number, 0 or more.");
+            row[field] = v.Trim();
+        }
+        m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+        var list = m.DefinitionTables.TryGetValue(full, out var l) ? l : m.DefinitionTables[full] = [];
+        list.RemoveAll(r => fields[0].Length == 0 || r.GetValueOrDefault(fields[0]) == name.Trim());
+        if (row.Count > 0) { if (fields[0].Length > 0) row[fields[0]] = name.Trim(); list.Add(row); }
+        if (list.Count == 0) m.DefinitionTables.Remove(full);
+        if (m.DefinitionTables.Count == 0) m.DefinitionTables = null;
+    }
+
+    /// <summary>The rows of items the model still has: a section, slab, case or beam since deleted takes its row with it.</summary>
+    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> Of(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe) yield break;
+        foreach (var (table, rows) in (m.DefinitionTables ?? []).Where(t => Has(t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal))
+        {
+            var bare = Full(table)![Prefix.Length..]; var key = Tables[bare][0];
+            foreach (var row in rows)
+            {
+                var name = key.Length == 0 ? "" : row.GetValueOrDefault(key) ?? "";
+                var there = bare switch
+                {
+                    Modeling => true,
+                    LineSprings => PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name),
+                    Slabs => m.ShellSections.Exists(s => s.Name == name),
+                    CrackedCase => m.LoadCases.Exists(c => c.Name == name),
+                    BeamOverwrites => m.LineAssigns.Exists(a => a.Label + "@" + a.Story == name),
+                    _ => m.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == bare),
+                };
+                if (there) yield return (bare, name, row);
+            }
+        }
+    }
+
+    /// <summary>A spring's nonlinear option and notes; its colour alone is not worth a line in every save.</summary>
+    static string OwnSaid(string name, Dictionary<string, string> row)
+    {
+        var parts = new List<string>();
+        if (row.Any(kv => kv.Key.StartsWith("NonlinOpt", StringComparison.Ordinal) && kv.Value is not ("" or "None"))) parts.Add("nonlinear option");
+        if (row.GetValueOrDefault("Notes") is { Length: > 0 }) parts.Add("notes");
+        return parts.Count == 0 ? "" : $"spring {name}'s {string.Join(" and ", parts)}";
+    }
+
+    /// <summary>What a save says of them, by the form's own name; "" when there are none.</summary>
+    public static string Said(StructuralModel m)
+    {
+        // A beam section's bar materials and covers are written into the .FDB; only its design flange is kept here.
+        var all = Of(m).Where(x => !x.Row.ContainsKey("Flange Dimension Option") || x.Row["Flange Dimension Option"] != "Analysis Property").Select(x => x.Table switch
+        {
+            Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
+            BeamOverwrites => $"{x.Name}'s beam design overwrites",
+            _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
+        }).Concat(OwnRows(m).Select(x => OwnSaid(x.Name, x.Row))).Where(s => s.Length > 0).ToList();
+        return all.Count == 0 ? "" : $". Not in SAFE's own file: {string.Join("; ", all.Take(6))}{(all.Count > 6 ? $" and {all.Count - 6} more" : "")}. No save of SAFE shows where it keeps {(all.Count == 1 ? "this" : "these")}: the Engine keeps {(all.Count == 1 ? "it" : "them")} beside the file and writes {(all.Count == 1 ? "it" : "them")} into the .f2k (not proven), so set {(all.Count == 1 ? "it" : "them")} in SAFE before you rely on {(all.Count == 1 ? "it" : "them")}";
+    }
+
+    /// <summary>The Engine's own file beside a .FDB that holds these rows.</summary>
+    public static string FileFor(string fdb) => fdb + ".not-proven.json";
+
+    static string Json(StructuralModel m) => JsonSerializer.Serialize(Of(m).Concat(OwnRows(m)).Select(x => new Kept(x.Table, x.Name, x.Row.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value))));
+    sealed record Kept(string Table, string Name, Dictionary<string, string> Row);
+
+    /// <summary>True when the file beside the .FDB says something else than the model, both in the same units.</summary>
+    public static bool Changed(StructuralModel m, string fdb)
+    {
+        var now = Json(m);
+        try { return now != (File.Exists(FileFor(fdb)) ? File.ReadAllText(FileFor(fdb)) : "[]"); } catch (IOException) { return now != "[]"; }
+    }
+
+    /// <summary>Writes the file beside the .FDB, or takes it away when there is nothing to keep. The rows are in the units of <paramref name="m"/>, the file's own.</summary>
+    public static void Write(StructuralModel m, string fdb)
+    {
+        var text = Json(m);
+        if (text != "[]") File.WriteAllText(FileFor(fdb), text);
+        else if (File.Exists(FileFor(fdb))) File.Delete(FileFor(fdb));
+    }
+
+    /// <summary>Puts the kept rows back into a model just read from its .FDB; one of an item SAFE has since deleted stays out.</summary>
+    public static void Read(StructuralModel m, string fdb)
+    {
+        if (!File.Exists(FileFor(fdb))) return;
+        try
+        {
+            foreach (var k in JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(fdb))) ?? [])
+            {
+                if (Own(k.Table))
+                {
+                    if (!PropertyDefs.Springs(m).Exists(s => s.Name == k.Name)) continue;
+                    m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                    var list = m.DefinitionTables.TryGetValue(k.Table, out var l) ? l : m.DefinitionTables[k.Table] = [];
+                    if (!list.Exists(r => r.GetValueOrDefault("Name") == k.Name)) list.Add(k.Row);
+                    continue;
+                }
+                Set(m, Prefix + k.Table, k.Name, [k.Row.Where(kv => kv.Key != Tables[k.Table][0]).ToDictionary(kv => kv.Key, kv => kv.Value)]);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or KeyNotFoundException or NullReferenceException) { }
+        var gone = (m.DefinitionTables ?? []).Where(t => Has(t.Key)).ToList();
+        var stay = Of(m).Select(x => x.Row).ToHashSet();
+        foreach (var (t, rows) in gone) { rows.RemoveAll(r => !stay.Contains(r)); if (rows.Count == 0) m.DefinitionTables!.Remove(t); }
+        if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
+    }
+
+    /// <summary>
+    /// Lays the rows over the .f2k's tables: the fields on the item's first written row, the item's other rows (a case's
+    /// further loads) as they are; an item the written table has no row of, and a table it lacks, are added.
+    /// </summary>
+    /// <param name="frame">A beam's (label@story) name in this .f2k; null when it is on another floor.</param>
+    public static void WriteInto(StructuralModel m, List<string> tables, Func<string, string?> frame)
+    {
+        foreach (var group in Of(m).GroupBy(x => x.Table))
+        {
+            var name = group.Key.ToUpperInvariant(); var key = Tables[group.Key][0];
+            var at = tables.FindIndex(t => CsiTableText.Names(t) is [var n] && n == name);
+            var rows = at >= 0 ? CsiTableText.Parse(tables[at]).Values.FirstOrDefault() ?? [] : [];
+            var any = false;
+            foreach (var x in group)
+            {
+                var item = group.Key == BeamOverwrites ? frame(x.Name) : x.Name;
+                if (item is null) continue;
+                any = true;
+                var row = rows.Find(r => key.Length == 0 || r.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value == item);
+                if (row is null) rows.Add(row = key.Length == 0 ? [] : new Dictionary<string, string> { [key] = item });
+                foreach (var (f, v) in x.Row) if (f != key) row[f] = v;
+            }
+            if (!any) continue;
+            var text = CsiTableText.Table(name, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
+            if (at >= 0) tables[at] = text; else tables.Add(text);
+        }
+    }
+}

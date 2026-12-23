@@ -7953,17 +7953,29 @@ async function hmOverwrites(kind) {
 // SAFE 20.1's Beam Design Overwrites (Design > Concrete Slab Design > View/Revise Overwrites with beams selected;
 // Design/Beam Design Overwrites): Cover (From Section, From Preferences, Specified to Center of Steel with Top and
 // Bottom Cover), Live Load Reduction (Reduced Live Load Factor) and Design Option (Ignore PT When Designing This Beam).
-// No SAFE save shows the table a beam's overwrites go in, so OK with anything changed from the defaults is refused.
-function safeBeamOverwrites(objs) {
+// No SAFE save shows the table a beam's overwrites go in: SAFE's own name for it and CSI's public field names hold them
+// (not proven). The form opens with the first beam's.
+async function safeBeamOverwrites(objs) {
+  const T = "Concrete Slab Design Overwrites - Beam Based", w = await safeKeptRow(T, objs[0].name), cv = {"From Preferences": "Preferences", "User Specified": "Specified"}[w["Cover Specification Type"]] || "Section";
   const u = etDU("secLen"), L = `<span class="un">${esc(u.label)}</span>`;
   const d = dialog("Beam Design Overwrites", `<fieldset><legend>Cover</legend>
-      <label style="display:block"><input type="radio" name="boC" value="Section" checked> From Section</label>
-      <label style="display:block;margin-top:6px"><input type="radio" name="boC" value="Preferences"> From Preferences</label>
-      <label style="display:block;margin-top:6px"><input type="radio" name="boC" value="Specified"> Specified to Center of Steel</label>
-      <div class="ex" style="grid-template-columns:1fr 96px 30px;padding-left:34px"><span>Top Cover</span><input id="boT" type="number" step="any"><span>${L}</span><span>Bottom Cover</span><input id="boB" type="number" step="any"><span>${L}</span></div></fieldset>
-    <fieldset><legend>Live Load Reduction</legend><div class="ex" style="grid-template-columns:1fr 96px 30px"><span>Reduced Live Load Factor</span><input id="boL" type="number" step="any" value="1"><span></span></div></fieldset>
-    <fieldset><legend>Design Option</legend><label><input type="checkbox" id="boP"> Ignore PT When Designing This Beam</label></fieldset>`,
-    [["OK", d => { const c = q(d, "input[name=boC]:checked").value; if (c !== "Section" || +q(d, "#boL").value !== 1 || q(d, "#boP").checked) { formError(d, `Not written: no SAFE 20.1 save shows where SAFE keeps a beam's design overwrites yet, so nothing was done to the ${objs.length} selected beam${objs.length === 1 ? "" : "s"}.`); return false; } }], ["Cancel"]], {width: 460});
+      <label style="display:block"><input type="radio" name="boC" value="Section" ${cv === "Section" ? "checked" : ""}> From Section</label>
+      <label style="display:block;margin-top:6px"><input type="radio" name="boC" value="Preferences" ${cv === "Preferences" ? "checked" : ""}> From Preferences</label>
+      <label style="display:block;margin-top:6px"><input type="radio" name="boC" value="Specified" ${cv === "Specified" ? "checked" : ""}> Specified to Center of Steel</label>
+      <div class="ex" style="grid-template-columns:1fr 96px 30px;padding-left:34px"><span>Top Cover</span><input id="boT" type="number" step="any" value="${w["Cover Top"] ? esc(String(u.show(+w["Cover Top"]))) : ""}"><span>${L}</span><span>Bottom Cover</span><input id="boB" type="number" step="any" value="${w["Cover Bottom"] ? esc(String(u.show(+w["Cover Bottom"]))) : ""}"><span>${L}</span></div></fieldset>
+    <fieldset><legend>Live Load Reduction</legend><div class="ex" style="grid-template-columns:1fr 96px 30px"><span>Reduced Live Load Factor</span><input id="boL" type="number" step="any" value="${esc(w.LLRF || "1")}"><span></span></div></fieldset>
+    <fieldset><legend>Design Option</legend><label><input type="checkbox" id="boP" ${w["Ignore PT?"] === "Yes" ? "checked" : ""}> Ignore PT When Designing This Beam</label></fieldset>`,
+    [["OK", d => {
+      formError(d, "");
+      const c = q(d, "input[name=boC]:checked").value, row = {}, l = fnum(d, "#boL");
+      if (!(l > 0)) { formError(d, "The reduced live load factor is above 0."); return false; }
+      if (c !== "Section") row["Cover Specification Type"] = c === "Specified" ? "User Specified" : "From Preferences";
+      if (c === "Specified") for (const [id, k] of [["#boT", "Cover Top"], ["#boB", "Cover Bottom"]]) { const n = fnum(d, id); if (!(n >= 0)) { formError(d, k + ": give a cover, 0 or more."); return false; } row[k] = String(u.back(n)); }
+      if (l !== 1) row.LLRF = String(l);
+      if (q(d, "#boP").checked) row["Ignore PT?"] = "Yes";
+      (async () => { for (const o of objs) { const j = await safeKeptSet(T, o.name, Object.keys(row).length ? row : null); if (!j.ok) return formError(d, j.error); }
+        d.close(); hmSay(`Beam design overwrites set on ${objs.length} beam${objs.length === 1 ? "" : "s"} (not proven: no SAFE save has them). Edit > Undo steps back.`); })();
+      return false; }], ["Cancel"]], {width: 460});
   const on = () => { const sp = q(d, "input[name=boC]:checked").value === "Specified"; ["#boT", "#boB"].forEach(k => { q(d, k).disabled = !sp; q(d, k).closest(".ex").style.opacity = sp ? "" : ".55"; }); };
   d.querySelectorAll("input[name=boC]").forEach(r => r.onchange = on); on();
   return d;
@@ -8844,17 +8856,15 @@ function safeAnalyzeMenu(fm) {
 }
 // SAFE 20.1's Advanced Modeling Options (Ehab's picture 2026-12-15, Analyze/Advanced Modeling Options): three boxes, SAFE's
 // table Analysis Modeling Options (Two Dimensional Only, Rigid Diaphragm At Top, Ignore Vertical Offsets; all No as seen in
-// SAFE). The Engine's form list has no such table yet, so OK hands the values to set_program_form, which names what it
-// cannot take rather than guessing.
+// SAFE). No SAFE save shows where its .FDB keeps them, so they stay with the Engine and in the .f2k (not proven).
 async function safeModelingForm() {
-  const t = "Analysis Modeling Options", rows = ((((hm.defs || await hmDefs()) || {}).tables || {})[t] || [])[0] || {};
+  const t = "Analysis Modeling Options", dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, own = ((dd.tables || {})["SAFE | " + t] || {}), rows = {...((own.file_rows || [])[0] || {}), ...((own.rows || [])[0] || {}), ...await safeKeptRow(t, "")};
   const yes = k => /^yes$/i.test(rows[k] || ""), box = (legend, id, k, text) => `<fieldset><legend>${legend}</legend><label style="display:block;margin:8px 10px"><input type="checkbox" id="${id}" ${yes(k) ? "checked" : ""}> ${text}</label></fieldset>`;
   dialog("Advanced Modeling Options", box("Active Degrees of Freedom", "amP", "Two Dimensional Only", "2D Plate - UZ, RX, RY Only") + box("Add Special Constraint", "amD", "Rigid Diaphragm At Top", "Add Rigid Diaphragm Constraint at Top of Columns and Walls Above") + box("Vertical Offset Modeling", "amV", "Ignore Vertical Offsets", "Ignore Vertical Offsets in Non P/T Models"),
     [["OK", d => {
       const v = {"Two Dimensional Only": q(d, "#amP").checked ? "Yes" : "No", "Rigid Diaphragm At Top": q(d, "#amD").checked ? "Yes" : "No", "Ignore Vertical Offsets": q(d, "#amV").checked ? "Yes" : "No"};
-      Object.keys(v).forEach(k => { if (v[k] === (yes(k) ? "Yes" : "No")) delete v[k]; });
-      if (!Object.keys(v).length) return;
-      return submit(d, "set_program_form", {table: t, values: v}, () => hmSay("Advanced Modeling Options: set."));
+      if (!Object.keys(v).some(k => v[k] !== (yes(k) ? "Yes" : "No"))) return;
+      return submit(d, "define_table_rows", {table: safeKeptT(t), name: "", rows: [v]}, () => hmSay("Advanced Modeling Options: set."));
     }], ["Cancel"]], {width: 470});
 }
 function etnAct(a) {
@@ -14765,8 +14775,9 @@ async function etaTemperature(shell) {
 
 // SAFE 20.1's Frame and Shell Load Assignment - Temperature (Ehab's pictures 2026-12-15, Assign): Object Temperature
 // Change as the temperature at the Top and the Bottom of the object, and the Object Temperature Options. Equal top and
-// bottom is a uniform change, the TEMP load ETABS's form writes for Uniform Temperature Change; a gradient through the
-// depth is refused by name until a SAFE save shows how SAFE's table keeps it.
+// bottom is a uniform change, the TEMP load ETABS's form writes for Uniform Temperature Change. A different top and bottom
+// is their average with the gradient through the depth, (top - bottom) / thickness, as ETABS keeps its own gradient load;
+// no SAFE save shows it (not proven).
 function safeTemperature(shell, defs, u) {
   const what = shell ? "Shell" : "Frame";
   const d = dialog(what + " Load Assignment - Temperature", `${etaCss}<div class="etaF">${etaPatternRow(defs)}
@@ -14777,10 +14788,18 @@ function safeTemperature(shell, defs, u) {
       const n = hmSelected(shell ? "a" : "f"); if (!etaNeed(n, shell ? "shells" : "frames")) return false;
       const pat = hm.pattern = q(d, "#lP").value, how = q(d, "[name=lO]:checked").value, top = +(q(d, "#tTop").value.trim() || 0), bot = +(q(d, "#tBot").value.trim() || 0);
       if (!isFinite(top) || !isFinite(bot)) { formError(d, "The temperatures are numbers."); return false; }
-      if (how !== "delete" && top !== bot) { formError(d, "A different top and bottom temperature (a gradient through the depth): how SAFE's table keeps it is not captured yet, so nothing is written. Equal top and bottom is a uniform change."); return false; }
       const kind = shell ? "shell_temperature" : "frame_temperature";
       if (how !== "add") if (!await etaLoadCall({kind, pattern: pat, objects: n, how: "delete", values: {}})) return false;
-      if (how !== "delete" && top) return etaLoadCall({kind, pattern: pat, objects: n, how, values: {temperature: top}});
+      if (how === "delete" || !top && !bot) return true;
+      if (top === bot) return etaLoadCall({kind, pattern: pat, objects: n, how, values: {temperature: top}});
+      const pd = (await hmRun("property_definitions", {}, true)).result || {}, by = new Map();
+      for (const x of n) {
+        const o = [...sel].map(objOf).find(z => z && z.name === x), s = o && (shell ? pd.shell_sections : pd.frame_sections || []).find(z => z.name === o.section);
+        const t = s && +(shell ? s.overall_depth || s.thickness : (s.dims || {}).D || (s.dims || {}).d || s.depth);
+        if (!(t > 0)) { formError(d, `${x} has no section depth, so a top and a bottom temperature cannot be set on it.`); return false; }
+        by.set(t, [...(by.get(t) || []), x]);
+      }
+      for (const [t, list] of by) if (!await etaLoadCall({kind, pattern: pat, objects: list, how, values: {temperature: (top + bot) / 2, gradient: +((top - bot) / t).toPrecision(10)}})) return false;
       return true;
     }), {width: 560});
   return d;
@@ -19286,7 +19305,7 @@ async function hmFrameSection(s, after, copy, newShape) {
   // (Column or Beam Section; a circle is a column only) where ETABS has Reinforcement, Drop Panel/Column Capital
   // Dimensions... over the rectangle, trapezoid, circle and General, and for a tee or L, which start as beams, Design
   // Property Data (Beam Design Property and Rebar Data). The type is the table's Design Type (Beam/Column).
-  let safeType = false, safeDrop = false, safeDes = null;
+  let safeType = false, safeDrop = false, safeDes = null, safeDropRow = null;
   const safeKind = () => { const r = d && d.querySelector("input[name=sTy]:checked"); return r ? r.value : extras.DesignType || (/^Concrete (Tee|L)$/.test(shape) ? "Beam" : "Column"); };
   const body = () => {
     safeType = program === "safe" && (/^Concrete/.test(shape) || shape === "General"); safeDrop = safeType && !/^Concrete (Tee|L)$/.test(shape);
@@ -19417,10 +19436,11 @@ async function hmFrameSection(s, after, copy, newShape) {
       if (brbInel) Object.assign(ex, brbInel);
       if (sp.special === "csw") Object.assign(ex, cswRows());
       // Rebar set in Modify/Show Rebar... goes in once the section is there.
-      const rebarAfter = async (nm, j) => { if (rebar && sp.rebar) { const k = await hmRun("define_frame_rebar", {section: nm, values: rebar.values, sizes: rebar.sizes}, true); if (!k.ok) return formError(d, k.error); } hm.sec[kind] = nm; d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(j); };
+      const rebarAfter = async (nm, j) => { if (rebar && sp.rebar) { const k = await hmRun("define_frame_rebar", {section: nm, values: rebar.values, sizes: rebar.sizes}, true); if (!k.ok) return formError(d, k.error); } if (safeType) { const s = await safeSectionAfter(nm, shape, safeDrop && safeDropRow, !safeDrop && safeDes); if (!s.ok) return formError(d, s.error); }
+        hm.sec[kind] = nm; d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(j); };
       for (const k in ex) if (ex[k] === "No" && !["IgnoreFlangeArea", "UserInElast"].includes(k)) delete ex[k];
       if (safeType) { const t = safeKind(); kind = t === "Beam" ? "beam" : "column"; if (/^Concrete (Rectangular|Circle|Tee|L)$/.test(shape)) ex.DesignType = t; if (!sp.rigid) delete ex.RigidZone;
-        if (safeDes && safeDes.changed) return formError(d, "Beam Design Property and Rebar Data was not written: the SAFE table fields behind its flange and cover boxes are not captured from a SAFE save yet, so nothing was done."), false; }
+        }
       const material = d.querySelector("#sM") ? q(d, "#sM").value : "";
       if (shape === "Concrete Rectangular") {
         formError(d, "");
@@ -19466,47 +19486,70 @@ async function hmFrameSection(s, after, copy, newShape) {
     const rb = d.querySelector("#sRebar"); if (rb) rb.onclick = () => hmFrameRebarForm(q(d, "#sN").value.trim(), shape, kind, extras, mats, k => kind = k, was, rebar && {...rebar.values, ...Object.fromEntries(Object.entries(rebar.sizes).map(([k, v]) => ["SIZE:" + k, v]))}, r => rebar = r);
     const bi = d.querySelector("#bInB"); if (bi) bi.onclick = () => hmBrbInelastic(brbInel || extras, o => brbInel = o, u, q(d, "#sN").value.trim(), (d.querySelector("input[name=bIn]:checked") || {}).value === "Yes");
     const so = d.querySelector("#sdOpen"); if (so) so.onclick = () => hmSectionDesigner(q(d, "#sN").value.trim(), extras, cur, pd);
-    const dp = d.querySelector("#sDrop"); if (dp) dp.onclick = () => safeDropPanelForm(defs);
+    const dp = d.querySelector("#sDrop"); if (dp) dp.onclick = async () => safeDropPanelForm(defs, safeDropRow || (cur && await safeKeptRow("Frame Section Property Definitions - " + shape, cur.name)), o => safeDropRow = o);
     if (safeDrop && props) props.style.width = "268px";
-    const ds = d.querySelector("#sDes"); if (ds) ds.onclick = () => safeBeamDesignForm(mats, safeDes, o => safeDes = o);
+    const ds = d.querySelector("#sDes"); if (ds) ds.onclick = async () => safeBeamDesignForm(mats, safeDes || (cur && await safeKeptRow("Frame Section Property Definitions - " + shape, cur.name)), o => safeDes = o);
     if (sp.special === "nonprismatic") npWire(); if (sp.special === "auto") autoWire(); if (sp.special === "csw") cswWire();
     redraw();
   };
   wire();
   return d;
 }
+// What SAFE's forms set that no SAFE save shows a place for (Core SafeKept, Ahmed 2026-12-23): the item's row by the nearest
+// field names, kept by the Engine, written into the .f2k and said "not proven" at each save. docs/NOT-PROVEN.md lists them.
+const safeKeptT = t => "SAFE not proven | " + t;
+const safeKeptRow = async (table, name) => { const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, rows = ((dd.tables || {})[safeKeptT(table)] || {}).rows || []; return (name === "" ? rows[0] : rows.find(r => (r.Name ?? r["Unique Name"]) === name)) || {}; };
+const safeKeptSet = (table, name, row) => hmRun("define_table_rows", {table: safeKeptT(table), name, rows: row ? [row] : []}, true);
+// What a section's two SAFE forms set, once the section is there: the drop panel and column capital, or the beam's design
+// flange; its bar materials and covers also go where the program keeps a beam section's own.
+async function safeSectionAfter(name, shape, drop, des) {
+  const bare = "Frame Section Property Definitions - " + shape, row = drop || des;
+  if (!row) return {ok: true};
+  if (des) { const j = await hmRun("define_frame_rebar", {section: name, values: {TYPE: "Beam", LONGBARMATERIAL: des["Longitudinal Rebar Material"], CONFINEBARMATERIAL: des["Shear Rebar Material"], COVERTOP: +des["Cover Top"], COVERBOTTOM: +des["Cover Bottom"]}, sizes: {}}, true); if (!j.ok) return j; }
+  return safeKeptSet(bare, name, row);
+}
 // SAFE 20.1's Drop Panel and Column Capital Dimensions (Define/Drop Panel and Column Capital Dimensions): Automatic Drop
 // Panel Dimensions (Include Automatic Drop Panel Over Column, Parallel to 2-Axis, Parallel to 3-Axis, Slab Property)
 // and Automatic Column Capital (Drop Cap) Dimensions (Include..., Parallel to 2-Axis, Parallel to 3-Axis, Height), each
-// greyed until ticked. The SAFE table fields behind the sizes are not captured from a SAFE save yet, so OK with a box
-// ticked says so by name and nothing is written.
-function safeDropPanelForm(defs) {
+// greyed until ticked. ETABS 23.2's own field names of these sizes hold them, as no SAFE save has them (not proven).
+function safeDropPanelForm(defs, was, set) {
+  const w = was || {}, yes = k => /^yes$/i.test(w[k] || ""), nb = (id, k) => `<input id="${id}" type="number" step="any" value="${esc(String(w[k] ? u.show(+w[k]) : ""))}">`;
   const u = etDU("secLen"), L = `<span class="un">${esc(u.label)}</span>`, slabs = (defs.shell_sections || []).filter(x => !/wall/i.test(x.kind || "")).map(x => x.name);
-  const d = dialog("Drop Panel and Column Capital Dimensions", `<fieldset><legend>Automatic Drop Panel Dimensions</legend><label style="display:block"><input type="checkbox" id="dpOn"> Include Automatic Drop Panel Over Column</label>
-      <div class="ex" id="dpB" style="grid-template-columns:1fr 96px 40px;padding-left:14px"><span>Parallel to 2-Axis</span><input type="number" step="any"><span>${L}</span><span>Parallel to 3-Axis</span><input type="number" step="any"><span>${L}</span>
-        <span>Slab Property</span><select style="width:170px;justify-self:end;grid-column:span 1">${opts(slabs, slabs[0])}</select><button class="dots">...</button></div></fieldset>
-    <fieldset><legend>Automatic Column Capital (Drop Cap) Dimensions</legend><label style="display:block"><input type="checkbox" id="dcOn"> Include Automatic Column Capital (Drop Cap)</label>
-      <div class="ex" id="dcB" style="grid-template-columns:1fr 96px 40px;padding-left:14px"><span>Parallel to 2-Axis</span><input type="number" step="any"><span>${L}</span><span>Parallel to 3-Axis</span><input type="number" step="any"><span>${L}</span><span>Height</span><input type="number" step="any"><span>${L}</span></div></fieldset>`,
-    [["OK", d => { if (q(d, "#dpOn").checked || q(d, "#dcOn").checked) { formError(d, "Not written: the SAFE table fields for an automatic drop panel or column capital are not captured from a SAFE save yet, so nothing was done."); return false; } }], ["Cancel"]], {width: 440});
+  const d = dialog("Drop Panel and Column Capital Dimensions", `<fieldset><legend>Automatic Drop Panel Dimensions</legend><label style="display:block"><input type="checkbox" id="dpOn" ${yes("Column Drop Panel?") ? "checked" : ""}> Include Automatic Drop Panel Over Column</label>
+      <div class="ex" id="dpB" style="grid-template-columns:1fr 96px 40px;padding-left:14px"><span>Parallel to 2-Axis</span>${nb("dp2", "Automatic Drop Panel Column 2-Axis")}<span>${L}</span><span>Parallel to 3-Axis</span>${nb("dp3", "Automatic Drop Panel Column 3-Axis")}<span>${L}</span>
+        <span>Slab Property</span><select id="dpS" style="width:170px;justify-self:end;grid-column:span 1">${opts(slabs, w["Column Drop Panel Slab Property"] || slabs[0])}</select><button class="dots" id="dpM">...</button></div></fieldset>
+    <fieldset><legend>Automatic Column Capital (Drop Cap) Dimensions</legend><label style="display:block"><input type="checkbox" id="dcOn" ${yes("Include Column Capital?") ? "checked" : ""}> Include Automatic Column Capital (Drop Cap)</label>
+      <div class="ex" id="dcB" style="grid-template-columns:1fr 96px 40px;padding-left:14px"><span>Parallel to 2-Axis</span>${nb("dc2", "Column Capital 2-Axis")}<span>${L}</span><span>Parallel to 3-Axis</span>${nb("dc3", "Column Capital 3-Axis")}<span>${L}</span><span>Height</span>${nb("dcH", "Column Capital Height")}<span>${L}</span></div></fieldset>`,
+    [["OK", d => {
+      const o = {"Column Drop Panel?": "", "Include Column Capital?": ""};
+      for (const [on, flag, boxes] of [["#dpOn", "Column Drop Panel?", {dp2: "Automatic Drop Panel Column 2-Axis", dp3: "Automatic Drop Panel Column 3-Axis"}], ["#dcOn", "Include Column Capital?", {dc2: "Column Capital 2-Axis", dc3: "Column Capital 3-Axis", dcH: "Column Capital Height"}]]) {
+        if (!q(d, on).checked) continue;
+        o[flag] = "Yes";
+        for (const [id, k] of Object.entries(boxes)) { const n = fnum(d, "#" + id); if (!(n > 0)) { formError(d, "Give each size of a ticked box, above 0."); return false; } o[k] = String(u.back(n)); }
+      }
+      if (o["Column Drop Panel?"]) { if (!q(d, "#dpS").value) { formError(d, "Define a slab property for the drop panel first."); return false; } o["Column Drop Panel Slab Property"] = q(d, "#dpS").value; }
+      set(o); }], ["Cancel"]], {width: 440});
   [["#dpOn", "#dpB"], ["#dcOn", "#dcB"]].forEach(([c, b]) => { const on = () => q(d, b).querySelectorAll("input,select,button").forEach(x => x.disabled = !q(d, c).checked); q(d, c).onchange = on; on(); });
+  q(d, "#dpM").onclick = () => hmShellSections("slab");
   return d;
 }
 // SAFE 20.1's Beam Design Property and Rebar Data (Define/Beam Design Property and Rebar Data), from a tee or L section's
 // Design Property Data: Rebar Material (Longitudinal Bars, Confinement Bars (Ties)), Design Property - Dimension Data
 // (flange from the analysis property, automatic from the slab property, or user specified width and slab depth) and
-// Rebar Cover (Cover Top and Cover Bottom to centroid; 2.5 in as pictured). Only the pictured defaults are known to
-// SAFE's table (Flange Dimension Option=Analysis Property), so a change is marked and refused by name on the section's OK.
+// Rebar Cover (Cover Top and Cover Bottom to centroid; 2.5 in as pictured). The flange
+// words but Analysis Property, seen in SAFE's table, are the form's own (not proven).
 function safeBeamDesignForm(mats, was, set) {
   const rebar = mats.filter(m => /rebar/i.test(m.type)).map(m => m.name), u = etDU("secLen"), L = `<span class="un">${esc(u.label)}</span>`, w = was || {};
-  const cover = w.top != null ? w.top : u.show(usTo(2.5, "L", hmU()));
-  const d = dialog("Beam Design Property and Rebar Data", `<fieldset><legend>Rebar Material</legend><div class="ex fsx"><span>Longitudinal Bars</span><select id="bdL">${opts(rebar, w.long || rebar[0])}</select><button class="dots">...</button>
-        <span>Confinement Bars (Ties)</span><select id="bdT">${opts(rebar, w.ties || rebar[0])}</select><button class="dots">...</button></div></fieldset>
-    <fieldset><legend>Design Property - Dimension Data</legend>${[["Analysis", "Flange Dimensions from Analysis Property Data"], ["Slab", "Flange Dimensions Automatic from Slab Property"], ["User", "Flange Dimensions User Specified"]].map(([v, t]) => `<label style="display:block;margin:6px 0"><input type="radio" name="bdF" value="${v}" ${(w.flange || "Analysis") === v ? "checked" : ""}> ${t}</label>`).join("")}
-      <div class="ex" style="grid-template-columns:1fr 96px 40px;padding-left:40px"><span>Flange Width</span><input id="bdW" type="number" step="any"><span>${L}</span><span>Slab depth</span><input id="bdD" type="number" step="any"><span>${L}</span></div></fieldset>
-    <fieldset><legend>Rebar Cover</legend><div class="ex" style="grid-template-columns:1fr 96px 40px"><span>Cover Top (to Centroid )</span><input id="bdCT" type="number" step="any" value="${esc(String(cover))}"><span>${L}</span>
-      <span>Cover Bottom (to Centroid )</span><input id="bdCB" type="number" step="any" value="${esc(String(w.bot != null ? w.bot : cover))}"><span>${L}</span></div></fieldset>`,
-    [["OK", d => { const o = {long: q(d, "#bdL").value, ties: q(d, "#bdT").value, flange: q(d, "[name=bdF]:checked").value, top: q(d, "#bdCT").value, bot: q(d, "#bdCB").value};
-      o.changed = o.long !== rebar[0] || o.ties !== rebar[0] || o.flange !== "Analysis" || String(o.top) !== String(cover) || String(o.bot) !== String(cover); set(o); }], ["Cancel"]], {width: 440});
+  const cover = u.show(usTo(2.5, "L", hmU())), at = (k, dflt) => esc(String(w[k] ? u.show(+w[k]) : dflt)), flanges = {Analysis: "Analysis Property", Slab: "Slab Property", User: "User Specified"}, flange = Object.keys(flanges).find(k => flanges[k] === w["Flange Dimension Option"]) || "Analysis";
+  const d = dialog("Beam Design Property and Rebar Data", `<fieldset><legend>Rebar Material</legend><div class="ex fsx"><span>Longitudinal Bars</span><select id="bdL">${opts(rebar, w["Longitudinal Rebar Material"] || rebar[0])}</select><button class="dots">...</button>
+        <span>Confinement Bars (Ties)</span><select id="bdT">${opts(rebar, w["Shear Rebar Material"] || rebar[0])}</select><button class="dots">...</button></div></fieldset>
+    <fieldset><legend>Design Property - Dimension Data</legend>${[["Analysis", "Flange Dimensions from Analysis Property Data"], ["Slab", "Flange Dimensions Automatic from Slab Property"], ["User", "Flange Dimensions User Specified"]].map(([v, t]) => `<label style="display:block;margin:6px 0"><input type="radio" name="bdF" value="${v}" ${flange === v ? "checked" : ""}> ${t}</label>`).join("")}
+      <div class="ex" style="grid-template-columns:1fr 96px 40px;padding-left:40px"><span>Flange Width</span><input id="bdW" type="number" step="any" value="${at("Flange Width", "")}"><span>${L}</span><span>Slab depth</span><input id="bdD" type="number" step="any" value="${at("Slab Depth", "")}"><span>${L}</span></div></fieldset>
+    <fieldset><legend>Rebar Cover</legend><div class="ex" style="grid-template-columns:1fr 96px 40px"><span>Cover Top (to Centroid )</span><input id="bdCT" type="number" step="any" value="${at("Cover Top", cover)}"><span>${L}</span>
+      <span>Cover Bottom (to Centroid )</span><input id="bdCB" type="number" step="any" value="${at("Cover Bottom", cover)}"><span>${L}</span></div></fieldset>`,
+    [["OK", d => { const f = q(d, "[name=bdF]:checked").value, o = {"Longitudinal Rebar Material": q(d, "#bdL").value, "Shear Rebar Material": q(d, "#bdT").value, "Flange Dimension Option": flanges[f]};
+      for (const [id, k] of [["#bdCT", "Cover Top"], ["#bdCB", "Cover Bottom"], ...(f === "User" ? [["#bdW", "Flange Width"], ["#bdD", "Slab Depth"]] : [])]) { const n = fnum(d, id); if (!(n > 0)) { formError(d, k + ": give a size above 0."); return false; } o[k] = String(u.back(n)); }
+      set(o); }], ["Cancel"]], {width: 440});
   const fl = () => { const user = q(d, "[name=bdF]:checked").value === "User"; ["#bdW", "#bdD"].forEach(x => q(d, x).disabled = !user); };
   d.querySelectorAll("[name=bdF]").forEach(r => r.onchange = fl); fl();
   return d;
@@ -22436,7 +22479,11 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
       <span>Property Notes</span><button id="aNotes">Modify/Show...</button><span></span></div></fieldset>
     <fieldset><legend>Property Data</legend><div id="aPD" style="min-height:${wall ? 90 : 190}px"></div></fieldset>`,
     [["OK", d => save(d), true], ["Cancel"]], {width: 490});
-  const pdBox = q(d, "#aPD");
+  const pdBox = q(d, "#aPD"), q0 = (e, sel) => e.querySelector(sel);
+  // SAFE's Orthotropic: CSI's help (Slab Property Data form) says ticking it opens the effective thickness in each local
+  // direction and for twist; no picture or save shows them (Ahmed 2026-12-23: from the best evidence, not proven).
+  const orth = program === "safe" && !wall && s ? await safeKeptRow("Slab Property Definitions", s.name) : {};
+  const safeOrthRows = [["aO1", "Effective Thickness 1", "Effective Thickness in Local 1"], ["aO2", "Effective Thickness 2", "Effective Thickness in Local 2"], ["aO12", "Effective Thickness 12", "Effective Thickness for Twist"]];
   // The Property Data box for the choices made: a layered or auto select section has one button and its count.
   const paint = () => {
     const auto = wall && q(d, "#aPT").value === "Auto Select List", layered = !auto && q(d, "#aG").value === "Layered", comp = !auto && wall && q(d, "#aG").value === "Composite";
@@ -22470,10 +22517,13 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
         ${t === "Ribbed" ? ribRow("aRS", "Rib Spacing (Perpendicular to Rib Direction)", v(rib("rib_spacing"), inM(36))) + `<span>Rib Direction is Parallel to</span><select id="aRA">${opts([["1", "Local 1 Axis"], ["2", "Local 2 Axis"]], String(v(rib("rib_direction"), 1)))}</select><span></span>` : ""}
         ${t === "Waffle" ? ribRow("aRS", "Spacing of Ribs that are Parallel to Slab 1-Axis", v(rib("rib_spacing"), inM(36))) + ribRow("aRS2", "Spacing of Ribs that are Parallel to Slab 2-Axis", v(rib("rib_spacing_2") ?? rib("rib_spacing"), inM(36))) : ""}</div>`
         // SAFE 20.1: Orthotropic under a solid slab type's thickness (Define/Slab Property Data, not Ribbed or Waffle).
-        + (program === "safe" && !ribbed ? `<label style="display:block;margin-top:110px"><input type="checkbox" id="aOr"> Orthotropic</label>` : "");
+        + (program === "safe" && !ribbed ? `<label style="display:block;margin-top:110px"><input type="checkbox" id="aOr" ${/^yes$/i.test(orth["Orthotropic?"] || "") ? "checked" : ""}> Orthotropic</label>
+        <div class="ex shp" id="aOrB" hidden style="margin-top:4px">${safeOrthRows.map(([id, k, l]) => `<span>${l}</span><input id="${id}" type="number" step="any" value="${orth[k] ? DL.show(+orth[k]) : ""}">${L}`).join("")}</div>` : "");
+      if (q0(pdBox, "#aOr")) q0(pdBox, "#aOr").onchange = () => { q(d, "#aOrB").hidden = !q(d, "#aOr").checked; if (q(d, "#aOr").checked) for (const [id] of safeOrthRows) if (q(d, "#" + id).value === "") q(d, "#" + id).value = q(d, "#aT").value; };
       q(d, "#aY").onchange = paint;
     }
     for (const [id, val] of Object.entries(keep)) { const i = pdBox.querySelector("#" + id); if (i && id !== "aY") { if (i.type === "checkbox") i.checked = val; else i.value = val; } }
+    if (q0(pdBox, "#aOr")) q0(pdBox, "#aOr").onchange();
     const cw = q(d, "#aCW"); if (cw) cw.onclick = () => hmCswData(csw, pd.materials || [], u, o => csw = o, true);
     const ly = q(d, "#aLy"); if (ly) ly.onclick = () => hmLayers(wall, q(d, "#aN").value, layers, pd, dd, u, out => { layers = out; paint(); });
     const as = q(d, "#aAS"); if (as) as.onclick = () => hmWallAutoList(pd, tables, q(d, "#aN").value, auto0(), start, (list, st) => { auto = list; start = st; paint(); });
@@ -22517,7 +22567,8 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
       if (layers.length) await hmRun("define_table_rows", {table: shLayerT(wall), name: was || name, rows: []}, true);
       hm.sec[kind] = name; if (after) after(j); return true;
     }
-    if (q(d, "#aOr") && q(d, "#aOr").checked) { formError(d, "Not written: an orthotropic slab needs its orthotropic property rows, which are not captured from a SAFE save yet, so nothing was done."); return false; }
+    let orthRow = null;
+    if (q(d, "#aOr") && q(d, "#aOr").checked) { orthRow = {"Orthotropic?": "Yes"}; for (const [id, k, l] of safeOrthRows) { const n = fnum(d, "#" + id); if (!(n > 0)) { formError(d, l + " needs a size above 0."); return false; } orthRow[k] = String(DL.back(n)); } }
     const total = layers.reduce((a, r) => a + (+r.Thickness || 0), 0);
     if (layered && !layers.length) { formError(d, "A layered section needs its layers: Modify/Show Layered " + (wall ? "Wall" : "Slab") + " Data."); return false; }
     const fl = id => DL.back(fnum(d, id));
@@ -22539,6 +22590,7 @@ async function hmEtabsShellSection(s, after, copy, newKind) {
     if (was && was !== name && layers.length) await hmRun("define_table_rows", {table: shLayerT(wall), name: was, rows: []}, true);
     const jl = await hmRun("define_table_rows", {table: shLayerT(wall), name, rows: layered ? layers.map(r => { const o = {...r}; delete o.Name; return o; }) : []}, true);
     if (!jl.ok) { formError(d, jl.error); return false; }
+    if (orthRow || orth["Orthotropic?"]) { const jo = await safeKeptSet("Slab Property Definitions", name, orthRow); if (!jo.ok) { formError(d, jo.error); return false; } }
     hm.sec[kind] = name; if (after) after(j); return true;
   }
   swatch(); modText(); paint();
@@ -23713,7 +23765,7 @@ function hmSpring(kind, sp, after) {
   const unit = k => kind === "point" ? (k[0] === "U" ? `${u.f}/${u.l}` : `${u.f}-${u.l}/rad`) : kind === "line" ? (k[0] === "U" ? `${u.f}/${u.l}/${u.l}` : `${u.f}-${u.l}/rad/${u.l}`) : `${u.f}/${u.l}/${u.l}²`;
   const label = k => ({UX: "UX Translation", UY: "UY Translation", UZ: "UZ Translation", RX: "RX Rotation", RY: "RY Rotation", RZ: "RZ Rotation", U1: "U1 Translation", U2: "U2 Translation", U3: "U3 Translation", R1: "R1 Rotation"})[k];
   const nl = [["None", "Linear"], ["Compression Only", "Compression Only"], ["Tension Only", "Tension Only"]];
-  const nlKeys = {point: [["NonlinOpt", "Nonlinear Option"]], line: [["NonlinOpt2", "Nonlinear Option for U2"], ["NonlinOpt3", "Nonlinear Option for U3"]], area: [["NonlinOpt3", "Nonlinear Option for U3"]]}[kind];
+  const nlKeys = {point: [["NonlinOpt", "Nonlinear Option for U2"]], line: [["NonlinOpt2", "Nonlinear Option for U2"], ["NonlinOpt3", "Nonlinear Option for U3"]], area: [["NonlinOpt3", "Nonlinear Option for U3"]]}[kind];
   const T = {point: "Point", line: "Line", area: "Area"}[kind];
   const d = dialog(T + " Spring Property Data", `<div class="g2"><span>Property Name</span><input id="kN" value="${esc(sp ? sp.name : kind[0].toUpperCase() + "Spr1")}" ${sp ? "disabled" : ""}></div>
     <fieldset><legend>Stiffness Options</legend><label style="display:block"><input type="radio" name="kO" checked> User Specified</label>${kind === "point" ? `<label style="display:block"><input type="radio" name="kO" disabled> Based on Soil Profile and Footing Dimensions</label>` : ""}<label style="display:block"><input type="radio" name="kO" disabled> Link Property</label></fieldset>
@@ -23760,14 +23812,20 @@ async function hmEtabsSpring(kind, pd, sp, copy, after) {
   // SAFE 20.1's Area Spring Property Data (Define/Area Spring Property Data): no Spring Stiffness Options, one Property
   // row, Subgrade Modulus (the area's local 3 stiffness), and a new one starts Compression Only.
   const safeArea = program === "safe" && kind === "area";
+  // SAFE 20.1's Line Spring Property Data (Define/Line Spring Property Data): Vertical and Rotational, 1000 lb/in/in and
+  // 1000 lb/rad for a new one, and one Nonlinear Option (Vertical Only) with Elasto-Plastic. Vertical is the line's local
+  // 2, as ETABS's own default line spring is vertical there; no SAFE save shows it, nor the elasto-plastic values, which
+  // the Engine keeps (not proven, Ahmed 2026-12-23).
+  const safeLine = program === "safe" && kind === "line", epKept = safeLine && sp ? await safeKeptRow("Spring Property Definitions - Line Springs", sp.name) : {};
   const u = hmU(), W = etSprWords[kind], x = Object.assign({}, (sp && sp.extras) || {}), names = pd.springs.filter(s => s.kind === kind).map(s => s.name);
+  if (epKept["Nonlinear Option for U2"]) Object.assign(x, epKept, {NonlinOpt2: "Elasto-Plastic"});
   const links = pd.links.map(l => l.name);
   const dd = kind === "point" ? (await hmRun("definition_data", {}, true)).result || {tables: {}} : {tables: {}};
   const rowsOf = t => (dd.tables[t] && dd.tables[t].rows) || [];
   const soils = [...new Set(rowsOf("Spring Property Definitions - Soil Profiles").map(r => r.Name))], foots = [...new Set(rowsOf("Spring Property Definitions - Isolated Column Footings").map(r => r.Name))];
   let k = 1; while (names.includes(W.pre + k)) k++;
   const name0 = !sp ? W.pre + k : copy ? sp.name + " copy" : sp.name;
-  let color = x.Color && !/^#/.test(x.Color) ? x.Color : W.color, notes = x.Notes || "";
+  let color = x.Color && !/^#/.test(x.Color) ? x.Color : safeLine ? "Cyan" : W.color, notes = x.Notes || "";
   const fs = (legend, body, id) => `<fieldset ${id ? `id="${id}"` : ""} style="margin:0 0 8px"><legend>${legend}</legend>${body}</fieldset>`;
   const g = body => `<div style="display:grid;grid-template-columns:1fr 160px 90px;gap:5px 10px;align-items:center;padding:2px 10px">${body}</div>`;
   const val = (key, def) => sp ? +(sp.values[key] || 0) : def;
@@ -23777,11 +23835,11 @@ async function hmEtabsSpring(kind, pd, sp, copy, after) {
   // 2026-11-27.
   const fu = etDU("transStiff"), mu = etDU("rotStiff"), lu = etDU("stiffLen"), ru = etDU("rotStiffLen"), au = etDU("stiffArea");
   const keys = {point: [["UX", "Translation  X", fu], ["UY", "Translation  Y", fu], ["UZ", "Translation  Z", fu], ["RX", "Rotation about  X-Axis", mu], ["RY", "Rotation about  Y-Axis", mu], ["RZ", "Rotation about  Z-Axis", mu]],
-    line: [["U1", "Local 1 Direction", lu], ["U2", "Local 2 Direction", lu], ["U3", "Local 3 Direction", lu], ["R1", "Rotational About Local 1", ru]],
+    line: safeLine ? [["U2", "Vertical", lu], ["R1", "Rotational", ru]] : [["U1", "Local 1 Direction", lu], ["U2", "Local 2 Direction", lu], ["U3", "Local 3 Direction", lu], ["R1", "Rotational About Local 1", ru]],
     area: [["U1", "Local 1 Direction", au], ["U2", "Local 2 Direction", au], ["U3", safeArea ? "Subgrade Modulus" : "Local 3 Direction", au]]}[kind];
-  const defs = {point: {UZ: etKipIn(1, 1, -1, u)}, line: {U2: etKipIn(0.001, 1, -2, u)}, area: {U3: etKipIn(0.1, 1, -3, u)}}[kind];
-  const nlKey = {point: "NonlinOpt", area: "NonlinOpt3"}[kind];
-  const epUnits = kind === "point" ? [fu, etDU("force")] : [au, etDU("forceArea")];
+  const defs = {point: {UZ: etKipIn(1, 1, -1, u)}, line: safeLine ? {U2: etKipIn(1, 1, -2, u), R1: etKipIn(1, 1, 0, u)} : {U2: etKipIn(0.001, 1, -2, u)}, area: {U3: etKipIn(0.1, 1, -3, u)}}[kind];
+  const nlKey = {point: "NonlinOpt", area: "NonlinOpt3", line: safeLine ? "NonlinOpt2" : undefined}[kind];
+  const epUnits = safeLine ? [lu, etDU("weightLen")] : kind === "point" ? [fu, etDU("force")] : [au, etDU("forceArea")];
   const ep = [["Compression Stiffness", epUnits[0]], ["Compression Strength", epUnits[1]], ["Tension Stiffness", epUnits[0]], ["Tension Strength", epUnits[1]]], epOf = l => ep.find(z => z[0] === l)[1];
   const soil = (x["Stiffness Option"] || "") === "Soil Profile", viaLink = /^Link/i.test(x["Stiffness Option"] || ""), fromLinks = /^From Link/i.test(x["Nonlinearity Specification"] || "");
   const nlNow = x[nlKey] || (safeArea && !sp ? "Compression Only" : "None");
@@ -23796,9 +23854,9 @@ async function hmEtabsSpring(kind, pd, sp, copy, after) {
   const radios = (nm, list, now) => list.map(([v, l]) => `<label style="display:block;margin:4px 0"><input type="radio" name="${nm}" value="${v}" ${now === v ? "checked" : ""}> ${l}</label>`).join("");
   const nlOpts = [["None", "None (Linear)"], ["Tension Only", "Tension Only"], ["Compression Only", "Compression Only"], ["Elasto-Plastic", kind === "point" ? "Elasto-plastic" : "Elasto-Plastic"]];
   const epBox = `<div style="display:grid;grid-template-columns:150px 90px 80px;gap:5px 10px;align-items:center;margin-left:44px">${ep.map(([l, un], i) => `<span data-ep>${l}</span><input data-epv="${l}" type="number" step="any" value="${esc(un.show(x[l] ?? ""))}"><span data-ep>${esc(un.label)}</span>`).join("")}</div>`;
-  const nlBox = kind === "line"
+  const nlBox = kind === "line" && !safeLine
     ? ["2", "3"].map(n => fs(`Nonlinear Option for Local ${n} Direction`, `<div style="display:flex;gap:50px;padding:4px 10px">${[["None", "None (Linear)"], ["Compression Only", "Compression Only"], ["Tension Only", "Tension Only"]].map(([v, l]) => `<label><input type="radio" name="sL${n}" value="${v}" ${(x["NonlinOpt" + n] || "None") === v ? "checked" : ""}> ${l}</label>`).join("")}</div>`, "sNl" + n)).join("")
-    : fs(kind === "point" ? "Nonlinear Option  (Applies to Translation Z Only)" : "Nonlinear Option (Nonlinear Cases Only)", `<div style="padding:2px 10px">${radios("sNl", nlOpts, nlNow)}${epBox}</div>`, "sNl");
+    : fs(safeLine ? "Nonlinear Option  (Vertical Only)  (Nonlinear Cases Only)" : kind === "point" ? "Nonlinear Option  (Applies to Translation Z Only)" : "Nonlinear Option (Nonlinear Cases Only)", `<div style="padding:2px 10px">${radios("sNl", nlOpts, nlNow)}${epBox}</div>`, "sNl");
   const lk = (x["Link Property"] || "").split("|").filter(Boolean), la = (x["Link Axial Direction"] || "").split("|"), l2 = (x["Link Axis 2 Angle"] || "").split("|");
   let jl = lk.map((l, i) => [l, la[i] || "+Z", l2[i] || "0"]), at = -1;
   const joints = kind === "point" ? fs("Single Joint Links at Point", `<div style="display:flex;gap:14px;padding:4px 10px"><div style="flex:1;height:160px;overflow:auto;border:1px solid #888;background:#fff"><table class="grid ly" id="sJ" style="width:100%"><thead><tr><th>Link Property</th><th>Axial Direction</th><th>Axis 2 Angle</th></tr></thead><tbody></tbody></table></div>
@@ -23823,16 +23881,21 @@ async function hmEtabsSpring(kind, pd, sp, copy, after) {
       if (kind === "point" && o === "Soil Profile") { extras["Soil Profile"] = q(d, "#sSo").value; extras["Isolated Column Footing"] = q(d, "#sFo").value; extras["First Period"] = String(fnum(d, "#sFp") || 0); }
       if (kind !== "point" && o === "Link") { if (!q(d, "#sLk").value) { formError(d, "Define a link property first."); return false; } extras["Link Property"] = q(d, "#sLk").value; }
       if (o === "User" && !(kind === "point" && extras["Nonlinearity Specification"] === "From Links")) {
-        if (kind === "line") { extras.NonlinOpt2 = q(d, "[name=sL2]:checked").value; extras.NonlinOpt3 = q(d, "[name=sL3]:checked").value; }
+        if (kind === "line" && !safeLine) { extras.NonlinOpt2 = q(d, "[name=sL2]:checked").value; extras.NonlinOpt3 = q(d, "[name=sL3]:checked").value; }
         else { extras[nlKey] = q(d, "[name=sNl]:checked").value; if (extras[nlKey] === "Elasto-Plastic") for (const [l, un] of ep) { const v = parseFloat(q(d, `[data-epv="${l}"]`).value); if (!isFinite(v)) { formError(d, l + " needs a value."); return false; } extras[l] = String(un.back(v)); } }
         if (!Object.values(values).some(v => v > 0)) { formError(d, "Give at least one stiffness above 0."); return false; }
       } else if (kind === "line") { extras.NonlinOpt2 = extras.NonlinOpt3 = ""; } else if (o !== "User") extras[nlKey] = "";
       // A SAFE line or area spring has no point-spring fields (its table has none), so they are not sent.
       if (program === "safe" && kind !== "point") for (const f of ["Nonlinearity Specification", "Link Axial Direction", "Link Axis 2 Angle", "Soil Profile", "Isolated Column Footing", "First Period"]) delete extras[f];
+      let epRow = null;
+      if (safeLine) { extras.NonlinOpt3 = "None"; if (extras.NonlinOpt2 === "Elasto-Plastic") { epRow = {"Nonlinear Option for U2": "Elasto-Plastic"}; for (const [l] of ep) epRow[l] = extras[l]; extras.NonlinOpt2 = "None"; } }
       if (program === "safe" && kind === "line") for (const f of ["Compression Stiffness", "Compression Strength", "Tension Stiffness", "Tension Strength"]) delete extras[f];
       if (sp && !copy && nm !== sp.name) hmRun("define_spring", {kind, name: sp.name, delete: true}, true);
+      if (safeLine) { formError(d, ""); hmRun("define_spring", {kind, name: nm, values, extras}, true).then(async j => { if (j.ok && (epRow || epKept["Nonlinear Option for U2"])) { const k = await safeKeptSet("Spring Property Definitions - Line Springs", nm, epRow); if (!k.ok) j = k; }
+        if (!j.ok) return formError(d, j.error); d.close(); hmSay("Done. Edit > Undo steps back."); if (after) after(j); }); return false; }
       return submit(d, "define_spring", {kind, name: nm, values, extras}, after);
-    }, true], ["Cancel"]], {width: kind === "point" ? 600 : 520});
+    }, true], ["Cancel"]], {width: kind === "point" ? 600 : safeLine ? 440 : 520});
+  if (safeLine) [...d.querySelectorAll("fieldset")].find(f => /^Spring Stiffness Options/.test(f.querySelector("legend").textContent)).style.display = "none";
   if (safeArea) { [...d.querySelectorAll("fieldset")].find(f => /^Spring Stiffness Options/.test(f.querySelector("legend").textContent)).style.display = "none";
     for (const k of ["U1", "U2"]) { const inp = q(d, "#k" + k); [q(d, `[data-l="${k}"]`), inp, inp.nextElementSibling].forEach(e => e.style.display = "none"); } }
   etColorWire(d, "sCol", () => color, c => color = c);
@@ -23848,8 +23911,8 @@ async function hmEtabsSpring(kind, pd, sp, copy, after) {
     const show = (id, on) => { const e = q(d, "#" + id); if (e) e.style.display = on ? "" : "none"; };
     show("sK", o === "User"); show("sSpec", o === "User"); show("sSoil", o === "Soil Profile"); show("sLkF", o === "Link");
     show("sJl", o === "User" && spec === "From Links"); show("sNl", o === "User" && spec !== "From Links"); show("sNl2", o === "User"); show("sNl3", o === "User");
-    if (kind === "line") for (const n of ["2", "3"]) { const v = q(d, `[name=sL${n}]:checked`).value; q(d, `[data-l="U${n}"]`).textContent = `Local ${n} Direction  (${v === "None" ? "Linear" : v})`; }
-    else { const nlOn = q(d, "#sNl").style.display !== "none", v = q(d, "[name=sNl]:checked").value, key = kind === "point" ? "UZ" : "U3", base = keys.find(z => z[0] === key)[1];
+    if (kind === "line" && !safeLine) for (const n of ["2", "3"]) { const v = q(d, `[name=sL${n}]:checked`).value; q(d, `[data-l="U${n}"]`).textContent = `Local ${n} Direction  (${v === "None" ? "Linear" : v})`; }
+    else { const nlOn = q(d, "#sNl").style.display !== "none", v = q(d, "[name=sNl]:checked").value, key = kind === "point" ? "UZ" : safeLine ? "U2" : "U3", base = keys.find(z => z[0] === key)[1];
       q(d, `[data-l="${key}"]`).textContent = !nlOn ? base : `${base}  (${v === "None" ? "Linear" : v === "Elasto-Plastic" ? "Effective Linear" : v})`;
       d.querySelectorAll("[data-epv]").forEach(i => { i.disabled = v !== "Elasto-Plastic"; if (i.disabled) i.value = ""; }); d.querySelectorAll("[data-ep]").forEach(s => s.style.color = v === "Elasto-Plastic" ? "" : "#999"); }
   };
@@ -32459,8 +32522,8 @@ Object.assign(etabsCaseForms, (function () {
         ]}
       ]]},
 
-      // SAFE 20.1's Floor Cracking Analysis Parameters (Define/Floor Cracking Analysis Parameters, - 2). Its values are
-      // the form's own until a SAFE save shows where SAFE keeps them: OK on Load Case Data refuses a cracked analysis.
+      // SAFE 20.1's Floor Cracking Analysis Parameters (Define/Floor Cracking Analysis Parameters, - 2). No SAFE
+      // save shows where SAFE keeps them, so they are kept by SAFE's nearest field names (safeCrackKeys, not proven).
       "safe-floor-cracking": {title: "Floor Cracking Analysis Parameters", width: 470,
         def: {_FloorCrack: "No Cracked Analysis", _CrackLt: "Specified", _CrackAge: "", _CreepCoef: "", _ShrinkStrain: "", _AgingCoef: "", _CrackTol: 0.005, _CrackIter: 30}, cols: [[
         {g: "Floor Cracking Analysis Options", items: [
@@ -32955,6 +33018,17 @@ function hmEtabsCaseTree(cases, shown, edit) {
   return d;
 }
 
+// SAFE's Floor Cracking Analysis Parameters by the nearest field names (CSI's public CreepCoeff, ShrinkStrn; not proven).
+const safeCrackKeys = {_FloorCrack: "Cracking Analysis", _CrackLt: "Creep and Shrinkage Option", _CrackAge: "Age", _CreepCoef: "Creep Coefficient", _ShrinkStrain: "Shrinkage Strain", _AgingCoef: "Aging Coefficient", _CrackTol: "Relative Convergence Tolerance", _CrackIter: "Maximum Iterations"};
+// The case's row, null for no cracked analysis, or what is missing.
+function safeCrackRow(st) {
+  const v = st.v, long = v._FloorCrack === "Cracked (Long Term)", mat = v._CrackLt === "Material";
+  if (!v._FloorCrack || v._FloorCrack === "No Cracked Analysis") return null;
+  const keys = ["_CrackTol", "_CrackIter", ...(long ? [...(mat ? ["_CrackAge"] : ["_CreepCoef", "_ShrinkStrain"]), "_AgingCoef"] : [])], row = {"Cracking Analysis": v._FloorCrack};
+  if (long) row["Creep and Shrinkage Option"] = mat ? "From Material Properties" : "User Specified";
+  for (const k of keys) { const s = String(v[k] ?? "").trim(); if (s === "" || !(+s >= 0)) return `Floor Cracking Analysis Parameters: ${safeCrackKeys[k]} needs a number, 0 or more.`; row[safeCrackKeys[k]] = s; }
+  return row;
+}
 // Load Case Data for one case (LC 2 ... LC 11): the form of its type from the data; the Load Case Type drop-down and a
 // sub type choice (Modal Eigen/Ritz, Time History Linear/Nonlinear Modal or Direct Integration) switch the form in place;
 // each Modify/Show... opens its sub-form on the same values (Cancel there puts them back).
@@ -32964,6 +33038,7 @@ async function hmEtabsCase(c, form, after, copy) {
   let name = c ? (copy ? c.name + " Copy" : c.name) : (() => { let n = 1; while (a.load_cases.some(x => x.name === "LCase" + n)) n++; return "LCase" + n; })();
   const ctx = {lists: await etabsCaseLists(a, was)};
   let st = etabsCaseState(form, c ? c.name : "\u0000", tables); st.name = name;
+  if (program === "safe" && c && /^Nonlinear S/.test(form)) { const r = await safeKeptRow("Load Case Definitions - Nonlinear Static", c.name); for (const [k, f] of Object.entries(safeCrackKeys)) if (r[f]) st.v[k] = k === "_CrackLt" ? (r[f] === "From Material Properties" ? "Material" : "Specified") : r[f]; }
   // A case the model has but its table does not yet: what the model holds (loads, modes, modal case...) fills the form.
   const mc = c && a.load_cases.find(x => x.name === c.name);
   if (mc && !((tables[etabsCaseForms.forms[form].table] || {}).rows || []).some(r => r.Name === c.name)) {
@@ -32998,7 +33073,7 @@ async function hmEtabsCase(c, form, after, copy) {
   const save = async d => {
     formError(d, "");
     const nm = (st.name || "").trim(); if (!nm) return formError(d, "Give the load case a name.");
-    if (program === "safe" && st.v._FloorCrack && st.v._FloorCrack !== "No Cracked Analysis") return formError(d, `Floor Cracking Analysis "${st.v._FloorCrack}" is not saved yet: no SAFE 20.1 save shows where SAFE keeps it.`);
+    const crack = program === "safe" ? safeCrackRow(st) : null; if (typeof crack === "string") return formError(d, crack);
     const args = etabsCaseModelArgs(st, nm, was);
     if (args) { const j = await hmRun("define_load_case", args, true); if (!j.ok) return formError(d, j.error); }
     else if (was && was !== nm) await hmRun("define_table_rows", {table: etabsCaseForms.forms[st.form].table, name: was, rows: []}, true);
@@ -33008,6 +33083,7 @@ async function hmEtabsCase(c, form, after, copy) {
       // Only the table's own fields go in (form-only choices such as Advanced have none).
       const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), rows = rows0.map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
       const j = await hmRun("define_table_rows", {table, name: nm, rows}, true); if (!j.ok) return formError(d, table + ": " + j.error); }
+    if (program === "safe" && st.v._FloorCrack) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
     if (st.v.Notes) await hmRun("define_table_rows", {table: etabsCaseSummary, name: nm, rows: [{Notes: st.v.Notes}]}, true);
     d.close(); hmSay(`Done: load case ${nm}. Edit > Undo steps back.`); if (after) after();
   };
@@ -34673,7 +34749,7 @@ function nmTemplateForm(parent, plan) {
   if (program === "safe" && nmSafeOwn.includes(kind)) [left, right] = safeFootingForm(kind, v, u, num, overhangs);
   const f = dialog("Structural Geometry and Properties for " + label, `<fieldset class="nmouter"><legend>${kind === "two_way_or_ribbed_slab" ? "Ribbed Slab" : esc(label)}</legend><div class="nmcols"><div>${left}</div><div>${right}</div></div></fieldset>`,
     [["OK", f => { nmTemplateOk(f, parent, plan); return false; }, true], ["Cancel"]], {width: kind === "combined_footing" ? 980 : 760});
-  if (program === "safe") safeTemplateLook(f, kind);
+  if (program === "safe") safeTemplateLook(f, kind, init.units);
   const sync = () => {
     const on = (k) => { const x = q(f, `[data-k="${k}"]`); return x && x.checked; };
     if (q(f, '[data-k="drop_panels"]')) ["drop_size", "drop_thickness"].forEach(k => q(f, `[data-k="${k}"]`).disabled = !on("drop_panels"));
@@ -34711,23 +34787,37 @@ function safeFootingForm(kind, v, u, num, overhangs) {
 }
 // SAFE's look of ETABS's template forms: Add P/T can be ticked (P/T Data ... then opens), Steel Deck has no Special
 // Moment Beams and takes A-GravCol and A-GravBm as its gravity sections (Ehab's pictures, 2026-12-21).
-function safeTemplateLook(f, kind) {
+function safeTemplateLook(f, kind, units) {
   const pt = [...f.querySelectorAll("fieldset")].find(x => q(x, "legend") && q(x, "legend").textContent === "Post Tensioning");
   if (pt) { pt.classList.remove("dis"); pt.querySelectorAll(".dis").forEach(x => x.classList.remove("dis")); const c = q(pt, "input"); c.disabled = false; c.dataset.k = "add_pt"; const b = q(pt, "button"); b.id = "tPT";
-    b.onclick = () => formError(f, "P/T Data: SAFE's template tendons are not built yet (they need a SAFE 20.1 save of a template with P/T): untick Add P/T and draw the tendons with Draw > Draw Tendons."); }
+    f.safePt = safePtDefaults(units);
+    b.onclick = () => safeQuickTendons(f, units); }
   if (q(f, "#tSpec")) q(f, "#tSpec").closest(".nmrow").remove();
   if (kind === "combined_footing") q(f, ".nmcols").style.gridTemplateColumns = "420px 1fr";
   if (kind === "steel_deck") { q(f, '[data-k="s_gravcol"]').value = "A-GravCol"; q(f, '[data-k="s_gravbm"]').value = "A-GravBm"; }
 }
-// What SAFE's templates cannot build yet, by name (each needs a SAFE 20.1 save of the template, asked of Ehab on #784).
-function safeTemplateRefusal(f, kind) {
-  const name = (nmSafeTemplates.find(t => t[0] === kind) || [kind, kind])[1];
-  if (nmSafeOwn.includes(kind)) return `SAFE's ${name} template is not built yet: where SAFE puts the ${kind === "base_mat" ? "mat, its point loads" : "footing, its loads"} and the soil springs needs a SAFE 20.1 save of this template. Start from Grid Only and draw it.`;
-  const pt = q(f, '[data-k="add_pt"]');
-  if (pt && pt.checked) return "Add P/T: SAFE's template tendons are not built yet (they need a SAFE 20.1 save of a template with P/T). Untick it and draw the tendons with Draw > Draw Tendons.";
-  // Ahmed 2026-12-17: never build SAFE from knowledge. Where SAFE puts the slab, drops and columns of a template is not
-  // read from a SAFE save yet, so these are refused by name too (asked of Ehab on #784).
-  return `SAFE's ${name} template is not built yet: where SAFE puts its slab, drop panels and columns needs a SAFE 20.1 save of this template. Start from Grid Only and draw it.`;
+// SAFE's Quick Tendon Layout, from the Flat Slab form's P/T Data ... (no picture of it: its boxes are the ones CSI's public
+// SAFE help names, Ahmed 2026-12-23; not checked against a picture). The strand, stresses and losses are a new model's
+// own: 0.5 in 270 ksi strand, 216 ksi at the jack, 27 ksi stressing and 13.5 ksi long term losses.
+const safePtDefaults = units => { const us = units === "us"; return {pt_a_layout: "Banded", pt_a_spacing: us ? 4 : 1.2, pt_a_band: us ? 4 : 1.2, pt_b_layout: "Distributed", pt_b_spacing: us ? 4 : 1.2, pt_b_band: us ? 4 : 1.2, pt_profile: "Reverse Parabola", pt_min_precompression: us ? 125 : 0.85, pt_max_precompression: us ? 300 : 2, pt_balance: 0.8, pt_cgs_top: us ? 1 : 25, pt_cgs_bottom: us ? 1 : 25}; };
+function safeQuickTendons(f, units) {
+  const v = f.safePt, us = units === "us", u = nmU[units] || nmU.si, P = us ? "lb/in²" : "N/mm²", sL = us ? "in" : "mm";
+  const num = (k, l) => `<input data-k="${k}" type="number" step="any" value="${esc(String(v[k]))}"><span class="nmu">${l}</span>`, pick = (k, list) => `<select data-k="${k}">${opts(list, v[k])}</select><span></span>`;
+  const layer = (p, t) => `<fieldset><legend>${t}</legend><div class="nmf"><span>Layout Type</span>${pick(p + "layout", ["None", "Distributed", "Banded"])}<span>Tendon Spacing</span>${num(p + "spacing", u.L)}<span>Band Width</span>${num(p + "band", u.L)}</div></fieldset>`;
+  const d = dialog("Quick Tendon Layout", `<div class="nmcols"><div>${layer("pt_a_", "Layer A (Along X)")}</div><div>${layer("pt_b_", "Layer B (Along Y)")}</div></div>
+    <fieldset><legend>Tendon Parameters</legend><div class="nmf"><span>Vertical Profile</span>${pick("pt_profile", ["Reverse Parabola", "Parabola"])}<span>Minimum Precompression Level</span>${num("pt_min_precompression", P)}<span>Maximum Precompression Level</span>${num("pt_max_precompression", P)}
+      <span>Self Load Balancing Ratio</span>${num("pt_balance", "")}<span>CGS of Tendon from Top of Slab</span>${num("pt_cgs_top", sL)}<span>CGS of Tendon from Bottom of Slab</span>${num("pt_cgs_bottom", sL)}</div>
+      <label class="dis"><input type="checkbox" disabled> Add Partial Tendons if Needed</label></fieldset>`,
+    [["OK", d => { const o = {}; for (const x of d.querySelectorAll("[data-k]")) { if (x.tagName === "SELECT") { o[x.dataset.k] = x.value; continue; } const n = parseFloat(x.value); if (!(n >= 0)) { formError(d, "Give a number, 0 or more, in every box."); return false; } o[x.dataset.k] = n; } f.safePt = o; }], ["Cancel"]], {width: 640});
+  const on = () => ["pt_a_", "pt_b_"].forEach(p => { const t = q(d, `[data-k="${p}layout"]`).value; q(d, `[data-k="${p}spacing"]`).disabled = t !== "Distributed"; q(d, `[data-k="${p}band"]`).disabled = t !== "Banded"; });
+  d.addEventListener("change", on); on();
+  return d;
+}
+// The form's P/T values in kN and m, as the build takes them.
+function safePtQuick(v, u, us) {
+  const s = us ? 0.0254 : 0.001, p = us ? 6.894757293 : 1000, o = {};
+  for (const [k, x] of Object.entries(v)) o[k] = typeof x !== "number" ? x : /_spacing$|_band$/.test(k) ? x * u.l : /_cgs_/.test(k) ? x * s : /precompression$/.test(k) ? x * p : x;
+  return o;
 }
 // The sections the Steel Deck and Staggered Truss templates make themselves (QuickTemplates.cs), and the build's key for
 // each pick of the form.
@@ -34735,20 +34825,22 @@ const nmTemplateOwn = ["A-LatCol", "A-LatBm", "A-GravCol", "A-GravBm", "A-CompBm
 const nmUseKey = {s_latcol: "lat_col", s_latbm: "lat_bm", s_gravcol: "grav_col", s_gravbm: "grav_bm", s_secbm: "sec_bm", s_deck: "deck"};
 function nmTemplateOk(f, parent, plan) {
   formError(f, "");
-  if (program === "safe") { const no = safeTemplateRefusal(f, plan.kind); if (no) return formError(f, no); }
   const {u} = plan, quick = {}, use = {};
-  const lengthL = ["left_edge", "right_edge", "top_edge", "bottom_edge", "drop_size", "rib_spacing", "secondary_max_spacing", "vierendeel_width"];
-  const lengthS = ["slab_thickness", "column_size", "drop_thickness", "beam_x_depth", "beam_x_width", "beam_y_depth", "beam_y_width", "rib_depth", "rib_width_top", "rib_width_bottom"];
+  const lengthL = ["left_edge", "right_edge", "top_edge", "bottom_edge", "drop_size", "rib_spacing", "secondary_max_spacing", "vierendeel_width", "load_spacing"];
+  const lengthS = ["slab_thickness", "column_size", "drop_thickness", "beam_x_depth", "beam_x_width", "beam_y_depth", "beam_y_width", "rib_depth", "rib_width_top", "rib_width_bottom", "footing_thickness", "load_size"];
+  // SAFE's footing and mat forms: point loads, moments and the subgrade modulus into kN and m.
+  const fk = {kip: 4.4482216152605, kN: 1, kgf: 0.00980665}[u.force] || 1;
   for (const x of f.querySelectorAll("[data-k]")) {
     const k = x.dataset.k; if (/^(s_|t\d)/.test(k)) { if (!nmTemplateOwn.includes(x.value)) use[nmUseKey[k] || k] = x.value; continue; }
     if (x.type === "checkbox") { quick[k] = x.checked; continue; }
     if (x.tagName === "SELECT") { quick[k] = x.value; continue; }
     if (x.disabled) continue;
     const n = parseFloat(x.value); if (!isFinite(n)) return formError(f, "Give a number in every box.");
-    quick[k] = lengthL.includes(k) ? n * u.l : lengthS.includes(k) ? n * u.s : /_load$/.test(k) ? n * u.q : n;
+    quick[k] = lengthL.includes(k) ? n * u.l : lengthS.includes(k) ? n * u.s : /_load$/.test(k) ? n * u.q : /_p$/.test(k) ? n * fk : /_m[xy]$/.test(k) ? n * fk * u.l : k === "subgrade" ? n * fk / u.s ** 3 : n;
   }
-  for (const k of ["restraints", "diaphragm", "rib_direction", "moment_frame"]) { const r = q(f, `[name=${k}]:checked`); if (r) quick[k] = r.value; }
+  for (const k of ["restraints", "diaphragm", "rib_direction", "moment_frame", "load_direction"]) { const r = q(f, `[name=${k}]:checked`); if (r) quick[k] = r.value; }
   if (q(f, "[name=secN]:checked") && q(f, "[name=secN]:checked").value === "num") delete quick.secondary_max_spacing; else delete quick.secondary_number;
+  if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(f.safePt, u, plan.init.units === "us"));
   if (plan.safe) Object.assign(quick, plan.safe, {diaphragm: "none"}); // SAFE has no diaphragm box; one floor at the datum
   nmBuild(parent, plan, quick, f, use);
 }
@@ -41585,7 +41677,7 @@ function edxStackLines(w, at, ang) {
 // rebar from its start to its end. They go in by draw_tendon, draw_slab_rebar and define_strip. The pictured defaults
 // are a U.S. model's (24 in rebar widths, -2 in offset, 72 in strip widths); a metric model gets the same lengths in its
 // units. The Strip Design Type list and the slab rebar's Maximum Spacing row are not pictured (Column Strip and Total
-// Number Bars are). What the tools have no field for is refused by name: Tendon Layer B, a strip whose end widths differ
+// Number Bars are). What the tools have no field for is refused by name: a strip whose end widths differ
 // from its start widths. "End With Left" is SAFE's own spelling.
 const safeDrawKinds = ["stendon", "srebar", "sstrip"];
 const safeDrawS = {tProp: "", tLayer: "A", tOffX: 0, tOffY: 0, rLayer: "A", rSize: "", rMat: "", rWL: null, rWR: null, rOff: null, rSpec: "Total Number Bars", rBars: 4, rSpace: null,
@@ -41645,12 +41737,11 @@ async function safeDrawDone(p) {
   if (pts.length < 2) return hmSay(`A ${k === "stendon" ? "tendon" : "design strip"} runs through two points at least.`, true);
   const xd = await safeDrawDefs();
   if (k === "stendon") {
-    if (S.tLayer !== "A") return hmSay("Tendon Layer B is not written: no SAFE 20.1 save shows where SAFE keeps a tendon's layer yet, so nothing was drawn.", true);
     if (!S.tProp) return hmSay("Define a tendon section first (Define > Section Properties > Tendon Sections).", true);
     // The clicks give the tendon's plan; its vertical profile, jacking and losses are SAFE's Tendon Data, which opens
     // with the plan filled in (SAFE's own default profile is not pictured or saved, so the Engine does not make one up).
     safeDrawXd = null;
-    return hmExtras("tendons", {seed: {name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
+    return hmExtras("tendons", {seed: {name: safeNextName((xd.tendons || []).map(t => t.name), "T"), story: st[0], section: S.tProp, layer: S.tLayer, strands: 1, points: pts.map(c => [c[0] + S.tOffX, c[1] + S.tOffY]),
       spans: [{length: 0, depth_left: 0, depth_low: 0, depth_right: 0, a: 0.1, b: 0.1, c: 0.5}]}, after: () => {}});
   }
   if (Math.abs(S.sEWL - S.sWL) > 1e-9 || Math.abs(S.sEWR - S.sWR) > 1e-9) return hmSay("A strip whose end widths differ from its start widths is not written yet (the Engine keeps one width each side), so nothing was drawn.", true);

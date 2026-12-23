@@ -181,7 +181,7 @@ S_SDStructSteelObject@2: d*11 b L(o) L(o) Z(i d) i   # the lists and Z hold its 
 S_SDRebarObject@3: d d i L(d):X L(d):Y b L(o):Bars1 L(o):Bars2 L(d) L(i) L(i) i:NumBars b*8 o:Rebar
 S_SDSolidObject@6: d:Width d:Depth d*8 i:NumPoints L(d):X L(d):Y L(d) d d d L(d) L(o):PointRebars1 L(o):PointRebars2 L(d) L(i) L(i) i i i o o o o i
 S_SDPiePieArcObject@1: d*3
-S_SDRefObject@1: d d b*6
+S_SDRefObject@1: d d i:NumPoints L(d):X L(d):Y   # a reference line holds its two points (E9 of tonight, 2026-12-14)
 S_SDProperties@3: d*34
 S_SDFiberLayout@1: i i d b b L(d) L(d)
 S_SDFiberHinge@1: d*3 b b d d d*4 d i d d d d
