@@ -2819,14 +2819,20 @@ public static partial class SdbSave
                     Color(S(g, "LineColor") is { Length: > 0 } lc ? lc : given[n % 3]), D(g, "BubbleSize"), Yes(g, "SwitchBub"), !S(g, "Visible").Equals("No", StringComparison.OrdinalIgnoreCase), Arc(g) ? (D(g, "XC"), D(g, "YC")) : null, Yes(g, "ColorByUser"))).ToList();
             }
             static bool IsGeneral(Dictionary<string, string> r) => S(r, "Type").Equals("General", StringComparison.OrdinalIgnoreCase);
-            // A system the file has turned General, or a general one's lines changed (F8b CSYS1, S5a GLOBAL).
+            static double Origin(Dictionary<string, string> x, string k) => S(x, k).Length == 0 ? 0 : D(x, k);
+            // A Cartesian or cylindrical system the file has, moved or turned (DD7: cylindrical CSYS2 to 2, 3, 0 and 30 degrees about Z).
+            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !IsGeneral(kv.Value) && had.TryGetValue(kv.Key, out var old) && S(old, "Type") == S(kv.Value, "Type") && Row(old) != Row(kv.Value)))
+            {
+                Handled("COORDINATE SYSTEMS", had[name]); Handled("COORDINATE SYSTEMS", r);
+                Do($"move or turn system {name}", e => e.PlaceCoordinateSystem(name, Origin(r, "X"), Origin(r, "Y"), Origin(r, "Z"), Origin(r, "AboutZ"), Origin(r, "AboutY"), Origin(r, "AboutX")));
+            }
             foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => IsGeneral(kv.Value) && had.ContainsKey(kv.Key)))
             {
                 newSystems.Add(name);
                 string Lines(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", T(t, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).Select(Row));
                 static string Place(Dictionary<string, string> x) => Row(x.Where(kv => kv.Key != "Type").ToDictionary(kv => kv.Key, kv => kv.Value));
                 var before = had[name];
-                if (Place(before) != Place(r)) { No($"general system {name} turned or moved ({Row(r)})"); continue; }
+                if (Place(before) != Place(r)) Do($"move or turn general system {name}", e => e.PlaceCoordinateSystem(name, Origin(r, "X"), Origin(r, "Y"), Origin(r, "Z"), Origin(r, "AboutZ"), Origin(r, "AboutY"), Origin(r, "AboutX")));
                 Handled("COORDINATE SYSTEMS", before); Handled("COORDINATE SYSTEMS", r);
                 foreach (var t in new[] { was, now }) foreach (var g in T(t, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GRID LINES", g);
                 foreach (var g in T(was, "GENERAL GRIDS").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled("GENERAL GRIDS", g);
@@ -2882,8 +2888,7 @@ public static partial class SdbSave
             {
                 if (a.TryGetValue(key, out var old)) { if (Line(old) == Line(r)) { Handled("GRID LINES", r); Handled("GRID LINES", old); } continue; }
                 Handled("GRID LINES", r);
-                if (S(r, "AxisDir") is "R" or "T") { No($"grid line {S(r, "GridID")} on a cylindrical system the file has"); continue; }
-                var (cs, axis, id, at) = (S(r, "CoordSys"), S(r, "AxisDir"), S(r, "GridID"), D(r, "XRYZCoord"));
+                var (cs, axis, id, at) = (S(r, "CoordSys"), S(r, "AxisDir"), S(r, "GridID"), D(r, S(r, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"));
                 var (type, colour, visible, bubble) = (S(r, "LineType"), S(r, "LineColor"), S(r, "Visible"), S(r, "BubbleLoc"));
                 Do($"add grid line {id} {axis} {N(at)} in {cs}", e => e.AddGridLine(cs, axis, id, at, type.Length == 0 || type == "Primary", Color(colour.Length == 0 ? "Gray8Dark" : colour), !visible.Equals("No", StringComparison.OrdinalIgnoreCase), bubble.Length == 0 ? null : bubble == "Start"));
             }
@@ -2892,8 +2897,7 @@ public static partial class SdbSave
             foreach (var (key, old) in a.Where(kv => !b.ContainsKey(kv.Key)))
             {
                 Handled("GRID LINES", old);
-                if (S(old, "AxisDir") is "R" or "T") { No($"deleting grid line {S(old, "GridID")} of a cylindrical system"); continue; }
-                var (cs, axis, id, at) = (S(old, "CoordSys"), S(old, "AxisDir"), S(old, "GridID"), D(old, "XRYZCoord"));
+                var (cs, axis, id, at) = (S(old, "CoordSys"), S(old, "AxisDir"), S(old, "GridID"), D(old, S(old, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"));
                 Delete($"delete grid line {id} {axis} {N(at)} in {cs}", e => e.DeleteGridLine(cs, axis, id, at));
             }
             foreach (var r in T(was, "GRID LINES").Concat(T(now, "GRID LINES")).Where(r => r.ContainsKey("BubbleSize") || r.ContainsKey("AllVisible")))
@@ -3038,13 +3042,11 @@ public static partial class SdbSave
             foreach (var r in T(was, t).Concat(T(now, t))) Handled(t, r);
         string LineRows(Dictionary<string, List<Dictionary<string, string>>> t, string name) =>
             string.Join(" | ", new[] { grl1, grl2, grl3 }.SelectMany(x => T(t, x).Where(r => S(r, "GRLName") == name).Select(Row)));
-        foreach (var name in wasLines.Keys.Concat(nowLines.Keys).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal))
+        // In the table's own order: a new line goes after the ones before it, as SAP2000 keeps them (DD2: GR1, GR2 ... GR30).
+        foreach (var name in wasLines.Keys.Concat(nowLines.Keys).Distinct(StringComparer.Ordinal))
         {
-            if (wasLines.ContainsKey(name) && nowLines.ContainsKey(name))
-            {
-                if (!SameLine(T(was, grl1), T(now, grl1)) || !SameLine(T(was, grl2), T(now, grl2)) || !SameLine(T(was, grl3), T(now, grl3))) No($"a change to general reference line {name}");
-                continue;
-            }
+            var changed = wasLines.ContainsKey(name) && nowLines.ContainsKey(name);
+            if (changed && SameLine(T(was, grl1), T(now, grl1)) && SameLine(T(was, grl2), T(now, grl2)) && SameLine(T(was, grl3), T(now, grl3))) continue;
             if (!nowLines.ContainsKey(name)) { Delete($"delete general reference line {name}", e => e.DeleteReferenceLine(name)); continue; }
             var g = nowLines[name][0];
             var planPoints = T(now, grl2).Where(r => S(r, "GRLName") == name).ToList();
@@ -3056,6 +3058,25 @@ public static partial class SdbSave
             static bool Straight(Dictionary<string, string> r) => S(r, "CurveType") is "" or "None" or "NONE";
             // Tonight's P2 (2026-12-14) changed DiscAngle (5 to 1) and the colour (Magenta to Green) each in its own place.
             var lineColour = SdbModel.Colors.FirstOrDefault(kv => kv.Value.Equals(S(g, "Color"), StringComparison.OrdinalIgnoreCase));
+            // Any other line, and a change to one (DD2, DD3 of 2026-12-23): a line in another system, elevation points that are not at
+            // the plan points, a Circular Curve at a plan point and a Highway Curve at an elevation one, the only curve words
+            // SAP2000 26.3's tables took of the 22 tried.
+            static bool Curved(Dictionary<string, string> r, string word) => S(r, "CurveType").Equals(word, StringComparison.OrdinalIgnoreCase) && D(r, "Radius") > 0;
+            var simple = !(nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global")
+                || S(g, "Visible") is not ("" or "Yes" or "YES") || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)
+                || elevation.Select((r, k) => Math.Abs(D(r, "S") - along[k]) > 1e-6 * Math.Max(1, along[^1])).Any(b => b));
+            if (changed || !simple)
+            {
+                if (nowLines[name].Count != 1 || S(g, "Color").Length > 0 && lineColour.Value is null || !(D(g, "DiscAngle") > 0) || !(D(g, "DiscLength") > 0) || planPoints.Count < 2 || elevation.Count < 2
+                    || planPoints.Find(r => !Straight(r) && !Curved(r, "Circular Curve")) is not null || elevation.Find(r => !Straight(r) && !(Curved(r, "Highway Curve") && D(r, "CurveLength") > 0)) is not null)
+                { No($"general reference line {name} ({LineRows(now, name)}): SAP2000 26.3's tables take a Circular Curve with a radius at a plan point and a Highway Curve with a radius and a length at an elevation point, and no other curve"); continue; }
+                var (sys, pts, els) = (S(g, "CoordSys"), planPoints.Select(r => new SdbEdits.ReferencePlanPoint(D(r, "X"), D(r, "Y"), Straight(r) ? 0 : D(r, "Radius"))).ToList(),
+                    elevation.Select(r => new SdbEdits.ReferenceElevationPoint(D(r, "S"), D(r, "Z"), Straight(r) ? 0 : D(r, "CurveLength"), Straight(r) ? 0 : D(r, "Radius"))).ToList());
+                var (dl, da, shown) = (D(g, "DiscLength"), D(g, "DiscAngle"), S(g, "Visible") is "" or "Yes" or "YES");
+                long? colour = lineColour.Value is null ? null : lineColour.Key;
+                Do($"{(changed ? "change" : "add")} general reference line {name} through {pts.Count} plan points and {els.Count} elevation points", e => e.SetReferenceLine(name, sys, pts, els, dl, da, colour, shown));
+                continue;
+            }
             if (nowLines[name].Count != 1 || S(g, "CoordSys") is not ("" or "GLOBAL" or "Global") || S(g, "Color").Length > 0 && lineColour.Value is null
                 || S(g, "Visible") is not ("" or "Yes" or "YES") || !(D(g, "DiscAngle") > 0) || !(D(g, "DiscLength") > 0)
                 || planPoints.Count < 2 || along.Skip(1).Zip(along).Any(p => p.First <= p.Second) || !planPoints.All(Straight) || elevation.Count != planPoints.Count || !elevation.All(Straight)

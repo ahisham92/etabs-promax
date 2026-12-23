@@ -603,7 +603,7 @@ public static class SdbModel
                     Add(p, "GRLName", name, from + ".Name");
                     Add(p, "X", N(plan[k].Field("X")!.Double), $"{from}.PlanPoints[{k}].X");
                     Add(p, "Y", N(plan[k].Field("Y")!.Double), $"{from}.PlanPoints[{k}].Y");
-                    Add(p, "CurveType", "None", "fixed: None on every point of the lines SAP2000 26.3 saved (R01, S00-C1)");
+                    Curve(p, plan[k], $"{from}.PlanPoints[{k}]");
                 }
                 var elevation = List(l, "ElevationPoints");
                 for (var k = 0; k < elevation.Count; k++)
@@ -612,7 +612,17 @@ public static class SdbModel
                     Add(p, "GRLName", name, from + ".Name");
                     Add(p, "S", N(elevation[k].Field("S")!.Double), $"{from}.ElevationPoints[{k}].S");
                     Add(p, "Z", N(elevation[k].Field("Z")!.Double), $"{from}.ElevationPoints[{k}].Z");
-                    Add(p, "CurveType", "None", "fixed: None on every point of the lines SAP2000 26.3 saved (R01, S00-C1)");
+                    Curve(p, elevation[k], $"{from}.ElevationPoints[{k}]");
+                }
+                // A point's curve (DD2, 2026-12-23: GR6's plan point with a Circular Curve of radius 4, GR30's elevation point with a
+                // Highway Curve of radius 6 and length 5): its kind, then its length and radius, after S.
+                void Curve(List<(string Key, string Value, string From)> p, Value point, string at)
+                {
+                    var kind = point.Field("CurveType")!.Number;
+                    Add(p, "CurveType", Word($"Reference line {name}'s curve type", kind, (0, "None"), (1, "Circular Curve"), (2, "Highway Curve")), at + ".CurveType");
+                    if (kind == 0) return;
+                    Add(p, "Radius", N(point.Field("Radius")!.Double), at + ".Radius");
+                    if (kind == 2) Add(p, "CurveLength", N(point.Field("CurveLength")!.Double), at + ".CurveLength");
                 }
             }
         }
