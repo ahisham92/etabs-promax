@@ -2019,7 +2019,7 @@ public static class SdbModel
         /// <summary>The "Local Axes Assignments 2 - Advanced" row of a frame, area or link whose axes are advanced (SdbEdits.LocalAxes).</summary>
         void AdvancedAxes(string kind, Value record, string from)
         {
-            if (SdbEdits.AdvancedRow(kind, record, n => Object(points, n, $"{kind} {record.Items![0].Text}'s advanced axes") ?? "None") is not { } axes) return;
+            if (SdbEdits.AdvancedRow(kind, record, n => Object(points, n, $"{kind} {record.Items![0].Text}'s advanced axes") ?? "None", n => Name(List(model, "CoordSystems"), n, "The advanced axes' coordinate system") ?? "") is not { } axes) return;
             var row = Row($"{kind.ToUpperInvariant()} LOCAL AXES ASSIGNMENTS 2 - ADVANCED");
             foreach (var (k, v) in axes) Add(row, k, v, from);
         }

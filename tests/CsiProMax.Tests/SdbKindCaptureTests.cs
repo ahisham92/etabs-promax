@@ -60,6 +60,18 @@ static class SdbKindCaptureTests
             new SdbEdits(again).DeleteReferenceLine("RL1");
             Check(again.Write().AsSpan().SequenceEqual(ProgramModel.Open(ProgramFile.Read(bytes)).Write()), "deleting the line did not give the file's bytes back");
         });
+        // The second line's elevation is the second reference line's, along its own way (DD2 of 2026-12-23: GR1 to GR30 have 1 to 29).
+        yield return ("SDB kinds: a second general reference line's elevation keeps its own number and direction", () =>
+        {
+            var m = ProgramModel.Open(ProgramFile.Read(SdbEditsTests.Model()));
+            var e = new SdbEdits(m);
+            e.AddReferenceLine("RL1", 0, 0, 5, 0, 3);
+            e.AddReferenceLine("RL2", 0, 0, 3, 4, 3);
+            var made = m.Section(1).Field("DevelopedElevations")!.Items!.TakeLast(2).ToList();
+            Check(made[0].Items![3].Number == 1 && made[1].Items![3].Number == 2, $"the elevations are of lines {made[0].Items![3].Number} and {made[1].Items![3].Number}");
+            var way = made[1].Items![11].Items!;
+            Check(Math.Abs(way[0].Double - 0.6) < 1e-12 && Math.Abs(way[1].Double - 0.8) < 1e-12, $"RL2's elevation runs {way[0].Double}, {way[1].Double}");
+        });
         // A line of three straight plan points is written (sap-kind-cd R03 showed SAP2000's record), as the two-point one is.
         yield return ("SDB kinds: a general reference line of three points is written, as a straight one is", () =>
         {

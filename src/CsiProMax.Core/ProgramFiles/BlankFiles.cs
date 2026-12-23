@@ -213,6 +213,13 @@ public static class BlankFiles
         foreach (var tables in new[] { m.Kept, m.DefinitionTables })
             if (tables is not null)
                 foreach (var key in tables.Keys.ToList()) { tables[key].RemoveAll(Objects); if (tables[key].Count == 0) tables.Remove(key); }
+        if (m.Target == "sap2000")
+        {
+            // A group keeps its name and color but not its objects: a new frame 213 would be in the group the file's own 213 was in.
+            foreach (var g in m.Passthrough.Where(x => x.Heading == GroupDefs.Heading))
+                g.Lines.RemoveAll(l => E2k.E2kText.Tokenize(l) is { Count: >= 4 } t && t[0] == "GROUP" && t[2] is "POINT" or "LINE" or "AREA");
+            if (m.Source is { Original.Length: > 0 } source) CsiTables.SourceTables.WithoutObjects(source);
+        }
         foreach (var strip in SlabDefs.Strips(m).Select(x => x.Name).Distinct().ToList()) SlabDefs.DeleteStrip(m, strip);
     }
 }
