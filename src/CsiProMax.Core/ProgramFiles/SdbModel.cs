@@ -2090,7 +2090,7 @@ public static class SdbModel
                 var name = p.Field("Name")!.Text;
                 var row = Row("LOAD PATTERN DEFINITIONS");
                 Add(row, "LoadPat", name, from + ".Name");
-                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test D19011
+                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (4, "Reduce Live"), (7, "Snow"), (10, "Temperature"), (11, "Roof Live"), (12, "Notional")), from + ".DesignType"); // 4, 7, 10 to 12: the API's eLoadPatternType, as every number above is; // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test D19011
                 Add(row, "SelfWtMult", N(p.Field("SelfWeightMultiplier")!.Double), from + ".SelfWeightMultiplier");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -2191,7 +2191,7 @@ public static class SdbModel
                 {
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (9, "Vehicle Live")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (9, "Vehicle Live"), (4, "Reduce Live"), (7, "Snow"), (10, "Temperature"), (11, "Roof Live"), (12, "Notional")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
                     Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (4, "Staged"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
@@ -2993,7 +2993,6 @@ public static class SdbModel
                 if (!cut.DefaultLoc) { Add(row, "GlobalX", N(cut.X), from + ".1 bytes 32-39"); Add(row, "GlobalY", N(cut.Y), from + ".1 bytes 40-47"); Add(row, "GlobalZ", N(cut.Z), from + ".1 bytes 48-55"); }
                 if (advanced is not null)
                 {
-                    Add(row, "AdvanceAxes", "Yes", from + ".4 byte 49 (S11 SC-ADV)");
                     var axes = Row("SECTION CUTS 2 - ADVANCED LOCAL AXES");
                     Add(axes, "SectionCut", name, from + ".Name");
                     foreach (var (k, v) in advanced) Add(axes, k, v, from + ".4 bytes 49-56, .Vector1 and .Vector2 (S11 SC-ADV)");
