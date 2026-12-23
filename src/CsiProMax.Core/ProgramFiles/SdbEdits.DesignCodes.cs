@@ -36,4 +36,12 @@ public sealed partial class SdbEdits
         SetText(own.Field("Code")!, code);
         NotProven($"the design code {from} changed to {code}: look over that design's preferences");
     }
+
+    /// <summary>Sets a material's grade, the text SAP2000 shows beside its type (the record's own Grade; "" is none).</summary>
+    public void SetMaterialGrade(string name, string grade)
+    {
+        Unlocked();
+        var m = List("Materials").Find(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
+        SetText(m.Field("Grade") ?? throw NoTemplate("a material's grade"), grade);
+    }
 }
