@@ -41,8 +41,8 @@ public static class ProgramModelOpen
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
             var records = CsiProMax.ProgramFiles.ProgramModel.Open(file);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
-            // SAFE's joints on their own too, which its text has no line for (2026-12-23).
-            var model = CsiProMax.ProgramFiles.EdbModel.Read(file, loneJoints: file.Program.StartsWith("SAFE", StringComparison.Ordinal));
+            // The joints on their own too, which the program's text has no line for (SAFE 2026-12-23, then ETABS the same day).
+            var model = CsiProMax.ProgramFiles.EdbModel.Read(file, loneJoints: true);
             // SAFE's file says its own version first (SAFE 23.01 over an analysis engine of 22.7.0); ETABS's text says its.
             // SAFE 20.1 writes them the other way round (file format 19.16, then 20.1.0), so the newer of the two is SAFE's
             // (Ehab 2026-12-06: SAFE 20.1's .FDB read whole).

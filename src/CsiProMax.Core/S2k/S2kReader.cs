@@ -56,7 +56,7 @@ public static partial class S2kReader
     /// <summary>The diaphragms that are no floor's: about X or Y, or in a coordinate system of their own. Read as floors, they came back about
     /// the global Z (Ahmed 2026-12-23).</summary>
     private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use) => use("CONSTRAINT DEFINITIONS - DIAPHRAGM")
-        .Where(r => S(r, "Axis").ToUpperInvariant() is "X" or "Y" || S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
+        .Where(OwnDiaphragm)
         .Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
     private static double D(Dictionary<string, string> row, string key, double fallback = 0) =>
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
@@ -682,6 +682,9 @@ public static partial class S2kReader
             catch (ArgumentException ex) { notes.Add($"Area section {name}: {ex.Message}"); }
         }
     }
+
+    private static bool OwnDiaphragm(Dictionary<string, string> r) => S(r, "Axis").ToUpperInvariant() is "X" or "Y" || Yes(r, "SemiRigid") || Yes(r, "MultiLevel")
+        || S(r, "CoordSys") is { Length: > 0 } cs && !cs.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase);
 
     private static void Diaphragms(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, Dictionary<string, Xyz> joints,
         Dictionary<string, (string Label, string Story)> areaAt, Dictionary<string, List<string>> areaJoints, List<string> stories,

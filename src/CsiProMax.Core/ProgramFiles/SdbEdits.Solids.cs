@@ -171,8 +171,9 @@ public sealed partial class SdbEdits
         var s = Find(solids, 0, name, "solid", "S_SOLIDOBJECTS", 3);
         var place = solids.IndexOf(s) + 1;
         // A group keeps its solids by place in a list no save has shown.
-        if (place < solids.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
-            throw Refused($"deleting solid {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        if ((root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items: { Count: > 0 } held }] && (place < solids.Count || held.Exists(v => v.Number == place)))) is { } group)
+            throw Refused($"deleting solid {name} while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        StagedObjectGoes(5, place, $"solid {name}");
         if ((root.Field("SolidSprings")?.Items ?? []).Any(r => r.Field("Solid")?.Number == place)) SetSolidSprings(name, []);
         var joints = (s.Field("Joints")!.Items ?? throw NoTemplate("a solid's joints")).Select(j => j.Number).Distinct().ToList();
         var orphans = joints.Where(j => Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1

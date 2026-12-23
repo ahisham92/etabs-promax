@@ -47,7 +47,7 @@ public static class S2kWriter
     {
         var own = WriteOwn(m, fileName);
         if (m.Source is not { Program: "sap2000" } source) return own;
-        try { return own with { Text = SourceTables.Merge(source, own.Text, own.AsFiled) }; }
+        try { return own with { Text = SourceTables.Merge(source, own.Text, own.AsFiled, m.Diaphragms.Select(d => d.Name).ToHashSet(StringComparer.Ordinal)) }; }
         catch (Exception ex) when (ex is FormatException or InvalidDataException or IOException)
         {
             return own with { Notes = [.. own.Notes, $"The SAP2000 file this model was opened from could not be read back ({ex.Message}); its tables were written from the model."] };
