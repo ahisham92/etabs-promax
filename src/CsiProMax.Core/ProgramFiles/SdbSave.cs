@@ -63,6 +63,7 @@ public static partial class SdbSave
         NoOrphanCompanions(now);
         CurvedFramesNoDesignRows(now);
         NoneFramesNoDesign(now);
+        NoGoneDiaphragms(was, now);
         var codes = CodeLoads(target, was, now);
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
@@ -1936,6 +1937,26 @@ public static partial class SdbSave
             }
         }
         double[] Values(Dictionary<string, string> r, params string[] keys) => keys.Select(k => r.ContainsKey(k) ? D(r, k) : 0).ToArray();
+        // Added mass along frames (Q3a, 2026-12-23) and cables, and a cable's modifiers: a row, or none, for each.
+        foreach (var kind in new[] { "Frame", "Cable" })
+        {
+            var masses = kind.ToUpperInvariant() + " ADDED MASS ASSIGNMENTS";
+            foreach (var (table, isMass) in kind == "Cable" ? [(masses, true), ("CABLE PROPERTY MODIFIERS", false)] : new[] { (masses, true) })
+            {
+                var (a, b) = (ByKey(was, table, "Frame"), ByKey(now, table, "Frame"));
+                foreach (var name in a.Keys.Union(b.Keys))
+                {
+                    var (ra, rb) = (a.GetValueOrDefault(name), b.GetValueOrDefault(name));
+                    foreach (var r in new[] { ra, rb }) if (r is not null) Handled(table, r);
+                    if (ra is not null && rb is not null && Row(ra) == Row(rb) || rb is null && owned.Contains((kind, name))) continue;
+                    double Mod(string k) => rb is not null && S(rb, k).Length > 0 ? D(rb, k) : 1;
+                    void Said(SdbEdits e) { if (kind == "Cable") e.SectionNotProven($"cable {name}: {(isMass ? "added mass" : "modifiers")}, kept where a frame keeps them"); }
+                    if (isMass) Do($"{kind.ToLowerInvariant()} {name}: added mass {(rb is null ? "none" : S(rb, "MassPerLen"))}", e => { e.SetFrameMass(name, rb is null ? null : D(rb, "MassPerLen")); Said(e); });
+                    else if (rb is null) No($"cable {name}: modifiers taken off");
+                    else Do($"cable {name}: modifiers {N(Mod("AMod"))} {N(Mod("MassMod"))} {N(Mod("WeightMod"))}", e => { e.SetCableModifiers(name, Mod("AMod"), Mod("MassMod"), Mod("WeightMod")); Said(e); });
+                }
+            }
+        }
         Each("FRAME INSERTION POINT ASSIGNMENTS", "Frame", r =>
         {
             if (!int.TryParse(S(r, "CardinalPt").Split(' ')[0], out var c) || Yes(r, "Mirror2") || Yes(r, "Mirror3")) return Row(r); // SetFrameInsertionPoint sets Transform itself; the read-back checks it

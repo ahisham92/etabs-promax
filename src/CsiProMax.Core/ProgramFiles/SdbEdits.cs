@@ -3321,11 +3321,7 @@ public sealed partial class SdbEdits
         var list = List("Constraints");
         var c = list.FindIndex(x => x.Field("Name")?.Text == name);
         if (c < 0) throw new InvalidDataException($"The model has no constraint {name}.");
-        // An auto load keeps its rigid diaphragms by their constraint's place (P1's winds, S04's Q-ECC); no save shows one renumbered.
-        var used = (root.Field("AutoWindLoads")?.Items ?? []).Select(w => w.Field("Exposure")?.Field("Diaphragms")).Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("EccDiaphragms")))
-            .Concat((root.Field("AutoSeismicLoads")?.Items ?? []).Select(q => q.Field("User")?.Field("Diaphragms")))
-            .Concat((root.Field("LoadCases")?.Items ?? []).Select(x => x.Field("HystereticDamping")?.Items?.FirstOrDefault()?.Items?.Find(l => l.Name == "EccDiaphragms")));
-        if (used.Any(d => d?.Items?.Any(x => x.Number >= c + 1) == true)) throw Refused($"deleting constraint {name} while an auto wind or seismic load or a response spectrum case is on it or on a diaphragm after it");
+        ConstraintLeavesLoads(name, c + 1);
         list.RemoveAt(c);
         Recount("Constraints");
         if (root.Field("ConstraintJoints")?.Items is not { } joints) return;

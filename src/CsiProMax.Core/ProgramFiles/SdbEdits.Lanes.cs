@@ -481,6 +481,36 @@ public sealed partial class SdbEdits
         c.Items[FSection].Number = place + 1;
     }
 
+    /// <summary>The added mass along a frame (Q3a, 2026-12-23: a TYFMass record a frame, by its place) or a cable, which is a
+    /// frame in the file; null takes it off.</summary>
+    public void SetFrameMass(string name, double? mass)
+    {
+        Unlocked();
+        var place = FramePlace(name);
+        var had = root.Field("FrameMasses")?.Items?.FirstOrDefault(x => Is(x, "TYFMass", 1) && x.Field("Frame")?.Number == place);
+        if (mass is null)
+        {
+            if (had is null) return;
+            root.Field("FrameMasses")!.Items!.Remove(had);
+            Recount("FrameMasses");
+            return;
+        }
+        if (had is not null) { SetDouble(had.Field("MassPerLen")!, mass.Value); return; }
+        var r = Blank("TYFMass", 1);
+        r.Items![0].Number = 1;
+        r.Field("Frame")!.Number = place;
+        SetDouble(r.Field("MassPerLen")!, mass.Value);
+        Append("FrameMasses", r, "Frame", place, "a frame's added mass");
+    }
+
+    /// <summary>A cable's modifiers of area, mass and weight, in the eight a frame's record has: the first, seventh and
+    /// eighth (x048), the others 1. No save shows a cable's.</summary>
+    public void SetCableModifiers(string name, double area, double mass, double weight)
+    {
+        if (Find(List("Frames"), FName, name, "cable", "S_LINEOBJECTS", 4).Items![FCurved].Number != 2) throw Refused($"{name} is not a cable");
+        SetFrameModifiers(name, [area, 1, 1, 1, 1, 1, mass, weight]);
+    }
+
     /// <summary>A cable's material overwrite, at the place a frame's is (bytes 4 to 7 of the field after its section, where
     /// a file's own is read): the material's number, 0 for Default.</summary>
     public void SetCableMaterial(string name, string material)

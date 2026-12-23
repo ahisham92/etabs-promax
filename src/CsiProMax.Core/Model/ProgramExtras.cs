@@ -35,8 +35,6 @@ public sealed class JointConstraint
     /// <summary>The coordinate system the axis and degrees of freedom are in; empty is GLOBAL. A local constraint has none.</summary>
     public string CoordSys { get; set; } = "";
     public List<string> Joints { get; set; } = [];
-    /// <summary>The coordinate system it is in, "" for GLOBAL (SAP2000's CoordSys; Ahmed 2026-12-23).</summary>
-    public string CoordSys { get; set; } = "";
 }
 
 /// <summary>A lane (Define > Moving Loads > Lanes) along frames (label@story), at an offset from them, of a width.</summary>

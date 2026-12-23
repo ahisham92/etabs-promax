@@ -201,6 +201,8 @@ do not show is written from the nearest of them, and the save names it:
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
 | A cable's material overwrite | A frame's own, kept at the same place of the same kind of record | A cable with Assign > Cable > Material Property Overwrites set to one material |
+| A cable's property modifiers and added mass | A frame's own records (x048, Q3a): a cable is a frame in the file | A cable with Area, Mass and Weight modifiers 0.8, 0.5 and 1.2, and one with an added mass |
+| A constraint deleted while auto wind, auto seismic loads or response spectrum cases name it or one after it | The joints' entries, whose places move down (C16, C17) | A model of three diaphragms with an auto wind load, the second one deleted |
 | One of several user hinges on a frame moved, changed or taken off | C2g's frames with two and three hinges: all the frame's hinges are written again as newly assigned | C2g with B3's first hinge deleted and its second moved |
 | A cable modelled by straight frame objects and given by its tension or sag | F3's CB-FRM (undeformed length); the typed value is kept in its own place | CB-FRM with a horizontal tension typed |
 
