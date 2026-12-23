@@ -153,8 +153,9 @@ public sealed partial class SdbEdits
         var l = Find(links, 0, name, "link", "S_NLLINKOBJECTS", 3);
         var place = links.IndexOf(l) + 1;
         // A group keeps its links by place in a list no save has shown.
-        if (place < links.Count && (root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items.Count: > 0 }])) is { } group)
-            throw Refused($"deleting link {name}, before others, while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        if ((root.Field("Groups")?.Items ?? []).Where(g => g.Items is { Count: > 28 }).FirstOrDefault(g => g.Items!.Skip(22).Take(7).Any(k => k.Items is [_, { Items: { Count: > 0 } held }] && (place < links.Count || held.Exists(v => v.Number == place)))) is { } group)
+            throw Refused($"deleting link {name} while group {group.Field("Name")?.Text} has objects of a kind no save shows in a group");
+        StagedObjectGoes(6, place, $"link {name}");
         var joints = l.Items![2].Items!.Select(j => j.Number).Where(j => j > 0).Distinct().ToList();
         // A one-joint link is listed twice at its joint, once in a file of an Engine before 2026-12-23.
         int Listed(long j) { var p = Item(points, (int)j, "joint").Items!; return (p[JTypes].Items ?? []).Where((t, k) => t.Number == LinkObject && p[JObjects].Items![k].Number == place).Count(); }
