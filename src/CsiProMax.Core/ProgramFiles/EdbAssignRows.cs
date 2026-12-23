@@ -32,6 +32,7 @@ public static partial class EdbModel
         writer.PutSlabLineReleases(model);
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
+        writer.PutSafeShapes(model); // a tee whose web tapers and a General section, or each save wrote them again
     }
 
     internal sealed partial class Writer

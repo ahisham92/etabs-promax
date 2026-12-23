@@ -1395,6 +1395,7 @@ foreach (var (name, body) in Safe20SlabRebarTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20TendonLossTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20TendonDrawTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20UnprovenTests.All()) Test(name, body);
+foreach (var (name, body) in SafeShapesTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20EdgeReleaseTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20AreaMassTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveSweep.All()) Test(name, body);
