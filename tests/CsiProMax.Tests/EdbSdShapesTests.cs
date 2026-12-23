@@ -51,6 +51,8 @@ static class EdbSdShapesTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        foreach (var test in Copies()) yield return test;
+
         yield return ("edb section designer: the values of a mixed section are ETABS's own (E9)", () =>
         {
             var shapes = SdShapes.Read(Lines(E9).Skip(1).ToList(), out var why) ?? throw new InvalidOperationException(why);
@@ -228,6 +230,93 @@ static class EdbSdShapesTests
                 Check(EdbSave.Save(output, again, output + ".2.EDB").Edits.Count == 0, "written again with no change");
                 foreach (var f in new[] { output, output + ".2.EDB", output + ".like.EDB" }) File.Delete(f);
             });
+    }
+
+    static IEnumerable<(string Name, Action Body)> Copies()
+    {
+        const string small = "/tmp/models/etabs-small-00-base.EDB", example = "/mnt/project-files/edb-older-versions/older-pairs/etabs16.0-Example01-saved-23.2.EDB",
+            steelModel = "/mnt/project-files/edb-older-versions/older-pairs/etabs20.2-Default-saved-23.2.EDB";
+        if (File.Exists(steelModel))
+            yield return ("edb steel sections: a copy of a section from a property file, or of an auto select list, keeps neither (needs the capture)", () =>
+            {
+                var m = ProgramModel.Open(ProgramFile.Read(steelModel));
+                var e = new EdbEdits(m);
+                e.AddSteelSection("CPM-W", "W14X90", "A992Fy50", false, 20, 10, 1, 0.5, 0.0254);
+                e.AddSteelAngle("CPM-L", "A-LatBm", "A992Fy50", 4, 4, 0.5, 0.5, 0.0254);
+                foreach (var s in m.Section(2).Field("FrameSections")!.Items!.TakeLast(2))
+                    Check(s.Field("FileSection")!.Text == "" && s.Field("LibraryFile")!.Text == "" && s.Field("ImportName")!.Text == "" && (s.Field("AutoSelectList")!.Items?.Count ?? 0) == 0 && s.Items![58].Number == 0 && s.Items[59].Number == 0,
+                        s.Field("Name")!.Text + " keeps the section it was copied from");
+            });
+        const string run = "/tmp/models/etabs-run-copy.EDB";
+        if (File.Exists(run))
+            yield return ("edb steel sections: a frame gets the design of its section's material, wherever that is in the list (needs the model)", () =>
+            {
+                // The run copy's concretes are its materials 2 and 4 and its steels 6 and 7; every frame of it has 2, concrete design.
+                var m = ProgramModel.Open(ProgramFile.Read(run));
+                var e = new EdbEdits(m);
+                var sections = m.Section(2).Field("FrameSections")!.Items!;
+                var frame = m.Section(4).Items!.First(l => l.Items is { Count: > 0 } i && i[0].Class == "Frame").Items!.First(f => f.Field("Section")!.Number > 0);
+                var (name, concrete) = (frame.Items![1].Text!, sections[(int)frame.Field("Section")!.Number - 1].Field("Name")!.Text!);
+                Check(frame.Items[11].Number == 2, "the frame is not designed as concrete");
+                e.AddSteelSection("CPM-W", concrete, "A992Fy50", false, 0.4, 0.2, 0.016, 0.01, 1);
+                e.SetFrameSection(name, "CPM-W");
+                Check(frame.Items[11].Number == 1, "a steel section leaves it concrete");
+                e.SetFrameSection(name, concrete);
+                Check(frame.Items[11].Number == 2, "a concrete section leaves it steel");
+            });
+        if (File.Exists(example))
+            yield return ("edb steel sections: a new steel I is saved in a model whose sections have a notional size of the user's (needs the capture)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-notional-user.EDB");
+                var model = EdbSave.Open(example);
+                model.FrameSections.Add(new FrameSection { Name = "CPM-W", Lines = [["MATERIAL", "\"STEEL\"", "SHAPE", "\"Steel I/Wide Flange\"", "D", "20", "B", "10", "TF", "1", "TW", "0.5"]] });
+                var r = EdbSave.Save(example, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                File.Delete(output);
+            });
+        if (File.Exists(small))
+        {
+            yield return ("edb section designer: a drawn steel section has no fillet, shear centre or warping constant of the section it is copied from (needs the model)", () =>
+            {
+                var m = ProgramModel.Open(ProgramFile.Read(small));
+                var e = new EdbEdits(m);
+                var steel = m.Section(2).Field("Materials")!.Items!.First(x => x.Field("Type")!.Number == 1).Field("Name")!.Text!;
+                e.AddSteelAngle("CPM-L", m.Section(2).Field("FrameSections")!.Items![0].Field("Name")!.Text!, steel, 100, 100, 10, 10, 0.001);
+                e.AddSdShapes("CPM-SD", "CPM-L", steel, SdShapes.Read(Lines($"SHAPE 1 MATERIAL \"{steel}\" SHAPETYPE \"PLATE\" B 300 T 20 XC 0 YC 0"), out _)!, true, false, 0.001);
+                var s = m.Section(2).Field("FrameSections")!.Items![^1].Items!;
+                // 0 on every steel section of SDALL.
+                foreach (var k in new[] { 20, 31, 32, 68 }) Check(s[k].Double == 0, $"field {k} is {s[k].Double}");
+            });
+            yield return ("edb section designer: a rectangle of another material than its section's, and the materials and bars of drawn shapes (needs the model)", () =>
+            {
+                var m = ProgramModel.Open(ProgramFile.Read(small));
+                var e = new EdbEdits(m);
+                e.AddConcreteMaterial("CX", "4000Psi", 30); e.AddConcreteMaterial("CY", "4000Psi", 50);
+                e.AddRebarSize("B99", 700, 30);
+                string start = Path.Combine(Path.GetTempPath(), "cpm-sd-mat.EDB"), output = start + ".2.EDB";
+                File.WriteAllBytes(start, m.Write());
+                var model = EdbSave.Open(start);
+                foreach (var (name, text) in new[] { ("CPM-ONE", "SHAPE 1 MATERIAL \"CY\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 500 B 375 XC 0 YC 0"),
+                    ("CPM-BAR", "SHAPE 1 MATERIAL \"4000Psi\" SHAPETYPE \"CONCRETE RECTANGULAR\" D 500 B 375 XC 0 YC 0\nSHAPE 2 MATERIAL \"A615Gr60\" SHAPETYPE \"REBAR\" BARSIZE \"B99\" XC 100 YC 100") })
+                {
+                    model.FrameSections.Add(new FrameSection { Name = name, Lines = [["MATERIAL", "\"4000Psi\"", "SHAPE", "\"SD Section\""]] });
+                    SectionDesigner.Set(model, name, Lines($"TYPE \"FRAME\" DESIGNTYPE \"CONCRETE\" DESIGNCHECK \"CHECK\" NUMSHAPES {text.Split('\n').Length} ANGLE 90\n" + text));
+                }
+                var r = EdbSave.Save(start, model, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+
+                void Named(string what, Action<EdbEdits> edit, string says)
+                {
+                    try { edit(new EdbEdits(ProgramModel.Open(ProgramFile.Read(output)))); }
+                    catch (Exception x) when (x.Message.Contains(says)) { return; }
+                    throw new Exception(what + " is not refused by name");
+                }
+                Named("deleting a shape's material", x => x.DeleteMaterial("CY"), "CPM-ONE");
+                Named("deleting a material before a shape's", x => x.DeleteMaterial("CX"), "before the end of the list");
+                Named("deleting a shape's bar", x => x.DeleteRebarSize("B99"), "CPM-BAR");
+                foreach (var f in new[] { start, output }) File.Delete(f);
+            });
+        }
     }
 
     // The model with a steel section to copy, and the file it is in, where the model has none.
