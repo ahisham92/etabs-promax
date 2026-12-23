@@ -4,18 +4,20 @@ namespace CsiProMax.Lateral;
 /// The site coefficients Fa and Fv of ASCE 7 (tables 11.4-1 and 11.4-2), by the edition a code follows: the Modeler,
 /// the response spectrum and the live program tools all read them from here, so a table is fixed in one place.
 /// ASCE 7-05 and 7-10 (and IBC 2006 to 2015, which follow them) have five columns and their own values; ASCE 7-16
-/// (IBC 2018, 2021, SBC 301-2018, KBC 2016) six. ASCE 7-22 has no such tables: SDS and SD1 come from the USGS
+/// (IBC 2018, 2021, SBC 301-2018) six. ASCE 7-22 has no such tables: SDS and SD1 come from the USGS
 /// geodatabase for the site class, so <see cref="Edition"/> says so and no value is made up for it.
 /// </summary>
 public static class SiteCoefficients
 {
-    public enum Table { Asce710, Asce716, None }
+    public enum Table { Asce710, Asce716, Kbc, None }
 
-    /// <summary>The table a code's name follows. ASCE 7-22 has none.</summary>
+    /// <summary>The table a code's name follows. ASCE 7-22 has none. KBC 2009 and 2016 have their own: until 2026-12-23 KBC 2016 was given
+    /// ASCE 7-16's (site class B 0.9 and 0.8 for 1 and 1), which ETABS's and SAP2000's own saves do not show (FN2, Q2).</summary>
     public static Table Edition(string code)
     {
         var c = new string(code.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
         if (c.Contains("722")) return Table.None;
+        if (c.Contains("kbc")) return Table.Kbc;
         if (c.Contains("705") || c.Contains("710") || c is "ibc2006" or "ibc2009" or "ibc2012" or "ibc2015") return Table.Asce710;
         return Table.Asce716;
     }
@@ -50,8 +52,13 @@ public static class SiteCoefficients
         ["D"] = [2.4, 2.2, 2.0, 1.9, 1.8, 1.7], ["E"] = [4.2, 3.3, 2.8, 2.4, 2.2, 2.0],
     };
 
+    // KBC tables 0306.3.3 and 0306.3.4: ASCE 7-05's, but for Fa of soil SE (1.9 at Ss 0.5 and 1.3 at 0.75: ETABS's F217 and F225 and
+    // SAP2000's Q156 and Q162, 2026-12-23).
+    private static readonly Dictionary<string, double?[]> FaKbc = new(Fa10, StringComparer.OrdinalIgnoreCase) { ["E"] = [2.5, 1.9, 1.3, 0.9, 0.9] };
+
     public static double Fa(string code, string site, double ss) => Edition(code) switch
     {
+        Table.Kbc => Look(FaKbc, SsAt10, site, ss, "Fa", code),
         Table.Asce710 => Look(Fa10, SsAt10, site, ss, "Fa", code),
         Table.None => throw NoTable(code),
         _ => Look(Fa16, SsAt16, site, ss, "Fa", code),
@@ -59,7 +66,7 @@ public static class SiteCoefficients
 
     public static double Fv(string code, string site, double s1) => Edition(code) switch
     {
-        Table.Asce710 => Look(Fv10, S1At10, site, s1, "Fv", code),
+        Table.Asce710 or Table.Kbc => Look(Fv10, S1At10, site, s1, "Fv", code),
         Table.None => throw NoTable(code),
         _ => Look(Fv16, S1At16, site, s1, "Fv", code),
     };

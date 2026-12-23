@@ -232,8 +232,6 @@ public static class CaseTools
             if (a.TryGetProperty("values", out var v) && v.ValueKind == JsonValueKind.Object)
                 foreach (var x in v.EnumerateObject()) values[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
             points = Core(() => LateralLoads.SpectrumPoints(a.Need("code"), values, a.Number("last_period", 8)));
-            // A curve no save or picture of a program shows is said so (docs/NOT-PROVEN.md).
-            if (LateralCodes.Find(LateralCodes.Seismic, a.Need("code"))?.Name == "NBCC 2020") curveNote = " " + LateralLoads.Nbcc2020NotProven;
             // On an ETABS model the function is the code's own, with its inputs, in the form ETABS has for it.
             if (etabsForm && Core(() => EtabsFunctionInputs.OfCode(a.Need("code"), values)) is { } own)
             {
