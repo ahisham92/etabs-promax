@@ -119,3 +119,29 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | Slab rebar, tendons, punching overwrites, slab design preferences, cracking options | SAFE 20.1's own saves, at the places SAFE 22.7's record has them | The same made in SAFE 22.7 |
 | SRSS and absolute add combinations | SAFE 20.1's saves | One of each |
 | Hyperstatic support: Springs is kept as 1, as in ETABS 23.2; SAFE 20.1 keeps Springs as 0 and Restraints as 1 | ETABS 23.2 | A hyperstatic case with each |
+
+## SAFE's joint and member results shown right after a Run
+
+SAFE 20 and later run on ETABS's engine and write the same result files, but no analysed SAFE model has been there to
+set ours against (2026-12-23). What is known: the result index of a SAFE 23.1 run (`samples/safe231-result-index.zip`)
+reads as ETABS's, with the displacements where ETABS keeps them. What is not: SAFE's own element records (`.Y_`), and how
+its thick slabs bend. Those are worked out as the published element (`ThickPlate.cs`), in whichever of four ways gives SAFE's numbers.
+
+So on SAFE each call is set against SAFE's own numbers, row by row, before any of it is shown, and then every load case is,
+not one of each kind. Until a load case is checked the view says "not proven yet". One that differs sends the whole call
+back to SAFE. Modes, spectra and nonlinear cases (uplift, cracking, long term) are read from SAFE. This applies to the
+larger models, as with ETABS and SAP2000: a small model's results are read as tables.
+
+What would prove it, from any PC with SAFE (20.1, and 22 or 23):
+
+1. A small model: one slab 8 x 6 m of two spans, about 1 m mesh, one corner moved so that some elements are skew; two beams, two
+   columns and a wall under it; the slab a **Shell-Thick** property. Load cases Dead (self weight), Live (uniform) and one with a temperature load.
+2. The same model with the slab property **Shell-Thin**, and one with an area spring under the slab in place of the columns.
+3. For each: run the analysis, and with SAFE still open copy all of the model's files from its folder: `.FDB`, `.LOG`, `.Y`,
+   `.Y_`, `.Y$$` and every `.Y00` to `.Y0F` (`.K` and `.msh` files are not needed).
+4. The answers of SAFE's API for "All" objects and each load case, all digits: `JointDispl`, `JointReact`, `FrameForce`,
+   `FrameJointForce`, `AreaForceShell`, `AreaStressShell`, `AreaStrainShell`, `AreaJointForceShell`. `cpm-field-test` table files are not
+   enough: they are rounded.
+
+An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
+whether it was the same, and by which element it was not. With a proof, `SolvedResults.EachCase` goes back to one check of each kind.
