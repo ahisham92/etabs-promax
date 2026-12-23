@@ -26,7 +26,7 @@ public static partial class SdbSave
                 return [[(0, 0), (0, d), (tw, d), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0)]];
             case 6 when tf == tw && r > tw && Math.Min(d, b) >= 2 * r:
                 (double X, double Y)[] Box(double t, double c) => [.. Chords(t + c, d - t - c, c, 180, -90, 5), .. Chords(b - t - c, d - t - c, c, 90, -90, 5), .. Chords(b - t - c, t + c, c, 0, -90, 5), .. Chords(t + c, t + c, c, 270, -90, 5)];
-                return [Box(0, r), [.. Box(tw, r - tw).Reverse()]];
+                return [Box(0, r), [.. Enumerable.Reverse(Box(tw, r - tw))]];
             default:
                 return null;
         }
