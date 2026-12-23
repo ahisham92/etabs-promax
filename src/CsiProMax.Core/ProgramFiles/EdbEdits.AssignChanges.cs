@@ -1,0 +1,184 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Changes of an assignment an object has already, or its going back to the program's default (single changes on 00-base,
+/// Ahmed 2026-12-23). The places are the ones ETABS's saves of a first assignment show; where the way back was in none, the
+/// save says "not proven" (docs/NOT-PROVEN.md).
+/// </summary>
+public sealed partial class EdbEdits
+{
+    /// <summary>A frame's auto mesh on or off, with a least number of segments or without (134 of series 3 gave beam 31 at
+    /// least 4: flag at 3, number at 5; a beam with none holds 0 and 2 there).</summary>
+    public void SetFrameAutoMesh(string frame, bool on, int? least)
+    {
+        if (least is < 1 or > 1000) throw Refused($"{least} mesh segments");
+        var record = FindFrame(frame);
+        var mesh = record.Items![FAt(FAutoMesh)];
+        if (!Is(mesh, "S_FrameAutoMesh", 1)) throw NoTemplate($"frame {frame}'s auto mesh record");
+        if ((mesh.Items![0].Number != 0) != on) NoSaveShows($"auto mesh {(on ? "on" : "off")} on frame {frame}");
+        mesh.Items[0].Number = on ? 1 : 0;
+        if (on)
+        {
+            mesh.Items[3].Number = least is null ? 0 : 1;
+            mesh.Items[5].Number = least ?? 2;
+        }
+        Changed();
+    }
+
+    /// <summary>Where a frame's auto mesh cuts it: at joints on it (1), where it crosses others (2), and into pieces no longer than a
+    /// length (4 the flag, 6 the length). ETABS's form and table name them in this order; 134 of series 3 shows 3 and 5.</summary>
+    public void SetFrameMeshAt(string frame, bool joints, bool crossings, double? longest)
+    {
+        if (longest is { } l && !(l > 0)) throw Refused($"a longest mesh length of {N(l)}");
+        var mesh = FindFrame(frame).Items![FAt(FAutoMesh)];
+        if (!Is(mesh, "S_FrameAutoMesh", 1)) throw NoTemplate($"frame {frame}'s auto mesh record");
+        mesh.Items![1].Number = joints ? 1 : 0;
+        mesh.Items[2].Number = crossings ? 1 : 0;
+        mesh.Items[4].Number = longest is null ? 0 : 1;
+        if (longest is { } length) SetDouble(mesh.Items[6], length);
+        NoSaveShows($"auto mesh options of frame {frame}");
+        Changed();
+    }
+
+    /// <summary>A column's splice from the story data (1) or none (2), as columns of A36-Part4 hold them.</summary>
+    public void SetColumnSpliceOption(string frame, int option)
+    {
+        if (option is not (1 or 2)) throw Refused($"column splice option {option}");
+        var record = FindFrame(frame);
+        record.Field("ColumnSplice")!.Number = option;
+        SetDouble(record.Field("ColumnSpliceHeight")!, 0);
+        Changed();
+    }
+
+    /// <summary>The user's rebar ratio for creep taken off a frame or a wall: the flag 0 and the ratio 0.</summary>
+    public void NoCreepRebarRatio(string name, bool frame)
+    {
+        var data = (frame ? FindFrame(name) : FindArea(name)).Field("RebarRatio");
+        var (flag, list) = frame ? (5, 22) : (6, 31);
+        if (data?.Items is not { } f || f.Count <= list || f[list].Items is not { Count: > 0 } ratios) throw NoTemplate($"the rebar ratio record of {name}");
+        f[flag].Number = 0;
+        SetDouble(ratios[0], 0);
+        NoSaveShows($"rebar ratio for creep taken off {(frame ? "frame" : "area")} {name}");
+        Changed();
+    }
+
+    /// <summary>A wall's mesh, whatever it had: into Nv x Nh pieces (125 of series 3), automatic (-2) or the default (0).</summary>
+    public void ChangeWallMesh(string area, string? type, int? vertical, int? horizontal)
+    {
+        if (vertical is { } v && horizontal is { } h) { SetWallMesh(area, v, h); return; }
+        var field = FindArea(area).Field("WallMesh") ?? throw NoTemplate("a wall's mesh option");
+        if (type is not (null or "DEFAULT" or "AUTOMESH")) throw Refused($"wall mesh option {type}");
+        field.Number = type == "AUTOMESH" ? -2 : 0;
+        NoSaveShows($"mesh option changed on area {area}");
+        Changed();
+    }
+
+    /// <summary>A floor's mesh into N1 x N2 pieces (tables-b b1: -3 with the two numbers).</summary>
+    public void SetFloorMeshPieces(string area, int n1, int n2)
+    {
+        if (n1 is < 1 or > 1000 || n2 is < 1 or > 1000) throw Refused($"a floor mesh of {n1} x {n2}");
+        var f = FloorMeshOf(area);
+        f[SFloorMesh].Number = -3;
+        f[46].Number = n1;
+        f[47].Number = n2;
+        Changed();
+    }
+
+    /// <summary>A floor cut at beams, walls and grid lines, with a largest size of its pieces or none (ao-1: -4, the ticks in
+    /// fields 41 and 42, 1 in field 44 and the size in 45). The tick for grid lines is field 43, between them: ticked in SAFE
+    /// 20.1's RC-PN, seen in no ETABS save.</summary>
+    public void SetFloorMeshCut(string area, bool beams, bool walls, bool grids, double? size)
+    {
+        if (size is <= 0) throw Refused($"a floor mesh of {size}");
+        var f = FloorMeshOf(area);
+        f[SFloorMesh].Number = -4;
+        (f[41].Number, f[42].Number, f[43].Number, f[44].Number) = (beams ? 1 : 0, walls ? 1 : 0, grids ? 1 : 0, size is null ? 0 : 1);
+        if (size is { } s) SetDouble(f[45], s);
+        if (grids && !Model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)) NoSaveShows($"mesh at grid lines on area {area}");
+        Changed();
+    }
+
+    /// <summary>A floor's fields for its mesh. A slab of SAFE's holds -2 in the wall mesh field whatever its own option is (RC-PN,
+    /// P0155), and is read as automatic by it; given an option of its own the field goes to 0, as ETABS's floors have it, so the
+    /// option is the one that is read.</summary>
+    List<Value> FloorMeshOf(string area)
+    {
+        var shell = FindArea(area);
+        if (shell.Field("WallMesh") is { Number: -2 } wall) { wall.Number = 0; NotProven($"mesh option changed on area {area}"); }
+        return shell.Items!;
+    }
+
+    /// <summary>A floor the file has given the program's default mesh or none (SetFloorMeshType, for a new floor).</summary>
+    public void ChangeFloorMeshType(string area, string? type)
+    {
+        FloorMeshOf(area);
+        SetFloorMeshType(area, type);
+    }
+
+    /// <summary>A diaphragm taken off an area: 0, as every area with none holds.</summary>
+    public void NoAreaDiaphragm(string area)
+    {
+        FindArea(area).Field("Diaphragm")!.Number = 0;
+        NoSaveShows($"diaphragm taken off area {area}");
+        Changed();
+    }
+
+    /// <summary>A joint's diaphragm given anew or taken off ("").</summary>
+    public void ChangeJointDiaphragm(string joint, string diaphragm)
+    {
+        var slot = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8).Items![JDiaphragm];
+        if (slot.Kind != Kind.Double) throw NoTemplate("a joint's diaphragm slot");
+        slot.Bytes = new byte[8];
+        NoSaveShows($"diaphragm changed on joint {joint}");
+        if (diaphragm.Length > 0) SetJointDiaphragm(joint, diaphragm); else Changed();
+    }
+
+    /// <summary>A pier label taken off an area: 0, as an area with none holds.</summary>
+    public void NoAreaPier(string area)
+    {
+        FindArea(area).Field("Pier")!.Number = 0;
+        NoSaveShows($"pier label taken off area {area}");
+        Changed();
+    }
+
+    /// <summary>A frame's pier or spandrel label given anew or taken off (""): its half of the sixth slot (R33, SP1).</summary>
+    public void ChangeFrameLabel(string frame, string label, bool pier)
+    {
+        var record = FindFrame(frame);
+        if (record.Items![LabelsAt(record)].Items is not { Count: 6 } slots || slots[FPierSlot].Kind != Kind.Double) throw NoTemplate("a frame's label list of six");
+        var held = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+        slots[FPierSlot].Bytes = BitConverter.GetBytes(pier ? held & ~0xFFFFFFFFL : held & 0xFFFFFFFFL);
+        NoSaveShows($"{(pier ? "pier" : "spandrel")} label changed on frame {frame}");
+        if (label.Length == 0) Changed();
+        else if (pier) SetFramePier(frame, label);
+        else SetFrameSpandrel(frame, label);
+    }
+
+    /// <summary>A wall's spandrel label, by its place in the list ("" takes it off): the number after the pier's, the only
+    /// one of a shell's labels left without a name.</summary>
+    public void SetAreaSpandrel(string area, string spandrel)
+    {
+        var record = FindArea(area);
+        var index = 0;
+        if (spandrel.Length > 0)
+        {
+            var list = Model.Section(DesignSection).Items is { Count: > SpandrelList } design ? design[SpandrelList].Items : null;
+            index = (list ?? throw NoTemplate("the spandrel label list")).FindIndex(p => p.Field("Name")?.Text == spandrel) + 1;
+            if (index == 0) throw new InvalidDataException($"The model has no spandrel label {spandrel}.");
+        }
+        record.Items![record.Items.IndexOf(record.Field("Pier")!) + 1].Number = index;
+        NoSaveShows($"spandrel label on area {area}");
+        Changed();
+    }
+
+    /// <summary>Other values in the modifiers an object has: the list of its own record.</summary>
+    static bool OverModifiers(Value? record, IReadOnlyList<double> modifiers)
+    {
+        if (record?.Class is null) return false;
+        var list = record.Field("Values") ?? record.Items!.First(v => v.Items is { } l && l.Count == modifiers.Count && l.All(d => d.Kind == Kind.Double));
+        list.Items = modifiers.Select(DoubleValue).ToList();
+        return true;
+    }
+}
