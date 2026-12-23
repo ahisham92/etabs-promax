@@ -69,6 +69,39 @@ static class EdbDesignOverwriteTests
                 File.Delete(off); File.Delete(on);
             });
 
+        // As the engineer does it on a model that has them: each overwrite set, then changed to another value, then taken off.
+        var small = Path.Combine(folder, "models", "etabs-small-00-base.EDB");
+        if (File.Exists(small))
+            foreach (var kind in new[] { "beam", "column", "slab" })
+                yield return ($"edb save: single changes to a {kind}'s design overwrites on 00-base are written, one at a time", () =>
+                {
+                    var work = Path.Combine(Path.GetTempPath(), $"cpm-overwrites-single-{kind}.EDB");
+                    File.Copy(small, work, overwrite: true);
+                    var model = EdbSave.Open(work);
+                    var concrete = model.FrameSections.Where(x => model.Materials.Any(m => m.Name == x.Material && m.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase))).Select(x => x.Name).ToHashSet();
+                    var at = kind == "slab" ? (Assign)model.AreaAssigns.First(a => model.Area(a.Label)?.Kind == AreaKind.Floor)
+                        : model.LineAssigns.First(a => a.Section is { } s && concrete.Contains(s) && model.Line(a.Label)?.Kind == (kind == "beam" ? LineKind.Beam : LineKind.Column));
+                    var table = kind == "slab" ? ProgramForms.SlabOverwrites : ProgramForms.OverwriteTables("etabs", "concrete", ProgramForms.Code(model, "concrete")).First(t => t.Contains(kind == "beam" ? "Beam" : "Column", StringComparison.Ordinal));
+                    var picks = EdbModel.OverwriteChoices(table);
+                    var (written, wrong) = (0, new List<string>());
+                    foreach (var (key, _) in AssignTables.Tables[table].Fields.Where(f => f.Key is not ("Type" or "DesignSect" or "Torsion" or "RebarMat")))
+                    {
+                        // A slab's cover is its own only with User Specified.
+                        Dictionary<string, string> With(string v) => key.EndsWith("Cov", StringComparison.Ordinal) ? new() { ["CoverType"] = "User Specified", [key] = v } : new() { [key] = v };
+                        foreach (var v in (picks.GetValueOrDefault(key)?.Reverse() ?? (key.EndsWith("Cov", StringComparison.Ordinal) ? ["31", "42.5"] : ["0.83", "0.71"])).Append(""))
+                        {
+                            var before = EdbSave.Open(work);
+                            var mine = kind == "slab" ? (Assign)before.AreaAssigns.Single(a => a.Label == ((AreaAssign)at).Label && a.Story == at.Story) : before.LineAssigns.Single(a => a.Label == ((LineAssign)at).Label && a.Story == at.Story);
+                            AssignTables.Set(mine, new Dictionary<string, List<Dictionary<string, string>>> { [table] = v.Length == 0 ? [] : [With(v)] });
+                            var r = EdbSave.Save(work, before, work + ".out");
+                            if (r.Refused.Count > 0) { wrong.Add($"{key} {v}: {r.Refused[0]}"); continue; }
+                            if (r.Written) { File.Move(work + ".out", work, overwrite: true); written++; }
+                        }
+                    }
+                    File.Delete(work);
+                    Check(wrong.Count == 0 && written > 10, $"{written} written, {wrong.Count} not: {string.Join("; ", wrong.Take(6))}");
+                });
+
         yield return ("edb save: a design overwrite no save has shown is refused by its name, and one inferred is said to be not proven", () =>
         {
             var source = Path.Combine(saves, "PR00", "PR00.EDB");
