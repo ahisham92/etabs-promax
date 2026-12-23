@@ -3965,6 +3965,11 @@ public static partial class EdbSave
             }
             if (shown.Count == 0) continue;
             var names = shown.Select(r => (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : null) ?? r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
+            // A hinge whose rows the program would not take either is refused with what is wrong in them, not as a writer still to come.
+            foreach (var hinge in names)
+                if (HingeWhy(target, table, hinge) is { Length: > 0 } hingeWhy) said.Add($"hinge {hinge} is not written into the .EDB: {hingeWhy}");
+            names.RemoveAll(n => HingeWhy(target, table, n) is { Length: > 0 });
+            if (names.Count == 0 && shown.All(r => HingeWhy(target, table, r.GetValueOrDefault("Name") ?? "") is { Length: > 0 })) continue;
             var whose = names.Count > 0 ? " (" + string.Join(", ", names) + (autoWhy.Length > 0 ? ": " + autoWhy : "") + ")" : "";
             said.Add(table.StartsWith("Engine - ", StringComparison.Ordinal)
                 ? $"a change to the Engine's own {table[9..]} rows{whose}, which the program's file has no place for, is not written into the .EDB by the Engine yet"
