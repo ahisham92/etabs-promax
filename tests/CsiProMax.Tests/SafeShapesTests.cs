@@ -8,7 +8,7 @@ using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Concrete Tee, Concrete L and General sections, and a Section Type changed between Column and Beam, in SAFE's own file
+/// Concrete Tee and General sections, and a Section Type changed between Column and Beam, in SAFE's own file
 /// (EdbEdits.SafeShapes.cs, Ahmed 2026-12-23). The rules are checked against the nearest saves (ETABS 23.2's steel tee and
 /// angle); a save, read back and saved again needs CPM_SAFE20_OWN = Ehab's saves folder and CPM_SAFE22_FDB = a SAFE 22.7 .FDB.
 /// </summary>
@@ -35,9 +35,36 @@ static class SafeShapesTests
             Check(Near(tapered[33], 40 * 6 + 24 * 9), $"a tapered tee's area is {tapered[33]}");
         });
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } folder && Path.Combine(folder, "safe20-RC-PN-asis.FDB") is var own && File.Exists(own))
-            yield return ("safe shapes: SAFE 20.1's file takes tees, Ls, General sections and a changed Section Type, and gives them back", () => Saves(own, 1));
+            yield return ("safe shapes: SAFE 20.1's file takes tees, General sections and a changed Section Type, and gives them back", () => Saves(own, 1));
+        if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is { Length: > 0 } saves && File.Exists(Path.Combine(saves, "last-values-1.FDB")))
+            yield return ("safe shapes: a concrete tee is the record SAFE 20.1 itself saved, field for field (last-values-1)", () => OwnTee(saves));
         if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } newer && File.Exists(newer))
-            yield return ("safe shapes: SAFE 22.7's file takes tees, Ls, General sections and a changed Section Type, and gives them back", () => Saves(newer, 0.025));
+            yield return ("safe shapes: SAFE 22.7's file takes tees, General sections and a changed Section Type, and gives them back", () => Saves(newer, 0.025));
+    }
+
+    // Ehab's TEE2 of last-values-1: 30 x 30 x 8 x 8 in, as SAFE's form came, Ignore Flange ticked. Its design flange (from the slab) is the other form's, checked by "safe20 last values".
+    static void OwnTee(string saves)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "cpm-own-tee-" + Guid.NewGuid().ToString("N")[..8] + ".FDB");
+        File.Copy(Path.Combine(saves, "safe20-RC-PN-asis.FDB"), work);
+        File.SetAttributes(work, FileAttributes.Normal);
+        try
+        {
+            var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
+            HandModel.Tools["define_frame_shape"].Run(JsonDocument.Parse("""{"name":"TEE2","shape":"Concrete Tee","material":"4000Psi","dims":{"D":30,"B":30,"TF":8,"TW":8},"extras":{"DesignType":"Beam","IgnoreFlangeArea":"Yes"}}""").RootElement, engine);
+            var said = engine.SaveIntoOpenedFile() ?? "";
+            Check(said.StartsWith("Saved", StringComparison.Ordinal), said);
+            string[] Of(string file) => [.. ProgramFileDiff.Dump(ProgramModel.Open(file), 2, "/FrameSections/" + ProgramModel.Open(file).Section(2).Field("FrameSections")!.Items!.FindIndex(x => x.Field("Name")!.Text == "TEE2") + "/").Where(l => !l.Contains("Guid", StringComparison.Ordinal) && !l.Contains("/Color", StringComparison.Ordinal) && !l.Contains("/FlangeOption", StringComparison.Ordinal))];
+            var (ours, theirs) = (Of(work), Of(Path.Combine(saves, "last-values-1.FDB")));
+            Check(!said.Contains("Not proven", StringComparison.Ordinal), said);
+            Check(theirs.Length > 300, "SAFE's tee is not in its file");
+            static (string Path, string Value) Part(string l) { l = System.Text.RegularExpressions.Regex.Replace(l, "^/FrameSections/[0-9]+", ""); var at = l.IndexOf(": ", StringComparison.Ordinal); return (l[..at], l[(at + 2)..]); }
+            static bool Same(string a, string b) => a == b || double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) && (x == y || Near(x, y));
+            Check(ours.Length == theirs.Length, $"{ours.Length} values, SAFE's has {theirs.Length}");
+            var apart = ours.Zip(theirs).Select(p => (Ours: Part(p.First), Theirs: Part(p.Second))).Where(p => p.Ours.Path != p.Theirs.Path || !Same(p.Ours.Value, p.Theirs.Value)).Select(p => $"{p.Theirs.Path}: SAFE {p.Theirs.Value}, ours {p.Ours.Value}").ToList();
+            Check(apart.Count == 0, string.Join("\n", apart));
+        }
+        finally { File.Delete(work); }
     }
 
     static void Saves(string start, double unit)
@@ -80,14 +107,14 @@ static class SafeShapesTests
             object Dims(double d, double b, double tf, double tw) => new { D = d * unit, B = b * unit, TF = tf * unit, TW = tw * unit };
             string N(double v) => E2kText.Number(v * unit);
 
-            // New ones, a web that tapers, and Ignore Flange, which stays beside the file.
+            // New ones, a web that tapers, and Ignore Flange.
             Do("define_frame_shape", new { name = "CPM-TEE", shape = "Concrete Tee", material = mat, dims = Dims(30, 48, 6, 12), extras = new { IgnoreFlangeArea = "Yes", DesignType = "Beam" } });
-            Do("define_frame_shape", new { name = "CPM-L", shape = "Concrete L", material = mat, dims = Dims(30, 36, 6, 12), extras = new { twb = N(10) }, modifiers = new { I3MOD = 0.35 } });
+            Do("define_frame_shape", new { name = "CPM-L", shape = "Concrete Tee", material = mat, dims = Dims(30, 36, 6, 12), extras = new { twb = N(10) }, modifiers = new { I3MOD = 0.35 } });
             Do("define_frame_shape", new { name = "CPM-GEN", shape = "General", material = mat, extras = new { t3 = "2", t2 = "1", Area = "1.5", As2 = "1.25", As3 = "1.2", I33 = "0.5", I22 = "0.125", J = "0.3", S33Pos = "0.51", S33Neg = "0.52", S22Pos = "0.26", S22Neg = "0.27", Z33 = "0.75", Z22 = "0.375", R33 = "0.57", R22 = "0.28", CGOffset2 = "0.05" } });
             var first = Save("new sections", "Concrete Tee CPM-TEE");
-            Check(first.Contains("Concrete L CPM-L", StringComparison.Ordinal) && first.Contains("General section CPM-GEN", StringComparison.Ordinal) && first.Contains("CPM-TEE's Ignore Flange", StringComparison.Ordinal), first);
+            Check(first.Contains("Concrete Tee CPM-L", StringComparison.Ordinal) && first.Contains("General section CPM-GEN", StringComparison.Ordinal), first);
             Check(Section("CPM-TEE") is { Shape: "Concrete Tee" } t && Near(t.Number("TW") ?? 0, 12 * unit) && Near(t.Number("TF") ?? 0, 6 * unit) && Extra("CPM-TEE", "IgnoreFlangeArea") == "Yes" && Rebar("CPM-TEE")["TYPE"] == "Beam", "the tee did not come back");
-            Check(Section("CPM-L").Shape == "Concrete L" && Extra("CPM-L", "twb") == N(10) && PropertyDefs.Modifiers(Section("CPM-L").Lines, PropertyDefs.FrameModifiers)["I3MOD"] == 0.35, "the L did not come back");
+            Check(Section("CPM-L").Shape == "Concrete Tee" && Extra("CPM-L", "IgnoreFlangeArea") is null && Extra("CPM-L", "twb") == N(10) && PropertyDefs.Modifiers(Section("CPM-L").Lines, PropertyDefs.FrameModifiers)["I3MOD"] == 0.35, "the tapered tee did not come back");
             Check(Section("CPM-GEN").Shape == "General" && Extra("CPM-GEN", "I33") == "0.5" && Extra("CPM-GEN", "S22Neg") == "0.27" && Extra("CPM-GEN", "CGOffset2") == "0.05", "the General section did not come back");
 
             // Changed: another size, another shape both ways, a General section's value, and the rebar.
@@ -101,6 +128,11 @@ static class SafeShapesTests
             Do("define_frame_rebar", new { section = "CPM-TEE", values = new { TYPE = "Beam", LONGBARMATERIAL = steelBars, CONFINEBARMATERIAL = steelBars, COVERTOP = 3 * unit, COVERBOTTOM = 2 * unit } });
             Save("a rectangle made a tee, and a tee's covers", "Concrete Tee CPM-L");
             Check(Section("CPM-L").Shape == "Concrete Tee" && Near(double.Parse(Rebar("CPM-TEE")["COVERTOP"], System.Globalization.CultureInfo.InvariantCulture), 3 * unit), "the covers did not come back");
+
+            // A tee as a column: no bars drawn.
+            Do("define_frame_shape", new { name = "CPM-TC", shape = "Concrete Tee", material = mat, dims = Dims(30, 30, 8, 8), extras = new { DesignType = "Column", IgnoreFlangeArea = "Yes" } });
+            Save("a tee as a column", "section CPM-TC made a column");
+            Check(Rebar("CPM-TC")["TYPE"] == "Column" && !Bars("CPM-TC") && Section("CPM-TC").Shape == "Concrete Tee", "the tee is no column");
 
             // Section Type, both ways.
             Do("define_frame_section", new { name = "CPM-CB", kind = "column", depth = 24 * unit, width = 20 * unit, material = mat });
@@ -116,10 +148,10 @@ static class SafeShapesTests
             Check(Rebar(beam) is var c && c["TYPE"] == "Column" && c["PATTERN"] == "R-4-3" && Bars(beam), "the beam is no column with its bars");
 
             // What no save places is refused by its name.
-            Do("define_frame_shape", new { name = "CPM-M", shape = "Concrete L", material = mat, dims = Dims(30, 36, 6, 12), extras = new { MirrorAbt3 = "Yes" } });
-            Check(Refused("a mirrored L").Contains("Mirror About Local 3-Axis", StringComparison.Ordinal), "a mirrored L is not named");
-            Do("define_frame_shape", new { name = "CPM-C", shape = "Concrete Tee", material = mat, dims = Dims(30, 36, 6, 12), extras = new { DesignType = "Column" } });
-            Check(Refused("a tee column").Contains("as a column", StringComparison.Ordinal), "a tee column is not named");
+            Do("define_frame_shape", new { name = "CPM-M", shape = "Concrete L", material = mat, dims = Dims(30, 36, 6, 12) });
+            Check(Refused("an L").Contains("Concrete L", StringComparison.Ordinal), "an L is not named");
+            Do("define_frame_shape", new { name = "CPM-M", shape = "Concrete Tee", material = mat, dims = Dims(30, 36, 6, 12), extras = new { MirrorAbt3 = "Yes" } });
+            Check(Refused("a mirrored tee").Contains("Mirror About Local 3-Axis", StringComparison.Ordinal), "a mirrored tee is not named");
         }
         finally { Directory.Delete(folder, true); }
     }

@@ -129,7 +129,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | New Model with its own story names (Model Datum Name and the two others) | SAFE's start file with a story added and its stories renamed, each written as ETABS 23.2 saved it | A SAFE save with a story renamed |
 | A new SAFE model (File > New Model) | SAFE 20.1's own small example, emptied; every object, section and load as the steps above | The .FDB of one template opened in SAFE 20.1 |
 | A concrete rectangle resized in place | The same section made new | `ConcCol` made 500 x 600 |
-| Concrete Tee and Concrete L sections, new or changed (SAFE 20.1 and 22.7) | No save of any CSI program we have holds one. Shape numbers 35 and 28 from CSI's published list of frame section types, which gives the file's number for the eleven shapes seen in saves; the sizes and section values as ETABS 23.2 saved a steel tee (SWEEP5's E01) and steel angles; the rebar as the file's own beam. In SAFE 20.1 the web's thickness at its tip goes in both fields 16 and 17, because no save says which one is the tip | `last-values-1`, below: its TEE1 and TEE2, and an L whose leg tapers |
+| Concrete Tee sections other than SAFE's own 30 x 30 x 8 x 8 in one: the torsion constant of another size, a web that tapers, Ignore Flange off, a tee as a column, and every tee in SAFE 22.7 | SAFE 20.1's own `TEE1` and `TEE2` (`last-values-1`), which ours equals field for field. The torsion constant of another size is ETABS's rule times the 0.928 SAFE's own tee is of it (22.7: ETABS's rule as it is). In 20.1 the web's thickness at its tip goes in both fields 16 and 17, because no save says which one is the tip. A tee column has no bars drawn | A tee 40 x 30 x 6 with a web of 10 at the flange and 8 at the tip, Ignore Flange off; the same as a Column Section |
 | General sections, new or changed (SAFE 20.1 and 22.7) | ETABS's own General sections (Example 01's CP1), the same record; SAFE 20.1's fields one place later. I23, the principal moments and their angle follow from the values typed | A General section with each of its values a number of its own |
 | A concrete section's Section Type changed between Column and Beam (SAFE 20.1 and 22.7) | SAFE's own ConcCol and ConcBm, which differ in one number of the rebar record; ETABS's same change on a column (153 of series 3), which keeps the column's bars. A column's bars are drawn as in any other column | ConcCol made a Beam, and ConcBm made a Column |
 | Project information, the log, the order of load cases, dimension lines | ETABS's records | One of each |
@@ -155,9 +155,10 @@ stay not proven for SAFE 22.7, which nobody has opened a file of ours in yet:
 - A floor's temperature: SAFE read ours, and showed a fault with it. SAFE keeps a top and a bottom temperature, not one with a
   gradient, and a uniform one was written elsewhere until then. Both are now written where SAFE reads them.
 
-Still refused by name, because no save places it: Mirror About Local 2-Axis and 3-Axis of a tee or an L (a new Concrete L has the
-3-axis tick on, so take it off to save), and a tee or an L as a column, whose bars no save shows. Ignore Flange for Area, Weight
-and Mass is kept beside the .FDB, as the values below.
+Still refused by name, because no save places it: a Concrete L (the number the file keeps for its shape is not known; CSI's
+published list has 28, but that list's 35 for the tee is 40 in SAFE's file), and Mirror About Local 3-Axis of a tee. The .f2k holds
+both. One SAFE 20.1 save settles them: an L as its form comes, the same L with both Mirror ticks off, one with Mirror About Local
+2-Axis only, and a tee with Mirror About Local 3-Axis.
 
 SAFE 20.1 also saved our file again with nothing changed (`safe20-not-proven-saved.FDB`, 2026-12-23), and all 33 changes are in it as we wrote
 them. The program put four small things its own way, now written so: a point left behind by a moved beam end is taken out, a new rebar or
@@ -176,11 +177,6 @@ Proven since, by SAFE 20.1's own two saves of its forms (Ehab's `last-values-1` 
 - A beam's design overwrites: user specified covers at the top and bottom, LLRF, Ignore PT.
 - Rigid Diaphragm At Top, Ignore Vertical Offsets.
 - A long term crack with creep and shrinkage from the material, its age, aging, tolerance and iterations.
-
-### Kept beside the .FDB: 1 value only a save can place
-
-Ignore Flange for Area, Weight and Mass of a tee or an L stays in `<name>.FDB.not-proven.json` and the .f2k, and every save says so.
-A save with one tee that has it on and one that has it off settles it.
 
 ## SAP2000 26.3's files and windows
 

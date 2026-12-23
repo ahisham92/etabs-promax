@@ -365,7 +365,6 @@ public sealed partial class EdbEdits
         var t = SafeSectionTail(name);
         var option = EdbSafeValues.Flange(row.GetValueOrDefault(EdbSafeValues.FlangeOption));
         t.Field("FlangeOption")!.Number = option;
-        if (option > 1) t.Field("Flange")!.Number = 1;
         SafeSizes(t, row, EdbSafeValues.FlangeSizes);
     }
 

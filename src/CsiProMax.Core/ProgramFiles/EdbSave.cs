@@ -1164,6 +1164,9 @@ public static partial class EdbSave
         // A column section's drop panel and capital, a tee's design flange, a beam's design overwrites, Rigid Diaphragm At
         // Top, Ignore Vertical Offsets, and a long term crack's creep from the material with its age: each value of SAFE 20.1's
         // own forms as it saved them (Ehab's last-values-1 and -2.FDB, 2026-12-23; EdbSafeValues).
+        // A new concrete tee as SAFE 20.1 saved its own (TEE2 of the same file); EdbEdits.SafeShapes.cs says which tees and General
+        // sections no save has confirmed.
+        + @"|^add SAFE section "
         + @"|^frame section .+: (drop panel and column capital|design flange)$|^beam .+: design overwrites$|^analysis modeling options: |^load case .+: floor cracking analysis, long term$"
         // A concrete trapezoid or circle and a steel I's fillet radius (and the steel I itself, "add steel " above): the
         // FrameSection@14 records SAFE 20.1 itself saved (Ehab's sec-trapezoid, sec-circle, sec-steel-i and
@@ -1182,7 +1185,7 @@ public static partial class EdbSave
          // A grid line moved, or its bubble's side and the line shown or hidden: the places in its record a new grid line's go
          // to, which SAFE keeps as ETABS does. No save of SAFE shows either changed.
          + @"|^move grid line |^grid line .+: bubble "
-        + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^(add )?SAFE section |^frame section .+: (size|material) "
+        + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^SAFE section |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
         + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
         // A load case changed (EdbEdits.CaseChanges.cs) and a line spring renamed or deleted (EdbEdits.LineSprings.cs).
