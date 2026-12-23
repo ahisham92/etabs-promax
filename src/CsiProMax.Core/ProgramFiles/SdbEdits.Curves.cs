@@ -104,7 +104,7 @@ public sealed partial class SdbEdits
         var (i, j) = (Item(points, (int)f[FJointI].Number, "joint").Items!, Item(points, (int)f[FJointJ].Number, "joint").Items!);
         double dx = j[JX].Double - i[JX].Double, dy = j[JY].Double - i[JY].Double, dz = j[JZ].Double - i[JZ].Double, chord = f[FLength2].Double, across = Math.Sqrt(dx * dx + dy * dy);
         // Column, level beam or brace, as AddFrame has them from SAP2000's own frames.
-        f[FOrientation].Number = across / chord < 1e-3 ? Vertical : Math.Abs(dz) / chord < 1e-3 ? Level : 3;
+        f[FOrientation].Number = OrientationOf(dx, dy, dz);
         // The design procedure is the section's material's own (F1b: 1, a steel section); else that of a straight frame of the section.
         var section = f[FSection].Number;
         var material = section > 0 ? Item(List("FrameSections"), (int)section, "frame section").Field("Material")!.Number : 0;

@@ -227,6 +227,7 @@ public sealed partial class SdbEdits
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
         var assign = hinges[place - 1];
         var had = assign.Field("Hinges")!.Items?.Count ?? 0;
+        if (assign.Field("Overwrites")?.Items is { Count: 5 } own && own[3].Number != 0) throw Refused($"a hinge on frame {frame}, whose hinges may not drop load: SAP2000 makes another curve for those (HO3)");
         // A frame's second hinge and later ones: generated names H2, H3 go on from the first's (C2g, 2026-12-23: two on B2, three on B3),
         // and the frame keeps one S_Hinge and one result per hinge, in the order they were given.
         if (!Is(assign, "S_FrameHingeAssign", 2) || (had == 0 ? assign.Field("DistType")!.Number is not (0 or 1) : assign.Field("DistType")!.Number != 5 || assign.Field("Results")!.Items?.Count != had))
@@ -356,6 +357,27 @@ public sealed partial class SdbEdits
     internal static double? NonlinearBeamColumnLength(Value assign) =>
         assign.Field("DistType")?.Number == 1 && assign.Field("Hinges")?.Items is not { Count: > 0 } && assign.Items?[^1].Bytes is { Length: 38 } x
             && Convert.ToHexString(x.AsSpan(8)) == DefaultHingeTail ? BitConverter.ToDouble(x, 0) : null;
+
+    /// <summary>A frame's hinge overwrites (Assign > Frame > Hinge Overwrites), each value where SAP2000 26.3 put it in HO1 to HO5 (2026-12-23): whether the
+    /// frame is divided at its hinges, the relative length there, whether a hinge length overwrite is used instead, and the limiting negative stiffness
+    /// ratio. A null keeps the file's. Hinges that may not drop load are refused: SAP2000 makes the generated hinge's whole curve again for them (HO3).</summary>
+    public void SetHingeOverwrites(string frame, bool divide, double? length, bool? useOverwrite, bool noDrop, double? ratio)
+    {
+        Unlocked();
+        var frames = List("Frames");
+        var hinges = HingeList();
+        if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+        var assign = hinges[frames.IndexOf(Find(frames, FName, frame, "frame", "S_LINEOBJECTS", 4))];
+        if (assign.Field("Overwrites")?.Items is not { Count: 5 } over) throw NoTemplate("a frame's hinge overwrites");
+        if (assign.Field("Hinges")?.Items is not { Count: > 0 }) throw Refused($"hinge overwrites on frame {frame}, which has no hinge");
+        if (noDrop != (over[3].Number != 0)) throw Refused($"{(noDrop ? "keeping" : "letting")} the hinges of frame {frame} {(noDrop ? "from dropping" : "drop")} load: SAP2000 makes their curves again");
+        if (length is { } l && !(l is > 0 and <= 1)) throw Refused($"a relative length of {l} at the hinges of frame {frame}");
+        if (ratio is { } r && !(r is > 0 and <= 1)) throw Refused($"a limiting negative stiffness ratio of {r} on frame {frame}");
+        over[0].Number = divide ? 1 : 0;
+        if (length is { } len) SetDouble(over[1], len);
+        if (useOverwrite is { } use) over[2].Number = use ? 1 : 0;
+        if (ratio is { } neg) SetDouble(over[4], neg);
+    }
 
     /// <summary>Assign > Frame > Hinges' Hinge Distribution Type as SAP2000 26.3 saved it in P19e from P15b: Nonlinear Beam
     /// Column, IsHgeLenRel No and an absolute hinge length (0.085 on frame 213) changes only the record's first double, the

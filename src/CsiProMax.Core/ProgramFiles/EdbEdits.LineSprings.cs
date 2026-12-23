@@ -34,4 +34,51 @@ public sealed partial class EdbEdits
         list.Add(spring);
         Changed();
     }
+
+    /// <summary>
+    /// A line spring property SAFE's file has, renamed, given other stiffnesses or deleted (Ahmed 2026-12-23). A frame holds
+    /// its spring's place in the list, not its name (SetLineSpring), so a rename is the name alone and the frames follow it,
+    /// and a delete moves every later place down one, as ETABS 23.2 saved for a slab property before the end (D4). No SAFE
+    /// save shows one of these yet.
+    /// </summary>
+    public void RenameLineSpring(string name, string to)
+    {
+        var (list, at) = KeptLineSpring(name);
+        if (list.Any(p => p.Field("Name")?.Text == to)) throw Refused($"a second line spring named {to}");
+        SetText(list[at - 1].Items![0], to);
+        Changed();
+    }
+
+    /// <inheritdoc cref="RenameLineSpring"/>
+    public void SetLineSpringStiffness(string name, IReadOnlyList<double> u1u2u3r1)
+    {
+        var (list, at) = KeptLineSpring(name);
+        for (var k = 0; k < 4; k++) SetDouble(list[at - 1].Items![LineSpringU1 + k], u1u2u3r1[k]);
+        Changed();
+    }
+
+    /// <summary>Deletes a line spring property. A frame still on it is left with none: the Engine deletes only one that is
+    /// assigned to nothing, so such a frame is given another spring, or none, later in the same save.</summary>
+    /// <inheritdoc cref="RenameLineSpring"/>
+    public void DeleteLineSpring(string name)
+    {
+        var (list, at) = KeptLineSpring(name);
+        var frames = List(ObjectsSection, FrameList, "frames");
+        if (frames.Any(f => f.Items is not { Count: > FLineSpring } || f.Items[FLineSpring].Kind != RecordLayouts.Kind.Int32)) throw NoTemplate("a frame's line spring slot");
+        list.RemoveAt(at - 1);
+        foreach (var place in frames.Select(f => f.Items![FLineSpring]))
+            if (place.Number == at) place.Number = 0;
+            else if (place.Number > at) place.Number--;
+        // The first line spring made the list (AddLineSpring); with none left it is none again.
+        if (list.Count == 0) Model.Section(PropertiesSection).Field("Unknown8")!.Items = null;
+        Changed();
+    }
+
+    (List<Value> List, int At) KeptLineSpring(string name)
+    {
+        if (!IsSafe20 && !IsSafe227) throw Refused($"changing line spring {name}, which is written into SAFE's own file only");
+        var list = Model.Section(PropertiesSection).Field("Unknown8")?.Items ?? throw new InvalidDataException($"The model has no line spring {name}.");
+        var at = DefinitionAt(list, d => d.Field("Name")?.Text, name, "line spring");
+        return list[at - 1] is { Class: "LineSpringProperty", Format: 3 } ? (list, at) : throw Refused($"line spring {name}, whose record is of another format");
+    }
 }
