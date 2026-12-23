@@ -1451,7 +1451,8 @@ public sealed partial class SdbEdits
 
     /// <summary>Gives a combination its load cases and combinations, in any type of combination, as SAP2000 26.3 keeps them in all 225
     /// of D19011's and in V2's CB-ABS, CB-SRSS and CB-RNG (2026-12-22): an entry's third number is 4 in a combination that is not
-    /// Linear Add, and in a linear one 0 for a case, 1 for a combination that only adds and 4 for one that envelopes; its fifth is
+    /// Linear Add, and in a linear one 0 for a case, 1 for a Linear Add combination and 4 for one of another type (a Linear Add one that takes in an
+    /// Envelope is 1: SAP2000 put NP4 A07's 4 back to 1, 2026-12-23, and D19011 has none); its fifth is
     /// -1 for a combination. Field 22 is the largest design type among them, field 23's middle byte whether it envelopes, field
     /// 24 is 1 for a linear combination of load cases only. A response spectrum case counts as enveloping (its entry's third
     /// number is 4 in any combination, and fields 24 and 28 are 0 even where it comes in through another combination), field
@@ -1475,7 +1476,7 @@ public sealed partial class SdbEdits
             e.Items![0].Number = isCombination ? 1 : 0;
             e.Field("Case")!.Number = place + 1;
             var spectrum = !isCombination && from[place].Field("Type")?.Number == 4;
-            e.Items[2].Number = !linear || spectrum ? 4 : !isCombination ? 0 : Envelopes(from[place]) ? 4 : 1;
+            e.Items[2].Number = !linear || spectrum ? 4 : !isCombination ? 0 : from[place].Field("Type")!.Number != 0 ? 4 : 1;
             e.Items[4].Number = isCombination ? -1 : 0;
             SetDouble(e.Field("ScaleFactor")!, factor);
             var kind = isCombination ? from[place].Items![22].Number : BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(from[place]).AsSpan(CaseType));
@@ -2520,7 +2521,8 @@ public sealed partial class SdbEdits
     /// <summary>Changes a combination's type (Linear Add, Envelope, Abs Add, SRSS or Range Add): the record a new one of that type has
     /// (<see cref="AddCombination(string, int, IReadOnlyList{ValueTuple{string, bool, double}})"/>), and every combination that takes it in is
     /// worked out again, as those keep whether what is in them envelopes. C1p (SAP2000 26.3, 2026-12-23) made IN1, used in OUT1, an Envelope;
-    /// the other types are not proven.</summary>
+    /// SAP2000 opened one
+    /// made SRSS, and one made an Envelope two combinations deep, and saved them the same (NP4 A06 and A07); the other types are not proven.</summary>
     public void SetCombinationType(string name, int type)
     {
         Unlocked();
@@ -2531,7 +2533,7 @@ public sealed partial class SdbEdits
         c.Field("Type")!.Number = type;
         var users = UsersOf([c]);
         foreach (var user in users) RefreshCombination(user);
-        if (type != 1 || had != 0) NotProven($"combination {name} made {ComboTypes[type]}{(users.Count > 1 ? $", used in {string.Join(", ", users.Where(u => u != c).Select(u => u.Field("Name")!.Text))}" : "")}");
+        if (type is not (1 or 3) || had != 0) NotProven($"combination {name} made {ComboTypes[type]}{(users.Count > 1 ? $", used in {string.Join(", ", users.Where(u => u != c).Select(u => u.Field("Name")!.Text))}" : "")}");
     }
 
     /// <summary>A combination's design use, automatic design flag and notes: the flag is the second byte of field 26 (sap-vars v070); each
@@ -2980,8 +2982,8 @@ public sealed partial class SdbEdits
         r.Field("Frame")!.Number = place;
         r.Field("Pattern")!.Number = PatternPlace1(pattern);
         r.Field("CoordSys")!.Number = LoadSystem(4, system);
-        // Its fields were put right by NP3 and by the other loads' order; SAP2000 has not opened one in this order yet.
-        if (PatternPlace1(pattern) != 1 || !IsGlobal(system)) NotProven($"the gravity load on frame {frame} in {pattern}{(IsGlobal(system) ? "" : " in " + system)}");
+        // Its fields were put right by NP3 and by the other loads' order; SAP2000 opened one in another pattern and saved it the same (NP4 M04, 2026-12-23).
+        if (!IsGlobal(system)) NotProven($"the gravity load on frame {frame} in {pattern} in {system}");
         SetDouble(r.Field("X")!, x);
         SetDouble(r.Field("Y")!, y);
         SetDouble(r.Field("Z")!, z);

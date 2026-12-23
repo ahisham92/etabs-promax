@@ -263,7 +263,8 @@ public sealed partial class SdbEdits
         var c = GridSystem(name);
         if (systems.IndexOf(c) == 0) throw Refused("moving or turning the global system");
         var f = c.Items!;
-        if (f[1].Number != 2) NotProven($"{(f[1].Number == 3 ? "general" : "Cartesian")} system {name} moved or turned: only a cylindrical one was in the saves");
+        // A Cartesian one too: SAP2000 opened it and kept its place and turn (NP4 C12, 2026-12-23).
+        if (f[1].Number == 3) NotProven($"general system {name} moved or turned: only cylindrical and Cartesian ones were in the saves");
         SetDouble(c.Field("X")!, x);
         SetDouble(c.Field("Y")!, y);
         SetDouble(c.Field("Z")!, z);
