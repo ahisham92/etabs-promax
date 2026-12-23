@@ -7,22 +7,21 @@ namespace CsiProMax.ProgramFiles;
 /// <summary>
 /// User hinge definitions in the .EDB (batch J, 2026-12-05). The Engine keeps a hinge definition only as the form's rows;
 /// a new one of one degree of freedom is written from them (EdbEdits.AddUserHinge) and the written record, read back as
-/// rows, must hold every value the Engine's give. ETABS's own table save drops LengthType, SSRelLen and SSAbsLen for these
-/// hinges (J01's read-back), so those are not compared.
+/// rows, must hold every value the Engine's give. ETABS keeps LengthType, SSRelLen and SSAbsLen only for a hinge by curvature
+/// or strain (GP9a, 2026-12-23), so for the others those are not compared.
 /// </summary>
 public static partial class EdbSave
 {
-    static readonly string[] HingePoints = ["E-", "D-", "C-", "B-", "A", "B", "C", "D", "E"];
+    static readonly string[] HingePoints = ["E-", "D-", "CD-", "C-", "BC-", "B-", "A", "B", "BC", "C", "CD", "D", "E"];
     static string[] HingeHysteresis => EdbEdits.HingeHysteresisTypes;
     static readonly string[] PivotKeys = ["PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta"];
     static readonly string[] DegradingKeys = ["DegTensf0", "DegTensf1", "DegTensf2", "DegTensx1", "DegTensx2", "DegTensADWF", "DegCompf0", "DegCompf1", "DegCompf2", "DegCompx1", "DegCompx2", "DegCompADWF"];
-    // K01's read-back of K-M3-BRB, given no BRB values: ETABS's defaults, the only BRB values seen so far.
-    static readonly (string Key, string Value)[] BrbDefaults = [("BRBSym", "Yes"), ("BRBTensHF", "1"), ("BRBTensMPD", "25"), ("BRBTensAPD", "50"), ("BRBTensPro", "0")];
-    static readonly string[] BrbBlank = ["BRBCompHF", "BRBCompMPD", "BRBCompAPD", "BRBCompPro"];
+    // Tension then compression, as the record keeps them (K01's read-back of K-M3-BRB: 1, 25, 50 and 0 when none are given).
+    static readonly string[] BrbKeys = ["BRBTensHF", "BRBTensMPD", "BRBTensAPD", "BRBTensPro", "BRBCompHF", "BRBCompMPD", "BRBCompAPD", "BRBCompPro"];
     static readonly HashSet<string> HingeKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "Name", "GUID", "IsSymmetric", "AddBC", "AddCD", "FDType", "Point", "Force", "Displ", "UseYldForce", "UseYldDispl", "FDPosForSF", "FDPosDispSF",
-        "FDNegForSF", "FDNegDispSF", "BeyondE", "LengthType", "SSAbsLen", "SSRelLen", "IOPos", "LSPos", "CPPos", "IONeg", "LSNeg", "CPNeg", "HysType",
+        "FDNegForSF", "FDNegDispSF", "SSPosForSF", "SSPosDispSF", "SSNegForSF", "SSNegDispSF", "BeyondE", "LengthType", "SSAbsLen", "SSRelLen", "IOPos", "LSPos", "CPPos", "IONeg", "LSNeg", "CPNeg", "HysType",
         "PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta", "ConcreteFact", "BRBSym", "BRBTensHF", "BRBTensMPD", "BRBTensAPD", "BRBTensPro",
         "BRBCompHF", "BRBCompMPD", "BRBCompAPD", "BRBCompPro", "DegSym", "DegTensf0", "DegTensf1", "DegTensf2", "DegTensx1", "DegTensx2", "DegTensADWF",
         "DegCompf0", "DegCompf1", "DegCompf2", "DegCompx1", "DegCompx2", "DegCompADWF", "DegStiff", "DegLargeSml",
@@ -43,13 +42,28 @@ public static partial class EdbSave
         static bool Yes(string v) => v.Equals("Yes", StringComparison.OrdinalIgnoreCase) || v.Equals("True", StringComparison.OrdinalIgnoreCase);
         static bool No(string v) => v.Equals("No", StringComparison.OrdinalIgnoreCase) || v.Equals("False", StringComparison.OrdinalIgnoreCase);
         double? Num(string k) => E2kText.TryNumber(V(k), out var x) ? x : null;
-        if (!(V("AddBC").Length == 0 || No(V("AddBC"))) || !(V("AddCD").Length == 0 || No(V("AddCD")))) { why = "added B-C or C-D points (ETABS moves the half-way points; not mapped yet)"; return null; }
+        if (new[] { "AddBC", "AddCD" }.FirstOrDefault(k => V(k).Length > 0 && !Yes(V(k)) && !No(V(k))) is { } unsaid) { why = $"{unsaid} {V(unsaid)}"; return null; }
+        var (addBC, addCD) = (Yes(V("AddBC")), Yes(V("AddCD")));
         var moment = dof is 4 or 5 or 6;
         var curveType = V("FDType") switch
         {
-            "Moment-Rotation" when moment => 1, "Moment-Curvature" when dof is 5 or 6 => 2, "Force-Displacement" when !moment => 1, _ => 0,
+            "Moment-Rotation" when moment => 1, "Moment-Curvature" when moment => 2, "Force-Displacement" when !moment => 1, "Stress-Strain" when !moment => 2, _ => 0,
         };
         if (curveType == 0) { why = $"curve type {V("FDType")}"; return null; }
+        // The length stands only on a hinge by curvature or strain; without one ETABS's own is a tenth of the frame.
+        double length = 0.1;
+        var absolute = false;
+        if (curveType == 2)
+        {
+            absolute = V("LengthType").Equals("Absolute", StringComparison.OrdinalIgnoreCase);
+            if (!absolute && V("LengthType") is { Length: > 0 } lt && !lt.Equals("Relative", StringComparison.OrdinalIgnoreCase)) { why = $"hinge length type {lt}"; return null; }
+            var key = absolute ? "SSAbsLen" : "SSRelLen";
+            if (V(key).Length > 0 || absolute)
+            {
+                if (Num(key) is not { } l || l <= 0) { why = $"the hinge length {key} {V(key)}, which must be a number above 0"; return null; }
+                length = l;
+            }
+        }
         var hyst = Array.FindIndex(HingeHysteresis, h => h.Equals(V("HysType"), StringComparison.OrdinalIgnoreCase));
         if (hyst < 0) { why = $"hysteresis {V("HysType")}"; return null; }
         // The values of the hysteresis chosen (K01); another type's values may stand only at the seed's.
@@ -80,12 +94,23 @@ public static partial class EdbSave
             var compression = degSym && Blank(DegradingKeys.Skip(6)) ? tension : Nums(DegradingKeys.Skip(6));
             if (tension is null || compression is null || Num("DegStiff") is not { } st || Num("DegLargeSml") is not { } ls) { why = "degrading values not all given"; return null; }
             // A symmetric one keeps compression equal to tension (the seed's defaults); K01 showed only a symmetric one at them.
-            if (degSym && !compression.SequenceEqual(tension)) { why = "a symmetric degrading hinge whose compression values differ from its tension values"; return null; }
+            if (degSym && !compression.SequenceEqual(tension)) { why = "a symmetric degrading hinge whose compression values differ from its tension values (set DegSym to No to give them)"; return null; }
+            // ETABS 23.2's own words for a factor of 1.02 (GP9a): "Value must satisfy: 0 < value <= 1; record skipped".
+            if (Enumerable.Range(0, 3).Any(i => !(tension[i] > 0 && tension[i] <= 1) || !(compression[i] > 0 && compression[i] <= 1))) { why = "a degrading energy factor f0, f1 or f2 that is not above 0 and up to 1, which ETABS does not take"; return null; }
             (degrading, degStiff, degLarger) = ([.. tension, .. compression], st, ls);
         }
         else if (!Blank(degAll)) { why = "degrading values on a hinge whose hysteresis is not degrading"; return null; }
-        if (BrbDefaults.Any(b => V(b.Key).Length > 0 && !(V(b.Key).Equals(b.Value, StringComparison.OrdinalIgnoreCase) || Num(b.Key) is { } x && E2kText.TryNumber(b.Value, out var y) && x == y))
-            || !Blank(BrbBlank)) { why = "BRB hardening values other than ETABS's defaults (K01 showed only those)"; return null; }
+        var brb = seed.Brb;
+        var brbSym = !No(V("BRBSym"));
+        if (HingeHysteresis[hyst] == "BRB Hardening")
+        {
+            var tension = BrbKeys.Take(4).Select((k, i) => V(k).Length == 0 ? seed.Brb[i] : Num(k)).ToArray();
+            var compression = BrbKeys.Skip(4).Select((k, i) => V(k).Length == 0 ? brbSym ? tension[i] : seed.Brb[i] : Num(k)).ToArray();
+            if (tension.Any(x => x is null) || compression.Any(x => x is null)) { why = "a BRB hardening value that is not a number"; return null; }
+            if (brbSym && !compression.SequenceEqual(tension)) { why = "a symmetric BRB hardening hinge whose compression values differ from its tension values (set BRBSym to No to give them)"; return null; }
+            brb = [.. tension.Select(x => x!.Value), .. compression.Select(x => x!.Value)];
+        }
+        else if (V("BRBSym").Length > 0 && !brbSym || BrbKeys.Where((k, i) => V(k).Length > 0 && Num(k) != seed.Brb[i]).Any()) { why = "BRB hardening values on a hinge whose hysteresis is not BRB hardening"; return null; }
         var beyond = V("BeyondE");
         if (!(beyond.Length == 0 || beyond.Equals("Drops to Zero", StringComparison.OrdinalIgnoreCase) || beyond.Equals("Extrapolated", StringComparison.OrdinalIgnoreCase))) { why = $"beyond E {beyond}"; return null; }
         bool useF, useD;
@@ -99,10 +124,18 @@ public static partial class EdbSave
             if (!(Yes(V("UseYldForce")) || No(V("UseYldForce"))) || !(Yes(V("UseYldDispl")) || No(V("UseYldDispl")))) { why = "UseYldForce and UseYldDispl not said"; return null; }
             (useF, useD) = (Yes(V("UseYldForce")), Yes(V("UseYldDispl")));
         }
-        if (useF && (V("FDPosForSF").Length + V("FDNegForSF").Length > 0) || useD && (V("FDPosDispSF").Length + V("FDNegDispSF").Length > 0)) { why = "a scale factor beside the yield value it replaces"; return null; }
-        double fs = useF ? 1 : Num("FDPosForSF") ?? (dof == 4 ? 1 : double.NaN), ds = useD ? 1 : Num("FDPosDispSF") ?? (dof == 4 ? 1 : double.NaN);
+        var symmetric = Yes(V("IsSymmetric"));
+        if (!symmetric && !No(V("IsSymmetric"))) { why = "IsSymmetric not said"; return null; }
+        // A curvature, a strain and a stress have factors of their own; the form's other ones stand beside them unused.
+        string[] forceSf = curveType == 2 && !moment ? ["SSPosForSF", "SSNegForSF"] : ["FDPosForSF", "FDNegForSF"], displSf = curveType == 2 ? ["SSPosDispSF", "SSNegDispSF"] : ["FDPosDispSF", "FDNegDispSF"];
+        if (useF && !Blank(forceSf) || useD && !Blank(displSf)) { why = "a scale factor beside the yield value it replaces"; return null; }
+        // By curvature or strain ETABS takes 1 where none is given (GP9a's P CURV).
+        var none = dof == 4 || curveType == 2 ? 1 : double.NaN;
+        double fs = useF ? 1 : Num(forceSf[0]) ?? none, ds = useD ? 1 : Num(displSf[0]) ?? none;
         if (double.IsNaN(fs) || double.IsNaN(ds)) { why = "a scale factor not given"; return null; }
-        double nfs = useF ? 1 : Num("FDNegForSF") ?? fs, nds = useD ? 1 : Num("FDNegDispSF") ?? ds;
+        double nfs = useF ? 1 : Num(forceSf[1]) ?? fs, nds = useD ? 1 : Num(displSf[1]) ?? ds;
+        // ETABS gives the negative side of a symmetric hinge the positive factor (GP9a: 1.031 and 1.047 given, 1.031 kept twice).
+        if (symmetric && (nfs != fs || nds != ds)) { why = "a symmetric hinge whose negative scale factor differs from its positive one"; return null; }
         var pts = new Dictionary<string, (double F, double D)>();
         foreach (var r in rows)
         {
@@ -112,8 +145,6 @@ public static partial class EdbSave
             { why = $"point {p} twice, unnamed or without its force and displacement"; return null; }
             pts[p] = (force, displ);
         }
-        var symmetric = Yes(V("IsSymmetric"));
-        if (!symmetric && !No(V("IsSymmetric"))) { why = "IsSymmetric not said"; return null; }
         string[] side = ["B", "C", "D", "E"];
         if (side.Any(p => !pts.ContainsKey(p)) || pts.GetValueOrDefault("A", (0, 0)) != (0, 0)) { why = "points B to E, with A at 0"; return null; }
         var pos = side.Select(p => pts[p]).ToList();
@@ -130,6 +161,17 @@ public static partial class EdbSave
             if (new[] { "E-", "D-", "C-", "B-" }.Any(p => !pts.ContainsKey(p))) { why = "points E- to B- of a hinge that is not symmetric"; return null; }
             neg = new[] { "E-", "D-", "C-", "B-" }.Select(p => pts[p]).ToList();
         }
+        // A point between B and C, or C and D: the one given, else half way, where the record keeps one anyway.
+        ((double, double), (double, double))? between = null, after = null;
+        foreach (var (p, on, isBC) in new[] { ("BC", addBC, true), ("CD", addCD, false) })
+        {
+            if (!pts.ContainsKey(p) && !pts.ContainsKey(p + "-")) continue;
+            if (!on) { why = $"a point {p} on a hinge whose Add{p} is not Yes"; return null; }
+            if (!pts.TryGetValue(p, out var plus) || !pts.TryGetValue(p + "-", out var minus) && !symmetric) { why = $"point {p} on one side only"; return null; }
+            if (!pts.ContainsKey(p + "-")) minus = (-plus.F, -plus.D);
+            if (symmetric && minus != (-plus.F, -plus.D)) { why = $"a symmetric hinge whose {p}- is not the mirror of the positive side"; return null; }
+            if (isBC) between = (plus, minus); else after = (plus, minus);
+        }
         var ap = new[] { Num("IOPos"), Num("LSPos"), Num("CPPos") };
         if (ap.Any(x => x is null)) { why = "acceptance IO, LS, CP"; return null; }
         var an = new[] { Num("IONeg"), Num("LSNeg"), Num("CPNeg") };
@@ -140,6 +182,7 @@ public static partial class EdbSave
         return new EdbEdits.UserHinge(dof, curveType, useF, useD, fs, ds, nfs, nds, pos, neg, accPos, accNeg, hyst, beyond.Equals("Extrapolated", StringComparison.OrdinalIgnoreCase))
         {
             Pivot = pivot, ConcreteFactor = concrete, Degrading = degrading, DegradingSymmetric = degSym, DegradingStiffness = degStiff, DegradingLargerSmaller = degLarger,
+            AddBC = addBC, AddCD = addCD, BC = between, CD = after, Length = length, LengthAbsolute = absolute, Brb = brb, BrbSymmetric = brbSym,
         };
     }
 
@@ -244,24 +287,32 @@ public static partial class EdbSave
             var curve = n.Field("Curves")!.Items![0];
             var d = curve.Field("Displacement")!.Items!.Select(x => x.Double).ToList(); var fo = curve.Field("Force")!.Items!.Select(x => x.Double).ToList();
             var ap = curve.Field("PositiveAcceptance")!.Items!.Select(x => x.Double).ToList(); var an = curve.Field("NegativeAcceptance")!.Items!.Select(x => x.Double).ToList();
-            var hyst = f[^1].Items![0].Items!;
-            var at = new[] { 0, 1, 3, 5, 6, 7, 9, 11, 12 };
+            var hyst = n.Field("Hysteresis")!.Items!;
+            var at = Enumerable.Range(0, 13).ToArray();
             static string N(double x) => E2kText.Number(x);
             var moment = table.Value is 4 or 5 or 6;
+            var curved = n.Field("CurveType")!.Number == 2;
             var symmetric = Enumerable.Range(0, 6).All(i => fo[i] == -fo[12 - i] && d[i] == -d[12 - i]) && Enumerable.Range(0, 3).All(i => an[i] == -ap[i]);
             var head = new Dictionary<string, string>
             {
-                ["Name"] = name, ["IsSymmetric"] = symmetric ? "Yes" : "No", ["AddBC"] = f[0].Number == 0 ? "No" : "Yes", ["AddCD"] = f[1].Number == 0 ? "No" : "Yes",
-                ["FDType"] = n.Field("CurveType")!.Number == 2 ? "Moment-Curvature" : moment ? "Moment-Rotation" : "Force-Displacement",
+                ["Name"] = name, ["AddBC"] = f[0].Number == 0 ? "No" : "Yes", ["AddCD"] = f[1].Number == 0 ? "No" : "Yes",
+                ["FDType"] = curved ? moment ? "Moment-Curvature" : "Stress-Strain" : moment ? "Moment-Rotation" : "Force-Displacement",
                 ["BeyondE"] = hyst[5].Number == 1 ? "Extrapolated" : "Drops to Zero",
                 ["HysType"] = BinaryPrimitives.ReadInt32LittleEndian(hyst[11].Bytes.AsSpan(4)) is var k && k >= 0 && k < HingeHysteresis.Length ? HingeHysteresis[k] : "?",
                 ["IOPos"] = N(ap[0]), ["LSPos"] = N(ap[1]), ["CPPos"] = N(ap[2]), ["IONeg"] = N(an[0]), ["LSNeg"] = N(an[1]), ["CPNeg"] = N(an[2]),
             };
+            // ETABS keeps no mark of its own for a symmetric hinge (GP9a), so one whose two sides mirror answers to both.
+            if (!symmetric) head["IsSymmetric"] = "No";
+            else head["IsSymmetric"] = target.DefinitionTables![table.Key].Where(r => r.GetValueOrDefault("Name") == name).Select(r => r.GetValueOrDefault("IsSymmetric")).FirstOrDefault(v => v is { Length: > 0 }) ?? "Yes";
+            if (curved) (head["LengthType"], head[f[11].Number == 0 ? "SSAbsLen" : "SSRelLen"]) = (f[11].Number == 0 ? "Absolute" : "Relative", N(f[10].Double));
             switch (head["HysType"])
             {
                 case "Pivot": for (var i = 0; i < 5; i++) head[PivotKeys[i]] = N(hyst[12 + i].Double); break;
                 case "Concrete": head["ConcreteFact"] = N(hyst[19].Double); break;
-                case "BRB Hardening": foreach (var (key, value) in BrbDefaults) head[key] = value; break;
+                case "BRB Hardening":
+                    for (var i = 0; i < 8; i++) head[BrbKeys[i]] = N(hyst[17].Items![i].Double);
+                    head["BRBSym"] = hyst[18].Number == 1 ? "Yes" : "No";
+                    break;
                 case "Degrading":
                     var deg = hyst[20].Items!;
                     for (var i = 0; i < 12; i++) head[DegradingKeys[i]] = N(deg[i].Double);
@@ -269,12 +320,14 @@ public static partial class EdbSave
                     break;
             }
             if (table.Value != 4) { head["UseYldForce"] = f[4].Number == 1 ? "Yes" : "No"; head["UseYldDispl"] = f[5].Number == 1 ? "Yes" : "No"; }
-            if (f[4].Number == 0) { head["FDPosForSF"] = N(f[6].Double); head["FDNegForSF"] = N(f[8].Double); }
-            if (f[5].Number == 0) { head["FDPosDispSF"] = N(f[7].Double); head["FDNegDispSF"] = N(f[9].Double); }
+            var (forceSf, displSf) = (curved && !moment ? "SS" : "FD", curved ? "SS" : "FD");
+            if (f[4].Number == 0) { head[forceSf + "PosForSF"] = N(f[6].Double); head[forceSf + "NegForSF"] = N(f[8].Double); }
+            if (f[5].Number == 0) { head[displSf + "PosDispSF"] = N(f[7].Double); head[displSf + "NegDispSF"] = N(f[9].Double); }
             var back = at.Select((i, j) => new Dictionary<string, string>(head) { ["Point"] = HingePoints[j], ["Force"] = N(fo[i]), ["Displ"] = N(d[i]) }).ToList();
             static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || E2kText.TryNumber(a, out var x) && E2kText.TryNumber(b, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(y))
                 || a.Equals("Drops to Zero", StringComparison.OrdinalIgnoreCase) && b.Equals("Drops To Zero", StringComparison.OrdinalIgnoreCase);
-            string[] dropped = ["GUID", "LengthType", "SSRelLen", "SSAbsLen"];
+            // What does not apply to the hinge's type is not kept: the length of one by rotation or displacement, the other type's factors.
+            string[] dropped = curved ? moment ? ["GUID", "FDPosDispSF", "FDNegDispSF"] : ["GUID", "FDPosForSF", "FDNegForSF", "FDPosDispSF", "FDNegDispSF"] : ["GUID", "LengthType", "SSRelLen", "SSAbsLen", "SSPosForSF", "SSPosDispSF", "SSNegForSF", "SSNegDispSF"];
             foreach (var row in target.DefinitionTables![table.Key].Where(r => r.GetValueOrDefault("Name") == name))
                 if (!back.Any(b => row.All(kv => kv.Value.Length == 0 || dropped.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) || b.TryGetValue(kv.Key, out var v) && Same(v, kv.Value))))
                     yield return $"hinge definition {name}: the row {string.Join(", ", row.Where(kv => kv.Value.Length > 0 && kv.Key != "GUID").Select(kv => kv.Key + "=" + kv.Value))} is not in the file";
