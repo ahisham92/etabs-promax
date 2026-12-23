@@ -1,7 +1,7 @@
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>Joint constraints added, changed and deleted (SdbEdits.Constraints.cs): bodies and diaphragms as SAP2000 26.3 saved them (P1, x055,
-/// DD1), every other kind but Weld in the same record, not proven (Ahmed 2026-12-23).</summary>
+/// DD1), every other kind in the same record, not proven (Ahmed 2026-12-23).</summary>
 public static partial class SdbSave
 {
     static void ConstraintSteps(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, HashSet<(string Key, string Name)> owned,
@@ -23,13 +23,14 @@ public static partial class SdbSave
                 if (hasAxis && !SdbEdits.DiaphragmAxes.Contains(axis, StringComparer.OrdinalIgnoreCase)) { no($"{what} {name} about axis {axis}"); continue; }
                 if (Yes(r, "SemiRigid")) { no($"{what} {name}, semi-rigid: no save shows where its record keeps that"); continue; }
                 var on = dofs.Length == 0 ? new bool[6] : [.. dofs.Select(d => Yes(r, d))];
+                var tolerance = kind == "Weld" && S(r, "Tolerance").Length > 0 ? D(r, "Tolerance") : 0;
                 // One the file has under another kind is that one changed, its joints staying in it.
                 var change = old is not null || In(was, name);
                 if (!change) owned.Add(("Name", name));
                 var says = $"{what} {name}{(axis is "" or "Z" ? "" : " about " + axis)}{(system is "" or "GLOBAL" ? "" : " in " + system)}{(levels ? ", one for each level" : "")}";
                 step(change ? says + " changed" : "add " + says, e =>
                 {
-                    if (change || number > 2) e.SetConstraint(name, kind, axis, system, on, levels);
+                    if (change || number > 2) e.SetConstraint(name, kind, axis, system, on, levels, tolerance);
                     else if (kind == "Body") e.AddBody(name, on, system);
                     else e.AddDiaphragm(name, axis, system, levels);
                 });
