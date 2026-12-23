@@ -293,6 +293,8 @@ namespace ETABSv1
                 for (var i = 3; i < ps.Length; i++)
                 {
                     var k = Array.IndexOf(fields, ps[i].Name);
+                    // ETABS 23.2 gives the shell strains without their names (seen live, 2026-12-23).
+                    if (method.Name == "AreaStrainShell" && ps[i].Name is ("Obj" or "Elm" or "PointElm")) { args[i] = null; continue; }
                     args[i] = ps[i].ParameterType.GetElementType() == typeof(string[]) ? rows.Select(r => r[k]).ToArray() : rows.Select(r => Number(r[k])).ToArray();
                 }
                 return 0;

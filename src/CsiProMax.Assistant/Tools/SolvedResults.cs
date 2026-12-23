@@ -692,8 +692,9 @@ internal sealed class SolvedResults
         {
             if (name == "LoadCase") continue;
             var a = api.Texts.FirstOrDefault(t => t.Name == name).Values;
-            if (a is null) return $"the program gave no {name}";
-            if (name != "StepType" && a.All(string.IsNullOrEmpty)) continue;
+            // ETABS 23.2 gives the shell strains without their names: none at all (null, seen live 2026-12-23) or empty ones
+            if (name != "StepType" && mine.Numbers.Any(n => n.Name == "E11Top") && (a is null || a.All(string.IsNullOrEmpty))) continue;
+            if (a is null || a.Length < api.Rows) return $"the program gave no {name}";
             for (var i = 0; i < api.Rows; i++)
             {
                 string x = (a[i] ?? "").Trim(), y = b[i].Trim();
