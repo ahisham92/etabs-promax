@@ -7,7 +7,8 @@ public static partial class EdbSave
 {
     /// <summary>The frames the Engine gave a label of their own when the stories changed: on the same two plan points and story as
     /// a line of the file, which no longer has them. The file's own model is read as after the split, and the splits go first, so
-    /// each frame keeps its record, name and assignments.</summary>
+    /// each frame keeps its record, name and assignments. ETABS does the same past a deleted story (ST2D, ST3D: C10 became C11); past an
+    /// inserted one no save shows it.</summary>
     static List<(string What, Action<EdbEdits> Step)> LineSplits(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names)
     {
         var steps = new List<(string, Action<EdbEdits>)>();
@@ -28,7 +29,7 @@ public static partial class EdbSave
                 if (names.Frames.Remove((old, s), out var u)) names.Frames[(label, s)] = u;
                 if (names.Seconds.Remove((old, s), out var along)) names.Seconds[(label, s)] = along;
             }
-            steps.Add(($"label {label} for the frames of {old} on {string.Join(", ", on)}{NotProvenMark}", e => e.SplitLabel(unique, label)));
+            steps.Add(($"label {label} for the frames of {old} on {string.Join(", ", on)}{(now.Stories.Count < before.Stories.Count ? "" : NotProvenMark)}", e => e.SplitLabel(unique, label)));
         }
         return steps;
     }
