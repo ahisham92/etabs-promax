@@ -66,7 +66,7 @@ static class EdbSmallFileRefusalsTests
             NothingLeft(work);
         });
 
-        yield return ("edb save: a strip past a wall's corner in a general floor mesh is written, and said as not proven (00-base)", () =>
+        yield return ("edb save: a strip past a wall's corner in a general floor mesh is written, as ETABS's own save STW1 has it (00-base)", () =>
         {
             var link = Open(baseFile, out var work);
             Call(link, "add_slabs", new { outlines = new[] { new[] { new[] { 20000, 0 }, [32000, 0], [32000, 6000], [20000, 6000] } }, stories = new[] { "Story1" }, section = "SLAB200" });
@@ -74,7 +74,7 @@ static class EdbSmallFileRefusalsTests
             Save(link);
             Call(link, "define_strip", new { name = "CPM-STRIP", layer = "A", points = new[] { new[] { 20000, 2500 }, [32000, 2500] }, width_left = 1000, width_right = 1000, story = "Story1" });
             var said = Save(link);
-            Check(said.Contains("wall's corner", StringComparison.Ordinal), "the save does not say it is not proven: " + said);
+            Check(!said.Contains("ot proven", StringComparison.Ordinal), "the save says it is not proven, which ETABS's own save STW1 has shown since: " + said);
             NothingLeft(work);
         });
 
