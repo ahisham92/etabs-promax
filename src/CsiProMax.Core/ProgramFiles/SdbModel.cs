@@ -1108,7 +1108,18 @@ public static class SdbModel
                         Add(part, "Thick", N(p.Field("Thick")!.Double), pf + ".Thick");
                     }
 
-                if (s.Field("Concrete") is { Items: not null } c)
+                // Field 3 of the reinforcement: 1 a column's, 2 a beam's, whose covers and areas are fields 4 to 9 (P1's LONGITUDAL BEAMS as
+                // its .$2k has it, 2026-12-23). A beam was read as a column with the numbers its column boxes were left at.
+                if (s.Field("Concrete") is { Items: not null } beam && At(beam, 3).Number == 2)
+                {
+                    var bf = from + ".Concrete";
+                    var r = Row("FRAME SECTION PROPERTIES 03 - CONCRETE BEAM");
+                    Add(r, "SectionName", name, from + ".Name");
+                    Add(r, "RebarMatL", Name(materials, beam.Field("RebarMatL")!.Number, $"Section {name}'s rebar material"), bf + ".RebarMatL -> Materials");
+                    Add(r, "RebarMatC", Name(materials, beam.Field("RebarMatC")!.Number, $"Section {name}'s rebar material"), bf + ".RebarMatC -> Materials");
+                    foreach (var (k, at) in new[] { ("TopCover", 4), ("BotCover", 5), ("TopLeftArea", 6), ("TopRghtArea", 8), ("BotLeftArea", 7), ("BotRghtArea", 9) }) Add(r, k, N(At(beam, at).Double), $"{bf}.{at}");
+                }
+                else if (s.Field("Concrete") is { Items: not null } c)
                 {
                     var cf = from + ".Concrete";
                     var circular = c.Field("ReinfConfig")!.Number == 2;
