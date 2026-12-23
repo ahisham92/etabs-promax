@@ -8,6 +8,8 @@ namespace CsiProMax.ProgramFiles;
 /// them (stiff, mat, footing, ribbed, waffle and membrane slabs, a ribbed slab made plain, the three deck types, a wall, both
 /// diaphragm types). ETABS changed the fields set here and the colour, which stays as it was here. A slab made through the
 /// program's tables keeps membrane and bending thickness 0 (00-base's Slab1, H11's ribbed slab), and still does after.
+/// SAFE 20.1 has the same fields at the same places in its format 8 (RC-PN's own ribbed fields 28 to 33 and deck record), and
+/// no save of SAFE shows a change, so there it is said as not proven. Its format 8 has shown no layer record, so layers stay refused.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -19,7 +21,7 @@ public sealed partial class EdbEdits
     public void SetSlabForm(string name, string slabType, string modeling, double thickness, Ribs? ribs, WaffleRibs? waffle)
     {
         var p = SlabRecord(name);
-        if (IsSafe20 || p.Items![4].Number != 1) throw Refused($"another slab type for {name}");
+        if (p.Items![4].Number != 1) throw Refused($"another slab type for {name}");
         if (!(thickness > 0)) throw Refused($"a thickness of {N(thickness)}");
         var (type, model) = (SlabTypeCode(slabType), ModelingCode(modeling));
         if ((type == 3) != (ribs is not null) || (type == WaffleSlab) != (waffle is not null)) throw Refused($"a {slabType.ToLowerInvariant()} slab with ribs that are not its own");
@@ -45,7 +47,7 @@ public sealed partial class EdbEdits
     {
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no deck property {name}.");
-        if (!Is(p, "ShellProperty", 10) || p.Items![4].Number != 2 || p.Field("Deck") is not { Items: { Count: > 18 } }) throw Refused($"deck {name}, which is not of the proven format");
+        if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8)) || p.Items![4].Number != 2 || p.Field("Deck") is not { Items: { Count: > 18 } }) throw Refused($"deck {name}, which is not of the proven format");
         PutDeck(p, name, v);
         // The slab depth is its membrane and bending thickness too, unless the deck was made through the tables (0). An unfilled
         // deck has its sheet's thickness there, and the sheet's material as the property's own (C DECKU of GP5b).
@@ -62,7 +64,7 @@ public sealed partial class EdbEdits
     public void SetShellLayers(string name, string? slabType, IReadOnlyList<ShellLayer> layers)
     {
         var p = SlabRecord(name);
-        if (IsSafe20 || !Is(p, "ShellProperty", 10)) throw Refused($"layers on {name}, which is not of the proven format");
+        if (IsSafe20 || !Is(p, "ShellProperty", 10)) throw Refused($"layers on {name}: no save of {(IsSafe20 ? "SAFE 20.1" : "this format")} shows how it keeps them");
         if (p.Items![4].Number != (slabType is null ? 3 : 1)) throw Refused($"layers on {name}, which is another kind of property");
         if (layers.Count == 0) throw Refused($"layered property {name} without layers");
         if (slabType is "Ribbed" or "Waffle") throw Refused($"layers on the {slabType.ToLowerInvariant()} slab {name}: its ribs already say what it is made of");

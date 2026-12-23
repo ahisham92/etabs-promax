@@ -53,7 +53,9 @@ public static class EdbSafeValues
     static readonly string[] Flanges = ["", "Analysis Property", "Slab Property", "User Specified"], CoverTypes = ["", "From Preferences", "User Specified"];
     // The shape number of each column section with a Drop Panel form, and of the concrete tee.
     static readonly Dictionary<long, string> ColumnShapes = new() { [8] = "Concrete Rectangular", [9] = "Concrete Circle", [62] = "Concrete Trapezoid" };
-    internal const long TeeShape = 40;
+    internal const long TeeShape = 40, EllShape = 26;
+    // The tee or L a section is, a General section that stands for one with it (EdbEdits.SafeStandIn.cs).
+    static string? WithFlange(Value s) => s.Field("Shape")!.Number switch { TeeShape => "Concrete Tee", EllShape => "Concrete L", _ => EdbEdits.StandInOf(s)?.Shape };
     internal const int RunOffsets = 21, RunRigid = 46, FrameLlrf = 14, CoverAt = 7, PtAt = 10;
     static readonly bool[] PlateDof = [false, false, true, true, true, false];
 
@@ -102,7 +104,7 @@ public static class EdbSafeValues
             }
         var modeling = new Dictionary<string, string>(StringComparer.Ordinal);
         if (Dof(file) is { } dof && dof.Select(x => x.Number != 0).SequenceEqual(PlateDof)) modeling[Plate] = "Yes";
-        if (Run(file) is { } run) { if (run[RunRigid].Number != 0) modeling[Rigid] = "Yes"; if (run[RunOffsets].Number != 0) modeling[Offsets] = "Yes"; }
+        if (Run(file) is { } run) { if ((run[RunRigid].Number & 0xFF) != 0) modeling[Rigid] = "Yes"; if (run[RunOffsets].Number != 0) modeling[Offsets] = "Yes"; }
         if (modeling.Count > 0) rows.Add(new(Modeling, "", modeling));
         foreach (var s in properties.All("FrameSection"))
             if (s.Field("TimeDependent") is { } t && t.Field("FlangeOption") is not null && s.Field("Name")?.Text is { } name)
@@ -118,9 +120,9 @@ public static class EdbSafeValues
                     }
                     if (t.Field("Capital")!.Number != 0) { row[CapitalOn] = "Yes"; Sizes(row, CapitalSizes); }
                 }
-                else if (s.Field("Shape")!.Number == TeeShape && t.Field("FlangeOption")!.Number is 2 or 3)
+                else if (t.Field("FlangeOption")!.Number is 2 or 3 && WithFlange(s) is { } flanged)
                 {
-                    shape = "Concrete Tee"; row[FlangeOption] = Flanges[t.Field("FlangeOption")!.Number];
+                    shape = flanged; row[FlangeOption] = Flanges[t.Field("FlangeOption")!.Number];
                     if (t.Field("FlangeOption")!.Number == 3) Sizes(row, FlangeSizes);
                 }
                 if (row.Count > 0) rows.Add(new(Sections + shape, name, Named(row, name)));
@@ -170,7 +172,7 @@ public static class EdbSafeValues
             else if (table.StartsWith(Sections, StringComparison.Ordinal))
             {
                 if (!target.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == table)) continue;
-                if (table == Sections + "Concrete Tee") yield return ($"frame section {name}: design flange", e => e.SetDesignFlange(name, b));
+                if (table is Sections + "Concrete Tee" or Sections + "Concrete L") yield return ($"frame section {name}: design flange", e => e.SetDesignFlange(name, b));
                 else yield return ($"frame section {name}: drop panel and column capital", e => e.SetDropPanel(name, b));
             }
             else if (table == Slabs) { if (target.ShellSections.Exists(s => s.Name == name)) yield return ($"slab property {name}: orthotropic thicknesses", e => e.SetOrthotropic(name, b)); }
@@ -193,7 +195,7 @@ public static class EdbSafeValues
 
     /// <summary>False for a floor cracking record of another format than SAFE 20.1's (SAFE 22.7's has two fields more): it stays beside the file.</summary>
     static bool Holds(ProgramModel file, string table) => table == CrackedCase ? file.Section(6).All("CrackSec").Any(k => k.Format == 4)
-        : !table.StartsWith(Sections, StringComparison.Ordinal) || table == Sections + "Concrete Tee" || ColumnShapes.ContainsValue(table[Sections.Length..]);
+        : !table.StartsWith(Sections, StringComparison.Ordinal) || table is Sections + "Concrete Tee" or Sections + "Concrete L" || ColumnShapes.ContainsValue(table[Sections.Length..]);
 
     /// <summary>The model's rows with only the fields the file has a place for, and none at its default.</summary>
     static IEnumerable<Row> Wanted(StructuralModel m)
@@ -359,7 +361,7 @@ public sealed partial class EdbEdits
         SafeSizes(t, row, [.. EdbSafeValues.DropSizes, .. EdbSafeValues.CapitalSizes]);
     }
 
-    /// <summary>A concrete tee's design flange: the section's own, the slab's, or the user's width and depth.</summary>
+    /// <summary>A concrete tee's or L's design flange: the section's own, the slab's, or the user's width and depth.</summary>
     public void SetDesignFlange(string name, IReadOnlyDictionary<string, string> row)
     {
         var t = SafeSectionTail(name);
@@ -385,7 +387,9 @@ public sealed partial class EdbEdits
     /// <summary>Rigid Diaphragm At Top or Ignore Vertical Offsets, by its place in the run record.</summary>
     public void SetModelingOption(int at, bool on)
     {
-        (EdbSafeValues.Run(Model) ?? throw NoTemplate("the run record of a known shape"))[at].Number = on ? 1 : 0;
+        var field = (EdbSafeValues.Run(Model) ?? throw NoTemplate("the run record of a known shape"))[at];
+        // The yes/no is the first byte of the rigid diaphragm's place: the number of analysis threads begins right after it.
+        field.Number = field.Number & ~0xFF | (on ? 1L : 0L);
         Changed();
     }
 

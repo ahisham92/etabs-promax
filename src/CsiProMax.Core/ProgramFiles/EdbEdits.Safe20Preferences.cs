@@ -44,6 +44,33 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Sets one of the form's other items (EdbModel.Safe20SlabChoiceFields), at the places SAFE's record gives them.</summary>
+    public void SetSafe20SlabChoice(string word, string value)
+    {
+        var slab = Safe20DesignPreferences().Slab;
+        var rebars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar size list");
+        if (!EdbModel.Safe20SlabChoices(slab, rebars).Exists(c => c.Word == word)) throw NoTemplate($"the slab design preference {word}");
+        Value At(int place) => slab.Items![EdbModel.SlabPreferencePlace(slab, place)];
+        void Stress(int at, byte[] with)
+        {
+            var run = new RunFields(EdbModel.SlabStressItems(slab));
+            run.Put(at, with);
+        }
+        double Fraction() => E2k.E2kText.TryNumber(value, out var v) && v is >= 0 and <= 1 ? v : throw Refused($"the slab design preference {word} {value}");
+        switch (word)
+        {
+            case "BARSIZE": At(EdbModel.SlabBarAt).Number = rebars.FindIndex(b => b.Field("Name")?.Text == value) + 1 is > 0 and var bar ? bar : throw new InvalidDataException($"The file has no rebar size {value}."); break;
+            case "INNERLAYER": At(EdbModel.SlabLayerAt).Number = value switch { "A" => 1, "B" => 2, _ => throw Refused($"the inner slab rebar layer {value}") }; break;
+            case "SLABTYPE": At(EdbModel.SlabTypeAt).Number = value switch { "One Way" => 1, "Two Way" => 2, _ => throw Refused($"the slab type {value}") }; break;
+            case "USERSTRESS": Stress(0, [value switch { "Yes" => 1, "No" => 0, _ => throw Refused($"the user's own stress limits {value}") }]); break;
+            case "INITCONCRAT": Stress(EdbModel.SlabRatioByte, BitConverter.GetBytes(Fraction())); break;
+            case "LLFRACTION": Stress(EdbModel.SlabFractionByte, BitConverter.GetBytes(Fraction())); break;
+            default: throw Refused($"the slab design preference {word}");
+        }
+        NotProven($"slab design preference {EdbModel.Safe20SlabChoiceFields.First(f => f.Word == word).Key}");
+        Changed();
+    }
+
     /// <summary>Sets the design code of the slabs and beams: one choice in SAFE's form, kept in both records by its name.
     /// The code's factors are at the places the record keeps for them, with the code's own values.</summary>
     public void SetSafe20DesignCode(string code)

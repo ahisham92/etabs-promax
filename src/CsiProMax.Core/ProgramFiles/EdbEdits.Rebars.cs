@@ -19,4 +19,16 @@ public sealed partial class EdbEdits
         bars.Add(bar);
         Changed();
     }
+
+    /// <summary>Changes a rebar size's area and diameter: the two numbers of its own record. What was drawn or worked out with
+    /// the old size (a column's drawn bars) follows it where the writer keeps it.</summary>
+    public void SetRebarSize(string name, double area, double diameter)
+    {
+        var bars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar size list");
+        var bar = bars.FirstOrDefault(b => Is(b, "RebarProperty", 1) && b.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no rebar size {name}.");
+        if (area <= 0 || diameter <= 0) throw Refused($"a rebar size of area {N(area)} and diameter {N(diameter)}");
+        SetDouble(bar.Field("Area")!, area);
+        SetDouble(bar.Field("Diameter")!, diameter);
+        Changed();
+    }
 }
