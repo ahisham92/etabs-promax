@@ -44,25 +44,39 @@ static class FunctionInputsTests
             }
             (string, string)[] all = [.. v, ("Sa50", "0.131"), ("Sa100", "0.0502")];
             Near(At(Curve("NBCC 2015", all), 3), 0.405, "2015 at 3 s");
-            // The picture of the program's form shows the points from 0.2 to 0.5 s; 3 s is the same rule carried on (docs/NOT-PROVEN.md).
+            // Log-log to 10 s: the picture of the form at 0.3 s, and ETABS's own points of F309.
+            var f309 = Curve("NBCC 2020", ("Sa02", "2.0004"), ("Sa05", "1.6221"), ("Sa10", "0.9579"), ("Sa20", "0.59458"), ("Sa50", "0.16845"), ("Sa100", "0.084112"));
+            Near(At(f309, 0.6), 1.412234, "F309 at 0.6 s"); Near(At(f309, 1.5), 0.724717, "F309 at 1.5 s"); Near(At(f309, 2.4), 0.462618, "F309 at 2.4 s"); Near(At(f309, 3.3), 0.29844, "F309 at 3.3 s"); Near(At(f309, 6), 0.140325, "F309 at 6 s");
             Near(At(Curve("NBCC 2020", all), 0.3), 1.766653, "2020 at 0.3 s"); Near(At(Curve("NBCC 2020", all), 3), 0.28913, "2020 at 3 s");
         });
-        yield return ("function inputs: IS 1893:2002 and 2016 share Sa/g, and ETABS's two forms scale it", () =>
+        yield return ("function inputs: IS 1893:2002 and 2016 share Sa/g but for soil III past 4 s, and ETABS's two forms scale it", () =>
         {
-            Check(Curve("IS 1893:2002").SequenceEqual(Curve("IS 1893:2016")), "one figure in both editions");
+            Check(Curve("IS 1893:2002").SequenceEqual(Curve("IS 1893:2016")), "soil II: one figure in both editions");
+            // 6.4.2 of 2016 prints 0.42; ETABS's F149 (zone V, I 1.0249, R 5.1149) has 0.015148 from 4.5 to 10 s, and its F153 of 2002 goes on with 1.67 / 4.
+            var soft = Curve("IS 1893:2016", ("Soil", "III"));
+            Near(At(soft, 4), 0.4175, "2016, III at 4 s"); Near(At(soft, 4.5) * 0.36 / 2 * 1.0249 / 5.1149, 0.015148, "2016, III past 4 s, F149"); Near(At(soft, 8), 0.42, "2016, III at 8 s");
+            Near(At(Curve("IS 1893:2002", ("Soil", "III")), 6), 0.4175, "2002, III past 4 s");
+            Near(At(Curve("IS 1893:2016", ("Soil", "I")), 6), 0.25, "I"); Near(At(Curve("IS 1893:2016", ("Soil", "II")), 6), 0.34, "II");
             Near(EtabsFunctionInputs.OfCode("IS 1893:2002", new Dictionary<string, string>())!.Value.Factor, 0.24, "2002: Z");
             var v = EtabsFunctionInputs.OfCode("IS 1893:2016", new Dictionary<string, string>())!.Value;
             Near(v.Factor, 0.024, "2016: Z/2 I/R"); Check(v.Values["Zone"] == "IV", "zone IV is 0.24");
         });
-        yield return ("function inputs: a NBCC 2020 spectrum says which part of it is not proven, in the preview too, and 2015 says nothing", () =>
+        yield return ("function inputs: KBC 2016 has its own Fa and Fv and no long period, as ETABS's own points show", () =>
         {
-            foreach (var (code, says) in new[] { ("NBCC 2020", true), ("NBCC2020", true), ("NBCC 2015", false), ("Italian NTC 2018", false) })
-                foreach (var preview in new[] { true, false })
-                {
-                    var link = new OfflineEtabs(Templates.ConcreteFrame("Functions", [6], [4], 1, 3.2));
-                    var answer = CaseTools.All.Single(t => t.Name == "define_function").Run(JsonDocument.Parse(JsonSerializer.Serialize(new { name = "F", kind = "spectrum", from = "code", code, preview })).RootElement, link)!.ToJsonString();
-                    Check(answer.Contains("Not proven") == says, $"{code}, preview {preview}: {answer[..Math.Min(300, answer.Length)]}");
-                }
+            List<(double T, double Sa)> Kbc(string ss, string s1, string site) => LateralLoads.SpectrumPoints("KBC 2016", new() { ["Ss"] = ss, ["S1"] = s1, ["SiteClass"] = site }, 10);
+            // F219: rock SB takes 1 and 1 (ASCE 7-16's 0.9 and 0.8 until 2026-12-23), and 1/T goes on to 10 s (ASCE 7's 8 s until then).
+            var b = Kbc("0.5774", "0.2463", "B");
+            Near(At(b, 0), 0.153973, "SB at 0 s"); Near(At(b, 1), 0.1642, "SB at 1 s"); Near(At(b, 7), 0.023457, "SB at 7 s"); Near(At(b, 8.5), 0.019318, "SB at 8.5 s"); Near(At(b, 10), 0.01642, "SB at 10 s");
+            Near(At(Kbc("0.5777", "0.2466", "A"), 10), 0.013152, "F222, SA at 10 s");
+            Near(At(Kbc("0.578", "0.2469", "E"), 0), 0.264, "F225, SE at 0 s: Fa between 1.9 and 1.3");
+        });
+        yield return ("function inputs: the vertical Italian spectrum starts from ag S, 1/(eta F0) of 3.2.10", () =>
+        {
+            foreach (var (year, pga, f0, star, h, xi, at0) in new[] { ("2008", "0.221788", "2.58269", "0.369892", "1.0867", "5.4167", 0.141007), ("2018", "0.223988", "2.58489", "0.372092", "1.0889", "5.4189", 0.14311) })
+                Near(At(Curve("Italian NTC " + year, ("PGA", pga), ("F0", f0), ("TcStar", star), ("SpecType", "Elastic Vertical"), ("SoilType", "B"), ("Topography", "T1"), ("hOverH", h), ("Xi", xi)), 0), at0, year + " at 0 s");
+            // F168: the design one never goes under 0.2 ag.
+            var design = Curve("Italian NTC 2008", ("PGA", "0.221888"), ("F0", "2.58279"), ("TcStar", "0.369992"), ("SpecType", "Design Vertical"), ("SoilType", "B"), ("Topography", "T1"), ("hOverH", "1.0868"), ("q", "1.1068"));
+            Near(At(design, 0), 0.141102, "design at 0 s"); Near(At(design, 1), 0.049391, "design at 1 s"); Near(At(design, 2), 0.044378, "design at 2 s");
         });
         yield return ("function inputs: the form for a code's spectrum asks for the inputs its spectrum takes", () =>
         {

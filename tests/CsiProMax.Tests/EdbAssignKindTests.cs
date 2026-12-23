@@ -38,7 +38,7 @@ static class EdbAssignKindTests
                 var name = "joint frame area".Split(' ')[list] + " " + r.Items![names].Text;
                 if (!there.TryGetValue(r.Items[names].Text, out var t) || leave(name)) continue;
                 for (var k = 0; k < r.Items.Count; k++)
-                    if (!Skipped[list].Contains(k) && Said(r.Items[k]) is var a && Said(t.Items![k]) is var b && a != b) o.Add($"{name} field {k}: {a[..Math.Min(200, a.Length)]}, ETABS's {b[..Math.Min(200, b.Length)]}");
+                    if (!Skipped[list].Contains(k) && Said(r.Items[k]) is var a && Said(t.Items![k]) is var b && a != b) o.Add($"{name} field {k}: {a[..Math.Min(4000, a.Length)]}, ETABS's {b[..Math.Min(4000, b.Length)]}");
             }
         }
         return o;
