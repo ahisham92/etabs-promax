@@ -350,7 +350,7 @@ public sealed partial class EdbEdits
         }
         SetDouble(story.Field("Elevation")!, underElevation + height);
         BitConverter.GetBytes(underElevation + height).CopyTo(guide.Items![2].Bytes, GuideOrdinate);
-        NotProven($"story {name} added");
+        NotProvenIn227($"story {name} added");
         Changed();
     }
 

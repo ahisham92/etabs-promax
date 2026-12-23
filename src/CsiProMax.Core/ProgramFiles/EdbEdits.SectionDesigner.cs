@@ -562,7 +562,7 @@ public sealed partial class EdbEdits
                     {
                         // Such a column is no support of the strip in SAFE 20.1's file, as one outside its width is not (Ahmed 2026-12-23).
                         if (!IsSafe20 && !IsSafe227) throw Refused("a strip with a column within its width off its line; the series' columns were on the line");
-                        NotProven("a strip with a column beside its line");
+                        NotProvenIn227("a strip with a column beside its line");
                     }
                 }
             }

@@ -134,10 +134,11 @@ public sealed partial class EdbEdits
     /// </summary>
     void SetSafe20Punching(string joint, Punching p)
     {
-        if (p.Reinforcement == 2) NotProven("punching reinforcement Stud Rails");
+        if (p.Reinforcement == 2) NotProvenIn227("punching reinforcement Stud Rails");
         // His saves show Auto, Interior, Edge 1 and Corner 1; the other edges and corners are the places ETABS counts between them.
-        if (p.Location is not (0 or 1 or 2 or 6)) NotProven($"punching location {EdbModel.PunchingLocations[p.Location]}");
-        if (p.Reinforcement != 0 && p.Pattern != 0) NotProven("punching reinforcement pattern Radial");
+        // Edge 3 and Corner 3 are 4 and 8 in Ehab's file, which SAFE 20.1 read under those names.
+        if (p.Location is not (0 or 1 or 2 or 6 or 4 or 8) || IsSafe227 && p.Location is 4 or 8) NotProven($"punching location {EdbModel.PunchingLocations[p.Location]}");
+        if (p.Reinforcement != 0 && p.Pattern != 0) NotProvenIn227("punching reinforcement pattern Radial");
         var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
         var f = record.Items!;
         if (f.Count <= 51 || f[JPunchCheck].Kind != Kind.Byte || f[JPunch] is not { Class: "PunchResults", Format: 2, Items.Count: > Safe20PunchSpacing } results
