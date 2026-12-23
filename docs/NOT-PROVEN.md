@@ -81,6 +81,11 @@ SAP2000's order of object kinds and said to be not proven; a cable or tendon is 
 
 Forms built without a picture of the program's own: SAP2000's Consider Collapse, and the
 tendon Quick Start's Parabolic 2 to 4 and circular shapes; ETABS's At Angle(s) grid lines (length and label).
+SAP2000's Integration Parameters of a time history in the frequency domain too (its values are as
+SAP2000 saved them, FD1, 2026-12-23).
+
+A material made temperature dependent, or given other temperatures, is written as SAP2000's saves of one are (DB-TD-ST, -CO, -RB,
+-TN, 2026-12-23). A material made plain again keeps its first temperature's values: no save shows that yet.
 
 ## SAFE 20.1's own file (.FDB)
 
