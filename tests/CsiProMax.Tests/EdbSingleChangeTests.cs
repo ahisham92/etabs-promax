@@ -11,7 +11,9 @@ using CsiProMax.ProgramFiles;
 /// from a fresh copy: definitions of our own (E-...) are saved into the model first, then one is changed or one of another
 /// kind added, and saved again. REFUSED when the save wrote nothing or refused, with its words.
 /// CPM_SINGLE_CHANGES=folder for single-changes.txt, CPM_COMMANDS_MODEL=the .EDB, CPM_SINGLE_CHANGES_ONLY=a regular
-/// expression of names, CPM_SINGLE_CHANGES_SHARD=k/n.
+/// expression of names, CPM_SINGLE_CHANGES_SHARD=k/n, and CPM_SINGLE_CHANGES_START=the start-kept.EDB an earlier
+/// run made (a large model takes half an hour to prepare); a report that is there is gone on with. CPM_SINGLE_CHANGES_TOGETHER=n saves n
+/// changes from far apart in the list in one go, and each of them alone when one of the n is not written, as a large model takes half a minute a save.
 /// </summary>
 static class EdbSingleChangeTests
 {
@@ -45,14 +47,20 @@ static class EdbSingleChangeTests
         var own = m.LoadPatterns.Select(p => p.Name).Where(p => m.LoadCases.Exists(c => c.Name == p)).Take(2).ToList();
         if (own.Count < 2) throw new Exception("the model has no two load patterns with cases of their own");
         var (dead, live) = (own[0], own[1]);
-        foreach (var (tool, args) in Start(concrete, steel, dead, live)) Tool(engine, tool, args);
-        var made = EdbSave.Save(source, engine.Model, start);
-        if (!made.Written || made.Refused.Count > 0) throw new Exception("the start is refused: " + string.Join(" | ", made.Refused));
         var report = Path.Combine(folder, "single-changes.txt");
-        File.WriteAllText(report, "");
+        var ready = Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_START") is { Length: > 0 } kept ? kept : null;
+        var done = ready is not null && File.Exists(report) ? File.ReadLines(report).Select(l => l.Split('\t')).Where(l => l.Length > 2).Select(l => l[0] + "\t" + l[1]).ToHashSet(StringComparer.Ordinal) : [];
+        if (ready is not null) File.Copy(ready, start, true);
+        else
+        {
+            foreach (var (tool, args) in Start(concrete, steel, dead, live)) Tool(engine, tool, args);
+            var made = EdbSave.Save(source, engine.Model, start);
+            if (!made.Written || made.Refused.Count > 0) throw new Exception("the start is refused: " + string.Join(" | ", made.Refused));
+            File.WriteAllText(report, "");
+        }
         // Then what the longer list changes (EdbSingleChangeMore), each saved alone: one that is refused is named and left out.
         var refused = new List<string>();
-        foreach (var (name, tool, args) in EdbSingleChangeMore.Start(concrete, steel, dead, live))
+        foreach (var (name, tool, args) in ready is null ? EdbSingleChangeMore.Start(concrete, steel, dead, live) : [])
             try
             {
                 engine = Engine(start);
@@ -67,29 +75,55 @@ static class EdbSingleChangeTests
 
         var only = Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_ONLY") is { Length: > 0 } o ? new System.Text.RegularExpressions.Regex(o) : null;
         var shard = Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_SHARD") is { Length: > 0 } s ? s.Split('/').Select(int.Parse).ToArray() : [0, 1];
-        var at = 0;
-        foreach (var (part, name, tool, args) in Changes(concrete, steel, dead, live).Concat(EdbSingleChangeMore.Changes(model, concrete, steel, dead, live).Select(c => (c.Part, c.Name, c.Tool, (object)EdbSingleChangeMore.InUnits(model, c.Args)))))
+        var list = Changes(concrete, steel, dead, live).Concat(EdbSingleChangeMore.Changes(model, concrete, steel, dead, live).Select(c => (c.Part, c.Name, c.Tool, (object)EdbSingleChangeMore.InUnits(model, c.Args))))
+            .Where((c, at) => at % shard[1] == shard[0]).Select(c => (Part: c.Item1, Name: c.Item2, Tool: c.Item3, Args: c.Item4))
+            .Where(c => only?.IsMatch(c.Part + " " + c.Name) != false && !done.Contains(c.Part + "\t" + c.Name)).ToList();
+        void Row(string part, string name, string state, string words)
         {
-            if (at++ % shard[1] != shard[0] || only?.IsMatch(part + " " + name) == false) continue;
+            if (state is not ("WRITTEN" or "SAME")) refused.Add(name);
+            File.AppendAllText(report, $"{part}\t{name}\t{state}\t{(words.Length > 500 ? words[..500] : words).Replace('\n', ' ')}\n");
+        }
+        // One change made in the engine's model; false when the model has it already.
+        bool Make((string Part, string Name, string Tool, object Args) c)
+        {
+            var before = Said(engine.Model);
+            Tool(engine, c.Tool, c.Args);
+            // A layered slab or wall is made of its layers, which its form asks for next.
+            if (JsonSerializer.SerializeToElement(c.Args) is var said && said.TryGetProperty("modeling", out var modelling) && modelling.GetString() == "Layered")
+                Tool(engine, "define_table_rows", new { table = (said.GetProperty("kind").GetString() == "wall" ? "Wall" : "Slab") + " Property Definitions - Layers", name = said.GetProperty("name").GetString(),
+                    rows = new[] { new { LayerName = "Layer1", Distance = "0", Thickness = "200", ModelType = "Shell", NumIntPts = "2", Material = concrete, MatAng = "0", Behavior = "Directional", S11 = "Nonlinear", S22 = "Nonlinear", S12 = "Nonlinear" } } });
+            return Said(engine.Model) != before;
+        }
+        var together = int.TryParse(Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_TOGETHER"), out var n) ? n : 1;
+        var groups = (list.Count + together - 1) / together;
+        foreach (var few in Enumerable.Range(0, together > 1 ? groups : 0).Select(g => list.Where((_, k) => k % groups == g).ToList()).ToList())
+        {
+            try
+            {
+                engine = Engine(start);
+                if (!few.All(Make)) continue;
+                var r = EdbSave.Save(start, engine.Model, output);
+                if (!r.Written || r.Refused.Count > 0 || r.Edits.Count < few.Count) continue;
+                foreach (var c in few) { Row(c.Part, c.Name, "WRITTEN", "together with " + string.Join("; ", few.Where(x => x != c).Select(x => x.Name))); list.Remove(c); }
+            }
+            catch (Exception) { } // each alone below, which says what is wrong with which
+        }
+        foreach (var c in list)
+        {
             var (state, words) = ("REFUSED", "");
             try
             {
                 engine = Engine(start);
-                var before = Said(engine.Model);
-                Tool(engine, tool, args);
-                // A layered slab or wall is made of its layers, which its form asks for next.
-                if (JsonSerializer.SerializeToElement(args) is var said && said.TryGetProperty("modeling", out var modelling) && modelling.GetString() == "Layered")
-                    Tool(engine, "define_table_rows", new { table = (said.GetProperty("kind").GetString() == "wall" ? "Wall" : "Slab") + " Property Definitions - Layers", name = said.GetProperty("name").GetString(),
-                        rows = new[] { new { LayerName = "Layer1", Distance = "0", Thickness = "200", ModelType = "Shell", NumIntPts = "2", Material = concrete, MatAng = "0", Behavior = "Directional", S11 = "Nonlinear", S22 = "Nonlinear", S12 = "Nonlinear" } } });
-                if (Said(engine.Model) == before) throw new InvalidOperationException("SAME");
-                var r = EdbSave.Save(start, engine.Model, output);
-                if (r.Written && r.Refused.Count == 0 && r.Edits.Count > 0) (state, words) = ("WRITTEN", string.Join(" ; ", r.Edits.Concat(r.Unproven ?? [])));
-                else words = r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written";
+                if (!Make(c)) (state, words) = ("SAME", "the model has it already");
+                else
+                {
+                    var r = EdbSave.Save(start, engine.Model, output);
+                    if (r.Written && r.Refused.Count == 0 && r.Edits.Count > 0) (state, words) = ("WRITTEN", string.Join(" ; ", r.Edits.Concat(r.Unproven ?? [])));
+                    else words = r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written";
+                }
             }
-            catch (InvalidOperationException e) when (e.Message == "SAME") { (state, words) = ("SAME", "the model has it already"); }
             catch (Exception e) { (state, words) = ("TOOL", e.Message.Split('\n')[0]); }
-            if (state is not ("WRITTEN" or "SAME")) refused.Add(name);
-            File.AppendAllText(report, $"{part}\t{name}\t{state}\t{(words.Length > 500 ? words[..500] : words).Replace('\n', ' ')}\n");
+            Row(c.Part, c.Name, state, words);
         }
         if (refused.Count > 0) throw new Exception($"{refused.Count} changes are not written: {string.Join("; ", refused.Take(20))}");
     }

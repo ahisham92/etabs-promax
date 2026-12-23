@@ -366,6 +366,15 @@ public sealed partial class EdbEdits
         if (Math.Abs(f[FDesignProcedure].Number) is CompositeBeamProcedure or CompositeColumnProcedure && f[12].Kind == Kind.Double) SetDouble(f[12], 0);
     }
 
+    /// <summary>A new slab copied from another has none of its design overwrites either (run copy, single changes 2026-12-23).</summary>
+    static void NoSlabOverwrites(Value shell)
+    {
+        if (shell is not { Format: 30, Items: { Count: > 119 } f } || f[EdbModel.SlabCoverPair].Kind != Kind.Double || f[118].Kind == Kind.Double || f[119].Kind == Kind.Double) return;
+        SetDouble(f[EdbModel.SlabCoverPair], 0);
+        SetDouble(f[116], 1);
+        (f[118].Number, f[119].Number) = (1, 0);
+    }
+
     /// <summary>A composite frame's place (from 1) in its design's list of overwrites: the low half of the frame's field 12.</summary>
     static int CompositePlace(Value frame) => (int)(BitConverter.DoubleToInt64Bits(frame.Items![12].Double) & 0xFFFFFFFF);
 

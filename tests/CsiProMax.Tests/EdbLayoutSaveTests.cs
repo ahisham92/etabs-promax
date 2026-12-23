@@ -68,6 +68,24 @@ static class EdbLayoutSaveTests
             }
             finally { File.Delete(output); }
         });
+        var own = "/mnt/project-files/pc-captures/tonight/sapsaves26/results/PREFS/PR00/PR00.EDB";
+        if (!File.Exists(own)) yield break;
+        yield return ("edb layout saves: a beam and a slab drawn in a model whose own have design overwrites have none themselves (PR00)", () =>
+        {
+            var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(own)!.Model);
+            void Do(string tool, object args) => HandModel.Tools[tool].Run(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, engine);
+            var slab = engine.Model.AreaAssigns.First(a => a.Tables?.Keys.Any(t => t.StartsWith("Concrete Slab Design Overwrites", StringComparison.Ordinal)) == true);
+            var beam = engine.Model.LineAssigns.First(a => a.Tables?.Keys.Any(t => t.StartsWith("Concrete Beam Overwrites", StringComparison.Ordinal)) == true);
+            Do("add_slabs", new { outlines = new[] { new[] { new[] { 90000, 90000 }, new[] { 96000, 90000 }, new[] { 96000, 96000 }, new[] { 90000, 96000 } } }, stories = new[] { slab.Story }, section = slab.Section });
+            Do("add_beams", new { lines = new[] { new[] { 90000, 80000, 96000, 80000 } }, stories = new[] { beam.Story }, section = beam.Section });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-layout-drawn.EDB");
+            try
+            {
+                var r = EdbSave.Save(own, engine.Model, output);
+                if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join(" | ", r.Refused));
+            }
+            finally { File.Delete(output); }
+        });
     }
 
     /// <summary>Nothing differs but what any save of ETABS's changes by itself: the selection, the window's lists (section 3), whether a case was
