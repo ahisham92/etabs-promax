@@ -295,10 +295,6 @@ public static class EtabsFunctionRecords
                 BitConverter.GetBytes(n).CopyTo(run, 484);
                 break;
             }
-            case 15 when W("Direction") == "Vertical": // the code's has S = 1; ETABS's own had ground B and its 1.2 there and a curve 1.2 times the code's (F126, G100)
-                BitConverter.GetBytes(1).CopyTo(run, 484);
-                Put(run, 488, 1);
-                break;
             case 43: Put(run, 234, W("Zone") switch { "II" => 0.10, "III" => 0.16, "IV" => 0.24, _ => 0.36 }); break; // IS 1893-2016 table 3
             case 20 or 47: // Tb, Tc and Td (NTC 3.2.3.2.1 and 3.2.3.2.2)
             {

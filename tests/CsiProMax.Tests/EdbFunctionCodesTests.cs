@@ -78,14 +78,7 @@ static class EdbFunctionCodesTests
                         if (shape.Code is 48 or 54) row["TL"] = "8"; // its table has no TL; the Engine's form has 5 s
                         edits.SetCodedFunction(name, table, row);
                         var made = EdbEdits.FunctionsIn(copy).Last();
-                        var ours = SapFunctionRecords.Run(made);
-                        // The one vertical Eurocode 8: ETABS left ground B and its S of 1.2 there, and its curve is 1.2 times the code's. The Engine writes ground A and 1.
-                        if (shape.Code == 15 && row["Direction"] == "Vertical")
-                        {
-                            if (BitConverter.ToDouble(ours, 488) != 1 || ours[484] != 1) Bad("the vertical one has S " + BitConverter.ToDouble(ours, 488));
-                            SapFunctionRecords.Run(saved).AsSpan(484, 12).CopyTo(ours.AsSpan(484));
-                        }
-                        if (Differs(ours, SapFunctionRecords.Run(saved), shape) is { } where) Bad(where);
+                        if (Differs(SapFunctionRecords.Run(made), SapFunctionRecords.Run(saved), shape) is { } where) Bad(where);
                     }
                     catch (Exception ex) { Bad(ex.Message); }
                 }
