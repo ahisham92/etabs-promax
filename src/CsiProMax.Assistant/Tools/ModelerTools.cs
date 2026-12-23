@@ -126,7 +126,7 @@ public static class ModelerTools
             var program = a.TryGetProperty("program", out _) ? Target(a.Text("program", "etabs")) : ToolPrograms.TargetOf(e);
             if (QuickTemplates.NotIn(template, program) is { } notIn) throw new ToolInputException(notIn);
             if (a.Text("start_from").Trim().Trim('"') is { Length: > 0 } start) { StartFrom(o, a, start, title, template, program); return Summary(o); }
-            if (QuickTemplates.Kinds.Contains(template)) model = QuickTemplates.Build(Quick(a, title, template));
+            if (QuickTemplates.Kinds.Contains(template)) { var quick = Quick(a, title, template); if (program == "safe") quick.Start = BlankFiles.SafeStart(title); model = QuickTemplates.Build(quick); }
             else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
             else if (template == "concrete_frame")
             {
@@ -136,6 +136,7 @@ public static class ModelerTools
             }
             // A new empty model starts from the definitions of the program's own file it saves into (Ehab 2026-12-07), so
             // Save writes .EDB/.SDB/.FDB with nothing made from nothing; the Engine's own new model when there is none.
+            else if (Target(a.Text("program", "etabs")) == "safe") model = BlankFiles.SafeStart(title) ?? ModelEdit.New(title); // in kN and m, as the Engine's own
             else model = BlankFiles.NewModel(Target(a.Text("program", "etabs")), title) ?? ModelEdit.New(title);
         }
         catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or InvalidOperationException or FormatException) { throw new ToolInputException(ex.Message); }

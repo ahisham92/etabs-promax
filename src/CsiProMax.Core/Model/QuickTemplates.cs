@@ -9,6 +9,8 @@ public sealed class QuickTemplate
     /// <summary>blank, grid_only, beam (SAP2000's), steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab, two_way_or_ribbed_slab.</summary>
     public string Kind { get; set; } = "grid_only";
     public string Title { get; set; } = "Model";
+    /// <summary>The empty model to build on (SAFE's, BlankFiles.SafeStart), or null for the Engine's own.</summary>
+    public StructuralModel? Start { get; set; }
 
     /// <summary>Grid lines spaced along X (a line at x) and along Y (a line at y), each with its label, as Grid System Data has them.</summary>
     public List<QuickGrid> XGrids { get; set; } = [];
@@ -147,7 +149,8 @@ public static class QuickTemplates
         var kind = Kinds.FirstOrDefault(k => k.Equals(t.Kind, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"The template is one of {string.Join(", ", Kinds)}, not '{t.Kind}'.");
         if (t.Stories.Count == 0) throw new ArgumentException("Give at least one story.");
-        var m = ModelEdit.New(string.IsNullOrWhiteSpace(t.Title) ? "Model" : t.Title.Trim(), t.BaseElevation);
+        var m = t.Start ?? ModelEdit.New(string.IsNullOrWhiteSpace(t.Title) ? "Model" : t.Title.Trim(), t.BaseElevation);
+        m.Stories[0].Elevation = t.BaseElevation;
         if (string.IsNullOrWhiteSpace(t.BaseName)) throw new ArgumentException("Give the base level a name.");
         m.Stories[0].Name = t.BaseName.Trim();
         foreach (var (name, height) in t.Stories) m.AddStory(name, height);
@@ -245,6 +248,11 @@ public static class QuickTemplates
             return use;
         }
         // A new model makes the template's sections over the seed's; adding to a model keeps the model's own of that name.
+        // A new SAFE model starts with SAFE's own sections: its auto select lists (A-LatCol, A-LatBm, A-CompBm) and Deck1,
+        // which its Steel Deck template is made of, stay; its ConcCol gives way to the size the form asks for.
+        if (!t.Adding && (m.FrameSections.Exists(f => f.Name == name && f.Shape == "Auto Select") || name == "Deck1" && m.ShellSections.Exists(f => f.Name == name))) return name;
+        if (!t.Adding && m.FrameSections.RemoveAll(f => f.Name == name) > 0)
+            foreach (var p in m.Passthrough) p.Lines.RemoveAll(l => E2k.E2kText.Tokenize(l) is ["CONCRETESECTION", var n, ..] && E2k.E2kText.Unquote(n) == name);
         if (!t.Adding || !m.FrameSections.Exists(f => f.Name == name) && !m.ShellSections.Exists(f => f.Name == name)) make();
         return name;
     }
