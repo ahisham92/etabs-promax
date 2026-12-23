@@ -1741,8 +1741,8 @@ public sealed partial class SdbEdits
         foreach (var (list, what) in new[] { ("FrameDistributedLoads", "a frame distributed load"), ("FramePointLoads", "a frame point load"), ("AreaUniformLoads", "an area uniform load") })
             foreach (var l in All(list)) yield return Whole(what, l.Items![1]);
         foreach (var x in All("ShellSections")) if (x.Items is { Count: > 13 } i && i[12].Bytes is { Length: >= 4 } kind && BitConverter.ToInt32(kind, 0) == 2) yield return Whole($"area section {x.Field("Name")?.Text}", i[13]);
-        // Along a direction of a system; an area's own directions and a user vector name none (AreaSprings, PR 1162).
         foreach (var x in All("JointSprings")) if (x.Items is { Count: > 3 } i) yield return Whole("a joint's springs", i[3]);
+        // Along a direction of a system; an area's own directions and a user vector name none (AreaSprings, PR 1162).
         foreach (var x in All("AreaSprings")) if (x.Field("LocalOneType")?.Number == 3) yield return Whole("a spring on an area", x.Items![SpringSystem]);
         foreach (var x in All("LoadCases"))
             foreach (var l in x.Field("Loads")?.Items ?? []) if (l.Items is { Count: > 5 } i) yield return Whole($"load case {x.Field("Name")?.Text}", i[5]);
