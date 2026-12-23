@@ -3274,7 +3274,7 @@ public static partial class EdbSave
             return made;
         });
         covered.UnionWith(RefGeometryWords);
-        PunchingPlan(was, now, (point, story) => names.Joints.GetValueOrDefault((point, story)) ?? newJoints.GetValueOrDefault((point, story)), Do, No);
+        PunchingPlan(was, now, (point, story) => names.Joints.GetValueOrDefault((point, story)) ?? newJoints.GetValueOrDefault((point, story)), Do, (what, step) => Delete(-1, what, step), No);
         covered.UnionWith(GeometryWords); // named object by object by GeometryRefusals
         // An auto seismic or wind load whose top or bottom story is deleted follows it to the nearest story kept (S04):
         // DeleteStory writes that, and the read-back checks it.
