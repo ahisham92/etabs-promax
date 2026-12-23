@@ -150,6 +150,34 @@ static class SdbConcreteRebarTests
             e.DeleteFrameSection("DC-JTruss");
             Check(Section(m, "DC-JK").Items![6].Number == 3 && Section(m, "DC-JUser").Items![6].Number == 1, "a deleted joist leaves the later ones' places");
         });
+        if (File.Exists(Path.Combine(folder, "J2.sdb"))) yield return ("sdb joists: a joist changed, a joist deleted and beam rebar on a circle and a trapezoid are SAP2000's own (J1, J1b, J2, CPM_SAP_SAVES26)", () =>
+        {
+            string At(string f) => Path.Combine(folder, f);
+            static string Joist(ProgramModel m, string name, params int[] but) { var j = m.Section(1).Field("Joists")!.Items!.Single(x => x.Field("Name")!.Text == name); return string.Join("|", j.Items!.Select((v, i) => but.Contains(i) || v.Items is not null ? "" : v.Kind == Kind.Text ? v.Text : v.Double.ToString("G14", CultureInfo.InvariantCulture))); }
+            const double w = 0.0073999999999999995, i33 = 1.1999999999999997E-05, cap = 0.8178123861623813;
+            // SAP2000 leaves a Standard joist's capacities (items 14 and 15) in the record of one made Envelope; its export has none (J1).
+            // Item 5 is the weight over the material's density: SAP2000 fills it later itself and saves it as 0 at first (P1, C1b).
+            var (c1b, j1) = (ProgramModel.Open(At("C1b.sdb")), ProgramModel.Open(At("J1.sdb")));
+            var e = new SdbEdits(c1b);
+            e.ChangeJoist("JST1", n => e.AddJoistSection(n, "A992Fy50", 0.3, w, i33, [], envelope: (2.4079406146399998, 1.0886217599999999, 3.6576, 7.3152)));
+            Check(Joist(c1b, "JST1", 5, 14, 15) == Joist(j1, "JST1", 5, 14, 15), Joist(c1b, "JST1") + " not " + Joist(j1, "JST1"));
+            // A Standard joist's unused spans, moment and shear are what SAP2000 starts a new one with (J1b): not in its tables.
+            var (c, j1b) = (ProgramModel.Open(At("C1b.sdb")), ProgramModel.Open(At("J1b.sdb")));
+            e = new SdbEdits(c);
+            e.AddJoistSection("JST2", "A992Fy50", 0.4, w, i33, [new(2.438, cap, cap, 8.199999999999998E-06)]);
+            e.DeleteFrameSection("JST1");
+            int[] unused = [5, 10, 11, 12, 13];
+            Check(Joist(c, "JST2", unused) == Joist(j1b, "JST2", unused), Joist(c, "JST2") + " not " + Joist(j1b, "JST2"));
+            Check(Section(c, "JST2").Items![6].Number == 1 && Section(j1b, "JST2").Items![6].Number == 1, "the joist left names its place");
+            var (p, j2) = (ProgramModel.Open(At("P01.sdb")), ProgramModel.Open(At("J2.sdb")));
+            e = new SdbEdits(p);
+            e.AddCircleSection("J2-CIRC", "TRANSVERSE BEAMS", 0.8); e.AddTrapezoidSection("J2-TRAP", "TRANSVERSE BEAMS", 0.7, 0.5, 0.3);
+            foreach (var s in new[] { "J2-CIRC", "J2-TRAP" })
+            {
+                e.SetBeamRebar(s, "A615Gr60", "A615Gr60", 0.05, 0.06, (0.0011, 0.0013, 0.0012, 0.0014));
+                Check(Concrete(p, s) == Concrete(j2, s), s + ": " + Concrete(p, s) + " not " + Concrete(j2, s));
+            }
+        });
         yield return ("sdb rebar: the column, beam and joist tables read as SAP2000 exported them (DC, DC2, C1b, DJ, CPM_SAP_SAVES26)", () =>
         {
             foreach (var save in new[] { "DC", "DC2", "C1b", "DJ" })

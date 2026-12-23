@@ -116,9 +116,12 @@ static class Safe20FdbTests
             var analysed = ProgramModel.Open(F("13 "));
             Check(AnalysisResults.Has(analysed), "the analysed save has no results");
             var done = AnalysisResults.Clear(analysed);
-            Check(!AnalysisResults.Has(analysed) && done.Any(d => d.Contains("~LLRF")), "results not cleared: " + string.Join("; ", done));
+            Check(!AnalysisResults.Has(analysed) && !done.Any(d => d.Contains("~LLRF")), "results not cleared: " + string.Join("; ", done));
             var unlocked = ProgramModel.Open(F("14 "));
-            var left = ProgramFileDiff.Of(analysed, unlocked, new HashSet<int> { 3, 9, 10, 11 }).Where(x => x.Section == 6).ToList();
+            var left = ProgramFileDiff.Of(analysed, unlocked, new HashSet<int> { 3, 9, 10, 11 }).Where(x => x.Section == 6
+                // SAFE 20.1 dropped the run's ~LLRF pair here, set the cases' fields 61 to 63 and cleared the combinations'
+                // 55 to 57; its 59 later saves of another analysed file keep all of them, and are followed (Safe20Clear, 2026-12-23).
+                && !System.Text.RegularExpressions.Regex.IsMatch(x.Path, @"^/\d+$|/LoadCase@13/6[123]$|/Combo@8/5[567]$")).ToList();
             Check(left.Count == 0, "section 6 differs from SAFE's unlock: " + string.Join("; ", left.Take(5).Select(x => $"{x.Path} {x.Ours} | {x.Theirs}")));
         });
 
