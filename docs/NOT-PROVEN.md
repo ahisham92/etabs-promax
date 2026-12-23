@@ -98,6 +98,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | --- | --- | --- |
 | A column drawn between two points, a column on the plan point of one over several stories, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
 | Column sections: bar sizes | ETABS's column bar record. The bars drawn in the section follow its cover, ties, bar size and counts (bars that do not fit are left as drawn), as on every column of Ehab's saves and of the ETABS and SAFE 22.7 files | A column section with other longitudinal and tie bars |
+| A second temperature load on a floor that has one | ETABS keeps a frame's second temperature as a record after the first (E2, 2026-12-14) | A floor given two temperatures |
 | A wall property's thickness or modelling type changed | The thicknesses a new wall property gets (`CPM-W8` from Wall1) and a slab's modelling type | One wall property made thicker |
 | Punching: Edge 2, Edge 4, Corner 2 and Corner 4 | The places counted on from Edge 1 and 3, Corner 1 and 3 | One of each |
 | Another design code than ACI 318-14 or 318-19 | `slab-pref-code`, where SAFE changed the code's two names and no factor: each code's values stand beside each other in the record | The code changed to BS 8110-97 |
@@ -205,6 +206,7 @@ do not show is written from the nearest of them, and the save names it:
 | Plate, Rod, Beam, Equal, Local and Line constraints, and a constraint changed (a Weld stays refused: no save shows where its tolerance is) | P1, x055 and DD1: bodies and diaphragms, in the same record, with the numbers CSI's published API gives the other kinds | One constraint of each kind |
 | A floor vibration set that is not Active | S02: an active one | The same set with Active off |
 | A combination made SRSS, Abs Add, Range Add or Linear Add while others use it | C1p: one made an Envelope | One of each |
+| A cable's material overwrite | A frame's own, kept at the same place of the same kind of record | A cable with Assign > Cable > Material Property Overwrites set to one material |
 
 SAP2000 26.3 takes only a linear static case as a hyperstatic case's base: its own SetBaseCase refused the nonlinear static NL1
 (C1m), so the Engine refuses it too, with that reason. Interpolated damping, soil interaction and a time step adjustment in a
@@ -235,6 +237,7 @@ Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2
 | A trapezoid's shear areas | Read off the 40 between their proportions: within 0.01%. One width under 0.14 of the other, or a top 2 to 2.4 times the bottom, is past them and the gap is not known | Trapezoids of those proportions |
 | A steel I whose fillet ends on one of the 100 lines SAP2000 slices the depth at: its shear area along 2 | ETABS's outline rule, up to 1.2% off on three of P22g; within 0.07% on every other size | Why these differ |
 | A steel I with a fillet radius and flanges of two sizes: its shear areas | The same rule, 0.31% and 0.02% off on the one saved (DA-FU) | More such sections |
+| A pipe or a tee in a file with no steel section to copy | SAP2000's own I record (P19c) with the shape and sizes set, as its eight tubes in DA came out the same | A pipe and a tee added in SAP2000 to a file with concrete sections only |
 | A fillet radius in a model whose length unit is not the metre | SAP2000 draws a chord per 0.01 of arc in metres | One made in a model in mm or inches |
 
 ## SAP2000 26.3's cold formed sections (.SDB)

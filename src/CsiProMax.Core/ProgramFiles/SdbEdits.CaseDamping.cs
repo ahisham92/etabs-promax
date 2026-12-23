@@ -115,6 +115,7 @@ public sealed partial class SdbEdits
             if (c.Items![6] is not { Kind: Kind.Raw, Bytes.Length: 13 } six) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
             six.Bytes = (byte[])six.Bytes.Clone();
             BinaryPrimitives.WriteInt32LittleEndian(six.Bytes.AsSpan(4), place);
+            NotProven($"load case {name}'s additional modal damping: no save has one");
         }
         disp.Bytes = (byte[])disp.Bytes.Clone();
         block.Bytes = (byte[])block.Bytes.Clone();
@@ -163,6 +164,7 @@ public sealed partial class SdbEdits
         if (place == 0 && initial is not null) throw new InvalidDataException($"The model has no load case {initial}.");
         if (c.Items![6] is not { Kind: Kind.Raw, Bytes.Length: 13 } six) throw NoTemplate("a load case record of the shape SAP2000 26.3 saved");
         if (place > 0 && cases[place - 1].Field("Type")!.Number is var t && c.Field("Type")!.Number is var own && !(t == own && own is 6 or 8 || t == 2 && own is 1 or 2 or 3 or 7 or 8 or 9 or 10 or 13 or 17)) throw Refused($"load case {name} starting from {initial}, which SAP2000 26.3's saves do not have (a nonlinear static case, or a nonlinear one of its own kind)");
+        if (place > 0 && c.Field("Type")!.Number is 13 or 17) NotProven($"multi-step static case {name} starting from {initial}");
         six.Bytes = (byte[])six.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(six.Bytes, place);
         // A moving load case starts as the other linear cases do; no save shows one (Ahmed 2026-12-23: build what has no save).

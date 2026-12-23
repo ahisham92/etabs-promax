@@ -35,6 +35,20 @@ public static partial class EdbModel
         return model;
     }
 
+    /// <summary>Puts the joints that stand on their own in the file just written into the model it was saved from, as opening
+    /// it does: the two joints of a deleted design strip stay in the file, as ETABS leaves them, and the Engine had taken
+    /// their plan points out with the strip (P0155 061520, 2026-12-23).</summary>
+    /// <param name="file">The file read back with its joints on their own, in the units of <paramref name="model"/>.</param>
+    public static void TakeLoneJoints(StructuralModel model, StructuralModel file)
+    {
+        foreach (var lone in file.PointAssigns)
+        {
+            if (model.PointAssigns.Exists(a => a.Point == lone.Point && a.Story == lone.Story) || file.Points.Find(p => p.Name == lone.Point) is not { } place) continue;
+            if (!model.Points.Exists(p => p.Name == lone.Point)) model.Points.Add(place);
+            model.PointAssigns.Add(lone);
+        }
+    }
+
     static Writer MakeWriter(ProgramFile file)
     {
         var layouts = RecordLayouts.Shipped(file.Program);
