@@ -500,18 +500,20 @@ public sealed partial class SdbEdits
     /// <summary>Adds a user function given by its points, as Func.FuncTH/FuncPSD/FuncSS.SetUser do (sap-writer x035 time
     /// history TH2, x036 power spectral density PSD2, x037 steady state SS2). The record is a copy of the model's first
     /// function of the same type with the name set and byte 4 of field 6 set to 1, as SAP2000 sets it on a user
-    /// function (x034 response spectrum RS2 likewise, with its damping ratio); the points go after the last ones in the TimeVaryings list, each holding the new function's place.</summary>
-    public void AddFunction(string name, string type, double[] x, double[] y, double? damping = null)
+    /// function (x034 response spectrum RS2 likewise, with its damping ratio); the points go after the last ones in the TimeVaryings list, each holding the new function's place.
+    /// With <paramref name="noPoints"/> it has none: a code's spectrum, whose curve SAP2000 works out (Q2).</summary>
+    public void AddFunction(string name, string type, double[] x, double[] y, double? damping = null, bool noPoints = false)
     {
         if (damping is not null && !type.Equals("RS", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Only a response spectrum function has a damping ratio.");
         if (!FunctionTypes.TryGetValue(type, out var code)) throw Refused($"a function of type {type}; the saves showed {string.Join(", ", FunctionTypes.Keys)}");
-        if (x.Length != y.Length || x.Length == 0) throw new ArgumentException("A function needs the same number of X and value points, at least one.");
+        if (x.Length != y.Length || (x.Length == 0 && !noPoints)) throw new ArgumentException("A function needs the same number of X and value points, at least one.");
         var functions = List("Functions");
         if (functions.Any(f => f.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
             throw new InvalidDataException($"The model already has a function {name}.");
         var template = functions.FirstOrDefault(f => Is(f, "FUNCSHUNARRAY", 8) && f.Field("Type")?.Number == code) ?? throw NoTemplate($"a {type} function");
         var points = List("TimeVaryings");
-        var point = points.LastOrDefault(p => Is(p, "TVARRAY", 1)) ?? throw NoTemplate("a function point");
+        var point = points.LastOrDefault(p => Is(p, "TVARRAY", 1));
+        if (point is null && !noPoints) throw NoTemplate("a function point");
         var fn = Clone(template);
         SetText(fn.Field("Name")!, name);
         var flags = fn.Items![6];
@@ -529,7 +531,7 @@ public sealed partial class SdbEdits
         var place = functions.Count;
         for (var i = 0; i < x.Length; i++)
         {
-            var p = Clone(point);
+            var p = Clone(point!);
             p.Field("Function")!.Number = place;
             SetDouble(p.Field("X")!, x[i]);
             SetDouble(p.Field("Value")!, y[i]);
@@ -5605,7 +5607,7 @@ public sealed partial class SdbEdits
         v.Bytes = bytes;
     }
 
-    static void SetText(Value v, string text)
+    internal static void SetText(Value v, string text)
     {
         if (v.Kind != Kind.Text) throw new InvalidDataException($"Field {v.Name} is a {v.Kind}, not a text.");
         v.Bytes = Encoding.UTF8.GetBytes(text);

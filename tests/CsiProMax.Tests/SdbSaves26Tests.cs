@@ -60,6 +60,43 @@ static partial class SdbSaves26Tests
                 }
                 if (wrong.Count > 0) throw new Exception(string.Join("; ", wrong));
             });
+        // Q2 (2026-12-23): 278 functions of 63 of SAP2000's function tables, each with values and list choices of its own.
+        if (File.Exists(Path.Combine(folder, "Q2.sdb")))
+            yield return ("sdb saves26: every code's spectrum and generated history reads as Q2 exports it, and the ones added to P01 are Q2's records (CPM_SAP_SAVES26)", () =>
+            {
+                static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r.Where(x => x.Value.Length > 0)
+                    // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
+                    .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+                static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
+                    .ToDictionary(t => t.Key, t => t.Value.Select(r => Row(t.Key, r)).Where(r => r["Name"].StartsWith('Q')).ToList(), StringComparer.OrdinalIgnoreCase);
+                static string Said(string v) => double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x.ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : v;
+                static List<string> Lines(Dictionary<string, List<Dictionary<string, string>>> t) => [.. t.SelectMany(kv => kv.Value.Select(r => kv.Key + " " + string.Join(";", r
+                    // Not in an import, so no save showed their choices: a Chinese bridge code's direction.
+                    .Where(x => !(kv.Key.Contains("JTG", StringComparison.Ordinal) && x.Key == "Direction")).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + Said(x.Value))))).Order(StringComparer.Ordinal)];
+                var file = ProgramFile.Read(Path.Combine(folder, "Q2.sdb"));
+                var theirs = Functions(File.ReadAllText(Path.Combine(folder, "Q2.$2k")));
+                var (a, b) = (Lines(theirs), Lines(Functions(SdbModel.S2k(file).Text)));
+                var wrong = a.Except(b).Take(8).Select(x => "SAP2000: " + x).Concat(b.Except(a).Take(8).Select(x => "read: " + x)).ToList();
+                var made = ProgramModel.Open(Path.Combine(folder, "P01.sdb"));
+                var edit = new SdbEdits(made);
+                foreach (var (table, rows) in theirs)
+                    foreach (var g in rows.GroupBy(r => r["Name"]))
+                    {
+                        double[] Of(string k) => [.. g.Select(r => r.TryGetValue(k, out var v) ? double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) : 0)];
+                        edit.SetCodedFunction(g.Key, SapFunctionRecords.Of(table)!, g.First(), Of("Time"), Of("Value"), table.Contains("SPECTRUM", StringComparison.Ordinal) ? 0.05 : null);
+                    }
+                static Dictionary<string, Value> Records(ProgramModel m) => m.Section(1).Field("Functions")!.Items!.Where(f => f.Field("Name")!.Text.StartsWith('Q')).ToDictionary(f => f.Field("Name")!.Text);
+                // What SAP2000's own row leaves out (a behaviour factor of an elastic spectrum) keeps whatever was there.
+                var given = theirs.SelectMany(t => t.Value.GroupBy(r => r["Name"]).Select(g => (g.Key, Left: SapFunctionRecords.Of(t.Key)!.Places.Where(p => !g.First().ContainsKey(p.Column)).SelectMany(p => Enumerable.Range(p.At, p.Kind == 'd' ? 8 : 4)).ToHashSet()))).ToDictionary(x => x.Key, x => x.Left);
+                var (mine, sap) = (Records(made), Records(ProgramModel.Open(file)));
+                foreach (var (name, record) in sap)
+                {
+                    var (x, y) = (SapFunctionRecords.Run(mine[name]), SapFunctionRecords.Run(record));
+                    var at = Enumerable.Range(0, Math.Min(x.Length, y.Length)).Where(i => x[i] != y[i] && !given[name].Contains(i)).ToList();
+                    if (at.Count > 0) wrong.Add($"{name}: {at.Count} bytes, at {string.Join(" ", at.Take(12))}");
+                }
+                if (wrong.Count > 0) throw new Exception($"{wrong.Count}: " + string.Join("\n", wrong.Take(40)));
+            });
         yield return ("sdb saves26: a new linear static case where the limit states list every case is S12a byte for byte (CPM_SAP_SAVES26)", () =>
             Same(folder, "P01", "S12a", e => e.AddOwnStaticCase("LS-NEW", [("Bollard", 1)]), Case));
         yield return ("sdb saves26: the model's last foundation property deleted is S12b byte for byte (CPM_SAP_SAVES26)", () =>

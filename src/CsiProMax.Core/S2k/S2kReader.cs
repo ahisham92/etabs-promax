@@ -831,7 +831,10 @@ public static partial class S2kReader
                     for (var c = 1; c < (int)Math.Round(Math.Min(cyc, 100000.0 / one.Count)); c++) pts.AddRange(one.Skip(1).Select(p => (Math.Round(p.X + c * span, 9), p.Y)));
                 }
                 var kind = SapFunctions.KindOf(full);
-                if (kind is "spectrum" or "history")
+                // SAP2000 26.3 exports a code's spectrum or a generated history as its values alone, without a curve (Q2, 2026-12-23).
+                if (kind is "spectrum" or "history" && pts.Count == 0 && ProgramFiles.SapFunctionRecords.Of(full) is not null)
+                    notes.Add($"The function {g.Key} ({SapFunctions.TypeOf(full)}) has its values in the file and no curve: open it in Define > Functions and press OK to have its points in the Engine too.");
+                else if (kind is "spectrum" or "history")
                     try { AnalysisDefs.SetFunction(m, new FunctionDef(g.Key, kind, pts, D(g.First(), "FuncDamp", 0.05))); }
                     catch (ArgumentException ex) { notes.Add(ex.Message); }
             }
