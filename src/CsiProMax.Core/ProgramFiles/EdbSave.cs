@@ -91,6 +91,7 @@ public static partial class EdbSave
         // case record keeps the flag in the same field (Ahmed's SAFE 22.7 file 2: Case-1 to Case-3 at 0, 2026-12-17).
         var records = ProgramModel.Open(file);
         TakeNotRun(model, records);
+        TakeColumnBars(model, records);
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
         return model;
@@ -117,6 +118,7 @@ public static partial class EdbSave
         var (text, names) = EdbModel.E2kWithNames(file);
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
+        TakeColumnBars(before, names.ColumnBars);
         var safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
@@ -617,10 +619,16 @@ public static partial class EdbSave
         if (nothingPlanned)
             return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
                 + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());
+        // A column's bars by name are the file's: one the Engine gave and the file holds otherwise is a difference; one nobody
+        // gave (a new column's tie) is the program's, and the Engine takes it (2026-12-23).
+        var columnBars = ColumnBarNames(ProgramModel.Open(ProgramFile.Read(bytes)).Section(2));
+        TakeColumnBars(back, columnBars);
+        differ.AddRange(ColumnBarDifferences(columnBars, target));
         if (differ.Count > 0) return new Result(false, edits, differ.Select(d => "read back: " + d).OrderBy(d => d.Contains("Engine") ? 0 : 1).Take(12).ToList());
         var temp = output + ".writing";
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, output, overwrite: true);
+        TakeColumnBars(target, columnBars);
         return new Result(true, edits, [], back, dropped, Unproven: writer.Unproven);
     }
 
@@ -3690,6 +3698,8 @@ public static partial class EdbSave
             if (a.GetValueOrDefault(key) == b.GetValueOrDefault(key)) continue;
             var parts = key.Split('|');
             var (kind, table, name) = (parts[0], parts[1], string.Join("|", parts.Skip(2)));
+            // A column's bar names taken off (a section made again, a beam now, an area typed): its rebar line says its bars.
+            if (kind == "frame section" && table == DefineTables.ColumnReinforcing && !b.ContainsKey(key)) continue;
             var rows = b.TryGetValue(key, out var json) ? System.Text.Json.JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json) ?? [] : [];
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             // A definition keeps its table by the short name the forms give it ("Concrete Column Reinforcing" of "Frame
