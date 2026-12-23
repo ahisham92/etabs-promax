@@ -123,7 +123,7 @@ public sealed partial class SdbEdits
             var bytes = g.Items![^1].Bytes;
             if (ReadGeneratedM3(g) is not { } own) throw Refused($"a change to hinge property {name}: the hinge {g.Field("Name")?.Text} generated from it is not of known fields");
             var frame = Item(frames, BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(7399)), "frame");
-            changes.Add((bytes, ForFrame(hinge, frame, frame.Items![FName].Text, (had, own))));
+            changes.Add((bytes, ForFrame(hinge, frame, frame.Items![FName].Text, (had, own), MayNotDrop(HingeList()[frames.IndexOf(frame)]))));
         }
         foreach (var (bytes, h) in changes) PutHingeM3(bytes, h);
         PutHingeM3(list[p].Items![^1].Bytes, hinge);
