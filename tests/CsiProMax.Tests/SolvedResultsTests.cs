@@ -259,6 +259,22 @@ static class SolvedResultsTests
                 Check(!w.Solved!.Has(call, "Live"), $"{call} differs in every load case that has a value, and is not taken as proven: " + string.Join("; ", w.SolvedNotes.Where(n => n.StartsWith(call))));
         }));
 
+        yield return ("results worked out at once: the shells' joint forces of a load case that presses on them other than along Z are read from the program", () => With((folder, fake, link) =>
+        {
+            var file = Path.Combine(folder, "m5.Y_");
+            var b = File.ReadAllBytes(file);
+            var turned = 0;
+            for (var i = 0; i + 36 < b.Length; i++)
+                if (BitConverter.ToInt32(b, i) == 6011 && BitConverter.ToInt32(b, i + 4) == 28 && BitConverter.ToInt32(b, i + 20) == 23) { b[i + 20] = 13; turned++; }
+            Check(turned > 0, "the model has loads on its shells");
+            File.WriteAllBytes(file, b);
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            w.Probe(link, Calls); w.Finish(link, []);
+            foreach (var c in Worked) Check(Worst(folder, fake, "AreaJointForceShell", c, out _) < 1e-9, c + ": the program's own");
+            Check(w.Solved!.Has("AreaJointForceShell", "PX"), "the load cases without such a load are still worked out");
+        }));
+
         yield return ("results worked out at once: the run shows them first, and the Engine says when they are not proven yet", () =>
         {
             var root = SourceText.Root();

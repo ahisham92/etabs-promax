@@ -80,7 +80,7 @@ internal sealed class SolvedResults
     /// <summary>The calls whose rows with steps go object by object (all of an object's largest, then its smallest), not element by element.</summary>
     private readonly HashSet<string> _byObject = new(StringComparer.Ordinal) { "FrameForce" };
     private readonly bool _heatFrames, _heatShells;
-    private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [];
+    private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [], _pressedPatterns = [];
     private readonly Dictionary<string, int> _frameAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
@@ -94,7 +94,7 @@ internal sealed class SolvedResults
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
             foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatFramePatterns.Add(l.Pattern);
         }
-        foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern);
+        foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Unknown) _pressedPatterns.Add(l.Pattern);
         _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
         _heatFrames = _heatFramePatterns.Count > 0; _heatShells = _heatShellPatterns.Count > 0;
     }
@@ -245,6 +245,9 @@ internal sealed class SolvedResults
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
         if (c.Kind == EtabsY.CaseKind.LinearMultiStep) return Steps;
+        // a load on a shell that is not along Z is in its displacements, but not in what is worked out for its joints' forces
+        if (call == "AreaJointForceShell" && _pressedPatterns.Count > 0)
+            for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is { } z && _pressedPatterns.Any(p => z[p] != 0)) return null;
         var hot = IsShell(call) ? _heatShellPatterns : _heatFramePatterns;
         return hot.Count > 0 && Factors(loadCase, c, 0) is { } f && hot.Any(p => f[p] != 0) ? Heat : Plain;
     }
