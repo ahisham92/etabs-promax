@@ -471,9 +471,9 @@ internal sealed class SolvedResults
                 Principal.Work(call, read);
             }
         }
-        finally { _y.Dispose(); }
+        finally { lock (_lock) _y.Dispose(); } // never while another load case is being read from the same files
         read.Texts.Insert(read.Texts.FindIndex(t => t.Name == "StepType"), ("LoadCase", Enumerable.Repeat(loadCase, read.Rows).ToArray()));
-        if (withRest && _rest.TryGetValue(call, out var rest) && rest.Count > 0 && _cases.IndexOf(loadCase) is var at && at >= 0 && NumericResults.InFolder(_folder, call + RestOf, at)) Put(read, NumericResults.Load(_folder, call + RestOf, at));
+        if (withRest && Rest(call).Count > 0 && _cases.IndexOf(loadCase) is var at && at >= 0 && NumericResults.InFolder(_folder, call + RestOf, at)) Put(read, NumericResults.Load(_folder, call + RestOf, at));
         return read;
     }
 
