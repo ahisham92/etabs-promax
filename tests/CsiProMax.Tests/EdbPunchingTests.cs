@@ -69,6 +69,23 @@ static class EdbPunchingTests
         // On 00-base (the small model of tonight's captures), when it is on this machine: written and read back.
         const string small = "/tmp/models/etabs-small-00-base.EDB";
         if (File.Exists(small))
+            yield return ("edb save punching: an overwrite on a joint drawn in the same save is written (00-base)", () =>
+            {
+                var model = EdbSave.Open(small);
+                var story = model.Stories[^1].Name;
+                model.Points.Add(new PlanPoint { Name = "CPM-1", X = 50000, Y = 50000 });
+                model.PointAssigns.Add(new PointAssign { Point = "CPM-1", Story = story });
+                SlabDefs.SetPunching(model, new SlabDefs.Punching("CPM-1", story, Location: "Edge 1", Perimeter: [[-300, -300], [300, -300], [300, 300], [-300, 300]]));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-punching-new-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+                try
+                {
+                    var r = EdbSave.Save(small, model, output);
+                    Check(r.Written, string.Join(" | ", r.Refused));
+                    Check(SlabDefs.PunchingList(EdbSave.Open(output)).Any(p => p.Story == story && p.Location == "Edge 1" && p.Perimeter?.Count == 4), "not in the file read back");
+                }
+                finally { File.Delete(output); }
+            });
+        if (File.Exists(small))
             yield return ("edb save punching: set_punching_overwrite on 00-base is written and read back", () =>
             {
                 var model = EdbSave.Open(small);

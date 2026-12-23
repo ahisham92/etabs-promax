@@ -1096,6 +1096,10 @@ public static partial class EdbSave
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
+        // A code load names stories (its top and bottom, a user load's story and diaphragm): on a story this save adds it is
+        // written after the story is there (every command of the run copy in one save, 2026-12-23: "The model has no story").
+        var newStories = now.Stories.Any(st => was.Stories.All(x => x.Name != st.Name));
+        void CodeLoad(string what, Action<EdbEdits> step) { if (newStories) Late(what, step); else Do(what, step); }
         // On SAFE 20.1 a new object's corners are found by where they are, never by name: SAFE renames a plan point it
         // moves and gives the old name to the next point drawn (safe20-edits5/01 to 04, Ehab 2026-12-06).
         // A joint the writer adds on the base story gets the pinned restraint ETABS gives a new base joint (R02); the
@@ -1161,13 +1165,13 @@ public static partial class EdbSave
             if (E2kText.Unquote(tokens[2]) == "User Loads")
             {
                 var all = parts.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
-                Do($"{name}: user loads, as ETABS's own User Loads, one row per story and diaphragm", e => e.SetUserLoads(name, all));
+                CodeLoad($"{name}: user loads, as ETABS's own User Loads, one row per story and diaphragm", e => e.SetUserLoads(name, all));
                 continue;
             }
-            Do($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
+            CodeLoad($"{name}: {p.Auto!.Code} {p.Auto.Kind.ToLowerInvariant()}, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(name, tokens, angle));
         }
         // A code load the forms set as rows of ETABS's auto load tables (EdbSave.AutoLoadRows.cs, Ahmed 2026-12-05).
-        AutoRowPlan(now, fileAuto, nowAuto, autos, Do);
+        AutoRowPlan(now, fileAuto, nowAuto, autos, CodeLoad);
         foreach (var (pattern, lines) in fileAuto)
         {
             // A deleted pattern's own code load goes with it, taken off before the pattern is deleted (every-button test,
@@ -1201,13 +1205,13 @@ public static partial class EdbSave
             if (tokens.Count > 2 && E2kText.Unquote(tokens[2]) == "User Loads")
             {
                 var all = main.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
-                Do($"{pattern}: user loads from its lines, as ETABS's own User Loads", e => e.SetUserLoads(pattern, all));
+                CodeLoad($"{pattern}: user loads from its lines, as ETABS's own User Loads", e => e.SetUserLoads(pattern, all));
                 return;
             }
             var exposure = lines.Where(l => l.StartsWith("WINDEXPOSURE ", StringComparison.Ordinal)).ToList();
             if (exposure.Count > 1) { No($"the automatic wind load of {pattern} at {exposure.Count} angles"); return; }
             double? angle = exposure.Count == 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(exposure[0]), "ANGLE"), out var an) ? an : null;
-            Do($"{pattern}: its code load from its lines, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(pattern, tokens, angle));
+            CodeLoad($"{pattern}: its code load from its lines, as ETABS's own automatic load {E2kText.Unquote(tokens[2])}", e => e.SetAutoLateral(pattern, tokens, angle));
         }
         foreach (var p in Enumerable.Reverse(was.LoadPatterns).Where(p => now.LoadPatterns.All(q => q.Name != p.Name)))
         {
