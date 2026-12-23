@@ -171,7 +171,7 @@ public static partial class EdbSave
         OptionWords(target);
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
         if (safe20 || safe227) Safe20OptionWords(file, before, target); // EdbSave.Safe20Preferences.cs
-        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) PreferenceRows(before, target); // ETABS itself, DesignPreferences.cs
+        var preferenceRows = file.Program.StartsWith("ETABS", StringComparison.Ordinal) ? PreferenceRows(before, target) : []; // ETABS itself, DesignPreferences.cs
         RunOptionWords(file, before, target); // EdbSave.RunOptions.cs
         LlrfWords(target);
         AutoSelectLines(before, target); // EdbSave.AutoSelect.cs
@@ -728,7 +728,7 @@ public static partial class EdbSave
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
         if (settled is not null) differ.RemoveAll(settled.Contains);
         // Nothing to write and nothing differs: the definition-table rows that changed say what the file holds (EdbSave.HeldRows.cs).
-        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : []).Union(RunTables.Where(t => RunItems(target, t).Count > 0))]);
+        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union(preferenceRows).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : []).Union(RunTables.Where(t => RunItems(target, t).Count > 0))]);
         if (nothingPlanned)
             return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
                 + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());
