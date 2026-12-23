@@ -35441,12 +35441,14 @@ function sapPipesForm(parent, tpl, u) {
       if (!parts.length) return formError(f, "Add a component first (Define and Add...)."), false;
       const p = parts[0];
       if (parts.length > 1 || p.cat !== "Pipes" || p.type !== "Straight" || p.v["Close Ends"] === "Yes") return formError(f, `${parts.length > 1 ? "More than one component" : p.cat + " " + p.type + (p.v["Close Ends"] === "Yes" ? " with closed ends" : "")}: SAP2000's own model of it has not been read yet (its form stopped answering on OK), so none is made. One Straight pipe with open ends is.`), false;
-      if (u.add) return formError(f, "Add to Model From Template: no SAP2000 save shows how Pipes and Plates are added to a model yet. Make the pipe with File > New Model."), false;
-      if (origin.some(x => x)) return formError(f, "Locate...: the pipe is built at the model's origin only for now."), false;
       const g = k => +p.v[k];
       (async () => {
         const title = (P && P.manifest && P.manifest.model) || "Model";
-        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap: {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}}}, true);
+        const sap = {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}};
+        if (origin.some(x => x)) sap.origin = origin;
+        // Edit > Add to Model From Template: the pipe with its own section, as the other templates are added.
+        if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas${r.coordinate_system ? `; its grid lines are in ${r.coordinate_system}` : ""}. Not proven against a save of SAP2000's yet.`); }
+        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap}, true);
         if (!j.ok) return formError(f, j.error);
         await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
       })();
@@ -35473,7 +35475,7 @@ function sapPipesForm(parent, tpl, u) {
         then(v);
       }], ["Cancel"]], {width: 760});
     c.querySelectorAll("[data-pv]").forEach(x => x.onfocus = () => { q(c, "#pvN").textContent = x.dataset.pv.replace(/ \((m|deg)\)$/, ""); q(c, "#pvS").textContent = x.dataset.pv === "Name" ? "Name to identify the component in the sub model." : ""; });
-    q(c, "#pvL").onclick = () => sapLocateOrigin("GLOBAL", origin, u, v => { origin = v; });
+    q(c, "#pvL").onclick = () => sapLocateOrigin(u.add ? u.add.system : "GLOBAL", origin, u, v => { origin = v; });
     return c;
   };
   q(f, "#ppC").onchange = types; types();
@@ -35485,7 +35487,7 @@ function sapPipesForm(parent, tpl, u) {
     if (b.dataset.pp === "copy") return component(p.cat, p.type, {...p.v, Name: sapNextName(sapPipeParts[p.cat][p.type][0], names())}, v => { parts.push({cat: p.cat, type: p.type, v}); paint(parts.length - 1); });
     component(p.cat, p.type, p.v, v => { p.v = v; paint(i); });
   });
-  q(f, "#ppLo").onclick = () => sapLocateOrigin("GLOBAL", origin, u, v => { origin = v; });
+  q(f, "#ppLo").onclick = () => sapLocateOrigin(u.add ? u.add.system : "GLOBAL", origin, u, v => { origin = v; });
   paint(0);
   return f;
 }
@@ -37001,8 +37003,9 @@ function sapDivide() {
 // Import and Export are SAP2000's own submenus, item for item and in its words (pictured 2026-12-17: File/Import
 // submenu.jpg, File/Export submenu.jpg; Perform3D Text File and Structure greyed as pictured). The Engine's own file
 // items SAP2000 has not got (Model for, the review pack's results, Tables from Excel .xlsx) left the menu. An item the
-// Engine has no form or writer for says so by name (sapFileNotYet), never a stand-in.
-const sapFileNotYet = {writer: "Advanced Report Writer...", emf: "Capture Enhanced Metafile", picture: "Capture Picture"};
+// Engine has no form or writer for says so by name, never a stand-in.
+// Capture Picture's own items, in the words of SAP2000 26.3's help (read on Ahmed's PC 2026-12-23).
+const sapFilePicture = [["Entire Screen", "m:sapf:c:screen"], ["SAP2000 Main Window", "m:sapf:c:main"], ["Current Window w/ Titlebar", "m:sapf:c:win"], ["Current Window w/o Titlebar", "m:sapf:c:winNo"], ["User Region in Current Window", "m:sapf:c:region"]];
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
   ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
@@ -37019,7 +37022,7 @@ function sapFileMenu() {
     ["Import", sapFileImport], ["Export", sapFileExport], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", [], "", true], 0,
     ["Print Setup for Graphics...", "m:sapf:printSetup"], ["Print Graphics", "print", "Ctrl+P"], ["Print Tables...", "m:sapf:printTables", "Ctrl+Shift+T"], 0,
     ["Report Setup...", "m:sapf:reportSetup"], ["Create Report", "m:sapf:report", "Ctrl+Shift+R"], 0, ["Advanced Report Writer...", "m:sapf:writer"], 0,
-    ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", "m:sapf:picture"], 0,
+    ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", sapFilePicture], 0,
     ["Modify/Show Project Information...", "m:etf:info"], ["Modify/Show Comments and Log...", "m:etf:log", "Ctrl+Shift+C"], ["Show Input/Log Files...", "m:etf:io", "Ctrl+Shift+F"], 0,
     // SAP2000's recent files, by file name only (P16c.sdb, as pictured), then Exit.
     ...recent.map((p, i) => [p.split(/[\\/]/).pop(), "m:etf:recent:" + i]), ...(recent.length ? [0] : []),
@@ -37052,11 +37055,15 @@ async function sapFileAct(a) {
     case "i:nastran": return sapNastran();
     case "i:strudlCuts": return sapStrudlCuts();
     case "x:dxf": return sapDxf();
+    case "writer": return sapReportWriter();
+    case "emf": return etfCapture("emf", "Open File for Saving Enhanced Metafile");
+    case "c:screen": case "c:main": case "c:win": case "c:winNo": return etfCapture(a.slice(2), "Open File for Saving Picture");
+    case "c:region": return sapCaptureRegion();
     // No form: "<model> House.txt" is written beside the model at once (SAS1, 2026-12-23).
     case "x:sassi": {
       const file = (hm.state && hm.state.file) || ""; if (!/[\\/]/.test(file)) return hmSay("Save the model first: the SASSI House file is written beside it.", true);
       const j = await hmRun("export_tables_file", {path: file.replace(/\.[^.\\/]*$/, "") + " House.txt", format: "sassi"}, true);
-      if (j.ok) return hmSay(`SASSI House file written: ${j.result.saved} (${j.result.nodes} nodes, ${j.result.beams} beams, ${j.result.shells} shells). ${(j.result.notes || []).join(" ")}`);
+      if (j.ok) return hmSay(`SASSI House file written: ${j.result.saved} (${j.result.nodes} nodes, ${j.result.beams} beams, ${j.result.shells} shells${j.result.solids ? `, ${j.result.solids} solids` : ""}). ${(j.result.notes || []).join(" ")}`);
       return /^Auto meshing/.test(j.error || "") ? dialog("SAP2000", `<p>${esc(j.error)}</p>`, [["OK"], ["Cancel"]], {width: 340}) : hmSay(j.error, true);
     }
   }
@@ -37065,7 +37072,7 @@ async function sapFileAct(a) {
     if (p) hmSay(`${title}: the Engine has no ${a[0] === "x" ? "writer" : "reader"} for this file yet, so nothing was done.`, true);
     return;
   }
-  return hmSay(`File > ${sapFileNotYet[a] || a}: the Engine has no form or writer for it yet, so nothing was done.`, true);
+  return hmSay(`File > ${a}: the Engine has no form or writer for it yet, so nothing was done.`, true);
 }
 // Import > Modify STRUDL Section Cuts: Import .gti File Section Cuts (pictured 2026-12-22, C9-import-strudl-section-cuts).
 function sapStrudlCuts() {
@@ -37073,15 +37080,58 @@ function sapStrudlCuts() {
       <div style="margin-top:34px;border:1px solid #555;background:#fff;height:120px;overflow:auto"></div><div style="border:1px solid #bbb;height:15px;margin-top:8px"></div>`,
     [["Start", d => { formError(d, q(d, "[name=gtO]:checked").value === "import" ? "The Engine does not read section cuts from a .gti file yet, so nothing was done." : "No SAP2000 model with .gti section cuts has been read yet, so none are deleted here. Define > Section Cuts deletes a cut by name."); return false; }, true], ["Cancel"]], {width: 270});
 }
-// Export > AutoCAD .dxf File: the question on layer names, then DXF Export with its Assign Layers (pictured 2026-12-22, C9-export-dxf-*).
-// OK says so by name: no .dxf written by SAP2000 has been read yet.
+// The objects selected, by SAP2000's object types: a joint, a frame and an area can all be named 1 there.
+const sapSelection = () => { const S = {Joint: [...selJ].map(String), Frame: hmSelected("f").map(etsLabel), Area: hmSelected("a").map(etsLabel), Cable: sapOtherSelected("cable"), Tendon: sapOtherSelected("tendon"), Link: sapOtherSelected("link"), Solid: sapOtherSelected("solid")}; Object.keys(S).forEach(k => { if (!S[k].length) delete S[k]; }); return S; };
+// Capture Picture > User Region in Current Window, in its help's steps: the file's name, the region dragged across the
+// window, then OK in the box that comes up.
+async function sapCaptureRegion() {
+  const p = panes[active]; if (!p || !p.cv) return hmSay("There is no view window to capture.", true);
+  const path = await etfCaptureSave(["Open File for Saving Picture", ...etfCaptureBoxes.pic.slice(1)]); if (!path) return;
+  const canvas = etfPaneCanvas(false), at = p.cv.getBoundingClientRect(), k = p.cv.width / Math.max(1, at.width);
+  const cover = document.createElement("div"); cover.id = "sapRegion"; cover.style.cssText = `position:fixed;left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px;cursor:crosshair;z-index:40;touch-action:none`;
+  cover.innerHTML = `<div style="position:absolute;border:1px dashed #000;outline:1px solid #fff;display:none"></div>`; document.body.appendChild(cover);
+  hmSay("Drag across the window to select the region to capture. Esc cancels.");
+  const box = cover.firstChild; let from = null, r = null;
+  const end = () => { cover.remove(); document.removeEventListener("keydown", esc_, true); }, esc_ = e => { if (e.key === "Escape") { e.stopPropagation(); end(); hmSay("Nothing was captured."); } };
+  document.addEventListener("keydown", esc_, true);
+  const xy = e => [Math.min(at.width, Math.max(0, e.clientX - at.left)), Math.min(at.height, Math.max(0, e.clientY - at.top))];
+  cover.onpointerdown = e => { from = xy(e); try { cover.setPointerCapture(e.pointerId); } catch (x) { /* a pointer already gone */ } };
+  cover.onpointermove = e => { if (!from) return; const b = xy(e); r = [Math.min(from[0], b[0]), Math.min(from[1], b[1]), Math.abs(b[0] - from[0]), Math.abs(b[1] - from[1])]; Object.assign(box.style, {display: "block", left: r[0] + "px", top: r[1] + "px", width: r[2] + "px", height: r[3] + "px"}); };
+  cover.onpointerup = () => {
+    from = null; if (!r || r[2] < 2 || r[3] < 2) return;
+    dialog("SAP2000", "<p>Capture the selected region?</p>", [["OK", async () => {
+      end(); const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(r[2] * k)); c.height = Math.max(1, Math.round(r[3] * k));
+      c.getContext("2d").drawImage(canvas, -Math.round(r[0] * k), -Math.round(r[1] * k));
+      const j = await hmRun("write_picture_file", {path, base64: etfPictureBytes(c, (path.match(/\.([^.\\/]+)$/) || [, ""])[1].toLowerCase())});
+      hmSay(j.ok ? "Saved " + ((j.result && j.result.saved) || path) : j.error || "The picture was not written.", !j.ok);
+    }], ["Cancel", end]], {width: 300}).querySelector(".dt .x").addEventListener("click", end);
+  };
+}
+// Export > AutoCAD .dxf File, in its help's order: the file, the question on layer names, then DXF Export with its Assign
+// Layers (pictured 2026-12-22, C9-export-dxf-*), where NONE leaves an object type out. The objects selected only, when any
+// are; with a 2D view active that view, flat, with the labels it shows. Written by the Engine (SapDxf in the core).
 async function sapDxf() {
-  const kinds = [["Joints", "JOINTS"], ["Frames", "FRAMES"], ["NL Links", "NLLINKS"], ["Shells", "SHELLS"], ["Solid", "SOLIDS"], ["Text", "TEXT"]];
+  const kinds = [["Joints", "JOINTS", "Joint"], ["Frames", "FRAMES", "Frame"], ["NL Links", "NLLINKS", "Link"], ["Shells", "SHELLS", "Area"], ["Solid", "SOLIDS", "Solid"], ["Text", "TEXT", "Text"]];
+  const path = await etfSaveAs("Save AutoCAD .DXF File As", [["AutoCAD DXF Files (*.dxf)", "dxf"]], etfModelName()); if (!path) return;
+  const p = panes[active], flat = p && (p.mode === "plan" || p.mode === "elev") ? (() => {
+    const c = camAxes(p.cam), lab = [["Joint", "jNames"], ["Frame", "names"], ["Area", "aNames"], ["Solid", "sNames"], ["Link", "lNames"]].filter(([, k]) => opt[k]).map(([k]) => k);
+    const at = p.mode === "plan" ? [0, 0, elevationOf(p.story) ?? 0] : p.line ? (p.line.dir === "X" ? [p.line.at, 0, 0] : [0, p.line.at, 0]) : null;
+    return at && {at, right: c.right, up: c.up, near: tol() * 10, labels: lab};
+  })() : null;
+  const write = async d => {
+    const layers = {}; d.querySelectorAll("[data-ly]").forEach(x => { layers[x.dataset.ly] = x.value; });
+    const args = {path, format: "dxf", layers}, picked = sapSelection();
+    if (Object.keys(picked).length) args.selection = picked;
+    if (flat) args.view = flat;
+    const j = await hmRun("export_tables_file", args, true); if (!j.ok) { formError(d, j.error); return false; }
+    const w = j.result.written || {}, words = {Joint: "joints", Frame: "frames", Link: "links", Area: "shells", Solid: "solids", Text: "texts"};
+    hmSay(`Saved ${j.result.saved}: ${Object.keys(w).map(k => w[k] + " " + words[k]).join(", ")}${flat ? ", the 2D view" : ""}${args.selection ? ", the selected objects only" : ""}. Not proven against a .dxf of SAP2000's yet. ${(j.result.notes || []).join(" ")}`);
+  };
   const form = more => {
-    const names = [...new Set([...kinds.map(k => k[1]), ...more])];
-    const d = dialog("DXF Export", `<fieldset><legend>Assign Layers</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:9px;align-items:center;padding:4px 8px">${kinds.map(([l, v]) => `<span>${l}</span><select data-ly>${opts(names, v)}</select>`).join("")}</div></fieldset>
+    const names = [...new Set([...kinds.map(k => k[1]), ...more, "NONE"])];
+    const d = dialog("DXF Export", `<fieldset><legend>Assign Layers</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:9px;align-items:center;padding:4px 8px">${kinds.map(([l, v, k]) => `<span>${l}</span><select data-ly="${k}">${opts(names, v)}</select>`).join("")}</div></fieldset>
         <div style="display:flex;gap:20px;justify-content:center;margin:12px 0 4px"><input id="dxN" style="width:110px"><button type="button" id="dxA">Add Layer</button></div>`,
-      [["OK", d => { formError(d, "The Engine does not write SAP2000's .dxf file yet, so nothing was written. Use File > Export in SAP2000 itself."); return false; }], ["Cancel"]], {width: 280});
+      [["OK", write], ["Cancel"]], {width: 280});
     q(d, "#dxA").onclick = () => { const n = q(d, "#dxN").value.trim(); if (!n || names.includes(n)) return; names.push(n); d.querySelectorAll("[data-ly]").forEach(x => x.insertAdjacentHTML("beforeend", `<option value="${esc(n)}">${esc(n)}</option>`)); q(d, "#dxN").value = ""; };
     return d;
   };
@@ -37116,7 +37166,7 @@ function sapBatch() {
   paint(); return d;
 }
 // The tables as a document: rich text, HTML, or text in columns (split to a page's width, or not).
-const sapDocRows = async names => { const j = await hmRun("model_tables", {rows: names}, true); if (!j.ok) return j; const got = j.result.rows || j.result.data || j.result.tables; return {ok: true, tables: (Array.isArray(got) ? got : Object.values(got)).filter(t => t && t.fields && names.includes(t.name)).map(t => ({name: t.name, fields: t.fields.map(f => f.name || f), units: t.units || t.fields.map(f => f.unit || ""), rows: t.rows.map(r => Array.isArray(r) ? r : t.fields.map(f => r[f.name || f]))}))}; };
+const sapDocRows = async (names, part) => { const j = await hmRun("model_tables", {rows: names, ...(part || {})}, true); if (!j.ok) return j; const got = j.result.rows || j.result.data || j.result.tables; return {ok: true, tables: (Array.isArray(got) ? got : Object.values(got)).filter(t => t && t.fields && names.includes(t.name)).map(t => ({name: t.name, fields: t.fields.map(f => f.name || f), units: t.units || t.fields.map(f => f.unit || ""), rows: t.rows.map(r => Array.isArray(r) ? r : t.fields.map(f => r[f.name || f]))}))}; };
 function sapDoc(tables, type, o) {
   const cell = v => v == null ? "" : String(v), title = (t, i) => `Table ${i + 1}: ${t.name}`, info = o.cover || null;
   if (type === "html") return `<!doctype html><meta charset="utf-8"><title>${esc(o.title)}</title><style>body{font:11px Arial}table{border-collapse:collapse;margin:0 0 18px}td,th{border:1px solid #999;padding:2px 6px}h3{font-size:13px;margin:12px 0 4px}@page{size:${o.landscape ? "landscape" : "portrait"}}</style>`
@@ -37136,7 +37186,7 @@ function sapDoc(tables, type, o) {
   }).join("\n\n");
 }
 async function sapDocOut(d, tables, type, o) {
-  const j = await sapDocRows(tables); if (!j.ok) return formError(d, j.error); if (!j.tables.length) return formError(d, "The tables picked have no rows.");
+  const j = await sapDocRows(tables, o.part); if (!j.ok) return formError(d, j.error); if (o.part && Object.keys(o.part).length) j.tables = j.tables.filter(t => t.rows.length); if (!j.tables.length) return formError(d, "The tables picked have no rows.");
   if (o.printer) { const w = open("", "_blank"); if (!w) return formError(d, "The browser stopped the print window: allow pop-ups for this page."); w.document.write(sapDoc(j.tables, "html", o)); w.document.close(); w.print(); if (d.close) d.close(); return; }
   const ext = type === "html" ? "html" : type === "rtf" ? "rtf" : "txt", path = await etfSaveAs(o.box, [[({html: "HTML Files", rtf: "Rich Text Files", txt: "Text Files"})[ext] + ` (*.${ext})`, ext]], etfModelName()); if (!path) return;
   const r = await hmRun("write_export_file", {path, text: sapDoc(j.tables, type, o)}, true); if (!r.ok) return formError(d, r.error); if (d.close) d.close(); hmSay("Saved " + ((r.result || {}).saved || path) + " (" + j.tables.length + " tables).");
@@ -37170,6 +37220,198 @@ async function sapReportSetup() {
   return d;
 }
 // Create Report: the model definition tables as Report Setup says. The results' tables stay SAP2000's own.
+// ---- File > Advanced Report Writer: SAP2000's Create Custom Report form and its sub-forms, from its own help (read on
+// Ahmed's PC 2026-12-23; the form itself is not pictured yet). Tables come from the model open now or from files exported
+// before; sections, text, pictures, page breaks and blank lines go between them; the report is an .rtf, .txt or .html. ----
+const sapWriterFonts = {section: ["Section Headings", 16, 1], heading: ["Text Headings", 12, 1], text: ["Text", 10, 0], title: ["Table Titles", 10, 1], field: ["Field Headings", 8, 1], data: ["Table Data", 8, 0]};
+const sapWriterSetup = () => ({unit: "in", landscape: false, width: 8.5, height: 11, top: 1, bottom: 1, left: 0.75, right: 0.75, edge: 0.5, cover: false, coverOn: {date: true, info: true}, files: false, filter: false, contents: false,
+  fonts: Object.fromEntries(Object.entries(sapWriterFonts).map(([k, [, size, b]]) => [k, {name: "Arial", size, b: !!b, i: false, u: false, s: false}]))});
+const sapWriterModel = "Model open now";
+let sapWriterNow = null;
+const sapWriterNamed = {
+  read() { try { return JSON.parse(localStorage.getItem("cpm.sap.reports") || "{}") || {}; } catch (e) { return {}; } },
+  write(all) { try { localStorage.setItem("cpm.sap.reports", JSON.stringify(all)); return true; } catch (e) { return false; } }};
+// What a table shows: the fields left on, the rows its filter keeps, in the order of its sort.
+function sapWriterRows(t, f) {
+  f = f || {}; const at = n => t.fields.indexOf(n); let rows = t.rows;
+  if (f.filter && at(f.filter.field) >= 0) {
+    const c = at(f.filter.field), v = f.filter.value, n = parseFloat(v), op = f.filter.op;
+    rows = rows.filter(r => { const x = r[c] == null ? "" : String(r[c]), a = parseFloat(x); return op === "=" ? x.toLowerCase() === v.toLowerCase() || (isFinite(a) && isFinite(n) && a === n) : op === "contains" ? x.toLowerCase().includes(v.toLowerCase()) : op === ">" ? a > n : a < n; });
+  }
+  if (f.sort && at(f.sort.field) >= 0) { const c = at(f.sort.field), up = f.sort.down ? -1 : 1; rows = rows.slice().sort((x, y) => up * String(x[c] ?? "").localeCompare(String(y[c] ?? ""), "en", {numeric: true})); }
+  const keep = t.fields.map((n, i) => i).filter(i => !(f.hide || []).includes(t.fields[i]));
+  return {name: t.name, fields: keep.map(i => t.fields[i]), units: keep.map(i => t.units[i] || ""), rows: rows.map(r => keep.map(i => r[i]))};
+}
+const sapWriterSaid = f => f && f.filter ? `Filter: ${f.filter.field} ${f.filter.op} ${f.filter.value}` : "";
+// The report's text. parts: the items, a table with its rows read; S: the setup; info: the project information's rows.
+function sapWriterDoc(parts, type, S, info, title) {
+  let sect = 0, tab = 0;
+  const cell = v => v == null ? "" : String(v), heads = parts.map(p => p.k === "section" ? `${++sect}.  ${p.text}` : p.k === "table" ? `Table ${++tab}:  ${p.t.name}${S.files ? ` (${p.file ? p.file.split(/[\\/]/).pop() : title})` : ""}` : "");
+  const cover = S.cover ? [...(S.coverOn.date ? [["Date", new Date().toLocaleDateString()]] : []), ...(S.coverOn.info ? info : [])] : null, isHead = p => p.k === "section" || p.k === "table";
+  if (type === "html") {
+    const css = k => { const f = S.fonts[k]; return `font:${f.i ? "italic " : ""}${f.b ? "bold " : ""}${f.size}pt '${f.name.replace(/['"<>\\]/g, "")}';text-decoration:${[f.u && "underline", f.s && "line-through"].filter(Boolean).join(" ") || "none"}`; };
+    return `<!doctype html><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:${S.landscape ? "landscape" : "portrait"};margin:${S.top}${S.unit} ${S.right}${S.unit} ${S.bottom}${S.unit} ${S.left}${S.unit}}h1{${css("section")}}h2{${css("heading")}}p{${css("text")};white-space:pre-wrap}h3{${css("title")};margin:12px 0 4px}table{border-collapse:collapse;margin:0 0 14px}td,th{border:1px solid #999;padding:2px 6px;${css("data")}}th{${css("field")}}.br{break-after:page}</style>`
+      + (cover ? `<h1>${esc(title)}</h1><table>${cover.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(cell(v))}</td></tr>`).join("")}</table><div class="br"></div>` : "")
+      + (S.contents ? `<ul>${parts.map((p, i) => isHead(p) ? `<li><a href="#i${i}">${esc(heads[i])}</a></li>` : "").join("")}</ul>` : "")
+      + parts.map((p, i) => p.k === "section" ? `<h1 id="i${i}">${esc(heads[i])}</h1>` : p.k === "text" ? (p.head ? `<h2>${esc(p.head)}</h2>` : "") + (p.text ? `<p>${esc(p.text)}</p>` : "")
+        : p.k === "break" ? `<div class="br"></div>` : p.k === "blank" ? "<br>".repeat(p.n)
+        : p.k === "picture" ? (c => `<div style="text-align:${p.align}">${p.above ? c : ""}<img src="${p.data}" alt="${esc(p.name)}" style="max-width:100%">${p.above ? "" : c}</div>`)(p.caption ? `<p style="text-align:${p.align}">${esc(p.caption)}</p>` : "")
+        : `<h3 id="i${i}">${esc(heads[i])}</h3>${S.filter && sapWriterSaid(p.f) ? `<p>${esc(sapWriterSaid(p.f))}</p>` : ""}<table><tr>${p.t.fields.map(f => `<th>${esc(f)}</th>`).join("")}</tr>${p.t.units.some(Boolean) ? `<tr>${p.t.units.map(u => `<th>${esc(u)}</th>`).join("")}</tr>` : ""}${p.t.rows.map(r => `<tr>${r.map(v => `<td>${esc(cell(v))}</td>`).join("")}</tr>`).join("")}</table>`).join("\n");
+  }
+  if (type === "rtf") {
+    const R = s => cell(s).replace(/[\\{}]/g, "\\$&").replace(/\r?\n/g, "\\line ").replace(/[^\x00-\x7f]/g, c => { const n = c.charCodeAt(0); return `\\u${n > 32767 ? n - 65536 : n}?`; });
+    const names = [...new Set(Object.values(S.fonts).map(f => f.name))], tw = v => Math.round(v * (S.unit === "mm" ? 1440 / 25.4 : 1440));
+    const F = (k, t) => { const f = S.fonts[k]; return `{\\f${names.indexOf(f.name)}\\fs${Math.round(f.size * 2)}${f.b ? "\\b" : ""}${f.i ? "\\i" : ""}${f.u ? "\\ul" : ""}${f.s ? "\\strike" : ""} ${R(t)}}`; };
+    const [w, h] = S.landscape ? [Math.max(S.width, S.height), Math.min(S.width, S.height)] : [S.width, S.height], wide = tw(w) - tw(S.left) - tw(S.right);
+    const row = (cells, k, head) => `\\trowd\\trgaph60${head ? "\\trhdr" : ""}${cells.map((_, i) => `\\clbrdrt\\brdrs\\clbrdrl\\brdrs\\clbrdrb\\brdrs\\clbrdrr\\brdrs\\cellx${Math.round(wide * (i + 1) / cells.length)}`).join("")}\\pard\\intbl ${cells.map(c => F(k, c) + "\\cell").join(" ")}\\row\n`;
+    const mark = (i, t) => `{\\*\\bkmkstart i${i}}${t}{\\*\\bkmkend i${i}}`, page = "\\pard\\page\n", al = {left: "\\ql", center: "\\qc", right: "\\qr"};
+    const pic = p => { const b = atob(p.data.split(",")[1]); let x = ""; for (let i = 0; i < b.length; i++) x += b.charCodeAt(i).toString(16).padStart(2, "0"); const k = Math.min(1, wide / (p.w * 15)); return `{\\pict\\pngblip\\picw${p.w}\\pich${p.h}\\picwgoal${Math.round(p.w * 15 * k)}\\pichgoal${Math.round(p.h * 15 * k)}\n${x}}`; };
+    return `{\\rtf1\\ansi\\deff0{\\fonttbl${names.map((n, i) => `{\\f${i} ${R(n).replace(/;/g, "")};}`).join("")}}\\paperw${tw(w)}\\paperh${tw(h)}${S.landscape ? "\\landscape" : ""}\\margt${tw(S.top)}\\margb${tw(S.bottom)}\\margl${tw(S.left)}\\margr${tw(S.right)}\\headery${tw(S.edge)}\\footery${tw(S.edge)}\n`
+      + (cover ? `\\pard ${F("section", title)}\\par\n${cover.map(x => row(x, "text")).join("")}${page}` : "")
+      + (S.contents ? parts.map((p, i) => isHead(p) ? `\\pard{\\field{\\*\\fldinst HYPERLINK \\\\l "i${i}"}{\\fldrslt ${F("text", heads[i])}}}\\par\n` : "").join("") + page : "")
+      + parts.map((p, i) => {
+        if (p.k === "section") return (p.before ? page : "") + `\\pard ${mark(i, F("section", heads[i]))}\\par\n` + (p.after ? page : "");
+        if (p.k === "text") return (p.head ? `\\pard ${F("heading", p.head)}\\par\n` : "") + (p.text ? `\\pard ${F("text", p.text)}\\par\n` : "");
+        if (p.k === "break") return page;
+        if (p.k === "blank") return "\\pard " + "\\par\n".repeat(p.n);
+        if (p.k === "picture") { const c = p.caption ? `\\pard${al[p.align]} ${F("text", p.caption)}\\par\n` : ""; return (p.before ? page : "") + (p.above ? c : "") + `\\pard${al[p.align]} ${pic(p)}\\par\n` + (p.above ? "" : c) + (p.after ? page : ""); }
+        return `\\pard\\keepn ${mark(i, F("title", heads[i]))}\\par\n${S.filter && sapWriterSaid(p.f) ? `\\pard ${F("text", sapWriterSaid(p.f))}\\par\n` : ""}${row(p.t.fields, "field", true)}${p.t.units.some(Boolean) ? row(p.t.units, "field", true) : ""}${p.t.rows.map(r => row(r, "data")).join("")}\\pard\\par\n`;
+      }).join("") + "}";
+  }
+  // Text: columns padded to their widest value; a picture is only named.
+  return (cover ? title + "\n\n" + cover.map(([k, v]) => `${k}: ${cell(v)}`).join("\n") + "\n\n\n" : "") + parts.map((p, i) => {
+    if (p.k === "section") return heads[i] + "\n"; if (p.k === "text") return [p.head, p.text].filter(Boolean).join("\n") + "\n";
+    if (p.k === "break") return "\f"; if (p.k === "blank") return "\n".repeat(p.n); if (p.k === "picture") return `[Picture: ${p.name}${p.caption ? ", " + p.caption : ""}]\n`;
+    const all = [p.t.fields, ...(p.t.units.some(Boolean) ? [p.t.units] : []), ...p.t.rows], wd = p.t.fields.map((_, c) => all.reduce((m, r) => Math.max(m, cell(r[c]).length), 0) + 2);
+    return heads[i] + "\n" + (S.filter && sapWriterSaid(p.f) ? sapWriterSaid(p.f) + "\n" : "") + all.map(r => r.map((v, c) => cell(v).padStart(wd[c])).join("")).join("\n") + "\n";
+  }).join("\n");
+}
+function sapReportWriter() {
+  const W = sapWriterNow = sapWriterNow || {file: null, tables: [], items: [], setup: sapWriterSetup(), type: "rtf", open: {rtf: true, txt: true, html: true}, printer: false, formats: null};
+  const F = (t, b, more) => `<fieldset style="margin:0;min-width:0;${more || ""}"><legend style="white-space:nowrap">${t}</legend>${b}</fieldset>`, B = (id, t) => `<button type="button" id="${id}">${t}</button>`, col = b => `<div style="display:flex;flex-direction:column;gap:5px">${b}</div>`;
+  const kind = (v, t, more) => `<label style="display:block"><input type="radio" name="rwT" value="${v}"${W.type === v ? " checked" : ""}> ${t}</label><label style="display:block;margin-left:18px"><input type="checkbox" data-op="${v}"${W.open[v] ? " checked" : ""}> ${more}</label>`;
+  const d = dialog("Create Custom Report", `<div style="display:grid;grid-template-columns:1fr 280px;gap:8px">
+      ${F("Select Current Database File", `<div style="display:flex;gap:6px;flex-wrap:wrap">${B("rwFind", "Find Existing DB File...")}${B("rwXls", "Convert Excel File...")}${B("rwTxt", "Convert Text File...")}${B("rwNew", "Create New DB File...")}</div><input id="rwFile" readonly style="width:100%;box-sizing:border-box;margin-top:8px">`)}
+      ${F("Report File Type", kind("rtf", "RTF", "Open report in Microsoft Word") + kind("txt", "TXT", "Open report in default text editor") + `<label style="display:block;margin-left:18px"><input type="checkbox" id="rwPr"${W.printer ? " checked" : ""}> Send data directly to printer</label>` + kind("html", "HTML", "Open report in Internet Explorer"))}</div>
+    <div style="display:grid;grid-template-columns:1fr 175px 1fr;gap:8px;margin-top:8px">
+      ${F("List of Tables in Current Database File", `<select id="rwL" multiple size="15" style="width:100%"></select>${B("rwAdd", "Add Selected DB Table(s) to Report")}`)}
+      <div style="display:flex;flex-direction:column;gap:8px">${F("Add Additional Items to Report", col(B("rwSec", "Section...") + B("rwText", "Text...") + B("rwPic", "Picture...") + B("rwBr", "Page Break") + B("rwBl", "Blank Line(s)...")))}
+        ${F("Insertion Point for Items", `<label style="display:block"><input type="radio" name="rwI" value="after"> After Selected Item</label><label style="display:block"><input type="radio" name="rwI" value="end" checked> At End of List</label>`)}
+        ${F("Apply to Entire Report", col(B("rwSet", "Report Setup...") + B("rwFa", "Apply Formats...") + B("rwFs", "Save Formats...") + B("rwFd", "Default Formats") + B("rwCf", "Clear Filters Only") + B("rwCs", "Clear Sorts Only")))}</div>
+      ${F("Items Included in Report", `<div id="rwFn" style="font-size:11px;margin-bottom:3px"></div><div style="display:flex;gap:4px"><select id="rwS" multiple size="17" style="flex:1;min-width:0"></select><div style="display:flex;flex-direction:column;gap:6px;justify-content:center"><button type="button" id="rwUp" title="Move up">&#11014;</button><button type="button" id="rwDn" title="Move down">&#11015;</button></div></div><div style="display:flex;gap:6px;margin-top:5px">${B("rwMod", "Modify/Show...")}${B("rwRem", "Remove")}</div>`)}</div>
+    <div style="display:flex;gap:8px;justify-content:center;margin-top:10px">${B("rwSave", "Save Named Report...")}${B("rwOpen", "Open Named Report...")}${B("rwSrc", "Change Source DB...")}${B("rwGo", "Create Report...")}${B("rwDone", "Done")}</div>`, [], {width: 900});
+  const said = p => p.k === "table" ? `Table:  ${p.name}${p.file ? "  [" + p.file.split(/[\\/]/).pop() + "]" : ""}` : p.k === "section" ? `Section:  ${p.text}` : p.k === "text" ? `Text:  ${p.head || p.text.slice(0, 40)}` : p.k === "picture" ? `Picture:  ${p.name}` : p.k === "break" ? "Page Break" : `Blank Lines:  ${p.n}`;
+  const picked = () => [...q(d, "#rwS").selectedOptions].map(o => +o.value);
+  const paint = keep => {
+    keep = keep || [];
+    q(d, "#rwFile").value = W.file || (W.tables.length ? sapWriterModel : "");
+    q(d, "#rwL").innerHTML = W.tables.map(n => `<option>${esc(n)}</option>`).join("");
+    q(d, "#rwS").innerHTML = W.items.map((p, i) => `<option value="${i}"${keep.includes(i) ? " selected" : ""}>${esc(said(p))}</option>`).join("");
+    q(d, "#rwFn").textContent = "Table Formats File for Added Tables:  " + (W.formats ? W.formats.name : "Program Default"); able();
+  };
+  const able = () => { const n = picked().length; q(d, "#rwMod").disabled = n !== 1; ["#rwRem", "#rwUp", "#rwDn"].forEach(x => { q(d, x).disabled = !n; }); q(d, "#rwGo").disabled = q(d, "#rwSave").disabled = !W.items.length; q(d, "#rwSrc").disabled = !W.items.some(p => p.k === "table"); q(d, "#rwAdd").disabled = !W.tables.length; };
+  q(d, "#rwS").onchange = able;
+  const add = list => { const sel_ = picked(), at = q(d, "[name=rwI]:checked").value === "after" && sel_.length ? sel_[sel_.length - 1] + 1 : W.items.length; W.items.splice(at, 0, ...list); paint(list.map((_, i) => at + i)); };
+  // A source: the tables' names of an exported file, or of the model open now.
+  const source = async file => { const j = await hmRun("model_tables", file ? {file} : {}, true); if (!j.ok) { formError(d, j.error); return null; } formError(d, ""); return [...j.result.tables, ...(j.result.others || [])].filter(t => t.rows > 0).map(t => t.name); };
+  const find = async (title, types) => { const p = await etiOpen(title, types, {name: etfModelName()}); if (!p) return; const names = await source(p.path); if (names) { W.file = p.path; W.tables = names; paint(); } };
+  const every = ["Exported tables (*.xlsx;*.xml;*.s2k;*.txt)", "*.xlsx;*.xml;*.s2k;*.txt"];
+  q(d, "#rwFind").onclick = () => find("Microsoft Access Database", [every, ["Access Database (*.mdb)", "*.mdb"]]);
+  q(d, "#rwXls").onclick = () => find("Select Microsoft Excel Workbook to Convert", [["Excel Workbook (*.xlsx)", "*.xlsx"]]);
+  q(d, "#rwTxt").onclick = () => find("Select Text File to Convert", [["SAP2000 Text Files (*.s2k;*.$2k;*.txt)", "*.s2k;*.$2k;*.txt"]]);
+  q(d, "#rwNew").onclick = async () => { const names = await source(null); if (names) etrSelectList("Choose Tables", names, new Set(names), s => { W.file = null; W.tables = names.filter(n => s.has(n)); paint(); }); };
+  q(d, "#rwAdd").onclick = () => { const names = [...q(d, "#rwL").selectedOptions].map(o => o.value); if (!names.length) return formError(d, "Select a table in the list first."); formError(d, ""); add(names.map(name => ({k: "table", file: W.file, name, f: W.formats ? {...(W.formats.tables[name] || {})} : {}}))); };
+  // The item forms: each gives its item to then().
+  const check = (id, on, t) => `<label style="display:block;margin-top:6px"><input type="checkbox" id="${id}"${on ? " checked" : ""}> ${t}</label>`;
+  const section = (p, then) => dialog("Report Item - Section", `<div class="g2"><span>Heading</span><input id="riH" style="min-width:300px" value="${esc(p.text)}"></div>${check("riB", p.before, "Include a Page Break before the Section Heading")}${check("riA", p.after, "Include a Page Break after the Section Heading")}`,
+    [["OK", f => { const text = q(f, "#riH").value.trim(); if (!text) return formError(f, "Give the section a heading."), false; then({k: "section", text, before: q(f, "#riB").checked, after: q(f, "#riA").checked}); }], ["Cancel"]], {width: 440});
+  const text = (p, then) => dialog("Report Item - Text", `<div class="g2"><span>Heading</span><input id="riH" style="min-width:380px" value="${esc(p.head)}"></div><fieldset><legend>Text</legend><textarea id="riT" style="width:100%;box-sizing:border-box;height:160px">${esc(p.text)}</textarea></fieldset>`,
+    [["OK", f => { const v = {k: "text", head: q(f, "#riH").value.trim(), text: q(f, "#riT").value}; if (!v.head && !v.text.trim()) return formError(f, "Give a heading or a text."), false; then(v); }], ["Cancel"]], {width: 520});
+  const blank = (p, then) => dialog("Report Item - Blank Lines", `<div class="g2"><span>Number of Blank Lines</span><input id="riN" type="number" min="1" value="${p.n}"></div>`,
+    [["OK", f => { const n = +q(f, "#riN").value; if (!Number.isInteger(n) || n < 1 || n > 200) return formError(f, "Give a whole number from 1 to 200."), false; then({k: "blank", n}); }], ["Cancel"]], {width: 320});
+  const picture = (p, then) => {
+    let now = p.data ? {data: p.data, name: p.name, w: p.w, h: p.h} : null; const rb = (n, v, t, on) => `<label style="margin-right:14px"><input type="radio" name="${n}" value="${v}"${on ? " checked" : ""}> ${t}</label>`;
+    const f = dialog("Report Item - Picture", `<div style="display:flex;gap:6px"><input id="riF" readonly style="flex:1" value="${esc(p.name || "")}"><button type="button" id="riBr">Browse...</button></div><div class="g2" style="margin-top:8px"><span>Caption</span><input id="riC" style="min-width:320px" value="${esc(p.caption || "")}"></div>
+        <fieldset><legend>Caption Location</legend>${rb("riV", "above", "Above Picture", p.above)}${rb("riV", "below", "Below Picture", !p.above)}</fieldset><fieldset><legend>Picture Location</legend>${["left", "center", "right"].map(x => rb("riL", x, x[0].toUpperCase() + x.slice(1), (p.align || "center") === x)).join("")}</fieldset>${check("riB", p.before, "Include a Page Break before the Picture")}${check("riA", p.after, "Include a Page Break after the Picture")}`,
+      [["OK", f => { if (!now) return formError(f, "Browse for a picture first."), false; then({k: "picture", ...now, caption: q(f, "#riC").value.trim(), above: q(f, "[name=riV]:checked").value === "above", align: q(f, "[name=riL]:checked").value, before: q(f, "#riB").checked, after: q(f, "#riA").checked}); }], ["Cancel"]], {width: 460});
+    q(f, "#riBr").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.accept = ".bmp,.gif,.jpg,.jpeg,.png"; i.onchange = async () => {
+      const file = i.files[0]; if (!file) return;
+      // Every picture is kept as a PNG, which Word and a browser both show. A metafile the page cannot draw.
+      try { const url = URL.createObjectURL(file), img = new Image(); img.src = url; await img.decode(); const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); URL.revokeObjectURL(url); now = {data: c.toDataURL("image/png"), name: file.name, w: c.width, h: c.height}; q(f, "#riF").value = file.name; formError(f, ""); }
+      catch (e) { formError(f, `${file.name} could not be read as a picture. The Engine takes .bmp, .gif, .jpg and .png; save an .emf or .wmf as one of those.`); } }; i.click(); };
+    return f;
+  };
+  const read = async (p, part) => { const j = await hmRun("model_tables", {rows: [p.name], ...(p.file ? {file: p.file} : {}), ...(part || {})}, true); if (!j.ok) throw new Error(j.error); const t = (j.result.tables || [])[0]; if (!t) throw new Error(`${p.file ? p.file.split(/[\\/]/).pop() : "The model"} has no table ${p.name}.`); return {name: t.name, fields: t.fields, units: t.units || [], rows: t.rows}; };
+  const format = async (p, then) => {
+    let t; try { t = await read(p); } catch (e) { return formError(d, e.message); }
+    const f0 = p.f || {}, fl = f0.filter || {}, so = f0.sort || {}, names = ["None", ...t.fields];
+    return dialog("Modify/Show Database Table Format", `<b>${esc(t.name)}</b><fieldset><legend>Fields Shown</legend><div style="height:170px;overflow:auto;columns:2">${t.fields.map(n => `<label style="display:block"><input type="checkbox" data-fd="${esc(n)}"${(f0.hide || []).includes(n) ? "" : " checked"}> ${esc(n)}</label>`).join("")}</div></fieldset>
+        <fieldset><legend>Filter</legend><select id="rfF">${opts(names, fl.field || "None")}</select> <select id="rfO">${opts(["=", "contains", ">", "<"], fl.op || "=")}</select> <input id="rfV" value="${esc(fl.value || "")}" style="width:130px"></fieldset><fieldset><legend>Sort</legend><select id="rfS">${opts(names, so.field || "None")}</select> <label><input type="checkbox" id="rfD"${so.down ? " checked" : ""}> Descending</label></fieldset>`,
+      [["OK", f => { const hide = [...f.querySelectorAll("[data-fd]")].filter(x => !x.checked).map(x => x.dataset.fd), a = q(f, "#rfF").value, s = q(f, "#rfS").value; if (hide.length === t.fields.length) return formError(f, "Leave a field on at least."), false;
+        if (a !== "None" && /[<>]/.test(q(f, "#rfO").value) && !isFinite(parseFloat(q(f, "#rfV").value))) return formError(f, "Give a number for > and <."), false;
+        then({...p, f: {...(hide.length ? {hide} : {}), ...(a !== "None" ? {filter: {field: a, op: q(f, "#rfO").value, value: q(f, "#rfV").value}} : {}), ...(s !== "None" ? {sort: {field: s, down: q(f, "#rfD").checked}} : {})}}); }], ["Cancel"]], {width: 500});
+  };
+  const modify = () => { const i = picked()[0], p = W.items[i]; if (!p) return; const then = v => { W.items[i] = v; paint([i]); }; return p.k === "table" ? format(p, then) : p.k === "section" ? section(p, then) : p.k === "text" ? text(p, then) : p.k === "picture" ? picture(p, then) : p.k === "blank" ? blank(p, then) : null; };
+  q(d, "#rwSec").onclick = () => section({text: "Section " + (W.items.filter(p => p.k === "section").length + 1)}, v => add([v])); q(d, "#rwText").onclick = () => text({head: "", text: ""}, v => add([v]));
+  q(d, "#rwPic").onclick = () => picture({}, v => add([v])); q(d, "#rwBr").onclick = () => add([{k: "break"}]); q(d, "#rwBl").onclick = () => blank({n: 1}, v => add([v]));
+  q(d, "#rwMod").onclick = modify; q(d, "#rwS").ondblclick = modify; q(d, "#rwRem").onclick = () => { const s = picked(); W.items = W.items.filter((_, i) => !s.includes(i)); paint(); };
+  const move = by => { const s = picked(), set = new Set(s); if (!s.length || (by < 0 ? s[0] === 0 : s[s.length - 1] === W.items.length - 1)) return; for (const i of by < 0 ? s : s.slice().reverse()) [W.items[i], W.items[i + by]] = [W.items[i + by], W.items[i]]; paint([...set].map(i => i + by)); };
+  q(d, "#rwUp").onclick = () => move(-1); q(d, "#rwDn").onclick = () => move(1);
+  // The formats of the tables (fields, filter, sort): the Engine's own file, as SAP2000's .fmt is a binary one of its own.
+  const tables = () => W.items.filter(p => p.k === "table"), readFormats = then => { const i = document.createElement("input"); i.type = "file"; i.accept = ".txt"; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.tables || j.kind !== "cpm table formats") throw 0; then({name: f.name, tables: j.tables}); } catch (e) { formError(d, `${f.name} is not a table formats file the Engine saved (Save Formats). SAP2000's own .fmt is a binary file the Engine does not read.`); } }; i.click(); };
+  const apply = f => { formError(d, ""); tables().forEach(p => { p.f = {...(f.tables[p.name] || {})}; }); paint(picked()); }, plain = () => { tables().forEach(p => { p.f = {}; }); paint(picked()); };
+  q(d, "#rwFa").onclick = () => readFormats(apply); q(d, "#rwFd").onclick = plain;
+  q(d, "#rwFs").onclick = async () => { if (!tables().length) return formError(d, "The report has no table yet."); const path = await etfSaveAs("Database Table Formats File", [["Table Formats (*.txt)", "txt"]], etfModelName() + " formats"); if (!path) return; const j = await hmRun("write_export_file", {path, text: JSON.stringify({kind: "cpm table formats", tables: Object.fromEntries(tables().map(p => [p.name, p.f || {}]))}, null, 1)}, true); if (j.ok) hmSay("Saved " + j.result.saved); else formError(d, j.error); };
+  q(d, "#rwCf").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.filter; }); paint(picked()); }; q(d, "#rwCs").onclick = () => { tables().forEach(p => { if (p.f) delete p.f.sort; }); paint(picked()); };
+  // Report Setup and its Page Setup, Font Setup and Cover Page Layout.
+  const pageSetup = S => { const N = [["width", "Paper Width"], ["height", "Paper Height"], ["top", "Top Margin"], ["bottom", "Bottom Margin"], ["left", "Left Margin"], ["right", "Right Margin"], ["edge", "Header and Footer Edge Distance"]];
+    const f = dialog("Report Item - Page Setup", `<fieldset><legend>Units Used for Page Setup Distances</legend><label><input type="radio" name="psU" value="in"${S.unit === "in" ? " checked" : ""}> Inches</label> &nbsp; <label><input type="radio" name="psU" value="mm"${S.unit === "mm" ? " checked" : ""}> Millimeters</label></fieldset><fieldset><legend>Print Orientation</legend><label><input type="radio" name="psO" value="0"${S.landscape ? "" : " checked"}> Portrait</label> &nbsp; <label><input type="radio" name="psO" value="1"${S.landscape ? " checked" : ""}> Landscape</label></fieldset><div class="g2">${N.map(([k, t]) => `<span>${t}</span><input data-ps="${k}" value="${S[k]}" style="width:80px">`).join("")}</div>`,
+      [["OK", f => { const v = {}; for (const x of f.querySelectorAll("[data-ps]")) { v[x.dataset.ps] = parseFloat(x.value); if (!(v[x.dataset.ps] >= 0)) return formError(f, "Give a number, 0 or more, in each box."), false; }
+        const L = q(f, "[name=psO]:checked").value === "1", W_ = L ? Math.max(v.width, v.height) : v.width; if (!(W_ - v.left - v.right > 0 && (L ? Math.min(v.width, v.height) : v.height) - v.top - v.bottom > 0)) return formError(f, "The margins leave no room on the paper."), false;
+        Object.assign(S, v, {unit: q(f, "[name=psU]:checked").value, landscape: L}); }], ["Cancel"]], {width: 380}); let was = S.unit;
+    f.querySelectorAll("[name=psU]").forEach(r => r.onchange = () => { if (r.value === was) return; const k = r.value === "mm" ? 25.4 : 1 / 25.4; was = r.value; f.querySelectorAll("[data-ps]").forEach(x => { x.value = +(parseFloat(x.value) * k).toFixed(r.value === "mm" ? 1 : 3); }); }); };
+  const fontSetup = S => { const now = JSON.parse(JSON.stringify(S.fonts)), keys = Object.keys(sapWriterFonts); let tab = keys[0];
+    const f = dialog("Report Item - Font", `<div style="display:flex;gap:2px;flex-wrap:wrap" id="rfT">${keys.map(k => `<button type="button" data-k="${k}">${sapWriterFonts[k][0]}</button>`).join("")}</div><fieldset><legend>Font</legend><div class="g2"><span>Font Name</span><input id="rfN" list="rfNs"><datalist id="rfNs">${["Arial", "Calibri", "Courier New", "Tahoma", "Times New Roman", "Verdana"].map(x => `<option>${x}</option>`).join("")}</datalist><span>Size</span><input id="rfZ" style="width:60px"></div>${[["b", "Bold"], ["i", "Italic"], ["u", "Underline"], ["s", "Strike Through"]].map(([k, t]) => `<label style="margin-right:12px"><input type="checkbox" data-st="${k}"> ${t}</label>`).join("")}</fieldset><fieldset><legend>Reset Defaults</legend><button type="button" id="rfR1">Selected Tab</button> <button type="button" id="rfRa">All Tabs</button></fieldset>`,
+      [["OK", f => { if (!keep(f)) return false; S.fonts = now; }], ["Cancel"]], {width: 470});
+    const keep = f => { const size = parseFloat(q(f, "#rfZ").value), name = q(f, "#rfN").value.trim(); if (!(size >= 4 && size <= 96) || !name) { formError(f, "Give a font name and a size from 4 to 96."); return false; } formError(f, ""); now[tab] = {name, size}; f.querySelectorAll("[data-st]").forEach(x => { now[tab][x.dataset.st] = x.checked; }); return true; };
+    const show = () => { q(f, "#rfN").value = now[tab].name; q(f, "#rfZ").value = now[tab].size; f.querySelectorAll("[data-st]").forEach(x => { x.checked = now[tab][x.dataset.st]; }); f.querySelectorAll("[data-k]").forEach(b => { b.style.fontWeight = b.dataset.k === tab ? "bold" : ""; }); }; show();
+    f.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { if (keep(f)) { tab = b.dataset.k; show(); } }); q(f, "#rfR1").onclick = () => { now[tab] = sapWriterSetup().fonts[tab]; show(); }; q(f, "#rfRa").onclick = () => { Object.assign(now, sapWriterSetup().fonts); show(); }; };
+  const coverSetup = S => dialog("Report Item - Cover Page", `<label style="display:block"><input type="radio" name="cpO" value="1"${S.cover ? " checked" : ""}> Print Cover Page</label><label style="display:block"><input type="radio" name="cpO" value="0"${S.cover ? "" : " checked"}> Do Not Print Cover Page</label><fieldset><legend>Cover Page Options</legend>${check("cpD", S.coverOn.date, "Include Current Date")}${check("cpI", S.coverOn.info, "Include Project Information")}</fieldset>`, [["OK", f => { S.cover = q(f, "[name=cpO]:checked").value === "1"; S.coverOn = {date: q(f, "#cpD").checked, info: q(f, "#cpI").checked}; }], ["Cancel"]], {width: 340});
+  q(d, "#rwSet").onclick = () => { const S = JSON.parse(JSON.stringify(W.setup)); let formats = W.formats;
+    const f = dialog("Report Setup", `<fieldset><legend>Current Database Table Formats File for Tables Added to the Report</legend><label style="display:block"><input type="radio" name="suF" value="0"${formats ? "" : " checked"}> Use Program Default Table Formats</label><label style="display:block"><input type="radio" name="suF" value="1"${formats ? " checked" : ""}> Use Formats from User Defined Table Formats File</label><div style="display:flex;gap:6px;margin:4px 0 0 18px"><input id="suN" readonly style="flex:1" value="${esc(formats ? formats.name : "")}"><button type="button" id="suS">Select...</button></div></fieldset>
+        <div style="display:grid;grid-template-columns:170px 1fr;gap:8px"><fieldset style="margin:0"><legend>Report Setup</legend>${col(B("suP", "Page Setup...") + B("suT", "Font Setup...") + B("suC", "Cover Page Layout..."))}</fieldset><fieldset style="margin:0"><legend>Report Options</legend>${check("suO1", S.files, "Include Database File Names with Table Titles")}${check("suO2", S.filter, "Include Filter Criteria String Beneath Table Titles")}${check("suO3", S.contents, "Include Hyperlinked Contents List")}</fieldset></div>
+        <fieldset><legend>Apply Formats to All Tables</legend><button type="button" id="suA">Apply from File...</button> <button type="button" id="suD">Apply Program Default</button></fieldset>`,
+      [["OK", f => { Object.assign(S, {files: q(f, "#suO1").checked, filter: q(f, "#suO2").checked, contents: q(f, "#suO3").checked}); if (q(f, "[name=suF]:checked").value === "1" && !formats) return formError(f, "Select the table formats file."), false; W.formats = q(f, "[name=suF]:checked").value === "1" ? formats : null; W.setup = S; paint(picked()); }], ["Cancel"]], {width: 540});
+    const sync = () => { q(f, "#suS").disabled = q(f, "[name=suF]:checked").value !== "1"; }; f.querySelectorAll("[name=suF]").forEach(x => x.onchange = sync); sync();
+    q(f, "#suS").onclick = () => readFormats(x => { formats = x; q(f, "#suN").value = x.name; }); q(f, "#suP").onclick = () => pageSetup(S); q(f, "#suT").onclick = () => fontSetup(S); q(f, "#suC").onclick = () => coverSetup(S); q(f, "#suA").onclick = () => readFormats(apply); q(f, "#suD").onclick = plain; };
+  // Named reports: the form's settings, kept on this PC.
+  const keepNamed = () => JSON.parse(JSON.stringify({file: W.file, tables: W.tables, items: W.items, setup: W.setup, type: W.type, open: W.open, printer: W.printer, formats: W.formats}));
+  q(d, "#rwSave").onclick = () => { const all = sapWriterNamed.read(), f = dialog("Named Report", `<fieldset><legend>Report</legend><input id="nrN" style="width:100%;box-sizing:border-box"><select id="nrL" size="8" style="width:100%;margin-top:4px"></select></fieldset><div style="display:flex;flex-direction:column;gap:6px"><button type="button" id="nrA">Add New Report</button><button type="button" id="nrC">Change Report Name</button><button type="button" id="nrD">Delete Named Report</button></div>`, [["OK"]], {width: 340});
+    const show = v => { q(f, "#nrL").innerHTML = opts(Object.keys(all), v || ""); q(f, "#nrL").value = v || ""; }, put = v => { if (!sapWriterNamed.write(all)) formError(f, "The report could not be kept: this PC's storage for the page is full. Take a picture out of it."); else formError(f, ""); show(v); }, name = () => { const n = q(f, "#nrN").value.trim(); if (!n) formError(f, "Type the report's name."); return n; }; show();
+    q(f, "#nrL").onchange = () => { q(f, "#nrN").value = q(f, "#nrL").value; };
+    q(f, "#nrA").onclick = () => { const n = name(); if (!n) return; if (all[n]) return formError(f, `There is a report ${n} already.`); all[n] = keepNamed(); if (!sapWriterNamed.write(all)) { delete all[n]; return formError(f, "The report could not be kept: this PC's storage for the page is full. Take a picture out of it."); } formError(f, ""); show(n); };
+    q(f, "#nrC").onclick = () => { const was = q(f, "#nrL").value, n = name(); if (!n) return; if (!was) return formError(f, "Select a report in the list."); if (all[n]) return formError(f, `There is a report ${n} already.`); all[n] = all[was]; delete all[was]; put(n); };
+    q(f, "#nrD").onclick = () => { const was = q(f, "#nrL").value; if (!was) return formError(f, "Select a report in the list."); delete all[was]; put(); }; };
+  q(d, "#rwOpen").onclick = () => { const all = sapWriterNamed.read(), names = Object.keys(all); if (!names.length) return formError(d, "There is no named report yet: Save Named Report keeps one."); formError(d, "");
+    dialog("Select Named Report", `<select id="snL" size="8" style="width:100%">${opts(names, names[0])}</select>`, [["OK", f => { sapWriterNow = JSON.parse(JSON.stringify(all[q(f, "#snL").value])); d.close(); f.close(); sapReportWriter(); return false; }], ["Cancel"]], {width: 320}); };
+  q(d, "#rwSrc").onclick = () => { const files = () => [...new Set(tables().map(p => p.file || ""))], f = dialog("Report Item - Filename", `<fieldset><legend>Database Files in Report</legend><select id="sfL" size="6" style="width:100%"></select></fieldset><button type="button" id="sfC">Change Selected Database Filename...</button> <button type="button" id="sfM">Use the Model Open Now</button>`, [["OK"]], {width: 520});
+    const show = () => { const l = files(); q(f, "#sfL").innerHTML = l.map((x, i) => `<option value="${i}"${i ? "" : " selected"}>${esc(x || sapWriterModel)}</option>`).join(""); };
+    const change = async to => { const was = files()[+q(f, "#sfL").value], names = await source(to); if (!names) return formError(f, "The tables of that source could not be read: the reason is on the Create Custom Report form."); const gone = tables().filter(p => (p.file || "") === was && !names.includes(p.name)).map(p => p.name); if (gone.length) return formError(f, `Not changed: the new source has no ${gone.join(", ")}.`); formError(f, ""); tables().forEach(p => { if ((p.file || "") === was) p.file = to; }); if ((W.file || "") === was) { W.file = to; W.tables = names; } paint(); show(); };
+    show(); q(f, "#sfC").onclick = async () => { const p = await etiOpen("Database File", [every], {name: etfModelName()}); if (p) change(p.path); }; q(f, "#sfM").onclick = () => change(null); };
+  d.querySelectorAll("[name=rwT]").forEach(x => x.onchange = () => { W.type = x.value; }); d.querySelectorAll("[data-op]").forEach(x => x.onchange = () => { W.open[x.dataset.op] = x.checked; }); q(d, "#rwPr").onchange = e => { W.printer = e.target.checked; };
+  q(d, "#rwGo").onclick = async () => {
+    formError(d, ""); const parts = [];
+    try { for (const p of W.items) parts.push(p.k === "table" ? {...p, t: sapWriterRows(await read(p), p.f)} : p); } catch (e) { return formError(d, e.message); }
+    const ji = W.setup.cover && W.setup.coverOn.info ? (await hmRun("project_information", {}, true)).result || {} : {}, info = (ji.fields || []).filter(x => x.value && x.key !== "ModelGUID").map(x => [x.label, x.value]);
+    const doc = sapWriterDoc(parts, W.type, W.setup, info, etfModelName());
+    if (W.type === "txt" && W.printer) { const w = open("", "_blank"); if (!w) return formError(d, "The browser stopped the print window: allow pop-ups for this page."); w.document.write(`<pre style="font:9px Consolas,monospace">${esc(doc)}</pre>`); w.document.close(); w.print(); }
+    const path = await etfSaveAs("Create Report", [[{rtf: "Rich Text Files (*.rtf)", txt: "Text Files (*.txt)", html: "HTML Files (*.html)"}[W.type], W.type]], etfModelName()); if (!path) return;
+    const j = await hmRun("write_export_file", {path, text: doc, ...(W.open[W.type] ? {open: true} : {})}, true); if (!j.ok) return formError(d, j.error);
+    hmSay(`Report saved: ${j.result.saved} (${parts.length} items)${j.result.opened && j.result.opened !== "opened" ? "; " + j.result.opened : ""}.`);
+  };
+  q(d, "#rwDone").onclick = () => d.close();
+  paint(); return d;
+}
 async function sapCreateReport() {
   const j = await hmRun("model_tables", {}, true); if (!j.ok) return hmSay(j.error, true); const S = sapReportOpt, info = ((await hmRun("project_information", {}, true)).result || {});
   const cover = S.cover ? (Array.isArray(info.fields) ? info.fields.map(f => [f.label || f.key, f.value || f.text || ""]) : Object.entries(info.fields || {}).map(([k, v]) => v && typeof v === "object" ? [v.label || k, v.value || v.text || ""] : [k, v || ""])).filter(x => x[1]) : null;
@@ -37987,15 +38229,15 @@ async function etfChooseTables(kind) {
 function etfCTExport(d, kind, tables, pats) {
   if (!tables.length) { formError(d, "Pick a table at least."); return; }
   if (kind === "print") {
-    if (q(d, "#exSel").checked || etfCTPats.sel.size !== pats.length) return formError(d, "Print Tables prints whole tables for now: untick Selection Only and select every load pattern, or use File > Export for part of them.");
+    const part = {...(etfCTPats.sel.size !== pats.length ? {load_patterns: pats.filter(p => etfCTPats.sel.has(p))} : {}), ...(q(d, "#exSel").checked ? {selection: sapSelection()} : {})};
     if (q(d, "#exFc").checked) return formError(d, "Filter Criteria: the Engine keeps no filter on a table, so there is none to print.");
     const type = q(d, "[name=exO]:checked").value;
-    return sapDocOut(d, tables, type, {title: etfModelName(), contents: q(d, "#exHy").checked, landscape: q(d, "#exLa").checked, split: type !== "wide", printer: q(d, "#exPr").checked, box: "Print Tables to File"});
+    return sapDocOut(d, tables, type, {title: etfModelName(), contents: q(d, "#exHy").checked, landscape: q(d, "#exLa").checked, split: type !== "wide", printer: q(d, "#exPr").checked, box: "Print Tables to File", part});
   }
   if (kind === "access") { formError(d, "The Engine cannot write an Access database (.accdb or .mdb), so nothing was written. ETABS Database Tables to Excel, Text or XML write the same tables."); return; }
   const args = {tables};
   if (etfCTPats.sel.size !== pats.length || pats.some(p => !etfCTPats.sel.has(p))) args.load_patterns = pats.filter(p => etfCTPats.sel.has(p));
-  if (q(d, "#exSel").checked) args.objects = [...engineSelected(), ...selJ].map(String);
+  if (q(d, "#exSel").checked) { if (program === "sap2000") args.selection = sapSelection(); else args.objects = [...engineSelected(), ...selJ].map(String); }
   if (q(d, "#exOpen").checked) args.open = kind === "text" && q(d, "input[name=exW]:checked").value === "word" ? "word" : true;
   const said = k => hmSay("Exported " + ((k.result && k.result.saved) || "") + " (" + ((k.result && k.result.tables) || []).length + " tables)" + (k.result && k.result.opened && k.result.opened !== "opened" && k.result.opened !== "opened in Microsoft Word" ? "; " + k.result.opened : "") + ".");
   if (kind === "excel") {
@@ -39296,8 +39538,9 @@ const etfCaptureBoxes = {
   dxf: ["Save AutoCAD .DXF/DWG File As", [["AutoCAD .DXF Files (*.DXF)", "*.DXF"]], "DXF", 1],
   pdf: ["Save PDF File As", [["PDF Files (*.PDF)", "*.PDF"]], "PDF", 1],
 };
-async function etfCapture(kind) {
-  const box = etfCaptureBoxes[kind === "emf" || kind === "dxf" || kind === "pdf" ? kind : "pic"];
+async function etfCapture(kind, title) {
+  let box = etfCaptureBoxes[kind === "emf" || kind === "dxf" || kind === "pdf" ? kind : "pic"];
+  if (title) box = [title, ...box.slice(1)]; // SAP2000's own title of the box
   let canvas = null;
   if (kind === "screen" || kind === "main") {
     canvas = await etfHostPicture(kind === "screen" ? "screen" : "window");
