@@ -354,7 +354,10 @@ public static class SourceTables
     private static Kind? KindOf(string table, string field, Row row)
     {
         var t = table.ToUpperInvariant();
-        if (t.Contains("PROPERTIES", StringComparison.Ordinal) || t.Contains("DEFINITIONS", StringComparison.Ordinal)) return null;
+        // "Frame Hinge Assigns 02 - User Defined Properties" is the frames' own table: taken for a list of properties, it kept the Engine's
+        // B3_Story0 beside the file's B3, and no hinge changed in a file was ever written (C2g, form check 2026-12-23).
+        if (!t.StartsWith("FRAME HINGE ASSIGNS", StringComparison.Ordinal)
+            && (t.Contains("PROPERTIES", StringComparison.Ordinal) || t.Contains("DEFINITIONS", StringComparison.Ordinal))) return null;
         if (field.Equals("ObjectLabel", StringComparison.OrdinalIgnoreCase) && t.StartsWith("GROUPS", StringComparison.Ordinal))
             return (row.Get("ObjectType") ?? "").ToUpperInvariant() switch { "JOINT" => Kind.Joint, "FRAME" => Kind.Frame, "AREA" => Kind.Area, "LINK" => Kind.Link, _ => null };
         if (JointField.IsMatch(field) && (t.StartsWith("JOINT", StringComparison.Ordinal) || t.StartsWith("CONNECTIVITY", StringComparison.Ordinal) || t.StartsWith("CONSTRAINT", StringComparison.Ordinal))) return Kind.Joint;
