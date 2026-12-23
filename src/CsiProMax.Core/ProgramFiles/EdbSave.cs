@@ -496,7 +496,7 @@ public static partial class EdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
-        if (safe227) writer.Safe227AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key)]);
+        if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key)], safe227);
         RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
