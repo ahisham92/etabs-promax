@@ -59,6 +59,18 @@ static class EdbConnectionTests
 
         // ETABS's own file in inches (its 23.2 save of an ETABS 2016 example): the form's defaults set on it change nothing.
         const string inches = "/mnt/project-files/edb-older-versions/older-pairs/etabs16.0-Example01-saved-23.2.EDB";
+        const string cp1 = "/mnt/project-files/pc-captures/tonight/results/NP1223/CP1/CP1.EDB";
+        if (File.Exists(cp1))
+            yield return ("edb connection preferences: Beam-Beam Partial Depth reads as ETABS's form shows it, Length a 65 and Plate Thickness 12 where ETABS saved them (CP1, needs the capture)", () =>
+            {
+                var rows = EdbEdits.ConnectionRows(ProgramModel.Open(cp1), 0.001).Where(r => r.Group == "Beam-Beam|Partial Depth").ToDictionary(r => r.Item, r => r.Value);
+                foreach (var (item, mm) in new[] { ("Length, a", 65), ("Plate Thickness, T", 12), ("Length, Leh", 37.5), ("Length, Lev", 31.3), ("Bolt Spacing, S", 75), ("Offset, Gt", 25), ("Offset, G", 12.5), ("Coping Depth, dct", 50), ("Plate Offset, b", 0) })
+                    Check(Math.Abs(double.Parse(rows[item], System.Globalization.CultureInfo.InvariantCulture) * 25.4 - mm) < 1e-6, item + " " + rows[item]);
+                Check(rows["Bolt Size"] == "M32" && rows["Bolt Types"] == "A325-N" && rows["Hole Types"] == "STD" && rows["Weld Material"] == "E70XX" && rows["Plate Material"] == "A992Fy50"
+                    && rows["Pref. Number of Bolts, n"] == "5" && rows["Weld Thickness, [1/16]D"] == "5" && rows["Consider Eccentricity"] == "No", string.Join(" ; ", rows));
+                Check(EdbEdits.ConnectionProven("Beam-Beam|Partial Depth", "Length, a") && !EdbEdits.ConnectionProven("Beam-Beam|Partial Depth", "Coping Depth, dcb") && !EdbEdits.ConnectionProven("Beam-Beam|Full Depth", "Length, a"), "what is proven");
+            });
+
         if (File.Exists(inches))
             yield return ("edb connection preferences: the form's defaults are what ETABS's own file in inches holds at every place (needs the capture)", () =>
             {

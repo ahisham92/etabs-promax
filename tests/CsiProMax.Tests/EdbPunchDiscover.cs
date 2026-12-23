@@ -20,10 +20,10 @@ static class EdbPunchDiscover
             // Location (field 270): Auto 0, Edge 1 is 2, Corner 2 is 7 (point 1 and point 2 of U1.e2k).
             Check(At(f1, "/0/0" + p + "270") == "0" && At(u1, "/0/0" + p + "270") == "2", "Edge 1 at field 270");
             Check(At(u1, "/0/2" + p + "270") == "7", "Corner 2 at field 270");
-            // Reinforcement (PunchOpenings field 11): Stud Rails 2 (point 3), Rebar Ties 1 (point 4); fy and diameter are
-            // PunchOpenings 19 and 20, the spacing PunchResults 42, already at their defaults 345, 10 and 75 in F1.
-            Check(At(u1, "/0/4" + p + "279/PunchOpenings@1/11") == "2" && At(u1, "/0/6" + p + "279/PunchOpenings@1/11") == "1", "reinforcement type at PunchOpenings 11");
-            Check(At(f1, "/0/4" + p + "279/PunchOpenings@1/19") == "345" && At(f1, "/0/4" + p + "279/PunchOpenings@1/20") == "10" && At(f1, "/0/4/Joint@8/51/PunchResults@2/42") == "75", "rebar defaults");
+            // Reinforcement (PunchOpenings field 8): Stud Rails 2 (point 3), Rebar Ties 1 (point 4); fy and diameter are
+            // PunchOpenings 10 and 11, the spacing PunchResults 42, already at their defaults 345, 10 and 75 in F1.
+            Check(At(u1, "/0/4" + p + "279/PunchOpenings@1/8") == "2" && At(u1, "/0/6" + p + "279/PunchOpenings@1/8") == "1", "reinforcement type at PunchOpenings 8");
+            Check(At(f1, "/0/4" + p + "279/PunchOpenings@1/10") == "345" && At(f1, "/0/4" + p + "279/PunchOpenings@1/11") == "10" && At(f1, "/0/4/Joint@8/51/PunchResults@2/42") == "75", "rebar defaults");
             // Effective depth User 180 (point 6): PunchPerimeter byte 15 turns 1, bytes 16..23 hold the depth (250 -> 180).
             var pp = "/0/10" + p + "278/PunchPerimeter@1/";
             Check(At(f1, pp + "15") == "0" && At(u1, pp + "15") == "1", "user depth flag at PunchPerimeter 15");

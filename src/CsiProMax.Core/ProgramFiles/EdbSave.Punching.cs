@@ -9,12 +9,11 @@ namespace CsiProMax.ProgramFiles;
 /// FS26 of pc-captures/tonight, and U1 of PR 846) and read back from it (EdbModel.Punching.cs). The plan compares each
 /// point's lines in the two models and writes the point's whole overwrite, or takes it away (all at the defaults) when
 /// the Engine deleted it. CHECK "Yes" is refused, as neither ETABS nor SAFE has
-/// it (their help and lists: Program Determined and No). What no save of ETABS 23.2 shows stays refused by name: a bare "Edge" or "Corner" (ETABS keeps Edge 1 to 4 and Corner 1 to 4, and says which), a user perimeter's
-/// rounded corner (P8's corners are all of radius 0), and a point the file has no joint at.
+/// it (their help and lists: Program Determined and No). What no save of ETABS 23.2 shows stays refused by name: a bare "Edge" or "Corner" (ETABS keeps Edge 1 to 4 and Corner 1 to 4, and says which), and a point the file has no joint at.
 /// </summary>
 public static partial class EdbSave
 {
-    static bool IsPunchingWord(string word) => word is "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER";
+    static bool IsPunchingWord(string word) => word is "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" or "PUNCHINGSHEAROPENINGS";
 
     /// <summary>Takes away the Engine's overwrite lines that hold only the defaults (Program Determined, Auto, Auto, Auto,
     /// None): ETABS keeps no line for such a point (FS26's point 22, set back to Auto through its table, has none), so the
@@ -23,14 +22,15 @@ public static partial class EdbSave
     {
         if (m.Passthrough.Find(s => s.Heading == SlabDefs.PunchingOverwrites) is not { } section) return;
         section.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: 13 } t && t[0] == "PUNCHINGSHEAROVERWRITES"
+            && !SlabDefs.PunchingHasOpenings(m, E2kText.Unquote(t[1]), E2kText.Unquote(t[2]))
             && string.Join(" ", t.Skip(3)) == "CHECK \"Program Determined\" LOCTYPE \"Auto\" PERIMETER \"Auto\" EFFDEPTH \"Auto\" REINFTYPE \"None\"");
     }
 
-    /// <summary>Each point's punching lines (the overwrite and its perimeter corners), by point and story.</summary>
+    /// <summary>Each point's punching lines (the overwrite, its perimeter corners and its openings), by point and story.</summary>
     static Dictionary<(string Point, string Story), string> PunchingLines(StructuralModel m)
     {
         var lines = new Dictionary<(string, string), string>();
-        foreach (var heading in new[] { SlabDefs.PunchingOverwrites, SlabDefs.PunchingPerimeter })
+        foreach (var heading in new[] { SlabDefs.PunchingOverwrites, SlabDefs.PunchingPerimeter, SlabDefs.PunchingOpenings })
             foreach (var line in m.Passthrough.Find(s => s.Heading == heading)?.Lines ?? [])
                 if (E2kText.Tokenize(line) is { Count: > 2 } t && IsPunchingWord(t[0]))
                 {
@@ -52,9 +52,9 @@ public static partial class EdbSave
         var reinf = Array.IndexOf(EdbModel.PunchingReinforcements, p.Reinforcement);
         var pattern = Array.IndexOf(EdbModel.PunchingPatterns, p.Pattern);
         if (reinf < 0 || pattern < 0) return $"REINFTYPE \"{p.Reinforcement}\" REINFPAT \"{p.Pattern}\"";
-        if (p.Perimeter is { } c && c.Any(k => k.Length > 2 && k[2] != 0)) return "a user perimeter with a rounded corner: no save of ETABS 23.2 shows where it keeps the radius";
-        edit = new EdbEdits.Punching(check, location, p.Perimeter?.Select(k => (k[0], k[1])).ToList(), reinf, pattern, p.Fy, p.Diameter, p.Spacing,
-            p.Depth, p.Size is { } s ? (s[0], s[1], s[2]) : null);
+        edit = new EdbEdits.Punching(check, location, p.Perimeter?.Select(k => new EdbEdits.PunchCorner(k[0], k[1], k.Length > 2 ? k[2] : 0, k.Length > 3 && k[3] != 0)).ToList(), reinf, pattern, p.Fy, p.Diameter, p.Spacing,
+            p.Depth, p.Size is { } s ? (s[0], s[1], s[2]) : null,
+            p.Openings?.Select(o => new EdbEdits.PunchOpening(o.Circle ? 1 : 0, o.X, o.Y, o.Circle ? 0 : o.Width, o.Circle ? 0 : o.Height, o.Circle ? 0 : o.Angle, o.Circle ? o.Width : 0)).ToList());
         return null;
     }
 

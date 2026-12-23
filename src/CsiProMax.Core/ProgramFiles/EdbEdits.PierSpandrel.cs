@@ -48,6 +48,31 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Takes a spandrel label away (single changes, 2026-12-23). An object that still has it is left with none, and every label
+    /// after it moves up one place in the walls' field 36, the beams' half of the label slot and the design's spandrel numbers, as
+    /// ETABS's delete of a group before another moved its places (RN3). No save shows a wall with a spandrel label.</summary>
+    public void DeleteSpandrelLabel(string name)
+    {
+        var list = LabelList(SpandrelList, "WallSpandrel", "spandrel");
+        var place = list.FindIndex(p => p.Field("Name")?.Text == name) + 1;
+        if (place == 0) throw new InvalidDataException($"The model has no spandrel label {name}.");
+        if (list.Count == 1) throw Refused($"deleting spandrel label {name}, the model's only spandrel label (no save shows the list left empty)");
+        long Moved(long at) => at == place ? 0 : at > place ? at - 1 : at;
+        foreach (var n in Model.Section(DesignSection).All("SpandrelOverwrite").Concat(Model.Section(DesignSection).All("WallOverwrite")).Select(w => w.Field("SpandrelNumber")).OfType<Value>())
+            if (n.Number == place) throw Refused($"deleting spandrel label {name}, which has spandrel design overwrites");
+            else n.Number = Moved(n.Number);
+        foreach (var area in List(ObjectsSection, ShellList, "areas")) area.Items![WallSpandrelLabel].Number = Moved(area.Items[WallSpandrelLabel].Number);
+        foreach (var frame in List(ObjectsSection, FrameList, "frames"))
+            if (frame.Items is { } f && f.Count > LabelsAt(frame) && f[LabelsAt(frame)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double)
+            {
+                var both = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+                if (both >> 32 is var at and > 0) BitConverter.GetBytes((Moved(at) << 32) | (both & 0xFFFFFFFF)).CopyTo(slots[FPierSlot].Bytes, 0);
+            }
+        list.RemoveAt(place - 1);
+        NotProvenInEtabs($"spandrel label {name} deleted");
+        Changed();
+    }
+
     /// <summary>Makes spandrel label <paramref name="name"/> multistory or not (Define > Spandrel Labels; every-option
     /// test, E1 of 2026-12-14: ETABS 23.2 saved CPM-SP2 made multistory as field 3 of its record, -1, the program's True;
     /// every label not multistory in 00-base, SP1, R33 and 165 has 0). Nothing else in the file changed for it.</summary>
