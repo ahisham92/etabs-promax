@@ -1538,7 +1538,7 @@ public static partial class EdbSave
             }
             // A deck of any type: from a deck of the same type in the file, else a filled one, given the values its type
             // writes (H20 of batch H; FS07-FS09 of FINALSAVES, EdbEdits.Decks.cs).
-            if (kind == "Deck" && EdbEdits.DeckTypeCode(sp.Get("DECKTYPE")) > 0 && names.Safe227 && was.ShellSections.All(w => w.Get("PROPTYPE") != "Deck"))
+            if (kind == "Deck" && EdbEdits.DeckTypeCode(sp.Get("DECKTYPE")) > 0 && names.Safe227 && !was.ShellSections.Any(w => w.Get("PROPTYPE") == "Deck" && now.ShellSections.Any(n => n.Name == w.Name)))
             {
                 var first = DeckOf(sp);
                 Do($"add deck property {sp.Name}", e => { e.AddDeckOfType(sp.Name, null, first); e.SetShellPropertyModifiers(sp.Name, shellMods); });
