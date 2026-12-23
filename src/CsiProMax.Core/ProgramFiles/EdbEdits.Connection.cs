@@ -108,6 +108,36 @@ public sealed partial class EdbEdits
         ConnectionKnown(group, item, value) && ConnectionField(model, group, item) is { } field && ConnectionValue(group, item, value, lengthM) is var (text, number)
         && (field.Kind == Kind.Text ? field.Text == text : field.Kind == Kind.Double ? Math.Abs(field.Double - number) <= 1e-9 * Math.Abs(number) : field.Number == number);
 
+    static readonly string[] ConnectionItems =
+    [
+        "Bolt Types", "Bolt Size", "Hole Types", "Weld Material", "Weld Thickness, [1/16]D", "Plate Material", "Plate Thickness, T", "Anchor Rod Heads and Nuts", "Anchor Rod Material [ASTM]",
+        "Anchor Rod Size", "Pedestal Material", "Embedment Length, hef", "Width Increment, dN", "Height Increment, dB", "Min Width, Nmin", "Min Height, Bmin", "Max Width, Nmax", "Max Height, Bmax",
+        "Offset, Leh", "Offset, Lev", "Offset, a", "Offset, b", "Bolts Clearance, c", "Number of Bolt Column, N", "Offset, G", "Length, Leh", "Length, Lev", "Bolt Spacing, S", "Length, a",
+        "Pref. Number of Bolts, n", "Plate Offset, b", "Offset, Gt", "Coping Depth, dct", "Coping Depth, dcb", "Consider Eccentricity", "Bolt Column Gap, g",
+    ];
+
+    /// <summary>The preferences as the file holds them, in the Engine's form's words and inches, so that the form opens on the file's
+    /// own values and not on the program's defaults (2026-12-23). A value with no word of the form's is left out.</summary>
+    public static List<(string Group, string Item, string Value)> ConnectionRows(ProgramModel model, double lengthM)
+    {
+        var rows = new List<(string, string, string)>();
+        foreach (var (group, item) in ConnectionBlocks.Keys.SelectMany(g => ConnectionItems.Select(i => (g, i))).Concat([("Schedule", "Default Mode"), ("Schedule", "Horizontal"), ("Schedule", "Partial"), ("", "Design Code")]))
+        {
+            if (ConnectionField(model, group, item) is not { } field) continue;
+            string Of(double v) => E2kText.Number(double.Parse(v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture));
+            var value = group.Length == 0 ? new[] { "AISC 360-10", "AISC 360-16", "AISC 360-22" }.FirstOrDefault(c => ConnectionHolds(model, group, item, c, lengthM))
+                : group == "Schedule" ? item == "Default Mode" ? ConnectionModes.FirstOrDefault(m => m.Value == field.Text).Key : Of(field.Double * lengthM / 0.0254)
+                : ConnectionPlace(group, item)!.Value.As switch
+                {
+                    ConnectionAs.Word => field.Text, ConnectionAs.YesNo => field.Number == 1 ? "Yes" : "No",
+                    ConnectionAs.Pick => field.Number >= 0 && field.Number < ConnectionLists[item].Length ? ConnectionLists[item][field.Number] : null,
+                    ConnectionAs.Length => Of(field.Double * lengthM / 0.0254), ConnectionAs.Weld => Of(Math.Abs(lengthM - 0.0254) < 1e-9 ? field.Double : field.Double * lengthM / 0.025), _ => Of(field.Double),
+                };
+            if (value is { Length: > 0 }) rows.Add((group, item, value));
+        }
+        return rows;
+    }
+
     // The record's field of a row, or null when the file has no such record.
     static Value? ConnectionField(ProgramModel model, string group, string item)
     {

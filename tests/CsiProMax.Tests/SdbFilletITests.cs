@@ -34,10 +34,9 @@ static class SdbFilletITests
                 for (var k = 0; k < keys.Length; k++)
                     if (Math.Abs(f[keys[k]] / p[5 + k] - 1) > 1e-12) throw new Exception($"tf {p[2]} tw {p[3]} r {p[4]}: {keys[k]} {f[keys[k]]:R}, SAP2000 {p[5 + k]:R}");
             }
-            if (SdbSave.SapFilletChords(0.4, 0.2, 0.02) != 4 || SdbSave.SapFilletChords(0.4, 0.2, 0.03) != 5 || SdbSave.SapFilletChords(0.4, 0.2, 0.002) != 3) throw new Exception("chord count");
-            if (SdbSave.SapFilletChords(0.8, 0.2, 0.02) is not null) throw new Exception("a size the rule was not learnt on must not be guessed");
+            if (SdbSave.SapFilletChords(0.02) != 4 || SdbSave.SapFilletChords(0.03) != 5 || SdbSave.SapFilletChords(0.002) != 3 || SdbSave.SapFilletChords(0.05) != 6) throw new Exception("chord count");
         });
-        yield return ("sdb fillet I: written, its shear areas within the named gap of SAP2000's on all 14 of P22g (As2 2.6%, As3 4.1%)", () =>
+        yield return ("sdb fillet I: its shear areas are SAP2000's within 0.07%, and within 1.2% where it is named not proven, on all 14 of P22g", () =>
         {
             // SAP2000's AS2 and AS3 (P22g.$2k), in the order of P22g above.
             double[][] shear =
@@ -54,13 +53,12 @@ static class SdbFilletITests
                 var row = new Dictionary<string, string> { ["t3"] = $"{p[0]:R}", ["t2"] = $"{p[1]:R}", ["tf"] = $"{p[2]:R}", ["tw"] = $"{p[3]:R}", ["FilletRadius"] = $"{p[4]:R}" };
                 var f = SdbSave.ShapedFields(1, row) ?? throw new Exception($"r {p[4]}: a fillet I was refused");
                 if (f["18"] != p[4] || f["Area"] != SdbSave.SapFilletIValues(p[0], p[1], p[2], p[3], p[4])!["Area"]) throw new Exception($"r {p[4]}: fillet field 18 or area");
-                if (Math.Abs(f["As2"] / shear[i][0] - 1) > 0.027 || Math.Abs(f["As3"] / shear[i][1] - 1) > 0.042)
+                var near = SdbSave.ShapeUnproven("I/Wide Flange", row) is null ? 0.0007 : 0.012;
+                if (Math.Abs(f["As2"] / shear[i][0] - 1) > near || Math.Abs(f["As3"] / shear[i][1] - 1) > 0.0007)
                     throw new Exception($"tf {p[2]} tw {p[3]} r {p[4]}: As2 {f["As2"]:R} (SAP2000 {shear[i][0]:R}), As3 {f["As3"]:R} (SAP2000 {shear[i][1]:R}) past the named gap");
             }
-            // A size whose chord count is not learnt stays refused by name.
-            if (SdbSave.ShapedFields(1, new() { ["t3"] = "0.8", ["t2"] = "0.2", ["tf"] = "0.016", ["tw"] = "0.01", ["FilletRadius"] = "0.02" }) is not null) throw new Exception("a fillet I of an unlearnt size was given fields");
-            var src = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/ProgramFiles/SdbSave.cs"));
-            if (!src.Contains("? SapFilletRefusal :")) throw new Exception("the refusal does not name the fillet");
+            // Fillets that do not fit between the flanges are refused.
+            if (SdbSave.ShapedFields(1, new() { ["t3"] = "0.1", ["t2"] = "0.2", ["tf"] = "0.016", ["tw"] = "0.01", ["FilletRadius"] = "0.04" }) is not null) throw new Exception("a fillet that does not fit was given fields");
         });
         if (Environment.GetEnvironmentVariable("CPM_SAP_P22") is { Length: > 0 } p22 && File.Exists(Path.Combine(p22, "P22g", "P22g.sdb")))
             yield return ("sdb fillet I: CPM-FR6 written on P22g is SAP2000's record but the GUID and the shear areas (CPM_SAP_P22)", () => Record(p22));
@@ -83,7 +81,7 @@ static class SdbFilletITests
         var (a, b) = (mine.Items!, sap.Items!);
         for (var i = 11; i < Math.Min(a.Count, b.Count); i++)
         {
-            if (a[i].Kind != RecordLayouts.Kind.Double || i is 22 or 23 or 31 or 32 or 47 or 54) continue; // SAP2000's rounding noise (22, 23, 47, 54) and the shear areas
+            if (a[i].Kind != RecordLayouts.Kind.Double || i is 22 or 23 or 31 or 32 or 47 or 54) continue; // SAP2000's rounding noise (22, 23, 47, 54) 
             if (a[i].Double != b[i].Double && Math.Abs(a[i].Double / b[i].Double - 1) > 1e-12) throw new Exception($"field {i}: writer {a[i].Double:R}, SAP2000 {b[i].Double:R}");
         }
     }
