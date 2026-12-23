@@ -440,7 +440,7 @@ static class ExtrasTests
         yield return ("extras: the Engine is one window laid out as the program: no window menu bar above it (its items in Tools and Help), white views in the light theme (black in the dark one), collapsed Model Explorer, plan dimensions, Ready (Ahmed 2026-11-26 22:11)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "function appMenuLoad()", "fetch(\"app-menu\"", "function drawDims(g, to, T, bub)", "#tools{display:none!important}", "bg = bgForTheme();", "return b === \"white\" || b === \"black\" ? b : darkTheme() ? \"black\" : \"white\";", "const model = node(\"model\", \"Model\", null,", ": \"Ready\";", "<option>Global</option>", "[\"run\", \"Run Analysis (F5)\", \"eng:run\"]" })
+            foreach (var part in new[] { "function appMenuLoad()", "fetch(\"app-menu\"", "function drawDims(g, to, T, bub)", "#tools{display:none!important}", "bg = bgForTheme();", "return b === \"white\" || b === \"black\" ? b : darkTheme() ? \"black\" : \"white\";", "sapModel() : node(\"model\", \"Model\", null,", ": \"Ready\";", "<option>Global</option>", "[\"run\", \"Run Analysis (F5)\", \"eng:run\"]" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             // The live page's script goes in before every closing body tag (Pack.LiveViewerHtml): one in a script breaks the page.
             Check(html.Split("</body>").Length == 2, "viewer.html has more than one closing body tag; the live page's script would go into the other one");
