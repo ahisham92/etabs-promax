@@ -2006,8 +2006,8 @@ public static class SdbModel
                     Add(s, "MinNumSta", f.Field("MinNumStations")!.Number.ToString(CultureInfo.InvariantCulture), from + ".MinNumStations");
                 }
                 // Each is 0 when on (sap-vars v046, v047).
-                Add(s, "AddAtElmInt", At(f, 17).Bytes[0] == 0 ? "Yes" : "No", from + ".17 byte 0 (0 = Yes)");
-                Add(s, "AddAtPtLoad", At(f, 17).Bytes[1] == 0 ? "Yes" : "No", from + ".17 byte 1 (0 = Yes)");
+                Add(s, "AddAtElmInt", At(f, 17).Bytes[0] == 0 ? "Yes" : "No", from + ".17 byte 0");
+                Add(s, "AddAtPtLoad", At(f, 17).Bytes[1] == 0 ? "Yes" : "No", from + ".17 byte 1");
             }
         }
 
@@ -2051,8 +2051,8 @@ public static class SdbModel
             Add(s, "Cable", name, from + ".Name");
             Add(s, "StationType", "MinNumSta", "fixed: MinNumSta on the cable SAP2000 26.3 drew (C02)");
             Add(s, "MinNumSta", f.Field("MinNumStations")!.Number.ToString(CultureInfo.InvariantCulture), from + ".MinNumStations");
-            Add(s, "AddAtElmInt", At(f, 17).Bytes[0] == 0 ? "Yes" : "No", from + ".17 byte 0 (0 = Yes)");
-            Add(s, "AddAtPtLoad", At(f, 17).Bytes[1] == 0 ? "Yes" : "No", from + ".17 byte 1 (0 = Yes)");
+            Add(s, "AddAtElmInt", At(f, 17).Bytes[0] == 0 ? "Yes" : "No", from + ".17 byte 0");
+            Add(s, "AddAtPtLoad", At(f, 17).Bytes[1] == 0 ? "Yes" : "No", from + ".17 byte 1");
             var d = f.Field("Cable")!.Items!;
             var tail = At(f, 49).Bytes;
             var shape = Row("CABLE SHAPE DATA");
