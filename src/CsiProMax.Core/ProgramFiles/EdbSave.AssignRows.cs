@@ -13,6 +13,8 @@ namespace CsiProMax.ProgramFiles;
 /// - output stations are the .e2k's MINNUMSTA / MAXSTASPC words, so the row becomes those words;
 /// - an auto edge constraint of Yes is what ETABS gives every slab and wall (its table lists all 1,073 of the run copy);
 ///   No is shell field 58 = 0, and a material overwrite field 31 (request 19's A09, A11);
+/// - tension and compression limits, a frame's material overwrite, floor cracking, thickness overwrites and joint offsets are in the
+///   places AS1a to AS1c showed (2026-12-23, EdbEdits.AssignKinds.cs);
 /// - a beam overwrite's LLRF is written into the frame's design record (FrameRowPlan) and compared there;
 /// - rows of SAP2000's own tables (kept while the model was made for SAP2000, set_model_program; edge releases and panel
 ///   zones by SAP2000's forms) are no ETABS input, as Ahmed decided for definition tables (2026-12-05).
@@ -138,12 +140,27 @@ public static partial class EdbSave
                 }
                 else if (table == AssignTables.Insertion)
                 {
-                    var other = row.Keys.Except(["Mirror2", "OffsetCSys", "ZI", "ZJ"]).ToList();
-                    if (other.Count > 0 || row.TryGetValue("OffsetCSys", out var sys) && !sys.Equals("Global", StringComparison.OrdinalIgnoreCase))
-                    { No($"{label}: insertion point {string.Join(" ", row)} (ETABS's save A02 showed mirror about 2 and Global Z offsets)"); continue; }
-                    var mirror = row.ContainsKey("Mirror2");
-                    Value(row, "ZI", out var zi); Value(row, "ZJ", out var zj);
-                    Do($"{label}: insertion point{(mirror ? " mirror 2" : "")} Z offsets {EdbModel.N(zi)} {EdbModel.N(zj)}", e => e.SetFrameInsertion(U(), mirror, zi, zj));
+                    if (row.Keys.Except(["Mirror2", "Mirror3", "OffsetCSys", .. EdbEdits.OffsetNames]).ToList() is { Count: > 0 } other) { No($"{label}: insertion point {string.Join(" ", row)} ({string.Join(" ", other)})"); continue; }
+                    var (mirror2, mirror3) = (row.ContainsKey("Mirror2"), row.ContainsKey("Mirror3"));
+                    var local = !(row.GetValueOrDefault("OffsetCSys") ?? "Global").Equals("Global", StringComparison.OrdinalIgnoreCase);
+                    var offsets = EdbEdits.OffsetNames.Select(k => Value(row, k, out var o) ? o : 0).ToArray();
+                    Do($"{label}: insertion point{(mirror2 ? " mirror 2" : "")}{(mirror3 ? " mirror 3" : "")} {(local ? "local" : "global")} offsets {string.Join(" ", offsets.Select(EdbModel.N))}", e => e.SetFrameInsertion(U(), mirror2, mirror3, offsets, local));
+                }
+                else if (table == EdbModel.FrameLimitsTable)
+                {
+                    double? tension = Value(row, "TensLimit", out var most) ? most : null, compression = Value(row, "CompLimit", out var least) ? least : null;
+                    Do($"{label}: tension limit {(tension is { } t ? EdbModel.N(t) : "none")}, compression limit {(compression is { } c ? EdbModel.N(c) : "none")}", e => e.SetFrameLimits(U(), tension, compression));
+                }
+                else if (table == EdbModel.FrameMaterialTable)
+                {
+                    var material = row.GetValueOrDefault("Material");
+                    if (material is not null && !now.Materials.Any(m => m.Name == material)) { No($"{label}: material overwrite {material} (no such material)"); continue; }
+                    Do($"{label}: material overwrite {material ?? "None"}", e => e.SetFrameMaterialOverwrite(U(), material));
+                }
+                else if (table == EdbModel.FrameCrackingTable)
+                {
+                    var on = row.ContainsKey("Consider");
+                    Do($"{label}: considered for floor cracking {(on ? "Yes" : "No")}", e => e.SetFloorCracking(U(), true, on));
                 }
             }
         }
@@ -174,6 +191,22 @@ public static partial class EdbSave
                 {
                     var on = !row.ContainsKey("Constraint");
                     Do($"{label}: auto edge constraint {(on ? "Yes" : "No")}", e => e.SetAreaEdgeConstraint(U(), on));
+                }
+                else if (table == EdbModel.AreaCrackingTable)
+                {
+                    var on = row.ContainsKey("Consider");
+                    Do($"{label}: considered for floor cracking {(on ? "Yes" : "No")}", e => e.SetFloorCracking(U(), false, on));
+                }
+                else if (table is EdbModel.AreaThicknessTable or EdbModel.AreaInsertionTable)
+                {
+                    // A number a corner, by its place from 1 (EdbModel.MeaningOf).
+                    var corners = row.Where(kv => kv.Key != "CoordSys").Select(kv => (At: kv.Key.Split('.')[0], Item: kv.Key.Split('.')[^1], Value: kv.Value)).ToList();
+                    if (corners.FirstOrDefault(c => !int.TryParse(c.At, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)) is { At: not null } odd) { No($"{label}: {table} at corner {odd.At} (its row names no corner)"); continue; }
+                    double At(int corner, string item) => corners.Find(c => int.Parse(c.At, System.Globalization.CultureInfo.InvariantCulture) == corner && c.Item == item) is { Value: { } text } && E2kText.TryNumber(text, out var d) ? d : 0;
+                    var places = corners.Select(c => int.Parse(c.At, System.Globalization.CultureInfo.InvariantCulture)).Distinct().Order().ToList();
+                    var said = places.Count == 0 ? "none" : string.Join(" ", row.Select(kv => kv.Key + " " + kv.Value));
+                    if (table == EdbModel.AreaThicknessTable) Do($"{label}: thickness overwrites {said}", e => e.SetAreaThicknesses(U(), places.ToDictionary(k => k, k => At(k, "Thickness"))));
+                    else Do($"{label}: joint offsets {said}", e => e.SetAreaOffsets(U(), places.ToDictionary(k => k, k => EdbModel.OffsetKeys.Select(o => At(k, o)).ToArray()), row.GetValueOrDefault("CoordSys") == "Local"));
                 }
             }
         }
@@ -261,7 +294,7 @@ public static partial class EdbSave
                 }
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
-            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable]);
+            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable]);
         Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());

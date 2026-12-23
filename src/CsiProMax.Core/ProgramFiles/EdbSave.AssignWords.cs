@@ -15,7 +15,7 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbSave
 {
     const string FrameMeshTable = "Frame Assignments - Frame Auto Mesh Options", FrameSpliceTable = "Frame Assignments - Column Splice Overwrites",
-        FrameCreepTable = "Frame Assignments - Rebar Ratio For Creep Analysis", AreaInsertionTable = "Area Assignments - Insertion Point",
+        FrameCreepTable = "Frame Assignments - Rebar Ratio For Creep Analysis", AreaInsertionTable = EdbModel.AreaInsertionTable,
         WallMeshTable = "Area Assignments - Wall Auto Mesh Options", FloorMeshTable = "Area Assignments - Floor Auto Mesh Options",
         WallCreepTable = "Area Assignments - Wall Rebar Ratio for Creep Analysis", JointMeshTable = "Joint Assignments - Floor Meshing Option";
 
@@ -56,6 +56,13 @@ public static partial class EdbSave
                 var wanted = string.Join(" ", ends.Where(free.Contains));
                 if (free.IsSubsetOf(ends) && ReleaseMasks(wanted) is { } masks && (ReleaseMasks(Text(a.Extra, "RELEASE") ?? "") is not { } had || !had.SequenceEqual(masks))) PutWords(a.Extra, ["RELEASE"], free.Count == 0 ? [] : ["RELEASE", E2kText.Quote(wanted)]);
             }
+            // The insertion point's row: the point and the stiffness transform are the .e2k's words, the mirrors and offsets stay rows. Offsets
+            // that are not 0 say their own system, so the word for a local system of zeros goes.
+            if (a.Tables?.FirstOrDefault(t => t.Key.Equals(AssignTables.Insertion, StringComparison.OrdinalIgnoreCase)).Value is [var insertion])
+            {
+                if (insertion.GetValueOrDefault("NoTransform") is { Length: > 0 } no) PutWords(a.Extra, ["TRANSFORMSTIFF"], SaysYes(no) ? [] : ["TRANSFORMSTIFF", "\"Yes\""]);
+                if (EdbEdits.OffsetNames.Any(k => Value(insertion, k, out var o) && o != 0)) PutWords(a.Extra, ["OFFSETSYS"]);
+            }
             Take(a, FrameSpliceTable, row =>
             {
                 var option = row.GetValueOrDefault("SpliceOpt") ?? "";
@@ -84,13 +91,19 @@ public static partial class EdbSave
         {
             var kind = m.Areas.Find(x => x.Label == a.Label)?.Kind;
             if (Number(a.Extra, "ANG") == 0) PutWords(a.Extra, ["ANG"]);
-            Take(a, AreaInsertionTable, row =>
+            if (a.Tables?.FirstOrDefault(t => t.Key.Equals(AreaInsertionTable, StringComparison.OrdinalIgnoreCase)) is { Key: { } at, Value: { } corners })
             {
-                var point = (row.GetValueOrDefault("CardinalPt") ?? "").ToUpperInvariant();
-                if (point is not ("TOP" or "MIDDLE") || SaysYes(row.GetValueOrDefault("Transform")) || new[] { "Offset1", "Offset2", "Offset3" }.Any(k => Value(row, k, out var o) && o != 0)) return false;
-                PutWords(a.Extra, ["CARDINALPOINT", "TRANSFORMSTIFFNESSFOROFFSETS"], "CARDINALPOINT", E2kText.Quote(point), "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\"");
-                return true;
-            });
+                var point = corners.Select(r => (r.GetValueOrDefault("CardinalPt") ?? "").ToUpperInvariant()).FirstOrDefault(p => p.Length > 0);
+                var transform = corners.Select(r => r.GetValueOrDefault("Transform")).FirstOrDefault(t => t is { Length: > 0 });
+                if (point is null or "TOP" or "MIDDLE" or "BOTTOM")
+                {
+                    if (point is not null || transform is not null)
+                        PutWords(a.Extra, ["CARDINALPOINT", "TRANSFORMSTIFFNESSFOROFFSETS"], "CARDINALPOINT", E2kText.Quote(point ?? Text(a.Extra, "CARDINALPOINT") ?? "MIDDLE"),
+                            "TRANSFORMSTIFFNESSFOROFFSETS", E2kText.Quote(SaysYes(transform ?? Text(a.Extra, "TRANSFORMSTIFFNESSFOROFFSETS")) ? "Yes" : "No"));
+                    // What is left are the joint offsets, a row a corner.
+                    if (!corners.Any(r => EdbModel.OffsetKeys.Any(k => Value(r, k, out var o) && o != 0))) { a.Tables.Remove(at); if (a.Tables.Count == 0) a.Tables = null; }
+                }
+            }
             if (kind == AreaKind.Wall)
             {
                 Take(a, WallCreepTable, row => Creep(a, row, "RebarOption"));
@@ -112,6 +125,20 @@ public static partial class EdbSave
                 PutWords(a.Extra, ["INCLUDEINANALYSISMESH"], SaysYes(row.GetValueOrDefault("IncludeInMesh")) ? ["INCLUDEINANALYSISMESH", "\"Yes\""] : []);
                 return true;
             });
+
+        // A joint's temperature by the word ETABS writes, which the Engine wrote as TEMP until AS1a showed it (2026-12-23). // ETABS itself
+        foreach (var l in m.PointLoads)
+            for (var i = 4; i < l.Tokens.Count; i++)
+                if (l.Tokens[i] == "TEMP" && E2kText.Value(l.Tokens, "TYPE") == "TEMP") l.Tokens[i] = "T";
+
+        // A load along global Z is kept as gravity with its sign turned: ETABS saved 6.5 along Z as -6.5 GRAV (AS1a's B22 and F12). // ETABS itself
+        foreach (var t in m.LineLoads.Select(l => l.Tokens).Concat(m.AreaLoads.Select(l => l.Tokens)))
+            if (t.IndexOf("DIR") is >= 0 and var dir && dir + 1 < t.Count && E2kText.Unquote(t[dir + 1]) == "Z")
+            {
+                t[dir + 1] = "\"GRAV\"";
+                for (var i = 0; i + 1 < t.Count; i++)
+                    if (t[i] is "FVAL" or "MVAL" or "FSTART" or "FEND" or "MSTART" or "MEND" && E2kText.TryNumber(t[i + 1], out var v)) t[i + 1] = E2kText.Number(-v);
+            }
 
         static bool Creep(Assign a, Dictionary<string, string> row, string key)
         {
@@ -152,7 +179,7 @@ public static partial class EdbSave
         }
     }
 
-    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER"];
+    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER", "TRANSFORMSTIFF", "OFFSETSYS"];
 
     /// <summary>A frame's mesh, splice and creep ratio, where its words differ from the file's.</summary>
     static void FrameWordSteps(string label, string unique, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do)
@@ -162,6 +189,12 @@ public static partial class EdbSave
             var on = SaysYes(Text(now, "AUTOMESH"));
             var least = SaysYes(Text(now, "MESHMINSEGMENTS")) ? (int?)Number(now, "MINMESHSEGMENTS") : null;
             Do($"{label}: auto mesh {(on ? least is { } n ? $"into at least {n}" : "Yes" : "No")}", e => e.SetFrameAutoMesh(unique, on, least));
+        }
+        // With a first cardinal point the flag is written beside it (SetCardinalPoint).
+        if (SaysYes(Text(was, "TRANSFORMSTIFF")) != SaysYes(Text(now, "TRANSFORMSTIFF")) && !(Number(was, "CARDINALPT") is null && Number(now, "CARDINALPT") is not null))
+        {
+            var on = SaysYes(Text(now, "TRANSFORMSTIFF"));
+            Do($"{label}: stiffness {(on ? "" : "not ")}transformed for its offsets", e => e.SetStiffnessTransform(unique, on));
         }
         if (Words(was, ["COLSPLICEOVERWRITE", "COLSPLICEHEIGHT"]) != Words(now, ["COLSPLICEOVERWRITE", "COLSPLICEHEIGHT"]))
         {
@@ -178,7 +211,7 @@ public static partial class EdbSave
         }
     }
 
-    static readonly string[] AreaWordsWritten = [.. AreaMeshWords, "CARDINALPOINT", "REBARRATIOUSER", "SPANDREL"];
+    static readonly string[] AreaWordsWritten = [.. AreaMeshWords, "CARDINALPOINT", "TRANSFORMSTIFFNESSFOROFFSETS", "REBARRATIOUSER", "SPANDREL"];
 
     /// <summary>An area's mesh, insertion point, creep ratio and spandrel label, where its words differ from the file's.</summary>
     static void AreaWordSteps(string label, string unique, bool wall, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do, Action<string, Action<EdbEdits>> Late, Action<string> No)
@@ -194,10 +227,12 @@ public static partial class EdbSave
                 Do($"{label}: floor mesh cut {Words(now, ["MESHAT", "MAXMESHSIZE"])}", e => e.SetFloorMeshCut(unique, at.Contains("BEAMS"), at.Contains("WALLS"), at.Contains("GRIDS"), Number(now, "MAXMESHSIZE")));
             else No($"{label}: floor mesh {Words(now, AreaMeshWords)}");
         }
-        if ((Text(was, "CARDINALPOINT") ?? "MIDDLE") is var pointWas && (Text(now, "CARDINALPOINT") ?? "MIDDLE") is var pointNow && !pointWas.Equals(pointNow, StringComparison.OrdinalIgnoreCase))
+        static (string Point, bool Transform) Insertion(List<List<string>> x) => ((Text(x, "CARDINALPOINT") ?? "MIDDLE").ToUpperInvariant(), SaysYes(Text(x, "TRANSFORMSTIFFNESSFOROFFSETS")));
+        if (Insertion(was) != Insertion(now))
         {
-            if (pointNow.ToUpperInvariant() is "TOP" or "MIDDLE") Do($"{label}: insertion point {pointNow}", e => e.SetAreaInsertionTop(unique, pointNow.Equals("TOP", StringComparison.OrdinalIgnoreCase)));
-            else No($"{label}: insertion point {pointNow}");
+            var (point, transform) = Insertion(now);
+            if (Array.IndexOf(["BOTTOM", "MIDDLE", "TOP"], point) is >= 0 and var place) Do($"{label}: insertion point {point}{(transform ? ", stiffness transformed" : "")}", e => e.SetAreaInsertion(unique, place - 1, transform));
+            else No($"{label}: insertion point {point}");
         }
         if (Number(was, "REBARRATIOUSER") != Number(now, "REBARRATIOUSER"))
         {
