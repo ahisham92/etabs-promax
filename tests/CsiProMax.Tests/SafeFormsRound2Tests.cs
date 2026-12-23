@@ -43,8 +43,8 @@ static class SafeFormsRound2Tests
             var at = html.IndexOf("function safeDrawMenu() {", StringComparison.Ordinal);
             Check(at > 0, "safeDrawMenu is gone");
             var menu = html[at..html.IndexOf("\n}\n", at, StringComparison.Ordinal)];
-            Check(menu.Contains("{\"m:ex:tendons\": \"d:stendon\", \"m:ex:slabrebar\": \"d:srebar\", \"m:ex:strips\": \"d:sstrip\"}", StringComparison.Ordinal), "SAFE's Draw menu does not draw tendons, slab rebar and strips by clicks");
-            foreach (var w in new[] { "const edxKinds = [\"link\", \"dim\", \"grid\", \"wopen\", \"refpt\", \"refpl\", \"devel\", \"stack\", \"qarea\", \"stendon\", \"srebar\", \"sstrip\"];",
+            Check(menu.Contains("return drawByClicks(out)", StringComparison.Ordinal) && html.Contains("m.Draw = drawByClicks(etnDrawMenu())", StringComparison.Ordinal) && html.Contains("{\"m:ex:tendons\": \"d:stendon\", \"m:ex:slabrebar\": \"d:srebar\", \"m:ex:strips\": \"d:sstrip\"}", StringComparison.Ordinal), "SAFE's Draw menu does not draw tendons, slab rebar and strips by clicks");
+            foreach (var w in new[] { "const edxKinds = [\"link\", \"dim\", \"cut\", \"grid\", \"wopen\", \"refpt\", \"refpl\", \"devel\", \"stack\", \"qarea\", \"stendon\", \"srebar\", \"sstrip\", \"lgauge\", \"qgauge\", \"spanel\", \"suppline\"];",
                 "ro(\"Type of Object\", \"Tendon\") + sel(\"Property\", \"sdP\"", "sel(\"Tendon Layer\", \"sdTL\", [\"A\", \"B\"], S.tLayer)", "len(\"Vert. Offset from Datum\", \"sdVO\", S.rOff)",
                 "sel(\"Specification Type\", \"sdST\", [\"Total Number Bars\", \"Maximum Spacing\"], S.rSpec)", "len(\"End With Left\", \"sdEWL\", S.sEWL)",
                 "hmRun(\"draw_slab_rebar\", args)", "hmRun(\"define_strip\", {name: safeNextName(", "return hmExtras(\"tendons\", {seed: {",

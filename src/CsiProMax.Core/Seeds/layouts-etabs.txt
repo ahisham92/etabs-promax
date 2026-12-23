@@ -407,6 +407,7 @@ Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 # elevations. Request W2 (W04-W11, 2026-12-06): Bonding 1 bonded, 2 unbonded (W04, W10); Section is the tendon section's place
 # (W01-W10 all CPM-T15 = 2); NumPoints the joints (W09: 3); one CurveData a straight plan segment (W09); a middle support
 # of type 5 (W08, ETABS's "ColumnStripSpine"); 20 drawing steps a span (W08: 41 points for two spans).
+SlabRebar@3: b s:Name i i i L(d):X L(d):Y L(d):Z i i i i d d d d d:VertOffset b b L(b) L(b) s:Guid i   # as SAFE 20.1 writes it (layouts-safe.txt); not proven in an ETABS save, 2026-12-23
 S_TendonObject@4: s:Name b i:Story i b L(b) L(b) b d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load i b d:MinRadius L(o) L(o)
 S_TendonSupport@1: i:Type d:RD
 S_TendonSpan@2: i:Type d:L d:A d:B d:C d d:ZL d:ZC d d:ZR d d d d

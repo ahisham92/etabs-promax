@@ -133,6 +133,7 @@ public static class ToolPrograms
         ["set_slab_line_release"] = new([Etabs, Safe], "slab line releases"),
         ["draw_opening"] = new([Etabs, Safe], "slab openings", new Dictionary<string, string> { [Sap] = "draw the slab as the areas round the opening, as in SAP2000 itself" }),
         ["draw_slab_rebar"] = new([Etabs, Safe], "slab rebar"),
+        ["draw_panel_object"] = new([Etabs, Safe], "strain gauges, slab panels and support lines"),
         // The sections of ETABS's .e2k the Engine's Define forms keep (auto construction sequence, walking vibrations,
         // named sets and modifiers): a SAP2000 model's .SDB has no place for them (0.4.115 every-command test, silent drop).
         ["define_e2k_item"] = new([Etabs, Safe], "ETABS .e2k sections", new Dictionary<string, string> { [Sap] = "these items are sections of ETABS's .e2k, which a SAP2000 model does not have" }), // ETABS itself

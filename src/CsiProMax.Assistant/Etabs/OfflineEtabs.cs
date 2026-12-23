@@ -514,8 +514,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // Rows of the program's own definition tables that say only what the file's records hold (a load case's form rows
         // equal to the case define_load_case wrote: every-command run on 00-base, 2026-12-17) are named as held, not refused.
         var rowsHeld = false;
+        var engineOnly = sap ? "" : CsiProMax.ProgramFiles.EdbSave.EngineOnlySaid(Model);
         if (!written && refused.Count == 0 && SavedUnits is null && UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))
-            if (held is { Count: > 0 }) rowsHeld = true; else throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
+            if (held is { Count: > 0 }) rowsHeld = true; else if (engineOnly.Length == 0) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
@@ -599,9 +600,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         Unsaved = false; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString())}"
-            : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save"
-            : $"{name} already holds the model; nothing to save";
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString())}{engineOnly}"
+            : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
+            : $"{name} already holds the model; nothing to save{engineOnly}";
     }
 
     /// <summary>The file the model saves to: its program's own file (.EDB, .SDB, .FDB) when it was opened from or saved as

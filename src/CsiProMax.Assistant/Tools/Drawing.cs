@@ -97,6 +97,11 @@ public static class Drawing
                     double Y(double x, double y) => R(Word("UY") + x * sin + y * cos);
                     return (JsonNode)new JsonArray(g.Label, X(g.X1, g.Y1), Y(g.X1, g.Y1), X(g.X2, g.Y2), Y(g.X2, g.Y2), g.BubbleAtEnd, g.Visible);
                 }).ToArray());
+            // Strain gauges, slab panels, support lines and slab rebar [kind, name, story, points] (Ahmed 2026-12-23).
+            var panels = CsiProMax.Model.PanelObjects.Kinds.SelectMany(k => CsiProMax.Model.PanelObjects.All(mo, k).Select(o => (JsonNode)new JsonArray(k.Key, o.Name, o.Story, new JsonArray(o.Points.Select(P3).ToArray()))))
+                .Concat(CsiProMax.Model.SlabDefs.SlabRebars(mo).Where(b => mo.StoryIndex(b.Story) > 0).Select(b => (JsonNode)new JsonArray("slab_rebar", b.Name, b.Story,
+                    new JsonArray(P3([b.From[0], b.From[1], mo.Elevation(mo.StoryIndex(b.Story))]), P3([b.To[0], b.To[1], mo.Elevation(mo.StoryIndex(b.Story))]))))).ToArray();
+            if (panels.Length > 0) model["panel_objects"] = new JsonArray(panels);
             if (mo.ReferencePoints is { Count: > 0 } rp)
                 model["ref_points"] = new JsonArray(rp.Select(r => (JsonNode)new JsonArray(R(r.X), R(r.Y), r.Visible)).ToArray());
             if (mo.ReferencePlanes is { Count: > 0 } rq)

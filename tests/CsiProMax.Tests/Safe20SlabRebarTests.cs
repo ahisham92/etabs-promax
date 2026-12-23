@@ -62,7 +62,7 @@ static class Safe20SlabRebarTests
             SlabDefs.SlabRebar B(string layer, double left, double right, int total, double spacing) => new("CPM-SR", "Story1", [288, 138], [576, 138], left, right, -2, layer, "#5", "A615Gr60", total, spacing);
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 24, 4, 0)) is null, "SAFE's defaults are written");
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 12, 4, 0)) is null, "unequal widths are written");
-            Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 24, 0, 7))?.Contains("rounds the number of bars") == true, "a spacing that does not divide the width");
+            Check(EdbEdits.Safe20SlabRebarRefusal(model, B("A", 24, 24, 0, 7)) is null && !EdbEdits.SlabRebarProven(model, B("A", 24, 24, 0, 7)), "a spacing that does not divide the width is written, not proven");
             Check(EdbEdits.Safe20SlabRebarRefusal(model, B("Top", 24, 24, 4, 0))?.Contains("layers A and B") == true, "a layer other than A or B");
         });
     }

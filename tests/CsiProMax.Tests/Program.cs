@@ -1450,6 +1450,7 @@ foreach (var (name, body) in SdbKindCaptureTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCurveTests.All()) Test(name, body);
 foreach (var (name, body) in SapFileExportTests.All()) Test(name, body);
 foreach (var (name, body) in EdbPerformanceCheckTests.All()) Test(name, body);
+foreach (var (name, body) in PanelObjectTests.All()) Test(name, body);
 
 var failed = 0;
 // ---- SAP2000 ----
