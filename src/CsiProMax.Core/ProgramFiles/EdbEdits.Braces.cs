@@ -116,7 +116,7 @@ public sealed partial class EdbEdits
             frame.Field("Kind2")!.Number = 3;
             f[127].Items![0].Number = fj[JStory].Number == 1 ? 1 : 0;
         }
-        f[FSection].Number = sectionIndex;
+        GiveSection(f, sectionIndex);
         if (f[FAutoMesh].Items?[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
         if (f[FStationsByLength].Number == 1)
             f[FStations].Number = Math.Max((long)Math.Ceiling(length / f[FMaxStation].Double) + 2, f[FMinStations].Number);
