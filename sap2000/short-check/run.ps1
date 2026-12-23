@@ -1,0 +1,40 @@
+# SAP2000 24 short check (#802): the field test's real-model step only, on one of CSI's own examples, with the code of
+# one commit of main. Windows PowerShell 5.1 or PowerShell 7, no administrator rights. Needs the .NET 8 SDK (it builds).
+# It works on copies in %LOCALAPPDATA%\CsiProMax\short-check; SAP2000's plug-in list is kept by the app's own code.
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$commit = 'd0b17523cc820798f8ca4af05fd8e0f994f23271'
+$raw = 'https://raw.githubusercontent.com/ahisham92/etabs-promax/claude/project-thread-rp64ih/sap2000/short-check/runner'
+# AA 2015 Ex008 alone shows both faults of report 1738: every result lost after the table import, and Auto Combination gone.
+$examples = @('Aluminum Frame\AA 2015 AFD Ex008.sdb')
+
+& {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    if (Get-Process -Name SAP2000 -ErrorAction SilentlyContinue) { throw 'SAP2000 is open. Save and close it, then run this again. Nothing was started.' }
+    $sdks = & dotnet --list-sdks
+    if (-not ($sdks | Where-Object { [int]($_.Split('.')[0]) -ge 8 })) { throw 'The .NET 8 SDK was not found (dotnet --list-sdks). Nothing was started.' }
+    $program = Join-Path $env:ProgramFiles 'Computers and Structures\SAP2000 24\Verification\Design Examples'
+    $models = @($examples | ForEach-Object { Join-Path $program $_ })
+    $missing = @($models | Where-Object { -not (Test-Path -LiteralPath $_) })
+    if ($missing.Count) { throw "Not found: $($missing -join '; '). Nothing was started." }
+
+    $root = Join-Path $env:LOCALAPPDATA 'CsiProMax\short-check'
+    $code = Join-Path $root "etabs-promax-$commit"
+    $runner = Join-Path $root 'runner'
+    New-Item -ItemType Directory -Force $runner | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $code 'CsiProMax.sln'))) {
+        $zip = Join-Path $root 'code.zip'
+        Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/ahisham92/etabs-promax/zip/$commit" -OutFile $zip
+        Expand-Archive -LiteralPath $zip -DestinationPath $root -Force
+        Remove-Item -LiteralPath $zip
+    }
+    foreach ($f in 'ShortCheck.csproj', 'Program.cs') { Invoke-WebRequest -UseBasicParsing "$raw/$f" -OutFile (Join-Path $runner $f) }
+
+    $built = Join-Path $root 'built'
+    & dotnet build (Join-Path $runner 'ShortCheck.csproj') -c Release "-p:CsiRepo=$code" -o $built -v quiet -nologo
+    if ($LASTEXITCODE -ne 0) { throw 'The build failed (see above). SAP2000 was not started.' }
+
+    $results = Join-Path $root (Get-Date -Format 'MMdd-HHmm')
+    & dotnet (Join-Path $built 'ShortCheck.dll') $results @models
+    "Report: $(Join-Path $results 'report.md')"
+}
