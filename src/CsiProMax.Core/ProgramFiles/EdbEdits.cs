@@ -2012,6 +2012,8 @@ public sealed partial class EdbEdits
         foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, thickness);
         copy.Field("Color")!.Number = safe20 ? 16776960 : 16711935; // the program's colour for SLAB250 (series 2, 19); SAFE 20.1's for CPM-S300
         copy.Items![safe20 ? 43 : ShellFilledLater].Number = 0;
+        // The slab copied may be orthotropic (P0155's stiff slabs, 2026-12-23); the new one is only when its own row says so (SetOrthotropic).
+        if ((IsSafe20 || IsSafe227) && EdbSafeValues.Flag(copy) is { } orthotropic) copy.Items[orthotropic].Number = 0;
         if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
         shells.Add(copy);
         Changed();
