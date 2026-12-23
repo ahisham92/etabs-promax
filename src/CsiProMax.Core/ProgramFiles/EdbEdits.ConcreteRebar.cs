@@ -17,7 +17,7 @@ public sealed partial class EdbEdits
         double Num(string key) => double.Parse(words[key], NumberStyles.Float, CultureInfo.InvariantCulture);
         long Whole(string key) => long.Parse(words[key], NumberStyles.Integer, CultureInfo.InvariantCulture);
         var column = words.GetValueOrDefault("TYPE") == "Column";
-        if (column != (c[3].Number == 1)) throw Refused($"section {name}'s rebar changed between beam and column");
+        var switched = column != (c[3].Number == 1);
         string Drawn() => string.Join("|", new[] { 12, 13, 14, 15, 20, 22 }.Where(k => k < c.Count).Select(k => c[k].Number + ":" + Convert.ToHexString(c[k].Bytes)));
         var (drawn, bar) = (Drawn(), c.Count > 21 ? Convert.ToHexString(c[20].Bytes) : "");
         foreach (var (key, value) in words)
@@ -54,7 +54,8 @@ public sealed partial class EdbEdits
         }
         // The text has one bar area for the column: its corner bars, which were the same bar, stay the same.
         if (column && c.Count > 21 && Convert.ToHexString(c[21].Bytes) == bar && Convert.ToHexString(c[20].Bytes) != bar) SetDouble(c[21], Num("LONGBARAREA"));
-        if (column && Drawn() != drawn)
+        if (switched) SetSafeSectionType(s, c, column); // SAFE's Section Type; ETABS's file refuses it
+        if (column && s.Field("Shape")!.Number != ConcreteTeeShape && (switched || Drawn() != drawn))
         {
             // The bar sizes by name are the ones of these areas, where the model has them (every column section of the programs' own
             // files, 2026-12-23); an area no size has leaves the name as it was.
