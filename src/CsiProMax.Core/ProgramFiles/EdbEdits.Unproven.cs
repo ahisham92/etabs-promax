@@ -21,6 +21,12 @@ public sealed partial class EdbEdits
         if ((IsSafe20 || IsSafe227) && !unproven.Contains(what)) unproven.Add(what);
     }
 
+    /// <summary>The same on an ETABS file, for a change only the writer can tell apart from the proven one (Ahmed 2026-12-23).</summary>
+    void NotProvenInEtabs(string what)
+    {
+        if (!unproven.Contains(what)) unproven.Add(what);
+    }
+
     /// <summary>The same for a change SAFE 20.1 has read from our own file since (Ehab 2026-12-23, issue 784: 30 of the 33 changes
     /// of safe20-not-proven.FDB came back as they were made): said on a SAFE 22.7 file only, which nobody has opened yet.</summary>
     void NotProvenIn227(string what)
