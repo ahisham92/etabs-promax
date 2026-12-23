@@ -23607,7 +23607,7 @@ async function hmSapLinks() {
     const rows = g ? T(sapLinkTable(st.type)).filter(r => r.Link === n) : [];
     for (const k of sapLinkDofs) {
       const rs = rows.filter(r => (r.DOF || "").toUpperCase() === k), e = !g && l && l.dofs[k];
-      if (rs.length) st.dofs[k] = {on: true, fixed: /^y/i.test(rs[0].Fixed || ""), nl: /^y/i.test(rs[0].NonLinear || ""), row: Object.assign({}, rs[0]), pts: rs.filter(r => r.Point != null).map(r => [+(r.Displ ?? r.Rotation ?? 0), +(r.Force ?? r.Moment ?? 0)])};
+      if (rs.length) st.dofs[k] = {on: true, fixed: /^y/i.test(rs[0].Fixed || ""), nl: /^y/i.test(rs[0].NonLinear || ""), row: Object.assign({}, rs[0]), pts: rs.filter(r => (r.Point ?? r.Force ?? r.Moment) != null).map(r => [+(r.Displ ?? r.Rotation ?? 0), +(r.Force ?? r.Moment ?? 0)])};
       else if (e) st.dofs[k] = {on: true, fixed: false, nl: false, row: {[k[0] === "U" ? "TransKE" : "RotKE"]: String(e.stiffness), [k[0] === "U" ? "TransCE" : "RotCE"]: String(e.damping)}, pts: []};
     }
     for (const r of rows) if ((r.DOF || "").length === 4) st.coupled[r.DOF.toUpperCase()] = r;
@@ -23675,9 +23675,10 @@ async function hmSapLinks() {
       if (lin) {
         const any = sapLinkDofs.some(x => st.dofs[x] && st.dofs[x].on && !st.dofs[x].fixed); q(d, "#lAll").disabled = !any; q(d, "#lAll").onclick = () => hmSapLinkLinear(st, q(d, "#lN").value, paint); }
       const anyNl = !lin && sapLinkDofs.some(x => st.dofs[x] && st.dofs[x].on && !st.dofs[x].fixed && st.dofs[x].nl);
-      const L = ["Effective Stiffness", "Effective Stiffness from Zero, Else Nonlinear", "Nonlinear Stiffness"], D = ["Effective Stiffness", "Initial Stiffness", "Tangent Stiffness"];
-      const withOwn = (list, v) => v && !list.includes(v) ? [v, ...list] : list;
-      q(d, "#lSL").innerHTML = anyNl ? opts(withOwn(L, G.StiffLOpt), G.StiffLOpt || L[1]) : ""; q(d, "#lSD").innerHTML = anyNl ? opts(withOwn(D, G.StiffDOpt), G.StiffDOpt || D[0]) : "";
+      // Each choice by the word SAP2000's table keeps, which is what its file takes (SC1a, SC1k, 2026-12-23); the form's words stood in the rows before.
+      const L = etaLinkStiffL, D = [["Effective", "Effective Stiffness"], ["Initial", "Initial Stiffness"], ["Tangent", "Tangent Stiffness"]], wordOf = (list, v) => (list.find(o => o.includes(v)) || [v])[0];
+      const withOwn = (list, v) => v && !list.some(o => o.includes(v)) ? [[v, v], ...list] : list;
+      q(d, "#lSL").innerHTML = anyNl ? opts(withOwn(L, G.StiffLOpt), wordOf(L, G.StiffLOpt || "Effective from Zero")) : ""; q(d, "#lSD").innerHTML = anyNl ? opts(withOwn(D, G.StiffDOpt), wordOf(D, G.StiffDOpt || "Initial")) : "";
       q(d, "#lSL").disabled = q(d, "#lSD").disabled = !anyNl; q(d, "#lPdM").disabled = q(d, "[name=lPd]:checked").value !== "adv";
     };
     q(d, "#lT").onchange = paint; d.querySelectorAll("[name=lPd]").forEach(r => r.onchange = paint);
