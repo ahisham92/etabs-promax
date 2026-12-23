@@ -99,6 +99,7 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         TakeSafeCodeFactors(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
+        TakePanels(model, records);
         TakeConnection(model, records);
         TakeJoistCode(model, records); // DesignCodes.cs
         // What SAFE's own forms set and its text has no line for: without it, saving a file opened here took an area spring's
@@ -144,6 +145,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
+        if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
@@ -165,6 +167,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) PreferenceRows(before, target); // ETABS itself, DesignPreferences.cs
         LlrfWords(target);
         LayerLines(target);
+        target.ShellSections.ForEach(PropertyDefs.OwnWords);
         TrapezoidLines(before, target);
         ConnectionHeld(file, before, target);
         PipeWalls(target);
@@ -439,6 +442,7 @@ public static partial class EdbSave
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
         SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
         GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
+        PanelPlan(before, planned, file, plan, edits); // EdbSave.Panels.cs
         NotesPlan(planned, file, plan, edits, refused);
         if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
@@ -687,6 +691,7 @@ public static partial class EdbSave
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) differ.AddRange(JoistCodeDifferences(target, ProgramModel.Open(ProgramFile.Read(bytes)))); // ETABS itself
+        differ.AddRange(PanelDifferences(planned, bytes));
         if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes).Concat(Safe20FactorDifferences(before, target, bytes)));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
@@ -1829,9 +1834,9 @@ public static partial class EdbSave
                 Do($"add deck property {sp.Name}", e => { e.AddDeckOfType(sp.Name, deckLike.Name, deck); e.SetShellPropertyModifiers(sp.Name, shellMods); });
                 continue;
             }
-            // SAFE 22.7: a wall of a modelling type no wall in the file has, from any wall there, given its type; and the first
-            // deck of a file, from the deck every new ETABS model has.
-            if (names.Safe227 && like is null && kind == "Wall" && sp.Thickness is { } wt && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick"
+            // A wall of a modelling type no wall in the file has, from any wall there, given its type (SAFE 22.7; ETABS 23.2
+            // since 2026-12-23, whose slabs and walls hold the type in the same field, H13 and E2).
+            if (!names.Safe20 && like is null && kind == "Wall" && sp.Thickness is { } wt && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" or "Membrane"
                 && was.ShellSections.FirstOrDefault(w => w.IsWall && w.Thickness is not null && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && now.ShellSections.Any(n => n.Name == w.Name)) is { } anyWall)
             {
                 var (wallMaterial, wallType) = (sp.Material, sp.Get("MODELINGTYPE")!);
@@ -1846,7 +1851,7 @@ public static partial class EdbSave
             }
             if (like is null || sp.Thickness is not { } t || kind is not ("Slab" or "Wall")) { No($"shell property {sp.Name} ({kind}{(sp.Get("MODELINGTYPE") == "Composite" ? ", Composite: no ETABS save of a composite wall read yet" : "")})"); continue; } // ETABS itself
             var spMaterial = sp.Material;
-            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
+            if (kind == "Slab") Do($"add slab property {sp.Name} {N(t)}", e => { e.AddSlabProperty(sp.Name, like.Name, t); if ((like.Get("ONEWAYLOADDIST") == "Yes") != (sp.Get("ONEWAYLOADDIST") == "Yes")) e.SetSlabOneWay(sp.Name, sp.Get("ONEWAYLOADDIST") == "Yes"); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
             else Do($"add wall property {sp.Name} {N(t)}", e => { e.AddWallProperty(sp.Name, like.Name, t); if (shellOther) e.SetSectionMaterial(sp.Name, spMaterial, frame: false); e.SetShellPropertyModifiers(sp.Name, shellMods); });
         }
         // Wall auto select lists, after the walls they name (L13 of samples/defs-L, 2026-12-05). A changed list is not
@@ -1861,7 +1866,7 @@ public static partial class EdbSave
             Do($"add wall auto select list {n} of {string.Join(", ", walls)}", e => e.AddWallAutoSelectList(n, s0, walls));
         }
         // A slab property the file has, changed in place (thickness, modelling type, material, one-way load, modifiers).
-        SlabPropertyChanges(was, now, Do);
+        SlabPropertyChanges(was, now, Do, No, names.Safe20);
         foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights. A tendon goes with its story (EdbEdits.TendonAndRebarHeights), which no ETABS save shows; the writer says so in SAFE's files.
@@ -2961,6 +2966,7 @@ public static partial class EdbSave
             DesignCodePlan(was, now, lineDiffs, takenLines, Do); // DesignCodes.cs
             PreferencePlan(was, now, lineDiffs, takenLines, Do, No); // DesignPreferences.cs
         }
+        if (!names.Safe20) DiaphragmTypePlan(was, now, lineDiffs, takenLines, Do);
         if (names.Safe20 || names.Safe227) { Safe20SlabPreferencePlan(was, now, lineDiffs, takenLines, Do, No); Safe20CrackingPlan(was, now, Do, No); }
         if (names.Safe20) Safe20ColourPlan(was, now, Do);
         SpringDeletePlan(now, lineDiffs, takenLines, Delete); // point, line and area springs taken away (EdbSave.SpringDeletes.cs)

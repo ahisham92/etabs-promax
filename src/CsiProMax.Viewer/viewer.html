@@ -496,6 +496,14 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg fieldset{border-radius:0}
 /* SAP2000's Options > Colors forms. */
 .dlg .scD{display:grid;grid-template-columns:190px 190px 1fr;gap:10px}.dlg .scO{display:grid;grid-template-columns:190px 190px 222px 1fr;gap:10px}
+.sapPI .sapPIm{margin:-2px 0 6px}.sapPI .sapPIm button{border:0;background:none;padding:2px 6px;min-width:0}
+.sapPI .sapPIm{position:relative}.sapPI .sapPIe{position:absolute;left:0;top:20px;z-index:5;background:#fff;border:1px solid #808080;padding:2px 0;width:126px;box-shadow:2px 2px 3px #0004}.sapPI .sapPIe[hidden]{display:none}.sapPI .sapPIe button{display:flex;justify-content:space-between;width:100%;padding:3px 14px 3px 30px}.sapPI .sapPIe button:hover{background:#cce4f7}.sapPI .sapPIe i{font-style:normal}
+.sapPI .sapPIf{margin:0 6px}.sapPI .sapPIg{display:flex;gap:16px}.sapPI .sapPIw{width:450px;height:300px;background:#a0a0a0;border:2px solid #404040;overflow:auto;box-sizing:border-box}
+.sapPI table{border-collapse:collapse;width:100%;table-layout:fixed;background:#fff;font-size:11px}.sapPI th{text-align:left;font-weight:700;color:#000;height:20px;border:1px solid #808080;padding:0 6px}
+.sapPI td{border:1px solid #808080;height:16px;padding:0;color:#00008b}.sapPI th:nth-child(1){width:26px;padding:0}.sapPI th:nth-child(2){width:28px;padding:0}.sapPI th:nth-child(3){width:116px;padding:0 6px}
+.sapPI td.m{text-align:center;color:#404040;font-size:8px}.sapPI td.n{text-align:right;padding-right:6px}.sapPI td.i{background:#f0f0f0;padding-left:3px}.sapPI td input{width:100%;height:16px;box-sizing:border-box;border:0;border-radius:0;background:#fff;color:#00008b;padding:0 3px;font-size:11px;box-shadow:none}
+.sapPI .r{display:flex;flex-direction:column;gap:12px;padding-top:42px}.sapPI .r button,.sapPI .b button{width:78px;padding:0}.sapPI .r button{width:66px}.sapPI .b{display:flex;gap:30px;padding:12px 0 6px 78px}.sapPI .sapPIn{margin:4px 16px;font-size:11px}
+.sapPI .df{justify-content:center}
 .dlg .scD fieldset,.dlg .scO fieldset{margin-top:0}.dlg .scO>fieldset,.dlg .scD>fieldset{margin-bottom:0}
 .dlg .scL{display:grid;grid-template-columns:90px 1fr;gap:3px 12px;align-items:center}.dlg .scL button{height:18px;padding:0;white-space:nowrap}.dlg .scD fieldset{padding-bottom:6px;margin-bottom:8px}.dlg .scD .gu{row-gap:2px}.dlg .scO>div>fieldset:last-of-type{margin-bottom:8px}
 .dlg .scL i{height:21px;margin:-2px 0;background:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;color:#000}
@@ -636,6 +644,11 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
    turn black or white against what is under them, these have a white edge instead. */
 .pane.panning canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M15 1L20 6.5H16.5V13.5H23.5V10L29 15L23.5 20V16.5H16.5V23.5H20L15 29L10 23.5H13.5V16.5H6.5V20L1 15L6.5 10V13.5H13.5V6.5H10z' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M15 1L20 6.5H16.5V13.5H23.5V10L29 15L23.5 20V16.5H16.5V23.5H20L15 29L10 23.5H13.5V16.5H6.5V20L1 15L6.5 10V13.5H13.5V6.5H10z' stroke='%23000' stroke-width='1.1'/%3E%3C/svg%3E") 15 15,move}
 .pane.zooming canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M23.5 14.5a10 10 0 1 1-20 0a10 10 0 1 1 20 0zM21.5 14.5a8 8 0 1 1-16 0a8 8 0 1 1 16 0zM19.6 22.6L26.6 28.8L28.6 26.8L21.8 20.4' stroke='%23fff' stroke-width='3'/%3E%3Cpath d='M23.5 14.5a10 10 0 1 1-20 0a10 10 0 1 1 20 0zM21.5 14.5a8 8 0 1 1-16 0a8 8 0 1 1 16 0zM19.6 22.6L26.6 28.8L28.6 26.8L21.8 20.4' stroke='%23000' stroke-width='1.1'/%3E%3C/svg%3E") 0 0,zoom-in}
+/* SAP2000 26.3's own three (Ahmed's PC, 2026-12-23): a white hand, a magnifying glass, and an arrow with a turning ring.
+   All point with their top left corner. Drawn here again, not copied. */
+:root[data-program=sap2000] .pane.panning canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none'%3E%3Cpath d='M9.5 23.5L9 20L3.2 14.6C1.3 12.6 2.6 10.4 4.8 11.6L8 14L5 5.4C4.4 3.3 7 2.4 7.8 4.4L10.3 11L10.6 2.6C10.7 .6 13.3 .6 13.4 2.6L13.8 11L15.3 4.2C15.8 2.2 18.3 2.7 18 4.7L17.3 11.8L19.6 7.6C20.6 5.8 23 6.8 22.3 8.8L20 17L18.6 23.5' fill='%23fff' stroke='%23000'/%3E%3C/svg%3E") 0 0,grab}
+:root[data-program=sap2000] .pane.zooming canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none'%3E%3Cg stroke='%23fff' stroke-width='4'%3E%3Ccircle cx='9' cy='9' r='7'/%3E%3Cpath d='M14 14L21.8 20.8'/%3E%3C/g%3E%3Cg stroke='%23000' stroke-width='2'%3E%3Ccircle cx='9' cy='9' r='7'/%3E%3Cpath d='M14 14L21.8 20.8'/%3E%3C/g%3E%3C/svg%3E") 0 0,zoom-in}
+:root[data-program=sap2000] .pane.turning canvas{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Cpath d='M.5 .8V14.6L4 11.4L7.4 18.6L9.8 17.5L6.5 10.6H11.2z' fill='%23fff' stroke='%23000'/%3E%3Cg stroke='%23fff' stroke-width='3'%3E%3Cpath d='M13.5 22.5C13.5 27 16 29.6 19.5 30M10.8 24.6L13.5 21.5L16.4 24.4M28.5 25.5C28.5 21 26 18.4 22.5 18M31.2 23.4L28.5 26.5L25.6 23.6'/%3E%3Ccircle cx='21' cy='24' r='2.2'/%3E%3C/g%3E%3Cg stroke='%23000' stroke-width='1'%3E%3Cpath d='M13.5 22.5C13.5 27 16 29.6 19.5 30M10.8 24.6L13.5 21.5L16.4 24.4M28.5 25.5C28.5 21 26 18.4 22.5 18M31.2 23.4L28.5 26.5L25.6 23.6'/%3E%3Ccircle cx='21' cy='24' r='2.2'/%3E%3C/g%3E%3C/svg%3E") 0 0,default}
 </style>
 </head>
 <body data-prog="etabs">
@@ -3897,6 +3910,8 @@ function wire(p) {
     if (d.act === "draw") { if (!d.moved) drawClick(p, x, y, false); else if (winDraws(p)) drawWindow(p, {x0: Math.min(d.x0, x), x1: Math.max(d.x0, x), y0: Math.min(d.y0, y), y1: Math.max(d.y0, y)}); return; }
     if (d.act === "wppick") { if (!d.moved) wpPickClick(p, x, y); return; }
     if (d.act === "measure") { if (!d.moved && d.button === 0) etvMeasureClick(p, x, y, false); else if (d.button === 2) { if (etv.measure && etv.measure.cancel) etv.measure.cancel(); etv.measure = null; } return; }
+    // SAP2000 pans once and goes back to the arrow (Ahmed's PC, 2026-12-23); the wheel button pans as often as wanted.
+    if (d.act === "pan" && d.moved && d.button === 0 && tool === "pan" && program === "sap2000") act("t:select");
     if (d.act === "walk") return;
     if (d.act === "spoly") { if (!d.moved) etsPolyClick(p, x, y); return; }
     if (d.act === "scoord") { if (!d.moved) etsCoordClick(p, x, y); return; }
@@ -4186,7 +4201,7 @@ function syncTools() {
   for (const m of ["plan", "elev", "3d"]) on(`[data-act="v:${m}"]`, p.mode === m);
   for (const t of ["select", "zoom", "pan", "orbit", "iline"]) on(`[data-act="t:${t}"]`, tool === t);
   for (const v of panes) v.el.classList.toggle("drawing", tool.startsWith("d:") || tool.startsWith("wp:")); // Draw mode has Windows's Alternate Select pointer
-  for (const v of panes) { v.el.classList.toggle("panning", tool === "pan"); v.el.classList.toggle("zooming", tool === "zoom"); }
+  for (const v of panes) { v.el.classList.toggle("panning", tool === "pan"); v.el.classList.toggle("zooming", tool === "zoom"); v.el.classList.toggle("turning", tool === "orbit"); }
   document.querySelectorAll('[data-act^="d:"]').forEach(b => b.classList.toggle("on", b.dataset.act === tool));
   for (const k of Object.keys(opt)) on(`[data-act="o:${k}"]`, opt[k]);
   on('[data-act="persp"]', p.mode === "3d" && !!p.cam.persp);
@@ -16899,10 +16914,6 @@ const sapHingeKindOwn = kind => Object.fromEntries(Object.entries(sapHingeKindRo
 // Why OK on Hinge Property Data is refused on a SAP2000 .SDB, or "": the few settings whose place in the file no save shows yet
 // (the rest are in S10 of 2026-12-22 and Z1 and Z2 of 2026-12-23). Said here, before any row is changed.
 function sapHingeRefused(type, beh, own) {
-  // SAP2000 26.3 took none of the words User, Force and User Specified for MaxType in its table (Z1, 2026-12-23: "not recognized;
-  // default value assumed"), so a .s2k would lose the value without a word too: refused in every file.
-  const fc = (own["05"] || [])[0] || {};
-  if (fc.MaxType && fc.MaxType !== "Ratio") return `${sapHingeKind(type, beh)} hinge with a user specified ${/^(Moment|Torsion)/.test(type) ? "moment" : "force"}: SAP2000's word for it in its table is not known yet, and SAP2000 would read the hinge as a proportion of yield. Set that one in SAP2000 itself.`;
   if (!/\.sdb$/i.test((hm.state && hm.state.file) || "")) return "";
   const g = (own["02"] || [])[0] || {}, u = (own["11"] || [])[0] || {}, no = what => `${sapHingeKind(type, beh)} hinge with ${what}: no SAP2000 save shows where it goes in a .SDB yet. Export the model as .s2k to keep it.`;
   if (own["02"] && /stress/i.test(g.FDType || "")) return no("Stress - Strain");
@@ -17042,8 +17053,8 @@ function sapHingeForce(name, type, own, st) {
       const v = k => String(+q(d, `[data-k=${k}]`).value || 0), drop = q(d, "#hcD").checked ? "Yes" : "No"; let x;
       if (int) x = {CapFactor: v("CapFactor"), DropLoad: drop, IO: v("IO"), LS: v("LS"), CP: v("CP")};
       else {
-        const sym = q(d, "#hcY").checked, m = q(d, "[name=hcM]:checked").value === "1" ? V : "Ratio";
-        x = {Symmetric: sym ? "Yes" : "No", DropLoad: drop, MaxType: m, [m + "Pos"]: v(m + "Pos"), ...(sym ? {} : {[m + "Neg"]: v(m + "Neg")}), IOPos: v("IOPos"), LSPos: v("LSPos"), CPPos: v("CPPos"), ...(sym ? {} : {IONeg: v("IONeg"), LSNeg: v("LSNeg"), CPNeg: v("CPNeg")})};
+        const sym = q(d, "#hcY").checked, m = q(d, "[name=hcM]:checked").value === "1" ? V : "Ratio"; // SAP2000's word for the second is Value (FH1, 2026-12-23)
+        x = {Symmetric: sym ? "Yes" : "No", DropLoad: drop, MaxType: m === "Ratio" ? m : "Value", [m + "Pos"]: v(m + "Pos"), ...(sym ? {} : {[m + "Neg"]: v(m + "Neg")}), IOPos: v("IOPos"), LSPos: v("LSPos"), CPPos: v("CPPos"), ...(sym ? {} : {IONeg: v("IONeg"), LSNeg: v("LSNeg"), CPNeg: v("CPNeg")})};
       }
       if (["IO", "LS", "CP"].some(k => !(+(x[k] ?? x[k + "Pos"]) > 0)) || !(+(x.CapFactor ?? x.RatioPos ?? x[V + "Pos"]) > 0)) { formError(d, "Every value must be above 0."); return false; }
       own[key] = [x]; if (int) Object.assign(own, sapHingeOut(type, true, st));
@@ -40599,6 +40610,54 @@ function etfViewDxf(p) {
 }
 
 // ==== etf block: Project Information, Comments and Log, Show Input/Output Text Files (pictures 30-35) ====
+// SAP2000 26.3's File > Modify/Show Project Information (project-information*.jpg and save PI2, Ahmed's PC 2026-12-23):
+// thirteen items of its own in a numbered list, then the rows the user added, whose item is typed too. As there: Insert Row
+// and Delete Row are on only while an added row is the current one, Clear Data empties the current cell, Clear All empties
+// every item and takes the added rows out, and Edit has Cut, Copy, Paste and Delete for the current cell.
+function sapProjectInfo(fields, own) {
+  let vals = fields.map(f => f.value), rows = (own || []).map(r => ({...r})), cur = null;
+  const was = JSON.stringify(rows), N = fields.length;
+  const d = dialog("Project Information", `<div class="sapPIm"><button type="button" id="spiE">Edit</button><div class="sapPIe" hidden>${[["Cut", "Ctrl+X"], ["Copy", "Ctrl+C"], ["Paste", "Ctrl+V"], ["Delete", "Del"]].map(([t, k]) => `<button type="button" data-e="${t}">${t}<i>${k}</i></button>`).join("")}</div></div>
+      <fieldset class="sapPIf"><legend>Project Information List</legend><div class="sapPIg"><div class="sapPIw"><table></table></div>
+        <div class="r"><button type="button" id="spiD">Clear Data</button><button type="button" id="spiA">Clear All</button></div></div>
+        <div class="b"><button type="button" id="spiN">Add Row</button><button type="button" id="spiI">Insert Row</button><button type="button" id="spiX">Delete Row</button></div></fieldset>
+      <p class="sapPIn">* &nbsp;Item is used on Report cover page</p>`,
+    [["OK", f => {
+      const now = {}; fields.forEach((x, i) => { if (vals[i].trim() !== x.value) now[x.key] = vals[i]; });
+      const kept = rows.filter(r => r.item.trim() || r.data.trim()), changed = JSON.stringify(kept) !== was;
+      return Object.keys(now).length || changed ? submit(f, "set_project_information", {fields: now, ...(changed ? {rows: kept} : {})}) : true;
+    }], ["Cancel"]], {width: 600});
+  d.classList.add("sapPI");
+  const menu = q(d, ".sapPIe"), put = e => { const r = +e.dataset.r; if (r < N) vals[r] = e.value; else rows[r - N][e.dataset.c] = e.value; };
+  const mark = () => { const r = cur ? +cur.dataset.r : N - 1 + rows.length; d.querySelectorAll("td.m").forEach((m, i) => m.textContent = i === r ? "\u25B6" : ""); q(d, "#spiI").disabled = q(d, "#spiX").disabled = !(cur && r >= N); };
+  const fill = at => {
+    const cell = (r, c, v) => `<input data-r="${r}" data-c="${c}" value="${esc(v)}" spellcheck="false">`;
+    q(d, "table").innerHTML = `<tr><th></th><th></th><th>Item</th><th>Data</th></tr>` + fields.map((f, i) => `<tr><td class="m"></td><td class="n">${i + 1}</td><td class="i">${esc(f.label)}</td><td>${cell(i, "data", vals[i])}</td></tr>`).join("")
+      + rows.map((r, i) => `<tr><td class="m"></td><td class="n">${N + i + 1}</td><td>${cell(N + i, "item", r.item)}</td><td>${cell(N + i, "data", r.data)}</td></tr>`).join("");
+    cur = null; mark(); if (at !== undefined) { const e = q(d, `input[data-r="${at}"]`); if (e) e.focus(); }
+  };
+  const t = q(d, "table");
+  t.addEventListener("focusin", e => { if (e.target.dataset.r) { cur = e.target; mark(); } });
+  t.addEventListener("input", e => put(e.target));
+  t.addEventListener("keydown", e => { const s = {ArrowDown: 1, ArrowUp: -1}[e.key], n = s && (q(d, `input[data-r="${+e.target.dataset.r + s}"][data-c="${e.target.dataset.c}"]`) || q(d, `input[data-r="${+e.target.dataset.r + s}"]`)); if (n) { n.focus(); e.preventDefault(); } });
+  q(d, "#spiD").onclick = () => { if (cur) { cur.value = ""; put(cur); cur.focus(); } };
+  q(d, "#spiA").onclick = () => { vals = vals.map(() => ""); rows = []; fill(); };
+  q(d, "#spiN").onclick = () => { rows.push({item: "", data: ""}); fill(N + rows.length - 1); };
+  q(d, "#spiI").onclick = () => { const r = +cur.dataset.r; rows.splice(r - N, 0, {item: "", data: ""}); fill(r); };
+  q(d, "#spiX").onclick = () => { const r = +cur.dataset.r; rows.splice(r - N, 1); fill(Math.min(r, N + rows.length - 1)); };
+  q(d, "#spiE").onclick = () => { menu.hidden = !menu.hidden; };
+  d.addEventListener("pointerdown", e => { if (!e.target.closest(".sapPIm")) menu.hidden = true; });
+  menu.querySelectorAll("button").forEach(b => b.addEventListener("click", async () => {
+    menu.hidden = true; const e = cur, k = b.dataset.e; if (!e) return;
+    // A cell with nothing marked in it is taken whole, as a list's cell is.
+    let [a, z] = [e.selectionStart, e.selectionEnd]; if (a === z && k !== "Paste") { a = 0; z = e.value.length; }
+    if (k === "Cut" || k === "Copy") { try { await navigator.clipboard.writeText(e.value.slice(a, z)); } catch { return formError(d, "The clipboard could not be used."); } }
+    let text = ""; if (k === "Paste") { try { text = (await navigator.clipboard.readText()).split(/[\r\n\t]/)[0]; } catch { return formError(d, "The clipboard could not be read; press Ctrl+V in the cell."); } }
+    if (k !== "Copy") { e.setRangeText(text, a, z, "end"); put(e); }
+    e.focus();
+  }));
+  fill();
+}
 // File > Project Information (pictures 30-32, as pictured on Ahmed's PC, 2026-11-28): one grid of three groups,
 // Project Information, Company Information and Model Information, each row its label and its value; a star marks what
 // goes on the report's cover page ("* Item is used on Report cover page"); OK and Cancel in the middle. Company Logo
@@ -40608,6 +40667,7 @@ const etfLogoTypes = "All Graphic Files (*.bmp);(*.emf);(*.gif);(*.jpg);(*.wmf)|
 async function etfProjectInfo() {
   const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
   if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
+  if (program === "sap2000") return sapProjectInfo(j.result.fields, j.result.rows);
   const fields = j.result.fields, cell = "border:1px solid #c8c8c8;padding:1px 6px;height:17px";
   let rows = "", group = "";
   for (const f of fields) {
