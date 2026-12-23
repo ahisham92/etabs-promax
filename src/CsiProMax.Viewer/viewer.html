@@ -1418,7 +1418,10 @@ function laterAsk(names, c, then) {
   if (!window.cpmLive) { if (typeof hmSay === "function") hmSay(`${names.join(", ")} for ${c} are read when the model is open in CSI ProMax Engine.`, true); return false; }
   names.forEach(n => later.asking.add(n + "\u0001" + c));
   if (typeof hmSay === "function") hmSay(`Reading ${names.join(", ")} for ${c} from the analysed model...`);
+  const asked = later.asking;
   enginePost({later: names, cases: [c]}).then(j => {
+    // The run put newer results on the model meanwhile: these are of before, and the view asked again (or asks when shown).
+    if (later.asking !== asked) return;
     names.forEach(n => later.asking.delete(n + "\u0001" + c));
     if (!j || !j.ok) { if (typeof hmSay === "function") hmSay((j && j.error) || "The results could not be read.", true); return; }
     const got = {};
@@ -1427,7 +1430,11 @@ function laterAsk(names, c, then) {
       got[name] = {name, fields: t.fields || [], rows: t.rows || []};
       const have = P.tables[name];
       if (!have) P.tables[name] = {name, fields: t.fields || [], rows: t.rows || []};
-      else { if (!have.fields || !have.fields.length) have.fields = t.fields || []; for (const r of t.rows || []) have.rows.push(r); }
+      else { if (!have.fields || !have.fields.length) have.fields = t.fields || [];
+        // by the fields' names: a combination has no step number, so its values stand a column before a load case's
+        for (const f of t.fields || []) if (!have.fields.includes(f)) have.fields = [...have.fields, f];
+        const at = have.fields.map(f => (t.fields || []).indexOf(f)), same = at.every((x, i) => x === i);
+        for (const r of t.rows || []) have.rows.push(same ? r : at.map(i => i < 0 ? "" : r[i] === undefined ? "" : r[i])); }
     }
     for (const n of names) for (const x of j.cases || [c]) laterGot(n, x);
     // Worked out from the program's displacements and not checked against the program yet (Ahmed 2026-12-23): the view's title says so.
@@ -1439,7 +1446,7 @@ function laterAsk(names, c, then) {
     if (typeof hmSay === "function") hmSay(`Read ${Object.keys(j.tables || {}).join(", ") || names.join(", ")} for ${c} in ${j.seconds} s.${unproven.length ? " Not proven yet: the run is still checking them against the program." : (j.notes || []).length ? " " + j.notes.join(" ") : ""}`, unproven.length > 0);
     if (then) then();
     draw();
-  }).catch(e => { names.forEach(n => later.asking.delete(n + "\u0001" + c)); if (typeof hmSay === "function") hmSay("The results could not be read: " + e, true); });
+  }).catch(e => { if (later.asking !== asked) return; names.forEach(n => later.asking.delete(n + "\u0001" + c)); if (typeof hmSay === "function") hmSay("The results could not be read: " + e, true); });
   return true;
 }
 // Whether what a view shows for a load case still waits for the run's check against the program.

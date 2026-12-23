@@ -521,7 +521,7 @@ public static partial class EdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
-        if (safe227) writer.Safe227AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key)]);
+        if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key)], safe227);
         RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
         var bytes = model.Write();
@@ -722,13 +722,22 @@ public static partial class EdbSave
         return t[0] switch
         {
             "POINT" or "POINTASSIGN" or "POINTLOAD" => ends.Contains(t[1].Trim('"')),
-            // A deleted floor's or column's own corner takes its punching overwrite with it, when its joint is gone from the file
-            // (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23). The overwrite is the
-            // joint's at its own story: the same plan point used at another story keeps only that story's.
-            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !stands(t[1].Trim('"'), t[2].Trim('"')),
+            // A deleted floor's or column's own corner takes its punching overwrite with it, when no object left stands on the
+            // point at that story (Ahmed's SAFE 22.7 file 2, whose floor corners have overwrites: replace_floors, 2026-12-23).
+            // The overwrite is the joint's, so what stands on the same plan point at another story does not keep it (ETABS's FS26).
+            "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER" => t.Count > 2 && ends.Contains(t[1].Trim('"')) && !StandsAt(m, t[1].Trim('"'), t[2].Trim('"')),
             "GROUP" => t.Count >= 4 && (t[2] == "POINT" && ends.Contains(t[3].Trim('"')) || t[2] is "LINE" or "AREA" && t.Count >= 5 && ends.Contains(t[2] + "|" + t[3].Trim('"') + "|" + t[4].Trim('"'))),
             _ => false,
         };
+    }
+
+    /// <summary>Whether a frame's end or an area's corner is at this plan point on this story.</summary>
+    public static bool StandsAt(StructuralModel m, string point, string story)
+    {
+        var at = m.StoryIndex(story);
+        return m.LineAssigns.Any(a => m.Line(a.Label) is { } l && m.StoryIndex(a.Story) is var s && (l.PointJ == point && s == at || l.PointI == point && s - l.StoriesBelowI == at))
+            || m.AreaAssigns.Any(a => m.Areas.Find(x => x.Label == a.Label) is { } f && m.StoryIndex(a.Story) is var s
+                && f.PointNames.Where((p, k) => p == point && s - f.StoriesBelow.ElementAtOrDefault(k) == at).Any());
     }
 
     /// <summary>For each definition the Engine added ("MATERIAL \"name\""), the keywords the Engine's own lines give it.</summary>
@@ -3046,7 +3055,7 @@ public static partial class EdbSave
         CutPlan(was, now, Do, No);
         TendonPlan(was, now, Joint, Do, No, names.Safe20 || names.Safe227);
         FloorVibrationPlan(was, now, Joint, Do, No);
-        PerformanceCheckPlan(was, now, Do);
+        PerformanceCheckPlan(was, now, (what, step) => Delete(-1, what, step), Do);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
         ForceControlledPlan(was, now, Do);

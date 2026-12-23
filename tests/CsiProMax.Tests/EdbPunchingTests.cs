@@ -66,6 +66,37 @@ static class EdbPunchingTests
                 File.Delete(output);
             });
 
+        // The overwrite is the joint's: what stands on the same plan point at another story does not keep it (2026-12-23).
+        yield return ("edb save punching: what stands on a joint is told by its story", () =>
+        {
+            var m = ModelEdit.New("Punching");
+            m.AddStory("S1", 3); m.AddStory("S2", 3);
+            var column = m.AddColumn(0, 0, "S1", "C");
+            m.AddSlab([(0, 0), (6, 0), (6, 6), (0, 6)], "S1", "S");
+            m.AddWall(12, 0, 18, 0, "S2", "W");
+            var (p, corner, wall, ground) = (m.PointAt(0, 0).Name, m.PointAt(6, 6).Name, m.PointAt(12, 0).Name, m.Stories[0].Name);
+            Check(EdbSave.StandsAt(m, p, "S1") && !EdbSave.StandsAt(m, p, "S2"), "the column and the floor stand on S1 only");
+            Check(EdbSave.StandsAt(m, p, ground) && !EdbSave.StandsAt(m, corner, ground), "the column's bottom end, and no floor, at the base");
+            Check(EdbSave.StandsAt(m, wall, "S2") && EdbSave.StandsAt(m, wall, "S1") && !EdbSave.StandsAt(m, wall, ground), "a wall's top and bottom corners");
+            m.LineAssigns.Remove(column); m.AreaAssigns.Clear();
+            Check(!EdbSave.StandsAt(m, p, "S1"), "nothing is left on S1");
+        });
+        if (File.Exists(fs))
+            yield return ("edb save punching: what stands on a joint taken off one story takes its overwrite with it, the stories below kept", () =>
+            {
+                var m = EdbSave.Open(fs);
+                var over = SlabDefs.PunchingList(m).First(x => x.Point == "1" && x.Story == "Story2");
+                foreach (var a in m.LineAssigns.Where(a => a.Story == over.Story && m.Line(a.Label) is { } l && (l.PointI == over.Point || l.PointJ == over.Point)).ToList()) ModelOps.Remove(m, new ModelOps.Obj(true, a.Label, a.Story));
+                foreach (var a in m.AreaAssigns.Where(a => a.Story == over.Story && m.Areas.Find(x => x.Label == a.Label)!.PointNames.Contains(over.Point)).ToList()) ModelOps.Remove(m, new ModelOps.Obj(false, a.Label, a.Story));
+                var output = Path.Combine(Path.GetTempPath(), "cpm-punching-story.EDB");
+                var others = SlabDefs.PunchingList(m).Count(x => x != over);
+                var r = EdbSave.Save(fs, m, output);
+                Check(r.Written, string.Join(" | ", r.Refused));
+                var back = EdbSave.Open(output);
+                Check(SlabDefs.PunchingList(back).Count == others && !SlabDefs.PunchingList(back).Any(x => x.Point == over.Point && x.Story == over.Story), "the overwrite is still there, or others went");
+                Check(back.LineAssigns.Any(a => a.Story == "Story1" && back.Line(a.Label)!.PointJ == over.Point), "the column below went too");
+            });
+
         // On 00-base (the small model of tonight's captures), when it is on this machine: written and read back.
         const string small = "/tmp/models/etabs-small-00-base.EDB";
         if (File.Exists(small))

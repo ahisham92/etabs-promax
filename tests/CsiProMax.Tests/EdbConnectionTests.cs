@@ -149,6 +149,15 @@ static class EdbConnectionTests
                 Check(Versions(m) == was, was + " -> " + Versions(m));
             });
         if (File.Exists(small))
+            yield return ("edb connection preferences: a length set in one row is not rounded by the next row (needs the model)", () =>
+            {
+                var m = ProgramModel.Open(small);
+                var edits = new EdbEdits(m);
+                edits.SetConnectionPreference("Beam-Beam|Full Depth", "Plate Thickness, T", "0.3125", 0.001);
+                edits.SetConnectionPreference("Beam-Beam|Full Depth", "Bolt Spacing, S", "4", 0.001);
+                Check(EdbEdits.ConnectionHolds(m, "Beam-Beam|Full Depth", "Plate Thickness, T", "0.3125", 0.001), "a 7.9375 mm plate is not kept");
+            });
+        if (File.Exists(small))
             yield return ("edb connection preferences: every row is written, said as not proven, and changes its own place only (needs the model)", () =>
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-conn-all.EDB");

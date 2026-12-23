@@ -50,6 +50,8 @@ public sealed partial class EdbEdits
             section.Items[FsMaterial].Number = Material(materialName);
             section.Items[FsShape].Number = SdShape;
             section.Items[62].Number = 0;
+            // The copied section's fillet, shear centre and warping constant: 0 on every steel section of SDALL.
+            SetDoubles(section.Items, (20, 0), (31, 0), (32, 0), (68, 0));
             section.Items[FsOutlines].Number = 1;
             entry = SdOneShape(name, Material(materialName), 1, "", new double[6], 0, 0, 0);
             list.Items.Add(entry);
