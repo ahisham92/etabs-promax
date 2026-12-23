@@ -20,7 +20,7 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>The mirror flag's field, two after the cardinal point: SAFE 20.1's Frame@14 has both eight places earlier.</summary>
-    internal static int MirrorAt(Value frame) => frame.Format == Safe20Frame ? FMirror2 - 8 : FMirror2;
+    internal static int MirrorAt(Value frame) => frame.Format <= 16 ? FMirror2 - 8 : FMirror2;
 
     internal const int FTransformStiffness = 61, FMirror2 = 62, SMaterialOverwrite = 31, SEdgeConstraint = 58;
     /// <summary>The order of the releases in a FrameFixity table's rows, as the API's arrays give them.</summary>

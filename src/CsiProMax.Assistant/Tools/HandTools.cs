@@ -200,6 +200,8 @@ public static class HandTools
                 if (g.TryGetProperty("master", out _) || g.TryGetProperty("similar_to", out _))
                     StoryGridOptions.SetMaster(story, g.Flag("master", StoryGridOptions.IsMaster(story)), Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null);
                 else if (StoryGridOptions.SimilarTo(story) is { } sim2 && rename.TryGetValue(sim2, out var to)) StoryGridOptions.SetMaster(story, false, to);
+                // A story similar to one that is gone is similar to none, as the file says once it is deleted (00-base, 2026-12-23).
+                else if (StoryGridOptions.SimilarTo(story) is { } sim3 && gone.Contains(sim3)) StoryGridOptions.SetMaster(story, false, null);
                 var before = was is null ? (false, 0d, (string?)null) : StoryGridOptions.Splice(m, was.Name);
                 splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
                 list.Add(story);
