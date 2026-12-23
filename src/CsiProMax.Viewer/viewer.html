@@ -16902,10 +16902,6 @@ const sapHingeKindOwn = kind => Object.fromEntries(Object.entries(sapHingeKindRo
 // Why OK on Hinge Property Data is refused on a SAP2000 .SDB, or "": the few settings whose place in the file no save shows yet
 // (the rest are in S10 of 2026-12-22 and Z1 and Z2 of 2026-12-23). Said here, before any row is changed.
 function sapHingeRefused(type, beh, own) {
-  // SAP2000 26.3 took none of the words User, Force and User Specified for MaxType in its table (Z1, 2026-12-23: "not recognized;
-  // default value assumed"), so a .s2k would lose the value without a word too: refused in every file.
-  const fc = (own["05"] || [])[0] || {};
-  if (fc.MaxType && fc.MaxType !== "Ratio") return `${sapHingeKind(type, beh)} hinge with a user specified ${/^(Moment|Torsion)/.test(type) ? "moment" : "force"}: SAP2000's word for it in its table is not known yet, and SAP2000 would read the hinge as a proportion of yield. Set that one in SAP2000 itself.`;
   if (!/\.sdb$/i.test((hm.state && hm.state.file) || "")) return "";
   const g = (own["02"] || [])[0] || {}, u = (own["11"] || [])[0] || {}, no = what => `${sapHingeKind(type, beh)} hinge with ${what}: no SAP2000 save shows where it goes in a .SDB yet. Export the model as .s2k to keep it.`;
   if (own["02"] && /stress/i.test(g.FDType || "")) return no("Stress - Strain");
@@ -17045,8 +17041,8 @@ function sapHingeForce(name, type, own, st) {
       const v = k => String(+q(d, `[data-k=${k}]`).value || 0), drop = q(d, "#hcD").checked ? "Yes" : "No"; let x;
       if (int) x = {CapFactor: v("CapFactor"), DropLoad: drop, IO: v("IO"), LS: v("LS"), CP: v("CP")};
       else {
-        const sym = q(d, "#hcY").checked, m = q(d, "[name=hcM]:checked").value === "1" ? V : "Ratio";
-        x = {Symmetric: sym ? "Yes" : "No", DropLoad: drop, MaxType: m, [m + "Pos"]: v(m + "Pos"), ...(sym ? {} : {[m + "Neg"]: v(m + "Neg")}), IOPos: v("IOPos"), LSPos: v("LSPos"), CPPos: v("CPPos"), ...(sym ? {} : {IONeg: v("IONeg"), LSNeg: v("LSNeg"), CPNeg: v("CPNeg")})};
+        const sym = q(d, "#hcY").checked, m = q(d, "[name=hcM]:checked").value === "1" ? V : "Ratio"; // SAP2000's word for the second is Value (FH1, 2026-12-23)
+        x = {Symmetric: sym ? "Yes" : "No", DropLoad: drop, MaxType: m === "Ratio" ? m : "Value", [m + "Pos"]: v(m + "Pos"), ...(sym ? {} : {[m + "Neg"]: v(m + "Neg")}), IOPos: v("IOPos"), LSPos: v("LSPos"), CPPos: v("CPPos"), ...(sym ? {} : {IONeg: v("IONeg"), LSNeg: v("LSNeg"), CPNeg: v("CPNeg")})};
       }
       if (["IO", "LS", "CP"].some(k => !(+(x[k] ?? x[k + "Pos"]) > 0)) || !(+(x.CapFactor ?? x.RatioPos ?? x[V + "Pos"]) > 0)) { formError(d, "Every value must be above 0."); return false; }
       own[key] = [x]; if (int) Object.assign(own, sapHingeOut(type, true, st));
