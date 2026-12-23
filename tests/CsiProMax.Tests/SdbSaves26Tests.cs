@@ -474,16 +474,18 @@ static partial class SdbSaves26Tests
         // P1 to P3 of 2026-12-12 and 14 (copied as PP1 to PP3): auto winds on a rigid diaphragm, and a foundation property whose
         // record names two things. The reader refused both files whole until 2026-12-22.
         foreach (var save in new[] { "PP1", "PP2", "PP3" }.Where(x => File.Exists(Path.Combine(folder, x + ".sdb"))))
-            yield return ($"sdb saves26: {save}'s winds on a diaphragm are read, and its constraint is not deleted from under them (CPM_SAP_SAVES26)", () =>
+            yield return ($"sdb saves26: {save}'s winds on a diaphragm are read, and its constraint deleted goes out of them (CPM_SAP_SAVES26)", () =>
             {
                 var file = ProgramFile.Read(Path.Combine(folder, save + ".sdb"));
                 var model = ProgramModel.Open(file);
                 var winds = model.Section(1).Field("AutoWindLoads")!.Items!.Where(w => w.Field("Exposure")?.Field("Diaphragms")?.Items is { Count: 1 }).ToList();
                 if (winds.Count == 0) throw new Exception("no wind on a diaphragm");
                 if (Math.Abs(winds[0].Field("Exposure")!.Field("Y")!.Items![0].Double - 28.755) > 1e-9 || Math.Abs(winds[0].Field("Exposure")!.Field("TribHeight")!.Items![0].Double - 45) > 1e-9) throw new Exception("the diaphragm's place is not the export's");
-                var refused = false;
-                try { new SdbEdits(model).DeleteConstraint("D1"); } catch (Exception ex) when (ex.Message.Contains("auto wind", StringComparison.Ordinal)) { refused = true; }
-                if (!refused) throw new Exception("D1 was deleted from under its winds");
+                // Said as not proven (it was refused until 2026-12-23); the file still reads after it.
+                var e = new SdbEdits(model);
+                e.DeleteConstraint("D1");
+                if (winds.Any(w => w.Field("Exposure")!.Field("Diaphragms")!.Items is { Count: > 0 }) || !e.Unproven.Any(x => x.Contains("D1", StringComparison.Ordinal))) throw new Exception("D1 deleted is still in its winds, or nothing said so");
+                if (SdbModel.S2k(ProgramFile.Read(model.Write())).Text.Length == 0) throw new Exception("no text after the delete");
                 if (SdbModel.S2k(file).Text.Length == 0) throw new Exception("no text");
             });
         yield return ("sdb saves26: a frequency dependent link with a point of U1 is S14c's (CPM_SAP_SAVES26)", () =>
@@ -1060,7 +1062,10 @@ static partial class SdbSaves26Tests
         {
             foreach (var save in new[] { "Y1a", "HO1", "HO2", "HO3", "HO4", "HO5" }) SameTables(folder, save, "FRAME HINGE ASSIGNS 09");
             string Own(string file) => Bytes(HingesOf(ProgramModel.Open(file).Section(1))[1].Field("Overwrites")!);
-            foreach (var save in new[] { "HO1", "HO2", "HO4" })
+            // The hinges of the file, the one generated for B2 last: HO3 and HO5 may not drop load, so its curve is another there.
+            static string Hinges(string file) => string.Join("\n", ProgramModel.Open(file).Section(1).Field("BR")!.Field("HingeProperties")!.Items!.Select(h => h.Field("Name")!.Text + " " + Convert.ToHexString(h.Items![^1].Bytes)));
+            if (Hinges(Path.Combine(folder, "HO3.sdb")) == Hinges(Path.Combine(folder, "Y1a.sdb"))) throw new Exception("HO3's hinge is Y1a's");
+            foreach (var save in new[] { "HO1", "HO2", "HO3", "HO4", "HO5" })
             {
                 var output = Path.Combine(Path.GetTempPath(), "cpm-ho-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
                 try
@@ -1068,16 +1073,17 @@ static partial class SdbSaves26Tests
                     File.Copy(Path.Combine(folder, "Y1a.sdb"), output);
                     var r = SdbSave.Save(output, ProgramModelOpen.ReadItself(Path.Combine(folder, save + ".sdb"))!.Model, output);
                     if (r.Refused.Count > 0) throw new Exception($"{save} refused: " + string.Join("; ", r.Refused.Take(4)));
-                    Equal(save, Own(Path.Combine(folder, save + ".sdb")), Own(output));
+                    // Under "no load drop" the ratio is not shown, so the Engine has none to write (HO5's 0.27).
+                    string Seen(string file) => save == "HO5" ? Own(file)[..^16] : Own(file);
+                    Equal(save, Seen(Path.Combine(folder, save + ".sdb")), Seen(output));
+                    Equal(save + "'s hinges", Hinges(Path.Combine(folder, save + ".sdb")), Hinges(output));
                     // And back to the defaults.
                     r = SdbSave.Save(output, ProgramModelOpen.ReadItself(Path.Combine(folder, "Y1a.sdb"))!.Model, output);
                     if (r.Refused.Count > 0) throw new Exception($"{save} back refused: " + string.Join("; ", r.Refused.Take(4)));
+                    Equal(save + " and back", Hinges(Path.Combine(folder, "Y1a.sdb")), Hinges(output));
                 }
                 finally { File.Delete(output); }
             }
-            try { new SdbEdits(ProgramModel.Open(Path.Combine(folder, "Y1a.sdb"))).SetHingeOverwrites("B2", false, null, null, true, null); }
-            catch (Exception x) when (x.Message.Contains("curves")) { return; }
-            throw new Exception("hinges that may not drop load were written with the old curve");
         });
         yield return ("sdb followers: axes by two joints turn when one of the joints moves, and it is not deleted; axes in another system are not written as GLOBAL (CPM_SAP_SAVES26)", () =>
         {
