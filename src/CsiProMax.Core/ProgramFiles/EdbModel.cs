@@ -574,6 +574,7 @@ public static partial class EdbModel
                 8 => steel ? "Steel Rectangular" : "Concrete Rectangular",
                 9 => steel ? "Steel Circle" : "Concrete Circle",
                 7 when steel => "Steel Pipe", // T02 of the big test (2026-12-06)
+                2 when steel => "Steel Channel", 6 when steel => "Steel Tube", // EdbEdits.SteelProfiles.cs
                 4 when steel => "Steel Angle", // V01 of the big test (2026-12-06): D B TF TW as its .e2k export
                 62 when !steel => "Concrete Trapezoid", // I10, K04 (2026-12-05)
                 var s => "Shape" + s,
@@ -594,7 +595,7 @@ public static partial class EdbModel
                 8 => ["D", N(t3), "B", N(t2)],
                 9 => ["D", N(t3)],
                 7 => ["D", N(t3), "T", N(D(f, 15))],
-                4 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
+                2 or 4 or 6 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
                 62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, bottom))],
                 _ => ["D", N(t3), "B", N(t2)],
             };

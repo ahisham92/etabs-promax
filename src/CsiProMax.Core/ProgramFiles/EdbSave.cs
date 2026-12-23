@@ -1595,6 +1595,15 @@ public static partial class EdbSave
                 Do($"add steel angle {f.Name} {N(ad)} x {N(ab)} x {N(atf)} like {angleLike.Name}{angleSaid}", e => { e.AddSteelAngle(f.Name, angleLike.Name, f.Material, ad, ab, atf, atw, lengthM); e.SetFrameSectionModifiers(f.Name, angleMods); });
                 continue;
             }
+            // A steel channel or tube by the values of the shape drawn alone (EdbEdits.AddSteelProfile, 2026-12-23).
+            if (!names.Safe20 && f.Shape is "Steel Channel" or "Steel Tube" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } profileLike)
+            {
+                var tube = f.Shape == "Steel Tube";
+                if (f.Number("D") is not { } pd || f.Number("B") is not { } pb || f.Number("TF") is not { } ptf || f.Number("TW") is not { } ptw) { No($"frame section {f.Name} ({f.Shape})"); continue; }
+                var profileMods = FrameModifiers(f.Lines);
+                Do($"add {f.Shape.ToLowerInvariant()} {f.Name} {N(pd)} x {N(pb)}{SizeNotProven(EdbEdits.SteelProfileDoubt)}", e => { e.AddSteelProfile(f.Name, profileLike.Name, f.Material, tube, pd, pb, ptf, ptw, lengthM); e.SetFrameSectionModifiers(f.Name, profileMods); });
+                continue;
+            }
             // A steel I with equal flanges or a steel pipe, built on a copy of the last frame section of the file
             // (EdbEdits.AddSteelSection), with ETABS's own values since 2026-12-22 (Ahmed: "it should be matched").
             if (f.Shape is "Steel I/Wide Flange" or "Steel Pipe" && (was.FrameSections.LastOrDefault(Rect) ?? was.FrameSections.LastOrDefault()) is { } anyLike)
