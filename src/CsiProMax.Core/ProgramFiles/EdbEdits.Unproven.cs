@@ -55,6 +55,25 @@ public sealed partial class EdbEdits
         if (beam) SetDouble(frame.Field("MaxStaSpacing")!, Model.Section(1).Items![1].Items![1].Number switch { 1 => 24, 2 => 2, 3 => 500000, 4 => 500, 5 => 50, _ => 0.5 });
     }
 
+    /// <summary>A new frame in SAFE 20.1's file has nothing assigned, whatever the column it was copied from has: no added mass,
+    /// partial fixity, joint offsets or line spring, automatic end offsets, and the insertion point and stations of RC-PN's own
+    /// columns, which have nothing assigned (cardinal point 10, not mirrored, three stations).</summary>
+    void Safe20NewFrame(Value frame)
+    {
+        var f = frame.Items!;
+        foreach (var record in new[] { frame.Field("Mass"), frame.Field("Fixity"), f[FAt(FOffset)] })
+            if (record is { Class: not null }) f[f.IndexOf(record)] = new Value { Kind = record.Kind, Name = record.Name };
+        f[FLineSpring].Number = 0;
+        frame.Field("AutoOffset")!.Number = 1;
+        for (var k = 31; k <= 47; k++) Zero(f[k]);
+        var cardinal = frame.Field("CardinalPoint")!;
+        cardinal.Number = 10;
+        f[f.IndexOf(cardinal) + 1].Number = 0;
+        f[MirrorAt(frame)].Number = 0;
+        f[FStations].Number = f[FMinStations].Number = 3;
+        f[FStationsByLength].Number = 0;
+    }
+
     /// <summary>A new frame that copies one of SAFE 22.7's own: its end offsets typed, its insertion point as the file words it
     /// (0 in a column that has none), the stiffness transform and its stations.</summary>
     internal void Safe227CopiedFrame(string frame, (double I, double J, double Rigid) offsets, double? cardinal, bool transform, bool bySpacing)

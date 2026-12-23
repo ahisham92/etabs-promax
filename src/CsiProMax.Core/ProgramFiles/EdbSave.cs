@@ -121,6 +121,7 @@ public static partial class EdbSave
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
+        SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
@@ -1647,10 +1648,11 @@ public static partial class EdbSave
         SlabPropertyChanges(was, now, Do);
         foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
-        // Story heights.
+        // Story heights. A tendon goes with its story (EdbEdits.TendonAndRebarHeights), which no ETABS save shows; the writer says so in SAFE's files.
+        var withTendons = names.Safe20 || names.Safe227 || SlabDefs.Tendons(was).Count == 0 ? "" : $" (the tendons on and above it with it){NotProvenMark}";
         foreach (var st in now.Stories)
             if (was.Stories.FirstOrDefault(w => w.Name == st.Name) is { } ws && ws.Height != st.Height && st.Height > 0)
-                Do($"story {st.Name} height {N(st.Height)}", e => e.SetStoryHeight(st.Name, st.Height));
+                Do($"story {st.Name} height {N(st.Height)}{withTendons}", e => e.SetStoryHeight(st.Name, st.Height));
         BaseElevationPlan(was, now, Do);
         // New stories (add_stories on top, or a story inserted lower down), each directly above the story under it, lowest
         // first, as ETABS saved S01 and S02; the file's stories keep their order.
@@ -3076,6 +3078,10 @@ public static partial class EdbSave
         if (copy.LineAssigns.Count == from.LineAssigns.Count) for (var i = 0; i < copy.LineAssigns.Count; i++) copy.LineAssigns[i].Tables = from.LineAssigns[i].Tables;
         if (copy.AreaAssigns.Count == from.AreaAssigns.Count) for (var i = 0; i < copy.AreaAssigns.Count; i++) copy.AreaAssigns[i].Tables = from.AreaAssigns[i].Tables;
         if (copy.PointAssigns.Count == from.PointAssigns.Count) for (var i = 0; i < copy.PointAssigns.Count; i++) copy.PointAssigns[i].Tables = from.PointAssigns[i].Tables;
+        // SAFE's display colours and cracking options are rows too, and name no story or label: without them a save that renamed
+        // a story wrote SAFE's default colours over the file's own (2026-12-23).
+        foreach (var table in new[] { DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable })
+            if (from.DefinitionTables?.GetValueOrDefault(table) is { } rows) (copy.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
         return copy;
     }
 

@@ -355,6 +355,39 @@ public static class SlabDefs
         }).ToList();
     }
 
+    /// <summary>Each story's elevation by its name, to give <see cref="TendonsFollowStories"/> once the stories are changed.</summary>
+    public static Dictionary<string, double> StoryLevels(StructuralModel m) =>
+        Enumerable.Range(0, m.Stories.Count).GroupBy(i => m.Stories[i].Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => m.Elevation(g.First()), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Raises or lowers each tendon whose story moved with it: its lines hold elevations, which stayed where they were
+    /// when a story's height changed or one was put in below (2026-12-23). One already at its story's new level is left.</summary>
+    public static void TendonsFollowStories(StructuralModel m, IReadOnlyDictionary<string, double> was)
+    {
+        foreach (var t in Tendons(m))
+        {
+            if (m.StoryIndex(t.Story) is var i && i < 0 || !was.TryGetValue(t.Story, out var from)) continue;
+            var up = m.Elevation(i) - from;
+            if (Math.Abs(up) < 1e-9 || Math.Abs(t.Datum - from) > 1e-6) continue;
+            var relative = Find(m, TendonSupports) is not null; // ETABS 23's form: the profile is from the datum
+            foreach (var (heading, word, keys) in new[] { (TendonLayout, "TENDONHL", new[] { "GLOBALZ" }), (TendonSupports, "TENDONSP", ["GLOBALZ"]), (TendonProfile, "TENDONVP", relative ? [] : ["ZL", "ZC", "ZR"]) })
+                if (Find(m, heading) is { } section)
+                    section.Lines = section.Lines.Select(l =>
+                    {
+                        var w = Tokenize(l);
+                        if (w.Count < 3 || w[0] != word || !Is(w, t.Name, t.Story)) return l;
+                        for (var k = 3; k + 1 < w.Count; k++) if (keys.Contains(w[k]) && TryNumber(w[k + 1], out var z)) w[k + 1] = N(z + up);
+                        return Line(w);
+                    }).ToList();
+        }
+    }
+
+    /// <summary>A tendon raised by a length, rounded as its lines are.</summary>
+    public static Tendon Raised(Tendon t, double up)
+    {
+        double Z(double z) => Math.Round(z + up, 9);
+        return up == 0 ? t : t with { Datum = Z(t.Datum), Spans = t.Spans.Select(s => s with { ZL = Z(s.ZL), ZC = Z(s.ZC), ZR = Z(s.ZR) }).ToList() };
+    }
+
     public static List<Tendon> Tendons(StructuralModel m)
     {
         var list = new List<Tendon>();
