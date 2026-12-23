@@ -29,8 +29,34 @@ public sealed partial class EdbEdits
     {
         var p = SlabRecord(name);
         // A stiff slab, mat or footing (2, 5, 6) made a plain slab or drop panel: the same field, no save of SAFE's shows the change.
-        if (p.Field("Deck")!.Items![19].Number > 1) NotProven($"slab type of {name} changed to {slabType}");
+        if (p.Field("Deck")!.Items![19].Number > 1)
+        {
+            NotProven($"slab type of {name} changed to {slabType}");
+            // SAFE 20.1 keeps a stiff slab's membrane and bending thickness at 0; a plain slab or drop panel has its thickness there.
+            foreach (var field in new[] { "MembraneThickness", "BendingThickness" })
+                if (p.Field(field)!.Double == 0) SetDouble(p.Field(field)!, p.Field("SlabThickness")!.Double);
+        }
         p.Field("Deck")!.Items![19].Number = slabType switch { "Slab" => 0, "Drop" => 1, _ => throw Refused($"slab type {slabType}; Slab and Drop are proven here") };
+        Changed();
+    }
+
+    /// <summary>A wall property's thickness changed in place: the same three thicknesses AddWallProperty gives a new wall (one
+    /// saved from the program's tables keeps only the wall thickness, the other two 0). No save shows a wall changed, so it is
+    /// said as not proven (Wall1 of Ahmed's P0155 061520, SAFE every-option rerun 2026-12-23).</summary>
+    public void SetWallThickness(string name, double thickness)
+    {
+        var p = SlabRecord(name);
+        var safe20 = IsSafe20 && Is(p, "ShellProperty", 8);
+        if (!Is(p, "ShellProperty", 10) && !safe20) throw Refused($"wall property {name}, which is not of the proven format");
+        var wall = p.Items![safe20 ? 39 : WallThickness];
+        var (membrane, bending) = (p.Field("MembraneThickness")!, p.Field("BendingThickness")!);
+        var tableWall = membrane.Double == 0 && bending.Double == 0;
+        if (wall.Double == 0 || !tableWall && (wall.Double != membrane.Double || wall.Double != bending.Double) || IsWallAutoSelect(p))
+            throw Refused($"a new thickness for {name}, which is not a wall of one thickness");
+        if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
+        SetDouble(wall, thickness);
+        if (!tableWall) { SetDouble(membrane, thickness); SetDouble(bending, thickness); }
+        NotProven($"thickness of wall property {name} changed");
         Changed();
     }
 

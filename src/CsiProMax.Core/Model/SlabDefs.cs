@@ -355,6 +355,39 @@ public static class SlabDefs
         }).ToList();
     }
 
+    /// <summary>Each story's elevation by its name, to give <see cref="TendonsFollowStories"/> once the stories are changed.</summary>
+    public static Dictionary<string, double> StoryLevels(StructuralModel m) =>
+        Enumerable.Range(0, m.Stories.Count).GroupBy(i => m.Stories[i].Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => m.Elevation(g.First()), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Raises or lowers each tendon whose story moved with it: its lines hold elevations, which stayed where they were
+    /// when a story's height changed or one was put in below (2026-12-23). One already at its story's new level is left.</summary>
+    public static void TendonsFollowStories(StructuralModel m, IReadOnlyDictionary<string, double> was)
+    {
+        foreach (var t in Tendons(m))
+        {
+            if (m.StoryIndex(t.Story) is var i && i < 0 || !was.TryGetValue(t.Story, out var from)) continue;
+            var up = m.Elevation(i) - from;
+            if (Math.Abs(up) < 1e-9 || Math.Abs(t.Datum - from) > 1e-6) continue;
+            var relative = Find(m, TendonSupports) is not null; // ETABS 23's form: the profile is from the datum
+            foreach (var (heading, word, keys) in new[] { (TendonLayout, "TENDONHL", new[] { "GLOBALZ" }), (TendonSupports, "TENDONSP", ["GLOBALZ"]), (TendonProfile, "TENDONVP", relative ? [] : ["ZL", "ZC", "ZR"]) })
+                if (Find(m, heading) is { } section)
+                    section.Lines = section.Lines.Select(l =>
+                    {
+                        var w = Tokenize(l);
+                        if (w.Count < 3 || w[0] != word || !Is(w, t.Name, t.Story)) return l;
+                        for (var k = 3; k + 1 < w.Count; k++) if (keys.Contains(w[k]) && TryNumber(w[k + 1], out var z)) w[k + 1] = N(z + up);
+                        return Line(w);
+                    }).ToList();
+        }
+    }
+
+    /// <summary>A tendon raised by a length, rounded as its lines are.</summary>
+    public static Tendon Raised(Tendon t, double up)
+    {
+        double Z(double z) => Math.Round(z + up, 9);
+        return up == 0 ? t : t with { Datum = Z(t.Datum), Spans = t.Spans.Select(s => s with { ZL = Z(s.ZL), ZC = Z(s.ZC), ZR = Z(s.ZR) }).ToList() };
+    }
+
     public static List<Tendon> Tendons(StructuralModel m)
     {
         var list = new List<Tendon>();
@@ -725,9 +758,11 @@ public static class SlabDefs
 
     /// <summary>A punching shear overwrite at a point (a column or a point load): whether it is checked, the location type, the
     /// critical perimeter (ETABS's own, or one given by its corners about the point: x, y and the corner radius) and the shear
-    /// reinforcement (ties or stud rails, their pattern, yield stress, bar diameter and spacing). As ETABS 23.2 writes it.</summary>
+    /// reinforcement (ties or stud rails, their pattern, yield stress, bar diameter and spacing). Depth is the form's User Effective
+    /// Depth Value (P4: EFFDEPTH "User" USERDEPTH) and Size its Specified Support/Load Size, x, y and angle in degrees (P7: PERIMETER
+    /// "User Size" USERXDIM USERYDIM USERANGLE), both 2026-12-23. As ETABS 23.2 writes it.</summary>
     public sealed record Punching(string Point, string Story, string Check = "Program Determined", string Location = "Auto", List<double[]>? Perimeter = null,
-        string Reinforcement = "None", string Pattern = "Radial", double Fy = 0, double Diameter = 0, double Spacing = 0)
+        string Reinforcement = "None", string Pattern = "Radial", double Fy = 0, double Diameter = 0, double Spacing = 0, double? Depth = null, double[]? Size = null)
     {
         public string Name => Point + "@" + Story;
     }
@@ -743,7 +778,9 @@ public static class SlabDefs
                 .Select(r => new[] { D(r, "X"), D(r, "Y"), D(r, "RADIUS") }).ToList();
             var user = string.Equals(Value(t, "PERIMETER"), "User Perimeter", StringComparison.OrdinalIgnoreCase);
             list.Add(new Punching(point, story, Value(t, "CHECK") ?? "Program Determined", Value(t, "LOCTYPE") ?? "Auto", user ? corners : null,
-                Value(t, "REINFTYPE") ?? "None", Value(t, "REINFPAT") ?? "Radial", D(t, "REINFFY"), D(t, "REINFDIA"), D(t, "REINFSPCG")));
+                Value(t, "REINFTYPE") ?? "None", Value(t, "REINFPAT") ?? "Radial", D(t, "REINFFY"), D(t, "REINFDIA"), D(t, "REINFSPCG"),
+                string.Equals(Value(t, "EFFDEPTH"), "User", StringComparison.OrdinalIgnoreCase) ? D(t, "USERDEPTH") : null,
+                string.Equals(Value(t, "PERIMETER"), "User Size", StringComparison.OrdinalIgnoreCase) ? [D(t, "USERXDIM"), D(t, "USERYDIM"), D(t, "USERANGLE")] : null));
         }
         return list;
     }
@@ -770,9 +807,20 @@ public static class SlabDefs
         }
         if (p.Reinforcement != "None" && (!(p.Fy > 0) || !(p.Diameter > 0) || !(p.Spacing > 0)))
             throw new ArgumentException("Shear reinforcement needs its yield stress (fy), bar diameter and spacing, each more than 0.");
+        if (p.Depth is { } depth && !(depth > 0 && double.IsFinite(depth))) throw new ArgumentException("The user effective depth is more than 0.");
+        if (p.Size is { } size)
+        {
+            if (p.Perimeter is not null) throw new ArgumentException("Give a specified perimeter or a specified support/load size, not both.");
+            if (size.Length is not (2 or 3) || size.Any(v => !double.IsFinite(v)) || !(size[0] > 0) || !(size[1] > 0)) throw new ArgumentException("The support/load size is its x and y dimensions, each more than 0, and its angle in degrees.");
+            p = p with { Size = [size[0], size[1], size.Length > 2 ? size[2] : 0] };
+        }
         DeletePunching(m, p.Point, p.Story, quiet: true);
         List<string> t = ["PUNCHINGSHEAROVERWRITES", Quote(p.Point), Quote(p.Story), "CHECK", Quote(p.Check), "LOCTYPE", Quote(p.Location),
-            "PERIMETER", Quote(p.Perimeter is null ? "Auto" : "User Perimeter"), "EFFDEPTH", Quote("Auto"), "REINFTYPE", Quote(p.Reinforcement)];
+            "PERIMETER", Quote(p.Perimeter is not null ? "User Perimeter" : p.Size is not null ? "User Size" : "Auto")];
+        if (p.Size is { } s) t.AddRange(["USERXDIM", N(s[0]), "USERYDIM", N(s[1]), "USERANGLE", N(s[2])]);
+        t.AddRange(["EFFDEPTH", Quote(p.Depth is null ? "Auto" : "User")]);
+        if (p.Depth is { } d) t.AddRange(["USERDEPTH", N(d)]);
+        t.AddRange(["REINFTYPE", Quote(p.Reinforcement)]);
         if (p.Reinforcement != "None") t.AddRange(["REINFPAT", Quote(p.Pattern), "REINFFY", N(p.Fy), "REINFDIA", N(p.Diameter), "REINFSPCG", N(p.Spacing)]);
         Section(m, PunchingOverwrites).Lines.Add(Line(t));
         if (p.Perimeter is { } corners)

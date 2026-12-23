@@ -159,7 +159,7 @@ static class SafeEveryOptionTests
         ("define_grids", "define_grids", """define_grids|{"grids":{GRIDS}}"""),
         ("add_stories", "add_stories", """add_stories|{"stories":[{"name":"CPM-S1","height":{HEIGHT}}]}"""),
         ("define_stories rename", "define_stories", """define_stories|{"stories":{STORIES}}"""),
-        ("add_template", "add_template", """add_template|{"kind":"flat_slab","x":{X6},"y":{Y4},"story":"{STORY}","top_story":"{STORY}","bottom_story":"{STORY}"}"""),
+        ("add_template", "add_template", """add_grids|{"grids":[{"label":"CPM-GA","direction":"X","coordinate":{X6}},{"label":"CPM-G1","direction":"Y","coordinate":{Y4}}]};;add_template|{"kind":"flat_slab","x":{X6},"y":{Y4},"story":"{STORY}","top_story":"{STORY}","bottom_story":"{STORY}"}"""),
         // Assign menu.
         ("set_section frame", "set_section", """set_section|{"frames":["{BEAM}"],"section":"{FRAMESEC2}"}"""),
         ("set_section area", "set_section", """set_section|{"areas":["{FLOOR}"],"section":"{SLABSEC2}"}"""),
@@ -232,7 +232,9 @@ static class SafeEveryOptionTests
             throw new Exception($"{rows.Count} of {rows.Count} cases FAILED: " + ModelReadable.Failure(model, unread));
         }
         var map = Map(model);
-        foreach (var (name, tool, steps) in Cases)
+        // CPM_SHARD_IN=i/n: every n-th case from the i-th, as CPM_SHARD does for whole tests (this list is one test).
+        var shard = Environment.GetEnvironmentVariable("CPM_SHARD_IN")?.Split('/').Select(int.Parse).ToArray() is [var i, var n] ? (i, n) : (0, 1);
+        foreach (var (name, tool, steps) in Cases.Where((_, at) => at % shard.Item2 == shard.Item1))
         {
             if (only is not null && !only.IsMatch(name)) continue;
             // A case that calls a command hidden on a SAFE model (ToolPrograms: links, braces, auto lateral loads, dimension
@@ -304,13 +306,14 @@ static class SafeEveryOptionTests
             if (Text() == before) return ("NOTHING TO WRITE", $"the input changed nothing in the Engine model ({watch.Elapsed.TotalSeconds:0.0} s)");
             string said;
             try { said = engine.SaveIntoOpenedFile() ?? "not saved into the .FDB"; }
-            catch (Exception ex) { return ("REFUSED", "the save: " + ex.Message); }
+            catch (Exception ex) { return ("REFUSED", "the save: " + ex.Message + (ex.Message.Contains("not one the Engine writes", StringComparison.Ordinal) ? " Changed: " + EngineCases.Changed(before, Text()) : "")); }
             if (said.Contains("already holds", StringComparison.Ordinal)) return ("FAILED", $"silent drop: the Engine model changed but nothing was written into the .FDB ({watch.Elapsed.TotalSeconds:0.0} s)");
             if (!said.StartsWith("Saved", StringComparison.Ordinal)) return ("REFUSED", "the save: " + said);
             // The written file reads back whole, every section byte for byte.
             var file = ProgramFile.Read(work);
             var whole = RecordCoverage.Check(file, RecordLayouts.Shipped(file.Program)).Where(r => !r.Same).ToList();
             if (whole.Count > 0) return ("FAILED", "the written file does not read back whole: " + string.Join("; ", whole.Select(r => $"section {r.Section}: {r.Stopped ?? "not the same"}")));
+            if (EngineCases.Reopened(work, engine.Model) is { } lost) return ("FAILED", "opened again, the file is not the Engine's model: " + lost);
             return ("WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
         }
         catch (Exception ex) { return ("FAILED", ex.GetType().Name + ": " + ex.Message); }

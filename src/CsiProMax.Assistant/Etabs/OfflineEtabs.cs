@@ -167,7 +167,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         Changed();
     }
 
-    private void Changed() { Revision++; Unsaved = true; }
+    // A deleted beam or load case takes the values SAFE's forms kept for it with it (SafeKept.Prune).
+    private void Changed() { SafeKept.Prune(Model); Revision++; Unsaved = true; }
 
     /// <summary>Puts back the model as it was before a tool that failed part way (ToolCall.Invoke): a refused call never
     /// leaves half an edit behind. The view redraws; the file's saved state is as it was.</summary>
@@ -192,7 +193,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     public T Edit<T>(Func<StructuralModel, T> work)
     {
+        // What SAFE's forms set goes with its item: renamed with it, deleted with it.
+        var follow = SafeKept.Follow(Model);
         var result = Try(() => work(Model));
+        follow?.Invoke();
         // A seismic or wind load by a code follows the model: its story forces are worked out again.
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
         Changed();
@@ -583,13 +587,15 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // What SAFE's forms set that its .FDB has no known place for goes into the Engine's file beside it, and is said.
         var kept = own == CsiProgram.Safe ? ForSave : null;
         var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
-        if (!written && refused.Count == 0 && !keptChanged && !panelsChanged && SavedUnits is null && UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))
+        if (!written && refused.Count == 0 && !panelsChanged && SavedUnits is null
+            && (keptChanged ? UnwrittenChange(from.Rest, SafeKept.RestStamp(Model)) : UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))) // a change of the kept rows alone is written below
             if (held is { Count: > 0 }) rowsHeld = true; else throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
-        if (keptChanged) SafeKept.Write(kept!, from.Path);
         // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
         if (panelsChanged)
             try { PanelsKept.Write(ForSave, from.Path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(PanelsKept.FileFor(from.Path))} could not be written ({ex.Message}), so the slab panels and support lines are not saved"; }
+        // Written too when only the .FDB changed: the file beside it says which .FDB it is for.
+        var keptLost = kept is not null && (keptChanged || written && File.Exists(SafeKept.FileFor(from.Path))) ? KeepBeside(kept, from.Path) : "";
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
@@ -687,15 +693,24 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     area.Kind = AreaKind.Null;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
-        Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model) };
-        Unsaved = false; Revision++;
+        Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model), Rest = SafeKept.RestStamp(Model) };
+        Unsaved = keptLost.Length > 0; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept, from.Path))}{engineOnly}"
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept, from.Path))}{keptLost}{engineOnly}"
+            : keptLost.Length > 0 ? $"{name} holds the rest of the model already{keptLost}{engineOnly}"
             : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!, from.Path)}{engineOnly}"
             : panelsChanged ? $"{name} holds the rest of the model already; the slab panels and support lines are saved beside it{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
             : $"{name} already holds the model; nothing to save{engineOnly}";
+    }
+
+    /// <summary>Writes the Engine's file beside a .FDB. The .FDB itself is saved by then, so a failure is said, not thrown: "" when it went well.</summary>
+    static string KeepBeside(StructuralModel kept, string path)
+    {
+        try { SafeKept.Write(kept, path); return ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { return $". The Engine's file beside it, {System.IO.Path.GetFileName(SafeKept.FileFor(path))}, was not written ({ex.Message.TrimEnd('.')}), so those values are only in the open model: save again"; }
     }
 
     /// <summary>The file the model saves to: its program's own file (.EDB, .SDB, .FDB) when it was opened from or saved as
@@ -749,6 +764,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     : (CsiProMax.ProgramFiles.EdbSave.Save(work, empty, work) is var e ? (e.Written, e.Refused) : default);
                 // Nothing written and nothing refused: the file has no objects already (saved model settings).
                 if (!emptied && why.Count > 0) throw new EtabsException($"The empty {own.Name} file a new model starts from could not be made: {string.Join("; ", why.Take(6))}.");
+                if (!sapBlank && CsiProMax.ProgramFiles.EdbSave.Open(work) is var named && CsiProMax.ProgramFiles.BlankFiles.FreeStoryNames(named, Model)
+                    && CsiProMax.ProgramFiles.EdbSave.Save(work, named, work) is { Written: false } not)
+                    throw new EtabsException($"The empty {own.Name} file's stories could not be renamed: {string.Join("; ", not.Refused.Take(6))}.");
                 // The program names a model by its file, and its own new model has no title of its own: the Engine's
                 // title is the file's name from now on, and none is written into the file (none of the program's saves
                 // shows its title field changed).
@@ -763,22 +781,24 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 }
             }
             // The work copy's model is the base the changes are measured from: an opened file's own model, or the blank's.
-            Model.OpenedFrom = new OpenedFromFile { Path = work, WrittenUtc = File.GetLastWriteTimeUtc(work), Stamp = was?.Stamp ?? "" };
+            Model.OpenedFrom = new OpenedFromFile { Path = work, WrittenUtc = File.GetLastWriteTimeUtc(work), Stamp = was?.Stamp ?? "", Rest = was?.Rest ?? "" };
             // A new object is copied from the program's generic file, which has one of each: saved settings or another model
             // may lack a column or a grid line (SF1, SAS1).
             if (from is null) blankShapes = CsiProMax.ProgramFiles.BlankFiles.For(target) ?? blank;
             string? said;
             try { said = SaveIntoOpenedFile(); } finally { blankShapes = null; }
             File.Move(work, path, true);
-            if (own == CsiProgram.Safe) { SafeKept.Write(ForSave, path); if (File.Exists(SafeKept.FileFor(work))) File.Delete(SafeKept.FileFor(work)); }
+            var keptLost = own == CsiProgram.Safe ? KeepBeside(ForSave, path) : "";
+            if (own == CsiProgram.Safe)
+                try { File.Delete(SafeKept.FileFor(work)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
             // SAP2000's model name is its file's name (read from the file's path, not kept in it): the work copy's name
             // taken from the read-back goes, so the next Save does not see a name change (Ehab 2026-12-07).
             if (own == CsiProgram.Sap2000 && Model.Passthrough.Find(x => x.Heading == "PROJECT INFORMATION") is { } info)
                 info.Lines = info.Lines.Select(l => l.Replace(E2kText.Quote(System.IO.Path.GetFileNameWithoutExtension(work)), E2kText.Quote(System.IO.Path.GetFileNameWithoutExtension(path)), StringComparison.Ordinal)).ToList();
-            Model.OpenedFrom = new OpenedFromFile { Path = path, WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(Model) };
-            Path = ""; Unsaved = false; Revision++;
-            LastSave = (said ?? "").Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal);
+            Model.OpenedFrom = new OpenedFromFile { Path = path, WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(Model), Rest = SafeKept.RestStamp(Model) };
+            Path = ""; Unsaved = keptLost.Length > 0; Revision++;
+            LastSave = (said ?? "").Replace(System.IO.Path.GetFileName(work), name, StringComparison.Ordinal) + keptLost;
             return path;
         }
         catch (Exception ex) when (ex is EtabsException or IOException or UnauthorizedAccessException)

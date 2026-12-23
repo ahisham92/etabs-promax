@@ -939,7 +939,7 @@ public static class ModelerCheck
           if (tabs.join("|") !== "Beam-Beam|Beam-Column|Column-Footing" || types !== 4 || rows !== 18) return {fail: `tabs ${tabs.join("|")}, ${types} types, ${rows} rows (want 3 tabs, 4 types, 18 rows)`};
           const spacing = [...d.querySelectorAll("#etcB tr")].find(tr => /^Bolt Spacing, S/.test(tr.children[1].textContent)).querySelector("input");
           spacing.value = etcUS() ? "3.5" : "88.9"; spacing.dispatchEvent(new Event("change"));
-          formOk("OK"); await wait(1500);
+          formOk("OK"); await wait(300); formOk("OK"); await wait(1500); // the second OK is the box that says the overwrites are reset
           let st = await read();
           const kept = (st.connection || []).find(r => r.Group === "Beam-Beam|Partial Depth" && r.Item === "Bolt Spacing, S");
           if (!kept || Math.abs(Number(kept.Value) - 3.5) > 1e-6) return {fail: "the bolt spacing was not kept: " + JSON.stringify(st.connection || [])};

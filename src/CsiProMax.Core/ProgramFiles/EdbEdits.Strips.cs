@@ -61,7 +61,7 @@ public sealed partial class EdbEdits
         if (f[14].Number != material)
         {
             f[14].Number = material; // its place in the material list, as in ETABS's strips
-            NotProven($"strip {name}'s rebar material");
+            NotProvenIn227($"strip {name}'s rebar material");
         }
         var type = designType switch { "No Design" => 0, "Column" => 1, "Middle" => 2, _ => -1 };
         if (type < 0) throw Refused($"strip {name} made {designType} in SAFE 20.1's own file (no save shows it yet)");
@@ -111,7 +111,7 @@ public sealed partial class EdbEdits
             hits.AddRange(StripStationsOf(g).Where(st => st[7].Number == Mark(from) && own.Any(p => Same(p.X, st[1].Double) && Same(p.Y, st[2].Double))));
         }
         // A strip drawn across others leaves theirs unmarked until SAFE designs (strip-new.FDB): what is marked moves.
-        if (own.Count == 0 || hits.Count != own.Count) NotProven($"strip {name} made {(to == 1 ? "Column" : "Middle")} where the strips crossing it are not all marked");
+        if (own.Count == 0 || hits.Count != own.Count) NotProvenIn227($"strip {name} made {(to == 1 ? "Column" : "Middle")} where the strips crossing it are not all marked");
         foreach (var st in hits) st[7].Number = Mark(to);
     }
 
