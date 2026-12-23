@@ -470,7 +470,10 @@ public static partial class SdbSave
 
         // The proof: the written file, read back, holds the Engine's tables.
         var back = Open(ProgramFile.Read(bytes), title);
-        var differ = Differences(Plain(WithoutAuto(Tables(back), coded)), NewAsSaved(was, Plain(WithoutAuto(Tables(back), coded)), AsExported(WithoutAuto(Tables(back), coded), now, readBack: true)), addedPatterns);
+        // Its tables are worked out once and copied, as each step may change the rows it is given (about a fifth of a save
+        // on D19011 went into working them out twice more, 2026-12-23).
+        var read = Tables(back);
+        var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         if (differ.Count > 0) { var text = Differences(WithoutAuto(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), coded), now, addedPatterns); if (text.Count < differ.Count) differ = text; }
         // The foundation properties, which the tables do not carry, read back as the Engine has them.
@@ -510,6 +513,10 @@ public static partial class SdbSave
     /// Numbers are compared to 10 significant digits: the Engine's text writes 12, SAP2000's export 17 (0.478157894737 is
     /// 0.47815789473684234), and the file keeps SAP2000's own double either way.
     static Dictionary<string, List<Dictionary<string, string>>> NewTables() => new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The same tables with rows of their own.</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> Copy(Dictionary<string, List<Dictionary<string, string>>> tables) =>
+        tables.ToDictionary(t => t.Key, t => t.Value.Select(r => new Dictionary<string, string>(r, r.Comparer)).ToList(), tables.Comparer);
 
     static IEnumerable<string> RenameNames(Dictionary<string, List<Dictionary<string, string>>> t, string kind) => kind == "function"
         ? t.Where(kv => kv.Key.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase)).SelectMany(kv => kv.Value).Select(r => S(r, "Name")).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
