@@ -113,6 +113,17 @@ public static partial class EdbSave
         : line.StartsWith("TENDONVP ", StringComparison.Ordinal) ? Regex.Replace(line, " SPANLABEL (\"[^\"]*\"|\\S+)", "")
         : line;
 
+    /// <summary>The jacking stress and fixed losses ETABS gives a tendon drawn with none, in a model's units: 216000, 27000 and
+    /// 13500 psi in a U.S. model (its own etabs-PT-SL-v20.e2k example), and W07's 1488, 186 and 93 MPa in a metric one.</summary>
+    public static (double Stress, double Stressing, double LongTerm)? DefaultJacking(Units units)
+    {
+        if (ModelUnits.ForceKn(units.Force) is not { } kn || ModelUnits.LengthM(units.Length) is not { } len) return null;
+        var us = units.Force.Equals("LB", StringComparison.OrdinalIgnoreCase) || units.Force.Equals("KIP", StringComparison.OrdinalIgnoreCase);
+        var k = (us ? 0.0044482216152605 / (0.0254 * 0.0254) : 1000) / kn * len * len; // one psi, or one MPa, in the model's units
+        double In(double v) => Math.Round(v * k, 9);
+        return us ? (In(216000), In(27000), In(13500)) : (In(1488), In(186), In(93));
+    }
+
     /// <summary>A file-only TENDONLOAD line of a tendon the Engine drew with no jacking: ETABS gives every tendon one
     /// (W07, J end, its own stresses), so the file holds it and the Engine does not.</summary>
     static bool TendonDefaultLoad(string line, StructuralModel m)

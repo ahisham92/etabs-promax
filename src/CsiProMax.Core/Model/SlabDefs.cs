@@ -725,9 +725,11 @@ public static class SlabDefs
 
     /// <summary>A punching shear overwrite at a point (a column or a point load): whether it is checked, the location type, the
     /// critical perimeter (ETABS's own, or one given by its corners about the point: x, y and the corner radius) and the shear
-    /// reinforcement (ties or stud rails, their pattern, yield stress, bar diameter and spacing). As ETABS 23.2 writes it.</summary>
+    /// reinforcement (ties or stud rails, their pattern, yield stress, bar diameter and spacing). Depth is the form's User Effective
+    /// Depth Value (P4: EFFDEPTH "User" USERDEPTH) and Size its Specified Support/Load Size, x, y and angle in degrees (P7: PERIMETER
+    /// "User Size" USERXDIM USERYDIM USERANGLE), both 2026-12-23. As ETABS 23.2 writes it.</summary>
     public sealed record Punching(string Point, string Story, string Check = "Program Determined", string Location = "Auto", List<double[]>? Perimeter = null,
-        string Reinforcement = "None", string Pattern = "Radial", double Fy = 0, double Diameter = 0, double Spacing = 0)
+        string Reinforcement = "None", string Pattern = "Radial", double Fy = 0, double Diameter = 0, double Spacing = 0, double? Depth = null, double[]? Size = null)
     {
         public string Name => Point + "@" + Story;
     }
@@ -743,7 +745,9 @@ public static class SlabDefs
                 .Select(r => new[] { D(r, "X"), D(r, "Y"), D(r, "RADIUS") }).ToList();
             var user = string.Equals(Value(t, "PERIMETER"), "User Perimeter", StringComparison.OrdinalIgnoreCase);
             list.Add(new Punching(point, story, Value(t, "CHECK") ?? "Program Determined", Value(t, "LOCTYPE") ?? "Auto", user ? corners : null,
-                Value(t, "REINFTYPE") ?? "None", Value(t, "REINFPAT") ?? "Radial", D(t, "REINFFY"), D(t, "REINFDIA"), D(t, "REINFSPCG")));
+                Value(t, "REINFTYPE") ?? "None", Value(t, "REINFPAT") ?? "Radial", D(t, "REINFFY"), D(t, "REINFDIA"), D(t, "REINFSPCG"),
+                string.Equals(Value(t, "EFFDEPTH"), "User", StringComparison.OrdinalIgnoreCase) ? D(t, "USERDEPTH") : null,
+                string.Equals(Value(t, "PERIMETER"), "User Size", StringComparison.OrdinalIgnoreCase) ? [D(t, "USERXDIM"), D(t, "USERYDIM"), D(t, "USERANGLE")] : null));
         }
         return list;
     }
@@ -770,9 +774,20 @@ public static class SlabDefs
         }
         if (p.Reinforcement != "None" && (!(p.Fy > 0) || !(p.Diameter > 0) || !(p.Spacing > 0)))
             throw new ArgumentException("Shear reinforcement needs its yield stress (fy), bar diameter and spacing, each more than 0.");
+        if (p.Depth is { } depth && !(depth > 0 && double.IsFinite(depth))) throw new ArgumentException("The user effective depth is more than 0.");
+        if (p.Size is { } size)
+        {
+            if (p.Perimeter is not null) throw new ArgumentException("Give a specified perimeter or a specified support/load size, not both.");
+            if (size.Length is not (2 or 3) || size.Any(v => !double.IsFinite(v)) || !(size[0] > 0) || !(size[1] > 0)) throw new ArgumentException("The support/load size is its x and y dimensions, each more than 0, and its angle in degrees.");
+            p = p with { Size = [size[0], size[1], size.Length > 2 ? size[2] : 0] };
+        }
         DeletePunching(m, p.Point, p.Story, quiet: true);
         List<string> t = ["PUNCHINGSHEAROVERWRITES", Quote(p.Point), Quote(p.Story), "CHECK", Quote(p.Check), "LOCTYPE", Quote(p.Location),
-            "PERIMETER", Quote(p.Perimeter is null ? "Auto" : "User Perimeter"), "EFFDEPTH", Quote("Auto"), "REINFTYPE", Quote(p.Reinforcement)];
+            "PERIMETER", Quote(p.Perimeter is not null ? "User Perimeter" : p.Size is not null ? "User Size" : "Auto")];
+        if (p.Size is { } s) t.AddRange(["USERXDIM", N(s[0]), "USERYDIM", N(s[1]), "USERANGLE", N(s[2])]);
+        t.AddRange(["EFFDEPTH", Quote(p.Depth is null ? "Auto" : "User")]);
+        if (p.Depth is { } d) t.AddRange(["USERDEPTH", N(d)]);
+        t.AddRange(["REINFTYPE", Quote(p.Reinforcement)]);
         if (p.Reinforcement != "None") t.AddRange(["REINFPAT", Quote(p.Pattern), "REINFFY", N(p.Fy), "REINFDIA", N(p.Diameter), "REINFSPCG", N(p.Spacing)]);
         Section(m, PunchingOverwrites).Lines.Add(Line(t));
         if (p.Perimeter is { } corners)
