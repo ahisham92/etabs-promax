@@ -81,7 +81,7 @@ public static class Updater
         if (Latest is { } latest && Staged is null)
             return $"This window runs CSI ProMax {CurrentText}. {latest} is out and not installed yet: click Update to install it; {Csi.Name} stays open.";
         if (Staged is { } staged)
-            return $"This window runs CSI ProMax {CurrentText}. {staged} is downloaded and not in use yet: the window switches to it by itself as soon as no work is running ({Csi.Name} stays open).";
+            return $"This window runs CSI ProMax {CurrentText}. {staged} is downloaded and not in use yet: click Switch at the top of the window to move to it ({Csi.Name} stays open). A window you open from now on starts on it.";
         if (state.LastError is { } error)
             return $"CSI ProMax {CurrentText}. The last update check failed: {error}";
         return state.LastCheck is { } last
@@ -123,7 +123,7 @@ public static class Updater
         {
             // The click shows the background run's progress instead of saying another window is updating.
             if (_runningProgress is { } running && !ReferenceEquals(running, progress)) Follow(running, progress);
-            else progress.Report(UpdateStage.Applying, $"Already updating in the background. It switches over by itself when {Csi.Name} is idle.");
+            else progress.Report(UpdateStage.Applying, $"Already updating in the background. This window moves to it when no work is running.");
             return null;
         }
         _runningProgress = progress;
@@ -138,7 +138,7 @@ public static class Updater
         {
             _runningProgress = null;
             Interlocked.Exchange(ref _running, 0);
-            progress.Report(UpdateStage.Failed, $"Another open {Csi.Name} is updating right now. This one follows it by itself when it is done.");
+            progress.Report(UpdateStage.Failed, $"Another open {Csi.Name} is updating right now. Click Update again in a minute.");
             Said?.Invoke($"The check for updates did not run: update.lock is held by another CSI ProMax ({ex.Message}).");
             return null;
         }
@@ -234,10 +234,12 @@ public static class Updater
         }
     }
 
-    /// <summary>A downloaded version is switched to by the open window itself as soon as no work is running (App.SwitchWhenIdle).</summary>
+    /// <summary>An open window moves to a downloaded version only when the user asked it to (App.SwitchWhenIdle).</summary>
     private static void Apply(string versionFolder, string version, UpdateProgress progress) =>
         progress.Report(UpdateStage.RestartNeeded,
-            $"CSI ProMax {version} is downloaded. This window closes and opens again on {version} by itself as soon as no work is running; " +
+            $"CSI ProMax {version} is downloaded. " + (progress.Interactive
+                ? $"This window closes and opens again on {version} as soon as no work is running; "
+                : $"This window stays as it is until you click Switch at its top; one you open from now on starts on {version}. ") +
             $"{Csi.Name} stays open and your model is not touched. The window's title shows the version that is running.", version);
 
     /// <summary>
@@ -280,7 +282,7 @@ public static class Updater
         var newest = new[] { latest, ready }.Where(v => v is not null && Parse(v) > running).OrderByDescending(v => Parse(v!)).FirstOrDefault();
         if (newest is null) return null;
         return ready is not null && Parse(ready) >= Parse(newest)
-            ? $"This is CSI ProMax {mine}, an old version: {ready} is downloaded on this PC and not in use yet. The window switches to it by itself when no work is running (or close the CSI ProMax window and open it again from the Tools menu); its title then says {ready}. Then run this again. What an old version reports is already fixed or changed."
+            ? $"This is CSI ProMax {mine}, an old version: {ready} is downloaded on this PC and not in use yet. Click Switch at the top of the window (or close the CSI ProMax window and open it again from the Tools menu); its title then says {ready}. Then run this again. What an old version reports is already fixed or changed."
             : $"This is CSI ProMax {mine}, an old version: {newest} is out. Update first (Settings > Updates > Check for updates, or close the CSI program and run the install line again), open CSI ProMax again, and run this again. What an old version reports is already fixed or changed.";
     }
 

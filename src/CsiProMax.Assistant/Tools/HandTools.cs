@@ -30,8 +30,8 @@ public static class HandTools
             """{"type":"object","required":["grids"],"properties":{"grids":{"type":"array","items":{"type":"object","required":["label","direction","coordinate"],"properties":{"label":{"type":"string"},"direction":{"type":"string","enum":["X","Y"]},"coordinate":{"type":"number"},"visible":{"type":"boolean","description":"Default true."},"bubble":{"type":"string","enum":["End","Start"],"description":"Bubble Location; default End for X lines, Start for Y lines."}}}},"system_name":{"type":"string","description":"The grid system's name."},"bubble_size":{"type":"number"}}}""",
             Ask.Changes, DefineGrids, a => "Change the grid data"),
         new("define_grid_system",
-            "Adds, copies, changes or deletes a grid system as Define > Grid System Data does (Add New, Add Copy, Modify, Delete): a cartesian or cylindrical system with its origin (origin_x, origin_y in the model's length), rotation (degrees, counterclockwise), bubble size and the stories it shows on (top_story and bottom_story; both left out or null: all stories). 'copy_of' copies another system's settings and grid lines. 'grids' sets the system's lines as define_grids does; 'reference_planes' and 'reference_points' set its reference planes (z, label) and points (x, y). The model's first grid system cannot be deleted; its lines are also define_grids'.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"type":{"type":"string","enum":["Cartesian","Cylindrical"],"description":"For a new system; default Cartesian. A cylindrical system's lines are R (radius) and T (angle, degrees)."},"copy_of":{"type":"string","description":"Add Copy: the system to copy (settings and grid lines)."},"delete":{"type":"boolean"},"origin_x":{"type":"number"},"origin_y":{"type":"number"},"rotation":{"type":"number","description":"Degrees, counterclockwise."},"bubble_size":{"type":"number"},"top_story":{"type":["string","null"]},"bottom_story":{"type":["string","null"]},"grids":{"type":"array","items":{"type":"object","required":["label","direction","coordinate"],"properties":{"label":{"type":"string"},"direction":{"type":"string","enum":["X","Y","R","T"],"description":"X and Y in a cartesian system; R (radius) and T (angle in degrees) in a cylindrical one."},"coordinate":{"type":"number"},"visible":{"type":"boolean","description":"Default true."},"bubble":{"type":"string","enum":["End","Start"],"description":"Default Start for Y lines, End for the others."}}}},"reference_planes":{"type":"array","items":{"type":"object","required":["z"],"properties":{"z":{"type":"number"},"label":{"type":"string"},"visible":{"type":"boolean"}}}},"reference_points":{"type":"array","items":{"type":"object","required":["x","y"],"properties":{"x":{"type":"number"},"y":{"type":"number"},"visible":{"type":"boolean"}}}}}}""",
+            "Adds, copies, changes or deletes a grid system as Define > Grid System Data does (Add New, Add Copy, Modify, Delete): a cartesian or cylindrical system with its origin (origin_x, origin_y in the model's length), rotation (degrees, counterclockwise), bubble size and the stories it shows on (top_story and bottom_story; both left out or null: all stories). 'copy_of' copies another system's settings and grid lines. 'grids' sets the system's lines as define_grids does; 'general_grids' sets its lines at an angle; 'reference_planes' and 'reference_points' set its reference planes (z, label) and points (x, y). The model's first grid system cannot be deleted; its lines are also define_grids'.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"type":{"type":"string","enum":["Cartesian","Cylindrical"],"description":"For a new system; default Cartesian. A cylindrical system's lines are R (radius) and T (angle, degrees)."},"copy_of":{"type":"string","description":"Add Copy: the system to copy (settings and grid lines)."},"delete":{"type":"boolean"},"origin_x":{"type":"number"},"origin_y":{"type":"number"},"rotation":{"type":"number","description":"Degrees, counterclockwise."},"bubble_size":{"type":"number"},"top_story":{"type":["string","null"]},"bottom_story":{"type":["string","null"]},"grids":{"type":"array","items":{"type":"object","required":["label","direction","coordinate"],"properties":{"label":{"type":"string"},"direction":{"type":"string","enum":["X","Y","R","T"],"description":"X and Y in a cartesian system; R (radius) and T (angle in degrees) in a cylindrical one."},"coordinate":{"type":"number"},"visible":{"type":"boolean","description":"Default true."},"bubble":{"type":"string","enum":["End","Start"],"description":"Default Start for Y lines, End for the others."}}}},"general_grids":{"type":"array","description":"The system's grid lines at an angle, all of them (Grid System Data's General Grids), each from x1,y1 to x2,y2 in the system's own axes.","items":{"type":"object","required":["label","x1","y1","x2","y2"],"properties":{"label":{"type":"string"},"x1":{"type":"number"},"y1":{"type":"number"},"x2":{"type":"number"},"y2":{"type":"number"},"visible":{"type":"boolean","description":"Default true."},"bubble":{"type":"string","enum":["End","Start"],"description":"Default End."}}}},"reference_planes":{"type":"array","items":{"type":"object","required":["z"],"properties":{"z":{"type":"number"},"label":{"type":"string"},"visible":{"type":"boolean"}}}},"reference_points":{"type":"array","items":{"type":"object","required":["x","y"],"properties":{"x":{"type":"number"},"y":{"type":"number"},"visible":{"type":"boolean"}}}}}}""",
             Ask.Changes, DefineGridSystem, a => a.TryGetProperty("delete", out var d) && d.ValueKind == JsonValueKind.True ? $"Delete the grid system {Text(a, "name")}" : $"Define the grid system {Text(a, "name")}"),
         new("define_material",
             "Adds a concrete material, or changes one ('was': its name now): fc, modulus of elasticity, unit weight and Poisson's ratio in the model's units.",
@@ -80,7 +80,7 @@ public static class HandTools
 
     public static JsonObject Definitions(StructuralModel m)
     {
-        var used = m.LineAssigns.Select(a => a.Section).Concat(m.AreaAssigns.Select(a => a.Section)).Where(s => s is not null).GroupBy(s => s!).ToDictionary(g => g.Key, g => g.Count());
+        var used = m.LineAssigns.Select(a => a.Section).Concat(m.LineAssigns.SelectMany(a => a.Seconds ?? []).Select(b => b.Section)).Concat(m.AreaAssigns.Select(a => a.Section)).Where(s => s is not null).GroupBy(s => s!).ToDictionary(g => g.Key, g => g.Count());
         var concrete = m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS")?.Lines ?? [];
         bool IsBeam(string name) => concrete.Any(l => l.Contains("\"" + name + "\"", StringComparison.Ordinal) && l.Contains("\"Beam\"", StringComparison.Ordinal));
         return new JsonObject
@@ -96,6 +96,9 @@ public static class HandTools
             ["grid_system"] = new JsonObject { ["name"] = m.GridSystem, ["bubble_size"] = StoryGridOptions.BubbleSize(m) },
             // Every grid system by name, the first one first (Edit Stories and Grid Systems lists them, E4/E7 2026-12-14).
             ["grid_systems"] = new JsonArray(new[] { m.GridSystem }.Concat(m.MoreGridSystems.Select(g => g.Name)).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
+            // Each grid system as Edit > Edit Stories and Grid Systems > Modify/Show Grid System shows it (Grid System Data:
+            // System Origin, Story Range Option, Bubble Size, Reference Points and Planes; Ahmed 2026-12-15, every form identical).
+            ["grid_system_data"] = new JsonArray(new[] { (Name: m.GridSystem, Extra: m.GridSystemExtra) }.Concat(m.MoreGridSystems.Select(g => (g.Name, g.Extra))).Select(s => (JsonNode)GridSystemData(m, s.Name, s.Extra, s.Name == m.GridSystem)).ToArray()),
             ["work_planes"] = new JsonArray((m.WorkPlanes ?? []).Select(w => (JsonNode)new JsonObject
             {
                 ["name"] = w.Name, ["points"] = new JsonArray(w.Points.Select(p => (JsonNode)new JsonArray(p.Select(v => (JsonNode)v).ToArray())).ToArray()),
@@ -156,6 +159,7 @@ public static class HandTools
         if (names.Concat([baseName]).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two stories are named '{twice.Key}'.");
         if (rows.FirstOrDefault(r => r.Height <= 0) is { Name.Length: > 0 } flat) throw new ToolInputException($"Story '{flat.Name}' needs a height above 0.");
         if (link.Model.Target == ProgramOptions.Sap2000) SapStoryFields(link.Model, a);
+        if (link.Model.Target == ProgramOptions.Safe) SafeStoryFields(link.Model, a);
         return link.Edit(m =>
         {
             var oldBase = m.Stories[0];
@@ -202,8 +206,11 @@ public static class HandTools
             }
             // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
             CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
+            // Each story's level before the change, under its name after it, so a curve point on a story below stays there.
+            var levels = new Dictionary<string, double>(StringComparer.Ordinal);
+            for (var i = 0; i < m.Stories.Count; i++) if (!gone.Contains(m.Stories[i].Name)) levels[R(m.Stories[i].Name)] = m.Elevation(i);
             m.Stories = list;
-            CsiProMax.Model.EtabsObjects.FollowLevels(m);
+            CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
             StoryGridOptions.SetSplices(m, splices);
             return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : ""));
         });
@@ -222,6 +229,11 @@ public static class HandTools
         // the base is Z grid line Z1, the save refused it as a Z grid line deleted (harness, 2026-12-14).
         if (Opt(a, "base_name") is { } baseName && baseName != m.Stories[0].Name)
             throw new ToolInputException($"SAP2000 has no base story name: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so the base {m.Stories[0].Name} cannot be renamed {baseName} in its model file. Rename the Z grid line in SAP2000 itself (Define > Coordinate Systems/Grids).");
+        // The base's elevation too: SAP2000 has no base level to set (its base is the lowest Z grid line). On P01 a base
+        // of -1 left the save refusing restraints it could not copy (cloud .SDB option run, 2026-12-17); the model is moved
+        // with Edit > Move instead.
+        if (Num(a, "base_elevation") is { } baseAt && Math.Abs(baseAt - m.Stories[0].Elevation) > 1e-9)
+            throw new ToolInputException($"SAP2000 has no base elevation: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so the base {m.Stories[0].Name} cannot be set to {baseAt}. Move the model with Edit > Move instead.");
         foreach (var g in a.GetProperty("stories").EnumerateArray())
         {
             var name = Opt(g, "was") ?? Opt(g, "name") ?? "";
@@ -236,6 +248,28 @@ public static class HandTools
             if (g.TryGetProperty("splice", out _) && g.Flag("splice", splice.Item1) != splice.Item1) Refuse("splice stories", "splice");
             if (Num(g, "splice_height") is { } h && Math.Abs(h - splice.Item2) > 1e-9) Refuse("splice stories", "splice_height");
             if (g.TryGetProperty("color", out _) && (Opt(g, "color") ?? "") != (splice.Item3 ?? "")) Refuse("story colours", "color");
+        }
+    }
+
+    /// <summary>
+    /// SAFE's story is its grid system's datum (its own .f2k has no Story Definitions table: Grid Definitions - General's
+    /// Datum Name, Story Name Below and Story Height Below), so it has no master or similar stories. A changed master or
+    /// similar_to on a SAFE model is refused, the values the story has now pass (the SAFE every-command test counted them
+    /// as failures, Ahmed 2026-12-17: hide what SAFE has not).
+    /// </summary>
+    private static void SafeStoryFields(StructuralModel m, JsonElement a)
+    {
+        var safe = StructuralModel.TargetName(ProgramOptions.Safe);
+        foreach (var g in a.GetProperty("stories").EnumerateArray())
+        {
+            var name = Opt(g, "was") ?? Opt(g, "name") ?? "";
+            var old = m.Stories.Skip(1).FirstOrDefault(s => s.Name == name);
+            var master = old is not null && StoryGridOptions.IsMaster(old);
+            var similar = old is null ? null : StoryGridOptions.SimilarTo(old);
+            if (g.TryGetProperty("master", out _) && g.Flag("master", master) != master)
+                throw new ToolInputException($"{safe} has no master stories: its story is its grid system's datum, so story {name}'s master has no place in its model. Leave master out on a {safe} model.");
+            if (g.TryGetProperty("similar_to", out _) && (Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null) != similar)
+                throw new ToolInputException($"{safe} has no similar stories: its story is its grid system's datum, so story {name}'s similar_to has no place in its model. Leave similar_to out on a {safe} model.");
         }
     }
 
@@ -256,23 +290,31 @@ public static class HandTools
             // The model's first grid system only: the lines of its other systems stay as they are (define_grid_system's).
             var others = m.Grids.Where(g => !IsFirstSystem(m, g)).ToList();
             var mine = m.Grids.Where(g => IsFirstSystem(m, g)).ToList();
-            var old = mine.ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
-            var place = mine.Select((g, i) => (Key: g.Label + "|" + g.Direction, i)).ToDictionary(x => x.Key, x => x.i, StringComparer.Ordinal);
+            // A grid line with no label (SAP2000 allows one: D19011's GLOBAL has a Y line at 0 with a blank GridID) cannot be
+            // named in the list, so it is kept as it is, in its place; dropped, the save planned deleting it (every-option
+            // test on D19011, 2026-12-16).
+            var unnamed = mine.Where(g => string.IsNullOrEmpty(g.Label)).ToList();
+            var old = mine.Where(g => !string.IsNullOrEmpty(g.Label)).ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
+            var place = mine.Select((g, i) => (g, i)).Where(x => !string.IsNullOrEmpty(x.g.Label)).ToDictionary(x => x.g.Label + "|" + x.g.Direction, x => x.i, StringComparer.Ordinal);
             m.Grids = [];
             // Lines the model has keep their place in the file's order, so lines sent back as they are change nothing (the
             // every-command test 2026-12-06 sent the run copy's own lines back: sorted afresh they differed from the .EDB in
             // order alone, which the .EDB writer does not count, a silent drop). A new line goes in among its direction's
             // lines by ordinate (X before Y when the model has none).
             var ordered = new List<(string Label, string Dir, double At, bool? Visible, string? Bubble)>();
-            foreach (var r in rows.Where(r => place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => place[r.Label + "|" + r.Dir])) ordered.Add(r);
+            foreach (var (r, _) in rows.Where(r => place.ContainsKey(r.Label + "|" + r.Dir)).Select(r => (r, place[r.Label + "|" + r.Dir]))
+                .Concat(unnamed.Select(g => (("", g.Direction, g.Coordinate, (bool?)null, (string?)null), mine.IndexOf(g)))).OrderBy(x => x.Item2))
+                ordered.Add(r);
             foreach (var r in rows.Where(r => !place.ContainsKey(r.Label + "|" + r.Dir)).OrderBy(r => r.Dir, StringComparer.Ordinal).ThenBy(r => r.At))
             {
                 var after = ordered.FindIndex(o => o.Dir == r.Dir && o.At > r.At);
                 var last = ordered.FindLastIndex(o => o.Dir == r.Dir);
                 ordered.Insert(after >= 0 ? after : last >= 0 ? last + 1 : r.Dir == "X" ? (ordered.FindIndex(o => o.Dir != "X") is var y && y >= 0 ? y : ordered.Count) : ordered.Count, r);
             }
+            var keep = new Queue<GridLine>(unnamed);
             foreach (var r in ordered)
             {
+                if (r.Label.Length == 0) { m.Grids.Add(keep.Dequeue()); continue; } // an unlabelled line, as the model had it
                 m.AddGrid(r.Label, r.Dir, r.At);
                 if (old.TryGetValue(r.Label + "|" + r.Dir, out var was)) m.Grids[^1].Extra = was.Extra;
                 if (r.Visible is not null || r.Bubble is not null)
@@ -283,6 +325,12 @@ public static class HandTools
             {
                 // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
                 if (m.Target == "sap2000") throw new ToolInputException("SAP2000 has no grid system name: its grid lines belong to the GLOBAL coordinate system.");
+                // ETABS 23.2 renames the system wherever it is named: its grid lines and the default dimension lines
+                // (DIMLINE DEFAULTSYSTEM), as its export of FS19 shows (2026-12-16).
+                var wasSystem = m.GridSystem;
+                foreach (var g in m.Grids) if (g.System == wasSystem) g.System = sys;
+                foreach (var d in m.DimensionLines ?? []) if (d.DefaultSystem == wasSystem) d.DefaultSystem = sys;
+                foreach (var g in m.GeneralGrids ?? []) if (g.System == wasSystem) g.System = sys;
                 m.GridSystem = sys;
             }
             if (Num(a, "bubble_size") is double size && size > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(size), quoted: false);
@@ -291,6 +339,23 @@ public static class HandTools
     }
 
     private static bool IsFirstSystem(StructuralModel m, GridLine g) => string.IsNullOrEmpty(g.System) || g.System == m.GridSystem;
+
+    // One grid system's GRIDSYSTEM words and its reference points and planes, in the model's length (define_grid_system's
+    // own words, so the form writes back what it read). The first system's reference geometry may carry no system name.
+    private static JsonObject GridSystemData(StructuralModel m, string name, List<string> extra, bool first)
+    {
+        double Word(string key) => E2kText.TryNumber(StoryGridOptions.Get(extra, key), out var v) ? v : 0;
+        bool Mine(string? system) => system == name || (first && string.IsNullOrEmpty(system));
+        return new JsonObject
+        {
+            ["name"] = name, ["type"] = StoryGridOptions.Get(extra, "TYPE") ?? "CARTESIAN",
+            ["origin_x"] = Word("UX"), ["origin_y"] = Word("UY"), ["rotation"] = Word("RZ"), ["bubble_size"] = Word("BUBBLESIZE"),
+            ["top_story"] = StoryGridOptions.Get(extra, "TOPSTORY"), ["bottom_story"] = StoryGridOptions.Get(extra, "BOTTOMSTORY"),
+            ["general_grids"] = new JsonArray((m.GeneralGrids ?? []).Where(g => Mine(g.System)).Select(g => (JsonNode)new JsonObject { ["label"] = g.Label, ["x1"] = g.X1, ["y1"] = g.Y1, ["x2"] = g.X2, ["y2"] = g.Y2, ["visible"] = g.Visible, ["bubble"] = g.BubbleAtEnd ? "End" : "Start" }).ToArray()),
+            ["reference_points"] = new JsonArray((m.ReferencePoints ?? []).Where(r => Mine(r.System)).Select(r => (JsonNode)new JsonObject { ["x"] = r.X, ["y"] = r.Y, ["visible"] = r.Visible }).ToArray()),
+            ["reference_planes"] = new JsonArray((m.ReferencePlanes ?? []).Where(r => Mine(r.System)).Select(r => (JsonNode)new JsonObject { ["z"] = r.Z, ["label"] = r.Label, ["visible"] = r.Visible }).ToArray()),
+        };
+    }
 
     /// <summary>A grid system as Define > Grid System Data holds it (forms thread 2026-12-14; ETABS's E4 save: G2 new at
     /// 10000,5000 mm turned 30 degrees, G3 a copy of G1, G1 with a reference plane, a point and a story range). Its
@@ -315,6 +380,7 @@ public static class HandTools
                 if (def is null) throw new ToolInputException($"The model has no grid system {name}.");
                 m.MoreGridSystems.Remove(def);
                 m.Grids.RemoveAll(g => g.System == name);
+                m.GeneralGrids?.RemoveAll(g => g.System == name);
                 m.ReferencePlanes?.RemoveAll(r => r.System == name);
                 m.ReferencePoints?.RemoveAll(r => r.System == name);
                 return Done($"grid system {name} deleted");
@@ -330,6 +396,7 @@ public static class HandTools
                     from = like == m.GridSystem ? m.GridSystemExtra : m.MoreGridSystems.Find(g => g.Name == like)?.Extra ?? throw new ToolInputException($"The model has no grid system {like} to copy.");
                     foreach (var g in m.Grids.Where(g => like == m.GridSystem ? IsFirstSystem(m, g) : g.System == like).ToList())
                         m.Grids.Add(new GridLine { Label = g.Label, Direction = g.Direction, Coordinate = g.Coordinate, System = name, Extra = [.. g.Extra] });
+                    foreach (var g in (m.GeneralGrids ?? []).Where(g => g.System == like).ToList()) m.GeneralGrids!.Add(g.In(name));
                 }
                 def = new GridSystemDef { Name = name, Extra = [.. from] };
                 if (Opt(a, "copy_of") is null)
@@ -379,6 +446,23 @@ public static class HandTools
                     m.Grids.Add(line);
                 }
             }
+            if (a.TryGetProperty("general_grids", out var generalEl) && generalEl.ValueKind == JsonValueKind.Array)
+            {
+                // Grid System Data's General Grids, lines at any angle in the system's own axes (Ahmed 2026-12-23).
+                var lines = generalEl.EnumerateArray().Select(g => new GeneralGridLine
+                {
+                    System = name, Label = Need(g, "label"), X1 = NeedNum(g, "x1"), Y1 = NeedNum(g, "y1"), X2 = NeedNum(g, "x2"), Y2 = NeedNum(g, "y2"),
+                    Visible = !(g.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.False), BubbleAtEnd = !string.Equals(Opt(g, "bubble"), "Start", StringComparison.OrdinalIgnoreCase),
+                }).ToList();
+                if (lines.Count > 0 && cylindrical) throw new ToolInputException($"{name} is a cylindrical grid system, which has no general grid lines.");
+                if (lines.Find(l => l.Label.Contains('"')) is { } quoted) throw new ToolInputException($"Grid {quoted.Label}: a grid label cannot hold a double quote.");
+                if (lines.Find(l => l.X1 == l.X2 && l.Y1 == l.Y2) is { } dot) throw new ToolInputException($"Grid {dot.Label}: its two ends are at one place.");
+                var taken = m.Grids.Where(g => first ? IsFirstSystem(m, g) : g.System == name).Select(g => g.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var l in lines) if (!taken.Add(l.Label)) throw new ToolInputException($"Two grid lines are labelled '{l.Label}'.");
+                m.GeneralGrids?.RemoveAll(g => g.System == name);
+                if (lines.Count > 0) (m.GeneralGrids ??= []).AddRange(lines);
+                if (m.GeneralGrids is { Count: 0 }) m.GeneralGrids = null;
+            }
             if (a.TryGetProperty("reference_planes", out var planes) && planes.ValueKind == JsonValueKind.Array)
             {
                 (m.ReferencePlanes ??= []).RemoveAll(r => r.System == name);
@@ -399,6 +483,29 @@ public static class HandTools
 
     // ---- work planes ----
 
+    /// <summary>
+    /// Why a work plane is refused on this model, or null. A model opened from a program's own file (SAP2000's .SDB,
+    /// ETABS's .EDB) is saved back into it, and neither file keeps a work plane (no Define > Work Planes in either
+    /// program): the plane stayed in the Engine and was lost at the save, which the save said as "already holds the
+    /// model" (SAP2000: 0.4.113 report bug 4, Ehab 2026-12-07; ETABS: every-option rerun 2026-12-15 on 00-base, silent
+    /// drops of define_work_plane frame, point and area).
+    /// </summary>
+    public static string? WorkPlaneRefusal(StructuralModel m)
+    {
+        var path = m.OpenedFrom?.Path ?? "";
+        if (m.Target == ProgramOptions.Sap2000 && path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase))
+        {
+            var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
+            return $"{sap} has no work planes, and this model is saved into {sap}'s own .SDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpm). Draw on {sap}'s grids or a general reference line (general_reference_line) instead.";
+        }
+        if (m.Target is not (ProgramOptions.Sap2000 or ProgramOptions.Safe) && path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = StructuralModel.TargetName(ProgramOptions.Etabs);
+            return $"{name} has no work planes, and this model is saved into {name}'s own .EDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpme). Draw on {name}'s grids, stories or reference planes (set_reference_geometry) instead.";
+        }
+        return null;
+    }
+
     private static JsonNode DefineWorkPlane(JsonElement a, ICsiLink e)
     {
         var (name, was) = (Need(a, "name"), Opt(a, "was"));
@@ -406,11 +513,7 @@ public static class HandTools
         // A model opened from SAP2000's own .SDB is saved back into it, and the .SDB keeps no work planes (SAP2000 26.3 has
         // none: its Draw and Define menus, pc-captures/sap-kinds-am): the plane was kept in the Engine and lost at the save
         // (define_work_plane on P01 and D19011, 0.4.113 SAP2000 report bug 4, Ehab 2026-12-07). Refused by name there.
-        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.OpenedFrom?.Path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
-            throw new ToolInputException($"{sap} has no work planes, and this model is saved into {sap}'s own .SDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpm). Draw on {sap}'s grids or a general reference line (general_reference_line) instead.");
-        }
+        if (WorkPlaneRefusal(link.Model) is { } why) throw new ToolInputException(why);
         bool Has(string k) => a.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null;
         if (new[] { Has("points"), Has("frames"), Has("frame") || Has("point"), Has("area") }.Count(x => x) > 1)
             throw new ToolInputException("Give the plane one way: three points, two frames, a frame and a point, or an area.");
@@ -549,6 +652,7 @@ public static class HandTools
             {
                 section.Name = name;
                 foreach (var x in m.LineAssigns.Where(x => x.Section == was)) x.Section = name;
+                foreach (var x in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) x.Section = name;
                 RenameIn(m, "CONCRETE SECTIONS", was!, name);
             }
             return Done($"changed {name}");
@@ -705,6 +809,8 @@ public static class HandTools
     private static JsonNode DeleteDefinition(JsonElement a, ICsiLink e)
     {
         var (kind, name) = (Need(a, "kind"), Need(a, "name"));
+        // SAFE has no functions (define_function is hidden on a SAFE model), so none to delete (Ahmed 2026-12-17).
+        if (kind == "function" && ToolPrograms.Refusal("define_function", Offline(e).Model.Target) is { } noFunctions) throw new ToolInputException(noFunctions);
         return Offline(e).Edit<JsonNode>(m =>
         {
             void InUse(int count, string by) { if (count > 0) throw new ToolInputException($"'{name}' is used by {count} {by}, so it was not deleted."); }
@@ -716,7 +822,7 @@ public static class HandTools
                     DropCarried(m, "MATERIAL PROPERTIES", "Material", name);
                     break;
                 case "frame_section":
-                    InUse(m.LineAssigns.Count(x => x.Section == name), "members");
+                    InUse(m.LineAssigns.Count(x => x.Section == name) + m.LineAssigns.Sum(x => x.Seconds?.Count(s => s.Section == name) ?? 0), "members");
                     if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
                     SectionDesigner.Set(m, name, []);
                     DropCarried(m, "FRAME SECTION", "SectionName", name);

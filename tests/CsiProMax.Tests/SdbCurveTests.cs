@@ -85,6 +85,9 @@ static class SdbCurveTests
             var frame = curve[0]["Frame"];
             Check(t["CONNECTIVITY - FRAME"].Count(x => x["IsCurved"] == "Yes") == 1 && t["CONNECTIVITY - FRAME"].Single(x => x["IsCurved"] == "Yes")["Frame"] == frame, "IsCurved Yes on that frame only");
             Check(double.Parse(curve[0]["YGlobal"], CultureInfo.InvariantCulture) == mid[1], "the third point's Y");
+            EtabsObjectTools.All.Single(x => x.Name == "set_curve").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { @object = f.Label + "@" + f.Story, type = "Straight Frame" })).RootElement, link);
+            t = CsiTableText.Parse(S2kWriter.Write(link.Model).Text);
+            Check((t.GetValueOrDefault("FRAME CURVE DATA") ?? []).Count == 0 && t["CONNECTIVITY - FRAME"].All(x => x["IsCurved"] == "No"), "straight again");
 
             var etabs = new OfflineEtabs(Templates.ConcreteFrame("Etabs", [6, 5], [4], 2, 3.2));
             var b = Physical.Frames(etabs.Model).First(x => x.Kind == LineKind.Beam);
@@ -96,7 +99,49 @@ static class SdbCurveTests
             catch (ToolInputException x) { Check(x.Message.Contains("SAP2000 curve type", StringComparison.Ordinal), x.Message); }
         });
 
-        yield return ("SDB curved frame: Circular Arc - 3rd Point Coords on frame 1002 gives SAP2000's own V01, by its tables and by set_curve; other types are refused (CPM_SAP_KINDS)", () =>
+        yield return ("SAP2000 parabolic frame: the third point stands along the chord where it is, on a curve that is not level (F9 PB-1, PB-2, S1c)", () =>
+        {
+            var pb = SapCurve.Points(SapCurve.Parabola, [0, 70, 30], [3, 70, 32], [10, 70, 30], 10, 0);
+            Check(Math.Abs(pb[1][0] - 1) < 1e-12 && Math.Abs(pb[1][2] - 30.857142857142858) < 1e-12 && Math.Abs(pb[5][2] - 32.38095238095238) < 1e-12, "PB-1's points");
+            var high = SapCurve.Points(SapCurve.Parabola, [0, 75, 30], [3, 75, 40], [10, 75, 30], 10, 0);
+            Check(Math.Abs(high[3][2] - 40) < 1e-12 && Math.Abs(high[5][2] - 41.904761904761905) < 1e-12, "PB-2's points");
+            var deep = SapCurve.Points(SapCurve.Parabola, [-5, -12, 6], [0, 0, 0], [5, -12, 6], 10, 0);
+            Check(Math.Abs(deep[1][1] + 7.68) < 1e-12 && Math.Abs(deep[5][1]) < 1e-12, "S1c's points");
+        });
+        yield return ("SAP2000 general grid: GLOBAL converted goes into the .s2k as a General system with no Grid Lines rows, and its lines come back as the plan's grids", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));
+            link.Model.Target = ProgramOptions.Sap2000;
+            static object Grid(string id, double x1, double y1, double x2, double y2, params (string, string)[] more) =>
+                new Dictionary<string, string> { ["CoordSys"] = "GLOBAL", ["GridID"] = id, ["LineType"] = more.Length > 0 ? "Arc" : "Straight", ["X1"] = x1 + "", ["Y1"] = y1 + "", ["X2"] = x2 + "", ["Y2"] = y2 + "", ["PrimaryGrid"] = "Yes", ["LineColor"] = "Red", ["ColorByUser"] = "Yes", ["BubbleSize"] = "1.25" }
+                    .Concat(more.Select(p => KeyValuePair.Create(p.Item1, p.Item2))).ToDictionary(p => p.Key, p => p.Value);
+            DefineTools.All.Single(x => x.Name == "define_table_rows").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table = "General Grids", name = "GLOBAL", rows = new[] { Grid("A", 0, 0, 0, 4), Grid("1", 0, 0, 11, 0), Grid("R", 0, 0, 12, 0, ("XC", "6"), ("YC", "0")) } })).RootElement, link);
+            var text = S2kWriter.Write(link.Model).Text;
+            var t = CsiTableText.Parse(text);
+            Check(t["COORDINATE SYSTEMS"].Single(r => r["Name"] == "GLOBAL")["Type"] == "General" && !t.ContainsKey("GRID LINES"), "GLOBAL is General, with no Grid Lines rows");
+            Check(t["GENERAL GRIDS"].Count == 3 && t["GENERAL GRIDS"].Single(r => r["GridID"] == "R")["XC"] == "6", "the arc's centre");
+            var back = S2kReader.Read(text, "t").Model;
+            Check(back.Grids.Count == 2 && back.Grids.Any(g => g.Label == "A" && g.Direction == "X") && back.Grids.Any(g => g.Label == "1" && g.Direction == "Y"), "the plan's grids: " + string.Join(", ", back.Grids.Select(g => g.Label)));
+            Check(S2kWriter.Write(back).Text.Contains("Type=General", StringComparison.Ordinal), "still General");
+        });
+        yield return ("SAP2000 general grid: a coordinate system of type General and its lines go into the .s2k and come back", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));
+            link.Model.Target = ProgramOptions.Sap2000;
+            void Rows(string table, object[] rows) => DefineTools.All.Single(x => x.Name == "define_table_rows").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { table, name = "CSYS1", rows })).RootElement, link);
+            Rows("Coordinate Systems", [new { Name = "CSYS1", Type = "General", X = "0", Y = "0", Z = "0", AboutZ = "0", AboutY = "0", AboutX = "0" }]);
+            Rows("General Grids", [new { CoordSys = "CSYS1", GridID = "A", LineType = "Straight", X1 = "0", Y1 = "0", X2 = "0", Y2 = "12", PrimaryGrid = "Yes", LineColor = "Gray8Dark", ColorByUser = "No", BubbleSize = "1.5", SwitchBub = "No", Visible = "Yes" }]);
+            var text = S2kWriter.Write(link.Model).Text;
+            foreach (var x in new[] { text, S2kWriter.Write(S2kReader.Read(text, "t").Model).Text })
+            {
+                var t = CsiTableText.Parse(x);
+                Check(t["COORDINATE SYSTEMS"].Single(r => r["Name"] == "CSYS1")["Type"] == "General", "the system's type");
+                var line = (t.GetValueOrDefault("GENERAL GRIDS") ?? []).SingleOrDefault();
+                Check(line is not null && line["CoordSys"] == "CSYS1" && line["GridID"] == "A" && line["Y2"] == "12" && line["PrimaryGrid"] == "Yes", "GENERAL GRIDS: " + (line is null ? "none" : string.Join(" ", line)));
+            }
+        });
+
+        yield return ("SDB curved frame: Circular Arc - 3rd Point Coords on frame 1002 gives SAP2000's own V01, by its tables and by set_curve; other types are refused, and it is made straight again (CPM_SAP_KINDS)", () =>
         {
             var dir = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
             var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
@@ -131,20 +176,21 @@ static class SdbCurveTests
             var out2 = Path.Combine(Path.GetTempPath(), "cpm-sapcurve-engine.sdb");
             Same("set_curve", SdbSave.Save(p01, link.Model, out2), out2);
 
-            // SAP2000's other types, and a curve taken off V01's frame, are refused by name.
-            foreach (var type in SapCurve.NotSaved)
+            // A type SAP2000 does not have is refused by name; a curve taken off V01's frame is saved (F1b, 2026-12-22).
+            foreach (var type in new[] { "Spline Curve" })
             {
                 var other = Of(v01);
                 other["FRAME CURVE DATA"].Single(x => x["Frame"] == "1002")["CurveType"] = type;
                 var out3 = Path.Combine(Path.GetTempPath(), "cpm-sapcurve-other.sdb");
                 var r = SdbSave.Save(p01, other, out3);
-                if (r.Written || !r.Refused.Any(x => x.Contains("only Circular Arc - 3rd Point Coords", StringComparison.Ordinal))) failures.Add($"{type}: not refused by name: {string.Join(" | ", r.Refused.Take(3))}");
+                if (r.Written || !r.Refused.Any(x => x.Contains("does not have", StringComparison.Ordinal))) failures.Add($"{type}: not refused by name: {string.Join(" | ", r.Refused.Take(3))}");
                 if (File.Exists(out3)) File.Delete(out3);
             }
             var straight = Of(p01);
             var out4 = Path.Combine(Path.GetTempPath(), "cpm-sapcurve-straight.sdb");
             var back = SdbSave.Save(v01, straight, out4);
-            if (back.Written || !back.Refused.Any(x => x.Contains("made straight again", StringComparison.Ordinal))) failures.Add("a curve taken off was not refused by name: " + string.Join(" | ", back.Refused.Take(3)));
+            if (!back.Written) failures.Add("a curve taken off was refused: " + string.Join(" | ", back.Refused.Take(3)));
+            else if (Rows(Of(out4), "FRAME CURVE DATA", "1002").Length > 0 || Rows(Of(out4), "CONNECTIVITY - FRAME", "1002") != Rows(straight, "CONNECTIVITY - FRAME", "1002") || Rows(Of(out4), "FRAME DESIGN PROCEDURES", "1002") != Rows(straight, "FRAME DESIGN PROCEDURES", "1002")) failures.Add("the frame made straight again is not P01's");
             if (File.Exists(out4)) File.Delete(out4);
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });

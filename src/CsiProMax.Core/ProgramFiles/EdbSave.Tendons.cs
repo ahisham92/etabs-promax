@@ -9,7 +9,7 @@ namespace CsiProMax.ProgramFiles;
 /// Tendons the Engine drew (draw_tendon, TENDON and TENDONHL/VP/ASSIGN/LOAD lines) written into the .EDB as ETABS 23.2
 /// keeps them (EdbEdits.SetTendon, learnt from W01/W02 of request W on Ahmed's run copy, 2026-12-06). A new tendon gets
 /// joints at its points where the file has none, as W01's 4788 and 4789; a changed one is written over in place; a tendon
-/// the Engine took away is refused by name until an ETABS save of a delete is read.
+/// the Engine took away is deleted as ETABS 23.2 saved W06 (FINALSAVES2, EdbEdits.TendonDelete.cs).
 /// </summary>
 public static partial class EdbSave
 {
@@ -17,16 +17,29 @@ public static partial class EdbSave
 
     static string TendonKey(SlabDefs.Tendon t) => JsonSerializer.Serialize(t);
 
-    static void TendonPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    static void TendonPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No, bool safe20 = false)
     {
         var before = SlabDefs.Tendons(was).ToDictionary(t => (t.Name, t.Story), TendonKey);
         var after = SlabDefs.Tendons(now);
         foreach (var t in SlabDefs.Tendons(was).Where(t => !after.Exists(a => a.Name == t.Name && a.Story == t.Story)))
-            No($"deleting tendon {t.Name} at {t.Story}");
+        {
+            // A tendon deleted, as ETABS 23.2 saved W06 (EdbEdits.TendonDelete.cs).
+            var (tn, ts) = (t.Name, t.Story);
+            Do($"delete tendon {tn} at {ts}", e => e.DeleteTendon(tn, ts));
+        }
         foreach (var t in after)
         {
             if (before.TryGetValue((t.Name, t.Story), out var key) && key == TendonKey(t)) continue;
             var label = $"tendon {t.Name} at {t.Story}";
+            // SAFE 20.1: a tendon whose strands, jacking stress or losses alone changed is written in place, as SAFE 20.1
+            // saved tendon-2 and tendon-loss (EdbEdits.SetSafe20TendonLoad); anything else about it goes the ETABS way below.
+            if (safe20 && key is not null && SlabDefs.Tendons(was).Find(o => o.Name == t.Name && o.Story == t.Story) is { Jack: not null } old && t.Jack is { } jk && t.Loss is { } ls
+                && TendonKey(old with { Strands = t.Strands, Jack = old.Jack with { Stress = jk.Stress }, Loss = ls, Layer = t.Layer }) == TendonKey(t))
+            {
+                var (tn, ts, n, st, layer) = (t.Name, t.Story, t.Strands, jk.Stress, t.Layer);
+                Do($"{label}: strands {n}, jacking {E2kText.Number(st)}, {ls.Method} losses" + (layer == old.Layer ? "" : $", layer {layer}"), e => { e.SetSafe20TendonLoad(tn, ts, n, st, ls); e.SetSafe20TendonLayer(tn, ts, layer); });
+                continue;
+            }
             var si = now.StoryIndex(t.Story);
             if (si <= 0) { No($"{label} (not on a story above the base)"); continue; }
             var z = now.Elevation(si);
@@ -34,6 +47,26 @@ public static partial class EdbSave
             var points = t.Points.Select(now.Point).ToList();
             if (points.Any(p => p is null) || points.Count != t.Plan.Count) { No($"{label} (a point it names is not in the model)"); continue; }
             var tendon = t;
+            if (safe20)
+            {
+                // SAFE's own jacking when none is given: what its Draw Tendons gave tendon-new.FDB, in the file's units.
+                if (t.Jack is null)
+                {
+                    var (tr, fi) = (now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Transfer", StringComparison.OrdinalIgnoreCase))?.Name, now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Final", StringComparison.OrdinalIgnoreCase))?.Name);
+                    if (tr is null || fi is null || ModelUnits.ForceKn(now.Units.Force) is not { } kn || ModelUnits.LengthM(now.Units.Length) is not { } len) { No($"{label} with no jacking in a model with no prestress patterns"); continue; }
+                    var psi = 0.0044482216152605 / kn / Math.Pow(0.0254 / len, 2);
+                    tendon = t with { Jack = new SlabDefs.TendonJack(tr, fi, 216000 * psi, "J"), Loss = t.Loss ?? new SlabDefs.TendonLoss("Fixed", 27000 * psi, 13500 * psi) };
+                }
+                if (EdbEdits.Safe20TendonRefusal(now, tendon) is { } why) { No(why); continue; }
+                var (depth, units, redrawn) = (SlabDefs.SlabThicknessAt(now, t.Story, t.Plan)!.Value, now.Units, key is not null);
+                var unlike = t.Jack is null ? "with no jacking given" : redrawn ? "drawn again with other values" : EdbEdits.Safe20TendonUnlike(now, tendon);
+                Do($"draw {label}: {t.Section} x {t.Strands}", e =>
+                {
+                    if (redrawn) e.DeleteTendon(tendon.Name, tendon.Story);
+                    e.DrawSafe20Tendon(tendon, TendonJoints(e), units, depth, unlike);
+                });
+                continue;
+            }
             // A tendon drawn with no jacking: ETABS 23.2 gives it its own (W07), the first prestress patterns and stresses
             // in kN and m; in other units those numbers are not known yet.
             if (t.Jack is null)
@@ -46,7 +79,9 @@ public static partial class EdbSave
                 tendon = t with { Jack = new SlabDefs.TendonJack(transfer, final, 0, "J") };
             }
             var noJack = t.Jack is null;
-            Do($"{label}: {t.Section} x {t.Strands}", e =>
+            Do($"{label}: {t.Section} x {t.Strands}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack));
+
+            List<string> TendonJoints(EdbEdits e)
             {
                 var joints = new List<string>();
                 foreach (var p in points)
@@ -60,8 +95,8 @@ public static partial class EdbSave
                     }
                     joints.Add(j);
                 }
-                e.SetTendon(tendon.Name, tendon.Story, joints, tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack);
-            });
+                return joints;
+            }
         }
     }
 

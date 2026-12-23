@@ -38,6 +38,7 @@ static class SdbEditsTests
         Kind.Single => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] },
         Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
         Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+        Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
         Kind.ListNoFlag => new Value { Kind = f.Kind, Name = f.Name, Items = [] },
         Kind.Group => new Value { Kind = f.Kind, Name = f.Name, Items = Fields(f.Items!) },
         _ => new Value { Kind = f.Kind, Name = f.Name },
@@ -1175,7 +1176,7 @@ static class SdbEditsTests
                             string N(long k) => pats[(int)k - 1].Field("Name")!.Text!;
                             var names = new List<string>();
                             foreach (var l in r.Field("JointForceLoads")?.Items ?? []) names.Add(N(l.Field("Pattern")!.Number));
-                            foreach (var l in r.Field("FramePointLoads")?.Items ?? []) names.Add(N(l.Items![1].Number));
+                            foreach (var l in r.Field("FramePointLoads")?.Items ?? []) names.Add(N(l.Field("LoadPattern")!.Number));
                             foreach (var l in r.Field("FrameTemperatureLoads")?.Items ?? []) names.Add(N(l.Items![2].Number));
                             return names;
                         }

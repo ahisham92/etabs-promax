@@ -33,9 +33,13 @@ public static class S2kWriter
     {
         var result = Write(m, Path.GetFileName(path));
         // The whole model goes with the file, after the tables, so the Modeler opens it again with nothing lost.
-        File.WriteAllText(path, EmbeddedModel.Attach(result.Text, m), new UTF8Encoding(false));
+        File.WriteAllText(path, EmbeddedModel.Attach(ForProgram(result.Text), m), new UTF8Encoding(false));
         return result;
     }
+
+    /// <summary>The text without the Engine's own column, an auto select list's StartSection, which SAP2000's tables do not have (Z6b).</summary>
+    public static string ForProgram(string text) => text.Contains("StartSection=", StringComparison.Ordinal)
+        ? System.Text.RegularExpressions.Regex.Replace(text, "   StartSection=(\"[^\"]*\"|[^ \r\n]+)", "") : text;
 
     /// <summary>The model as SAP2000's tables. A model opened from a SAP2000 file is written as that file, with only
     /// what was changed since put in (<see cref="SourceTables"/>), so nothing of the file is lost.</summary>
@@ -64,15 +68,17 @@ public static class S2kWriter
         Add(tables, "ACTIVE DEGREES OF FREEDOM", new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(dofKey => (dofKey, activeDof?.GetValueOrDefault(dofKey) is { Length: > 0 } dofOn ? dofOn : "Yes")).ToList());
         // GLOBAL, then the other systems Define > Coordinate Systems/Grids keeps (DefineTables.SapHinges "Coordinate Systems").
         var otherSystems = (m.DefinitionTables?.GetValueOrDefault("Coordinate Systems") ?? []).Where(r => !(r.GetValueOrDefault("Name") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)).ToList();
-        Add(tables, "COORDINATE SYSTEMS", new[] { Row(("Name", "GLOBAL"), ("Type", "Cartesian"), ("X", "0"), ("Y", "0"), ("Z", "0"), ("AboutZ", "0"), ("AboutY", "0"), ("AboutX", "0")) }
+        // GLOBAL converted to a general grid (S5a, 2026-12-22): its lines are General Grids rows, and it has no Grid Lines rows.
+        var generalGlobal = (m.DefinitionTables?.GetValueOrDefault("General Grids") ?? []).Any(r => (r.GetValueOrDefault("CoordSys") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase));
+        Add(tables, "COORDINATE SYSTEMS", new[] { Row(("Name", "GLOBAL"), ("Type", generalGlobal ? "General" : "Cartesian"), ("X", "0"), ("Y", "0"), ("Z", "0"), ("AboutZ", "0"), ("AboutY", "0"), ("AboutX", "0")) }
             .Concat(otherSystems.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapHinges["Coordinate Systems"].Where(r.ContainsKey).Select(f => (f, r[f])).ToList())));
 
         // Grids: the plan grids, and a Z grid line at each story level so the levels can still be found in SAP2000.
         var grids = new List<IReadOnlyList<(string, string)>>();
-        foreach (var g in m.Grids)
+        foreach (var g in m.Grids.Where(_ => !generalGlobal))
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", g.Direction == "Y" ? "Y" : "X"), ("GridID", g.Label), ("XRYZCoord", N(g.Coordinate)),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", GridWord(g, "VISIBLE", "Yes")), ("BubbleLoc", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End"))));
-        for (var i = 0; i < m.Stories.Count; i++)
+        for (var i = 0; i < m.Stories.Count && !generalGlobal; i++)
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", "Z"), ("GridID", m.Stories[i].Name), ("XRYZCoord", N(m.Elevation(i))),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", "End")));
         // The other systems' grid lines, as their Define Grid System Data form keeps them.
@@ -153,12 +159,13 @@ public static class S2kWriter
             var name = Name(f.Label, f.Story);
             frameNames[(f.Label, f.Story)] = name;
             lengths[name] = f.Length;
-            // A SAP2000 curved frame (set_curve, Circular Arc - 3rd Point Coords; sap-kinds-am V01): IsCurved and its curve row.
-            var sapCurve = m.Curves?.Find(c => c.Kind == "line" && c.Label == f.Label && c.Story == f.Story && c.Type == SapCurve.CircularArc3rdPoint && c.Points.Count >= 3);
+            // A SAP2000 curved frame (set_curve; sap-kinds-am V01, P1): IsCurved and its curve row.
+            var sapCurve = m.Curves?.Find(c => c.Kind == "line" && c.Label == f.Label && c.Story == f.Story && SapCurve.Type(c.Type) is not null && c.Points.Count >= 3);
             connect.Add(Row(("Frame", name), ("JointI", Joint(f.I)), ("JointJ", Joint(f.J)), ("IsCurved", sapCurve is null ? "No" : "Yes")));
             if (sapCurve is not null)
-                curves.Add(Row(("Frame", name), ("CurveType", SapCurve.CircularArc3rdPoint), ("NumSegs", SapCurve.Segments(sapCurve).ToString(CultureInfo.InvariantCulture)),
-                    ("XGlobal", N(sapCurve.Points[2][0])), ("YGlobal", N(sapCurve.Points[2][1])), ("ZGlobal", N(sapCurve.Points[2][2]))));
+                curves.Add([.. Row(("Frame", name), ("CurveType", sapCurve.Type), ("NumSegs", SapCurve.Segments(sapCurve).ToString(CultureInfo.InvariantCulture)),
+                    ("XGlobal", N(sapCurve.Points[2][0])), ("YGlobal", N(sapCurve.Points[2][1])), ("ZGlobal", N(sapCurve.Points[2][2]))),
+                    .. SapCurve.Radius(sapCurve) is { } radius ? Row(("Radius", N(radius))) : []]);
             Group(f.Story, "Frame", name);
             if (f.Section is { Length: > 0 } section && shapes.TryGetValue(section, out var shape))
                 frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", "Default")));
@@ -542,7 +549,7 @@ public static class S2kWriter
                 {
                     var fat = f.LastIndexOf('@');
                     if (fat <= 0 || !frameNames.TryGetValue((f[..fat], f[(fat + 1)..]), out var frame)) { notes.Add($"The lane {lane.Name} names the frame {f}, which is not in the model; left out."); continue; }
-                    lanes.Add(Row(("Lane", lane.Name), ("LaneFrom", "Frame"), ("Frame", frame), ("Width", N(lane.Width)), ("Offset", N(lane.Offset)))); // SAP2000 26.3's fields and order (sap-kinds-am L01)
+                    lanes.Add([("Lane", lane.Name), ("LaneFrom", "Frame"), ("Frame", frame), ("Width", N(lane.Width)), ("Offset", N(lane.Offset)), .. LaneData(lane, f == lane.Frames[0])]); // SAP2000 26.3's fields and order (sap-kinds-am L01)
                 }
             Add(tables, "LANE DEFINITION DATA", lanes);
             // SAP2000 26's vehicle tables (0.4.40): standard vehicles, general vehicles and their loads, and classes.
@@ -550,8 +557,9 @@ public static class S2kWriter
             // A general vehicle as SAP2000's form has it: a leading load (the first axle), one row per further axle at its
             // distance with the uniform load over that length, and a trailing load (0.4.40's field keys).
             Add(tables, "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL", extras.Vehicles.Where(v => v.Standard.Length == 0).Select(v => Row(("VehName", v.Name),
-                ("NumInter", Math.Max(0, v.Axles.Count - 1).ToString(CultureInfo.InvariantCulture)), ("StayInLane", "Yes"))));
+                ("NumInter", Math.Max(0, v.Axles.Count - 1).ToString(CultureInfo.InvariantCulture)), ("StayInLane", v.StayInLane ? "Yes" : "No"))));
             Add(tables, "VEHICLES 3 - GENERAL VEHICLES 2 - LOADS", extras.Vehicles.Where(v => v.Standard.Length == 0).SelectMany(v =>
+                v.Axles.Any(a => a.Type.Length > 0) ? v.Axles.Select(a => VehicleLoad(v.Name, a)) :
                 v.Axles.Select((a, i) => i == 0
                     ? Row(("VehName", v.Name), ("LoadType", "Leading Load"), ("InterUnif", "0"), ("InterAxle", N(a.Load)))
                     : Row(("VehName", v.Name), ("LoadType", "Fixed Length"), ("InterUnif", N(v.Uniform)), ("InterAxle", N(a.Load)), ("InterMinD", N(a.Spacing)), ("InterMaxD", N(a.Spacing))))
@@ -579,15 +587,20 @@ public static class S2kWriter
                 var x = StructureExtras.Get(m, StructureExtras.CutTable, c.Name);
                 string V(string k, string d) => x.TryGetValue(k, out var v) && v.Length > 0 ? v : d;
                 var user = V("ResultLoc", "Default").Equals("User", StringComparison.OrdinalIgnoreCase) || V("ResultLoc", "Default").StartsWith("User", StringComparison.OrdinalIgnoreCase);
-                return Row(("CutName", c.Name), ("DefinedBy", V("DefinedBy", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase) ? "Quadrilateral" : "Group"), ("Group", c.Group), ("ResultType", V("ResultType", "Analysis").StartsWith("Design", StringComparison.OrdinalIgnoreCase) ? "Design" : "Analysis"),
+                return Row(("CutName", c.Name), ("DefinedBy", V("DefinedBy", "Group").StartsWith("Quad", StringComparison.OrdinalIgnoreCase) ? "Quad" : "Group"), ("Group", c.Group), ("ResultType", V("ResultType", "Analysis").StartsWith("Design", StringComparison.OrdinalIgnoreCase) ? "Design" : "Analysis"),
                     ("DefaultLoc", user ? "No" : "Yes"), ("GlobalX", V("LocX", "0")), ("GlobalY", V("LocY", "0")), ("GlobalZ", V("LocZ", "0")),
                     ("AngleA", V("RotAboutZ", "0")), ("AngleB", V("RotAboutY", "0")), ("AngleC", V("RotAboutX", "0")), ("AdvanceAxes", V("AdvanceAxes", "No")), ("NumQuads", Quads(x).Count.ToString(CultureInfo.InvariantCulture)))
                     // SAP2000's design axes and reported side, when the form set them.
-                    .Concat(new[] { "DesignType", "DesignAngle", "ElemSide" }.Where(x.ContainsKey).Select(k => (k, x[k]))).ToList();
+                    .Concat(new[] { "DesignType", "DesignAngle", "ElemSide" }.Where(k => x.ContainsKey(k) && (k != "ElemSide" || StructureExtras.CutHasSide(x))).Select(k => (k, x[k]))).ToList();
             }));
-        // Quadrilateral cutting planes: 4 points each, as Section Cut Data's Quadrilateral Cutting Planes grid has them.
-        var quadRows = cuts.SelectMany(c => Quads(StructureExtras.Get(m, StructureExtras.CutTable, c.Name)).SelectMany((qd, i) => qd.Select((pt, j) =>
-            Row(("SectionCut", c.Name), ("QuadNum", (i + 1).ToString(CultureInfo.InvariantCulture)), ("PointNum", (j + 1).ToString(CultureInfo.InvariantCulture)), ("X", pt[0]), ("Y", pt[1]), ("Z", pt[2]))))).ToList();
+        // Advanced local axes: SAP2000's defaults, a row in Section Cuts 2 as 26.3 exports them (S11 SC-ADV, 2026-12-22).
+        var cutAxes = cuts.Where(c => StructureExtras.Get(m, StructureExtras.CutTable, c.Name).GetValueOrDefault("AdvanceAxes") is "Yes" or "YES")
+            .Select(c => (IReadOnlyList<(string, string)>)[("SectionCut", c.Name), .. StructureExtras.CutAxesDefault.Select(kv => (kv.Key, kv.Value))]).ToList();
+        if (cutAxes.Count > 0) Add(tables, "SECTION CUTS 2 - ADVANCED LOCAL AXES", cutAxes);
+        // Quadrilateral cutting planes: 4 points each, as Section Cut Data's Quadrilateral Cutting Planes grid has them. SAP2000
+        // 26.3 exports them as SectionCut, X, Y, Z, four rows a quadrilateral, and DefinedBy=Quad (P15f CPM-SC13, 2026-12-15).
+        var quadRows = cuts.SelectMany(c => Quads(StructureExtras.Get(m, StructureExtras.CutTable, c.Name)).SelectMany(qd => qd.Select(pt =>
+            Row(("SectionCut", c.Name), ("X", pt[0]), ("Y", pt[1]), ("Z", pt[2]))))).ToList();
         if (quadRows.Count > 0) Add(tables, "SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", quadRows);
 
         // Loads.
@@ -716,6 +729,9 @@ public static class S2kWriter
             }
             Add(tables, t.ToUpperInvariant(), sapOwnRows);
         }
+        // Define > Named Property Sets > Frame Releases: SAP2000's own fields (DefineTables.SapFrameReleaseFields).
+        if (m.Target == ProgramOptions.Sap2000 && m.DefinitionTables?.GetValueOrDefault(DefineTables.FrameReleases) is { Count: > 0 } namedReleases)
+            Add(tables, DefineTables.FrameReleases.ToUpperInvariant(), namedReleases.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapFrameReleaseFields.Where(r.ContainsKey).Select(f => (f, r[f])).ToList()).ToList());
         // The preference and analysis option forms (ProgramForms), as SAP2000's own tables.
         foreach (var (t, rows) in (m.DefinitionTables ?? []).Where(x => ProgramForms.HasForm(ProgramOptions.Sap2000, x.Key) && !x.Key.Equals("Active Degrees of Freedom", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.Key, StringComparer.Ordinal))
             Add(tables, t.ToUpperInvariant(), rows.Take(1).Select(r => (IReadOnlyList<(string, string)>)ProgramForms.Fields(ProgramOptions.Sap2000, t).Where(f => r.ContainsKey(f.Key)).Select(f => (f.Key, r[f.Key])).ToList()).Where(r => r.Count > 0));
@@ -732,6 +748,7 @@ public static class S2kWriter
                 Add(tables, connectivity, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Key.StartsWith("Joint", StringComparison.Ordinal) && drawnJoints.TryGetValue(kv.Value, out var real) ? real : kv.Value)).ToList()).ToList());
                 drawnTables.Add(connectivity);
             }
+        OneTableEach(tables);
         var asFiled = KeptTables.WriteInto(m, "sap2000", tables);
         asFiled.AddRange(drawnTables);
 
@@ -869,6 +886,9 @@ public static class S2kWriter
                 ("ConcCol", YesNo(concrete && !isBeam)), ("ConcBeam", YesNo(concrete && isBeam)), ("Color", PropertyDefs.FrameExtras(s).GetValueOrDefault("Color") ?? "Yellow"),
                 ("Notes", PropertyDefs.FrameExtras(s).GetValueOrDefault("Notes") ?? ""), ("FilletRadius", PropertyDefs.FrameExtras(s).GetValueOrDefault("FilletRad") ?? "0"),
                 ("AMod", N(fm["AMOD"])), ("A2Mod", N(fm["A2MOD"])), ("A3Mod", N(fm["A3MOD"])), ("JMod", N(fm["JMOD"])), ("I2Mod", N(fm["I2MOD"])), ("I3Mod", N(fm["I3MOD"])), ("MMod", N(fm["MMOD"])), ("WMod", N(fm["WMOD"]))));
+            // A channel's Include Shear Center Offset in Analysis (its form's tick box): ticked unless the form unticked it,
+            // as SAP2000 starts a new channel (pictured Frame Sections Steel Channel; P5 CPM-C2 Yes, CPM-C4 No).
+            if (name == "Channel") rows[^1] = [.. rows[^1], ("IncludeSCAn", PropertyDefs.FrameExtras(s).GetValueOrDefault("IncludeSCAn") is "No" ? "No" : "Yes")];
         }
         SapRows(m, DefineTables.SapFrameGeneral, "SectionName", rows, (n, r) => shapes[n] = r.GetValueOrDefault("Shape") ?? "General");
         Add(tables, "FRAME SECTION PROPERTIES 01 - GENERAL", rows);
@@ -888,7 +908,16 @@ public static class S2kWriter
         Add(tables, "LINK PROPERTY DEFINITIONS 01 - GENERAL", linkRows);
         // "02 - Linear" takes only linear links (SAP2000 26 skipped a rubber isolator's rows there, 0.4.39): the other
         // types' stiffness goes in their own table, not known yet, so it is said in a note.
-        foreach (var l in links.Where(l => LinkType(l.Type) != "Linear" && l.Dofs.Count > 0 && !sapLinks.Contains(l.Name)))
+        // A rubber isolator's effective stiffness and damping go in its own table, "07 - Rubber Isolator", with NonLinear=No,
+        // as SAP2000 26.3 saved CPM-SLRUB's U1 (P1, pc-captures/tonight 2026-12-14); DJ on U2 and U3 as the .SDB reader gives it.
+        var rubberRows = links.Where(l => LinkType(l.Type) == "Rubber Isolator" && !sapLinks.Contains(l.Name)).SelectMany(l => l.Dofs.Select(d =>
+        {
+            var r = new List<(string, string)> { ("Link", l.Name), ("DOF", d.Key), ("Fixed", "No"), ("NonLinear", "No"), (d.Key[0] == 'U' ? "TransKE" : "RotKE", N(d.Value.Stiff)), (d.Key[0] == 'U' ? "TransCE" : "RotCE", N(d.Value.Damp)) };
+            if (d.Key is "U2" or "U3") r.Add(("DJ", "0"));
+            return (IReadOnlyList<(string, string)>)r;
+        })).ToList();
+        if (rubberRows.Count > 0) Add(tables, "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR", rubberRows);
+        foreach (var l in links.Where(l => LinkType(l.Type) is not ("Linear" or "Rubber Isolator") && l.Dofs.Count > 0 && !sapLinks.Contains(l.Name)))
             notes.Add($"Link property {l.Name} ({LinkType(l.Type)}) goes across with its type only: set its stiffness and damping in SAP2000 (Define > Section Properties > Link/Support Properties).");
         var linearRows = links.Where(l => LinkType(l.Type) == "Linear" && !sapLinks.Contains(l.Name)).SelectMany(l => l.Dofs.Select(d => Row(("Link", l.Name), ("DOF", d.Key), ("Fixed", "No"),
             (d.Key[0] == 'U' ? "TransKE" : "RotKE", N(d.Value.Stiff)), (d.Key[0] == 'U' ? "TransCE" : "RotCE", N(d.Value.Damp))))).ToList();
@@ -921,7 +950,7 @@ public static class S2kWriter
             // A layered section's layers, kept as ETABS's table rows, go into SAP2000's layer table, and the section is
             // SAP2000's layered shell.
             var layerRows = (m.DefinitionTables?.GetValueOrDefault(s.IsWall ? "Wall Property Definitions - Layers" : "Slab Property Definitions - Layers") ?? []).Where(r => r.GetValueOrDefault("Name") == s.Name).ToList();
-            var modelling = layerRows.Count > 0 ? "Shell-Layered/Nonlinear" : (s.Get("MODELINGTYPE") ?? "ShellThin").ToLowerInvariant() switch
+            var modelling = layerRows.Count > 0 ? "Shell-Layered" /* SAP2000 26.3's own word (S09, 2026-12-22) */ : (s.Get("MODELINGTYPE") ?? "ShellThin").ToLowerInvariant() switch
             {
                 "membrane" => "Membrane", "shellthick" => "Shell-Thick", "layered" => "Shell-Thin", _ => "Shell-Thin",
             };
@@ -1029,12 +1058,12 @@ public static class S2kWriter
             case "Nonlinear Static":
                 defs.Add(Row(("Case", c.Name), ("Type", "NonStatic"), ("InitialCond", initial), ("DesignType", patternTypes.GetValueOrDefault(d.Loads.FirstOrDefault()?.Name ?? "", "Other")), ("RunCase", "Yes")));
                 foreach (var l in d.Loads) statics.Add(Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("LoadSF", N(l.Factor))));
-                To("CASE - STATIC 4 - NONLINEAR PARAMETERS", Row(("Case", c.Name), ("GeoNonLin", d.Geometric switch { "P-Delta" => "P-Delta", "None" => "None", _ => "P-Delta plus Large Displacements" })));
+                To("CASE - STATIC 4 - NONLINEAR PARAMETERS", Row(("Case", c.Name), ("GeoNonLin", d.Geometric switch { "P-Delta" => "P-Delta", "None" => "None", _ => "Large Displ" }))); // SAP2000 26.3's own word (P15f CPM-NLG2 export)
                 return true;
             case "Response Spectrum":
                 // SAP2000 26 keeps a case's modal case in "Load Case Definitions", not in the case's own table (0.4.40).
                 defs.Add(Row(("Case", c.Name), ("Type", "LinRespSpec"), ("InitialCond", "Zero"), ("ModalCase", d.ModalCase), ("DesignType", "Quake"), ("RunCase", "Yes")));
-                To("CASE - RESPONSE SPECTRUM 1 - GENERAL", Row(("Case", c.Name), ("ModalCombo", d.ModalCombo), ("DirCombo", d.DirCombo), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)), ("EccenRatio", N(d.Eccentricity))));
+                To("CASE - RESPONSE SPECTRUM 1 - GENERAL", Row(("Case", c.Name), ("ModalCombo", d.ModalCombo == "NRC 10 Percent" ? "10 Percent" : d.ModalCombo), ("DirCombo", d.DirCombo), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)), ("EccenRatio", N(d.Eccentricity))));
                 foreach (var l in d.Loads)
                     To("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS", Row(("Case", c.Name), ("LoadType", "Acceleration"), ("LoadName", Dir(l.Name)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)), ("TransAccSF", N(l.Factor)), ("Function", l.Function ?? "")));
                 return true;
@@ -1043,20 +1072,35 @@ public static class S2kWriter
                 var modalHist = type.Contains("Modal");
                 var sapType = type switch { "Linear Modal History" => "LinModHist", "Nonlinear Modal History (FNA)" => "NonModHist", "Linear Direct History" => "LinDirHist", _ => "NonDirHist" };
                 var prefix = modalHist ? "CASE - MODAL HISTORY" : "CASE - DIRECT HISTORY";
+                // The program's design type: the first load pattern's (S06, 2026-12-22), Quake for a ground acceleration.
+                var design = d.Loads.FirstOrDefault() is { Kind: not "accel" } p1 ? patternTypes.GetValueOrDefault(p1.Name, "Other") : "Quake";
                 defs.Add(modalHist
-                    ? Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("ModalCase", d.ModalCase), ("DesignType", "Quake"), ("RunCase", "Yes"))
-                    : Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("DesignType", "Quake"), ("RunCase", "Yes")));
+                    ? Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("ModalCase", d.ModalCase), ("DesignType", design), ("RunCase", "Yes"))
+                    : Row(("Case", c.Name), ("Type", sapType), ("InitialCond", initial), ("DesignType", design), ("RunCase", "Yes")));
                 To(prefix + " 1 - GENERAL", modalHist
                     ? Row(("Case", c.Name), ("HistoryType", "Transient"), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize)), ("DampingType", "Constant"), ("ConstDamp", N(d.Damping)))
                     : Row(("Case", c.Name), ("OutSteps", d.Steps.ToString(CultureInfo.InvariantCulture)), ("StepSize", N(d.StepSize))));
+                // A history's acceleration is "Accel U1" with TransAccSF in SAP2000 26.3's own export (P16a CPM-THL, V1 ACC-LMH).
                 foreach (var l in d.Loads)
                     To(prefix + " 2 - LOAD ASSIGNMENTS", l.Kind == "accel"
-                        ? Row(("Case", c.Name), ("LoadType", "Accel"), ("LoadName", Dir(l.Name)), ("Function", l.Function ?? ""), ("LoadSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)))
+                        ? Row(("Case", c.Name), ("LoadType", "Accel"), ("LoadName", "Accel " + Dir(l.Name)), ("Function", l.Function ?? ""), ("TransAccSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival)), ("CoordSys", "GLOBAL"), ("Angle", N(l.Angle)))
                         : Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("Function", l.Function ?? ""), ("LoadSF", N(l.Factor)), ("TimeFactor", "1"), ("ArrivalTime", N(l.Arrival))));
                 return true;
             }
+            case "Hyperstatic":
+            {
+                // SAP2000 26.3's own export of a hyperstatic case (P17a CPM-HYP): its base case in "Load Case Definitions"
+                // and no table of its own. SAP2000's case has no scale factor, so one other than 1 goes in as Scale for the
+                // save to refuse by name.
+                var baseCase = Get(c.Lines, "HYPERSTATICCASE") ?? "";
+                var sf = Get(c.Lines, "HYPERSTATICSF") is { } f && double.TryParse(f, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 1;
+                defs.Add(sf == 1
+                    ? Row(("Case", c.Name), ("Type", "Hyperstatic"), ("InitialCond", "Zero"), ("BaseCase", baseCase), ("DesignType", "Other"), ("RunCase", "Yes"))
+                    : Row(("Case", c.Name), ("Type", "Hyperstatic"), ("InitialCond", "Zero"), ("BaseCase", baseCase), ("Scale", N(sf)), ("DesignType", "Other"), ("RunCase", "Yes")));
+                return true;
+            }
             case "Buckling":
-                defs.Add(Row(("Case", c.Name), ("Type", "LinBuckling"), ("InitialCond", initial), ("DesignType", "Other"), ("RunCase", "Yes")));
+                defs.Add(Row(("Case", c.Name), ("Type", "LinBuckling"), ("InitialCond", initial), ("DesignType", patternTypes.GetValueOrDefault(d.Loads.FirstOrDefault()?.Name ?? "", "Other")), ("RunCase", "Yes")));
                 To("CASE - BUCKLING 1 - GENERAL", Row(("Case", c.Name), ("NumBuckMode", d.MaxModes.ToString(CultureInfo.InvariantCulture)), ("EigenTol", "1E-09")));
                 foreach (var l in d.Loads) To("CASE - BUCKLING 2 - LOAD ASSIGNMENTS", Row(("Case", c.Name), ("LoadType", "Load pattern"), ("LoadName", l.Name), ("LoadSF", N(l.Factor))));
                 return true;
@@ -1302,6 +1346,23 @@ public static class S2kWriter
     private static bool IsNone(string? section) => string.Equals(section, "None", StringComparison.OrdinalIgnoreCase);
     private static IReadOnlyList<(string, string)> Row(params (string, string)[] pairs) => pairs;
 
+    /// <summary>Lane Definition Data's fields after a lane's frame, width and offset, in SAP2000 26.3's order (S02 of 2026-12-22);
+    /// all but the load group are on the row of the lane's first frame (sap-kinds-am L02).</summary>
+    internal static readonly string[] LaneFields = ["LoadGroup", "DiscAlong", "DiscAcross", "DiscSpan", "DiscSpanFac", "DiscLane", "DiscLaneFac", "LeftType", "RightType", "Color"];
+
+    static IEnumerable<(string, string)> LaneData(Lane lane, bool first) => LaneFields.Where(k => (first || k == "LoadGroup") && lane.Data.TryGetValue(k, out var v) && v.Length > 0).Select(k => (k, lane.Data[k]));
+
+    /// <summary>One load of a general vehicle as SAP2000 exports it (P2, S02): a trailing load has no axle, and only a fixed or
+    /// variable length has a distance.</summary>
+    static IReadOnlyList<(string, string)> VehicleLoad(string vehicle, Axle a)
+    {
+        var row = new List<(string, string)> { ("VehName", vehicle), ("LoadType", a.Type), ("InterUnif", N(a.Uniform)) };
+        if (a.Type != "Trailing Load") row.Add(("InterAxle", N(a.Load)));
+        if (a.Type is "Fixed Length" or "Variable Length") row.Add(("InterMinD", N(a.Spacing)));
+        if (a.Type == "Variable Length" && a.Max != 0) row.Add(("InterMaxD", N(a.Max)));
+        return row;
+    }
+
     /// <summary>SAP2000's own rows of a section table (DefineTables.SapHinges) put over the rows the writer made: a
     /// section SAP2000 holds in a shape the Engine has no geometry for goes back as SAP2000 had it.</summary>
     private static void SapRows(StructuralModel m, string table, string key, List<IReadOnlyList<(string, string)>> rows, Action<string, Dictionary<string, string>>? each = null)
@@ -1325,6 +1386,39 @@ public static class S2kWriter
             : [];
 
     private static void Add(List<string> tables, string name, IReadOnlyList<(string, string)> row) => tables.Add(CsiTableText.Table(name, [row]));
+
+    /// <summary>
+    /// Each table once: the rows of a table written a second time (TENDON SECTION DEFINITIONS by the Engine's own tendon
+    /// sections and again by the form's rows, LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR by the Engine's links and again
+    /// by SAP2000's own rows) go under the first heading, in the order written. SAP2000's own export writes each table
+    /// once. In Ehab's SAP2000 24 field test (issue 802, 2026-12-15) what stood only in a second table did not come back:
+    /// the Rubber Isolator CPM-SLRUB failed its round trip, and the tendon drawn with CPM-TEN (the second tendon table's
+    /// only row) was not in SAP2000.
+    /// </summary>
+    public static void OneTableEach(List<string> tables)
+    {
+        var first = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < tables.Count; i++)
+        {
+            var name = TableName(tables[i]);
+            if (name.Length == 0) continue;
+            if (!first.TryGetValue(name, out var at)) { first[name] = i; continue; }
+            var rows = RowsOf(tables[i]);
+            if (rows.Length > 0) tables[at] = tables[at].TrimEnd('\r', '\n') + "\r\n" + rows + "\r\n\r\n";
+            tables.RemoveAt(i--);
+        }
+    }
+
+    /// <summary>A table's name from its heading line (TABLE:  "NAME"), or "" when it has none.</summary>
+    private static string TableName(string table) =>
+        table.StartsWith("TABLE:", StringComparison.Ordinal) && table.IndexOf('"') is var a and > 0 && table.IndexOf('"', a + 1) is var b && b > a ? table[(a + 1)..b] : "";
+
+    /// <summary>A table's row lines, without its heading and the blank line after them.</summary>
+    private static string RowsOf(string table)
+    {
+        var start = table.IndexOf('\n');
+        return start < 0 ? "" : table[(start + 1)..].TrimEnd('\r', '\n');
+    }
 
     private static void Add(List<string> tables, string name, IEnumerable<IReadOnlyList<(string, string)>> rows)
     {

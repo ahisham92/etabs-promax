@@ -173,7 +173,7 @@ public static class SapLoadTables
     public static readonly IReadOnlyDictionary<string, string[]> ModelOwned = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
         ["Load Pattern Definitions"] = ["LoadPat", "SelfWtMult"],
-        ["Load Case Definitions"] = ["Case", "Type", "InitialCond", "ModalCase", "RunCase"],
+        ["Load Case Definitions"] = ["Case", "Type", "InitialCond", "ModalCase", "BaseCase", "RunCase"],
         ["Case - Static 1 - Load Assignments"] = ["Case", "LoadType", "LoadName", "LoadSF"],
         ["Case - Static 4 - Nonlinear Parameters"] = ["Case", "GeoNonLin"],
         ["Case - Modal 1 - General"] = ["Case", "ModeType", "MaxNumModes", "MinNumModes"],
@@ -190,8 +190,9 @@ public static class SapLoadTables
         ["Combination Definitions"] = ["ComboName", "ComboType", "CaseType", "CaseName", "ScaleFactor"],
     };
 
-    /// <summary>The SAP2000 case types the model holds as its own load cases (others live only in these rows).</summary>
-    public static readonly string[] ModelCaseTypes = ["LinStatic", "NonStatic", "LinModal", "LinRespSpec", "LinModHist", "NonModHist", "LinDirHist", "NonDirHist", "LinBuckling", "LinMoving"];
+    /// <summary>The SAP2000 case types the model holds as its own load cases (others live only in these rows). Hyperstatic:
+    /// read into the model from SAP2000's BaseCase (P17a CPM-HYP), so a deleted one leaves no row behind (2026-12-16).</summary>
+    public static readonly string[] ModelCaseTypes = ["LinStatic", "NonStatic", "LinModal", "LinRespSpec", "LinModHist", "NonModHist", "LinDirHist", "NonDirHist", "LinBuckling", "LinMoving", "Hyperstatic"];
 
     public static bool Has(string table) => Fields.ContainsKey(table);
 
@@ -282,7 +283,9 @@ public static class SapLoadTables
             if (parsed.Count != 1) continue;
             var (name, made) = parsed.First();
             var full = Full(name);
-            if (full is null || !live.Remove(full, out var kept)) continue;
+            if (full is null) continue;
+            var other = OtherDamping(live, full);
+            if (!live.Remove(full, out var kept)) { if (other.Count == 0) continue; kept = []; }
             var owned = ModelOwned.GetValueOrDefault(full) ?? [Fields[full][0]];
             var key = Fields[full][0];
             var out_ = new List<Dictionary<string, string>>();
@@ -294,15 +297,20 @@ public static class SapLoadTables
                 var n = seen.GetValueOrDefault(k);
                 seen[k] = n + 1;
                 var merged = new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase);
-                if (byKey.TryGetValue(k, out var over) && n < over.Count)
-                    foreach (var (f, v) in over[n])
+                // A load's own fields (its time factor, V1 of 2026-12-22) go to the load of that name, wherever it stands now.
+                static string LoadOf(Dictionary<string, string> r) => (r.GetValueOrDefault("LoadName") ?? "").Replace("Accel ", "", StringComparison.OrdinalIgnoreCase);
+                var from = !byKey.TryGetValue(k, out var over) ? null : n < over.Count && LoadOf(over[n]) == LoadOf(row) ? over[n] : LoadOf(row).Length > 0 ? over.Find(r => LoadOf(r) == LoadOf(row)) : n < over.Count ? over[n] : null;
+                if (from is not null)
+                    foreach (var (f, v) in from)
                     {
-                        if (owned.Contains(f, StringComparer.OrdinalIgnoreCase)) continue;
+                        // The modal case of a direct integration history (its additional modal damping) is no part of the model's case.
+                        if (owned.Contains(f, StringComparer.OrdinalIgnoreCase) && !(f.Equals("ModalCase", StringComparison.OrdinalIgnoreCase) && (merged.GetValueOrDefault("Type") ?? "").EndsWith("DirHist", StringComparison.OrdinalIgnoreCase))) continue;
                         // A pattern's type: SAP2000's own word (Hydrostatic, Vehicle Live, ...) while it means the model's type.
                         if (f.Equals("DesignType", StringComparison.OrdinalIgnoreCase) && full.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase)
                             && merged.TryGetValue(f, out var now) && S2kReader.PatternType(v) != S2kReader.PatternType(now)) continue;
                         merged[f] = v;
                     }
+                if (other.Contains(k)) { merged.Remove("ConstDamp"); merged.Remove("DampingType"); }
                 out_.Add(merged);
             }
             // Rows of what the model does not hold (a case of a type it has no place for) go in after the model's.
@@ -313,6 +321,13 @@ public static class SapLoadTables
         foreach (var (full, rows) in live.OrderBy(x => x.Key, StringComparer.Ordinal))
             tables.Add(Table(full.ToUpperInvariant(), full, rows));
     }
+
+    /// <summary>The cases of a modal history or response spectrum general table whose damping is interpolated or proportional: SAP2000's
+    /// own export says no constant one for them (W2 CPM-LMH, W3 RS-SRSS and RS-ABS, 2026-12-22).</summary>
+    private static HashSet<string> OtherDamping(Dictionary<string, List<Dictionary<string, string>>> live, string full) =>
+        full is not ("Case - Modal History 1 - General" or "Case - Response Spectrum 1 - General") ? []
+        : live.Where(t => t.Key.StartsWith(full[..^"1 - General".Length], StringComparison.OrdinalIgnoreCase) && (t.Key.EndsWith("Interpolated Damping", StringComparison.OrdinalIgnoreCase) || t.Key.EndsWith("Proportional Damping", StringComparison.OrdinalIgnoreCase)))
+            .SelectMany(t => t.Value).Select(r => r.GetValueOrDefault("Case") ?? "").ToHashSet(StringComparer.Ordinal);
 
     private static string Table(string name, string full, List<Dictionary<string, string>> rows)
     {

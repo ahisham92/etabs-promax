@@ -18,6 +18,28 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.119 (2026-12-22, ETABS and SAP2000 finalized, everything on main, on Ahmed's ask 2026-12-22 13:46 Cairo): PR 1068, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079, 1080, 1081, 1082, 1083, 1084, 1085, 1086, 1087, 1088, 1089, 1090, 1091, 1092, 1093
+- ETABS .EDB: steel I (with fillet), angle, pipe and trapezoid sections are written with ETABS 23.2's own values (PR 1080, 1083, 1088); composite wall options and objects drawn on just-merged joints (PR 1068, 1070, 1073); the remaining forms from the 2026-12-22 pictures (PR 1082, 1093).
+- SAP2000 .SDB: every auto seismic code, histories, buckling, spectra, combinations, vehicles and lanes, section cuts, hinges, links and nonlinear settings (PR 1071, 1072, 1075 to 1079, 1086, 1090); forms from the 2026-12-22 pictures (PR 1082, 1091, 1093); Ehab's SAP2000 24 findings (PR 1087, 1092).
+- SAFE 20.1 .FDB: tendons, strips, slab rebar, slab types and sections from Ehab's saves (PR 1081, 1084, 1085, 1089).
+- Several windows also from an outside chat: calls run on the chosen model (PR 1074).
+- Known gaps, refused by name: ETABS section sizes ETABS was not seen to make (metre models, fillet radii) and general grid lines; SAP2000 seismic codes KDS 41 17 00-2019, TSC-2018 and Italian NTC until their values are given, pile foundation types, and form options no SAP2000 save shows. The SAP2000 24 fixes wait for Ehab's rerun.
+
+### 0.4.118 (2026-12-22, everything on main, on Ahmed's ask 2026-12-22 08:49 Cairo to publish once the several-windows check was done): PR 962, 965, 966, 967, 968, 969, 970, 971, 972, 973, 974, 975, 976, 977, 978, 980, 981, 982, 983, 984, 985, 986, 987, 988, 989, 990, 991, 992, 993, 994, 996, 997, 998, 999, 1000, 1002, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023, 1024, 1025, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047, 1048, 1049, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067
+- Several CSI ProMax windows: each stays with the program window it was opened from, with its own model and chat, and none restarts by itself (PR 976, 1067).
+- ETABS .EDB: more of what ETABS 23.2 saved is written (punching overwrites, composite walls, design section cuts, spline and circular edges, floors of section None), and three causes of every later save being refused are fixed (PR 962 to 975, 1037, 1062 to 1065).
+- SAP2000 .SDB: solids, cables, lanes and moving cases, fillet I sections, section cuts by a quadrilateral (PR 977 to 986, 997, 1004, 1005, 1032 to 1036, 1066); forms and menus as SAP2000 26.3 has them (PR 988 to 1002, 1014, 1038).
+- SAFE .FDB: many more changes written for SAFE 20.1 and 22.7 (PR 1000, 1006 to 1054); forms and menus as SAFE 20.1 has them (PR 1048 to 1061); tools SAFE has not are hidden.
+- Known gaps: ETABS trapezoid sections are still refused by name (PR 993); SAP2000 fillet I sections are written with a named shear-area gap (PR 997).
+
+### 0.4.117 (2026-12-17, SAP2000 round finalized, everything on main, on Ahmed's ask 2026-12-16 15:34 Cairo to publish after the SAP2000 round): PR 922, 923, 924, 925, 926, 927, 928, 929, 930, 931, 932, 933, 934, 935, 936, 937, 938, 939, 940, 941, 942, 943, 944, 945, 946, 947, 948, 949, 950, 951, 952, 953, 954, 955, 956, 957, 958, 959, 960, 961, 963
+- SAP2000: option rows pass 110 of 110 on P01 and 112 of 112 on D19011 (recount on main e1c89488 plus PR 963); SAP2000 24 fixes PR 925, 927, 928, 929; D19011 grid rows PR 963.
+
+### 0.4.116 (2026-12-16, everything on main, on Ahmed's approval 2026-12-16 01:34 Cairo "then do one publish" and Publish now 12:10 Cairo): PR 756, 757, 758, 759, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781, 782, 783, 786, 787, 788, 789, 790, 791, 792, 794, 795, 796, 797, 798, 799, 800, 801, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 834, 836, 837, 838, 839, 840, 841, 842, 843, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854, 855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 865, 866, 868, 869, 870, 871, 872, 873, 874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917, 918, 919, 920
+- SAFE 20.1: middle-group rename test (PR 917); hyperstatic Springs = 0 (PR 918).
+- ETABS 20.0 .EDB: FrameMomentBeam@5 record, so Ehab's U1a model reads whole (PR 919).
+- Field test: the headless browser keeps to its time limit (Ehab's Modeler-step hang, PR 920).
+
 ### 0.4.115 (2026-12-13, everything on main, on Ahmed's ask 18:13 Cairo to merge and publish everything open by him or Ehab): PR 747, 748, 749, 750, 751, 752, 753, 754
 - Plug-in pipe: a window that reconnects after a hand-over is no longer reset (a flaky CI test, PR 748).
 - SAFE 20.1 .FDB: a real SAFE 20.1 model now reads 7 of 11 sections (was 4): notes texts, concrete overwrites, design preferences (PR 750).

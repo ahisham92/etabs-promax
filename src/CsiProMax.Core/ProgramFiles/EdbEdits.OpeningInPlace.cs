@@ -1,0 +1,42 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+public sealed partial class EdbEdits
+{
+    /// <summary>A floor made an opening where it stands (assign_shell_data opening on a floor whose corners other objects
+    /// share), as ETABS 23.2's AreaObj.SetOpening saved FS17 (FINALSAVES, 2026-12-16: F1 at Story2, corners on beams B1 B9 B3
+    /// B7). The shell keeps its record, joints, loads and slab design; it goes from the floor bays to the opening bays
+    /// (bay list 2 to 4), its opening flag 1 and its property (Section) 0, field 29 kept. Its bay leaves the floor bays, the
+    /// floors after it moving up one, and is the last opening bay with a new GUID and the label given (ETABS's own rule gave
+    /// A1 there and is not learnt). A floor whose bay other stories use is refused.</summary>
+    public void FloorToOpeningInPlace(string area, string label)
+    {
+        var shells = List(ObjectsSection, ShellList, "areas");
+        var shell = Find(shells, SName, area, "area", "Shell", ShellFormat);
+        var f = shell.Items!;
+        if (f[SKind].Number != FloorKind || f[SOpening].Number != 0 || f[SBayList].Number != FloorBayKind) throw Refused($"making area {area} an opening: it is not a floor");
+        var floors = FloorBays();
+        var n = f[SBay].Number;
+        if (shells.Any(o => o != shell && o.Items![SBayList].Number == FloorBayKind && o.Items[SBay].Number == n))
+            throw Refused($"making floor {area} an opening: its bay is used by other stories; FS17's floor was on one");
+        var bay = floors[(int)n - 1];
+        var list = Model.Section(BaysSection).Items![IsSafe20 ? OpeningBayList - 1 : OpeningBayList];
+        list.Items ??= [];
+        var openings = list.Items;
+        if (openings.Any(b => b.Items![1].Text == label)) throw Refused($"making floor {area} an opening labelled {label}, which another opening has");
+        floors.RemoveAt((int)n - 1);
+        foreach (var o in shells) if (o.Items![SBayList].Number == FloorBayKind && o.Items[SBay].Number > n) o.Items[SBay].Number--;
+        SetText(bay.Items![0], Guid.NewGuid().ToString("D"));
+        SetText(bay.Items[1], label);
+        openings.Add(bay);
+        f[SBay].Number = openings.Count;
+        f[SBayList].Number = OpeningBayKind;
+        f[SOpening].Number = 1;
+        f[SProperty].Number = 0;
+        NotProven($"floor {area} made an opening");
+        Changed();
+    }
+
+    const int FloorBayKind = 2;
+}

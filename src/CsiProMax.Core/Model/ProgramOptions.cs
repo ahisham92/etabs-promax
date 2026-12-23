@@ -66,11 +66,12 @@ public static class ProgramOptions
     public static bool HasDefinitionTable(string target, string table) => ProgramForms.IsForm(table) ? ProgramForms.HasForm(target, table) && !(target != Sap2000 && ProgramForms.IsProgramSetting(table)) : target switch
     {
         // SAP2000's own function tables ("Function - ...") are not ETABS's ("Functions - ...", EtabsFunctions).
-        Etabs => !DefineTables.IsSap(table) && !SafeTables.Has(table) && !SapFunctions.IsTable(table),
+        Etabs => !DefineTables.IsSap(table) && !SafeTables.Has(table) && !SafeKept.Has(table) && !SapFunctions.IsTable(table),
         // SAFE's own definition and option tables, as its forms set them (SafeTables, "SAFE | ...").
-        Safe => SafeTables.Has(table),
+        Safe => SafeTables.Has(table) || SafeKept.Has(table),
         // SAP2000's hinges are its own tables ("Hinges Def ..."); the layers and generalized displacements are written into its tables.
-        Sap2000 => DefineTables.IsSap(table) || table.EndsWith("- Layers", StringComparison.OrdinalIgnoreCase) || table.Equals("Generalized Displacement Definitions", StringComparison.OrdinalIgnoreCase),
+        Sap2000 => DefineTables.IsSap(table) || table.EndsWith("- Layers", StringComparison.OrdinalIgnoreCase) || table.Equals("Generalized Displacement Definitions", StringComparison.OrdinalIgnoreCase)
+            || table.Equals(DefineTables.FrameReleases, StringComparison.OrdinalIgnoreCase),
         _ => false,
     };
 }

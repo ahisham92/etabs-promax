@@ -1,0 +1,115 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>Renames and deletes as SAP2000 26.3 saved them in P16b from P16a (pc-captures/sap-forms/P16, 2026-12-16):
+/// Func.ChangeName CPM-RSW1 to CPM-RSW2, LoadCases.ChangeName CPM-RSY to CPM-RSZ, FrameObj.DeleteLoadTemperature on
+/// frame 213 in DEAD, and lane CPM-LANE taken out of the Lane Definition Data table.</summary>
+public sealed partial class SdbEdits
+{
+    /// <summary>Renames a function, as Func.ChangeName does (P16b: CPM-RSW1, used by the RS cases CPM-RSX and CPM-RSY):
+    /// only the function's own name changes, since load cases name functions by place.</summary>
+    public void RenameFunction(string name, string newName)
+    {
+        Unlocked();
+        var functions = List("Functions");
+        var f = functions.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no function {name}.");
+        if (functions.Any(x => x.Field("Name")?.Text == newName)) throw new InvalidDataException($"The model already has a function {newName}.");
+        SetText(f.Field("Name")!, newName);
+    }
+
+    /// <summary>Renames a load case, as LoadCases.ChangeName does (P16b: the RS case CPM-RSY): only the case's own name
+    /// changes, since combinations and other cases name cases by place.</summary>
+    public void RenameLoadCase(string name, string newName)
+    {
+        Unlocked();
+        var cases = List("LoadCases");
+        var c = cases.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no load case {name}.");
+        if (!Is(c, "ANALYSISCASEARRAY", 9)) throw Refused($"renaming case {name}, a {c.Class} of format {c.Format}");
+        if (cases.Any(v => v.Field("Name")?.Text == newName)) throw new InvalidDataException($"The model already has a load case {newName}.");
+        SetText(c.Field("Name")!, newName);
+    }
+
+    /// <summary>Takes a frame's temperature load out, as FrameObj.DeleteLoadTemperature does (P16b: frame 213 in DEAD, the
+    /// only one): the record goes, and the list with it when it was the last.</summary>
+    public void DeleteFrameTemperature(string frame, string pattern)
+    {
+        Unlocked();
+        var place = FramePlace(frame);
+        var pat = PatternPlace1(pattern);
+        var holder = root.Field("FrameTemperatureLoads") ?? throw NoTemplate("the frame temperature loads' place");
+        var loads = holder.Items ?? [];
+        var mine = loads.Where(r => Is(r, "TYTLoad", 1) && r.Field("Frame")?.Number == place && r.Items![2].Number == pat).ToList();
+        if (mine.Count == 0) throw new InvalidDataException($"Frame {frame} has no temperature load in {pattern}.");
+        if (mine.Count > 1) throw Refused($"frame {frame}'s {mine.Count} temperature loads in {pattern}");
+        loads.Remove(mine[0]);
+        if (loads.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+    }
+
+    /// <summary>Takes one load off a frame, area or joint as a temperature load goes (P16b): its record out of its list, which nothing else
+    /// refers to. No save has shown the other kinds, so each is not proven. The record is found by its object, pattern, direction and values.</summary>
+    public void DeleteLoad(string kind, string obj, string pattern, long? direction, IReadOnlyList<double> values)
+    {
+        Unlocked();
+        var (list, field, place) = kind switch
+        {
+            "FRAME LOADS - DISTRIBUTED" => ("FrameDistributedLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - POINT" => ("FramePointLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - GRAVITY" => ("FrameGravityLoads", "Frame", FramePlace(obj)),
+            "FRAME LOADS - TEMPERATURE" => ("FrameTemperatureLoads", "Frame", FramePlace(obj)),
+            "JOINT LOADS - FORCE" => ("JointForceLoads", "Point", PointPlace(obj)),
+            "JOINT LOADS - GROUND DISPLACEMENT" => ("JointGroundDisplacements", "Point", PointPlace(obj)),
+            "AREA LOADS - UNIFORM" => ("AreaUniformLoads", "Area", (long)(List("Areas").FindIndex(a => a.Items![AName].Text == obj) + 1)),
+            _ => throw Refused($"deleting a load of {kind}"),
+        };
+        var pat = PatternPlace1(pattern);
+        var holder = root.Field(list) ?? throw NoTemplate($"the place of {kind}");
+        long Pattern(Value l) => (l.Field("LoadPattern") ?? l.Field("Pattern") ?? l.Items![2]).Number;
+        long? Way(Value l) => l.Field("Direction")?.Number;
+        static IEnumerable<double> Doubles(Value v) => v.Kind == Kind.Double ? [v.Double] : v.Items is null ? [] : v.Items.SelectMany(Doubles);
+        static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9 * Math.Max(1e-9, Math.Max(Math.Abs(a), Math.Abs(b)));
+        var mine = (holder.Items ?? []).FirstOrDefault(l => l.Field(field)?.Number == place && Pattern(l) == pat && (direction is null || Way(l) is not { } w || w == direction)
+                && Doubles(l).ToList() is var d && values.All(v => d.Any(x => Near(x, v))))
+            ?? throw new InvalidDataException($"{obj} has no such load in {pattern} ({kind}).");
+        holder.Items!.Remove(mine);
+        if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
+        NotProven($"a load taken off {field.Replace("Point", "joint").ToLowerInvariant()} {obj} in {pattern}");
+    }
+
+    /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go. P16b: CPM-LANE, the model's
+    /// only lane: the lane goes, and every load case loses the lane factor record AddLane gave it. P17b (2026-12-16):
+    /// CPM-LANE1 of two, CPM-LANE2 staying with its colour: every load case lost its last lane factor record (0, 2, 1.0),
+    /// the multi-lane factor for two lanes loaded. X8f (2026-12-22) did the same with
+    /// the second of three. Load cases whose lane factors are not those defaults were not in the saves and are refused.</summary>
+    public void DeleteLane(string name)
+    {
+        Unlocked();
+        var lanes = root.Field("BridgeMisc")?.Field("Lanes") ?? throw NoTemplate("the lanes' place");
+        var lane = lanes.Items?.FirstOrDefault(l => l.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no lane {name}.");
+        var n = lanes.Items!.Count;
+        if (!LaneFactorsAsSaved(n)) throw Refused($"deleting lane {name}: a load case's lane factors are not the defaults the saves show");
+        // A moving load case names its lanes by place (S_AD): one it uses stays, the later places move down one.
+        var place = lanes.Items!.IndexOf(lane) + 1;
+        foreach (var c in List("LoadCases").Where(IsMovingCase))
+            if ((c.Field("MovingAssignments")?.Items ?? []).Any(a => (a.Field("Lanes")?.Items ?? []).Any(l => l.Number == place))) throw Refused($"deleting lane {name}, which moving load case {c.Field("Name")?.Text} uses");
+        foreach (var l in List("LoadCases").Where(IsMovingCase).SelectMany(c => c.Field("MovingAssignments")?.Items ?? []).SelectMany(a => a.Field("Lanes")?.Items ?? [])) if (l.Number > place) l.Number--;
+        foreach (var c in List("LoadCases"))
+        {
+            var factors = c.Field("LaneFactors");
+            if (factors?.Items is null) continue;
+            if (n == 1) { factors.Items = null; factors.Rows = factors.Columns = 0; c.Field("NumLaneFactors")!.Number = 0; continue; }
+            factors.Items.RemoveAt(factors.Items.Count - 1);
+            Count(factors);
+            c.Field("NumLaneFactors")!.Number = n - 1;
+        }
+        lanes.Items.Remove(lane);
+        // The lanes after it are numbered again (P17b: CPM-LANE2's own number, two fields from its end, went from 2 to 1).
+        for (var k = 0; k < lanes.Items.Count; k++) lanes.Items[k].Items![^2].Number = k + 1;
+        if (lanes.Items.Count == 0) { lanes.Items = null; lanes.Rows = lanes.Columns = 0; } else Count(lanes);
+    }
+
+    /// <summary>A moving load case: case type 9 (LinMoving), its lane assignments before its lane factors (P17c, P17e, P17f,
+    /// 2026-12-16: LoadCases.Moving.SetCase CPM-MOVE, CPM-MV3, CPM-MV1; layouts-sap2000.txt S_AD); every other case has
+    /// none there.</summary>
+    internal static bool IsMovingCase(Value c) => c.Field("Type")?.Number == 9 || c.Field("NumMovingAssignments")?.Number > 0 || c.Field("MovingAssignments")?.Items is { Count: > 0 };
+}

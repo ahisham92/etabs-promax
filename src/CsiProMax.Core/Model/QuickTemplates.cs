@@ -9,12 +9,21 @@ public sealed class QuickTemplate
     /// <summary>blank, grid_only, beam (SAP2000's), steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab, two_way_or_ribbed_slab.</summary>
     public string Kind { get; set; } = "grid_only";
     public string Title { get; set; } = "Model";
+    /// <summary>The empty model to build on (SAFE's, BlankFiles.SafeStart), or null for the Engine's own.</summary>
+    public StructuralModel? Start { get; set; }
 
     /// <summary>Grid lines spaced along X (a line at x) and along Y (a line at y), each with its label, as Grid System Data has them.</summary>
     public List<QuickGrid> XGrids { get; set; } = [];
     public List<QuickGrid> YGrids { get; set; } = [];
     /// <summary>Stories from the lowest up (name, height), as Story Data has them; the base level is "Base".</summary>
     public List<(string Name, double Height)> Stories { get; set; } = [];
+    /// <summary>SAFE's Story Dimensions (Ehab's SAFE 20.1 picture File/New Model Quick Templates, 2026-12-21): Name of Story
+    /// Below names the base level, and the base sits at Model Datum less Story Height Below.</summary>
+    public string BaseName { get; set; } = "Base";
+    public double BaseElevation { get; set; }
+    /// <summary>SAFE's templates: the one story (Model Datum Name) that gets the floor; the stories below and above it hold
+    /// the columns only. Null: every story gets a floor, as ETABS's templates do.</summary>
+    public string? FloorStory { get; set; }
 
     // Overhangs
     public double LeftEdge { get; set; }
@@ -67,6 +76,18 @@ public sealed class QuickTemplate
     public string LivePattern { get; set; } = "Live";
     public double LiveLoad { get; set; }
 
+    /// <summary>SAFE's Single Footing, Combined Footing and Base Mat forms: the vertical load P (down) and the moments Mx and
+    /// My about X and Y of each load point, in kN and kN-m, and the square each load acts on for punching.</summary>
+    public List<FootingLoad> PointLoads { get; set; } = [];
+    public double LoadSize { get; set; }
+    /// <summary>Combined Footing: X or Y, the direction the two loads are spaced along, and their spacing.</summary>
+    public string LoadDirection { get; set; } = "X";
+    public double LoadSpacing { get; set; }
+    /// <summary>The soil's stiffness under a footing or mat (Subgrade Modulus), force per volume.</summary>
+    public double Subgrade { get; set; }
+    /// <summary>SAFE's Flat Slab form, Add P/T: its Quick Tendon Layout; null when not ticked.</summary>
+    public QuickTendons? Tendons { get; set; }
+
     /// <summary>none, pinned or fixed.</summary>
     public string Restraints { get; set; } = "pinned";
     /// <summary>rigid, semi-rigid or none.</summary>
@@ -79,24 +100,61 @@ public sealed class QuickTemplate
     internal bool Adding { get; set; }
 }
 
+/// <summary>One load point of a footing or mat: dead and live P, Mx and My.</summary>
+public sealed record FootingLoad(double DeadP, double DeadMx, double DeadMy, double LiveP, double LiveMx, double LiveMy);
+
+/// <summary>One layer of SAFE's Quick Tendon Layout: None, Distributed (a tendon at each spacing) or Banded (within the band width over each grid line).</summary>
+public sealed record QuickTendonLayer(string Layout, double Spacing, double BandWidth);
+
+/// <summary>
+/// SAFE's Quick Tendon Layout (P/T Data ... of the Flat Slab form), from CSI's own SAFE help, as no picture or save of it is
+/// at hand (Ahmed 2026-12-23): layer A along X and layer B along Y, a draped profile, the tendons' force between the
+/// minimum and maximum precompression that balances this share of the slab's own weight. Stresses in kN/m², lengths in m.
+/// The strands are a first layout for the engineer to change: SAFE's own numbers come from SAFE.
+/// </summary>
+public sealed record QuickTendons(QuickTendonLayer A, QuickTendonLayer B, string Profile, double MinPrecompression, double MaxPrecompression, double BalanceRatio,
+    double StrandArea, double JackStress, double StressingLoss, double LongTermLoss, double CgsTop, double CgsBottom);
+
 public sealed record QuickGrid(string Label, double At, bool Visible = true, string? Bubble = null);
 
 public static class QuickTemplates
 {
     public static readonly string[] Kinds =
-        ["blank", "grid_only", "beam", "steel_deck", "staggered_truss", "flat_slab", "flat_slab_perimeter_beams", "waffle_slab", "two_way_or_ribbed_slab"];
+        ["blank", "grid_only", "beam", "steel_deck", "staggered_truss", "flat_slab", "flat_slab_perimeter_beams", "waffle_slab", "two_way_or_ribbed_slab", "single_footing", "combined_footing", "base_mat"];
+
+    /// <summary>SAFE's own templates (Ehab's SAFE 20.1 pictures, 2026-12-21).</summary>
+    public static readonly string[] SafeOnly = ["single_footing", "combined_footing", "base_mat"];
 
     /// <summary>The section names ETABS 23.2's template forms list (Structural System Properties).</summary>
     public static readonly string[] SteelDeckSections = ["A-LatCol", "A-LatBm", "A-GravCol", "A-GravBm", "A-CompBm", "Deck1"];
     public static readonly string[] StaggeredTrussSections = ["A-TrChdW10", "A-TrWebW10", "A-LatCol", "A-LatBm", "Plank1"];
+
+    /// <summary>
+    /// Why a template is not in a program, or null when it is. The steel deck template is ETABS's: SAP2000 26.3 has no
+    /// deck section (by reflection its cPropArea has no Deck method, only Shell, Plane, Asolid and the shell layers, and its
+    /// table list has no deck table: the PC, 2026-12-16), so on a SAP2000 model it is refused by name, not built as
+    /// sections SAP2000 cannot hold.
+    /// </summary>
+    public static string? NotIn(string kind, string target)
+    {
+        if (SafeOnly.Contains(kind.ToLowerInvariant()) && target != "safe")
+            return $"The {kind.Replace('_', ' ')} template is {StructuralModel.TargetName("safe")}'s own: {StructuralModel.TargetName(target)} has no such template.";
+        if (!kind.Equals("steel_deck", StringComparison.OrdinalIgnoreCase) || target != "sap2000") return null;
+        var name = StructuralModel.TargetName(target);
+        return $"{name} has no steel deck template: it is {StructuralModel.TargetName("etabs")}'s own ({name} has no deck sections; its area sections are Shell, Plane and Asolid). Use another template, or make the model for {StructuralModel.TargetName("etabs")} first (set_model_program).";
+    }
 
     public static StructuralModel Build(QuickTemplate t)
     {
         var kind = Kinds.FirstOrDefault(k => k.Equals(t.Kind, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"The template is one of {string.Join(", ", Kinds)}, not '{t.Kind}'.");
         if (t.Stories.Count == 0) throw new ArgumentException("Give at least one story.");
-        var m = ModelEdit.New(string.IsNullOrWhiteSpace(t.Title) ? "Model" : t.Title.Trim());
+        var m = t.Start ?? ModelEdit.New(string.IsNullOrWhiteSpace(t.Title) ? "Model" : t.Title.Trim(), t.BaseElevation);
+        m.Stories[0].Elevation = t.BaseElevation;
+        if (string.IsNullOrWhiteSpace(t.BaseName)) throw new ArgumentException("Give the base level a name.");
+        m.Stories[0].Name = t.BaseName.Trim();
         foreach (var (name, height) in t.Stories) m.AddStory(name, height);
+        if (t.FloorStory is { } floor && !t.Stories.Exists(s => s.Name == floor)) throw new ArgumentException($"'{floor}' is not one of the stories.");
         if (kind == "blank") return m;
 
         if (t.XGrids.Count == 0 || t.YGrids.Count == 0) throw new ArgumentException("Give at least one grid line each way.");
@@ -119,6 +177,7 @@ public static class QuickTemplates
         };
         var stories = t.Stories.Select(s => s.Name).ToList();
 
+        if (SafeOnly.Contains(kind)) { Footing(m, t, kind, xs, ys, t.FloorStory ?? stories[0]); return m; }
         if (kind == "beam")
         {
             // SAP2000's Beam template: a continuous beam over the grid lines, restrained at each one.
@@ -137,7 +196,8 @@ public static class QuickTemplates
         }
         if (dia is not null && t.Diaphragm.StartsWith("semi", StringComparison.OrdinalIgnoreCase))
             foreach (var d in m.Diaphragms.Where(d => d.Name == dia)) d.Type = "SEMIRIGID";
-        Supports(m, t, xs, ys, kind, "Base");
+        Supports(m, t, xs, ys, kind, m.Stories[0].Name);
+        if (t.Tendons is { } pt) Tendons(m, t, pt, xs, ys, t.FloorStory ?? stories[^1]);
         return m;
     }
 
@@ -146,7 +206,8 @@ public static class QuickTemplates
     public static void AddTo(StructuralModel m, QuickTemplate t, IReadOnlyList<string> stories, double[] xs, double[] ys)
     {
         var kind = Kinds.FirstOrDefault(k => k.Equals(t.Kind, StringComparison.OrdinalIgnoreCase));
-        if (kind is null or "blank" or "grid_only" or "beam") throw new ArgumentException($"A 3D template is steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab or two_way_or_ribbed_slab, not '{t.Kind}'.");
+        if (kind is null or "blank" or "grid_only" or "beam" || SafeOnly.Contains(kind)) throw new ArgumentException($"A 3D template is steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab or two_way_or_ribbed_slab, not '{t.Kind}'.");
+        if (NotIn(kind, m.Target) is { } notIn) throw new ArgumentException(notIn);
         if (stories.Count == 0) throw new ArgumentException("Pick the top and bottom stories.");
         var low = m.Stories.FindIndex(s => s.Name == stories[0]);
         if (low < 1) throw new ArgumentException($"'{stories[0]}' is not a story above the base.");
@@ -187,6 +248,11 @@ public static class QuickTemplates
             return use;
         }
         // A new model makes the template's sections over the seed's; adding to a model keeps the model's own of that name.
+        // A new SAFE model starts with SAFE's own sections: its auto select lists (A-LatCol, A-LatBm, A-CompBm) and Deck1,
+        // which its Steel Deck template is made of, stay; its ConcCol gives way to the size the form asks for.
+        if (!t.Adding && (m.FrameSections.Exists(f => f.Name == name && f.Shape == "Auto Select") || name == "Deck1" && m.ShellSections.Exists(f => f.Name == name))) return name;
+        if (!t.Adding && m.FrameSections.RemoveAll(f => f.Name == name) > 0)
+            foreach (var p in m.Passthrough) p.Lines.RemoveAll(l => E2k.E2kText.Tokenize(l) is ["CONCRETESECTION", var n, ..] && E2k.E2kText.Unquote(n) == name);
         if (!t.Adding || !m.FrameSections.Exists(f => f.Name == name) && !m.ShellSections.Exists(f => f.Name == name)) make();
         return name;
     }
@@ -238,6 +304,7 @@ public static class QuickTemplates
         foreach (var story in stories)
         {
             foreach (var x in xs) foreach (var y in ys) m.AddColumn(x, y, story, col);
+            if (t.FloorStory is { } floor && floor != story) continue; // SAFE: columns only, below and above the floor
             for (var i = 0; i + 1 < px.Length; i++)
                 for (var j = 0; j + 1 < py.Length; j++)
                 {
@@ -268,6 +335,129 @@ public static class QuickTemplates
     private static void Waffle(StructuralModel m, string name, double thickness, string material, PropertyDefs.Ribs ribs) =>
         PropertyDefs.SetShellType(m, name, null, false, "Waffle", "ShellThin", thickness, material, false, ribs with { Spacing2 = ribs.Spacing });
 
+    // ---- SAFE's footings and mat ----
+
+    /// <summary>
+    /// SAFE's Single Footing, Combined Footing and Base Mat. CSI's help gives the sizes: a footing reaches the edge distances
+    /// from its load (a combined one from the load next to that edge), a mat from the outer grid lines, with the typical point
+    /// loads at the grid crossings. Where SAFE puts a footing on the grid is not shown anywhere: the first load is at the first
+    /// grid crossing here (docs/NOT-PROVEN.md). P is down; Mx and My turn about X and Y.
+    /// </summary>
+    private static void Footing(StructuralModel m, QuickTemplate t, string kind, double[] xs, double[] ys, string story)
+    {
+        var mat = kind == "base_mat";
+        Positive(t.SlabThickness, mat ? "The mat thickness" : "The footing thickness"); Positive(t.Subgrade, "The subgrade modulus");
+        if (t.LoadSize < 0) throw new ArgumentException("The load size is 0 or more.");
+        if (new[] { t.LeftEdge, t.RightEdge, t.TopEdge, t.BottomEdge }.Any(v => v < 0) || !mat && (!(t.LeftEdge + t.RightEdge > 0) || !(t.TopEdge + t.BottomEdge > 0)))
+            throw new ArgumentException("The edge distances are 0 or more, and a footing needs a size each way.");
+        var (name, type) = mat ? ("Mat1", "Mat") : ("Footing1", "Footing");
+        PropertyDefs.SetShellType(m, name, null, false, type, "ShellThick", t.SlabThickness, ModelEdit.DefaultConcrete, false);
+        PropertyDefs.SetSpring(m, "area", "ASpr1", new Dictionary<string, double> { ["U3"] = t.Subgrade });
+        var at = new List<(double X, double Y, FootingLoad Load)>();
+        if (t.PointLoads.Count < (kind == "combined_footing" ? 2 : 1)) throw new ArgumentException("Give the loads of each load point.");
+        if (mat) at.AddRange(xs.SelectMany(x => ys.Select(y => (x, y, t.PointLoads[0]))));
+        else at.Add((xs[0], ys[0], t.PointLoads[0]));
+        if (kind == "combined_footing")
+        {
+            Positive(t.LoadSpacing, "The load spacing");
+            at.Add(t.LoadDirection.Equals("Y", StringComparison.OrdinalIgnoreCase) ? (xs[0], ys[0] + t.LoadSpacing, t.PointLoads[1]) : (xs[0] + t.LoadSpacing, ys[0], t.PointLoads[1]));
+        }
+        double[] px = Edges(at.Select(p => p.X).Distinct().Order().ToArray(), at.Min(p => p.X) - t.LeftEdge, at.Max(p => p.X) + t.RightEdge);
+        double[] py = Edges(at.Select(p => p.Y).Distinct().Order().ToArray(), at.Min(p => p.Y) - t.BottomEdge, at.Max(p => p.Y) + t.TopEdge);
+        // A mat is one slab a bay, as the other templates' floors; a footing is one slab.
+        if (!mat) (px, py) = ([px[0], px[^1]], [py[0], py[^1]]);
+        if (px.Length < 2 || py.Length < 2) throw new ArgumentException("The mat needs a size each way: two grid lines or an edge distance.");
+        for (var i = 0; i + 1 < px.Length; i++)
+            for (var j = 0; j + 1 < py.Length; j++)
+                PropertyDefs.Put(m.AddSlab([(px[i], py[j]), (px[i + 1], py[j]), (px[i + 1], py[j + 1]), (px[i], py[j + 1])], story, name, null).Extra, "SPRINGPROP", E2k.E2kText.Quote("ASpr1"));
+        foreach (var (x, y, l) in at)
+        {
+            var point = m.PointAt(x, y).Name;
+            var sizes = new List<Dictionary<string, string>>();
+            void Put(string pattern, string type, double p, double mx, double my)
+            {
+                if (p == 0 && mx == 0 && my == 0) return;
+                Pattern(m, pattern, type);
+                var v = new Dictionary<string, double>();
+                if (p != 0) v["fz"] = -p;
+                if (mx != 0) v["mx"] = mx;
+                if (my != 0) v["my"] = my;
+                m.PointLoads.Add(new PointLoad { Object = point, Story = story, Tokens = AnalysisDefs.LoadTokens("joint_force", pattern, v, "") });
+                var size = E2k.E2kText.Number(t.LoadSize);
+                if (t.LoadSize > 0 && !sizes.Exists(r => r["LoadPattern"] == pattern)) sizes.Add(new() { ["LoadPattern"] = pattern, ["XDim"] = size, ["YDim"] = size });
+            }
+            Put(t.DeadPattern, "Dead", l.DeadP, l.DeadMx, l.DeadMy);
+            Put(t.LivePattern, "Live", l.LiveP, l.LiveMx, l.LiveMy);
+            if (sizes.Count == 0) continue;
+            var joint = m.PointAssigns.Find(a => a.Point == point && a.Story == story);
+            if (joint is null) m.PointAssigns.Add(joint = new PointAssign { Point = point, Story = story });
+            AssignTables.Set(joint, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.JointForceSize] = sizes });
+        }
+    }
+
+    // ---- SAFE's Add P/T ----
+
+    private static void Tendons(StructuralModel m, QuickTemplate t, QuickTendons pt, double[] xs, double[] ys, string story)
+    {
+        Positive(pt.StrandArea, "The strand area");
+        var stress = pt.JackStress - pt.StressingLoss - pt.LongTermLoss;
+        Positive(stress, "The jacking stress less its losses");
+        if (pt.MinPrecompression < 0 || pt.MaxPrecompression < pt.MinPrecompression) throw new ArgumentException("The maximum precompression is the minimum or more, both 0 or more.");
+        if (pt.BalanceRatio < 0) throw new ArgumentException("The self load balancing ratio is 0 or more.");
+        var h = t.SlabThickness; var low = h - pt.CgsBottom;
+        if (pt.CgsTop <= 0 || low <= pt.CgsTop) throw new ArgumentException("The slab is too thin for the tendons' distances from its top and bottom.");
+        var steel = m.Materials.FirstOrDefault(x => x.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase))?.Name;
+        // A new model's own tendon material in ETABS and SAFE: A416 Grade 270, 28500, 245.1 and 270 ksi (their own files).
+        steel ??= PropertyDefs.SetMaterial(m, "A416Gr270", null, "Tendon", "Grade 270", new Dictionary<string, double> { ["WEIGHTPERVOLUME"] = 76.97286, ["E"] = 196500614, ["A"] = 1.17e-5, ["FY"] = 1689905, ["FU"] = 1861584 }).Name;
+        SlabDefs.SetTendonSection(m, "Tendon1", steel, pt.StrandArea);
+        Pattern(m, "PT-TRANSFER", "Prestress-Transfer"); Pattern(m, "PT-FINAL", "Prestress-Final");
+        SlabDefs.SetHyperstatic(m, "PT-FINAL-HP", "PT-FINAL");
+        var jack = new SlabDefs.TendonJack("PT-TRANSFER", "PT-FINAL", pt.JackStress, "I");
+        var loss = new SlabDefs.TendonLoss("Fixed", pt.StressingLoss, pt.LongTermLoss);
+        var weight = m.ConcreteUnitWeight() * h; var parabola = pt.Profile.Equals("Parabola", StringComparison.OrdinalIgnoreCase); var n = 0;
+        double x0 = xs[0] - t.LeftEdge, x1 = xs[^1] + t.RightEdge, y0 = ys[0] - t.BottomEdge, y1 = ys[^1] + t.TopEdge;
+        Layer(pt.A, "A", xs, x0, x1, ys, y0, y1, true); Layer(pt.B, "B", ys, y0, y1, xs, x0, x1, false);
+
+        void Layer(QuickTendonLayer layer, string letter, double[] along, double a0, double a1, double[] lines, double c0, double c1, bool x)
+        {
+            if (layer.Layout.Equals("None", StringComparison.OrdinalIgnoreCase)) return;
+            // Spans from edge to edge over the inner grid lines: high over them, at mid depth at the slab's edges.
+            var stops = new List<double> { a0 }; stops.AddRange(along.Skip(1).Take(Math.Max(0, along.Length - 2))); stops.Add(a1);
+            var spans = new List<SlabDefs.SpanInput>(); double force = 0;
+            for (var i = 0; i + 1 < stops.Count; i++)
+            {
+                double left = i == 0 ? h / 2 : pt.CgsTop, right = i + 2 == stops.Count ? h / 2 : pt.CgsTop, l = stops[i + 1] - stops[i], drape = low - (left + right) / 2;
+                spans.Add(new(l, left, low, right, parabola ? 0 : 0.1, parabola ? 0 : 0.1, 0.5));
+                if (drape > 0) force = Math.Max(force, pt.BalanceRatio * weight * l * l / (8 * drape)); // per width: P = w L² / 8a
+            }
+            force = Math.Clamp(force, pt.MinPrecompression * h, pt.MaxPrecompression * h);
+            var each = pt.StrandArea * stress;
+            void Draw(double at, double width)
+            {
+                double[] p = x ? [a0, at] : [at, a0], q = x ? [a1, at] : [at, a1];
+                SlabDefs.SetTendon(m, "T" + ++n, story, [p, q], spans, "Tendon1", Math.Max(1, (int)Math.Ceiling(force * width / each - 1e-9)), false, jack, loss, letter);
+            }
+            if (layer.Layout.Equals("Banded", StringComparison.OrdinalIgnoreCase))
+            {
+                Positive(layer.BandWidth, "The band width");
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    double lo = i == 0 ? c0 : (lines[i - 1] + lines[i]) / 2, hi = i + 1 == lines.Length ? c1 : (lines[i] + lines[i + 1]) / 2;
+                    // Two tendons in the band, each at the middle of its half, sharing the strip's force.
+                    foreach (var side in new[] { -1, 1 }) Draw(Math.Clamp(lines[i] + side * layer.BandWidth / 4, c0 + h / 2, c1 - h / 2), (hi - lo) / 2);
+                }
+            }
+            else if (layer.Layout.Equals("Distributed", StringComparison.OrdinalIgnoreCase))
+            {
+                Positive(layer.Spacing, "The tendon spacing");
+                var count = Math.Max(1, (int)Math.Ceiling((c1 - c0) / layer.Spacing - 1e-9)); var step = (c1 - c0) / count;
+                if (count > 500) throw new ArgumentException("The tendon spacing gives more than 500 tendons a layer.");
+                for (var i = 0; i < count; i++) Draw(c0 + step * (i + 0.5), step);
+            }
+            else throw new ArgumentException("A tendon layout is None, Distributed or Banded.");
+        }
+    }
+
     // ---- steel deck ----
 
     private static void SteelDeck(StructuralModel m, QuickTemplate t, double[] xs, double[] ys, List<string> stories, string? dia)
@@ -294,6 +484,7 @@ public static class QuickTemplates
         {
             foreach (var x in xs) foreach (var y in ys)
                 m.AddColumn(x, y, story, momentAll || momentPerimeter && (EdgeX(x) || EdgeY(y)) ? latCol : gravCol);
+            if (t.FloorStory is { } floor && floor != story) continue; // SAFE: columns only, below and above the floor
             foreach (var y in ys) for (var i = 0; i + 1 < xs.Length; i++)
                 Gravity(m.AddBeam(xs[i], y, xs[i + 1], y, story, momentAll || momentPerimeter && EdgeY(y) ? latBm : gravBm));
             foreach (var x in xs) for (var j = 0; j + 1 < ys.Length; j++)

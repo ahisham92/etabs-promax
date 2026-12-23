@@ -36,7 +36,7 @@ public static class LiveBridge
     /// the Engine's own units and program choice stay the Engine's.</summary>
     private static readonly HashSet<string> EngineOnly = new(StringComparer.Ordinal)
     {
-        "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as",
+        "new_model", "set_model_program", "set_display_units", "open_model_file", "save_model_as", "list_model_settings", "save_model_settings",
         "export_tables_excel", "import_tables_excel", "import_tables_file", "model_tables", "edit_model_text", "model_text",
     };
 
@@ -453,7 +453,10 @@ public static class LiveBridge
     /// written (.s2k and .f2k "File written by CSI ProMax ... on 2026-12-04 08:06") and the .e2k's "$ File" line left out.</summary>
     internal static bool Same(string a, string b)
     {
-        static string Plain(string t) => string.Join("\n", MeshedDelta.Normal(t).Split('\n').Where(l => !l.Contains("written by CSI ProMax", StringComparison.Ordinal)));
+        // The .s2k's first line has the second it was written ("File model.s2k was saved on ... by CSI ProMax"): two writes on either side of a
+        // second were a change where there was none (CI, 2026-12-22).
+        static string Plain(string t) => string.Join("\n", MeshedDelta.Normal(t).Split('\n').Where(l => !l.Contains("written by CSI ProMax", StringComparison.Ordinal)
+            && !(l.Contains(" was saved on ", StringComparison.Ordinal) && l.TrimEnd().EndsWith("by CSI ProMax", StringComparison.Ordinal))));
         return Plain(a) == Plain(b);
     }
 
@@ -476,7 +479,7 @@ public static class LiveBridge
     /// <summary>CSI ProMax's text file of the model, for the program it is for (the same writers as the Engine's run).</summary>
     internal static string Text(StructuralModel m) => m.Target switch
     {
-        "sap2000" => S2k.S2kWriter.Write(m, "model.s2k").Text,
+        "sap2000" => S2k.S2kWriter.ForProgram(S2k.S2kWriter.Write(m, "model.s2k").Text),
         "safe" => F2k.F2kWriter.Write(m).Text,
         _ => E2k.E2kWriter.Write(m),
     };

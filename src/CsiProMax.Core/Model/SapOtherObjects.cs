@@ -94,7 +94,8 @@ public static class SapOtherObjects
     /// <summary>
     /// Sets a tendon's profile, as SAP2000's Tendon Data form and TendonObj.SetTendonData do: its points from I to J, the
     /// first "Start of Tendon", each after it Linear, a parabola (its intermediate point then its end point) or a circle (the
-    /// same). The first point must be at joint I and the last at J. Keeps MaxDiscLen and LoadGroup (SAP2000's defaults when
+    /// same). The ends stand at joints I and J or square to them across the line between them: SAP2000's Quick Start puts
+    /// both 0.3048 m above their joints (save S4a, 2026-12-22). Keeps MaxDiscLen and LoadGroup (SAP2000's defaults when
     /// the tendon has none: 1.524 m, ALL).
     /// </summary>
     public static void SetTendonProfile(StructuralModel m, string name, IReadOnlyList<(string SegType, double[] Point)> points, double? maxDiscLength = null, string? loadGroup = null)
@@ -114,8 +115,10 @@ public static class SapOtherObjects
             if (w.EndsWith("End Point", StringComparison.Ordinal) && w != "Linear" && (i == 0 || points[i - 1].SegType != w.Replace("End", "Intermediate", StringComparison.Ordinal)))
                 throw new ArgumentException($"Point {i + 1}, a {w}, follows its {w.Replace("End", "Intermediate", StringComparison.Ordinal)}.");
         }
-        static bool Same(double[] a, double[] b) => Math.Abs(a[0] - b[0]) < 1e-6 && Math.Abs(a[1] - b[1]) < 1e-6 && Math.Abs(a[2] - b[2]) < 1e-6;
-        if (tendon.Points.Count == 2 && (!Same(points[0].Point, tendon.Points[0]) || !Same(points[^1].Point, tendon.Points[1])))
+        double[] pi = tendon.Points[0], pj = tendon.Points[^1];
+        double Along(double[] p) => (p[0] - pi[0]) * (pj[0] - pi[0]) + (p[1] - pi[1]) * (pj[1] - pi[1]) + (p[2] - pi[2]) * (pj[2] - pi[2]);
+        var whole = Along(pj);
+        if (tendon.Points.Count == 2 && whole > 0 && (Math.Abs(Along(points[0].Point) / whole) > 1e-6 || Math.Abs(Along(points[^1].Point) / whole - 1) > 1e-6))
             throw new ArgumentException($"The profile starts at the tendon's joint I ({string.Join(", ", tendon.Points[0])}) and ends at its joint J ({string.Join(", ", tendon.Points[1])}).");
         var general = Rows(m, "tendon", name, "Tendon Layout Data 01 - General").FirstOrDefault() ?? [];
         var g = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -137,7 +140,7 @@ public static class SapOtherObjects
     /// added weight and projected load. SAP2000 works the other values out itself when it opens the file; the Engine
     /// writes the one given and leaves the rest as the row had them.
     /// </summary>
-    public static void SetCableShape(StructuralModel m, string name, string cableType, double value, int? segments = null, double? addedWeight = null, double? projectedLoad = null)
+    public static void SetCableShape(StructuralModel m, string name, string cableType, double value, int? segments = null, double? addedWeight = null, double? projectedLoad = null, bool? deformedGeometry = null, bool? straightFrames = null)
     {
         if (!List(m).Any(o => o.Kind == "cable" && o.Name == name)) throw new ArgumentException($"There is no cable '{name}'.");
         var t = Array.FindIndex(CableTypes, c => c.Equals(cableType, StringComparison.OrdinalIgnoreCase));
@@ -152,6 +155,8 @@ public static class SapOtherObjects
         if (segments is { } s) row["NumSegs"] = s < 1 ? throw new ArgumentException("A cable has 1 segment or more.") : s.ToString(CultureInfo.InvariantCulture);
         if (addedWeight is { } w) row["AddedWt"] = Num(w);
         if (projectedLoad is { } pl) row["ProjLoad"] = Num(pl);
+        if (deformedGeometry is { } dg) row["UseDefGeom"] = dg ? "Yes" : "No";
+        if (straightFrames is { } sf) row["UseFrames"] = sf ? "Yes" : "No";
         Set(m, "cable", [name], new Dictionary<string, List<Dictionary<string, string>>> { ["Cable Shape Data"] = [row] });
     }
 
@@ -160,9 +165,9 @@ public static class SapOtherObjects
     /// <summary>The tables of SAP2000 26.3 that name a cable or tendon in Frame (the frame tables' shape), with flags.</summary>
     private static readonly HashSet<string> ByFrame = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Cable Property Modifiers", "Cable Added Mass Assignments", // Cable Output Station Assignments is keyed Cable= (sap-kinds-am C04, 2026-12-06)
+        "Cable Property Modifiers", "Cable Added Mass Assignments", // Cable Output Station Assignments is keyed Cable= (sap-kinds-am C04, 2026-12-06), Tendon Local Axes Tendon= (S11, 2026-12-22)
         "Cable Material Temperatures",
-        "Tendon Local Axes Assignments 1 - Typical", "Tendon Tension And Compression Limits", "Tendon Material Temperatures",
+        "Tendon Tension And Compression Limits", "Tendon Material Temperatures",
         "Cable Loads - Gravity", "Cable Loads - Temperature", "Cable Loads - Strain", "Cable Loads - Deformation", "Cable Loads - Target Force",
         "Tendon Loads - Gravity", "Tendon Loads - Temperature", "Tendon Loads - Strain", "Tendon Loads - Deformation",
     };
@@ -181,7 +186,7 @@ public static class SapOtherObjects
         : BothFlags(table) ? [("Cable", kind == "cable" ? "Yes" : "No"), ("Tendon", kind == "tendon" ? "Yes" : "No")]
         : [(Key(kind), "Yes")];
 
-    private static string KeptKey(string table) => "sap2000|" + table.ToUpperInvariant();
+    internal static string KeptKey(string table) => "sap2000|" + table.ToUpperInvariant();
 
     /// <summary>The rows of a kept table (an empty list when the file had none).</summary>
     public static List<Dictionary<string, string>> Kept(StructuralModel m, string table) =>
@@ -300,16 +305,28 @@ public static class SapOtherObjects
         if (!props.Contains(property, StringComparer.Ordinal)) throw new ArgumentException($"There is no {What(kind)} '{property}'. The model has: {string.Join(", ", props)}.");
 
         var have = List(m).Where(o => o.Kind == kind).Select(o => o.Name).Concat(Kept(m, Connectivity(kind)).Select(r => r.GetValueOrDefault(Key(kind)) ?? "")).ToHashSet(StringComparer.Ordinal);
+        // A cable and a tendon have different names in SAP2000: SAP2000 24 opened our cable 1 and tendon 1 with no cable, its log
+        // saying "Tendon 1 already exists in database; earlier version has been overwritten", and with the cable renamed it had
+        // both (Ehab, issue 802, 2026-12-22). A number given here also keeps clear of the frames', which the .SDB has in the
+        // same list as cables and tendons.
+        var others = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (kind is "cable" or "tendon")
+        {
+            foreach (var l in m.Lines) others.TryAdd(l.Label, "frame");
+            var other = kind == "cable" ? "tendon" : "cable";
+            foreach (var r in Kept(m, Connectivity(other))) if (r.GetValueOrDefault(Key(other)) is { Length: > 0 } n) others.TryAdd(n, other);
+        }
         if (name is { Length: > 0 })
         {
             if (have.Contains(name)) throw new ArgumentException($"There is a {kind} '{name}' already.");
+            if (others.TryGetValue(name, out var taken) && taken != "frame") throw new ArgumentException($"There is a {taken} '{name}' already: SAP2000's cables and tendons have different names.");
         }
         else
         {
             // SAP2000 numbers a new object by how many of its kind there are (an extrude beside solid S1 made solids 2 and 3,
             // Ahmed's PC 2026-12-04), past any number taken.
             var n = Math.Max(have.Count, have.Select(h => int.TryParse(h, NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0).DefaultIfEmpty(0).Max()) + 1;
-            while (have.Contains(n.ToString(CultureInfo.InvariantCulture))) n++;
+            while (n.ToString(CultureInfo.InvariantCulture) is var next && (have.Contains(next) || others.ContainsKey(next))) n++;
             name = n.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -475,7 +492,7 @@ public static class SapOtherObjects
         for (var k = 0; k < n3; k++)
             for (var j = 0; j < n2; j++)
                 for (var i = 0; i < n1; i++)
-                    solids.Add(Enumerable.Range(0, 8).Select(c => At(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))).ToArray());
+                    solids.Add(RightHanded(Enumerable.Range(0, 8).Select(c => At(i + (c & 1), j + ((c >> 1) & 1), k + ((c >> 2) & 1))).ToArray()));
         return solids;
     }
 
@@ -487,8 +504,26 @@ public static class SapOtherObjects
         var order = new[] { area[0], area[1], area[3], area[2] };
         var solids = new List<double[][]>();
         for (var i = 0; i < number; i++)
-            solids.Add([.. order.Select(p => at(p, i)), .. order.Select(p => at(p, i + 1))]);
+            solids.Add(RightHanded([.. order.Select(p => at(p, i)), .. order.Select(p => at(p, i + 1))]));
         return solids;
+    }
+
+    /// <summary>
+    /// A solid's eight corners with a volume above 0 in SAP2000's corner order (1-2-3-4 one face, the first edge fastest,
+    /// then 5-8 the face across from it): when corners 1 to 2, 1 to 3 and 1 to 5 turn the wrong way, the two faces change
+    /// places, so the solid is the same box. SAP2000 24 refused a solid extruded 0.3 down from a floor, its far face
+    /// second ("Invalid solid element - error adding solid element; record skipped"), and then lost the floor's two
+    /// corner joints that were not special joints, with every frame, area, cable, tendon, solid and assignment on them
+    /// (Ehab's SAP2000 24 field test, issue 802, 2026-12-15: 52 joints written, 37 in SAP2000). SAP2000 26.3's own
+    /// Convert Areas To Solids gave the lower face first (z 2.9 then 3.0), which is the order kept here.
+    /// </summary>
+    public static double[][] RightHanded(double[][] solid)
+    {
+        if (solid.Length != 8) return solid;
+        double[] D(int a) => [solid[a][0] - solid[0][0], solid[a][1] - solid[0][1], solid[a][2] - solid[0][2]];
+        double[] a = D(1), b = D(2), c = D(4);
+        var volume = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+        return volume >= 0 ? solid : [.. solid.Skip(4), .. solid.Take(4)];
     }
 
     /// <summary>Edit > Delete of cables, tendons, links and solids: the object's connectivity row and every row of its
@@ -650,45 +685,46 @@ public static class SapOtherObjects
         }
     }
 
-    /// <summary>The corners of each face of a solid, as SAP2000 numbers them (face 1: corners 1 3 5 7 ... see SAP2000's solid object).</summary>
-    public static readonly int[][] Faces = [[1, 3, 5, 7], [2, 4, 6, 8], [1, 2, 5, 6], [3, 4, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]];
+    /// <summary>The corners of each face of a solid, as SAP2000 26.3 numbers them: faces 1 to 4 around (corners 1 2 5 6,
+    /// 2 4 6 8, 3 4 7 8, 1 3 5 7), 5 the bottom (1 2 3 4) and 6 the top (5 6 7 8). Worked back from the 15 face switches of
+    /// P24b (pc-captures/sap-forms/P24, 2026-12-17): the only numbering, up to a mirror that gives the same switches, under
+    /// which each switch of faces a and b takes a's corners to b and b's to a.</summary>
+    public static readonly int[][] Faces = [[1, 2, 5, 6], [2, 4, 6, 8], [3, 4, 7, 8], [1, 3, 5, 7], [1, 2, 3, 4], [5, 6, 7, 8]];
 
-    /// <summary>Assign > Solid > Switch Faces: the solid's corners renumbered so face <paramref name="a"/> and face
-    /// <paramref name="b"/> change places (the opposite faces swap with them). With move, the face-based rows (springs)
-    /// follow their face.</summary>
+    /// <summary>Assign > Solid > Switch Faces as SAP2000 26.3 does it, for each pair of faces: the old corner each new corner
+    /// takes (P24a to P24b, 2026-12-17: 15 one-metre cubes, one per pair, the form's defaults; faces 1 and 3 as P22c).</summary>
+    public static readonly IReadOnlyDictionary<(int, int), int[]> SwitchedCorners = new Dictionary<(int, int), int[]>
+    {
+        [(1, 2)] = [8, 6, 7, 5, 4, 2, 3, 1], [(1, 3)] = [4, 3, 2, 1, 8, 7, 6, 5], [(1, 4)] = [5, 7, 6, 8, 1, 3, 2, 4],
+        [(1, 5)] = [2, 1, 6, 5, 4, 3, 8, 7], [(1, 6)] = [8, 7, 4, 3, 6, 5, 2, 1], [(2, 3)] = [5, 7, 6, 8, 1, 3, 2, 4],
+        [(2, 4)] = [4, 3, 2, 1, 8, 7, 6, 5], [(2, 5)] = [8, 4, 6, 2, 7, 3, 5, 1], [(2, 6)] = [3, 7, 1, 5, 4, 8, 2, 6],
+        [(3, 4)] = [8, 6, 7, 5, 4, 2, 3, 1], [(3, 5)] = [8, 7, 4, 3, 6, 5, 2, 1], [(3, 6)] = [2, 1, 6, 5, 4, 3, 8, 7],
+        [(4, 5)] = [3, 7, 1, 5, 4, 8, 2, 6], [(4, 6)] = [8, 4, 6, 2, 7, 3, 5, 1], [(5, 6)] = [7, 8, 5, 6, 3, 4, 1, 2],
+    };
+
+    /// <summary>Assign > Solid > Switch Faces as SAP2000 26.3 does it (P22c, P22d, P24b, pc-captures/sap-forms, 2026-12-17):
+    /// the corners take the order <see cref="SwitchedCorners"/> gives for the pair. With move (the form's default, P22c)
+    /// the surface springs keep their face numbers; without it (P22d) they stay on the same corners, so each takes the
+    /// number of the face those corners now make (<see cref="Faces"/>; faces 1 and 3: 1 to 3, 2 to 4).</summary>
     public static void SwitchFaces(StructuralModel m, IReadOnlyCollection<string> names, int a, int b, bool move)
     {
         if (a is < 1 or > 6 || b is < 1 or > 6) throw new ArgumentException("A solid has faces 1 to 6.");
         if (a == b) return;
-        // The corner permutation that takes face a onto face b: faces come in opposite pairs (1-2, 3-4, 5-6) along the
-        // solid's three directions; switching two faces swaps their directions (and flips where the pair differs).
-        int Axis(int f) => (f - 1) / 2;
-        bool Neg(int f) => (f - 1) % 2 == 1;
-        var axisA = Axis(a); var axisB = Axis(b);
-        int[] Bits(int corner) { var c = corner - 1; return [c & 1, (c >> 1) & 1, (c >> 2) & 1]; }
-        // SAP2000's corner order: corner = 1 + x + 2y + 4z with faces 1/2 = x 0/1 ... the face lists above are by these bits.
-        int Corner(int[] bits) => 1 + bits[0] + 2 * bits[1] + 4 * bits[2];
-        var map = new int[9];
-        for (var c = 1; c <= 8; c++)
-        {
-            var bits = Bits(c);
-            var nb = (int[])bits.Clone();
-            if (axisA == axisB) { nb[axisA] = 1 - bits[axisA]; }
-            else
-            {
-                nb[axisA] = Neg(a) == Neg(b) ? bits[axisB] : 1 - bits[axisB];
-                nb[axisB] = Neg(a) == Neg(b) ? bits[axisA] : 1 - bits[axisA];
-            }
-            map[c] = Corner(nb);
-        }
+        var to = SwitchedCorners[(Math.Min(a, b), Math.Max(a, b))];
+        int[] from = [0, .. to];
         foreach (var r in Kept(m, Connectivity("solid")).Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
         {
             var old = Enumerable.Range(1, 8).Select(i => r.GetValueOrDefault("Joint" + i.ToString(CultureInfo.InvariantCulture)) ?? "").ToArray();
-            for (var c = 1; c <= 8; c++) r["Joint" + map[c].ToString(CultureInfo.InvariantCulture)] = old[c - 1];
+            for (var c = 1; c <= 8; c++) r["Joint" + c.ToString(CultureInfo.InvariantCulture)] = old[from[c] - 1];
         }
-        if (!move) return;
-        string Swap(string f) => f == a.ToString(CultureInfo.InvariantCulture) ? b.ToString(CultureInfo.InvariantCulture) : f == b.ToString(CultureInfo.InvariantCulture) ? a.ToString(CultureInfo.InvariantCulture) : f;
+        if (move) return;
+        string Turned(string f)
+        {
+            if (!int.TryParse(f, NumberStyles.Integer, CultureInfo.InvariantCulture, out var face) || face is < 1 or > 6) return f;
+            var corners = Faces[face - 1].Select(c => Array.IndexOf(to, c) + 1).Order().ToArray();
+            return (Array.FindIndex(Faces, x => x.Order().SequenceEqual(corners)) + 1).ToString(CultureInfo.InvariantCulture);
+        }
         foreach (var r in Kept(m, "Solid Spring Assignments").Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
-            if (r.TryGetValue("Face", out var f)) r["Face"] = Swap(f);
+            if (r.TryGetValue("Face", out var f)) r["Face"] = Turned(f);
     }
 }

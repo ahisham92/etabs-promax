@@ -30,6 +30,31 @@ public static class CsiFieldSteps
         return a.ToJsonString();
     }
 
+    /// <summary>True for a SAP2000 version before 26, the one whose forms the Engine copied (TinyS2k, SapFieldSteps); an
+    /// unknown version is not older.</summary>
+    /// <summary>A Sine given by its Set call's own parameter names (SAP2000 24: SineP, SineSteps, SineCycles, SineAmp): the
+    /// steps, cycles and amplitude by their names' ends, and the one parameter left as the period (0.5). Null when the names
+    /// don't fall out that way, so the step is named rather than guessed.</summary>
+    internal static JsonObject? OwnSineValues(IReadOnlyList<string> parameters)
+    {
+        var values = new JsonObject();
+        var rest = new List<string>();
+        foreach (var p in parameters.Where(p => p.Length > 0 && !p.Equals("Name", StringComparison.OrdinalIgnoreCase)))
+            if (p.EndsWith("Steps", StringComparison.OrdinalIgnoreCase)) values[p] = 8;
+            else if (p.EndsWith("Cycles", StringComparison.OrdinalIgnoreCase)) values[p] = 2;
+            else if (p.EndsWith("Amp", StringComparison.OrdinalIgnoreCase) || p.EndsWith("Amplitude", StringComparison.OrdinalIgnoreCase)) values[p] = 1;
+            else rest.Add(p);
+        if (values.Count != 3 || rest.Count != 1) return null;
+        values[rest[0]] = 0.5;
+        return values;
+    }
+
+    internal static bool SapOlderThan26(string version)
+    {
+        var digits = new string(version.TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digits, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var major) && major < 26;
+    }
+
     private static string Cut(string text) => text.Length > 300 ? text[..300] + "..." : text;
 
     public static void Run(FieldContext ctx)
@@ -47,6 +72,21 @@ public static class CsiFieldSteps
         {
             if (!live) { ctx.Covered(tool); ctx.Skip(step ?? "tool " + tool, NoApi); return null; }
             return ctx.Tool(tool, json, check, step);
+        }
+        // A tool that names a call this version's API does not have (OlderProgram.Marker: SAP2000 24 has no
+        // AutoSeismic.SetASCE716 or SetASCE716_1, Ehab's field test, issue #802, 2026-12-15) is not tested, with that
+        // reason: never failed, and never made to pass by another call.
+        JsonNode? TV(string tool, string json, Action<JsonNode>? check, string step)
+        {
+            if (!live) return T(tool, json, check, step);
+            return ctx.Step(step, () =>
+            {
+                JsonNode a;
+                try { a = ctx.Call(tool, json); }
+                catch (EtabsException ex) when (ex.Message.Contains(OlderProgram.Marker, StringComparison.Ordinal)) { throw new FieldSkipException(ex.Message); }
+                check?.Invoke(a);
+                return a;
+            });
         }
         void No(string tool, string json, string saying, string step)
         {
@@ -267,8 +307,15 @@ public static class CsiFieldSteps
                     return $"{hinges} hinges";
                 });
             if (program.Key == CsiProgram.Sap2000.Key)
-                ctx.Step("SAP2000 knows every table and field the Modeler writes into the .s2k", () =>
+            {
+                // A SAP2000 older than the 26.3 the Engine's forms were copied from: a table or field it has not is named as
+                // not in that version, not failed (SAP2000 24.0.0 has no Frame Hinge Assigns 00, no HgeDistrTyp, SaveFibResp
+                // or LenOW* in table 04 and no AssignHinge in Hinges Def 01-04: Ehab's field test and probes, issue #802).
+                var notInVersion = new List<string>();
+                const string knows = "SAP2000 knows every table and field the Modeler writes into the .s2k";
+                ctx.Step(knows, () =>
                 {
+                    var older = OlderProgram.IsOlder(link);
                     var tables = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(written));
                     var known = link.Tables().ToDictionary(t => t.Name.ToUpperInvariant(), t => t.Key);
                     var wrong = new List<string>();
@@ -291,9 +338,12 @@ public static class CsiFieldSteps
                         var bad = rows.SelectMany(r => r.Keys).Distinct().Where(f => !set.Contains(f)).ToList();
                         if (bad.Count > 0) wrong.Add($"'{table}' has no {string.Join(", ", bad)} (its fields: {string.Join(", ", fields)})");
                     }
+                    if (older) { notInVersion.AddRange(wrong); wrong.Clear(); }
                     FieldContext.Expect(wrong.Count == 0, string.Join(" | ", wrong));
-                    return $"{tables.Count} tables, every field known";
+                    return $"{tables.Count} tables, every field known{(notInVersion.Count > 0 ? $" but {notInVersion.Count} named as not in this version" : "")}";
                 });
+                if (notInVersion.Count > 0) OlderProgram.Name(ctx, link, knows, "the Modeler's .s2k", notInVersion);
+            }
         }
         // ---- the model must be changeable for the rest (a locked SAP2000 refused the pattern added by hand, 0.4.17) ----
         var locked = Read(ctx, "whether the model is locked", () => link.Info().Locked, false);
@@ -456,12 +506,29 @@ public static class CsiFieldSteps
             FieldContext.Expect(Int(a["points"]) == 17, "2 cycles of 8 steps are 17 points; read back: " + a.ToJsonString()), "tool define_function, a sine as user points");
         var historyTypes = T(FunctionTools.Name, """{"kind":"history","preview":true}""", a =>
             FieldContext.Expect(a["types"] is JsonArray, "the program's own time history types were expected: " + a.ToJsonString()), "tool define_function lists the program's own time history types");
-        // ETABS 20's Sine has no period (its table: StepsPerCyc, NumCycles, Amplitude; the colleague's 2026-12-05 run):
-        // on an older program that lacks it, the form's sine is named, not failed.
-        var sineFields = historyTypes?["types"] is JsonArray th0 && th0.Any(t => t?.ToString() == "Sine") && OlderProgram.IsOlder(link)
-            ? T(FunctionTools.Name, """{"kind":"history","type":"Sine","preview":true}""", null, "tool define_function gives the fields of the program's own Sine")?["fields"] as JsonArray : null;
-        if (sineFields is not null && !sineFields.Any(f => string.Equals(f?.ToString(), "Period", StringComparison.OrdinalIgnoreCase)))
-            ctx.Skip("tool define_function, the program's own Sine", OlderProgram.Why(link, "the Sine's period (its own Sine table has " + string.Join(", ", sineFields.Select(f => f?.ToString())) + ")"));
+        // ETABS 20's Sine has no period (its table: StepsPerCyc, NumCycles, Amplitude; the colleague's 2026-12-05 run), and
+        // SAP2000 24's Sine had none either (Ehab's field test, issue #802, 2026-12-15): on an older program that lacks it,
+        // the form's sine is named, not failed. SAP2000 24 is older than SAP2000 26, whose forms the Engine copied, though
+        // not older than ETABS 23.2 by its number; SAP2000 sets its Sine by a call, so its preview gives the call's parameters.
+        var sapOlder = program.Key == CsiProgram.Sap2000.Key && live && SapOlderThan26(OlderProgram.VersionOf(link));
+        var sinePreview = historyTypes?["types"] is JsonArray th0 && th0.Any(t => t?.ToString() == "Sine") && (OlderProgram.IsOlder(link) || sapOlder)
+            ? T(FunctionTools.Name, """{"kind":"history","type":"Sine","preview":true}""", null, "tool define_function gives the fields of the program's own Sine") : null;
+        var sineFields = sinePreview?["fields"] as JsonArray
+            ?? (sinePreview?["parameters"] is JsonArray sineParameters ? new JsonArray(sineParameters.Select(p => (JsonNode?)(p?["name"]?.ToString() ?? "")).ToArray()) : null);
+        // The tool takes Period for a field of that name, or for the one parameter whose name ends with it (FunctionTools.BySetter).
+        // SAP2000 24's call is SetSine(Name, SineP, SineSteps, SineCycles, SineAmp) (its own API list in Ehab's field test,
+        // issue #802, 2026-12-15): no parameter ends with Period, so the Sine is given by the call's own parameter names. The
+        // steps, cycles and amplitude are found by their names' ends; the one parameter left is the period. The check is the
+        // same: 2 cycles of 8 steps are 17 points, whatever the period.
+        var ownSine = sinePreview?["parameters"] is JsonArray ps && sineFields is not null && !sineFields.Any(f => f?.ToString() is { } n0 && n0.EndsWith("Period", StringComparison.OrdinalIgnoreCase))
+            ? OwnSineValues(ps.Select(p => p?["name"]?.ToString() ?? "").ToList()) : null;
+        if (ownSine is not null)
+            T(FunctionTools.Name, $$"""{"name":"CPM-FN-SINE","kind":"history","type":"Sine","values":{{ownSine.ToJsonString()}}}""", a =>
+                FieldContext.Expect(Int(a["points"]) == 17, "the program's own sine of 2 cycles of 8 steps should have 17 points: " + a.ToJsonString()), "tool define_function, the program's own Sine");
+        else if (sineFields is not null && !sineFields.Any(f => f?.ToString() is { } n && n.EndsWith("Period", StringComparison.OrdinalIgnoreCase)))
+            ctx.Skip("tool define_function, the program's own Sine", sapOlder
+                ? $"the Sine's period (its own Sine has {string.Join(", ", sineFields.Select(f => f?.ToString()))}): {OlderProgram.Marker} {name} ({OlderProgram.VersionOf(link)}), by its own API; the Engine's SAP2000 forms are SAP2000 26's"
+                : OlderProgram.Why(link, "the Sine's period (its own Sine table has " + string.Join(", ", sineFields.Select(f => f?.ToString())) + ")"));
         else if (historyTypes?["types"] is JsonArray th && th.Any(t => t?.ToString() == "Sine"))
             T(FunctionTools.Name, """{"name":"CPM-FN-SINE","kind":"history","type":"Sine","values":{"Period":0.5,"Steps":8,"Cycles":2,"Amp":1}}""", a =>
                 FieldContext.Expect(Int(a["points"]) == 17, "the program's own sine of 2 cycles of 8 steps should have 17 points: " + a.ToJsonString()), "tool define_function, the program's own Sine");
@@ -475,7 +542,7 @@ public static class CsiFieldSteps
             T("assign_diaphragm", """{"name":"CPM-D","all_floors":true}""", a => FieldContext.Expect(Int(a["done"]) > 0 || a["diaphragms"] is JsonArray { Count: > 0 }, "no floor took the diaphragm: " + a.ToJsonString()));
             T("add_seismic_load", """{"name":"CPM-ELFX","direction":"x","method":"user","coefficient":0.1,"k":1}""", a =>
                 FieldContext.Expect(link.LoadPatterns().Any(p => p.Name == "CPM-ELFX" && p.Type == "Seismic") && a["read_back"] is not null, "CPM-ELFX should be a seismic pattern with its coefficient read back: " + a.ToJsonString()), "tool add_seismic_load, a user coefficient");
-            T("add_seismic_load", """{"name":"CPM-ELFY","direction":"y","r":8,"omega":3,"cd":5.5,"ss":1.0,"s1":0.4,"site_class":"D"}""", a =>
+            TV("add_seismic_load", """{"name":"CPM-ELFY","direction":"y","r":8,"omega":3,"cd":5.5,"ss":1.0,"s1":0.4,"site_class":"D"}""", a =>
                 FieldContext.Expect(a["read_back"] is JsonObject r && r.ToJsonString().Contains('8'), "ASCE 7-16 with R 8 should read back: " + a.ToJsonString()), "tool add_seismic_load, ASCE 7-16");
             No("add_seismic_load", """{"name":"CPM-SDL","direction":"x","method":"user","coefficient":0.1}""", "is there as", "tool add_seismic_load says no to a pattern of another type");
             T("add_response_spectrum", """{"case":"CPM-RS","function":"CPM-ASCE716","direction":"x","ss":1.0,"s1":0.4,"site_class":"D","r":8,"modal_case":"CPM-MODAL"}""", a =>
@@ -549,24 +616,14 @@ public static class CsiFieldSteps
                     // SAP2000 26: by its own Set call, or, for a code its API has none for, by the patterns' table and
                     // the code's table in one import (0.4.40 and 0.4.42 field tests, and the probe on Ahmed's PC).
                     // A code an older program lists but does not read (ETABS 20.0.0's AS/NZS 1170.2:2021) is not tested,
-                    // with the reason (LateralTools, OlderProgram).
-                    if (live && OlderProgram.IsOlder(link))
-                        ctx.Step($"tool set_lateral_load, {kind} {code}", () =>
-                        {
-                            JsonNode a;
-                            try { a = ctx.Call("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":{{Q(code)}}}"""); }
-                            catch (EtabsException ex) when (ex.Message.Contains(OlderProgram.Marker, StringComparison.Ordinal)) { throw new FieldSkipException(ex.Message); }
-                            FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 }, $"{code} was not read back from its table: " + a.ToJsonString());
-                            return a;
-                        });
-                    else
-                        T("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":{{Q(code)}}}""", a =>
-                            FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 }, $"{code} was not read back from its table: " + a.ToJsonString()), $"tool set_lateral_load, {kind} {code}");
+                    // with the reason (LateralTools, OlderProgram), as is a code whose call SAP2000 24's API lacks (SapLateral).
+                    TV("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":{{Q(code)}}}""", a =>
+                        FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 }, $"{code} was not read back from its table: " + a.ToJsonString()), $"tool set_lateral_load, {kind} {code}");
                 if (codes.Count > 0)
                     T("set_lateral_load", $$"""{"name":"{{pattern}}","kind":"{{kind}}","code":"None"}""", null, $"tool set_lateral_load takes the {kind} code off {pattern}");
             }
             if (live && link.LoadPatterns().Any(p => p.Name == "CPM-AUTO-S"))
-                T("set_lateral_load", """{"name":"CPM-AUTO-S","code":"ASCE 7-16","values":{"R":"6"}}""", a =>
+                TV("set_lateral_load", """{"name":"CPM-AUTO-S","code":"ASCE 7-16","values":{"R":"6"}}""", a =>
                     FieldContext.Expect(a["read_back"]?["R"]?.ToString() is "6" or "6.0", "R 6 was not read back: " + a.ToJsonString()), "tool set_lateral_load gives ASCE 7-16 its R, read back");
             No("set_lateral_load", """{"name":"CPM-AUTO-S","code":"ASCE 7-99"}""", "no seismic code", "tool set_lateral_load says no to a code the program does not list");
         }

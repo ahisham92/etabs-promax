@@ -57,11 +57,31 @@ public static partial class S2kReader
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
     private static bool Yes(Dictionary<string, string> row, string key) => S(row, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The areas with every joint of one area in one row. SAP2000 writes an area of more than four joints as rows of four,
+    /// the later ones with only the name (SF1.$2k: "Area=2 Joint1=4 ... Joint4=9", then "Area=2 Joint1=5"); read a row at
+    /// a time, such an area lost its fifth corner (2026-12-23).
+    /// </summary>
+    internal static List<Dictionary<string, string>> WholeAreas(List<Dictionary<string, string>> rows)
+    {
+        if (rows.GroupBy(r => S(r, "Area"), StringComparer.Ordinal).All(g => g.Count() == 1)) return rows;
+        static string Joint(int k) => "Joint" + k.ToString(CultureInfo.InvariantCulture);
+        return [.. rows.GroupBy(r => S(r, "Area"), StringComparer.Ordinal).Select(g =>
+        {
+            if (g.Count() == 1) return g.First();
+            var joints = g.SelectMany(r => Enumerable.Range(1, r.Count).Select(k => S(r, Joint(k))).TakeWhile(j => j.Length > 0)).ToList();
+            var whole = new Dictionary<string, string>(g.First(), g.First().Comparer) { ["NumJoints"] = joints.Count.ToString(CultureInfo.InvariantCulture) };
+            for (var k = 0; k < joints.Count; k++) whole[Joint(k + 1)] = joints[k];
+            return whole;
+        })];
+    }
+
     internal static StructuralModel Tables(Dictionary<string, List<Dictionary<string, string>>> t, string title, List<string> notes, bool keep = false)
     {
         var m = ModelEdit.New(title);
         m.LoadPatterns.Clear(); m.LoadCases.Clear(); m.Combos.Clear();
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (t.TryGetValue("CONNECTIVITY - AREA", out var areaRows)) t = new(t, t.Comparer) { ["CONNECTIVITY - AREA"] = WholeAreas(areaRows) };
         List<Dictionary<string, string>> Use(string name) { known.Add(name); return T(t, name); }
 
         // Units: "KN, m, C".
@@ -89,6 +109,7 @@ public static partial class S2kReader
             m.DefinitionTables[keepTable] = keptRows;
         }
         KeepSap("Coordinate Systems", otherSystems);
+        KeepSap("General Grids", Use("GENERAL GRIDS"));
 
         // Joints.
         var joints = new Dictionary<string, Xyz>(StringComparer.OrdinalIgnoreCase);
@@ -106,6 +127,9 @@ public static partial class S2kReader
         var gridRows = Use("GRID LINES").ToList();
         if (gridRows.FirstOrDefault(gl => gl.ContainsKey("BubbleSize")) is { } sized && D(sized, "BubbleSize") > 0)
             StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", Number(D(sized, "BubbleSize")), quoted: false);
+        // GLOBAL converted to a general grid has no Grid Lines rows (S5a, 2026-12-22): its straight lines along X or Y still stand as the plan's grids.
+        foreach (var r in T(t, "GENERAL GRIDS").Where(gg => S(gg, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(gg, "LineType") is ("" or "Straight")))
+            if (S(r, "X1") == S(r, "X2")) m.AddGrid(S(r, "GridID"), "X", D(r, "X1")); else if (S(r, "Y1") == S(r, "Y2")) m.AddGrid(S(r, "GridID"), "Y", D(r, "Y1"));
         KeepSap("Grid Lines", gridRows.Where(gl => otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
         foreach (var r in gridRows.Where(gl => !otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))))
         {
@@ -328,6 +352,14 @@ public static partial class S2kReader
             m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
             m.DefinitionTables[full] = rows;
         }
+        // SAP2000's named frame releases (Define > Named Property Sets > Frame Releases), by SAP2000's own fields.
+        if (t.Keys.FirstOrDefault(k => !known.Contains(k) && k.Equals(DefineTables.FrameReleases, StringComparison.OrdinalIgnoreCase)) is { } relName)
+        {
+            known.Add(relName);
+            var rows = t[relName].Select(r => r.Where(kv => DefineTables.SapFrameReleaseFields.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && kv.Value.Length > 0)
+                .ToDictionary(kv => DefineTables.SapFrameReleaseFields.First(f => f.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)), kv => kv.Value, StringComparer.Ordinal)).Where(r => r.Count > 0).ToList();
+            if (rows.Count > 0) { m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase); m.DefinitionTables[DefineTables.FrameReleases] = rows; }
+        }
         // SAP2000's preference and analysis option tables go into the Modeler's forms of them (ProgramForms), as the file has them.
         foreach (var name in t.Keys.Where(k => !known.Contains(k) && ProgramForms.HasForm(ProgramOptions.Sap2000, k)).ToList())
         {
@@ -529,6 +561,8 @@ public static partial class S2kReader
         if (S(r, "Color") is { Length: > 0 } c && c != "Yellow") x["Color"] = c;
         if (S(r, "Notes") is { Length: > 0 } n) x["Notes"] = n;
         if (fields.Contains("FilletRad") && D(r, "FilletRadius") > 0) x["FilletRad"] = S(r, "FilletRadius");
+        // A channel's Include Shear Center Offset in Analysis when unticked (ticked is SAP2000's default, written back as Yes).
+        if (fields.Contains("IncludeSCAn") && S(r, "IncludeSCAn").Equals("No", StringComparison.OrdinalIgnoreCase)) x["IncludeSCAn"] = "No";
         if (x.Count > 0) PropertyDefs.SetFrameExtras(s, x);
     }
 
@@ -555,10 +589,11 @@ public static partial class S2kReader
             var c = Enumerable.Range(1, count).Select(i => S(r, "Joint" + i.ToString(CultureInfo.InvariantCulture))).Where(joints.ContainsKey).Select(j => joints[j]).ToList();
             if (c.Count >= 3 && AreaKindOf(c) == AreaKind.Wall && sectionOf.TryGetValue(S(r, "Area"), out var s)) upright.Add(s);
         }
+        var layers = use("AREA SECTION PROPERTY LAYERS").ToLookup(r => S(r, "Section"), StringComparer.Ordinal);
         foreach (var r in use("AREA SECTION PROPERTIES"))
         {
             var name = S(r, "Section");
-            var modelling = S(r, "Type") switch { "Shell-Thick" => "ShellThick", "Membrane" => "Membrane", "Shell-Layered/Nonlinear" => "Layered", _ => "ShellThin" };
+            var modelling = S(r, "Type") switch { "Shell-Thick" => "ShellThick", "Membrane" => "Membrane", "Shell-Layered" or "Shell-Layered/Nonlinear" => "Layered", _ => "ShellThin" };
             var thickness = D(r, "Thickness", D(r, "BendThick"));
             // Plane, Asolid and the plate shells: an Engine shell section of the same name (so the areas keep it) and
             // SAP2000's own row, which goes back to SAP2000 as it was.
@@ -574,6 +609,13 @@ public static partial class S2kReader
             try
             {
                 var sec = PropertyDefs.SetShellType(m, name, m.ShellSections.Exists(x => x.Name == name) ? name : null, upright.Contains(name) || !sectionOf.ContainsValue(name) && S(r, "Color") == "Red", PropertyDefs.SlabTypes.FirstOrDefault(x => x.Equals(S(r, "SlabType"), StringComparison.OrdinalIgnoreCase)) ?? "Slab", modelling, thickness, S(r, "Material"), false);
+                // The layers of a layered shell, as the rows the layer form and the .s2k writer use.
+                if (layers.Contains(name))
+                    DefineTables.Set(m, sec.IsWall ? "Wall Property Definitions - Layers" : "Slab Property Definitions - Layers", name, [.. layers[name].Select(l => new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["LayerName"] = S(l, "LayerName"), ["Distance"] = S(l, "Distance"), ["Thickness"] = S(l, "Thickness"), ["ModelType"] = S(l, "Type"), ["NumIntPts"] = S(l, "NumIntPts"), ["Material"] = S(l, "Material"),
+                        ["MatAng"] = S(l, "MatAngle"), ["Behavior"] = S(l, "MatBehave"), ["S11"] = S(l, "S11Opt"), ["S22"] = S(l, "S22Opt"), ["S12"] = S(l, "S12Opt"),
+                    })]);
                 var mods = new Dictionary<string, double>();
                 foreach (var (k, key) in new[] { ("F11MOD", "F11Mod"), ("F22MOD", "F22Mod"), ("F12MOD", "F12Mod"), ("M11MOD", "M11Mod"), ("M22MOD", "M22Mod"), ("M12MOD", "M12Mod"), ("V13MOD", "V13Mod"), ("V23MOD", "V23Mod"), ("MMOD", "MMod"), ("WMOD", "WMod") })
                     mods[k] = D(r, key, 1);
@@ -763,7 +805,8 @@ public static partial class S2kReader
         var directHistoryLoads = By(use("CASE - DIRECT HISTORY 2 - LOAD ASSIGNMENTS"));
         var buckling = By(use("CASE - BUCKLING 1 - GENERAL"));
         var bucklingLoads = By(use("CASE - BUCKLING 2 - LOAD ASSIGNMENTS"));
-        static string Dir(string u) => u.ToUpperInvariant() switch { "U1" or "UX" => "U1", "U2" or "UY" => "U2", _ => "U3" };
+        // SAP2000 26.3 names a direct history's acceleration "Accel U1" (P16a CPM-THL export).
+        static string Dir(string u) => u.ToUpperInvariant().Replace("ACCEL ", "") switch { "U1" or "UX" => "U1", "U2" or "UY" => "U2", _ => "U3" };
         static List<CaseLoad> Patterns(IEnumerable<Dictionary<string, string>> rows) => rows
             .Where(r => S(r, "LoadType", "Load pattern").StartsWith("Load", StringComparison.OrdinalIgnoreCase))
             .Select(r => new CaseLoad("pattern", S(r, "LoadName"), D(r, "LoadSF", 1), S(r, "Function") is { Length: > 0 } f ? f : null, 0, D(r, "ArrivalTime"))).ToList();
@@ -790,10 +833,11 @@ public static partial class S2kReader
                     { MaxModes = (int)(mo is null ? 12 : D(mo, "MaxNumModes", 12)), MinModes = (int)(mo is null ? 1 : D(mo, "MinNumModes", 1)) }
                     : null,
                 "LinRespSpec" => spectrum[name].FirstOrDefault() is var sp
-                    ? new CaseDef(name, "Response Spectrum", Mixed(spectrumLoads[name]).Select(l => l with { Kind = "accel", Name = Dir(l.Name) }).ToList())
+                    ? new CaseDef(name, "Response Spectrum", // SAP2000 26.3 writes no LoadType on these rows (S07, 2026-12-22): they are all accelerations, with TransAccSF.
+                        Mixed(spectrumLoads[name].Select(x => new Dictionary<string, string>(x, x.Comparer) { ["LoadType"] = "Acceleration" })).ToList())
                     {
                         ModalCase = modalCase,
-                        ModalCombo = sp is null ? "CQC" : S(sp, "ModalCombo", "CQC"), DirCombo = sp is null ? "SRSS" : S(sp, "DirCombo", "SRSS"),
+                        ModalCombo = sp is null ? "CQC" : S(sp, "ModalCombo", "CQC") is "10 Percent" ? "NRC 10 Percent" : S(sp, "ModalCombo", "CQC"), DirCombo = sp is null ? "SRSS" : S(sp, "DirCombo", "SRSS"),
                         Damping = sp is null ? 0.05 : D(sp, "ConstDamp", 0.05), Eccentricity = sp is null ? 0 : D(sp, "EccenRatio"),
                     }
                     : null,
@@ -808,7 +852,7 @@ public static partial class S2kReader
                 "LinBuckling" => new CaseDef(name, "Buckling", Patterns(bucklingLoads[name])) { InitialCase = init, MaxModes = (int)(buckling[name].FirstOrDefault() is { } bk ? D(bk, "NumBuckMode", 6) : 6) },
                 _ => null,
             };
-            if (S(r, "Type") == "LinMoving") continue; // read with the moving loads
+            if (S(r, "Type") is "LinMoving" or "Hyperstatic") continue; // read with the moving loads, and after the other cases
             if (def is null) { notes.Add($"Load case {name} is SAP2000's {S(r, "Type")} case, which the Modeler has no form for yet; it was not read."); continue; }
             defs.Add(def);
         }
@@ -827,6 +871,15 @@ public static partial class S2kReader
                 foreach (var d in pending) notes.Add($"Load case {d.Name}: {errors[d.Name]}");
                 break;
             }
+        }
+        // A hyperstatic case (SAP2000 26.3's export, P17a CPM-HYP: Type=Hyperstatic and its BaseCase, no table of its own),
+        // as the file holds it, once its base case is in.
+        foreach (var r in use("LOAD CASE DEFINITIONS").Where(r => S(r, "Type") == "Hyperstatic"))
+        {
+            var name = S(r, "Case"); var baseCase = S(r, "BaseCase");
+            if (m.LoadCases.Exists(c => c.Name == name)) continue;
+            if (!m.LoadCases.Exists(c => c.Name == baseCase)) { notes.Add($"Hyperstatic case {name}: its base case '{baseCase}' was not read."); continue; }
+            m.LoadCases.Add(new LoadCase { Name = name, Lines = [["TYPE", Quote("Hyperstatic"), "HYPERSTATICCASE", Quote(baseCase), "HYPERSTATICSUPPORT", Quote("Springs"), "HYPERSTATICSF", "1"]] });
         }
     }
 

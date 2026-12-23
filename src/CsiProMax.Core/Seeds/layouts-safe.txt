@@ -1,7 +1,7 @@
 # SAFE's own record layouts, read over layouts-etabs.txt: a line here replaces the ETABS line of the same class and
 # format. Learnt from the SAFE 23.01 files on Ahmed's PC (pc-captures/safe-samples/fdb-v23.01, 2026-12-04).
 SelectedStoryList@1: i L(o:SelectedStory) d b*6   # as ETABS 23.2 writes it
-LineSpringProperty@3: s:Name s:Guid s:Notes i:Color b i b d i d:Stiffness d d i i d d i d d d d i   # SAFE's line springs; split by value (10 the stiffness, 1s the modifiers), one sample
+LineSpringProperty@3: s:Name s:Guid s:Notes i:Color b i b i d:U1 d:U2 d:U3 d:R1 i i d d i d d d d i   # SAFE's line springs: U1, U2, U3, R1 in fields 8 to 11 (SAFE 20.1's own CPM-LS2 with 1001, 2002, 5710, 3003, Ehab's line-spring2.FDB 2026-12-14; the same bytes were read before as d i d d d), the 1s the modifiers
 # A punching check holds three results. SAFE fills the second one's last 18 bytes with numbers (a 2.5, then 14, 7 and
 # 0.1 in OF00-B2 062520) where the first and third hold two lists and two records, so the lists and records are read
 # here, beside each result, and the second result's tail is read as numbers (Ahmed's SAFE 23 models, 2026-12-04).
@@ -14,7 +14,7 @@ LoadCase@13: s:Name s:Guid s:MassSourceGuid s:Notes s:DesignName i:Type i i i i 
 ExternalMode@1: b*20 d d L(d) L(d) L(d) L(d)
 # SAFE 20.1 (file format 19.16, the colleague's SAFE 20.1 field test saves, Ehab 2026-12-06): section 1 ends with the
 # int ETABS writes from 20.01 on, and section 3 holds the eight lists of ETABS 19.04.
-Section.19.16@1: o*32 L(o) L(o) i L(o) M(i)*11 i
+Section.19.16@1: o*5 N(o):MassSources o*26 L(o) L(o) i L(o) M(i)*11 i   # SAFE 20.1 keeps its mass sources after their count, as ETABS does (ETABS's S_AnalysisModelInfo@4 ends before the count): MsSrc1 alone in RC-PN, MsSrc1 and MsSrc2 in Ehab's mass-source.FDB, SAFE 20.1's own Define > Mass Source > Add New (issue 784, 2026-12-17)
 Section.19.16@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 GridSystem.19.16@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i L(o) i L(o) L(b) x22 L(o) i i b   # SAFE 20.1: each guide list after the axes has its count before it, and no five bytes there (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 # SAFE 20.1's concrete frame design preferences (ACI 318-19): format 11 with an eighth number after the i*4 (1.2, as
@@ -37,21 +37,16 @@ GenWallHingeAssign.19.16@3: s:Guid b b b b o o o o i i i o:Overwrite   # SAFE 20
 # SAFE 20.1's areas (format 28): where ETABS 20.01 on writes an int before the legs' material values, SAFE 20.1
 # writes the legs' WallLegMaterialArray record (ETABS's own line reads it).
 # SAFE 20.1 keeps an analysed area's mesh in the 27 bytes read before as b*26 and an empty record (an analysed save, safe20-edits3/12, Ehab 2026-12-06): its points and four-node elements. Nine empty Y(b) keep every later field at its place.
-Shell.19.16@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers b o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:MeshPointCount L(o):MeshPoints i:MeshCount L(o):Meshes Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) o:Legs o:LegMaterials o:LegMaterialArray L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57
+Shell.19.16@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:MeshPointCount L(o):MeshPoints i:MeshCount L(o):Meshes Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) o:Legs o:LegMaterials o:LegMaterialArray L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57   # o:Mass after the modifiers, as ETABS: ShellMass@1 (GUID, 1, 0, the mass) in Ehab's area-mass.FDB, SAFE 20.1's Assign > Shell > Additional Mass on slab 1 (issue 784, 2026-12-21)
 S_PTStressCheck@1: s:Name b o o o o b   # the stress check's stage name ("Initial" in SAFE 20.1's PT model; empty, so the same bytes as ETABS's b b)
 # A SAFE 20.1 strip: where ETABS 19.04 has 12 bytes before the two Yes/No lists, SAFE writes a byte, an int, two
 # ints only when the byte before them is 1, an int and two bytes: 12 bytes in the RC model's strips, 20 in the PT's.
 S_PTStressCheckData.19.16@2: s:Name s:Guid i i i L(o):Segments L(i) b*6 d i b*4 d d b i Z(i i) i b b L(b) L(b) b b d b i L(o) L(o) i i b
 # SAFE 20.1's tendons (the PT model's one tendon, 2026-12-05): its name, two Yes/No lists, GUID, the points it runs
-# through, its curve, supports, spans with their drawing points, the jacking load and its losses. Fields are named
+# through, its curve, supports, spans, the drawing points, the jacking load and its losses. Fields are named
 # only where the values say what they are.
-S_TendonObject@3: s:Name b i i b L(b) L(b) s:Guid d i i i i L(i):Points L(o):Curves b i L(o):Supports L(o):Spans o:Load N(o):Losses o:LossDetailed
-S_TendonSupport@1: i d
-S_TendonSpan@2: i d*13 i L(o):DrawingPoints
-S_TendonDrawingPoint@1: d*6 L(d) L(d)
-S_TendonLoad@1: i i d:Force i
-S_TendonLossSimple@1: d d
-S_TendonLossDetailed@1: d*10 b i d
+S_TendonObject@3: s:Name b i:Story i b L(b) L(b) s:Guid d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load   # the load holds its losses as ETABS's does (S_TendonLoad@1 of ETABS: its loss type, then the percent, fixed and detailed records): Ehab's tendon-loss.FDB set Detailed and only that int went 2 to 3 (issue 784, 2026-12-21); the drawing points after all the spans, as ETABS's tendon keeps them: one span read them as its own before; SAFE 20.1's tendon-new.FDB has three spans of 13 numbers each, then 46 drawing points (Ehab, issue 784, 2026-12-17)
+S_TendonLossDetailed@1: d:Wobble d:Curvature d:ElasticShort d:AnchorSlip d:Creep d:Shrinkage d:Relaxation d d d b i d   # ETABS's ten, then three more: SAFE's Detailed defaults 0.001 0.15 0 0.25 5400 5400 2700 read back as wobble 0.039 /m, curvature 0.15, anchor slip 0.635 cm, creep, shrinkage 380 and relaxation 190 kg/cm2 (Ehab's tendon-loss.FDB, issue 784, 2026-12-21)
 S_FrameAutoMesh.19.16@1: b b b b b i d i d d b   # SAFE 20.1 writes it as ETABS 19.04 does, with no design record after
 # SAFE 20.1's detailing model (format 12): 351 bytes after the program's name and version, the components, then two
 # JSON texts (the components and the floor models) and eight bytes.
@@ -60,7 +55,7 @@ PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):St
 # A SAFE 20.1 design combination keeps a text after its notes ("DConS1"), where ETABS writes an empty one (0, the same byte).
 Combo@8: s:Name s:Guid s:Notes s:DesignName i:Type i:NLoads L(o) b*8 i*9 i i i i b b i i b b b b b b i b b b i b b b b b b i i b b b b i i i i i:Index b
 FrameHingeAssign<Frame.19.16@1: s:Guid i b o:Overwrite   # SAFE 20.1: the byte read as this record's last is the frame's own, after its load lists (a point load on a beam, safe20-edits3/11, Ehab 2026-12-06)
-Frame.19.16@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):Loads b o:Wind o:CoreBraceBRB o:AutoMesh   # SAFE 20.1: point loads (136), line loads (137), then a byte
+Frame.19.16@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):Loads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh   # SAFE 20.1: point loads (136), line loads (137), then temperature loads (its own frame-temp.FDB, Ehab 2026-12-14: an empty list is the one 0 byte read before as b)
 # SAFE 20.1's concrete frame design overwrites (format 10; a real SAFE 20.1 model on Ehab's PC, 71 records, 0.4.114
 # report gap F2, Ehab 2026-12-13): format 9 as ETABS writes it, then 88 bytes, 0 in every record, kept as read.
 ConcreteOverwrite@10: s:Guid i*14 d*12 i*3 d*6 i*12 d*9 i d*2 i*3 d*8 i*9 d i*7 b*2 x88
@@ -72,5 +67,15 @@ MaterialPropertyRebar@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis b d d d s s o:Ac
 Standards@1: i s s b d   # a material's standards: two texts and a byte where ETABS's line has three bytes
 ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b   # the notes, as ETABS's format 10 has them
 AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d   # soil supports: the notes, as the line springs above
-S_AnalysisModelInfo.19.16@4: b s s i i i i i b i b i b b i b b   # SAFE 20.1 keeps the mass source count inside the analysis model info, as before #804 (its Section.19.16@1 reads no count list): safe20-RC-PN-asis.FDB stopped at byte 21,436 of section 1 (Ehab 2026-12-14)
-S_AnalysisModelInfo.19.16@3: b s s i i i i i b i b i b b i b b   # the same for format 3
+# A slab rebar region (Draw > Slab Rebar), SAFE 20.1's own slab-rebar.FDB (Ehab, issue 784, 2026-12-17): the last list of
+# section 4. A byte, its name, three numbers, the start and end X, Y and Z (in, 288 to 575.956, 138 to 143.026, the slab top 144
+# twice), four numbers (4 bars), five numbers (12, 12, 24, 24 and the vertical offset -2), two bytes, two Yes/No lists, GUID, a number.
+SlabRebar@3: b s:Name i i i L(d):X L(d):Y L(d):Z i i i i d d d d d:VertOffset b b L(b) L(b) s:Guid i
+# SAFE 22.7 (file format 23.01): a hinge's last nine bytes are not its own. Eight belong to the record of the object that
+# holds it, as ETABS 23.2 writes them, and the ninth is a frame's empty list of point loads or an area's byte after its
+# hinge. Read so, its frames hold ETABS 23.2's three load lists (12 SAFE 22.7 project files and ETABS 22.7's own saves
+# opened and saved by 23.2, Ahmed 2026-12-23).
+HingeProperty.23.01@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b
+FrameHingeAssign.23.01@2: s:Guid i i L(o):Hinges o:Overwrite o:Property d d b i i d i b
+Frame.23.01@16: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh g
+Shell.23.01@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57

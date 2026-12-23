@@ -14,9 +14,10 @@ public static class UserMeshes
 
     /// <summary>The floors named (one story, sharing edges, one outline round them all) become one floor with their own
     /// shapes as its user mesh. It keeps the first floor's section and assignments; the floors' loads must be the same.</summary>
-    public static string Merge(StructuralModel m, IReadOnlyList<(string Label, string Story)> floors)
+    public static string Merge(StructuralModel m, IReadOnlyList<(string Label, string Story)> floors, bool one = false)
     {
-        if (floors.Count < 2) throw new ArgumentException("Select two floors or more to merge into one with a user mesh.");
+        // Draw > Import User Mesh as Shell Object makes a user mesh of one quad too (UM1, ETABS 23.2 Ultimate 2026-12-14).
+        if (floors.Count < (one ? 1 : 2)) throw new ArgumentException("Select two floors or more to merge into one with a user mesh.");
         var story = floors[0].Story;
         if (floors.Any(f => f.Story != story)) throw new ArgumentException("The floors to merge are on one story.");
         var shapes = Physical.Areas(m).Where(a => a.Story == story).ToList();
@@ -69,6 +70,13 @@ public static class UserMeshes
         var area = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), "F"), Kind = AreaKind.Floor, PointNames = names, StoriesBelow = names.Select(_ => 0).ToList() };
         m.Areas.Add(area);
         var assign = Clone(first); assign.Label = area.Label;
+        // The merged floor is a new object at the top insertion point, whatever its pieces had (G04, ETABS 23.2 Ultimate
+        // 2026-12-14: four MIDDLE pieces merged into a TOP floor).
+        // In its place among the words, as ETABS writes them (CARDINALPOINT before TRANSFORMSTIFFNESSFOROFFSETS): moved to
+        // the end, the save after the merge took the floor's words for a change (every-option run 2026-12-15).
+        foreach (var l in assign.Extra)
+            for (var i = 0; i + 1 < l.Count; i += 2)
+                if (l[i] == "CARDINALPOINT") l[i + 1] = "\"TOP\"";
         m.AreaAssigns.Add(assign);
         foreach (var l in m.AreaLoads.Where(l => l.Object == parts[0].Label && l.Story == story).ToList()) { var c = Clone(l); c.Object = area.Label; m.AreaLoads.Add(c); }
         foreach (var p in parts) ModelOps.Remove(m, new ModelOps.Obj(false, p.Label, story));

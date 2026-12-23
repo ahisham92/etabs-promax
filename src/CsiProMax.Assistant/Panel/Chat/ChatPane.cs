@@ -139,8 +139,23 @@ internal sealed partial class ChatPane : DockPanel, IHistoryHost
     {
         string id;
         lock (UnsavedIds)
-            if (!UnsavedIds.TryGetValue(title, out id!)) UnsavedIds[title] = id = Guid.NewGuid().ToString("N").Substring(0, 8);
+            if (!UnsavedIds.TryGetValue(title, out id!)) UnsavedIds[title] = id = ProgramWindowId() ?? Guid.NewGuid().ToString("N").Substring(0, 8);
         return ChatModelKeys.For(path, title, null, false, id);
+    }
+
+    /// <summary>
+    /// The program window this chat belongs to (its process and when that started): a blank model's chats are its own
+    /// window's, and are still there when this window starts again for an update. Null when there is none to read.
+    /// </summary>
+    private static string? ProgramWindowId()
+    {
+        if (CsiProMax.App.EtabsPid is not { } pid) return null;
+        try
+        {
+            using var program = System.Diagnostics.Process.GetProcessById(pid);
+            return ChatModelKeys.WindowId(pid, program.StartTime);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return null; }
     }
 
     /// <summary>The key of each open never-saved model, by its title.</summary>

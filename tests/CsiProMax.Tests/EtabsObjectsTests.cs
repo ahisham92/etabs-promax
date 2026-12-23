@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.E2k;
@@ -18,7 +19,7 @@ static class EtabsObjectsTests
     static string Sample(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", name));
 
     static JsonObject Run(OfflineEtabs link, string tool, object args) =>
-        (JsonObject)EtabsObjectTools.All.Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+        (JsonObject)EtabsObjectTools.All.Concat(EditTools.All).First(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
 
     static StructuralModel Again(StructuralModel m) => E2kReader.Read(E2kWriter.Write(m));
 
@@ -95,6 +96,19 @@ $ AREA CURVE DATA
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // SAP2000's Edit > Change Labels: only the labels given change, two can be swapped, and a label in use is refused.
+        yield return ("etabs objects: labels are changed one by one, swapped, and a label in use is refused", () =>
+        {
+            var link = new OfflineEtabs(ModelerCheck.Scratch());
+            string[] Labels() => link.Model.LineAssigns.Select(f => f.Label + "@" + f.Story).ToArray();
+            var two = link.Model.Lines.Select(f => f.Label).Distinct().Take(2).ToArray();
+            var before = Labels();
+            Run(link, "relabel_objects", new { frames = new Dictionary<string, string> { [two[0]] = two[1], [two[1]] = two[0] } });
+            Check(Labels().SequenceEqual(before.Select(l => l.StartsWith(two[0] + "@", StringComparison.Ordinal) ? two[1] + l[two[0].Length..] : l.StartsWith(two[1] + "@", StringComparison.Ordinal) ? two[0] + l[two[1].Length..] : l)), "the two labels were not swapped");
+            var refused = false;
+            try { Run(link, "relabel_objects", new { frames = new Dictionary<string, string> { [two[0]] = two[1] } }); } catch (Exception ex) when (ex.Message.Contains("would be named", StringComparison.Ordinal)) { refused = true; }
+            Check(refused, "a label in use was given twice");
+        });
         yield return ("etabs objects: every object ETABS 23.2 wrote is read into the model, not left as unread lines", () =>
         {
             var m = E2kReader.Read(Full());
@@ -138,7 +152,10 @@ $ AREA CURVE DATA
             for (var i = 1; i < order.Length; i++) Check(At(order[i - 1]) >= 0 && At(order[i - 1]) < At(order[i]), $"{order[i - 1]} comes before {order[i]}");
             var mesh = text.IndexOf("AREAUSERMESH", StringComparison.Ordinal);
             Check(mesh > text.IndexOf("AREAASSIGN  \"F1\"", StringComparison.Ordinal) || mesh > text.IndexOf("AREAASSIGN \"F1\"", StringComparison.Ordinal), "the user mesh follows its floor's assignment");
-            Check(E2kWriter.Write(Again(m)) == text, "written twice, the same");
+            // Compared with the header's time left out: a test that clears the pinned time makes it the clock's, and on a slow
+            // runner the two writes fall in different seconds (CI flake on the 0.4.116 release PR and PR 927, 2026-12-16).
+            static string Body(string e2k) => string.Join("\n", e2k.Split('\n').Skip(e2k.StartsWith("$ File", StringComparison.Ordinal) ? 1 : 0));
+            Check(Body(E2kWriter.Write(Again(m))) == Body(text), "written twice, the same");
             Check(ModelFile.ToJson(ModelFile.FromJson(ModelFile.ToJson(m))) == ModelFile.ToJson(m), "the .cpm keeps them");
         });
 
@@ -235,6 +252,54 @@ $ AREA CURVE DATA
             Check(text.Contains("AREAUSERMESH") && Again(m).UserMeshes!.Single().Points.Count == 6, "to the .e2k and back");
             Run(link, "user_mesh", new { action = "explode", objects = new[] { one[0].Label + "@Story1" } });
             Check(m.AreaAssigns.Count(a => m.Area(a.Label)!.Kind == AreaKind.Floor && a.Story == "Story1") == 2 && (m.UserMeshes ?? []).Count == 0, "two floors again, no mesh");
+        });
+
+        yield return ("etabs objects: Draw > Import User Mesh as Shell Object makes one floor of the slab, TOP and on no diaphragm, whose user mesh is the DXF's faces (UM1, ETABS 23.2 Ultimate 2026-12-14)", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Mesh", [6, 6], [6], 1, 3));
+            var m = link.Model;
+            var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+            var before = m.Areas.Count;
+            var r = Run(link, "user_mesh", new { action = "import", section = slab, faces = new[] { new[] { new[] { 20.0, 0, 0 }, new[] { 26.0, 0, 0 }, new[] { 26.0, 5, 0 }, new[] { 20.0, 5, 0 } } } });
+            var name = r["floor"]!.GetValue<string>().Split('@');
+            var assign = m.AreaAssigns.Single(a => a.Label == name[0] && a.Story == name[1]);
+            Check(m.Areas.Count == before + 1 && m.Area(name[0])!.Kind == AreaKind.Floor && assign.Section == slab, "one new floor of the slab: " + string.Join(" ", assign.Extra));
+            Check(string.IsNullOrEmpty(assign.Diaphragm) && CsiProMax.Model.PropertyDefs.Value(assign.Extra, "CARDINALPOINT") is null or "\"TOP\"" or "TOP", "TOP and no diaphragm: " + assign.Diaphragm + " " + string.Join(" ", assign.Extra));
+            var mesh = m.UserMeshes!.Single(u => u.Label == name[0]);
+            Check(mesh.Points.Count == 4 && mesh.Quads.Count == 1, "a mesh of 4 points and 1 quad, as UM1");
+            Check(E2kWriter.Write(m).Contains("AREAUSERMESH"), "to the .e2k");
+        });
+
+        yield return ("etabs objects: File > Import > .DXF File of Floor Plan and of 3D Model, as ETABS 23.2 Ultimate's FP1 and 3D1 (2026-12-14): a line is a beam at point 8 (a second frame when it lies on a beam), a closed polyline is a TOP floor on no diaphragm, 3D base joints restrained", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Dxf", [6, 6], [6], 2, 3));
+            var m = link.Model;
+            var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
+            var top = m.Stories.Last();
+            var onB = m.LineAssigns.First(x => x.Story == top.Name && m.Lines.Find(l => l.Label == x.Label)!.Kind == LineKind.Beam);
+            var beam = m.FrameSections.First(f => f.Name != onB.Section).Name;
+            var zTop = m.Elevation(m.Stories.Count - 1);
+            var lines = m.LineAssigns.Count;
+            var bl = m.Lines.Find(l => l.Label == onB.Label)!;
+            var (pi, pj) = (m.Points.Find(p => p.Name == bl.PointI)!, m.Points.Find(p => p.Name == bl.PointJ)!);
+            Run(link, "add_dxf_model", new { kind = "plan", frames = new[] { new[] { pi.X, pi.Y, zTop, pj.X, pj.Y, zTop } }, areas = Array.Empty<double[][]>(), beam, column = beam, brace = beam, floor = slab });
+            Check(m.LineAssigns.Count == lines && onB.Section != beam && onB.Seconds is [var second] && second.Section == beam && CsiProMax.Model.PropertyDefs.Value(second.Extra, "CARDINALPT") == "8",
+                "a line on a beam is a second frame on it, the beam unchanged (FP1: a second frame on B1 under its label)");
+            var again = E2kReader.Read(E2kWriter.Write(m)).LineAssigns.First(x => x.Label == onB.Label && x.Story == onB.Story);
+            Check(again.Section == onB.Section && again.Seconds is [var read] && read.Section == beam, "both frames through the .e2k");
+            Run(link, "add_dxf_model", new { kind = "plan", frames = new[] { new[] { pj.X, pj.Y, zTop, pi.X, pi.Y, zTop } }, areas = Array.Empty<double[][]>(), beam, column = beam, brace = beam, floor = slab });
+            Check(onB.Seconds is [{ Turned: false }, { Turned: true }], "a line drawn the other way along a beam is a second frame marked so");
+            var r0 = Run(link, "add_dxf_model", new { kind = "plan", frames = new[] { new[] { 20.0, 0, zTop, 26.0, 0, zTop } }, areas = Array.Empty<double[][]>(), beam, column = beam, brace = beam, floor = slab });
+            var nb = m.LineAssigns.Last();
+            Check(m.LineAssigns.Count == lines + 1 && nb.Story == top.Name && nb.Section == beam && CsiProMax.Model.PropertyDefs.Value(nb.Extra, "CARDINALPT") == "8", "a new beam of the section at point 8, as in FP1: " + string.Join(" ", nb.Extra.SelectMany(x => x)));
+            var points = m.Points.Count;
+            var r = Run(link, "add_dxf_model", new { kind = "3d", frames = Array.Empty<double[]>(), areas = new[] { new[] { new[] { 30.0, 0, 0 }, new[] { 36.0, 0, 0 }, new[] { 36.0, 5, 0 }, new[] { 30.0, 5, 0 } } }, beam, column = beam, brace = beam, floor = slab });
+            var made = r["objects"]!.AsArray().Select(x => x!.GetValue<string>().Split('@')).Single();
+            var a = m.AreaAssigns.Single(x => x.Label == made[0] && x.Story == made[1]);
+            Check(m.Points.Count == points + 4, "four new joints");
+            Check(m.Area(made[0])!.Kind == AreaKind.Floor && a.Section == slab && string.IsNullOrEmpty(a.Diaphragm) && made[1] == m.Base.Name, "a floor of the slab at the base on no diaphragm");
+            var corners = m.Area(made[0])!.PointNames;
+            Check(corners.All(p => m.PointAssigns.Any(x => x.Point == p && x.Story == m.Base.Name && x.Restraint == "UX UY UZ")), "the new base joints restrained UX UY UZ, as 3D1's points 10 and 11");
         });
 
         yield return ("etabs objects: a wall stack is walls on each story in a Wallstack group; cladding is null walls round the floors", () =>
@@ -417,6 +482,83 @@ $ AREA CURVE DATA
             var corners = Physical.Areas(m).Single(a => a.Label == label).Corners.Select(c => (c.X, c.Y)).ToList();
             Check(corners.SequenceEqual([(2000.0, 2500.0), (4000.0, 2500.0), (4000.0, 3500.0), (2000.0, 3500.0)]), "the corners ETABS drew: " + string.Join(" ", corners));
             Check(Has(E2kWriter.Write(m), $"AREAASSIGN \"{label}\" \"Story2\" SECTION \"Slab1\" ANG 30 OBJMESHTYPE \"DEFAULT\" ADDRESTRAINT \"No\" CARDINALPOINT \"TOP\" TRANSFORMSTIFFNESSFOROFFSETS \"No\""), "the assignment as ETABS wrote it");
+        });
+
+        yield return ("etabs objects: Quick Draw Area Around Point's Trim at Slab Edges? Yes cuts the rectangle back to the floor under the point", () =>
+        {
+            // Picture Draw/Properties of Object/Quick Draw Area Around Point (Ahmed's PC 2026-11-27): Trim at Slab Edges? Yes.
+            // A 4000 x 4000 floor far from the model's own; a 2000 x 2000 area round a point 500 in from its right edge is
+            // cut at that edge; with trim off, or round a point on no floor, the whole rectangle is drawn.
+            var link = new OfflineEtabs(E2kReader.Read(Full()));
+            var m = link.Model;
+            m.AddSlab([(100000.0, 100000.0), (104000.0, 100000.0), (104000.0, 104000.0), (100000.0, 104000.0)], "Story2", "Slab1");
+            List<(double, double)> Corners(object args)
+            {
+                var label = Run(link, "quick_area_around_point", args)["floors"]!.AsArray()[0]!.GetValue<string>().Split('@')[0];
+                return Physical.Areas(m).Single(a => a.Label == label && a.Story == "Story2").Corners.Select(c => (c.X, c.Y)).OrderBy(c => c.X).ThenBy(c => c.Y).ToList();
+            }
+            var cut = Corners(new { at = new[] { 103500.0, 102000 }, x = 2000.0, y = 2000.0, stories = new[] { "Story2" }, section = "Slab1", trim = true });
+            Check(cut.SequenceEqual([(102500.0, 101000.0), (102500.0, 103000.0), (104000.0, 101000.0), (104000.0, 103000.0)]), "trimmed: " + string.Join(" ", cut));
+            var whole = Corners(new { at = new[] { 103500.0, 102000 }, x = 2000.0, y = 2000.0, stories = new[] { "Story2" }, section = "Slab1", trim = false });
+            Check(whole.SequenceEqual([(102500.0, 101000.0), (102500.0, 103000.0), (104500.0, 101000.0), (104500.0, 103000.0)]), "not trimmed: " + string.Join(" ", whole));
+            var off = Corners(new { at = new[] { 200000.0, 200000 }, x = 2000.0, y = 2000.0, stories = new[] { "Story2" }, section = "Slab1", trim = true });
+            Check(off.SequenceEqual([(199000.0, 199000.0), (199000.0, 201000.0), (201000.0, 199000.0), (201000.0, 201000.0)]), "on no floor: " + string.Join(" ", off));
+        });
+
+        yield return ("etabs objects: a link is copied, replicated by story and moved as Edit does, alone or beside a frame", () =>
+        {
+            // ETABS 23.2 has Cut and Copy on with only a link selected (Edit/edit-links-reverse.jpg, Ahmed 2026-12-22).
+            var link = new OfflineEtabs(E2kReader.Read(Sample("etabs23-objects-forms-scratch.e2k")));
+            var m = link.Model;
+            Run(link, "add_links", new { links = new[] { new[] { 0.0, 0, 0, 6000 } }, stories = new[] { "Story2" }, property = "Link1" });
+            Run(link, "assign_links", new { links = new[] { "K2" }, angle = 45.0 });
+            (double[] I, double[] J) At(string k) => EtabsObjects.Ends(m, EtabsObjects.Link(m, k)!)!.Value;
+            var from = At("K2");
+            var made = Run(link, "replicate_objects", new { objects = Array.Empty<string>(), links = new[] { "K2" }, mode = "linear", dx = 1500.0, dy = 0.0, dz = 0.0, number = 2 })["links"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+            Check(made.SequenceEqual(["K3", "K4"]), "two copies: " + string.Join(",", made));
+            Check(At("K4").I[0] == from.I[0] + 3000 && At("K4").J[1] == from.J[1] && EtabsObjects.Link(m, "K4") is { Property: "Link1", Angle: 45 }, "the second copy is 3000 along X, with the property and angle");
+            var down = Run(link, "replicate_objects", new { links = new[] { "K2" }, mode = "story", stories = new[] { "Story1" }, skip = new[] { "Links:Local Axes" } })["links"]!.AsArray()[0]!.GetValue<string>();
+            Check(EtabsObjects.Link(m, down) is { StoryI: "Story1", StoryJ: "Story1", Angle: 0, Property: "Link1" }, "on Story1, without its angle");
+            var count = EtabsObjects.Links(m).Count;
+            Run(link, "move_objects", new { links = new[] { "K2" }, dx = 0.0, dy = 500.0, dz = 0.0 });
+            Check(EtabsObjects.Links(m).Count == count && At("K2").I[1] == from.I[1] + 500 && EtabsObjects.Link(m, "K2")!.Angle == 45, "moved, the same link");
+            var beam = m.AddBeam(0, 9000, 6000, 9000, "Story2", m.FrameSections.Select(f => f.Name).FirstOrDefault() ?? "None");
+            var both = Run(link, "replicate_objects", new { objects = new[] { beam.Label + "@Story2" }, links = new[] { "K2" }, mode = "linear", dx = 20000.0 });
+            Check(both["made"]!.AsArray().Count == 1 && both["links"]!.AsArray().Count == 1, "a frame and a link together");
+            try { Run(link, "replicate_objects", new { links = new[] { "K2" }, mode = "linear" }); throw new Exception("copied over"); }
+            catch (Exception ex) when (ex.Message.Contains("onto itself")) { }
+            Check(EtabsObjects.Links(E2kReader.Read(E2kWriter.Write(m))).Count == EtabsObjects.Links(m).Count, "all in the .e2k");
+        });
+
+        yield return ("etabs objects: the PC's own plug-ins and cores, for Tools > Add/Show Plugins and the thread count forms", () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "cpm-pc-info-" + Guid.NewGuid().ToString("N"));
+            var dll = Path.Combine(root, "CsiProMaxPlugin.dll");
+            var own = Path.Combine(root, "programs", "ETABS 23", "BucklingFEMTool", "BucklingFEM.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+            Directory.CreateDirectory(Path.Combine(root, "ETABS 22"));
+            Directory.CreateDirectory(Path.Combine(root, "ETABS 23"));
+            try
+            {
+                File.WriteAllText(dll, "");
+                File.WriteAllText(Path.Combine(root, "ETABS 22", "ETABS.ini"), "[PlugIn]\r\n NumberPlugIns=1\r\n PlugInName=Old\r\n PlugInMenuText=Old\r\n PlugInPath=C:\\old.dll\r\n");
+                File.WriteAllText(Path.Combine(root, "ETABS 23", "ETABS.ini"), $"[A]\r\n x=1\r\n[PlugIn]\r\n NumberPlugIns=2\r\n PlugInName=CsiProMaxPlugin\r\n PlugInMenuText=CSI ProMax\r\n PlugInPath={dll}\r\n PlugInName=Gone\r\n PlugInMenuText=Gone\r\n PlugInPath={root}/no.dll\r\n[B]\r\n PlugInName=Not this\r\n");
+                var list = PcInfo.ProgramPlugIns("ETABS", root, Path.Combine(root, "programs"));
+                Check(list.Count == 2 && list[0] == new PcInfo.Listed("CsiProMaxPlugin", "CSI ProMax", dll, true) && list[1] is { Name: "Gone", Found: false }, "the newest version's list: " + string.Join(" | ", list));
+                File.WriteAllText(own, "");
+                Check(PcInfo.ProgramPlugIns("ETABS", root, Path.Combine(root, "programs"))[0] == new PcInfo.Listed("BucklingFEM", "BucklingFEM", own, true, true), "the one the program lists itself comes first");
+                Check(PcInfo.ProgramPlugIns("SAFE", root, root).Count == 0, "none for a program not there");
+            }
+            finally { Directory.Delete(root, true); }
+            // Six fast cores and eight others, as Windows lists them (48 bytes a core), with a record of another kind between.
+            var bytes = new byte[15 * 48];
+            for (var n = 0; n < 15; n++)
+            {
+                BitConverter.GetBytes(n == 7 ? 3 : 0).CopyTo(bytes, n * 48);
+                BitConverter.GetBytes(48).CopyTo(bytes, n * 48 + 4);
+                bytes[n * 48 + 9] = (byte)(n < 6 ? 1 : 0);
+            }
+            Check(PcInfo.Cores(bytes) == (14, 6), "14 cores, 6 of them fast: " + PcInfo.Cores(bytes));
         });
     }
 }

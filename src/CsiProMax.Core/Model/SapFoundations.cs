@@ -304,10 +304,25 @@ public static class SapFoundations
     /// "thickness,Ks,shear factor" per layer, separated by ";".</summary>
     public const string PropertyTable = "Engine - SAP2000 Foundation Properties";
 
-    public static readonly string[] PropertyFields = ["Name", "Type", "Material", "Lx", "Ly", "L1", "L2", "T", "MeshSize", "SoilCover", "Layers"];
+    public static readonly string[] PropertyFields = ["Name", "Type", "Material", "Lx", "Ly", "L1", "L2", "T", "MeshSize", "SoilCover", "Layers",
+        "PileMaterial", "Ox", "Oy", "Nx", "Ny", "D", "H", "Sx", "Sy", "Ax", "Ay", "EndSpring", "Hollow", "WallT", "Db", "Hb"];
+
+    /// <summary>SAP2000's types of Advanced Foundation Properties: the shallow footings and the deep ones (piles).</summary>
+    public static readonly string[] PropertyTypes = ["Isolated Footing", "Combined Footing", "Pile Group", "Pile Pier", "Pile Shaft"];
+
+    // The pile types' five soil layers and their end restraint (Ux Uy Uz Rx fixed, Ry Rz free), as their forms open (2026-12-22, C5).
+    private static string FiveLayers(string t) => string.Join(";", new[] { "18000", "22500", "27000", "31500", "36000" }.Select(k => $"{t},{k},0.1"));
+    private const string EndFixed = "Fixed;Fixed;Fixed;Fixed;Free;Free";
 
     /// <summary>SAP2000 26.3's defaults of a new property of each type (pictures A0a, A0b, B0a, B0b), in m and kN.</summary>
-    public static Dictionary<string, string> Default(string type) => type == "Combined Footing"
+    public static Dictionary<string, string> Default(string type) => type == "Pile Group"
+        ? new(StringComparer.Ordinal) { ["Name"] = type, ["Type"] = type, ["Material"] = "4000Psi", ["T"] = "1", ["Ox"] = "0.5", ["Oy"] = "0.5", ["MeshSize"] = "1", ["PileMaterial"] = "4000Psi", ["Nx"] = "3", ["Ny"] = "3", ["D"] = "0.5", ["H"] = "15",
+            ["Sx"] = "1.5", ["Sy"] = "1.5", ["Ax"] = "0", ["Ay"] = "0", ["EndSpring"] = EndFixed, ["SoilCover"] = "1", ["Layers"] = FiveLayers("3.4") }
+        : type == "Pile Pier"
+        ? new(StringComparer.Ordinal) { ["Name"] = type, ["Type"] = type, ["Material"] = "4000Psi", ["D"] = "1", ["H"] = "12.5", ["EndSpring"] = EndFixed, ["SoilCover"] = "1", ["Layers"] = FiveLayers("2.9") }
+        : type == "Pile Shaft"
+        ? new(StringComparer.Ordinal) { ["Name"] = type, ["Type"] = type, ["Material"] = "4000Psi", ["D"] = "3", ["Hollow"] = "True", ["WallT"] = "0.6", ["H"] = "12.5", ["Db"] = "5", ["Hb"] = "1.5", ["EndSpring"] = EndFixed, ["SoilCover"] = "1", ["Layers"] = FiveLayers("2.9") }
+        : type == "Combined Footing"
         ? new(StringComparer.Ordinal) { ["Name"] = "Combined Footing", ["Type"] = type, ["Material"] = "4000Psi", ["Ly"] = "4.5", ["L1"] = "2.5", ["L2"] = "2.5", ["T"] = "1", ["MeshSize"] = "1", ["SoilCover"] = "1", ["Layers"] = "2,18000,0.1;2,36000,0.1" }
         : new(StringComparer.Ordinal) { ["Name"] = "Isolated Footing", ["Type"] = "Isolated Footing", ["Material"] = "4000Psi", ["Lx"] = "4", ["Ly"] = "4", ["T"] = "1", ["MeshSize"] = "1", ["SoilCover"] = "1", ["Layers"] = "2,18000,0.1;2,36000,0.1" };
 

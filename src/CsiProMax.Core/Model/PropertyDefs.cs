@@ -172,6 +172,12 @@ public static class PropertyDefs
             foreach (var d in m.FrameSections.Cast<Definition>().Concat(m.ShellSections))
                 foreach (var l in d.Lines)
                     for (var i = 0; i + 1 < l.Count; i++) if (l[i] == "MATERIAL" && Unquote(l[i + 1]) == was) l[i + 1] = Quote(name);
+            // The program's tables kept as read (SAP2000's MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA and
+            // the like) name it too: they follow, as the program renames them (cloud .SDB option run on P01, 2026-12-17:
+            // a renamed steel left its 03J row under the old name).
+            foreach (var rows in (m.Kept ?? []).Values)
+                foreach (var r in rows)
+                    if (r.TryGetValue("Material", out var mn) && mn == was) r["Material"] = name;
         }
         return mat;
     }
@@ -185,7 +191,9 @@ public static class PropertyDefs
         var def = Shape(shape) ?? throw new ArgumentException($"There is no section shape '{shape}'. Shapes: {string.Join(", ", Shapes.Select(s => s.Name))}.");
         Name(name, "frame section");
         var mat = m.Materials.Find(x => x.Name == material) ?? throw new ArgumentException($"There is no material '{material}'.");
-        if (def.Concrete != mat.IsConcrete && !(def.Name == "Steel Rod" || def.Name == "Steel Pipe" && mat.Type == "Aluminum"))
+        // SAP2000's concrete Tube is its Box/Tube shape in a concrete material (P10 CPM-CTUBE, 2026-12-14).
+        var sapConcreteTube = def.Name == "Steel Tube" && mat.IsConcrete && string.Equals(m.Source?.Program, "sap2000", StringComparison.OrdinalIgnoreCase);
+        if (def.Concrete != mat.IsConcrete && !(def.Name == "Steel Rod" || def.Name == "Steel Pipe" && mat.Type == "Aluminum" || sapConcreteTube))
             throw new ArgumentException($"{def.Name} is a {(def.Concrete ? "concrete" : "steel")} shape; {material} is {mat.Type}.");
         var old = m.FrameSections.Find(x => x.Name == (was ?? name));
         if (was is not null && old is null) throw new ArgumentException($"There is no frame section '{was}'.");
@@ -209,6 +217,7 @@ public static class PropertyDefs
         if (was is not null && was != name)
         {
             foreach (var a in m.LineAssigns.Where(x => x.Section == was)) a.Section = name;
+            foreach (var b in m.LineAssigns.SelectMany(x => x.Seconds ?? []).Where(x => x.Section == was)) b.Section = name;
             foreach (var r in m.Passthrough) for (var i = 0; i < r.Lines.Count; i++) r.Lines[i] = r.Lines[i].Replace(Quote(was) + " ", Quote(name) + " ");
             // SAP2000's time-dependent row of the section follows its name (left under the old name, the .s2k named a
             // section it no longer had).
@@ -237,7 +246,9 @@ public static class PropertyDefs
             "Concrete Tee" => [.. concrete, "twb", "IgnoreFlangeArea", "MirrorAbt3", .. drop],
             "Concrete L" => [.. concrete, "twb", "IgnoreFlangeArea", "MirrorAbt2", "MirrorAbt3", .. drop],
             "Steel I/Wide Flange" or "Steel Double Channel" => [.. file, "FilletRad"],
-            "Steel Channel" => [.. file, "FilletRad", "MirrorAbt2"],
+            // IncludeSCAn: SAP2000's "Include Shear Center Offset in Analysis" of a channel (steel and aluminum), its
+            // "Frame Section Properties 01 - General" field; ETABS's channel table has no such field (SapOnlyFrameFields).
+            "Steel Channel" => [.. file, "FilletRad", "MirrorAbt2", "IncludeSCAn"],
             "Steel Tee" or "Steel Double Angle" => [.. file, "FilletRad", "MirrorAbt3"],
             "Steel Angle" => [.. file, "FilletRad", "MirrorAbt2", "MirrorAbt3"],
             "Steel Tube" => [.. file, "CornerRad"],
@@ -246,6 +257,9 @@ public static class PropertyDefs
         };
         return [.. own, "Color", "Notes"];
     }
+
+    /// <summary>The fields of <see cref="FrameExtraFields"/> that are SAP2000's only (ETABS's tables have no such field).</summary>
+    public static readonly string[] SapOnlyFrameFields = ["IncludeSCAn"];
 
     /// <summary>Sets a frame section's other fields (<see cref="FrameExtraFields"/>); empty values are taken off.</summary>
     public static void SetFrameExtras(FrameSection s, IReadOnlyDictionary<string, string> extras) => SetExtras(s, s.Shape, FrameExtraFields(s.Shape), extras, $"A {s.Shape} section");
@@ -370,7 +384,11 @@ public static class PropertyDefs
             if (was is not null && oldC is null) throw new ArgumentException($"There is no slab or wall section '{was}'.");
             if (was is not null && was != name && m.ShellSections.Exists(x => x.Name == name)) throw new ArgumentException($"A section is already named '{name}'.");
             var two = new List<string> { "CONCMATERIALCOMP", Quote(c.Concrete), "STEELMATERIALCOMP", Quote(c.Steel) };
-            if (c.Length is { } len) two.AddRange(["WALLLENGTH", Number(len)]);
+            // A spandrel's length is left out by the caller, but ETABS keeps the one the wall had, or its form's own: Y02 of
+            // FINALSAVES4 (2026-12-22) still holds the 1200 mm Wall1 was made with after it was changed to Beam / Spandrel.
+            // The form starts at 1200 mm, or 150 in in inches; in feet no save shows it, so none is made up.
+            var length = c.Length ?? (c.Spandrel ? oldC?.Number("WALLLENGTH") ?? (m.Units.Length.ToUpperInvariant() switch { "IN" => 150, "FT" => null, _ => (double?)m.FromMetres(1.2) }) : null);
+            if (length is { } len) two.AddRange(["WALLLENGTH", Number(len)]);
             two.AddRange(["TOTALTHICK", Number(c.TotalThick), "PLATETHICK", Number(c.PlateThick), "FLANGEPLATETHICK", Number(c.FlangeThick), "TIEBARDIAMETER", Number(c.TieDiameter),
                 "TIEBARSPACING", Number(c.TieSpacing), "CSTIFFNESSMODIFIER1", Number(c.InPlane), "CSTIFFNESSMODIFIER2", Number(c.OutOfPlane), "ISPANDREL", Quote(c.Spandrel ? "Yes" : "No")]);
             var secC = oldC ?? new ShellSection();
@@ -418,6 +436,8 @@ public static class PropertyDefs
             }
             else line.AddRange(["SLABTYPE", Quote(type), "SLABTHICKNESS", Number(thickness)]);
         }
+        // The time dependent properties' own notional size, which the form does not ask for, stays (SAFE 22.7's models, 2026-12-23).
+        if (old?.Get("NOTIONALUSERVALUE") is { } notional) line.AddRange(["NOTIONALUSERVALUE", notional]);
         var sec = old ?? new ShellSection();
         if (old is null) m.ShellSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && ShellModifiers.Contains(l[0])).ToList() ?? [];
@@ -739,6 +759,14 @@ public static class PropertyDefs
         foreach (var r in m.Passthrough.Where(r => r.Heading == LinkHeading))
             r.Lines.RemoveAll(l => Tokenize(l) is { Count: >= 2 } t && t[0] == "LINKPROP" && Unquote(t[1]) == name);
         m.Passthrough.RemoveAll(r => r.Heading == LinkHeading && r.Lines.Count == 0);
+        // A link read from SAP2000's own rows (a .SDB or .s2k model) goes from those rows too: left there, a deleted link
+        // stayed in the tables and was never deleted from the file (define_link delete on P01, 0.4.115 rerun 2026-12-14).
+        if (m.DefinitionTables is { } t)
+            foreach (var key in t.Keys.Where(k => k.StartsWith("Link Property Definitions ", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                t[key].RemoveAll(r => r.GetValueOrDefault("Link") == name);
+                if (t[key].Count == 0) t.Remove(key);
+            }
     }
 
     // ---- frame hinges ----

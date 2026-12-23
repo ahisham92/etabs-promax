@@ -3,6 +3,33 @@ namespace CsiProMax.ProgramFiles;
 
 public static partial class EdbSave
 {
+    /// <summary>The file's lone joints whose plan point's name the Engine gave to another place: joints merged and a new
+    /// object drawn elsewhere before one save, the merged point's name being the next free one again. They are not that
+    /// object's: they go out first, and the rest of the plan sees the file's model without them, so the new point can take
+    /// the name (every-command test on Ahmed's run copy, 2026-12-22: merge_joints freed point 20957, a flat slab's corner
+    /// took it, and the save was refused because the file had put that corner on a point 830 of its own).</summary>
+    static List<(string What, Action<EdbEdits> Step)> TakenPointNames(StructuralModel before, StructuralModel now, EdbModel.ObjectNames names)
+    {
+        static bool Stands(StructuralModel m, string point) => m.Lines.Any(l => l.PointI == point || l.PointJ == point) || m.Areas.Any(a => a.PointNames.Contains(point))
+            || (m.Links ?? []).Any(k => k.PointI == point || k.PointJ == point);
+        var steps = new List<(string, Action<EdbEdits>)>();
+        foreach (var old in before.Points.ToList())
+        {
+            if (now.Point(old.Name) is not { } p || EdbEdits.SamePlace(p.X, old.X) && EdbEdits.SamePlace(p.Y, old.Y) && EdbEdits.SamePlace(p.Below, old.Below)
+                || Stands(before, old.Name) || !Stands(now, old.Name) || before.Passthrough.Any(r => r.Lines.Any(l => l.Contains(CsiProMax.E2k.E2kText.Quote(old.Name), StringComparison.Ordinal)))) continue;
+            foreach (var key in names.Joints.Keys.Where(k => k.Point == old.Name).OrderBy(k => k.Story, StringComparer.Ordinal).ToList())
+            {
+                var unique = names.Joints[key];
+                names.Joints.Remove(key);
+                steps.Add(($"joint {key.Point} at {key.Story}: taken out (nothing stands on it)", e => e.RemoveLoneJoint(unique)));
+            }
+            before.Points.Remove(old);
+            before.PointAssigns.RemoveAll(a => a.Point == old.Name);
+            before.PointLoads.RemoveAll(l => l.Object == old.Name);
+        }
+        return steps;
+    }
+
     /// <summary>The file's joints whose plan point the Engine no longer has, and that no deleted frame or area took with
     /// it: a joint merged into another (merge_joints) or deleted alone. Each goes with its plan point, as ETABS 23.2 took
     /// CPM-P2 out when it merged it into CPM-P1 (tonight's E2, Ahmed 2026-12-14). Such a joint, with nothing on it but
@@ -12,7 +39,14 @@ public static partial class EdbSave
     static void LoneJointRemovals(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, Action<string, Action<EdbEdits>> step)
     {
         var ends = DeletedEnds(was, now);
+        // A link's end moved in plan takes its joint along (G08a, EdbEdits.MoveLinkEnd): not a lone joint to take out.
+        var kept = (now.Links ?? []).Select(k => k.Label).ToHashSet();
+        ends.UnionWith((was.Links ?? []).Where(k => kept.Contains(k.Label)).SelectMany(k => new[] { k.PointI, k.PointJ }));
         foreach (var ((point, story), unique) in names.Joints.Where(j => was.Point(j.Key.Point) is not null && now.Point(j.Key.Point) is null && !ends.Contains(j.Key.Point)).OrderBy(j => j.Key.Point, StringComparer.Ordinal).ThenBy(j => j.Key.Story, StringComparer.Ordinal).ToList())
-            step($"joint {point} at {story}: taken out (nothing stands on it)", e => e.RemoveLoneJoint(unique));
+        {
+            var (x, y, below) = (was.Point(point)!.X, was.Point(point)!.Y, was.Point(point)!.Below);
+            var again = now.Points.Any(p => p.X == x && p.Y == y && p.Below == below && was.Point(p.Name) is null);
+            step($"joint {point} at {story}: taken out (nothing stands on it)", e => e.RemoveLoneJoint(unique, again));
+        }
     }
 }

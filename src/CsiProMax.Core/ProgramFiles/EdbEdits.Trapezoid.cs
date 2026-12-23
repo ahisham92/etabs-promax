@@ -9,6 +9,30 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>
+    /// Why a trapezoid of these sizes is not proven, or null. Written again since Ahmed 2026-12-22 ("it should be
+    /// matched"), when the last rules were found from 123 trapezoids made in ETABS 23.2 (SWEEP5 to SWEEP8): the plastic axis
+    /// (PlasticAxis), As3 with a wider bottom (OutlineShearArea) and how a cut corner of the torsion mesh is split. Refused
+    /// by name from 2026-12-14 until then. Still not known: a side so upright that ETABS's torsion mesh joins points
+    /// (its slope under 0.72 of an element, or two points of the mesh within 2% of one), and a wide side over 4 times the other.
+    /// </summary>
+    public static string? TrapezoidUnknown(double depth, double top, double bottom, double lengthM)
+    {
+        const string words = SteelSizeRefusal;
+        if (!ByRule(lengthM)) return NotMadeInEtabs(lengthM, "T", depth, top, bottom);
+        if (TrapezoidInMm(depth, top, bottom) is not null) return null;
+        double slope = Math.Abs(top - bottom) / 2, wide = Math.Max(top, bottom), element = Math.Sqrt(depth * (top + bottom) / 800);
+        if (slope < 0.72 * element || slope < 0.0101 * wide) return $"{words} a trapezoid this close to a rectangle";
+        if (OutlineRounding(TrapezoidOutline(depth, top, bottom))) return $"{words} a corner on one of its slice lines ({N(depth)} x {N(top)} x {N(bottom)})";
+        if (bottom > 4 * top) return $"{words} a bottom over 4 times the top";
+        TrapezoidTorsion(depth, top, bottom, out _, out var closest);
+        if (depth * (top + bottom) * (top * top + bottom * bottom) / 48 > depth * depth * depth * (top * top + 4 * top * bottom + bottom * bottom) / (36 * (top + bottom))) return $"{words} a trapezoid stronger about axis 2";
+        return closest < 0.02 ? $"{words} these sizes (the torsion constant)" : null;
+    }
+
+    // ETABS's own values for such a trapezoid in a model in millimetres (SWEEP17 of 2026-12-23), or null.
+    static (int Field, double Value)[]? TrapezoidInMm(double depth, double top, double bottom) => MetreSize("TM", depth / 1000, top / 1000, bottom / 1000);
+
     const int TrapezoidShape = 62;
 
     /// <summary>
@@ -16,17 +40,13 @@ public sealed partial class EdbEdits
     /// and bars (COL400 in the samples): shape 62, the bottom width in field 17, field 62 at 0 and 93 at 1, the outline's four
     /// corners (bottom left, top left, top right, bottom right, from the bounding box's lower left), the bars as the form
     /// places them (corners on the faces' cover lines, the copy's bar counts along the top and the sides, evenly), and the
-    /// properties: area, inertia, moduli and radii exact; the plastic neutral axis exact (ETABS's own sits up to 0.013 mm
-    /// away, which moves Z33 in the 9th digit); shear areas as I² over 50 equal strips of Q at the strip's centre squared
-    /// times its height over its mean width (matches all of K04 to the 15th digit, the definitions thread 2026-12-05).
-    /// The torsion constant is NOT ETABS's: its mesh for a trapezoid is not known, so the warping function on a mapped
-    /// mesh of about 470 four-node elements is used, within 8e-5 of ETABS on K04 (Ahmed accepted the gap, 2026-12-05).
-    /// A wider bottom: everything matches K05 (W1-W6) but J (within 4e-3, W6 narrowest top worst) and As3 when the top is over half the bottom, where ETABS's value is
-    /// up to 0.27% below the strip rule's (W1, W2, W3, W5, K04's T4; its rule is not known; written with the strip rule,
-    /// 2026-12-05). A section stronger about axis 2
-    /// is refused too, its principal angle being unseen.
+    /// properties: area, inertia, moduli and radii exact; shear areas as I² over 50 equal strips of Q at the strip's centre
+    /// squared times its height over its mean width (all of K04 to the 15th digit, the definitions thread 2026-12-05);
+    /// the torsion constant by ETABS's own mesh (TrapezoidTorsion), the plastic axis by its search (PlasticAxis) with Z33 the
+    /// exact integral about it, and the shear areas by its slices and triangles (OutlineShearArea). A section stronger about
+    /// axis 2 has its principal angle as a steel I's, not proven (Ahmed 2026-12-23).
     /// </summary>
-    public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom)
+    public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, double lengthM)
     {
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
@@ -42,31 +62,30 @@ public sealed partial class EdbEdits
         var yc = d * (bb + 2 * b) / (3 * (b + bb));
         var i33 = d * d * d * (b * b + 4 * b * bb + bb * bb) / (36 * (b + bb));
         var i22 = d * (b + bb) * (b * b + bb * bb) / 48;
-        if (i22 > i33) throw Refused($"a trapezoid stronger about axis 2 (I22 {N(i22)} over I33 {N(i33)}); K04 showed only the other way");
-        // Plastic neutral axis: half the area below it.
-        var yp = slope == 0 ? d / 2 : (-bb + Math.Sqrt(bb * bb + slope * area)) / slope;
         double Below(double p) => bb * p + slope * p * p / 2;
         double Moment(double a, double c) => bb * (c * c - a * a) / 2 + slope * (c * c * c - a * a * a) / 3;
+        var yp = PlasticAxis(Below, area, d, yc);
         var z33 = Moment(yp, d) - yp * (area - Below(yp)) - (Moment(0, yp) - yp * Below(yp));
         var z22 = d * (b * b + b * bb + bb * bb) / 12;
-        var (as2, as3) = TrapezoidShearAreas(d, b, bb, i33, i22);
+        var outline = TrapezoidOutline(d, b, bb);
+        var (as2, as3) = (OutlineShearArea(outline, false, i33), OutlineShearArea(outline, true, i22));
 
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
         s[8].Number = TrapezoidShape;
-        SetDouble(s[12], d);
-        SetDouble(s[13], b);
-        SetDouble(s[17], bb);
+        // Fields 14, 15, 16, 18 and 19 are not the trapezoid's: 0.15, 0.2, 0.2, 0.15 and 0.02 m on every one ETABS made.
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, 0.15 / lengthM), (15, 0.2 / lengthM), (16, 0.2 / lengthM), (17, bb), (18, 0.15 / lengthM), (19, 0.02 / lengthM) }) SetDouble(s[k], v);
         s[62].Number = 0;
         s[93].Number = 1;
         foreach (var (index, value) in new (int, double)[]
         {
             (27, 0), (28, yc - d / 2), (29, 0), (30, yp - d / 2), (33, area), (34, area), (35, TrapezoidTorsion(d, b, bb)), (36, i33), (37, i22), (38, -0.0),
             (39, as2), (40, as3), (41, i33 / (d - yc)), (42, i33 / yc), (43, i22 / (w / 2)), (44, i22 / (w / 2)), (45, z33), (46, z22),
-            (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, i33), (51, i22), (52, 90),
+            (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)), (52, i33 >= i22 ? 90 : 0), // as the steel I's when it is stronger about axis 2
         })
             SetDouble(s[index], value);
+        foreach (var (index, value) in (lengthM == 1 ? MetreSize("T", depth, top, bottom) : ByRule(lengthM) ? TrapezoidInMm(depth, top, bottom) : null) ?? []) SetDouble(s[index], value);
 
         // The outline, from the bounding box's lower left: bottom left, top left, top right, bottom right.
         var polygon = section.Field("Polygons")!.Items![0];
@@ -116,7 +135,8 @@ public sealed partial class EdbEdits
 
     /// <summary>A trapezoid's shear areas as ETABS 23.2 works them (the definitions thread, 2026-12-05): I² over the sum,
     /// over 50 equal strips across the shear direction, of the first moment of the part beyond the strip's centre, squared,
-    /// times the strip's height over its mean width.</summary>
+    /// times the strip's height over its mean width. ETABS's own As3 with the bottom wider than the top differs
+    /// (OutlineShearArea).</summary>
     public static (double As2, double As3) TrapezoidShearAreas(double depth, double top, double bottom, double i33, double i22)
     {
         const int strips = 50;
@@ -159,73 +179,167 @@ public sealed partial class EdbEdits
         return (i33 * i33 / sum2, i22 * i22 / sum3);
     }
 
-    /// <summary>A trapezoid's torsion constant from the warping function on a mapped mesh of four-node elements, two by two
-    /// Gauss points, about 470 of them. NOT ETABS's own mesh, which is not known: within 8e-5 of ETABS 23.2 on K04's five
-    /// trapezoids; no general mesh rule tried came closer (mapped, triangles, clipped grids, 2026-12-05).</summary>
-    public static double TrapezoidTorsion(double depth, double top, double bottom)
+    /// <summary>
+    /// A trapezoid's torsion constant as ETABS 23.2 and SAP2000 26.3 work it out (found 2026-12-17 from K04, K05 and
+    /// SAP2000's sweep of 40 trapezoids, pc-captures/tonight/sweep2): the warping function on a grid of the bounding box,
+    /// the element size h = sqrt(A / 400) as for the steel I (MeshTorsion), the width cut at the four corners' x and each
+    /// part into ceil(length / h), the depth into ceil(d / h); each cell clipped to the outline, a whole or cut cell of four
+    /// corners a four-node element (two by two Gauss points), a cut corner of three a constant-strain triangle. Equal to
+    /// the program on every size whose grid cuts no cell to five corners: K04 T1 and T5, K05 W1, W4 and W5 (mm) and 14 of
+    /// SAP2000's 40 (m), all to 2e-14.
+    /// A cell cut to five corners (a corner cut off) is split in two through one of its cut points, along the grid: across
+    /// at the cut point on its side when the shares of the cell's width and height that are cut off add up to less than 1,
+    /// else along at the cut point on its top or bottom: ETABS's own on K04, K05 and all SWEEP5 to SWEEP8's trapezoids but
+    /// the ones TrapezoidUnknown names (2026-12-22). SAP2000's 26 such sizes in m are not checked against it, so
+    /// <paramref name="cutCorners"/> says how many such cells there were. <paramref name="closest"/> is the distance between
+    /// the two closest points of the mesh over h: ETABS joins points that are too close.
+    /// </summary>
+    public static double TrapezoidTorsion(double depth, double top, double bottom, out int cutCorners, out double closest)
     {
-        // Elements of about a 470th of the area, square-ish: across the mean width and along the depth (the best rule of
-        // those tried on K04: within 8e-5 of ETABS on all five).
-        double d = depth, mean = (top + bottom) / 2, size = Math.Sqrt(d * mean / 470);
-        int nx = (int)Math.Ceiling(mean / size - 1e-9), ny = (int)Math.Ceiling(d / size - 1e-9);
-        var yc = d * (bottom + 2 * top) / (3 * (top + bottom));
-        int row = nx + 1, n = row * (ny + 1), band = row + 2;
-        double X(int i, int j) { var width = bottom + (top - bottom) * j / ny; return -width / 2 + width * i / nx; }
-        double Y(int j) => d * j / ny - yc;
-        var k = new double[n, band];
+        double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), area = d * (b + bb) / 2, h = Math.Sqrt(area / 400);
+        (double X, double Y)[] outline = [((w - bb) / 2, 0), ((w + bb) / 2, 0), ((w + b) / 2, d), ((w - b) / 2, d)];
+        // Inside where a x + c y + e >= 0, for each side (counter-clockwise).
+        var sides = new (double A, double C, double E)[4];
+        for (var k = 0; k < 4; k++)
+        {
+            var (p, q) = (outline[k], outline[(k + 1) % 4]);
+            double a = -(q.Y - p.Y), c = q.X - p.X;
+            sides[k] = (a, c, -(a * p.X + c * p.Y));
+        }
+        double[] Cut(double[] breaks) => MeshLines(breaks, h);
+        var xs = Cut(new[] { 0, (w - bb) / 2, (w - b) / 2, (w + b) / 2, (w + bb) / 2, w }.Distinct().OrderBy(v => v).ToArray());
+        var ys = Cut([0, d]);
+        var triangles = OutlineTriangles(TrapezoidOutline(d, b, bb));
+        var tolerance = 1e-9 * h;
+        var nodes = new Dictionary<(long, long), int>();
+        var points = new List<(double X, double Y)>();
+        int Node((double X, double Y) p)
+        {
+            var key = ((long)Math.Round(p.X / h * 1e7), (long)Math.Round(p.Y / h * 1e7));
+            if (!nodes.TryGetValue(key, out var id)) { nodes[key] = id = points.Count; points.Add(p); }
+            return id;
+        }
+        List<(double X, double Y)> Clip(List<(double X, double Y)> poly, IEnumerable<(double A, double C, double E)> planes)
+        {
+            foreach (var (a, c, e) in planes)
+            {
+                var kept = new List<(double X, double Y)>();
+                for (var k = 0; k < poly.Count; k++)
+                {
+                    var (p, q) = (poly[k], poly[(k + 1) % poly.Count]);
+                    double fp = (a * p.X + c * p.Y + e) / Math.Sqrt(a * a + c * c), fq = (a * q.X + c * q.Y + e) / Math.Sqrt(a * a + c * c);
+                    if (fp >= -tolerance) kept.Add(p);
+                    if ((fp > tolerance && fq < -tolerance) || (fp < -tolerance && fq > tolerance))
+                    {
+                        var t = fp / (fp - fq);
+                        kept.Add((p.X + t * (q.X - p.X), p.Y + t * (q.Y - p.Y)));
+                    }
+                }
+                poly = [];
+                foreach (var p in kept)
+                    if (poly.Count == 0 || Math.Abs(p.X - poly[^1].X) > tolerance || Math.Abs(p.Y - poly[^1].Y) > tolerance) poly.Add(p);
+                if (poly.Count > 1 && Math.Abs(poly[0].X - poly[^1].X) <= tolerance && Math.Abs(poly[0].Y - poly[^1].Y) <= tolerance) poly.RemoveAt(poly.Count - 1);
+                if (poly.Count < 3) return [];
+            }
+            return poly;
+        }
+        static double Area(List<(double X, double Y)> p) => Enumerable.Range(0, p.Count).Sum(k => p[k].X * p[(k + 1) % p.Count].Y - p[(k + 1) % p.Count].X * p[k].Y) / 2;
+        var elements = new List<int[]>();
+        void Add(List<(double X, double Y)> p) { if (p.Count is 3 or 4 && Area(p) > 1e-12 * h * h) elements.Add(p.Select(Node).ToArray()); }
+        cutCorners = 0;
+        for (var i = 0; i + 1 < xs.Length; i++)
+            for (var j = 0; j + 1 < ys.Length; j++)
+            {
+                List<(double X, double Y)> cell = [(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])];
+                var piece = Clip(cell, sides);
+                if (piece.Count == 0 || Area(piece) <= 1e-12 * h * h) continue;
+                // A whole cell whose centre the rounding puts in neither triangle is left out, as in MeshTorsion.
+                if (piece.Count == 4 && Math.Abs(Area(piece) - Area(cell)) < 1e-9 * h * h && !InTriangles(triangles, xs[i], xs[i + 1], ys[j], ys[j + 1])) continue;
+                if (piece.Count != 5) { Add(piece); continue; }
+                cutCorners++;
+                bool Same((double X, double Y) p, (double X, double Y) q) => Math.Abs(p.X - q.X) <= tolerance && Math.Abs(p.Y - q.Y) <= tolerance;
+                bool OnSide((double X, double Y) p) => Math.Abs(p.X - xs[i]) <= tolerance || Math.Abs(p.X - xs[i + 1]) <= tolerance;
+                bool OnEnd((double X, double Y) p) => Math.Abs(p.Y - ys[j]) <= tolerance || Math.Abs(p.Y - ys[j + 1]) <= tolerance;
+                var corner = cell.First(c => !piece.Any(p => Same(p, c)));
+                var cuts = piece.Where(p => !cell.Any(c => Same(p, c))).ToList();
+                var onSide = cuts.First(p => OnSide(p) && !OnEnd(p));
+                var onEnd = cuts.First(p => OnEnd(p) && !OnSide(p));
+                // The shares of the cell's width and height that are cut off (98 trapezoids of ETABS's, 2026-12-22).
+                var across = Math.Abs(onEnd.X - corner.X) / (xs[i + 1] - xs[i]) + Math.Abs(onSide.Y - corner.Y) / (ys[j + 1] - ys[j]) < 1;
+                (double, double, double)[] halves = across ? [(0, 1, -onSide.Y), (0, -1, onSide.Y)] : [(1, 0, -onEnd.X), (-1, 0, onEnd.X)];
+                foreach (var half in halves) Add(Clip(piece, [half]));
+            }
+
+        // The closest two points of the mesh, as a share of h (TrapezoidTorsionKnown).
+        closest = double.MaxValue;
+        for (var p = 0; p < points.Count; p++)
+            for (var q = 0; q < p; q++)
+                closest = Math.Min(closest, Math.Sqrt(Sq(points[p].X - points[q].X) + Sq(points[p].Y - points[q].Y)) / h);
+
+        // The warping function: four-node elements by two by two Gauss points, triangles exactly, about the centroid.
+        double cx = w / 2, cy = d * (bb + 2 * b) / (3 * (b + bb));
+        int n = points.Count;
+        var k2 = new double[n, n];
         var load = new double[n];
         double polar = 0, g = 1 / Math.Sqrt(3);
-        double[] gp = [-g, g];
-        for (var j = 0; j < ny; j++)
-            for (var i = 0; i < nx; i++)
+        foreach (var e in elements)
+        {
+            var px = e.Select(id => points[id].X - cx).ToArray();
+            var py = e.Select(id => points[id].Y - cy).ToArray();
+            if (e.Length == 3)
             {
-                int[] ids = [j * row + i, j * row + i + 1, (j + 1) * row + i + 1, (j + 1) * row + i];
-                double[] xs = [X(i, j), X(i + 1, j), X(i + 1, j + 1), X(i, j + 1)], ys = [Y(j), Y(j), Y(j + 1), Y(j + 1)];
-                foreach (var xi in gp)
-                    foreach (var eta in gp)
+                var a2 = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
+                double[] gx = [(py[1] - py[2]) / a2, (py[2] - py[0]) / a2, (py[0] - py[1]) / a2];
+                double[] gy = [(px[2] - px[1]) / a2, (px[0] - px[2]) / a2, (px[1] - px[0]) / a2];
+                double a = a2 / 2, mx = px.Sum() / 3, my = py.Sum() / 3;
+                polar += a * ((px.Sum(v => v * v) + px.Sum() * px.Sum()) / 12 + (py.Sum(v => v * v) + py.Sum() * py.Sum()) / 12);
+                for (var p = 0; p < 3; p++)
+                {
+                    load[e[p]] += a * (gx[p] * my - gy[p] * mx);
+                    for (var q = 0; q < 3; q++) k2[e[p], e[q]] += a * (gx[p] * gx[q] + gy[p] * gy[q]);
+                }
+                continue;
+            }
+            foreach (var xi in new[] { -g, g })
+                foreach (var eta in new[] { -g, g })
+                {
+                    double[] nn = [(1 - xi) * (1 - eta) / 4, (1 + xi) * (1 - eta) / 4, (1 + xi) * (1 + eta) / 4, (1 - xi) * (1 + eta) / 4];
+                    double[] da = [-(1 - eta) / 4, (1 - eta) / 4, (1 + eta) / 4, -(1 + eta) / 4];
+                    double[] db = [-(1 - xi) / 4, -(1 + xi) / 4, (1 + xi) / 4, (1 - xi) / 4];
+                    double j11 = 0, j12 = 0, j21 = 0, j22 = 0, x = 0, y = 0;
+                    for (var p = 0; p < 4; p++) { j11 += da[p] * px[p]; j12 += da[p] * py[p]; j21 += db[p] * px[p]; j22 += db[p] * py[p]; x += nn[p] * px[p]; y += nn[p] * py[p]; }
+                    var det = j11 * j22 - j12 * j21;
+                    polar += (x * x + y * y) * det;
+                    for (var p = 0; p < 4; p++)
                     {
-                        double[] nn = [(1 - xi) * (1 - eta) / 4, (1 + xi) * (1 - eta) / 4, (1 + xi) * (1 + eta) / 4, (1 - xi) * (1 + eta) / 4];
-                        double[] da = [-(1 - eta) / 4, (1 - eta) / 4, (1 + eta) / 4, -(1 + eta) / 4];
-                        double[] db = [-(1 - xi) / 4, -(1 + xi) / 4, (1 + xi) / 4, (1 - xi) / 4];
-                        double j11 = 0, j12 = 0, j21 = 0, j22 = 0, x = 0, y = 0;
-                        for (var p = 0; p < 4; p++) { j11 += da[p] * xs[p]; j12 += da[p] * ys[p]; j21 += db[p] * xs[p]; j22 += db[p] * ys[p]; x += nn[p] * xs[p]; y += nn[p] * ys[p]; }
-                        var det = j11 * j22 - j12 * j21;
-                        var dx = new double[4]; var dy = new double[4];
-                        for (var p = 0; p < 4; p++) { dx[p] = (j22 * da[p] - j12 * db[p]) / det; dy[p] = (-j21 * da[p] + j11 * db[p]) / det; }
-                        polar += (x * x + y * y) * det;
-                        for (var p = 0; p < 4; p++)
+                        double dxp = (j22 * da[p] - j12 * db[p]) / det, dyp = (-j21 * da[p] + j11 * db[p]) / det;
+                        load[e[p]] += (dxp * y - dyp * x) * det;
+                        for (var q = 0; q < 4; q++)
                         {
-                            load[ids[p]] += (dx[p] * y - dy[p] * x) * det;
-                            for (var q = 0; q < 4; q++)
-                                if (ids[q] >= ids[p]) k[ids[p], ids[q] - ids[p]] += (dx[p] * dx[q] + dy[p] * dy[q]) * det;
+                            double dxq = (j22 * da[q] - j12 * db[q]) / det, dyq = (-j21 * da[q] + j11 * db[q]) / det;
+                            k2[e[p], e[q]] += (dxp * dxq + dyp * dyq) * det;
                         }
                     }
-            }
-        k[0, 0] += 1e10;
-        for (var i = 0; i < n; i++)
-        {
-            for (var m = Math.Max(0, i - band + 1); m < i; m++)
+                }
+        }
+        // The warping function is free to within a constant: hold node 0 and solve the rest by Cholesky.
+        int m = n - 1;
+        var l = new double[m, m];
+        for (var r = 0; r < m; r++)
+            for (var c = 0; c <= r; c++)
             {
-                var lmi = k[m, i - m];
-                for (var c = i; c < Math.Min(n, m + band); c++) k[i, c - i] -= lmi * k[m, c - m];
+                var sum = k2[r + 1, c + 1];
+                for (var t = 0; t < c; t++) sum -= l[r, t] * l[c, t];
+                l[r, c] = r == c ? Math.Sqrt(sum) : sum / l[c, c];
             }
-            var dd = Math.Sqrt(k[i, 0]);
-            k[i, 0] = dd;
-            for (var c = i + 1; c < Math.Min(n, i + band); c++) k[i, c - i] /= dd;
-        }
-        var z = (double[])load.Clone();
-        for (var i = 0; i < n; i++)
-        {
-            for (var m = Math.Max(0, i - band + 1); m < i; m++) z[i] -= k[m, i - m] * z[m];
-            z[i] /= k[i, 0];
-        }
-        for (var i = n - 1; i >= 0; i--)
-        {
-            for (var c = i + 1; c < Math.Min(n, i + band); c++) z[i] -= k[i, c - i] * z[c];
-            z[i] /= k[i, 0];
-        }
+        var z = new double[m];
+        for (var r = 0; r < m; r++) { var sum = load[r + 1]; for (var t = 0; t < r; t++) sum -= l[r, t] * z[t]; z[r] = sum / l[r, r]; }
+        for (var r = m - 1; r >= 0; r--) { var sum = z[r]; for (var t = r + 1; t < m; t++) sum -= l[t, r] * z[t]; z[r] = sum / l[r, r]; }
         var work = 0.0;
-        for (var i = 0; i < n; i++) work += z[i] * load[i];
+        for (var r = 0; r < m; r++) work += z[r] * load[r + 1];
         return polar - work;
     }
+
+    /// <summary>The torsion constant as the program works it out (TrapezoidTorsion), for the .s2k writer and AddTrapezoidSection.</summary>
+    public static double TrapezoidTorsion(double depth, double top, double bottom) => TrapezoidTorsion(depth, top, bottom, out _, out _);
 }

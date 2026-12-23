@@ -27,6 +27,7 @@ public static class EtabsDefineTools
         ["AUTO CONSTRUCTION SEQUENCE CASE"] = ["LOAD CASES"],
         ["WALKING VIBRATIONS"] = ["LOAD COMBINATIONS", "AUTO CONSTRUCTION SEQUENCE CASE", "LOAD CASES"],
         ["FLOOR VIBRATION EXCITATION SET"] = ["WALKING VIBRATIONS", "LOAD COMBINATIONS", "AUTO CONSTRUCTION SEQUENCE CASE", "LOAD CASES"],
+        ["PERFORMANCE CHECKS NEW"] = ["FLOOR VIBRATION EXCITATION SET", "WALKING VIBRATIONS", "LOAD COMBINATIONS", "AUTO CONSTRUCTION SEQUENCE CASE", "LOAD CASES"],
         ["DATABASE TABLE NAMED SETS"] = ["TABLE SETS", "DIMENSION LINES", "SECTION CUTS"],
     };
 
@@ -42,7 +43,7 @@ public static class EtabsDefineTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("e2k_items",
-            "The lines of one of ETABS's .e2k sections the Engine's Define forms keep (AUTO CONSTRUCTION SEQUENCE CASE, WALKING VIBRATIONS, FLOOR VIBRATION EXCITATION SET, DATABASE TABLE NAMED SETS, NAMED FRAME MODIFIERS, NAMED SHELL MODIFIERS, NAMED FRAME RELEASES), each line as its words; and the rows the Engine's table form kept for it before.", // ETABS itself
+            "The lines of one of ETABS's .e2k sections the Engine's Define forms keep (AUTO CONSTRUCTION SEQUENCE CASE, WALKING VIBRATIONS, FLOOR VIBRATION EXCITATION SET, PERFORMANCE CHECKS NEW, DATABASE TABLE NAMED SETS, NAMED FRAME MODIFIERS, NAMED SHELL MODIFIERS, NAMED FRAME RELEASES), each line as its words; and the rows the Engine's table form kept for it before.", // ETABS itself
             """{"type":"object","required":["section"],"properties":{"section":{"type":"string"}}}""",
             Ask.Never, (a, e) => Items(Offline(e).Model, a.Need("section"))),
         new("define_e2k_item",
@@ -79,6 +80,12 @@ public static class EtabsDefineTools
     private static JsonNode DefineItem(JsonElement a, ICsiLink e)
     {
         var heading = Heading(a.Need("section"));
+        // SAFE's Define > Load Cases has Nonlinear Staged Construction and no Auto Construction Sequence (Ehab's pictures of
+        // its Define menu's forms, issue 784), so the item is not kept on its model (Ahmed 2026-12-17: hide what SAFE has not).
+        if (heading == "AUTO CONSTRUCTION SEQUENCE CASE" && Offline(e).Model.Target == "safe")
+            throw new ToolInputException("SAFE has no Auto Construction Sequence case. Define a Nonlinear Staged Construction load case instead.");
+        if (heading == "NAMED FRAME RELEASES" && Offline(e).Model.Target == "safe")
+            throw new ToolInputException("SAFE has no named frame releases: its Releases/Partial Fixity form gives a frame its own (assign_frame_data).");
         var name = a.Text("name").Trim();
         var was = a.Text("was").Trim();
         var lines = a.GetProperty("lines").EnumerateArray().Select(x => x.GetString() ?? "").Select(l => l.TrimEnd()).Where(l => l.Trim().Length > 0).ToList();

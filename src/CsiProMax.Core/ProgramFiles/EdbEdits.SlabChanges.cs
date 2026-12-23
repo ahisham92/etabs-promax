@@ -3,11 +3,12 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>A plain or drop slab property's modelling type: field 6 of its record, 1 ShellThin and 2 ShellThick, as
-    /// ETABS 23.2 saved a plate (H13 of batch H: a ShellThick slab from a ShellThin one differs there only).</summary>
+    /// ETABS 23.2 saved a plate (H13 of batch H: a ShellThick slab from a ShellThin one differs there only), and 3 Membrane, as 00-base's own Plank1 is (SetSlabOneWay; the staggered truss
+    /// template's planks on the run copy, 2026-12-22).</summary>
     public void SetSlabModeling(string name, string modeling)
     {
         var p = SlabRecord(name);
-        p.Items![6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick") };
+        p.Items![6].Number = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin, ShellThick and Membrane") };
         Changed();
     }
 
@@ -27,6 +28,8 @@ public sealed partial class EdbEdits
     public void SetSlabType(string name, string slabType)
     {
         var p = SlabRecord(name);
+        // A stiff slab, mat or footing (2, 5, 6) made a plain slab or drop panel: the same field, no save of SAFE's shows the change.
+        if (p.Field("Deck")!.Items![19].Number > 1) NotProven($"slab type of {name} changed to {slabType}");
         p.Field("Deck")!.Items![19].Number = slabType switch { "Slab" => 0, "Drop" => 1, _ => throw Refused($"slab type {slabType}; Slab and Drop are proven here") };
         Changed();
     }
@@ -35,8 +38,11 @@ public sealed partial class EdbEdits
     {
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         var p = shells.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no slab or wall property {name}.");
-        if (!Is(p, "ShellProperty", 10)) throw Refused($"property {name}, which is not of the proven format");
-        if (p.Field("Deck")?.Items is not { Count: > 19 } d || d[19].Number is not (0 or 1)) throw Refused($"property {name}, which is not a plain slab or a drop panel");
+        // SAFE 20.1's slab properties are of format 8 with fields 4 to 6 and the deck record where ETABS 23.2 keeps them: its
+        // own RC-PN file's Plank1 differs from Slab1 in field 5 (one-way 1) and 6 (Membrane 3), COL from SLAB in its
+        // m11-m12 modifiers (100), and its own drop panel save in the deck record's field 19 (Ahmed 2026-12-17).
+        if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"property {name}, which is not of the proven format");
+        if (p.Field("Deck")?.Items is not { Count: > 19 } d || !(d[19].Number is 0 or 1 || (IsSafe20 || IsSafe227) && d[19].Number is 2 or 5 or 6)) throw Refused($"property {name}, which is ribbed, a waffle or of a type no save shows");
         return p;
     }
 }

@@ -37,7 +37,7 @@ public static partial class EdbModel
         new("POINT OBJECT LOADS", "POINTLOAD", "FORCE", "JointForceLoad", "field 2, field 4, field 5", "pattern place; FX FY FZ MX MY MZ (those not 0); field 5 1 is the program's own (automatic wind) and not written"),
         new("POINT OBJECT LOADS", "POINTLOAD", "GROUNDDISP", "JointGroundDisplacementLoad", "field 2, field 4", "pattern place; UX UY UZ RX RY RZ (those not 0), in the joint's second list (L09)"),
         new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace, 4 null line)"),
-        new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections"),
+        new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections; an auto select list is in the 8 bytes after it (the first number), and Section is then the size analysed"),
         new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
         new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ; format 17: the 24 bytes after it", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length; format 17 also RIGIDZONE, the third double, when not 0"),
         new("LINE ASSIGNS", "LINEASSIGN", "ANG", "Frame", "Angle", "degrees, written when not 0"),
@@ -117,12 +117,24 @@ public static partial class EdbModel
             var j = new Dictionary<(string, string), string>();
             foreach (var x in joints) j.TryAdd(Where(x), x.Field("Name")!.Text);
             var f = new Dictionary<(string, string), string>();
-            foreach (var x in frames) f.TryAdd((LineName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
+            var seconds = new Dictionary<(string, string), List<string>>();
+            foreach (var x in frames)
+            {
+                var key = (LineName(x), Story(x.Field("Story")!.Number));
+                if (f.TryAdd(key, x.Field("Name")!.Text)) continue;
+                if (!seconds.TryGetValue(key, out var more)) seconds[key] = more = [];
+                more.Add(x.Field("Name")!.Text);
+            }
             var a = new Dictionary<(string, string), string>();
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
             var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
-            return new ObjectNames(j, f, a) { AutoCombos = auto };
+            var bars = s2.Field("Rebars")?.Items ?? [];
+            var columnBars = new Dictionary<string, string?[]>(StringComparer.Ordinal);
+            foreach (var x in s2.Field("FrameSections")?.Items ?? [])
+                if (x.Field("Name")?.Text is { } section && x.Field("Concrete") is { Class: "ConcreteProperties", Items: { Count: > 22 } c } && c[3].Number == 1)
+                    columnBars.TryAdd(section, [.. Enumerable.Range(17, 3).Select(i => c[i].Number is > 0 and var n && n <= bars.Count ? bars[(int)n - 1].Field("Name")?.Text : null)]);
+            return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = columnBars };
         }
 
         /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on
@@ -132,7 +144,9 @@ public static partial class EdbModel
         {
             foreach (var f in frames)
             {
-                if (f.Items is not { Count: > 130 } items || items[129].Items is not { Count: 2 } shear || items[130].Items is not { Count: 2 } moment) continue;
+                // SAFE 20.1's Frame@14 has the two 8 places earlier (EdbEdits.FAt).
+                var at = Safe20 ? 121 : 129;
+                if (f.Items is not { Count: > 130 } items || items[at].Items is not { Count: 2 } shear || items[at + 1].Items is not { Count: 2 } moment) continue;
                 if (shear.All(v => v.Number == 0) && moment.All(v => v.Number == 0)) continue;
                 var (label, story) = (LineName(f), Story(f.Field("Story")!.Number));
                 if (model.LineAssigns.Find(a => a.Label == label && a.Story == story) is not { } assign) continue;
@@ -336,6 +350,28 @@ public static partial class EdbModel
             foreach (var l in lines) Line(l);
         }
 
+        // A frame's curve, as ETABS 23.2 writes it under $ LINE CURVE DATA: type 1 a circular arc through I, J and a third
+        // point (F1's B13), 2 multilinear and 4 spline (tension 0) through I, the inner points, J (G06a, G06b; 2026-12-14).
+        // A spline whose other fields are not 0 (its tension unlearnt) and other types are not written out.
+        void LineCurves()
+        {
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 => "Spline Curve", _ => null };
+            var curved = frames.Where(f => f.Field("Curve") is { Items: { Count: > 6 } c } cv && Type(cv) is not null && c[3].Number >= 3 && c[4].Items?.Count == c[3].Number).ToList();
+            if (curved.Count == 0) return;
+            Heading("LINE CURVE DATA");
+            foreach (var f in curved)
+            {
+                var cv = f.Field("Curve")!;
+                var c = cv.Items!;
+                var n = (int)c[3].Number;
+                string[] head = ["LINECURVEDATA", Q(LineName(f)), Q(Story(f.Field("Story")!.Number))];
+                var type = Type(cv)!;
+                Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", N(EdbEdits.CurveTension(cv)) } : []]);
+                for (var p = 0; p < n; p++)
+                    Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
+            }
+        }
+
         void LineAssigns()
         {
             Heading("LINE ASSIGNS");
@@ -353,7 +389,8 @@ public static partial class EdbModel
                 }
                 if (section > 0)
                 {
-                    words.AddRange(["SECTION", Q(Name(frameSections, section))]);
+                    // A frame given an auto select list keeps the list beside the size it is analysed with: the .e2k names the list.
+                    words.AddRange(["SECTION", Q(Name(frameSections, EdbEdits.AutoListOf(f) is var list and > 0 ? list : section))]);
                     if (Child(f, "FrameModifier") is { } modifier)
                     {
                         var mods = List(modifier, 10);
@@ -367,6 +404,8 @@ public static partial class EdbModel
                         var length = f.Field("Length")!.Double;
                         var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
                         words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
+                        // SAFE 20.1's Frame@14: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets).
+                        if (SafeFile && f.Format == 14 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
                     }
                     else if (auto.Number == 0)
                     {
@@ -389,7 +428,7 @@ public static partial class EdbModel
                     var cardinal = f.Field("CardinalPoint")!.Number;
                     if (cardinal != 10) words.AddRange(["CARDINALPT", Whole(cardinal)]);
                     // The flag beside the cardinal point (field 61): 1 transforms the stiffness for the offsets.
-                    if (I(f, 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
+                    if (I(f, SafeFile && f.Format == 14 ? 53 : 61) == 1) words.AddRange(["TRANSFORMSTIFF", Q("Yes")]);
                     if (f.Field("StationBySpacing")!.Number != 0) words.AddRange(["MAXSTASPC", N(f.Field("MaxStaSpacing")!.Double)]);
                     else words.AddRange(["MINNUMSTA", Whole(f.Field("MinNumSta")!.Number)]);
                     // The sixth slot: the pier label's place in the lower half, the spandrel label's in the upper (R33, SP1).
@@ -414,16 +453,68 @@ public static partial class EdbModel
                     if (f.Field("RebarRatio") is { Class: "FrameRebarRatio" } creep && I(creep, 5) == 1 && List(creep, 22) is { Count: > 0 } ratios)
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
+                // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
+                if (f.Format is var fof && (fof == 17 || SafeFile && fof == 14) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
                 // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
                 if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
             }
+            // A beam's connection type (ETABS 20.0's FrameMomentBeam@5), on lines of its own after every frame's, as ETABS
+            // 20.0's own .e2k of Ehab's U1a has it. Only U1a's record has words; any other says "unknown", so it never reads
+            // as another type (EdbEdits.MomentBeam.cs).
+            foreach (var f in frames)
+                if (f.Items!.FirstOrDefault(v => v?.Name == "MomentBeam") is { Class: "FrameMomentBeam" } beam)
+                {
+                    if (EdbEdits.IsRbsIEndProgramDefault(beam)) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("RBS"), "RBSTYPE", Q("PROGCALC"));
+                    else Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "SPECMOMENTBEAM", Q("unknown"));
+                }
         }
 
         bool SafeFile => program.Trim() == "SAFE";
         List<string> SpringNames(string list) => s2.Field(list)?.Items?.Select(x => x.Field("Name")?.Text ?? "").ToList() ?? [];
 
         static readonly string[] AreaModifierWords = ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
+
+        // A floor edge's curve, as ETABS 23.2 writes it under $ AREA CURVE DATA (G05, 2026-12-14): EDGENUM k (from corner k
+        // to k + 1), then the curve's type and points as a frame's (LineCurves).
+        void AreaCurves()
+        {
+            static string? Type(Value c) => c.Items![0].Number switch { 1 => "Circular Curve", 2 => "Multilinear Curve", 3 when c.Items[1].Number == 0 && c.Items[2].Number == 0 => "Bezier Curve", 4 => "Spline Curve", _ => null };
+            var any = false;
+            foreach (var s in shells4)
+            {
+                var edges = s.Field("Curves")?.Items ?? s.Items![EdbEdits.ShellCurvesField].Items ?? [];
+                for (var e = 0; e < Math.Min(edges.Count, s.Field("NumPoints")!.Number); e++)
+                {
+                    var cv = edges[e];
+                    if (cv.Items is not { Count: > 6 } c || c[0].Number == 0 || Type(cv) is not { } type || c[3].Number < 3 || c[4].Items?.Count != c[3].Number) continue;
+                    if (!any) { Heading("AREA CURVE DATA"); any = true; }
+                    var n = (int)c[3].Number;
+                    string[] head = ["AREACURVEDATA", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number)), "EDGENUM", (e + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)];
+                    Line([.. head, "CURVETYPE", Q(type), "NUMCURVEPTS", n.ToString(System.Globalization.CultureInfo.InvariantCulture), .. type == "Spline Curve" ? new[] { "TENSION", N(EdbEdits.CurveTension(cv)) } : []]);
+                    for (var p = 0; p < n; p++)
+                        Line([.. head, "POINT", (p + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "GLOBALX", N(c[4].Items![p].Double), "GLOBALY", N(c[5].Items![p].Double), "GLOBALZ", N(c[6].Items![p].Double)]);
+                }
+            }
+        }
+
+        // A floor's user mesh (its field before NumMeshPoints 1, then the points and quads), as ETABS 23.2 writes it right
+        // under the floor's AREAASSIGN line in $ AREA ASSIGNS (G04, Ultimate 2026-12-14): NUMPOINTS/NUMQUADS, then POINT k x
+        // y z and QUAD k a b c d. Under a heading of its own the .e2k reader kept the lines as text, so the save after a
+        // merge found the mesh only in the Engine and refused every later case (every-option run on 00-base, 2026-12-15).
+        void AreaUserMesh(Value s)
+        {
+            var c = s.Items!.FindIndex(v => v.Name == "NumMeshPoints");
+            if (c < 1 || s.Items[c - 1].Number != 1 || s.Items[c + 1].Items is not { Count: > 0 } pts) return;
+            static string W(long n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var quads = s.Items[c + 3].Items ?? [];
+            string[] head = ["AREAUSERMESH", Q(AreaName(s)), Q(Story(s.Field("Story")!.Number))];
+            Line([.. head, "NUMPOINTS", W(pts.Count), "NUMQUADS", W(quads.Count)]);
+            for (var k = 0; k < pts.Count; k++)
+                Line([.. head, "POINT", W(k + 1), N(pts[k].Items![0].Double), N(pts[k].Items![1].Double), N(pts[k].Items![2].Double)]);
+            for (var k = 0; k < quads.Count; k++)
+                Line([.. head, "QUAD", W(k + 1), .. quads[k].Items!.Select(q => W(q.Number))]);
+        }
 
         void AreaAssigns()
         {
@@ -441,7 +532,7 @@ public static partial class EdbModel
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
                         if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
                 // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
-                if (SafeFile && s.Format == 28 && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
+                if ((SafeFile && s.Format == 28 || s.Format == 30) && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
                 var angle = s.Field("Angle")!.Double;
@@ -480,6 +571,7 @@ public static partial class EdbModel
                     words.AddRange(["REBARRATIOUSER", N(wr[0].Double)]);
                 words.AddRange(["CARDINALPOINT", Q(s.Field("InsertionTop")!.Number != 0 ? "TOP" : "MIDDLE"), "TRANSFORMSTIFFNESSFOROFFSETS", Q("No")]);
                 Line([.. words]);
+                AreaUserMesh(s);
             }
         }
 
@@ -494,7 +586,8 @@ public static partial class EdbModel
             {
                 var (line, story) = (Q(LineName(f)), Q(Story(f.Field("Story")!.Number)));
                 foreach (var l in Children(f, "TemperatureLoad"))
-                    Line("LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                    Line(["LINELOAD", line, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
+                        , .. Safe20 && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]); // as the slab's below
                 // Point loads (FrameConcentratedLoad): a force or moment, its direction, relative distance and value.
                 foreach (var l in Children(f, "FrameConcentratedLoad"))
                 {
@@ -542,7 +635,9 @@ public static partial class EdbModel
                 if (LoadSet(s) is var set && set > 0)
                     Line("AREALOAD", area, story, "TYPE", Q("UNIFLOADSET"), Q(Name(loadSets, set)));
                 foreach (var l in Children(s, "ShellTemperatureLoad"))
-                    Line("AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double));
+                    Line(["AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
+                        // SAFE 20.1: the number after T is taken as the gradient (EdbEdits.AddAreaTemperatureLoad, not proven in SAFE).
+                        , .. (Safe20 || Safe227) && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]);
                 foreach (var l in Children(s, "ShellUniformLoad"))
                     if (Direction(l.Field("Dir")!.Number) is { } dir)
                         Line("AREALOAD", area, story, "TYPE", Q("UNIFF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "FVAL", N(l.Field("Load")!.Double));

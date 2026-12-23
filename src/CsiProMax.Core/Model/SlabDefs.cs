@@ -188,9 +188,15 @@ public static class SlabDefs
         _ => $"{l.Stressing} at stressing, {l.LongTerm} long term",
     };
 
+    /// <summary>SAFE's Tendon Layer list, in its order (Ehab's tendon-layer-b.FDB, 2026-12-23).</summary>
+    public static readonly string[] TendonLayers = ["Other", "A", "B"];
+
     public sealed record Tendon(string Name, string Story, List<string> Points, List<double[]> Plan, double Datum,
         List<TendonSpan> Spans, string Section, int Strands, bool Bonded, TendonJack? Jack, TendonLoss? Loss)
     {
+        /// <summary>The tendon's layer, SAFE's Tendon Layer list: Other, A or B.</summary>
+        public string Layer { get; init; } = "Other";
+
         /// <summary>The plan length of the tendon.</summary>
         public double Length => Enumerable.Range(1, Math.Max(0, Plan.Count - 1)).Sum(i => Math.Sqrt(Math.Pow(Plan[i][0] - Plan[i - 1][0], 2) + Math.Pow(Plan[i][1] - Plan[i - 1][1], 2)));
 
@@ -386,7 +392,7 @@ public static class SlabDefs
                     loss = ReadLoss(l);
             }
             list.Add(new Tendon(name, story, points, plan, datum, spans, asg is null ? "" : Value(asg, "PROPERTY") ?? "",
-                asg is null ? 1 : (int)D(asg, "NUMSTRANDS", 1), asg is not null && string.Equals(Value(asg, "BONDED"), "YES", StringComparison.OrdinalIgnoreCase), jack, loss));
+                asg is null ? 1 : (int)D(asg, "NUMSTRANDS", 1), asg is not null && string.Equals(Value(asg, "BONDED"), "YES", StringComparison.OrdinalIgnoreCase), jack, loss) { Layer = TendonLayers.FirstOrDefault(x => x.Equals(Value(t, "LAYER") ?? "", StringComparison.OrdinalIgnoreCase)) ?? "Other" });
         }
         return list;
     }
@@ -398,8 +404,9 @@ public static class SlabDefs
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
     public static Tendon SetTendon(StructuralModel m, string name, string story, IReadOnlyList<double[]> plan, IReadOnlyList<SpanInput> spans,
-        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss)
+        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss, string? layer = null)
     {
+        var onLayer = TendonLayers.FirstOrDefault(x => x.Equals(layer is { Length: > 0 } ? layer : "Other", StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("A tendon's layer is Other, A or B.");
         Named(name, "tendon");
         var si = m.StoryIndex(story);
         if (si <= 0) throw new ArgumentException(si == 0 ? "A tendon goes in a slab on a story above the base." : $"There is no story '{story}'.");
@@ -466,7 +473,7 @@ public static class SlabDefs
 
         DeleteTendonRows(m, name, story);
         var points = draft.Plan.Select(p => m.PointAt(p[0], p[1]).Name).ToList();
-        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote("OTHER")]));
+        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote(onLayer == "Other" ? "OTHER" : onLayer)]));
         var hl = Section(m, TendonLayout).Lines;
         hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "NUMSEGS", (points.Count - 1).ToString(CultureInfo.InvariantCulture)]));
         for (var i = 1; i < draft.Plan.Count; i++)
@@ -571,7 +578,27 @@ public static class SlabDefs
     // ---- design strips ----
 
     public sealed record Strip(string Name, string Story, string Layer, List<double[]> Plan, double WidthLeft, double WidthRight,
-        string DesignType = "Column", bool Design = true, bool IgnorePT = false, string RebarMaterial = "", double Llrf = 1);
+        string DesignType = "Column", bool Design = true, bool IgnorePT = false, string RebarMaterial = "", double Llrf = 1)
+    {
+        /// <summary>The widths at the strip's end, where they are not the start's (SAFE's End Width Left and Right, the
+        /// Strip Object Connectivity table's too).</summary>
+        public double? EndLeft { get; init; }
+        public double? EndRight { get; init; }
+        public double AtEndLeft => EndLeft ?? WidthLeft;
+        public double AtEndRight => EndRight ?? WidthRight;
+
+        /// <summary>The widths at one of its points: from the start's to the end's evenly along its length.</summary>
+        public (double Left, double Right) WidthAt(int point) => Widths(Plan, WidthLeft, WidthRight, AtEndLeft, AtEndRight, point);
+    }
+
+    static (double Left, double Right) Widths(IReadOnlyList<double[]> plan, double left, double right, double endLeft, double endRight, int point)
+    {
+        if (point <= 0) return (left, right);
+        if (point >= plan.Count - 1) return (endLeft, endRight);
+        double To(int n) { var sum = 0.0; for (var i = 1; i <= n; i++) sum += Math.Sqrt(Math.Pow(plan[i][0] - plan[i - 1][0], 2) + Math.Pow(plan[i][1] - plan[i - 1][1], 2)); return sum; }
+        var t = To(plan.Count - 1) is > 0 and var whole ? To(point) / whole : 0;
+        return (left + t * (endLeft - left), right + t * (endRight - right));
+    }
 
     /// <summary>The model's design strips: those in its e2k sections and, from Modeler files made before 0.4.54, the hand-drawn ones kept apart.</summary>
     public static List<Strip> Strips(StructuralModel m)
@@ -582,20 +609,23 @@ public static class SlabDefs
         {
             var mine = rows.Where(r => Unquote(r[1]) == key.Name && (Value(r, "STORY") ?? "") == key.Story).ToList();
             var plan = new List<double[]>();
-            double wl = 0, wr = 0;
+            double wl = 0, wr = 0; double? el = null, er = null;
             foreach (var r in mine)
             {
                 var pn = Value(r, "POINT");
                 if (pn is not null && m.Point(pn) is { } p) plan.Add([p.X, p.Y]);
                 if (Value(r, "WALEFT") is not null && wl == 0) { wl = D(r, "WALEFT"); wr = D(r, "WARIGHT"); }
+                if (Value(r, "WBLEFT") is not null) { el = D(r, "WBLEFT"); er = D(r, "WBRIGHT"); }
             }
             var ow = Rows(m, StripOverwrites, "SLABSTRIPDESIGNOVERWRITES").FirstOrDefault(o => Is(o, key.Name, key.Story));
             var layer = ow is null ? Guess(key.Name) : Value(ow, "LAYER") ?? Guess(key.Name);
             list.Add(new Strip(key.Name, key.Story, layer, plan, wl, wr,
-                ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? "Column",
+                // No DESIGNTYPE word with DESIGN "No" is No Design (ETABS 23.2's S1, CPM-SA, 2026-12-14).
+                ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? (string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase) ? "No Design" : "Column"),
                 ow is null || !string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase),
                 ow is not null && string.Equals(Value(ow, "IGNOREPT"), "Yes", StringComparison.OrdinalIgnoreCase),
-                ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1)));
+                ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1))
+            { EndLeft = el == wl ? null : el, EndRight = er == wr ? null : er });
         }
         foreach (var s in m.Extras?.Strips ?? [])
             if (!list.Exists(x => x.Name == s.Name)) list.Add(new Strip(s.Name, "", s.Layer, s.Points, s.WidthLeft, s.WidthRight));
@@ -607,9 +637,10 @@ public static class SlabDefs
     /// <summary>Adds or replaces a design strip on a story (ETABS and SAFE: Draw > Draw Design Strips), with its strip
     /// design overwrites (Design > Concrete Slab Design > Strip Overwrites).</summary>
     public static Strip SetStrip(StructuralModel m, string name, string story, string layer, IReadOnlyList<double[]> points, double left, double right,
-        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1)
+        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1, double? endLeft = null, double? endRight = null)
     {
         Named(name, "strip");
+        var (el, er) = (endLeft ?? left, endRight ?? right);
         layer = layer.Trim().ToUpperInvariant() is "A" or "B" ? layer.Trim().ToUpperInvariant() : throw new ArgumentException("The strip layer is A or B.");
         var si = m.StoryIndex(story);
         if (si < 0) throw new ArgumentException($"There is no story '{story}'.");
@@ -619,7 +650,8 @@ public static class SlabDefs
         for (var i = 1; i < points.Count; i++)
             if (Math.Abs(points[i][0] - points[i - 1][0]) + Math.Abs(points[i][1] - points[i - 1][1]) < 1e-9) throw new ArgumentException("Two strip points in a row are the same point.");
         if (!double.IsFinite(left) || !double.IsFinite(right) || left < 0 || right < 0) throw new ArgumentException("The strip's widths to the left and right are 0 or more.");
-        if (left + right <= 0) throw new ArgumentException("A strip has a width.");
+        if (!double.IsFinite(el) || !double.IsFinite(er) || el < 0 || er < 0) throw new ArgumentException("The strip's widths at its end are 0 or more.");
+        if (left + right <= 0 || el + er <= 0) throw new ArgumentException("A strip has a width.");
         designType = StripDesignTypes.FirstOrDefault(t => t.Equals(designType.Replace(" Strip", "", StringComparison.OrdinalIgnoreCase), StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"The strip design type is one of {string.Join(", ", StripDesignTypes)}.");
         if (rebarMaterial.Length > 0 && m.Materials.Find(x => x.Name == rebarMaterial) is null) throw new ArgumentException($"There is no material '{rebarMaterial}'.");
@@ -637,13 +669,20 @@ public static class SlabDefs
         for (var i = 1; i < names.Count; i++)
         {
             // The end of a segment; where another segment starts there too, its start widths follow (the same widths).
-            var row = new List<string> { "STRIP", Quote(name), "STORY", Quote(story), "POINT", Quote(names[i]), "WBLEFT", N(left), "WBRIGHT", N(right) };
-            if (i < names.Count - 1) row.AddRange(["WALEFT", N(left), "WARIGHT", N(right)]);
+            var (l, r) = Widths(points, left, right, el, er, i);
+            var row = new List<string> { "STRIP", Quote(name), "STORY", Quote(story), "POINT", Quote(names[i]), "WBLEFT", N(l), "WBRIGHT", N(r) };
+            if (i < names.Count - 1) row.AddRange(["WALEFT", N(l), "WARIGHT", N(r)]);
             rows.Add(Line(row));
         }
         g.InsertRange(gAt >= 0 && gAt <= g.Count ? gAt : g.Count, rows);
         var rebar = rebarMaterial.Length > 0 ? rebarMaterial : m.Materials.FirstOrDefault(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase))?.Name ?? "";
-        var ow = new List<string> { "SLABSTRIPDESIGNOVERWRITES", Quote(name), Quote(story), "LAYER", Quote(layer), "DESIGNTYPE", Quote(designType), "RLLF", N(llrf), "DESIGN", Quote(design ? "Yes" : "No") };
+        // No Design is a strip not designed whose line has no DESIGNTYPE word: ETABS 23.2 wrote CPM-SA (sent No Design,
+        // Design No) as LAYER "A" RLLF 1 DESIGN "No" REBARMAT (S1, 2026-12-14).
+        var noDesign = designType == "No Design";
+        if (noDesign) design = false;
+        var ow = new List<string> { "SLABSTRIPDESIGNOVERWRITES", Quote(name), Quote(story), "LAYER", Quote(layer) };
+        if (!noDesign) ow.AddRange(["DESIGNTYPE", Quote(designType)]);
+        ow.AddRange(["RLLF", N(llrf), "DESIGN", Quote(design ? "Yes" : "No")]);
         // A strip not designed has no IGNOREPT word: ETABS 23.2 wrote CPM-ST3 (Design No, Ignore PT Yes) as DESIGN "No"
         // and REBARMAT next (tonight's E2, 2026-12-14).
         if (design) ow.AddRange(["IGNOREPT", Quote(ignorePT ? "Yes" : "No")]);
@@ -676,8 +715,12 @@ public static class SlabDefs
     // ---- punching shear overwrites (Design > Concrete Slab Design > Punching Shear Overwrites) ----
 
     public static readonly string[] PunchingChecks = ["Program Determined", "Yes", "No"];
-    public static readonly string[] PunchingLocations = ["Auto", "Interior", "Edge", "Corner"];
-    public static readonly string[] PunchingReinforcements = ["None", "Ties", "Stud Rails"];
+    // ETABS's own words, as its form and .e2k give them (punching-ultimate P1, P2 and FS26 of pc-captures/tonight,
+    // 2026-12-14): an edge or a corner says which one. A bare "Edge" or "Corner" (the Engine's words before 2026-12-16)
+    // is still read, but no program file says which edge it is, so the .EDB writer asks for the number.
+    public static readonly string[] PunchingLocations = ["Auto", "Interior", "Edge 1", "Edge 2", "Edge 3", "Edge 4", "Corner 1", "Corner 2", "Corner 3", "Corner 4"];
+    static readonly string[] PunchingLocationsBefore = ["Edge", "Corner"];
+    public static readonly string[] PunchingReinforcements = ["None", "Rebar Ties", "Stud Rails"];
     public static readonly string[] PunchingPatterns = ["Radial", "Orthogonal"];
 
     /// <summary>A punching shear overwrite at a point (a column or a point load): whether it is checked, the location type, the
@@ -716,8 +759,8 @@ public static class SlabDefs
         if (m.Point(p.Point) is null) throw new ArgumentException($"There is no point '{p.Point}'.");
         p = p with
         {
-            Story = m.Stories[level].Name, Check = OneOf(PunchingChecks, p.Check, "punching check"), Location = OneOf(PunchingLocations, p.Location, "location type"),
-            Reinforcement = OneOf(PunchingReinforcements, p.Reinforcement, "shear reinforcement"), Pattern = OneOf(PunchingPatterns, p.Pattern, "reinforcement pattern"),
+            Story = m.Stories[level].Name, Check = OneOf(PunchingChecks, p.Check, "punching check"), Location = PunchingLocationsBefore.FirstOrDefault(o => o.Equals(p.Location.Trim(), StringComparison.OrdinalIgnoreCase)) ?? OneOf(PunchingLocations, p.Location, "location type"),
+            Reinforcement = p.Reinforcement.Trim().Equals("Ties", StringComparison.OrdinalIgnoreCase) ? "Rebar Ties" : OneOf(PunchingReinforcements, p.Reinforcement, "shear reinforcement"), Pattern = OneOf(PunchingPatterns, p.Pattern, "reinforcement pattern"),
         };
         if (p.Perimeter is { } c)
         {
@@ -999,7 +1042,9 @@ public static class SlabDefs
         if (b.From.Length < 2 || b.To.Length < 2 || !double.IsFinite(b.From[0] + b.From[1] + b.To[0] + b.To[1]) || Math.Abs(b.From[0] - b.To[0]) + Math.Abs(b.From[1] - b.To[1]) < 1e-9)
             throw new ArgumentException("Slab rebar goes from [x, y] to another [x, y].");
         if (!(b.WidthLeft >= 0) || !(b.WidthRight >= 0) || b.WidthLeft + b.WidthRight <= 0) throw new ArgumentException("The band's widths left and right are 0 or more, and not both 0.");
-        if (!(b.VerticalOffset >= 0)) throw new ArgumentException("The vertical offset (the bars' depth below the slab top) is 0 or more.");
+        // SAFE keeps the offset as its form gives it, -2 in below the slab top by default (Ehab's SAFE 20.1 slab rebar saves,
+        // issue 784, 2026-12-21), so a SAFE model takes a negative one as SAFE does.
+        if (!double.IsFinite(b.VerticalOffset) || b.VerticalOffset < 0 && m.Target != ProgramOptions.Safe) throw new ArgumentException("The vertical offset (the bars' depth below the slab top) is 0 or more.");
         if (b.BarSize.Length == 0) throw new ArgumentException("Give the bar size (a rebar of Define > Reinforcing Bar Sizes).");
         if (DefineTables.RebarSizes(m) is { Count: > 0 } sizes && !sizes.Exists(x => x.Name == b.BarSize))
             throw new ArgumentException($"There is no bar size '{b.BarSize}'. The model's: {string.Join(", ", sizes.Select(x => x.Name))}.");

@@ -69,6 +69,7 @@ public static class E2kReader
         model.Stories = storiesTopFirst;
         if (model.Stories.Count > 0 && model.Stories[0].Height != 0)
             model.Stories.Insert(0, new Story { Name = "Base" });
+        PanelObjectsText.Take(model); // strain gauges
         return model;
     }
 
@@ -213,9 +214,13 @@ public static class E2kReader
                     model.LineAssigns.Add(assign = new LineAssign { Label = Name(0), Story = Name(1) });
                     state.LineAssigns[(Name(0), Name(1))] = assign;
                 }
-                assign.Section = Take(extra, "SECTION") ?? assign.Section;
+                // A second SECTION for the same line and story is a second frame on it, not a change of the first (ETABS 23.2's
+                // FP1); the lines after it without a section are its own.
+                var section = Take(extra, "SECTION");
+                if (section is not null && assign.Section is not null) (assign.Seconds ??= []).Add(new SecondFrame { Section = section });
+                else assign.Section = section ?? assign.Section;
                 EtabsModifiers.FromEtabs(extra, EtabsModifiers.Frame);
-                if (extra.Count > 0) assign.Extra.Add(extra);
+                if (extra.Count > 0) (assign.Seconds is { } more ? more[^1].Extra : assign.Extra).Add(extra);
                 return true;
             }
             case "AREAASSIGN" when rest.Count >= 2:
@@ -239,6 +244,18 @@ public static class E2kReader
                 (model.ReferencePlanes ??= []).Add(new ReferencePlane
                 {
                     System = Name(0), Z = z is null ? 0 : ToNumber(z, line), Visible = vis is null || Yes(vis), Label = label ?? "", Extra = extra,
+                });
+                return true;
+            }
+            case "GENGRID" when rest.Count >= 1:
+            {
+                var extra = rest.Skip(1).ToList();
+                double At(string key) => Take(extra, key) is { } v ? ToNumber(v, line) : 0;
+                var label = Take(extra, "LABEL"); var vis = Take(extra, "VISIBLE"); var bubble = Take(extra, "BUBBLELOC");
+                (model.GeneralGrids ??= []).Add(new GeneralGridLine
+                {
+                    System = Name(0), Label = label ?? "", X1 = At("X1"), Y1 = At("Y1"), X2 = At("X2"), Y2 = At("Y2"),
+                    Visible = vis is null || Yes(vis), BubbleAtEnd = !string.Equals(bubble, "Start", StringComparison.OrdinalIgnoreCase), Extra = extra,
                 });
                 return true;
             }

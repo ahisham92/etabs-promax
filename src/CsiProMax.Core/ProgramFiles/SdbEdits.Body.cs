@@ -9,9 +9,11 @@ public sealed partial class SdbEdits
     /// (1 yes, 0 no) over the list's six bytes and the first 18 of the bytes after it (P1: 1 1 0 0 0 1).</summary>
     internal static readonly byte[] BodyRest = Convert.FromHexString("0100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
-    /// <summary>Adds a body constraint in GLOBAL with the degrees of freedom UX, UY, UZ, RX, RY, RZ given, as P1 shows it.</summary>
-    public void AddBody(string name, bool[] dofs)
+    /// <summary>Adds a body constraint with the degrees of freedom UX, UY, UZ, RX, RY, RZ given, in GLOBAL as P1 shows it or in
+    /// another system (DD1's BCSYS1 and BCSYS2, 2026-12-23: the system's place where GLOBAL has 1).</summary>
+    public void AddBody(string name, bool[] dofs, string? system = null)
     {
+        var place = SystemPlace(system);
         Unlocked();
         if (dofs.Length != 6) throw new ArgumentException("A body constraint has six degrees of freedom.");
         var list = List("Constraints", create: true);
@@ -25,7 +27,9 @@ public sealed partial class SdbEdits
         var switches = c.Items![3];
         switches.Items = ints.Take(6).Select(b => new Value { Kind = Kind.Byte, Number = b }).ToList();
         switches.Rows = 1; switches.Columns = 6;
-        SetBytes(c.Items[4], 0, [.. ints.Skip(6), .. BodyRest]);
+        byte[] rest = [.. ints.Skip(6), .. BodyRest];
+        BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
+        SetConstraintRest(c, rest);
         list.Add(c);
         Recount("Constraints");
     }
@@ -33,9 +37,9 @@ public sealed partial class SdbEdits
     /// <summary>A body constraint's six degrees of freedom, or null when the record is not one as P1 shows it.</summary>
     internal static bool[]? BodyDofs(Value c)
     {
-        if (c.Field("Type")?.Number != 1 || c.Field("Axis")?.Number != 0 || c.Items is not { Count: > 4 } || c.Items[3].Items is not { Count: 6 } six) return null;
-        var rest = c.Items[4].Bytes;
-        if (rest.Length != 18 + BodyRest.Length || !rest.AsSpan(18).SequenceEqual(BodyRest)) return null;
+        if (c.Field("Type")?.Number != 1 || c.Field("Axis")?.Number != 0 || c.Items is not { Count: 13 } || c.Items[3].Items is not { Count: 6 } six) return null;
+        var rest = ConstraintRest(c);
+        if (rest.Length != 18 + BodyRest.Length || !rest.AsSpan(22).SequenceEqual(BodyRest.AsSpan(4))) return null;
         var ints = six.Select(v => (byte)v.Number).Concat(rest.Take(18)).ToArray();
         var dofs = new bool[6];
         for (var i = 0; i < 6; i++)

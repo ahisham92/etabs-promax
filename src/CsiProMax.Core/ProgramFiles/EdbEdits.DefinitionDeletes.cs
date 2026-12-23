@@ -61,7 +61,7 @@ public sealed partial class EdbEdits
         if (list[at - 1] is { Items.Count: > 57 } sd && sd.Items[8].Number == 13 && sd.Items[57].Number > 0)
             throw Refused($"deleting section designer section {name}, whose shapes no save showed deleted");
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
-            if (f.Items is { Count: > FSection } fi && fi[FSection].Number == at) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
+            if (f.Items is { Count: > FSection } fi && (fi[FSection].Number == at || AutoListOf(f) == at)) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
         foreach (var f in list)
             if (f.Field("AutoSelectList")?.Items?.Any(m => m.Number == at) == true) throw Refused($"deleting frame section {name}, which auto select list {f.Field("Name")?.Text} takes");
         // Before the end of the list: every frame on a later section moves down one (E2 of 2026-12-05, ETABS 23.2 deleting
@@ -71,10 +71,17 @@ public sealed partial class EdbEdits
         RemoveLast(list, at, name, "frame section", () =>
         {
             foreach (var f in list)
+            {
                 foreach (var m in f.Field("AutoSelectList")?.Items ?? [])
                     if (m.Number > at) m.Number--;
+                if (AutoSelectStart(f) is { } start && start.Number > at) start.Number--;
+            }
             foreach (var f in List(ObjectsSection, FrameList, "frames"))
-                if (f.Items is { Count: > FSection } fi && fi[FSection].Number > at) fi[FSection].Number--;
+                if (f.Items is { Count: > FSection } fi)
+                {
+                    if (fi[FSection].Number > at) fi[FSection].Number--;
+                    if (AutoListOf(f) is var l && l > at) SetDouble(fi[FAutoList], BitConverter.Int64BitsToDouble(l - 1));
+                }
         });
     }
 
@@ -161,6 +168,8 @@ public sealed partial class EdbEdits
         foreach (var combo in ItemsAt(LoadsSection, ComboList))
             if (combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads && loads.Any(l => l.Field("Kind")?.Number == 0 && l.Field("Case")?.Number == at))
                 throw Refused($"deleting load case {name}, which combination {ci[0].Text} takes");
+        if (PerformanceCheckCases().Where(x => x.Case.Number == at).Select(x => x.Check).FirstOrDefault() is { } check)
+            throw Refused($"deleting load case {name}, which performance check {check} takes");
         if (list[at - 1].Field("CaseIndex") is { } index && index.Number != at - 1) throw NoTemplate("a load case whose index is its place in the list");
         // A case names another as its initial conditions (field 8) or its modal case (field 9 of a nonlinear static case,
         // type 2, as NL1 of F4 names Modal 3, or of a response spectrum case, type 8): one that names this case uses it.
@@ -186,6 +195,7 @@ public sealed partial class EdbEdits
             foreach (var combo in ItemsAt(LoadsSection, ComboList))
                 foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
                     if (load.Field("Kind")?.Number == 0 && load.Field("Case") is { } place && place.Number > at) place.Number--;
+            foreach (var (_, place) in PerformanceCheckCases()) if (place.Number > at) place.Number--;
         });
     }
 
@@ -238,11 +248,11 @@ public sealed partial class EdbEdits
     /// own file is proven.</summary>
     public void RemovePatternLoads(string pattern)
     {
-        if (!IsSafe20) throw Refused($"taking the loads of pattern {pattern} off their objects; it is proven on SAFE 20.1's own file");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"taking the loads of pattern {pattern} off their objects; it is proven on SAFE 20.1's own file");
         var at = List(LoadsSection, LoadPatternList, "load patterns").FindIndex(p => p.Items![0].Text == pattern) + 1;
         if (at == 0) throw new InvalidDataException($"The model has no load pattern {pattern}.");
         var lists = new List<Value>();
-        foreach (var f in ItemsAt(ObjectsSection, FrameList)) if (f.Items is { } fi && f.Format == Safe20Frame) lists.AddRange(LoadListsAt(f).Select(k => fi[k]));
+        foreach (var f in ItemsAt(ObjectsSection, FrameList)) if (f.Items is { } fi && f.Format == FrameFormat) lists.AddRange(LoadListsAt(f).Select(k => fi[k]));
         foreach (var a in ItemsAt(ObjectsSection, ShellList)) if (a.Items is { } ai) lists.AddRange(new[] { SUniformLoads, SNonUniformLoads, STemperatureLoads }.Select(k => ai[ShellField(a, k)]));
         foreach (var j in ItemsAt(ObjectsSection, JointList)) if (j.Items is { Count: > JForces } ji) lists.Add(ji[JForces]);
         foreach (var list in lists)

@@ -63,6 +63,25 @@ public sealed class ReferencePoint
     public List<string> Extra { get; set; } = [];
 }
 
+/// <summary>A general grid line of a grid system (Grid System Data's General Grids, a line at any angle from X1, Y1 to
+/// X2, Y2 in the system's own axes): GENGRID "G2" LABEL "GG1" X1 0 Y1 0 X2 12000 Y2 12000 VISIBLE "Yes" BUBBLELOC "End"
+/// in $ GRIDS, after the system's X and Y lines (ETABS 23.2's save E7, 2026-12-14; written for Ahmed 2026-12-23).</summary>
+public sealed class GeneralGridLine
+{
+    public string System { get; set; } = "G1";
+    public string Label { get; set; } = "";
+    public double X1 { get; set; }
+    public double Y1 { get; set; }
+    public double X2 { get; set; }
+    public double Y2 { get; set; }
+    public bool Visible { get; set; } = true;
+    public bool BubbleAtEnd { get; set; } = true;
+    public List<string> Extra { get; set; } = [];
+
+    /// <summary>The line in another system, everything else the same (a grid system's copy).</summary>
+    public GeneralGridLine In(string system) => new() { System = system, Label = Label, X1 = X1, Y1 = Y1, X2 = X2, Y2 = Y2, Visible = Visible, BubbleAtEnd = BubbleAtEnd, Extra = [.. Extra] };
+}
+
 /// <summary>Draw > Draw Reference Planes: REFERENCEPLANE "G1" Z 4500 VISIBLE "Yes" LABEL "RP1" in $ GRIDS.</summary>
 public sealed class ReferencePlane
 {
@@ -239,6 +258,28 @@ public static class EtabsObjects
         return made;
     }
 
+    /// <summary>
+    /// Edit > Copy and Paste, Replicate and Move of a link: a copy whose ends are the link's own, moved in plan by
+    /// <paramref name="to"/> and up by <paramref name="dz"/>, with its property, local axis and what else it carries. An
+    /// end that lands between two stories is a joint that far below the story above. Cut and Copy are on in ETABS 23.2 with
+    /// only a link selected (Edit/edit-links-reverse.jpg, Ahmed 2026-12-22: the forms that still differed).
+    /// </summary>
+    public static LinkObject CopyTo(StructuralModel m, LinkObject k, Func<double, double, (double X, double Y)> to, double dz)
+    {
+        var ends = Ends(m, k) ?? throw new ArgumentException($"Link {k.Label}'s ends are not in the model.");
+        var (xi, yi) = to(ends.I[0], ends.I[1]);
+        var (xj, yj) = to(ends.J[0], ends.J[1]);
+        double zi = ends.I[2] + dz, zj = ends.J[2] + dz, tol = ModelEdit.Tolerance * 10;
+        bool Same(double x, double y, double z, double[] p) => Math.Abs(x - p[0]) <= ModelEdit.Tolerance && Math.Abs(y - p[1]) <= ModelEdit.Tolerance && Math.Abs(z - p[2]) <= tol;
+        if (Same(xi, yi, zi, ends.I) && Same(xj, yj, zj, ends.J)) throw new ArgumentException($"Link {k.Label} would be copied onto itself: give an offset or another story.");
+        if (Math.Min(zi, zj) < m.Elevation(0) - tol) throw new ArgumentException($"Link {k.Label} would go below the model's base.");
+        var (pi, si) = JointAt(m, xi, yi, zi);
+        var (pj, sj) = JointAt(m, xj, yj, zj);
+        var made = AddAt(m, pi, si, pj, sj, k.Property, k.Angle);
+        made.Extra = [.. k.Extra]; made.AssignExtra = k.AssignExtra.Select(l => l.ToList()).ToList();
+        return made;
+    }
+
     /// <summary>After Story Data changes: links on a story taken away go, a renamed story's links follow it; so do curves.</summary>
     public static void StoriesChanged(StructuralModel m, IReadOnlyDictionary<string, string> renamed, IReadOnlySet<string> gone)
     {
@@ -300,17 +341,47 @@ public static class EtabsObjects
         }
         foreach (var raw in m.Passthrough.Where(r => Strips(r.Heading))) FollowStrips(raw.Lines);
         foreach (var (heading, lines) in m.UnparsedLines.Where(kv => Strips(kv.Key))) FollowStrips(lines);
+        // A slab design overwrite names its object's story too (SLABSTRIPDESIGNOVERWRITES "CSA5" "Story1" LAYER "A" ...,
+        // SLABFEMDESIGNOVERWRITES, PUNCHINGSHEAROVERWRITES and PUNCHINGSHEARPERIMETER "point" "story"): on SAFE 20.1's RC-PN
+        // the twelve strip overwrites kept Story1 after define_stories renamed it, and the save's read back refused the
+        // rename (every-option rerun on current main, Ahmed 2026-12-17).
+        static bool SlabDesign(string heading) => heading.Trim() is SlabDefs.StripOverwrites or SlabDefs.FemOverwrites or SlabDefs.PunchingOverwrites or SlabDefs.PunchingPerimeter;
+        void FollowSlabDesign(List<string> lines)
+        {
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var t = E2k.E2kText.Tokenize(lines[i]);
+                if (t.Count < 3 || t[0] is not ("SLABSTRIPDESIGNOVERWRITES" or "SLABFEMDESIGNOVERWRITES" or "PUNCHINGSHEAROVERWRITES" or "PUNCHINGSHEARPERIMETER")) continue;
+                if (!renamed.TryGetValue(E2k.E2kText.Unquote(t[2]), out var to)) continue;
+                t[2] = E2k.E2kText.Quote(to);
+                lines[i] = "  " + E2k.E2kText.Line(t);
+            }
+        }
+        foreach (var raw in m.Passthrough.Where(r => SlabDesign(r.Heading))) FollowSlabDesign(raw.Lines);
+        foreach (var (heading, lines) in m.UnparsedLines.Where(kv => SlabDesign(kv.Key))) FollowSlabDesign(lines);
     }
 
     /// <summary>After story heights change: a curve's points (in global coordinates, as ETABS keeps them) go to its story's
     /// new level, and a user mesh moves up or down with its story (its top at the level).</summary>
-    public static void FollowLevels(StructuralModel m)
+    /// <paramref name="before"/>, each story's elevation before the change under its name after it, keeps a point on
+    /// another level on that level: a wall's bottom edge stays at the story below (every-option recount 2026-12-21 on
+    /// 00-base: define_stories after set_curve wall put wall W2's bottom edge at its top, and every later save refused it).
+    public static void FollowLevels(StructuralModel m, IReadOnlyDictionary<string, double>? before = null)
     {
+        const double tol = 1e-6;
+        var now = Enumerable.Range(0, m.Stories.Count).ToDictionary(i => m.Stories[i].Name, m.Elevation, StringComparer.Ordinal);
         foreach (var c in m.Curves ?? [])
         {
             var s = m.StoryIndex(c.Story); if (s < 0) continue;
             var z = m.Elevation(s);
-            c.Points = c.Points.Select(p => new[] { p[0], p[1], z }).ToList();
+            if (before is null || !before.TryGetValue(c.Story, out var was)) { c.Points = c.Points.Select(p => new[] { p[0], p[1], z }).ToList(); continue; }
+            double Moved(double pz)
+            {
+                foreach (var (name, e) in before)
+                    if (Math.Abs(e - pz) <= tol * Math.Max(1, Math.Abs(e)) && now.TryGetValue(name, out var to)) return to;
+                return pz + (z - was);
+            }
+            c.Points = c.Points.Select(p => new[] { p[0], p[1], Moved(p[2]) }).ToList();
         }
         foreach (var u in m.UserMeshes ?? [])
         {
@@ -415,7 +486,7 @@ public static class EtabsObjects
         if (c.Points.Count < 2) return c.Points;
         if (c.Type == "Circular Curve" && c.Points.Count >= 3) return Arc(c.Points[0], c.Points[1], c.Points[2]);
         // A SAP2000 curved frame as SAP2000 keeps it: its own segments in space ([I, J, third point]; sap-kinds-am V01).
-        if (c.Type == SapCurve.CircularArc3rdPoint && c.Points.Count >= 3) return SapCurve.Points(c.Points[0], c.Points[2], c.Points[1], SapCurve.Segments(c));
+        if (SapCurve.Type(c.Type) is not null && c.Points.Count >= 3) return SapCurve.Points(c);
         if (c.Type == "Bezier Curve" && c.Points.Count >= 3)
         {
             // A Bezier curve on its control points (de Casteljau): it starts at I, ends at J and passes near the others.

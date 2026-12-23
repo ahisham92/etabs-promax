@@ -49,12 +49,13 @@ static class SdbFoundationTests
         {
             Check(SdbEdits.FoundationRefusal(Row("Isolated Footing", "F", ("Lx", "3"), ("Ly", "2"), ("T", "0.6"), ("Layers", "2,25000,0.1;2,36000,0.1"))) is null, "ISO3x2's values refused");
             Check(SdbEdits.FoundationRefusal(Row("Combined Footing", "S", ("Ly", "3"), ("T", "0.8"))) is null, "STRIP3's values refused");
+            // Any of the model's materials (P22a, 2026-12-17: only the material's GUID differs); AddFoundationProperty checks it is there.
+            Check(SdbEdits.FoundationRefusal(Row("Isolated Footing", "F", ("Material", "A992Fy50"))) is null, "a footing on another material refused");
             foreach (var (row, word) in new[]
             {
                 (Row("Isolated Footing", "F", ("MeshSize", "0.5")), "Max Mesh Size"),
                 (Row("Isolated Footing", "F", ("SoilCover", "2")), "Soil Cover"),
                 (Row("Combined Footing", "F", ("L1", "3")), "Left Cantilever"),
-                (Row("Isolated Footing", "F", ("Material", "A992Fy50")), "material"),
                 (Row("Isolated Footing", "F", ("Layers", "2,18000,0.1")), "soil layers"),
                 (Row("Isolated Footing", "F", ("Layers", "3,18000,0.1;2,36000,0.1")), "thick"),
                 (Row("Isolated Footing", "F", ("Layers", "2,18000,0.2;2,36000,0.1")), "shear factor"),

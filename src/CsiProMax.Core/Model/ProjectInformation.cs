@@ -110,13 +110,25 @@ public static class ProjectInformation
         // Company Name and Model Name are the program's TITLE1 and TITLE2 too (one field each in its own file: the .EDB's
         // Title1 and Title2), so those lines follow (the run copy's TITLE1 "Dar" beside COMPANYNAME "Dar", 2026-12-14).
         if (values.Keys.Any(k => KeyOf(k) == "CompanyName"))
+        {
+            var titled = false;
             foreach (var lines in m.Passthrough.Select(r => r.Lines).Append(m.Controls).Concat(m.UnparsedLines.Values))
                 for (var i = lines.Count - 1; i >= 0; i--)
                     if (E2kText.Tokenize(lines[i]) is ["TITLE1", ..])
                     {
+                        titled = true;
                         if (now["CompanyName"].Length == 0) lines.RemoveAt(i);
                         else lines[i] = E2kText.Line(["TITLE1", E2kText.Quote(now["CompanyName"])]);
                     }
+            // A model that never had a company name has no TITLE1 line: the program writes one once it has a name, under
+            // CONTROLS where its text file keeps it (the run copy's TITLE1 "Dar" after UNITS). Without it the .EDB read back
+            // had TITLE1 "CPM company" and the Engine none (every-command rerun on 00-base, 2026-12-15).
+            if (!titled && now["CompanyName"].Length > 0)
+            {
+                if (!m.UnparsedLines.TryGetValue(E2k.E2kSections.Controls, out var controls)) m.UnparsedLines[E2k.E2kSections.Controls] = controls = [];
+                controls.Insert(0, E2kText.Line(["TITLE1", E2kText.Quote(now["CompanyName"])]));
+            }
+        }
         if (values.Keys.Any(k => KeyOf(k) == "ModelName") && now["ModelName"].Length > 0) m.Title = now["ModelName"];
         // The other fields: the program's own table row, by its field keys. A field at its default is not put.
         var rest = Fields.Where(f => !InText(f.Key) && f.Key != GuidKey).ToDictionary(f => f.Key, f => now[f.Key], StringComparer.OrdinalIgnoreCase);

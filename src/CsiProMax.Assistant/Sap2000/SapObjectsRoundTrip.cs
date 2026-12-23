@@ -20,6 +20,30 @@ public static class SapObjectsRoundTrip
     /// <summary>What the Modeler drew: kind, SAP2000's name for it, its joints' points and its property.</summary>
     private static readonly List<(string Kind, string Name, double[][] Points, string Property)> Drawn = [];
 
+    /// <summary>Four joints at one level, the corners of a bay (a, the next along x, the next along y, and the fourth), with
+    /// joints right over all four at a level above; null when the model has none.</summary>
+    internal static (double[][]? Bay, double UpZ) Bay(IReadOnlyList<PointRow> points, IReadOnlyList<double> zs)
+    {
+        static (long, long) Key(double x, double y) => ((long)Math.Round(x * 1e5), (long)Math.Round(y * 1e5));
+        var levels = zs.Select(z => points.Where(p => Math.Abs(p.Z - z) < 1e-6).GroupBy(p => Key(p.X, p.Y)).Select(g => g.First()).ToList()).ToList();
+        for (var low = 0; low + 1 < zs.Count; low++)
+            for (var high = low + 1; high < zs.Count; high++)
+            {
+                var above = levels[high].Select(p => Key(p.X, p.Y)).ToHashSet();
+                var both = levels[low].Where(p => above.Contains(Key(p.X, p.Y))).ToList();
+                if (both.Count < 4) continue;
+                var at = both.ToDictionary(p => Key(p.X, p.Y));
+                var rows = both.GroupBy(p => Key(0, p.Y)).ToDictionary(g => g.Key, g => g.OrderBy(p => p.X).ToList());
+                var columns = both.GroupBy(p => Key(p.X, 0)).ToDictionary(g => g.Key, g => g.OrderBy(p => p.Y).ToList());
+                foreach (var a in both.OrderBy(p => p.X).ThenBy(p => p.Y))
+                    foreach (var b in rows[Key(0, a.Y)].Where(p => p.X > a.X + 1e-6).Take(4))
+                        foreach (var c in columns[Key(a.X, 0)].Where(p => p.Y > a.Y + 1e-6).Take(4))
+                            if (at.TryGetValue(Key(b.X, c.Y), out var d))
+                                return (new[] { a, b, c, d }.Select(p => new[] { p.X, p.Y, p.Z }).ToArray(), zs[high]);
+            }
+        return (null, 0);
+    }
+
     public static void Define(FieldContext ctx)
     {
         Drawn.Clear();
@@ -28,7 +52,11 @@ public static class SapObjectsRoundTrip
         // A cable and a tendon section (SapFormRoundTrip defines the link property and the solid property).
         ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Cable Section Definitions", ["name"] = Cable, ["rows"] = new JsonArray(new JsonObject { ["Material"] = "CPM-C35", ["Specify"] = "Diameter", ["Diameter"] = "0.025" }) }.ToJsonString(),
             null, "SAP2000 form Cable Section Data: a cable section for the drawn cable");
-        ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Tendon Section Definitions", ["name"] = Tendon, ["rows"] = new JsonArray(new JsonObject { ["ModelOpt"] = "Loads", ["PreType"] = "Post Tension", ["Material"] = "CPM-C35", ["Specify"] = "Area", ["Area"] = "0.0001" }) }.ToJsonString(),
+        // Its material is a tendon one: SAP2000 24 said "Material CPM-C35 is not a tendon material; default value used" (Ehab, issue
+        // 802, 2026-12-22). A grade too, as SAP2000 drops a tendon material without one.
+        ctx.Tool("define_material_data", """{"name":"CPM-A416","type":"Tendon","grade":"CPM-A416","values":{"WEIGHTPERVOLUME":77,"E":196500000,"U":0.3,"FY":1675000,"FU":1862000}}""", null,
+            "tool define_material_data, a tendon material for the drawn tendon's section");
+        ctx.Tool("define_table_rows", new JsonObject { ["table"] = "Tendon Section Definitions", ["name"] = Tendon, ["rows"] = new JsonArray(new JsonObject { ["ModelOpt"] = "Loads", ["PreType"] = "Post Tension", ["Material"] = "CPM-A416", ["Specify"] = "Area", ["Area"] = "0.0001" }) }.ToJsonString(),
             null, "SAP2000 form Tendon Section Data: a tendon section for the drawn tendon");
 
         // One bay of the model: four base joints and the four above them, so every object ends on joints its frames have
@@ -37,22 +65,12 @@ public static class SapObjectsRoundTrip
         if (points.Count == 0) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "the model has no joints"); return; }
         var zs = points.Select(p => Math.Round(p.Z, 6)).Distinct().OrderBy(z => z).ToList();
         if (zs.Count < 2) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "the model has one level of joints only"); return; }
-        PointRow? At(double x, double y, double z) => points.FirstOrDefault(p => Math.Abs(p.X - x) < 1e-6 && Math.Abs(p.Y - y) < 1e-6 && Math.Abs(p.Z - z) < 1e-6);
-        // A bay of four joints with four above them on the next level: the lowest level that has one (on a real model the
-        // lowest level may be a pit or a podium without one, Ahmed 2026-12-06: the test runs on any model).
-        double[][]? bay = null; var upZ = 0.0;
-        for (var level = 0; level + 1 < zs.Count && bay is null; level++)
-        {
-            var (z0, z1) = (zs[level], zs[level + 1]);
-            bay = points.Where(p => Math.Abs(p.Z - z0) < 1e-6).OrderBy(p => p.X).ThenBy(p => p.Y).Select(a =>
-            {
-                var b = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.Y - a.Y) < 1e-6 && p.X > a.X + 1e-6).OrderBy(p => p.X).FirstOrDefault();
-                var c = points.Where(p => Math.Abs(p.Z - a.Z) < 1e-6 && Math.Abs(p.X - a.X) < 1e-6 && p.Y > a.Y + 1e-6).OrderBy(p => p.Y).FirstOrDefault();
-                var d = b is null || c is null ? null : At(b.X, c.Y, a.Z);
-                return d is null ? null : new[] { a, b!, c!, d }.Select(p => new[] { p.X, p.Y, p.Z }).ToArray();
-            }).FirstOrDefault(x => x is not null && x.All(p => At(p[0], p[1], z1) is not null));
-            upZ = z1;
-        }
+        // A bay of four joints with four above them: the lowest level that has one, and the first level over it with joints
+        // over all four (on a real model the lowest level may be a pit or a podium without one, Ahmed 2026-12-06: the test
+        // runs on any model). The corners are joints of both levels, each the nearest few along a row or column: on the run
+        // copy the next level of joints up held none over the nearest joint's row, and a bay was never found there
+        // (every-command test, 2026-12-16).
+        var (bay, upZ) = Bay(points, zs);
         if (bay is null) { ctx.Fail("the Engine draws a cable, tendon, links and a solid", "no bay of four joints with four above them was found"); return; }
         double[] Up(double[] p) => [p[0], p[1], upZ];
         // SAP2000's corner order: corner = 1 + x + 2y + 4z.
@@ -141,13 +159,18 @@ public static class SapObjectsRoundTrip
     public static void Check(FieldContext ctx)
     {
         var link = ctx.Link;
+        // What SAP2000 has of the drawn objects: only these are taken off again below (one not read from the .s2k fails
+        // here, by name, and not a second time as an unexplained "Delete answered 1", Ehab's SAP2000 24 field test,
+        // issue 802, 2026-12-15).
+        var found = new HashSet<(string Kind, string Name)>();
         foreach (var (kind, name, pts, prop) in Drawn.ToList())
             ctx.Step($"SAP2000 read the Engine's {kind} {name} ({(kind == "link" ? pts.Length + " joint link" : kind)}): its joints and its property", () =>
             {
                 if (!FieldTest.IsLive(link)) throw new FieldSkipException("no CSI program is behind this stand-in, so there is no SAP2000 table to read back");
                 var key = SapOtherObjectsKey(kind);
                 var conn = Read(link, "Connectivity - " + key);
-                var row = conn.Rows.FirstOrDefault(r => Get(conn, r, key) == name) ?? throw new FieldCheckException($"SAP2000 has no {kind} {name} in \"Connectivity - {key}\"");
+                var row = conn.Rows.FirstOrDefault(r => Get(conn, r, key) == name) ?? throw new FieldCheckException($"SAP2000 has no {kind} {name} in \"Connectivity - {key}\"" + ImportLogSays(ctx));
+                found.Add((kind, name));
                 var at = link.Points().ToDictionary(p => p.Name, p => p, StringComparer.OrdinalIgnoreCase);
                 var joints = kind == "solid" ? Enumerable.Range(1, 8).Select(i => Get(conn, row, "Joint" + i)).ToList() : new[] { Get(conn, row, "JointI"), Get(conn, row, "JointJ") }.Where(j => j.Length > 0).Distinct().ToList();
                 FieldContext.Expect(joints.Count == (pts.Length > 0 ? pts.Length : 8), $"{name} has {joints.Count} joints in SAP2000, the Engine made {(pts.Length > 0 ? pts.Length : 8)}");
@@ -197,13 +220,57 @@ public static class SapObjectsRoundTrip
             FieldContext.Expect(n == 2, $"{ReferenceLine} has {n} plan points in SAP2000, the Engine wrote 2");
             return $"{ReferenceLine} with its 2 plan points";
         });
+        // set_cable_tendon_shape in the scratch SAP2000 itself (Ehab's SAP2000 24 field test, issue #802, 2026-12-15: the
+        // part's closing check said it was not run, as only the Modeler's part ran it). A cable's shape is SAP2000's own
+        // Assign > Cable data form there, so the tool must say so; the tendon gets the same parabola through
+        // TendonObj.SetTendonData when SAP2000 read the tendon from the .s2k.
+        if (!FieldTest.IsLive(link))
+        {
+            ctx.Covered("set_cable_tendon_shape");
+            ctx.Skip("tool set_cable_tendon_shape in SAP2000", "no CSI program is behind this stand-in, so there is no SAP2000 to set the shape in");
+        }
+        else
+        {
+            ctx.Refused("set_cable_tendon_shape", new JsonObject { ["kind"] = "cable", ["objects"] = new JsonArray(Drawn.Find(d => d.Kind == "cable").Name ?? "CPM-CABLE"), ["cable_type"] = CableType, ["value"] = CableValue }.ToJsonString(),
+                "Cable data", "tool set_cable_tendon_shape in SAP2000 says a cable's shape is set in its own Assign > Cable data form");
+            if (Drawn.Find(d => d.Kind == "tendon").Name is { } tendon && Profile.Length > 0)
+            {
+                // Only on a tendon SAP2000 has: one it did not read from the .s2k already fails its own step above
+                // ("SAP2000 read the Engine's tendon"), so it is not counted twice.
+                bool there;
+                try { var conn = Read(link, "Connectivity - " + SapOtherObjectsKey("tendon")); there = conn.Rows.Any(r => Get(conn, r, SapOtherObjectsKey("tendon")) == tendon); }
+                catch (FieldCheckException) { there = false; }
+                if (there)
+                    ctx.Tool("set_cable_tendon_shape", new JsonObject
+                    {
+                        ["kind"] = "tendon", ["objects"] = new JsonArray(tendon), ["seg_types"] = new JsonArray(ProfileTypes.Select(w => (JsonNode)w).ToArray()),
+                        ["points"] = new JsonArray(Profile.Select(p => (JsonNode)new JsonArray(p[0], p[1], p[2])).ToArray()),
+                    }.ToJsonString(), r => FieldContext.Expect(Int(r["set"]) == 1, r.ToJsonString()), "tool set_cable_tendon_shape in SAP2000, the tendon's parabola through TendonObj.SetTendonData");
+            }
+        }
         // Taken off again through SAP2000's API by the same tool, so the analysis is the model's own.
         foreach (var kind in Drawn.Select(d => d.Kind).Distinct().ToList())
         {
-            var names = Drawn.Where(d => d.Kind == kind).Select(d => d.Name).ToList();
+            var names = Drawn.Where(d => d.Kind == kind && (!FieldTest.IsLive(link) || found.Contains((d.Kind, d.Name)))).Select(d => d.Name).ToList();
+            if (names.Count == 0)
+            {
+                ctx.Skip($"tool draw_sap_object in SAP2000: delete the drawn {kind} objects", $"SAP2000 did not read any of the drawn {kind} objects from the .s2k (the step that reads them back says so), so there is none to delete");
+                continue;
+            }
             ctx.Tool("draw_sap_object", new JsonObject { ["kind"] = kind, ["delete"] = true, ["objects"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray()) }.ToJsonString(),
                 r => FieldContext.Expect(Int(r["deleted"]) == names.Count, $"{names.Count} {kind} objects were to go: {r.ToJsonString()}"), $"tool draw_sap_object in SAP2000: delete the drawn {kind} objects");
         }
+    }
+
+    /// <summary>The import log SAP2000 showed for the .s2k, when the test kept one: where its errors are to be read.</summary>
+    private static string ImportLogSays(FieldContext ctx)
+    {
+        try
+        {
+            var logs = Directory.Exists(ctx.Folder) ? Directory.GetFiles(ctx.Folder, "import log *.txt") : [];
+            return logs.Length == 0 ? "" : $"; SAP2000's import log of the file: {string.Join(", ", logs.Select(Path.GetFileName))}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
     }
 
     private static string SapOtherObjectsKey(string kind) => CsiProMax.Model.SapOtherObjects.Key(kind);

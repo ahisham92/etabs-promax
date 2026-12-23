@@ -193,9 +193,10 @@ public static class SdbModel
             shells = List(model, "ShellSections");
             patterns = List(model, "LoadPatterns");
             cases = List(model, "LoadCases");
-            // Link objects are read (sap2000-objects part 3, 2026-12-04) but their fields are not learnt as tables yet: they
-            // stay in the file as they are, and are named here.
-            if (List(model, "Links").Count is var links and > 0) notes.Add($"The file's {links} link object(s) are not written as tables yet; they stay in the file as they are.");
+            // Link objects are read (sap2000-objects part 3, 2026-12-04); a link between two joints with SAP2000's defaults
+            // (P19a's CPM-L1, 2026-12-16) is written as table rows in LinkObjects below. Any other stays in the file as it
+            // is, and is named here.
+            if (List(model, "Links").Count(l => !SdbEdits.IsPlainLink(l)) is var links and > 0) notes.Add($"The file's {links} link object(s) of a kind not learnt yet are not written as tables; they stay in the file as they are.");
 
             ProgramControl();
             ActiveDegrees();
@@ -211,9 +212,11 @@ public static class SdbModel
             Materials();
             RebarSizes();
             Links();
+            FdLinks();
             FrameSections();
             Joists();
             AreaSections();
+            NamedSets();
             Solids();
             Joints();
             Frames();
@@ -221,8 +224,13 @@ public static class SdbModel
             CableSections();
             Lanes();
             Vehicles();
+            MovingResults();
+            FloorVibrationSets();
+            HingeProperties();
+            FrameHinges();
             Areas();
             SolidObjects();
+            LinkObjects();
             ObjectModifiers();
             Patterns();
             Cases();
@@ -595,7 +603,7 @@ public static class SdbModel
                     Add(p, "GRLName", name, from + ".Name");
                     Add(p, "X", N(plan[k].Field("X")!.Double), $"{from}.PlanPoints[{k}].X");
                     Add(p, "Y", N(plan[k].Field("Y")!.Double), $"{from}.PlanPoints[{k}].Y");
-                    Add(p, "CurveType", "None", "fixed: None on every point of the lines SAP2000 26.3 saved (R01, S00-C1)");
+                    Curve(p, plan[k], $"{from}.PlanPoints[{k}]");
                 }
                 var elevation = List(l, "ElevationPoints");
                 for (var k = 0; k < elevation.Count; k++)
@@ -604,7 +612,17 @@ public static class SdbModel
                     Add(p, "GRLName", name, from + ".Name");
                     Add(p, "S", N(elevation[k].Field("S")!.Double), $"{from}.ElevationPoints[{k}].S");
                     Add(p, "Z", N(elevation[k].Field("Z")!.Double), $"{from}.ElevationPoints[{k}].Z");
-                    Add(p, "CurveType", "None", "fixed: None on every point of the lines SAP2000 26.3 saved (R01, S00-C1)");
+                    Curve(p, elevation[k], $"{from}.ElevationPoints[{k}]");
+                }
+                // A point's curve (DD2, 2026-12-23: GR6's plan point with a Circular Curve of radius 4, GR30's elevation point with a
+                // Highway Curve of radius 6 and length 5): its kind, then its length and radius, after S.
+                void Curve(List<(string Key, string Value, string From)> p, Value point, string at)
+                {
+                    var kind = point.Field("CurveType")!.Number;
+                    Add(p, "CurveType", Word($"Reference line {name}'s curve type", kind, (0, "None"), (1, "Circular Curve"), (2, "Highway Curve")), at + ".CurveType");
+                    if (kind == 0) return;
+                    Add(p, "Radius", N(point.Field("Radius")!.Double), at + ".Radius");
+                    if (kind == 2) Add(p, "CurveLength", N(point.Field("CurveLength")!.Double), at + ".CurveLength");
                 }
             }
         }
@@ -619,11 +637,32 @@ public static class SdbModel
                 var from = $"CoordSystems[{c}]";
                 var row = Row("COORDINATE SYSTEMS");
                 Add(row, "Name", name, from + ".Name");
-                // 1 on every system of every sample, all Cartesian (a system added by the API too, sap-vars v080).
-                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian")), from + ".1");
+                // 1 Cartesian; 2 Cylindrical (S09b CSYS2, 2026-12-22), whose X lines are its R ones and Y lines its T ones, at angles.
+                var cylindrical = At(cs, 1).Number == 2;
+                Add(row, "Type", Word($"Coordinate system {name} type", At(cs, 1).Number, (1, "Cartesian"), (2, "Cylindrical"), (3, "General")), from + ".1");
                 foreach (var f in new[] { "X", "Y", "Z", "AboutZ", "AboutY", "AboutX" }) Add(row, f, N(cs.Field(f)!.Double), $"{from}.{f}");
+                // A general system's lines (F5 GEN1, 2026-12-22). A Cartesian one keeps its plan lines here too, and SAP2000 has no row for those.
+                if (At(cs, 1).Number == 3)
+                    foreach (var (line, g) in List(cs, "GeneralGrids").Select((x, n) => (x, n)).Where(x => x.x.Class is not null))
+                    {
+                        var at = $"{from}.GeneralGrids[{g}]";
+                        var r = Row("GENERAL GRIDS");
+                        Add(r, "CoordSys", name, from + ".Name");
+                        Add(r, "GridID", line.Field("GridID")!.Text, at + ".GridID");
+                        Add(r, "LineType", Word("General grid line type", At(line, 10).Number, (1, "Straight"), (2, "Arc")), at + ".10"); // F8 GC, 2026-12-22
+                        foreach (var (k, field) in new[] { (4, "X1"), (5, "Y1"), (6, "X2"), (7, "Y2") }) Add(r, field, N(At(line, k).Double), $"{at}.{k}");
+                        if (At(line, 10).Number == 2) { Add(r, "XC", N(At(line, 8).Double), at + ".8"); Add(r, "YC", N(At(line, 9).Double), at + ".9"); }
+                        Add(r, "PrimaryGrid", At(line, 11).Number == 2 ? "No" : "Yes", at + ".11");
+                        Add(r, "LineColor", Color("Grid line", line.Field("Color")!.Number), at + ".Color");
+                        Add(r, "ColorByUser", Yes(At(line, 13).Number), at + ".13");
+                        Add(r, "BubbleSize", N(At(line, 14).Double), at + ".14");
+                        Add(r, "SwitchBub", Yes(At(line, 15).Number), at + ".15");
+                        Add(r, "Visible", Yes(At(line, 19).Number), at + ".19");
+                    }
+                // A system turned General keeps its X, Y and Z lines in the file, and SAP2000's tables no longer show them (F8b, S5a, 2026-12-22).
+                if (At(cs, 1).Number == 3) continue;
                 var first = true;
-                foreach (var (axis, list) in new[] { ("X", "XGrids"), ("Y", "YGrids"), ("Z", "ZGrids") })
+                foreach (var (axis, list) in new[] { (cylindrical ? "R" : "X", "XGrids"), (cylindrical ? "T" : "Y", "YGrids"), ("Z", "ZGrids") })
                 {
                     var guides = List(cs, list);
                     for (var g = 0; g < guides.Count; g++)
@@ -635,7 +674,7 @@ public static class SdbModel
                         Add(r, "CoordSys", name, from + ".Name");
                         Add(r, "AxisDir", axis, from + "." + list);
                         if (guide.Field("GridID")!.Text is { Length: > 0 } id) Add(r, "GridID", id, at + ".GridID"); // a grid line with no label has no GridID in the export (SAP2000 26 sample)
-                        Add(r, "XRYZCoord", N(guide.Field("Coordinate")!.Double), at + ".Coordinate");
+                        Add(r, axis == "T" ? "TAngle" : "XRYZCoord", N(guide.Field("Coordinate")!.Double), at + ".Coordinate");
                         // Line type, shown or not and the bubble's end (sap-vars v131: Secondary, not visible, at the start).
                         Add(r, "LineType", Word("Grid line type", At(guide, 11).Number, (1, "Primary"), (2, "Secondary")), at + ".11");
                         Add(r, "LineColor", Color("Grid line", guide.Field("Color")!.Number), at + ".Color");
@@ -674,16 +713,30 @@ public static class SdbModel
                 Add(row, "Color", Color($"Material {name}", m.Field("Color")!.Number), from + ".Color");
                 if (m.Field("Guid")!.Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".Guid");
                 if (m.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
-                // The coupled model, for the type's table: 1 none, 2 von Mises, 3 modified Darwin-Pecknold (sap-vars v110 to v112).
-                var coupled = Word($"Material {name} coupled model", At(m, 22).Number, (1, "None"), (2, "Von Mises"), (3, "Modified Darwin-Pecknold"));
-
-                // One temperature only: a temperature-dependent material is not learnt yet.
+                // A temperature-dependent material (P4 save, 2026-12-14) keeps its whole block of properties once per
+                // temperature: the first in the record itself, the others in MoreTemperatures (S_Material@2's F/E). SAP2000
+                // lists the temperatures in table 01T and gives each block's rows with Temp, in the same order.
                 var temps = List(m, "Temperatures");
-                if (temps.Count != 1) { notes.Add($"Material {name} has {temps.Count} temperatures; its mechanical properties are left out."); continue; }
-                var t = temps[0];
-                var at = from + ".Temperatures[0]";
+                var more = m.Field("MoreTemperatures")?.Items ?? [];
+                if (temps.Count != 1) { notes.Add($"Material {name} has {temps.Count} temperatures in its first list; its mechanical properties are left out."); continue; }
+                var blocks = new List<(Value H, int Off, string HFrom, Value T, string At)> { (m, 0, from, temps[0], from + ".Temperatures[0]") };
+                for (var k = 0; k < more.Count; k++) blocks.Add((more[k], 10, $"{from}.MoreTemperatures[{k}]", more[k].Field("MT")!, $"{from}.MoreTemperatures[{k}].MT"));
+                var byTemp = m.Field("TempDepend")!.Number != 0;
+                if (byTemp)
+                    foreach (var bl in blocks)
+                    {
+                        var r = Row("MATERIAL PROPERTIES 01T - MATERIAL TEMPERATURES");
+                        Add(r, "Material", name, from + ".Name");
+                        Add(r, "Temp", N(bl.T.Field("Temperature")!.Double), bl.At + ".Temperature");
+                    }
+                foreach (var (h, off, hf, t, at) in blocks)
+                {
+                // The coupled model, for the type's table: 1 none, 2 von Mises, 3 modified Darwin-Pecknold (sap-vars v110 to v112).
+                var coupled = Word($"Material {name} coupled model", At(h, 22 - off).Number, (1, "None"), (2, "Von Mises"), (3, "Modified Darwin-Pecknold"));
+                void Temp(List<(string, string, string)> r) { if (byTemp) Add(r, "Temp", N(t.Field("Temperature")!.Double), at + ".Temperature"); }
                 var mech = Row("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES");
                 Add(mech, "Material", name, from + ".Name");
+                Temp(mech);
                 Add(mech, "UnitWeight", N(t.Field("UnitWeight")!.Double), at + ".UnitWeight");
                 Add(mech, "UnitMass", N(t.Field("UnitMass")!.Double), at + ".UnitMass");
                 Add(mech, "E1", N(List(t, "E")[0].Double), at + ".E[0]");
@@ -704,35 +757,37 @@ public static class SdbModel
                 {
                     case 1:
                     {
-                        var s = m.Field("Steel")!;
-                        var sf = from + ".Steel";
+                        var s = h.Field("Steel")!;
+                        var sf = hf + ".Steel";
                         var r = Row("MATERIAL PROPERTIES 03A - STEEL DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         foreach (var (k, f) in new[] { ("Fy", "Fy"), ("Fu", "Fu"), ("EffFy", "EffFy"), ("EffFu", "EffFu") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
                         Add(r, "SSCurveOpt", Word("Steel stress-strain curve", s.Field("SSCurveOpt")!.Number, (1, "Simple")), sf + ".SSCurveOpt");
-                        Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
+                        Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic"), (2, "Takeda")), sf + ".SSHysType");
                         foreach (var (k, f) in new[] { ("SHard", "StrainHardening"), ("SMax", "StrainMax"), ("SRup", "StrainRupture"), ("FinalSlope", "FinalSlope") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
                     case 2:
                     {
-                        var c = m.Field("Concrete")!;
-                        var cf = from + ".Concrete";
+                        var c = h.Field("Concrete")!;
+                        var cf = hf + ".Concrete";
                         var r = Row("MATERIAL PROPERTIES 03B - CONCRETE DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         Add(r, "Fc", N(c.Field("Fc")!.Double), cf + ".Fc");
                         Add(r, "eFc", N(c.Field("EffFc")!.Double), cf + ".EffFc");
                         Add(r, "LtWtConc", Yes(c.Field("Lightweight")!.Number), cf + ".Lightweight");
-                        Add(r, "SSCurveOpt", Word("Concrete stress-strain curve", c.Field("SSCurveOpt")!.Number, (2, "Mander")), cf + ".SSCurveOpt");
+                        Add(r, "SSCurveOpt", Word("Concrete stress-strain curve", c.Field("SSCurveOpt")!.Number, (1, "Simple"), (2, "Mander")), cf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", c.Field("SSHysType")!.Number, (2, "Takeda")), cf + ".SSHysType");
                         Add(r, "SFc", N(c.Field("StrainAtFc")!.Double), cf + ".StrainAtFc");
                         Add(r, "SCap", N(c.Field("UltimateStrain")!.Double), cf + ".UltimateStrain");
                         Add(r, "FinalSlope", N(c.Field("FinalSlope")!.Double), cf + ".FinalSlope");
                         Add(r, "FAngle", N(At(c, 23).Double), cf + ".23 (sap-vars v111)");
                         Add(r, "DAngle", N(At(c, 24).Double), cf + ".24 (sap-vars v111)");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         // The concrete record has two acceptance criteria: the first is empty, the second is the one
                         // the export gives (its 41st field).
                         acceptance = At(c, 41); accFrom = cf + ".41";
@@ -740,10 +795,11 @@ public static class SdbModel
                     }
                     case 6:
                     {
-                        var s = m.Field("Rebar")!;
-                        var sf = from + ".Rebar";
+                        var s = h.Field("Rebar")!;
+                        var sf = hf + ".Rebar";
                         var r = Row("MATERIAL PROPERTIES 03E - REBAR DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         foreach (var (k, f) in new[] { ("Fy", "Fy"), ("Fu", "Fu"), ("EffFy", "EffFy"), ("EffFu", "EffFu") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
                         Add(r, "SSCurveOpt", Word("Rebar stress-strain curve", s.Field("SSCurveOpt")!.Number, (1, "Simple")), sf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
@@ -751,22 +807,23 @@ public static class SdbModel
                         Add(r, "SCap", N(s.Field("StrainCap")!.Double), sf + ".StrainCap");
                         Add(r, "FinalSlope", N(s.Field("FinalSlope")!.Double), sf + ".FinalSlope");
                         Add(r, "UseCTDef", Yes(s.Field("UseCaltransDef")!.Number), sf + ".UseCaltransDef");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
                     case 7:
                     {
-                        var s = m.Field("Tendon")!;
-                        var sf = from + ".Tendon";
+                        var s = h.Field("Tendon")!;
+                        var sf = hf + ".Tendon";
                         var r = Row("MATERIAL PROPERTIES 03F - TENDON DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         Add(r, "Fy", N(s.Field("Fy")!.Double), sf + ".Fy");
                         Add(r, "Fu", N(s.Field("Fu")!.Double), sf + ".Fu");
                         Add(r, "SSCurveOpt", Word("Tendon stress-strain curve", s.Field("SSCurveOpt")!.Number, (2, "270 ksi")), sf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
                         Add(r, "FinalSlope", N(s.Field("FinalSlope")!.Double), sf + ".FinalSlope");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
                         break;
                     }
@@ -775,12 +832,13 @@ public static class SdbModel
                         // Other (big test D19011: "Default Material" and "Unknown", both Takeda): the hysteresis is the
                         // whole number in bytes 4-7 of the first field (2, as concrete's Takeda). The two angles are 0
                         // on both, so which is which is not proven yet.
-                        var o = m.Field("Other")!;
-                        var of = from + ".Other";
+                        var o = h.Field("Other")!;
+                        var of = hf + ".Other";
                         var r = Row("MATERIAL PROPERTIES 03G - OTHER DATA");
                         Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                         Add(r, "SSHysType", Word("Hysteresis", BitConverter.ToInt32(At(o, 0).Bytes, 4), (2, "Takeda")), of + ".0 bytes 4-7");
-                        Add(r, "CoupModType", coupled, from + ".22");
+                        Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = o.Field("Acceptance"); accFrom = of + ".Acceptance";
                         break;
                     }
@@ -789,41 +847,43 @@ public static class SdbModel
                 // Coupled von Mises: the yield stress (the material record's 33rd field, 0-based); the export lists it for steel,
                 // rebar and tendon, not for concrete.
                 // A steel, rebar or tendon material whose coupled model is none has no row (sap-vars v110, v112).
-                if (type is 1 or 6 or 7 && At(m, 22).Number == 2)
+                if (type is 1 or 6 or 7 && At(h, 22 - off).Number == 2)
                 {
                     var r = Row("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA");
                     Add(r, "Material", name, from + ".Name");
                     // The yield stress shown is the material's expected yield (EffFy; a tendon's Fy), not the number kept
                     // after the hardening fields: when those are edited that number changes and the export's does not
                     // (sap-vars v113 to v115; on every other sample the two are equal).
-                    var yield = type switch { 1 => m.Field("Steel")!.Field("EffFy")!, 6 => m.Field("Rebar")!.Field("EffFy")!, _ => m.Field("Tendon")!.Field("Fy")! };
-                    Add(r, "YieldStress", N(yield.Double), from + (type switch { 1 => ".Steel.EffFy", 6 => ".Rebar.EffFy", _ => ".Tendon.Fy" }));
+                    var yield = type switch { 1 => h.Field("Steel")!.Field("EffFy")!, 6 => h.Field("Rebar")!.Field("EffFy")!, _ => h.Field("Tendon")!.Field("Fy")! };
+                    Add(r, "YieldStress", N(yield.Double), hf + (type switch { 1 => ".Steel.EffFy", 6 => ".Rebar.EffFy", _ => ".Tendon.Fy" }));
                     // Hardening: one byte each (sap-vars v113 to v115).
                     // Each on/off byte is followed by its numbers, given only when on (sap-vars v113 to v115).
-                    Add(r, "LinIsoHard", Yes(At(m, 25).Number), from + ".25");
-                    if (At(m, 25).Number != 0) Add(r, "IsoHardMod", N(At(m, 26).Double), from + ".26");
-                    Add(r, "LinKinHard", Yes(At(m, 30).Number), from + ".30");
-                    if (At(m, 30).Number != 0) Add(r, "KinHardMod", N(At(m, 31).Double), from + ".31");
-                    Add(r, "NLIsoSaHard", Yes(At(m, 27).Number), from + ".27");
-                    if (At(m, 27).Number != 0)
+                    Add(r, "LinIsoHard", Yes(At(h, 25 - off).Number), hf + "." + (25 - off));
+                    if (At(h, 25 - off).Number != 0) Add(r, "IsoHardMod", N(At(h, 26 - off).Double), hf + "." + (26 - off));
+                    Add(r, "LinKinHard", Yes(At(h, 30 - off).Number), hf + "." + (30 - off));
+                    if (At(h, 30 - off).Number != 0) Add(r, "KinHardMod", N(At(h, 31 - off).Double), hf + "." + (31 - off));
+                    Add(r, "NLIsoSaHard", Yes(At(h, 27 - off).Number), hf + "." + (27 - off));
+                    if (At(h, 27 - off).Number != 0)
                     {
-                        Add(r, "UltStress", N(At(m, 28).Double), from + ".28");
-                        Add(r, "HardRate", N(At(m, 29).Double), from + ".29");
+                        Add(r, "UltStress", N(At(h, 28 - off).Double), hf + "." + (28 - off));
+                        Add(r, "HardRate", N(At(h, 29 - off).Double), hf + "." + (29 - off));
                     }
                 }
 
-                if (m.Field("Damping") is { Items: not null } damping)
+                if (h.Field("Damping") is { Items: not null } damping)
                 {
                     var r = Row("MATERIAL PROPERTIES 06 - DAMPING PARAMETERS");
                     Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                     foreach (var (k, f) in new[] { ("ModalRatio", "ModalRatio"), ("VisMass", "ViscousMass"), ("VisStiff", "ViscousStiff"), ("HysMass", "HystereticMass"), ("HysStiff", "HystereticStiff") })
-                        Add(r, k, N(damping.Field(f)!.Double), $"{from}.Damping.{f}");
+                        Add(r, k, N(damping.Field(f)!.Double), $"{hf}.Damping.{f}");
                 }
 
                 if (acceptance is { Items: not null })
                 {
                     var r = Row("MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA");
                     Add(r, "Material", name, from + ".Name");
+                        Temp(r);
                     foreach (var (k, f) in new[] { ("IOTens", "IOTension"), ("LSTens", "LSTension"), ("CPTens", "CPTension"), ("IOComp", "IOCompression"), ("LSComp", "LSCompression"), ("CPComp", "CPCompression") })
                         Add(r, k, N(acceptance.Field(f)!.Double), $"{accFrom}.{f}");
                     // Ignore tension is a concrete setting: the export gives it for concrete only, and only when on
@@ -835,6 +895,7 @@ public static class SdbModel
                         if (acceptance.Field("IgnoreTension")!.Number != 0) Add(r, "IgnoreTens", "Yes", accFrom + ".IgnoreTension");
                         else notes.Add($"Concrete {name} does not ignore tension; how the export says so is not learnt yet, so it is left out.");
                     }
+                }
                 }
             }
         }
@@ -848,6 +909,38 @@ public static class SdbModel
                 Add(r, "RebarID", b.Field("Name")!.Text, $"RebarSizes[{i}].Name");
                 Add(r, "Area", N(b.Field("Area")!.Double), $"RebarSizes[{i}].Area");
                 Add(r, "Diameter", N(b.Field("Diameter")!.Double), $"RebarSizes[{i}].Diameter");
+            }
+        }
+
+        // Frequency dependent link properties (NLLINKFDPROPARRAY@1, P1 CPM-FD1, pc-captures/tonight 2026-12-14): SAP2000's
+        // .$2k gives one "01 - General" row each, its name, colour, GUID and notes. Only a link with the window's defaults
+        // (no frequency points) is read; any other is left out and named, as its points are not learnt yet.
+        void FdLinks()
+        {
+            var links = model.Field("FDLinkProperties")?.Items ?? [];
+            for (var i = 0; i < links.Count; i++)
+            {
+                var l = links[i];
+                var name = l.Field("Name")!.Text;
+                if (SdbEdits.FdPoints(l) is not { } points) { notes.Add($"Frequency dependent link property {name} has a record of a form no save shows, so it is left out."); continue; }
+                var from = $"FDLinkProperties[{i}]";
+                var g = Row("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL");
+                Add(g, "Link", name, from + ".Name");
+                Add(g, "Color", Color($"Frequency dependent link {name}", l.Field("Color")!.Number), from + ".Color");
+                if (l.Field("Guid")!.Text is { Length: > 0 } guid) Add(g, "GUID", guid, from + ".Guid");
+                if (l.Field("Notes")!.Text is { Length: > 0 } note) Add(g, "Notes", note, from + ".Notes");
+                foreach (var p in points)
+                {
+                    // S14c (2026-12-22): one row a point.
+                    var d = Row("LINK FREQUENCY DEPENDENT PROPERTIES 02 - DETAILS");
+                    Add(d, "Link", name, from + ".Name");
+                    var term = from + $".Terms[{Array.IndexOf(SdbEdits.FdDofs, p.Dof)}]";
+                    var kind = SdbEdits.FdField(p.Dof); // V4: a rotation's are RotK and RotC; Y3b: U1R2's TransRotK and TransRotC
+                    Add(d, "DOF", p.Dof, term);
+                    Add(d, "Frequency", N(p.Frequency), term + ".1");
+                    Add(d, kind + "K", N(p.K), term + ".2");
+                    Add(d, kind + "C", N(p.C), term + ".3");
+                }
             }
         }
 
@@ -867,25 +960,56 @@ public static class SdbModel
                 var from = $"LinkProperties[{i}]";
                 var g = Row("LINK PROPERTY DEFINITIONS 01 - GENERAL");
                 Add(g, "Link", name, from + ".Name");
-                Add(g, "LinkType", "Linear", "fixed (plain linear link)");
-                foreach (var f in new[] { "Mass", "Weight", "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
+                var rubber = SdbEdits.LinkTypeByte(l) == 6;
+                var damper = SdbEdits.LinkTypeByte(l) == 2;
+                Add(g, "LinkType", rubber ? "Rubber Isolator" : damper ? "Damper - Exponential" : "Linear", from + ".3 (type byte: 1 Linear, 2 Damper - Exponential, 6 Rubber Isolator, P1, P9)");
+                var (lm, lw) = SdbEdits.LinkMassWeight(l);
+                Add(g, "Mass", N(lm), from + ".3 bytes 4-11 (P1)");
+                Add(g, "Weight", N(lw), from + ".3 bytes 41-48 (P1)");
+                foreach (var f in new[] { "RotInert1", "RotInert2", "RotInert3" }) Add(g, f, "0", "fixed (plain linear link)");
                 Add(g, "DefLength", "1", "fixed (plain linear link)");
                 Add(g, "DefArea", "1", "fixed (plain linear link)");
-                foreach (var f in new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" }) Add(g, f, "0", "fixed (plain linear link)");
+                var pdm = SdbEdits.LinkPDelta(l);
+                var pdmNames = new[] { "PDM2I", "PDM2J", "PDM3I", "PDM3J" };
+                for (var q = 0; q < 4; q++) Add(g, pdmNames[q], N(pdm[q]), $"{from}.6 bytes {250 + 8 * q} (P7, P9)");
+                if (rubber || damper) { Add(g, "StiffLOpt", "Effective from Zero", "P1's (same bytes as a linear link)"); Add(g, "StiffDOpt", "Initial", "P1's (same bytes as a linear link)"); }
                 Add(g, "StiffDFact", "1", "fixed (plain linear link)");
                 Add(g, "Color", Color($"Link {name}", l.Field("Color")!.Number), from + ".Color");
                 var k = l.Field("Stiffness")!.Items!; var c = l.Field("Damping")!.Items!;
                 for (var d = 0; d < 6; d++)
                 {
                     if (l.Field("Dofs")!.Items![d].Number == 0) continue;
-                    var r = Row("LINK PROPERTY DEFINITIONS 02 - LINEAR");
+                    var r = Row(rubber ? "LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR" : damper ? "LINK PROPERTY DEFINITIONS 04 - DAMPER" : "LINK PROPERTY DEFINITIONS 02 - LINEAR");
                     Add(r, "Link", name, from + ".Name");
                     Add(r, "DOF", dofs[d], from + ".Dofs");
                     Add(r, "Fixed", "No", from + ".Fixed");
+                    var nl = SdbEdits.RubberNonlinear(l, d);
+                    var dn = SdbEdits.DamperNonlinear(l, d);
+                    if (damper) Add(r, "NonLinear", dn is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear DOFs, P9)");
+                    if (rubber) Add(r, "NonLinear", nl is null ? "No" : "Yes", from + ".Fixed (the list after the DOFs used: nonlinear U2/U3, P7)");
                     var t = d < 3 ? "Trans" : "Rot";
-                    Add(r, t + "KE", N(k[diagonal[d]].Double), $"{from}.Stiffness[{diagonal[d]}]");
-                    Add(r, t + "CE", N(c[diagonal[d]].Double), $"{from}.Damping[{diagonal[d]}]");
+                    var (ke, ce) = rubber || damper ? SdbEdits.LinkEffective(l, d) : (k[diagonal[d]].Double, c[diagonal[d]].Double);
+                    Add(r, t + "KE", N(ke), rubber || damper ? $"{from}.3 effective stiffness [{d}] (P1)" : $"{from}.Stiffness[{diagonal[d]}]");
+                    Add(r, t + "CE", N(ce), rubber || damper ? $"{from}.3 effective damping [{d}] (P1)" : $"{from}.Damping[{diagonal[d]}]");
                     if (d is 1 or 2) Add(r, "DJ", "0", "fixed (plain linear link)");
+                    if (dn is { } dd)
+                    {
+                        Add(r, "TransK", N(dd.K), $"{from}.3 nonlinear stiffness [{d}] (P9)");
+                        Add(r, "TransC", N(dd.C), $"{from}.6 list of 30 [{d}] (P9)");
+                        Add(r, "CExp", N(dd.Exp), $"{from}.6 list of 30 [{6 + d}] (P9)");
+                        if (d == 0)
+                        {
+                            var fl = SdbEdits.FluidDamper(l);
+                            Add(r, "FLDamper", fl ? "Yes" : "No", $"{from}.6 list of 30 [12] (P7 2, P9 1)");
+                            if (fl && SdbEdits.FluidValues(l)) { Add(r, "FLDLength", "2", "P7's"); Add(r, "FLDModulus", N(20394323.84444841), "P7's"); Add(r, "FLDArea", N(0.00065), "P7's"); }
+                        }
+                    }
+                    if (nl is { } n)
+                    {
+                        Add(r, "TransK", N(n.K), $"{from}.3 nonlinear stiffness [{d}] (P7)");
+                        Add(r, "TransYield", N(n.Yield), $"{from}.6 list of 30 [{d - 1}] (P7)");
+                        Add(r, "Ratio", N(n.Ratio), $"{from}.6 list of 30 [{d + 1}] (P7)");
+                    }
                 }
             }
         }
@@ -908,6 +1032,9 @@ public static class SdbModel
                 if (shape == 12)
                 {
                     Add(row, "Shape", "Auto Select", from + ".Shape (12)");
+                    // SAP2000's tables have no starting section (Z6a and Z6b export the same): the Engine's own column, given only for a
+                    // list that starts from a section chosen with Overwrite... (field 57's first byte), whose place ends field 56.
+                    if ((At(s, 57).Number & 1) == 1 && At(s, 56).Kind == Kind.Double) Add(row, "StartSection", Name(sections, BitConverter.DoubleToInt64Bits(At(s, 56).Double) >> 32, $"Section {name}'s starting section"), from + ".56 bytes 4-7 -> FrameSections");
                     Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                     continue;
                 }
@@ -921,21 +1048,21 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
                     1 => ["T3", "T2", "Tf", "Tw", "T2b", "Tfb"],
-                    6 => ["T3", "T2", "Tf", "Tw"],
+                    2 or 3 or 4 or 6 => ["T3", "T2", "Tf", "Tw"],
                     7 => ["T3", "Tw"],
                     8 => ["T3", "T2"],
                     9 => ["T3"],
-                    10 => ["T3", "T2"],
+                    10 or 23 => ["T3", "T2"],
                     28 => ["T3", "T2", "T2b"],
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
-                if (shape is 1 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on D19011)");
+                if (shape is 1 or 2 or 3 or 4 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on D19011; channel, tee, angle: P4)");
                 foreach (var (k, f) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                     ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") })
                     Add(row, k, N(s.Field(f)!.Double), $"{from}.{f}");
@@ -943,6 +1070,8 @@ public static class SdbModel
                 // section with I23 0.001 and the four 0.01 to 0.04, set by table).
                 foreach (var (k, at) in new[] { ("I23", 47), ("CGOffset3", 22), ("CGOffset2", 23), ("EccV2", 24), ("EccV3", 25) })
                     Add(row, k, N(At(s, at).Double), $"{from}.{at}");
+                // A channel's Include Shear Center Offset in Analysis: field 76, 1 Yes (P5 CPM-C2 Yes, CPM-C4 No, 2026-12-14).
+                if (shape == 2) Add(row, "IncludeSCAn", At(s, 76).Number != 0 ? "Yes" : "No", from + ".76");   // P5 CPM-C2/C4
                 Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                 var file = s.Field("LibraryFile")!.Text;
                 Add(row, "FromFile", file.Length > 0 ? "Yes" : "No", from + ".LibraryFile");
@@ -955,6 +1084,29 @@ public static class SdbModel
                 for (var k = 0; k < modifiers.Length && k < mods.Count; k++) Add(row, modifiers[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
                 if (At(s, 1).Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".1");
                 if (s.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
+
+                // A Cover Plated I's own table: its I with the overwritten yield stresses, then its plates (Z3 CPM-CP1 and
+                // CPM-CP2, SAPSAVES26, 2026-12-23).
+                if (shape == 23 && s.Field("Bridge")?.Field("Parts")?.Items is { } parts)
+                    for (var k = 0; k < parts.Count; k++)
+                    {
+                        var p = parts[k];
+                        var pf = $"{from}.Parts[{k}]";
+                        var part = Row("FRAME SECTION PROPERTIES 07 - BUILT UP I");
+                        var type = p.Field("Type")!.Number;
+                        Add(part, "SectionName", name, from + ".Name");
+                        Add(part, "ItemType", Word($"Section {name} part", type, (1, "I Section"), (2, "Top Cover Plate"), (3, "Bottom Cover Plate")), pf + ".Type");
+                        if (type == 1)
+                        {
+                            Add(part, "ISection", Name(sections, p.Field("Section")!.Number, $"Section {name}'s I"), pf + ".Section -> FrameSections");
+                            foreach (var (w, f) in new[] { ("FyTF", "FyTop"), ("FyW", "FyWeb"), ("FyBF", "FyBottom") })
+                                if (p.Field(f)!.Double is > 0 and var fy) Add(part, w, N(fy), $"{pf}.{f}");
+                            continue;
+                        }
+                        Add(part, "Material", Name(materials, p.Field("Material")!.Number, $"Section {name}'s cover plate"), pf + ".Material -> Materials");
+                        Add(part, "Width", N(p.Field("Width")!.Double), pf + ".Width");
+                        Add(part, "Thick", N(p.Field("Thick")!.Double), pf + ".Thick");
+                    }
 
                 if (s.Field("Concrete") is { Items: not null } c)
                 {
@@ -1038,6 +1190,36 @@ public static class SdbModel
             if (type == 1) Add(row, "UserValSize", N(At(td, 3).Double), from + ".3");
         }
 
+        // The named property sets (S01, 2026-12-22): SAP2000 writes the springs of released ends only.
+        void NamedSets()
+        {
+            foreach (var (list, table, fields) in new[] { ("NamedFrameModifiers", "FRAME PROPERTY MODIFIER DEFINITIONS", SdbEdits.FrameModifierFields), ("NamedAreaModifiers", "AREA STIFFNESS MODIFIER DEFINITIONS", SdbEdits.AreaModifierFields) })
+            {
+                var sets = List(model, list);
+                for (var i = 0; i < sets.Count; i++)
+                {
+                    var row = Row(table);
+                    Add(row, "Name", sets[i].Field("Name")!.Text, $"{list}[{i}].Name");
+                    var values = List(sets[i], "Modifiers");
+                    for (var k = 0; k < fields.Length && k < values.Count; k++) Add(row, fields[k], N(values[k].Double), $"{list}[{i}].Modifiers[{k}]");
+                }
+            }
+            var releases = List(model, "NamedFrameReleases");
+            for (var i = 0; i < releases.Count; i++)
+            {
+                var from = $"NamedFrameReleases[{i}]";
+                var row = Row("FRAME RELEASE DEFINITIONS");
+                Add(row, "Name", releases[i].Field("Name")!.Text, from + ".Name");
+                List<Value> codes = List(releases[i], "Releases"), springs = List(releases[i], "Springs");
+                if (codes.Count != 6 || springs.Count != 12) continue;
+                for (var end = 0; end < 2; end++)
+                    for (var k = 0; k < 6; k++) Add(row, SdbEdits.ReleaseWords[k] + "IJ"[end], Yes(codes[k].Number >> end & 1), $"{from}.Releases[{k}]");
+                for (var end = 0; end < 2; end++)
+                    for (var k = 0; k < 6; k++)
+                        if ((codes[k].Number >> end & 1) == 1) Add(row, "Stiff" + SdbEdits.ReleaseWords[k] + "IJ"[end], N(springs[k * 2 + end].Double), $"{from}.Springs[{k * 2 + end}]");
+            }
+        }
+
         void AreaSections()
         {
             string[] modifiers = ["F11Mod", "F22Mod", "F12Mod", "M11Mod", "M22Mod", "M12Mod", "V13Mod", "V23Mod", "MMod", "WMod"];
@@ -1049,25 +1231,51 @@ public static class SdbModel
                 var row = Row("AREA SECTION PROPERTIES");
                 Add(row, "Section", name, from + ".Name");
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Area section {name}'s material"), from + ".Material -> Materials");
-                Add(row, "MatAngle", N(s.Field("MatAngle")!.Double), from + ".MatAngle");
-                // Shell or plane: the low whole number of field 12 (sap-vars v023). A plane section's other fields are not
-                // learnt yet, so only a shell's row is written whole.
+                // Shell, plane or asolid: the low whole number of field 12 (sap-vars v023, DB 2026-12-23), whose high whole number
+                // is 1 on a plane or asolid without incompatible modes. Those two keep their material angle in field 10, the
+                // shell one left at 0 (DB-PN 15, DB-AS2 10).
                 var areaType = BitConverter.ToInt32(At(s, 12).Bytes, 0);
-                Add(row, "AreaType", Word($"Area section {name} kind", areaType, (0, "Shell"), (1, "Plane")), from + ".12 bytes 0-3");
                 var shell = areaType == 0;
-                if (!shell) notes.Add($"Area section {name} is not a shell; its plane fields (InComp) are not learnt yet, so they are left out.");
+                Add(row, "MatAngle", N((shell ? s.Field("MatAngle")! : At(s, 10)).Double), from + (shell ? ".MatAngle" : ".10"));
+                Add(row, "AreaType", Word($"Area section {name} kind", areaType, (0, "Shell"), (1, "Plane"), (2, "Asolid")), from + ".12 bytes 0-3");
                 if (shell)
                 {
-                    Add(row, "Type", Word($"Area section {name} type", s.Field("Type")!.Number, (4, "Shell-Thin"), (1, "Shell-Thick")), from + ".Type");
-                    Add(row, "DrillDOF", Yes(At(s, 28).Number), from + ".28 (sap-vars v024)");
+                    // Plate-Thick 3 and Membrane 2: SAP2000's P15a (pc-captures/sap-forms/P15, 2026-12-15). A Plate-Thick has no
+                    // DrillDOF in SAP2000's own tables (field 28 is 0).
+                    var type = s.Field("Type")!.Number;
+                    Add(row, "Type", Word($"Area section {name} type", type, (4, "Shell-Thin"), (1, "Shell-Thick"), (3, "Plate-Thick"), (2, "Membrane"), (6, "Plate-Thin"), (7, "Shell-Layered")), from + ".Type");
+                    if (type is not (3 or 6 or 7)) Add(row, "DrillDOF", Yes(s.Field("DrillDOF")!.Number), from + ".DrillDOF (sap-vars v024)");
                 }
-                Add(row, "Thickness", N(s.Field("Thickness")!.Double), from + ".Thickness");
+                if (areaType == 1) Add(row, "Type", Word($"Area section {name} type", s.Field("Type")!.Number, (1, "Plane-Stress"), (2, "Plane-Strain")), from + ".Type");
+                if (areaType == 2) Add(row, "Arc", N(At(s, 9).Double), from + ".9");
+                else Add(row, "Thickness", N(s.Field("Thickness")!.Double), from + ".Thickness");
+                if (!shell) Add(row, "InComp", Yes(1 - BitConverter.ToInt32(At(s, 12).Bytes, 4)), from + ".12 bytes 4-7");
+                // Field 13 is 1 on every save, all in the global system (DB-AS, DB-AS2).
+                if (areaType == 2) Add(row, "CoordSys", Word($"Area section {name} coordinate system", At(s, 13).Number, (1, "GLOBAL")), from + ".13");
                 if (shell) Add(row, "BendThick", N(s.Field("BendThick")!.Double), from + ".BendThick");
                 Add(row, "Color", Color($"Area section {name}", s.Field("Color")!.Number), from + ".Color");
                 var mods = List(s, "Modifiers");
-                for (var k = 0; k < modifiers.Length && k < mods.Count; k++) Add(row, modifiers[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
+                for (var k = 0; areaType != 2 && k < modifiers.Length && k < mods.Count; k++) Add(row, modifiers[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
                 if (At(s, 1).Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".1");
                 if (s.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
+
+                // A layered shell's layers (S09 LAY1 and LAY2, 2026-12-22).
+                var layers = List(s, "Layers");
+                for (var k = 0; k < layers.Count; k++)
+                {
+                    var l = layers[k]; var lf = $"{from}.Layers[{k}]"; var what = $"Area section {name}'s layer {l.Field("Name")!.Text}";
+                    var r = Row("AREA SECTION PROPERTY LAYERS");
+                    Add(r, "Section", name, from + ".Name");
+                    Add(r, "LayerName", l.Field("Name")!.Text, lf + ".Name");
+                    Add(r, "Distance", N(l.Field("Distance")!.Double), lf + ".Distance");
+                    Add(r, "Thickness", N(l.Field("Thickness")!.Double), lf + ".Thickness");
+                    Add(r, "Type", Word(what + " type", l.Field("Type")!.Number, (1, "Shell"), (2, "Membrane"), (3, "Plate")), lf + ".Type");
+                    Add(r, "NumIntPts", l.Field("NumPoints")!.Number.ToString(CultureInfo.InvariantCulture), lf + ".NumPoints");
+                    Add(r, "Material", Name(materials, l.Field("Material")!.Number, what + "'s material"), lf + ".Material -> Materials");
+                    Add(r, "MatAngle", N(l.Field("MatAngle")!.Double), lf + ".MatAngle");
+                    Add(r, "MatBehave", Word(what + " behaviour", l.Field("Behavior")!.Number, (0, "Directional"), (1, "Coupled")), lf + ".Behavior");
+                    foreach (var o in new[] { "S11", "S22", "S12" }) Add(r, o + "Opt", Word($"{what} {o}", l.Field(o)!.Number, (0, "Inactive"), (1, "Linear"), (2, "Nonlinear")), lf + "." + o);
+                }
 
                 // Design parameters: the rebar option is byte 10 of the 50 bytes from field 20 (0 default, 1 one layer) and
                 // the rebar material the whole number at byte 46, 0 for none (sap-vars v021, v022); the layout gives each its
@@ -1101,7 +1309,7 @@ public static class SdbModel
                 var angles = List(s, "MaterialAngles");
                 string[] keys = ["MatAngleA", "MatAngleB", "MatAngleC"];
                 for (var k = 0; k < 3 && k < angles.Count; k++) Add(row, keys[k], N(angles[k].Double), $"{from}.MaterialAngles[{k}]");
-                Add(row, "InComp", Yes(s.Field("IncompatibleModes")!.Number), from + ".IncompatibleModes");
+                Add(row, "InComp", Yes(s.Field("NoIncompatible")!.Number == 0 ? 1 : 0), from + ".NoIncompatible (NP3b)");
                 Add(row, "Color", Color($"Solid property {name}", s.Field("Color")!.Number), from + ".Color");
                 if (At(s, 1).Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".1");
             }
@@ -1171,8 +1379,8 @@ public static class SdbModel
             for (var i = 0; i < jointPatterns.Count; i++) Add(Row("JOINT PATTERN DEFINITIONS"), "Pattern", jointPatterns[i].Field("Name")!.Text, $"JointPatterns[{i}].Name");
         }
 
-        /// <summary>Tendon sections (big test D19011, 2026-12-05): material, area, colour, the eight modifiers. The model
-        /// option, prestress type and how the size is given are one value each on that model, so not tied to bytes yet.</summary>
+        /// <summary>Tendon sections (big test D19011, 2026-12-05): material, area, colour, the eight modifiers. How the size is
+        /// given, the model option and the prestress type are fields 5 to 7 (DB-T1 to DB-T4, 2026-12-23).</summary>
         void TendonSections()
         {
             var all = Nested(model, "TendonSections")?.Items ?? [];
@@ -1182,7 +1390,11 @@ public static class SdbModel
                 var from = $"TendonSections[{i}]";
                 var row = Row("TENDON SECTION DEFINITIONS");
                 Add(row, "TendonSect", t.Field("Name")!.Text, from + ".Name");
+                Add(row, "ModelOpt", Word($"Tendon section {t.Field("Name")!.Text}'s model option", At(t, 6).Number, (1, "Loads"), (2, "Elements")), from + ".6");
+                Add(row, "PreType", Word($"Tendon section {t.Field("Name")!.Text}'s prestress type", At(t, 7).Number, (1, "Prestress"), (2, "Post Tension")), from + ".7");
                 Add(row, "Material", Name(materials, t.Field("Material")!.Number, $"Tendon section {t.Field("Name")!.Text}'s material"), from + ".Material -> Materials");
+                Add(row, "Specify", At(t, 5).Number == 1 ? "Area" : "Diameter", from + ".5");
+                Add(row, "Diameter", N(Math.Sqrt(4 * t.Field("Area")!.Double / Math.PI)), from + ".Area as a circle");
                 Add(row, "Area", N(t.Field("Area")!.Double), from + ".Area");
                 Add(row, "Color", Color($"Tendon section {t.Field("Name")!.Text}", t.Field("Color")!.Number), from + ".Color");
                 var mods = List(t, "Modifiers");
@@ -1194,8 +1406,8 @@ public static class SdbModel
         }
 
         /// <summary>Cable sections (sap-kinds-am C01, SAP2000 26.3, 2026-12-06: PropCable.SetProp CAB1, A992Fy50, 0.001):
-        /// material, area, colour, the eight modifiers. How the size is given (Specify) and the diameter the export
-        /// works out from the area are not tied to bytes yet.</summary>
+        /// material, area, colour, the eight modifiers. How the size is given (Specify) is field 5 (DB-CB3 by diameter, 2026-12-23);
+        /// the diameter is that of a circle of the area.</summary>
         void CableSections()
         {
             var all = Nested(model, "CableSections")?.Items ?? [];
@@ -1207,6 +1419,8 @@ public static class SdbModel
                 var row = Row("CABLE SECTION DEFINITIONS");
                 Add(row, "CableSect", name, from + ".Name");
                 Add(row, "Material", Name(materials, c.Field("Material")!.Number, $"Cable section {name}'s material"), from + ".Material -> Materials");
+                Add(row, "Specify", At(c, 5).Number == 1 ? "Area" : "Diameter", from + ".5");
+                Add(row, "Diameter", N(Math.Sqrt(4 * c.Field("Area")!.Double / Math.PI)), from + ".Area as a circle");
                 Add(row, "Area", N(c.Field("Area")!.Double), from + ".Area");
                 Add(row, "Color", Color($"Cable section {name}", c.Field("Color")!.Number), from + ".Color");
                 var mods = List(c, "Modifiers");
@@ -1219,6 +1433,146 @@ public static class SdbModel
 
         /// <summary>Vehicles and vehicle classes (P1, pc-captures/tonight 2026-12-14): a standard vehicle by its type, with
         /// scale 1 when its record is the save's HL-93K; a class lists its vehicles by place, each with its scale.</summary>
+        // Frame hinge properties: a Moment M3 hinge with SAP2000's Steel defaults (P9's CPM-H9) gives its rows in
+        // SAP2000's words (SdbSave.DefaultHingeM3Rows); any other one, a generated hinge too, is left out and named.
+        void HingeProperties()
+        {
+            var br = model.Field("BR");
+            var hinges = br?.Field("HingeProperties")?.Items ?? [];
+            for (var i = 0; i < hinges.Count; i++)
+            {
+                var h = hinges[i];
+                var name = h.Field("Name")!.Text;
+                // A hinge SAP2000 generated for a frame (P12: kind 2 at byte 7395 of the record) is its own, not input.
+                if (SdbEdits.Generated(h)) continue;
+                if (SdbEdits.KindOf(h) is { } kind)
+                {
+                    // One of the window's other hinge types with SAP2000's values (S10, 2026-12-22).
+                    foreach (var (table, rows) in kind.Tables)
+                        foreach (var fields in rows)
+                        {
+                            var r = Row(table);
+                            Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
+                            foreach (var (k, v) in SdbEdits.HingeKind.Fields(fields)) Add(r, k, v, $"BR.HingeProperties[{i}] as S10's {kind.What}");
+                        }
+                    continue;
+                }
+                if (SdbEdits.ReadHingeM3(h) is null && SdbEdits.ReadHingeRows(h, materials) is { } own)
+                {
+                    // Force controlled, interacting, fibre and parametric hinges with values of their own (Z1, Z2, 2026-12-23).
+                    foreach (var (table, rows) in own.Tables)
+                        foreach (var fields in rows)
+                        {
+                            var r = Row(table);
+                            Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
+                            foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] (Z1, Z2)");
+                        }
+                    continue;
+                }
+                if (SdbEdits.ReadHingeM3(h) is not { } m3) { notes.Add($"Hinge property {name} is not a Moment M3 hinge of known fields or one of SAP2000's default hinges; its fields are not learnt yet, so it is left out."); continue; }
+                foreach (var (table, rows) in SdbSave.HingeM3Rows(m3))
+                    foreach (var fields in rows)
+                    {
+                        var r = Row(table);
+                        Add(r, "HingeName", name, $"BR.HingeProperties[{i}].Name");
+                        if (fields[0].Key != "AssignHinge") Add(r, "AssignHinge", "No", "the Engine's tables' column (a hinge not made by Assign)");
+                        foreach (var (k, v) in fields) Add(r, k, v, $"BR.HingeProperties[{i}] (P9 CPM-H9, S14a and S14b H1)");
+                    }
+            }
+        }
+
+        // Frames with a user-defined hinge (P12, 2026-12-14): Assign > Frame > Hinges' rows, the property assigned being the
+        // one at the first place of its record (Y1c, 2026-12-23: 2 became 1 when the property before it went), the generated hinge at the second.
+        void FrameHinges()
+        {
+            var br = model.Field("BR");
+            var assigns = (br?.Field("FrameHinges") ?? br?.Items?.Where(v => v.Kind == Kind.Present).Select(v => v.Field("FrameHinges")).FirstOrDefault(v => v is not null))?.Items ?? [];
+            var frames = model.Field("Frames")?.Items ?? [];
+            var props = br?.Field("HingeProperties")?.Items ?? [];
+            for (var i = 0; i < assigns.Count && i < frames.Count; i++)
+            {
+                var a = assigns[i];
+                // SAP2000's default (DistType 1): Nonlinear Beam Column, not relative, 0.3 long; another length is a row (P19e).
+                if (SdbEdits.NonlinearBeamColumnLength(a) is { } len && len != SdbEdits.DefaultHingeLength)
+                {
+                    var rl = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
+                    Add(rl, "Frame", frames[i].Field("Name")!.Text, $"Frames[{i}].Name");
+                    Add(rl, "HgeDistrTyp", "Nonlinear Beam Column", $"BR.FrameHinges[{i}].DistType 1");
+                    Add(rl, "IsHgeLenRel", "No", "P19e");
+                    Add(rl, "HgeLenAbs", N(len), $"BR.FrameHinges[{i}] byte 0 of its last 38");
+                    continue;
+                }
+                if (a.Field("DistType") is not { } dt || dt.Number is 0 or 1) continue; // 1 none, 0 a new frame of an analysed model (B01)
+                var frame = frames[i].Field("Name")!.Text;
+                var held = a.Field("Hinges")?.Items ?? [];
+                if (dt.Number != 5 || held.Count != 1 || held[0].Items?[0].Bytes is not { Length: 56 } x || BitConverter.ToInt32(x, 8) is not (6 or 0))
+                { notes.Add($"Frame {frame}'s hinges are not one user-defined Moment M3 hinge; they are not learnt yet, so they are left out."); continue; }
+                var k = BitConverter.ToInt32(x, 0);
+                if (k < 1 || k > props.Count) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
+                var p = props[k - 1];
+                if (SdbEdits.Generated(p))
+                {
+                    var src = SdbEdits.GeneratedFrom(p);
+                    if (src < 1 || src > props.Count) { notes.Add($"Frame {frame}'s generated hinge names no hinge property; left out."); continue; }
+                    p = props[src - 1];
+                }
+                var from = $"BR.FrameHinges[{i}]";
+                var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
+                Add(r0, "Frame", frame, $"Frames[{i}].Name");
+                Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
+                var r = Row("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES");
+                Add(r, "Frame", frame, $"Frames[{i}].Name");
+                Add(r, "HgeDistrTyp", "User Defined", from + ".DistType 5");
+                Add(r, "AssignProp", p.Field("Name")!.Text, from + ".Hinges[0] byte 0 (the hinge property's place)");
+                Add(r, "SaveFibResp", "Yes", "P12");
+                Add(r, "DistType", "RelDist", "P12");
+                Add(r, "RelDist", N(BitConverter.ToDouble(x, 16)), from + ".Hinges[0] byte 16");
+                Add(r, "LenOWType", "None", "P12");
+            }
+        }
+
+        /// <summary>Moving Load Case Results Saved (S02, 2026-12-22), in SAP2000's own Bridge Response fields; SAP2000's export
+        /// leaves the table out, so it is here only when it is not as a new model has it.</summary>
+        void MovingResults()
+        {
+            if (model.Field("BR") is not { } br) return;
+            var (cuts, level) = (br.Field("SectionCuts")!.Number, br.Field("RefinementLevel")!.Number);
+            var (group, frames, reduce) = (br.Field("DisplacementGroup")?.Number ?? 1, br.Field("FrameCorrespondence")?.Number ?? 0, br.Field("Reduce")!.Number);
+            var kept = br.Items![1].Bytes is { Length: 31 } b ? SdbEdits.MovingResultPlaces.ToDictionary(p => p.Field, p => (long)BitConverter.ToInt32(b, p.At)) : [];
+            var with = SdbEdits.MovingResultCorrespondence.Where(p => br.Items![p.Block].Bytes is { } x && x.Length > p.At && x[p.At] == 1).Select(p => p.Field).ToList();
+            if (cuts == 0 && level == 0 && group == 1 && frames == 0 && reduce == 0 && with.Count == 0 && kept.Values.All(k => k == 1)) return;
+            var row = Row("BRIDGE RESPONSE");
+            foreach (var f in SdbEdits.MovingResultGroups)
+                if ((f == "Displs" ? group : kept.GetValueOrDefault(f, 1)) == 0) Add(row, f, "None", "0, not proven");
+                else if (f == "Displs") Add(row, f, Name(List(model, "Groups"), group, "Moving Load Case Results Saved's displacement group"), "BR.DisplacementGroup -> Groups (W8)");
+                else if (kept.TryGetValue(f, out var place) && place != 1) Add(row, f, Name(List(model, "Groups"), place, $"Moving Load Case Results Saved's group for {f}"), "BR.1 -> Groups (X10a, X10b, Y7a to Y7e)");
+                else Add(row, f, "ALL", "ALL in every save");
+            if (frames != 0) Add(row, "Correspond", "Yes", "BR.FrameCorrespondence (W8)");
+            foreach (var f in with) Add(row, f, "Yes", "not proven");
+            Add(row, "SectCut", Yes(cuts), "BR.SectionCuts");
+            Add(row, "CalcMethod", level == 0 ? "Exact" : N(level), "BR.RefinementLevel");
+            Add(row, "NegLoadsOK", Yes(reduce), "BR.Reduce (W8)");
+        }
+
+        /// <summary>The floor vibration excitation sets (S02's exset, 2026-12-22).</summary>
+        void FloorVibrationSets()
+        {
+            var all = List(model, "FloorVibrations");
+            for (var i = 0; i < all.Count; i++)
+            {
+                var (x, from) = (all[i], $"FloorVibrations[{i}]");
+                var row = Row("FLOOR VIBRATION EXCITATION SETS");
+                Add(row, "Name", x.Field("Name")!.Text, from + ".Name");
+                Add(row, "Type", Word("Excitation type", x.Field("Type")!.Number, (1, "Walking")), from + ".Type");
+                Add(row, "Ejoint", x.Field("ExcitationJoint")!.Text, from + ".ExcitationJoint");
+                Add(row, "Rjoint", x.Field("ResponseJoint")!.Text, from + ".ResponseJoint");
+                if (x.Field("Active")!.Number != 0) Add(row, "Function", x.Field("Function")!.Text, from + ".Function");
+                Add(row, "ModalCase", x.Field("ModalCase")!.Text, from + ".ModalCase");
+                Add(row, "Damping", N(x.Field("Damping")!.Double), from + ".Damping");
+                Add(row, "LastFreq", N(x.Field("LastFrequency")!.Number), from + ".LastFrequency");
+            }
+        }
+
         void Vehicles()
         {
             var misc = model.Field("BridgeMisc");
@@ -1227,7 +1581,26 @@ public static class SdbModel
             {
                 var v = vehicles[i];
                 var type = v.Field("Type")!.Text;
-                if (type == "GEN") continue; // a general vehicle's axles are not read yet (P2 holds one)
+                if (type == "GEN")
+                {
+                    // A general vehicle's loads as SAP2000 exports them (P2, P17b, S02).
+                    var g = Row("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL");
+                    Add(g, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
+                    Add(g, "StayInLane", Yes(v.Field("StayInLane")!.Number), $"BridgeMisc.Vehicles[{i}].StayInLane (W4)");
+                    var loads = List(v, "Axles");
+                    for (var k = 0; k < loads.Count; k++)
+                    {
+                        var (at, code) = ($"BridgeMisc.Vehicles[{i}].Axles[{k}]", loads[k].Field("LoadType")!.Number);
+                        var l = Row("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS");
+                        Add(l, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
+                        Add(l, "LoadType", Word("Load length type", code, SdbEdits.LoadTypes), at + ".LoadType");
+                        Add(l, "InterUnif", N(loads[k].Field("Uniform")!.Double), at + ".Uniform");
+                        if (code != 2) Add(l, "InterAxle", N(loads[k].Field("Axle")!.Double), at + ".Axle");
+                        if (code >= 3) Add(l, "InterMinD", N(loads[k].Field("MinDistance")!.Double), at + ".MinDistance");
+                        if (code == 4 && loads[k].Field("MaxDistance")!.Double != 0) Add(l, "InterMaxD", N(loads[k].Field("MaxDistance")!.Double), at + ".MaxDistance");
+                    }
+                    continue;
+                }
                 var row = Row("VEHICLES 1 - STANDARD VEHICLES");
                 Add(row, "VehName", v.Field("Name")!.Text, $"BridgeMisc.Vehicles[{i}].Name");
                 Add(row, "Type", type, $"BridgeMisc.Vehicles[{i}].Type");
@@ -1250,7 +1623,8 @@ public static class SdbModel
         }
 
         /// <summary>Lanes defined from frames (sap-kinds-am L01/L02, SAP2000 26.3, 2026-12-06): one row per frame, its
-        /// offset and width. The discretization, load group, edge types and colour are not tied to the export yet.</summary>
+        /// offset and width, and the lane's discretization and colour (S02 of 2026-12-22, P23b). Its load group and edge
+        /// types are Default and Interior in every save.</summary>
         void Lanes()
         {
             var all = model.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [];
@@ -1268,11 +1642,25 @@ public static class SdbModel
                     Add(row, "Frame", Name(frames, los[k].Field("Frame")!.Number, $"Lane {name}'s frame"), from + ".Frame -> Frames");
                     Add(row, "Width", N(los[k].Field("Width")!.Double), from + ".Width");
                     Add(row, "Offset", N(los[k].Field("Offset")!.Double), from + ".Offset");
+                    var own = $"BridgeMisc.Lanes[{i}]";
+                    var (span, disc) = (lane.Field("DiscSpan")!.Number, lane.Field("DiscLane")!.Number);
+                    var group = lane.Field("LoadGroup")!.Number;
+                    Add(row, "LoadGroup", group == 0 ? "Default" : Name(List(model, "Groups"), group, $"Lane {name}'s load group"), own + ".LoadGroup -> Groups (W4)");
+                    if (k > 0) continue; // the rest is on the first frame's row (L02)
+                    Add(row, "DiscAlong", N(lane.Field("DiscAlong")!.Double), own + ".DiscAlong");
+                    Add(row, "DiscAcross", N(lane.Field("DiscAcross")!.Double), own + ".DiscAcross");
+                    Add(row, "DiscSpan", Yes(span), own + ".DiscSpan");
+                    if (span != 0) Add(row, "DiscSpanFac", N(lane.Field("DiscSpanFac")!.Double), own + ".DiscSpanFac");
+                    Add(row, "DiscLane", Yes(disc), own + ".DiscLane");
+                    if (disc != 0) Add(row, "DiscLaneFac", N(lane.Field("DiscLaneFac")!.Double), own + ".DiscLaneFac");
+                    Add(row, "LeftType", Word($"Lane {name}'s left edge", lane.Field("LeftEdge")!.Number, (0, "Interior"), (1, "Exterior")), own + ".LeftEdge (W4)");
+                    Add(row, "RightType", Word($"Lane {name}'s right edge", lane.Field("RightEdge")!.Number, (0, "Interior"), (1, "Exterior")), own + ".RightEdge (W12)");
+                    Add(row, "Color", Color($"Lane {name}", lane.Field("Color")!.Number), own + ".Color");
                 }
             }
         }
 
-        static readonly (long, string)[] SegmentTypes = [(1, "Start of Tendon"), (3, "Linear"), (6, "Parabola End Point"), (7, "Parabola Intermediate Point")]; // 3: sap-kinds-am T01
+        static readonly (long, string)[] SegmentTypes = [(1, "Start of Tendon"), (3, "Linear"), (6, "Parabola End Point"), (7, "Parabola Intermediate Point"), (8, "Circle End Point"), (9, "Circle Intermediate Point")]; // 8, 9: Z5 TC1, 2026-12-23; // 3: sap-kinds-am T01
 
         /// <summary>A tendon's tables (big test D19011, Ahmed's real model, 2026-12-05): its joints, its section (the
         /// frame's section number is the tendon section's place), the discretization length and its segments, the
@@ -1287,6 +1675,13 @@ public static class SdbModel
             var a = Row("TENDON SECTION ASSIGNMENTS");
             Add(a, "Tendon", name, from + ".Name");
             Add(a, "TendonSect", Name(Nested(model, "TendonSections")?.Items ?? [], f.Field("Section")!.Number, $"Tendon {name}'s section"), from + ".Section -> TendonSections");
+            // Its local axis angle, kept as a frame's: only a tendon turned has a row (S11 CPM-TN at 30, 2026-12-22).
+            if (BitConverter.ToDouble(f.Items![34].Bytes, 0) is var turned && turned != 0)
+            {
+                var la = Row("TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
+                Add(la, "Tendon", name, from + ".Name");
+                Add(la, "Angle", N(turned), from + ".34 bytes 0-7");
+            }
             var g = Row("TENDON LAYOUT DATA 01 - GENERAL");
             Add(g, "Tendon", name, from + ".Name");
             Add(g, "MaxDiscLen", N(pt.Field("MaxDiscLength")!.Double), from + ".PTTendon.MaxDiscLength");
@@ -1310,7 +1705,11 @@ public static class SdbModel
             // default (centroid, no offsets), and then for every frame (D19011: 185 rows; the samples: no table).
             static bool IsTendon(Value f) => f.Field("PTTendon") is { Items: not null } pt && pt.Field("Segments")?.Items is { Count: > 0 };
             // A cable is kept in the frames' list too: field 51 is 5 as on a tendon, with no tendon segments (sap-kinds-am C02).
-            static bool IsCable(Value f) => !IsTendon(f) && At(f, 51).Number == 5;
+            // A curved frame has 5 there too once SAP2000 has opened and saved it again (X2a, 2026-12-22), so field 42 tells
+            // them apart: 0 straight, 1 curved, 2 a cable, 3 a tendon.
+            static bool IsCable(Value f) => !IsTendon(f) && At(f, 42).Number == 2;
+            string[] FixityForces = ["P", "V2", "V3", "T", "M2", "M3"];
+            var fixities = (Nested(model, "FrameFixities")?.Items ?? []).Where(x => x.Field("Springs")?.Items is { Count: 12 }).ToDictionary(x => x.Field("Frame")!.Number, x => x.Field("Springs")!.Items!);
             var anyInsertion = frames.Any(f => !IsTendon(f) && !IsCable(f) && At(f, 40).Number != 10);
             var anyOffset = frames.Any(f => !IsTendon(f) && !IsCable(f) && (BitConverter.ToDouble(At(f, 17).Bytes, 3) != 0 || BitConverter.ToDouble(At(f, 17).Bytes, 11) != 0));
             for (var i = 0; i < frames.Count; i++)
@@ -1378,6 +1777,16 @@ public static class SdbModel
                     foreach (var (end, bit) in new[] { ("I", 1L), ("J", 2L) })
                         for (var k = 0; k < 6; k++) Add(r, forces[k] + end, Yes(releases[k].Number & bit), $"{from}.Releases[{k}] bit {(bit == 1 ? 0 : 1)}");
                 }
+                // Partly fixed releases: a record of its own per frame, the springs of the six forces by the two ends (X1c). SAP2000
+                // writes the released ends that have one.
+                if (fixities.GetValueOrDefault(i + 1L) is { } springs)
+                {
+                    var r = Row("FRAME RELEASE ASSIGNMENTS 2 - PARTIAL FIXITY");
+                    Add(r, "Frame", name, from + ".Name");
+                    foreach (var (end, bit) in new[] { ("I", 0), ("J", 1) })
+                        for (var k = 0; k < 6; k++)
+                            if (springs[2 * k + bit].Double != 0) Add(r, FixityForces[k] + end, N(springs[2 * k + bit].Double), $"FrameFixities (frame {i + 1}).Springs[{k},{bit}]");
+                }
                 // Insertion point: the cardinal point is field 40 (D19011: 8 top center, 10 centroid). The joint offsets,
                 // mirrors and transform are 0 or No on every frame there, so not tied to bytes yet.
                 if (anyInsertion)
@@ -1434,20 +1843,22 @@ public static class SdbModel
         /// <summary>A curved frame's row of FRAME CURVE DATA, as SAP2000 26.3 saved and exported it (sap-kinds-am V01, Ahmed's
         /// PC 2026-12-06: frame 1002 of the pile model made a Circular Arc - 3rd Point Coords through (26.25, 28.805, 20) with
         /// 10 segments in Edit > Edit Lines > Edit Curved Frame Geometry). The curve type is the whole number in the first 8
-        /// bytes of the curve data (2 for that type, the only one a save shows), the third point its next three numbers, and
-        /// the segments one less than the curve's point count (field 43: 11 for 10 segments). Radius is left out, as the
-        /// export left it for that type.</summary>
+        /// bytes of the curve data (2 for that type; P1's 1002 and 1003 are 3 and 5), the third point its next three numbers, and
+        /// the segments one less than the curve's point count (field 43: 11 for 10 segments). The radius is the number after
+        /// the third point, given for the type that has one.</summary>
         void FrameCurve(Value f, string from, string name)
         {
             var r = Row("FRAME CURVE DATA");
             Add(r, "Frame", name, from + ".Name");
             var data = f.Field("Curve")?.Items;
             if (data is not { Count: >= 4 }) { notes.Add($"Frame {name}'s curve data is not where the saves had it; left out."); return; }
-            Add(r, "CurveType", Word($"Frame {name} curve type", BitConverter.DoubleToInt64Bits(data[0].Double), (2, "Circular Arc - 3rd Point Coords")), from + ".Curve.0");
+            Add(r, "CurveType", Word($"Frame {name} curve type", BitConverter.DoubleToInt64Bits(data[0].Double), [.. SapCurve.Types.Select(t => ((int)t.Code, t.Name))]), from + ".Curve.0");
             Add(r, "NumSegs", (At(f, 43).Number - 1).ToString(CultureInfo.InvariantCulture), from + ".43 less 1");
             Add(r, "XGlobal", N(data[1].Double), from + ".Curve.1");
             Add(r, "YGlobal", N(data[2].Double), from + ".Curve.2");
             Add(r, "ZGlobal", N(data[3].Double), from + ".Curve.3");
+            // The other types' records can hold a radius SAP2000 does not use or show (F1a's parabola: 5.5).
+            if (data.Count > 4 && data[4].Double != 0 && BitConverter.DoubleToInt64Bits(data[0].Double) == 3) Add(r, "Radius", N(data[4].Double), from + ".Curve.4 (P1's 1002)");
         }
 
         void Cable(Value f, string from, string name)
@@ -1472,12 +1883,19 @@ public static class SdbModel
             var tail = At(f, 49).Bytes;
             var shape = Row("CABLE SHAPE DATA");
             Add(shape, "Cable", name, from + ".Name");
-            Add(shape, "CableType", Word($"Cable {name} type", d[2].Number, (6, "Maximum Vertical Sag"), (8, "Undeformed Length")), from + ".Cable.2"); // C03, C02
+            Add(shape, "CableType", Word($"Cable {name} type", d[2].Number, (1, "Minimum Tension At I-End"), (2, "Minimum Tension At J-End"), (3, "Tension At I-End"), (4, "Tension At J-End"), (5, "Horizontal Tension Component"),
+                (6, "Maximum Vertical Sag"), (7, "Low-Point Vertical Sag"), (8, "Undeformed Length"), (9, "Undeformed Relative Length")), from + ".Cable.2"); // C03, C02, F9
             Add(shape, "NumSegs", d[0].Number.ToString(CultureInfo.InvariantCulture), from + ".Cable.0");
             string[] keys = ["TensionI", "TensionJ", "TensionHorz", "SagMax", "SagLow"];
             for (var k = 0; k < keys.Length; k++) Add(shape, keys[k], N(d[3 + k].Double), $"{from}.Cable.{3 + k}");
             Add(shape, "UnDefLength", N(BitConverter.ToDouble(tail, tail.Length - 16)), from + $".49 bytes {tail.Length - 16}-{tail.Length - 9}");
             Add(shape, "UnDefRelLen", N(BitConverter.ToDouble(tail, tail.Length - 8)), from + $".49 bytes {tail.Length - 8}-{tail.Length - 1}");
+            // Added weight and projected load: the first two doubles of field 49 (P22f CPM-CAB1/2 and CPM-CAB3/4, 2026-12-17).
+            if (tail.Length >= 32 && BitConverter.ToDouble(tail, 0) is var added and not 0) Add(shape, "AddedWt", N(added), from + ".49 bytes 0-7 (P22f)");
+            if (tail.Length >= 32 && BitConverter.ToDouble(tail, 8) is var projected and not 0) Add(shape, "ProjLoad", N(projected), from + ".49 bytes 8-15 (P22f)");
+            // The form's two switches (F3 CB-DEF and CB-FRM, 2026-12-22), kept when on.
+            if (tail.Length >= 32 && tail[^17] != 0) Add(shape, "UseDefGeom", "Yes", from + $".49 byte {tail.Length - 17} (F3)");
+            if (d[1].Number != 0) Add(shape, "UseFrames", "Yes", from + ".Cable.1 (F3)");
         }
 
         void Areas()
@@ -1547,6 +1965,51 @@ public static class SdbModel
                 Add(c, "Solid", name, from + ".Name");
                 Add(c, "Constrained", "Yes", from + ".EdgeConstraint");
             }
+            // Surface springs as the export gave P22b's (SAP2000 26.3, 2026-12-17): a simple spring, normal to its face,
+            // outward. A record with other values than P22b's in the fields that one save cannot name shows them as
+            // they are, so the save layer sees a kind it does not write.
+            var springs = model.Field("SolidSprings")?.Items ?? [];
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var r = springs[i];
+                var from = $"SolidSprings[{i}]";
+                var row = Row("SOLID SPRING ASSIGNMENTS");
+                Add(row, "Solid", Object(solids, r.Field("Solid")!.Number, "A solid spring's solid"), from + ".Solid");
+                var plain = r.Field("Type")!.Number == 1 && r.Items![3].Number == 1 && r.Items[5].Number == 3 && r.Field("LocalOneType")!.Number == 2
+                    && r.Items[8].Number == 1 && r.Field("Outward")!.Number == 1 && r.Field("LinkProp")!.Number == -1;
+                Add(row, "Type", plain ? "Simple" : "Type " + r.Field("Type")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Type");
+                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                Add(row, "SimpleType", plain ? "Tension and Compression" : r.Items![3].Number.ToString(CultureInfo.InvariantCulture), from + ".3");
+                Add(row, "Face", r.Field("Face")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Face");
+                Add(row, "Dir1Type", plain ? "Normal To Face" : r.Field("LocalOneType")!.Number.ToString(CultureInfo.InvariantCulture), from + ".LocalOneType");
+                Add(row, "NormalDir", plain ? "Outward" : "Outward " + r.Field("Outward")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Outward");
+            }
+        }
+
+        /// <summary>Links between two joints as SAP2000 26.3 saved CPM-L1 in P19a (pc-captures/sap-forms/P19, 2026-12-16): the
+        /// .$2k gives its joints and GUID, and its property with no frequency dependent property and a modifier of 1.</summary>
+        void LinkObjects()
+        {
+            var links = List(model, "Links");
+            var props = List(model, "LinkProperties");
+            for (var i = 0; i < links.Count; i++)
+            {
+                var l = links[i];
+                if (!SdbEdits.IsPlainLink(l)) continue;
+                var from = $"Links[{i}]";
+                var name = l.Field("Name")!.Text;
+                var joints = List(l, "Joints");
+                var row = Row("CONNECTIVITY - LINK");
+                Add(row, "Link", name, from + ".Name");
+                Add(row, "JointI", Object(points, joints[0].Number, $"Link {name}'s joint I"), from + ".Joints[0] -> Points");
+                Add(row, "JointJ", Object(points, joints[1].Number, $"Link {name}'s joint J"), from + ".Joints[1] -> Points");
+                Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
+                var p = Row("LINK PROPERTY ASSIGNMENTS");
+                Add(p, "Link", name, from + ".Name");
+                Add(p, "LinkProp", Name(props, l.Field("Property")!.Number, $"Link {name}'s property"), from + ".Property -> LinkProperties");
+                Add(p, "LinkFDProp", l.Items![4].Number == 0 ? "None" : Name(List(model, "FDLinkProperties"), l.Items[4].Number, $"Link {name}'s frequency dependent property"), from + ".4 -> FDLinkProperties (P19a: 0; X4c: 1)");
+                Add(p, "PropMod", N(l.Items[5].Double), from + ".5 (P19a: 1; Y3c: 2)");
+            }
         }
 
         // ---- loads ----
@@ -1560,10 +2023,77 @@ public static class SdbModel
                 var name = p.Field("Name")!.Text;
                 var row = Row("LOAD PATTERN DEFINITIONS");
                 Add(row, "LoadPat", name, from + ".Name");
-                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test D19011
+                Add(row, "DesignType", Word($"Load pattern {name} type", p.Field("DesignType")!.Number, (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation")), from + ".DesignType"); // 5, 6: sap-vars w005, x001, x005; 14: y005; 2, 34: big test D19011
                 Add(row, "SelfWtMult", N(p.Field("SelfWeightMultiplier")!.Double), from + ".SelfWeightMultiplier");
                 Add(row, "GUID", p.Field("Guid")!.Text, from + ".Guid");
                 if (p.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
+                AutoSeismic(p, name, from, row);
+                AutoWind(p, name, from, row);
+            }
+        }
+
+        // The pattern's auto wind load as its rows of SAP2000's own "AUTO WIND - ..." tables (P12, P14, W14a to W14c: SdbWind).
+        void AutoWind(Value p, string name, string from, List<(string, string, string)> pattern)
+        {
+            if (p.Field("DesignType")!.Number != 6 || p.Items is not { Count: > 5 } pf || pf[5].Bytes is not { Length: 8 } place) return;
+            var at = BitConverter.ToInt32(place, 4);
+            var loads = List(model, "AutoWindLoads");
+            if (at <= 0 || at > loads.Count) return;
+            var constraints = List(model, "Constraints");
+            if (SdbWind.Read(loads[at - 1], n => n >= 1 && n <= constraints.Count ? constraints[n - 1].Field("Name")?.Text : null) is not { } wind)
+            {
+                notes.Add($"Load pattern {name} has SAP2000's auto wind load {loads[at - 1].Field("Code")?.Text} with a value not learnt yet: it stays in the file as it is, and its values are not shown.");
+                return;
+            }
+            var source = $"AutoWindLoads[{at - 1}]";
+            pattern.Insert(3, ("AutoLoad", wind.Code.Word, from + ".5 -> " + source));
+            foreach (var (table, fields) in wind.Rows)
+            {
+                var row = Row(table);
+                Add(row, "LoadPat", name, from + ".Name");
+                foreach (var (field, value) in fields) Add(row, field, value, source);
+            }
+        }
+
+        // The pattern's auto seismic load as its row of SAP2000's own "AUTO SEISMIC - ..." table, and its eccentricity
+        // overrides (S03 to S05 of 2026-12-22, P1: SdbSeismic). A record with a byte no save explains gives no row.
+        void AutoSeismic(Value p, string name, string from, List<(string, string, string)> pattern)
+        {
+            if (p.Field("DesignType")!.Number != 5 || p.Items is not { Count: > 5 } pf || pf[5].Bytes is not { Length: 8 } place) return;
+            var at = BitConverter.ToInt32(place, 0);
+            var loads = List(model, "AutoSeismicLoads");
+            // User Loads: a row for each diaphragm (X7, X7b).
+            if (at >= 1 && at <= loads.Count && SdbSeismic.ReadUserLoads(loads[at - 1], n => Name(List(model, "Constraints"), n, $"Load pattern {name}'s diaphragm")) is { } own)
+            {
+                pattern.Insert(3, ("AutoLoad", SdbSeismic.UserWord, $"{from}.5 -> AutoSeismicLoads[{at - 1}]"));
+                foreach (var fields in own)
+                {
+                    var r = Row(SdbSeismic.UserTable);
+                    Add(r, "LoadPat", name, from + ".Name");
+                    foreach (var (field, value) in fields) Add(r, field, value, $"AutoSeismicLoads[{at - 1}].User");
+                }
+                return;
+            }
+            if (at < 1 || at > loads.Count || SdbSeismic.Read(loads[at - 1], n => n >= 1 && n <= List(model, "Functions").Count ? List(model, "Functions")[n - 1].Field("Name")?.Text : null) is not { } seismic)
+            {
+                if (at > 0) notes.Add($"Load pattern {name} has an auto seismic load with a value not learnt yet; its code is left out.");
+                return;
+            }
+            var source = $"AutoSeismicLoads[{at - 1}]";
+            var on = loads[at - 1].Field("EccDiaphragms")?.Items ?? []; var values = loads[at - 1].Field("EccValues")?.Items ?? [];
+            var overridden = loads[at - 1].Field("EccOverrides")?.Number == 1;
+            // S04's one diaphragm does not tell a value for each diaphragm from a value for each override.
+            if (overridden && on.Count != values.Count) { notes.Add($"Load pattern {name}'s eccentricity overrides are on some of its diaphragms only, which is not learnt yet; its auto seismic load is left out."); return; }
+            pattern.Insert(3, ("AutoLoad", seismic.Code.AutoLoad, from + ".5 -> " + source));
+            var row = Row(SdbSeismic.TableOf(seismic.Code));
+            Add(row, "LoadPat", name, from + ".Name");
+            foreach (var (field, value) in seismic.Row) Add(row, field, value, source);
+            for (var i = 0; overridden && i < on.Count; i++)
+            {
+                var over = Row("AUTO SEISMIC ECCENTRICITY OVERRIDES");
+                Add(over, "LoadPat", name, from + ".Name");
+                Add(over, "Diaphragm", Name(List(model, "Constraints"), (int)on[i].Number, $"Load pattern {name}'s eccentricity override"), source + ".EccDiaphragms");
+                Add(over, "Eccen", N(values[i].Double), source + ".EccValues");
             }
         }
 
@@ -1577,11 +2107,16 @@ public static class SdbModel
                 var type = c.Field("Type")!.Number;
                 var row = Row("LOAD CASE DEFINITIONS");
                 Add(row, "Case", name, from + ".Name");
-                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (13, "LinMSStat"), (14, "Hyperstatic")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005)
+                Add(row, "Type", Word($"Load case {name} type", type, (1, "LinStatic"), (2, "NonStatic"), (3, "LinModal"), (4, "LinRespSpec"), (5, "LinModHist"), (6, "NonModHist"), (7, "LinDirHist"), (8, "NonDirHist"), (10, "LinBuckling"), (11, "LinSteady"), (12, "LinPower"), (16, "StagedConst"), (13, "LinMSStat"), (17, "NonMSStat"), (14, "Hyperstatic"), (9, "LinMoving")), from + ".Type"); // 13: a wave pattern's own case (sap-vars y005); 4, 7: P16a; 9: P17c
                 // The initial condition: the first number of the block after the type, the case it starts from (1-based),
-                // 0 for zero (sap-vars v063: LS2 from NL1).
+                // 0 for zero (sap-vars v063: LS2 from NL1). An RS case has none in SAP2000's export but its modal case,
+                // the place at bytes 4-7 (P17a CPM-RSM on CPM-MOD); a hyperstatic case its base case at bytes 8-11 (P17a CPM-HYP).
                 var initial = BitConverter.ToInt32(At(c, 6).Bytes, 0);
-                Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
+                if (type == 4) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases");
+                // A steady state or PSD case solved by modes shows its modal case in place of a start (W7).
+                else if (type is not (11 or 12) || BitConverter.ToInt32(At(c, 6).Bytes, 4) == 0) Add(row, "InitialCond", initial == 0 ? "Zero" : Name(cases, initial, $"Load case {name}'s initial case"), from + ".6 bytes 0-3 -> LoadCases");
+                if (type is 5 or 6 || type is 7 or 8 or 11 or 12 && BitConverter.ToInt32(At(c, 6).Bytes, 4) != 0) Add(row, "ModalCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 4), $"Load case {name}'s modal case"), from + ".6 bytes 4-7 -> LoadCases (S06)");
+                if (type == 14) Add(row, "BaseCase", Name(cases, BitConverter.ToInt32(At(c, 6).Bytes, 8), $"Load case {name}'s base case"), from + ".6 bytes 8-11 -> LoadCases");
                 // Design type and action, and whether each is the program's or the user's, and whether the case is run:
                 // whole numbers in the hysteretic damping block (sap-vars v060, v061, v062; the types are the load
                 // pattern's codes).
@@ -1589,13 +2124,14 @@ public static class SdbModel
                 {
                     var b = hd.Bytes;
                     Add(row, "DesTypeOpt", Word($"Load case {name} design type option", BitConverter.ToInt32(b, 39), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 39-42");
-                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress")), from + ".HystereticDamping[0] bytes 35-38");
+                    Add(row, "DesignType", Word($"Load case {name} design type", BitConverter.ToInt32(b, 35), (1, "Dead"), (2, "Super Dead"), (3, "Live"), (5, "Quake"), (6, "Wind"), (8, "Other"), (14, "Wave"), (34, "Prestress"), (59, "Transportation"), (9, "Vehicle Live")), from + ".HystereticDamping[0] bytes 35-38"); // 9: a moving load case (P17c)
                     // Whether the design action is the program's or the user's: the whole number at byte 47 (sap-vars w004, User with Short-Term Composite).
                     Add(row, "DesActOpt", Word($"Load case {name} design action option", BitConverter.ToInt32(b, 47), (0, "Prog Det"), (1, "User")), from + ".HystereticDamping[0] bytes 47-50");
-                    Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
-                    // Byte 92 is proven for the static, nonlinear, modal and hyperstatic (D19011) cases only: the wave pattern's own multi-step
-                    // case has 1 there too while SAP2000 shows it not run (sap-vars y005), so its run flag is elsewhere.
-                    if (type is 1 or 2 or 3 or 14) Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
+                    Add(row, "DesignAct", Word($"Load case {name} design action", BitConverter.ToInt32(b, 43), (1, "Non-Composite"), (2, "Short-Term Composite"), (3, "Long-Term Composite"), (4, "Staged"), (5, "Other")), from + ".HystereticDamping[0] bytes 43-46");
+                    // Byte 92 is proven for the static, nonlinear, modal and hyperstatic (D19011), response spectrum, history, buckling, steady state and PSD (W1, W3, W7) cases only: the wave pattern's own multi-step
+                    // case has 1 there too while SAP2000 shows it not run (sap-vars y005), so its run flag is elsewhere; one of its own (field 5
+                    // 0) has it here (Z4 MSL and MSN, 2026-12-23).
+                    if (type is 1 or 2 or 3 or 14 or (>= 4 and <= 8) or 10 or 11 or 12 or 16 or 17 || type == 13 && At(c, 5).Number == 0) Add(row, "RunCase", b[92] != 0 ? "Yes" : "No", from + ".HystereticDamping[0] byte 92");
                 }
                 Add(row, "GUID", c.Field("Guid")!.Text, from + ".Guid");
                 if (c.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
@@ -1618,15 +2154,14 @@ public static class SdbModel
                         Add(m, "AutoShift", b[36] != 0 ? "Yes" : "No", from + ".SolutionControl.0 byte 36 (sap-vars v065)");
                     }
                 }
+                if (type == 9) MovingCase(c, name, from);
+                if (type is >= 4 and <= 8) { SpectrumOrHistory(c, from, name, type); continue; }
+                if (type == 10) { Buckling(c, from, name); continue; }
+                if (type == 16) { Settings(c, from, name, 16); Stages(c, from, name); continue; }
+                if (type is 11 or 12) { SteadyOrPower(c, from, name, type == 11 ? "STEADY STATE" : "POWER SPECTRAL DENSITY"); continue; }
+                if (type is 13 or 17) { if (type == 17) Settings(c, from, name, 17); MultiStep(c, from, name); continue; }
                 if (type is not (1 or 2)) continue; // a nonlinear static case lists its loads in the same table (SAP2000 26.3 export)
-                // A nonlinear static case's geometric nonlinearity: the second byte of its nonlinearity block, 1 for P-Delta
-                // (sap-kinds-am N01, ULT-NL), 0 as in every linear case. Other values were in no save and give no row.
-                if (type == 2 && c.Field("Nonlinearity") is { Items: [{ Kind: Kind.Raw, Bytes.Length: > 1 } nl] } && nl.Bytes[1] is 0 or 1)
-                {
-                    var p = Row("CASE - STATIC 4 - NONLINEAR PARAMETERS");
-                    Add(p, "Case", name, from + ".Name");
-                    Add(p, "GeoNonLin", nl.Bytes[1] == 1 ? "P-Delta" : "None", from + ".Nonlinearity[0] byte 1");
-                }
+                if (type == 2) Settings(c, from, name, 2);
                 var loads = List(c, "Loads");
                 for (var k = 0; k < loads.Count; k++)
                 {
@@ -1639,6 +2174,275 @@ public static class SdbModel
                     if (loadType == 1) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"Load case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
                     Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
                 }
+            }
+        }
+
+        /// <summary>A moving load case's lane assignments, the lanes each loads and its MultiLane factors, as SAP2000 26.3
+        /// exported P17c, P17e and P17f (2026-12-16): the class and lanes by place from 1, and one factor for each lane of
+        /// the model, its number of lanes loaded the factor's place.</summary>
+        void MovingCase(Value c, string name, string from)
+        {
+            var misc = model.Field("BridgeMisc");
+            var laneList = misc?.Field("Lanes")?.Items ?? [];
+            var classList = misc?.Field("VehicleClasses")?.Items ?? [];
+            var assigns = List(c, "MovingAssignments");
+            for (var k = 0; k < assigns.Count; k++)
+            {
+                var a = assigns[k];
+                var af = $"{from}.MovingAssignments[{k}]";
+                var num = (k + 1).ToString(CultureInfo.InvariantCulture);
+                var r = Row("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS");
+                Add(r, "Case", name, from + ".Name");
+                Add(r, "AssignNum", num, af);
+                Add(r, "VehClass", Name(classList, a.Field("Class")!.Number, $"Moving load case {name}'s vehicle class"), af + ".Class -> BridgeMisc.VehicleClasses");
+                Add(r, "ScaleFactor", N(a.Field("Scale")!.Double), af + ".Scale");
+                Add(r, "MinLoaded", a.Field("MinLoaded")!.Number.ToString(CultureInfo.InvariantCulture), af + ".MinLoaded");
+                Add(r, "MaxLoaded", a.Field("MaxLoaded")!.Number.ToString(CultureInfo.InvariantCulture), af + ".MaxLoaded");
+                var lanes = List(a, "Lanes");
+                for (var j = 0; j < lanes.Count; j++)
+                {
+                    var l = Row("CASE - MOVING LOAD 2 - LANES LOADED");
+                    Add(l, "Case", name, from + ".Name");
+                    Add(l, "AssignNum", num, af);
+                    Add(l, "Lane", Name(laneList, lanes[j].Number, $"Moving load case {name}'s lane"), $"{af}.Lanes[{j}] -> BridgeMisc.Lanes");
+                }
+            }
+            var factors = List(c, "LaneFactors");
+            for (var k = 0; k < factors.Count; k++)
+            {
+                var f = Row("CASE - MOVING LOAD 3 - MULTILANE FACTORS");
+                Add(f, "Case", name, from + ".Name");
+                Add(f, "NumberLanes", (k + 1).ToString(CultureInfo.InvariantCulture), $"{from}.LaneFactors[{k}] (its place)");
+                Add(f, "ScaleFactor", N(factors[k].Items![2].Double), $"{from}.LaneFactors[{k}].2");
+            }
+        }
+
+        // An RS case (type 4) and a linear direct integration history case (type 7) as SAP2000 26.3 saved them in P16a and
+        // P17a (CPM-RSX, CPM-RSY, CPM-RSA, CPM-RSM, CPM-THL; SdbEdits.AddResponseSpectrumCase and AddLinearHistoryCase).
+        // The settings of both are read by SdbEdits.CaseFields.
+        void SpectrumOrHistory(Value c, string from, string name, long type)
+        {
+            var functions = List(model, "Functions");
+            var loads = List(c, "Loads");
+            Settings(c, from, name, (int)type);
+            Damping(c, from, name, (int)type);
+            if (type == 8) Collapse(c, from, name);
+            if (type == 4)
+            {
+                for (var k = 0; k < loads.Count; k++)
+                {
+                    var l = loads[k]; var lf = $"{from}.Loads[{k}]";
+                    var r = Row("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS");
+                    Add(r, "Case", name, from + ".Name");
+                    Add(r, "LoadName", Word($"RS case {name} direction", l.Field("LoadPattern")!.Number, (1, "U1"), (2, "U2"), (3, "U3")), lf + ".LoadPattern");
+                    Add(r, "CoordSys", "GLOBAL", lf);
+                    Add(r, "Function", Name(functions, BitConverter.ToInt32(At(l, 3).Bytes, 0), $"RS case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
+                    Add(r, "Angle", N(At(l, 6).Double), lf + ".6");
+                    Add(r, "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                }
+                // Override Eccentricities (F7 RS-NRC, 2026-12-22): the diaphragms' places among the constraints and a value for each.
+                if (c.Field("HystereticDamping")?.Items?[0].Items is { Count: > 0 } lists && lists.Find(x => x.Name == "EccDiaphragms")?.Items is { } on && lists.Find(x => x.Name == "EccValues")?.Items is { } values && on.Count == values.Count)
+                    for (var k = 0; k < on.Count; k++)
+                    {
+                        var r = Row(SdbEdits.SpectrumOverrides);
+                        Add(r, "Case", name, from + ".Name");
+                        Add(r, "Diaphragm", Name(List(model, "Constraints"), on[k].Number, $"RS case {name}'s diaphragm"), from + $".HystereticDamping.EccDiaphragms[{k}] -> Constraints");
+                        Add(r, "Eccen", N(values[k].Double), from + $".HystereticDamping.EccValues[{k}]");
+                    }
+                return;
+            }
+            var history = type is 5 or 6 ? SdbEdits.ModalHistory : SdbEdits.DirectHistory;
+            for (var k = 0; k < loads.Count; k++)
+            {
+                var l = loads[k]; var lf = $"{from}.Loads[{k}]";
+                var twelve = At(l, 3).Bytes.Concat(BitConverter.GetBytes((int)At(l, 4).Number)).ToArray();
+                var r = Row(history + "2 - LOAD ASSIGNMENTS");
+                Add(r, "Case", name, from + ".Name");
+                // A load pattern (1, S06) or a ground acceleration (2, P16a). Before S06 every load was read as an acceleration.
+                var pattern = l.Field("LoadType")!.Number == 1;
+                Add(r, "LoadType", Word($"History case {name} load type", l.Field("LoadType")!.Number, (1, "Load pattern"), (2, "Accel")), lf + ".LoadType");
+                if (pattern) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"History case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
+                else Add(r, "LoadName", "Accel " + Word($"History case {name} direction", l.Field("LoadPattern")!.Number, (1, "U1"), (2, "U2"), (3, "U3")), lf + ".LoadPattern");
+                Add(r, "Function", Name(functions, BitConverter.ToInt32(twelve, 0), $"History case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
+                Add(r, pattern ? "LoadSF" : "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                Add(r, "TimeFactor", N(BitConverter.ToDouble(twelve, 4)), lf + ".3 bytes 4-7 and .4");
+                Add(r, "ArrivalTime", N(BitConverter.ToDouble(At(l, 8).Bytes, 0)), lf + ".8 bytes 0-7");
+                if (pattern) continue;
+                Add(r, "CoordSys", "GLOBAL", lf);
+                Add(r, "Angle", N(At(l, 6).Double), lf + ".6 (V1)");
+            }
+        }
+
+        // A steady state (type 11) and a power spectral density case (type 12) as SAP2000 26.3 saved CPM-SS and CPM-PSD, at its
+        // defaults (S08) and with frequencies, damping and two loads (V5, 2026-12-22). Every save solved directly, so where
+        // the record keeps the solution type came from W7, the same two cases solved by modes (1; 2 directly).
+        void SteadyOrPower(Value c, string from, string name, string kind)
+        {
+            var functions = List(model, "Functions");
+            var steps = At(c, 24).Bytes;
+            var g = Row($"CASE - {kind} 1 - GENERAL");
+            Add(g, "Case", name, from + ".Name");
+            if (SdbEdits.CaseBlock(c, "NonlinearDisp") is { Bytes.Length: >= 74 } solve)
+                Add(g, "SolType", Word($"Load case {name} solution type", BitConverter.ToInt32(solve.Bytes, 70), (1, "Modal"), (2, "Direct")), from + ".NonlinearDisp bytes 75-78 (W7)");
+            Add(g, "FirstFreq", N(BitConverter.ToDouble(steps, 0)), from + ".24 bytes 0-7");
+            Add(g, "LastFreq", N(BitConverter.ToDouble(steps, 8)), from + ".24 bytes 8-15");
+            Add(g, "NumFreqInc", BitConverter.ToInt32(steps, 16).ToString(CultureInfo.InvariantCulture), from + ".24 bytes 16-19");
+            if (c.Field("HystereticDamping")?.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 20 } hd] && BitConverter.ToInt32(hd.Bytes, 0) == 1)
+            {
+                Add(g, "DampingType", "Constant", from + ".HystereticDamping bytes 0-3 (1)");
+                var d = Row($"CASE - {kind} 6 - CONSTANT DAMPING");
+                Add(d, "Case", name, from + ".Name");
+                Add(d, "MassCoeff", N(BitConverter.ToDouble(hd.Bytes, 4)), from + ".HystereticDamping bytes 4-11");
+                Add(d, "StiffCoeff", N(BitConverter.ToDouble(hd.Bytes, 12)), from + ".HystereticDamping bytes 12-19");
+            }
+            var loads = List(c, "Loads");
+            for (var k = 0; k < loads.Count; k++)
+            {
+                var l = loads[k]; var lf = $"{from}.Loads[{k}]";
+                var r = Row($"CASE - {kind} 2 - LOAD ASSIGNMENTS");
+                Add(r, "Case", name, from + ".Name");
+                var pattern = l.Field("LoadType")!.Number == 1;
+                Add(r, "LoadType", Word($"Load case {name} load type", l.Field("LoadType")!.Number, (1, "Load pattern"), (2, "Accel")), lf + ".LoadType");
+                Add(r, "LoadName", pattern ? Name(patterns, l.Field("LoadPattern")!.Number, $"Load case {name}'s pattern")
+                    : "Accel " + Word($"Load case {name} direction", l.Field("LoadPattern")!.Number, (1, "U1"), (2, "U2"), (3, "U3")), lf + ".LoadPattern");
+                Add(r, "Function", Name(functions, BitConverter.ToInt32(At(l, 3).Bytes, 0), $"Load case {name}'s function"), lf + ".3 bytes 0-3 -> Functions");
+                Add(r, pattern ? "LoadSF" : "TransAccSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                Add(r, "PhaseAngle", N(BitConverter.ToDouble(At(l, 8).Bytes, 21)), lf + ".8 bytes 21-28");
+                if (pattern) continue;
+                Add(r, "CoordSys", "GLOBAL", lf);
+                Add(r, "Angle", N(At(l, 6).Double), lf + ".6");
+            }
+        }
+
+        /// <summary>The loads of a multi-step static case, linear or nonlinear, with the steps each uses where they are not
+        /// SAP2000's own (Z4 MSL and MSN, 2026-12-23).</summary>
+        void MultiStep(Value c, string from, string name)
+        {
+            var loads = List(c, "Loads");
+            for (var k = 0; k < loads.Count; k++)
+            {
+                var (l, lf) = (loads[k], $"{from}.Loads[{k}]");
+                var r = Row(SdbSave.MultiStepTable);
+                Add(r, "Case", name, from + ".Name");
+                var kind = l.Field("LoadType")!.Number;
+                Add(r, "LoadType", Word($"Load case {name} load type", kind, (1, "Load pattern")), lf + ".LoadType");
+                if (kind != 1) continue;
+                var pattern = Name(patterns, l.Field("LoadPattern")!.Number, $"Load case {name}'s pattern");
+                Add(r, "LoadName", pattern, lf + ".LoadPattern -> LoadPatterns");
+                Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
+                if (SdbEdits.StepsOf(l, pattern ?? "") is not { } s) { notes.Add($"Load case {name}: the steps of its load {pattern} are not learnt yet; left out."); continue; }
+                if (!s.User && s.Start == 1 && s.Extrapolate == "Last Step") continue;
+                Add(r, "StepRange", s.User ? "User" : "All", lf + ".8 byte 29");
+                if (s.User) { Add(r, "FirstStep", s.First.ToString(CultureInfo.InvariantCulture), lf + ".8 byte 33"); Add(r, "LastStep", s.Last.ToString(CultureInfo.InvariantCulture), lf + ".8 byte 37"); }
+                Add(r, "StartStep", s.Start.ToString(CultureInfo.InvariantCulture), lf + ".8 byte 41");
+                Add(r, "Extrapolate", s.Extrapolate, lf + ".8 byte 45");
+            }
+        }
+
+        // Every setting of the case, by SAP2000's tables (SdbEdits.CaseFields; V1 and V2, 2026-12-22).
+        void Settings(Value c, string from, string name, int type)
+        {
+            foreach (var table in SdbEdits.CaseFields.Where(f => f.Types.Contains(type)).GroupBy(f => f.Table, StringComparer.Ordinal))
+            {
+                var g = Row(table.Key);
+                Add(g, "Case", name, from + ".Name");
+                foreach (var w in SdbEdits.CaseWords.Where(w => w.Types.Contains(type) && w.Table == table.Key)) Add(g, w.Field, w.Value, from + " (every save)");
+                foreach (var f in table)
+                    if (SdbEdits.CaseValue(c, f) is { } value) Add(g, f.Field, f.Field == "MonitorJt" ? int.Parse(value, CultureInfo.InvariantCulture) is > 0 and var j && j <= points.Count ? points[j - 1].Field("Name")!.Text : "" : value, $"{from}.{f.Block} byte {f.At}");
+            }
+        }
+
+        /// <summary>A history's or response spectrum's damping other than constant, and its overrides by mode, in SAP2000's own
+        /// tables (W2, W3 of 2026-12-22).</summary>
+        void Damping(Value c, string from, string name, int type)
+        {
+            if (type is 7 or 8 && SdbEdits.CaseDamping.Of(c, additional: true) is { } added) Rows(added, SdbEdits.CaseDamping.Additional);
+            if (SdbEdits.CaseDamping.Of(c) is { } d) Rows(d, type);
+            void Rows(SdbEdits.CaseDamping damping, int of)
+            {
+            foreach (var (table, rows) in damping.Rows(of))
+                foreach (var fields in rows)
+                {
+                    var r = Row(table);
+                    Add(r, "Case", name, from + ".Name");
+                    foreach (var (field, value) in fields) Add(r, field, value, from + " damping (W2, W3)");
+                }
+            }
+        }
+
+        /// <summary>The objects a nonlinear direct history removes, Consider Collapse on its first row as SAP2000 exports it (CD2, CD3 of
+        /// 2026-12-23). SAP2000 also says No for the cases without once one case has it; that row holds nothing and is not given.</summary>
+        void Collapse(Value c, string from, string name)
+        {
+            var first = true;
+            foreach (var o in SdbEdits.Collapse(model, c, odd => notes.Add($"Load case {name} removes {odd}, which is not learnt yet; left out.")))
+            {
+                var r = Row(SdbEdits.CollapseTable);
+                Add(r, "Case", name, from + ".Name");
+                if (first) Add(r, "IsCollapse", "Yes", from + ".NonlinearDisp.NumRemoved");
+                first = false;
+                Add(r, "ObjectType", o.ObjectType, from + ".NonlinearDisp.Removed (CD3)");
+                Add(r, "ObjectName", o.ObjectName, from + ".NonlinearDisp.Removed");
+                Add(r, "RemoveTime", N(o.RemoveTime), from + ".NonlinearDisp.Removed");
+                Add(r, "Duration", N(o.Duration), from + ".NonlinearDisp.Removed");
+            }
+        }
+
+        // A staged construction case (type 16) as S08 and V5 saved CPM-STG: stages that add the group ALL (1), take a frame away (2)
+        // and load a group with a pattern (4). What no save shows is left out by name.
+        void Stages(Value c, string from, string name)
+        {
+            var groups = List(model, "Groups");
+            var stages = c.Field("NonlinearDisp")?.Items is [{ } disp] ? List(disp, "Stages") : [];
+            for (var k = 0; k < stages.Count; k++)
+            {
+                var s = stages[k]; var sf = $"{from}.NonlinearDisp.Stages[{k}]"; var stage = (k + 1).ToString(CultureInfo.InvariantCulture);
+                var d = Row("CASE - STATIC 5 - NONLINEAR STAGE DEFINITIONS");
+                Add(d, "Case", name, from + ".Name");
+                Add(d, "Stage", stage, sf);
+                Add(d, "Duration", N(s.Field("Duration")!.Double), sf + ".Duration");
+                Add(d, "Output", Yes(s.Field("Output")!.Number), sf + ".Output");
+                if (s.Field("Name")!.Text.Trim() is { Length: > 0 } output) Add(d, "OutputName", output, sf + ".Name");
+                if (s.Field("Comment")!.Text.Trim() is { Length: > 0 } comment) Add(d, "Comment", comment, sf + ".Comment");
+                List<Value> operations = List(s, "Operations"), types = List(s, "ObjTypes"), objects = List(s, "Objects"), ages = List(s, "Ages"),
+                    loadTypes = At(s, 9).Items ?? [], loadNames = At(s, 10).Items ?? [], factors = List(s, "Factors");
+                for (var j = 0; j < operations.Count; j++)
+                {
+                    var operation = operations[j].Number switch { 1 => "Add Structure", 2 => "Remove Structure", 3 => SdbEdits.LoadIfAdded, 4 => "Load Objects", _ => null };
+                    var staged = j < types.Count ? SdbEdits.StagedTypes.FirstOrDefault(t => t.Number == types[j].Number) : default;
+                    var on = staged.Word is null ? [] : List(model, staged.List);
+                    var loaded = operation is "Load Objects" or SdbEdits.LoadIfAdded;
+                    if (operation is null || staged.Word is null || j >= objects.Count || j >= ages.Count || objects[j].Number > on.Count
+                        || loaded && (j >= loadTypes.Count || loadTypes[j].Number != 1 || j >= loadNames.Count || j >= factors.Count))
+                    { notes.Add($"Staged case {name}, stage {stage}: operation {operations[j].Number} is not learnt yet; left out."); continue; }
+                    var r = Row("CASE - STATIC 6 - NONLINEAR STAGE DATA");
+                    Add(r, "Case", name, from + ".Name");
+                    Add(r, "Stage", stage, sf);
+                    Add(r, "Operation", operation, $"{sf}.Operations[{j}]");
+                    Add(r, "ObjType", staged.Word, $"{sf}.ObjTypes[{j}]");
+                    Add(r, "ObjName", Name(on, objects[j].Number, $"Staged case {name}'s object"), $"{sf}.Objects[{j}]");
+                    if (operation == "Add Structure") Add(r, "Age", N(ages[j].Double), $"{sf}.Ages[{j}]");
+                    if (!loaded) continue;
+                    Add(r, "LoadType", "Load pattern", $"{sf}.9[{j}] (1)");
+                    Add(r, "LoadName", Name(patterns, loadNames[j].Number, $"Staged case {name}'s pattern"), $"{sf}.10[{j}] -> LoadPatterns");
+                    Add(r, "LoadSF", N(factors[j].Double), $"{sf}.Factors[{j}]");
+                }
+            }
+        }
+
+        // A buckling case (type 10) as S06 saved CPM-BUC: its modes at byte 40 of the solution control and its load patterns.
+        void Buckling(Value c, string from, string name)
+        {
+            Settings(c, from, name, 10);
+            var loads = List(c, "Loads");
+            for (var k = 0; k < loads.Count; k++)
+            {
+                var l = loads[k]; var lf = $"{from}.Loads[{k}]";
+                var r = Row("CASE - BUCKLING 2 - LOAD ASSIGNMENTS");
+                Add(r, "Case", name, from + ".Name");
+                Add(r, "LoadType", Word($"Buckling case {name} load type", l.Field("LoadType")!.Number, (1, "Load pattern")), lf + ".LoadType");
+                if (l.Field("LoadType")!.Number == 1) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"Buckling case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
+                Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
             }
         }
 
@@ -1657,7 +2461,7 @@ public static class SdbModel
                     var cf = $"{from}.Cases[{k}]";
                     var row = Row("COMBINATION DEFINITIONS");
                     Add(row, "ComboName", name, from + ".Name");
-                    if (k == 0) Add(row, "ComboType", Word($"Combination {name} type", c.Field("Type")!.Number, (0, "Linear Add"), (1, "Envelope")), from + ".Type"); // 1: big test D19011 (Wind-E)
+                    if (k == 0) Add(row, "ComboType", Word($"Combination {name} type", c.Field("Type")!.Number, (0, "Linear Add"), (1, "Envelope"), (2, "Abs Add"), (3, "SRSS"), (4, "Range Add")), from + ".Type"); // 1: big test D19011 (Wind-E)
                     // A combination's item is a load case (its first number 0, as every item compared has it).
                     // An item is a load case (first number 0) or a combination (1: big test D19011, 0-PT-Hyperstatic in DStlS1).
                     var kind = At(item, 0).Number;
@@ -1726,7 +2530,7 @@ public static class SdbModel
                 var row = Row("JOINT LOADS - FORCE");
                 Add(row, "Joint", Object(points, l.Field("Point")!.Number, "A joint load's joint"), from + ".Point -> Points");
                 Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A joint load's pattern"), from + ".Pattern -> LoadPatterns");
-                Add(row, "CoordSys", Word("Joint load system", l.Field("CoordSys")!.Number, (0, "GLOBAL")), from + ".CoordSys");
+                Add(row, "CoordSys", LoadSystem(Word("Joint load system", l.Field("CoordSys")!.Number, (0, "GLOBAL")) is null ? 0 : At(l, 6).Number, "A joint load's coordinate system"), from + ".6 -> CoordSystems");
                 var values = List(l, "Values");
                 for (var k = 0; k < keys.Length && k < values.Count; k++) Add(row, keys[k], N(values[k].Double), $"{from}.Values[{k}]");
                 Add(row, "GUID", l.Field("Guid")!.Text, from + ".Guid");
@@ -1746,7 +2550,7 @@ public static class SdbModel
                 var row = Row("JOINT LOADS - GROUND DISPLACEMENT");
                 Add(row, "Joint", Object(points, l.Field("Point")!.Number, "A ground displacement's joint"), from + ".Point -> Points");
                 Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A ground displacement's pattern"), from + ".Pattern -> LoadPatterns");
-                Add(row, "CoordSys", Word("Ground displacement system", l.Field("CoordSys")!.Number, (0, "GLOBAL")), from + ".CoordSys");
+                Add(row, "CoordSys", LoadSystem(l.Items![^1].Bytes is { Length: 8 } x ? BitConverter.ToInt32(x) : 1, "A ground displacement's coordinate system"), from + " -> CoordSystems");
                 var values = List(l, "Values");
                 for (var k = 0; k < keys.Length && k < values.Count; k++) Add(row, keys[k], N(values[k].Double), $"{from}.Values[{k}]");
             }
@@ -1758,7 +2562,7 @@ public static class SdbModel
                 var row = Row("FRAME LOADS - GRAVITY");
                 Add(row, "Frame", Object(frames, l.Field("Frame")!.Number, "A gravity load's frame"), from + ".Frame -> Frames");
                 Add(row, "LoadPat", Name(patterns, l.Field("Pattern")!.Number, "A gravity load's pattern"), from + ".Pattern -> LoadPatterns");
-                Add(row, "CoordSys", Word("Gravity load system", l.Field("CoordSys")!.Number, (1, "GLOBAL")), from + ".CoordSys");
+                Add(row, "CoordSys", LoadSystem(l.Field("CoordSys")!.Number, "A gravity load's coordinate system"), from + ".CoordSys -> CoordSystems");
                 Add(row, "MultiplierX", N(l.Field("X")!.Double), from + ".X");
                 Add(row, "MultiplierY", N(l.Field("Y")!.Double), from + ".Y");
                 Add(row, "MultiplierZ", N(l.Field("Z")!.Double), from + ".Z");
@@ -1790,7 +2594,7 @@ public static class SdbModel
             }
         }
 
-        static readonly (long, string)[] Directions = [(1, "1"), (2, "2"), (3, "3"), (4, "X"), (5, "Y"), (6, "Z"), (10, "Gravity"), (11, "Grav Proj")]; // 1, 2, 3: local axes (sap-vars v050, v051; sap-cmd2 D09); 6: big test D19011; 11: sap-cmd2 D11, as its .$2k writes it
+        static readonly (long, string)[] Directions = [(1, "1"), (2, "2"), (3, "3"), (4, "X"), (5, "Y"), (6, "Z"), (7, "X Projected"), (8, "Y Projected"), (9, "Z Projected"), (10, "Gravity"), (11, "Grav Proj")]; // 1, 2, 3: local axes (sap-vars v050, v051; sap-cmd2 D09); 6: big test D19011; 11: sap-cmd2 D11, as its .$2k writes it
 
         /// <summary>A load's coordinate system: the system's 1-based place, -1 for the object's own axes (sap-vars v050, v051).</summary>
         string? LoadSystem(long n, string what) => n == -1 ? "Local" : Name(List(model, "CoordSystems"), n, what);
@@ -1841,14 +2645,14 @@ public static class SdbModel
                 var n = l.Field("Frame")!.Number;
                 var row = Row("FRAME LOADS - POINT");
                 Add(row, "Frame", Object(frames, n, "Loaded frame"), from + ".Frame -> Frames");
-                Add(row, "LoadPat", Name(patterns, f[1].Number, "A frame point load's pattern"), from + ".1 -> LoadPatterns");
-                Add(row, "CoordSys", LoadSystem(f[6].Number, "A frame point load's coordinate system"), from + ".6 -> CoordSystems");
-                Add(row, "Type", Word("Frame point load type", f[4].Number, (1, "Force"), (2, "Moment")), from + ".4");
+                Add(row, "LoadPat", Name(patterns, f[4].Number, "A frame point load's pattern"), from + ".4 -> LoadPatterns");
+                Add(row, "CoordSys", LoadSystem(f[1].Number, "A frame point load's coordinate system"), from + ".1 -> CoordSystems");
+                Add(row, "Type", Word("Frame point load type", f[6].Number, (1, "Force"), (2, "Moment")), from + ".6");
                 Add(row, "Dir", Word("Frame point load direction", f[7].Number, Directions), from + ".7");
                 Add(row, "DistType", "RelDist", "fixed (sap-vars v049)");
                 Add(row, "RelDist", N(rel.Double), from + ".RelDist");
                 if (Length(n) is { } length) Add(row, "AbsDist", N(rel.Double * length), from + ".RelDist x length");
-                Add(row, f[4].Number == 2 ? "Moment" : "Force", N(value.Double), from + ".Value");
+                Add(row, f[6].Number == 2 ? "Moment" : "Force", N(value.Double), from + ".Value");
                 if (l.Field("Guid") is { } g) Add(row, "GUID", g.Text, from + ".Guid");
             }
             var temps = List(model, "FrameTemperatureLoads");
@@ -1935,6 +2739,7 @@ public static class SdbModel
         {
             var all = List(model, "Constraints");
             var known = new HashSet<long>();
+            var systems = List(model, "CoordSystems");
             for (var i = 0; i < all.Count; i++)
             {
                 var c = all[i];
@@ -1946,22 +2751,28 @@ public static class SdbModel
                     known.Add(i + 1);
                     var body = Row("CONSTRAINT DEFINITIONS - BODY");
                     Add(body, "Name", name, from + ".Name");
-                    Add(body, "CoordSys", "GLOBAL", from + ".4 (P1)");
+                    Add(body, "CoordSys", Name(systems, SdbEdits.ConstraintSystemOf(c), $"Constraint {name}'s coordinate system"), from + ".4 bytes 12-15 -> CoordSystems");
                     string[] keys = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
                     for (var k = 0; k < 6; k++) Add(body, keys[k], dofs[k] ? "Yes" : "No", from + ".3-4 (P1)");
                     continue;
                 }
-                if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number != 3 || c.Items is not { Count: > 4 } || !c.Items[4].Bytes.AsSpan().SequenceEqual(SdbEdits.DiaphragmZ))
+                // A diaphragm: its axis 1 to 4 (X, Y, Z, Auto), its system's place and one for each level or not (DD1, 2026-12-23);
+                // every other byte after the axis as x055 saved them.
+                var rest = SdbEdits.ConstraintRest(c);
+                if (rest.Length > 0) { Array.Clear(rest, SdbEdits.ConstraintSystem, 4); rest[SdbEdits.ConstraintMultiLevel] = 0; }
+                var plain = (byte[])SdbEdits.DiaphragmZ.Clone();
+                Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
+                if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
                 {
-                    notes.Add($"Constraint {name} is of a kind not learnt yet (only a diaphragm about global Z is); left out.");
+                    notes.Add($"Constraint {name} is of a kind not learnt yet (diaphragm and body constraints are); left out.");
                     continue;
                 }
                 known.Add(i + 1);
                 var row = Row("CONSTRAINT DEFINITIONS - DIAPHRAGM");
                 Add(row, "Name", name, from + ".Name");
-                Add(row, "CoordSys", "GLOBAL", from + ".4 (x055)");
-                Add(row, "Axis", "Z", from + ".Axis (3)");
-                Add(row, "MultiLevel", "No", from + ".4 (x055)");
+                Add(row, "CoordSys", Name(systems, SdbEdits.ConstraintSystemOf(c), $"Constraint {name}'s coordinate system"), from + ".4 bytes 18-21 -> CoordSystems");
+                Add(row, "Axis", SdbEdits.DiaphragmAxes[c.Field("Axis")!.Number - 1], from + ".Axis");
+                Add(row, "MultiLevel", Yes(c.Items![10].Number), from + ".10");
             }
             var joints = List(model, "ConstraintJoints");
             for (var i = 0; i < joints.Count; i++)
@@ -1988,25 +2799,65 @@ public static class SdbModel
                 var c = all[i];
                 var from = $"SectionCuts[{i}]";
                 var name = c.Field("Name")!.Text;
-                var block = c.Items is { Count: > 2 } ? c.Items[1].Bytes : [];
+                // The 88 bytes before the vectors as one block, for a cut by a group and for one by quadrilaterals (byte 2: 0 or 1; their
+                // corners in a list of their own: P15f CPM-SC13, S11 SC-2Q).
+                var quads = c.Field("Quads")?.Items ?? [];
+                var block = SdbEdits.CutBlock(c);
                 // Bytes 32 to 55: the default location the window worked out (the import keeps zeros); the tail: zero axes
                 // from the import, unit axes from the window (Q06-Q08). Neither is exported apart from that location.
-                var tail = c.Items![^1].Bytes.AsSpan();
-                var byGroup = block.Length == SdbEdits.CutByGroup.Length && block.AsSpan(0, 6).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 6))
-                    && block.AsSpan(10, 22).SequenceEqual(SdbEdits.CutByGroup.AsSpan(10, 22)) && block.AsSpan(56).SequenceEqual(SdbEdits.CutByGroup.AsSpan(56))
-                    && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow));
-                var group = byGroup ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
-                if (group is null)
+                var tail = c.Items![^1].Bytes.ToArray();
+                // P15f (2026-12-15): byte 2 0 by group, 10-13 the result type, 18-25 the design angle, 31 the default
+                // location, 32-55 X Y Z, 56-79 the angles; the tail the axes those give (SdbEdits.AddSectionCut).
+                var type = block.Length == SdbEdits.CutByGroup.Length ? BitConverter.ToInt32(block, 10) : 0;
+                double At8(int k) => BitConverter.ToDouble(block, k);
+                var cut = type is >= 1 and <= 4 && block[2] == (quads.Count > 0 ? 1 : 0) && block.AsSpan(0, 2).SequenceEqual(SdbEdits.CutByGroup.AsSpan(0, 2))
+                    ? new SdbEdits.SdbCut(name, "", type, At8(18), block[31] == 1, At8(32), At8(40), At8(48), At8(56), At8(64), At8(72)) : null;
+                var advanced = cut is null ? null : SdbEdits.AxesRow(c, n => n == 0 ? "None" : Object(points, n, $"Section cut {name}'s axes") ?? "None");
+                var xyz = quads.Select(q => new[] { "X", "Y", "Z" }.Select(k => q.Field(k)?.Items?.Select(v => BitConverter.ToDouble(v.Bytes)).ToArray() ?? []).ToArray()).ToArray();
+                var known = cut is not null && BitConverter.ToInt32(block, 14) is 0 or 1 && (type != 1 || quads.Count > 0 || block[14] == 0) && BitConverter.ToInt32(block, 26) == quads.Count && xyz.All(q => q.All(a => a.Length == 4))
+                    && (advanced is not null || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
+                    && (tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
+                var group = known ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
+                if (group is null || cut is null)
                 {
-                    notes.Add($"Section cut {name} is of a kind not learnt yet (only one by group, analysis, default location is); left out.");
+                    notes.Add($"Section cut {name} is of a kind not learnt yet (axes not those its angles give); left out.");
                     continue;
                 }
                 var row = Row("SECTION CUTS 1 - GENERAL");
                 Add(row, "CutName", name, from + ".Name");
-                Add(row, "DefinedBy", "Group", from + ".1 (x062)");
+                Add(row, "DefinedBy", quads.Count > 0 ? "Quad" : "Group", from + ".1 byte 2");
                 Add(row, "Group", group, from + ".1 bytes 6-9 -> Groups");
-                Add(row, "ResultType", "Analysis", from + ".1 (x062)");
-                Add(row, "DefaultLoc", "Yes", from + ".1 (x062)");
+                Add(row, "ResultType", type == 1 ? "Analysis" : "Design", from + ".1 bytes 10-13");
+                Add(row, "DefaultLoc", cut.DefaultLoc ? "Yes" : "No", from + ".1 byte 31");
+                // The window keeps the default location it worked out at 32-55 (Q06-Q08): shown only for a user location.
+                if (!cut.DefaultLoc) { Add(row, "GlobalX", N(cut.X), from + ".1 bytes 32-39"); Add(row, "GlobalY", N(cut.Y), from + ".1 bytes 40-47"); Add(row, "GlobalZ", N(cut.Z), from + ".1 bytes 48-55"); }
+                if (advanced is not null)
+                {
+                    var axes = Row("SECTION CUTS 2 - ADVANCED LOCAL AXES");
+                    Add(axes, "SectionCut", name, from + ".Name");
+                    foreach (var (k, v) in advanced) Add(axes, k, v, from + ".4 bytes 49-56, .Vector1 and .Vector2 (S11 SC-ADV)");
+                }
+                if (type == 1)
+                {
+                    if (cut.A != 0) Add(row, "AngleA", N(cut.A), from + ".1 bytes 56-63");
+                    if (cut.B != 0) Add(row, "AngleB", N(cut.B), from + ".1 bytes 64-71");
+                    if (cut.C != 0) Add(row, "AngleC", N(cut.C), from + ".1 bytes 72-79");
+                }
+                else
+                {
+                    Add(row, "DesignType", type switch { 2 => "Wall", 3 => "Spandrel", _ => "Slab" }, from + ".1 bytes 10-13");
+                    Add(row, "DesignAngle", N(cut.DesignAngle), from + ".1 bytes 18-25");
+                }
+                if (type != 1 || quads.Count > 0) Add(row, "ElemSide", block[14] == 1 ? "Negative" : "Positive", from + ".1 bytes 14-17 (V3)");
+                for (var n = 0; n < quads.Count; n++)
+                for (var k = 0; k < 4; k++)
+                {
+                    var corner = Row("SECTION CUTS 3 - QUADRILATERAL DEFINITIONS");
+                    Add(corner, "SectionCut", name, from + ".Name");
+                    Add(corner, "X", N(xyz[n][0][k]), $"{from}.Quads[{n}].X[{k}]");
+                    Add(corner, "Y", N(xyz[n][1][k]), $"{from}.Quads[{n}].Y[{k}]");
+                    Add(corner, "Z", N(xyz[n][2][k]), $"{from}.Quads[{n}].Z[{k}]");
+                }
             }
         }
 

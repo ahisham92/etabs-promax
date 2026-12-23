@@ -36,7 +36,7 @@ static class EngineCases
     /// The model's own objects and definitions for a SAP2000 or SAFE case: {FRAME}, {FRAME2}, {BEAM}, {BEAM2}, {COL},
     /// {AREA}, {AREA2}, {FLOOR}, {WALL}, {JOINT}, {JOINT2} (label@story), {POINT}, {POINT2} (joint names), {STORY},
     /// {TOP}, {BOTTOM} (the story above the base), {PATTERN}, {CASE}, {COMBO}, {FSEC}, {FSEC2}, {ASEC}, {MAT}, {CONC},
-    /// {GROUP} (ALL), and {X}, {Y}, {Z}, {ZTOP} with an optional "+n" or "-n" ({X+2}): a joint of the model's and the top's level.
+    /// {GROUP} (ALL), and {X}, {Y}, {Z}, {ZTOP} with an optional "+n" or "-n" ({X+2}): a joint of the model's and the top's level; "{BEAMMID}": a point by {BEAM}'s middle.
     /// </summary>
     public static string Fill(string steps, StructuralModel m)
     {
@@ -93,7 +93,18 @@ static class EngineCases
             // ZBOT: the base level; ZDOWN: from the top level down to the base (a move or copy by whole levels).
             var at = x.Groups[1].Value switch { "X" => pt.X, "Y" => pt.Y, "Z" => z, "ZBOT" => m.Stories[0].Elevation, "ZDOWN" => m.Stories[0].Elevation - zTop, _ => zTop };
             return N(at + (x.Groups[2].Success ? double.Parse(x.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 0));
-        });
+        }).Replace("\"{BEAMMID}\"", BeamMiddle(m, beams.FirstOrDefault()));
+    }
+
+    /// <summary>"{BEAMMID}": the point [x, y, z] above {BEAM}'s middle by a twentieth of its length. A parabola's third point
+    /// has to be by the frame itself: P01's first beam is 0.48 m long, and a point 1 m away gives it none (2026-12-22).</summary>
+    static string BeamMiddle(StructuralModel m, LineAssign? beam)
+    {
+        if (beam is null || m.Lines.Find(l => l.Label == beam.Label) is not { } line) return "[0,0,0]";
+        double[] At(string joint) => m.Points.Find(p => p.Name == joint) is { } p ? [p.X, p.Y, m.Elevation(m.StoryIndex(beam.Story)) - p.Below] : [0, 0, 0];
+        var (i, j) = (At(line.PointI), At(line.PointJ));
+        var length = Math.Sqrt(i.Zip(j, (a, b) => (a - b) * (a - b)).Sum());
+        return $"[{N((i[0] + j[0]) / 2)},{N((i[1] + j[1]) / 2)},{N((i[2] + j[2]) / 2 + length / 20)}]";
     }
 
     /// <summary>The objects a tool made, from its answer: the first list of names in it.</summary>
@@ -146,7 +157,7 @@ static class EngineCases
                 {
                     var parts = step.Split('|');
                     var why = NotIn(() => ctx.Call(parts[1], MergeSame(Vars(parts[2], vars))), Text, parts[3], parts[4]);
-                    if (raw == all[^1] && Text() == before) return Outcome(why) switch { "WRITTEN" => "answered: ", "SKIPPED" => "", _ => "not in this program: " } + why;
+                    if (raw == all[^1] && (Text() == before || Outcome(why) == "SKIPPED")) return Outcome(why) switch { "WRITTEN" => "answered: ", "SKIPPED" => "", _ => "not in this program: " } + why;
                     continue;
                 }
                 if (step.StartsWith("REFUSED|", StringComparison.Ordinal))
@@ -181,6 +192,8 @@ static class EngineCases
             if (Environment.GetEnvironmentVariable("CPM_CASES_DRY") == "1") return "CHANGED";
             var said = engine.SaveIntoOpenedFile() ?? "";
             if (said.Contains("already holds", StringComparison.Ordinal)) throw new Exception("silent drop: the Engine model changed but nothing was written: " + said + "; changed: " + Changed(before, now));
+            // CPM_CASES_KEEP=folder: the saved model is kept there, for the program itself to open (Ahmed's PC, 2026-12-23).
+            if (Environment.GetEnvironmentVariable("CPM_CASES_KEEP") is { Length: > 0 } into) File.Copy(work, Path.Combine(into, Path.GetFileName(work)), true);
             return said;
         }
         finally
@@ -227,7 +240,8 @@ static class EngineCases
             return $"{why} (the Engine: {ex.Message})";
         }
         if (words != "-") throw new Exception($"went through, not refused with '{words}'");
-        if (text() != before) throw new Exception("changed the model: " + why + " is not so");
+        // A case left out by rule keeps what it set in the Engine's own tables; it is not the file's to hold.
+        if (Outcome(why) != "SKIPPED" && text() != before) throw new Exception("changed the model: " + why + " is not so");
         return why + " (the Engine takes it and changes nothing)";
     }
 

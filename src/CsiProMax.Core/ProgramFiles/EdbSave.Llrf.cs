@@ -27,6 +27,8 @@ public static partial class EdbSave
         double Num(Dictionary<string, string> r, string key, double or) => E2kText.TryNumber(r.GetValueOrDefault(key), out var v) ? v : or;
         var defaultMin = form.GetValueOrDefault("DefaultMin") == "Yes";
         string[] mins = defaultMin ? ["USEDEFAULTMIN", E2kText.Quote("YES")] : ["USEDEFAULTMIN", E2kText.Quote("NO"), "MINSINGLE", N(Num(form, "Single", 0.5)), "MINMULTI", N(Num(form, "Multiple", 0.4))];
+        // Application to Columns "Apply to All Forces/Components": COLUMNALLFORCES "YES" after the minimums (F1, 2026-12-14).
+        if (form.GetValueOrDefault("Columns") is { Length: > 0 } cols && cols != "Axial Load Only") mins = [.. mins, "COLUMNALLFORCES", E2kText.Quote("YES")];
         var lines = new List<string[]>();
         switch (form.GetValueOrDefault("Method"))
         {
@@ -47,14 +49,17 @@ public static partial class EdbSave
                 }
                 break;
             case "Stories":
-                lines.Add(["RLLF", "METHOD", E2kText.Quote("USERSTORIES")]);
+                // X05 (2026-12-22): RLLF METHOD "USERSTORIES" COLUMNALLFORCES "YES", with no minimums between.
+                lines.Add(["RLLF", "METHOD", E2kText.Quote("USERSTORIES"), .. mins.SkipWhile(w => w != "COLUMNALLFORCES")]);
                 foreach (var r in rows.Where(r => r.GetValueOrDefault("Row") == "Stories"))
                     lines.Add(["RLLF", "NUMSTORY", I((int)Math.Round(Num(r, "Number", 1))), "REDFACTOR", N(Num(r, "Reduction", 1))]);
                 break;
             default: return;
         }
         foreach (var list in LinesUnder(target, E2kSections.Controls)) list.RemoveAll(IsRllf);
-        target.Controls.AddRange(lines.Select(w => "  " + E2kText.Line(w)));
+        // Spaced as ETABS writes its .e2k: RLLF  METHOD "ASCE7-10"  USEDEFAULTMIN "YES" (the Engine's form check reads it so).
+        static string Spaced(string[] w) => "  " + w[0] + "  " + string.Concat(Enumerable.Range(0, (w.Length - 1) / 2).Select(i => w[1 + 2 * i] + " " + w[2 + 2 * i] + "  "));
+        target.Controls.AddRange(lines.Select(Spaced));
     }
 
     /// <summary>Changed RLLF lines, written; their line differences are taken. What the saves do not show is named.</summary>
@@ -87,7 +92,7 @@ public static partial class EdbSave
                 Points: (IReadOnlyList<(double, double)>)g.OrderBy(w => Num(w, "CURVEPOINT", 0)).Select(w => (Num(w, "TRIBAREA", 0), Num(w, "REDFACTOR", 1))).ToList())).ToList();
         var stories = b.Where(w => w.Contains("NUMSTORY")).Select(w => ((int)Num(w, "NUMSTORY", 1), Num(w, "REDFACTOR", 1))).ToList();
         var spec = new EdbEdits.LlrfSpec(method, code, Num(head, "USERR", 0), Num(head, "USERAMIN", 0), defaultMin, Num(head, "MINSINGLE", 0.5), Num(head, "MINMULTI", 0.4),
-            [.. curves.Select(c => (c.DlLl, c.Points))], stories);
+            [.. curves.Select(c => (c.DlLl, c.Points))], stories, string.Equals(Word(head, "COLUMNALLFORCES"), "YES", StringComparison.OrdinalIgnoreCase));
         Do($"live load reduction {methodWord}", e => e.SetLlrf(spec));
     }
 }

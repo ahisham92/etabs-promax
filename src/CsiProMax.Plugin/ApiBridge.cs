@@ -145,7 +145,22 @@ public static class ApiBridge
         var found = byProcess?.Invoke(helper, new object[] { progId, pid });
         // Older APIs have no GetObjectProcess, and some answer nothing for a window that was not started through the
         // API: then the program's active window, which is the one when only one is open.
+        // With several open it could be another window's model, so nothing is answered (Ahmed 2026-12-22).
+        if (found is null && pid > 0 && SeveralOpen(pid)) return null;
         return found ?? helperType.GetMethod("GetObject")!.Invoke(helper, new object[] { progId });
+    }
+
+    /// <summary>True when more than one window of the program that has process <paramref name="pid"/> is open.</summary>
+    private static bool SeveralOpen(int pid)
+    {
+        try
+        {
+            using var mine = System.Diagnostics.Process.GetProcessById(pid);
+            var open = System.Diagnostics.Process.GetProcessesByName(mine.ProcessName);
+            foreach (var process in open) process.Dispose();
+            return open.Length > 1;
+        }
+        catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException) { return false; }
     }
 
     private static NamedPipeServerStream Server(string name) =>

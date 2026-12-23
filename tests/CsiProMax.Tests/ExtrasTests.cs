@@ -67,6 +67,7 @@ static class ExtrasTests
         {
             var link = Frame(); link.Model.Target = ProgramOptions.Sap2000; // SAP2000's own (Ahmed 2026-12-05: an ETABS model takes none)
             // The .e2k's header carries the time it was written: fixed, so the two writes compare (CI flake, 2026-11-26).
+            var was = E2kWriter.SavedAt;
             E2kWriter.SavedAt = new DateTime(2026, 11, 26, 12, 0, 0);
             var e2kBefore = E2kWriter.Write(link.Model);
             foreach (var type in ExtrasDefs.ConstraintTypes)
@@ -89,7 +90,7 @@ static class ExtrasTests
             Check(reread.Extras!.Constraints.Single(c => c.Name == "C-Body").Joints.Count == 2 && reread.Diaphragms.Count >= 1, "read back without a Type field: the body's two joints and the floors' diaphragm");
             Check(t["CONSTRAINT DEFINITIONS - DIAPHRAGM"].Count >= 2, "the floors' diaphragms and the one defined, in one table");
             var e2kAfter = E2kWriter.Write(link.Model);
-            E2kWriter.SavedAt = null;
+            E2kWriter.SavedAt = was;
             Check(e2kAfter == e2kBefore, "the .e2k does not change");
             var back = ModelFile.FromJson(ModelFile.ToJson(link.Model));
             Check(back.Extras!.Constraints.Count == ExtrasDefs.ConstraintTypes.Length, "kept in the .cpm");
@@ -255,6 +256,65 @@ static class ExtrasTests
                 "case \"dxfGrids\": { const f = await etiOpen(\"Import DXF File\", dxf); if (f) etDxfGrids(f.path); return; }", "etDxfGrids(f.path, q(d, \"#sgL\").value)" })
                 Check(html.Contains(part), "the DXF grid import lacks " + part);
         });
+        yield return ("extras: Design > Concrete Slab Design > View/Revise Punching Check Overwrites opens ETABS 23.2 Ultimate's Punching Shear Design Overwrites (2026-12-14) and refuses by name what no save shows yet", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Concrete Slab Design\", slab]", "dialog(\"Punching Shear Design Overwrites\"", "<legend>Punching Shear Design Overwrite Options</legend>",
+                "[\"Auto\", \"Interior\", \"Edge 1\", \"Edge 2\", \"Edge 3\", \"Edge 4\", \"Corner 1\", \"Corner 2\", \"Corner 3\", \"Corner 4\"]", "[\"Auto\", \"Specified Perimeter\", \"Specified Support/Load Size\"]",
+                "[\"No\", \"Rebar Ties\", \"Stud Rails\"]", "Reinforcement Spacing", "hmRun(\"set_punching_overwrite\", {point: p.point, story: p.story", "case \"resetPunching\":" })
+                Check(html.Contains(part), "the punching overwrites form lacks " + part);
+        });
+        yield return ("extras: Options > Database > Hide GUIDs for Table Displays is ETABS 23.2 Ultimate's tick (2026-12-14): ticked, the table displays leave out their GUID columns", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Hide GUIDs for Table Displays...\", \"eto:guids\"]", "if (a === \"eto:guids\") return !!etoLocal.hideGuids;", "case \"guids\": etoLocal.hideGuids = !etoLocal.hideGuids;",
+                "/^GUID$/i.test(String(field))", "cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i]))" })
+                Check(html.Contains(part), "Hide GUIDs lacks " + part);
+        });
+        yield return ("extras: Draw > Import User Mesh as Shell Object opens ETABS 23.2 Ultimate's form (Location, Scaling, Rotation Z/Y/X, Slab Property) and imports the DXF's faces with user_mesh import", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "[\"Import User Mesh as Shell Object...\", \"m:umesh\"]", "dialog(\"Import User Mesh as Shell Object\"", "<legend>Location</legend>", "<legend>Scaling</legend>", "<legend>Rotation</legend>", "<legend>Slab Property</legend>",
+                "${num(\"umRz\", 0, \"deg\")}${num(\"umRy\", 0, \"deg\")}${num(\"umRx\", 0, \"deg\")}", "hmRun(\"user_mesh\", {action: \"import\", faces: placed(), section: q(x, \"#umS\").value})", "function etDxfFaces(text)" })
+                Check(html.Contains(part), "Import User Mesh lacks " + part);
+        });
+        yield return ("extras: File > Import > .DXF File of Floor Plan and of 3D Model open ETABS 23.2 Ultimate's forms (FP1, 3D1) and import with add_dxf_model", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "case \"dxfFloor\": case \"dxf3d\": { const f = await etiOpen(\"Import DXF File\", dxf); if (f) etDxfModel(f.path, kind); return; }", "dialog(plan ? \"DXF Import - Floor Plan\" : \"DXF Import - 3D Model\"",
+                "<legend>Select Layers for Plan Items</legend>", "<legend>Plan Location</legend>", "<legend>Select Layers to Import</legend>", "<legend>Default Properties</legend>", "${row(\"Tendon Layouts\", \"dmT\")}",
+                "prop(\"Wall Properties\", \"dmPW\", walls)", "hmRun(\"add_dxf_model\", args)" })
+                Check(html.Contains(part), "the DXF model import lacks " + part);
+        });
+        yield return ("extras: ETABS's menus have no Engine Extras; Draw and Edit carry ETABS 23.2 Ultimate's tendon, slab rebar, slab panel, support line, design strip and strain gauge items as pictured (draw-menu-ultimate.jpg, edit-links-reverse.jpg, Ahmed's PC 2026-12-14), and the Engine's own items are in Engine Commands (Ctrl+Alt+E; Ahmed 2026-12-15)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string head) { var at = html.IndexOf(head, StringComparison.Ordinal); Check(at > 0, "no " + head); return html[at..html.IndexOf("\n}\n", at, StringComparison.Ordinal)]; }
+            foreach (var head in new[] { "function etfFileMenu()", "function hmDefineMenu()", "function etnDrawMenu()", "function eteEditMenu()", "function etnAnalyzeMenu(", "function etqDetailingMenu()", "function etoOptionsMenu(", "function etgToolsMenu(", "function modelerMenus(" })
+            {
+                var body = head == "function hmDefineMenu()" ? Fn(head)[Fn(head).LastIndexOf("return [[\"Material Properties...\"", StringComparison.Ordinal)..] : head == "function modelerMenus(" ? Fn(head)[Fn(head).IndexOf("if (etnOn()) { const seen", StringComparison.Ordinal)..] : Fn(head);
+                Check(!body.Contains("\"Engine Extras\"", StringComparison.Ordinal), head + " still shows an Engine Extras submenu");
+            }
+            foreach (var (menu, item) in new[] { ("File", "\"SAP2000 .s2k Text File...\", \"m:s2k\""), ("Define", "\"Work Planes...\", \"m:workPlanes\""), ("Draw", "\"Draw Circular Floors (centre, then edge)\", \"d:circ\""), ("Analyze", "\"Run Analysis and Design...\", \"eng:runDesign\"") })
+                Check(html.Contains("etnStash(\"" + menu + "\", [", StringComparison.Ordinal) && html.Contains(item, StringComparison.Ordinal), menu + "'s Engine item " + item + " is not kept in Engine Commands");
+            foreach (var menu in new[] { "Design", "Detailing", "Options", "Tools" })
+                Check(html.Contains("etnStash(\"" + menu + "\", ", StringComparison.Ordinal), menu + "'s Engine items are not kept in Engine Commands");
+            var draw = Fn("function etnDrawMenu()");
+            var order = new[] { "\"Quick Draw Area Around Point (Plan)\", \"d:qarea\"], [\"Import User Mesh as Shell Object...\", \"m:umesh\"], [\"Draw Walls (Plan)\"", "[\"Draw Links\", \"d:link\"], [\"Draw Tendons\", \"m:ex:tendons\"], [\"Draw Slab Rebar\", \"m:ex:slabrebar\"], [\"Draw Slab Panels\", \"m:etn:slabPanels\"], [\"Draw Support Lines\", \"m:etn:supportLines\"], [\"Draw Design Strips\", \"m:ex:strips\"], 0,",
+                "[\"Auto Draw Cladding...\", \"m:edx:clad\"], [\"Draw Line Strain Gauge\", \"m:etn:lineGauge\"], [\"Draw Quad Strain Gauge\", \"m:etn:quadGauge\"], 0," };
+            foreach (var o in order) Check(draw.Contains(o, StringComparison.Ordinal), "the Draw menu is not ETABS 23.2 Ultimate's at " + o);
+            var edit = Fn("function eteEditMenu()");
+            Check(edit.Contains("[\"Edit Links\", [[\"Reverse Link Connectivity\", \"m:ete:revLinks\", \"\", !links]]", StringComparison.Ordinal) && !edit.Contains("m:ete:divLinks", StringComparison.Ordinal), "Edit Links is not Reverse Link Connectivity alone");
+            var last = edit.IndexOf("[\"Edit Links\"", StringComparison.Ordinal);
+            foreach (var item in new[] { "[\"Add/Edit Tendons\", [], \"\", true]", "[\"Add/Edit Slab Rebar\"", "[\"Add/Edit Slab Panels\"", "[\"Add/Edit Support Lines\"", "[\"Add/Edit Design Strips\"", "[\"Auto Relabel All\"" })
+            {
+                var i = edit.IndexOf(item, StringComparison.Ordinal);
+                Check(i > last, "Edit menu: " + item + (i < 0 ? " is missing" : " is out of ETABS's order"));
+                last = i;
+            }
+            var ec = Fn("function etnCommands()");
+            Check(ec.Contains("dialog(\"Engine Commands\"", StringComparison.Ordinal) && html.Contains("e.key.toLowerCase() !== \"e\" || (e.getModifierState && e.getModifierState(\"AltGraph\"))", StringComparison.Ordinal), "no Engine Commands list on Ctrl+Alt+E");
+        });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127) and shows no Engine values", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
@@ -348,8 +408,8 @@ static class ExtrasTests
         yield return ("extras: Define is each program's own menu in its order and words (Section Properties, Spring Properties, Group Definitions / Groups, Coordinate Systems/Grids in SAP2000), stories and grids from ETABS's Edit menu, strips, tendons and slab rebar under Draw (Ahmed 2026-11-27)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "m.Define = hmDefineMenu();", "[\"Edit Stories and Grid Systems...\", \"m:storyGrid\"]", "dialog(\"Edit Story and Grid System Data\"", "<legend>Story Data</legend>", "<button id=\"sgQA\">Quick Add Story</button>", "function etabsObjBox(box, kind, s)", "<span>Moment Releases</span>", "<span>Plan Offset Normal, ${L}</span>", "<span>Draw Object Using</span>", "<span>Type of Area</span>", "<span>Auto Pier/Spandrel IDs?</span>", "<span>X Dimension (if no drag), ${L}</span>", "[\"Y\", \"Parallel to Y or R\"]", "async function pobjAfter(names)", "function etnOptionForm(f, was)", "[\"Add 2D Structure...\", \"m:ete:tpl2d\"]", "[\"Floor Vibrations...\", [[\"Excitation Sets...\"", "[\"Performance Checks...\", \"m:etdPerf\", \"\", true]", "[\"Assign Pier Sections...\", [[", "[\"Panel Zones\", [\"Joint Assignments - Panel Zone\"]]", "noun: \"Releases\"}", "id=\"frNo\" ${rel.length ? \"\" : \"checked\"}", "shell ? \"2.5E-03\" : \"0.01\"", "Assign Floor Cracking Option to ${shell ? \"Floor\" : \"Beam\"} Objects", "<button id=\"rcTree\">Show Load Case Tree...</button>", "<legend>Show Messages after Run</legend>", "<legend>Analysis Monitor Options</legend>", "Calculate Diaphragm Centers of Rigidity", "Modify/Show Automatic Tabular Output Data...", "<button id=\"rcNow\" style=\"font-weight:bold\">Run Now</button>", "dialog(\"Active Degrees of Freedom\"", "<legend>Building Active Degrees of Freedom</legend>", "dialog(\"Advanced SAPFire Options\"", "Run Load Cases in Parallel (Limited to 16 by license)", "dialog(\"Design and Response Recovery Options\"", "dialog(\"Automatic Mesh Options (for Floors)\"", "dialog(\"Automatic Rectangular Mesh Options (for Walls)\"", "dialog(\"Analysis Model for Nonlinear Hinges\"", "Model Hinges as Separate Link Elements  (Permits FNA)", "if (k === \"energy\") return dialogs.energy ? dialogs.energy() : etrEnergyDialog();", "<button id=\"sgSN\">Set Story Names to Default</button>", "<button id=\"sgRV\" style=\"width:90px\">Refresh View</button>", "[\"Coordinate Systems/Grids...\", \"m:grids\"]",
-                "[\"Group Definitions...\", \"m:st:group\"]", "[\"Soil Subgrade Properties...\", \"m:spr:area\"]", "dt(\"Shell Uniform Load Sets...\")", "only([\"etabs\", \"safe\"], [\"Design Strips...\", \"m:ex:strips\"]), [\"Tendons...\", \"m:ex:tendons\"]" })
+            foreach (var part in new[] { "m.Define = hmDefineMenu();", "[\"Edit Stories and Grid Systems...\", \"m:storyGrid\"]", "dialog(\"Edit Story and Grid System Data\"", "<legend>Story Data</legend>", "<button id=\"sgQA\">Quick Add Story</button>", "function etabsObjBox(box, kind, s)", "<span>Moment Releases</span>", "<span>Plan Offset Normal, ${L}</span>", "<span>Draw Object Using</span>", "<span>Type of Area</span>", "<span>Auto Pier/Spandrel IDs?</span>", "<span>X Dimension (if no drag), ${LM}</span>", "[\"Y\", \"Parallel to Y or R\"]", "async function pobjAfter(names)", "function etnOptionForm(f, was)", "[\"Add 2D Structure...\", \"m:ete:tpl2d\"]", "[\"Floor Vibrations...\", [[\"Excitation Sets...\"", "[\"Performance Checks...\", \"m:etdPerf\", \"\", !hmHasPerf()]", "[\"Assign Pier Sections...\", [[", "[\"Panel Zones\", [\"Joint Assignments - Panel Zone\"]]", "noun: \"Releases\"}", "id=\"frNo\" ${rel.length ? \"\" : \"checked\"}", "shell ? \"2.5E-03\" : \"0.01\"", "Assign Floor Cracking Option to ${shell ? \"Floor\" : \"Beam\"} Objects", "<button id=\"rcTree\">Show Load Case Tree...</button>", "<legend>Show Messages after Run</legend>", "<legend>Analysis Monitor Options</legend>", "Calculate Diaphragm Centers of Rigidity", "Modify/Show Automatic Tabular Output Data...", "<button id=\"rcNow\" style=\"font-weight:bold\">Run Now</button>", "dialog(\"Active Degrees of Freedom\"", "<legend>Building Active Degrees of Freedom</legend>", "dialog(\"Advanced SAPFire Options\"", "Run Load Cases in Parallel (Limited to 16 by license)", "dialog(\"Design and Response Recovery Options\"", "dialog(\"Automatic Mesh Options (for Floors)\"", "dialog(\"Automatic Rectangular Mesh Options (for Walls)\"", "dialog(\"Analysis Model for Nonlinear Hinges\"", "Model Hinges as Separate Link Elements  (Permits FNA)", "if (k === \"energy\") return dialogs.energy ? dialogs.energy() : etrEnergyDialog();", "<button id=\"sgSN\">Set Story Names to Default</button>", "<button id=\"sgRV\" style=\"width:90px\">Refresh View</button>", "[\"Coordinate Systems/Grids...\", \"m:grids\"]",
+                "[\"Group Definitions...\", \"m:st:group\"]", "if (program === \"safe\") return safeDefineMenu();", "dt(\"Shell Uniform Load Sets...\")", "only([\"etabs\", \"safe\"], [\"Design Strips...\", \"m:ex:strips\"]), [\"Tendons...\", \"m:ex:tendons\"]" })
                 Check(html.Contains(part), "viewer.html lost " + part);
         });
         yield return ("extras: Deck Sections and Deck Property Data match ETABS 23.2 field by field (Ahmed 2026-11-27)", () =>
@@ -598,7 +658,7 @@ static class ExtrasTests
             object Grids(string first, int n, double step) => Enumerable.Range(0, n).Select(i => new { label = first == "A" ? ((char)('A' + i)).ToString() : (i + 1).ToString(), at = i * step }).ToArray();
             var stories = new[] { new { name = "Story1", height = 3.5 }, new { name = "Story2", height = 3.0 }, new { name = "Story3", height = 3.0 }, new { name = "Story4", height = 3.0 } };
             var counts = new Dictionary<string, StructuralModel>();
-            foreach (var kind in QuickTemplates.Kinds)
+            foreach (var kind in QuickTemplates.Kinds.Except(QuickTemplates.SafeOnly)) // SAFE's own: SafeKeptTests
             {
                 var link = new OfflineEtabs();
                 Run(link, "new_model", new
@@ -903,7 +963,7 @@ static class ExtrasTests
         yield return ("extras: ETABS Display forms follow the recount (plugins, named displays, pattern order, force values, shell load directions)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "[\"#epMod\", \"#epDel\"].forEach(s => { q(d, s).disabled = none || !picked; });", "q(d, \"#ndC\").disabled = q(d, \"#ndD\").disabled = !list.length;",
+            foreach (var part in new[] { "[\"#epMod\", \"#epDel\"].forEach(s => { q(d, s).disabled = none || !picked || !!(list[at] || {}).own; });", "q(d, \"#ndC\").disabled = q(d, \"#ndD\").disabled = !list.length;",
                 "pats.slice().sort((a, b) => a.localeCompare(b))", "res.values = res.fValues = q(d, \"#dVals\").checked;", "d.querySelectorAll(\"[data-dir]\").forEach(s => {" })
                 Check(html.Contains(part, StringComparison.Ordinal), "a Display form lacks " + part);
         });
@@ -930,6 +990,44 @@ static class ExtrasTests
                 "q(d, \".dt b\").textContent = \"Tabular Database Import Options - Interactive Editing\";", "<button data-pg=\"del\">Items Deleted from Database</button>", "Delete from model when model is unlocked", "Do not delete from model",
                 "const j = await hmRun(\"import_tables_file\", args, true);", "hmPost({tool: \"model_tables\", args: {rows: names}})", "function eteIdb() { if (program === \"etabs\" && P) return eteIdbChoose();" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Interactive Database lacks " + part);
+        });
+
+        yield return ("extras: ETABS Edit, Options and Draw forms as the 2026-12-15 recount's pictures show them (Frame Object Type Options, Interactive Database toolbar, Named Units Sets, Color box, Database files, Quick Draw Area, New Wall Stack, User Mesh)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] {
+                // Frame Object Type Options 1-6 and the Bezier picture: the midpoint box only for Straight and Circular.
+                "const box = slab || t === \"Straight\" || t === \"Circular Curve\";", "q(d, \"#ctMF\").style.display = box ? \"\" : \"none\";",
+                // Interactive Database Editing window and its File menu; Import Options 2's "Joins".
+                "q(d, \"#idTools\").innerHTML = [[\"copy\", \"Copy\", \"&#128203;\"], [\"paste\", \"Paste\", \"&#128196;\"], [\"pasteInsert\", \"Paste Insert\", \"&#8689;\"], [\"pasteAppend\", \"Paste Append\", \"&#8690;\"], 0,",
+                "[\"delRow\", \"Delete Row\", \"&#10007;\"], [\"appRows\", \"Append Blank Rows\", \"&#8863;\"], 0, [\"find\", \"Find\"", "[\"Apply to Model\", cmd.apply, true, null, \"Ctrl+A\"], 0, [\"Undo Last Apply\", cmd.undoApply, true]",
+                "<legend>Joins and Structural Objects</legend>${rb(\"delObj\"",
+                // Named Units Sets: five icons, no Name box on the form.
+                "${ic(\"nuR\",", "${ic(\"nuS\",", "${ic(\"nuD\",", "${ic(\"nuO\",", "${ic(\"nuX\",",
+                // Color picker.jpg: the Windows Color box from a swatch.
+                "function winColorBox(hex, done)", "Basic colors:</div>", "Custom colors:</div>", "Define Custom Colors &gt;&gt;</button>", "Add to Custom Colors</button>", "Color|Solid", "winColorBox(b.value, h => { b.value = h; })",
+                // Edit Format File / Write Table and Field Keys To XML: the Windows Open and Save As boxes.
+                "etiOpen(\"Open\", [[\"xml files (*.xml)\", \"*.xml\"]])", "etfSaveAs(\"Save XML File As\", [[\"xml files (*.xml)\", \"xml\"]], \"Table and Field Keys\")",
+                // Quick Draw Area Around Point: Trim at Slab Edges? Yes and editable; it reaches the tool.
+                "<span>Trim at Slab Edges?</span><select id=\"exTr\">${opts([\"Yes\", \"No\"], edxS.qaTrim ? \"Yes\" : \"No\")}</select>", "qaTrim: true", "trim: edxS.qaTrim});",
+                // New Wall Stack: preview toolbar, description pane, dimensions.
+                "id=\"wsTB\"", "<b id=\"wsDT\">Name</b><div id=\"wsDD\">Item name</div>", "L = ${dim(\"L\")}", "T = ${dim(\"T\")}",
+                // Import User Mesh: 3D, Plan; whole, in, out, window; the curved arrow.
+                "[[\"3d\", \"<b>3D</b>\"],", "[\"win\", \"&#9635;\"], 0, [\"rot\", \"&#10226;\"]]" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the recount's forms lack " + part);
+            Check(!html.Contains("id=\"nuN\" placeholder=\"Name\"", StringComparison.Ordinal), "Named Units Sets still has a Name box");
+            Check(!html.Contains("<span title=\"The Engine draws the whole rectangle; trim it with Edit > Edit Shells\">", StringComparison.Ordinal), "Trim at Slab Edges is still greyed at No");
+        });
+
+        // The pictures of 2026-12-22 (pc-captures/forms-1222, groups B1 to B8 and C9).
+        yield return ("extras: ETABS Select lists, Add Grid Lines, Paste Coordinates, wall curve, Paste Link Assigns and brittle hinges, SAP2000 .dxf and .gti forms as pictured 2026-12-22", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "\"Select by Link Property\"", "\"Select by Link Unique Name\"", "et ? \"Materials\"", "dialog(\"Add Grid Lines at Selected Joints\"", "At Angle(s) From", "\"Change Plan Coordinates By\"",
+                "wall ? \"Line Type\"", "(Bottom of Wall)", "\"Named Shell Stiffness Modifiers\"", "[[\"Properties\", [\"section\"]], [\"Local Axes\", [\"angle\"]]]", "hmRun(\"assign_links\", {links: to,",
+                "Specified Proportion of Yield ${F}", "Hinge is Symmetric", "Capacity Factor Defining Lower Bound Strength", "Interaction Surface (Capacity) Data...", "IOPos: \"0.5\", LSPos: \"0.8\", CPPos: \"1\"",
+                "case \"x:dxf\": return sapDxf();", "case \"i:strudlCuts\": return sapStrudlCuts();", "[\"NL Links\", \"NLLINKS\", \"Link\"]", "Delete Existing Section Cuts" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the forms pictured 2026-12-22 lack " + part);
         });
 
         yield return ("extras: ETABS Design Select Design Groups and Design Load Combinations Selection as pictured (Design 14-16)", () =>
@@ -962,7 +1060,7 @@ static class ExtrasTests
             foreach (var part in new[] { "if (program === \"etabs\") return etDisplayUnits();", "const d = dialog(\"Display Units\",", "<th>Item</th><th>Length<br>Unit</th><th>Force<br>Unit</th><th>Temperature<br>Unit</th><th>Units Label</th><th>Decimal<br>Places</th><th>Minimum<br>Significant Figures</th><th>Zero Tolerance</th>",
                 "[\"Mass\", \"ft\", \"lb\", \"\", \"F-s2/L\", 2, 1, \"5E-05\"]", "[\"Stress Input\", \"in\", \"lb\", \"\", \"F/L2\", 2, 1, \"5E-05\"]", "[\"Unitless Percent\", \"\", \"\", \"\", \"%\", 2, 1, \"5E-05\"]",
                 "[\"Consistent Units\",", "[\"US Defaults\",", "[\"Metric SI Defaults\",", "[\"Metric MKS Defaults\",", "dialog(\"Named Units Sets\",", "> Expand Form</label>", "> Use Architectural Dimensioning</label>",
-                "const set = program === \"etabs\" && (etDuKept() || {}).items, it = set && set[etDuItem[kind]];" })
+                "set = program === \"etabs\" && ((etDuKept() || {}).items || (metric && etDuSet(\"c\", {l: u.l === \"m\" ? \"mm\" : u.l, l2: u.l, f: u.f, t: \"C\"})));", "const it = set && set[etDuItem[kind]];" })
                 Check(html.Contains(part, StringComparison.Ordinal), "Display Units lacks " + part);
         });
 

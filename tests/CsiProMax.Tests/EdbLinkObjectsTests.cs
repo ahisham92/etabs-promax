@@ -148,6 +148,50 @@ static class EdbLinkObjectsTests
             for (var k = 1; k < bo.Count; k++)
                 if (bo[k].Name is not ("PointI" or "PointJ")) Check(V(bo[k]) == V(bt[k]), $"bay field {k} ({bo[k].Name}): {V(bo[k])} | {V(bt[k])}");
         });
+
+        if (File.Exists(Save("F1")))
+            yield return ("EDB edits: upright link CPM-K6 drawn on 00-base from Story1 to Story2 on one plan point is F1's record and bay (Kind 1; tonight 2026-12-14)", () =>
+            {
+                // F1 (ETABS 23.2 on 00-base, 2026-12-14): CPM-K6 goes up from plan point 3 at Story1 to Story2, Link1, angle 0:
+                // Kind 1, axes 1 = Z, 2 = X, 3 = Y, its bay with the same point at both ends and one story between.
+                var (m, f1) = (ProgramModel.ReadOnly(ProgramFile.Read(basePath)), Read("F1"));
+                var k6 = Links(f1).Single(k => k.Items![EdbEdits.KName].Text == "CPM-K6");
+                var points = Records(f1, 3, 0);
+                var edits = new EdbEdits(m);
+                var ends = k6.Items![EdbEdits.KJoints].Items!.Take(2).Select(j =>
+                {
+                    var f = Joints(f1)[(int)j.Number - 1];
+                    var (x, y, z) = (f.Field("X")!.Double, f.Field("Y")!.Double, f.Field("Z")!.Double);
+                    if (edits.JointAt(x, y, z) is { } there) return there;
+                    edits.NewPointName = points[(int)f.Field("Number")!.Number - 1].Field("Name")!.Text;
+                    var name = edits.AddJoint(x, y, z);
+                    edits.NewPointName = null;
+                    return name;
+                }).ToList();
+                edits.AddLink("CPM-K6", ends[0], ends[1], "Link1", 0);
+                var ours = Links(m).Single(k => k.Items![EdbEdits.KName].Text == "CPM-K6").Items!;
+                var theirs = k6.Items!;
+                Check(ours.Count == theirs.Count, "field count");
+                // Field 1 (the bay number): F1 drew CPM-K5 first, so CPM-K6's bay is N2 there and N1 here.
+                for (var k = 0; k < ours.Count; k++)
+                    if (k is not (1 or 4 or EdbEdits.KJoints)) Check(Same(ours[k], theirs[k]), $"field {k}: {V(ours[k])} | {V(theirs[k])}");
+                string At(ProgramModel model, Value j) => Joints(model)[(int)j.Number - 1] is var f ? $"{f.Field("X")!.Double},{f.Field("Y")!.Double},{f.Field("Z")!.Double}" : "";
+                for (var e = 0; e < 2; e++)
+                    Check(At(m, ours[EdbEdits.KJoints].Items![e]) == At(f1, theirs[EdbEdits.KJoints].Items![e]), $"end {e}");
+                var bayOurs = m.Section(3).Items![EdbEdits.LinkBayList].Items!.Last().Items!;
+                var bayTheirs = Records(f1, 3, EdbEdits.LinkBayList)[(int)theirs[1].Number - 1].Items!;
+                for (var k = 1; k < bayOurs.Count; k++)
+                    if (bayOurs[k].Name is not ("Name" or "PointI" or "PointJ")) Check(V(bayOurs[k]) == V(bayTheirs[k]), $"bay field {k} ({bayOurs[k].Name}): {V(bayOurs[k])} | {V(bayTheirs[k])}");
+                Check(V(bayOurs.First(v => v.Name == "PointI")) == V(bayOurs.First(v => v.Name == "PointJ")), "one plan point at both ends");
+            });
+        if (File.Exists(Save("F1")) && File.Exists(Save("F2")))
+            yield return ("EDB edits: link CPM-K5 reversed on F1 is F2's sections 3 and 4 (joints swapped, axes 1 and 2 turned; ETABS 23.2 Ultimate 2026-12-14)", () =>
+            {
+                var m = Read("F1");
+                new EdbEdits(m).ReverseLink("CPM-K5");
+                var d = Diff(m, Read("F2"));
+                Check(d.Count == 0, "differences:\n" + string.Join("\n", d.Take(30)));
+            });
     }
 
     static List<Value> Records(ProgramModel m, int section, int list) => m.Section(section).Items![list].Items ?? [];

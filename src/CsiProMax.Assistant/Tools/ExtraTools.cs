@@ -40,24 +40,38 @@ public static class ExtraTools
                 return new JsonObject { ["assigned"] = ExtrasDefs.AssignConstraint(m, joints, a.Text("constraint")) };
             }), a => a.Text("constraint").Length > 0 ? $"Assign the constraint {a.Text("constraint")}" : "Take joints out of their constraints"),
         new("define_lane",
-            "Adds, changes or deletes a lane for moving loads (SAP2000 Define > Moving Loads > Lanes): along frames (label@story, in order), at an offset from them, of a width.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"frames":{"type":"array","items":{"type":"string"}},"offset":{"type":"number"},"width":{"type":"number"}""" + Del + "}}",
+            "Adds, changes or deletes a lane for moving loads (SAP2000 Define > Moving Loads > Lanes): along frames (label@story, in order), at an offset from them, of a width. disc_along: the maximum discretization length (along and across); disc_lane and disc_span: not longer than 1/this of the lane or span length (0: not used).",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"frames":{"type":"array","items":{"type":"string"}},"offset":{"type":"number"},"width":{"type":"number"},"disc_along":{"type":"number"},"disc_lane":{"type":"number"},"disc_span":{"type":"number"}""" + Del + "}}",
             Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "lane", name); return new JsonObject { ["deleted"] = name }; }
-                var l = ExtrasDefs.SetLane(m, name, a.Texts("frames"), a.Number("offset", 0), a.Number("width", 0));
+                var data = new Dictionary<string, string>();
+                string Num(double v) => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                if (Has(a, "disc_along"))
+                {
+                    if (a.Number("disc_along") <= 0) throw new ToolInputException("disc_along is a length above 0.");
+                    data["DiscAlong"] = data["DiscAcross"] = Num(a.Number("disc_along"));
+                }
+                foreach (var (key, field) in new[] { ("disc_lane", "DiscLane"), ("disc_span", "DiscSpan") })
+                    if (Has(a, key))
+                    {
+                        if (a.Number(key) < 0) throw new ToolInputException($"{key} is 0 or more.");
+                        data[field] = a.Number(key) > 0 ? "Yes" : "No";
+                        data[field + "Fac"] = a.Number(key) > 0 ? Num(a.Number(key)) : "";
+                    }
+                var l = ExtrasDefs.SetLane(m, name, a.Texts("frames"), a.Number("offset", 0), a.Number("width", 0), data);
                 return new JsonObject { ["lane"] = l.Name, ["frames"] = l.Frames.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the lane {a.Text("name")}"),
         new("define_vehicle",
-            "Adds, changes or deletes a vehicle (Define > Moving Loads > Vehicles): a standard one (standard: HL-93K, HL-93M, HL-93S, HS20-44, HS15-44, H20-44, H15-44, P5..P13) or a general one by its axles, front to back, each {load, spacing from the axle before}, and a uniform load along it. scale multiplies it.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"standard":{"type":"string"},"scale":{"type":"number"},"axles":{"type":"array","items":{"type":"object","properties":{"load":{"type":"number"},"spacing":{"type":"number"}}}},"uniform":{"type":"number"}""" + Del + "}}",
+            "Adds, changes or deletes a vehicle (Define > Moving Loads > Vehicles): a standard one (standard: HL-93K, HL-93M, HL-93S, HS20-44, HS15-44, H20-44, H15-44, P5..P13) or a general one by its axles, front to back, each {load, spacing from the axle before}, and a uniform load along it; or by SAP2000's own loads when each has a type (Leading Load, Trailing Load, Fixed Length, Variable Length) with load, spacing (minimum distance), max and uniform. scale multiplies a standard one.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"standard":{"type":"string"},"scale":{"type":"number"},"axles":{"type":"array","items":{"type":"object","properties":{"load":{"type":"number"},"spacing":{"type":"number"},"type":{"type":"string"},"max":{"type":"number"},"uniform":{"type":"number"}}}},"uniform":{"type":"number"},"stay_in_lane":{"type":"boolean"}""" + Del + "}}",
             Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "vehicle", name); return new JsonObject { ["deleted"] = name }; }
-                var axles = Has(a, "axles") ? a.Items("axles").Select(x => new Axle { Load = x.Number("load"), Spacing = x.Number("spacing", 0) }).ToList() : [];
-                var v = ExtrasDefs.SetVehicle(m, name, a.Text("standard"), a.Number("scale", 1), axles, a.Number("uniform", 0));
+                var axles = Has(a, "axles") ? a.Items("axles").Select(x => new Axle { Load = x.Number("load", 0), Spacing = x.Number("spacing", 0), Type = x.Text("type"), Max = x.Number("max", 0), Uniform = x.Number("uniform", 0) }).ToList() : [];
+                var v = ExtrasDefs.SetVehicle(m, name, a.Text("standard"), a.Number("scale", 1), axles, a.Number("uniform", 0), a.Flag("stay_in_lane"));
                 return new JsonObject { ["vehicle"] = v.Name, ["standard"] = v.Standard, ["axles"] = v.Axles.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the vehicle {a.Text("name")}"),
         new("define_vehicle_class",
@@ -86,8 +100,8 @@ public static class ExtraTools
                 return new JsonObject { ["moving_case"] = c.Name, ["assignments"] = c.Assignments.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the moving load case {a.Text("name")}"),
         new("define_strip",
-            "Adds, changes or deletes a design strip for ETABS or SAFE slab design (Draw > Draw Design Strips, with Design > Concrete Slab Design > Strip Overwrites): on a story (default: the one with the most slab), layer A or B, through points [[x, y], ...] on the slab, with its width to the left and right; design_type Column, Middle or No Design; design (default true), ignore_pt, rebar_material and llrf (live load reduction factor, default 1). It goes into the .e2k as ETABS writes strips, and into the .f2k beside the grid strips (replacing a grid strip of the same name).", // ETABS itself
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width_left":{"type":"number"},"width_right":{"type":"number"},"design_type":{"type":"string","enum":["Column","Middle","No Design"]},"design":{"type":"boolean"},"ignore_pt":{"type":"boolean"},"rebar_material":{"type":"string"},"llrf":{"type":"number"}""" + Del + "}}",
+            "Adds, changes or deletes a design strip for ETABS or SAFE slab design (Draw > Draw Design Strips, with Design > Concrete Slab Design > Strip Overwrites): on a story (default: the one with the most slab), layer A or B, through points [[x, y], ...] on the slab, with its width to the left and right (end_width_left and end_width_right at its end, when they are not the start's); design_type Column, Middle or No Design; design (default true), ignore_pt, rebar_material and llrf (live load reduction factor, default 1). It goes into the .e2k as ETABS writes strips, and into the .f2k beside the grid strips (replacing a grid strip of the same name).", // ETABS itself
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width_left":{"type":"number"},"width_right":{"type":"number"},"end_width_left":{"type":"number"},"end_width_right":{"type":"number"},"design_type":{"type":"string","enum":["Column","Middle","No Design"]},"design":{"type":"boolean"},"ignore_pt":{"type":"boolean"},"rebar_material":{"type":"string"},"llrf":{"type":"number"}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
                 var name = a.Need("name");
@@ -96,7 +110,8 @@ public static class ExtraTools
                 var story = a.Text("story");
                 if (story.Length == 0) story = SlabDefs.Strips(m).Find(x => x.Name == name && x.Story.Length > 0)?.Story ?? F2k.F2kWriter.BusiestStory(m);
                 var s = SlabDefs.SetStrip(m, name, story, a.Text("layer", "A"), points, a.Number("width_left", 0), a.Number("width_right", 0),
-                    a.Text("design_type", "Column"), a.Flag("design", true), a.Flag("ignore_pt"), a.Text("rebar_material"), a.Number("llrf", 1));
+                    a.Text("design_type", "Column"), a.Flag("design", true), a.Flag("ignore_pt"), a.Text("rebar_material"), a.Number("llrf", 1),
+                    Has(a, "end_width_left") ? a.Number("end_width_left") : null, Has(a, "end_width_right") ? a.Number("end_width_right") : null);
                 return new JsonObject { ["strip"] = s.Name, ["story"] = s.Story, ["layer"] = s.Layer, ["points"] = s.Plan.Count, ["design_type"] = s.DesignType };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the strip {a.Text("name")}"),
         new("define_tendon_section",
@@ -114,12 +129,12 @@ public static class ExtraTools
             "story: the slab's story (the tendon's datum is the slab top there). points: its plan [[x, y], ...]. spans: its vertical profile, span by span along it: " +
             "length (0 or left out: the rest of the tendon, shared out), depth_left, depth_low and depth_right (the tendon's centroid below the slab top at the span's left end, low point and right end), " +
             "and a, b, c (default 0.1, 0.1, 0.5: the inflection points from each end and the low point, as fractions of the span; a = b = 0 is a simple parabola). " +
-            "section (a tendon section), strands (default 1), bonded (default false). jacking: {transfer_pattern, final_pattern (load patterns of type Prestress-Transfer and Prestress-Final), stress, end: I, J or Both}. " +
+            "section (a tendon section), strands (default 1), bonded (default false), layer (SAFE's Tendon Layer: Other, A or B; A when left out). jacking: {transfer_pattern, final_pattern (load patterns of type Prestress-Transfer and Prestress-Final), stress, end: I, J or Both}. " +
             "losses: {method: Fixed (stressing and long_term are stresses lost), Percent (stressing and long_term in % of the jacking stress) or Detailed " +
             "(curvature and wobble friction coefficients, anchor_slip, and the long-term stresses lost to elastic_shortening, creep, shrinkage and relaxation)}.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
             """ "spans":{"type":"array","items":{"type":"object","properties":{"length":{"type":"number"},"depth_left":{"type":"number"},"depth_low":{"type":"number"},"depth_right":{"type":"number"},"a":{"type":"number"},"b":{"type":"number"},"c":{"type":"number"}}}},""" +
-            """ "section":{"type":"string"},"strands":{"type":"integer"},"bonded":{"type":"boolean"},""" +
+            """ "section":{"type":"string"},"strands":{"type":"integer"},"bonded":{"type":"boolean"},"layer":{"type":"string","enum":["Other","A","B"]},""" +
             """ "jacking":{"type":"object","properties":{"transfer_pattern":{"type":"string"},"final_pattern":{"type":"string"},"stress":{"type":"number"},"end":{"type":"string","enum":["I","J","Both"]}}},""" +
             """ "losses":{"type":"object","properties":{"method":{"type":"string","enum":["Fixed","Percent","Detailed"]},"stressing":{"type":"number"},"long_term":{"type":"number"},""" +
             """ "curvature":{"type":"number"},"wobble":{"type":"number"},"anchor_slip":{"type":"number"},"elastic_shortening":{"type":"number"},"creep":{"type":"number"},"shrinkage":{"type":"number"},"relaxation":{"type":"number"}}}""" + Del + "}}",
@@ -145,7 +160,10 @@ public static class ExtraTools
                 }
                 var story = a.Text("story");
                 if (story.Length == 0) story = SlabDefs.Tendons(m).Find(x => x.Name == name)?.Story ?? F2k.F2kWriter.BusiestStory(m);
-                var t = SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss);
+                var layer = a.Text("layer");
+                if (m.Target == ProgramOptions.Safe) { if (layer.Length == 0) layer = SlabDefs.Tendons(m).Find(x => x.Name == name && x.Story == story)?.Layer ?? "A"; }
+                else if (layer is not ("" or "Other")) throw new ToolInputException("A tendon's layer is set on a SAFE model only.");
+                var t = SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss, layer);
                 return new JsonObject
                 {
                     ["tendon"] = t.Name, ["story"] = t.Story, ["length"] = Math.Round(t.Length, 6), ["spans"] = t.Spans.Count, ["strands"] = t.Strands,
@@ -166,21 +184,26 @@ public static class ExtraTools
                     m.LoadCases.Remove(hp);
                     return new JsonObject { ["deleted"] = name };
                 }
+                // SAP2000's hyperstatic case has no scale factor (P17a's own save, SdbSave): its model takes none, as the
+                // program has none, rather than a save that refuses it later (cloud .SDB option run on P01, 2026-12-17).
+                if (m.Target == ProgramOptions.Sap2000 && Math.Abs(a.Number("scale", 1) - 1) > 1e-12)
+                    throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)}'s hyperstatic case has no scale factor: leave scale out (or 1).");
                 var c = SlabDefs.SetHyperstatic(m, a.Need("name"), a.Need("base_case"), a.Number("scale", 1));
                 return new JsonObject { ["load_case"] = c.Name, ["type"] = "Hyperstatic", ["base_case"] = a.Need("base_case") };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the hyperstatic case {a.Text("name")}"),
         new("set_punching_overwrite",
             "Adds, changes or deletes a punching shear overwrite at a point of a slab (Design > Concrete Slab Design > Punching Shear Overwrites), for ETABS and SAFE: " + // ETABS itself
-            "point and story (the column or load point on the slab's story); check: Program Determined, Yes or No; location: Auto, Interior, Edge or Corner; " +
+            "point and story (the column or load point on the slab's story); check: Program Determined or No; location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
             "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius], ...], left out for the program's own; " +
-            "reinforcement: {type: None, Ties or Stud Rails, pattern: Radial or Orthogonal, fy, diameter, spacing}.",
-            """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","Yes","No"]},""" +
-            """ "location":{"type":"string","enum":["Auto","Interior","Edge","Corner"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
-            """ "reinforcement":{"type":"object","properties":{"type":{"type":"string","enum":["None","Ties","Stud Rails"]},"pattern":{"type":"string","enum":["Radial","Orthogonal"]},"fy":{"type":"number"},"diameter":{"type":"number"},"spacing":{"type":"number"}}}""" + Del + "}}",
+            "reinforcement: {type: None, Rebar Ties or Stud Rails, pattern: Radial or Orthogonal, fy, diameter, spacing}.",
+            """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","No"]},""" +
+            """ "location":{"type":"string","enum":["Auto","Interior","Edge 1","Edge 2","Edge 3","Edge 4","Corner 1","Corner 2","Corner 3","Corner 4"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
+            """ "reinforcement":{"type":"object","properties":{"type":{"type":"string","enum":["None","Rebar Ties","Stud Rails"]},"pattern":{"type":"string","enum":["Radial","Orthogonal"]},"fy":{"type":"number"},"diameter":{"type":"number"},"spacing":{"type":"number"}}}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
                 var point = a.Need("point"); var story = a.Need("story");
                 if (a.Flag("delete")) { SlabDefs.DeletePunching(m, point, story); return new JsonObject { ["deleted"] = point + "@" + story }; }
+                if (ToolPrograms.SafePunchingCheckRefusal(m, a.Text("check", "Program Determined")) is { } noCheck) throw new ToolInputException(noCheck);
                 var r = Has(a, "reinforcement") ? a.GetProperty("reinforcement") : default;
                 var p = SlabDefs.SetPunching(m, new SlabDefs.Punching(point, story, a.Text("check", "Program Determined"), a.Text("location", "Auto"),
                     Has(a, "perimeter") ? a.Items("perimeter").Select(c => c.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList() : null,
@@ -253,6 +276,19 @@ public static class ExtraTools
                     ["note"] = SlabTables.RebarRefused,
                 };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the slab rebar {a.Text("name")}"),
+        new("draw_panel_object",
+            "Draws, changes or deletes one of the Draw menu's line strain gauges (kind line_gauge: two joints), quad strain gauges (quad_gauge: four joints), slab panels (slab_panel: its corners in plan) or support lines (support_line: its points in plan), " +
+            "by points [x, y] on the story, or [x, y, z] for a gauge that runs up a wall. property: a gauge's property (define_table_rows, 'Line Gauge Property Definitions' or 'Quad Gauge Property Definitions'); angle: a line gauge's local axis angle. No name takes the next free one. " +
+            "A gauge goes into the program's own file; a slab panel or support line is kept with the Engine's model and shown in its views, and the save names it, because no file shows where the program keeps them yet.",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["line_gauge","quad_gauge","slab_panel","support_line"]},"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"property":{"type":"string"},"angle":{"type":"number"}""" + Del + "}}",
+            Ask.Changes, (a, e) => Core(e, m =>
+            {
+                var kind = PanelObjects.Of(a.Need("kind"));
+                if (kind.PropertyTable is not null && m.Target == ProgramOptions.Safe) throw new ArgumentException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no strain gauges.");
+                if (a.Flag("delete")) { PanelObjects.Delete(m, kind, a.Need("name")); return new JsonObject { ["deleted"] = a.Text("name") }; }
+                var o = PanelObjects.Set(m, kind, a.Text("name"), a.Need("story"), a.Items("points").Select(p => p.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList(), a.Text("property"), a.Number("angle", 0));
+                return new JsonObject { ["kind"] = kind.Key, ["name"] = o.Name, ["story"] = o.Story, ["points"] = o.Points.Count, ["note"] = "Not proven: kept with the Engine's model, not written into the program's own file yet." };
+            }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the {a.Text("kind").Replace('_', ' ')} {a.Text("name")}".TrimEnd()),
         new("extra_definitions",
             "What the joint constraint, moving load, design strip, tendon, punching and opening forms show: the constraint types, axes and standard vehicles, and the model's constraints (with their joints), lanes, vehicles, vehicle classes, moving load cases, strips, tendon sections, tendons (with each tendon's 3D shape), punching overwrites, openings, slab line releases and slab rebar.",
             """{"type":"object","properties":{}}""", Ask.Never, (_, e) => Definitions(Offline(e).Model)),
@@ -295,11 +331,12 @@ public static class ExtraTools
             {
                 ["name"] = c.Name, ["type"] = c.Type, ["axis"] = c.Axis, ["dofs"] = Strings(c.Dofs), ["tolerance"] = c.Tolerance, ["semi_rigid"] = c.SemiRigid, ["multi_level"] = c.MultiLevel, ["joints"] = Strings(c.Joints),
             }).ToArray()),
-            ["lanes"] = new JsonArray(x.Lanes.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["frames"] = Strings(l.Frames), ["offset"] = l.Offset, ["width"] = l.Width }).ToArray()),
+            ["lanes"] = new JsonArray(x.Lanes.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["frames"] = Strings(l.Frames), ["offset"] = l.Offset, ["width"] = l.Width, ["data"] = new JsonObject(l.Data.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) }).ToArray()),
             ["vehicles"] = new JsonArray(x.Vehicles.Select(v => (JsonNode)new JsonObject
             {
-                ["name"] = v.Name, ["standard"] = v.Standard, ["scale"] = v.Scale, ["uniform"] = v.Uniform,
-                ["axles"] = new JsonArray(v.Axles.Select(a => (JsonNode)new JsonObject { ["load"] = a.Load, ["spacing"] = a.Spacing }).ToArray()),
+                ["name"] = v.Name, ["standard"] = v.Standard, ["scale"] = v.Scale, ["uniform"] = v.Uniform, ["stay_in_lane"] = v.StayInLane,
+                ["axles"] = new JsonArray(v.Axles.Select(a => (JsonNode)(a.Type.Length == 0 ? new JsonObject { ["load"] = a.Load, ["spacing"] = a.Spacing }
+                    : new JsonObject { ["type"] = a.Type, ["load"] = a.Load, ["spacing"] = a.Spacing, ["max"] = a.Max, ["uniform"] = a.Uniform })).ToArray()),
             }).ToArray()),
             ["vehicle_classes"] = new JsonArray(x.VehicleClasses.Select(c => (JsonNode)new JsonObject
             {
@@ -313,6 +350,7 @@ public static class ExtraTools
             ["strips"] = new JsonArray(SlabDefs.Strips(m).Select(s => (JsonNode)new JsonObject
             {
                 ["name"] = s.Name, ["story"] = s.Story, ["layer"] = s.Layer, ["width_left"] = s.WidthLeft, ["width_right"] = s.WidthRight,
+                ["end_width_left"] = s.AtEndLeft, ["end_width_right"] = s.AtEndRight,
                 ["design_type"] = s.DesignType, ["design"] = s.Design, ["ignore_pt"] = s.IgnorePT, ["rebar_material"] = s.RebarMaterial, ["llrf"] = s.Llrf,
                 ["points"] = new JsonArray(s.Plan.Select(p => (JsonNode)new JsonArray(p[0], p[1])).ToArray()),
             }).ToArray()),
@@ -354,7 +392,7 @@ public static class ExtraTools
                 ["perimeter"] = p.Perimeter is null ? null : new JsonArray(p.Perimeter.Select(c => (JsonNode)new JsonArray(c[0], c[1], c[2])).ToArray()),
                 ["reinforcement"] = new JsonObject { ["type"] = p.Reinforcement, ["pattern"] = p.Pattern, ["fy"] = p.Fy, ["diameter"] = p.Diameter, ["spacing"] = p.Spacing },
             }).ToArray()),
-            ["punching_checks"] = Strings(SlabDefs.PunchingChecks), ["punching_locations"] = Strings(SlabDefs.PunchingLocations),
+            ["punching_checks"] = Strings(SlabDefs.PunchingChecks.Where(c => ToolPrograms.SafePunchingCheckRefusal(m, c) is null)), ["punching_locations"] = Strings(SlabDefs.PunchingLocations),
             ["punching_reinforcements"] = Strings(SlabDefs.PunchingReinforcements), ["punching_patterns"] = Strings(SlabDefs.PunchingPatterns),
             ["openings"] = new JsonArray(SlabDefs.Openings(m).Select(o => (JsonNode)new JsonObject
             {
@@ -365,6 +403,11 @@ public static class ExtraTools
                 ["name"] = r.Line, ["story"] = r.Story, ["shear_left"] = r.ShearLeft, ["moment_left"] = r.MomentLeft, ["shear_right"] = r.ShearRight, ["moment_right"] = r.MomentRight,
                 ["points"] = SlabDefs.NullLines(m).Find(l => l.Name == r.Line) is { } l ? new JsonArray(new JsonArray(l.I[0], l.I[1]), new JsonArray(l.J[0], l.J[1])) : null,
             }).ToArray()),
+            ["panel_objects"] = new JsonArray(PanelObjects.Kinds.SelectMany(k => PanelObjects.All(m, k).Select(o => (JsonNode)new JsonObject
+            {
+                ["kind"] = k.Key, ["name"] = o.Name, ["story"] = o.Story, ["property"] = o.Property, ["angle"] = o.Angle,
+                ["points"] = new JsonArray(o.Points.Select(p => (JsonNode)new JsonArray(p[0], p[1], p[2])).ToArray()),
+            })).ToArray()),
             ["slab_rebar"] = new JsonArray(SlabDefs.SlabRebars(m).Select(b => (JsonNode)new JsonObject
             {
                 ["name"] = b.Name, ["story"] = b.Story, ["from"] = new JsonArray(b.From[0], b.From[1]), ["to"] = new JsonArray(b.To[0], b.To[1]), ["width_left"] = b.WidthLeft, ["width_right"] = b.WidthRight,

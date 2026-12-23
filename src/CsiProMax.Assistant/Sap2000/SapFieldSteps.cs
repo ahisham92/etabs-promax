@@ -22,7 +22,9 @@ public static class SapFieldSteps
         ("CPM-RS-ASCE716", "spectrum", "Function - Response Spectrum - ASCE 7-16", new() { ["Ss"] = "2.29", ["S1"] = "0.869", ["TL"] = "8", ["SiteClass"] = "B", ["Fa"] = "0.9", ["Fv"] = "0.8", ["SDS"] = "1.374", ["SD1"] = "0.4635" }, [[0, 0.5496], [0.0675, 1.374], [0.3373, 1.374], [1, 0.4635], [8, 0.0579]]),
         ("CPM-RS-EC8", "spectrum", "Function - Response Spectrum - EuroCode8 2004", new() { ["Country"] = "CEN Default", ["Direction"] = "Horizontal", ["Ag"] = "0.4", ["SpecType"] = "1", ["GroundType"] = "B", ["SoilFact"] = "1.2", ["Tb"] = "0.15", ["Tc"] = "0.5", ["Td"] = "2", ["LBFact"] = "0.2", ["BehaveFact"] = "2" }, [[0, 0.32], [0.15, 0.6], [0.5, 0.6], [2, 0.15], [4, 0.08]]),
         ("CPM-RS-UBC97", "spectrum", "Function - Response Spectrum - UBC97", new() { ["Ca"] = "0.36", ["Cv"] = "0.54" }, [[0, 0.36], [0.12, 0.9], [0.6, 0.9], [1, 0.54], [4, 0.135]]),
-        ("CPM-TH-SINE", "history", "Function - Time History - Sine", new() { ["Period"] = "1", ["StepsPerCyc"] = "4", ["NumCycles"] = "2", ["Amplitude"] = "1" }, [[0, 0], [0.25, 1], [0.5, 0], [0.75, -1], [1, 0], [1.25, 1], [1.5, 0], [1.75, -1], [2, 0]]),
+        // 16 steps a cycle: SAP2000 24 skipped the Sine of 4 ("StepsPerCyc cannot be less than 8; record skipped", its import
+        // log in Ehab's field test, issue #802, 2026-12-15), so the read-back found no Sine; ETABS 23.2 says the same.
+        ("CPM-TH-SINE", "history", "Function - Time History - Sine", new() { ["Period"] = "1", ["StepsPerCyc"] = "16", ["NumCycles"] = "2", ["Amplitude"] = "1" }, EtabsFunctionRoundTrip.SinePoints(1, 16, 2, 1)),
         ("CPM-TH-RAMP", "history", "Function - Time History - Ramp", new() { ["RampTime"] = "1", ["Amplitude"] = "1", ["MaxTime"] = "20" }, [[0, 0], [1, 1], [20, 1]]),
         ("CPM-PSD", "psd", "Function - Power Spectral Density - User", new(), [[1, 0.1], [10, 0.2], [20, 0.05]]),
         ("CPM-SS", "steady", "Function - Steady State - User", new(), [[0.5, 1], [5, 1], [10, 0.5]]),
@@ -74,7 +76,43 @@ public static class SapFieldSteps
         finally { ResultTools.SnapshotRoot = snapshots; }
     }
 
+    /// <summary>Each field's place in a table SAP2000 gave, by its name (case aside) at its first place: a name given twice,
+    /// or blank, never throws.</summary>
+    internal static Dictionary<string, int> FieldIndex(IReadOnlyList<string> fields)
+    {
+        var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < fields.Count; i++) col.TryAdd(fields[i] ?? "", i);
+        return col;
+    }
+
+    /// <summary>A table's field list as SAP2000 gave it, with a blank name shown as (blank) and a repeated one named.</summary>
+    internal static string FieldList(IReadOnlyList<string> fields)
+    {
+        var twice = fields.GroupBy(f => f ?? "", StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key.Length == 0 ? "(blank)" : g.Key).ToList();
+        return string.Join(", ", fields.Select(f => string.IsNullOrEmpty(f) ? "(blank)" : f)) + (twice.Count > 0 ? $"; given more than once: {string.Join(", ", twice)}" : "");
+    }
+
     private static bool At(double a, double b) => Math.Abs(a - b) < 1e-4;
+
+    /// <summary>
+    /// The joints, frames and areas of the .s2k that the program does not have, by name ("" when the file cannot be
+    /// read or nothing is missing). SAP2000 24 had 37 of 52 joints, 63 of 71 frames and 12 of 14 areas, and the report
+    /// gave only the counts (Ehab's SAP2000 24 field test, issue 802, 2026-12-15).
+    /// </summary>
+    internal static string Missing(string? s2k, IEnumerable<string> joints, IEnumerable<string> frames, IEnumerable<string> areas)
+    {
+        Dictionary<string, List<Dictionary<string, string>>> tables;
+        try { if (s2k is null || !File.Exists(s2k)) return ""; tables = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(s2k)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return ""; }
+        var parts = new List<string>();
+        foreach (var (what, table, key, have) in new[] { ("joints", "JOINT COORDINATES", "Joint", joints), ("frames", "CONNECTIVITY - FRAME", "Frame", frames), ("areas", "CONNECTIVITY - AREA", "Area", areas) })
+        {
+            var there = have.Select(n => n.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var gone = (tables.GetValueOrDefault(table) ?? []).Select(r => r.GetValueOrDefault(key) ?? "").Where(n => n.Length > 0 && !there.Contains(n)).Distinct().ToList();
+            if (gone.Count > 0) parts.Add($"{what} {string.Join(" ", gone.Take(40))}{(gone.Count > 40 ? $" and {gone.Count - 40} more" : "")}");
+        }
+        return parts.Count == 0 ? "" : "; not in the program: " + string.Join("; ", parts);
+    }
 
     private static double Num(JsonNode? node) => node is JsonValue v && v.TryGetValue<double>(out var x) ? x : double.NaN;
 
@@ -151,14 +189,17 @@ public static class SapFieldSteps
                 TableData t;
                 try { t = link.ReadTable(fnTable, null, null); }
                 catch (EtabsException ex) { throw new FieldCheckException($"SAP2000 did not give its table \"{fnTable}\" ({ex.Message})"); }
-                var col = t.Fields.Select((f, i) => (f, i)).ToDictionary(x => x.f, x => x.i, StringComparer.OrdinalIgnoreCase);
-                FieldContext.Expect(col.ContainsKey("Name"), $"SAP2000's \"{fnTable}\" has no Name field: {string.Join(", ", t.Fields)}");
+                // A field list with a name twice (blank names too) threw "An item with the same key has already been added"
+                // here in SAP2000 24 (Ehab's field test, issue #802, 2026-12-15): each name is taken at its first place, and
+                // a list SAP2000 gave with blank or repeated names is said as it came.
+                var col = FieldIndex(t.Fields);
+                FieldContext.Expect(col.ContainsKey("Name"), $"SAP2000's \"{fnTable}\" has no Name field: {FieldList(t.Fields)}");
                 var rows = t.Rows.Where(r => r[col["Name"]] == name).ToList();
                 FieldContext.Expect(rows.Count > 0, $"SAP2000 has no {name} in \"{fnTable}\" (it has {string.Join(", ", t.Rows.Select(r => r[col["Name"]]).Distinct())})");
                 static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase)
                     || double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-3 * Math.Max(1, Math.Abs(x));
-                var off = values.Where(kv => !col.TryGetValue(kv.Key, out var c) || !Same(rows[0][c] ?? "", kv.Value)).Select(kv => $"{kv.Key}: Engine {kv.Value}, SAP2000 {(col.TryGetValue(kv.Key, out var c2) ? rows[0][c2] : "(no field)")}").ToList();
-                FieldContext.Expect(off.Count == 0, $"{name}: " + string.Join("; ", off));
+                var off = values.Where(kv => !col.TryGetValue(kv.Key, out var c) || c >= rows[0].Length || !Same(rows[0][c] ?? "", kv.Value)).Select(kv => $"{kv.Key}: Engine {kv.Value}, SAP2000 {(col.TryGetValue(kv.Key, out var c2) && c2 < rows[0].Length ? rows[0][c2] : "(no field)")}").ToList();
+                FieldContext.Expect(off.Count == 0, $"{name}: " + string.Join("; ", off) + (off.Any(o => o.EndsWith("(no field)", StringComparison.Ordinal)) ? $" (SAP2000's fields: {FieldList(t.Fields)})" : ""));
                 if (kind is "psd" or "steady" or "history" && fnTable.EndsWith("User", StringComparison.OrdinalIgnoreCase) || kind is "psd" or "steady")
                     FieldContext.Expect(rows.Count == points.Length, $"{name}: the Engine wrote {points.Length} points, SAP2000 has {rows.Count}");
                 return $"{rows.Count} rows; " + string.Join(", ", values.Select(kv => kv.Key + "=" + rows[0][col[kv.Key]]));
@@ -168,7 +209,8 @@ public static class SapFieldSteps
         {
             var (joints, frames, areas) = (link.Points().Count, link.Frames().Count, link.Areas().Count);
             var (j, f, a) = ((int)ctx.Facts.GetValueOrDefault("sap2000.joints"), (int)ctx.Facts.GetValueOrDefault("sap2000.frames"), (int)ctx.Facts.GetValueOrDefault("sap2000.areas"));
-            FieldContext.Expect(joints == j && frames == f && areas == a, $"the .s2k has {j} joints, {f} frames and {a} areas; SAP2000 has {joints}, {frames} and {areas}");
+            FieldContext.Expect(joints == j && frames == f && areas == a, $"the .s2k has {j} joints, {f} frames and {a} areas; SAP2000 has {joints}, {frames} and {areas}"
+                + Missing(ctx.Files.GetValueOrDefault(CsiProgram.Sap2000.Key), link.Points().Select(p => p.Name), link.Frames().Select(x => x.Name), link.Areas().Select(x => x.Name)));
             return $"{joints} joints, {frames} frames, {areas} areas";
         });
         ctx.Step("the material, sections, load pattern and combination came across", () =>
@@ -397,10 +439,21 @@ public static class SapFieldSteps
                 FieldContext.Expect(ScratchProgram.SameName(link.Info().File, own), $"SAP2000 has {link.Info().File} open, not the scratch model");
                 return Path.GetFileName(own);
             }) is not null)
-                ctx.Tool("set_lateral_load", """{"name":"CPM-AUTO-S","kind":"seismic","code":"Dominican Republic R-001"}""", a =>
-                    FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 } && a["second_sap2000"] is not null && link.LoadPatterns().Count > 1,
+            {
+                // SAP2000 26 refuses the import in this session (experiment N), so the change is made in a second SAP2000.
+                // An older SAP2000 that takes the import in this session itself needs no second one: the change is still
+                // read back here, and the second SAP2000 is named as not needed in that version (Ehab's SAP2000 24 field
+                // test, issue #802, 2026-12-15, where this step failed).
+                var version = OlderProgram.VersionOf(link);
+                var older = CsiFieldSteps.SapOlderThan26(version);
+                var said = ctx.Tool("set_lateral_load", """{"name":"CPM-AUTO-S","kind":"seismic","code":"Dominican Republic R-001"}""", a =>
+                    FieldContext.Expect(a["read_back"] is JsonObject { Count: > 0 } && (older || a["second_sap2000"] is not null) && link.LoadPatterns().Count > 1,
                         "Dominican Republic R-001 should be given in a second SAP2000 and read back here, with the other patterns kept: " + a.ToJsonString()),
                     "tool set_lateral_load in a SAP2000 that opened an .s2k: the change is made in a second SAP2000");
+                if (older && said is not null && said["second_sap2000"] is null)
+                    ctx.Skip("tool set_lateral_load in a SAP2000 that opened an .s2k: the second SAP2000",
+                        $"SAP2000 26's refusal of every table import after an .s2k: {OlderProgram.Marker} SAP2000 ({version}), which took the import in this session itself, so no second SAP2000 was needed");
+            }
         }
 
         ctx.Coverage("every SAP2000 tool was run");

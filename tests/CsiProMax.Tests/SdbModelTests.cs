@@ -137,11 +137,11 @@ static class SdbModelTests
             List("Materials", Material("S50", 1, 0, 255, Steel()), Material("Glass", 99, 0, 255)),
             List("FrameSections", Section("COL", 1, 8, 0.5, 0.4), Section("BEAM", 1, 8, 0.6, 0.3)),
             List("RebarSizes", Rec("REBARARRAY", 1, 4, null, (0, Txt("#4", "Name")), (2, Dbl(1.29e-4, "Area")), (3, Dbl(0.0127, "Diameter")))),
-            List("ShellSections", Rec("SHELLSECTIONARRAY", 1, 31, null, (0, Txt("SLAB", "Name")), (2, Txt("", "Notes")), (3, Int(1, "Material")), (4, Dbl(0, "MatAngle")),
+            List("ShellSections", Rec("SHELLSECTIONARRAY", 1, 33, null, (0, Txt("SLAB", "Name")), (2, Txt("", "Notes")), (3, Int(1, "Material")), (4, Dbl(0, "MatAngle")),
                 (6, Int(4, "Type")), (7, Dbl(0.2, "Thickness")), (8, Dbl(0.2, "BendThick")), (11, Int(65535, "Color")),
                 (12, Dbl(0)), (15, List("Modifiers", Enumerable.Range(0, 10).Select(_ => Dbl(1)).ToArray())),
-                (20, Raw(new byte[10])), (21, Byte(1, "RebarOpt")), (22, Raw(new byte[3])), (23, Raw(new byte[8])), (24, Raw(new byte[8])), (25, Raw(new byte[8])), (26, Raw(new byte[8])), (27, Int(1, "RebarMaterial")), (28, Int(1)),
-                (30, Rec("S_SectTimeDependentParam", 1, 4, "TimeDependent", (0, Int(1, "TypeSize")), (1, Dbl(0)), (2, Dbl(1)), (3, Dbl(0.15)))))),
+                (20, Raw(new byte[5])), (21, Int(0, "NumLayers")), (22, List("Layers")), (23, Byte(1, "RebarOpt")), (24, Raw(new byte[3])), (25, Raw(new byte[8])), (26, Raw(new byte[8])), (27, Raw(new byte[8])), (28, Raw(new byte[8])), (29, Int(1, "RebarMaterial")), (30, Int(1, "DrillDOF")),
+                (32, Rec("S_SectTimeDependentParam", 1, 4, "TimeDependent", (0, Int(1, "TypeSize")), (1, Dbl(0)), (2, Dbl(1)), (3, Dbl(0.15)))))),
             List("Points", Point("1", 1, 0, 0, 0), Point("7", 2, 0, 0, 3), Point("9", 3, 4, 0, 3)),
             List("Frames", Frame("C1", 1, 2, 1, false), Frame("B1", 2, 3, 2, true, material: 1, noDesign: true)),
             List("Areas", Rec("S_AREAOBJECTS", 5, 30, null, (0, Txt("F1", "Name")), (1, Raw(Enumerable.Range(0, 120).Select(k => (byte)(k == 11 ? 11 : 0)).ToArray())),
@@ -353,7 +353,7 @@ static class SdbModelTests
             b1.Items[34] = Raw(turned);
             b1.Items[29] = List("Releases", Int(0), Int(0), Int(0), Int(1), Int(1), Int(3));
             model.Items.Add(new Value { Kind = Kind.Group, Items = [List("JointForceLoads", Rec("TYJFLoad", 1, 9, null, (0, Byte(1)), (1, Int(2, "Point")), (2, Int(1, "Pattern")), (3, Int(0, "CoordSys")),
-                (4, List("Values", Dbl(10), Dbl(0), Dbl(-20), Dbl(0), Dbl(0), Dbl(5))), (8, Txt("g-jl", "Guid"))))] });
+                (4, List("Values", Dbl(10), Dbl(0), Dbl(-20), Dbl(0), Dbl(0), Dbl(5))), (6, Int(1)), (8, Txt("g-jl", "Guid"))))] });
             t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
             Check(Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "B1"), ("CardinalPt", "8 (top center)")) && Has(t, "FRAME INSERTION POINT ASSIGNMENTS", ("Frame", "C1"), ("CardinalPt", "10 (centroid)")), "insertion points, every frame once one differs");
             Check(Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "B1"), ("LengthI", "1"), ("LengthJ", "0")) && Has(t, "FRAME OFFSET ALONG LENGTH ASSIGNMENTS", ("Frame", "C1"), ("LengthI", "0")), "end offsets as lengths");
@@ -490,7 +490,7 @@ static class SdbModelTests
             Check(layouts.Of("S_SteelPreferences", 10)![1].Size == 1206, "the steel preferences end where the overwrites' present byte starts");
             Check(layouts.Of("S_BridgeDesignPreferences", 6)!.Count(f => f.Kind == RecordLayouts.Kind.Text) == 5, "the bridge record's name inside");
             var point = layouts.Of("TYFCLoad", 2)!;
-            Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null, "a frame point load's distance and value");
+            Check(point.Count == 14 && point[9].Name == "RelDist" && point[10].Name == "Value" && point[8].Name is null && point[1].Name == "CoordSystem" && point[4].Name == "LoadPattern" && point[6].Name == "Type", "a frame point load's fields, in a frame line load's order");
             Check(layouts.Of("S_Material", 2)![32].Name == "YieldStress" && layouts.Of("S_Material", 2)![31].Name is null, "the von Mises yield stress");
             Check(layouts.Of("TVARRAY", 1)!.Select(f => f.Name).SequenceEqual(["Function", "X", "Value"]), "a function's points");
         });

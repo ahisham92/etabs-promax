@@ -1,0 +1,52 @@
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// Design > Steel Connection Design > Preferences, written into section 10's AutoDeskModel (EdbEdits.Connection.cs says
+/// where each row is kept and what shows it). The rows ETABS's own saves show are proven (EdbEdits.ConnectionProven); the others
+/// are found from the record's own names and the defaults of 135 files in inches, mm and m against the form's pictures, so
+/// their steps say "not proven" (Ahmed 2026-12-23).
+/// </summary>
+public static partial class EdbSave
+{
+    const string ConnectionKept = "model|STEEL CONNECTION PREFERENCES";
+
+    /// <summary>The connection rows the Engine set or changed: group, item, value (inches, as the Engine's form keeps them).</summary>
+    static List<(string Group, string Item, string Value)> ConnectionChanges(StructuralModel was, StructuralModel now)
+    {
+        static Dictionary<(string, string), string> Map(StructuralModel m) => (m.Kept?.GetValueOrDefault(ConnectionKept) ?? [])
+            .GroupBy(r => (r.GetValueOrDefault("Group") ?? "", r.GetValueOrDefault("Item") ?? "")).ToDictionary(g => g.Key, g => g.Last().GetValueOrDefault("Value") ?? "");
+        var (a, b) = (Map(was), Map(now));
+        return [.. b.Where(kv => a.GetValueOrDefault(kv.Key) != kv.Value).Select(kv => (kv.Key.Item1, kv.Key.Item2, kv.Value))];
+    }
+
+    /// <summary>The rows the Engine keeps that the file holds already, as after a save: they are no change, so they are not
+    /// written and named again at every later save.</summary>
+    static void ConnectionHeld(ProgramFile file, StructuralModel before, StructuralModel target)
+    {
+        if (target.Kept?.GetValueOrDefault(ConnectionKept) is not { Count: > 0 } rows || file.Program.StartsWith("SAFE", StringComparison.Ordinal)
+            || ModelUnits.LengthM(target.Units.Length) is not { } m || !(m > 0)) return;
+        var opened = ProgramModel.Open(file);
+        var held = rows.Where(r => EdbEdits.ConnectionHolds(opened, r.GetValueOrDefault("Group") ?? "", r.GetValueOrDefault("Item") ?? "", r.GetValueOrDefault("Value") ?? "", m)).ToList();
+        if (held.Count > 0) (before.Kept ??= new(StringComparer.OrdinalIgnoreCase))[ConnectionKept] = held;
+    }
+
+    /// <summary>The changed rows the file has no known place for, as the form names them.</summary>
+    static List<string> ConnectionUnwritten(StructuralModel was, StructuralModel now) =>
+        [.. ConnectionChanges(was, now).Where(c => !EdbEdits.ConnectionKnown(c.Group, c.Item, c.Value)).Select(c => $"{c.Group} {c.Item} \"{c.Value}\"".Trim())];
+
+    /// <summary>Whether a combination is picked for the steel connection design, by its .e2k line (W30e).</summary>
+    public static bool ConnectionDesign(LoadCombo c) => c.Lines.Any(l => E2kText.Value(l, "DESIGN") is { } d && E2kText.Unquote(d) == "Connection");
+
+    static void ConnectionPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do)
+    {
+        if (ModelUnits.LengthM(now.Units.Length) is not { } m || !(m > 0)) return;
+        foreach (var (group, item, value) in ConnectionChanges(was, now))
+        {
+            if (!EdbEdits.ConnectionKnown(group, item, value)) continue;
+            Do($"steel connection preferences: {group} {item} {value}{(EdbEdits.ConnectionProven(group, item) ? "" : NotProvenMark)}", e => e.SetConnectionPreference(group, item, value, m));
+        }
+    }
+}

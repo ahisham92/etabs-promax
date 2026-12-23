@@ -31,6 +31,8 @@ internal static class YJointResults
     internal static EtabsY.EtabsResults? Open(string edb, out string? why)
     {
         why = null;
+        // the reader takes off ETABS's own endings only: SAP2000 writes the same files beside its .sdb
+        if (Path.GetExtension(edb).Equals(".sdb", StringComparison.OrdinalIgnoreCase)) edb = edb[..^4];
         try { return EtabsY.EtabsResults.Open(edb); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or FormatException)
         { why = ex.Message; return null; }

@@ -379,6 +379,8 @@ static partial class EdbEditsTests
             Same(e => e.AddLoadPattern("LL2", 3), e => { e.DeleteLoadCase("LL2"); e.DeleteLoadPattern("LL2"); }, "load pattern LL2 and its case");
             Same(e => e.AddCombination("COMB1", [("Dead", 1.2), ("Live", 1.6)]), e => e.DeleteCombination("COMB1"), "combination COMB1");
             Same(e => { e.AddCombination("COMB1", [("Dead", 1)]); e.AddCombination("COMB2", [("Live", 1)]); }, e => { e.DeleteCombination("COMB2"); e.DeleteCombination("COMB1"); }, "two combinations");
+            // A point spring (define_spring delete, every-option rerun 2026-12-15): the last one, no joint on it.
+            Same(e => e.AddPointSpring("CPM-PSD", "first", [1000, 1000, 50000, 0, 0, 0]), e => e.DeletePointSpring("CPM-PSD"), "point spring CPM-PSD");
             // A material: copies in the list, as definitions added after the first (the model's sections name material 2,
             // so the third one is deleted).
             var m0 = Open(before);
@@ -579,7 +581,7 @@ static partial class EdbEditsTests
             Check(shell[22].Double == 36e6 && shell[23].Double == 24000 && shell[24].Double == 9000 && shell[25].Double == 3000 && shell[26].Double == 2.16e14, "area, perimeter, centroid, polar moment");
             Check(Numbers(shell[7].Items![1].Items![4]) == "12000 12000" && Numbers(shell[7].Items![1].Items![5]) == "0 6000", "the second edge");
             Check(Connected(List(back, 4, 0)[1]) == ("2 2 2 3 3", "1 2 6 1 2"), "joint 2 lists both areas");
-            Refused(() => new EdbEdits(back).AddArea(["2", "3", "6", "5"], "SLAB200"), "exists already", "a second slab on the same bay");
+            Refused(() => new EdbEdits(back).AddArea(["2", "3", "6", "5"], "SLAB200"), "on one story", "a second slab on the same bay");
             // Clockwise corners are kept since tonight's E5 (CPM-FCW): over the same bay they are refused as a second slab.
             Refused(() => new EdbEdits(back).AddArea(["2", "5", "6", "3"], "SLAB200"), "exists already", "clockwise joints on the same bay");
             Refused(() => new EdbEdits(back).AddArea(["1", "2", "5"], "SLAB200"), "four edge releases", "a triangle on a model whose floors keep no fourth edge release (R13 proved three corners on one that does)");
@@ -1217,6 +1219,15 @@ static partial class EdbEditsTests
             Check(points.Count == 10 && points[6].Items![1].Text == "7" && points[6].Field("Selected")!.Number == 1 && List(again, 3, 8)[0].Items![1].Text == "A1", "plan points 7 to 10 and bay A1");
             Refused(() => new EdbEdits(again).AddWall(["7", "8", "1", "2"], "Wall1"), "bottom, bottom, top, top", "corners in another order");
             Refused(() => new EdbEdits(again).AddOpening([(2000, 2000), (4000, 2000), (4000, 4000), (2000, 4000)], 3000), "which is there already", "an opening on plan points used already");
+            // Reverse Wall Local 3 Axis, as ETABS 23.2 saved G03 (2026-12-14): W1 becomes W2, corners swapped in pairs.
+            Check(new EdbEdits(again).ReverseWall("2") == "W2", "the reversed wall's bay is W2");
+            var rev = Open(again.Write());
+            var rw = List(rev, 4, 2)[1].Items!;
+            var ax = rw[20].Items!.Select(v => v.Double).ToArray();
+            Check(Numbers(rw[6]) == "8 7 1 2" && ax[0] == -1 && ax[5] == 1 && ax[7] == 1 && double.IsNegative(ax[8]) && !double.IsNegative(ax[6]), "joints 8 7 1 2, axes -1 0 0 0 0 1 0 1 -0 as G03: " + string.Join(" ", ax));
+            var rb = List(rev, 3, 6);
+            Check(rb.Count == 1 && rb[0].Items![1].Text == "W2" && Numbers(rb[0].Items![5]) == "2 1 1 2" && Numbers(rb[0].Items![6]) == "1 1 0 0" && rw[2].Number == 1, "bay W2 over plan points 2 and 1");
+            Refused(() => new EdbEdits(rev).ReverseWall("3"), "not a wall", "an opening reversed");
         });
 
         yield return ("EDB edits (series 3): a beam's moment release, end offsets, mesh segments and open structure wind", () =>

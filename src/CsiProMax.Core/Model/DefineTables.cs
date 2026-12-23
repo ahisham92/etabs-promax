@@ -21,7 +21,11 @@ public static class DefineTables
         // hybrid, aluminum, plane, asolid, plate ...): SAP2000's own rows, written into the .s2k as they are. The Engine keeps a
         // General section (or a shell section) of the same name, so the members and areas keep their section.
         ["Area Section Properties"] = ["Section", "Material", "MatAngle", "AreaType", "Type", "DrillDOF", "Thickness", "BendThick", "Arc", "CoordSys", "InComp", "Color", "TotalWt", "TotalMass", "F11Mod", "F22Mod", "F12Mod", "M11Mod", "M22Mod", "M12Mod", "V13Mod", "V23Mod", "MMod", "WMod", "GUID", "Notes"],
-        ["Frame Section Properties 01 - General"] = ["SectionName", "Material", "FromFile", "FileName", "SectInFile", "Shape", "AutoType", "t3", "t2", "SngAngWid", "SngChnWid", "tf", "tw", "t2b", "tfb", "dis", "FilletRadius", "Radius", "LipDepth", "LipAngle", "Area", "TorsConst", "I33", "I22", "I23", "AS2", "AS3", "S33Top", "S33Bot", "S22Left", "S22Right", "Z33", "Z22", "R33", "R22", "CGOffset3", "CGOffset2", "EccV2", "EccV3", "Cw", "IncludeSCAn", "ConcCol", "ConcBeam", "Color", "TotalWt", "TotalMass", "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod", "GUID", "Notes"],
+        ["Frame Section Properties 01 - General"] = ["SectionName", "Material", "FromFile", "FileName", "SectInFile", "Shape", "AutoType", "StartSection", "t3", "t2", "SngAngWid", "SngChnWid", "tf", "tw", "t2b", "tfb", "dis", "FilletRadius", "Radius", "LipDepth", "LipAngle", "Area", "TorsConst", "I33", "I22", "I23", "AS2", "AS3", "S33Top", "S33Bot", "S22Left", "S22Right", "Z33", "Z22", "R33", "R22", "CGOffset3", "CGOffset2", "EccV2", "EccV3", "Cw", "IncludeSCAn", "ConcCol", "ConcBeam", "Color", "TotalWt", "TotalMass", "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod", "GUID", "Notes"],
+        // SAP2000's Auto Selection Sections: one row per section of the list (ListName, SectionName), its "01 - General" row
+        // Shape="Auto Select" (SAP2000 26.3's tables; the .SDB reader's shape 12). StartSection is the Engine's own column: the section
+        // chosen with Overwrite..., which SAP2000 keeps in the .SDB and not in its tables (Z6b, 2026-12-23).
+        ["Frame Section Properties 04 - Auto Select"] = ["ListName", "SectionName"],
         ["Frame Section Properties 06 - Polygon Data"] = ["SectionName", "Polygon", "Point", "X", "Y", "Opening", "Material", "RefPtX", "RefPtY"],
         ["Frame Section Properties 07 - Built Up I"] = ["SectionName", "ItemType", "ISection", "FyTF", "FyW", "FyBF", "Material", "Width", "Thick"],
         ["Frame Section Properties 08 - PCC I Girder"] = ["SectionName", "B1", "B2", "B3", "B4", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "T1", "T2", "C1"],
@@ -52,6 +56,14 @@ public static class DefineTables
         // Define > Coordinate Systems/Grids: the systems other than GLOBAL and their grid lines (GLOBAL's grids are the model's own).
         ["Coordinate Systems"] = ["Name", "Type", "X", "Y", "Z", "AboutZ", "AboutY", "AboutX"],
         ["Grid Lines"] = ["CoordSys", "AxisDir", "GridID", "XRYZCoord", "TAngle", "LineType", "LineColor", "Visible", "BubbleLoc", "AllVisible", "BubbleSize"],
+        // Convert to General Grid: a general system's lines in plan (F5, 2026-12-22).
+        ["General Grids"] = ["CoordSys", "GridID", "LineType", "X1", "Y1", "X2", "Y2", "XC", "YC", "PrimaryGrid", "LineColor", "ColorByUser", "BubbleSize", "SwitchBub", "Visible"],
+        // Define > Named Property Sets > Area Modifiers and Define > Moving Loads > Moving Load Case Results Saved, by
+        // SAP2000 26.3's own table and field names (live-bridge/program-tables/sap26-editable-fields.txt; pictured
+        // Define/Named Property Sets and Define/Moving Loads, Ahmed's PC 2026-12-17). Bridge Response is one row for the
+        // whole model (OneRowTables); its frame forces' Correspond field is named so in SAP2000's own list.
+        ["Area Stiffness Modifier Definitions"] = ["Name", "f11", "f22", "f12", "m11", "m22", "m12", "v13", "v23", "MassMod", "WeightMod"],
+        ["Bridge Response"] = ["Displs", "Reactions", "Frames", "ShellRes", "ShellStr", "PlnAsoStr", "SolidStr", "LinkFD", "DisplsC", "ReactionsC", "Correspond", "ShellResC", "ShellStrC", "PlnAsoStrC", "SolidStrC", "LinkFDC", "SectCut", "CalcMethod", "NegLoadsOK"],
         ["Hinges Def 01 - Overview"] = ["HingeName", "AssignHinge", "DOFType", "Behavior"],
         ["Hinges Def 02 - Noninteracting - Deform Control - General"] = ["HingeName", "AssignHinge", "DOFType", "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "FDPosForSF", "FDPosDisSF", "FDNegForSF", "FDNegDisSF", "MRPosMoSF", "MRPosRoSF", "MRNegMoSF", "MRNegRoSF", "SSPosStrsSF", "SSPosStnSF", "SSNegStrsSF", "SSNegStnSF", "MCPosMoSF", "MCPosCuSF", "MCNegMoSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType", "PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta"],
         ["Hinges Def 03 - Noninteracting - Deform Control - Force-Deform"] = ["HingeName", "AssignHinge", "DOFType", "FDPoint", "Force", "Displ"],
@@ -72,12 +84,12 @@ public static class DefineTables
         ["Hinges Def 18a - Conc Parametric PM2M3 - Factors"] = ["HingeName", "AssignHinge", "FDType", "LengthType", "SSAbsLen", "SSRelLen", "UseYldForce", "ForcSFTens", "ForcSFComp", "ForcSFBend2", "ForcSFBend3", "DispSFTens", "DispSFComp", "DispSFBd2MR", "DispSFBd3MR", "DispSFBd2MC", "DispSFBd3MC"],
         ["Hinges Def 18b - Conc Parametric PM2M3 - Yield Surface"] = ["HingeName", "AssignHinge", "AlphaT2", "AlphaC2", "AlphaT3", "AlphaC3", "Beta", "Gamma"],
         ["Hinges Def 18c - Conc Parametric PM2M3 - Force Deformation"] = ["HingeName", "AssignHinge", "CurveShape", "StrngthLoss", "FUOverB", "FDOverBAx", "FDOverBBend", "FBalance", "DUTens", "DUComp", "DUBend2", "DUBend3", "DCBend2", "DCBend3", "DETens", "DEComp", "DEBend2", "DEBend3", "DOverCBend"],
-        ["Hinges Def 18d - Conc Parametric PM2M3 - Cyclic Degradation"] = ["HingeName", "AssignHinge", "CycDegType", "BDegFact", "OneBend2", "OneBend3", "Uor1DegFact", "TwoBend2", "TwoBend3", "Cor2DegFact", "ThreeBend2", "ThreeBend3", "Dor3DegFact", "EDegFact"],
+        ["Hinges Def 18d - Conc Parametric PM2M3 - Cyclic Degradation"] = ["HingeName", "AssignHinge", "CycDegType", "BDegFact", "Uor1Bend2", "Uor1Bend3", "Uor1DegFact", "Cor2Bend2", "Cor2Bend3", "Cor2DegFact", "Dor3Bend2", "Dor3Bend3", "Dor3DegFact", "EDegFact"],
         ["Hinges Def 18e - Conc Parametric PM2M3 - Deformation Capacity"] = ["HingeName", "AssignHinge", "DefCapType", "PUpper", "PLower", "VUpper", "VLower", "IOInd", "LSInd", "CPInd", "IOatPUVUDep", "LSatPUVUDep", "CPatPUVUDep", "IOatPUVLDep", "LSatPUVLDep", "CPatPUVLDep", "IOatPLVUDep", "LSatPLVUDep", "CPatPLVUDep", "IOatPLVLDep", "LSatPLVLDep", "CPatPLVLDep", "RatioAxis2"],
         ["Hinges Def 19a - Steel Parametric PM2M3 - Factors"] = ["HingeName", "AssignHinge", "FDType", "LengthType", "SSAbsLen", "SSRelLen", "UseYldForce", "ForcSFTens", "ForcSFComp", "ForcSFBend2", "ForcSFBend3", "UseYldDispl", "DispSFTens", "DispSFComp", "DispSFBd2MR", "DispSFBd3MR", "DispSFBd2MC", "DispSFBd3MC"],
         ["Hinges Def 19b - Steel Parametric PM2M3 - Yield Surface"] = ["HingeName", "AssignHinge", "AlphaT2", "AlphaC2", "AlphaT3", "AlphaC3", "Beta", "Gamma"],
         ["Hinges Def 19c - Steel Parametric PM2M3 - Force Deformation"] = ["HingeName", "AssignHinge", "CurveShape", "StrngthLoss", "PUpper", "PLower", "FUOverB", "FDOverBAxPu", "FDOvBBendPu", "FDOverBAxPl", "FDOvBBendPl", "DUTens", "DUComp", "DUBend2", "DUBend3", "DCPuBend2", "DCPuBend3", "DCPlBend2", "DCPlBend3", "DETens", "DEComp", "DEBend2", "DEBend3", "DOvCBendPu", "DOvCBendPl"],
-        ["Hinges Def 19d - Steel Parametric PM2M3 - Cyclic Degradation"] = ["HingeName", "AssignHinge", "CycDegType", "BDegFact", "OneBend2", "OneBend3", "Uor1DegFact", "TwoBend2", "TwoBend3", "Cor2DegFact", "ThreeBend2", "ThreeBend3", "Dor3DegFact", "EDegFact"],
+        ["Hinges Def 19d - Steel Parametric PM2M3 - Cyclic Degradation"] = ["HingeName", "AssignHinge", "CycDegType", "BDegFact", "OneBend2", "OneBend3", "Uor1DegFact", "Cor2Bend2", "Cor2Bend3", "Cor2DegFact", "Dor3Bend2", "Dor3Bend3", "Dor3DegFact", "EDegFact"],
         ["Hinges Def 19e - Steel Parametric PM2M3 - Deformation Capacity"] = ["HingeName", "AssignHinge", "DefCapType", "PUpper", "PLower", "IOInd", "LSInd", "CPInd", "IOatPUDep", "LSatPUDep", "CPatPUDep", "IOatPLDep", "LSatPLDep", "CPatPLDep", "RatioAxis2"],
         // SAP2000's Shell Section Data sub-forms, kept the same way: Concrete Shell Section Design Parameters and Time Dependent Properties.
         ["Area Section Property Design Parameters"] = ["Section", "RebarMat", "RebarOpt", "CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2"],
@@ -174,12 +186,27 @@ public static class DefineTables
         foreach (var (t, fields) in EtabsLinkTables.Tables) etabs[t] = fields;
         // ETABS's shear wall pier and spandrel overwrites, by label (Ahmed 2026-11-27, every form).
         foreach (var (t, fields) in ProgramForms.WallOverwriteCatalog()) etabs[t] = fields.Select(f => (f.Key, f.Label)).ToArray();
+        // ETABS Ultimate's strain gauge properties (PanelObjects, Ahmed 2026-12-23).
+        foreach (var (t, fields) in PanelObjects.Tables) etabs[t] = fields;
         // ETABS's own load pattern (auto seismic, wind, notional) and load case tables (Ahmed 2026-11-27, every form).
         foreach (var (t, fields) in EtabsLoadTables.Fields) etabs[t] = fields;
         // ETABS's Detailing > Drawing Management forms, kept by the Engine only (EtabsDetailingTables).
         foreach (var (t, fields) in EtabsDetailingTables.Tables) etabs[t] = fields;
         return etabs;
     }
+
+    /// <summary>The tables that hold one row for the whole model: a new row takes the old one's place, whatever its first field.</summary>
+    public static readonly IReadOnlySet<string> OneRowTables = new HashSet<string>(["Bridge Response"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Define > Named Property Sets > Frame Releases on a SAP2000 model: the table has ETABS's name, but SAP2000
+    /// 26.3's fields (its partial fixity springs are StiffPI ... StiffM3J; sap26-editable-fields.txt). ETABS keeps its own.</summary>
+    public const string FrameReleases = "Frame Release Definitions";
+    public static readonly string[] SapFrameReleaseFields = ["Name", "PI", "V2I", "V3I", "TI", "M2I", "M3I", "PJ", "V2J", "V3J", "TJ", "M2J", "M3J",
+        "StiffPI", "StiffV2I", "StiffV3I", "StiffTI", "StiffM2I", "StiffM3I", "StiffPJ", "StiffV2J", "StiffV3J", "StiffTJ", "StiffM2J", "StiffM3J"];
+
+    /// <summary>A definition table's fields for a program's model: SAP2000's own for its frame releases, else the table's.</summary>
+    public static (string Key, string Label)[] FieldsFor(string target, string table) =>
+        target == ProgramOptions.Sap2000 && table.Equals(FrameReleases, StringComparison.OrdinalIgnoreCase) ? SapFrameReleaseFields.Select(f => (f, f)).ToArray() : Tables[table];
 
     /// <summary>True for a table of SAP2000's own (written to the .s2k as it is), not one of ETABS's.</summary>
     public static bool IsSap(string table) => SapHinges.ContainsKey(table) || SapLoadTables.Has(table);
@@ -196,6 +223,9 @@ public static class DefineTables
     /// <summary>SAP2000's table of a frame section's time-dependent (notional) size, one row per section.</summary>
     public const string SapFrameTimeDependent = "Frame Section Properties 13 - Time Dependent";
 
+    /// <summary>SAP2000's auto select list table (Auto Selection Sections): the list's name and each section in it.</summary>
+    public const string SapAutoSelect = "Frame Section Properties 04 - Auto Select";
+
     /// <summary>SAP2000's steel joist tables (Joist Properties - User): the joist's material, type, depth, unit weight and
     /// analysis I33, and its capacity rows (span, total load, live load for L/360, moment of inertia).</summary>
     public const string SapJoistGeneral = "Frame Section Properties 10 - Steel Joist General", SapJoistData = "Frame Section Properties 11 - Steel Joist Data";
@@ -211,13 +241,30 @@ public static class DefineTables
         {
             if (row is null)
             {
-                if (m.LineAssigns.Exists(x => x.Section == name)) throw new ArgumentException($"Frame section {name} is used by members: give them another section first.");
+                if (m.LineAssigns.Exists(x => x.Section == name || x.Seconds?.Exists(s => s.Section == name) == true)) throw new ArgumentException($"Frame section {name} is used by members: give them another section first.");
                 m.FrameSections.RemoveAll(x => x.Name == name);
                 // Its time-dependent row goes with it, so the .s2k names no section it no longer has.
                 if (HasRow(m, SapFrameTimeDependent, name)) Set(m, SapFrameTimeDependent, name, []);
                 // And a steel joist's own rows, so the .s2k names no joist it no longer has.
                 if (HasRow(m, SapJoistGeneral, name)) Set(m, SapJoistGeneral, name, []);
                 if (HasRow(m, SapJoistData, name)) Set(m, SapJoistData, name, []);
+                // And an auto select list's sections.
+                if (HasRow(m, SapAutoSelect, name)) Set(m, SapAutoSelect, name, []);
+                return;
+            }
+            // An auto select list (Shape "Auto Select") has no material or size of its own: the Engine's section of its name
+            // is its starting section, the Median by area of the list's sections, as SAP2000 starts an auto select list.
+            if (string.Equals(row.GetValueOrDefault("Shape"), "Auto Select", StringComparison.OrdinalIgnoreCase))
+            {
+                var listed = (m.DefinitionTables?.GetValueOrDefault(SapAutoSelect) ?? []).Where(r => r.GetValueOrDefault("ListName") == name)
+                    .Select(r => m.FrameSections.Find(x => x.Name == r.GetValueOrDefault("SectionName") && x.Name != name)).OfType<FrameSection>().ToList();
+                if (listed.Count == 0) throw new ArgumentException($"Auto select list {name} has no sections in '{SapAutoSelect}': give them first, as SAP2000's Auto Selection Sections form does.");
+                static double Area(FrameSection x) => x.Number("AREA") ?? CsiProMax.Checks.Stability.FromStructural.FrameSectionProps(x).Area ?? 0;
+                var median = listed.OrderBy(Area).ElementAt((listed.Count - 1) / 2);
+                var auto = m.FrameSections.Find(x => x.Name == name);
+                if (auto is null) m.FrameSections.Add(auto = new FrameSection { Name = name });
+                var keep = auto.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).ToList();
+                auto.Lines = [.. median.Lines.Where(l => !(l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0]))).Select(l => l.ToList()), .. keep];
                 return;
             }
             // A steel joist's General row has only its name and Shape=Joist (SAP2000 26.3's own save, P1 JST1 2026-12-14): its
@@ -311,10 +358,15 @@ public static class DefineTables
     {
         // SAFE's own definition and option tables ("SAFE | ..."): SafeTables, by SAFE's field names.
         if (SafeTables.Full(table) is { } safe) { SafeTables.Set(m, safe, name, rows); return; }
+        // A SAFE model's pattern given by the shared table's row is the model's pattern, as SAFE's own row makes it: the row alone
+        // reached no file of SAFE's (every-option test on RC-PN, 2026-12-23).
+        if (m.Target == ProgramOptions.Safe && table.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase) && rows is [var pattern] && SafeTables.DefinePattern(m, name.Trim(), pattern)) return;
         // SAP2000's own load tables (Define > Load Patterns, Load Cases, Load Combinations): SapLoadTables.
         if (SapLoadTables.Full(table) is { } sapLoad) { Set(m, sapLoad, SapLoadTables.Fields[sapLoad].Select(f => (f, f)).ToArray(), name, rows); return; }
         if (!Tables.TryGetValue(table, out var fields)) throw new ArgumentException($"There is no definition table '{table}'. The tables: {string.Join(", ", Tables.Keys)}.");
         var full = Tables.Keys.First(k => k.Equals(table, StringComparison.OrdinalIgnoreCase));
+        fields = FieldsFor(m.Target, full);
+        if (OneRowTables.Contains(full) && m.DefinitionTables?.GetValueOrDefault(full) is { } one) one.Clear();
         // An ETABS Auto Lateral Load code: a pattern has one code, so the rows of its other codes go (no rows: None, all go).
         if (EtabsLoadTables.Code(full) is not null) EtabsLoadTables.ClearCode(m, name, rows.Count > 0 ? full : null);
         Set(m, full, fields, name, rows);
@@ -408,7 +460,23 @@ public static class DefineTables
         fs.Tables ??= new(StringComparer.OrdinalIgnoreCase);
         if (row.Count > 0) fs.Tables[ColumnReinforcing] = [row]; else fs.Tables.Remove(ColumnReinforcing);
         if (fs.Tables.Count == 0) fs.Tables = null;
+        // A bar picked in ETABS's form gives the column that bar's area, which is what its .e2k says (ETABS 23.2's own
+        // 00-base: ConcCol's bars "20" and "10", LONGBARAREA 314.2 and CONFINEBARAREA 78.5, the bars' own areas); the
+        // .EDB keeps the bar's place and area (EdbEdits.SetColumnBarSizes; every-option rerun 2026-12-15).
+        if (Rebar(m, section) is { } bars && bars.GetValueOrDefault("TYPE") == "Column")
+        {
+            var areas = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (field, word) in new[] { ("BarSizeLong", "LONGBARAREA"), ("BarSizeConf", "CONFINEBARAREA") })
+                if (sizes.Keys.Any(k => k.Equals(field, StringComparison.OrdinalIgnoreCase)) && row.GetValueOrDefault(field) is { } bar && RebarArea(m, bar) is { } area)
+                    areas[word] = area;
+            if (areas.Count > 0) SetRebar(m, section, areas);
+        }
     }
+
+    /// <summary>A rebar size's area as its REBARDEFINITION line says it, or null.</summary>
+    internal static string? RebarArea(StructuralModel m, string bar) =>
+        (m.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines ?? []).Select(E2kText.Tokenize)
+            .FirstOrDefault(t => t.Count > 1 && t[0] == "REBARDEFINITION" && E2kText.Unquote(t[1]) == bar) is { } line ? E2kText.Value(line, "AREA") : null;
 
     /// <summary>The keywords a concrete section's rebar line may carry, by its TYPE.</summary>
     public static readonly string[] ColumnRebarKeys = ["LONGBARMATERIAL", "CONFINEBARMATERIAL", "PATTERN", "TRANSREINF", "DESIGNCHECK", "COVER", "LONGBARAREA", "CONFINEBARAREA", "CONFINEBARSPACING", "NUMCONFINEBARS3", "NUMCONFINEBARS2"];

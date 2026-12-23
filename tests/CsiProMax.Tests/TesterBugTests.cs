@@ -485,7 +485,7 @@ static class TesterBugTests
             Check(Updater.Behind(new Version(0, 4, 5), "0.4.5", "0.4.5", null) is null, "the newest version was called old");
             Check(Updater.Behind(old, null, null, null) is null, "with nothing known, nothing is said");
             var ready = Updater.Behind(old, "0.4.5", "0.4.5", "0.4.5") ?? throw new Exception("0.4.1 with 0.4.5 downloaded was not called old");
-            Check(ready.Contains("0.4.1") && ready.Contains("0.4.5") && ready.Contains("is downloaded") && ready.Contains("switches to it by itself"), ready);
+            Check(ready.Contains("0.4.1") && ready.Contains("0.4.5") && ready.Contains("is downloaded") && ready.Contains("Click Switch"), ready);
             // A download nobody recorded (the state file lost) still counts: the folder is there.
             Check(Updater.Behind(old, null, null, "0.4.5")?.Contains("is downloaded") == true, "a downloaded folder alone was not seen");
             var available = Updater.Behind(old, "0.4.5", null, null) ?? throw new Exception("0.4.1 with 0.4.5 out was not called old");
@@ -1152,7 +1152,9 @@ static class TesterBugTests
             Equal<int>(0, RealModelField.Compare(colA, colB, model: true).Count, "a column ETABS numbered again counts as a difference although its story and label are the same");
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Field", "PackSpeedField.cs")).Contains("File.WriteAllLines(Path.Combine(folder, LostFile(program, what)), lost)", StringComparison.Ordinal), "the whole list of lost tables is not written for the zip");
             var field = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Field", "RealModelField.cs"));
-            Check(field.Contains("FromPack(carriedPack ?? pack)", StringComparison.Ordinal), "the results are compared from the run without the carried rows");
+            // The run with the carried rows is compared, unless it brought back no result table and the first run did (SAP2000 24,
+            // Ehab 2026-12-15): then the first run's, with the loss named (ResultsToCompare, its own tests in FieldNewerModelTests).
+            Check(field.Contains("ResultsToCompare(a.Results.Keys, a.Names, pack, carriedPack)", StringComparison.Ordinal), "the results are compared from the run with the carried rows");
         });
         yield return ("field test: steps a workaround can test are tested, not left out (Ahmed, 2026-11-26: only a missing program or licence)", () =>
         {
@@ -1491,6 +1493,13 @@ static class TesterBugTests
                 // The link writes the model before and after the change from the one model it read: that text must be the same
                 // each time it is written, or a change would carry more than the tool did.
                 Check(LiveBridge.Same(LiveBridge.Text(back), LiveBridge.Text(back)), program.Name + ": CSI ProMax's text of one model differs between two writes");
+                if (program == CsiProgram.Sap2000)
+                {
+                    var written = LiveBridge.Text(back);
+                    CsiProMax.S2k.S2kWriter.SavedAt = DateTime.Now.AddSeconds(3);
+                    try { Check(LiveBridge.Same(written, LiveBridge.Text(back)), "SAP2000: the same model written three seconds later counts as changed"); }
+                    finally { CsiProMax.S2k.S2kWriter.SavedAt = null; }
+                }
                 Check(back.Stories.Count >= 1, program.Name + ": no story read back from the program's text");
             }
             Check(LiveBridge.Same("File written by CSI ProMax Modeler on 2026-12-04 08:06: x\nTABLE: A\n", "File written by CSI ProMax Modeler on 2026-12-04 08:07: x\nTABLE: A\n"), "two writes a minute apart read as a change");
@@ -1629,58 +1638,67 @@ static class TesterBugTests
             Check(SkipAudit.Allowed(SkipAudit.Why.ProgramNotHere) && SkipAudit.Allowed(SkipAudit.Why.Licence) && !SkipAudit.Allowed(SkipAudit.Why.NeedsAPerson) && !SkipAudit.Allowed(SkipAudit.Why.ProgramCannot) && !SkipAudit.Allowed(SkipAudit.Why.Unjustified), "the allowed reasons are not Ahmed's");
         });
 
-        // Ahmed, 2026-11-26: "whatever I opened the CSI Promax where it is floating either opened in safe and then I went
-        // to etabs or whatever to be smooth not depending from where it started".
-        yield return ("the window follows the CSI program in use, whichever program it was opened from", () =>
+        // Ahmed, 2026-12-22: "no need for restart and once I open something it connects smoothly without restarting or anything
+        // so that I can open different chats for different programs and different models and windows". (Before: the window
+        // followed the program in front, 2026-11-26; then it moved only when its program closed, 2026-12-17.)
+        yield return ("several windows: each stays with its own program window, and none restarts unless Update is clicked", () =>
         {
-            var (safe, etabs, sap) = (CsiProgram.Safe, CsiProgram.Etabs, CsiProgram.Sap2000);
-            var t0 = new DateTime(2026, 11, 26, 14, 0, 0, DateTimeKind.Utc);
-            CsiProMax.Host.ProgramFollow.Front F(int pid, string name, string title = "model") => new(pid, name, title);
-            var settle = CsiProMax.Host.ProgramFollow.Settle;
+            string Text(string file) => File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant", file));
+            var (program, app) = (Text("Program.cs"), Text("Panel/Host/App.cs"));
+            Check(!program.Contains("ProgramFollow") && !File.Exists(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ProgramFollow.cs")), "a window still starts again beside another program window");
+            Check(!program.Contains("ContentRendered += (_, _) => CsiProMax.App.SwitchWhenIdle()") && !program.Contains("is { } ready && CsiProMax.App.SwitchTo"), "opening a window, or its Tools menu entry again, restarts it on a downloaded version");
+            // The one way to a newer version in an open window is through SwitchWhenIdle, and that asks for the click first.
+            Check(app.IndexOf("if (!SwitchAsked(_switchAsked, DateTime.UtcNow)) return;", StringComparison.Ordinal) is > 0 and var gate && gate < app.IndexOf("if (NoUpdate || SwitchTo is null", StringComparison.Ordinal), "an open window switches to a downloaded version without being asked");
+            Equal(2, app.Split("_switchAsked = DateTime.UtcNow").Length, "places that count as the user's click");
+            var now = new DateTime(2026, 12, 22, 9, 0, 0, DateTimeKind.Utc);
+            Check(!CsiProMax.App.SwitchAsked(null, now), "never clicked, and it switches");
+            Check(CsiProMax.App.SwitchAsked(now.AddMinutes(-5), now), "a click five minutes ago (a slow download) is forgotten");
+            Check(!CsiProMax.App.SwitchAsked(now.AddHours(-2), now), "a click two hours ago restarts the window for a version that came out since");
+        });
 
-            // Opened from SAFE (process 10); he goes to ETABS (process 20) and stays there.
-            var follow = new CsiProMax.Host.ProgramFollow.Tracker();
-            Check(follow.Tick(F(10, "SAFE"), 10, safe, false, t0) is null, "its own program in front: nothing to follow");
-            Check(follow.Tick(F(20, "ETABS"), 10, safe, false, t0) is null, "followed at the first glance");
-            var to = follow.Tick(F(20, "ETABS"), 10, safe, false, t0 + settle);
-            Check(to is { Pid: 20 } && to.Value.Program == etabs, "ETABS stayed in front and was not followed");
+        yield return ("several windows: two of one program have their own window, title, place, chat and link", () =>
+        {
+            // Tools > CSI ProMax in each of two SAP2000 windows: each start names its own process.
+            Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Plugin/Launcher.cs")).Contains("me.Id, me.ProcessName"), "the plug-in does not start the window for its own process");
+            // The titles tell them apart.
+            Equal("CSI ProMax 0.4.118 with SAP2000 - Sibline", CsiProMax.Host.WindowPlace.TitleFor("CSI ProMax", "0.4.118", "SAP2000", "Sibline"), "the title");
+            Equal("CSI ProMax 0.4.118 with SAP2000", CsiProMax.Host.WindowPlace.TitleFor("CSI ProMax", "0.4.118", "SAP2000", null), "the title before the program answered");
+            Equal("CSI ProMax Engine 0.4.118", CsiProMax.Host.WindowPlace.TitleFor("CSI ProMax Engine", "0.4.118", null, "x"), "the Engine's title");
+            // The second does not open exactly over the first, and stays on the screen.
+            Equal((1440d, 0d, 1040d), CsiProMax.Host.WindowPlace.Beside(1440, 0, 1040, 0, 0, 0, 1040), "the only window keeps its place");
+            Equal((1400d, 40d, 1000d), CsiProMax.Host.WindowPlace.Beside(1440, 0, 1040, 1, 0, 0, 1040), "the second");
+            Equal((1360d, 80d, 960d), CsiProMax.Host.WindowPlace.Beside(1440, 0, 1040, 2, 0, 0, 1040), "the third");
+            Equal((40d, 40d, 1000d), CsiProMax.Host.WindowPlace.Beside(0, 0, 1040, 1, 0, 0, 1040), "at the left edge it steps right");
+            // Blank models: both programs name them "(Untitled)", which is no file.
+            foreach (var blank in new[] { null, "", "(Untitled)", @"C:\Models\(Untitled)", @"C:\Models\(Untitled).SDB" }) Equal("", CsiProMax.Host.ModelWatch.SavedFile(blank), "a blank model: " + blank);
+            Equal(@"C:\Models\Sibline.SDB", CsiProMax.Host.ModelWatch.SavedFile(@"C:\Models\Sibline.SDB"), "a saved model");
+            var t = new DateTime(2026, 12, 22, 8, 0, 0, DateTimeKind.Utc);
+            string Key(int pid, DateTime started) => CsiProMax.Chat.ChatModelKeys.For("", "Untitled", null, false, CsiProMax.Chat.ChatModelKeys.WindowId(pid, started));
+            Check(Key(10, t) != Key(11, t), "two blank windows share one chat");
+            Check(Key(10, t) != Key(10, t.AddHours(1)), "a process id used again shows the chat of a window long closed");
+            Equal(Key(10, t), Key(10, t), "the same window after an update");
+            Check(CsiProMax.Chat.ChatModelKeys.IsUnsaved(Key(10, t)), "a blank model's key");
 
-            // Work running here keeps the window where it is, and it follows when the work ends.
-            follow = new CsiProMax.Host.ProgramFollow.Tracker();
-            follow.Tick(F(20, "ETABS"), 10, safe, true, t0);
-            Check(follow.Tick(F(20, "ETABS"), 10, safe, true, t0 + settle + settle) is null, "followed while a chat or a test was working");
-            Check(follow.Tick(F(20, "ETABS"), 10, safe, false, t0 + settle + settle) is null, "followed in the moment the work ended");
-            Check(follow.Tick(F(20, "ETABS"), 10, safe, false, t0 + settle + settle + settle) is { Pid: 20 }, "not followed after the work ended");
+            // Open windows are counted by their files: not this one, not a closed one, not the Modeler's.
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-open-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                foreach (var (name, pid) in new[] { ("100", 1001), ("200", 1002), ("300", Environment.ProcessId), ("modeler", 1001) })
+                    File.WriteAllText(Path.Combine(folder, $"CsiProMax.{name}.pid"), CsiProMax.Assistant.Program.Holder.Line(pid, t));
+                Equal(1, CsiProMax.Assistant.Program.Holder.OthersOpen(folder, (pid, ticks) => pid == 1001 && ticks == t.Ticks), "other windows open");
+            }
+            finally { Directory.Delete(folder, true); }
 
-            // He comes to the CSI ProMax window itself (or to Excel) after ETABS: ETABS is still the program in use.
-            follow = new CsiProMax.Host.ProgramFollow.Tracker();
-            follow.Tick(F(20, "ETABS"), 10, safe, false, t0);
-            Check(follow.Tick(F(99, "dotnet", "CSI ProMax 0.4.56 with SAFE"), 10, safe, false, t0 + settle) is { Pid: 20 }, "clicking into CSI ProMax forgot the program he came from");
-            follow = new CsiProMax.Host.ProgramFollow.Tracker();
-            follow.Tick(F(20, "ETABS"), 10, safe, false, t0);
-            Check(follow.Tick(F(77, "EXCEL"), 10, safe, false, t0 + settle) is { Pid: 20 }, "another application in front forgot the program he came from");
-            // Back in SAFE before it followed: it stays with SAFE.
-            follow = new CsiProMax.Host.ProgramFollow.Tracker();
-            follow.Tick(F(20, "ETABS"), 10, safe, false, t0);
-            follow.Tick(F(10, "SAFE"), 10, safe, false, t0 + TimeSpan.FromSeconds(1));
-            Check(follow.Tick(F(99, "dotnet"), 10, safe, false, t0 + settle + settle) is null, "he went back to SAFE and the window still left it");
+            // The link never falls back to "the active window" of a program that has several open.
+            string Source(string file) => File.ReadAllText(Path.Combine(SourceText.Root(), file));
+            Check(Source("src/CsiProMax.Assistant/Etabs/EtabsApi.cs").Contains("if (pid != null && byProcess == null && SeveralOpen(program)) return null;"), "with two windows open the chat can work on the other one's model");
+            Check(Source("src/CsiProMax.Plugin/ApiBridge.cs").Contains("if (found is null && pid > 0 && SeveralOpen(pid)) return null;"), "an older program's link can take the other window's model");
+            Check(Source("src/CsiProMax.Assistant/Panel/Bridge/RevitTargets.cs").Contains("OrderByDescending(s => s.Pid == _caller.PreferredPid)"), "a job on 'Untitled' can work in the other window");
+        });
 
-            // A second window of the same program is followed too; other applications and a test's scratch copy never are.
-            Check(CsiProMax.Host.ProgramFollow.Followable(F(11, "SAFE"), 10, safe) == safe, "another SAFE window is not followed");
-            Check(CsiProMax.Host.ProgramFollow.Followable(F(30, "SAP2000"), 10, safe) == sap, "SAP2000 is not followed");
-            Check(CsiProMax.Host.ProgramFollow.Followable(F(77, "EXCEL"), 10, safe) is null, "Excel is followed");
-            Check(CsiProMax.Host.ProgramFollow.Followable(F(31, "SAP2000", "SAP2000 v26 - cpm-field-test-3e8eba"), 10, safe) is null, "a field test's scratch copy is followed");
-            // Opened beside no window in particular (a shortcut): the same program is not a reason to start again.
-            Check(CsiProMax.Host.ProgramFollow.Followable(F(20, "ETABS"), null, etabs) is null && CsiProMax.Host.ProgramFollow.Followable(F(10, "SAFE"), null, etabs) == safe, "a window beside no program window in particular");
-
-            // It starts again with the same arguments, beside the other program window.
-            var args = CsiProMax.Host.ProgramFollow.Args(["CsiProMax.dll", "--etabs-pid", "10", "--program", "safe", "--no-ai"], 20, etabs);
-            Equal("CsiProMax.dll --no-ai --etabs-pid 20 --program etabs", string.Join(" ", args), "the arguments it starts again with");
-            var program = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Program.cs"));
-            Check(program.Contains("ProgramFollow.Tracker()") && program.Contains("ProgramFollow.Another(watched)") && program.Contains("FieldTest.RunningOnThisPc()") && program.Contains("ProgramFollow.HasWindow(to.Pid)"),
-                "the window does not follow the program in use, or follows during a test, or into a program that has its own window");
-            Check(program.Contains("\"--no-focus\"") && program.Contains("window.ShowActivated = false"), "following takes the keyboard away from the program he is working in");
-
+        yield return ("a full field test on this PC is seen by its lock file", () =>
+        {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-follow-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             try

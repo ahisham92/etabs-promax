@@ -8,7 +8,7 @@
 # von Mises yield stress is the double after the one named YieldStress before (that one is the same on every
 # material); the time-dependent section's second field is not the AutoSFSize the export shows. Names only: no
 # layout's shape changed.
-Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b L(o):GeneralReferenceLines L(o):Materials L(o):FrameSections L(o):AutoSelectLists b b L(o):RebarSizes b L(o):Joists L(o):ShellSections L(o):SolidProperties V2600(L(o):LinkProperties x1 Z(N(o):CableSections) Z(N(o):TendonSections) x2) b b L(o):Points L(o):Frames b L(o):Areas L(o):Solids L(o):Links L(o):FoundationAssemblies L(o):Restraints L(o):Constraints L(o):ConstraintJoints L(o):JointPatterns b L(o):JointSprings L(o):JointMasses b*5 L(o):FrameModifiers b L(o):FrameOffsets b b b L(o):AreaModifiers b*4 L(o):LoadPatterns L(o):AutoSeismicLoads L(o):AutoWindLoads b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(L(o):JointForceLoads L(o):JointGroundDisplacements L(o):FrameGravityLoads L(o):FramePointLoads) L(o):FrameDistributedLoads L(o):FrameTemperatureLoads x6 L(o):AreaUniformLoads x16 L(o):AutoWaveLoads L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences V2600(Z(N(o):SteelOverwrites)) o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(b) L(o):Groups L(o):SectionCuts i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
+Section@1: o:StartUp o:ProjectInfo L(o):ProjectInfoByUser L(o):Standards o:DateTimeStamp o:RunOptions L(o):CoordSystems L(o):DevelopedElevations b b L(o):GeneralReferenceLines L(o):Materials L(o):FrameSections L(o):AutoSelectLists b b L(o):RebarSizes b L(o):Joists L(o):ShellSections L(o):SolidProperties V2600(L(o):LinkProperties L(o):FDLinkProperties Z(N(o):CableSections) Z(N(o):TendonSections) L(o):NamedFrameModifiers L(o):NamedFrameReleases) W2600(b b) V2600(b L(o):NamedAreaModifiers) L(o):Points L(o):Frames b L(o):Areas L(o):Solids L(o):Links L(o):FoundationAssemblies L(o):Restraints L(o):Constraints L(o):ConstraintJoints L(o):JointPatterns b L(o):JointSprings L(o):JointMasses b*5 L(o):FrameModifiers L(o):FrameFixities L(o):FrameOffsets b b b L(o):AreaModifiers b*3 L(o):SolidSprings L(o):LoadPatterns L(o):AutoSeismicLoads L(o):AutoWindLoads b o:UndeformedGeometry L(o):LoadCases b L(o):MassSources L(o):Combinations L(o):ComboOptions V2600(L(o):JointForceLoads L(o):JointGroundDisplacements L(o):FrameGravityLoads L(o):FramePointLoads) L(o):FrameDistributedLoads L(o):FrameTemperatureLoads x6 L(o):AreaUniformLoads x16 L(o):AutoWaveLoads L(o):WaveCharacteristics L(o):Functions L(o):TimeVaryings o:BridgeMisc o:BR o:SteelPreferences V2600(Z(N(o):SteelOverwrites)) o:ConcretePreferences W2600(L(o):ConcreteOverwrites) V2600(Z(L(o):ConcreteOverwrites)) o:ConcreteShellPreferences o:ConcreteShellEurocode2 V2600(o:ConcreteShellACI) o:AluminumPreferences o:ColdFormedPreferences o:ChineseItems o:BridgeDesignPreferences V2600(L(o):FloorVibrations) L(o):Groups L(o):SectionCuts i L(o):Windows o:InDBFormat o:InDBZeroFormat o:NamedSetTable o:JobDataSet o:JobDataSet2 o:GeomControl o:NamedSetTable2 o:QuickReport o:AutoDB o:ProjectEnvironment o:Dimensions o:Colors o:Colors2 o:ContourColors o:ContourColors2 o:SteelColors o:SteelColors2 o:Colors3 o:ContourColors3 o:SteelColors3 o:SteelColors4 o:SteelColors5 o:SteelColors6 o:ContourColors4 o:ContourColors5 o:PrinterInfo o:DecimalPoint o:MiscOptions L(o):TimeFunctions o:CalculatorTendon o:SASSIControl N(s:Key N(s:Guid N(s))):MeshedObjectGuids s:SaveLog i
 S_ProjectStartUp@1: i i
 S_ProjectInfo@1: s:CompanyName s*16
 S_ProjectInfoByUser@1: s s
@@ -25,11 +25,15 @@ DISPLAYARRAY@2: x61 L(d) L(d) L(d) L(d) L(d) d L(d) x132 o
 # it, and the points it draws. Shown: ten display flags per point, 0 in R01 and the first 1 in S00-C1 (a session's
 # window state, like the joints' and frames' display flags SAP2000 rewrites on opening).
 S_GenRefLine@1: b s:Name i i i:NumPlan L(o):PlanPoints i:NumElevation L(o):ElevationPoints i:NumPlanDisc L(o):PlanDisc i:NumElevationDisc L(o):ElevationDisc i:NumDrawing L(o):DrawingPoints d:DiscLength d:DiscAngle d:Length b i:Color b:Visible
-S_GenRefLineDefinePoint@1: d:X d:Y d:Z d:S d*7 L(b):Shown
+S_GenRefLineDefinePoint@1: d:X d:Y d:Z d:S i:CurveType d:CurveLength d:Radius d d d d i L(b):Shown
 S_GenRefLineDiscPoint@1: d:X d:Y d:Z d:S
 S_GenRefLineDrawingPoint@1: d:X d:Y d:Z d:S d L(b):Shown
 S_LoadPatternObjectAssignData@2: x163
-S_Material@2: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b:TempDepend i L(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d d:YieldStress o:CoupledVonMises2 b o:Standards
+# A temperature-dependent material (P4 save, CPM-TD: steel at 20 and 200 C, SAP2000 26.3, 2026-12-14), from P4.sdb's
+# bytes: TempDepend is 1, the i before the list and the list's count are both the number of temperatures, and the
+# whole block from the S_MT to the b before o:Standards comes once per temperature, one after the other; o:Standards
+# comes once, after the last block. F(o) holds the first temperature's S_MT, E(...) the other temperatures' blocks.
+S_Material@2: b s:Name s:Guid s:Notes i:Color i:Type s:Grade i:SymType b:TempDepend i F(o):Temperatures o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d d:YieldStress o:CoupledVonMises2 b E(o:MT o:Steel o:Concrete o:Aluminum o:ColdFormed o:Rebar o:Tendon o:Other o:Soil o:SSCurve o:Damping o:HeatTransfer i o:CoupledVonMises i b d b d d b d d:YieldStress o:CoupledVonMises2 b):MoreTemperatures o:Standards
 S_MT@5: d:Temperature d:UnitMass d:UnitWeight L(d):E L(d):G L(d):U L(d):A
 S_MaterialPropertiesSteel@3: d:Fy d:Fu d:EffFy d:EffFu i:SSCurveOpt i:SSHysType o:Hysteresis d:StrainHardening d:StrainMax d:StrainRupture d:FinalSlope o:Acceptance
 MaterialPropertyHysteresisParameters@1: d*5 o:BRB b d o:Degrading b d d
@@ -68,7 +72,8 @@ S_StandardsData@1: i b b
 SECTIONARRAY@7: s:Name s s:Notes s:LibraryFile s:FileSection i:Material i o:Concrete i:Shape i s d:T3 d:T2 d:Tf d:Tw d:T2b d:Tfb d*10 d:Area d:J d:I33 d:I22 d:As2 d:As3 d:Z33 d:Z22 d:R33 d:R22 d d d d d d d:S33Top d:S33Bot d:S22Left d:S22Right d*8 L(d):Modifiers d i b i:Color b b d d:Cw d*5 b b b o:Bridge o:TimeDependent i L(o):Tendons b b b b d*5   # SAP2000 26: five more numbers at the end, 0 on every sample section
 SECTIONARRAY@6: s:Name s s:Notes s:LibraryFile s:FileSection i:Material i o:Concrete i:Shape i s d:T3 d:T2 d:Tf d:Tw d:T2b d:Tfb d*10 d:Area d:J d:I33 d:I22 d:As2 d:As3 d:Z33 d:Z22 d:R33 d:R22 d d d d d d d:S33Top d:S33Bot d:S22Left d:S22Right d*8 L(d):Modifiers d i b i:Color b b d d:Cw d*5 b b b o:Bridge o:TimeDependent i L(o):Tendons b b b b
 S_CP@1: b i:RebarMatL i:RebarMatC i d d d d d d i:ReinfConfig i:LateralReinf d:Cover i:NumBarsCirc i:NumBars3Dir i:NumBars2Dir b i:BarSizeL i:BarSizeC d:SpacingC i:NumCBars2 i:NumCBars3 i
-S_SectionBridge@1: i i i i i b b b b i i
+S_SectionBridge@1: i i i i i b b:HasParts i:PartCount L(o):Parts i:NumDims L(d):Dims   # Dims: a precast girder's sizes (P9 CPM-PCI, 14 of them), none on every other section. Parts: a Built Up I's (Z3 CPM-CP1, CPM-CP2, 2026-12-23), none on every other section
+S_BuiltUpItem@1: i:Type i:Section d:FyTop d:FyWeb d:FyBottom d:Thick d:Width i:Material x26   # Z3: Type 1 the I section, 2 the top plate, 3 the bottom one
 S_SectTimeDependentParam@1: i:TypeSize d d d
 S_TendonLayoutData@4: i b b b b d*12 b d o:Pick
 S_TendonPickData@2: d d d b b b b b i L(b) b
@@ -80,15 +85,25 @@ AUTOARRAY@1: i:AutoSection i:Section   # SAP2000 26.3: one per section in an aut
 # the rebar sizes, 0 on every file before. Each joist keeps its capacity lines in a list of its own, after their count.
 JOISTDATAARRAY@1: s:Name i:Material i:JoistType d:Depth d:UnitWt d i i:Color b d:AnalysisI33 d:MinSpan d:MaxSpan d:MomCap d:ShearCap i:NumCapacities L(o):Capacities i b
 JOISTCAPACITYARRAY@1: d:SpanLength d:TLCap d:LLDeflCap d:I33
-SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x10 b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i b o:TimeDependent
-SOLIDPROPERTYARRAY@1: s:Name s s:Notes i i:Material L(d):MaterialAngles i:Color b b:IncompatibleModes L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
+SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x5 i:NumLayers L(o):Layers b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i:DrillDOF b o:TimeDependent
+SOLIDPROPERTYARRAY@1: s:Name s s:Notes i:NoIncompatible i:Material L(d):MaterialAngles i:Color b b L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
 NLLINKPROPARRAY@5: s:Name s:Guid s:Notes x235 L(d):Stiffness L(d):Damping x282 L(b):Dofs L(b):Fixed L(b):Nonlinear (x2068 L(b) x1) i:Color x62   # sap-writer-z z004/z005 (2026-12-05): a linear link; Stiffness and Damping are the 6x6 upper triangles by rows (U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20); the link list is the first byte of what was x3
+# Frequency dependent link properties (P1, pc-captures/tonight, SAP2000 26.3, 2026-12-14: CPM-FD1 made in Define > Section
+# Properties > Frequency Dependent Links with the window's defaults): the list sits in the byte after the link properties,
+# 0 in every file before. The record keeps a list of 21 blocks (the 6x6 upper triangle by rows, as a link's stiffness), the
+# first with one point of zeros and the others empty, a list of 21 bytes (all 0), a byte, the colour and a last byte (1).
+NLLINKFDPROPARRAY@1: s:Name s:Guid s:Notes L(o):Terms L(b):Flags b i:Color b
+FDPROPARRAY@1: i L(d) L(d) L(d)
 # sap2000-objects part 3 00_base3 (SAP2000 26.3, 2026-12-04, link LIN1 of Quick Draw Link): the 2075 bytes before the colour
 # end with a list of bytes, 0 there (none) and one 0 in z004; it is grouped so the fields after it keep their places.
 TYVectorSpecification@1: i i i i d d d d
 S_POINTOBJECTS@3: s:Name x38 s:Guid i d:X d:Y d:Z d d d d:R d:Theta d d d i:NumConnected i i:Restraint b b L(b) L(b) x28 i o o M(d) M(d) i d d d i x37 i:Number L(i):ConnectedTypes L(i):ConnectedObjects x8
 S_LINEOBJECTS@4: s:Name x60 s:Guid i b i i:JointI i:JointJ i:Section d d d i i b:UseMaxSpacing d:MaxStationSpacing i:MinNumStations x27 d d b b i i i b b b x30 L(i):Releases b b L(b) L(b) x9 i:Number o M(d) M(d) b i x18 i i L(o):CurvePoints L(d) x12 o:PTTendon o:Cable x49 o:Curve i i i x83 i i x77   # a curved frame keeps its points after the two tables (SAP2000 26 sample); a straight one writes no points there
-S_PTTendonData@1: i L(o):Segments d:MaxDiscLength b d i b
+# A tendon laid out by the Parabolic Calculator keeps the calculator's own points (S4a, SAP2000 26.3, 2026-12-22): the plane
+# (0 there, 1-2), how many points, each with its place along the tendon, its offset and slope, and whether SAP2000 worked those out;
+# then how many segments it made (12 there). All 0 on every other tendon.
+S_PTTendonData@1: i L(o):Segments d:MaxDiscLength b i:CalcPlane i:NumCalcPoints L(o):CalcPoints i:CalcSegments
+S_TendonParabolaPoint@1: d:Coord1 i:Coord2Calc d:Coord2 i:SlopeCalc d:Slope
 S_TendonSegmentData@2: i:Type d:X d:Y d:Z i   # big test D19011 (2026-12-05): tendon 256, start at (10.8, 0, 18), then parabola points
 S_CableData@1: i b i d d d d d
 S_CurveData@1: d*7
@@ -106,18 +121,35 @@ PATTERNARRAY@2: s:Name b d x6   # SAP2000 26.3: 15 bytes after the name (sap-wri
 PATTERNARRAY@1: s:Name b d d d d
 LOADPATTERNARRAY@3: s:Name s:Guid s:Notes i:DesignType d*7 b d:SelfWeightMultiplier d i i i i b i
 S_UndeformedGeometryData@4: b i i d i b b b b i d b
-ANALYSISCASEARRAY@9: s:Name s:Guid s:Notes s:Name2 i:Type i x13 i i i:NumLoads L(o):Loads i L(o):NonlinearDisp o:Integration o:SolutionControl o:Nonlinearity o:TargetForce o:Damping1 o:Damping2 x9 i:NumLaneFactors L(o):LaneFactors x41 o:AdditionalFrequencies o:HystereticDamping o:SSIControl o:WaveField o:SSIFrequencyResponse
+ANALYSISCASEARRAY@9: s:Name s:Guid s:Notes s:Name2 i:Type i x13 i i i:NumLoads L(o):Loads i L(o):NonlinearDisp o:Integration o:SolutionControl o:Nonlinearity o:TargetForce o:Damping1 o:Damping2 i i:NumMovingAssignments L(o):MovingAssignments i:NumLaneFactors L(o):LaneFactors x41 o:AdditionalFrequencies o:HystereticDamping o:SSIControl o:WaveField o:SSIFrequencyResponse
+# A moving load case's lane assignments (P17c, SAP2000 26.3, 2026-12-16: CPM-MOVE from LoadCases.Moving.SetCase and the
+# Lane Assignments row CPM-MOVE|1|CPM-CLASS|1.2|1|2 on CPM-LANE1 and CPM-LANE2): the 9 bytes after Damping2, 0 on every
+# other case, are an i (0), the number of assignments and their list. Each assignment: an i (0), the vehicle class by
+# place from 1, the scale factor, min and max lanes loaded, the lanes (by place from 1) and an i (1 in P17c).
+S_AD@1: i i:Class d:Scale i:MinLoaded i:MaxLoaded i:NumLanes L(i):Lanes i
 S_RF@1: i i d   # sap-kinds-am L01 (2026-12-06): once the model has a lane, every load case keeps one of these (0, 1, 1.0)
 LAARRAY@2: i i:LoadType i:LoadPattern d i i d d:ScaleFactor x49
-TYNLCDisp@1: x108
+TYNLCDisp@1: x20 i:NumStages L(o):Stages i:NumRemoved L(o):Removed x78
+# A staged case's stages, S08 CPM-STG of 2026-12-22: as ETABS keeps them, with a record of automatic settings more.
+TYNLStage@3: d:Duration s:Comment b:Output s:Name i:NOperations L(i):Operations L(i):ObjTypes L(i):Objects L(d):Ages L(i) L(i) L(d):Factors L(o):Auto
+TYNLStageAutoParameter@3: x25
+# Consider Collapse of a nonlinear direct history (CD2 and CD3.sdb, SAP2000 26.3 on Ahmed's PC, 2026-12-23): the objects to
+# remove, after a staged case's stages. The kinds as a stage's (group 0, frame 1, area 4) and a joint 7; the object by place from 1.
+TYNLDynStat@2: d:RemoveTime d:Duration i i:ObjType i:Object
 INTEGRATIONARRAY@1: x180
 SOLUTIONCONTROLARRAY@5: x257
 NONLINEARITYARRAY@2: x5
-TARGETFORCEARRAY@1: d i x19
+# The two lists are a case's damping by mode (Modal Damping Overrides) and at each frequency (Interpolated Damping), W2 and W3 of 2026-12-22.
+TARGETFORCEARRAY@1: d:TFTol i:TFMaxIter b:TFNoStop d:TFAccelFact i:NumModes L(o):Modes i:NumFrequencies L(o):Frequencies
+MDARRAY@1: i i:Mode d:Damping
+FDARRAY@1: d:Frequency d:Damping
 DDARRAY@2: x48 b i   # SAP2000 26: five more bytes (0, then 1 here)
 DDARRAY@1: x48
-ADDITIONALFREQUENCIESARRAY@1: x13
-HYSTERETICDAMPINGARRAY@1: x142
+# Frequencies asked for beside the even ones: two lists of numbers, blank but on a steady state case with loads (V5, 2026-12-22).
+ADDITIONALFREQUENCIESARRAY@1: x7 L(d) x4 L(d)
+# A response spectrum case's eccentricity overrides (F7, 2026-12-22: RS-NRC, 0.5 on CPM-DIA), as an auto seismic load keeps
+# them: a byte (1 with overrides), an i, the diaphragms by place and their values; both lists empty on every case before.
+HYSTERETICDAMPINGARRAY@1: R(x63 b i L(i):EccDiaphragms L(d):EccValues x72)
 S_SSIControlParameters@1: x45
 S_WaveFieldParameters@1: x45 L(o):CompositionRatios
 S_WaveCompositionRatio@1: d*6
@@ -162,16 +194,17 @@ S_BridgeMiscParameters@4: x32 L(o):FoundationProperties x11 L(o):Lanes L(o):Vehi
 # added in 01_properties): its name, then SAP2000's foundation component's own record, whose values are kept as XML text
 # (FootingLx, FootingLy, FootingTh, Layers "Ks,thickness,shear factor|...") and whose material is named by its GUID.
 S_BridgeFoundationSpring@2: b s:Name i i L(i) L(d) d d o:Entity
-ExternalEntityManager.cEntityWrapper@1: s:Name s:Guid i i s:Type L(O):References b b s:Component s:Version i b L(b):Xml
-ExternalEntityManager.cReferencedItem@1: i s s:Guid
-S_Lane@4: s:Name s i b b i:NumPoints L(o):Points i i:Color L(b) d i:NumFrames L(o):Frames d:DiscAlong d:DiscAcross b:DiscSpan b:DiscLane d:DiscSpanFac d:DiscLaneFac d i i i   # sap-kinds-am L01 (Lane Definition Data: BTN LANE on frame 97, offset 1, width 2.5) and L02 (frames 97, 98)
+ExternalEntityManager.cEntityWrapper@1: s:Name s:Guid i i s:Type L(O):References s:Component s:Version i b L(b):Xml
+ExternalEntityManager.cReferencedItem@1: i s s:Guid b b   # P2 (2026-12-14): the two bytes are the item's, there after each of two
+S_Lane@4: s:Name s i b b i:NumPoints L(o):Points i i:Color L(b) i i:LoadGroup i:NumFrames L(o):Frames d:DiscAlong d:DiscAcross b:DiscSpan b:DiscLane d:DiscSpanFac d:DiscLaneFac b:LeftEdge b:RightEdge x2 i i i i   # sap-kinds-am L01 (Lane Definition Data: BTN LANE on frame 97, offset 1, width 2.5) and L02 (frames 97, 98); W4 (2026-12-22): the load group by place from 1 (0 Default), and 1 for an exterior left edge; W12: the right edge the byte after
 S_LaneLayoutPoint@3: d:X d:Y d:Z d:Width d d d d L(b)   # the lane's centre line: each frame's I and J joint (L02: the shared joint 0.001 off on each side), its width
-S_Vehicle@5: s:Name s:Type x595   # P1: standard vehicle HL-93K, scale 1, in Tonf and m (its axles as four S_WD records, two S_CurveM, "Program Default"); the same size for P2's general vehicle. Other vehicles were not in the saves
+S_Vehicle@5: s:Name s:Type x63 i:NumAxles L(o):Axles x73 b:StayInLane x5 s:Source x148   # P1: standard vehicle HL-93K, scale 1, in Tonf and m (four S_WD axles, then two S_CurveM and "Program Default", Source here, in what follows them; "User Defined" in S02 of 2026-12-22); P17a (2026-12-16): the vehicle SAP2000 26.3 kept for a Vehicles 1 row with Type blank has three axles, the same 67 bytes before them and 243 after
+S_WD@1: i:LoadType d:Uniform d:Axle i i d d d:MinDistance d:MaxDistance   # one load of a vehicle (P1 four, P17a three): 1 leading, 2 trailing, 3 fixed length, 4 variable length (P2 against its Vehicles 3 rows); the last one is followed by the vehicle's 243 bytes
 S_VClass@1: s:Name b b i:NumVehicles L(o):Vehicles   # P1: the class SAP2000 26.3 makes with each vehicle, of its name
 S_VC@1: i:Vehicle d:Scale   # the vehicle by place (from 1) and its scale factor
 S_LO@1: i:Frame d:Offset d:Width   # one per frame of a lane: the frame's 1-based place, offset, width
 S_BridgeMiscParameters@3: x43
-S_BR@2: x64 Z(L(o):FrameHinges) x6   # the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
+S_BR@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 L(o):HingeProperties Z(L(o):FrameHinges) x6   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
 S_SteelPreferences@10: s:Code x1206   # SAP2000 26; the steel overwrites follow only when the byte after it is 1 (big test D19011, 2026-12-05: 16 frames)
 S_SteelPreferences@8: s:Code x1199
 S_ConcretePreferences@17: s:Code x1093   # SAP2000 26; the concrete overwrites follow only when the byte after it is 1
@@ -231,18 +264,21 @@ S_MeshingOptions@1: x6
 TIMEFUNCTIONARRAY@3: s:Name x107
 S_CalculatorTendon@1: i L(o):Points
 S_TendonPoint@2: i d*4
-S_SASSIControl@1: x124 L(o):SoilLayers
+# A model saved after Export > SASSI House File keeps the file's path (SF1d, SAP2000 26.3, 2026-12-23); empty before.
+S_SASSIControl@1: x117 s:HouseFile x6 L(o):SoilLayers
 S_SASSISoilLayer@1: i d*6 x6
-S_AreaHingeAssign@1: i i i b o:Overwrites g
+S_AreaHingeAssign@1: i i i b o:Overwrites g x14   # the 14 bytes are the area's own: an area with no design record has them too (SAS1, 2026-12-23)
 S_HingeOverwrites@3: b d b b d
+S_HingeProp@3: s:Name x@S_HingeCurveData+432   # 7410 bytes for a hinge of one curve and SAP2000's surfaces, others with their own (Z1, Z2, 2026-12-23). P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
 G_d20bcf9b_e828_4e18_b851_65ab553d76c2@1: i s:Guid b g
-G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g x16
-S_FrameHingeAssign@2: x10 o:Overwrites o:Hinge   # SAP2000 26: a frame's hinge, its overwrites and its property
+G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g x2
+S_FrameHingeAssign@2: i:DistType i:Generated L(o):Hinges L(o):Results o:Overwrites o:Hinge x38   # SAP2000 26: a frame's hinge, its overwrites and its property; P12 (2026-12-14): a user-defined hinge (DistType 5) is one S_Hinge in Hinges and one S_FrameHingeResult, Generated 1 once SAP2000 made its hinge (0 when it could not, concrete frames)
 S_Hinge@8: x56 o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
 HingeASCE4117@1: x242
 HingeASCE4113@1: x162
 S_HingeFEMA356@1: x125
-S_HingeCaltrans@2: x126
+S_FrameHingeResult@3: x32   # P12 (2026-12-14): all 0 in a model not run
+S_HingeCaltrans@2: x88   # P12: 88 bytes in a frame's user hinge; the 38 after it in the frame's own S_Hinge are S_FrameHingeAssign's
 S_ConcreteShellPreferencesACI@1: x28   # SAP2000 26: new, after the Eurocode 2 shell preferences
 S_GeomCntrlDataSet@1: x13   # SAP2000 26: new, where the 24 file has a null record
 # SAP2000 26.3 assignment, load and constraint records, each from one save of the writer batch (sap-writer, 2026-12-04).
@@ -252,23 +288,43 @@ TYShModifier@1: b i:Area L(d):Modifiers   # x050: area 1, ten modifiers
 TYFOffset@1: b i:Frame x70   # x046: frame 31, insertion point 8 with stiffness transform
 TYMass@1: b i:Point L(d):Mass x20   # x053: joint 14, masses 1, 1, 0, 0, 0, 0
 TYSpring@1: b i:Point L(d):Springs i   # x054: joint 1, 21 numbers (1000, 1000, 5000 on the diagonal)
+# A solid's surface spring (P22b, pc-captures/sap-forms/P22, SAP2000 26.3, 2026-12-17: P19b with Assign > Solid > Surface
+# Springs on face 1 of solid CPM-S1, simple, 1000, the export's "Tension and Compression", normal to face, outward): the
+# list is the last of the four bytes after the area modifiers, 0 in every file before. Solid is the solid's place from 1
+# (as TYSpring's Point); Face changed alone between P22c and P22d. The other values are P22b's, kept as they are.
+TYSSpring@1: b i:Solid i:Type i d:Stiffness i i:Face i:LocalOneType i b:Outward i:LinkProp d:VecX d:VecY d:VecZ d:Angle
 TYCJoint@1: b i:Point i:Constraint   # x055: joints 14 and 15 in constraint 1
-CONSTRAINTARRAY@2: s:Name i:Type i:Axis L(b) x74   # x055: diaphragm D1 about Z
+CONSTRAINTARRAY@2: s:Name i:Type i:Axis L(b) x32 d d L(d) L(d) d b L(i) x14   # SAP2000 fills the two numbers, the lists and the next number itself, with the place of the joints in it (S04, 2026-12-22: 40, 15 and 20)   # x055: diaphragm D1 about Z
 TYJFLoad@1: b i:Point i:Pattern i:CoordSys L(d):Values b i i s:Guid   # x052: joint 14, DEAD, 10, 0, -20, 0, 0, 5
 TYJGDLoad@1: b i:Point i:Pattern i:CoordSys L(d):Values x8   # P1 (pc-captures/tonight, 2026-12-14): PointObj.SetLoadDispl joint 52 DEAD U3 -0.01, GLOBAL
-TYGLoad@1: b i:Frame i:Pattern i:CoordSys i d:X d:Y d:Z   # P1: FrameObj.SetLoadGravity frame 213 (the first) DEAD, MultiplierZ -1, GLOBAL (system 1, as frame point loads keep it; the next int 0)
-TYFCLoad@2: b i i:Frame i i i i i i d:RelDist d:Value d x11 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity
+TYGLoad@1: b i:CoordSys i:Frame i:Pattern i d:X d:Y d:Z   # the order of the frame line load and the area load; NP3 (2026-12-23), opened by SAP2000 with 1, 3, 1, gave the third frame in DEAD. P1: FrameObj.SetLoadGravity frame 213 (the first) DEAD, MultiplierZ -1, GLOBAL (system 1, as frame point loads keep it; the next int 0)
+TYFCLoad@2: b i:CoordSystem i:Frame i i:LoadPattern i i:Type i:Direction i d:RelDist d:Value d x11 s:Guid   # x057: frame 31, DEAD, force 20 at 0.5 (relative), gravity; NP1 (2026-12-23) told the system, pattern and type apart
 TYTLoad@1: b i:Frame i i i d x13   # x059: frame 31, DEAD, temperature 20
 CABLEPROPERTYARRAY@1: s:Name s:Guid s:Notes i:Material d:Area b L(d):Modifiers b i:Color b   # sap-kinds-am C01 (2026-12-06): PropCable.SetProp CAB1, A992Fy50, area 0.001; Red
 TENDONPROPERTYARRAY@1: s:Name s:Guid s:Notes i:Material d:Area b i i L(d):Modifiers b i:Color i b b   # big test D19011 (2026-12-05): 6T22(BEAM), A416Gr270, area 0.0185, eight modifiers 1, Green
-SECTIONCUTARRAY@1: s:Name x88 o:Vector1 o:Vector2 x81   # x062: SCUT1 by group G2, analysis
+SECTIONCUTARRAY@1: s:Name x26 i:NumQuads L(o):Quads x57 o:Vector1 o:Vector2 x81   # x062: SCUT1 by group G2, analysis; P15f CPM-SC13: one quadrilateral
+SECTIONCUTQUADARRAY@1: L(d):X L(d):Y L(d):Z   # P15f CPM-SC13: the four corners' X, Y and Z
 # Automatic lateral loads (sap-vars x001 to x007, SAP2000 26.3, 2026-12-04). Every code's record is kept whatever code
 # is chosen, so the sizes are the same for each code tried (ASCE 7-16 and 7-10 wind, ASCE 7-16 quake, other speeds,
 # exposures, angles and site values). The fields inside the blocks are not split yet.
 AutoWind@14: i s:Code x96 o:Exposure o:BridgeAngles
-AutoExposure@1: x693
-S_WindBridgeAngles@2: x121
+AutoExposure@1: i L(i):Diaphragms L(d) L(d):X L(d):Y L(d) L(d) L(d) L(d) L(d) L(d):TribHeight x679   # P1 (2026-12-12): one item a rigid diaphragm (its constraint's place); the ten lists are empty in a model without one (P12, D05)
+S_WindBridgeAngles@2: x3 L(d):Angles L(d):Transverse L(d):Longitudinal x115   # three switches, the skew angles with their two coefficients (AASHTO, CSA S6 and IRC 6 at 0 to 90, W14a 2026-12-22; empty for every other code), then the bridge values
 # The code records are shared with response spectrum functions (FUNCSHUNARRAY); each is given the smaller of the two
 # sizes seen and the parent keeps the rest as a raw block after it.
-AutoSeismic@8: i s:Code x322 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 x128 o:NBCC2015 o:ASCE716 o:User
-UserSeismicLoads@1: x51
+# The eccentricity overrides sit inside the general block, S04's Q-ECC (2026-12-22): the tick, the diaphragms by their
+# place in the constraints, and an eccentricity for each. The bytes round them are still one block to the edits.
+AutoSeismic@8: i s:Code x71 b:EccOverrides i L(i):EccDiaphragms L(d):EccValues x244 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 x128 o:NBCC2015 o:ASCE716 o:User
+UserSeismicLoads@1: i:Count L(i):Diaphragms L(d):X L(d):Y b L(d):FX L(d):FY L(d):MZ x40   # X7, X7b (2026-12-22): one item a diaphragm (its constraint's place); the lists are empty while the pattern has no user loads
+
+# Named property sets, from SAP2000 26.3's save S01 of 2026-12-22 (FMOD1, FREL1, FREL2, AMOD1).
+TYNamedFModifier@1: b s:Name L(d):Modifiers
+TYFFixity@1: b i:Frame M(d):Springs   # X1c (2026-12-22): frame 214 with springs on M2 and M3 at both ends; springs I and J of P V2 V3 T M2 M3
+TYNamedFRelease@1: b s:Name L(i):Releases M(d):Springs   # releases P V2 V3 T M2 M3: 0 none, 1 I-end, 2 J-end, 3 both; springs I and J of each
+TYNamedShModifier@1: b s:Name L(d):Modifiers
+# A floor vibration excitation set, S02's exset (2026-12-22: Walking, joints 2 and 4): ETABS's record without its GUID.
+FloorVibrationExcitationData@1: s:Name s:ExcitationJoint s:ResponseJoint s:Function b:Active i:LastFrequency d:Damping i:Type s:ModalCase
+# The layers of a layered shell, S09's LAY1 and LAY2 (2026-12-22). Type 1 Shell, 2 Membrane, 3 Plate; S11, S22 and S12 0 inactive,
+# 1 linear, 2 nonlinear.
+S_ShellSectionLayer@3: s:Name d:Distance d:Thickness i:Material d:MatAngle i:Behavior i:Type i:S11 i:S22 i:S12 i:NumPoints o
+S_ShellSectionHingeLayer@1: x97

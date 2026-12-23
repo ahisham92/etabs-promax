@@ -403,6 +403,20 @@ public sealed class FieldContext(CsiProgram program, string folder, ICsiLink lin
     /// another model or program in its place).</summary>
     public Action<string>? BeforeTool { get; set; }
 
+    /// <summary>Whether the offered tool of this name only reads the model (Ask.Never), so a test that saves after each
+    /// change can leave the model as the Engine holds it for it.</summary>
+    public bool OnlyReads(string name) => _tools.TryGetValue(name, out var tool) && tool.Ask == Ask.Never;
+
+    /// <summary>Called when a step takes a snapshot of the model to put back after its checks, and again when it puts it
+    /// back (PutBack). The Engine's command test saves the .EDB after each change: it reads the file again first when a
+    /// refused save left that for the next tool, keeps the file as it is then, and puts that file back with the model, so
+    /// the next save does not have to undo every change the steps wrote in between (rerun 2026-12-15: define_rebar_size
+    /// refused on 00-base and the run copy for the Draw and Edit steps' areas and joints the put-back model brought back).</summary>
+    public Action? Snapshotting { get; set; }
+
+    /// <summary>Called after a step put the model back to its snapshot (see <see cref="Snapshotting"/>).</summary>
+    public Action? PutBack { get; set; }
+
     /// <summary>Runs an offered tool without recording a step, for a step that looks at the outcome itself. It counts as run.</summary>
     public JsonNode Call(string name, string json)
     {

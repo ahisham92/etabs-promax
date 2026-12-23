@@ -16,6 +16,101 @@ public static partial class EdbSave
     /// GeometryRefusals.</summary>
     static readonly string[] GeometryWords = ["LINECURVEDATA", "AREACURVEDATA", "AREAUSERMESH"];
 
+    /// <summary>A level beam made a curve (Edit > Edit Frames > Modify/Show Frame Type), as ETABS 23.2 Ultimate kept them:
+    /// a circular arc through a third point (F1's CPM-CB1), a multilinear or spline curve (tension 0) through inner points
+    /// (G06a, G06b, 2026-12-14; a spline's tension as W17 kept 0.5, FINALSAVES2 2026-12-17), or a Bezier curve of one span,
+    /// its ends and two control points (G06c, type 3, no tension). Only the frame's CurveData changes
+    /// (EdbEdits.SetFrameCurve). A longer Bezier is named.</summary>
+    static bool WritableCurve(StructuralModel now, CurveData c)
+    {
+        if (c.Kind != "line" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3 || c.Type == "Bezier Curve" && c.Points.Count != 4) return false;
+        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? SplineTension(c) is null : c.Extra.Count > 0) return false;
+        if (now.Lines.Find(l => l.Label == c.Label) is not { Kind: LineKind.Beam } line || now.Point(line.PointI) is not { } i || now.Point(line.PointJ) is not { } j) return false;
+        static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
+        var (first, last) = c.Type == "Circular Curve" ? (c.Points[0], c.Points[1]) : (c.Points[0], c.Points[^1]);
+        return At(first, i.X, i.Y) && At(last, j.X, j.Y) && c.Points.All(p => Math.Abs(p[2] - c.Points[0][2]) <= 1e-6);
+    }
+
+    /// <summary>A floor's edge made a curve (Edit > Edit Shells > Modify/Show Slab Edge Type), as G05: the edge from corner
+    /// k to k + 1, a circular arc (its ends then the arc's point) or a multilinear or spline curve (ends first and last).</summary>
+    static bool WritableAreaCurve(StructuralModel now, CurveData c)
+    {
+        // A Bezier edge: no save of the program's own shows one.
+        if (c.Kind != "area" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Type == "Bezier Curve" || c.Points.Count < 3) return false;
+        if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? SplineTension(c) is null : c.Extra.Count > 0) return false;
+        if (now.Areas.Find(a => a.Label == c.Label) is { Kind: AreaKind.Wall }) return WritableWallCurve(now, c);
+        if (now.Areas.Find(a => a.Label == c.Label) is not { Kind: AreaKind.Floor } area || c.Edge < 1 || c.Edge > area.PointNames.Count || area.StoriesBelow.Any(b => b != 0)) return false;
+        if (now.Point(area.PointNames[c.Edge - 1]) is not { } i || now.Point(area.PointNames[c.Edge % area.PointNames.Count]) is not { } j) return false;
+        static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
+        var (first, last) = c.Type == "Circular Curve" ? (c.Points[0], c.Points[1]) : (c.Points[0], c.Points[^1]);
+        return At(first, i.X, i.Y) && At(last, j.X, j.Y);
+    }
+
+    static void AreaCurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do)
+    {
+        var had = (was.Curves ?? []).Where(c => c.Kind == "area").Select(c => (c.Label, c.Story, c.Edge)).ToHashSet();
+        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "area" && !had.Contains((c.Label, c.Story, c.Edge)) && WritableAreaCurve(now, c)))
+        {
+            var (label, story, edge, type, pts) = (c.Label, c.Story, c.Edge, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList());
+            var (tension, what) = (SplineTension(c) ?? 0, now.Areas.Find(a => a.Label == label) is { Kind: AreaKind.Wall } ? "wall" : "floor");
+            Do($"edge {edge} of {what} {label} at {story}: {c.Type} through {pts.Count} points",
+                e => e.SetAreaEdgeCurve(area(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, an area the file does not have"), edge, type, pts, tension));
+        }
+    }
+
+    /// <summary>A beam's curve the Engine no longer has, the beam still there: made straight (EdbEdits.SetFrameStraight).</summary>
+    static bool StraightenableCurve(StructuralModel now, CurveData c) =>
+        c.Kind == "line" && EdbEdits.CurveTypes.ContainsKey(c.Type) && now.Lines.Find(l => l.Label == c.Label) is { Kind: LineKind.Beam }
+        && now.LineAssigns.Any(x => x.Label == c.Label && x.Story == c.Story);
+
+    static void CurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do)
+    {
+        var keeps = (now.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
+        foreach (var c in (was.Curves ?? []).Where(c => c.Kind == "line" && !keeps.Contains((c.Label, c.Story)) && StraightenableCurve(now, c)))
+        {
+            var (label, story) = (c.Label, c.Story);
+            Do($"beam {label} at {story}: Straight Line",
+                e => e.SetFrameStraight(frame(label, story) ?? throw new NotSupportedException($"straightening {label} at {story}, a frame the file does not have")));
+        }
+        var had = (was.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
+        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "line" && !had.Contains((c.Label, c.Story)) && WritableCurve(now, c)))
+        {
+            var (label, story, type, pts, tension) = (c.Label, c.Story, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList(), SplineTension(c) ?? 0);
+            Do($"beam {label} at {story}: {c.Type} through {pts.Count} points",
+                e => e.SetFrameCurve(frame(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, a frame the file does not have"), type, pts, tension));
+        }
+    }
+
+    /// <summary>A user mesh on a floor this save makes (merge_shells: the Engine's merge gives a new floor its label), of
+    /// quads only, as G04 shows one (EdbEdits.SetUserMesh).</summary>
+    static bool WritableMesh(StructuralModel was, StructuralModel now, UserMesh u) =>
+        !was.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story) && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor }
+        && u.Quads.All(q => q.Length == 4 && q.Distinct().Count() == 4) && u.Points.All(p => p.Length == 3);
+
+    static void MeshPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do)
+    {
+        foreach (var u in (now.UserMeshes ?? []).Where(u => WritableMesh(was, now, u) && !(was.UserMeshes ?? []).Any(o => o.Label == u.Label && o.Story == u.Story)))
+        {
+            var (label, story, pts, quads) = (u.Label, u.Story, u.Points, u.Quads);
+            Do($"floor {label} at {story}: user mesh of {pts.Count} points, {quads.Count} quads",
+                e => e.SetUserMesh(area(label, story) ?? throw new NotSupportedException($"a user mesh on {label} at {story}, an area the file does not have"), pts, quads));
+        }
+        // Remove User Mesh From Shell Object: the floor stays, ETABS meshes it by itself again.
+        foreach (var u in (was.UserMeshes ?? []).Where(u => !(now.UserMeshes ?? []).Any(o => o.Label == u.Label && o.Story == u.Story)
+                     && now.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story) && MeshTakenOff(was, now, u)))
+        {
+            var (label, story) = (u.Label, u.Story);
+            Do($"floor {label} at {story}: user mesh taken off",
+                e => e.RemoveUserMesh(area(label, story) ?? throw new NotSupportedException($"taking the user mesh off {label} at {story}, an area the file does not have")));
+        }
+    }
+
+    /// <summary>A user mesh the Engine no longer has on a floor: gone with its floor (user_mesh explode), or taken off a
+    /// floor that stays (user_mesh remove, EdbEdits.RemoveUserMesh).</summary>
+    static bool MeshTakenOff(StructuralModel was, StructuralModel now, UserMesh u) =>
+        !now.AreaAssigns.Any(a => a.Label == u.Label && a.Story == u.Story)
+        || was.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor } && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor };
+
     public static List<string> GeometryRefusals(StructuralModel was, StructuralModel now)
     {
         var said = new List<string>();
@@ -27,14 +122,15 @@ public static partial class EdbSave
         static string Key(CurveData c) => $"{c.Kind}|{c.Label}|{c.Story}|{c.Edge}";
         static string Text(CurveData c) => c.Type + "|" + string.Join(";", c.Points.Select(p => string.Join(",", p.Select(E2kText.Number)))) + "|" + string.Join(" ", c.Extra);
         var (a, b) = ((was.Curves ?? []).GroupBy(Key).ToDictionary(g => g.Key, g => g.Last()), (now.Curves ?? []).GroupBy(Key).ToDictionary(g => g.Key, g => g.Last()));
-        const string noCurve = "no save of the program's own has a curved object, so the record of a curve is not known";
+        const string noCurve = "no save of the program's own shows this curve (seen: a beam's circular, multilinear, spline and one-span Bezier curve, a floor edge's, a wall's circular edges, a curved beam made straight), so its record is not known";
         foreach (var (key, c) in b)
         {
             if (a.TryGetValue(key, out var old) && Text(old) == Text(c)) continue;
+            if (!a.ContainsKey(key) && (WritableCurve(now, c) || WritableAreaCurve(now, c))) continue; // CurvePlan / AreaCurvePlan write it
             var what = c.Kind == "line" ? $"{Kind("line", c.Label)} {c.Label} at {c.Story}" : $"edge {c.Edge} of {Kind("area", c.Label)} {c.Label} at {c.Story}";
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
         }
-        foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key)))
+        foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key) && !StraightenableCurve(now, x.Value)))
             said.Add($"straightening {(c.Kind == "line" ? $"{c.Label} at {c.Story}" : $"edge {c.Edge} of {c.Label} at {c.Story}")} is not written into the .EDB by the Engine yet: {noCurve}");
 
         static string MeshKey(UserMesh u) => u.Label + "|" + u.Story;
@@ -44,9 +140,12 @@ public static partial class EdbSave
         foreach (var (key, u) in mb)
         {
             if (ma.TryGetValue(key, out var old) && MeshText(old) == MeshText(u)) continue;
+            if (old is null && WritableMesh(was, now, u)) continue; // MeshPlan writes it
             said.Add($"a user mesh on {Kind("area", u.Label)} {u.Label} at {u.Story} ({u.Points.Count} points, {u.Quads.Count} quads; Merge Shells to Create User Mesh) is not written into the .EDB by the Engine yet: {noMesh}");
         }
-        foreach (var (key, u) in ma.Where(x => !mb.ContainsKey(x.Key)))
+        // A mesh whose floor is gone went with it (explode: the floor deleted, its pieces new floors); one whose floor stays
+        // is taken off by MeshPlan (remove).
+        foreach (var (key, u) in ma.Where(x => !mb.ContainsKey(x.Key) && !MeshTakenOff(was, now, x.Value)))
             said.Add($"taking the user mesh off {u.Label} at {u.Story} (explode or remove) is not written into the .EDB by the Engine yet: {noMesh}");
         return said;
     }
