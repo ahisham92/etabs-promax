@@ -192,6 +192,7 @@ static class EngineCases
             if (Environment.GetEnvironmentVariable("CPM_CASES_DRY") == "1") return "CHANGED";
             var said = engine.SaveIntoOpenedFile() ?? "";
             if (said.Contains("already holds", StringComparison.Ordinal)) throw new Exception("silent drop: the Engine model changed but nothing was written: " + said + "; changed: " + Changed(before, now));
+            if (program == "safe" && Reopened(work, engine.Model) is { } lost) throw new Exception("opened again, the file is not the Engine's model: " + lost + " [" + said + "]");
             // CPM_CASES_KEEP=folder: the saved model is kept there, for the program itself to open (Ahmed's PC, 2026-12-23).
             if (Environment.GetEnvironmentVariable("CPM_CASES_KEEP") is { Length: > 0 } into) File.Copy(work, Path.Combine(into, Path.GetFileName(work)), true);
             return said;
@@ -201,6 +202,45 @@ static class EngineCases
             File.Delete(work);
             Directory.Delete(folder, true);
         }
+    }
+
+    /// <summary>
+    /// The saved file opened again from the disk by the Engine's own reader, against the model it was saved from: null when
+    /// every record reads back byte for byte and nothing of the model is lost, else what differs (SAFE rerun on the real
+    /// files, 2026-12-23: every file a case writes must open again whole).
+    /// </summary>
+    public static string? Reopened(string work, StructuralModel model)
+    {
+        var file = CsiProMax.ProgramFiles.ProgramFile.Read(work);
+        var broken = CsiProMax.ProgramFiles.RecordCoverage.Check(file, CsiProMax.ProgramFiles.RecordLayouts.Shipped(file.Program)).Where(r => !r.Same).ToList();
+        if (broken.Count > 0) return "not read back whole: " + string.Join("; ", broken.Select(r => $"section {r.Section}: {r.Stopped ?? "not the same"}"));
+        var again = (ProgramModelOpen.ReadItself(work) ?? throw new Exception("the saved file is not read by CSI ProMax itself")).Model;
+        // Rows of the program's definition tables are in the file as records, not as rows: whether the file holds them is
+        // asked of the save itself, which must find nothing left to write.
+        if (model.DefinitionTables is { Count: > 0 })
+        {
+            var copy = work + ".again";
+            var second = CsiProMax.ProgramFiles.EdbSave.Save(work, ModelFile.FromJson(ModelFile.ToJson(model)), copy);
+            File.Delete(copy);
+            if (second.Written || second.Refused.Count > 0) return "a second save still finds: " + string.Join("; ", second.Edits.Concat(second.Refused).Take(8));
+        }
+        // Compared as the Engine's own text, line by line in any order: the file keeps its own order of objects.
+        List<string> Lines(StructuralModel m)
+        {
+            m = ModelFile.FromJson(ModelFile.ToJson(m));
+            m.DefinitionTables = null;
+            m.OpenedFrom = null;
+            return Text(ModelFile.ToJson(m));
+        }
+        static List<string> Text(string json) => json.Split('\n').Select(l => l.Trim().TrimEnd(',')).ToList();
+        var (mine, theirs) = (Lines(model), Lines(again));
+        static List<string> Less(List<string> a, List<string> b)
+        {
+            var left = b.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+            return a.Where(x => !left.TryGetValue(x, out var n) || (left[x] = n - 1) < 0).ToList();
+        }
+        var (lost, added) = (Less(mine, theirs), Less(theirs, mine));
+        return lost.Count + added.Count == 0 ? null : $"{lost.Count} lines lost, {added.Count} more: -{string.Join(" | ", lost.Take(8))} +{string.Join(" | ", added.Take(8))}";
     }
 
     /// <summary>The first lines of the Engine model's text that differ, so a silent drop says what was dropped.</summary>

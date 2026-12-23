@@ -230,7 +230,9 @@ static class SafeEveryOptionTests
             throw new Exception($"{rows.Count} of {rows.Count} cases FAILED: " + ModelReadable.Failure(model, unread));
         }
         var map = Map(model);
-        foreach (var (name, tool, steps) in Cases)
+        // CPM_SHARD_IN=i/n: every n-th case from the i-th, as CPM_SHARD does for whole tests (this list is one test).
+        var shard = Environment.GetEnvironmentVariable("CPM_SHARD_IN")?.Split('/').Select(int.Parse).ToArray() is [var i, var n] ? (i, n) : (0, 1);
+        foreach (var (name, tool, steps) in Cases.Where((_, at) => at % shard.Item2 == shard.Item1))
         {
             if (only is not null && !only.IsMatch(name)) continue;
             // A case that calls a command hidden on a SAFE model (ToolPrograms: links, braces, auto lateral loads, dimension
@@ -309,6 +311,7 @@ static class SafeEveryOptionTests
             var file = ProgramFile.Read(work);
             var whole = RecordCoverage.Check(file, RecordLayouts.Shipped(file.Program)).Where(r => !r.Same).ToList();
             if (whole.Count > 0) return ("FAILED", "the written file does not read back whole: " + string.Join("; ", whole.Select(r => $"section {r.Section}: {r.Stopped ?? "not the same"}")));
+            if (EngineCases.Reopened(work, engine.Model) is { } lost) return ("FAILED", "opened again, the file is not the Engine's model: " + lost);
             return ("WRITTEN", $"{said} ({watch.Elapsed.TotalSeconds:0.0} s)");
         }
         catch (Exception ex) { return ("FAILED", ex.GetType().Name + ": " + ex.Message); }

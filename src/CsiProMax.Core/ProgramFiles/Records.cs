@@ -209,7 +209,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (guid == NothingObject) { output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid }); return after + length; }
                 var format = Int(after + length);
                 var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
-                var fields = new List<Value>();
+                var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, Items = fields });
@@ -230,7 +230,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                     if (Single(f.Items!)) at = Read(f.Items![0], at, items, end);
                     else
                     {
-                        var group = new List<Value>();
+                        var group = new List<Value>(f.Items!.Count());
                         foreach (var inner in f.Items!) at = Read(inner, at, group, end);
                         items.Add(new Value { Kind = Kind.Group, Items = group });
                     }
@@ -246,7 +246,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var items = new List<Value>(rest);
                 for (var k = 0; k < rest; k++)
                 {
-                    var group = new List<Value>();
+                    var group = new List<Value>(f.Items!.Count());
                     foreach (var inner in f.Items!) at = Read(inner, at, group, end);
                     items.Add(new Value { Kind = Kind.Group, Items = group });
                 }
@@ -272,7 +272,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var items = new List<Value>(n1 * n2 * n3);
                 for (var k = 0; k < n1 * n2 * n3; k++)
                 {
-                    var group = new List<Value>();
+                    var group = new List<Value>(f.Items!.Count());
                     foreach (var inner in f.Items!) at = Read(inner, at, group, end);
                     items.Add(Single(f.Items!) ? group[0] : new Value { Kind = Kind.Group, Items = group });
                 }
@@ -297,7 +297,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // S_PTStressCheck; A36 and P0155 saved by 23.2, 2026-12-04).
                 var layout = (owners.Count > 0 ? layouts.Of(cls + "<" + owners.Peek(), format, version) : null)
                     ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
-                var fields = new List<Value>();
+                var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 owners.Push(cls);
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
@@ -322,7 +322,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 for (var k = 0; k < rows * columns; k++)
                 {
                     if (Single(f.Items!)) { at = Read(f.Items![0], at, items, end); continue; }
-                    var group = new List<Value>();
+                    var group = new List<Value>(f.Items!.Count());
                     foreach (var inner in f.Items!) at = Read(inner, at, group, end);
                     items.Add(new Value { Kind = Kind.Group, Items = group });
                 }
