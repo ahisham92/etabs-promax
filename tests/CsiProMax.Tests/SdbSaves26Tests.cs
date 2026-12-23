@@ -790,6 +790,21 @@ static partial class SdbSaves26Tests
             if (Place() != place - 1) throw new Exception($"the monitored place is {Place()}, not {place - 1}");
             Equal("monitored joint", joint, Watched());
         });
+        // Y1d's hinges on frames come after its hinge properties; Y1p is a kN, m model, whose hinges keep two stresses in kN.
+        foreach (var save in new[] { "Y1d", "Y1p" })
+            if (File.Exists(Path.Combine(folder, save + ".sdb"))) yield return ($"sdb saves26: a force controlled hinge added to {save} is SAP2000's default one with its values, and the generated hinges stay (CPM_SAP_SAVES26)", () =>
+            {
+                var model = ProgramModel.Open(Path.Combine(folder, save + ".sdb"));
+                var e = new SdbEdits(model);
+                List<Value> list = model.Section(1).Field("BR")!.Field("HingeProperties")!.Items!;
+                byte[] Of(string name) => list.Single(h => h.Field("Name")!.Text == name).Items![^1].Bytes;
+                var before = list.ToDictionary(h => h.Field("Name")!.Text, h => Convert.ToHexString(h.Items![^1].Bytes));
+                var kind = SdbEdits.HingeKinds.Single(k => k.What == "Force Controlled Moment M3");
+                e.AddHingeOfKind("KIND", kind);
+                e.PutHingeRows("ROWS", new SdbEdits.HingeRows([.. kind.Tables.Select(t => (t.Table, t.Rows.Select(SdbEdits.HingeKind.Fields).ToList()))]));
+                Equal("the new hinge", Convert.ToHexString(Of("KIND")), Convert.ToHexString(Of("ROWS")));
+                foreach (var (name, was) in before) Equal(name, was, Convert.ToHexString(Of(name)));
+            });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>

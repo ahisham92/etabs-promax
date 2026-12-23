@@ -402,7 +402,7 @@ public sealed partial class SdbEdits
 
     /// <summary>The hinge that these rows make: the one there is with the values the rows give, or for a new one (or another type)
     /// SAP2000's own defaults of its type with them. Null with the reason when they say something no save shows.</summary>
-    internal static (HingeBody? Hinge, string Why) HingeOf(HingeRows given, HingeBody? was, Func<string, int> material, Func<int, string?> materialName)
+    internal static (HingeBody? Hinge, string Why) HingeOf(HingeRows given, HingeBody? was, Func<string, int> material, Func<int, string?> materialName, bool kn = false)
     {
         List<List<(string Key, string Value)>> Of(string t) => given.Tables.FirstOrDefault(x => x.Table.StartsWith(t, StringComparison.OrdinalIgnoreCase)).Rows ?? [];
         static string V(List<(string Key, string Value)> r, string k) => r.FirstOrDefault(x => x.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value ?? "";
@@ -416,7 +416,9 @@ public sealed partial class SdbEdits
         {
             var kind = type switch { <= 6 => "Force Controlled Moment M3", >= 7 and <= 10 when force => "Force Controlled Interacting P-M2-M3", _ => HingeTypes[type] };
             if (type <= 6 && !force) return (null, "of a type its rows do not name");
-            was = HingeBody.Read(KindBytes(HingeKinds.First(k => k.What == kind)))!;
+            var seed = KindBytes(HingeKinds.First(k => k.What == kind));
+            if (kn) HingeUnits(seed, false);
+            was = HingeBody.Read(seed)!;
         }
         var h = HingeBody.Read(was.Bytes())!;
         HingeBody.Put(h.Head, 0, type);
@@ -616,9 +618,10 @@ public sealed partial class SdbEdits
         var list = HingeProperties();
         var p = list.FindIndex(h => h.Field("Name")?.Text == name);
         if (p >= 0 && HingesOnFrames().Any(b => System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(b) == p + 1)) throw Refused($"a change to hinge property {name}, which frames have; no save shows their generated hinges changed");
-        var (hinge, why) = HingeOf(rows, p >= 0 ? HingeBody.Read(list[p].Items![^1].Bytes) : null, HingeMaterialPlace, MaterialName);
+        var (hinge, why) = HingeOf(rows, p >= 0 ? HingeBody.Read(list[p].Items![^1].Bytes) : null, HingeMaterialPlace, MaterialName, InKn);
         if (hinge is null) throw Refused($"hinge property {name} {why}");
-        if (p < 0) { AddDefaultHingeM3(name); p = list.Count - 1; }
+        // A new one stands before the hinges generated for frames, not last (Y1d).
+        if (p < 0) { AddDefaultHingeM3(name); p = list.FindIndex(h => h.Field("Name")?.Text == name); }
         list[p].Items![^1].Bytes = hinge.Bytes();
     }
 
