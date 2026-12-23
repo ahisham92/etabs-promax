@@ -9,7 +9,7 @@ namespace CsiProMax.ProgramFiles;
 /// WBRIGHT, from the strip's two joints (field 6, places in the joint list), its story (field 42) and its segment's widths
 /// (fields 6-9, N12 the start's left 1.2); and its design overwrites line. Before this a strip the Engine wrote did not
 /// read back (every-button test 2026-12-06: CPM-STRIP). Only what the captures showed is read: a strip of one segment
-/// or more (SAFE 22.7's CSB1 of two, 2026-12-23), and the overwrites line only for the design values every capture held (Column, RLLF, design Yes, PT ignored No, cover
+/// or more (a SAFE 22.7 raft's of two, 2026-12-23), and the overwrites line only for the design values every capture held (Column, RLLF, design Yes, PT ignored No, cover
 /// from the preferences, layer A, no auto widen; tonight's E2 added Middle Strip and Design No, S1 No Design and Ignore PT Yes), which are the ones the writer gives a new strip (EdbEdits.AddStrip).
 /// </summary>
 public static partial class EdbModel
