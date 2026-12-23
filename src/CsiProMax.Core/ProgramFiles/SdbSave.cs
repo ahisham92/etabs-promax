@@ -1272,7 +1272,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
@@ -1320,7 +1320,8 @@ public static partial class SdbSave
             plan.Add(($"{what}: {string.Join(", ", to.Select(k => $"{k.Key} {S(old, k.Key)} -> {k.Value}"))}", e => e.ChangeRow(table, old, to)));
             edits.Add(plan[^1].Item1);
         }
-        void No(string what) => refused.Add(what + " is not written into the .SDB by the Engine yet");
+        // What SAP2000 refuses itself is no gap of the Engine's.
+        void No(string what) => refused.Add(what.Contains("SAP2000 26.3 itself", StringComparison.Ordinal) ? what : what + " is not written into the .SDB by the Engine yet");
         List<Dictionary<string, string>> T(Dictionary<string, List<Dictionary<string, string>>> t, string name) => t.GetValueOrDefault(name) ?? [];
         Dictionary<string, Dictionary<string, string>> ByKey(Dictionary<string, List<Dictionary<string, string>>> t, string name, string key)
         {
@@ -3489,7 +3490,7 @@ public static partial class SdbSave
                 if (hadF.TryGetValue(name, out var old) && Row(old) == Row(r)) continue;
                 if (old is not null) Handled(ft, old);
                 Handled(ft, r);
-                if (S(r, "Type") is not ("" or "Walking") || S(r, "Function").Length == 0) { No($"floor vibration set {name} that is not Walking and Active (S02 has only that)"); continue; }
+                if (S(r, "Type") is not ("" or "Walking")) { No($"floor vibration set {name} of the type {S(r, "Type")}: SAP2000 has only Walking"); continue; }
                 Do($"floor vibration set {name}", e => e.SetFloorVibrationSet(name, S(r, "Ejoint"), S(r, "Rjoint"), S(r, "Function"), S(r, "ModalCase"), D(r, "Damping"), D(r, "LastFreq")));
             }
             var (hadR, hasR) = (T(was, rt).FirstOrDefault(), T(now, rt).FirstOrDefault());

@@ -1437,6 +1437,8 @@ foreach (var (name, body) in SdbP18Tests.All()) Test(name, body);
 foreach (var (name, body) in SdbP17Tests.All()) Test(name, body);
 foreach (var (name, body) in SdbP22FoundationTests.All()) Test(name, body);
 foreach (var (name, body) in SdbSaves26Tests.All()) Test(name, body);
+foreach (var (name, body) in SdbSaves26Tests.CaseKinds()) Test(name, body);
+foreach (var (name, body) in SdbTableOptionTests.All()) Test(name, body);
 foreach (var (name, body) in SdbDefinitionsLeftTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP23Tests.All()) Test(name, body);
 foreach (var (name, body) in SdbP24SolidTests.All()) Test(name, body);

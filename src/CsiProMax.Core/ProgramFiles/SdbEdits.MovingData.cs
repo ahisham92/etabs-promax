@@ -85,7 +85,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Adds or changes a floor vibration excitation set (S02's exset): Walking, its joints, function and modal case by
-    /// name, the last frequency a whole number.</summary>
+    /// name, the last frequency a whole number. No function: a set that is not Active, whose number no save has (0, not proven).</summary>
     public void SetFloorVibrationSet(string name, string excitation, string response, string function, string modal, double damping, double last)
     {
         Unlocked();
@@ -101,7 +101,8 @@ public sealed partial class SdbEdits
         SetText(x.Field("ResponseJoint")!, response);
         SetText(x.Field("Function")!, function);
         SetText(x.Field("ModalCase")!, modal);
-        x.Field("Active")!.Number = 1;
+        x.Field("Active")!.Number = function.Length > 0 ? 1 : 0;
+        if (function.Length == 0) NotProven($"floor vibration set {name} that is not Active");
         x.Field("Type")!.Number = 1;
         x.Field("LastFrequency")!.Number = (long)last;
         SetDouble(x.Field("Damping")!, damping);
