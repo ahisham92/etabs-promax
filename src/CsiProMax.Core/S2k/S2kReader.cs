@@ -54,10 +54,13 @@ public static partial class S2kReader
         return r => S(r, "Type") is { Length: > 0 } t ? t : byName.GetValueOrDefault(S(r, "Constraint"), "");
     }
     /// <summary>The diaphragms that are no floor's: about X or Y, or in a coordinate system of their own. Read as floors, they came back about
-    /// the global Z (Ahmed 2026-12-23).</summary>
-    private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use) => use("CONSTRAINT DEFINITIONS - DIAPHRAGM")
-        .Where(OwnDiaphragm)
-        .Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
+    /// the global Z (Ahmed 2026-12-23). One with no joint in it is no floor's either: it did not show in the Engine and could not be deleted
+    /// after a save (option row on P01 and D19011, 2026-12-23).</summary>
+    private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use)
+    {
+        var used = use("JOINT CONSTRAINT ASSIGNMENTS").Select(r => S(r, "Constraint")).ToHashSet(StringComparer.Ordinal);
+        return use("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(r => OwnDiaphragm(r) || !used.Contains(S(r, "Name"))).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
+    }
     private static double D(Dictionary<string, string> row, string key, double fallback = 0) =>
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
     private static bool Yes(Dictionary<string, string> row, string key) => S(row, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
