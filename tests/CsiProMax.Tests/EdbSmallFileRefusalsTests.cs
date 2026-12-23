@@ -77,6 +77,17 @@ static class EdbSmallFileRefusalsTests
             NothingLeft(work);
         });
 
+        yield return ("edb save: an opening on a story added in the same save, whose joints each carry two objects, is written (00-base)", () =>
+        {
+            var file = EdbRerun1Tests.Run(baseFile, "new-story",
+                ("add_stories", """{"stories":[{"name":"CPM-Roof","height":3000}]}"""),
+                ("add_slabs", """{"outlines":[[[20000,0],[26000,0],[26000,6000],[20000,6000]]],"stories":["CPM-Roof"],"section":"SLAB200"}"""),
+                ("add_beams", """{"lines":[[20000,0,26000,0],[26000,6000,20000,6000]],"stories":["CPM-Roof"],"section":"BM300x500"}"""),
+                ("draw_opening", """{"name":"CPM-OPEN","story":"CPM-Roof","points":[[22000,2000],[23000,2000],[23000,3000],[22000,3000]]}"""));
+            Check(SlabDefs.Openings(EdbSave.Open(file)).Count(o => o.Story == "CPM-Roof") == 1, "one opening on CPM-Roof was expected");
+            NothingLeft(file);
+        });
+
         yield return ("export .e2k: a code load is said in ETABS's own SEISMIC line, saved or not (00-base)", () =>
         {
             var link = Open(baseFile, out var work);
