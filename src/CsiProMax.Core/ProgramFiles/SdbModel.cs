@@ -1171,7 +1171,10 @@ public static class SdbModel
                 var name = j.Field("Name")!.Text;
                 var row = Row("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL");
                 Add(row, "SectionName", name, from + ".Name");
-                Add(row, "Material", Name(materials, j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
+                // The material is the section record's: the joist's own field 1 is the place in name order when the joist was made, which
+                // SAP2000 leaves as it was when materials are added (P1, P4, P10, DJ, 2026-12-23).
+                var section = List(model, "FrameSections").Find(s => s.Field("Name")!.Text == name);
+                if (section is not null) Add(row, "Material", Name(materials, section.Field("Material")!.Number, $"Joist {name}'s material"), "FrameSections.Material -> Materials");
                 Add(row, "Color", Color($"Joist {name}", j.Field("Color")!.Number), from + ".Color");
                 // 2: Envelope (P4 CPM-JENV, 2026-12-14), with its capacities and spans in this row and no table 11 rows.
                 var envelope = j.Field("JoistType")!.Number == 2;

@@ -83,7 +83,7 @@ AUTOARRAY@1: i:AutoSection i:Section   # SAP2000 26.3: one per section in an aut
 # Steel joists (SAP2000 26.3's P1 save, 2026-12-14: JST1, A992Fy50, Standard, depth 0.254, unit weight 0.0074 Tonf/m, analysis
 # I33 1.2E-05, Cyan; one capacity line 2.438 m, 0.8178 and 0.8178 Tonf/m, I33 8.2E-06): the list in the second byte after
 # the rebar sizes, 0 on every file before. Each joist keeps its capacity lines in a list of its own, after their count.
-JOISTDATAARRAY@1: s:Name i:Material i:JoistType d:Depth d:UnitWt d i i:Color b d:AnalysisI33 d:MinSpan d:MaxSpan d:MomCap d:ShearCap i:NumCapacities L(o):Capacities i b
+JOISTDATAARRAY@1: s:Name i i:JoistType d:Depth d:UnitWt d i i:Color b d:AnalysisI33 d:MinSpan d:MaxSpan d:MomCap d:ShearCap i:NumCapacities L(o):Capacities i b
 JOISTCAPACITYARRAY@1: d:SpanLength d:TLCap d:LLDeflCap d:I33
 SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x5 i:NumLayers L(o):Layers b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i:DrillDOF b o:TimeDependent
 SOLIDPROPERTYARRAY@1: s:Name s s:Notes i:NoIncompatible i:Material L(d):MaterialAngles i:Color b b L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)

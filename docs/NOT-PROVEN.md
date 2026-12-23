@@ -37,7 +37,6 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
   number: ours equal ETABS's record and it counts as many (SDBAR). On a wall ETABS drops the corner bars, and a pipe has one number for both rings.
 - A 3D model's .dxf lines on a column and a beam that are there, and a new brace: as ETABS's own import (W32): no second frame, the beam at insertion
   point 8, the base joint pinned.
-- An L: the torsion constants of six sizes are ETABS's. Of a seventh, 600 x 500 x 150 x 200, ETABS's is 20% under the rule.
 - An L: the torsion constants of all seven sizes are ETABS's. On one, 600 x 500 x 150 x 200, ETABS leaves the left column of its mesh out,
   which makes it a fifth less.
 - The shear areas of a drawn section: ETABS's rule is found (SdShapes.ShearArea) and gives its own values to the last digits on every shape of
