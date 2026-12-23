@@ -88,7 +88,8 @@ internal static class EdbOwnDefinitionCases
                 return Used(m.AreaLoads.Select(l => (string?)l.Pattern).Concat(m.LineLoads.Select(l => l.Pattern))).Select(n => m.LoadPatterns.Find(p => p.Name == n)).Where(p => p is not null)
                     .Select(p => ("define_load_pattern", J(new { name = to, was = p!.Name, type = p.Type, self_weight = p.SelfWeight })));
             case "rename load case":
-                return m.LoadCases.Where(c => U(AnalysisDefs.CaseType(c)).Equals("Linear Static", StringComparison.OrdinalIgnoreCase) && !m.LoadPatterns.Exists(p => p.Name == c.Name)).Select(c => ("define_load_case", J(new
+                // One of its own name first, else a pattern's own case (every one of the run copy's is).
+                return m.LoadCases.Where(c => U(AnalysisDefs.CaseType(c)).Equals("Linear Static", StringComparison.OrdinalIgnoreCase)).OrderBy(c => m.LoadPatterns.Exists(p => p.Name == c.Name)).Select(c => ("define_load_case", J(new
                 {
                     name = to, was = c.Name, type = "Linear Static",
                     loads = c.Lines.Where(l => E2kText.Value(l, "LOADPAT") is not null).Select(l => new { pattern = U(E2kText.Value(l, "LOADPAT")!), factor = E2kText.TryNumber(E2kText.Value(l, "SF"), out var f) ? f : 1 }),
