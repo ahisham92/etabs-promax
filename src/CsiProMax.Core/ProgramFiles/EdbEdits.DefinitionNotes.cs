@@ -57,6 +57,18 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A group's colour number (null when the file has no such group).</summary>
+    public static int? GroupColourOf(ProgramModel model, string name) =>
+        new EdbEdits(model).List(GroupsSection, 0, "groups").FirstOrDefault(g => g.Class == "Group" && g.Field("Name")?.Text == name)?.Field("Color") is { } c ? (int)c.Number : null;
+
+    /// <summary>A group's colour (Define > Group Definitions): the one number AddGroup writes when it makes a group (25 of series 2).</summary>
+    public void SetGroupColour(string name, int colour)
+    {
+        var group = List(GroupsSection, 0, "groups").FirstOrDefault(g => g.Class == "Group" && g.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no group {name}.");
+        (group.Field("Color") ?? throw NoTemplate("a group's colour")).Number = colour;
+        Changed();
+    }
+
     // SAFE 20.1's sections are of format 14, their Color the same number by name (RC-PN's COL red, ConcBm yellow, and
     // magenta on each section Ehab added on 2026-12-22).
     Value ColouredSection(string name) =>

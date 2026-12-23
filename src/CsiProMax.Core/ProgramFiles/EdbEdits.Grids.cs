@@ -237,8 +237,9 @@ public sealed partial class EdbEdits
             {
                 var j = (int)end.Number;
                 var joint = joints[j - 1];
-                if (joint.Items![JRestraint].Class is not null)
-                    throw Refused($"a story inserted above joint {joint.Items[JName].Text}, which has a support, under an object that crosses the new level");
+                // A support is given to a level, so it stays on the joint below as the loads of S02's joint 494 did; no save shows
+                // one (single changes, 2026-12-23).
+                if (joint.Items![JRestraint].Class is not null) NotProvenInEtabs($"story {name} added above a joint with a support, which stays at its level");
                 if (!lifted.TryGetValue(j, out var ends)) lifted[j] = ends = [];
                 ends.Add((type, objectNumber, end));
             }
@@ -323,6 +324,8 @@ public sealed partial class EdbEdits
             var f = joint.Items!;
             SetText(f[JName], FirstFreeNumber(joints, JName));
             f[JStory].Number = number;
+            if (f[JRestraint].Class is not null)
+                f[JRestraint] = joints.Find(x => x.Items![JRestraint].Class is null)?.Items![JRestraint].Clone() ?? throw NoTemplate("a joint without a support");
             f[JForces].Items = null; // the loads stay on the joint below (S02: joint 494's stay, 4793 has none)
             foreach (var i in new[] { 29, JAnalysisNumber, 47, JFloorMesh }) if (f[i].Kind != Kind.List) f[i].Number = 0;
             var (types, numbers) = Connections(joint);
