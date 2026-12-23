@@ -607,7 +607,7 @@ public static class S2kWriter
         if (quadRows.Count > 0) Add(tables, "SECTION CUTS 3 - QUADRILATERAL DEFINITIONS", quadRows);
 
         // Loads.
-        var patternTypes = m.LoadPatterns.ToDictionary(p => p.Name, p => DesignType(p.Type), StringComparer.OrdinalIgnoreCase);
+        var patternTypes = m.LoadPatterns.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => DesignType(g.First().Type), StringComparer.OrdinalIgnoreCase);
         Add(tables, "LOAD PATTERN DEFINITIONS", m.LoadPatterns.Select(p => Row(("LoadPat", p.Name), ("DesignType", DesignType(p.Type)), ("SelfWtMult", N(p.SelfWeight)))));
 
         var frameLoads = new List<IReadOnlyList<(string, string)>>();
@@ -1114,7 +1114,7 @@ public static class S2kWriter
     private static void Combinations(StructuralModel m, List<string> tables, List<string> notes)
     {
         var combos = m.Combos.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var cases = m.LoadCases.ToDictionary(c => c.Name, c => Get(c.Lines, "TYPE") ?? "", StringComparer.OrdinalIgnoreCase);
+        var cases = m.LoadCases.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => Get(g.First().Lines, "TYPE") ?? "", StringComparer.OrdinalIgnoreCase);
         var rows = new List<IReadOnlyList<(string, string)>>();
         foreach (var c in m.Combos)
         {
