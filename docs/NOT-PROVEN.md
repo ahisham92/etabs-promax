@@ -17,7 +17,7 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | A tendon with no jacking: in a model without a transfer and a final prestress pattern (it loads nothing), and in any model not in kN and m | W07, where ETABS gave such a tendon its own jacking and fixed losses in kN and m: the same stresses turned into the file's units, and no load pattern where there is none | One tendon drawn in a new model in N and mm with no prestress patterns, saved: its load patterns, jacking stress, losses and minimum radius |
 | Slab rebar (Draw > Draw Slab Rebar) in ETABS's .EDB | SAFE 20.1's own slab rebar record (Ehab's six saves); ETABS 23.2's section 4 has the same twelve lists | One slab rebar drawn in ETABS Ultimate, saved |
 
-Still not written: a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
+Still not written: a punching overwrite's own openings, a perimeter corner's radius and a null segment; a turned polygon or line of bars and the Caltrans shapes (no save shows them); and bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
@@ -65,6 +65,8 @@ What to open in ETABS first:
 1. GA4 (slab panel by table) on Ahmed's ETABS Plus: does the table take rows, and what does the saved .EDB hold?
 2. GA5: an .e2k of ours with one of each. ETABS should open it with no "Line Ignored" box.
 3. One save of ETABS Ultimate with one of each, its .e2k, and pictures of their Properties of Object boxes. This is what puts them into the .EDB.
+
+A design strip through three points or more is refused in the .EDB too: every strip we have has two (2026-12-23).
 
 ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
 are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
