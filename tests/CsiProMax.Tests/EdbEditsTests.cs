@@ -796,7 +796,7 @@ static partial class EdbEditsTests
             Refused(() => new EdbEdits(back).SetFramePier("2", "P9"), "no pier label P9", "a pier the model has not");
             var second = new EdbEdits(back);
             second.AddFramePointLoad("1", "Live", 0.5, 1);
-            Check(List(back, 4, 1)[0].Field("PointLoads")!.Items is [_, { } two] && two.Field("Value")!.Double == 1 && second.Unproven.Any(u => u.Contains("second point load")), "a second point load after the first, said as not proven");
+            Check(List(back, 4, 1)[0].Field("PointLoads")!.Items is [_, { } two] && two.Field("Value")!.Double == 1 && !second.Unproven.Any(u => u.Contains("second point load")), "a second point load after the first, as ETABS's own AS1a (2026-12-23)");
             Refused(() => new EdbEdits(back).AddFramePointLoad("2", "Live", 1.5, 1), "relative distance", "a point beyond the end");
             Refused(() => new EdbEdits(back).SetMaterialModulus("4000Psi", 30000), "not isotropic", "a material whose moduli now differ");
         });
@@ -1100,7 +1100,7 @@ static partial class EdbEditsTests
             Refused(() => new EdbEdits(back).SetAreaOption("1", "floor-mesh", "fine"), "default or none", "a mesh option not proven");
             var second = new EdbEdits(back);
             second.AddAreaTemperatureLoad("1", "Dead", 5);
-            Check(second.Unproven.Any(u => u.Contains("second temperature load")), "a second temperature load is said as not proven");
+            Check(!second.Unproven.Any(u => u.Contains("second temperature load")), "a second temperature load is ETABS's own AS1a (2026-12-23)");
             Refused(() => new EdbEdits(back).SetCardinalPoint("3", 10), "has an insertion offset already", "a second offset");
             Refused(() => new EdbEdits(back).AddWallProperty("W2", "SLAB200", 200), "not a wall of one thickness", "a slab as the wall's model");
         });
