@@ -123,7 +123,7 @@ public sealed partial class SdbEdits
     /// </list>
     /// A curve's points are SAP2000's to 1e-12, not to the last bit. A Highway Curve in elevation is written as the parabola
     /// between its two grades, of the curve's length; the one SAP2000 saved for the table's row (GR30) has points that are not on
-    /// the line, so the save says not proven, as it does for a hidden line.</summary>
+    /// the line, so the save says not proven. SAP2000 opened a hidden line and saved it hidden (NP4 C11).</summary>
     public void SetReferenceLine(string name, string system, IReadOnlyList<ReferencePlanPoint> plan, IReadOnlyList<ReferenceElevationPoint> elevation,
         double discLength, double discAngle, long? color, bool visible)
     {
@@ -135,11 +135,11 @@ public sealed partial class SdbEdits
         var systems = List("CoordSystems");
         var place = systems.FindIndex(c => c.Field("Name")?.Text.Equals(system.Length == 0 ? "GLOBAL" : system, StringComparison.OrdinalIgnoreCase) == true);
         if (place < 0) throw new InvalidDataException($"The model has no coordinate system {system}.");
+        if (place > 0) CompletePlanLines(systems[place], name);
         var holder = root.Field("GeneralReferenceLines") ?? throw NoTemplate("the general reference lines' place");
         var elevations = List("DevelopedElevations", create: true);
         var at = (holder.Items ?? []).FindIndex(x => x.Field("Name")?.Text == name);
         if (at < 0 && elevations.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a general reference line named as the developed elevation {name}");
-        if (!visible) NotProven($"general reference line {name} hidden: only shown ones were in the saves");
 
         // The plan line: the points, each rounded corner as its arc.
         var planPoints = plan.ToList();
@@ -311,6 +311,44 @@ public sealed partial class SdbEdits
         SetText(elevations[place - 1].Field("Name")!, name);
     }
 
+    /// <summary>Gives a system the Engine added the plan lines SAP2000 gives it when it opens the file (NP4 C12 and C13, 2026-12-23), before a
+    /// reference line goes into it: the lines SAP2000 saved in another system were all in one that had them (DD2), and SAP2000 did not open the
+    /// file of a line in a system without (NP4 C14). A Cartesian system with an X, a Y and a Z line is made whole here. Any other one is
+    /// refused, as SAP2000 fills it with lines of its own that the model does not have. SAP2000 opened the line written this way and kept it (C14 again, 2026-12-23).</summary>
+    void CompletePlanLines(Value cs, string line)
+    {
+        var general = cs.Field("GeneralGrids") ?? throw NoTemplate("a system's plan lines");
+        if (general.Items is { Count: > 0 }) return;
+        var system = cs.Field("Name")!.Text;
+        var (xs, ys, zs) = (GridLines(cs, 0), GridLines(cs, 1), GridLines(cs, 2));
+        if (cs.Items![1].Number != 1 || xs.Count == 0 || ys.Count == 0 || zs.Count == 0)
+            throw Refused($"general reference line {line} in {system}, which SAP2000 has not opened yet: SAP2000 may not open the file. Give {system} an X, a Y and a Z grid line (Cartesian), or open and save the file in SAP2000 first, then add the line");
+        var like = List("CoordSystems").SelectMany(s => s.Field("GeneralGrids")?.Items ?? []).FirstOrDefault(g => g.Class is not null) ?? throw NoTemplate("a plan grid line to copy");
+        var plan = new List<Value>();
+        for (var k = 0; k < 2; k++)
+        {
+            var (own, across) = k == 0 ? (xs, ys) : (ys, xs);
+            var (lo, hi) = (across.Min(l => l.Field("Coordinate")!.Double), across.Max(l => l.Field("Coordinate")!.Double));
+            if (lo == hi) (lo, hi) = (lo - 0.125, hi + 0.125); // across a single line, as in RebuildPlanLines
+            for (var i = 0; i < own.Count; i++)
+            {
+                var c = own[i].Field("Coordinate")!.Double;
+                var p = Clone(like);
+                SetText(p.Field("GridID")!, (k == 0 ? "X=" : "Y=") + Label(c));
+                foreach (var (at, v) in k == 0 ? new[] { (3, 0.0), (4, c), (5, lo), (6, c), (7, hi), (8, 0), (9, 0) } : [(3, 0.0), (4, lo), (5, c), (6, hi), (7, c), (8, 0), (9, 0)]) SetDouble(p.Items![at], v);
+                p.Field("Color")!.Number = own[i].Field("Color")!.Number;
+                SetDouble(p.Items![14], own[i].Items![14].Double);
+                foreach (var at in new[] { 10, 11, 13, 15, 16, 18, 19, 20, 21 }) p.Items[at].Number = own[i].Items![at].Number;
+                (p.Items[1].Number, p.Items[2].Number, p.Items[17].Number) = (i + 1, k + 1, zs.Count);
+                plan.Add(p);
+            }
+        }
+        general.Items = plan;
+        Count(general);
+        cs.Items[30].Number = plan.Count;
+        foreach (var i in new[] { 18, 19, 20 }) SetDouble(cs.Items[i], 1);
+    }
+
     /// <summary>Deletes a general reference line and its developed elevation (R02: the file went back to the bytes it had
     /// before the line, the list no longer there). A line that is not the last (DD4 of DD3, 2026-12-23: GR1, the first of 29,
     /// deleted by the tables): the lines after it keep one place less for their developed elevation, and those elevations
@@ -326,11 +364,10 @@ public sealed partial class SdbEdits
         var place = (int)lines[at].Items![3].Number;
         if (place < 1 || place > elevations.Count || elevations[place - 1].Field("Name")?.Text != name)
             throw Refused($"deleting general reference line {name}, whose developed elevation is not at its place");
-        if (elevations.Skip(place).Any(e => e.Items![9].Number != 4) || lines.Skip(at + 1).Any(l => l.Items![3].Number <= place) || lines.Take(at).Any(l => l.Items![3].Number >= place))
-            throw Refused($"deleting general reference line {name}: a developed elevation after its own is not a later reference line's, which the saves did not show");
+        // SAP2000 puts the lines' elevations before the grid lines' when it opens a file (NP4 C10 and C11, 2026-12-23), so each is found by its number.
         elevations.RemoveAt(place - 1);
-        foreach (var e in elevations.Skip(place - 1)) e.Items![3].Number--;
-        foreach (var l in lines.Skip(at + 1)) l.Items![3].Number--;
+        foreach (var e in elevations) if (e.Items![9].Number == 4 && e.Items[3].Number > at + 1) e.Items[3].Number--;
+        foreach (var l in lines) if (l.Items![3].Number > place) l.Items[3].Number--;
         // A model whose only developed elevation was the line's goes back to having none.
         if (elevations.Count == 0) { var holderE = root.Field("DevelopedElevations")!; holderE.Items = null; holderE.Rows = holderE.Columns = 0; }
         else Recount("DevelopedElevations");
