@@ -12,8 +12,9 @@ namespace CsiProMax.ProgramFiles;
 /// - The outline's values: ETABS 23.2's steel tee (SWEEP5's E01), the same outline, which SAFE's own tee agrees with.
 /// - General: the only one in a save (CP1 of ETABS 16's Example01, saved by 23.2: no outline, no rebar), and SAFE's table fields
 ///   in the order the steel angle's record has the same values. Not proven.
-/// A Concrete L is not written: no save has one, and its shape number is not known. CSI's published list of section types gives 28,
-/// but it gives 35 for the tee, which is 40 in SAFE's file, and SAP2000 26.3's file has 28 for a trapezoid.
+/// A Concrete L and a Mirror tick go in as a General section (EdbEdits.SafeStandIn.cs): no save has one, and the L's shape number is not
+/// known. CSI's published list of section types gives 28, but it gives 35 for the tee, which is 40 in SAFE's file, and SAP2000 26.3's
+/// file has 28 for a trapezoid.
 /// SAFE 20.1 has one value more before the area, so everything from the bottom flange on is one place later.
 /// </summary>
 public sealed partial class EdbEdits
@@ -28,7 +29,7 @@ public sealed partial class EdbEdits
     ];
 
     /// <summary>A field's place in a record of either format, from its place in ETABS 23.2's.</summary>
-    internal static int SectionAt(Value section, int place) => section.Format == 14 && place >= 17 ? place + 1 : place;
+    public static int SectionAt(Value section, int place) => section.Format == 14 && place >= 17 ? place + 1 : place;
 
     /// <summary>The outline of a tee, clockwise from the top left as ETABS 23.2 draws its steel one; the web may be thinner or thicker at its tip.</summary>
     public static (double X, double Y)[] TeeOutline(double d, double b, double tf, double tw, double tip)
@@ -120,7 +121,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>Adds a General section to SAFE's file: its values as typed, no outline and no rebar.</summary>
-    public void AddSafeGeneral(string name, string like, string material, IReadOnlyDictionary<string, string> values)
+    public void AddSafeGeneral(string name, string like, string material, IReadOnlyDictionary<string, string> values, string? said = null)
     {
         double V(string field) => E2kText.TryNumber(values.GetValueOrDefault(field), out var v) ? v : 0;
         if (V("Area") <= 0 || V("t3") <= 0 || V("t2") <= 0) throw Refused($"General section {name} without a depth, a width and an area");
@@ -139,7 +140,7 @@ public sealed partial class EdbEdits
         NoDrawnBars(section);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
-        NotProven($"General section {name}");
+        NotProven(said ?? $"General section {name}");
         Changed();
     }
 
