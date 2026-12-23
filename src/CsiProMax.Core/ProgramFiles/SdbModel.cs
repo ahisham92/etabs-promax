@@ -754,7 +754,7 @@ public static class SdbModel
                         Temp(r);
                         foreach (var (k, f) in new[] { ("Fy", "Fy"), ("Fu", "Fu"), ("EffFy", "EffFy"), ("EffFu", "EffFu") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
                         Add(r, "SSCurveOpt", Word("Steel stress-strain curve", s.Field("SSCurveOpt")!.Number, (1, "Simple")), sf + ".SSCurveOpt");
-                        Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic")), sf + ".SSHysType");
+                        Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic"), (2, "Takeda")), sf + ".SSHysType");
                         foreach (var (k, f) in new[] { ("SHard", "StrainHardening"), ("SMax", "StrainMax"), ("SRup", "StrainRupture"), ("FinalSlope", "FinalSlope") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
                         Add(r, "CoupModType", coupled, hf + "." + (22 - off));
                         acceptance = s.Field("Acceptance"); accFrom = sf + ".Acceptance";
@@ -770,7 +770,7 @@ public static class SdbModel
                         Add(r, "Fc", N(c.Field("Fc")!.Double), cf + ".Fc");
                         Add(r, "eFc", N(c.Field("EffFc")!.Double), cf + ".EffFc");
                         Add(r, "LtWtConc", Yes(c.Field("Lightweight")!.Number), cf + ".Lightweight");
-                        Add(r, "SSCurveOpt", Word("Concrete stress-strain curve", c.Field("SSCurveOpt")!.Number, (2, "Mander")), cf + ".SSCurveOpt");
+                        Add(r, "SSCurveOpt", Word("Concrete stress-strain curve", c.Field("SSCurveOpt")!.Number, (1, "Simple"), (2, "Mander")), cf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", c.Field("SSHysType")!.Number, (2, "Takeda")), cf + ".SSHysType");
                         Add(r, "SFc", N(c.Field("StrainAtFc")!.Double), cf + ".StrainAtFc");
                         Add(r, "SCap", N(c.Field("UltimateStrain")!.Double), cf + ".UltimateStrain");
@@ -1221,26 +1221,31 @@ public static class SdbModel
                 var row = Row("AREA SECTION PROPERTIES");
                 Add(row, "Section", name, from + ".Name");
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Area section {name}'s material"), from + ".Material -> Materials");
-                Add(row, "MatAngle", N(s.Field("MatAngle")!.Double), from + ".MatAngle");
-                // Shell or plane: the low whole number of field 12 (sap-vars v023). A plane section's other fields are not
-                // learnt yet, so only a shell's row is written whole.
+                // Shell, plane or asolid: the low whole number of field 12 (sap-vars v023, DB 2026-12-23), whose high whole number
+                // is 1 on a plane or asolid without incompatible modes. Those two keep their material angle in field 10, the
+                // shell one left at 0 (DB-PN 15, DB-AS2 10).
                 var areaType = BitConverter.ToInt32(At(s, 12).Bytes, 0);
-                Add(row, "AreaType", Word($"Area section {name} kind", areaType, (0, "Shell"), (1, "Plane")), from + ".12 bytes 0-3");
                 var shell = areaType == 0;
-                if (!shell) notes.Add($"Area section {name} is not a shell; its plane fields (InComp) are not learnt yet, so they are left out.");
+                Add(row, "MatAngle", N((shell ? s.Field("MatAngle")! : At(s, 10)).Double), from + (shell ? ".MatAngle" : ".10"));
+                Add(row, "AreaType", Word($"Area section {name} kind", areaType, (0, "Shell"), (1, "Plane"), (2, "Asolid")), from + ".12 bytes 0-3");
                 if (shell)
                 {
                     // Plate-Thick 3 and Membrane 2: SAP2000's P15a (pc-captures/sap-forms/P15, 2026-12-15). A Plate-Thick has no
                     // DrillDOF in SAP2000's own tables (field 28 is 0).
                     var type = s.Field("Type")!.Number;
-                    Add(row, "Type", Word($"Area section {name} type", type, (4, "Shell-Thin"), (1, "Shell-Thick"), (3, "Plate-Thick"), (2, "Membrane"), (7, "Shell-Layered")), from + ".Type");
-                    if (type is not (3 or 7)) Add(row, "DrillDOF", Yes(s.Field("DrillDOF")!.Number), from + ".DrillDOF (sap-vars v024)");
+                    Add(row, "Type", Word($"Area section {name} type", type, (4, "Shell-Thin"), (1, "Shell-Thick"), (3, "Plate-Thick"), (2, "Membrane"), (6, "Plate-Thin"), (7, "Shell-Layered")), from + ".Type");
+                    if (type is not (3 or 6 or 7)) Add(row, "DrillDOF", Yes(s.Field("DrillDOF")!.Number), from + ".DrillDOF (sap-vars v024)");
                 }
-                Add(row, "Thickness", N(s.Field("Thickness")!.Double), from + ".Thickness");
+                if (areaType == 1) Add(row, "Type", Word($"Area section {name} type", s.Field("Type")!.Number, (1, "Plane-Stress"), (2, "Plane-Strain")), from + ".Type");
+                if (areaType == 2) Add(row, "Arc", N(At(s, 9).Double), from + ".9");
+                else Add(row, "Thickness", N(s.Field("Thickness")!.Double), from + ".Thickness");
+                if (!shell) Add(row, "InComp", Yes(1 - BitConverter.ToInt32(At(s, 12).Bytes, 4)), from + ".12 bytes 4-7");
+                // Field 13 is 1 on every save, all in the global system (DB-AS, DB-AS2).
+                if (areaType == 2) Add(row, "CoordSys", Word($"Area section {name} coordinate system", At(s, 13).Number, (1, "GLOBAL")), from + ".13");
                 if (shell) Add(row, "BendThick", N(s.Field("BendThick")!.Double), from + ".BendThick");
                 Add(row, "Color", Color($"Area section {name}", s.Field("Color")!.Number), from + ".Color");
                 var mods = List(s, "Modifiers");
-                for (var k = 0; k < modifiers.Length && k < mods.Count; k++) Add(row, modifiers[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
+                for (var k = 0; areaType != 2 && k < modifiers.Length && k < mods.Count; k++) Add(row, modifiers[k], N(mods[k].Double), $"{from}.Modifiers[{k}]");
                 if (At(s, 1).Text is { Length: > 0 } guid) Add(row, "GUID", guid, from + ".1");
                 if (s.Field("Notes")!.Text is { Length: > 0 } note) Add(row, "Notes", note, from + ".Notes");
 
@@ -1258,7 +1263,7 @@ public static class SdbModel
                     Add(r, "NumIntPts", l.Field("NumPoints")!.Number.ToString(CultureInfo.InvariantCulture), lf + ".NumPoints");
                     Add(r, "Material", Name(materials, l.Field("Material")!.Number, what + "'s material"), lf + ".Material -> Materials");
                     Add(r, "MatAngle", N(l.Field("MatAngle")!.Double), lf + ".MatAngle");
-                    Add(r, "MatBehave", Word(what + " behaviour", l.Field("Behavior")!.Number, (0, "Directional")), lf + ".Behavior");
+                    Add(r, "MatBehave", Word(what + " behaviour", l.Field("Behavior")!.Number, (0, "Directional"), (1, "Coupled")), lf + ".Behavior");
                     foreach (var o in new[] { "S11", "S22", "S12" }) Add(r, o + "Opt", Word($"{what} {o}", l.Field(o)!.Number, (0, "Inactive"), (1, "Linear"), (2, "Nonlinear")), lf + "." + o);
                 }
 
@@ -1364,8 +1369,8 @@ public static class SdbModel
             for (var i = 0; i < jointPatterns.Count; i++) Add(Row("JOINT PATTERN DEFINITIONS"), "Pattern", jointPatterns[i].Field("Name")!.Text, $"JointPatterns[{i}].Name");
         }
 
-        /// <summary>Tendon sections (big test D19011, 2026-12-05): material, area, colour, the eight modifiers. The model
-        /// option, prestress type and how the size is given are one value each on that model, so not tied to bytes yet.</summary>
+        /// <summary>Tendon sections (big test D19011, 2026-12-05): material, area, colour, the eight modifiers. How the size is
+        /// given, the model option and the prestress type are fields 5 to 7 (DB-T1 to DB-T4, 2026-12-23).</summary>
         void TendonSections()
         {
             var all = Nested(model, "TendonSections")?.Items ?? [];
@@ -1375,7 +1380,11 @@ public static class SdbModel
                 var from = $"TendonSections[{i}]";
                 var row = Row("TENDON SECTION DEFINITIONS");
                 Add(row, "TendonSect", t.Field("Name")!.Text, from + ".Name");
+                Add(row, "ModelOpt", Word($"Tendon section {t.Field("Name")!.Text}'s model option", At(t, 6).Number, (1, "Loads"), (2, "Elements")), from + ".6");
+                Add(row, "PreType", Word($"Tendon section {t.Field("Name")!.Text}'s prestress type", At(t, 7).Number, (1, "Prestress"), (2, "Post Tension")), from + ".7");
                 Add(row, "Material", Name(materials, t.Field("Material")!.Number, $"Tendon section {t.Field("Name")!.Text}'s material"), from + ".Material -> Materials");
+                Add(row, "Specify", At(t, 5).Number == 1 ? "Area" : "Diameter", from + ".5");
+                Add(row, "Diameter", N(Math.Sqrt(4 * t.Field("Area")!.Double / Math.PI)), from + ".Area as a circle");
                 Add(row, "Area", N(t.Field("Area")!.Double), from + ".Area");
                 Add(row, "Color", Color($"Tendon section {t.Field("Name")!.Text}", t.Field("Color")!.Number), from + ".Color");
                 var mods = List(t, "Modifiers");
@@ -1387,8 +1396,8 @@ public static class SdbModel
         }
 
         /// <summary>Cable sections (sap-kinds-am C01, SAP2000 26.3, 2026-12-06: PropCable.SetProp CAB1, A992Fy50, 0.001):
-        /// material, area, colour, the eight modifiers. How the size is given (Specify) and the diameter the export
-        /// works out from the area are not tied to bytes yet.</summary>
+        /// material, area, colour, the eight modifiers. How the size is given (Specify) is field 5 (DB-CB3 by diameter, 2026-12-23);
+        /// the diameter is that of a circle of the area.</summary>
         void CableSections()
         {
             var all = Nested(model, "CableSections")?.Items ?? [];
@@ -1400,6 +1409,8 @@ public static class SdbModel
                 var row = Row("CABLE SECTION DEFINITIONS");
                 Add(row, "CableSect", name, from + ".Name");
                 Add(row, "Material", Name(materials, c.Field("Material")!.Number, $"Cable section {name}'s material"), from + ".Material -> Materials");
+                Add(row, "Specify", At(c, 5).Number == 1 ? "Area" : "Diameter", from + ".5");
+                Add(row, "Diameter", N(Math.Sqrt(4 * c.Field("Area")!.Double / Math.PI)), from + ".Area as a circle");
                 Add(row, "Area", N(c.Field("Area")!.Double), from + ".Area");
                 Add(row, "Color", Color($"Cable section {name}", c.Field("Color")!.Number), from + ".Color");
                 var mods = List(c, "Modifiers");
