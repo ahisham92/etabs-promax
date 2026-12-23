@@ -2710,6 +2710,7 @@ public static class SdbModel
         {
             var all = List(model, "Constraints");
             var known = new HashSet<long>();
+            var systems = List(model, "CoordSystems");
             for (var i = 0; i < all.Count; i++)
             {
                 var c = all[i];
@@ -2721,22 +2722,28 @@ public static class SdbModel
                     known.Add(i + 1);
                     var body = Row("CONSTRAINT DEFINITIONS - BODY");
                     Add(body, "Name", name, from + ".Name");
-                    Add(body, "CoordSys", "GLOBAL", from + ".4 (P1)");
+                    Add(body, "CoordSys", Name(systems, SdbEdits.ConstraintSystemOf(c), $"Constraint {name}'s coordinate system"), from + ".4 bytes 12-15 -> CoordSystems");
                     string[] keys = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
                     for (var k = 0; k < 6; k++) Add(body, keys[k], dofs[k] ? "Yes" : "No", from + ".3-4 (P1)");
                     continue;
                 }
-                if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number != 3 || !SdbEdits.ConstraintRest(c).AsSpan().SequenceEqual(SdbEdits.DiaphragmZ))
+                // A diaphragm: its axis 1 to 4 (X, Y, Z, Auto), its system's place and one for each level or not (DD1, 2026-12-23);
+                // every other byte after the axis as x055 saved them.
+                var rest = SdbEdits.ConstraintRest(c);
+                if (rest.Length > 0) { Array.Clear(rest, SdbEdits.ConstraintSystem, 4); rest[SdbEdits.ConstraintMultiLevel] = 0; }
+                var plain = (byte[])SdbEdits.DiaphragmZ.Clone();
+                Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
+                if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
                 {
-                    notes.Add($"Constraint {name} is of a kind not learnt yet (only a diaphragm about global Z is); left out.");
+                    notes.Add($"Constraint {name} is of a kind not learnt yet (diaphragm and body constraints are); left out.");
                     continue;
                 }
                 known.Add(i + 1);
                 var row = Row("CONSTRAINT DEFINITIONS - DIAPHRAGM");
                 Add(row, "Name", name, from + ".Name");
-                Add(row, "CoordSys", "GLOBAL", from + ".4 (x055)");
-                Add(row, "Axis", "Z", from + ".Axis (3)");
-                Add(row, "MultiLevel", "No", from + ".4 (x055)");
+                Add(row, "CoordSys", Name(systems, SdbEdits.ConstraintSystemOf(c), $"Constraint {name}'s coordinate system"), from + ".4 bytes 18-21 -> CoordSystems");
+                Add(row, "Axis", SdbEdits.DiaphragmAxes[c.Field("Axis")!.Number - 1], from + ".Axis");
+                Add(row, "MultiLevel", Yes(c.Items![10].Number), from + ".10");
             }
             var joints = List(model, "ConstraintJoints");
             for (var i = 0; i < joints.Count; i++)

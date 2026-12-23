@@ -87,5 +87,12 @@ static class SdbDefinitionsLeftTests
                 foreach (var list in new[] { "ShellSections", "CableSections", "TendonSections" }) Records(list, mine, sap);
             });
         }
+        if (Has("S09b", "DD1"))
+        {
+            static bool Constraints(string t) => t.StartsWith("CONSTRAINT DEFINITIONS", StringComparison.Ordinal);
+            yield return ("sap definitions: DD1's diaphragms about X, Y, Z and Auto in three systems and its bodies in two read as SAP2000's tables (CPM_SAP_SAVES26)", () => Equal("read", Rows(Sap("DD1"), Constraints), Rows(Read("DD1"), Constraints)));
+            yield return ("sap definitions: DD1's constraints written into S09b are SAP2000's records byte for byte (CPM_SAP_SAVES26)", () =>
+                Records("Constraints", Written("S09b", "DD1", Constraints, notProven: []), ProgramModel.Open(File_("DD1"))));
+        }
     }
 }

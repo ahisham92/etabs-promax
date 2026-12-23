@@ -1676,6 +1676,7 @@ public sealed partial class SdbEdits
         var c = systems.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no coordinate system {name}.");
         if (systems.IndexOf(c) == 0) throw Refused("deleting the global system");
         if (c != systems[^1]) throw Refused($"deleting {name}, which is not the last system; the places after it would move, which the saves did not show");
+        if (List("Constraints").FirstOrDefault(x => ConstraintRest(x).Length > 0 && ConstraintSystemOf(x) == systems.Count) is { } user) throw Refused($"deleting {name}, the system of constraint {user.Field("Name")?.Text}");
         systems.RemoveAt(systems.Count - 1);
         Recount("CoordSystems");
     }
@@ -3046,21 +3047,44 @@ public sealed partial class SdbEdits
     /// <summary>The bytes after a diaphragm constraint's axis about global Z, as x055 saved them.</summary>
     internal static readonly byte[] DiaphragmZ = Convert.FromHexString("0000000000000000000000000000000000000100000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
 
+    /// <summary>SAP2000's code of a diaphragm's axis (DD1, 2026-12-23: DXGLOBAL 1, DYGLOBAL 2, DZGLOBAL 3, DAutoGLOBAL 4).</summary>
+    internal static readonly string[] DiaphragmAxes = ["X", "Y", "Z", "Auto"];
+
+    /// <summary>The place of a constraint's coordinate system in the bytes after its switches (1 GLOBAL, then the systems in
+    /// their order: DD1's DXCSYS1 2, DXCSYS2 3), and of a diaphragm's "assign a different diaphragm to each level" (DMULTI).</summary>
+    internal const int ConstraintSystem = 18, ConstraintMultiLevel = 58;
+
+    /// <summary>A constraint's coordinate system, by its place.</summary>
+    internal static long ConstraintSystemOf(Value c) => BitConverter.ToInt32(ConstraintRest(c), ConstraintSystem);
+
+    int SystemPlace(string? system) => system is null or "" ? 1 : List("CoordSystems").FindIndex(v => v.Field("Name")?.Text.Equals(system, StringComparison.OrdinalIgnoreCase) == true) is >= 0 and var at ? at + 1
+        : throw new InvalidDataException($"The model has no coordinate system {system}.");
+
     /// <summary>Adds a diaphragm constraint about global Z, as ConstraintDef.SetDiaphragm does (x055: D1): type 2, axis 3,
     /// six zero switches. Joints are put in it with <see cref="AddToConstraint"/>.</summary>
-    public void AddDiaphragm(string name)
+    public void AddDiaphragm(string name) => AddDiaphragm(name, "Z", null, false);
+
+    /// <summary>Adds a diaphragm constraint about an axis (X, Y, Z or Auto) of a coordinate system, one for each level or not,
+    /// as the Constraint Definitions - Diaphragm table saved DD1's thirteen (2026-12-23).</summary>
+    public void AddDiaphragm(string name, string axis, string? system, bool multiLevel)
     {
+        var code = Array.FindIndex(DiaphragmAxes, a => a.Equals(axis, StringComparison.OrdinalIgnoreCase)) + 1;
+        if (code == 0) throw Refused($"diaphragm {name} about axis {axis}");
+        var place = SystemPlace(system);
         Unlocked();
         var list = List("Constraints", create: true);
         if (list.Any(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a constraint {name}.");
         var c = Blank("CONSTRAINTARRAY", 2);
         SetText(c.Field("Name")!, name);
         c.Field("Type")!.Number = 2;
-        c.Field("Axis")!.Number = 3;
+        c.Field("Axis")!.Number = code;
         var switches = c.Items![3];
         switches.Items = Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte }).ToList();
         switches.Rows = 1; switches.Columns = 6;
-        SetConstraintRest(c, DiaphragmZ);
+        var rest = (byte[])DiaphragmZ.Clone();
+        BitConverter.TryWriteBytes(rest.AsSpan(ConstraintSystem), place);
+        rest[ConstraintMultiLevel] = (byte)(multiLevel ? 1 : 0);
+        SetConstraintRest(c, rest);
         list.Add(c);
         Recount("Constraints");
     }
