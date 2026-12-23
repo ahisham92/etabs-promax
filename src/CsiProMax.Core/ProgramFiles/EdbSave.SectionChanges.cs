@@ -14,6 +14,10 @@ public static partial class EdbSave
 {
     const string NotionalWord = "NOTIONALUSERVALUE";
 
+    /// <summary>A rectangle of ETABS made a beam or a column: its record is made anew from a section of that kind (SAFE turns its own, SetSafeSectionType).</summary>
+    static bool OtherKind(StructuralModel was, StructuralModel now, string name, bool safe) =>
+        !safe && DefineTables.Rebar(was, name)?.GetValueOrDefault("TYPE") is { } old && DefineTables.Rebar(now, name)?.GetValueOrDefault("TYPE") is { } made && old != made;
+
     static bool SafeOrRectangle(FrameSection now, FrameSection old, bool safe) =>
         old.Shape == "Concrete Rectangular" && now.Shape == "Concrete Rectangular" || safe && (SafeShape(now.Shape) || now.Shape == "Concrete Rectangular" && SafeShape(old.Shape));
 
@@ -66,8 +70,10 @@ public static partial class EdbSave
         var (sections, texts) = (now.FrameSections.ToList(), now.Passthrough.Select(p => (Block: p, Lines: p.Lines.ToList())).ToList());
         foreach (var f in sections)
         {
-            if (was.FrameSections.Find(w => w.Name == f.Name) is not { } old || SafeOrRectangle(f, old, safe)) continue;
-            if (SectionLine(f) == SectionLine(old) || f.Shape == old.Shape && SectionLine(f).Replace(f.Material, old.Material, StringComparison.Ordinal) == SectionLine(old)) continue;
+            if (was.FrameSections.Find(w => w.Name == f.Name) is not { } old) continue;
+            var kind = f.Shape == "Concrete Rectangular" && old.Shape == f.Shape && OtherKind(was, now, f.Name, safe);
+            if (!kind && SafeOrRectangle(f, old, safe)) continue;
+            if (!kind && SectionLine(f) == SectionLine(old) || !kind && f.Shape == old.Shape && SectionLine(f).Replace(f.Material, old.Material, StringComparison.Ordinal) == SectionLine(old)) continue;
             if (f.Shape == "SD Section" && old.Shape == "SD Section") continue;
             var passing = EdbEdits.Passing(f.Name);
             now.FrameSections[now.FrameSections.IndexOf(f)] = old;

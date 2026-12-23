@@ -135,6 +135,7 @@ public static class FrameTableShapes
         line.AddRange(["SHAPE", Quote(shape)]);
         if (shape == "Auto Select") line.AddRange(["AUTOSELECTDESIGNTYPE", Quote(row.GetValueOrDefault("DesignType") ?? "Steel")]);
         var sec = old ?? new FrameSection();
+        var shapeWas = old?.Shape;
         if (old is null) m.FrameSections.Add(sec);
         var mods = old?.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0])).ToList() ?? [];
         sec.Name = name;
@@ -153,6 +154,7 @@ public static class FrameTableShapes
                 foreach (var rs in s.Tables!.Values) foreach (var r in rs) foreach (var k in r.Keys.ToList()) if (r[k] == was && k is not ("Notes" or "Color")) r[k] = name;
         }
         SafeKept.SectionNow(m, was ?? name, name);
+        if (shapeWas is not null && shapeWas != shape) PropertyDefs.RebarForShape(m, sec);
         return sec;
     }
 

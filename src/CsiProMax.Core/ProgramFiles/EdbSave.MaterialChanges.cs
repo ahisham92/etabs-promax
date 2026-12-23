@@ -14,7 +14,7 @@ public static partial class EdbSave
 {
     const string UserCurveTable = "User Stress-Strain Curves", UserTimeTables = "Time Dependence - User ";
 
-    static bool SameNumber(double? a, double? b) => a is null && b is null || a is { } x && b is { } y && Math.Abs(x - y) <= 1e-9 * Math.Max(1, Math.Abs(x));
+    static bool SameNumber(double? a, double? b) => a is null && b is null || a is { } x && b is { } y && Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y)); // of the number itself: a weight in N, mm is 2.5e-8
 
     /// <summary>A material's nonlinear line and time dependent code as the file words them: a user curve has no strains and
     /// no slope, its points stand on lines of their own (CUSER in tables-a), and the energy factor is the Concrete hysteresis's.</summary>
@@ -89,7 +89,7 @@ public static partial class EdbSave
             var (mn, type, concrete, retyped) = (m.Name, m.Type, m.IsConcrete, old.Type != m.Type);
             if (type is not ("Concrete" or "Steel" or "Rebar" or "Tendon" or "Other")) continue;
             // A concrete section on a material that is no concrete is another section to the program (a Steel Rectangular).
-            if (retyped && (old.IsConcrete || concrete) && now.FrameSections.Where(f => f.Material == m.Name && f.Shape.StartsWith(old.IsConcrete ? "Concrete " : "Steel ", StringComparison.Ordinal)).Select(f => f.Name).ToList() is { Count: > 0 } on)
+            if (retyped && (old.IsConcrete || concrete) && now.FrameSections.Where(f => f.Material == m.Name && f.Shape.StartsWith("Concrete ", StringComparison.Ordinal) == old.IsConcrete).Select(f => f.Name).ToList() is { Count: > 0 } on)
             {
                 No($"material {mn} made {type} while {(old.IsConcrete ? "concrete" : "steel")} section{(on.Count == 1 ? "" : "s")} {string.Join(", ", on.Take(3))}{(on.Count > 3 ? $" and {on.Count - 3} more" : "")} use it: give them another material first, as the program turns them into other shapes; this");
                 continue;
