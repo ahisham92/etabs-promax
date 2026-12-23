@@ -4,21 +4,21 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Concrete Tee, Concrete L and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19).
-/// No save of SAFE or ETABS holds a concrete tee or L (Ahmed 2026-12-23: find their place from the nearest evidence), so all
-/// of it is said to be not proven:
-/// - the shape number: CSI's published list of frame section types (eFramePropType, ETABS API 2016) says General 10, Concrete_L
-///   28 and ConcreteTee 35, and the file's number is that list's on every shape of it a save holds (1 to 4, 7 to 10, 12 to 14);
-/// - the sizes, centroid, plastic axis, shear centre and outline: ETABS 23.2's steel tee (SWEEP5's E01) and steel angle
-///   (EdbEdits.SteelAngle.cs), the same outlines, and SAFE's own trapezoid and circle for what a concrete section has of its own;
-/// - a beam's rebar: the file's own beam rectangles (field 3 is 2, no drawn bars);
+/// Concrete Tee and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19).
+/// - The tee: SAFE 20.1's own TEE1 and TEE2 (Ehab's last-values-1, 2026-12-23; the test "a concrete tee is the record SAFE 20.1
+///   itself saved" gives the record field for field). Its shape number is 40, its flange is at the top, and with Ignore Flange for
+///   Area, Weight and Mass its two areas are the web's below the flange. Not seen in a save, so said to be not proven: other sizes'
+///   torsion constant, a web that tapers, Ignore Flange off, a tee as a column, and all of it in SAFE 22.7.
+/// - The outline's values: ETABS 23.2's steel tee (SWEEP5's E01), the same outline, which SAFE's own tee agrees with.
 /// - General: the only one in a save (CP1 of ETABS 16's Example01, saved by 23.2: no outline, no rebar), and SAFE's table fields
-///   in the order the angle's record has the same values.
+///   in the order the steel angle's record has the same values. Not proven.
+/// A Concrete L is not written: no save has one, and its shape number is not known. CSI's published list of section types gives 28,
+/// but it gives 35 for the tee, which is 40 in SAFE's file, and SAP2000 26.3's file has 28 for a trapezoid.
 /// SAFE 20.1 has one value more before the area, so everything from the bottom flange on is one place later.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    internal const int GeneralShape = 10, ConcreteLShape = 28, ConcreteTeeShape = 35;
+    internal const int GeneralShape = 10, ConcreteTeeShape = (int)EdbSafeValues.TeeShape;
 
     /// <summary>A General section's fields by the table's names, with their place in ETABS 23.2's record.</summary>
     internal static readonly (string Field, int At)[] GeneralFields =
@@ -70,31 +70,52 @@ public sealed partial class EdbEdits
         ];
     }
 
+    /// <summary>SAFE 20.1's torsion constant of a tee over ETABS's rule: 8199.2283041063 on its own 30 x 30 x 8 x 8 in tee, where
+    /// ETABS's mesh gives 8834.77. SAFE's own rule is not known; its trapezoids are not on ETABS's either.</summary>
+    static readonly double Safe20TeeTorsion = 8199.2283041063 / MeshTorsion([0, 11, 19, 30], [0, 22, 30], TeeOutline(30, 30, 8, 8, 8), 416);
+
     /// <summary>Why SAFE's file does not get a tee or L of these sizes, or null: only sizes that are none.</summary>
     public static string? TeeUnknown(string shape, double d, double b, double tf, double tw, double tip) =>
         d > 0 && b > 0 && tf > 0 && tw > 0 && tip > 0 && tf < d && tw < b && tip < b ? null : $"a {shape} {N(d)} x {N(b)} x {N(tf)} x {N(tw)}{(tip == tw ? "" : $" ({N(tip)} at its tip)")}";
 
-    /// <summary>Adds a Concrete Tee or Concrete L, a beam section, to SAFE's file, on a copy of one of its concrete sections with an outline.</summary>
-    public void AddSafeTee(string name, string like, string material, bool tee, double d, double b, double tf, double tw, double tip)
+    /// <summary>Adds a Concrete Tee, a beam section, to SAFE's file, on a copy of one of its concrete sections with an outline.</summary>
+    /// <param name="ignoreFlange">Ignore Flange for Area, Weight and Mass, which SAFE's form ticks for a new tee.</param>
+    /// <param name="lengthM">The file's length unit in metres.</param>
+    public void AddSafeTee(string name, string like, string material, bool ignoreFlange, double d, double b, double tf, double tw, double tip, double lengthM)
     {
-        var shape = tee ? "Concrete Tee" : "Concrete L";
+        const string shape = "Concrete Tee";
         if (TeeUnknown(shape, d, b, tf, tw, tip) is { } unknown) throw Refused($"frame section {name}: {unknown}");
         var section = SafeShapeCopy(name, like, material);
         if (section.Field("Polygons")?.Items is not [{ Items: { Count: > 9 } } polygon] || polygon.Field("Points")?.Items is not { Count: > 0 } || polygon.Field("Curves")?.Items is not { Count: > 0 })
             throw Refused($"a section like {like}, which has no outline");
         var s = section.Items!;
         polygon.Items![0].Number = s[FrameSectionMaterial].Number;
-        s[8].Number = tee ? ConcreteTeeShape : ConcreteLShape;
-        foreach (var (at, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tip), (17, 0.0), (18, tf) }) SetDouble(s[SectionAt(section, at)], v);
+        s[8].Number = ConcreteTeeShape;
+        // The bottom flange of a tee is what SAFE's form had before it, 24 x 6 in; the tee has no use for it.
+        var inch = 0.0254 / lengthM;
+        foreach (var (at, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tip), (17, 24 * inch), (18, 6 * inch) }) SetDouble(s[SectionAt(section, at)], v);
         // SAFE 20.1 has the web once more after it; which of the two is the tip's is not known, so both are.
         if (section.Format == 14) SetDouble(s[17], tip);
-        foreach (var (at, v) in TeeValues(tee, d, b, tf, tw, tip, IsSafe20 ? Safe20ShearArea : OutlineShearArea)) SetDouble(s[SectionAt(section, at)], v);
-        Safe20Outline(section, tee ? TeeOutline(d, b, tf, tw, tip) : [(0, d), (tip, d), (tw, tf), (b, tf), (b, 0), (0, 0)], steel: false);
+        foreach (var (at, v) in TeeValues(true, d, b, tf, tw, tip, IsSafe20 ? Safe20ShearArea : OutlineShearArea)) SetDouble(s[SectionAt(section, at)], v);
+        var outline = TeeOutline(d, b, tf, tw, tip);
+        Safe20Outline(section, outline, steel: false);
+        polygon.Items[9].Number = 0;
+        double mean = (tw + tip) / 2, area = b * tf + mean * (d - tf);
+        if (IsSafe20) SetDouble(s[SectionAt(section, 35)], s[SectionAt(section, 35)].Double * Safe20TeeTorsion);
+        if (ignoreFlange) foreach (var at in new[] { 33, 34 }) SetDouble(s[SectionAt(section, at)], area - b * tf);
+        // The warping constant of a tee: its flange's and its web's, each about its own middle.
+        SetDouble(s[SectionAt(section, 68)], Math.Pow(b * tf, 3) / 144 + Math.Pow(mean * (d - tf / 2), 3) / 36);
         s[7].Items![3].Number = 2;
+        s[7].Items![14].Number = s[7].Items![15].Number = 4;
         NoDrawnBars(section);
-        if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1); // as SAFE's own trapezoid
+        var time = section.Field("TimeDependent") is { } t && t.Field("Flange") is not null ? t : throw NoTemplate($"the design data of frame section {like}");
+        // The notional size: twice the whole area over the outline's length. The design flange is the section's own until its form says another.
+        SetDouble(time.Items![1], 2 * area / outline.Select((p, k) => Math.Sqrt(Sq(p.X - outline[(k + 1) % outline.Length].X) + Sq(p.Y - outline[(k + 1) % outline.Length].Y))).Sum());
+        time.Field("Flange")!.Number = ignoreFlange ? 1 : 0;
+        SetDouble(time.Field("FlangeWidth")!, b);
+        SetDouble(time.Field("FlangeDepth")!, tf);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
-        NotProven($"{shape} {name}");
+        if (IsSafe227 || !ignoreFlange || (d, b, tf, tw, tip) != (30, 30, 8, 8, 8)) NotProven($"{shape} {name}");
         Changed();
     }
 
@@ -169,6 +190,8 @@ public sealed partial class EdbEdits
     {
         var name = section.Items![0].Text;
         if (!IsSafe20 && !IsSafe227) throw Refused($"section {name}'s rebar changed between beam and column");
+        // A tee's own bars have no form of their own: SAFE does not design a column, and no save shows how they would be drawn.
+        if (column && section.Field("Shape")!.Number == ConcreteTeeShape) { c[3].Number = 1; NotProven($"section {name} made a column, with no bars drawn"); return; }
         if (column && section.Field("Shape")!.Number is not (8 or 9 or TrapezoidShape)) throw Refused($"section {name} as a column: no save shows a column's bars in this shape");
         c[3].Number = column ? 1 : 2;
         NotProven($"section {name} made a {(column ? "column" : "beam")}");

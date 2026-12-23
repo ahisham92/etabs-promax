@@ -7610,7 +7610,7 @@ const firstConcrete = list => program !== "safe" && list.includes("4000Psi") ? "
 // SAFE 20.1's Design Code list starts ACI 318-19, 318-14, 318-11, 318-08, AS 3600-2018, AS 3600-09, BS 8110-97 (the
 // open list in picture 5); the rest follow from SAFE's own tables until the whole list is pictured.
 const etgSafeSlabCodes = ["ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97"];
-// The factors a code's preferences start with in SAFE, each code's and edition's own (clauses: EdbModel.Safe20DesignCodes.cs).
+// The factors a code's preferences start with in SAFE, each code's and edition's own as SAFE's files hold them (EdbModel.Safe20DesignCodes.cs).
 const safeCodeFactors = {"ACI 318": {PhiTen: 0.9, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-2018": {PhiTen: 0.85, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-09": {PhiTen: 0.8, PhiComp: 0.6, PhiShear: 0.7},
   "BS 8110-97": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "CSA A233-14": {PhiSteel: 0.85, PhiConc: 0.65}, "Eurocode 2-2004": {Theta: 0.005, GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85},
   "Hong Kong CP 2013": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "IS 456-2000": {GammaSteel: 1.15, GammaConc: 1.5}, "NZS 3101-2006": {PhiBend: 0.85, PhiShear: 0.75}, "Singapore CP 65-99": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}};
