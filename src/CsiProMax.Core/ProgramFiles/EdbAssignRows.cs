@@ -18,14 +18,21 @@ public static partial class EdbModel
         AutoEdgeTable = "Area Assignments - Auto Edge Constraints", AreaMaterialTable = "Area Assignments - Material Overwrites";
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
-    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable];
+    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable,
+        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable];
+
+    /// <summary>The tables ETABS showed the places of in AS1a to AS1c (2026-12-23, EdbEdits.AssignKinds.cs). An area's insertion point itself is
+    /// in the .e2k's words (CARDINALPOINT, TRANSFORMSTIFFNESSFOROFFSETS): its rows here are the joint offsets.</summary>
+    public const string FrameLimitsTable = "Frame Assignments - Tension and Compression Limits", FrameMaterialTable = "Frame Assignments - Material Overwrites",
+        FrameCrackingTable = "Frame Assignments - Floor Cracking", AreaCrackingTable = "Area Assignments - Floor Cracking",
+        AreaThicknessTable = "Area Assignments - Thickness Overwrites", AreaInsertionTable = "Area Assignments - Insertion Point";
 
     /// <summary>A frame's auto mesh: the .e2k's words say on or off and the least number of segments, its record the rest (meshed at
     /// joints or not, at crossings or not, a longest length).</summary>
     public const string FrameMeshTable = "Frame Assignments - Frame Auto Mesh Options";
 
     /// <summary>The area tables of <see cref="RecordTables"/>.</summary>
-    public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable];
+    public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable];
 
     /// <summary>The assignment rows the file's records hold, put on the model's objects (after the text is read).</summary>
     public static void PutAssignRows(ProgramFile file, StructuralModel model)
@@ -73,32 +80,57 @@ public static partial class EdbModel
                     if (mesh[1].Number == 0) row["AtIntJoints"] = "No";
                     if (mesh[2].Number == 0) row["AtIntersect"] = "No";
                     if (mesh[4].Number == 1) { row["MaxLength"] = "Yes"; row["SegLength"] = N(mesh[6].Double); }
-                    if (row.Count > 0) { row["AutoMesh"] = "Yes"; Put(a, FrameMeshTable, row); }
+                    if (row.Count > 0)
+                    {
+                        row["AutoMesh"] = "Yes";
+                        // The least number too, which the .e2k's words also say: a row without it means none (frames 45 and 49 of AS1a lost it).
+                        if (mesh[3].Number == 1) { row["MinNumber"] = "Yes"; row["NumSegments"] = N(mesh[5].Number); }
+                        Put(a, FrameMeshTable, row);
+                    }
                 }
                 if (f.Items is { Count: > EdbEdits.FMirror2 } items)
                 {
                     var row = new Dictionary<string, string>();
                     if (items[EdbEdits.MirrorAt(f)].Number == 1) row["Mirror2"] = "Yes";
-                    if (f.Field("Offset") is { Class: "FrameOffset", Items: { Count: 9 } o } && o[8].Number == 1 && (o[6].Double != 0 || o[7].Double != 0))
+                    if (items[EdbEdits.MirrorAt(f) + 1].Number == 1) row["Mirror3"] = "Yes";
+                    if (EdbEdits.FrameOffsetsOf(f) is var (offsets, local))
                     {
-                        row["OffsetCSys"] = "Global";
-                        if (o[6].Double != 0) row["ZI"] = N(o[6].Double);
-                        if (o[7].Double != 0) row["ZJ"] = N(o[7].Double);
+                        row["OffsetCSys"] = local ? "Local" : "Global";
+                        for (var k = 0; k < 6; k++) if (offsets[k] != 0) row[EdbEdits.OffsetNames[k]] = N(offsets[k]);
                     }
                     Put(a, AssignTables.Insertion, row);
                 }
+                if (EdbEdits.LimitsOf(f) is var (tension, compression) && (tension ?? compression) is not null)
+                {
+                    var row = new Dictionary<string, string> { ["IncludeTens"] = tension is null ? "No" : "Yes" };
+                    if (tension is { } t) row["TensLimit"] = N(t);
+                    row["IncludeComp"] = compression is null ? "No" : "Yes";
+                    if (compression is { } c) row["CompLimit"] = N(c);
+                    Put(a, FrameLimitsTable, row);
+                }
+                if (EdbEdits.FrameMaterialOf(f) is var over and > 0) Put(a, FrameMaterialTable, new() { ["Material"] = Material(over) });
+                if (EdbEdits.CrackingOf(f)) Put(a, FrameCrackingTable, new() { ["Consider"] = "Yes" });
             }
             var areas = model.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
             foreach (var s in shells4)
             {
                 var area = areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number)));
+                if (EdbEdits.CrackingOf(s)) Put(area, AreaCrackingTable, new() { ["Consider"] = "Yes" });
+                void Rows(string table, IEnumerable<Dictionary<string, string>> rows)
+                {
+                    if (area is not null && rows.ToList() is { Count: > 0 } all) AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [table] = all });
+                }
+                string Corner(int k) => k.ToString(CultureInfo.InvariantCulture);
+                Rows(AreaThicknessTable, EdbEdits.ThicknessesOf(s).Select(t => new Dictionary<string, string> { ["PointNumber"] = Corner(t.Key), ["Thickness"] = N(t.Value) }));
+                var (moved, own) = EdbEdits.AreaOffsetsOf(s);
+                Rows(AreaInsertionTable, moved.Select(o => new Dictionary<string, string> { ["CoordSys"] = own ? "Local" : "Global", ["PointNumber"] = Corner(o.Key), ["Offset1"] = N(o.Value[0]), ["Offset2"] = N(o.Value[1]), ["Offset3"] = N(o.Value[2]) }));
                 if (area is not null) PutSlabOverwrites(area, s);
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
                     Put(area, AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
-                // Edges released for moment (E1), in the table of ETABS's and SAFE's own form. Without them a floor deleted and put
+                // Edge releases (E1, AS1a), in the table of ETABS's and SAFE's own form. Without them a floor deleted and put
                 // back by Undo came back with no release and no word of it (SAFE fault hunt, 2026-12-23).
-                if (area is not null && EdbEdits.EdgesReleased(s).Moment is { Count: > 0 } released)
-                    AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.EdgeReleases] = [.. released.Select(e => new Dictionary<string, string> { ["EdgeNumber"] = e.ToString(CultureInfo.InvariantCulture), ["RBending"] = "Yes" })] });
+                if (area is not null && EdbEdits.EdgesReleased(s) is { Count: > 0 } released)
+                    AssignTables.Set(area, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.EdgeReleases] = [.. released.Select(e => EdgeRow(e.Key, e.Value))] });
                 // Material overwrite: field 31, the material from 1 (A09); auto edge constraint off: field 58 = 0 (A11).
                 if (s.Items is { Count: > EdbEdits.SEdgeConstraint } si)
                 {
@@ -132,6 +164,19 @@ public static partial class EdbModel
                 Put(massed, JointMassTable, JointMassRow(v.Select(x => x.Double).ToList()));
             }
         }
+    }
+
+    /// <summary>An edge's releases as the table's row: Yes for each direction let go, with the stiffness of its spring when it has one.</summary>
+    static Dictionary<string, string> EdgeRow(int edge, double?[] release)
+    {
+        var row = new Dictionary<string, string> { ["EdgeNumber"] = edge.ToString(CultureInfo.InvariantCulture) };
+        for (var k = 0; k < EdbEdits.EdgeDofs.Length; k++)
+            if (release[k] is { } spring)
+            {
+                row["R" + EdbEdits.EdgeDofs[k]] = "Yes";
+                if (spring != 0) row["S" + EdbEdits.EdgeDofs[k]] = N(spring);
+            }
+        return row;
     }
 
     /// <summary>A joint's six masses as the table's row: one X and Y mass (ETABS's table has one), Z and the three moments.</summary>
@@ -191,9 +236,16 @@ public static partial class EdbModel
             if ((row.GetValueOrDefault("Constraint") ?? "").Trim().Equals("No", StringComparison.OrdinalIgnoreCase)) o["Constraint"] = "No";
             return o;
         }
-        if (table.Equals(AreaMaterialTable, StringComparison.OrdinalIgnoreCase))
+        if (table.Equals(FrameLimitsTable, StringComparison.OrdinalIgnoreCase))
         {
-            if ((row.GetValueOrDefault("Material") ?? "").Trim() is { Length: > 0 } mat && !mat.Equals("None", StringComparison.OrdinalIgnoreCase)) o["Material"] = mat;
+            // A limit counts when it is included, one of 0 too (a brace that takes no tension).
+            foreach (var (include, limit) in new[] { ("IncludeTens", "TensLimit"), ("IncludeComp", "CompLimit") })
+                if ((row.GetValueOrDefault(include) ?? "").Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase)) o[limit] = Num(row.GetValueOrDefault(limit), out var force) ? N(force) : "0";
+            return o;
+        }
+        if (table.Equals(AreaMaterialTable, StringComparison.OrdinalIgnoreCase) || table.Equals(FrameMaterialTable, StringComparison.OrdinalIgnoreCase))
+        {
+            if ((row.GetValueOrDefault("Material") ?? "").Trim() is { Length: > 0 } mat && !mat.Equals("None", StringComparison.OrdinalIgnoreCase) && !mat.Equals("Default", StringComparison.OrdinalIgnoreCase)) o["Material"] = mat;
             return o;
         }
         foreach (var (k, v) in row)
@@ -210,13 +262,30 @@ public static partial class EdbModel
             // The stiffness transform is the .e2k's TRANSFORMSTIFF (field 61), said in the text; Yes (no transform) is the default.
             o.Remove("NoTransform");
             if (!new[] { "XI", "YI", "ZI", "XJ", "YJ", "ZJ" }.Any(o.ContainsKey)) o.Remove("OffsetCSys");
+            o.Remove("CardinalPt"); // the .e2k's CARDINALPT
         }
         return o;
     }
 
-    /// <summary>The meaning of an object's row of a table (one row tables), or none.</summary>
-    public static Dictionary<string, string> MeaningOf(Assign a, string table) =>
-        MeaningOf(table, a.Tables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault());
+    /// <summary>The meaning of an object's row of a table, or none. A table with a row a corner (an area's thickness overwrites and joint
+    /// offsets) gives each number under its corner: "2.Offset1".</summary>
+    public static Dictionary<string, string> MeaningOf(Assign a, string table)
+    {
+        var rows = a.Tables?.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value;
+        var offsets = table.Equals(AreaInsertionTable, StringComparison.OrdinalIgnoreCase);
+        if (!offsets && !table.Equals(AreaThicknessTable, StringComparison.OrdinalIgnoreCase)) return MeaningOf(table, rows?.FirstOrDefault());
+        var o = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var row in rows ?? [])
+            foreach (var key in offsets ? OffsetKeys : ["Thickness"])
+                if (Num(row.GetValueOrDefault(key), out var v) && v != 0)
+                {
+                    o[(row.GetValueOrDefault("PointNumber") ?? "?").Trim() + "." + key] = N(v);
+                    if (offsets) o["CoordSys"] = (row.GetValueOrDefault("CoordSys") ?? "").Trim().Equals("Global", StringComparison.OrdinalIgnoreCase) ? "Global" : "Local";
+                }
+        return o;
+    }
+
+    internal static readonly string[] OffsetKeys = ["Offset1", "Offset2", "Offset3"];
 
     public static bool SameMeaning(Dictionary<string, string> a, Dictionary<string, string> b) =>
         a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var w) && w == kv.Value);
