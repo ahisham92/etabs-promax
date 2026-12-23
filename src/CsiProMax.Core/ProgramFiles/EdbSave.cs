@@ -609,7 +609,7 @@ public static partial class EdbSave
         var massGone = ends.Count == 0 ? [] : target.PointAssigns.Where(a => ends.Contains(a.Point) && EdbModel.MeaningOf(a, EdbModel.JointMassTable).Count > 0 && !joints.Value.ContainsKey((a.Point, a.Story)))
             .Select(a => $"POINTASSIGN {E2kText.Quote(a.Point)} {E2kText.Quote(a.Story)}").ToList();
         if (massGone.Count > 0) DropLoneJoints(target, massGone);
-        refused.AddRange(AssignRowsReadBack(back, target));
+        refused.AddRange(AssignRowsReadBack(back, target, before));
         if (safe20 || safe227) refused.AddRange(SafeShapesReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
@@ -1259,7 +1259,7 @@ public static partial class EdbSave
         + @"|^group .+: colour "
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
-        + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
