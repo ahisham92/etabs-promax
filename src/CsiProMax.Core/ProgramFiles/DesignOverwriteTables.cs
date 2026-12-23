@@ -51,6 +51,8 @@ public static partial class EdbModel
         Named("ResWidth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxWidth", form: OverwriteForm.Plain, proven: false), Named("MinWidth", form: OverwriteForm.Plain, proven: false),
         Named("MinPCCPercent", form: OverwriteForm.Own), Named("MaxPCCPercent", form: OverwriteForm.Own),
         Named("UserStudPattern", OverwriteType.YesNo, OverwriteForm.Plain), Named("SingleSegment", OverwriteType.YesNo, OverwriteForm.Own),
+        // ETABS made 1 of the fractions sent to it (OW01, OW08 and OW15); no save has another number.
+        Named("MaxStudsPerRow", OverwriteType.Whole, OverwriteForm.Own, proven: false),
         Named("DeflType", OverwriteType.Choice, list: DeflectionTypes),
         Named("PCDLLimit", form: OverwriteForm.Own), Named("SDLLLimit", form: OverwriteForm.Own), Named("LLLimit", form: OverwriteForm.Own), Named("NetLimit", form: OverwriteForm.Own),
         .. Numbers("PCDLLimitAbs", "SDLLLimitAbs", "LLLimitAbs", "NetLimitAbs"), Named("CalculateCamber", OverwriteType.YesNo, OverwriteForm.Own),

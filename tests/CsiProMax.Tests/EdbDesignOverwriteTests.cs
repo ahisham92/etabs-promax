@@ -95,11 +95,13 @@ static class EdbDesignOverwriteTests
         AsEtabs(model);
         var (off, on) = (Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-off.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-on.EDB"));
         var rows = model.DefinitionTables![table];
-        model.DefinitionTables.Remove(table);
+        // These piers have a general section, which is theirs to keep: where its two pier sections are kept is not known.
+        if (pier) model.DefinitionTables[table] = [rows.Single().Where(x => x.Key is "Pier" or "Story" or "PierSecType").ToDictionary()];
+        else model.DefinitionTables.Remove(table);
         var r = EdbSave.Save(source, model, off);
         Check(r.Refused.Count == 0 && r.Edits.Count == 1, $"taken off: {string.Join("; ", r.Refused.Concat(r.Edits))}");
         var bare = EdbSave.Open(off);
-        Check(bare.DefinitionTables?.ContainsKey(table) != true, "no overwrite is left");
+        Check(pier ? bare.DefinitionTables![table].Single() is { Count: 3 } left && left["PierSecType"] == "General Reinforcing Section" : bare.DefinitionTables?.ContainsKey(table) != true, "no overwrite is left");
         (bare.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
         r = EdbSave.Save(off, bare, on);
         Check(r.Refused.Count == 0, $"put back: {string.Join("; ", r.Refused)}");
@@ -199,6 +201,62 @@ static class EdbDesignOverwriteTests
         foreach (var (name, pier) in new[] { ("OW03", true), ("OW10", true), ("OW17", true), ("OW04", false), ("OW11", false), ("OW18", false) })
             if (File.Exists(Path.Combine(more, name, name + ".EDB")))
                 yield return ($"edb save: {(pier ? "pier" : "spandrel")} design overwrites as ETABS saved {name}: read, taken off and put back", () => WallAsSaved(Path.Combine(more, name), name, pier));
+
+        // A36-Part4's piers: 34 with bars 20 and 14 left to be checked and 3 with bars 12 designed, as ETABS's own table and .e2k of them say.
+        var samples = Path.GetFullPath(Path.Combine(folder, "..", "..", "edb-older-versions", "samples"));
+        var a36 = Path.Combine(samples, "edits4", "a36", "421-EQZ-ASCE710.EDB");
+        static List<Dictionary<string, string>> Piers(StructuralModel m) => m.DefinitionTables!.Single(t => t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.Ordinal)).Value;
+        static string Line(Dictionary<string, string> r) => string.Join("; ", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value));
+        if (File.Exists(a36))
+            yield return ("edb save: a pier's section type, bars and Design or Check are read as ETABS shows them (A36-Part4)", () =>
+            {
+                var rows = Piers(EdbSave.Open(a36));
+                Check(rows.Count == 37 && rows.All(r => r["PierSecType"] == "Uniform Reinforcing Section" && r["ClearCover"] == "0.025"), $"{rows.Count} rows: {Line(rows[0])}");
+                Check(rows.Count(r => r["EndBar"] == "20" && r["EdgeBar"] == "14" && r["EdgeBarSpc"] == "0.15" && !r.ContainsKey("DesignCheck")) == 34
+                    && rows.Count(r => r["EndBar"] == "12" && r["EdgeBar"] == "12" && r["EdgeBarSpc"] == "0.25" && r["DesignCheck"] == "Design") == 3, "the bars ETABS's table has: " + Line(rows[0]));
+            });
+        // The run copy's piers, one with an LLRF of its own (J05): another one given bars alone becomes the user's Uniform pier, then every
+        // item; and what cannot be written is refused by its name.
+        var j05 = Path.Combine(samples, "defs-J", "J05-pier-llrf.EDB");
+        if (File.Exists(j05))
+            yield return ("edb save: a pier's section type, bars, Design or Check, sizes and steel limits are written (J05)", () =>
+            {
+                var model = EdbSave.Open(j05);
+                var had = Line(Piers(model).Single());
+                var pier = new Dictionary<string, string> { ["Pier"] = "W9", ["Story"] = "LVL 05-TOC", ["EndBar"] = "20" };
+                Piers(model).Add(pier);
+                var (first, second) = (Path.Combine(Path.GetTempPath(), "cpm-pier-1.EDB"), Path.Combine(Path.GetTempPath(), "cpm-pier-2.EDB"));
+                Dictionary<string, string> Mine(StructuralModel m) => Piers(m).Single(r => r["Pier"] == "W9");
+                var r = EdbSave.Save(j05, model, first);
+                Check(r.Refused.Count == 0, "one bar: " + string.Join("; ", r.Refused));
+                model = EdbSave.Open(first);
+                Check(Line(Mine(model)) is "ClearCover=0.03; DesignCheck=Design; DoDesign=Yes; EdgeBar=16; EdgeBarSpc=0.2; EndBar=20; Pier=W9; PierSecType=Uniform Reinforcing Section; Story=LVL 05-TOC" or
+                    "ClearCover=0.03; DesignCheck=Design; EdgeBar=16; EdgeBarSpc=0.2; EndBar=20; Pier=W9; PierSecType=Uniform Reinforcing Section; Story=LVL 05-TOC", "one bar: " + Line(Mine(model)));
+
+                foreach (var (k, v) in new[] { ("EndBar", "25"), ("EdgeBar", "14"), ("EdgeBarSpc", "0.15"), ("ClearCover", "0.04"), ("DesignCheck", "Check"), ("PierSecType", "Simplified C and T"), ("PTMax", "0.05"), ("PCMax", "0.03"), ("LLRF", "0.8") }) Mine(model)[k] = v;
+                var sizes = new[] { "ThkBot", "LenBot", "DB1LBot", "DB2LBot", "DB1RBot", "DB2RBot", "ThkTop", "LenTop", "DB1LTop", "DB2LTop", "DB1RTop", "DB2RTop" };
+                for (var i = 0; i < sizes.Length; i++) Mine(model)[sizes[i]] = "0." + (31 + i);
+                var given = Line(Mine(model));
+                r = EdbSave.Save(first, model, second);
+                Check(r.Refused.Count == 0, "every item: " + string.Join("; ", r.Refused));
+                model = EdbSave.Open(second);
+                Check(Line(Mine(model)) == given, $"read back {Line(Mine(model))}, given {given}");
+                Check(Line(Piers(model).Single(x => x["Pier"] != "W9")) == had, "the other pier keeps its own");
+                var w = ProgramModel.Open(second).Section(8).All("WallOverwrite").Single(x => x.Items![24].Number == -2).Items!;
+                Check(w[69].Number == -10 && w[70].Number == -5 && w[27].Number == -2 && w[71].Double == -0.15 && w[54].Double == -0.31 && w[65].Double == -0.42 && w[67].Double == -0.05, $"the places: {w[69].Number} {w[70].Number} {w[27].Number} {w[54].Double}");
+
+                (Mine(model)["PierSecType"], Piers(model).Single(x => x["Pier"] != "W9")["EndBar"]) = ("General Reinforcing Section", "99");
+                Piers(model).Add(new() { ["Pier"] = "W9", ["Story"] = "ROOF-TOC", ["SDGrade"] = "Grade I" });
+                var no = EdbSave.Save(second, model, first).Refused;
+                Check(no.Count == 3 && new[] { "General Reinforcing Section", "EndBar 99", "SDGrade Grade I" }.All(x => no.Any(n => n.Contains(x, StringComparison.Ordinal))), "each refused by its name: " + string.Join("; ", no));
+
+                Piers(model).RemoveAll(x => x["Pier"] == "W9");
+                Piers(model)[0].Remove("EndBar");
+                r = EdbSave.Save(second, model, first);
+                Check(r.Refused.Count == 0, "taken off: " + string.Join("; ", r.Refused));
+                Check(Line(Piers(EdbSave.Open(first)).Single()) == had, "only the pier with an LLRF is left");
+                File.Delete(first); File.Delete(second);
+            });
 
         // A spandrel ETABS has worked out but nobody has overwritten (E1), given every item: the record OW04 has.
         var e1 = Path.GetFullPath(Path.Combine(saves, "..", "..", "..", "..", "tonight", "results", "E1", "E1.EDB"));
