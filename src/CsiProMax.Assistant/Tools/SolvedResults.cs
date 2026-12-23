@@ -577,7 +577,16 @@ internal sealed class SolvedResults
         List<string> off = [];
         try
         {
-            why = Compare(api, Rows(call, loadCase, _byObject.Contains(call), withRest: false), off, out times);
+            var mine = Rows(call, loadCase, _byObject.Contains(call), withRest: false);
+            // ETABS 23.2's API gives only the first mode unless its output options are changed: the modes it gave are compared
+            if (kind == ModesOf && api.Rows < mine.Rows)
+            {
+                double[] Mode(NumericResults.Read r) => r.Numbers.First(n => n.Name == "StepNum").Values;
+                var given = Mode(api).Take(api.Rows).ToHashSet();
+                var modes = Mode(mine);
+                mine = NumericResults.Pick(mine, Enumerable.Range(0, mine.Rows).Where(i => given.Contains(modes[i])).ToList());
+            }
+            why = Compare(api, mine, off, out times);
             // which way round an object's or element's largest and smallest go is the program's own choice
             if (why is not null && kind == Steps && !IsJoint(call))
             {
