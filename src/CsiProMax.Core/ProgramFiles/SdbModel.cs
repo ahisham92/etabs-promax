@@ -2904,7 +2904,7 @@ public static class SdbModel
                     for (var k = 0; k < 6; k++) Add(body, keys[k], dofs[k] ? "Yes" : "No", from + ".3-4 (P1)");
                     continue;
                 }
-                // A plate, rod, beam, equal, local or line constraint, in the same places (SdbEdits.Constraints.cs, 2026-12-23).
+                // A plate, rod, beam, equal, local, weld or line constraint, in the same places (SdbEdits.Constraints.cs, 2026-12-23).
                 if (SdbEdits.OtherConstraint(c) is { } other)
                 {
                     known.Add(i + 1);
@@ -2914,6 +2914,7 @@ public static class SdbModel
                     if (other.Axis.Length > 0) Add(of, "Axis", other.Axis, from + ".Axis");
                     var keys = Array.Find(SdbEdits.ConstraintKinds, k => k.Name == other.Kind).Dofs;
                     for (var k = 0; k < keys.Length; k++) Add(of, keys[k], Yes(other.Dofs[k] ? 1 : 0), from + ".3-4");
+                    if (other.Kind == "Weld") Add(of, "Tolerance", N(other.Tolerance), from + ".4 bytes 22-29");
                     continue;
                 }
                 // A diaphragm: its axis 1 to 4 (X, Y, Z, Auto), its system's place and one for each level or not (DD1, 2026-12-23);
@@ -2924,7 +2925,7 @@ public static class SdbModel
                 Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
                 if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
                 {
-                    notes.Add($"Constraint {name} is of a kind not learnt yet (a weld, or a record of another shape); left out.");
+                    notes.Add($"Constraint {name} is of a kind not learnt yet (a record of another shape); left out.");
                     continue;
                 }
                 known.Add(i + 1);
