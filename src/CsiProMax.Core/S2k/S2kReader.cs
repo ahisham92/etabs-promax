@@ -57,11 +57,31 @@ public static partial class S2kReader
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
     private static bool Yes(Dictionary<string, string> row, string key) => S(row, key).Equals("Yes", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The areas with every joint of one area in one row. SAP2000 writes an area of more than four joints as rows of four,
+    /// the later ones with only the name (SF1.$2k: "Area=2 Joint1=4 ... Joint4=9", then "Area=2 Joint1=5"); read a row at
+    /// a time, such an area lost its fifth corner (2026-12-23).
+    /// </summary>
+    internal static List<Dictionary<string, string>> WholeAreas(List<Dictionary<string, string>> rows)
+    {
+        if (rows.GroupBy(r => S(r, "Area"), StringComparer.Ordinal).All(g => g.Count() == 1)) return rows;
+        static string Joint(int k) => "Joint" + k.ToString(CultureInfo.InvariantCulture);
+        return [.. rows.GroupBy(r => S(r, "Area"), StringComparer.Ordinal).Select(g =>
+        {
+            if (g.Count() == 1) return g.First();
+            var joints = g.SelectMany(r => Enumerable.Range(1, r.Count).Select(k => S(r, Joint(k))).TakeWhile(j => j.Length > 0)).ToList();
+            var whole = new Dictionary<string, string>(g.First(), g.First().Comparer) { ["NumJoints"] = joints.Count.ToString(CultureInfo.InvariantCulture) };
+            for (var k = 0; k < joints.Count; k++) whole[Joint(k + 1)] = joints[k];
+            return whole;
+        })];
+    }
+
     internal static StructuralModel Tables(Dictionary<string, List<Dictionary<string, string>>> t, string title, List<string> notes, bool keep = false)
     {
         var m = ModelEdit.New(title);
         m.LoadPatterns.Clear(); m.LoadCases.Clear(); m.Combos.Clear();
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (t.TryGetValue("CONNECTIVITY - AREA", out var areaRows)) t = new(t, t.Comparer) { ["CONNECTIVITY - AREA"] = WholeAreas(areaRows) };
         List<Dictionary<string, string>> Use(string name) { known.Add(name); return T(t, name); }
 
         // Units: "KN, m, C".

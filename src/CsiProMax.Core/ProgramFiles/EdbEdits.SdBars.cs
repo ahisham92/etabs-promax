@@ -11,12 +11,8 @@ namespace CsiProMax.ProgramFiles;
 ///   2 n2 + 2 n3 - 4 (SD2 10 and 12);
 /// - the main bar's area is kept in single precision (314.20001220703125 for 314.2), the tie's in double (78.5);
 /// - the section's fibre hinge holds the bars' yield force n As fy (field 5) and the squash load
-///   -(0.85 f'c (A - n As) + n As fy) (field 6) and half of it (field 11). The yield force summed bar by bar is SD2's to
-///   the last digit (1559759.7693962755, 1299799.8078302296; n As fy is a binary digit off). The squash load is FSec1's to
-///   the last digit but CPM-COL's 4 binary digits off (-6852266.923231389 against ...393): ETABS sums its concrete
-///   fibres in an order two saves do not show, so field 6 is the one value the writer cannot put in exactly yet.
-/// The record writer for the shape itself is not written yet (EdbEdits.SdConcrete.cs still refuses a section with column
-/// bars by name): these are the values it will put in.
+///   -(0.85 f'c (A - n As) + n As fy) (field 6) and half of it (field 11), summed bar by bar (Hinge).
+/// EdbEdits.SdColumnCopy.cs writes them.
 /// </summary>
 public static class SdRectBars
 {
@@ -41,9 +37,11 @@ public static class SdRectBars
     public static (double Yield, double Squash) Hinge(double area, double fc, double fy, double barArea, int count)
     {
         var bar = MainBarArea(barArea);
-        double steel = 0, yield = 0;
-        // Bar by bar, as ETABS sums them: the yield force to the last digit in both SD2 sections.
-        for (var i = 0; i < count; i++) { steel += bar; yield += bar * fy; }
-        return (yield, -0.85 * fc * (area - steel) - yield);
+        double yield = 0, squash = 0.85 * fc * area;
+        // Bar by bar, as ETABS sums them: each bar's yield force less the concrete it stands in, on the whole rectangle's. To
+        // the last digit in SWEEP's ten conversions and the copies W10 and SD2 FSec1; SD2 CPM-COL and E3, two conversions
+        // of 600 deep columns, are 4 and 5 binary digits off (1 part in 10^15).
+        for (var i = 0; i < count; i++) { yield += bar * fy; squash += bar * (fy - 0.85 * fc); }
+        return (yield, -squash);
     }
 }

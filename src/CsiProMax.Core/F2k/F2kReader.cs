@@ -246,7 +246,8 @@ public static class F2kReader
 
     private static readonly string[] SafeTables =
     [
-        "LOAD CASE DEFINITIONS - HYPERSTATIC", "SPRING PROPERTY DEFINITIONS - AREA SPRINGS", "AREA ASSIGNMENTS - AREA SPRINGS", "TENDON SECTION PROPERTIES",
+        "LOAD CASE DEFINITIONS - HYPERSTATIC", "SPRING PROPERTY DEFINITIONS - AREA SPRINGS", "AREA ASSIGNMENTS - AREA SPRINGS", "SPRING PROPERTY DEFINITIONS - LINE SPRINGS", "FRAME ASSIGNMENTS - LINE SPRINGS",
+        "AREA LOAD ASSIGNMENTS - TEMPERATURE", "FRAME LOADS ASSIGNMENTS - TEMPERATURE", "TENDON SECTION PROPERTIES",
         "TENDON ASSIGNMENTS - PROPERTIES", "TENDON LOAD ASSIGNMENTS - JACKING STRESS", "TENDON LOAD ASSIGNMENTS - LOSS OPTIONS", "TENDON OBJECT CONNECTIVITY",
         "CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED", "STRIP OBJECT CONNECTIVITY", "NULL LINE OBJECT CONNECTIVITY", "AREA ASSIGNMENTS - SLAB LINE RELEASES",
         "NULL AREA OBJECT CONNECTIVITY", "CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - GENERAL", "CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - PERIMETER",
@@ -283,6 +284,39 @@ public static class F2kReader
         foreach (var r in T("AREA ASSIGNMENTS - AREA SPRINGS"))
             if (areaAssigns.TryGetValue(S(r, "UniqueName", S(r, "Unique Name")), out var a)) PropertyDefs.Put(a.Extra, "SPRINGPROP", Quote(S(r, "Spring Property")));
 
+        // Line springs with the beams and columns on them, and temperatures with their gradient (F2kWriter's own tables).
+        var lineAssigns = m.LineAssigns.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        void Options(string kind, string name, params (string Key, string Value)[] options)
+        {
+            var row = new Dictionary<string, string> { ["Name"] = name };
+            foreach (var (k, v) in options) if (v.Length > 0 && v != "Linear") row[k] = v;
+            if (row.Count == 1) return;
+            m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            var table = StructureExtras.SpringTable(kind);
+            (m.DefinitionTables.TryGetValue(table, out var list) ? list : m.DefinitionTables[table] = []).Add(row);
+        }
+        foreach (var r in T("SPRING PROPERTY DEFINITIONS - AREA SPRINGS")) Options("area", S(r, "Name"), ("NonlinOpt3", S(r, "Nonlinear Option for U3")));
+        foreach (var r in T("SPRING PROPERTY DEFINITIONS - LINE SPRINGS"))
+            try
+            {
+                PropertyDefs.SetSpring(m, "line", S(r, "Name"), new[] { "U1", "U2", "U3", "R1" }.ToDictionary(k => k, k => D(r, "Stiffnes " + k, D(r, "Stiffness " + k))));
+                Options("line", S(r, "Name"), ("NonlinOpt2", S(r, "Nonlinear Option for U2")), ("NonlinOpt3", S(r, "Nonlinear Option for U3")));
+            }
+            catch (ArgumentException ex) { notes.Add($"Line spring {S(r, "Name")}: {ex.Message}"); }
+        foreach (var r in T("FRAME ASSIGNMENTS - LINE SPRINGS"))
+            if (lineAssigns.TryGetValue(S(r, "UniqueName", S(r, "Unique Name")), out var a)) PropertyDefs.Put(a.Extra, "SPRINGPROP", Quote(S(r, "Spring Property")));
+        foreach (var (table, area) in new[] { ("AREA LOAD ASSIGNMENTS - TEMPERATURE", true), ("FRAME LOADS ASSIGNMENTS - TEMPERATURE", false) })
+            foreach (var g in T(table).GroupBy(r => (Name: S(r, "UniqueName", S(r, "Unique Name")), Pattern: S(r, "Load Pattern"))))
+            {
+                var on = area ? areaAssigns.TryGetValue(g.Key.Name, out var aa) ? aa.Story : null : lineAssigns.TryGetValue(g.Key.Name, out var la) ? la.Story : null;
+                if (on is null) continue;
+                double t = g.Sum(r => D(r, "Temperature Change", D(r, "Temperature"))), grad = g.Sum(r => D(r, "Temperature Gradien 3-3", D(r, "Temperature Gradien 2-2")));
+                var v = new Dictionary<string, double> { ["temperature"] = t };
+                if (grad != 0) v["gradient"] = grad;
+                var tokens = AnalysisDefs.LoadTokens(area ? "shell_temperature" : "frame_temperature", g.Key.Pattern, v, "");
+                if (area) m.AreaLoads.Add(new AreaLoad { Object = g.Key.Name, Story = on, Tokens = tokens }); else m.LineLoads.Add(new LineLoad { Object = g.Key.Name, Story = on, Tokens = tokens });
+            }
+
         // Points by name, for strips and tendons.
         var points = T("POINT OBJECT CONNECTIVITY").GroupBy(p => S(p, "UniqueName", S(p, "Unique Name"))).ToDictionary(g => g.Key, g => new[] { D(g.First(), "X"), D(g.First(), "Y") }, StringComparer.OrdinalIgnoreCase);
 
@@ -318,7 +352,7 @@ public static class F2kReader
                         : new SlabDefs.TendonLoss("Fixed", D(lo, "Stressing Loss Fixed"), D(lo, "Long Term Loss Fixed"))
                     : null;
                 SlabDefs.SetTendon(m, g.Key, floorStory, plan, spans, p is null ? "" : S(p, "Tendon Property"), p is null ? 1 : (int)D(p, "Number Strands", 1),
-                    p is not null && S(p, "Bonding Options") == "Bonded", jack, loss);
+                    p is not null && S(p, "Bonding Options") == "Bonded", jack, loss, S(g.First(), "Layer") is "A" or "B" ? S(g.First(), "Layer") : null);
             }
             catch (ArgumentException ex) { notes.Add($"Tendon {g.Key}: {ex.Message}"); }
         }

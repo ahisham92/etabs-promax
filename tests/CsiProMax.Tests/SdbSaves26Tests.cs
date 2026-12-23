@@ -293,7 +293,7 @@ static partial class SdbSaves26Tests
         });
         // Every hinge of S10, S14a, S14b and the link of S14c: read as SAP2000's own text file has them, then given to P01 by
         // those rows alone, saved into its .SDB and read back the same.
-        foreach (var save in new[] { "S10", "S14a", "S14b", "S14c", "V4a", "V4b" })
+        foreach (var save in new[] { "S10", "S14a", "S14b", "S14c", "V4a", "V4b", "Z1", "Z2" })
             yield return ($"sdb saves26: the hinges and frequency link of {save} read as its .$2k and save into P01 (CPM_SAP_SAVES26)", () =>
             {
                 var start = Path.Combine(folder, "P01.sdb");
@@ -316,6 +316,119 @@ static partial class SdbSaves26Tests
                     var r = SdbSave.Save(output, engine.Model, output);
                     if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
                     Equal("saved", Rows(sap), Rows(Read(output)));
+                }
+                finally { File.Delete(output); }
+            });
+        if (File.Exists(Path.Combine(folder, "Z5.sdb")))
+            yield return ("sdb saves26: Z5's circular tendons read as its .$2k, and each given its own segments again has SAP2000's points (CPM_SAP_SAVES26)", () =>
+            {
+                static string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t["TENDON LAYOUT DATA 02 - SEGMENTS"].Select(r => string.Join(";", r.OrderBy(x => x.Key).Select(x => x.Key + "=" + x.Value))));
+                var file = Path.Combine(folder, "Z5.sdb");
+                Equal("read", Rows(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "Z5.$2k")))), Rows(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text)));
+                static List<double> Points(ProgramModel m, string name) => [.. m.Section(1).Field("Frames")!.Items!.First(f => f.Field("Name")!.Text == name).Items!.First(x => x.Name == "CurvePoints").Items!.SelectMany(p => p.Items!.Take(3)).Select(v => v.Double)];
+                foreach (var name in new[] { "TC1", "TC2" })
+                {
+                    var (mine, theirs) = (ProgramModel.Open(file), ProgramModel.Open(file));
+                    var seg = mine.Section(1).Field("Frames")!.Items!.First(f => f.Field("Name")!.Text == name).Field("PTTendon")!.Field("Segments")!.Items!.Select(s => (s.Field("Type")!.Number, s.Field("X")!.Double, s.Field("Y")!.Double, s.Field("Z")!.Double)).ToList();
+                    new SdbEdits(mine).SetTendonShape(name, 1.524, (seg[0].Item2, seg[0].Item3, seg[0].Item4), [.. seg.Skip(1)]);
+                    var (a, b) = (Points(mine, name), Points(theirs, name));
+                    if (a.Count != b.Count || a.Zip(b).Any(x => Math.Abs(x.First - x.Second) > 1e-12)) throw new Exception($"{name}: {string.Join(" ", a)} / {string.Join(" ", b)}");
+                }
+            });
+        if (File.Exists(Path.Combine(folder, "Z6b.sdb")))
+            yield return ("sdb saves26: Z6a's auto select list starting from I5 is Z6b's record, and one made by its rows, given to a frame and changed is read back (CPM_SAP_SAVES26)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                Same(folder, "Z6a", "Z6a", e => e.SetAutoSelect("AUTO1", ["I1", "I2", "I3", "I4", "I5"]), null);
+                Same(folder, "Z6a", "Z6b", e => e.SetAutoSelect("AUTO1", ["I1", "I2", "I3", "I4", "I5"], "I5"), null);
+                Equal("read", "I5", Read(Path.Combine(folder, "Z6b.sdb"))["FRAME SECTION PROPERTIES 01 - GENERAL"].First(r => r["SectionName"] == "AUTO1")["StartSection"]);
+                try
+                {
+                    File.Copy(Path.Combine(folder, "Z6a.sdb"), output);
+                    OfflineEtabs Engine() => new((ProgramModelOpen.ReadItself(output) ?? throw new Exception("not read")).Model);
+                    void Put(OfflineEtabs engine, string table, string name, params object[] rows) => HandModel.Tools["define_table_rows"].Invoke(System.Text.Json.JsonSerializer.SerializeToElement(new { table, name, rows }), engine);
+                    void Write(OfflineEtabs engine) { var r = SdbSave.Save(output, engine.Model, output); if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4))); }
+                    const string general = "Frame Section Properties 01 - General", list = "Frame Section Properties 04 - Auto Select";
+                    var engine = Engine();
+                    Put(engine, list, "AUTO2", new { SectionName = "I2" }, new { SectionName = "I4" }, new { SectionName = "I5" });
+                    Put(engine, general, "AUTO2", new { Shape = "Auto Select", AutoType = "Steel", Color = "Blue", StartSection = "I2" });
+                    engine.Model.LineAssigns.First(x => x.Section == "I3").Section = "AUTO2";
+                    Write(engine);
+                    string Now() { var t = Read(output); var f = t["FRAME SECTION ASSIGNMENTS"][0]; var g = t["FRAME SECTION PROPERTIES 01 - GENERAL"].First(r => r["SectionName"] == "AUTO2");
+                        return $"{f["AutoSelect"]} {f["AnalSect"]} {g.GetValueOrDefault("StartSection")} {string.Join(",", t["FRAME SECTION PROPERTIES 04 - AUTO SELECT"].Where(r => r["ListName"] == "AUTO2").Select(r => r["SectionName"]))}"; }
+                    Equal("made", "AUTO2 I4 I2 I2,I4,I5", Now());
+                    engine = Engine();
+                    Put(engine, list, "AUTO2", new { SectionName = "I1" }, new { SectionName = "I4" }, new { SectionName = "I5" });
+                    Put(engine, general, "AUTO2", new { Shape = "Auto Select", AutoType = "Steel", Color = "Blue" });
+                    Write(engine);
+                    Equal("changed", "AUTO2 I4  I1,I4,I5", Now());
+                }
+                finally { File.Delete(output); }
+            });
+        if (File.Exists(Path.Combine(folder, "Z4.sdb")))
+            yield return ("sdb saves26: Z4's linear and nonlinear multi-step static cases read as its .$2k and saved from their rows into P01 are its records (CPM_SAP_SAVES26)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                static bool Ms(Dictionary<string, string> r) => r.GetValueOrDefault("Case") is "MSL" or "MSN";
+                static string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t.SelectMany(kv => kv.Value.Where(Ms).Select(r => kv.Key + " " + string.Join(";", r.Where(x => x.Key is not ("GUID" or "Notes" or "AutoType")).OrderBy(x => x.Key).Select(x => x.Key + "=" + x.Value)))).Order());
+                var sap = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "Z4.$2k")));
+                Equal("read", Rows(sap), Rows(Read(Path.Combine(folder, "Z4.sdb"))));
+                try
+                {
+                    File.Copy(Path.Combine(folder, "P01.sdb"), output);
+                    var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((ProgramModelOpen.ReadItself(output) ?? throw new Exception("not read")).Model);
+                    foreach (var name in new[] { "MSL", "MSN" })
+                        foreach (var (t, rows) in sap.Where(kv => kv.Value.Any(r => r.GetValueOrDefault("Case") == name)))
+                            CsiProMax.Assistant.Tools.HandModel.Tools["define_table_rows"].Invoke(System.Text.Json.JsonSerializer.SerializeToElement(new { table = CsiProMax.Model.SapLoadTables.Full(t) ?? t, name,
+                                rows = rows.Where(r => r.GetValueOrDefault("Case") == name).Select(r => r.Where(x => x.Key is not ("Case" or "GUID" or "Notes")).ToDictionary(x => x.Key, x => x.Value)) }), engine);
+                    var r = SdbSave.Save(output, engine.Model, output); if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
+                    Equal("saved", Rows(sap), Rows(Read(output)));
+                    string[] Records(string sdb) => [.. ProgramModel.Open(sdb).Section(1).Field("LoadCases")!.Items!.Where(s => s.Field("Name")!.Text is "MSL" or "MSN").Select(s => { s.Items!.RemoveAt(1); return Bytes(s); })];
+                    var (mine, theirs) = (Records(output), Records(Path.Combine(folder, "Z4.sdb")));
+                    for (var i = 0; i < theirs.Length; i++) Equal("record " + i, theirs[i], mine[i]);
+                    // Changed: other steps and another number of iterations.
+                    engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((ProgramModelOpen.ReadItself(output) ?? throw new Exception("not read")).Model);
+                    CsiProMax.Assistant.Tools.HandModel.Tools["define_table_rows"].Invoke(System.Text.Json.JsonSerializer.SerializeToElement(new { table = "Case - Multistep Static 1 - Load Assignments", name = "MSN",
+                        rows = new[] { new { LoadType = "Load pattern", LoadName = "DEAD", LoadSF = "1.5", StepRange = "All", StartStep = "2", Extrapolate = "Last Step" }, new { LoadType = "Load pattern", LoadName = "Live", LoadSF = "0.5", StepRange = "All", StartStep = "1", Extrapolate = "None" } } }), engine);
+                    r = SdbSave.Save(output, engine.Model, output); if (!r.Written || r.Refused.Count > 0) throw new Exception("change refused: " + string.Join("; ", r.Refused.Take(4)));
+                    Equal("changed", "DEAD 1.5 All 2 Last Step|Live 0.5 All 1 None", string.Join("|", Read(output)["CASE - MULTISTEP STATIC 1 - LOAD ASSIGNMENTS"].Where(x => x["Case"] == "MSN").Select(x => $"{x["LoadName"]} {x["LoadSF"]} {x["StepRange"]} {x["StartStep"]} {x["Extrapolate"]}")));
+                }
+                finally { File.Delete(output); }
+            });
+        if (File.Exists(Path.Combine(folder, "Z3.sdb")))
+            yield return ("sdb saves26: Z3's Cover Plated I sections read as its .$2k and saved from their rows into P01 are its records (CPM_SAP_SAVES26)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-s26-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+                Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
+                const string general = "FRAME SECTION PROPERTIES 01 - GENERAL", cover = "FRAME SECTION PROPERTIES 07 - BUILT UP I";
+                static bool Cp(Dictionary<string, string> r) => r["SectionName"].StartsWith("CPM-CP", StringComparison.Ordinal);
+                static string Rows(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", new[] { general, cover }.SelectMany(n => t[n].Where(Cp).Select(r => string.Join(";", r.Where(x => x.Key is not ("GUID" or "Notes")).OrderBy(x => x.Key).Select(x => x.Key + "=" + x.Value)))));
+                var sap = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "Z3.$2k")));
+                Equal("read", Rows(sap), Rows(Read(Path.Combine(folder, "Z3.sdb"))));
+                try
+                {
+                    File.Copy(Path.Combine(folder, "P01.sdb"), output);
+                    var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((ProgramModelOpen.ReadItself(output) ?? throw new Exception("not read")).Model);
+                    void Put(string table, string name, IEnumerable<Dictionary<string, string>> rows) =>
+                        CsiProMax.Assistant.Tools.HandModel.Tools["define_table_rows"].Invoke(System.Text.Json.JsonSerializer.SerializeToElement(new { table = CsiProMax.Model.DefineTables.SapHinges.Keys.First(k => k.Equals(table, StringComparison.OrdinalIgnoreCase)), name,
+                            rows = rows.Select(r => r.Where(x => x.Key is not ("SectionName" or "GUID" or "Notes")).ToDictionary(x => x.Key, x => x.Value)) }), engine);
+                    void Write() { var r = SdbSave.Save(output, engine.Model, output); if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4))); }
+                    foreach (var name in new[] { "CPM-CP1", "CPM-CP2" }) foreach (var t in new[] { general, cover }) Put(t, name, sap[t].Where(r => r["SectionName"] == name));
+                    Write();
+                    Equal("saved", Rows(sap), Rows(Read(output)));
+                    // The whole records, but their GUIDs and notes.
+                    string[] Records(string sdb) => [.. ProgramModel.Open(sdb).Section(1).Field("FrameSections")!.Items!.Where(s => s.Field("Name")!.Text.StartsWith("CPM-CP", StringComparison.Ordinal)).Select(s => { s.Items!.RemoveRange(1, 2); return Bytes(s); })];
+                    var (mine, theirs) = (Records(output), Records(Path.Combine(folder, "Z3.sdb")));
+                    for (var i = 0; i < theirs.Length; i++) Equal("record " + i, theirs[i], mine[i]);
+                    // Changed: CPM-CP1 given the values of CPM-CP2, in its own place.
+                    engine = new CsiProMax.Assistant.Etabs.OfflineEtabs((ProgramModelOpen.ReadItself(output) ?? throw new Exception("not read")).Model);
+                    foreach (var t in new[] { general, cover }) Put(t, "CPM-CP1", sap[t].Where(r => r["SectionName"] == "CPM-CP2"));
+                    Write();
+                    var both = Read(output);
+                    Equal("changed", Rows(both).Replace("CPM-CP1", "CPM-CP2").Split('\n')[1], Rows(both).Split('\n')[0].Replace("CPM-CP1", "CPM-CP2"));
+                    if (both[cover].Count(Cp) != 4) throw new Exception($"{both[cover].Count(Cp)} rows after the change, not 4");
                 }
                 finally { File.Delete(output); }
             });
@@ -673,14 +786,43 @@ static partial class SdbSaves26Tests
         // cables on a slope (X9) and the wind choices no save had (X12). The rows read are SAP2000's own export of the file, and those rows
         // saved into the file it was made from give its records.
         if (File.Exists(Path.Combine(folder, "X10a.sdb"))) yield return ("sdb xsaves: a group deleted leaves a lane and moving load results on their own (CPM_SAP_SAVES26)", () => GroupBeforeAUsedOneGoes(folder));
+        foreach (var save in new[] { "Y6b", "Y6c" }.Where(s => File.Exists(Path.Combine(folder, s + ".sdb"))))
+            yield return ($"sdb xsaves: {save}'s ASCE 7-22 and NBCC 2020 winds are the window's records (CPM_SAP_SAVES26)", () => WindOfTheWindow(folder, save));
         foreach (var (onto, from) in new[] { ("P01", "X1a"), ("P01", "X1a2"), ("P01", "X1a3"), ("P01", "X1a4"), ("P01", "X1a5"), ("P01", "X1a6"), ("P01", "X1c"), ("P1", "X2a"), ("P1", "X2b"), ("S14b", "X3a"), ("S14b", "X3b"), ("S14b", "X3c"),
                      ("X3c", "X3d"), ("S14c", "X4a"), ("X4a", "X4b"), ("X4a", "X4c"), ("X4a", "X4d"), ("S08", "X5a"), ("S08", "X5b"), ("S08", "X5e"), ("P1", "X7"), ("X7", "X7b"), ("X7b", "X7"), ("X8a", "X8b"), ("X8a", "X8c"),
-                     ("X8a", "X8d"), ("X8e1", "X8e2"), ("X8a", "X8f"), ("X8a", "X8g"), ("P1", "X8h"), ("X8a", "X8i"), ("P01", "X9a"), ("X9a", "X9b"), ("X9a", "X9c"), ("P12", "X12a"), ("P12", "X12b"), ("P1", "X12c"), ("W4", "X10a"), ("W4", "X10b"), ("X10a", "X10b") })
+                     ("X8a", "X8d"), ("X8e1", "X8e2"), ("X8a", "X8f"), ("X8a", "X8g"), ("P1", "X8h"), ("X8a", "X8i"), ("P01", "X9a"), ("X9a", "X9b"), ("X9a", "X9c"), ("P12", "X12a"), ("P12", "X12b"), ("P1", "X12c"), ("W4", "X10a"), ("W4", "X10b"), ("X10a", "X10b"),
+                     // The Y saves (2026-12-23): hinges on frames (Y1), a curvature hinge's own moment factor (Y2), a link deleted, a term between two directions and a stiffness
+                     // modifier (Y3), cables on a slope in every way (Y4), rotations held alone (Y5), the last winds (Y6), moving load results for a group (Y7), a seismic pattern deleted (Y8).
+                     ("Y1p", "Y1a"), ("Y1a", "Y1b"), ("Y1a", "Y1c"), ("W14a2", "Y1d"), ("Y1d", "Y1e"), ("S14b", "Y2a"), ("S14b", "Y2b"), ("X4a", "Y3a"), ("S14c", "Y3b"), ("X4a", "Y3c"),
+                     ("X9a", "Y4a"), ("X9a", "Y4b"), ("X9a", "Y4c"), ("X9a", "Y4d"), ("X9a", "Y4e"), ("X9a", "Y4e2"), ("X9a", "Y4f"), ("X9a", "Y4g"), ("P01", "Y5a"), ("P01", "Y5b"), ("P01", "Y5c"), ("P12", "Y6a"),
+                     ("W4", "Y7a"), ("W4", "Y7b"), ("W4", "Y7c"), ("W4", "Y7d"), ("W4", "Y7e"), ("P1", "Y8a"), ("P1", "Y8b"), ("P1", "Y8c") })
         {
             if (!File.Exists(Path.Combine(folder, from + ".sdb"))) continue;
             yield return ($"sdb xsaves: {from} reads as SAP2000 exports it (CPM_SAP_SAVES26)", () => ReadsAsExported(folder, from));
             yield return ($"sdb xsaves: {onto} changed into {from} gives its rows and records (CPM_SAP_SAVES26)", () => BecomesThe(folder, onto, from));
         }
+    }
+
+    /// <summary>ASCE 7-22's and NBCC 2020's winds put on P12's patterns, against the record SAP2000's window saved (Y6b and Y6c, 2026-12-23): in those
+    /// saves the other codes' Create All Cases became a pattern each, so only these two are compared.</summary>
+    static void WindOfTheWindow(string folder, string save)
+    {
+        var (mine, sap) = (ProgramModel.Open(Path.Combine(folder, "P12.sdb")), ProgramModel.Open(Path.Combine(folder, save + ".sdb")));
+        var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, save + ".sdb"))).Text);
+        var e = new SdbEdits(mine);
+        var bad = new List<string>();
+        foreach (var (table, code) in new[] { ("AUTO WIND - ASCE 7-22", 36), ("AUTO WIND - NBCC 2020", 35) })
+        {
+            var r = rows[table].Single();
+            e.SetAutoWindRow(r["LoadPat"], table, r);
+            byte[][] Blocks(ProgramModel m) { var w = m.Section(1).Field("AutoWindLoads")!.Items!.Single(w => w.Items![0].Number == code); return [w.Items![2].Bytes, w.Items[3].Items![11].Bytes, w.Items[4].Items![4].Bytes]; }
+            var (a, b) = (Blocks(mine), Blocks(sap));
+            for (var k = 0; k < 3; k++)
+                for (var n = 0; n < a[k].Length; n++)
+                    // Not the record's own number (2 to 5), who made it (22) or the pressure SP 20 alone uses (572).
+                    if (a[k][n] != b[k][n] && !(k == 0 && n is (>= 2 and < 6) or 22) && !(k == 1 && n is >= 572 and < 580)) bad.Add($"{table} {string.Join(" ", r.Select(x => x.Key + "=" + x.Value))}: block {k} byte {n}: {a[k][n]:X2}, not {b[k][n]:X2}");
+        }
+        if (bad.Count > 0) throw new Exception(string.Join("; ", bad.Take(12)));
     }
 
     /// <summary>X10a with a group before CPM-LG deleted: the lane and the moving load reactions still name CPM-LG, which cannot go itself.</summary>
@@ -787,11 +929,11 @@ static partial class SdbSaves26Tests
             Dictionary<string, List<Dictionary<string, string>>> Read(string sdb) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(sdb)).Text);
             var source = Path.Combine(folder, from + ".sdb");
             // SAP2000 gave P1's own coordinate system its three lines at nought when it opened the file: not the change.
-            Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
+            Dictionary<string, List<Dictionary<string, string>>> Lines(Dictionary<string, List<Dictionary<string, string>>> t) { if (onto == "Y1p" && t.TryGetValue("GRID LINES", out var lines)) lines.Clear(); if (onto == "P1") t["GRID LINES"].RemoveAll(x => x["CoordSys"] == "CPM-CS1"); return t; }
             var r = SdbSave.Save(Path.Combine(folder, onto + ".sdb"), Lines(Read(source)), output);
             if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join("; ", r.Refused.Take(4)));
             // SAP2000's own catenary stops at 1e-7; and it drops the concrete overwrites of P1's curved frames when it opens the file.
-            string Rows(string sdb) => XRows(Lines(Read(sdb)).Where(t => !(onto == "P1" && t.Key.StartsWith("OVERWRITES", StringComparison.Ordinal))), (t, f) => t == "CABLE SHAPE DATA" && f is "SagMax" || f.StartsWith("Tension", StringComparison.Ordinal));
+            string Rows(string sdb) => XRows(Lines(Read(sdb)).Where(t => !(onto == "P1" && t.Key.StartsWith("OVERWRITES", StringComparison.Ordinal))), (t, f) => t == "CABLE SHAPE DATA" && (f is "SagMax" || from is "Y4c" or "Y4d" or "Y4e2" && f.StartsWith("UnDef", StringComparison.Ordinal)) || f.StartsWith("Tension", StringComparison.Ordinal));
             Equal("saved", Rows(source), Rows(output));
             var found = new List<string>();
             Differ(ProgramModel.Open(output).Section(1), ProgramModel.Open(source).Section(1), "", found);
@@ -814,7 +956,10 @@ static partial class SdbSaves26Tests
         if (ByItself().IsMatch(path) || Bytes(a) == Bytes(b)) return;
         if (a.Items is null || b.Items is null || a.Items.Count != b.Items.Count)
         {
-            if (a.Kind == RecordLayouts.Kind.Double && b.Kind == RecordLayouts.Kind.Double && Math.Abs(a.Double - b.Double) < 2e-6) return;
+            if (a.Kind == RecordLayouts.Kind.Double && b.Kind == RecordLayouts.Kind.Double && Math.Abs(a.Double - b.Double) < Math.Max(2e-6, 2e-7 * Math.Abs(b.Double))) return;
+            // A cable's shape on a slope is worked out step by step: its two numbers agree to what SAP2000's own steps leave (Y4c, Y4d).
+            if (a.Bytes is { Length: 49 } c && b.Bytes is { Length: 49 } d && path.StartsWith("/Frames/", StringComparison.Ordinal) && c.AsSpan(0, 33).SequenceEqual(d.AsSpan(0, 33))
+                && new[] { 33, 41 }.All(k => BitConverter.ToDouble(c, k) is var u && BitConverter.ToDouble(d, k) is var v && Math.Abs(u - v) <= 2e-7 * Math.Abs(v))) return;
             if (a.Bytes is { Length: > 40 } x && b.Bytes is { } y && x.Length == y.Length) { if (string.Join(",", Enumerable.Range(0, x.Length).Where(i => x[i] != y[i] && !(path.StartsWith("/AutoWindLoads/", StringComparison.Ordinal) && (path.EndsWith("/2", StringComparison.Ordinal) ? i == 22 : i is >= 572 and < 580 or >= 363 and < 371)) && !(path.StartsWith("/BR/HingeProperties/", StringComparison.Ordinal) && x[i] is 2 or 3 or 4 && y[i] is 2 or 3 or 4)).Take(12).Select(i => $"{i}:{x[i]}>{y[i]}")) is { Length: > 0 } at) found.Add($"{path} bytes {at}"); return; }
             found.Add($"{path} {(a.Items is null ? $"{a.Text}{a.Number}/{a.Double} to {b.Text}{b.Number}/{b.Double} {Convert.ToHexString(a.Bytes ?? [])[..Math.Min(40, 2 * (a.Bytes?.Length ?? 0))]}" : $"{a.Items.Count} to {b.Items?.Count}")}");
             return;

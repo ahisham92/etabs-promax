@@ -9,13 +9,13 @@ namespace CsiProMax.ProgramFiles;
 /// within 1e-13 of ETABS's (FilletValues). ETABS's rule for the torsion constant and the shear areas with a fillet is
 /// not known exactly, and every value must be identical (Ahmed 2026-12-14 22:48 UTC, 2026-12-22: "it should be
 /// matched"), so those come from ETABS's own: the IF lines (metres) and IFM lines (millimetres) of
-/// Seeds/sections-metres-etabs.txt, the rolled sizes ETABS 23.2 made with their radii in SWEEP16. A size it was not
-/// seen to make is refused by name.
+/// Seeds/sections-metres-etabs.txt, the rolled sizes ETABS 23.2 made with their radii in SWEEP16. For a size it was
+/// not seen to make they come from FilletByRule, and the save says "not proven" (Ahmed 2026-12-23).
 /// The warping constant does not change with the fillet (U03).
 /// </summary>
 public sealed partial class EdbEdits
 {
-    /// <summary>Why a fillet radius is not written: the refusal's own words (EdbSave.DefinitionNotes.cs, the tests).</summary>
+    /// <summary>Why a fillet radius is not proven (EdbSave.DefinitionNotes.cs, the tests).</summary>
     public const string FilletRefusal = "fillet radius: ETABS was not seen to make this size with this radius, and its J/As2/As3 rule is not known exactly"; // ETABS itself
 
     /// <summary>ETABS's own values, by record field, for a steel I with this fillet radius in a model whose length unit is
@@ -28,11 +28,35 @@ public sealed partial class EdbEdits
     /// <summary>Whether the fillet radius can be written with ETABS's own values.</summary>
     public static bool FilletKnown(double lengthM, double d, double b, double tf, double tw, double r) => FilletSize(lengthM, d, b, tf, tw, r) is not null;
 
-    /// <summary>Gives a steel I its fillet radius, with ETABS's own values for the size.</summary>
+    /// <summary>
+    /// J, As2 and As3 of a steel I with a fillet radius ETABS was not seen to make. The shear areas are OutlineShearArea's on the
+    /// filleted outline: on the 372 sizes of SWEEP16 in mm As2 is ETABS's own on 328 and within 1.2% on the rest, As3 on 261
+    /// and within 0.04%. J is the plain I's (IShapeTorsion) and what the fillets add, tf^4 times a polynomial in r/tf and tw/tf
+    /// fitted to these and the 84 of SWEEP17 (within 1.3%, within 0.1% on 95 of 100; at a radius of 3 mm or less ETABS's own
+    /// J can be up to 8% under it). On SWEEP17's 84 As2 is within 0.8% and As3 within 1.7%. Worked out in mm, with the arcs' points rounded to
+    /// 1e-10: an arc's end a hair off the flange's line otherwise cuts into other triangles.
+    /// </summary>
+    static (int Field, double Value)[] FilletByRule(double lengthM, double d, double b, double tf, double tw, double r)
+    {
+        var mm = lengthM * 1000;
+        (d, b, tf, tw, r) = (d * mm, b * mm, tf * mm, tw * mm, r * mm);
+        var outline = FilletOutline(d, b, tf, tw, r).Select(p => (Math.Round(p.X, 10), Math.Round(p.Y, 10))).ToArray();
+        var (_, _, _, i33, i22, _) = OutlineProperties(outline);
+        double x = r / tf, y = tw / tf;
+        var added = x * (0.54797 + y * (-1.3843 + y * 1.4406))
+            + x * x * (-0.61651 + y * (4.8555 + y * -2.958))
+            + x * x * x * (0.88324 + y * (-2.5908 + y * 2.1983))
+            + x * x * x * x * (-0.13495 + y * (0.64944 + y * -0.54544));
+        return [(35, (IShapeTorsion(d, b, tf, tw) + added * Math.Pow(tf, 4)) / Math.Pow(mm, 4)), (39, OutlineShearArea(outline, false, i33) / (mm * mm)), (40, OutlineShearArea(outline, true, i22) / (mm * mm)), (52, -90)];
+    }
+
+    /// <summary>Gives a steel I its fillet radius, with ETABS's own values for the size where it was seen to make it.</summary>
     /// <param name="lengthM">The model's length unit in metres; read from the file's own mesh size when not given.</param>
     public void SetSteelFillet(string name, double d, double b, double tf, double tw, double r, double? lengthM = null)
     {
-        var own = FilletSize(lengthM ?? Math.Round(MillimetresPerUnit(), 9) / 1000, d, b, tf, tw, r) ?? throw Refused($"frame section {name}: {FilletRefusal}");
+        if (!(r > 0) || r > (b - tw) / 2 || r > d / 2 - tf) throw Refused($"frame section {name}: a fillet radius of {N(r)}, which does not fit between its web and flanges");
+        var unit = lengthM ?? Math.Round(MillimetresPerUnit(), 9) / 1000;
+        var own = FilletSize(unit, d, b, tf, tw, r) ?? FilletByRule(unit, d, b, tf, tw, r);
         var section = Model.Section(PropertiesSection).Field("FrameSections")?.Items?.FirstOrDefault(v => v.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
         if (!Is(section, "FrameSection", 19) || section.Items![8].Number != 1) throw Refused($"a fillet radius on {name}, which is not a steel I of the proven format");
         foreach (var (field, value) in FilletValues(d, b, tf, tw, r).Concat(own)) SetDouble(section.Items[field], value);

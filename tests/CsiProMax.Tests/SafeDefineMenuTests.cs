@@ -32,7 +32,7 @@ static class SafeDefineMenuTests
                 "if (program === \"safe\") return safeFrameShapeType(after, imp);", "if (program === \"safe\") acts.splice(acts.findIndex(x => x && x[0] === \"Convert to SD Section\"), 3);",
                 "<legend>Section Type</legend>", "dialog(\"Drop Panel and Column Capital Dimensions\"", "dialog(\"Beam Design Property and Rebar Data\"",
                 "if (what === \"tendonsections\" && program === \"safe\") return safeTendonProps(xd, again);", "dialog(\"Tendon Property Data\"",
-                "id=\"aOr\"> Orthotropic</label>", "safeArea ? \"Subgrade Modulus\" : \"Local 3 Direction\"", "q(d, \"#mLump\").closest(\"label\").style.display = \"none\";",
+                "id=\"aOrB\"", "safeArea ? \"Subgrade Modulus\" : \"Local 3 Direction\"", "q(d, \"#mLump\").closest(\"label\").style.display = \"none\";",
                 "const safeCaseTypes = [\"Linear Static\", \"Nonlinear Static\", \"Nonlinear Staged Construction\", \"Modal\", \"Hyperstatic\"];", "if (program === \"safe\") spec = safeCaseSpec(spec);",
                 "if (program === \"safe\") { q(d, \"#lpA\").parentElement.style.display = \"none\"; q(d, \"#pLat\").style.display = \"none\"; }",
                 "if (program === \"safe\") q(d, \"#mNl\").parentElement.style.display = \"none\";" })

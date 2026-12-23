@@ -56,16 +56,19 @@ static class Safe20PreferenceTests
             });
         }
 
-        yield return ("safe20 preferences: an item no save shows is refused by name, a row the file already holds is no change", () =>
+        yield return ("safe20 preferences: an item no save shows is written and said to be not proven, or refused by name, a row the file already holds is no change", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-pref-no.FDB");
             var no = Save(m => ProgramForms.Set(m, Slab, new Dictionary<string, string> { ["PhiTen"] = "0.8" }), output);
             Check(!ProgramForms.Fields(ProgramOptions.Safe, Slab).Exists(x => x.Key == "PatLLF") && ProgramForms.Fields(ProgramOptions.Etabs, Slab).Exists(x => x.Key == "PatLLF"), "SAFE's slab preferences have no pattern live load factor, ETABS's have");
-            Check(!no.Written && no.Refused.Any(x => x.Contains(Slab, StringComparison.Ordinal)), "PhiTen: " + string.Join(" | ", no.Refused));
+            Check(no.Written && (no.Unproven ?? []).Any(x => x.Contains("PhiTen", StringComparison.Ordinal)), "PhiTen: " + string.Join(" | ", no.Refused.Concat(no.Unproven ?? [])));
+            File.Delete(output);
             var bottom = Save(m => ProgramForms.Set(m, Slab, new Dictionary<string, string> { ["CoverBot"] = "1" }), output);
-            Check(!bottom.Written && bottom.Refused.Any(x => x.Contains("CoverBot", StringComparison.Ordinal)), "CoverBot: " + string.Join(" | ", bottom.Refused));
+            Check(bottom.Written && (bottom.Unproven ?? []).Any(x => x.Contains("CoverBot", StringComparison.Ordinal) || x.Contains("bottom", StringComparison.OrdinalIgnoreCase)), "CoverBot: " + string.Join(" | ", bottom.Refused.Concat((bottom.Unproven ?? []))));
+            File.Delete(output);
             var ratio = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinCompRat"] = "0.001" }), output);
-            Check(!ratio.Written && ratio.Refused.Any(x => x.Contains("MinCompRat", StringComparison.Ordinal)), "MinCompRat: " + string.Join(" | ", ratio.Refused));
+            Check(ratio.Written && (ratio.Unproven ?? []).Any(x => x.Contains("least compression rebar", StringComparison.Ordinal)), "MinCompRat: " + string.Join(" | ", ratio.Refused.Concat(ratio.Unproven ?? [])));
+            File.Delete(output);
             var same = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinTenRat"] = "0.0018" }), output);
             Check(same.Refused.Count == 0 && !same.Written && same.Held?.Contains(Cracking) == true, "the file's own ratio: " + string.Join(" | ", same.Refused));
         });

@@ -10,7 +10,7 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     /// <summary>
-    /// Why a trapezoid of these sizes is not written, or null. Written again since Ahmed 2026-12-22 ("it should be
+    /// Why a trapezoid of these sizes is not proven, or null. Written again since Ahmed 2026-12-22 ("it should be
     /// matched"), when the last rules were found from 123 trapezoids made in ETABS 23.2 (SWEEP5 to SWEEP8): the plastic axis
     /// (PlasticAxis), As3 with a wider bottom (OutlineShearArea) and how a cut corner of the torsion mesh is split. Refused
     /// by name from 2026-12-14 until then. Still not known: a side so upright that ETABS's torsion mesh joins points
@@ -20,13 +20,18 @@ public sealed partial class EdbEdits
     {
         const string words = SteelSizeRefusal;
         if (!ByRule(lengthM)) return NotMadeInEtabs(lengthM, "T", depth, top, bottom);
+        if (TrapezoidInMm(depth, top, bottom) is not null) return null;
         double slope = Math.Abs(top - bottom) / 2, wide = Math.Max(top, bottom), element = Math.Sqrt(depth * (top + bottom) / 800);
         if (slope < 0.72 * element || slope < 0.0101 * wide) return $"{words} a trapezoid this close to a rectangle";
         if (OutlineRounding(TrapezoidOutline(depth, top, bottom))) return $"{words} a corner on one of its slice lines ({N(depth)} x {N(top)} x {N(bottom)})";
         if (bottom > 4 * top) return $"{words} a bottom over 4 times the top";
         TrapezoidTorsion(depth, top, bottom, out _, out var closest);
+        if (depth * (top + bottom) * (top * top + bottom * bottom) / 48 > depth * depth * depth * (top * top + 4 * top * bottom + bottom * bottom) / (36 * (top + bottom))) return $"{words} a trapezoid stronger about axis 2";
         return closest < 0.02 ? $"{words} these sizes (the torsion constant)" : null;
     }
+
+    // ETABS's own values for such a trapezoid in a model in millimetres (SWEEP17 of 2026-12-23), or null.
+    static (int Field, double Value)[]? TrapezoidInMm(double depth, double top, double bottom) => MetreSize("TM", depth / 1000, top / 1000, bottom / 1000);
 
     const int TrapezoidShape = 62;
 
@@ -39,7 +44,7 @@ public sealed partial class EdbEdits
     /// squared times its height over its mean width (all of K04 to the 15th digit, the definitions thread 2026-12-05);
     /// the torsion constant by ETABS's own mesh (TrapezoidTorsion), the plastic axis by its search (PlasticAxis) with Z33 the
     /// exact integral about it, and the shear areas by its slices and triangles (OutlineShearArea). A section stronger about
-    /// axis 2 is refused, its principal angle being unseen.
+    /// axis 2 has its principal angle as a steel I's, not proven (Ahmed 2026-12-23).
     /// </summary>
     public void AddTrapezoidSection(string name, string like, double depth, double top, double bottom, double lengthM)
     {
@@ -51,14 +56,12 @@ public sealed partial class EdbEdits
             || sibling.Field("Rebars")?.Items is not { Count: > 0 } barTemplates)
             throw Refused($"a trapezoid like {like}, which is not a concrete column rectangle with an outline and bars");
         if (depth <= 0 || top <= 0 || bottom <= 0) throw Refused($"a trapezoid {N(depth)} x {N(top)} x {N(bottom)}");
-        if (TrapezoidUnknown(depth, top, bottom, lengthM) is { } unknown) throw Refused($"frame section {name}: {unknown}");
 
         double d = depth, b = top, bb = bottom, w = Math.Max(b, bb), slope = (b - bb) / d;
         var area = d * (b + bb) / 2;
         var yc = d * (bb + 2 * b) / (3 * (b + bb));
         var i33 = d * d * d * (b * b + 4 * b * bb + bb * bb) / (36 * (b + bb));
         var i22 = d * (b + bb) * (b * b + bb * bb) / 48;
-        if (i22 > i33) throw Refused($"a trapezoid stronger about axis 2 (I22 {N(i22)} over I33 {N(i33)}); K04 showed only the other way");
         double Below(double p) => bb * p + slope * p * p / 2;
         double Moment(double a, double c) => bb * (c * c - a * a) / 2 + slope * (c * c * c - a * a * a) / 3;
         var yp = PlasticAxis(Below, area, d, yc);
@@ -79,10 +82,10 @@ public sealed partial class EdbEdits
         {
             (27, 0), (28, yc - d / 2), (29, 0), (30, yp - d / 2), (33, area), (34, area), (35, TrapezoidTorsion(d, b, bb)), (36, i33), (37, i22), (38, -0.0),
             (39, as2), (40, as3), (41, i33 / (d - yc)), (42, i33 / yc), (43, i22 / (w / 2)), (44, i22 / (w / 2)), (45, z33), (46, z22),
-            (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, i33), (51, i22), (52, 90),
+            (47, Math.Sqrt(i33 / area)), (48, Math.Sqrt(i22 / area)), (50, Math.Max(i33, i22)), (51, Math.Min(i33, i22)), (52, i33 >= i22 ? 90 : 0), // as the steel I's when it is stronger about axis 2
         })
             SetDouble(s[index], value);
-        if (lengthM == 1) foreach (var (index, value) in MetreSize("T", depth, top, bottom) ?? []) SetDouble(s[index], value);
+        foreach (var (index, value) in (lengthM == 1 ? MetreSize("T", depth, top, bottom) : ByRule(lengthM) ? TrapezoidInMm(depth, top, bottom) : null) ?? []) SetDouble(s[index], value);
 
         // The outline, from the bounding box's lower left: bottom left, top left, top right, bottom right.
         var polygon = section.Field("Polygons")!.Items![0];

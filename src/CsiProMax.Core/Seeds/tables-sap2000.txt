@@ -1,0 +1,193 @@
+# SAP2000's own tables and their fields, in its order, as SAP2000 26.3's Options > Database > Write Table and Field Keys to XML File
+# wrote them on 2026-12-23 (the 188 tables it lists for a small model). Each line: Table :: FieldKey|FieldKey=Field name|...; the name
+# is given where it is not the key, and " v2" after the table is its version where that is not 1.
+# Active Degrees of Freedom: from its Documentation to Word of the same day (SAS1.rtf).
+Active Degrees of Freedom :: UX|UY|UZ|RX|RY|RZ
+Auto Combination Option Data 01 - General :: DesignType|AutoGen
+Auto Combination Option Data 02 - User Data :: DesignType|LSType|LCName
+Auto Seastate :: LoadPat|ParamOpt|CoordSys|AdjustGravLat|AdjustGravLatFactor|AdjustGravVert|AdjustGravVertFactor|IgnorePhase|CenterX|CenterY|CenterZ|UX|PeriodUX|PhaseUX|UY|PeriodUY|PhaseUY|UZ|PeriodUZ|PhaseUZ|RX|PeriodRX|PhaseRX|RY|PeriodRY|PhaseRY|RZ|PeriodRZ|PhaseRZ|AccelUX|AccelUY|AccelUZ|AccelRX|AccelRY|AccelRZ|VelRX|VelRY|VelRZ
+Auto Seismic - AS 1170 2007 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|kt|UserT|UserZ|MaxZ|MinZ|SiteClass|ProbFact|HazFact|StPerFact|StDucFact|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - BOCA96 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|R|Aa|Av|S|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - Chinese 2010 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|UserT|UserZ|MaxZ|MinZ|AlphaMax|SI|DampRatio|Tg|PTDF|EnhanceFact|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - Dominican Republic R-001 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|ProgramCalc|UserT|UserZ|MaxZ|MinZ|Ss|S1|Fa|Fv|UseCoeff|R|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - Eurocode8 2004 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|Country|Ag|SpecType|GroundType|SoilFact|Tb|Tc|Td|LBFact|BehaveFact|CorrFact|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - IBC2003 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|SeisGroup|SiteClass|Ss|S1|Fa|Fv|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - IBC2006 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|I|AccOption|Latitude|Longitude|ZipCode|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - IBC2009 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|I|AccOption|Latitude|Longitude|ZipCode|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - IBC2012 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|I|AccOption|Latitude|Longitude|ZipCode|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - ASCE 7-16 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|I|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - ASCE 7-22 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|MethodType|RSFunc|Smax|Tmax|Sds|Sd1|TL|SiteClass|S1|R|Omega|Cd|I|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - IS1893:2002 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|ZCode|ZUser|SoilType|I|R|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - IS 1893:2016 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|ZCode|ZUser|SoilType|I|R|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - ITALIAN NTC 2018 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|UserT|UserZ|MaxZ|MinZ|AccOption|Latitude|Longitude|Island|agOverg|F0|Tcs|LimitState|UsageClass|NominalLife|SpectrumType|SoilType|Topography|hoverH=hOverH|Tb|Tc|Td|Damping=Xi|BehaviorFactor=q|CorrecFactor=Lambda|d|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - ITALIAN NTC 2008 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|AccOption|Latitude|Longitude|Island|agOverg|F0|Tcs|LimitState|UsageClass|NominalLife|SpectrumType|SoilType|Topography|hoverH=hOverH|Tb|Tc|Td|Damping=Xi|BehaviorFactor=q|CorrecFactor=Lambda|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - TCVN 9386-2012 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|Ag|GroundType|SoilFact|Tb|Tc|Td|LBFact|BehaveFact|CorrFact|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - KBC 2009 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|I|Ss|S1|SiteClass|Fa|Fv|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - KBC 2016 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|I|SoilDepth|Ss|S1|SiteClass|Fa|Fv|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - KDS 41 17 00-2019 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|Omega|Cd|I|SeismicZone|SWave|S|SiteClass|Fa|Fv|TL|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - NBCC 2020 :: LoadPat|Dir|PercentEcc|EccOverride|StructType|PeriodCalc|UserT|UserZ|MaxZ|MinZ|Sa02|Sa05|Sa1|Sa2|Sa5|Sa10|Ie|Mv|Rd|Ro|TUsed|CoeffUsed|WeightUsed|BaseShear|FtUsed
+Auto Seismic - NBCC 2015 :: LoadPat|Dir|PercentEcc|EccOverride|StructType|PeriodCalc|UserT|UserZ|MaxZ|MinZ|PGA|Sa02|Sa05|Sa1|Sa2|Sa5|Sa10|SiteClass|F02|F05|F1|F2|F5|F10|Ie|Mv|Rd|Ro|TUsed|CoeffUsed|WeightUsed|BaseShear|FtUsed
+Auto Seismic - NBCC 2010 :: LoadPat|Dir|PercentEcc|EccOverride|StructType|PeriodCalc|UserT|UserZ|MaxZ|MinZ|PGA|Sa02|Sa05|Sa1|Sa2|Sa4|SiteClass|Fa|Fv|Ie|Mv|Rd|Ro|TUsed|CoeffUsed|WeightUsed|BaseShear|FtUsed
+Auto Seismic - NBCC 2005 :: LoadPat|Dir|PercentEcc|EccOverride|StructType|PeriodCalc|UserT|UserZ|MaxZ|MinZ|PGA|Sa02|Sa05|Sa1|Sa2|SiteClass|Fa|Fv|Ie|Mv|Rd|Ro|TUsed|CoeffUsed|WeightUsed|BaseShear|FtUsed
+Auto Seismic - NBCC95 :: LoadPat|Dir|PercentEcc|EccOverride|StructType|PeriodCalc|Ds|UserT|UserZ|MaxZ|MinZ|R|Za|Zv|VType|V|I|F|VeOverWUsed|WeightUsed|BaseShear|FtUsed
+Auto Seismic - NEHRP97 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|R|SeisGroup|SiteClass|Ss|S1|Fa|Fv|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - NZS 1170 2004 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|UserT|UserZ|MaxZ|MinZ|SiteClass|Z|R|D|StPerFact|StDucFact|ConsTSite|TSite|ConsSStory|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - TSC 2007 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|ZCode|ZUser|SeismicZone|SiteClass|A0|I|R|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - TSC-2018 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|CtAndX|UserT|UserZ|MaxZ|MinZ|R|D|I|Ss|S1|TL|SiteClass|Fs|F1|SDS|SD1|TUsed|CoeffUsed|WeightUsed|BaseShear
+Auto Seismic - UBC94 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|Rw|Z|S|I|TUsed|CoeffUsed|WeightUsed|BaseShear|FtUsed
+Auto Seismic - UBC97 :: LoadPat|Dir|PercentEcc|EccOverride|PeriodCalc|Ct|UserT|UserZ|MaxZ|MinZ|R|SoilType|Z|Ca|Cv|SourceType|SourceDist|Na|Nv|I|TUsed|WeightUsed|BaseShear|FtUsed
+Auto Seismic - UBC97 Isolated :: LoadPat|Dir|PercentEcc|EccOverride|UserZ|MaxZ|MinZ|Ri|Bd|Kmax|Kmin|SoilType|Z|Cvd|SourceType|SourceDist|Nv|WeightUsed|BaseShear
+Auto Seismic - User Coefficient :: LoadPat|Dir|PercentEcc|EccOverride|UserZ|MaxZ|MinZ|C|K|WeightUsed|BaseShear
+Auto Seismic - User Loads :: LoadPat|Diaphragm|DiaphragmZ|AppPoint|AddEcc|FX|FY|MZ|X|Y|BaseShear
+Auto Seismic Eccentricity Overrides :: LoadPat|AutoLdType|Diaphragm|Eccen
+Auto Seismic Loads To Groups :: LoadPat|AutoLdType|Group|GroupAvgZ|FX|FY|FZ|MX|MY|MZ|X|Y|Z
+Auto Seismic Loads To Horizontal Diaphragms :: LoadPat|AutoLdType|Diaphragm|DiaphragmZ|FX|FY|FZ|MX|MY|MZ|X|Y|Z
+Auto Seismic Loads To Joints :: LoadPat|AutoLdType|JointElem|Joint|FX|FY|FZ|MX|MY|MZ|X|Y|Z
+Auto Wave 1 - General :: LoadPat|WaveChar|Current|MarineGrow|DICoeff|WaveWind|BuoyLoad|LoadDisc|InitCrestX|InitCrestY|NumPos|DirAngle|VertDatum|MLFromDatum|HTFromDatum|WWtDensity
+Auto Wave 2 - Tabular Display :: LoadPat|HLoc|VFromDatum|HWaveVel|HCurrVel|HTotalVel|HWaveAcc|VWaveVel|VWaveAcc|Pressure
+Auto Wave 3 - Wave Characteristics - General :: WaveChar|WaveType|KinFactor|SWaterDepth|WaveHeight|WavePeriod|WaveTheory|TheoryOrd
+Auto Wave 4 - Wave Characteristics - User Horizontal Coordinates :: WaveChar|HLoc|SFromDatum
+Auto Wave 5 - Wave Characteristics - User Vertical Coordinates :: WaveChar|VFromDatum
+Auto Wave 6 - Wave Characteristics - User Wave Data :: WaveChar|HLoc|VFromDatum|HWaveVel|HWaveAcc|VWaveVel|VWaveAcc|Pressure
+Auto Wave 7 - Current Profile :: Current|VFromDatum|HCurrVel|DirAngle|BlockFact|StretchOpt
+Auto Wave 8 - Marine Growth :: MarineGrow|VFromDatum|Thickness
+Auto Wave 9 - Drag And Inertia Coefficients :: DICoeff|VFromDatum|DragCoeff|InerCoeff
+Auto Wave 10 - Wave Wind Loads :: WaveWind|DirAngle|MeanSpeed|AvgTimePer|AirMassDen|TypShapeCo
+Auto Wind - AASHTO 2020 :: LoadPat|LimitState|Superstructure|Substructure|Vertical|GrndElev|SuperZProg|SuperZ|SubZProg|SubZ|WindSpeed|ExpCat|G|CdSuper|CdSub
+Auto Wind - AASHTO 2018 :: LoadPat|LimitState|Superstructure|Substructure|Vertical|GrndElev|SuperZProg|SuperZ|SubZProg|SubZ|WindSpeed|ExpCat|G|CdSuper|CdSub
+Auto Wind - API 4F :: LoadPat|ExposeFrom|Angle|UserZ|MaxZ|MinZ|WindVel|SSLMult|ShieldFact
+Auto Wind - API 4F 2013 :: LoadPat|ExposeFrom|Angle|UserZ|MaxZ|MinZ|WindVel|SSLMult|ShieldFact
+Auto Wind - ASCE7-88 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|GustFactor|ExpWidth
+Auto Wind - ASCE7-95 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|Kzt|GustFactor|ExpWidth
+Auto Wind - ASCE7-02 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|ASCECase|E1|E2|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|Kzt|GustFactor|Kd|SolidRatio|ExpWidth
+Auto Wind - ASCE7-05 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|ASCECase|E1|E2|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|Kzt|GustFactor|Kd|SolidRatio|ExpWidth
+Auto Wind - ASCE7-10 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|ASCECase|E1|E2|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|Kzt|GustFactor|Kd|SolidRatio|ExpWidth
+Auto Wind - ASCE 7-16 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|ASCECase|E1|E2|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|Kzt|GustFactor|Kd|SolidRatio|ExpWidth
+Auto Wind - ASCE 7-22 :: LoadPat|ExposeFrom|Angle|WindwardCpAlongWind|LeewardCpAlongWind|WindwardCpAcrossWind|LeewardCpAcrossWind|ASCECase|E1|E2|UserZ|MaxZ|MinZ|WindSpeed|Exposure|Ke|Kzt|GustFactor|Kd|SolidRatio|ExpWidth
+Auto Wind - AS-NZS 1170 2 2002 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|Ka|Kc|Kl|Kp|UserZ|MaxZ|MinZ|WindSpeed|TerrainCat|CycloneReg|Md|Ms|Mt|Cdyn|ExpWidth
+Auto Wind - AS-NZS 1170 2 2011 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|Ka|Kc|Kl|Kp|ASCECase|UserZ|MaxZ|MinZ|WindSpeed|TerrainCat|Md|Ms|Mt|Cdyn|ExpWidth
+Auto Wind - BOCA96 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|GhType|Gh|ExpWidth
+Auto Wind - BS6399-95 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|Ve|Ca|Cr|ExpWidth
+Auto Wind - Chinese 2010 :: LoadPat|ExposeFrom|Angle|BldgWidth|ShapeCoeff|ComboType|IsTower|UserZ|MaxZ|MinZ|WindSpeed|GrndRough|AcrossWind|IsCircular|CornerRatio|LatPeriod|TorsionWind|TorsPeriod|BldgDepth|PhiZSource|T1Source|UserT1|DampRatio|ExpWidth
+Auto Wind - CSA S6-14 :: LoadPat|Superstructure|Substructure|Vertical|GrndElev|SuperZProg|SuperZ|q|Cg|CeProg|Ce|ChStruct|ChLiveLoad|Cv
+Auto Wind - Eurocode1 2005 :: LoadPat|StructType|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|Superstructure|Substructure|Vertical|GrndElev|SuperZProg|SuperZ|SubZProg|SubZ|WindSpeed|TerrainCat|OroFact|TurbFact|StructFact|AirDensity|ExpWidth|Cfx|CfzUp
+Auto Wind - IRC 6-2017 :: LoadPat|Superstructure|Substructure|Vertical|GrndElev|SuperZProg|SuperZ|SubZProg|SubZ|vb|Terrain|G|CDSuper|CDSub|CL
+Auto Wind - IS875-1987 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|TerrainCat|StructClass|k1|k3|ExpWidth
+Auto Wind - IS 875-2015 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|TerrainCat|ImportanceFac|k1|k3|ExpWidth
+Auto Wind - ITALIAN NTC 2018 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|ExposureCat|TopoFact|DynCoeff|ExpWidth
+Auto Wind - ITALIAN NTC 2008 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|ExposureCat|TopoFact|DynCoeff|ExpWidth
+Auto Wind - KBC 2016 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|ExposureCat=TerrainCat|GustFactor=OroFact|Topographic=TurbFact|Importance=StructFact|ExpWidth
+Auto Wind - Mexican :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindVel|ExpWidth
+Auto Wind - NBCC 2020 :: LoadPat|ExposeFrom|Angle|Terrain|Cew|Cel|WindwardCp|LeewardCp|ASCECase|E1|E2|UserZ|MaxZ|MinZ|VelPressure|Cg|Ct|Iw|ExpWidth
+Auto Wind - NBCC 2015 :: LoadPat|ExposeFrom|Angle|Terrain|Cew|Cel|WindwardCp|LeewardCp|ASCECase|E1|E2|UserZ|MaxZ|MinZ|VelPressure|Cg|Ct|Iw|ExpWidth
+Auto Wind - NBCC 2010 :: LoadPat|ExposeFrom|Angle|Terrain|Cew|Cel|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|VelPressure|Cg|Iw|ExpWidth
+Auto Wind - NBCC 2005 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|VelPressure|Cg|Iw|ExpWidth
+Auto Wind - NBCC95 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|VelPressure|Cg|ExpWidth
+Auto Wind - SP 20.13330.2016 :: LoadPat|LoadType|ExposeFrom|Angle|Cp=WindwardCp|UserZ|MaxZ|MinZ|UserDynamic|StructType|LogDecr|Width|Depth|Zeq|WindDist|WindPres|Terrain|LimitFreq|ModalCase|FirstMode
+Auto Wind - TS 498-97 :: LoadPat|ExposeFrom|Angle|WindwardCp|LeewardCp|UserZ|MaxZ|MinZ|WindSpeed|CoeffDyn|ExpWidth
+Auto Wind - UBC94 :: LoadPat|ExposeFrom|Angle|WindwardCq|LeewardCq|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|ExpWidth
+Auto Wind - UBC97 :: LoadPat|ExposeFrom|Angle|WindwardCq|LeewardCq|UserZ|MaxZ|MinZ|WindSpeed|Exposure|I|ExpWidth
+Auto Wind - User :: LoadPat|Diaphragm|DiaphragmZ|FX|FY|MZ|X|Y
+Auto Wind - Live Load :: LoadPat|RefLoadPat|Height|LLHeight
+Auto Wind Exposure For Horizontal Diaphragms :: LoadPat|Diaphragm|DiaphragmZ|TribWidth|TribDepth|TribHeight|X|Y
+Auto Wind Angles :: LoadPat|SymTran|SymLong|UserDef|Angle|TranCoeff|LongCoeff
+Auto Wind Loads To Groups :: LoadPat|AutoLdType|Group|GroupAvgZ|FX|FY|FZ|MX|MY|MZ|X|Y|Z
+Auto Wind Loads To Horizontal Diaphragms :: LoadPat|AutoLdType|Diaphragm|DiaphragmZ|FX|FY|FZ|MX|MY|MZ|X|Y|Z
+Auto Wind Loads To Joints :: LoadPat|AutoLdType|JointElem|Joint|FX|FY|FZ|MX|MY|MZ|X|Y|Z
+Auto Wind Loads To Frames - Point :: LoadPat|AutoLdType|Frame=Joint|Dir|DistType|RelDist|AbsDist|Force
+Auto Wind Loads To Frames - Distributed :: LoadPat|AutoLdType|Frame|Dir|DistType|RelDistA|RelDistB|AbsDistA|AbsDistB|FOverLA|FOverLB
+Combination Definitions :: ComboName|ComboType|AutoDesign|CaseType|CaseName|ModeNumber|ScaleFactor|SteelDesign|ConcDesign|AlumDesign|ColdDesign|GUID|Notes
+Function - Power Spectral Density - From File :: Name|FreqUnits|Frequency|Value|FileName|HeaderLines|PrefixChars|PtsPerLine|DataType|FormatType|FixedLength|Interval
+Function - Power Spectral Density - User :: Name|Frequency|Value
+Function - Response Spectrum - AASHTO 2006 :: Name|Period|Accel|FuncDamp|A|SoilType
+Function - Response Spectrum - AASHTO 2007 :: Name|Period|Accel|FuncDamp|AccOption|Latitude|Longitude|ZipCode|Ss|S1|PGA|SiteClass|Fa|Fv|Fpga|SDS|SD1
+Function - Response Spectrum - AASHTO 2012 :: Name|Period|Accel|FuncDamp|AccOption|Latitude|Longitude|ZipCode|Ss|S1|PGA|SiteClass|Fa|Fv|Fpga|SDS|SD1
+Function - Response Spectrum - AS 1170 2007 :: Name|Period|Accel|FuncDamp|SiteClass|ProbFact|HazFact|StPerFact|StDucFact
+Function - Response Spectrum - BOCA96 :: Name|Period|Accel|FuncDamp|Aa|Av|R|S
+Function - Response Spectrum - Chinese 2010 :: Name|Period|Accel|FuncDamp|AlphaMax|SI|Tg|PTDF
+Function - Response Spectrum - CJJ1662011 :: Name|Period|Accel|FuncDamp|A|Tg|Direction
+Function - Response Spectrum - GB501112006 :: Name|Period|Accel|FuncDamp|A|SI|Tg
+Function - Response Spectrum - JTGTB02-2013 :: Name|Period|Accel|FuncDamp|A|Tg|Direction|Ci|Cs
+Function - Response Spectrum - JTGT2231-01-2020 :: Name|Period|Accel|FuncDamp|A|Tg|Ci|Cs
+Function - Response Spectrum - EuroCode8 :: Name|Period|Accel|FuncDamp|Ag|SoilClass|DampFactor
+Function - Response Spectrum - EuroCode8 2004 :: Name|Period|Accel|FuncDamp|Country|Direction|Ag|SpecType|GroundType|SoilFact|AvgOverAg|Tb|Tc|Td|LBFact|BehaveFact
+Function - Response Spectrum - From File :: Name|Frequency|Period|Accel|FuncDamp|FileName|HeaderLines|DataType
+Function - Response Spectrum - IBC2003 :: Name|Period|Accel|FuncDamp|SDS|SD1
+Function - Response Spectrum - IBC2006 :: Name|Period|Accel|FuncDamp|AccOption|Latitude|Longitude|ZipCode|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1
+Function - Response Spectrum - IBC2009 :: Name|Period|Accel|FuncDamp|AccOption|Latitude|Longitude|ZipCode|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1
+Function - Response Spectrum - IBC2012 :: Name|Period|Accel|FuncDamp|AccOption|Latitude|Longitude|ZipCode|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1
+Function - Response Spectrum - ASCE 7-16 :: Name|Period|Accel|FuncDamp|Ss|S1|TL|SiteClass|Fa|Fv|SDS|SD1
+Function - Response Spectrum - ASCE 7-22 :: Name|Period|Accel|FuncDamp|Direction|SpecType|SiteClass|Sds=Ssd|Sd1|Sms|Sm1|TL
+Function - Response Spectrum - IS1893:2002 :: Name|Period|Accel|FuncDamp|Z|SoilType
+Function - Response Spectrum - IS 1893:2016 :: Name|Period|Accel|FuncDamp|SeismicZone|Z|I|SoilType|R
+Function - Response Spectrum - Italian 3274 :: Name|Period|Accel|FuncDamp|PGA|SoilType|StructFact|SpecLevel|Direction|StructType
+Function - Response Spectrum - Italian NTC 2018 :: Name|FuncDamp|Period|Accel|AccOption|Latitude|Longitude|Island|agOverg|F0|Tcs|LimitState|UsageClass|NominalLife|SpectrumType|SoilType|Topography|hoverH=hOverH|Tb|Tc|Td|Damping=Xi|BehaviorFactor=q
+Function - Response Spectrum - Italian NTC 2008 :: Name|FuncDamp|Period|Accel|AccOption|Latitude|Longitude|Island|agOverg|F0|Tcs|LimitState|UsageClass|NominalLife|SpectrumType|SoilType|Topography|hoverH=hOverH|Tb|Tc|Td|Damping=Xi|BehaviorFactor=q
+Function - Response Spectrum - TCVN 9386-2012 :: Name|Period|Accel|FuncDamp|Direction|Ag|GroundType|SoilFact|AvgOverAg|Tb|Tc|Td|LBFact|BehaveFact
+Function - Response Spectrum - NBCC 2020 :: Name|Period|Accel|FuncDamp|Sa02|Sa05|Sa1|Sa2|Sa5|Sa10
+Function - Response Spectrum - NBCC 2015 :: Name|Period|Accel|FuncDamp|PGA|Sa02|Sa05|Sa1|Sa2|Sa5|Sa10|SiteClass|F02|F05|F1|F2|F5|F10
+Function - Response Spectrum - NBCC 2010 :: Name|Period|Accel|FuncDamp|PGA|Sa02|Sa05|Sa1|Sa2|SiteClass|Fa|Fv
+Function - Response Spectrum - NBCC 2005 :: Name|Period|Accel|FuncDamp|PGA|Sa02|Sa05|Sa1|Sa2|SiteClass|Fa|Fv
+Function - Response Spectrum - NBCC95 :: Name|Period|Accel|FuncDamp|V|Za|Zv
+Function - Response Spectrum - NCHRP 20-07 :: Name|Period|Accel|FuncDamp|AccOption|Latitude|Longitude|ZipCode|Ss|S1|SiteClass|Fa|Fv|SDS|SD1
+Function - Response Spectrum - NEHRP97 :: Name|Period|Accel|FuncDamp|SDS|SD1
+Function - Response Spectrum - NZS 1170.5-2016 :: Name|Period|Accel|FuncDamp|SiteClass|Z|R|D|ConsTSite|TSite|SpecType
+Function - Response Spectrum - NZS4203 :: Name|Period|Accel|FuncDamp|ScaleFactor|SoilCat
+Function - Response Spectrum - TSC-2007 :: Name|Period|Accel|FuncDamp|SeismicZone|SiteClass|TSC07A0|TSC07I|TSC07R
+Function - Response Spectrum - TSC-2018 v2 :: Name|Period|Accel|FuncDamp|SpecDir|Ss|S1|TL|SiteClass|Fs|F1|SDS|SD1|R|D|I
+Function - Response Spectrum - UBC94 :: Name|Period|Accel|FuncDamp|Z|SoilType
+Function - Response Spectrum - UBC97 :: Name|Period|Accel|FuncDamp|Ca|Cv
+Function - Response Spectrum - SI 413(1995) :: Name|Period|Accel|FuncDamp|Z|I|K|SoilType
+Function - Response Spectrum - Argentina INPRES-CIRSOC 103 :: Name|Period|Accel|FuncDamp|Z|SoilType|Category|R
+Function - Response Spectrum - Chile Norma NCh433+DS61 :: Name|Period|Accel|FuncDamp|Zone|SoilType|Category
+Function - Response Spectrum - Chile Norma NCh2369-2003 :: Name|Period|Accel|FuncDamp|R|Si|Category|Zone|SoilType
+Function - Response Spectrum - Colombia NSR-10 :: Name|Period|Accel|FuncDamp|Aa|Av|Ae|Ad|GroupUse|Fa|Fv
+Function - Response Spectrum - Ecuador NEC-11 Capitulo 2 :: Name|Period|Accel|FuncDamp|Zone|Coeff|Fa|Fd|SoilType|FS|I|R
+Function - Response Spectrum - Guatemala AGIES NSE 2-10 :: Name|Period|Accel|FuncDamp|I0|Scr|S1r|FS|Dh|TS|Fa|Fv|R
+Function - Response Spectrum - Mexico NTC 2004 :: Name|Period|Accel|FuncDamp|Zone|Group|Behavior|Correction
+Function - Response Spectrum - Peru Norma E.030 :: Name|Period|Accel|FuncDamp|Zone|Category|SoilType|Configuration|R
+Function - Response Spectrum - Dominican Republic R-001 :: Name|Period|Accel|FuncDamp|Ss|S1|Fa|Fv|Location|Classification|R
+Function - Response Spectrum - Venezuela COVENIN 1756-2:2001 :: Name|Period|Accel|FuncDamp|Zone|Form|Correction|Classification|R
+Function - Response Spectrum - Korean KBC 2009 :: Name|Period|Accel|FuncDamp|Ss|S1|SiteClass|Fa|Fv|SDS|SD1
+Function - Response Spectrum - KBC 2016 :: Name|Period|Accel|FuncDamp|SoilDepth|Ss|S1|SiteClass|Fa|Fv|SDS|SD1
+Function - Response Spectrum - KDS 41 17 00-2019 :: Name|Period|Accel|FuncDamp|SeismicZone|SWave|S|SiteClass|Fa|Fv|TL|SDS|SD1
+Function - Response Spectrum - Mexico CFE-93 :: Name|Period|Accel|FuncDamp|Zone|Classification=Category|SoilType|BehaviorFactor|CorrectionFactor
+Function - Response Spectrum - Peru NTE E.030 2014 :: Name|Period|Accel|FuncDamp|Zone|Category|SoilType|Ia|Ip|R0
+Function - Response Spectrum - Mexico CFE-2008 :: Name|Period|Accel|FuncDamp|Zone|Classification=Category|SoilType|BehaviorFactor|CorrectionFactor
+Function - Response Spectrum - Ecuador Norma NEC-SE-DS 2015 :: Name|Period|Accel|FuncDamp|Zone|Coeff|Fa|Fd|SoilType|FS|I|R
+Function - Response Spectrum - Costa Rica Seismic Code 2010 :: Name|Period|Accel|FuncDamp|Zone|SoilType|Occupancy|Overstrength|OSFactor
+Function - Response Spectrum - SP 14_13330_2014 :: Name|Period|Accel|FuncDamp|StructDir|Seismicity|SoilCat|K0Factor|K1Factor|KPsiFactor|NonlinSoil|ASoil
+Function - Response Spectrum - User :: Name|Period|Accel|FuncDamp
+Function - Steady State - From File :: Name|FreqUnits|Frequency|Value|FileName|HeaderLines|PrefixChars|PtsPerLine|DataType|FormatType|FixedLength|Interval
+Function - Steady State - User :: Name|Frequency|Value
+Function - Time History - Cosine :: Name|Time|Value|Period|StepsPerCyc|NumCycles|Amplitude
+Function - Time History - From File :: Name|Time|Value|FileName|HeaderLines|PrefixChars|PtsPerLine|DataType|FormatType|FixedLength|Interval
+Function - Time History - Matched to Response Spectrum :: Name|Time|Value|TargetRS|RSAccUnits|RefAccTH|RefTHAccUnits|SpecMatchMethod|FreqRangeOption|FreqF1|FreqF2|nRecur|RecurFact
+Function - Time History - Ramp :: Name|Time|Value|RampTime|Amplitude|MaxTime
+Function - Time History - Sawtooth :: Name|Time|Value|Period|RampTime|NumCycles|Amplitude
+Function - Time History - Sine :: Name|Time|Value|Period|StepsPerCyc|NumCycles|Amplitude
+Function - Time History - Triangular :: Name|Time|Value|Period|NumCycles|Amplitude
+Function - Time History - User :: Name|Time|Value
+Function - Time History - User Periodic :: Name|Time|Value|NumCycles
+Joint Added Mass Assignments :: Joint|CoordSys|Mass1|Mass2|Mass3|MMI1|MMI2|MMI3|AutoBridge|BridgeObj
+Joint Added Mass By Weight Assignments :: Joint|CoordSys|Weight1|Weight2|Weight3|WMI1|WMI2|WMI3|AutoBridge|BridgeObj
+Joint Added Mass By Volume Assignments :: Joint|CoordSys|Material|Vol1|Vol2|Vol3|VMI1|VMI2|VMI3|AutoBridge|BridgeObj
+Joint Bridge Object Flags :: Joint|AutoBridge|BridgeObj|BOSpan|BOItemType|BOBent|BOAbutment|BOBentCol|BOHingeAsgn|BOBearing|Station
+Joint Constraint Assignments :: Joint|Constraint|Type
+Joint Loads - Force :: Joint|LoadPat|CoordSys|F1|F2|F3|M1|M2|M3|GUID
+Joint Loads - Ground Displacement :: Joint|LoadPat|CoordSys|U1|U2|U3|R1|R2|R3
+Joint Local Axes Assignments 1 - Typical :: Joint|AngleA|AngleB|AngleC|AdvanceAxes
+Joint Local Axes Assignments 2 - Advanced :: Joint|LocalPlane|AxOption1|AxCoordSys|AxCoordDir|AxVecJt1|AxVecJt2|PlOption1|PlCoordSys|CoordDir1|CoordDir2|PlVecJt1|PlVecJt2|AxVecX|AxVecY|AxVecZ|PlVecX|PlVecY|PlVecZ
+Joint Merge Number Assignments :: Joint|MergeNumber
+Joint Panel Zone Assignments :: Joint|PZFrom|DoublerPl|MajorStiff|MinorStiff|PZLink|PZConnect|AxesFrom|PZAxesAngle
+Joint Pattern Assignments :: Joint|Pattern|Value
+Joint Punching Load Assignments :: Joint|JtActive|Frame|FrmActive|UserFType|FType|UserSection|Section|Class|Gap|UserAngle|Angle|QqAxial|QqMomIn|QqMomOut|QuAxial|QuMomIn|QuMomOut|QfAxial|QfMomIn|QfMomOut|PhiJAxial|PhiJMomIn|PhiJMomOut|WeldThick|Vwa|PhiWeld|L1OverL|L2
+Joint Restraint Assignments :: Joint|U1|U2|U3|R1|R2|R3
+Joint Spring Assignments 1 - Uncoupled :: Joint|CoordSys|U1|U2|U3|R1|R2|R3
+Joint Spring Assignments 2 - Coupled :: Joint|CoordSys|U1|U1U2|U2|U1U3|U2U3|U3|U1R1|U2R1|U3R1|R1|U1R2|U2R2|U3R2|R1R2|R2|U1R3|U2R3|U3R3|R1R3|R2R3|R3
+Joint Vehicle Response Component Overwrites :: Joint|Usage|Component|Status
+Load Pattern Definitions :: LoadPat|DesignType|SelfWtMult|AutoLoad|NotBasePat|NotRatio|NotDir|GUID|Notes
+Multi-Step Moving Load 1 - General v2 :: LoadPat|LoadDur|LoadDisc|SpeedFrom
+Multi-Step Moving Load 2 - Vehicle Data v2 :: LoadPat|Vehicle|Lane|Station|StartTime|Direction|Speed|FLLocation|VertSF|LongitSF|TransvSF|CentrifSF
+Multi-Step Train Load 1 - General v2 :: LoadPat|LoadDur|LoadDisc|SpeedFrom
+Multi-Step Train Load 2 - Vehicle Data v2 :: LoadPat|Vehicle|Lane|Station|StartTime|Direction|Speed|FLLocation|VertSF|LongitSF|TransvSF|CentrifSF

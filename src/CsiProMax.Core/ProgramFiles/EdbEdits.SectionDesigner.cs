@@ -506,7 +506,12 @@ public sealed partial class EdbEdits
                     double t = Along(j), c = Math.Abs(Across(j));
                     if (t < -tolerance || t > length + tolerance) continue;
                     if (c <= tolerance) supports.Add(Math.Clamp(t, 0, length));
-                    else if (c < Math.Max(width, endWidth)) throw Refused("a strip with a column within its width off its line; the series' columns were on the line");
+                    else if (c < Math.Max(width, endWidth)) 
+                    {
+                        // Such a column is no support of the strip in SAFE 20.1's file, as one outside its width is not (Ahmed 2026-12-23).
+                        if (!IsSafe20 && !IsSafe227) throw Refused("a strip with a column within its width off its line; the series' columns were on the line");
+                        NotProven("a strip with a column beside its line");
+                    }
                 }
             }
             else if (ends.Count == 2)

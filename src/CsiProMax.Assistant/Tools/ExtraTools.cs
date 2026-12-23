@@ -128,12 +128,12 @@ public static class ExtraTools
             "story: the slab's story (the tendon's datum is the slab top there). points: its plan [[x, y], ...]. spans: its vertical profile, span by span along it: " +
             "length (0 or left out: the rest of the tendon, shared out), depth_left, depth_low and depth_right (the tendon's centroid below the slab top at the span's left end, low point and right end), " +
             "and a, b, c (default 0.1, 0.1, 0.5: the inflection points from each end and the low point, as fractions of the span; a = b = 0 is a simple parabola). " +
-            "section (a tendon section), strands (default 1), bonded (default false). jacking: {transfer_pattern, final_pattern (load patterns of type Prestress-Transfer and Prestress-Final), stress, end: I, J or Both}. " +
+            "section (a tendon section), strands (default 1), bonded (default false), layer (SAFE's Tendon Layer: Other, A or B; A when left out). jacking: {transfer_pattern, final_pattern (load patterns of type Prestress-Transfer and Prestress-Final), stress, end: I, J or Both}. " +
             "losses: {method: Fixed (stressing and long_term are stresses lost), Percent (stressing and long_term in % of the jacking stress) or Detailed " +
             "(curvature and wobble friction coefficients, anchor_slip, and the long-term stresses lost to elastic_shortening, creep, shrinkage and relaxation)}.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
             """ "spans":{"type":"array","items":{"type":"object","properties":{"length":{"type":"number"},"depth_left":{"type":"number"},"depth_low":{"type":"number"},"depth_right":{"type":"number"},"a":{"type":"number"},"b":{"type":"number"},"c":{"type":"number"}}}},""" +
-            """ "section":{"type":"string"},"strands":{"type":"integer"},"bonded":{"type":"boolean"},""" +
+            """ "section":{"type":"string"},"strands":{"type":"integer"},"bonded":{"type":"boolean"},"layer":{"type":"string","enum":["Other","A","B"]},""" +
             """ "jacking":{"type":"object","properties":{"transfer_pattern":{"type":"string"},"final_pattern":{"type":"string"},"stress":{"type":"number"},"end":{"type":"string","enum":["I","J","Both"]}}},""" +
             """ "losses":{"type":"object","properties":{"method":{"type":"string","enum":["Fixed","Percent","Detailed"]},"stressing":{"type":"number"},"long_term":{"type":"number"},""" +
             """ "curvature":{"type":"number"},"wobble":{"type":"number"},"anchor_slip":{"type":"number"},"elastic_shortening":{"type":"number"},"creep":{"type":"number"},"shrinkage":{"type":"number"},"relaxation":{"type":"number"}}}""" + Del + "}}",
@@ -159,7 +159,10 @@ public static class ExtraTools
                 }
                 var story = a.Text("story");
                 if (story.Length == 0) story = SlabDefs.Tendons(m).Find(x => x.Name == name)?.Story ?? F2k.F2kWriter.BusiestStory(m);
-                var t = SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss);
+                var layer = a.Text("layer");
+                if (m.Target == ProgramOptions.Safe) { if (layer.Length == 0) layer = SlabDefs.Tendons(m).Find(x => x.Name == name && x.Story == story)?.Layer ?? "A"; }
+                else if (layer is not ("" or "Other")) throw new ToolInputException("A tendon's layer is set on a SAFE model only.");
+                var t = SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss, layer);
                 return new JsonObject
                 {
                     ["tendon"] = t.Name, ["story"] = t.Story, ["length"] = Math.Round(t.Length, 6), ["spans"] = t.Spans.Count, ["strands"] = t.Strands,
@@ -189,10 +192,10 @@ public static class ExtraTools
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the hyperstatic case {a.Text("name")}"),
         new("set_punching_overwrite",
             "Adds, changes or deletes a punching shear overwrite at a point of a slab (Design > Concrete Slab Design > Punching Shear Overwrites), for ETABS and SAFE: " + // ETABS itself
-            "point and story (the column or load point on the slab's story); check: Program Determined, No or Yes (SAFE has no Yes); location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
+            "point and story (the column or load point on the slab's story); check: Program Determined or No; location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
             "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius], ...], left out for the program's own; " +
             "reinforcement: {type: None, Rebar Ties or Stud Rails, pattern: Radial or Orthogonal, fy, diameter, spacing}.",
-            """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","Yes","No"]},""" +
+            """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","No"]},""" +
             """ "location":{"type":"string","enum":["Auto","Interior","Edge 1","Edge 2","Edge 3","Edge 4","Corner 1","Corner 2","Corner 3","Corner 4"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
             """ "reinforcement":{"type":"object","properties":{"type":{"type":"string","enum":["None","Rebar Ties","Stud Rails"]},"pattern":{"type":"string","enum":["Radial","Orthogonal"]},"fy":{"type":"number"},"diameter":{"type":"number"},"spacing":{"type":"number"}}}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>

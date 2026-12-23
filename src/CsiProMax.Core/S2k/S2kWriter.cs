@@ -33,9 +33,13 @@ public static class S2kWriter
     {
         var result = Write(m, Path.GetFileName(path));
         // The whole model goes with the file, after the tables, so the Modeler opens it again with nothing lost.
-        File.WriteAllText(path, EmbeddedModel.Attach(result.Text, m), new UTF8Encoding(false));
+        File.WriteAllText(path, EmbeddedModel.Attach(ForProgram(result.Text), m), new UTF8Encoding(false));
         return result;
     }
+
+    /// <summary>The text without the Engine's own column, an auto select list's StartSection, which SAP2000's tables do not have (Z6b).</summary>
+    public static string ForProgram(string text) => text.Contains("StartSection=", StringComparison.Ordinal)
+        ? System.Text.RegularExpressions.Regex.Replace(text, "   StartSection=(\"[^\"]*\"|[^ \r\n]+)", "") : text;
 
     /// <summary>The model as SAP2000's tables. A model opened from a SAP2000 file is written as that file, with only
     /// what was changed since put in (<see cref="SourceTables"/>), so nothing of the file is lost.</summary>

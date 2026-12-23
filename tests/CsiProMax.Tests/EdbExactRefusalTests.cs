@@ -181,14 +181,14 @@ static class EdbExactRefusalTests
             }
         });
 
-        yield return ("edb sections: sizes ETABS was not seen to follow the rules on are refused by name", () =>
+        yield return ("edb sections: sizes ETABS was not seen to follow the rules on are named as not proven", () =>
         {
             Check(EdbEdits.SteelIUnknown(500, 200, 16, 10, 0.001) is null && EdbEdits.SteelIUnknown(0.5, 0.2, 0.016, 0.01, 1) is null, "a 500 x 200 x 16 x 10 I is refused");
             Check(EdbEdits.SteelIUnknown(420, 1000, 5, 20, 0.001)!.Contains("a flange thinner", StringComparison.Ordinal), "a 5 mm flange on 1000 mm");
             Check(EdbEdits.SteelIUnknown(300, 200, 10, 199, 0.001)!.Contains("almost as wide", StringComparison.Ordinal), "a web of 199 in 200");
             Check(EdbEdits.AngleUnknown(100, 100, 10, 10, 0.001) is null && EdbEdits.AngleUnknown(150, 90, 12, 12, 0.001) is null, "an ordinary angle is refused");
-            Check(EdbEdits.AngleUnknown(100, 100, 10, 3.25, 0.001)!.Contains("two thicknesses", StringComparison.Ordinal), "an angle of 10 and 3.25");
-            Check(EdbEdits.AngleUnknown(20, 20, 3, 3, 0.001)!.Contains("under 30 mm", StringComparison.Ordinal), "an angle of 20");
+            Check(EdbEdits.AngleUnknown(100, 100, 10, 3.25, 0.001) is null && EdbEdits.AngleUnknown(100, 100, 10, 0.25, 0.001) is not null, "an angle of 10 and 3.25, and one of 10 and 0.25");
+            Check(EdbEdits.AngleUnknown(20, 20, 3, 3, 0.001) is null && EdbEdits.AngleUnknown(22, 22, 3, 3, 0.001)!.Contains("under 30 mm", StringComparison.Ordinal), "an angle of 20, which ETABS made, and of 22");
             Check(EdbEdits.TrapezoidUnknown(600, 400, 300, 0.001) is null && EdbEdits.TrapezoidUnknown(0.6, 0.3, 0.4, 1) is null, "an ordinary trapezoid is refused");
             // In metres only the sizes ETABS was seen to make, whatever the rules say.
             Check(EdbEdits.SteelIUnknown(0.5013, 0.2, 0.016, 0.01, 1)!.Contains("not in millimetres", StringComparison.Ordinal), "a metre size ETABS was not seen to make");
@@ -199,7 +199,7 @@ static class EdbExactRefusalTests
             Check(EdbEdits.PipeSides(0.03815, 1) == 22 && EdbEdits.PipeSides(0.0382, 1) == 24 && EdbEdits.PipeSides(0.0508, 1) == 26 && EdbEdits.PipeSides(0.03, 0.001) == 24, "a pipe's sides");
             // An inner corner on a slice line that ETABS's running sum puts just past it, on a size ETABS was not seen to make.
             Check(EdbEdits.AngleUnknown(60, 60, 6, 6, 0.001) is null && EdbEdits.AngleUnknown(90, 90, 9, 9, 0.001) is null && EdbEdits.AngleUnknown(90, 137, 9, 9, 0.001)!.Contains("slice lines", StringComparison.Ordinal), "an angle with its corner on a slice line");
-            Check(EdbEdits.TrapezoidUnknown(600, 300, 310, 0.001)!.Contains("close to a rectangle", StringComparison.Ordinal), "300 over 310");
+            Check(EdbEdits.TrapezoidUnknown(600, 300, 310, 0.001) is null && EdbEdits.TrapezoidUnknown(600, 300, 312, 0.001)!.Contains("close to a rectangle", StringComparison.Ordinal), "300 over 310, which ETABS made, and over 312");
             Check(EdbEdits.TrapezoidUnknown(600, 300, 3000, 0.001)!.Contains("over 4 times", StringComparison.Ordinal), "300 over 3000");
             Check(EdbEdits.TrapezoidUnknown(2000, 300, 200, 0.001) is not null && EdbEdits.TrapezoidUnknown(4000, 300, 200, 0.001) is not null, "two sizes with ETABS's torsion constant 1e-4 off");
         });

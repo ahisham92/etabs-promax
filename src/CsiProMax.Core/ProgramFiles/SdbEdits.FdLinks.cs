@@ -11,8 +11,13 @@ public sealed partial class SdbEdits
     public readonly record struct FdPoint(double Frequency, double K, double C, string Dof = "U1");
 
     /// <summary>The first six of a link's 21 terms, and of its 21 flags: V4 (2026-12-22) saved U2 at the second place and R3 at
-    /// the sixth. The other 15 are the terms between two directions, which no save showed.</summary>
-    public static readonly string[] FdDofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
+    /// the sixth. The other 15 are the terms between two directions, by columns of the 6x6 upper triangle: Y3b (2026-12-23) saved
+    /// U1R2, SAP2000's own word for it, at the thirteenth.</summary>
+    public static readonly string[] FdDofs = ["U1", "U2", "U3", "R1", "R2", "R3",
+        "U1U2", "U1U3", "U2U3", "U1R1", "U2R1", "U3R1", "U1R2", "U2R2", "U3R2", "R1R2", "U1R3", "U2R3", "U3R3", "R1R3", "R2R3"];
+
+    /// <summary>The start of a term's stiffness and damping fields in SAP2000's table: Trans, Rot (V4), and TransRot between a translation and a rotation (Y3b).</summary>
+    public static string FdField(string dof) => !dof.Contains('R') ? "Trans" : !dof.Contains('U') ? "Rot" : "TransRot";
 
     /// <summary>The frequency points of a link as S14c and V4 saved them (SAP2000 26.3, 2026-12-22), direction by direction, an empty list for P1's default
     /// link, or null when its record says anything else.</summary>
@@ -52,7 +57,7 @@ public sealed partial class SdbEdits
             {
                 // S14c and V4: the term of a direction with points counts them and holds their frequencies, stiffnesses and
                 // dampings; every other term counts 0 and holds one 0 in each list.
-                var mine = i < FdDofs.Length ? points.Where(p => p.Dof == FdDofs[i]).ToList() : [];
+                var mine = points.Where(p => p.Dof == FdDofs[i]).ToList();
                 w.Write(mine.Count);
                 foreach (var list in mine.Count == 0 ? [[0.0], [0.0], [0.0]] : new double[][] { [.. mine.Select(p => p.Frequency)], [.. mine.Select(p => p.K)], [.. mine.Select(p => p.C)] })
                 {
@@ -69,8 +74,8 @@ public sealed partial class SdbEdits
             }
         }
         w.Write((byte)1); w.Write(21);
-        // 21 flags: which directions have points (S14c U1, V4 U2 and R3).
-        for (var i = 0; i < 21; i++) w.Write((byte)(i < FdDofs.Length && points is not null && points.Any(p => p.Dof == FdDofs[i]) ? 1 : 0));
+        // 21 flags: which directions have points (S14c U1, V4 U2 and R3, Y3b U1R2).
+        for (var i = 0; i < 21; i++) w.Write((byte)(points is not null && points.Any(p => p.Dof == FdDofs[i]) ? 1 : 0));
         w.Write((byte)0);
         w.Write((int)color);
         w.Write((byte)1);
@@ -118,7 +123,7 @@ public sealed partial class SdbEdits
         var list = FdLinks($"frequency dependent link property {name}", create: false);
         var p = list.FindIndex(l => l.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no frequency dependent link property {name}.");
-        if (FdPoints(list[p]) is null) throw Refused($"a change to frequency dependent link property {name}, whose record has points between two directions");
+        if (FdPoints(list[p]) is null) throw Refused($"a change to frequency dependent link property {name}, whose record is of a form no save shows");
         list[p] = Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), Model.Version);
     }
 

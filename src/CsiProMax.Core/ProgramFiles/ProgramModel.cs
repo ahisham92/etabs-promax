@@ -61,7 +61,8 @@ public sealed class ProgramModel
     {
         if (taken[section - 1] is { } done) return done;
         var (start, end) = Bounds(section);
-        return taken[section - 1] = new RecordReader(File.Data, Layouts, Version).ReadSection(section, start, end);
+        var values = new RecordReader(File.Data, Layouts, Version).ReadSection(section, start, end);
+        return taken[section - 1] = Safe227Records.Is(File.Program, Version) ? Safe227Records.Up(section, values) : values;
     }
 
     /// <summary>The model data with every taken section written from its values, and the section table moved to match.
@@ -74,7 +75,7 @@ public sealed class ProgramModel
         for (var i = 1; i <= starts.Length; i++)
         {
             newStarts[i - 1] = data.Position;
-            if (taken[i - 1] is { } values) RecordReader.Write(values, data);
+            if (taken[i - 1] is { } values) RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : values, data);
             else { var (start, end) = Bounds(i); data.Write(File.Data, start, end - start); }
         }
         sections = File.Sections is null ? null : newStarts;

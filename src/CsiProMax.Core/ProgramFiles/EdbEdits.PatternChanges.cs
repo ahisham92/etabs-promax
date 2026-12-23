@@ -42,7 +42,7 @@ public sealed partial class EdbEdits
     /// only: the SAFE every-option test on Ehab's RC-PN changed 4000Psi's Fc, weight and E (Ahmed 2026-12-17).</summary>
     public void ChangeConcreteStrength(string name, double fc)
     {
-        if (!IsSafe20) throw Refused($"changing the strength of concrete {name} outside SAFE 20.1's own file");
+        if (!IsSafe20 && !IsSafe227) throw Refused($"changing the strength of concrete {name} outside SAFE's own file");
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var m = materials.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no material {name}.");
         if (!Is(m, "MaterialProperty", 3) || m.Field("Type")!.Number != 2 || m.Field("Concrete") is not { Class: "MaterialPropertyConcrete", Format: 11 } concrete)
