@@ -2250,8 +2250,8 @@ public static partial class EdbSave
                     else Do($"{label}: temperature {N(t)} in {pattern}", e => e.AddAreaTemperatureLoad(U(), pattern, t));
                 }
                 // A slab's temperature with a gradient: only SAFE 20.1's file is given one, not proven there (EdbEdits.Unproven).
-                else if (kind == "area" && type == "TEMP" && now.Target == "safe" && Number(l.Tokens, "T") is { } gt && Number(l.Tokens, "TEMPGRAD") is { } grad && l.Tokens.Count == 8)
-                    Do($"{label}: temperature {N(gt)} gradient {N(grad)} in {pattern}", e => e.AddAreaTemperatureLoad(U(), pattern, gt, grad));
+                else if (type == "TEMP" && now.Target == "safe" && Number(l.Tokens, "T") is { } gt && Number(l.Tokens, "TEMPGRAD") is { } grad && l.Tokens.Count == 8)
+                    Do($"{label}: temperature {N(gt)} gradient {N(grad)} in {pattern}", e => { if (kind == "area") e.AddAreaTemperatureLoad(U(), pattern, gt, grad); else e.AddFrameTemperatureLoad(U(), pattern, gt, grad); });
                 else if (kind == "frame" && type is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM" && dir is "1" or "2" or "3" or "GRAV")
                 {
                     // Any other distributed force or moment in a local direction or gravity, over all or part of the frame.
@@ -2290,7 +2290,7 @@ public static partial class EdbSave
         static Action<EdbEdits>? LoadOff(string kind, ObjectLoad l, string holder)
         {
             var (type, dir, pattern) = (E2kText.Value(l.Tokens, "TYPE"), E2kText.Value(l.Tokens, "DIR"), l.Pattern);
-            if (type == "TEMP" && Number(l.Tokens, "T") is { } t && l.Tokens.Count == 6)
+            if (type == "TEMP" && Number(l.Tokens, "T") is { } t && (l.Tokens.Count == 6 || l.Tokens.Count == 8 && Number(l.Tokens, "TEMPGRAD") is not null))
                 return kind == "frame" ? e => e.RemoveFrameTemperatureLoad(holder, pattern, t) : e => e.RemoveAreaTemperatureLoad(holder, pattern, t);
             long? code = dir switch { "1" => 1, "2" => 2, "3" => 3, "Y" => 5, "GRAV" => 6, _ => null };
             if (code is not { } c) return null;
@@ -3320,6 +3320,8 @@ public static partial class EdbSave
             // Another program's own table (SAP2000's or SAFE's, kept while the model was made for it, set_model_program) is
             // not ETABS input: an ETABS model takes none (Ahmed 2026-12-05), so it is no change to the .EDB.
             if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table)) continue;
+            // SAFE's line and area springs: what its .FDB has no known place for stays beside the file and is said (SafeKept).
+            if (target.Target == ProgramOptions.Safe && SafeKept.Own(table)) continue;
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
             if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs

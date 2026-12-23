@@ -10,13 +10,13 @@ static class SafeFormsRound2Tests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("safe forms 12-21: nonlinear Load Case Data has SAFE's Floor Cracking Analysis row and form, Iterative Only parameters, and refuses a cracked analysis by name", () =>
+        yield return ("safe forms 12-21: nonlinear Load Case Data has SAFE's Floor Cracking Analysis row and form, Iterative Only parameters, and keeps a cracked analysis", () =>
         {
             var html = Html();
             foreach (var w in new[] { "{out: \"_FloorCrack\", l: \"Floor Cracking Analysis\", v: \"No Cracked Analysis\"}, {btn: \"Modify/Show...\", sub: \"safe-floor-cracking\"}",
                 "\"safe-floor-cracking\": {title: \"Floor Cracking Analysis Parameters\"", "{g: \"Long Term Cracking Options\", on: \"_FloorCrack=Cracked (Long Term)\"",
                 "{num: \"_CrackTol\", nofield: true, l: \"Relative Displacement Convergence Tolerance\"}", "v: \"Default - Iterative Only\"}", "x.sel === \"SolScheme\" ? {...x, o: [\"Iterative Only\"], grey: true}",
-                "y && y.chk === \"MatTimeDep\" ? []", "if (program === \"safe\" && st.v._FloorCrack && st.v._FloorCrack !== \"No Cracked Analysis\") return formError(d," })
+                "y && y.chk === \"MatTimeDep\" ? []", "const crack = program === \"safe\" ? safeCrackRow(st) : null; if (typeof crack === \"string\") return formError(d, crack);" })
                 Check(html.Contains(w, StringComparison.Ordinal), "SAFE's nonlinear Load Case Data is not as pictured: " + w);
         });
         yield return ("safe forms 12-21: Define sub-forms (default design combos, section properties, import data, notional size, time dependence) are SAFE's", () =>

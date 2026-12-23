@@ -515,8 +515,12 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // equal to the case define_load_case wrote: every-command run on 00-base, 2026-12-17) are named as held, not refused.
         var rowsHeld = false;
         var engineOnly = sap ? "" : CsiProMax.ProgramFiles.EdbSave.EngineOnlySaid(Model);
-        if (!written && refused.Count == 0 && SavedUnits is null && UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))
+        // What SAFE's forms set that its .FDB has no known place for goes into the Engine's file beside it, and is said.
+        var kept = own == CsiProgram.Safe ? ForSave : null;
+        var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
+        if (!written && refused.Count == 0 && !keptChanged && SavedUnits is null && UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))
             if (held is { Count: > 0 }) rowsHeld = true; else if (engineOnly.Length == 0) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
+        if (keptChanged) SafeKept.Write(kept!, from.Path);
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
@@ -609,7 +613,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         Unsaved = false; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{engineOnly}"
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept))}{engineOnly}"
+            : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!)}{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
             : $"{name} already holds the model; nothing to save{engineOnly}";
     }
@@ -681,6 +686,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             string? said;
             try { said = SaveIntoOpenedFile(); } finally { blankShapes = null; }
             File.Move(work, path, true);
+            if (own == CsiProgram.Safe) { SafeKept.Write(ForSave, path); if (File.Exists(SafeKept.FileFor(work))) File.Delete(SafeKept.FileFor(work)); }
             // SAP2000's model name is its file's name (read from the file's path, not kept in it): the work copy's name
             // taken from the read-back goes, so the next Save does not see a name change (Ehab 2026-12-07).
             if (own == CsiProgram.Sap2000 && Model.Passthrough.Find(x => x.Heading == "PROJECT INFORMATION") is { } info)
