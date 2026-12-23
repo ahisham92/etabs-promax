@@ -107,6 +107,8 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
 | A design strip whose width at its end, or on its left and right, differs | ETABS's strip record: the four widths, start left and right, end left and right | A strip 1 m wide at its start and 2 m at its end |
 | The size of a point load (Load Size X, Y, for punching) | The two lengths after a joint load's moments in real SAFE 22.7 files | One load of 300 x 500, to say which of the two is X |
+| The size of a point load in the .f2k (X Dimension, Y Dimension) | ETABS 23.2's table of the same name, Joint Loads Assignments - Force | A .f2k of SAFE's with a point load that has a size |
+| New Model with its own story names (Model Datum Name and the two others) | SAFE's start file with a story added and its stories renamed, each written as ETABS 23.2 saved it | A SAFE save with a story renamed |
 | A new SAFE model (File > New Model) | SAFE 20.1's own small example, emptied; every object, section and load as the steps above | The .FDB of one template opened in SAFE 20.1 |
 | A concrete rectangle resized in place | The same section made new | `ConcCol` made 500 x 600 |
 | Project information, the log, the order of load cases, dimension lines | ETABS's records | One of each |
@@ -220,18 +222,19 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | Form | What the Engine does on OK | What is not known |
 | --- | --- | --- |
 | New Model: Flat Slab | The floor on the Model Datum story, columns below and above | Where SAFE puts the floor, drop panels and columns |
-| New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule and defaults. "Add Partial Tendons if Needed" is greyed |
+| New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule, its defaults, its list of Tendon Property (Tendon1 here) and the words of the two CGS boxes, which CSI's help page does not have. "Add Partial Tendons if Needed" is greyed |
 | New Model: Flat Slab with Perimeter Beams, Waffle Slab, Two Way or Ribbed Slab, Steel Deck | As the Flat Slab | The same |
 | New Model: Single Footing, Combined Footing | One slab the edge distances about its load or loads, the first at the first grid crossing; an area spring with the Subgrade Modulus; the point loads with their size | Where SAFE puts the footing on the grid |
 | New Model: Base Mat | A slab a bay to the edge distances outside the outer grid lines, one area spring, the typical loads at every crossing | The same; one slab or one a bay |
 | Drop Panel and Column Capital Dimensions | Kept as ETABS 23.2's fields Column Drop Panel?, Automatic Drop Panel Column 2-Axis and 3-Axis, Column Drop Panel Slab Property, and Column Capital 2-Axis, 3-Axis and Height | The capital's field names; the place in the .FDB |
 | Beam Design Property and Rebar Data | Bar materials and covers go into the section's rebar; the flange is kept as Flange Dimension Option, Flange Width, Slab Depth | The words of the second and third flange option; the .FDB record |
-| Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based | The table's name and fields; the .FDB record |
+| Beam Design Overwrites | Kept as Concrete Slab Design Overwrites - Beam Based; with several beams it opens with the first one's and OK gives them all the same | The table's name and fields; the .FDB record; what SAFE shows for beams that differ |
 | Floor Cracking Analysis Parameters | Kept as fields of the nonlinear static case | The fields' names; how the material's creep is said |
 | Slab Property Data, Orthotropic | Effective thickness in local 1, local 2 and for twist, kept with the slab's row | The three labels as SAFE shows them, the fields |
+| Load Case Data: mass source, design load type, load application, results saved, nonlinear parameters other than the defaults | Refused at OK by name, nothing changed | Their places in a SAFE case's record |
 | Advanced Modeling Options | Kept as SAFE's own table Analysis Modeling Options | The last two options' place in the .FDB |
 | Line Spring Property Data | Vertical is local 2 and Rotational is about local 1, both written into the .FDB | Which local axis SAFE calls Vertical |
-| Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth | The gradient's sign and record |
+| Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth; Add to Existing sums into one load | The gradient's sign and record; one record or two after Add to Existing |
 
 What the .FDB has no known record for stays with the Engine: in the .f2k, and in a file beside the .FDB
 (`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again. Every save names these items and says to set

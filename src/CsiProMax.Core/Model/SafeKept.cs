@@ -112,6 +112,51 @@ public static class SafeKept
         if (m.DefinitionTables.Count == 0) m.DefinitionTables = null;
     }
 
+    /// <summary>
+    /// A frame section renamed, given another shape or deleted: what its Drop Panel or Beam Design form set goes with it, to a
+    /// shape with the same form, or goes away.
+    /// </summary>
+    public static void SectionNow(StructuralModel m, string was, string name) =>
+        Move(m, t => t.StartsWith(Sections, StringComparison.Ordinal), was, m.FrameSections.Find(s => s.Name == name) is { } now ? Sections + now.Shape : "", name);
+
+    /// <summary>A slab renamed or deleted: its orthotropic thicknesses go with it, and the drop panels made of it follow its name.</summary>
+    public static void SlabNow(StructuralModel m, string was, string name)
+    {
+        Move(m, t => t == Slabs, was, m.ShellSections.Exists(s => s.Name == name) ? Slabs : "", name);
+        Renamed(m, was, name, "Column Drop Panel Slab Property");
+    }
+
+    /// <summary>A line spring renamed or deleted: its elasto-plastic values go with it.</summary>
+    public static void LineSpringNow(StructuralModel m, string was, string name) =>
+        Move(m, t => t == LineSprings, was, PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name) ? LineSprings : "", name);
+
+    /// <summary>A rebar material renamed: the beams' design data follow its name.</summary>
+    public static void MaterialNow(StructuralModel m, string was, string name) => Renamed(m, was, name, "Longitudinal Rebar Material", "Shear Rebar Material");
+
+    /// <summary>The sections whose drop panel is made of this slab.</summary>
+    public static int DropPanelsOf(StructuralModel m, string slab) => Of(m).Count(x => x.Row.GetValueOrDefault("Column Drop Panel Slab Property") == slab);
+
+    static void Renamed(StructuralModel m, string was, string name, params string[] fields)
+    {
+        if (was == name) return;
+        foreach (var row in (m.DefinitionTables ?? []).Where(t => Has(t.Key)).SelectMany(t => t.Value))
+            foreach (var f in fields) if (row.GetValueOrDefault(f) == was) row[f] = name;
+    }
+
+    static void Move(StructuralModel m, Func<string, bool> from, string was, string to, string name)
+    {
+        Dictionary<string, string>? had = null;
+        foreach (var t in (m.DefinitionTables ?? []).Keys.Where(Has).ToList())
+        {
+            var bare = Full(t)![Prefix.Length..];
+            if (!from(bare) || bare == to && was == name || m.DefinitionTables![t].Find(r => r.GetValueOrDefault("Name") == was) is not { } row) continue;
+            Set(m, Prefix + bare, was, []);
+            if (Tables.TryGetValue(to, out var fields) && fields.SequenceEqual(Tables[bare])) had = row;
+            if (m.DefinitionTables is null) break;
+        }
+        if (had is not null) Set(m, Prefix + to, name, [had]);
+    }
+
     /// <summary>The rows of items the model still has: a section, slab, case or beam since deleted takes its row with it.</summary>
     public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> Of(StructuralModel m)
     {
@@ -127,13 +172,40 @@ public static class SafeKept
                     Modeling => true,
                     LineSprings => PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name),
                     Slabs => m.ShellSections.Exists(s => s.Name == name),
-                    CrackedCase => m.LoadCases.Exists(c => c.Name == name),
+                    CrackedCase => m.LoadCases.Exists(c => c.Name == name && AnalysisDefs.CaseType(c).StartsWith("Nonlinear", StringComparison.Ordinal)),
                     BeamOverwrites => m.LineAssigns.Exists(a => a.Label + "@" + a.Story == name),
                     _ => m.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == bare),
                 };
                 if (there) yield return (bare, name, row);
             }
         }
+    }
+
+    /// <summary>
+    /// Takes off the rows of load cases and beams that a change deleted, so that a new one given the same name does not
+    /// start with the old one's floor cracking or design overwrites. The other tables' items are deleted and made again by
+    /// their own forms, so their rows stay.
+    /// </summary>
+    public static void Prune(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe || m.DefinitionTables is null) return;
+        foreach (var bare in new[] { CrackedCase, BeamOverwrites })
+        {
+            if (!m.DefinitionTables.TryGetValue(Prefix + bare, out var rows)) continue;
+            var stay = Of(m).Where(x => x.Table == bare).Select(x => x.Row).ToHashSet();
+            if (rows.All(stay.Contains)) continue;
+            rows.RemoveAll(r => !stay.Contains(r));
+            if (rows.Count == 0) m.DefinitionTables.Remove(Prefix + bare);
+            if (m.DefinitionTables.Count == 0) { m.DefinitionTables = null; return; }
+        }
+    }
+
+    /// <summary>A renamed load case keeps its floor cracking.</summary>
+    public static void RenameCase(StructuralModel m, string was, string name)
+    {
+        if (was == name || m.DefinitionTables?.GetValueOrDefault(Prefix + CrackedCase) is not { } rows) return;
+        rows.RemoveAll(r => r.GetValueOrDefault("Name") == name && rows.Exists(x => x.GetValueOrDefault("Name") == was));
+        foreach (var r in rows.Where(r => r.GetValueOrDefault("Name") == was)) r["Name"] = name;
     }
 
     /// <summary>A spring's nonlinear option and notes; its colour alone is not worth a line in every save.</summary>

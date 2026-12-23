@@ -69,7 +69,7 @@ public static class CaseTools
             """
             {"type":"object","required":["kind","pattern","objects"],"properties":{
               "kind":{"type":"string"},"pattern":{"type":"string"},"objects":{"type":"array","items":{"type":"string"}},
-              "values":{"type":"object","additionalProperties":{"type":"number"}},"dir":{"type":"string"},"replace":{"type":"boolean"},"how":{"type":"string","enum":["add","replace","delete"]}}}
+              "values":{"type":"object","additionalProperties":{"type":"number"}},"dir":{"type":"string"},"replace":{"type":"boolean"},"how":{"type":"string","enum":["add","replace","delete"]},"gradients":{"type":"array","items":{"type":"number"},"description":"frame_temperature and shell_temperature: the gradient of each object, in the order of objects."}}}
             """, Ask.Changes, AssignLoads, a => $"Assign {a.Text("kind").Replace('_', ' ')} loads in {a.Text("pattern")}"),
         new("assign_shell_load_set",
             "Assign > Shell Loads > Uniform Load Sets: gives slabs and walls (label@story) a shell uniform load set (Define > Shell Uniform Load Sets), in place of the one they had; \"\" (None) takes it off.",
@@ -336,6 +336,7 @@ public static class CaseTools
         {
             var wasOff = was is not null && was != c.Name && !RunCases.Runs(m, was);
             AnalysisDefs.SetCase(m, c, was);
+            if (was is not null) SafeKept.RenameCase(m, was, c.Name);
             if (wasOff) RunCases.Set(m, c.Name, false); // a renamed case keeps its Set Load Cases to Run choice
             return (JsonNode)new JsonObject { ["done"] = $"The {AnalysisDefs.CaseType(m.LoadCases.First(x => x.Name == c.Name))} case {c.Name}, {loads.Count} load{(loads.Count == 1 ? "" : "s")}." };
         }));
@@ -498,14 +499,18 @@ public static class CaseTools
             if (!ok) throw new ToolInputException($"There is no {kind.Split('_')[0]} {o}.");
         }
         var replace = how != "add";
+        // Each object's own gradient: one top and bottom temperature on objects of different depths, in one step.
+        var gradients = a.TryGetProperty("gradients", out var gs) && gs.ValueKind == JsonValueKind.Array ? gs.EnumerateArray().Select(x => x.GetDouble()).ToList() : [];
+        if (gradients.Count > 0 && (gradients.Count != objects.Count || kind is not ("frame_temperature" or "shell_temperature"))) throw new ToolInputException("gradients is one number for each object of a frame or shell temperature load.");
         return link.Edit(m =>
         {
-            foreach (var o in objects)
+            for (var g = 0; g < objects.Count; g++)
             {
+                var o = objects[g];
                 var at = o.LastIndexOf('@');
                 var (label, story) = (o[..at], o[(at + 1)..]);
                 bool Same(ObjectLoad l) => l.Object == label && l.Story == story && l.Pattern == pattern && E2kText.Value(l.Tokens, "TYPE") == type;
-                var mine = tokens;
+                var mine = gradients.Count > 0 ? AnalysisDefs.LoadTokens(kind, pattern, new Dictionary<string, double>(values) { ["gradient"] = gradients[g] }, dir) : tokens;
                 // A load replaced goes in where the first one it replaces was, so a replacement with the same values leaves the
                 // model as it was (0.4.115 every-option test: how=replace with the same temperature moved the line to the end,
                 // and the save found a change with nothing to write).
@@ -525,13 +530,25 @@ public static class CaseTools
                     }
                     m.PointLoads.RemoveAll(Same);
                 }
+                // SAFE's Add to Existing Temperature: one temperature load holds the sum (its file takes no second one on a floor).
+                else if (how == "add" && m.Target == ProgramOptions.Safe && kind is "frame_temperature" or "shell_temperature")
+                {
+                    var there = (kind == "frame_temperature" ? m.LineLoads.Where(Same).Select(l => l.Tokens) : m.AreaLoads.Where(Same).Select(l => l.Tokens)).ToList();
+                    double Sum(params string[] keys) => there.Append(mine).Sum(t => keys.Sum(k => E2kText.TryNumber(E2kText.Value(t, k), out var x) ? x : 0));
+                    var (temp, grad) = (Math.Round(Sum("T", "TEMP"), 10), Math.Round(Sum("TEMPGRAD"), 10));
+                    var sum = new Dictionary<string, double> { ["temperature"] = temp };
+                    if (grad != 0) sum["gradient"] = grad;
+                    mine = AnalysisDefs.LoadTokens(kind, pattern, sum, dir);
+                    if (kind == "frame_temperature") m.LineLoads.RemoveAll(Same); else m.AreaLoads.RemoveAll(Same);
+                    if (temp == 0 && grad == 0) continue;
+                }
                 else if (replace)
                 {
                     if (kind.StartsWith("joint")) m.PointLoads.RemoveAll(Same); else if (kind.StartsWith("frame")) m.LineLoads.RemoveAll(Same); else m.AreaLoads.RemoveAll(Same);
                 }
                 if (how == "delete") continue;
                 static void Put<T>(List<T> list, int at, T item) { if (at >= 0 && at <= list.Count) list.Insert(at, item); else list.Add(item); }
-                var removed = replace || how == "add" && kind.StartsWith("joint");
+                var removed = replace || how == "add" && (kind.StartsWith("joint") || place >= 0 && m.Target == ProgramOptions.Safe && kind.EndsWith("_temperature"));
                 var where = removed ? place : -1;
                 if (kind.StartsWith("joint")) Put(m.PointLoads, where, new PointLoad { Object = label, Story = story, Tokens = [.. mine] });
                 else if (kind.StartsWith("frame")) Put(m.LineLoads, where, new LineLoad { Object = label, Story = story, Tokens = [.. mine] });
