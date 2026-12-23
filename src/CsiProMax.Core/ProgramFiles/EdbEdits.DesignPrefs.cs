@@ -27,7 +27,7 @@ public sealed partial class EdbEdits
     };
 
     public const string SteelPreferenceTable = "Steel Frame Design Preferences - ";
-    public const string PierOverwriteTable = "Shear Wall Pier Design Overwrites - ";
+    public const string PierOverwriteTable = "Shear Wall Pier Design Overwrites - ", SpandrelOverwriteTable = "Shear Wall Spandrel Design Overwrites - ";
 
     /// <summary>The steel preference record's values from a row of the code's table; refused unless the file's code is that code.</summary>
     public void SetSteelPreferenceRow(string code, IReadOnlyDictionary<string, string> row)
@@ -57,65 +57,90 @@ public sealed partial class EdbEdits
     /// <summary>The wall design code of the file (WallPreferences's Code).</summary>
     public string WallCode() => Model.Section(DesignSection).Items!.FirstOrDefault(v => v.Kind == Kind.Record && v.Class == "WallPreferences")?.Field("Code")?.Text ?? "";
 
-    // Fields 5 to 91 of every WallOverwrite@10 after ETABS 23.2 applied the pier overwrite table (J05-pier-llrf); 16 is -LLRF.
+    // Fields 5 to 91 of every WallOverwrite@10 after ETABS 23.2 applied the pier overwrite table (J05-pier-llrf); 16 is -LLRF. 82 is 0 in a file whose table was never applied.
     static readonly (int At, double Value)[] PierOverwriteApplied =
     [
         (5, 0), (6, 0), (7, 0), (8, 0), (9, 0), (10, 0), (11, 0), (12, 0), (13, 0), (14, 0), (18, 0), (19, 0), (20, 0), (21, 0), (22, 0), (25, 0),
         (54, 0), (55, 0), (60, 0), (61, 0), (66, 0), (67, 0), (68, 0), (73, 0), (74, 0), (75, 0), (78, 0), (79, 0), (80, 0), (81, 0),
         (82, 1), (83, 0), (84, 0), (85, 0), (86, -1), (87, 1), (88, 5), (89, 6.5), (91, -1),
     ];
-    const int PierOverwriteLlrf = 16;
+    const int PierOverwriteLlrf = 16, PierOverwriteIsApplied = 82;
 
-    /// <summary>The pier overwrite table of <paramref name="code"/> applied as ETABS 23.2 does (J05): every pier overwrite
-    /// record rewritten, each LLRF from the rows by story and pier (0 for the rest). A table of another code changes nothing.</summary>
-    public void SetPierOverwriteRows(string code, IReadOnlyList<IReadOnlyDictionary<string, string>> rows)
+    /// <summary>A pier's or spandrel's design overwrites at a story: each item set to a user's value, or back to the program's when
+    /// its value is null. A pier table ETABS has not applied yet is rewritten whole first, as ETABS 23.2 does it (J05: every pier
+    /// record, at 0 where the user gave nothing); in one it has, only the items given change (WallOverwrites.cs).</summary>
+    public void SetWallOverwrites(bool pier, string story, string label, IReadOnlyDictionary<string, string?> values)
     {
-        if (WallCode() != code) return;
-        var list = PierOverwrites(Model);
-        if (list.Count == 0 || list.Any(w => w.Format != 10)) throw NoTemplate("pier design overwrites of format 10");
-        var stories = Stories();
-        var piers = Model.Section(DesignSection).Items![PierList].Items ?? [];
-        var llrf = new Dictionary<(long, long), double>();
-        foreach (var r in rows)
+        var what = pier ? "pier" : "spandrel";
+        var s = Stories().FindIndex(x => x.Field("Name")?.Text == story) + 1;
+        var p = (Model.Section(DesignSection).Items![pier ? PierList : SpandrelList].Items ?? []).FindIndex(x => x.Field("Name")?.Text == label) + 1;
+        if (s == 0 || p == 0) throw Refused($"a {what} design overwrite of {label} at {story}, which the file has no {what} label or story for");
+        var list = pier ? PierOverwrites(Model.Section(DesignSection)) : SpandrelOverwrites(Model.Section(DesignSection));
+        var w = list.Find(x => x.Field("StoryNumber")!.Number == s && x.Field(pier ? "PierNumber" : "SpandrelNumber")!.Number == p)
+            ?? throw Refused($"a {what} design overwrite of {label} at {story}, where the {what} has no wall");
+        if (pier) ApplyPierOverwrites(list); else ApplySpandrelOverwrite(w);
+        foreach (var (key, value) in values)
         {
-            if (r.FirstOrDefault(kv => kv.Value.Length > 0 && kv.Key is not ("Story" or "Pier" or "LLRF")) is { Key: { } other }) throw Refused($"the pier design overwrite {other} (only LLRF is proven, J05)");
-            var s = stories.FindIndex(x => x.Field("Name")?.Text == r.GetValueOrDefault("Story"));
-            var p = piers.FindIndex(x => x.Field("Name")?.Text == r.GetValueOrDefault("Pier"));
-            if (s < 0 || p < 0) throw Refused($"a pier design overwrite of pier {r.GetValueOrDefault("Pier")} at {r.GetValueOrDefault("Story")}, which the file has no pier label or story for");
-            var value = r.GetValueOrDefault("LLRF") ?? "";
-            if (!double.TryParse(value.Length == 0 ? "0" : value, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) || f < 0 || f > 1) throw Refused($"an LLRF of {value}");
-            if (!list.Any(w => w.Field("StoryNumber")!.Number == s + 1 && w.Field("PierNumber")!.Number == p + 1)) throw Refused($"a pier design overwrite of {r.GetValueOrDefault("Pier")} at {r.GetValueOrDefault("Story")}, where the pier has no wall");
-            llrf[(s + 1, p + 1)] = f;
-        }
-        foreach (var w in list)
-        {
-            if (w.Items!.Count < 92 || PierOverwriteApplied.Any(x => w.Items[x.At].Kind is not (Kind.Double or Kind.Int32))) throw NoTemplate("a pier design overwrite of the J05 shape");
-            SetText(w.Field("Name")!, Guid.NewGuid().ToString("D"));
-            foreach (var (at, value) in PierOverwriteApplied)
-                if (w.Items[at].Kind == Kind.Int32) w.Items[at].Number = (long)value; else SetDouble(w.Items[at], value);
-            SetDouble(w.Items[PierOverwriteLlrf], -llrf.GetValueOrDefault((w.Field("StoryNumber")!.Number, w.Field("PierNumber")!.Number)));
+            var item = Array.Find(EdbModel.WallOverwritesOf(pier), x => x.Key == key) ?? throw Refused($"the {what} design overwrite {key} (no save of ETABS's own shows its place)");
+            var v = item.Of(w) ?? throw NoTemplate($"a {what} design overwrite of the shape ETABS 23.2 saved");
+            if (value is null)
+            {
+                // Yes and No with no user's value: 0, as J05's records after the table was applied; Check Compression Block's is No.
+                if (item.Type == OverwriteType.YesNo) v.Number = key == "CheckCompBlock" ? -1 : 0; else SetDouble(v, -0.0);
+                NotProvenInEtabs($"{what} {label} at {story}: {key} back to the program's own");
+            }
+            else if (item.Type == OverwriteType.YesNo)
+            {
+                v.Number = value switch { "Yes" => -2, "No" => -1, _ => throw Refused($"the {what} design overwrite {key} {value}") };
+                if (value == "No" && key != "CheckCompBlock") NotProvenInEtabs($"{what} {label} at {story}: {key} No");
+            }
+            else
+            {
+                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || d < 0 || key == "LLRF" && d > 1) throw Refused($"the {what} design overwrite {key} {value}");
+                SetDouble(v, -d);
+            }
         }
         Changed();
     }
 
+    /// <summary>Every pier overwrite record as ETABS leaves it after its table is applied, unless all of them are already.</summary>
+    static void ApplyPierOverwrites(List<Value> list)
+    {
+        if (list.Any(w => w.Format != 10 || w.Items!.Count < 92 || PierOverwriteApplied.Any(x => w.Items[x.At].Kind is not (Kind.Double or Kind.Int32)))) throw NoTemplate("pier design overwrites of format 10");
+        foreach (var w in list.Where(w => w.Items![PierOverwriteIsApplied] is var applied && (applied.Kind == Kind.Int32 ? applied.Number : applied.Double) != 1))
+        {
+            SetText(w.Field("Name")!, Guid.NewGuid().ToString("D"));
+            foreach (var (at, value) in PierOverwriteApplied)
+                if (w.Items![at].Kind == Kind.Int32) w.Items[at].Number = (long)value; else SetDouble(w.Items[at], value);
+            if (w.Items![PierOverwriteLlrf].Double >= 0) SetDouble(w.Items[PierOverwriteLlrf], -0.0);
+        }
+    }
+
+    /// <summary>A spandrel overwrite record of the program's own values (E1: no name, its lengths worked out) as ETABS leaves it
+    /// after its table is applied (OW04, OW11 and OW18): a GUID, and 0 for each item until the user's value is put in.</summary>
+    static void ApplySpandrelOverwrite(Value w)
+    {
+        if (w.Format != 4 || w.Items is not { Count: > 30 } f || w.Field("LLRF") is not { } llrf || w.Field("IgnorePu") is null) throw NoTemplate("spandrel design overwrites of format 4");
+        if (Guid.TryParse(w.Field("Name")!.Text, out _)) return;
+        var user = EdbModel.WallOverwritesOf(false).Select(x => x.Of(w)!).Any(v => v.Kind == Kind.Int32 ? v.Number < 0 : v.Double < 0);
+        if (user) return;
+        SetText(w.Field("Name")!, Guid.NewGuid().ToString("D"));
+        for (var k = f.FindIndex(x => ReferenceEquals(x, w.Field("Colour"))) + 1; k < f.Count; k++)
+            if (f[k].Kind == Kind.Int32) f[k].Number = 0; else if (f[k].Kind == Kind.Double) SetDouble(f[k], 0); else if (f[k].Bytes.Length == SpandrelTail.Length) SpandrelTail.CopyTo(f[k].Bytes, 0);
+    }
+
+    /// <summary>The end of a spandrel overwrite record once its table is applied, the same in OW04, OW11 and OW18.</summary>
+    static readonly byte[] SpandrelTail = Convert.FromHexString("0000000000000000000000000000F03F00000000000000000000000002000000000000000000F03F000000000000E03F000000000000E03F");
+
+    internal static List<Value> SpandrelOverwrites(Value section8) => section8.All("SpandrelOverwrite").Where(w => w.Format == 4).ToList();
+
     /// <summary>The concrete wall's pier overwrites: the WallOverwrite records of section 8's 2001 group (item 12; the
     /// masonry and steel walls' come after it, in the 2301 group).</summary>
-    static List<Value> PierOverwrites(ProgramModel m)
+    internal static List<Value> PierOverwrites(Value section8)
     {
         var o = new List<Value>();
         void Walk(Value v) { foreach (var x in v.Items ?? []) if (x.Kind == Kind.Record) { if (x.Class == "WallOverwrite") o.Add(x); } else Walk(x); }
-        if (m.Section(DesignSection).Items is { Count: > 12 } d) Walk(d[12]);
+        if (section8.Items is { Count: > 12 } d) Walk(d[12]);
         return o;
-    }
-
-    /// <summary>The LLRF the file keeps for a pier at a story (the field's sign turned), or null.</summary>
-    public static double? PierOverwriteLlrfOf(ProgramModel file, string story, string pier)
-    {
-        var design = file.Section(DesignSection).Items!;
-        var stories = new EdbEdits(file).Stories();
-        var s = stories.FindIndex(x => x.Field("Name")?.Text == story);
-        var p = (design[PierList].Items ?? []).FindIndex(x => x.Field("Name")?.Text == pier);
-        var w = PierOverwrites(file).FirstOrDefault(v => v.Field("StoryNumber")!.Number == s + 1 && v.Field("PierNumber")!.Number == p + 1);
-        return w is null ? null : -w.Items![PierOverwriteLlrf].Double;
     }
 }
