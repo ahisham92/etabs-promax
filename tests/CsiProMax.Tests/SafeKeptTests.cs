@@ -117,7 +117,7 @@ static class SafeKeptTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var w in new[] { "async function safeSectionAfter(", "function safeQuickTendons(", "function safeCrackRow(", "safeKeptSet(\"Slab Property Definitions\", name, orthRow)", "safeKeptSet(\"Spring Property Definitions - Line Springs\", nm, epRow)",
-                "safeLine ? [[\"U2\", \"Vertical\", lu], [\"R1\", \"Rotational\", ru]]", "gradient: +((top - bot) / t)", "table: safeKeptT(t), name: \"\", rows: [v]", "layer: S.tLayer, strands: 1" })
+                "safeLine ? [[\"U2\", \"Vertical\", lu], [\"R1\", \"Rotational\", ru]]", "gradients.push(+((top - bot) / t)", "table: safeKeptT(t), name: \"\", rows: [v]", "layer: S.tLayer, strands: 1" })
                 Check(html.Contains(w, StringComparison.Ordinal), "the form lacks: " + w);
             foreach (var w in new[] { "safeTemplateRefusal", "are not captured from a SAFE save", "Tendon Layer B is not written", "is not saved yet: no SAFE 20.1 save" })
                 Check(!html.Contains(w, StringComparison.Ordinal), "a form still refuses: " + w);
