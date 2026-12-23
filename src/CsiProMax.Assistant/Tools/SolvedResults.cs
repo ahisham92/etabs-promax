@@ -29,7 +29,7 @@ internal sealed class SolvedResults
     internal const string FileName = "worked out.json";
     internal const string Plain = "plain", Heat = "temperature", Steps = "steps", ModesOf = "modes";
     /// <summary>Raised when the way the results are worked out changes, so what an older version proved is proven again.</summary>
-    private const int Version = 1;
+    private const int Version = 2;
     private const string Waiting = "waiting", Proven = "proven";
 
     /// <summary>The most elements of a call that are read from the program because they differ; more, and the whole call is.</summary>
@@ -181,7 +181,7 @@ internal sealed class SolvedResults
                 calls[c] = new JsonObject
                 {
                     ["classes"] = new JsonObject(s.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c),
+                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1),
                 };
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls };
             var file = Path.Combine(_folder, FileName);
@@ -219,6 +219,7 @@ internal sealed class SolvedResults
                 {
                     made._calls[call] = (v!["classes"] as JsonObject ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<string>(), StringComparer.Ordinal);
                     if (v["rest"] is JsonArray { Count: > 0 } rest) made._rest[call] = rest.Select(x => x!.GetValue<string>()).ToList();
+                    if (v["times"]?.GetValue<double>() is { } times && times != 1) made._times[call] = times;
                     if (v["differ"]?.GetValue<string>() is { } said) made._differ[call] = said;
                     if (v["by_object"]?.GetValue<bool>() == true) made._byObject.Add(call); else made._byObject.Remove(call);
                 }
@@ -244,10 +245,10 @@ internal sealed class SolvedResults
         if (c.Kind is not (EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep) || c.Kind == EtabsY.CaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
-        if (c.Kind == EtabsY.CaseKind.LinearMultiStep) return Steps;
         // a load on a shell that is not along Z is in its displacements, but not in what is worked out for its joints' forces
         if (call == "AreaJointForceShell" && _pressedPatterns.Count > 0)
             for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is { } z && _pressedPatterns.Any(p => z[p] != 0)) return null;
+        if (c.Kind == EtabsY.CaseKind.LinearMultiStep) return Steps;
         var hot = IsShell(call) ? _heatShellPatterns : _heatFramePatterns;
         return hot.Count > 0 && Factors(loadCase, c, 0) is { } f && hot.Any(p => f[p] != 0) ? Heat : Plain;
     }
@@ -669,7 +670,8 @@ internal sealed class SolvedResults
                 if (IsJoint(call) || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
                 else _rest[call] = rest;
             }
-            _times[call] = times;
+            // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
+            if (why is null && (times != 1 || !_times.ContainsKey(call))) _times[call] = times;
             if (_calls.TryGetValue(call, out var classes)) classes[kind] = why ?? Proven;
         }
         return why;
@@ -688,13 +690,16 @@ internal sealed class SolvedResults
         return _cases.Select((c, i) => (c, i)).FirstOrDefault(x => Has(call, x.c)) is { c: not null } first && NumericResults.InFolder(_folder, call + RestOf, first.i);
     }
 
+    /// <summary>What the program's own values of a call are multiplied by against its tables: 1 until a check has shown otherwise.</summary>
+    internal double Times(string call) { lock (_lock) return _times.GetValueOrDefault(call, 1); }
+
     /// <summary>Keeps the program's rows of the elements that differ, for one load case.</summary>
     internal void KeepRest(string call, int at, IReadOnlyList<(string Element, NumericResults.Read Rows)> parts)
     {
         var all = new NumericResults.Read { Rows = parts.Sum(p => p.Rows.Rows) };
         // each part is one element's, named here: ETABS gives the shell strains without their names
         all.Texts.Add(("Elm", parts.SelectMany(p => Enumerable.Repeat(p.Element, p.Rows.Rows)).ToArray()));
-        var times = _times.GetValueOrDefault(call, 1);
+        var times = Times(call);
         foreach (var name in Fields[call].Names)
             all.Numbers.Add((name, parts.SelectMany(p => p.Rows.Numbers.First(n => n.Name == name).Values.Take(p.Rows.Rows).Select(v => name.Contains("Angle", StringComparison.Ordinal) ? v : v / times)).ToArray()));
         NumericResults.Keep(_folder, call + RestOf, at, all);

@@ -291,6 +291,33 @@ static class SolvedResultsTests
             Check(failed.IsEmpty, $"{failed.Count} of 1200 reads failed: " + string.Join("; ", failed.Distinct().Take(3)));
         }));
 
+        yield return ("results worked out at once: shell strains read from ETABS are its table's too, not a thousand times them", () => With((folder, fake, link) =>
+        {
+            fake.Copy("AreaStrainShell", "Dead", "P-DELTA");
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            w.Probe(link, Calls); w.Finish(link, []);
+            var results = Path.Combine(folder, "results");
+            double Top(string c) => NumericResults.Load(results, "AreaStrainShell", Array.IndexOf(Cases, c)).Numbers.First(n => n.Name == "E11Top").Values.Max(Math.Abs);
+            Check(Math.Abs(Top("P-DELTA") / Top("Dead") - 1) < 1e-6, $"the same strains, {Top("P-DELTA")} read from ETABS and {Top("Dead")} worked out");
+        }));
+
+        yield return ("results worked out at once: one kind of load case that differs does not change the size of the strains read from ETABS for the others", () => With((folder, fake, link) =>
+        {
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            var results = Path.Combine(folder, "results");
+            var mine = NumericResults.Load(results, "AreaStrainShell", 1).Numbers.First(n => n.Name == "E11Top").Values[0];
+            // a class whose check fails before its values are looked at
+            Check(w.Solved!.Prove("AreaStrainShell", SolvedResults.Steps, "PX", new NumericResults.Read()) is not null, "it fails");
+            var element = w.Solved.Rows("AreaStrainShell", "Live").Texts.First(t => t.Name == "Elm").Values[0];
+            w.Solved.Rest("AreaStrainShell");
+            var api = NumericResults.Call(link, "AreaStrainShell", ["Live"], [], element, 1);
+            w.Solved.KeepRest("AreaStrainShell", 1, [(element, api)]);
+            var kept = NumericResults.Load(results, "AreaStrainShell from the program", 1).Numbers.First(n => n.Name == "E11Top").Values[0];
+            Check(Math.Abs(kept / mine - 1) < 1e-6, $"{kept} read from ETABS, {mine} worked out");
+        }));
+
         yield return ("results worked out at once: the run shows them first, and the Engine says when they are not proven yet", () =>
         {
             var root = SourceText.Root();
