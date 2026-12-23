@@ -979,7 +979,8 @@ public static partial class S2kReader
             var name = S(r, "ComboName");
             if (!byName.TryGetValue(name, out var c))
             {
-                byName[name] = c = new LoadCombo { Name = name, Lines = [["TYPE", Quote(S(r, "ComboType", "Linear Add"))]] };
+                // SAP2000's tables say Abs Add where its form, and the Engine's, say Absolute Add.
+                byName[name] = c = new LoadCombo { Name = name, Lines = [["TYPE", Quote(S(r, "ComboType", "Linear Add") is "Abs Add" ? "Absolute Add" : S(r, "ComboType", "Linear Add"))]] };
                 order.Add(name);
             }
             var item = S(r, "CaseName");
