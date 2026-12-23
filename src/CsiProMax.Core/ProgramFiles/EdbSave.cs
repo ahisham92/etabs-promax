@@ -810,6 +810,16 @@ public static partial class EdbSave
         edits.Add(what);
     }
 
+    /// <summary>The joints under a deleted story that leave the file with its objects, before the story itself does (ST3D): a joint
+    /// there afterwards is another one, come down with what stood on it, and nothing is asked of the old one.</summary>
+    static HashSet<(string Point, string Story)> JointsThatGo(StructuralModel was, StructuralModel now)
+    {
+        var gone = was.Stories.Select(st => st.Name).Where(n => now.StoryIndex(n) < 0).ToHashSet(StringComparer.Ordinal);
+        if (gone.Count == 0) return [];
+        var there = now.LineAssigns.Select(a => (a.Label, a.Story)).Concat(now.AreaAssigns.Select(a => (a.Label, a.Story))).ToHashSet();
+        return StorySpans.JointsThatGo(was, gone, (label, story) => there.Contains((label, story)));
+    }
+
     static bool InMesh(PointAssign? a) => a?.Extra.Any(l => l.FindIndex(w => w.Equals("INCLUDEINANALYSISMESH", StringComparison.OrdinalIgnoreCase)) is >= 0 and var i
         && i + 1 < l.Count && E2kText.Unquote(l[i + 1]).Equals("Yes", StringComparison.OrdinalIgnoreCase)) == true;
 
@@ -1216,6 +1226,7 @@ public static partial class EdbSave
         // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
         var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
+        var goneJoints = JointsThatGo(was, now);
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
@@ -2440,6 +2451,9 @@ public static partial class EdbSave
         var wasJoints = was.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.PointAssigns)
         {
+            // The joint of the file went with the deleted story's columns (ST3D): the one that comes down in its place is another, which
+            // the story delete puts there and UnderDeletedStories gives its support and mesh.
+            if (goneJoints.Contains((a.Point, a.Story))) continue;
             var old = wasJoints.GetValueOrDefault((a.Point, a.Story));
             if ((old?.Diaphragm ?? "") != (a.Diaphragm ?? "") && names.Joints.TryGetValue((a.Point, a.Story), out var dj))
             {
@@ -3103,7 +3117,7 @@ public static partial class EdbSave
                 else if (m[2] == "AREA" && now.AreaAssigns.Exists(a => a.Label == key.Item1 && a.Story == key.Item2) && names.Areas.TryGetValue(key, out var an)) ga.Add(an);
                 // One on a deleted story goes with the story, or comes down with its place in the group (DeleteStory); a joint gone with the
                 // story's objects was not there to take out (two stories of the run copy deleted in one save, 2026-12-23).
-                else if (m[2] == "POINT" && leftStories.Contains(key.Item2)) continue;
+                else if (m[2] == "POINT" && (leftStories.Contains(key.Item2) || goneJoints.Contains(key))) continue;
                 else if (m[2] == "POINT" && now.Point(key.Item1) is not null && names.Joints.TryGetValue(key, out var jn)) gj.Add(jn);
                 else continue;
                 taken.Add(text);
@@ -3278,7 +3292,9 @@ public static partial class EdbSave
             foreach (var d in diffs.Where(d => d.StartsWith("only in the file: GROUP ", StringComparison.Ordinal)))
             {
                 var t = E2kText.Tokenize(d["only in the file: ".Length..]);
-                if (t.Count != 5 || !storiesGone.Contains(E2kText.Unquote(t[4]))) continue;
+                if (t.Count != 5) continue;
+                // A base joint that goes with the lowest story's columns (ST3D) leaves its groups too: 566, 858 and 3351 of the run copy.
+                if (!storiesGone.Contains(E2kText.Unquote(t[4]))) { if (t[2] == "POINT" && goneJoints.Contains((E2kText.Unquote(t[3]), E2kText.Unquote(t[4])))) followed.Add(d); continue; }
                 followed.Add(d);
                 if (t[2] == "POINT" && Near(E2kText.Unquote(t[4]), -1) is { } under)
                     followed.Add("only in the Engine: " + Normal($"GROUP {t[1]} POINT {t[3]} {E2kText.Quote(under)}"));

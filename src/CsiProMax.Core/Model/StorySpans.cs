@@ -8,30 +8,39 @@ namespace CsiProMax.Model;
 /// </summary>
 public static class StorySpans
 {
+    /// <summary>The joints (plan point and story) on the stories that stay which only the objects of the deleted ones stand on.</summary>
+    /// <param name="stays">Whether an object, by its label and story, is still there; null for all that are not on a deleted story.</param>
+    public static HashSet<(string Point, string Story)> JointsThatGo(StructuralModel m, IReadOnlySet<string> gone, Func<string, string, bool>? stays = null)
+    {
+        var names = m.Stories.Select(st => st.Name).ToList();
+        var lines = m.Lines.ToDictionary(l => l.Label, StringComparer.Ordinal);
+        var areas = m.Areas.ToDictionary(a => a.Label, StringComparer.Ordinal);
+        var openings = Openings(m).GroupBy(o => o.Label).ToDictionary(g => g.Key, g => g.First().Points, StringComparer.Ordinal);
+        bool Goes(string label, string story) => gone.Contains(story) || stays?.Invoke(label, story) == false;
+        var (left, went) = (new HashSet<(string, int)>(), new HashSet<(string, int)>());
+        foreach (var a in m.LineAssigns)
+            if (lines.TryGetValue(a.Label, out var l) && names.IndexOf(a.Story) is var s)
+                (Goes(a.Label, a.Story) ? went : left).UnionWith([(l.PointI, s - l.StoriesBelowI), (l.PointJ, s)]);
+        foreach (var a in m.AreaAssigns)
+        {
+            var (s, set) = (names.IndexOf(a.Story), Goes(a.Label, a.Story) ? went : left);
+            if (areas.TryGetValue(a.Label, out var x)) set.UnionWith(x.PointNames.Select((p, c) => (p, s - x.StoriesBelow.ElementAtOrDefault(c))));
+            else if (openings.TryGetValue(a.Label, out var points)) set.UnionWith(points.Select(p => (p, s)));
+        }
+        var linked = (m.Links ?? []).SelectMany(k => new[] { k.PointI, k.PointJ }).ToHashSet(StringComparer.Ordinal);
+        went.RemoveWhere(j => left.Contains(j) || linked.Contains(j.Item1) || j.Item2 < 0 || gone.Contains(names[j.Item2]));
+        return went.Select(j => (j.Item1, names[j.Item2])).ToHashSet();
+    }
+
     /// <summary>Before the objects of deleted stories go: the joints on the stories that stay which only those objects stand on go with
     /// them, with their supports, loads and group places, as ETABS's Delete Existing Structure does. With the lowest story deleted the
     /// base joints of its columns went, and the ones that came down in their place had no support (ST3D, ETABS 23.2, 2026-12-23).
     /// Returns how many supports went.</summary>
     public static int DropJoints(StructuralModel m, IReadOnlySet<string> gone)
     {
-        var names = m.Stories.Select(st => st.Name).ToList();
-        var lines = m.Lines.ToDictionary(l => l.Label, StringComparer.Ordinal);
-        var areas = m.Areas.ToDictionary(a => a.Label, StringComparer.Ordinal);
-        var openings = Openings(m).GroupBy(o => o.Label).ToDictionary(g => g.Key, g => g.First().Points, StringComparer.Ordinal);
-        var (left, went) = (new HashSet<(string, int)>(), new HashSet<(string, int)>());
-        foreach (var a in m.LineAssigns)
-            if (lines.TryGetValue(a.Label, out var l) && names.IndexOf(a.Story) is var s)
-                (gone.Contains(a.Story) ? went : left).UnionWith([(l.PointI, s - l.StoriesBelowI), (l.PointJ, s)]);
-        foreach (var a in m.AreaAssigns)
-        {
-            var (s, set) = (names.IndexOf(a.Story), gone.Contains(a.Story) ? went : left);
-            if (areas.TryGetValue(a.Label, out var x)) set.UnionWith(x.PointNames.Select((p, c) => (p, s - x.StoriesBelow.ElementAtOrDefault(c))));
-            else if (openings.TryGetValue(a.Label, out var points)) set.UnionWith(points.Select(p => (p, s)));
-        }
-        var linked = (m.Links ?? []).SelectMany(k => new[] { k.PointI, k.PointJ }).ToHashSet(StringComparer.Ordinal);
-        went.RemoveWhere(j => left.Contains(j) || linked.Contains(j.Item1) || j.Item2 < 0 || gone.Contains(names[j.Item2]));
+        var went = JointsThatGo(m, gone);
         if (went.Count == 0) return 0;
-        bool Went(string point, string story) => went.Contains((point, names.IndexOf(story)));
+        bool Went(string point, string story) => went.Contains((point, story));
         var supports = m.PointAssigns.Count(p => p.Restraint is { Length: > 0 } && Went(p.Point, p.Story));
         m.PointAssigns.RemoveAll(p => Went(p.Point, p.Story));
         m.PointLoads.RemoveAll(p => Went(p.Object, p.Story));
