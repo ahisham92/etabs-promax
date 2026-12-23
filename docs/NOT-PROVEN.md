@@ -87,6 +87,8 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Hyperstatic case with a scale other than 1, a section cut turned about Z, display colours, table sets | ETABS's records | One of each |
 | A design strip whose width at its end, or on its left and right, differs | ETABS's strip record: the four widths, start left and right, end left and right | A strip 1 m wide at its start and 2 m at its end |
 | The size of a point load (Load Size X, Y, for punching) | The two lengths after a joint load's moments in real SAFE 22.7 files | One load of 300 x 500, to say which of the two is X |
+| The size of a point load in the .f2k (X Dimension, Y Dimension) | ETABS 23.2's table of the same name, Joint Loads Assignments - Force | A .f2k of SAFE's with a point load that has a size |
+| New Model with its own story names (Model Datum Name and the two others) | SAFE's start file with a story added and its stories renamed, each written as ETABS 23.2 saved it | A SAFE save with a story renamed |
 | A new SAFE model (File > New Model) | SAFE 20.1's own small example, emptied; every object, section and load as the steps above | The .FDB of one template opened in SAFE 20.1 |
 | A concrete rectangle resized in place | The same section made new | `ConcCol` made 500 x 600 |
 | Project information, the log, the order of load cases, dimension lines | ETABS's records | One of each |
@@ -140,7 +142,7 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | Form | What the Engine does on OK | What is not known |
 | --- | --- | --- |
 | New Model: Flat Slab | The floor on the Model Datum story, columns below and above | Where SAFE puts the floor, drop panels and columns |
-| New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule and defaults. "Add Partial Tendons if Needed" is greyed |
+| New Model: Flat Slab, Add P/T (P/T Data ...) | Tendons in Layer A along X and Layer B along Y, banded over the grid lines or distributed, high over the inner grid lines and at mid depth at the edges; strands from the self load balancing ratio within the precompression limits | Its form was never pictured, nor SAFE's strand rule, its defaults, its list of Tendon Property (Tendon1 here) and the words of the two CGS boxes, which CSI's help page does not have. "Add Partial Tendons if Needed" is greyed |
 | New Model: Flat Slab with Perimeter Beams, Waffle Slab, Two Way or Ribbed Slab, Steel Deck | As the Flat Slab | The same |
 | New Model: Single Footing, Combined Footing | One slab the edge distances about its load or loads, the first at the first grid crossing; an area spring with the Subgrade Modulus; the point loads with their size | Where SAFE puts the footing on the grid |
 | New Model: Base Mat | A slab a bay to the edge distances outside the outer grid lines, one area spring, the typical loads at every crossing | The same; one slab or one a bay |

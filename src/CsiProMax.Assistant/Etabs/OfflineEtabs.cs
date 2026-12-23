@@ -703,6 +703,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     : (CsiProMax.ProgramFiles.EdbSave.Save(work, empty, work) is var e ? (e.Written, e.Refused) : default);
                 // Nothing written and nothing refused: the file has no objects already (saved model settings).
                 if (!emptied && why.Count > 0) throw new EtabsException($"The empty {own.Name} file a new model starts from could not be made: {string.Join("; ", why.Take(6))}.");
+                if (!sapBlank && CsiProMax.ProgramFiles.EdbSave.Open(work) is var named && CsiProMax.ProgramFiles.BlankFiles.FreeStoryNames(named, Model)
+                    && CsiProMax.ProgramFiles.EdbSave.Save(work, named, work) is { Written: false } not)
+                    throw new EtabsException($"The empty {own.Name} file's stories could not be renamed: {string.Join("; ", not.Refused.Take(6))}.");
                 // The program names a model by its file, and its own new model has no title of its own: the Engine's
                 // title is the file's name from now on, and none is written into the file (none of the program's saves
                 // shows its title field changed).
