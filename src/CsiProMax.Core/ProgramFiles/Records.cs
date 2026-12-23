@@ -333,8 +333,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Otherwise:
             {
                 // Read only when the Z(...) just before it held 0 (edits2/28 and A36 saved by ETABS 23.2: a spring
-                // property keeps either a list of links or one spring's numbers inline).
-                if (output.Count == 0 || output[^1].Kind != Kind.Present || output[^1].Items is not null)
+                // property keeps either a list of links or one spring's numbers inline). After a whole number, read only
+                // when that number is not 0: a beam's web openings, whose list is there only when it has some (OW01,
+                // ETABS 23.2, 2026-12-23).
+                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 }))
                 {
                     output.Add(new Value { Kind = f.Kind, Name = f.Name });
                     return at;
@@ -350,6 +352,19 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (flag == 0) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at + 1; }
                 var fields = new List<Value>();
                 at++;
+                foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.Overwritten:
+            {
+                if (at + 4 > end) throw new InvalidDataException($"An overwrite at byte {at:N0} runs past the end of its section.");
+                var state = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at));
+                at += 4;
+                if (state == -1) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at; }
+                if (state != 0) throw new InvalidDataException($"An overwrite at byte {at - 4:N0} starts with {state}, not 0 or -1; its layout is not right.");
+                if (f.Items!.Count == 0) throw new InvalidDataException($"The overwrite at byte {at - 4:N0} is one no save has shown filled yet; the file is not read in part.");
+                var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
                 return at;
@@ -514,6 +529,11 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (value.Items is null) { output.WriteByte(0); return; }
                 output.WriteByte(1);
                 foreach (var v in value.Items) Write(v, output);
+                return;
+            case Kind.Overwritten:
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Items is null ? -1 : 0);
+                output.Write(buffer[..4]);
+                foreach (var v in value.Items ?? []) Write(v, output);
                 return;
             case Kind.Group:
                 foreach (var v in value.Items!) Write(v, output);
