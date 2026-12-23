@@ -91,7 +91,8 @@ public static partial class EdbSave
         // case record keeps the flag in the same field (Ahmed's SAFE 22.7 file 2: Case-1 to Case-3 at 0, 2026-12-17).
         var records = ProgramModel.Open(file);
         TakeNotRun(model, records);
-        TakeSlabRebars(model, records);
+        if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
+        if (HoldsGauges(file)) TakeGauges(model, records);
         return model;
     }
 
@@ -118,7 +119,8 @@ public static partial class EdbSave
         EdbModel.PutAssignRows(file, before);
         var safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
-        if (safe20 || safe227) TakeSlabRebars(before, ProgramModel.Open(file));
+        if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
+        if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
         OutputStationsToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
@@ -157,7 +159,7 @@ public static partial class EdbSave
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
         refused.AddRange(ObjectTableRefusals(before, target));
-        refused.AddRange(KeptExtraRefusals(before, target, safe20 || safe227)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
+        refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
         foreach (var a in target.AreaAssigns.Where(a => !names.Areas.ContainsKey((a.Label, a.Story)) && target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
@@ -380,8 +382,10 @@ public static partial class EdbSave
         // A beam overwrite's LLRF into the frame's design record (edits3 184).
         FrameRowPlan(planned, file, names, plan, edits);
         PanelEdgePlan(before, planned, file, names, plan, edits, refused);
-        if (safe20 || safe227) SlabRebarPlan(before, target, plan, edits, refused);
+        SlabRebarPlan(before, target, plan, edits, refused, safe20 || safe227);
+        GaugePlan(before, planned, file, plan, edits, refused); // EdbSave.Gauges.cs
         NotesPlan(planned, file, plan, edits, refused);
+        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
@@ -500,6 +504,7 @@ public static partial class EdbSave
         // The proof: the written file, read back, is the Engine's model.
         var back = EdbModel.Read(ProgramFile.Read(bytes));
         refused.AddRange(AssignRowsReadBack(back, target));
+        if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A steel code change puts back that code's own demand/capacity limit, as ETABS 23.2 did in H15a (AISC 360-22 to
         // 360-16 set SRLimit 0.95, EdbEdits.SetSteelCode). When the Engine changed the code but left the limit as it was,
         // the Engine takes the limit the file now holds, as ETABS's form shows it after the change (every-button test on
@@ -594,7 +599,8 @@ public static partial class EdbSave
         differ.AddRange(DesignPrefRowDifferences(before, target, bytes));
         differ.AddRange(FrameRowDifferences(planned, names, bytes));
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
-        if (safe20 || safe227) differ.AddRange(SlabRebarDifferences(target, bytes));
+        differ.AddRange(SlabRebarDifferences(target, bytes));
+        differ.AddRange(GaugeDifferences(planned, bytes));
         if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
         if (Releases(back) != Releases(target)) differ.Add("slab line releases: the file reads back " + Releases(back).Replace("\n", "; ") + ", the Engine has " + Releases(target).Replace("\n", "; "));
@@ -786,7 +792,7 @@ public static partial class EdbSave
         foreach (var raw in JoinTimeValues(E2kWriter.Write(m).Split('\n').Select(l => WithNotes(Regex.Replace(l.Trim(), @"\s+", " ")))))
         {
             var line = raw;
-            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal)) continue;
+            if (line.Length == 0 || line.StartsWith('$') || line.StartsWith("PROGRAM ", StringComparison.Ordinal) || PanelObjectsText.IsLine(line)) continue; // the gauges: EdbSave.Gauges.cs
             line = Normal(line);
             if (openings.Count > 0 && line.StartsWith("AREA ", StringComparison.Ordinal) && E2kText.Tokenize(line) is { Count: > 3 } at && at[2] == "FLOOR" && openings.Contains(at[1]))
                 line = "AREA " + at[1] + " AREA " + string.Join(" ", at.Skip(3));
@@ -973,6 +979,8 @@ public static partial class EdbSave
         // A beam's end moved under its own label: SAFE 20.1's own point move (safe20-edits5/01) without its relabel
         // (align_joints, reshape_object's beam end on SAFE 20.1's RC-PN, Ahmed 2026-12-17).
         + @"|^move point .+, beam .+ keeps its label$"
+        // A grid line moved: the place in its record that a new grid line's is written to (add grid line above).
+        + @"|^move grid line "
         + @"|^delete grid line |^rename grid system |^grid system .+: bubble size |^story .+: colour "
         // A label a deleted bay freed, taken by the new bay drawn in the same save (move_objects dz: the beam deleted at its
         // story and drawn again lower under its label): the new bay's label field put back from its stand-in, the same bay
@@ -1046,7 +1054,12 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^new brace |^display colours: |^add linear link |^add table set |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least )|^new column .+ \(brace\)$|^reverse floor |^area .+: made an opening$|^frame .+: line spring |^section .+: bar sizes |^(reshape|move) floor ",
+        @"^new brace |^display colours: |^add linear link |^add table set |^move end [IJ] of plan line |^frame .+: (added mass |partial fixity |insertion point|output stations at least )|^new column .+ \(brace\)$|^reverse floor |^area .+: made an opening$|^frame .+: line spring |^section .+: bar sizes |^(reshape|move) floor |^strip .+: widths"
+        // ETABS's own saves of the same records (E8 project information and log, E6 case order, the small sample's dimension
+        // lines), which SAFE 20.1's file holds in the same shape (a new SAFE model's first save, 2026-12-23).
+        + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^frame section .+: (size|material) "
+        // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
+        + @"|^(line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking |^active degrees of freedom ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static EdbEdits.DeckOfType DeckOf(ShellSection sp) =>
@@ -1257,7 +1270,8 @@ public static partial class EdbSave
                 var uni = Like(kin, m, values) ?? kin.FirstOrDefault();
                 if (uni is null || m.Number("E") is null) { No($"material {m.Name} ({m.Type})"); continue; }
                 var (g, wt, ev, av, fy, fu, fye, fue) = (m.Get("GRADE"), m.Number("WEIGHTPERVOLUME"), m.Number("E"), m.Number("A"), m.Number("FY"), m.Number("FU"), m.Number("FYE"), m.Number("FUE"));
-                Do($"add {m.Type.ToLowerInvariant()} {m.Name}", e => { e.AddUniaxialMaterial(m.Name, uni!.Name); e.SetUniaxialMaterial(m.Name, g, wt, ev, av, fy, fu, fye, fue); });
+                var (rebar, hard, ultimate, slope) = (m.Type == "Rebar", m.Number("STRAINATHARDENING"), m.Number("STRAINATULTIMATE"), m.Number("FINALSLOPE"));
+                Do($"add {m.Type.ToLowerInvariant()} {m.Name}", e => { e.AddUniaxialMaterial(m.Name, uni!.Name); e.SetUniaxialMaterial(m.Name, g, wt, ev, av, fy, fu, fye, fue); if (rebar) e.SetRebarCurve(m.Name, hard, ultimate, slope); });
                 continue;
             }
             // A steel: a copy of one of the file's steels (the run copy has A992Fy50 and A572Gr50), given the Engine's values.
@@ -1461,6 +1475,25 @@ public static partial class EdbSave
                 e.SetFrameSectionModifiers(f.Name, mods);
                 if (bars is not null && bars.GetValueOrDefault("TYPE") == "Beam" && E2kText.TryNumber(bars.GetValueOrDefault("COVERTOP"), out var top) && E2kText.TryNumber(bars.GetValueOrDefault("COVERBOTTOM"), out var bottom))
                     e.SetBeamRebar(f.Name, bars["LONGBARMATERIAL"], bars["CONFINEBARMATERIAL"], top, bottom);
+            });
+        }
+        // A concrete rectangle the file has, given another size or concrete (EdbEdits.ResizeFrameSection; a new SAFE model's
+        // own ConcCol, 2026-12-23).
+        foreach (var f in now.FrameSections)
+        {
+            static bool Rect(FrameSection x) => x.Shape.Equals("Concrete Rectangular", StringComparison.OrdinalIgnoreCase);
+            static bool Same(double? a, double? b) => a is { } x && b is { } y && Math.Abs(x - y) <= 1e-9 * Math.Abs(y);
+            if (was.FrameSections.Find(w => w.Name == f.Name) is not { } old || !Rect(f) || !Rect(old) || f.Number("D") is not { } d || f.Number("B") is not { } b) continue;
+            var resized = !(Same(d, old.Number("D")) && Same(b, old.Number("B")));
+            if (!resized && f.Material == old.Material) continue;
+            var like = outlined(f.Name) ? f.Name : was.FrameSections.LastOrDefault(w => Rect(w) && outlined(w.Name) && now.FrameSections.Any(n => n.Name == w.Name))?.Name;
+            if (resized && like is null) { No($"frame section {f.Name}: another size, and the file has no concrete rectangle to copy"); continue; }
+            var mods = FrameModifiers(f.Lines);
+            Do($"frame section {f.Name}: {(resized ? $"size {N(d)} x {N(b)}, " : "")}material {f.Material}{(names.Safe20 ? "" : NotProvenMark)}", e =>
+            {
+                if (resized) e.ResizeFrameSection(f.Name, like!, d, b);
+                e.SetSectionMaterial(f.Name, f.Material, frame: true);
+                e.SetFrameSectionModifiers(f.Name, mods);
             });
         }
         // Concrete section rebar the Engine changed or gave a new section (bar materials, cover, bars, areas), as read back.
@@ -2136,7 +2169,13 @@ public static partial class EdbSave
         var wasAreas = was.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in now.AreaAssigns)
         {
-            if (!wasAreas.TryGetValue((a.Label, a.Story), out var old)) continue;
+            if (!wasAreas.TryGetValue((a.Label, a.Story), out var old))
+            {
+                // A new area on its soil support (a mat template's slabs, 2026-12-23).
+                if (Text(a.Extra, "SPRINGPROP") is { Length: > 0 } soil && StoryIndex(a.Story) > 0)
+                    Late($"area {a.Label} at {a.Story}: area spring {soil}", e => { if (newAreas.GetValueOrDefault((a.Label, a.Story)) is { } drawn) e.SetAreaSpring(drawn, soil); });
+                continue;
+            }
             if (!names.Areas.TryGetValue((a.Label, a.Story), out var unique)) { No($"area {a.Label} at {a.Story} (not found in the file)"); continue; }
             var label = $"area {a.Label} at {a.Story}";
             // A floor made an opening (assign_shell_data opening): ETABS 23.2's SetOpening turns it into a null opening area
@@ -2430,7 +2469,14 @@ public static partial class EdbSave
 
         // New rebar sizes (Define > Reinforcing Bar Sizes): a name, an area and a diameter.
         var wasBars = Lines(was).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal)).ToHashSet();
-        foreach (var line in Lines(now).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && !wasBars.Contains(l)))
+        // SAFE keeps a bar's area in single precision (0.200000002980232 in2 for #4), whose last digits a change of units
+        // does not give back: the same size to a millionth is the same size (a new SAFE model in kN, m, 2026-12-23).
+        static bool SameBar(string a, string b)
+        {
+            var (x, y) = (E2kText.Tokenize(a), E2kText.Tokenize(b));
+            return x.Count > 1 && y.Count > 1 && x[1] == y[1] && new[] { "AREA", "DIA" }.All(k => Number(x, k) is { } u && Number(y, k) is { } v && Math.Abs(u - v) <= 1e-6 * Math.Abs(v));
+        }
+        foreach (var line in Lines(now).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && !wasBars.Contains(l) && !wasBars.Any(w => SameBar(l, w))))
         {
             var t = E2kText.Tokenize(line);
             var barName = t.Count > 1 ? t[1].Trim('"') : "";
@@ -2439,7 +2485,7 @@ public static partial class EdbSave
             Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
         }
         var nowBars = NamesOf(Lines(now).Keys, "REBARDEFINITION");
-        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l)))
+        foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l) && !Lines(now).Keys.Any(n => n.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && SameBar(n, l))))
             if (E2kText.Tokenize(line) is { Count: > 1 } bt && !nowBars.Contains(E2kText.Unquote(bt[1])) && E2kText.Unquote(bt[1]) is var gone)
                 LastDelete(now, "rebar size", gone, ["REBARDEFINITION"], e => e.DeleteRebarSize(gone), Do, No);
             else No($"deleting or changing rebar size ({line})");
@@ -2859,7 +2905,7 @@ public static partial class EdbSave
             var sname = Uq(head.Words[1]);
             var tail = engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && x.Words[1] == head.Words[1] && x.Words.Contains("WBLEFT")).ToList();
             var story = E2kText.Value(head.Words, "STORY") is { } st ? Uq(st) : "";
-            if (tail.Count != 1 || Number(head.Words, "WALEFT") is not { } wa || Number(head.Words, "WARIGHT") != wa || Number(tail[0].Words, "WBLEFT") is not { } wb || Number(tail[0].Words, "WBRIGHT") != wb
+            if (tail.Count != 1 || Number(head.Words, "WALEFT") is not { } wa || Number(head.Words, "WARIGHT") is not { } war || Number(tail[0].Words, "WBLEFT") is not { } wb || Number(tail[0].Words, "WBRIGHT") is not { } wbr
                 || E2kText.Value(head.Words, "POINT") is not { } pa || E2kText.Value(tail[0].Words, "POINT") is not { } pb) continue;
             // A strip on joints this save adds (the every-button test draws it on new points, 2026-12-06): found once the
             // joints are in, by the name the save gave them or by where they are.
@@ -2875,16 +2921,31 @@ public static partial class EdbSave
             }
             if (!names.Joints.ContainsKey((Uq(pa), story)) && now.Point(Uq(pa)) is null || !names.Joints.ContainsKey((Uq(pb), story)) && now.Point(Uq(pb)) is null) continue;
             var (qa, qb) = (Uq(pa), Uq(pb));
-            Do($"add strip {sname} on {story}", e => e.AddStrip(sname, JointOf(e, qa) ?? throw new InvalidDataException($"The model has no joint {qa} at {story}."),
-                JointOf(e, qb) ?? throw new InvalidDataException($"The model has no joint {qb} at {story}."), wa, wb));
+            // Every strip of ETABS's own saves has one width each side; SAFE's writer names it itself. // ETABS itself
+            Do($"add strip {sname} on {story}{(now.Target != ProgramOptions.Safe && (wa != war || wb != wbr) ? $" (widths left and right differ){NotProvenMark}" : "")}", e => e.AddStrip(sname, JointOf(e, qa) ?? throw new InvalidDataException($"The model has no joint {qa} at {story}."),
+                JointOf(e, qb) ?? throw new InvalidDataException($"The model has no joint {qb} at {story}."), new EdbEdits.StripWidths(wa, war, wb, wbr)));
             takenLines.Add(head.Text); takenLines.Add(tail[0].Text);
+        }
+        // A strip of the file between the same two points with other widths (Ahmed 2026-12-23).
+        foreach (var byStrip in engineOnly.Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && FileHas("STRIP", x.Words[1])).GroupBy(x => x.Words[1]).ToList())
+        {
+            var mine = Lines(now).Keys.Select(E2kText.Tokenize).Where(t => t.Count > 2 && t[0] == "STRIP" && t[1] == byStrip.Key).ToList();
+            var theirs = Lines(was).Keys.Select(E2kText.Tokenize).Where(t => t.Count > 2 && t[0] == "STRIP" && t[1] == byStrip.Key).ToList();
+            List<string>? Start(List<List<string>> rows) => rows.Find(t => E2kText.Value(t, "NUMSEGS") == "1");
+            List<string>? End(List<List<string>> rows) => rows.Count == 2 ? rows.Find(t => t.Contains("WBLEFT")) : null;
+            if (Start(mine) is not { } s1 || End(mine) is not { } e1 || Start(theirs) is not { } s0 || End(theirs) is not { } e0
+                || E2kText.Value(s1, "POINT") != E2kText.Value(s0, "POINT") || E2kText.Value(e1, "POINT") != E2kText.Value(e0, "POINT") || E2kText.Value(s1, "STORY") != E2kText.Value(s0, "STORY")
+                || Number(s1, "WALEFT") is not { } l1 || Number(s1, "WARIGHT") is not { } r1 || Number(e1, "WBLEFT") is not { } l2 || Number(e1, "WBRIGHT") is not { } r2) continue;
+            var sname = Uq(byStrip.Key);
+            Do($"strip {sname}: widths{(now.Target != ProgramOptions.Safe && (l1 != r1 || l2 != r2) ? $" (left and right differ){NotProvenMark}" : "")}", e => e.SetStripWidths(sname, new EdbEdits.StripWidths(l1, r1, l2, r2)));
+            foreach (var d in lineDiffs.Where(d => (d.StartsWith("only in the file: ", StringComparison.Ordinal) ? "only in the file: ".Length : d.IndexOf(": ", StringComparison.Ordinal) + 2) is var at && E2kText.Tokenize(d[at..]) is ["STRIP", var n, ..] && n == byStrip.Key)) takenLines.Add(d);
         }
         // A strip the Engine took off (define_strip delete, 0.4.115 every-option test): its two lines and its overwrites.
         foreach (var head in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).Select(d => (Text: d, Words: E2kText.Tokenize(d["only in the file: ".Length..])))
                      .Where(x => x.Words.Count > 2 && x.Words[0] == "STRIP" && E2kText.Value(x.Words, "NUMSEGS") == "1" && !Lines(now).Keys.Any(l => l.StartsWith("STRIP " + x.Words[1] + " ", StringComparison.Ordinal))).ToList())
         {
             var sname = Uq(head.Words[1]);
-            Do($"strip {sname} taken off", e => e.RemoveStrip(sname));
+            Delete(-1, $"strip {sname} taken off", e => e.RemoveStrip(sname)); // first, so the joints it stood on can go too (a new SAFE model, 2026-12-23)
             foreach (var d in lineDiffs.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the file: ".Length..]) is [ "STRIP" or "SLABSTRIPDESIGNOVERWRITES", var n, .. ] && n == head.Words[1])) takenLines.Add(d);
         }
         // A strip's design overwrites (Concrete Slab Design Overwrites - Strip Based): its layer, live load reduction
@@ -2921,6 +2982,7 @@ public static partial class EdbSave
         CutPlan(was, now, Do, No);
         TendonPlan(was, now, Joint, Do, No, names.Safe20 || names.Safe227);
         FloorVibrationPlan(was, now, Joint, Do, No);
+        PerformanceCheckPlan(was, now, Do);
         HingeDefinitionPlan(was, now, Do);
         ParametricHingePlan(was, now, Do);
         ForceControlledPlan(was, now, Do);
@@ -2931,8 +2993,8 @@ public static partial class EdbSave
         ColumnBarPlan(was, now, names, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
-            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "PERFORMANCECHECKNEW", "PERFORMANCECHECKNEWDEMANDSET", "PERFORMANCECHECKNEWDEMANDSETLOAD", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
+            "MATERIAL", "FRAMESECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
         // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).
         RefGeometryPlan(was, now, Do, No, (e, point, story) =>
@@ -3387,7 +3449,7 @@ public static partial class EdbSave
             if (target.Target == ProgramOptions.Safe && SafeKept.Own(table)) continue;
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
-            if (EtabsDetailingTables.IsEngineOnly(table)) continue;
+            if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs
             var (was, now) = (a.GetValueOrDefault(table) ?? [], b.GetValueOrDefault(table) ?? []);
             var gone = Unmatched(was, now);
             var added = Unmatched(now, was);
