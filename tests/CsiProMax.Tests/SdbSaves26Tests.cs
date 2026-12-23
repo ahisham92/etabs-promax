@@ -78,8 +78,8 @@ static partial class SdbSaves26Tests
             yield return ("sdb saves26: every code's spectrum and generated history reads as Q2 exports it, and the ones added to P01 are Q2's records (CPM_SAP_SAVES26)", () =>
             {
                 static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r
-                    // A Chinese bridge code's direction is not in an import, so no save showed its choices.
-                    .Where(x => x.Value.Length > 0 && !(table.Contains("JTG", StringComparison.Ordinal) && x.Key == "Direction"))
+                    // Q030's row in SAP2000's export has no site class; its place in the file holds 5, the E of the other saves.
+                    .Where(x => x.Value.Length > 0 && !(table.Contains("AS 1170", StringComparison.Ordinal) && x.Key == "SiteClass" && x.Value == "E"))
                     // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
                     .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
                 static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
