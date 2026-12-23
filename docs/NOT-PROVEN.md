@@ -156,7 +156,8 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth | The gradient's sign and record |
 
 What the .FDB has no known record for stays with the Engine: in the .f2k, and in a file beside the .FDB
-(`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again. Every save names these items and says to set
+(`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again while the .FDB
+is the one the Engine saved; changed since, the values are copied to `<name>.FDB.not-proven.aside.json` and the open says so. Every save names these items and says to set
 them in SAFE before relying on them. The .f2k tables of line springs and temperatures use the field names of SAFE's area
 springs and ETABS's temperature tables; no .f2k of SAFE's with one is at hand.
 
