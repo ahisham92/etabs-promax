@@ -30,8 +30,6 @@ public static partial class SdbSave
     public static string? ColdFormedUnproven(string shape, Dictionary<string, string> r) =>
         shape == "Cold Formed Z" && S(r, "LipAngle").Length > 0 && Num(r, "LipAngle") != 90 ? "its warping constant, within about 0.4% of SAP2000's (lips not at 90 degrees)" : null;
 
-    static double Num(Dictionary<string, string> r, string key) => S(r, key).Length > 0 ? D(r, key) : 0;
-
     /// <summary>The record fields of a cold formed section from its row, or null when the sizes are not all there or do not fit
     /// (no flat part left between the corners).</summary>
     public static Dictionary<string, double>? ColdFormedFields(string shape, Dictionary<string, string> row)
