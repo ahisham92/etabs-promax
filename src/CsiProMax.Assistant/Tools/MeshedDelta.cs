@@ -20,6 +20,14 @@ internal static class MeshedDelta
     /// <summary>The outcome: Applied when the base now holds the edited model and is saved as the run copy.</summary>
     internal sealed record Outcome(bool Applied, string Said, int TablesChanged);
 
+    /// <summary>
+    /// False for SAP2000: its edited model always goes in whole. This step opens the earlier run's file in the same window
+    /// and puts the changed tables in, and SAP2000 24 can list only 7 of its tables, none of them a result, after some
+    /// table imports until it is started again. On Ehab's PC (issue #802, 2026-12-23) the first run of AA 2015 AFD Ex008
+    /// brought its results back and the second, the one that goes through this step, did not, with no other table put in.
+    /// </summary>
+    internal static bool For(CsiProgram program) => program.Key != CsiProgram.Sap2000.Key;
+
     /// <summary>The name the earlier run's meshed file is kept under while the new copy is made (never the copy's own name,
     /// so clearing the copy's files leaves it).</summary>
     internal static string BaseFile(string folder, string copyName, string extension) => Path.Combine(folder, copyName + " mesh base" + extension);
