@@ -1057,6 +1057,66 @@ static partial class SdbSaves26Tests
             if (m.Section(1).Field("Points")!.Items!.Count == before) throw new Exception("no joint went with the frame");
             Equal("the joints", was, Row());
         });
+        if (File.Exists(Path.Combine(folder, "NL1b.sdb"))) yield return ("sdb hinge overwrites: no load drop on and off makes the hinge of every kind again as SAP2000 does, NL1b to NL7 (CPM_SAP_SAVES26)", () =>
+        {
+            static Dictionary<string, string> Hinges(ProgramModel m) => m.Section(1).Field("BR")!.Field("HingeProperties")!.Items!.ToDictionary(h => h.Field("Name")!.Text, h => Convert.ToHexString(h.Items![^1].Bytes));
+            void Is(string from, string to, bool noDrop, int kinds)
+            {
+                var mine = ProgramModel.Open(Path.Combine(folder, from + ".sdb"));
+                var want = Hinges(ProgramModel.Open(Path.Combine(folder, to + ".sdb")));
+                var e = new SdbEdits(mine);
+                var frames = mine.Section(1).Field("Frames")!.Items!.Select(f => f.Items![0].Text).Where(f => want.ContainsKey(f + "H1")).ToList();
+                if (frames.Count != kinds) throw new Exception($"{from}: {frames.Count} frames with a hinge");
+                foreach (var f in frames) e.SetHingeOverwrites(f, false, null, null, noDrop, null);
+                foreach (var (name, bytes) in Hinges(mine)) Equal($"{from} to {to}, {name}", want[name], bytes);
+                if (e.Unproven.Count > 0) throw new Exception("said to be not proven: " + string.Join("; ", e.Unproven));
+            }
+            Is("NL1b", "NL2b", true, 6); Is("NL2b", "NL3b", false, 6); Is("NL4b", "NL5b", true, 8); Is("NL5b", "NL4b", false, 8); Is("NL6", "NL7", true, 8); Is("NL7", "NL6", false, 8);
+            foreach (var save in new[] { "NL1b", "NL2b", "NL5b", "NL7" }) SameTables(folder, save, "FRAME HINGE ASSIGNS 09");
+        });
+        if (File.Exists(Path.Combine(folder, "AR1.sdb"))) yield return ("sdb area axes: areas with an inward corner have SAP2000's own axes and size in AR1, drawn and with a corner moved in AR2, and crossing edges are named (CPM_SAP_SAVES26)", () =>
+        {
+            static double[] Of(Value v) => [.. v.Items!.Select(x => x.Double)];
+            static double[][] Corners(Value root, Value area) => [.. area.Items![5].Items!.Select(j => Of(root.Field("Points")!.Items![(int)j.Number - 1])[4..7])];
+            static void Alike(string what, double[] want, double[] have) { if (want.Length != have.Length || want.Zip(have).Any(x => Math.Abs(x.First - x.Second) > 1e-11 * Math.Max(1, Math.Abs(x.First)))) throw new Exception($"{what}: SAP2000 {string.Join(" ", want)}, Engine {string.Join(" ", have)}"); }
+            static double[] Shape(Value area) => [area.Items![10].Double, area.Items[11].Double, .. Of(area.Items[9])];
+            var drawn = ProgramModel.Open(Path.Combine(folder, "AR1.sdb")).Section(1);
+            var crossing = 0;
+            foreach (var area in drawn.Field("Areas")!.Items!)
+            {
+                var (name, q) = (area.Items![0].Text, Corners(drawn, area));
+                if (SdbEdits.EdgesCross(q) != name.StartsWith('B')) throw new Exception($"{name}: its edges {(name.StartsWith('B') ? "cross" : "do not cross")}");
+                var mine = SdbEdits.AreaGeometry(q)!;
+                Alike(name + "'s axes", Of(area.Items[20]), mine.Axes!);
+                if (name.StartsWith('B')) crossing++; else Alike(name + "'s size", Shape(area), [mine.Perimeter, mine.Area, .. mine.Centre]);
+            }
+            if (crossing != 4) throw new Exception($"{crossing} crossing areas");
+            // AR2's areas drawn as they were, 500 m along Y in AR1 (which has a shell section), and the same corner moved to where it is.
+            var moved = ProgramModel.Open(Path.Combine(folder, "AR2.sdb")).Section(1);
+            double[][] convex = [[0, 0], [4, 0.2], [3.7, 3], [0.2, 2.6]];
+            var model = ProgramModel.Open(Path.Combine(folder, "AR1.sdb"));
+            var e = new SdbEdits(model);
+            var section = model.Section(1).Field("ShellSections")!.Items![0].Field("Name")!.Text;
+            var x0 = 100.0;
+            foreach (var up in new[] { "L", "W" }) for (var k = 0; k < 4; k++) foreach (var far in new[] { "I", "X" })
+            {
+                x0 += 6;
+                var name = $"M{up}{k}{far}";
+                var names = convex.Select((_, i) => $"{name}-{i}").ToArray();
+                for (var i = 0; i < 4; i++) e.AddJoint(x0 + convex[i][0], 550 + convex[i][1], 10, names[i]);
+                e.AddArea(names, section, name);
+                var theirs = moved.Field("Areas")!.Items!.Single(a => a.Items![0].Text == name);
+                var to = Corners(moved, theirs)[k];
+                e.MoveJoint(names[k], to[0] - x0 - convex[k][0], to[1] - 50 - convex[k][1], to[2] - 10);
+                var mine = model.Section(1).Field("Areas")!.Items!.Single(a => a.Items![0].Text == name);
+                Alike(name + "'s axes", Of(theirs.Items![20]), Of(mine.Items![20]));
+                var size = Shape(mine); size[3] -= 500;
+                Alike(name + "'s size", Shape(theirs), size);
+            }
+            for (var i = 0; i < 4; i++) e.AddJoint(300 + new[] { 0, 4, 0.3, 3.6 }[i], new[] { 0, 0.2, 3, 3.4 }[i], 10, "BOW" + i);
+            try { e.AddArea(["BOW0", "BOW1", "BOW2", "BOW3"], section, "BOW"); } catch (Exception x) when (x.Message.Contains("SAP2000 26.3 itself")) { return; }
+            throw new Exception("an area whose edges cross was written");
+        });
         if (File.Exists(Path.Combine(folder, "HO1.sdb"))) yield return ("sdb hinge overwrites: read as SAP2000 exports HO1 to HO5, and saved into Y1a as it has them (CPM_SAP_SAVES26)", () =>
         {
             foreach (var save in new[] { "Y1a", "HO1", "HO2", "HO3", "HO4", "HO5" }) SameTables(folder, save, "FRAME HINGE ASSIGNS 09");
