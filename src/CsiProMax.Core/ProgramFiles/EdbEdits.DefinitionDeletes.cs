@@ -61,7 +61,7 @@ public sealed partial class EdbEdits
         if (list[at - 1] is { Items.Count: > 57 } sd && sd.Items[8].Number == 13 && sd.Items[57].Number > 0)
             throw Refused($"deleting section designer section {name}, whose shapes no save showed deleted");
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
-            if (f.Items is { Count: > FSection } fi && fi[FSection].Number == at) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
+            if (f.Items is { Count: > FSection } fi && (fi[FSection].Number == at || AutoListOf(f) == at)) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
         foreach (var f in list)
             if (f.Field("AutoSelectList")?.Items?.Any(m => m.Number == at) == true) throw Refused($"deleting frame section {name}, which auto select list {f.Field("Name")?.Text} takes");
         // Before the end of the list: every frame on a later section moves down one (E2 of 2026-12-05, ETABS 23.2 deleting
@@ -71,10 +71,17 @@ public sealed partial class EdbEdits
         RemoveLast(list, at, name, "frame section", () =>
         {
             foreach (var f in list)
+            {
                 foreach (var m in f.Field("AutoSelectList")?.Items ?? [])
                     if (m.Number > at) m.Number--;
+                if (AutoSelectStart(f) is { } start && start.Number > at) start.Number--;
+            }
             foreach (var f in List(ObjectsSection, FrameList, "frames"))
-                if (f.Items is { Count: > FSection } fi && fi[FSection].Number > at) fi[FSection].Number--;
+                if (f.Items is { Count: > FSection } fi)
+                {
+                    if (fi[FSection].Number > at) fi[FSection].Number--;
+                    if (AutoListOf(f) is var l && l > at) SetDouble(fi[FAutoList], BitConverter.Int64BitsToDouble(l - 1));
+                }
         });
     }
 

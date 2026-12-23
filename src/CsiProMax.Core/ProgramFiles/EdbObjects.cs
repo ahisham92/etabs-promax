@@ -37,7 +37,7 @@ public static partial class EdbModel
         new("POINT OBJECT LOADS", "POINTLOAD", "FORCE", "JointForceLoad", "field 2, field 4, field 5", "pattern place; FX FY FZ MX MY MZ (those not 0); field 5 1 is the program's own (automatic wind) and not written"),
         new("POINT OBJECT LOADS", "POINTLOAD", "GROUNDDISP", "JointGroundDisplacementLoad", "field 2, field 4", "pattern place; UX UY UZ RX RY RZ (those not 0), in the joint's second list (L09)"),
         new("LINE ASSIGNS", "LINEASSIGN", "line story", "Frame", "LineBay, Story, Kind2", "bay place in the list Kind2 names (1 column, 2 beam, 3 brace, 4 null line)"),
-        new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections"),
+        new("LINE ASSIGNS", "LINEASSIGN", "SECTION", "Frame", "Section", "1-based place in the frame sections; an auto select list is in the 8 bytes after it (the first number), and Section is then the size analysed"),
         new("LINE ASSIGNS", "LINEASSIGN", "PROPMOD*", "FrameModifier", "field 10", "A As2 As3 J I22 I33 M W, those not 1"),
         new("LINE ASSIGNS", "LINEASSIGN", "LENGTHOFFI LENGTHOFFJ", "Frame", "AutoOffset, the 8 bytes after it, OffsetJ; format 17: the 24 bytes after it", "written when AutoOffset is 0; the bytes and OffsetJ are ratios of Length; format 17 also RIGIDZONE, the third double, when not 0"),
         new("LINE ASSIGNS", "LINEASSIGN", "ANG", "Frame", "Angle", "degrees, written when not 0"),
@@ -117,12 +117,19 @@ public static partial class EdbModel
             var j = new Dictionary<(string, string), string>();
             foreach (var x in joints) j.TryAdd(Where(x), x.Field("Name")!.Text);
             var f = new Dictionary<(string, string), string>();
-            foreach (var x in frames) f.TryAdd((LineName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
+            var seconds = new Dictionary<(string, string), List<string>>();
+            foreach (var x in frames)
+            {
+                var key = (LineName(x), Story(x.Field("Story")!.Number));
+                if (f.TryAdd(key, x.Field("Name")!.Text)) continue;
+                if (!seconds.TryGetValue(key, out var more)) seconds[key] = more = [];
+                more.Add(x.Field("Name")!.Text);
+            }
             var a = new Dictionary<(string, string), string>();
             foreach (var x in shells4) a.TryAdd((AreaName(x), Story(x.Field("Story")!.Number)), x.Field("Name")!.Text);
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
             var auto = Records(s6, 5).Where(c => c.Items is { Count: > 48 } ci && ci[48].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
-            return new ObjectNames(j, f, a) { AutoCombos = auto };
+            return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds };
         }
 
         /// <summary>Puts each frame's slab line release (fields 129 and 130, shear and moment, each [left, right]: R27-R29 on
@@ -375,7 +382,8 @@ public static partial class EdbModel
                 }
                 if (section > 0)
                 {
-                    words.AddRange(["SECTION", Q(Name(frameSections, section))]);
+                    // A frame given an auto select list keeps the list beside the size it is analysed with: the .e2k names the list.
+                    words.AddRange(["SECTION", Q(Name(frameSections, EdbEdits.AutoListOf(f) is var list and > 0 ? list : section))]);
                     if (Child(f, "FrameModifier") is { } modifier)
                     {
                         var mods = List(modifier, 10);

@@ -189,10 +189,10 @@ public static class ExtraTools
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the hyperstatic case {a.Text("name")}"),
         new("set_punching_overwrite",
             "Adds, changes or deletes a punching shear overwrite at a point of a slab (Design > Concrete Slab Design > Punching Shear Overwrites), for ETABS and SAFE: " + // ETABS itself
-            "point and story (the column or load point on the slab's story); check: Program Determined, No or Yes (SAFE has no Yes); location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
+            "point and story (the column or load point on the slab's story); check: Program Determined or No; location: Auto, Interior, Edge 1 to Edge 4 or Corner 1 to Corner 4; " +
             "perimeter: the critical perimeter's corners about the point [[x, y] or [x, y, corner radius], ...], left out for the program's own; " +
             "reinforcement: {type: None, Rebar Ties or Stud Rails, pattern: Radial or Orthogonal, fy, diameter, spacing}.",
-            """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","Yes","No"]},""" +
+            """{"type":"object","required":["point","story"],"properties":{"point":{"type":"string"},"story":{"type":"string"},"check":{"type":"string","enum":["Program Determined","No"]},""" +
             """ "location":{"type":"string","enum":["Auto","Interior","Edge 1","Edge 2","Edge 3","Edge 4","Corner 1","Corner 2","Corner 3","Corner 4"]},"perimeter":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
             """ "reinforcement":{"type":"object","properties":{"type":{"type":"string","enum":["None","Rebar Ties","Stud Rails"]},"pattern":{"type":"string","enum":["Radial","Orthogonal"]},"fy":{"type":"number"},"diameter":{"type":"number"},"spacing":{"type":"number"}}}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>

@@ -300,9 +300,8 @@ set_detailing_rules form=column	NOTIN|set_detailing_rules|{"form":"column","valu
 set_detailing_rules form=wall	NOTIN|set_detailing_rules|{"form":"wall","values":{"main":{"curt":"rules","checkDev":true},"long":{"maxSp":0.2}}}|-|skipped: reinforcement detailing is left out of the every-command tests (Ahmed 2026-12-06 18:44 Cairo); its rules are the Engine's own tables
 set_display_units temperature=F	set_display_units|{"force":"N","length":"mm","temperature":"F"}
 set_load_cases_to_run run	set_load_cases_to_run|{"not_run":["Dead"]};;SAVE;;set_load_cases_to_run|{"run":["Dead"]}
-set_punching_overwrite check	set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Edge 1","check":"Yes"}
+set_punching_overwrite check	set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Edge 1","check":"No"}
 set_punching_overwrite check=Program Determined	set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Edge 1","check":"Program Determined"}
-set_punching_overwrite check=Yes	set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Edge 1","check":"Yes"}
 set_punching_overwrite check=No	set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Edge 1","check":"No"}
 set_punching_overwrite location=Auto	set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Edge 1"};;SAVE;;set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Auto"}
 set_punching_overwrite location=Interior	set_punching_overwrite|{"point":"{COLPT:LVL 03-TOC}","story":"LVL 03-TOC","location":"Interior"}

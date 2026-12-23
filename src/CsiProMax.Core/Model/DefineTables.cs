@@ -238,7 +238,7 @@ public static class DefineTables
         {
             if (row is null)
             {
-                if (m.LineAssigns.Exists(x => x.Section == name)) throw new ArgumentException($"Frame section {name} is used by members: give them another section first.");
+                if (m.LineAssigns.Exists(x => x.Section == name || x.Seconds?.Exists(s => s.Section == name) == true)) throw new ArgumentException($"Frame section {name} is used by members: give them another section first.");
                 m.FrameSections.RemoveAll(x => x.Name == name);
                 // Its time-dependent row goes with it, so the .s2k names no section it no longer has.
                 if (HasRow(m, SapFrameTimeDependent, name)) Set(m, SapFrameTimeDependent, name, []);

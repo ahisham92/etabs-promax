@@ -91,21 +91,4 @@ public sealed partial class EdbEdits
         }
         Changed();
     }
-
-    /// <summary>Design > Steel Connection Design > Preferences, Beam-Beam Partial Depth "Bolt Spacing, S", as ETABS 23.2
-    /// Ultimate saved U2 from U1 (2026-12-14, 75 -> 80 mm): item 851 of section 10's AutoDeskModel@13, in the model's length
-    /// unit. The form's OK also stores the lengths it shows rounded to 0.1 (31.25 -> 31.3, 9.375 -> 9.4 at the items
-    /// below in U2); the same is done here. No other preference is in a save yet.</summary>
-    public void SetBeamBeamBoltSpacing(double value)
-    {
-        var model = Model.Section(10).Field("AutoDB")?.Field("Model");
-        if (model is null || !Is(model, "AutoDeskModel", 13) || model.Items is not { Count: > 878 } f || f[851].Kind != Kind.Double) throw NoTemplate("the steel connection preferences (AutoDeskModel 13)");
-        if (!(value > 0)) throw Refused($"a bolt spacing of {N(value)}");
-        foreach (var k in RoundedOnOk)
-            if (f[k].Kind == Kind.Double) SetDouble(f[k], Math.Round(f[k].Double, 1, MidpointRounding.AwayFromZero));
-        SetDouble(f[851], value);
-        Changed();
-    }
-
-    static readonly int[] RoundedOnOk = [457, 501, 544, 587, 709, 724, 751, 766, 793, 808, 835, 850];
 }

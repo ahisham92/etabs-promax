@@ -175,12 +175,13 @@ public static class ToolPrograms
     public static readonly string[] SafeFrameShapes = ["Steel I/Wide Flange", "Steel Channel", "Steel Castellated", "Steel Cellular", "Concrete Rectangular", "Concrete Trapezoid", "Concrete Circle", "Concrete Tee", "Concrete L", "General", "Auto Select"];
 
     /// <summary>
-    /// The refusal of a punching check Yes on a SAFE model: SAFE 20.1's Check Punching Shear list has Program Determined and
-    /// No only (Ehab's punch-check-no save and his list of the form, issue 784, 2026-12-22). Null otherwise.
+    /// The refusal of a punching check Yes: SAFE 20.1's Check Punching Shear list has Program Determined and No only (Ehab's
+    /// punch-check-no save and his list of the form, issue 784, 2026-12-22), and so has ETABS's, as CSI's own help for the
+    /// form Punching Shear Design Overwrites says (2026-12-23) and its saves show (No is 1 in both). Null otherwise.
     /// </summary>
     public static string? SafePunchingCheckRefusal(StructuralModel model, string check) =>
-        model.Target == Safe && check.Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase)
-            ? $"{StructuralModel.TargetName(Safe)} has no punching check Yes: its Check Punching Shear offers Program Determined and No." : null;
+        check.Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase)
+            ? $"{StructuralModel.TargetName(model.Target)} has no punching check Yes: its Check Punching Shear offers Program Determined and No." : null;
 
     /// <summary>
     /// The refusal of a frame section shape SAFE has not (a steel pipe or angle, a nonprismatic section, ...), on a SAFE
