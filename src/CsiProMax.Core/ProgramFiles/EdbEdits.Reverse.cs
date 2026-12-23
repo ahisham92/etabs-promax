@@ -13,10 +13,41 @@ public sealed partial class EdbEdits
     /// bay at the end of the beam bay list, a copy of its old one with the plan points swapped, left selected, under the
     /// lowest free B label (B172 in both saves) or <see cref="NewLabel"/>. The old bay goes when no other frame uses it
     /// (X01: the beams after it moved down one), and stays when one does (X02).</summary>
-    public void ReverseFrame(string frame)
+    /// <param name="seconds">The further frames on the same line (a DXF line imported over the beam), turned with it onto
+    /// the same new bay, so that the line stays one. No save of ETABS shows this one.</param>
+    public void ReverseFrame(string frame, IReadOnlyList<string>? seconds = null)
     {
         var frames = List(ObjectsSection, FrameList, "frames");
         var record = FindFrame(frame);
+        var more = (seconds ?? []).Select(FindFrame).ToList();
+        var f = record.Items!;
+        var bays = Bays();
+        var bay = (int)f[FBay].Number;
+        if (bay < 1 || bay > bays.Count || !Is(bays[bay - 1], "LineBay", 1)) throw NoTemplate($"beam {frame}'s bay");
+        var old = bays[bay - 1];
+        var shared = frames.Any(o => o != record && !more.Contains(o) && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
+
+        TurnRound(frame, record);
+        foreach (var o in more) TurnRound(o.Field("Name")?.Text ?? frame, o);
+
+        if (!shared)
+        {
+            bays.RemoveAt(bay - 1);
+            foreach (var o in frames) if (o.Items![FKind].Number == BeamKind && o.Items[FBay].Number > bay) o.Items[FBay].Number--;
+        }
+        var fresh = Fresh(old);
+        SetText(fresh.Items![1], BayLabel(bays, "B"));
+        (fresh.Items[4].Number, fresh.Items[5].Number) = (old.Items![5].Number, old.Items[4].Number);
+        if (fresh.Field("Selected") is { } selected) selected.Number = 1;
+        bays.Add(fresh);
+        f[FBay].Number = bays.Count;
+        foreach (var o in more) o.Items![FBay].Number = bays.Count;
+        Changed();
+    }
+
+    /// <summary>The frame's own record turned round: joints, axes, hinges and mesh, not its bay.</summary>
+    void TurnRound(string frame, Value record)
+    {
         var f = record.Items!;
         if (f[FKind].Number != BeamKind) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
         if (f[FAngle].Double != 0) throw Refused($"reversing beam {frame}, turned about its axis; ETABS's own saves (X01, X02) reversed beams at 0");
@@ -25,12 +56,6 @@ public sealed partial class EdbEdits
         if (f[FJoints].Items is not { Count: 2 } ends) throw NoTemplate("a frame's two joints");
         var axes = f[FAxes].Items;
         if (axes is not { Count: 9 } || axes[6].Double != 0 || axes[8].Double != 0) throw Refused($"reversing beam {frame}, whose axis 1 is not level");
-
-        var bays = Bays();
-        var bay = (int)f[FBay].Number;
-        if (bay < 1 || bay > bays.Count || !Is(bays[bay - 1], "LineBay", 1)) throw NoTemplate($"beam {frame}'s bay");
-        var old = bays[bay - 1];
-        var shared = frames.Any(o => o != record && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
 
         (ends[0].Number, ends[1].Number) = (ends[1].Number, ends[0].Number);
         // Axes 1 and 3 as they were, turned round to the last digit (X02: 0.9450865082782979 and ...78 stay apart); axis 2's
@@ -54,19 +79,6 @@ public sealed partial class EdbEdits
             hinges.Items = Enumerable.Reverse(held).ToList();
         }
         if (f[meshAt].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 94 } mesh && mesh[94].Number == 256) mesh[94].Number = 0;
-
-        if (!shared)
-        {
-            bays.RemoveAt(bay - 1);
-            foreach (var o in frames) if (o.Items![FKind].Number == BeamKind && o.Items[FBay].Number > bay) o.Items[FBay].Number--;
-        }
-        var fresh = Fresh(old);
-        SetText(fresh.Items![1], BayLabel(bays, "B"));
-        (fresh.Items[4].Number, fresh.Items[5].Number) = (old.Items![5].Number, old.Items[4].Number);
-        if (fresh.Field("Selected") is { } selected) selected.Number = 1;
-        bays.Add(fresh);
-        f[FBay].Number = bays.Count;
-        Changed();
     }
 
     const int Safe20FHinge = 136, Safe20FAutoMesh = 142;

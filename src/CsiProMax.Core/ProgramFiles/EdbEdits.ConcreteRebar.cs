@@ -18,6 +18,8 @@ public sealed partial class EdbEdits
         long Whole(string key) => long.Parse(words[key], NumberStyles.Integer, CultureInfo.InvariantCulture);
         var column = words.GetValueOrDefault("TYPE") == "Column";
         if (column != (c[3].Number == 1)) throw Refused($"section {name}'s rebar changed between beam and column");
+        string Drawn() => string.Join("|", new[] { 12, 13, 14, 15, 20, 22 }.Where(k => k < c.Count).Select(k => c[k].Number + ":" + Convert.ToHexString(c[k].Bytes)));
+        var (drawn, bar) = (Drawn(), c.Count > 21 ? Convert.ToHexString(c[20].Bytes) : "");
         foreach (var (key, value) in words)
         {
             switch (key)
@@ -49,6 +51,21 @@ public sealed partial class EdbEdits
                     if (key is "DESIGNCHECK" or "TRANSREINF") throw Refused($"{key} {value} on section {name}");
                     break;
             }
+        }
+        // The text has one bar area for the column: its corner bars, which were the same bar, stay the same.
+        if (column && c.Count > 21 && Convert.ToHexString(c[21].Bytes) == bar && Convert.ToHexString(c[20].Bytes) != bar) SetDouble(c[21], Num("LONGBARAREA"));
+        if (column && Drawn() != drawn)
+        {
+            // The bar sizes by name are the ones of these areas, where the model has them (every column section of the programs' own
+            // files, 2026-12-23); an area no size has leaves the name as it was.
+            var sizes = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? [];
+            for (var k = 0; k < 3; k++)
+            {
+                var area = Safe20Area(c[20 + k]);
+                bool Has(Value size) => size.Field("Area") is { } a && Math.Abs(Safe20Area(a) - area) <= 1e-6 * area;
+                if (area > 0 && !(c[17 + k].Number is >= 1 and var at && at <= sizes.Count && Has(sizes[(int)at - 1])) && sizes.FindIndex(Has) is >= 0 and var place) c[17 + k].Number = place + 1;
+            }
+            DrawColumnBars(s);
         }
         Changed();
     }

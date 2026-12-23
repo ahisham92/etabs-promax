@@ -283,7 +283,11 @@ static class ExtrasTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "case \"dxfFloor\": case \"dxf3d\": { const f = await etiOpen(\"Import DXF File\", dxf); if (f) etDxfModel(f.path, kind); return; }", "dialog(plan ? \"DXF Import - Floor Plan\" : \"DXF Import - 3D Model\"",
                 "<legend>Select Layers for Plan Items</legend>", "<legend>Plan Location</legend>", "<legend>Select Layers to Import</legend>", "<legend>Default Properties</legend>", "${row(\"Tendon Layouts\", \"dmT\")}",
-                "prop(\"Wall Properties\", \"dmPW\", walls)", "hmRun(\"add_dxf_model\", args)" })
+                "prop(\"Wall Properties\", \"dmPW\", walls)", "hmRun(\"add_dxf_model\", args)",
+                // W32 (ETABS 23.2, 2026-12-23): the lists open at A-LatBm and A-LatCol though the model has A-CompBm and A-GravCol, and the limit stays in mm for a drawing in m.
+                ".filter(n => !/^A-(CompBm|GravBm|GravCol)$/.test(n))", "* (uLen[lu] || 1) / uLen.mm;",
+                // CSI's help for the form: 3D faces and polylines are floors. Tendon Layouts open Tendon Data.
+                "else if (v === \"3DFACE\") face = {layer: \"0\"};", "else if (v === \"POLYLINE\") poly = ", "async function etDxfTendons(plans, story)" })
                 Check(html.Contains(part), "the DXF model import lacks " + part);
         });
         yield return ("extras: ETABS's menus have no Engine Extras; Draw and Edit carry ETABS 23.2 Ultimate's tendon, slab rebar, slab panel, support line, design strip and strain gauge items as pictured (draw-menu-ultimate.jpg, edit-links-reverse.jpg, Ahmed's PC 2026-12-14), and the Engine's own items are in Engine Commands (Ctrl+Alt+E; Ahmed 2026-12-15)", () =>

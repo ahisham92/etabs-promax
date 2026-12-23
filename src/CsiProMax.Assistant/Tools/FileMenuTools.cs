@@ -287,7 +287,7 @@ public static class FileMenuTools
     {
         var o = Offline(e);
         var path = FilePath(a, ".e2k");
-        var model = o.ForSave;
+        var model = o.ForText();
         var force = a.Text("force"); var length = a.Text("length"); var temperature = a.Text("temperature");
         if (force.Length > 0 || length.Length > 0 || temperature.Length > 0)
         {
