@@ -1468,6 +1468,21 @@ public static class SdbModel
                 var six = List(masses[i], "Mass");
                 for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
             }
+            // A joint's springs (x054): the upper triangle of the 6 x 6 stiffness by columns, only the diagonal when they are uncoupled. They
+            // were written and never read back, so a model's joint springs did not show in the Engine (every-command test on D19011, 2026-12-23).
+            var springs = List(model, "JointSprings");
+            for (var i = 0; i < springs.Count; i++)
+            {
+                var from = $"JointSprings[{i}]";
+                var given = List(springs[i], "Springs");
+                if (given.Count != 21) { notes.Add($"{from}: a joint's springs of {given.Count} numbers are not read yet; left out."); continue; }
+                var coupled = Enumerable.Range(0, 21).Any(k => !SdbEdits.SpringDiagonal.Contains(k) && given[k].Double != 0);
+                var row = Row(coupled ? SdbEdits.CoupledSpringTable : SdbEdits.SpringTable);
+                Add(row, "Joint", Object(points, springs[i].Field("Point")!.Number, "Joint with springs"), from + ".Point -> Points");
+                var system = springs[i].Items![3].Number;
+                Add(row, "CoordSys", system == -1 ? "Local" : Name(List(model, "CoordSystems"), system, "A joint's springs' coordinate system"), from + ".3 -> CoordSystems");
+                foreach (var k in coupled ? Enumerable.Range(0, 21) : SdbEdits.SpringDiagonal) Add(row, SdbEdits.SpringFields[k], N(given[k].Double), $"{from}.Springs[{k}]");
+            }
             var zones = List(model, "JointPanelZones");
             for (var i = 0; i < zones.Count; i++)
             {
@@ -2146,12 +2161,29 @@ public static class SdbModel
                 var row = Row("AREA SPRING ASSIGNMENTS");
                 string Kind(string field, long n) => $"{field} {n.ToString(CultureInfo.InvariantCulture)}";
                 Add(row, "Area", Object(areas, r.Field("Solid")!.Number, "An area spring's area"), from + ".Solid");
-                Add(row, "Type", r.Field("Type")!.Number == 1 ? "Simple" : Kind("Type", r.Field("Type")!.Number), from + ".Type");
-                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
-                Add(row, "SimpleType", r.Items![3].Number switch { 1 => "Tension and Compression", 2 => "Compression Only", 3 => "Tension Only", var n => Kind("SimpleType", n) }, from + ".3");
+                var type = r.Field("Type")!.Number;
+                Add(row, "Type", type switch { 1 => "Simple", 2 => "Link Property", _ => Kind("Type", type) }, from + ".Type");
+                if (type == 2)
+                    Add(row, "LinkProp", Object(List(model, "LinkProperties"), r.Field("LinkProp")!.Number, "An area spring's link property"), from + ".LinkProp");
+                else
+                {
+                    Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
+                    Add(row, "SimpleType", r.Items![3].Number switch { 1 => "Tension and Compression", 2 => "Compression Only", 3 => "Tension Only", var n => Kind("SimpleType", n) }, from + ".3");
+                }
                 Add(row, "Face", r.Field("Face")!.Number switch { -1 => "Bottom", -2 => "Top", var n => n.ToString(CultureInfo.InvariantCulture) }, from + ".Face");
-                Add(row, "Dir1Type", r.Field("LocalOneType")!.Number == 2 ? "Normal To Face" : Kind("Dir1Type", r.Field("LocalOneType")!.Number), from + ".LocalOneType");
-                Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward");
+                var way = r.Field("LocalOneType")!.Number;
+                Add(row, "Dir1Type", way is >= 1 and <= 3 ? SdbEdits.SpringDirections[way - 1] : Kind("Dir1Type", way), from + ".LocalOneType");
+                switch (way)
+                {
+                    case 1: Add(row, "Dir", r.Items![8].Number.ToString(CultureInfo.InvariantCulture), from + ".8"); break;
+                    case 3:
+                        var system = r.Items![SdbEdits.SpringSystem].Number;
+                        Add(row, "CoordSys", system == 0 ? "Local" : Object(List(model, "CoordSystems"), system, "An area spring's coordinate system"), from + ".5");
+                        foreach (var v in new[] { "VecX", "VecY", "VecZ" }) Add(row, v, N(r.Field(v)!.Double), $"{from}.{v}");
+                        break;
+                    default: Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward"); break;
+                }
+                if (type == 2) Add(row, "Axis2Angle", N(r.Field("Angle")!.Double), from + ".Angle");
             }
         }
 
