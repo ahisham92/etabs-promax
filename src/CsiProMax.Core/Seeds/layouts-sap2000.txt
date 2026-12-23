@@ -178,8 +178,11 @@ S_AutoWave@1: b i s:Code x94   # y005 (2026-12-04): wave pattern WAVE1, API RP2A
 S_WaveCharacteristics@1: b s:Name d i d:WaveHeight d:WaterDepth d:WavePeriod i i i i i L(d) L(d) L(o):HorizUserValues
 S_WaveCharacteristicsHorizUserValue@1: d L(o):VertUserValues
 S_WaveCharacteristicsVertUserValue@1: x63
-FUNCSHUNARRAY@8: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x93 o:IBC2006 o:NBCC2005 x48 o:IBC2009 o:NBCC2010 x194 o:IBC2012 o:NBCC2015 o:ASCE716 x63 x44 o:THScaling   # SAP2000 26: 44 bytes before the time-history scaling, 0 on every sample function
-FUNCSHUNARRAY@7: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x93 o:IBC2006 o:NBCC2005 x48 o:IBC2009 o:NBCC2010 x194 o:IBC2012 o:NBCC2015 o:ASCE716 x63 o:THScaling
+FUNCSHUNARRAY@8: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x36 i d d s:NchrpZip d d i d d o:IBC2006 o:NBCC2005 i d d s:Aashto2007Zip d d d i d d d o:IBC2009 o:NBCC2010 i d d s:NtcIsland d d d i i d i i i d d d d d d i d d s:Aashto2012Zip d d d i d d d o:IBC2012 o:NBCC2015 o:ASCE716 x63 x44 o:THScaling   # SAP2000 26: 44 bytes before the time-history scaling, 0 on every sample function
+FUNCSHUNARRAY@7: s:Name b i:Type i x28 d:DampingRatio x66 o:NBCC95 o:IBC2003 x36 i d d s:NchrpZip d d i d d o:IBC2006 o:NBCC2005 i d d s:Aashto2007Zip d d d i d d d o:IBC2009 o:NBCC2010 i d d s:NtcIsland d d d i i d i i i d d d d d d i d d s:Aashto2012Zip d d d i d d d o:IBC2012 o:NBCC2015 o:ASCE716 x63 o:THScaling
+# Three codes keep a text (a zip code, an island) between the codes' blocks, empty in every function not of the code (Q2,
+# 2026-12-23: Q011 to Q022, Q139 to Q148, Q209 to Q214); AASHTO 2007's starts inside what an auto seismic load keeps as NBCC 2005's block.
+AutoSeismic_NBCC2005<FUNCSHUNARRAY@1: x261
 AutoSeismic_NBCC95@1: x56
 AutoSeismic_IBC2003@1: x212
 AutoSeismic_IBC2006@1: x106
