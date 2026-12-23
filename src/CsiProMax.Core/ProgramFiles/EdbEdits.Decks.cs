@@ -20,14 +20,14 @@ public sealed partial class EdbEdits
     public static int DeckTypeCode(string? type) => type switch { "Filled" => 1, "Unfilled" => 2, "SolidSlab" or "Solid Slab" => 3, _ => 0 };
 
     /// <summary>Adds a deck of any of the three types as a copy of a deck in the file (<paramref name="like"/>), given the
-    /// values its type writes.</summary>
-    public void AddDeckOfType(string name, string like, DeckOfType v)
+    /// values its type writes. A SAFE 22.7 file with none starts from ETABS's own Deck1 (Seeds/records-etabs.txt).</summary>
+    public void AddDeckOfType(string name, string? like, DeckOfType v)
     {
         var code = DeckTypeCode(v.Type);
         if (code == 0) throw Refused($"deck {name} of type {v.Type}");
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         if (shells.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second slab, deck or wall property named {name}");
-        var sibling = shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no deck property {like}.");
+        var sibling = like is null && IsSafe227 ? SeedRecord("ShellProperty@10", "deck") : shells.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no deck property {like}.");
         // SAFE 20.1's decks are of format 8 with the same deck record (its RC-PN file's Deck1, a filled deck); a new one gets
         // 0 at field 43, which SAFE fills in, as in SAFE 20.1's own saves of a new slab and wall (Ahmed 2026-12-17).
         var safe20 = IsSafe20 && Is(sibling, "ShellProperty", 8);

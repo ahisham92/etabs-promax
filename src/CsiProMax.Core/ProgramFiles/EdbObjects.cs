@@ -454,7 +454,7 @@ public static partial class EdbModel
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
-                if (f.Format == (SafeFile ? 14 : 17) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
+                if (f.Format is var fof && (fof == 17 || SafeFile && fof == 14) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
                 // Local offsets (system -1); Global joint offsets (system 1, A02 of request 18) are the Insertion Point row.
                 if (Child(f, "FrameOffset") is { } offset && offset.Items![8].Number != 1) Line("LINEASSIGN", Q(LineName(f)), Q(Story(f.Field("Story")!.Number)), "OFFSETSYS", "LOCAL");
@@ -532,7 +532,7 @@ public static partial class EdbModel
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
                         if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
                 // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
-                if ((SafeFile && s.Format == 28 || !SafeFile && s.Format == 30) && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
+                if ((SafeFile && s.Format == 28 || s.Format == 30) && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 if (s.Field("Diaphragm")!.Number is var d && d > 0) words.AddRange(["DIAPH", Q(Name(diaphragms, d))]);
                 var angle = s.Field("Angle")!.Double;
@@ -637,7 +637,7 @@ public static partial class EdbModel
                 foreach (var l in Children(s, "ShellTemperatureLoad"))
                     Line(["AREALOAD", area, story, "TYPE", Q("TEMP"), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "T", N(l.Field("T")!.Double)
                         // SAFE 20.1: the number after T is taken as the gradient (EdbEdits.AddAreaTemperatureLoad, not proven in SAFE).
-                        , .. Safe20 && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]);
+                        , .. (Safe20 || Safe227) && l.Items![l.Items.IndexOf(l.Field("T")!) + 1].Double is var grad and not 0 ? new[] { "TEMPGRAD", N(grad) } : []]);
                 foreach (var l in Children(s, "ShellUniformLoad"))
                     if (Direction(l.Field("Dir")!.Number) is { } dir)
                         Line("AREALOAD", area, story, "TYPE", Q("UNIFF"), "DIR", Q(dir), "LC", Q(Name(patterns, l.Field("LoadPattern")!.Number)), "FVAL", N(l.Field("Load")!.Double));

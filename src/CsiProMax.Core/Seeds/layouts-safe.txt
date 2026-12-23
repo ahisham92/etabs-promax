@@ -71,3 +71,11 @@ AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d
 # section 4. A byte, its name, three numbers, the start and end X, Y and Z (in, 288 to 575.956, 138 to 143.026, the slab top 144
 # twice), four numbers (4 bars), five numbers (12, 12, 24, 24 and the vertical offset -2), two bytes, two Yes/No lists, GUID, a number.
 SlabRebar@3: b s:Name i i i L(d):X L(d):Y L(d):Z i i i i d d d d d:VertOffset b b L(b) L(b) s:Guid i
+# SAFE 22.7 (file format 23.01): a hinge's last nine bytes are not its own. Eight belong to the record of the object that
+# holds it, as ETABS 23.2 writes them, and the ninth is a frame's empty list of point loads or an area's byte after its
+# hinge. Read so, its frames hold ETABS 23.2's three load lists (12 SAFE 22.7 project files and ETABS 22.7's own saves
+# opened and saved by 23.2, Ahmed 2026-12-23).
+HingeProperty.23.01@10: d d d:0.1 d:1.0 i i d:0.1 d:1.0 o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b
+FrameHingeAssign.23.01@2: s:Guid i i L(o):Hinges o:Overwrite o:Property d d b i i d i b
+Frame.23.01@16: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio b b b o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh g
+Shell.23.01@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio b o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V2001(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*57

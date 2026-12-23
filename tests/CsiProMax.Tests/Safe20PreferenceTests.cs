@@ -67,7 +67,8 @@ static class Safe20PreferenceTests
             Check(bottom.Written && (bottom.Unproven ?? []).Any(x => x.Contains("CoverBot", StringComparison.Ordinal) || x.Contains("bottom", StringComparison.OrdinalIgnoreCase)), "CoverBot: " + string.Join(" | ", bottom.Refused.Concat((bottom.Unproven ?? []))));
             File.Delete(output);
             var ratio = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinCompRat"] = "0.001" }), output);
-            Check(!ratio.Written && ratio.Refused.Any(x => x.Contains("MinCompRat", StringComparison.Ordinal)), "MinCompRat: " + string.Join(" | ", ratio.Refused));
+            Check(ratio.Written && (ratio.Unproven ?? []).Any(x => x.Contains("least compression rebar", StringComparison.Ordinal)), "MinCompRat: " + string.Join(" | ", ratio.Refused.Concat(ratio.Unproven ?? [])));
+            File.Delete(output);
             var same = Save(m => ProgramForms.Set(m, Cracking, new Dictionary<string, string> { ["MinTenRat"] = "0.0018" }), output);
             Check(same.Refused.Count == 0 && !same.Written && same.Held?.Contains(Cracking) == true, "the file's own ratio: " + string.Join(" | ", same.Refused));
         });
