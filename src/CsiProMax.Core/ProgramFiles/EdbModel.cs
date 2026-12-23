@@ -845,6 +845,19 @@ public static partial class EdbModel
 
         void Shells()
         {
+            // A ribbed slab: its overall depth (SlabThickness), slab thickness, spacing, rib widths and the axis its ribs run along
+            // (fields 27-33), in the words ETABS 23.2's own .e2k gives them (H11 of batch H, 2026-12-05: OVERALLDEPTH 200 SLABTHICKNESS 100
+            // SLABRIBWIDTHTOP 125 SLABRIBWIDTHBOTTOM 125 SLABRIBSPACING 900 SLABRIBPARALLELTOAXIS 1). A waffle slab: its ribs both ways (fields
+            // 28-32, FS21 of FINALSAVES, EdbEdits.Waffle.cs), in the Engine's words for them (PropertyDefs.SetShellType). The formats FS21
+            // (10) and SAFE 20.1's own slab-waffle.FDB (8, Ehab 2026-12-22) show, with the same fields. Null for any other slab.
+            List<string>? RibWords(Value s, long kind, Value deck)
+            {
+                var ribbed = kind == 1 && I(deck, 19) == RibbedSlab;
+                if (!ribbed && !(kind == 1 && I(deck, 19) == WaffleSlab && s.Format is 8 or >= 10)) return null;
+                List<string> ribs = ["SLABTYPE", Q(ribbed ? "Ribbed" : "Waffle"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)), "SLABRIBWIDTHBOTTOM", N(D(s, 32))];
+                ribs.AddRange(ribbed ? ["SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)] : ["SLABRIBSPACING1", N(D(s, 29)), "SLABRIBSPACING2", N(D(s, 30))]);
+                return ribs;
+            }
             var all = Records(s2, 8);
             foreach (var (heading, kind) in new[] { ("SLAB PROPERTIES", 1L), ("DECK PROPERTIES", 2L), ("WALL PROPERTIES", 3L) })
             {
@@ -890,7 +903,12 @@ public static partial class EdbModel
                         // A layered slab or wall (defs-L L10-L12, ETABS 23.2): the property's line says only its material
                         // and modelling type, then one line per layer; the layer keeps its material's place from 0.
                         words.AddRange(["MATERIAL", Q(Material(I(s, 3))), "MODELINGTYPE", Q("Layered")]);
-                        if (kind == 1 && I(deck, 19) != 0) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19)))]); // no save shows ETABS's own word for it
+                        if (RibWords(s, kind, deck) is { } ribWords)
+                        {
+                            ribWords.RemoveRange(ribWords.IndexOf("SLABTHICKNESS"), 2); // its layers are its thickness
+                            words.AddRange(ribWords);
+                        }
+                        else if (kind == 1 && I(deck, 19) != 0) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19)))]); // ETABS's own .e2k leaves the type out (GP8); said here, as the record keeps it
                         if (s.Field("TimeDependent") is { Items: not null } own && own.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(own.Items[1].Double)]); // as below
                         Line([.. words]);
                         foreach (var l in layerList.Items ?? [])
@@ -914,21 +932,12 @@ public static partial class EdbModel
                         // Field 5 is one-way load distribution (00-base: only the membrane slab Plank1 has 1, and only it has
                         // the word). What a membrane slab with 0 writes is not seen yet, so nothing is written then.
                         if (kind == 1 && I(s, 5) == 1) words.AddRange(["ONEWAYLOADDIST", Q("Yes")]);
-                        // A ribbed slab: its overall depth (SlabThickness), slab thickness, spacing, rib widths and the axis
-                        // its ribs run along (fields 27-33), in the words ETABS 23.2's own .e2k gives them (H11 of batch H,
-                        // 2026-12-05: OVERALLDEPTH 200 SLABTHICKNESS 100 SLABRIBWIDTHTOP 125 SLABRIBWIDTHBOTTOM 125 SLABRIBSPACING 900 SLABRIBPARALLELTOAXIS 1).
-                        if (kind == 1 && I(deck, 19) == RibbedSlab)
-                            words.AddRange(["SLABTYPE", Q("Ribbed"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
-                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING", N(D(s, 29)), "SLABRIBPARALLELTOAXIS", I(s, 33).ToString(CultureInfo.InvariantCulture)]);
-                        // A waffle slab: its ribs both ways (fields 28-32, FS21 of FINALSAVES, EdbEdits.Waffle.cs), in the
-                        // Engine's words for them (PropertyDefs.SetShellType). The formats FS21 (10) and SAFE 20.1's own
-                        // slab-waffle.FDB (8, Ehab 2026-12-22) show, with the same fields.
-                        else if (kind == 1 && I(deck, 19) == WaffleSlab && s.Format is 8 or >= 10)
-                            words.AddRange(["SLABTYPE", Q("Waffle"), "OVERALLDEPTH", N(s.Field("SlabThickness")!.Double), "SLABTHICKNESS", N(D(s, 28)), "SLABRIBWIDTHTOP", N(D(s, 31)),
-                                "SLABRIBWIDTHBOTTOM", N(D(s, 32)), "SLABRIBSPACING1", N(D(s, 29)), "SLABRIBSPACING2", N(D(s, 30))]);
+                        if (RibWords(s, kind, deck) is { } ribWords) words.AddRange(ribWords);
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
+                        // A wall's automatic rigid zone (C RZN and C RZY of GP8, 2026-12-23). SAFE has no such field, though some of its walls hold a 1 there.
+                        if (kind == 3 && !program.StartsWith("SAFE", StringComparison.Ordinal) && s.Field("TimeDependent") is { Items: { Count: 5 } zone } && zone[4].Number == 1) words.AddRange(["AUTORIGIDZONEAREA", Q("Yes")]);
                     }
                     if (words.Count > 0) Line([.. words]);
                     var mods = s.Field("Modifiers")!.Items!;
