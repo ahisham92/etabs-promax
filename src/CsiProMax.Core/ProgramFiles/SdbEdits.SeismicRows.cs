@@ -22,7 +22,12 @@ static class SdbSeismic
     }
 
     /// <summary>Where a field sits: the block, the byte, and its words by number (null for a decimal number).</summary>
-    internal sealed record Place(string Field, string Block, int At, params (int Number, string Word)[] Words);
+    internal sealed record Place(string Field, string Block, int At, params (int Number, string Word)[] Words)
+    {
+        /// <summary>No SAP2000 save has moved it: its place comes from something else, and the save says it is not proven when it is given
+        /// another value than the code's default (Ahmed 2026-12-23: build what has no save).</summary>
+        public bool Guess { get; init; }
+    }
 
     const string Start = "Dir=X   PercentEcc=0.05   PeriodCalc=\"Prog Calc\"   ";
     const string Ibc = Start + "CtAndX=\"0.028ft, 0.8\"   UserZ=No   R=8   Omega=3   Cd=5.5   I=1   AccOption=User   Ss=2.29   S1=0.869   TL=8   SiteClass=B   Fa=1   Fv=1";
@@ -88,7 +93,10 @@ static class SdbSeismic
         // S05 Q-ISZ: a user Z of 0.2.
         ["IS1893:2002"] = [new("ZUser", "IBC2003", 168)],
         // S05 Q-NBCU: a user V of 0.3.
-        ["NBCC95"] = [new("VType", "NBCC95", 8, (1, "Based on Zv"), (2, "User")), new("V", "NBCC95", 16)],
+        // The structure type and its Ds, the zones and the factors stand in ETABS's order of the same code (type, Za, V's type, Zv, V, I, F, R, Ds:
+        // EdbModel.SeismicSpecs), which SAP2000's own defaults fit one by one (1, 4, 1, 4, 0.2, 1, 1.3, 4 and 1).
+        ["NBCC95"] = [new("VType", "NBCC95", 8, (1, "Based on Zv"), (2, "User")), new("V", "NBCC95", 16),
+            new("StructType", "NBCC95", 0, (1, "Mom Frame"), (2, "Other")) { Guess = true }, new("Ds", "NBCC95", 48) { Guess = true }, new("I", "NBCC95", 24) { Guess = true }, new("F", "NBCC95", 32) { Guess = true }, new("R", "NBCC95", 40) { Guess = true }],
         // S05 Q-LL (latitude and longitude, with the Ss and S1 SAP2000 found there), Q-ZIP and Q-IBCS (site class D). TL, Fa, R,
         // Omega, Cd and I sit in the same run as ASCE 7-16's own block keeps them, which P20g moved one by one.
         ["IBC2012"] = [new("AccOption", "IBC2012", 6, (0, "Latitude/Longitude"), (1, "Zip Code"), (2, "User")), new("SiteClass", "IBC2012", 10, (2, "B"), (4, "D")),
@@ -175,7 +183,7 @@ static class SdbSeismic
                 var z = BitConverter.ToInt32(blocks["IBC2003"], 164);
                 if (z is not (1 or 2)) return null;
                 row.Remove(z == 1 ? "ZUser" : "ZCode"); Know("IBC2003", 164, 4); break;
-            case "NBCC95": if (row["VType"] != "User") row.Remove("V"); break;
+            case "NBCC95": if (row["VType"] != "User") row.Remove("V"); if (row["StructType"] == "Mom Frame") row.Remove("Ds"); break;
             case "IBC2012":
                 var ibc = blocks["IBC2012"];
                 if (ibc[0] != 5) return null;
@@ -204,6 +212,7 @@ static class SdbSeismic
         {
             order.Add(key);
             if (key == "PeriodCalc" && !code.Defaults.ContainsKey("Ct") && !code.Defaults.ContainsKey("CtAndX") && !code.Defaults.ContainsKey("kt") || key is "Ct" or "CtAndX" or "kt") order.Add("UserT");
+            if (key == "PeriodCalc" && code.Table == "NBCC95") order.Insert(order.IndexOf("PeriodCalc") + 1, "Ds");
             if (key == "UserZ") order.AddRange(["MaxZ", "MinZ"]);
             if (key == "ZCode") order.Add("ZUser");
             if (key == "VType") order.Add("V");
@@ -249,7 +258,7 @@ static class SdbSeismic
 
     /// <summary>The bytes of a row, by block, from the code's defaults; each value no save has a place for is named in
     /// <paramref name="why"/>. <paramref name="function"/> gives a response spectrum function's 1-based place, 0 for none.</summary>
-    internal static Dictionary<string, byte[]> Write(Code code, IReadOnlyDictionary<string, string> given, Func<string, int> function, List<string> why)
+    internal static Dictionary<string, byte[]> Write(Code code, IReadOnlyDictionary<string, string> given, Func<string, int> function, List<string> why, List<string>? guessed = null)
     {
         var blocks = SdbEdits.SeismicTemplate(code.Table).ToDictionary(b => b.Block, b => (byte[])b.Bytes.Clone());
         var row = given.Where(p => p.Key is not ("LoadPat" or "TUsed" or "CoeffUsed" or "WeightUsed" or "BaseShear" or "FtUsed" or "VeOverWUsed" or "EccOverride" or "Smax" or "Tmax") && p.Value.Length > 0)
@@ -296,6 +305,8 @@ static class SdbSeismic
                 break;
             case "NBCC95":
                 if (Get("VType") == "User") { if (Num("V") is null) why.Add("V (a user V needs it)"); } else { row.Remove("V"); done.Add("V"); }
+                // SAP2000 keeps no Ds with a moment frame (S05).
+                if (Same(Get("StructType"), "Mom Frame")) { row.Remove("Ds"); done.Add("Ds"); } else if (Num("Ds") is null) why.Add("Ds (the structure type Other needs it)");
                 break;
             case "IBC2012" or "ASCE 7-16":
             {
@@ -333,6 +344,7 @@ static class SdbSeismic
             if (!done.Add(p.Field)) continue;
             var v = Get(p.Field);
             if (v.Length == 0) continue;
+            if (p.Guess && !(code.Defaults.TryGetValue(p.Field, out var usual) && Same(v, usual))) guessed?.Add($"{p.Field} {v}");
             if (p.Field == "Dir" && v == "Z" && code.Table != "CHINESE 2010") { why.Add("Dir Z (Chinese 2010 only)"); continue; }
             if (p.Words.Length > 0)
             {
@@ -374,8 +386,10 @@ public sealed partial class SdbEdits
         if (p.Items is not { Count: > 5 } pf || pf[5].Kind != Kind.Double || pf[5].Bytes.Length != 8) throw NoTemplate($"load pattern {pattern}'s auto load field");
         var why = new List<string>();
         var functions = List("Functions");
-        var blocks = SdbSeismic.Write(c, row, n => functions.FindIndex(f => f.Field("Name")?.Text == n && f.Field("Type")?.Number == 1) + 1, why);
+        var guessed = new List<string>();
+        var blocks = SdbSeismic.Write(c, row, n => functions.FindIndex(f => f.Field("Name")?.Text == n && f.Field("Type")?.Number == 1) + 1, why, guessed);
         if (why.Count > 0) throw Refused($"the {c.AutoLoad} auto seismic load on {pattern} with {string.Join(", ", why)}");
+        if (guessed.Count > 0) NotProven($"the {c.AutoLoad} auto seismic load on {pattern}: {string.Join(", ", guessed)}");
         if (blocks["2"][46] == 0)
         {
             var points = List("Points");

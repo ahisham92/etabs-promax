@@ -20,11 +20,46 @@ static class Safe20SectionTests
             Check(EdbEdits.Safe20TrapezoidUnknown(450, 300, 200) is null && EdbEdits.Safe20TrapezoidUnknown(450, 300, 0) is not null && EdbEdits.Safe20CircleUnknown(0) is not null, "a trapezoid's and a circle's sizes");
             Check(EdbEdits.Safe20SectionDoubt(0.0254) is null && EdbEdits.Safe20SectionDoubt(0.001)?.Contains("not the inch") == true, "a file in mm");
         });
+        yield return ("safe20 sections: a trapezoid's torsion constant by the closest rule is within 0.13% of SAFE 20.1's three saves", () =>
+        {
+            foreach (var (d, top, bottom, own) in new[] { (36.0, 24.0, 18.0, 71361.97997090341), (30, 24, 12, 37376.114679747974), (24, 20, 18, 28759.47687890103) })
+                Check(Math.Abs(EdbEdits.Safe20TrapezoidTorsionNear(d, top, bottom) / own - 1) < 0.0013, $"{d} x {top} / {bottom}: {EdbEdits.Safe20TrapezoidTorsionNear(d, top, bottom)}, SAFE's {own}");
+            // The size only scales it, and without a slope it is a rectangle's to within its mesh.
+            Check(Math.Abs(EdbEdits.Safe20TrapezoidTorsionNear(0.36, 0.24, 0.18) / EdbEdits.Safe20TrapezoidTorsionNear(36, 24, 18) - 1e-8) < 1e-14, "the size to the fourth power");
+            Check(Math.Abs(EdbEdits.Safe20TrapezoidTorsionNear(36, 24, 24) / EdbEdits.Safe20RectangleTorsion(36, 24) - 1) < 0.01, "a rectangle");
+        });
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
         var start = Path.Combine(folder, "safe20-RC-PN-asis.FDB");
         if (!File.Exists(start)) yield break;
 
         var steel = new Dictionary<string, double> { ["D"] = 18, ["B"] = 10, ["TF"] = 1, ["TW"] = 0.5 };
+        yield return ("safe20 sections: a column's drawn bars follow its cover and bar sizes, and changed back they are SAFE's own again", () =>
+        {
+            var (changed, back) = (Path.Combine(Path.GetTempPath(), "cpm-safe20-bars.FDB"), Path.Combine(Path.GetTempPath(), "cpm-safe20-bars-back.FDB"));
+            void Bars(string from, string to, string cover, string bar, string tie, string pattern)
+            {
+                var model = EdbSave.Open(from);
+                DefineTables.SetRebar(model, "COL", new Dictionary<string, string> { ["COVER"] = cover, ["PATTERN"] = pattern });
+                DefineTables.SetBarSizes(model, "COL", new Dictionary<string, string> { ["BarSizeLong"] = bar, ["BarSizeCorn"] = bar, ["BarSizeConf"] = tie });
+                var r = EdbSave.Save(from, model, to);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            }
+            try
+            {
+                Bars(start, changed, "2", "#8", "#3", "R-6-4");
+                var col = ProgramModel.Open(changed).Section(2).Field("FrameSections")!.Items!.First(f => f.Field("Name")?.Text == "COL");
+                var drawn = col.Field("Rebars")!.Items!;
+                var area = drawn[0].Field("Area")!.Double;
+                var inset = 2 + Math.Sqrt(4 * 0.11 / Math.PI) + Math.Sqrt(4 * area / Math.PI) / 2;
+                Check(drawn.Count == 16 && drawn.All(b => Math.Abs(b.Field("Area")!.Double - 0.79) < 1e-6) && Math.Abs(drawn[0].Field("X")!.Double - inset) < 1e-6 && Math.Abs(drawn[0].Field("Y")!.Double - (12 - inset)) < 1e-6,
+                    $"{drawn.Count} bars of {area}, the first at {drawn[0].Field("X")!.Double}, {drawn[0].Field("Y")!.Double}, not {inset}");
+                Bars(changed, back, "1.5", "#9", "#4", "R-5-3");
+                var diffs = ProgramFileDiff.Of(ProgramModel.Open(back), ProgramModel.Open(start), new HashSet<int> { 1, 3, 4, 6, 7, 8, 9, 10, 11 }).Where(d => d.Path.Contains("/FrameSection@", StringComparison.Ordinal)
+                    && !d.Path.EndsWith("/Guid", StringComparison.Ordinal) && !(double.TryParse(d.Ours, out var a) && double.TryParse(d.Theirs, out var b) && Math.Abs(a - b) <= 1e-9 * Math.Max(1, Math.Abs(b)))).ToList();
+                Check(diffs.Count == 0, string.Join(" | ", diffs.Take(12).Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
+            }
+            finally { File.Delete(changed); File.Delete(back); }
+        });
         var saves = new (string Save, Action<StructuralModel> Define)[]
         {
             ("slab-stiff", m => PropertyDefs.SetShellType(m, "Slab2", null, false, "Stiff", "ShellThin", 8, "4000Psi", false, null)),

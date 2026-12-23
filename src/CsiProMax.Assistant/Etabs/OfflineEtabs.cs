@@ -95,6 +95,37 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         ? _own is { } own && own.Revision == Revision ? ModelFile.FromJson(own.Json) : ModelUnits.Convert(Model, u)
         : Model;
 
+    /// <summary>
+    /// The model as ETABS's own .e2k says it. What the Engine's forms keep as rows (a code load's SEISMIC and WIND lines, the
+    /// live load reduction, a splice story, a combination's notes, a joint's panel zone) has no line in the Engine's text: an
+    /// exported .e2k had the code load as joint forces and the old live load reduction (every-command run on 00-base,
+    /// 2026-12-23). The .EDB holds them in ETABS's words, so a model opened from an .EDB is read from it, its unsaved
+    /// changes first written into a copy. A model the writer refuses is given as the Engine holds it, as before.
+    /// </summary>
+    public StructuralModel ForText()
+    {
+        var model = ForSave;
+        if (Model.OpenedFrom is not { Path.Length: > 0 } from || Model.Target is not ("etabs" or "") || !from.Path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(from.Path)) return model;
+        // Changed by someone else since it was read: not this model's file any more.
+        if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return model;
+        var copy = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cpm-text-" + Guid.NewGuid().ToString("N") + ".EDB");
+        try
+        {
+            StructuralModel? said;
+            if (SavedUnits is null && from.Stamp == ModelFile.Stamp(Model)) said = CsiProMax.ProgramFiles.EdbSave.Open(from.Path);
+            else
+            {
+                var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ModelFile.FromJson(ModelFile.ToJson(model)), copy, blankShapes);
+                said = r.Written ? r.Saved : null;
+            }
+            if (said is null) return model;
+            (said.Target, said.ProgramVersion) = (model.Target, model.ProgramVersion);
+            return said;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException) { return model; }
+        finally { try { File.Delete(copy); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
     // The model in its own units as it was when it was first shown in others, while nothing has changed since: saved
     // and put back word for word (a number of 17 digits converted there and back keeps 15).
     private (string Json, int Revision)? _own;
@@ -550,15 +581,20 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // Rows of the program's own definition tables that say only what the file's records hold (a load case's form rows
         // equal to the case define_load_case wrote: every-command run on 00-base, 2026-12-17) are named as held, not refused.
         var rowsHeld = false;
-        var engineOnly = sap ? "" : CsiProMax.ProgramFiles.EdbSave.EngineOnlySaid(Model);
+        var engineOnly = sap ? "" : PanelsKept.Said(Model, from.Path);
+        var panelsChanged = !sap && PanelsKept.Changed(ForSave, from.Path);
         // What SAFE's forms set that its .FDB has no known place for goes into the Engine's file beside it, and is said.
         var kept = own == CsiProgram.Safe ? ForSave : null;
         var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
-        if (!written && refused.Count == 0 && SavedUnits is null
+        if (!written && refused.Count == 0 && !panelsChanged && SavedUnits is null
             && (keptChanged ? UnwrittenChange(from.Rest, SafeKept.RestStamp(Model)) : UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))) // a change of the kept rows alone is written below
-            if (held is { Count: > 0 }) rowsHeld = true; else if (engineOnly.Length == 0) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
+            if (held is { Count: > 0 }) rowsHeld = true; else throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // Written too when only the .FDB changed: the file beside it says which .FDB it is for.
         var keptLost = kept is not null && (keptChanged || written && File.Exists(SafeKept.FileFor(from.Path))) ? KeepBeside(kept, from.Path) : "";
+        // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
+        if (panelsChanged)
+            try { PanelsKept.Write(ForSave, from.Path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(PanelsKept.FileFor(from.Path))} could not be written ({ex.Message}), so the slab panels and support lines are not saved"; }
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
@@ -636,15 +672,24 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 if (Model.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { Extra.Count: 0 } mine
                     && saved.LineAssigns.Find(x => x.Label == n.Name && x.Story == n.Story) is { } theirs && theirs.Section == mine.Section)
                     mine.Extra = theirs.Extra.Select(x => x.ToList()).ToList();
-        // A floor made an opening keeps none of the floor's own assignments in the file (its mesh, diaphragm and restraint):
-        // the model takes what the file says of it, so the next save does not read them as a change (SAFE 20.1, 2026-12-23).
-        if (own == CsiProgram.Safe && saved is not null)
-            foreach (var a in Model.AreaAssigns.Where(SlabDefs.IsOpening))
-                if (saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f && SlabDefs.IsOpening(f))
+        // A floor made an opening keeps none of the floor's own assignments in the file (its mesh, diaphragm and restraint),
+        // and an area drawn with no section is an area without them: the model takes what the file says of it, so the next
+        // save does not read them as a change (SAFE 20.1, 2026-12-23; ETABS the same day, every-option run on 00-base:
+        // the save after quick_area_around_point with section None was refused, "area F7 at Story2: other assignments").
+        if (!sap && saved is not null)
+            foreach (var a in Model.AreaAssigns)
+                if (saved.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story) is { } f
+                    && (SlabDefs.IsOpening(a) && SlabDefs.IsOpening(f)
+                        || a.Section == "None" && f.Section == "None" && saved.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Null && Model.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Floor))
                 {
                     a.Extra = f.Extra.Select(x => x.ToList()).ToList();
                     (a.Section, a.Diaphragm) = (f.Section, f.Diaphragm);
                 }
+        // The no-section area's own kind, once every story of it is taken.
+        if (!sap && saved is not null)
+            foreach (var area in Model.Areas.Where(x => x.Kind == AreaKind.Floor))
+                if (saved.Areas.Find(x => x.Label == area.Label)?.Kind == AreaKind.Null && Model.AreaAssigns.Where(a => a.Label == area.Label).All(a => a.Section == "None"))
+                    area.Kind = AreaKind.Null;
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model), Rest = SafeKept.RestStamp(Model) };
@@ -654,6 +699,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept, from.Path))}{keptLost}{engineOnly}"
             : keptLost.Length > 0 ? $"{name} holds the rest of the model already{keptLost}{engineOnly}"
             : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!, from.Path)}{engineOnly}"
+            : panelsChanged ? $"{name} holds the rest of the model already; the slab panels and support lines are saved beside it{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
             : $"{name} already holds the model; nothing to save{engineOnly}";
     }
@@ -741,6 +787,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             var keptLost = own == CsiProgram.Safe ? KeepBeside(ForSave, path) : "";
             if (own == CsiProgram.Safe)
                 try { File.Delete(SafeKept.FileFor(work)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
             // SAP2000's model name is its file's name (read from the file's path, not kept in it): the work copy's name
             // taken from the read-back goes, so the next Save does not see a name change (Ehab 2026-12-07).
             if (own == CsiProgram.Sap2000 && Model.Passthrough.Find(x => x.Heading == "PROJECT INFORMATION") is { } info)
