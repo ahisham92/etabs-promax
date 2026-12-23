@@ -84,13 +84,33 @@ public sealed partial class EdbEdits
         var (shellMaterial, _) = MaterialOf(material);
         var sibling = shells.FirstOrDefault(s => Is(s, "ShellProperty", 10) && s.Items!.Count > 26 && s.Items[4].Number == (wall ? 3 : 1) && s.Items[ShellPropertyMaterial].Number == shellMaterial
             && s.Items[5].Number == 0 && s.Items[6].Number == 1 && s.Field("MembraneThickness")!.Double == 0 && s.Field("BendingThickness")!.Double == 0
-            && s.Field("LayerCount")?.Number == 0 && s.Field("Layers") is { Items: null } && s.Field("Deck")?.Items is { Count: > 19 } d && d[19].Number == 0)
-            ?? throw Refused($"layered {(wall ? "wall" : "slab")} {name}: the file has no {(wall ? "wall" : "slab")} property in {material} left at the program's defaults (as Wall1 or Slab1 of the default model) to copy");
+            && s.Field("LayerCount")?.Number == 0 && s.Field("Layers") is { Items: null } && s.Field("Deck")?.Items is { Count: > 19 } d && d[19].Number == 0);
+        // No such property in this material: any of the file's of one thickness, given the material (SetShellLayers clears the rest).
+        if (sibling is null)
+        {
+            sibling = shells.FirstOrDefault(s => Is(s, "ShellProperty", 10) && s.Items![4].Number == (wall ? 3 : 1) && s.Items[6].Number is >= 1 and <= 3 && s.Field("AutoSelect")?.Number != 1 && s.Field("Deck")?.Items is { Count: > 19 } k && k[19].Number is not (3 or 4))
+                ?? throw Refused($"layered {(wall ? "wall" : "slab")} {name}: the file has no {(wall ? "wall" : "slab")} property of one thickness to copy");
+            var made = Fresh(sibling);
+            SetText(made.Field("Name")!, name);
+            made.Items![ShellPropertyMaterial].Number = shellMaterial;
+            made.Field("Color")!.Number = colour;
+            shells.Add(made);
+            SetShellLayers(name, wall ? null : "Slab", layers);
+            return;
+        }
         var copy = Fresh(sibling);
         SetText(copy.Field("Name")!, name);
         copy.Items![6].Number = LayeredModel;
         copy.Field("Color")!.Number = colour;
         copy.Field("LayerCount")!.Number = layers.Count;
+        copy.Field("Layers")!.Items = LayerRecords(layers);
+        shells.Add(copy);
+        Changed();
+    }
+
+    /// <summary>The records of a property's layers, as L10 to L12 hold them.</summary>
+    List<Value> LayerRecords(IReadOnlyList<ShellLayer> layers)
+    {
         var list = new List<Value>();
         foreach (var l in layers)
         {
@@ -111,8 +131,6 @@ public sealed partial class EdbEdits
             f[19].Number = 1;
             list.Add(r);
         }
-        copy.Field("Layers")!.Items = list;
-        shells.Add(copy);
-        Changed();
+        return list;
     }
 }
