@@ -713,7 +713,7 @@ public static partial class SdbSave
     /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
     static Dictionary<string, List<Dictionary<string, string>>> AsExported(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, bool readBack = false)
     {
-        // A deleted solid or cable takes the joints made with it and left with nothing connected, as SAP2000 does (X8d,
+        // A deleted solid, cable or tendon takes the joints made with it and left with nothing connected, as SAP2000 does (X8d,
         // 2026-12-22, SdbEdits.DeleteSolid; a cable is a line object, SdbEdits.DeleteFrame); the Engine keeps them.
         const string jointTable = "JOINT COORDINATES";
         // A joint in another coordinate system, or in radius and angle, is the same joint at its place in GLOBAL, which is what the record keeps
@@ -741,7 +741,7 @@ public static partial class SdbSave
             var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
             return (file.GetValueOrDefault(table) ?? []).Where(r => !kept.Contains(S(r, key))).ToList();
         }
-        if (!readBack && Gone("CONNECTIVITY - SOLID", "Solid").Concat(Gone("CONNECTIVITY - CABLE", "Cable")).ToList() is { Count: > 0 } goneObjects)
+        if (!readBack && Gone("CONNECTIVITY - SOLID", "Solid").Concat(Gone("CONNECTIVITY - CABLE", "Cable")).Concat(Gone("CONNECTIVITY - TENDON", "Tendon")).ToList() is { Count: > 0 } goneObjects)
         {
             static IEnumerable<string> JointsOf(Dictionary<string, string> r) => r.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).Select(kv => kv.Value);
             var held = engine.Where(t => t.Key.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).SelectMany(JointsOf).ToHashSet(StringComparer.Ordinal);
@@ -1903,7 +1903,16 @@ public static partial class SdbSave
             Handled("CONNECTIVITY - CABLE", wasCablesDrawn[name]);
             foreach (var t in new[] { "CABLE SECTION ASSIGNMENTS", "CABLE SHAPE DATA", "CABLE OUTPUT STATION ASSIGNMENTS" })
                 foreach (var x in T(was, t).Where(x => S(x, "Cable") == name)) Handled(t, x);
+            owned.Add(("Cable", name)); owned.Add(("Frame", name)); // its loads and assigns go with it, as a frame's
             Delete($"delete cable {name}", e => e.DeleteFrame(name));
+        }
+        // A tendon is a frame in the file too, so it goes as one does. No save of one deleted in SAP2000 has been seen (2026-12-23).
+        var nowTendonsDrawn = ByKey(now, "CONNECTIVITY - TENDON", "Tendon");
+        foreach (var name in ByKey(was, "CONNECTIVITY - TENDON", "Tendon").Keys.Where(n => n.Length > 0 && !nowTendonsDrawn.ContainsKey(n)))
+        {
+            foreach (var (t, rows) in was) foreach (var x in rows) if (S(x, "Tendon") == name) Handled(t, x);
+            owned.Add(("Tendon", name)); owned.Add(("Frame", name));
+            Delete($"delete tendon {name}", e => e.DeleteTendon(name));
         }
         foreach (var name in wasJoints.Keys.Where(n => !nowJoints.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
@@ -3731,12 +3740,13 @@ public static partial class SdbSave
             var (ji, jj) = (S(r, "JointI"), S(r, "JointJ"));
             var ends = new[] { ji, jj }.Select(j => nowJoints.TryGetValue(j, out var jr) ? Xyz(jr) : ((double, double, double)?)null).ToList();
             var maxDisc = general is not null && S(general, "MaxDiscLen").Length > 0 ? D(general, "MaxDiscLen") : 1.524;
-            // Other tables of the tendon (its loads, modifiers, output stations...) were not in the saves.
+            // Its loads, prestress, temperatures and force limits have steps of their own, after it is drawn (TQ1 to TQ5, 2026-12-23).
+            // Other tables of the tendon (its modifiers, output stations...) were not in the saves.
             // SAP2000 keys some tendon tables by Frame with Tendon=Yes (local axes, tension limits, temperatures, loads:
             // SapOtherObjects.ByFrame): a new tendon's Local Axis Rotation 30 in "Tendon Local Axes Assignments 1" was
             // saved without it and said Saved (Draw Tendon on D19011, cloud .SDB run 2026-12-17), so those count too.
             static bool OfTendon(Dictionary<string, string> x, string n) => S(x, "Tendon") == n || S(x, "Frame") == n && S(x, "Tendon").Equals("Yes", StringComparison.OrdinalIgnoreCase);
-            var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS" or TendonAxes)
+            var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS" or TendonAxes or TendonForces or ForceLimits) && !FrameKinds.Any(end => kv.Key == "FRAME" + end || kv.Key == "TENDON" + end)
                 && kv.Value.Any(x => OfTendon(x, name))).Select(kv => kv.Key).ToList();
             // Its local axis angle is kept as a frame's (S11 CPM-TN at 30 against P20c's at 0, 2026-12-22); advanced axes are not learnt.
             var axes = T(now, TendonAxes).Where(x => OfTendon(x, name)).ToList();
@@ -3757,7 +3767,7 @@ public static partial class SdbSave
         // A tendon the file has given another shape in Tendon Data (Quick Start, the Parabolic Calculator or its points typed;
         // S4a, 2026-12-22), or another group to load (TQ1).
         const string Layout1 = "TENDON LAYOUT DATA 01 - GENERAL", Layout2 = "TENDON LAYOUT DATA 02 - SEGMENTS";
-        foreach (var name in wasTendonObjects.Keys.Where(n => n.Length > 0 && !tendonsDone.Contains(n)))
+        foreach (var name in wasTendonObjects.Keys.Where(n => n.Length > 0 && !tendonsDone.Contains(n) && !owned.Contains(("Tendon", n))))
         {
             List<Dictionary<string, string>> Of(Dictionary<string, List<Dictionary<string, string>>> t, string table) => T(t, table).Where(x => S(x, "Tendon") == name).ToList();
             var (a, b, ga, gb) = (Of(was, Layout2), Of(now, Layout2), Of(was, Layout1).FirstOrDefault(), Of(now, Layout1).FirstOrDefault());
@@ -3781,7 +3791,7 @@ public static partial class SdbSave
         }
 
         // A tendon the file has turned, or put back to its default axes (Assign > Tendon > Local Axes): its angle is where S11's is.
-        foreach (var name in wasTendonObjects.Keys.Where(n => n.Length > 0 && !tendonsDone.Contains(n)))
+        foreach (var name in wasTendonObjects.Keys.Where(n => n.Length > 0 && !tendonsDone.Contains(n) && !owned.Contains(("Tendon", n))))
         {
             const string Axes = "TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL";
             var (had, has) = (T(was, Axes).Where(x => S(x, "Tendon") == name).ToList(), T(now, Axes).Where(x => S(x, "Tendon") == name).ToList());

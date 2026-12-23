@@ -5219,7 +5219,7 @@ public sealed partial class SdbEdits
             if (v.Items is null) return;
             foreach (var item in v.Items)
             {
-                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && v.Field("LoadType") is not { Number: not 1 }) places.Add(item); // an acceleration keeps its direction there (P16a)
+                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && v.Field("LoadType") is not { Number: not (1 or 5) }) places.Add(item); // an acceleration keeps its direction there (P16a)
                 Collect(item);
             }
         }
@@ -5300,9 +5300,9 @@ public sealed partial class SdbEdits
             if (v.Items is null) return;
             foreach (var item in v.Items)
             {
-                // Only a load of a pattern (LoadType 1): a response spectrum's acceleration load (2) keeps its direction
+                // Only a load of a pattern (LoadType 1, or 5 in a displacement inertia spectrum): a response spectrum's acceleration load (2) keeps its direction
                 // there (P16a, 2026-12-16: CPM-RSU2's U2 stayed 2 when SAP2000 added CPM-PT8 in place 2).
-                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && item.Number >= 2 && v.Field("LoadType") is not { Number: not 1 }) item.Number++;
+                if (item.Name == "LoadPattern" && item.Items is null && item.Kind is Kind.Int32 && item.Number >= 2 && v.Field("LoadType") is not { Number: not (1 or 5) }) item.Number++;
                 Renumber(item);
             }
         }

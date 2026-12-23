@@ -82,4 +82,11 @@ public sealed partial class SdbEdits
         if (tension is { } t) BinaryPrimitives.WriteDoubleLittleEndian(b.Bytes.AsSpan(2), t);
         if (compression is { } c) BinaryPrimitives.WriteDoubleLittleEndian(b.Bytes.AsSpan(10), c);
     }
+
+    /// <summary>Deletes a tendon: a frame of the file's own list, so its loads, prestress and places go as a frame's do.</summary>
+    public void DeleteTendon(string name)
+    {
+        DeleteFrame(name);
+        NotProven($"tendon {name} deleted, as a frame is");
+    }
 }
