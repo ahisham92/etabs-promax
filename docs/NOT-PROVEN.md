@@ -10,7 +10,6 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Steel Connection Design preferences: weights, bolt sizes, gaps, spacings, weld and plate settings on each tab | The record's own names, and the form's defaults against a file of ETABS's in inches | One changed value on each tab, OK, save (needs the steel connection licence) |
 | File > Import > .DXF File: a floor plan's Joints, Columns (blocks), Openings, Layer A and B Strips and Tendon Layouts, a Global Up Direction other than Z, floors from 3D faces and older polylines, and the unit of Ignore Lines Shorter Than in a model not in mm | The Draw menu's own objects; a drawing's axis turned the short way to Z; CSI's help for the form (3D faces and polylines are floors or openings). Of a tendon a drawing has the plan only, so Tendon Data asks for the rest once, for all of them | One floor plan with an item on each layer, and one 3D model with Y up, imported in ETABS and saved |
 | Steel I, angle, pipe and concrete trapezoid sizes ETABS was not seen to make: any in inches or a new one in metres; in mm very thin or small parts, or a trapezoid almost a rectangle or very wide | The rules that give ETABS's values in mm | The same sizes made in ETABS, their section properties. Shear areas can be 0.7% off (5% on a trapezoid whose bottom is a hair wider than its top), the torsion constant 1.9% |
-| Define > Frame Sections opens on a file with the Engine's new steel I, angle or pipe: ETABS 23.2 closed there on NP01, whose steel I and angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119) | The outline is now ETABS's own, field for field (SDTURN-2, SWEEP5, SWEEP17), and a file saved with the fault is put right at its next save | The form opened on NP05-FIX |
 | A steel I fillet radius ETABS was not seen to make | 456 sizes of SWEEP16 and SWEEP17: As2 within 1.2%, As3 within 1.7%, J within 1.3% (8% at a radius of 3 mm or less) | The same size and radius made in ETABS |
 | A beam reversed with a second frame on its line (a DXF line imported over it) | ETABS's own reversed beams (X01, X02), each frame turned the same way onto the one new line | A second frame's beam reversed in ETABS |
 | Live load reduction factor of a beam that has no concrete design record of its own (a file saved before ETABS made them) | The record ETABS gave such a beam in F01 (`samples/llrf-punch`), with this beam's section; its unbraced length ratios are left at 1 | The factor set on a beam of 00-base, saved |
@@ -32,6 +31,8 @@ Still not written: a punching overwrite's own openings, a perimeter corner's rad
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
+  angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119); such a file is put right at its next save.
 - Angles with two thicknesses: 308 of 308 sizes are ETABS's own.
 - 1,152 more metre sizes (1,080 steel I, 72 trapezoids): ETABS's own values are in the list (SWEEP18). Six trapezoids 600 wide at the
   top and 200 at the bottom are not: their plastic axis was not read.
