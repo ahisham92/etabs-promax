@@ -3043,6 +3043,12 @@ public sealed partial class EdbEdits
             throw NoTemplate("a diaphragm of format 1");
         if (diaphragms.Any(d => d.Field("Name")!.Text == name)) throw Refused($"a second diaphragm named {name}");
         var stories = Stories();
+        // The base keeps the entries of a diaphragm ETABS deleted (RN3, 2026-12-23), so it may have some to spare: the new one takes the first.
+        if (stories.Count > 1 && stories[^1] is { Items: { } based } && Enumerable.Range(StoryDiaphragmFirst, StoryDiaphragms - StoryDiaphragmFirst + 1).All(k => based[k].Items?.Count > diaphragms.Count))
+        {
+            stories = stories.SkipLast(1).ToList();
+            NotProvenInEtabs($"diaphragm {name} added after one was deleted");
+        }
         foreach (var story in stories)
         {
             if (!Is(story, "Story", 3)) throw Refused($"story {story.Field("Name")?.Text} of format {story.Format}; the series had format 3");
