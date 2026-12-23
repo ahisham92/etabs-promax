@@ -152,6 +152,7 @@ public static class FrameTableShapes
             foreach (var s in m.FrameSections.Where(x => x.Tables is not null))
                 foreach (var rs in s.Tables!.Values) foreach (var r in rs) foreach (var k in r.Keys.ToList()) if (r[k] == was && k is not ("Notes" or "Color")) r[k] = name;
         }
+        SafeKept.SectionNow(m, was ?? name, name);
         return sec;
     }
 
