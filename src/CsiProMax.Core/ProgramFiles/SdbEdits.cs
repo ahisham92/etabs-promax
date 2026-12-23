@@ -4472,15 +4472,17 @@ public sealed partial class SdbEdits
         Unlocked();
         var sections = List("FrameSections");
         if (sections.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
-        // No section to copy (like null): an I/Wide Flange starts from SAP2000 26.3's own I record, CPM-W10 as
+        // A cold formed shape's record is an I's again with its shape and fields set (P6 CPM-CFC and P10's five beside P6's I CPM-IFIL; DA).
+        var cold = SdbSave.ColdFormedCodes.Values.Contains((int)shape);
+        // No section to copy (like null): an I/Wide Flange or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
         // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material.
-        if (like is null && (shape != 1 || material is null)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
-        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new I section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
+        if (like is null && (material is null || shape != 1 && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        var open = shape is 2 or 3 or 4;
+        var open = shape is 2 or 3 or 4 || cold;
         if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is not (1 or 6 or 7) : sibling.Field("Shape")!.Number != shape)
-            || shape is not (1 or 2 or 3 or 4 or 6 or 7 or 10))
+            || !open && shape is not (1 or 6 or 7 or 10))
             throw Refused($"a section like {like} of shape {shape}");
         var section = Clone(sibling);
         var f = section.Items!;
@@ -4509,12 +4511,29 @@ public sealed partial class SdbEdits
             if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }
+        // Include Shear Center Offset in Analysis is ticked on a new section (field 76; SetShearCentreOffset unticks it).
+        if (cold) f[76].Number = 1;
+        // A cold formed L keeps fields 77 and 78 at 0, the other seven shapes at 1 (DA, eight of each).
+        if (cold) f[77].Number = f[78].Number = shape == 20 ? 0 : 1;
         // An I section's centre height (field 40): FSEC1 keeps d/2.
         if (shape == 1 && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
         if (color is { } c) section.Field("Color")!.Number = c;
         sections.Add(section);
         Recount("FrameSections");
     }
+
+    /// <summary>Unticks Include Shear Center Offset in Analysis of a cold formed C or hat: the record's field 76 alone, as a
+    /// channel's (P5: CPM-C4 beside CPM-C2 of the same sizes, 2026-12-14).</summary>
+    public void SetShearCentreOffset(string name, bool on)
+    {
+        Unlocked();
+        var section = List("FrameSections").FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        if (!Is(section, "SECTIONARRAY", 7) || section.Field("Shape")!.Number is not (17 or 22)) throw Refused($"the shear centre offset of {name}, which is not a cold formed C or a hat");
+        section.Items![76].Number = on ? 1 : 0;
+    }
+
+    /// <summary>Says something of a section that no save shows (the save's message names it).</summary>
+    internal void SectionNotProven(string what) => NotProven(what);
 
     /// <summary>SAP2000 26.3's record of the I CPM-W10 (0.247 x 0.202, flanges 0.011, web 0.0074) of A992Fy50, made by
     /// PropFrame.SetISection and saved in P19c (pc-captures/sap-forms/P19, 2026-12-16): the seed of a new I in a file with
