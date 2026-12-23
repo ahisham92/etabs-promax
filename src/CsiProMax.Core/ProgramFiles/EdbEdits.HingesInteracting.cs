@@ -10,7 +10,9 @@ namespace CsiProMax.ProgramFiles;
 /// angle, the forces outside; the negative side of each is its mirror. The forces and angles stand in the hysteresis group's
 /// record of the type (1 PM2M3, 2 PM2, 4 M2M3), the interaction surface in the type's own Interaction record: its kind in 18,
 /// proportional axial load in 0, a user surface's symmetry in 3 and 4, its lists point by point with the curves inside, its
-/// ends in 9 and 12, its scale factors in 15 to 17, and an M2M3 hinge's axial force in 19.
+/// ends in 9 and 12, its scale factors in 15 to 17, and an M2M3 hinge's axial force in 19. P-M3 (type 8, record 3, whose own
+/// angle in the hysteresis group is 90) no ETABS save shows: it is written as P-M2 with its own moment, which is how SAP2000's
+/// saves keep the two, and is named not proven.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -43,7 +45,8 @@ public sealed partial class EdbEdits
     /// <summary>The interacting hinge tables and the type number K02 shows for each.</summary>
     public static readonly IReadOnlyDictionary<string, int> InteractingHingeTables = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
     {
-        ["Hinge Definitions - Interacting M2M3"] = 9, ["Hinge Definitions - Interacting PM2"] = 7, ["Hinge Definitions - Interacting PM2M3"] = 10,
+        ["Hinge Definitions - Interacting M2M3"] = 9, ["Hinge Definitions - Interacting PM2"] = 7,
+        ["Hinge Definitions - Interacting PM3"] = 8, ["Hinge Definitions - Interacting PM2M3"] = 10,
     };
 
     public void AddInteractingHinge(string name, InteractingHinge h)
@@ -62,8 +65,9 @@ public sealed partial class EdbEdits
     {
         if (!InteractingHingeTables.Values.Contains(h.Type)) throw Refused("an interacting hinge type K02 did not show");
         if (h.Curves.Count != Math.Max(1, h.Forces.Length) * h.Angles.Length) throw Refused($"{h.Curves.Count} moment curves for {h.Forces.Length} axial forces and {h.Angles.Length} angles");
-        var hinge = Fresh(SeedRecord("HingeProperty@3", "interacting-" + h.Type.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        var hinge = Fresh(SeedRecord("HingeProperty@3", "interacting-" + (h.Type == 8 ? 7 : h.Type).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         SetText(hinge.Field("Name")!, name);
+        hinge.Items![2].Number = h.Type;
         var n = hinge.Field("Nonlinear")!;
         var f = n.Items!;
         (f[0].Number, f[1].Number, f[3].Number) = (h.AddBC ? 1 : 0, h.AddCD ? 1 : 0, h.Curves.Count);
@@ -91,36 +95,40 @@ public sealed partial class EdbEdits
         var hyst = n.Field("Hysteresis")?.Items ?? throw NoTemplate("a hinge's hysteresis");
         hyst[0].Number = h.MomentSymmetry;
         hyst[5].Number = h.Extrapolated ? 1 : 0;
-        var at = hyst[h.Type switch { 10 => 1, 7 => 2, _ => 4 }].Items!;
+        var at = hyst[h.Type switch { 10 => 1, 7 => 2, 8 => 3, _ => 4 }].Items!;
         (at[0].Number, at[1].Number) = (Math.Max(1, h.Forces.Length), h.Angles.Length);
         Resize(at[2], h.Forces.Length == 0 ? [0] : h.Forces);
         Resize(at[3], h.Angles);
 
-        var own = h.Type switch { 10 => "Interaction1", 7 => "Interaction2", _ => "Interaction4" };
-        // PM2M3's copy holds a user surface; ETABS's own first surface, which another surface keeps, stands in the M2M3 one.
-        if (h.Type == 10 && h.User is null) hinge.Field(own)!.Items = SeedRecord("HingeProperty@3", "interacting-9").Field(own)!.Clone().Items;
-        var s = hinge.Field(own)!.Items!;
-        s[0].Number = h.Proportional ? 0 : -1;
-        s[18].Number = h.Surface;
-        SetDouble(s[19], h.AxialForce);
-        if (h.User is { } u)
-        {
-            (s[1].Number, s[2].Number) = (u.Curves, u.Points);
-            if (h.Type == 7) s[5].Number = u.Symmetry == 1 ? 1 : 0;
-            else (s[3].Number, s[4].Number) = (u.Symmetry == 1 ? 1 : 0, u.Symmetry == 0 ? 1 : 0);
-            foreach (var (list, values) in new[] { (s[6], u.P), (s[7], u.M2), (s[8], u.M3) })
-            {
-                Resize(list, values);
-                (list.Rows, list.Columns) = (u.Points, u.Curves);
-            }
-            var last = (u.Points - 1) * u.Curves;
-            foreach (var (k, values) in new[] { (0, u.P), (1, u.M2), (2, u.M3) })
-            {
-                if (h.Type != 9) { SetDouble(s[9 + k], values[0]); SetDouble(s[12 + k], values[last]); }
-                SetDouble(s[15 + k], u.ScaleFactors[k]);
-            }
-        }
+        InteractionSurface(hinge, h.Type, h.Surface, h.Proportional, h.AxialForce, h.User);
         return hinge;
+    }
+
+    /// <summary>The interaction surface of a hinge of this type, in the type's own record; the other three stay as they are.</summary>
+    void InteractionSurface(Value hinge, int type, int surface, bool proportional, double axialForce, UserSurface? user)
+    {
+        var own = "Interaction" + (type switch { 10 => 1, 7 => 2, 8 => 3, _ => 4 }).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // PM2M3's copy holds a user surface; ETABS's own first surface, which another surface keeps, stands in the M2M3 one.
+        if (user is null) hinge.Field(own)!.Items = SeedRecord("HingeProperty@3", type == 9 ? "interacting-7" : "interacting-9").Field(type == 9 ? "Interaction4" : "Interaction" + own[^1])!.Clone().Items;
+        var s = hinge.Field(own)!.Items!;
+        s[0].Number = proportional ? 0 : -1;
+        s[18].Number = surface;
+        SetDouble(s[19], axialForce);
+        if (user is not { } u) return;
+        (s[1].Number, s[2].Number) = (u.Curves, u.Points);
+        if (type is 7 or 8) s[5].Number = u.Symmetry == 1 ? 1 : 0;
+        else (s[3].Number, s[4].Number) = (u.Symmetry == 1 ? 1 : 0, u.Symmetry == 0 ? 1 : 0);
+        foreach (var (list, values) in new[] { (s[6], u.P), (s[7], u.M2), (s[8], u.M3) })
+        {
+            Resize(list, values);
+            (list.Rows, list.Columns) = (u.Points, u.Curves);
+        }
+        var last = (u.Points - 1) * u.Curves;
+        foreach (var (k, values) in new[] { (0, u.P), (1, u.M2), (2, u.M3) })
+        {
+            if (type != 9) { SetDouble(s[9 + k], values[0]); SetDouble(s[12 + k], values[last]); }
+            SetDouble(s[15 + k], u.ScaleFactors[k]);
+        }
     }
 
     /// <summary>A list of numbers with other numbers in it, however many.</summary>

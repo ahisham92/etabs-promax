@@ -4,56 +4,57 @@ using CsiProMax.Model;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Force-controlled hinge definitions in the .EDB (batch K, K02-hinges-interacting, 2026-12-05). A new one is written
-/// from the form's single row (EdbEdits.AddForceControlledHinge) only when every value but RatioPos (Moment M3) or
-/// CapFactor (Interacting P-M2-M3) is the one K02 was made with, since K02 moved only those; any other value is refused
-/// by name. A value may be given as K02's spec sent it or as ETABS's own table save reads it back (blank where the
-/// save leaves it out, EPP); the interaction-surface scale factors of the P-M2-M3 hinge also in the N-mm of the file.
-/// The written record must equal the seed with that one value, field for field (GUIDs aside).
+/// Force controlled hinge definitions in the .EDB: written from the form's rows (EdbEdits.AddForceControlledHinge) with each
+/// value where ETABS 23.2 keeps it (GP9e, 2026-12-23) and read back. What does not apply is not written, as ETABS leaves it:
+/// the negative side of a symmetric hinge, the forces of one given by proportion and the proportions of one given by force.
 /// </summary>
 public static partial class EdbSave
 {
-    static readonly IReadOnlyDictionary<string, Dictionary<string, string[]>> ForceControlledValues = new Dictionary<string, Dictionary<string, string[]>>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Hinge Definitions - Force Controlled - Moment M3"] = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["IsSymmetric"] = ["Yes"], ["MaxType"] = ["Proportion"], ["RatioNeg"] = ["-1", ""], ["ForcePos"] = ["0", ""], ["ForceNeg"] = ["0", ""], ["DropLoad"] = ["No"],
-            ["IOPos"] = ["1"], ["LSPos"] = ["1"], ["CPPos"] = ["1"], ["IONeg"] = ["-1", ""], ["LSNeg"] = ["-1", ""], ["CPNeg"] = ["-1", ""],
-        },
-        ["Hinge Definitions - Force Controlled - Interacting PM2M3"] = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["DropLoad"] = ["No"], ["IO"] = ["1"], ["LS"] = ["1"], ["CP"] = ["1"], ["IntSurfType"] = ["ASCE 41-13"], ["AxLoadDisp"] = ["Elastic-Perfectly Plastic", "EPP"],
-            ["SymType"] = ["Doubly Symmetric", ""], ["NumCurves"] = ["5", ""], ["NumPoints"] = ["11", ""], ["PSF"] = ["0.001", "1", ""], ["M2SF"] = ["0.0001", "100", ""],
-            ["M3SF"] = ["0.0001", "100", ""], ["POvSFFirst"] = ["-1", ""], ["POvSFLast"] = ["1", ""], ["M2OvSFFirst"] = ["0", ""], ["M2OvSFLast"] = ["0", ""],
-            ["M3OvSFFirst"] = ["0", ""], ["M3OvSFLast"] = ["0", ""], ["Curve"] = [""], ["Point"] = [""], ["POverSF"] = [""], ["M2OverSF"] = [""], ["M3OverSF"] = [""],
-        },
-    };
+    static readonly string[] ForceControlledKeys = ["Name", "GUID", "IsSymmetric", "MaxType", "RatioPos", "RatioNeg", "ForcePos", "ForceNeg", "DropLoad", "IOPos", "LSPos", "CPPos", "IONeg", "LSNeg", "CPNeg"],
+        ForceControlledInteractingKeys = ["Name", "GUID", "CapFactor", "DropLoad", "IO", "LS", "CP", "IntSurfType", "AxLoadDisp", "AxialForce", "SymType", "IsSymmetric", "NumCurves", "NumPoints", "PSF", "M2SF", "M3SF",
+            "POvSFFirst", "M2OvSFFirst", "M3OvSFFirst", "POvSFLast", "M2OvSFLast", "M3OvSFLast", "Curve", "Point", "POverSF", "M2OverSF", "M3OverSF"];
 
-    static string ForceControlledKey(string table) => table.EndsWith("Moment M3", StringComparison.OrdinalIgnoreCase) ? "RatioPos" : "CapFactor";
-
-    /// <summary>A force-controlled hinge the Engine holds as rows: its table and RatioPos or CapFactor, or why not.</summary>
-    public static (string Table, double Value)? ForceControlledFromRows(StructuralModel m, string name, out string? why)
+    /// <summary>A force controlled hinge the Engine holds as rows: what AddForceControlledHinge takes, or why not.</summary>
+    public static EdbEdits.ForceControlledHinge? ForceControlledFromRows(StructuralModel m, string name, out string? why)
     {
-        why = null;
-        var found = EdbEdits.ForceControlledTables.Keys.Select(t => (Table: t, Rows: m.DefinitionTables?.GetValueOrDefault(t)?.Where(r => r.GetValueOrDefault("Name") == name).ToList() ?? []))
+        var found = EdbEdits.ForceControlledTables.Select(t => (Type: t.Value, Rows: m.DefinitionTables?.GetValueOrDefault(t.Key)?.Where(r => r.GetValueOrDefault("Name") == name).ToList() ?? []))
             .Where(t => t.Rows.Count > 0).ToList();
         if (found.Count != 1) { why = found.Count == 0 ? "no rows of a force-controlled hinge table" : "rows in more than one force-controlled hinge table"; return null; }
-        var (table, rows) = found[0];
-        if (rows.Count != 1) { why = "more than one row (an interaction surface of its own; K02 showed only ASCE 41-13's)"; return null; }
-        var allowed = ForceControlledValues[table];
-        var key = ForceControlledKey(table);
-        foreach (var (k, v) in rows[0])
-        {
-            if (k is "Name" || k.Equals("GUID", StringComparison.OrdinalIgnoreCase) || k.Equals(key, StringComparison.OrdinalIgnoreCase)) continue;
-            if (!allowed.TryGetValue(k, out var ok)) { if (v.Length > 0) { why = $"a value the writer does not know yet ({k})"; return null; } continue; }
-            if (!ok.Any(a => Same(a, v))) { why = $"{k} {v} (K02 showed only {string.Join(" or ", ok.Where(a => a.Length > 0))})"; return null; }
-        }
-        foreach (var (k, ok) in allowed)
-            if (!ok.Contains("") && (rows[0].GetValueOrDefault(k) ?? "").Length == 0) { why = $"{k} not given"; return null; }
-        if (!E2kText.TryNumber(rows[0].GetValueOrDefault(key) ?? "", out var value) || !(value > 0)) { why = $"{key} not given as a number above 0"; return null; }
-        return (table, value);
+        try { why = null; return ForceControlled(found[0].Type, found[0].Rows); }
+        catch (FormatException e) { why = e.Message; return null; }
+    }
 
-        static bool Same(string a, string b) => a.Equals(b.Trim(), StringComparison.OrdinalIgnoreCase) || a.Length > 0 && E2kText.TryNumber(a, out var x) && E2kText.TryNumber(b, out var y) && x == y;
+    static EdbEdits.ForceControlledHinge ForceControlled(int type, List<Dictionary<string, string>> rows)
+    {
+        var interacting = type >= 7;
+        foreach (var r in rows)
+            if (r.FirstOrDefault(kv => kv.Value.Length > 0 && !(interacting ? ForceControlledInteractingKeys : ForceControlledKeys).Contains(kv.Key, StringComparer.OrdinalIgnoreCase)) is { Key: { } extra }) throw new FormatException($"a value the form does not have ({extra})");
+        double Need(string k) => FirstNumber(rows, k) ?? throw new FormatException($"{k} not given");
+        double Above(string k) => Need(k) > 0 ? Need(k) : throw new FormatException($"{k} {E2kText.Number(Need(k))}, which must be above 0");
+        double Below(string k) => Need(k) < 0 ? Need(k) : throw new FormatException($"{k} {E2kText.Number(Need(k))}, which must be below 0");
+        var drops = HingeOption(rows, "DropLoad", 0, No, Yes) == 1;
+        // The seven types no ETABS save shows: only M3, torsion and P-M2-M3 are in K02 and GP9e.
+        List<string> notProven = type is 4 or 6 or 10 ? [] : ["the force controlled type"];
+        if (interacting)
+        {
+            double[] accept = [Above("IO"), Above("LS"), Above("CP")];
+            var surface = HingeOption(rows, "IntSurfType", 4, InteractingSurfaces);
+            return new(type, true, false, Above("CapFactor"), 0, drops, accept, [])
+            {
+                Surface = surface, Proportional = type != 9 && HingeOption(rows, "AxLoadDisp", 0, ["EPP", "Elastic-Perfectly Plastic"], ["Proportional"]) == 1, AxialForce = type == 9 ? FirstNumber(rows, "AxialForce") ?? 0 : 0,
+                User = surface == 0 ? UserSurfaceOf(type, rows, notProven) : null, NotProven = notProven,
+            };
+        }
+        if (rows.Count != 1) throw new FormatException("more than one row");
+        var symmetric = HingeOption(rows, "IsSymmetric", 0, Yes, No) == 0;
+        // Torsion has no proportion: ETABS's form asks for its two moments.
+        var user = type == 4 || HingeOption(rows, "MaxType", 0, ["Proportion"], ["User"]) == 1;
+        double[] plus = [Above("IOPos"), Above("LSPos"), Above("CPPos")], minus = symmetric ? plus.Select(x => -x).ToArray() : [Below("IONeg"), Below("LSNeg"), Below("CPNeg")];
+        var positive = Above(user ? "ForcePos" : "RatioPos");
+        // A proportion is above 0 on both sides (ETABS: "NEGATIVE PROPORTION: Value cannot be negative or zero"), a force below 0 on the negative one.
+        var negative = symmetric ? user ? -positive : positive : user ? Below("ForceNeg") : Above("RatioNeg");
+        if (!symmetric && !user) notProven.Add("a proportion of its own on the negative side");
+        return new(type, symmetric, user, positive, negative, drops, plus, minus) { NotProven = notProven };
     }
 
     static IEnumerable<string> ForceControlledNames(StructuralModel m) =>
@@ -70,33 +71,24 @@ public static partial class EdbSave
     {
         foreach (var name in RowForceControlled(was, now).Order(StringComparer.Ordinal))
         {
-            var (table, value) = ForceControlledFromRows(now, name, out _)!.Value;
-            HingeStep(was, EdbEdits.ForceControlledTables.Keys, name, "force-controlled hinge definition", Do, (e, name) => e.AddForceControlledHinge(table, name, value));
+            var h = ForceControlledFromRows(now, name, out _)!;
+            HingeStep(was, EdbEdits.ForceControlledTables.Keys, name, "force-controlled hinge definition", Do, (e, name) => e.AddForceControlledHinge(name, h));
         }
     }
 
-    /// <summary>Each written force-controlled hinge against the record its rows make: the same, field for field, GUIDs aside.</summary>
+    /// <summary>Each written force controlled hinge against the record its rows make: the same, field for field, GUIDs aside.</summary>
     static IEnumerable<string> ForceControlledRowDifferences(StructuralModel target, ICollection<string> hinges, Lazy<ProgramModel> opened)
     {
         if (hinges.Count == 0) yield break;
-        var file = opened.Value;
-        var list = file.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
-        var edits = new EdbEdits(file);
+        var list = opened.Value.Section(6).Items?.ElementAtOrDefault(11)?.Items ?? [];
+        var edits = new EdbEdits(opened.Value);
         foreach (var name in hinges.Order(StringComparer.Ordinal))
         {
-            if (ForceControlledFromRows(target, name, out var why) is not var (table, value)) { yield return $"force-controlled hinge definition {name}: {why}"; continue; }
-            var rec = list.FirstOrDefault(h => h.Field("Name")?.Text == name);
-            if (rec is null) { yield return $"force-controlled hinge definition {name} is not in the file"; continue; }
-            if (!SameRecord(rec, edits.ForceControlledRecord(table, name, value)))
-                yield return $"force-controlled hinge definition {name} is not in the file as its {ForceControlledKey(table)} {E2kText.Number(value)} makes it";
-        }
-
-        static bool SameRecord(Value a, Value b)
-        {
-            if (a.Name == "Guid" && b.Name == "Guid") return true;
-            if (a.Kind != b.Kind || a.Name != b.Name || a.Class != b.Class || a.Format != b.Format) return false;
-            if (a.Items is null || b.Items is null) return a.Items is null && b.Items is null && a.Bytes.AsSpan().SequenceEqual(b.Bytes);
-            return a.Items.Count == b.Items.Count && a.Items.Zip(b.Items).All(p => SameRecord(p.First, p.Second));
+            var h = ForceControlledFromRows(target, name, out var why);
+            var rec = list.FirstOrDefault(x => x.Field("Name")?.Text == name);
+            if (h is null) yield return $"force-controlled hinge definition {name}: {why}";
+            else if (rec is null || rec.Items![2].Number != h.Type) yield return $"force-controlled hinge definition {name} is not in the file";
+            else if (HingeDifference(rec, edits.ForceControlledRecord(name, h), "") is { } at) yield return $"force-controlled hinge definition {name}: {at} is not in the file as the Engine has it";
         }
     }
 }
