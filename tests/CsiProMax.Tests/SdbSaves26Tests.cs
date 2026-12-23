@@ -805,6 +805,22 @@ static partial class SdbSaves26Tests
                 Equal("the new hinge", Convert.ToHexString(Of("KIND")), Convert.ToHexString(Of("ROWS")));
                 foreach (var (name, was) in before) Equal(name, was, Convert.ToHexString(Of(name)));
             });
+        if (File.Exists(Path.Combine(folder, "Z6a.sdb"))) yield return ("sdb saves26: an auto select list and the frame on it keep their sections when a section before them goes (CPM_SAP_SAVES26)", () =>
+        {
+            var model = ProgramModel.Open(Path.Combine(folder, "Z6a.sdb"));
+            var e = new SdbEdits(model);
+            var sections = model.Section(1).Field("FrameSections")!.Items!;
+            e.AddShapedSection("GONE", "I1", 1, new Dictionary<string, double>());
+            e.AddShapedSection("I6", "I2", 1, new Dictionary<string, double>());
+            e.SetAutoSelect("AUTO2", ["I6"]);
+            e.SetAutoSelect("AUTO3", ["I1", "I6", "I5"], "I6");
+            e.SetFrameSection("B1", "AUTO3");
+            string Now() => string.Join(" ", sections.Where(s => s.Field("Shape")!.Number == 12).Select(s => s.Field("Name")!.Text + "=" + sections[BitConverter.ToInt32(s.Items![56].Bytes, 4) - 1].Field("Name")!.Text))
+                + " B1=" + sections[BitConverter.ToInt32(model.Section(1).Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "B1").Items![9].Bytes, 0) - 1].Field("Name")!.Text;
+            Equal("before", "AUTO1=I3 AUTO2=I6 AUTO3=I6 B1=AUTO3", Now());
+            e.DeleteFrameSection("GONE");
+            Equal("after", "AUTO1=I3 AUTO2=I6 AUTO3=I6 B1=AUTO3", Now());
+        });
         // W9's two histories have no load, which the Engine gives no case for.
         yield return ("sdb saves26: W9's starts from a nonlinear case save into W5 through the Engine (CPM_SAP_SAVES26)", () => Saved(folder, "W5", "W9", ["NLD-ST", "LD-ST"], "CASE - ", "LOAD CASE DEFINITIONS"));
         yield return ("sdb saves26: a direct history starts from a nonlinear static case as in W9 (CPM_SAP_SAVES26)", () => Same(folder, "W9", "W9", e =>
