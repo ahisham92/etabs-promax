@@ -2495,6 +2495,15 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Changes the cardinal point of a frame that holds one already: the same field, with the frame's offset record
+    /// and stiffness flag left as they are.</summary>
+    public void ChangeCardinalPoint(string frame, int point)
+    {
+        if (point is < 1 or > 11) throw Refused($"cardinal point {point}");
+        Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Field("CardinalPoint")!.Number = point;
+        Changed();
+    }
+
     /// <summary>A frame's cardinal point as the file holds it.</summary>
     public int CardinalPointOf(string frame)
         => (int)Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Field("CardinalPoint")!.Number;
