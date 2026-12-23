@@ -286,6 +286,7 @@ public static class QuickTemplates
         if (kind == "flat_slab_perimeter_beams")
         {
             Positive(t.BeamXDepth, "The X-direction beam depth"); Positive(t.BeamYDepth, "The Y-direction beam depth");
+            Positive(t.BeamXWidth, "The X-direction beam width"); Positive(t.BeamYWidth, "The Y-direction beam width");
             if (t.Use.TryGetValue("beam", out var b) && !string.IsNullOrWhiteSpace(b)) beamX = beamY = b;
             else
             {
@@ -295,7 +296,7 @@ public static class QuickTemplates
         }
         else if (kind == "two_way_or_ribbed_slab")
         {
-            Positive(t.BeamXDepth, "The transverse beam depth");
+            Positive(t.BeamXDepth, "The transverse beam depth"); Positive(t.BeamXWidth, "The transverse beam width");
             beamX = beamY = Sec(m, t, "beam", "ConcBm", () => m.AddRectangularSection("ConcBm", conc, t.BeamXDepth, t.BeamXWidth, beam: true));
         }
 

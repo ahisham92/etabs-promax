@@ -34977,7 +34977,10 @@ function safeTemplateLook(f, kind, units) {
     b.onclick = () => safeQuickTendons(f, units); }
   if (q(f, "#tSpec")) q(f, "#tSpec").closest(".nmrow").remove();
   if (kind === "combined_footing") q(f, ".nmcols").style.gridTemplateColumns = "420px 1fr";
-  if (kind === "steel_deck") { q(f, '[data-k="s_gravcol"]').value = "A-GravCol"; q(f, '[data-k="s_gravbm"]').value = "A-GravBm"; }
+  if (kind === "steel_deck") { q(f, '[data-k="s_gravcol"]').value = "A-GravCol"; q(f, '[data-k="s_gravbm"]').value = "A-GravBm";
+    // A column or beam takes no deck, and the floor no frame section. "..." has no section to open before the model is made.
+    f.querySelectorAll('select[data-k^="s_"] option').forEach(o => { if ((o.value === "Deck1") !== (o.parentNode.dataset.k === "s_deck")) o.remove(); });
+    f.querySelectorAll(".nmdots").forEach(b => b.onclick = () => formError(f, "The sections are made with the model: change them in Define > Section Properties once it is made.")); }
 }
 // SAFE's Quick Tendon Layout, from the Flat Slab form's P/T Data ... (no picture of it: its boxes are the ones CSI's public
 // SAFE help names, Ahmed 2026-12-23; not checked against a picture). The strand, stresses and losses are a new model's
@@ -35019,6 +35022,8 @@ function nmTemplateOk(f, parent, plan) {
     if (x.tagName === "SELECT") { quick[k] = x.value; continue; }
     if (x.disabled) continue;
     const n = parseFloat(x.value); if (!isFinite(n)) return formError(f, "Give a number in every box.");
+    if (k === "secondary_number" && !(n >= 1 && n === Math.round(n))) return formError(f, "The number of secondary beams is a whole number, 1 or more.");
+    if (program === "safe" && /_edge$/.test(k) && n < 0) return formError(f, "The edge distances are 0 or more.");
     quick[k] = lengthL.includes(k) ? n * u.l : lengthS.includes(k) ? n * u.s : /_load$/.test(k) ? n * u.q : /_p$/.test(k) ? n * fk : /_m[xy]$/.test(k) ? n * fk * u.l : k === "subgrade" ? n * fk / u.s ** 3 : n;
   }
   for (const k of ["restraints", "diaphragm", "rib_direction", "moment_frame", "load_direction"]) { const r = q(f, `[name=${k}]:checked`); if (r) quick[k] = r.value; }
@@ -35026,6 +35031,13 @@ function nmTemplateOk(f, parent, plan) {
   if (quick.add_pt && f.safePt) Object.assign(quick, safePtQuick(f.safePt, u, plan.init.units === "us"));
   if (plan.safe) Object.assign(quick, plan.safe, {diaphragm: "none"}); // SAFE has no diaphragm box; one floor at the datum
   nmBuild(parent, plan, quick, f, use);
+}
+// SAFE's Concrete Design Code is its slab design's, whose codes are written a little otherwise (IS 456-2000 for IS 456:2000,
+// CSA A233-19 for CSA A23.3-19, Eurocode 2-2023 for EN 1992-1-1:2023); one it does not have is named as picked.
+async function safeSlabCode(code) {
+  const j = await hmRun("program_forms", {}, true), list = j.ok ? ((j.result.designs || []).find(x => x.design === "slab") || {}).codes || [] : [];
+  const word = c => c.replace("EN 1992-1-1:", "Eurocode 2-").replace(/[^a-z0-9]/gi, "").toLowerCase();
+  return list.find(c => word(c) === word(code || "")) || code;
 }
 async function nmBuild(d, plan, quick, form, use) {
   const {init, kind, grids, stories, u} = plan, err = t => formError(form || d, t);
@@ -35040,10 +35052,10 @@ async function nmBuild(d, plan, quick, form, use) {
   if (rp.length || rl.length) { j = await hmRun("set_reference_geometry", {points: rp.map(r => ({x: +(r.x * u.l).toFixed(9), y: +(r.y * u.l).toFixed(9), visible: r.vis})), planes: rl.map(r => ({z: +(r.z * u.l).toFixed(9), label: r.label, visible: r.vis}))}, true); if (!j.ok) return err(j.error); }
   if (!u.start) j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
   const notIn = [];
-  for (const [design, code] of [["steel", init.steel], ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
+  for (const [design, code] of [["steel", init.steel], program === "safe" ? ["slab", await safeSlabCode(init.conc)] : ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
   try { localStorage.setItem("cpm.newModel", JSON.stringify({units: init.units, region: init.region, db: init.db, steel: init.steel, conc: init.conc})); nmSaved = null; } catch (e) {}
   if (form) form.close(); d.close();
-  hmSay(`New ${progLabel(program)} model: ${(nmTemplates.find(t => t[0] === kind) || [kind, kind === "beam" ? "Beam" : kind])[1]}.` + (notIn.length ? ` The Engine has no design code ${notIn.join(" or ")}; the model keeps its own.` : ""), notIn.length > 0);
+  hmSay(`New ${progLabel(program)} model: ${(nmTemplates.find(t => t[0] === kind) || nmSafeTemplates.find(t => t[0] === kind) || [kind, kind === "beam" ? "Beam" : kind])[1]}.` + (notIn.length ? ` The Engine has no design code ${notIn.join(" or ")}; the model keeps its own.` : ""), notIn.length > 0);
 }
 // SAP2000 26.3's File > New Model, read on Ahmed's PC: New Model Initialization, Project Information and Select Template.
 const sapTemplates = ["Blank", "Grid Only", "Beam", "2D Trusses", "3D Trusses", "2D Frames", "3D Frames", "Wall", "Flat Slab", "Shells", "Staircases", "Storage Structures", "Underground Concrete", "Solid Models", "Pipes and Plates"];
