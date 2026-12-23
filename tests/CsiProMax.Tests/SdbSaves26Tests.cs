@@ -886,7 +886,7 @@ static partial class SdbSaves26Tests
             static string All(Dictionary<string, List<Dictionary<string, string>>> t) => string.Join("\n", t[pressure].Select(r => string.Join(" ", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value))).Order(StringComparer.Ordinal));
             Equal(pressure, All(CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(Path.Combine(folder, "S9ug.$2k")))), All(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(m.File).Text)));
             var root = m.Section(1);
-            string Name(Value v) => root.Field("Points")!.Items![(int)v.Field("Joint")!.Number - 1].Field("Name")!.Text;
+            string Name(Value v) => root.Field("Points")!.Items![(int)v.Field("Point")!.Number - 1].Field("Name")!.Text;
             List<string> Held() => [.. root.Field("JointPatternValues")!.Items!.Select(v => $"{Name(v)} {v.Field("Pattern")!.Number} {v.Field("Value")!.Double:R}")];
             var before = Held();
             try { new SdbEdits(m).DeleteJointPattern("LatWater"); throw new Exception("a pattern with values went"); } catch (Exception x) when (x.Message.Contains("LatWater")) { }
@@ -1158,6 +1158,8 @@ static partial class SdbSaves26Tests
                      // modifier (Y3), cables on a slope in every way (Y4), rotations held alone (Y5), the last winds (Y6), moving load results for a group (Y7), a seismic pattern deleted (Y8).
                      ("Y1p", "Y1a"), ("Y1a", "Y1b"), ("Y1a", "Y1c"), ("W14a2", "Y1d"), ("Y1d", "Y1e"), ("S14b", "Y2a"), ("S14b", "Y2b"), ("X4a", "Y3a"), ("S14c", "Y3b"), ("X4a", "Y3c"),
                      ("X9a", "Y4a"), ("X9a", "Y4b"), ("X9a", "Y4c"), ("X9a", "Y4d"), ("X9a", "Y4e"), ("X9a", "Y4e2"), ("X9a", "Y4f"), ("X9a", "Y4g"), ("P01", "Y5a"), ("P01", "Y5b"), ("P01", "Y5c"), ("P12", "Y6a"),
+                     // A joint's added mass by weight, local axes, merge number and joint pattern values (2026-12-23), each put on and taken off again.
+                     ("Q1o", "Q1p"), ("Q1p", "Q1q"), ("Q1q", "Q1r"), ("Q1r", "Q1s"), ("Q1p", "Q1o"), ("Q1q", "Q1p"), ("Q1r", "Q1q"), ("Q1s", "Q1r"),
                      ("W4", "Y7a"), ("W4", "Y7b"), ("W4", "Y7c"), ("W4", "Y7d"), ("W4", "Y7e"), ("P1", "Y8a"), ("P1", "Y8b"), ("P1", "Y8c"),
                      // The C saves (2026-12-23), items 19 to 35 of the list of what the Engine refused. C1: NBCC95's Ds, China's, IRC 6's and a user's exposure width winds,
                      // temperatures, a history in the frequency domain, spectra in another system and rotating, a nonlinear case with no modal one, a hyperstatic case,

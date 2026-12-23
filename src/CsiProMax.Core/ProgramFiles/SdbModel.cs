@@ -1396,13 +1396,56 @@ public static class SdbModel
             }
             var jointPatterns = List(model, "JointPatterns");
             for (var i = 0; i < jointPatterns.Count; i++) Add(Row("JOINT PATTERN DEFINITIONS"), "Pattern", jointPatterns[i].Field("Name")!.Text, $"JointPatterns[{i}].Name");
-            // Joint by joint, each with its patterns in order, as SAP2000's export has them (S9ug).
-            foreach (var (v, i) in List(model, "JointPatternValues").Select((v, i) => (v, i)).OrderBy(x => x.v.Field("Joint")!.Number).ThenBy(x => x.v.Field("Pattern")!.Number))
+            JointAssigns(jointPatterns);
+        }
+
+        /// <summary>A joint's local axes, merge number, added mass and joint pattern values (SdbEdits.JointAssigns; Q1p to Q1s, 2026-12-23).
+        /// SAP2000's export has a row only for a joint that has one.</summary>
+        void JointAssigns(List<Value> jointPatterns)
+        {
+            for (var i = 0; i < points.Count; i++)
             {
-                var row = Row("JOINT PATTERN ASSIGNMENTS");
-                Add(row, "Joint", Object(points, v.Field("Joint")!.Number, "Joint with a joint pattern"), $"JointPatternValues[{i}].Joint -> Points");
-                Add(row, "Pattern", Name(jointPatterns, v.Field("Pattern")!.Number, "A joint's joint pattern"), $"JointPatternValues[{i}].Pattern -> JointPatterns");
-                Add(row, "Value", N(v.Field("Value")!.Double), $"JointPatternValues[{i}].Value");
+                if (!SdbEdits.IsJoint(points[i])) continue;
+                var (from, name) = ($"Points[{i}]", points[i].Field("Name")!.Text);
+                var (a, b, c, advanced) = SdbEdits.JointAngles(points[i]);
+                if (a != 0 || b != 0 || c != 0 || advanced)
+                {
+                    var axes = Row("JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL");
+                    Add(axes, "Joint", name, from + ".Name");
+                    Add(axes, "AngleA", N(a), from + ".22 bytes 0-7");
+                    Add(axes, "AngleB", N(b), from + ".22 bytes 8-15");
+                    Add(axes, "AngleC", N(c), from + ".22 bytes 16-23");
+                    if (advanced) Add(axes, "AdvanceAxes", "Yes", from + ".22 bytes 24-27");
+                }
+                if (SdbEdits.MergeNumber(points[i]) is var merge and not 0)
+                {
+                    var row = Row("JOINT MERGE NUMBER ASSIGNMENTS");
+                    Add(row, "Joint", name, from + ".Name");
+                    Add(row, "MergeNumber", merge.ToString(CultureInfo.InvariantCulture), from + ".33 bytes 33-36");
+                }
+            }
+            var masses = List(model, "JointMasses");
+            for (var i = 0; i < masses.Count; i++)
+            {
+                var from = $"JointMasses[{i}]";
+                var (system, kind) = SdbEdits.MassKind(masses[i]);
+                if (kind is not (0 or 1)) { notes.Add($"{from}: a joint's added mass of kind {kind} is not read yet; left out."); continue; }
+                var row = Row(kind == 1 ? SdbEdits.MassByWeightTable : SdbEdits.MassTable);
+                Add(row, "Joint", Object(points, masses[i].Field("Point")!.Number, "Joint with added mass"), from + ".Point -> Points");
+                Add(row, "CoordSys", system == -1 ? "Local" : Name(List(model, "CoordSystems"), system, "A joint's added mass's coordinate system"), from + ".3 bytes 0-3 -> CoordSystems");
+                var keys = SdbEdits.MassFields(kind == 1);
+                var six = List(masses[i], "Mass");
+                for (var k = 0; k < 6 && k < six.Count; k++) Add(row, keys[k], N(six[k].Double), $"{from}.Mass[{k}]");
+            }
+            var values = List(model, "JointPatternValues");
+            // Joint by joint, each with its patterns in order, as SAP2000's export has them (S9ug).
+            foreach (var i in Enumerable.Range(0, values.Count).OrderBy(i => values[i].Field("Point")!.Number).ThenBy(i => values[i].Field("Pattern")!.Number))
+            {
+                var from = $"JointPatternValues[{i}]";
+                var row = Row(SdbEdits.PatternValueTable);
+                Add(row, "Joint", Object(points, values[i].Field("Point")!.Number, "Joint with a joint pattern value"), from + ".Point -> Points");
+                Add(row, "Pattern", Name(jointPatterns, values[i].Field("Pattern")!.Number, "A joint's joint pattern"), from + ".Pattern -> JointPatterns");
+                Add(row, "Value", N(values[i].Field("Value")!.Double), from + ".Value");
             }
         }
 

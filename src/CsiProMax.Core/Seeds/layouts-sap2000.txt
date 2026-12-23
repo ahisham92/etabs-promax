@@ -119,7 +119,7 @@ ShellEdgeRelease@1: b L(b) L(d)
 TYRestraint@1: b i:Point L(b):Restrained i
 PATTERNARRAY@2: s:Name b d x6   # SAP2000 26.3: 15 bytes after the name (sap-writer x033: two patterns, Default and JP2)
 TYSPLoad@1: b i:Area i:LoadPattern i i:Face d:Pressure i:JointPattern i   # a surface pressure on an area (S9ug, 2026-12-23: face -1 Bottom, by joint pattern)
-TYPJoint@1: b i:Joint i:Pattern d:Value   # a joint's value of a joint pattern (S9ug, 2026-12-23: the underground template's LatWater, LatSubmSoil and LatSoil)
+TYPJoint@1: b i:Point i:Pattern d:Value   # a joint's value of a joint pattern (S9ug, 2026-12-23: the underground template's LatWater, LatSubmSoil and LatSoil)
 PATTERNARRAY@1: s:Name b d d d d
 LOADPATTERNARRAY@3: s:Name s:Guid s:Notes i:DesignType d*7 b d:SelfWeightMultiplier d i i i i b i
 S_UndeformedGeometryData@4: b i i d i b b b b i d b
@@ -338,7 +338,6 @@ ShellRebarRatio@1: x30 L(d):UserRatio L(d)   # Q1o: area 62, user rebar ratio fo
 # and how the thickness is overwritten (2 by object) in bytes 4-7, the four thicknesses after it, how the joint offsets are
 # (2 by object) in bytes 0-3 of the next 16, the four offsets after it (Q1j, Q1k, Q1n). S_POINTOBJECTS@3 has a joint's angles
 # about 3, 2 and 1 (A, B, C) in bytes 0, 8 and 16 of the 28 after its lists of flags (Q1q), its merge number in the last four of the 37 before Number (Q1r).
-TYPJoint@1: b i:Point i:Pattern d:Value
 TYELEMTEMP@1: b i:Object i:Kind d:Temp i:JtPattern   # Q1i: area 62, 20 degrees; kind 3 for an area
 TYSMass@1: b i:Area d:MassPerArea
 TYShMesh@1: b i:Area i:Type i:Number1 i:Number2 d:Max1 d:Max2 x11 d x4 b:SubMesh d:SubMeshSize b:LocalEdge b:LocalFace b:SuppEdge b:SuppFace   # Q1m2: type 1 number of elements, 2 maximum size
