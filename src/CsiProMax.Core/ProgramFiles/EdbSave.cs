@@ -1921,9 +1921,14 @@ public static partial class EdbSave
             else No($"{label} ({area.Kind})");
         }
 
+        SecondFrameSteps(was, now, names, newFrames, Do, No);
+
         // Deleted objects.
         foreach (var a in was.LineAssigns.Where(a => !now.LineAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
+        {
+            foreach (var second in names.Seconds.GetValueOrDefault((a.Label, a.Story)) ?? []) Do($"delete the second frame on {a.Label} at {a.Story}", e => e.DeleteFrame(second));
             if (names.Frames.TryGetValue((a.Label, a.Story), out var u)) Do($"delete frame {a.Label} at {a.Story}", e => e.DeleteFrame(u));
+        }
         foreach (var a in was.AreaAssigns.Where(a => !now.AreaAssigns.Any(b => b.Label == a.Label && b.Story == a.Story)))
             if (names.Areas.TryGetValue((a.Label, a.Story), out var u)) Do($"delete area {a.Label} at {a.Story}", e => e.DeleteArea(u));
         LoneJointRemovals(was, now, names, Do);
