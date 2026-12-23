@@ -15,15 +15,15 @@ static partial class SdbSaves26Tests
 
     public static IEnumerable<(string, Action)> All()
     {
-        // Q9 (2026-12-23): SAP2000 26.3 closed when the form of an ASCE 7-22 spectrum the Engine had written as vertical was opened. Its
-        // export leaves that word out, as it does AS 1170's site class E, so neither is written until a save shows its number.
-        yield return ("a code spectrum's choice SAP2000 leaves out of its own export is refused by name, not written", () =>
+        // Q9 (2026-12-23): SAP2000 26.3 closed when the form of an ASCE 7-22 spectrum the Engine had written as vertical was opened. SAP2000's
+        // own form has Horizontal alone in that list (Q9b), so a vertical one is never written.
+        yield return ("a code spectrum's choice SAP2000's own form does not have is refused by name, and AS 1170 without a site class is E", () =>
         {
-            foreach (var (table, column, word) in new[] { ("ASCE 7-22", "Direction", "Vertical"), ("AS 1170 2007", "SiteClass", "E") })
-            {
-                var place = SapFunctionRecords.Of("Function - Response Spectrum - " + table)!.Places.First(p => p.Column == column);
-                if (place.Words!.Values.Contains(word)) throw new Exception($"{table} {column} {word} is written again.");
-            }
+            if (SapFunctionRecords.Of("Function - Response Spectrum - ASCE 7-22")!.Places.First(p => p.Column == "Direction").Words!.Values.Contains("Vertical")) throw new Exception("ASCE 7-22 vertical is written again.");
+            const string table = "Function - Response Spectrum - AS 1170 2007";
+            var m = CsiProMax.S2k.S2kReader.Read($"TABLE:  \"{table.ToUpperInvariant()}\"\n   Name=SA-4   FuncDamp=0.05   SiteClass=D   ProbFact=1.3   HazFact=0.09   StPerFact=0.77   StDucFact=2\n   Name=SA-5   FuncDamp=0.05   ProbFact=1.3   HazFact=0.09   StPerFact=0.77   StDucFact=2\n\nEND TABLE DATA\n", "AS").Model;
+            var classes = string.Join(" ", new[] { "SA-4", "SA-5" }.Select(n => SapFunctions.Parameters(m, table, n).GetValueOrDefault("SiteClass", "none")));
+            if (classes != "D E") throw new Exception("The site classes read are " + classes);
             if (SapFunctionRecords.All.SelectMany(s => s.Places).FirstOrDefault(p => p.Guessed.Count > 0) is { } guess) throw new Exception($"{guess.Column} has a guessed number.");
         });
         if (Environment.GetEnvironmentVariable("CPM_SAP_SAVES26") is not { Length: > 0 } folder) yield break;
@@ -150,7 +150,8 @@ static partial class SdbSaves26Tests
             yield return ("sdb saves26: every code's spectrum and generated history reads as Q2 exports it, and the ones added to P01 are Q2's records (CPM_SAP_SAVES26)", () =>
             {
                 static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r
-                    .Where(x => x.Value.Length > 0)
+                    // SAP2000's export leaves AS 1170's site class E out (Q9b's SA-5).
+                    .Where(x => x.Value.Length > 0 && !(table.Contains("AS 1170", StringComparison.Ordinal) && x.Key == "SiteClass" && x.Value == "E"))
                     // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
                     .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
                 static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
