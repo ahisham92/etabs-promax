@@ -31181,8 +31181,11 @@ SAP_RS["EuroCode8 2004"] = {
     let beta = 0.2;
     if (EC8_COUNTRY(v)) [S, TB, TC, TD] = EC8_COUNTRY(v);
     if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
+    // ETABS's vertical one has the 3.0 of the elastic spectrum (3.2.2.3) over q where 3.2.2.5 has 2.5, 20% on the safe side, whatever S and
+    // ground its record has (F126, G100 and EF3's G003, 2026-12-23). SAP2000's own is not known and stays the code's.
+    const top = vert && v._etabs ? 3 : 2.5;
     // The lower bound is beta ag for the vertical spectrum too: the programs do not take avg there (ETABS's F126; TCVN's F376).
-    const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * ag) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * ag);
+    const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (top / q - 2 / 3)) : T <= TC ? a * S * top / q : T <= TD ? Math.max(a * S * top / q * TC / T, beta * ag) : Math.max(a * S * top / q * TC * TD / (T * T), beta * ag);
     const grid = [0, ...RS.range(0.05, TB, 0.05), TB, TC, ...RS.range(0.25, 10, 0.25).filter(t => t > TC + 1e-9)];
     return {set: {SoilFact: S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta}, pts: RS.curve(sa, grid)};
   },
