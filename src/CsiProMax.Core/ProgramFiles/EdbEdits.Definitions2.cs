@@ -33,9 +33,33 @@ public sealed partial class EdbEdits
             curve.Items[3].Items = null;
             curve.Field("Strain")!.Items = null;
             curve.Field("Stress")!.Items = null;
+            if (IsSafe20 && i == 0) Safe20EmptyCurve(material, curve);
         }
         materials.Add(material);
         Changed();
+    }
+
+    /// <summary>The curve SAFE 20.1 gave our new rebar and tendon materials, whose own had no points, when it saved the file
+    /// again (safe20-not-proven-saved.FDB, Ehab 2026-12-23): no name, three points from -1 to 1, and the hysteresis and
+    /// acceptance strains of the material's steel record. A material with no such record keeps the curve with no points.</summary>
+    static void Safe20EmptyCurve(Value material, Value curve)
+    {
+        if (material.Field("Steel") is not { Items: { } steel } || steel.FirstOrDefault(v => v.Class == "MaterialPropertyHysteresisParameters") is not { } hysteresis
+            || steel.FirstOrDefault(v => v.Class == "MaterialAcceptanceCriteria") is not { } acceptance) return;
+        var c = curve.Items!;
+        if (c.FindIndex(v => v.Class == hysteresis.Class && v.Format == hysteresis.Format) is not (> 0 and var h)
+            || c.FindIndex(v => v.Class == acceptance.Class && v.Format == acceptance.Format) is not (> 0 and var a)) return;
+        SetText(c[1], "");
+        c[2].Number = 3;
+        c[3].Items = new long[] { 0, 1, 0 }.Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+        curve.Field("Strain")!.Items = new[] { -1.0, 0, 1 }.Select(DoubleValue).ToList();
+        curve.Field("Stress")!.Items = new[] { -1.0, 0, 1 }.Select(DoubleValue).ToList();
+        foreach (var text in c.Skip(4).Where(v => v.Kind == Kind.Text)) SetText(text, "");
+        foreach (var (at, from) in new[] { (h, hysteresis), (a, acceptance) })
+        {
+            var copy = from.Clone();
+            c[at] = copy;
+        }
     }
 
     /// <summary>A rebar or tendon material's grade, weight, E, thermal coefficient and strengths (a tendon has no expected

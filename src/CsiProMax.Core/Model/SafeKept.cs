@@ -75,10 +75,10 @@ public static class SafeKept
         {
             var there = file.Find(r => r.Table == table && r.Name == name);
             var rest = row.Where(kv => kv.Value.Length > 0 && !ProgramFiles.EdbSafeValues.Equal(there?.Values.GetValueOrDefault(kv.Key), kv.Value)
-                && !(kv.Value is "No" or "None" && (table == Prefix + Modeling || Own(table)))).ToList();
+                && !(kv.Value is "No" or "None" && (table == Prefix + Modeling || Own(table))) && !ProgramFiles.EdbSafeValues.Idle(table, row, kv.Key)).ToList();
             // How creep is given says nothing of a short term crack, nor the age of creep that is the user's own value.
             if (there is not null && table == Prefix + CrackedCase && !(row.GetValueOrDefault("Cracking Analysis") == "Cracked (Long Term)" && row.GetValueOrDefault("Creep and Shrinkage Option") == "From Material Properties")) rest.RemoveAll(kv => kv.Key is "Creep and Shrinkage Option" or "Age");
-            if (!rest.Exists(kv => kv.Key != "Name")) continue;
+            if (!rest.Exists(kv => kv.Key is not ("Name" or "Unique Name"))) continue;
             left.Add(new(table, name, rest.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value), there is not null));
         }
         return left;
@@ -222,8 +222,8 @@ public static class SafeKept
     public static string Said(StructuralModel m, string fdb = "")
     {
         var rows = Beside(m, fdb);
-        // A beam section's bar materials and covers are written into the .FDB; only its design flange is kept here.
-        var all = rows.Where(x => !Own(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.ContainsKey("Flange Dimension Option") || x.Row["Flange Dimension Option"] != "Analysis Property").Select(x => x.Table switch
+        // A beam section's bar materials and covers are written into the .FDB with the section; they stay here for the .f2k, unsaid.
+        var all = rows.Where(x => !Own(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
         {
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
             BeamOverwrites => $"{x.Name}'s beam design overwrites",
@@ -305,7 +305,7 @@ public static class SafeKept
                 // The rest of a row the file itself holds: gone from the file (changed in SAFE), it goes with it.
                 if (k.Part)
                 {
-                    if (m.DefinitionTables?.GetValueOrDefault(k.Table)?.Find(r => (r.GetValueOrDefault("Name") ?? "") == k.Name) is { } had) foreach (var (f, v) in k.Row) had.TryAdd(f, v);
+                    if (m.DefinitionTables?.GetValueOrDefault(k.Table)?.Find(r => ProgramFiles.EdbSafeValues.NameOf(r) == k.Name) is { } had) foreach (var (f, v) in k.Row) had.TryAdd(f, v);
                     continue;
                 }
                 if (Own(k.Table))

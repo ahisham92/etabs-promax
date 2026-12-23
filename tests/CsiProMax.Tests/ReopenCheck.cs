@@ -34,17 +34,18 @@ static class ReopenCheck
         if (!ModelUnits.Same(back.Units, engine.Units)) back = ModelUnits.Convert(back, engine.Units);
         var (mine, theirs) = (Atoms(engine), Atoms(back));
         var autos = engine.LoadPatterns.Where(p => p.Auto is not null).Select(p => E2kText.Quote(p.Name)).ToHashSet(StringComparer.Ordinal);
-        var used = engine.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(engine.Areas.SelectMany(a => a.PointNames)).Concat(engine.PointAssigns.Select(a => a.Point)).ToHashSet(StringComparer.Ordinal);
+        var used = engine.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(engine.Areas.SelectMany(a => a.PointNames)).Concat((engine.Links ?? []).SelectMany(l => new[] { l.PointI, l.PointJ })).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var openings = engine.AreaAssigns.Where(SlabDefs.IsOpening).Select(a => E2kText.Quote(a.Label)).ToHashSet(StringComparer.Ordinal);
         return (Only(mine, theirs).Where(l => !Same(E2kText.Tokenize(l))).ToList(), Only(theirs, mine));
 
         // What the Engine's text says that the program's has no line for, or says in other words.
         bool Same(List<string> t) => t[0] switch
         {
-            // A free joint: ETABS 23.2 writes no line for it (EdbSave, "A joint with nothing but USERJOINT").
-            "POINTASSIGN" => t.Count == 5 && t[3] == "USERJOINT",
-            // A plan point nothing stands on: gone with its object.
-            "POINT" => !used.Contains(E2kText.Unquote(t[1])),
+            // A joint of an object, freed again: the Engine's text says USERJOINT for a joint with nothing set. One on a point no
+            // object uses is a joint on its own, and must be there.
+            "POINTASSIGN" => t.Count == 5 && t[3] == "USERJOINT" && used.Contains(E2kText.Unquote(t[1])),
+            // A plan point left behind, with no object and no joint on it: no joint is lost with it.
+            "POINT" => !used.Contains(E2kText.Unquote(t[1])) && !engine.PointAssigns.Exists(a => a.Point == E2kText.Unquote(t[1])),
             // A code load's story forces: the file has the code itself, checked by the save.
             "POINTLOAD" => E2kText.Value(t, "LC") is { } lc && autos.Contains(E2kText.Quote(E2kText.Unquote(lc))),
             // The old line, while the form's rows hold the new one.
