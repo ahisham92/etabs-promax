@@ -13,14 +13,16 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public static partial class EdbSave
 {
-    internal readonly record struct DefinitionRename(string Kind, string From, string To);
+    /// <summary><paramref name="Grade"/>: a material whose grade was its name takes the new one as its grade too.</summary>
+    internal readonly record struct DefinitionRename(string Kind, string From, string To, bool Grade = false);
 
     /// <summary>The definitions the Engine renamed: another name at the same place among the ones both have, with the same
-    /// values, or one the file's model uses (which can't have been deleted and another put in its place).</summary>
-    internal static List<DefinitionRename> DefinitionRenames(StructuralModel was, StructuralModel now, string wasText)
+    /// values, or one whose users now name the other. Only being used was not enough: seismic pattern CPM-EQ deleted and
+    /// temperature pattern CPM-TEMP added before one save stand at the same place too (40 commands of the run copy in one
+    /// save, 2026-12-23).</summary>
+    internal static List<DefinitionRename> DefinitionRenames(StructuralModel was, StructuralModel now)
     {
-        var found = new List<DefinitionRename>();
-        var lines = new Lazy<List<List<string>>>(() => wasText.Split('\n').Select(E2kText.Tokenize).Where(t => t.Count > 2).ToList());
+        var found = new List<(DefinitionRename Rename, bool Same)>();
         static string Words(IEnumerable<List<string>> lines) => string.Join("\n", lines.Select(l => string.Join(" ", l)));
         void Kind(string kind, List<(string Name, string Words)> a, List<(string Name, string Words)> b)
         {
@@ -31,9 +33,7 @@ public static partial class EdbSave
                 if (gone && come)
                 {
                     var (from, to) = (E2kText.Quote(a[i].Name), E2kText.Quote(b[j].Name));
-                    // Named after its first word and own name anywhere in the file's text: in use. A group's own lines are its members.
-                    if (a[i].Words.Replace(from, to) == b[j].Words || lines.Value.Any(t => t.Skip(2).Contains(from)))
-                        found.Add(new(kind, a[i].Name, b[j].Name));
+                    found.Add((new(kind, a[i].Name, b[j].Name, kind == "material" && now.Materials.Find(x => x.Name == b[j].Name)?.Get("GRADE") == b[j].Name), a[i].Words.Replace(from, to) == b[j].Words));
                     i++; j++;
                 }
                 else if (gone) i++;
@@ -55,7 +55,29 @@ public static partial class EdbSave
             List<(string, string)> Springs(StructuralModel m) => PropertyDefs.Springs(m).Where(s => s.Kind == kind).Select(s => (s.Name, string.Join(" ", s.Values))).ToList();
             Kind(kind + " spring", Springs(was), Springs(now));
         }
-        return found;
+        if (found.Count == 0) return [];
+        // A user names it after the line's first word and own name; the same line stands in the Engine's text with the new
+        // name (and any other definition of the line renamed in the same save, a section and its material).
+        var (had, has) = (Lines(was), Lines(now).Select(l => string.Join(" ", l)).ToHashSet(StringComparer.Ordinal));
+        var patterns = found.Where(f => f.Rename.Kind == "load pattern" && Follows(f.Rename, f.Same)).Select(f => (f.Rename.From, f.Rename.To)).ToHashSet();
+        return [.. found.Where(f => f.Rename.Kind switch
+        {
+            "load pattern" => patterns.Contains((f.Rename.From, f.Rename.To)),
+            // A pattern's own case goes with it: renamed when the pattern is, and otherwise deleted with it.
+            "load case" when was.LoadPatterns.Exists(p => p.Name == f.Rename.From) && !now.LoadPatterns.Exists(p => p.Name == f.Rename.From) => patterns.Contains((f.Rename.From, f.Rename.To)),
+            _ => f.Same || Follows(f.Rename, true),
+        }).Select(f => f.Rename)];
+
+        static List<List<string>> Lines(StructuralModel m) => E2kWriter.Write(m).Split('\n').Select(E2kText.Tokenize).Where(t => t.Count > 2).ToList();
+        // A material's own line may say its name again as its grade: that is no user of it (define_material on 00-base).
+        // A new pattern's own case loads it as the old one's did, so that case says nothing when the patterns are unlike.
+        bool Follows(DefinitionRename r, bool ownCase)
+        {
+            var (from, to) = (E2kText.Quote(r.From), E2kText.Quote(r.To));
+            var all = found.Select(f => f.Rename).Where(x => x.From != r.From).GroupBy(x => E2kText.Quote(x.From)).ToDictionary(g => g.Key, g => E2kText.Quote(g.First().To));
+            return had.Where(t => t.Skip(2).Contains(from) && !(t[0] == "MATERIAL" && t[1] == from) && (ownCase || !(t[0] == "LOADCASE" && t[1] == from))).Any(t =>
+                has.Contains(string.Join(" ", t.Select(w => w == from ? to : w))) || has.Contains(string.Join(" ", t.Select(w => w == from ? to : all.GetValueOrDefault(w, w)))));
+        }
     }
 
     /// <summary>The file with those names written, and nothing else changed but its analysis results cleared; or the reason not to.</summary>
@@ -70,7 +92,7 @@ public static partial class EdbSave
             var writer = new EdbEdits(model);
             foreach (var r in renames)
             {
-                writer.RenameDefinition(r.Kind, r.From, r.To);
+                writer.RenameDefinition(r.Kind, r.From, r.To, r.Grade);
                 edits.Add($"rename {r.Kind} {r.From} to {r.To}{NotProvenMark}");
             }
             return (model.Write(), edits, null);
@@ -80,10 +102,10 @@ public static partial class EdbSave
 
     /// <summary>A save whose change holds such renames: the names first, then the rest into the file with them. Null when
     /// there is none, so the save goes on as it was.</summary>
-    static Result? SaveRenamed(ProgramFile file, string source, StructuralModel before, string beforeText, StructuralModel target, string output, byte[]? shapes)
+    static Result? SaveRenamed(ProgramFile file, string source, StructuralModel before, StructuralModel target, string output, byte[]? shapes)
     {
         if (!file.Program.StartsWith("ETABS", StringComparison.Ordinal)) return null; // ETABS itself
-        var renames = DefinitionRenames(before, target, beforeText);
+        var renames = DefinitionRenames(before, target);
         if (renames.Count == 0) return null;
         var (bytes, edits, no) = WithDefinitionNames(file, renames);
         if (bytes is null) return new Result(false, edits, [no!]);

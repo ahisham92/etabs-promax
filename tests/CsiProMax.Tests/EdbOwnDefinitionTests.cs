@@ -58,6 +58,48 @@ static class EdbOwnDefinitionTests
             }
             finally { File.Delete(output); }
         });
+        yield return ("own definitions: a pattern deleted and another added before one save are not taken for a rename (00-base)", () =>
+        {
+            var (one, two) = (Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB"), Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB"));
+            try
+            {
+                var m = EdbSave.Open(source);
+                m.AddLoadPattern("CPM-EQ", "Seismic", 0);
+                Check(EdbSave.Save(source, m, one).Refused.Count == 0, "CPM-EQ added");
+                m = EdbSave.Open(one);
+                m.LoadPatterns.RemoveAll(p => p.Name == "CPM-EQ");
+                m.LoadCases.RemoveAll(c => c.Name == "CPM-EQ");
+                m.AddLoadPattern("CPM-TEMP", "Temperature", 0);
+                var r = EdbSave.Save(one, m, two);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                Check(!r.Edits.Any(e => e.StartsWith("rename ", StringComparison.Ordinal)), "said: " + string.Join(" | ", r.Edits));
+            }
+            finally { File.Delete(one); File.Delete(two); }
+        });
+        yield return ("own definitions: a renamed material keeps its grade, and one nothing is made of is renamed and changed at once (00-base)", () =>
+        {
+            string Temp() => Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+            var (one, two, three) = (Temp(), Temp(), Temp());
+            try
+            {
+                var steel = new Dictionary<string, double> { ["WEIGHTPERVOLUME"] = 7.7e-05, ["E"] = 210000, ["U"] = 0.3, ["FY"] = 355, ["FU"] = 510 };
+                var m = EdbSave.Open(source);
+                PropertyDefs.SetMaterial(m, "CPM-MW1", null, "Steel", "CPM-MW1", steel);
+                Check(EdbSave.Save(source, m, one).Refused.Count == 0, "CPM-MW1 added");
+                m = EdbSave.Open(one);
+                PropertyDefs.SetMaterial(m, "CPM-MW2", "CPM-MW1", "Steel", "CPM-MW1", steel);
+                var r = EdbSave.Save(one, m, two);
+                Check(r.Written && r.Refused.Count == 0, "renamed, its grade kept, refused: " + string.Join(" | ", r.Refused));
+                Check(EdbSave.Open(two).Materials.Find(x => x.Name == "CPM-MW2")?.Get("GRADE") == "CPM-MW1", "the grade is CPM-MW1");
+                m = EdbSave.Open(one);
+                PropertyDefs.SetMaterial(m, "CPM-MW3", "CPM-MW1", "Steel", "CPM-MW3", new Dictionary<string, double>(steel) { ["E"] = 205000, ["FY"] = 275 });
+                r = EdbSave.Save(one, m, three);
+                Check(r.Written && r.Refused.Count == 0, "renamed and changed, refused: " + string.Join(" | ", r.Refused));
+                var back = EdbSave.Open(three).Materials.Find(x => x.Name == "CPM-MW3")!;
+                Check(back.Get("GRADE") == "CPM-MW3" && back.Number("FY") == 275 && back.Number("E") == 205000, "the new grade and values");
+            }
+            finally { File.Delete(one); File.Delete(two); File.Delete(three); }
+        });
         yield return ("own definitions: an auto select list no member takes is deleted with its members' lines (00-base)", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");

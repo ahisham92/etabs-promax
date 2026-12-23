@@ -82,7 +82,8 @@ public sealed partial class SdbEdits
             ?? throw new InvalidDataException($"{obj} has no such load in {pattern} ({kind}).");
         holder.Items!.Remove(mine);
         if (holder.Items.Count == 0) { holder.Items = null; holder.Rows = holder.Columns = 0; } else Count(holder);
-        NotProven($"a load taken off {(kind.StartsWith("FRAME", StringComparison.Ordinal) ? "frame" : field.Replace("Point", "joint").ToLowerInvariant())} {obj} in {pattern}");
+        // A distributed load taken off a frame: SAP2000 opened the file and saved the same records (NP4 M01, 2026-12-23).
+        if (kind != "FRAME LOADS - DISTRIBUTED") NotProven($"a load taken off {(kind.StartsWith("FRAME", StringComparison.Ordinal) ? "frame" : field.Replace("Point", "joint").ToLowerInvariant())} {obj} in {pattern}");
     }
 
     /// <summary>Deletes a lane, as the Lane Definition Data import does when the lane's rows go. P16b: CPM-LANE, the model's

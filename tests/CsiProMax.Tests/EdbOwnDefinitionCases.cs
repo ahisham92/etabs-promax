@@ -20,6 +20,7 @@ internal static class EdbOwnDefinitionCases
             "delete top story", "delete middle story", "delete lowest story", "rename middle story", "change middle story height",
             "delete grid line", "rename grid line", "move grid line",
             "rename frame section", "rename shell section", "rename wall section", "rename material",
+            "change material", "change frame section", "change slab thickness", "change wall thickness",
             "rename load pattern", "rename load case", "rename combination", "rename group", "rename pier", "rename spandrel", "rename spring",
             "delete frame section", "delete shell section", "delete material", "delete load pattern", "delete load case", "delete combination",
             "delete group", "delete diaphragm",
@@ -84,6 +85,16 @@ internal static class EdbOwnDefinitionCases
                 return Used(m.ShellSections.Select(s => (string?)s.Material).Concat(m.FrameSections.Select(s => s.Material))).Select(n => m.Materials.Find(x => x.Name == n))
                     .Where(x => x is { IsConcrete: true } && x.Number("FC") > 0)
                     .Select(x => ("define_material", J(new { name = to, was = x!.Name, fc = x.Number("FC"), elastic_modulus = x.Number("E") })));
+            case "change material":
+                return Used(m.ShellSections.Select(s => (string?)s.Material).Concat(m.FrameSections.Select(s => s.Material))).Select(n => m.Materials.Find(x => x.Name == n))
+                    .Where(x => x is { IsConcrete: true } && x.Number("FC") > 0)
+                    .Select(x => ("define_material", J(new { name = x!.Name, was = x.Name, fc = x.Number("FC") * 1.1, elastic_modulus = x.Number("E") * 1.05 })));
+            case "change frame section":
+                return Used(m.LineAssigns.Select(a => (string?)a.Section)).Select(n => m.FrameSections.Find(s => s.Name == n)).Where(s => s?.Get("SHAPE") == "Concrete Rectangular")
+                    .Select(s => ("define_frame_section", J(new { name = s!.Name, was = s.Name, kind = "beam", depth = s.Number("D") * 1.1, width = s.Number("B"), material = s.Material })));
+            case "change slab thickness": case "change wall thickness":
+                return Shell(what == "change wall thickness").Select(c => (c.Item1, c.Item2.Replace(J(to), J(JsonNode.Parse(c.Item2)!["was"]!.GetValue<string>()))))
+                    .Select(c => { var o = JsonNode.Parse(c.Item2)!; o["thickness"] = o["thickness"]!.GetValue<double>() * 1.1; return (c.Item1, o.ToJsonString()); });
             case "rename load pattern":
                 return Used(m.AreaLoads.Select(l => (string?)l.Pattern).Concat(m.LineLoads.Select(l => l.Pattern))).Select(n => m.LoadPatterns.Find(p => p.Name == n)).Where(p => p is not null)
                     .Select(p => ("define_load_pattern", J(new { name = to, was = p!.Name, type = p.Type, self_weight = p.SelfWeight })));

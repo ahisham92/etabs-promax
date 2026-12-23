@@ -506,6 +506,14 @@ static class RunMonitorTests
             Check(page.Contains("enginePost({changed: true}).then(j => { if (!(j && j.kept)) gone(); }).catch(gone);"), "the page keeps them when the model is still the one that ran");
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs")).Contains("EngineRun.Saved(model,"), "the window answers it");
         });
+        yield return ("run copy: SAP2000's edited model goes in whole, never by changed tables into the earlier run's file (SAP2000 24 lost every result, issue #802, 2026-12-23)", () =>
+        {
+            Check(!MeshedDelta.For(CsiProgram.Sap2000), "SAP2000 takes no base");
+            Check(MeshedDelta.For(CsiProgram.Etabs) && MeshedDelta.For(CsiProgram.Safe), "ETABS and SAFE keep theirs");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            var off = run.IndexOf("if (!MeshedDelta.For(program)) meshBase = null;", StringComparison.Ordinal);
+            Check(off > 0 && off < run.IndexOf("KeepAsBase(Path.Combine(folder, copyName!", StringComparison.Ordinal), "asked before the earlier copy is kept aside");
+        });
         yield return ("run copy: the meshed copy of an edited model is kept aside as the base, and an edited .EDB-opened model takes its .EDB as the base (Ahmed 2026-11-28)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-base-" + Guid.NewGuid().ToString("N")[..6]);
