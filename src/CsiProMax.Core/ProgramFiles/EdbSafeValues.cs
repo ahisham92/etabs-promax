@@ -102,7 +102,7 @@ public static class EdbSafeValues
             }
         var modeling = new Dictionary<string, string>(StringComparer.Ordinal);
         if (Dof(file) is { } dof && dof.Select(x => x.Number != 0).SequenceEqual(PlateDof)) modeling[Plate] = "Yes";
-        if (Run(file) is { } run) { if (run[RunRigid].Number != 0) modeling[Rigid] = "Yes"; if (run[RunOffsets].Number != 0) modeling[Offsets] = "Yes"; }
+        if (Run(file) is { } run) { if ((run[RunRigid].Number & 0xFF) != 0) modeling[Rigid] = "Yes"; if (run[RunOffsets].Number != 0) modeling[Offsets] = "Yes"; }
         if (modeling.Count > 0) rows.Add(new(Modeling, "", modeling));
         foreach (var s in properties.All("FrameSection"))
             if (s.Field("TimeDependent") is { } t && t.Field("FlangeOption") is not null && s.Field("Name")?.Text is { } name)
@@ -385,7 +385,9 @@ public sealed partial class EdbEdits
     /// <summary>Rigid Diaphragm At Top or Ignore Vertical Offsets, by its place in the run record.</summary>
     public void SetModelingOption(int at, bool on)
     {
-        (EdbSafeValues.Run(Model) ?? throw NoTemplate("the run record of a known shape"))[at].Number = on ? 1 : 0;
+        var field = (EdbSafeValues.Run(Model) ?? throw NoTemplate("the run record of a known shape"))[at];
+        // The yes/no is the first byte of the rigid diaphragm's place: the number of analysis threads begins right after it.
+        field.Number = field.Number & ~0xFF | (on ? 1L : 0L);
         Changed();
     }
 

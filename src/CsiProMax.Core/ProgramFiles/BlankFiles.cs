@@ -73,7 +73,12 @@ public static class BlankFiles
         var file = ProgramFile.Read(bytes);
         var m = target == "sap2000" ? SdbModel.Read(file, title) : EdbModel.Read(file);
         m.Target = target is "" ? "etabs" : target;
-        if (m.Target == "etabs") RunCases.SetNotRun(m, EdbEdits.CasesNotRun(ProgramModel.Open(file)));
+        if (m.Target != "sap2000")
+        {
+            var records = ProgramModel.Open(file);
+            if (m.Target == "etabs") RunCases.SetNotRun(m, EdbEdits.CasesNotRun(records));
+            EdbSave.TakeAutoSelect(m, records); // as File > Open reads them (2026-12-23)
+        }
         Empty(m, title);
         return m;
     }
