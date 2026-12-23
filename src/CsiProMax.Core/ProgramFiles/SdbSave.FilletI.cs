@@ -19,10 +19,10 @@ public static partial class SdbSave
     /// at least 3) does not say: d/40, b/20 and 0.01 must give the same count.</summary>
     public static int? SapFilletChords(double d, double b, double r)
     {
+        // One chord per 0.01 of arc whatever the depth and the width, three at least (DA, 2026-12-23: the areas of 12 I sections
+        // 0.16 to 0.66 deep and 0.17 to 0.33 wide with radii 0.007 to 0.029 are those of 3, 4 and 5 chords by this rule alone).
         var arc = Math.PI * r / 2;
-        int Count(double step) => Math.Max(3, (int)Math.Ceiling(arc / step - 1e-9));
-        var (a, c, e) = (Count(d / 40), Count(b / 20), Count(0.01));
-        return a == c && c == e ? a : null;
+        return d > 0 && b > 0 ? Math.Max(3, (int)Math.Ceiling(arc / 0.01 - 1e-9)) : null;
     }
 
     /// <summary>A symmetric steel I with fillets as SAP2000 26.3 makes it, every value but the shear areas (P22g): Area, I33,

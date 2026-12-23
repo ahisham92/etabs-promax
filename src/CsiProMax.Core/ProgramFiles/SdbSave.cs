@@ -104,7 +104,29 @@ public static partial class SdbSave
             now.GetValueOrDefault(t)?.RemoveAll(r => curved.Contains(S(r, "Frame")));
     }
 
-    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Channel" => 2, "Tee" => 3, "Angle" => 4, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => null };
+    /// <summary>A fillet the writer keeps as a number only: on a shape that is not an I, or on an I whose flanges differ.</summary>
+    static bool FilletOnly(long code, Dictionary<string, string> r)
+    {
+        double V(string k) => r.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+        return V("FilletRadius") > 0 && (code != 1 || (V("t2b") > 0 && V("t2b") != V("t2")) || (V("tfb") > 0 && V("tfb") != V("tf")));
+    }
+
+    /// <summary>What of a new section is written from the nearest save and not yet SAP2000's own to the last digits, for the save to
+    /// name (docs/NOT-PROVEN.md).</summary>
+    internal static List<string> SectionNotes(string name, string shape, long code, Dictionary<string, string> r)
+    {
+        double V(string k) => r.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+        var notes = new List<string>();
+        if (FilletOnly(code, r)) notes.Add($"section {name}: its fillet radius is kept, its properties are the square-cornered section's (SAP2000's outline of a fillet is learnt for an I with two equal flanges)");
+        else if (V("FilletRadius") > 0) notes.Add($"section {name}: a fillet I's shear areas are within 2.6 % (As2) and 4.1 % (As3) of SAP2000's own");
+        if (code == 4 && V("tf") != V("tw")) notes.Add($"section {name}: an angle with legs of two thicknesses has the thin-wall warping constant, which is not SAP2000's (its own is not learnt)");
+        if (code == 19) notes.Add($"section {name}: a cold formed Z's product of inertia is within 0.04 % of SAP2000's{(V("LipAngle") is > 0 and < 90 || V("AngleOfLip") is > 0 and < 90 ? ", and its warping constant within 0.4 %" : "")}");
+        if (code is 17 or 19 or 22 && !(V("LipDepth") > 0)) notes.Add($"section {name}: a {shape} without lips was not in the saves");
+        if (code is 20 or 29 or 30 or 31 or 32) notes.Add($"section {name}: a {shape} keeps the properties of its row; its buckling values (SAP2000's fields 37 to 42) are not learnt");
+        return notes;
+    }
+
+    public static long? ShapeCode(string shape) => shape switch { "I/Wide Flange" => 1, "Channel" => 2, "Tee" => 3, "Angle" => 4, "Box/Tube" => 6, "Pipe" => 7, "General" => 10, _ => ColdFormedCode(shape) };
 
     /// <summary>The record fields of a new I, tube, pipe or General section from its row (SdbEdits.AddShapedSection): the
     /// steel shapes' properties worked out from their sizes, a General's taken as the row gives them. Null when the sizes
@@ -112,6 +134,7 @@ public static partial class SdbSave
     public static Dictionary<string, double>? ShapedFields(long code, Dictionary<string, string> r)
     {
         double V(string k) => r.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+        if (code >= 17) return ColdFormedFields(code, r);
         var f = new Dictionary<string, double>(StringComparer.Ordinal);
         if (code == 10)
         {
@@ -126,7 +149,16 @@ public static partial class SdbSave
         if (V("FilletRadius") > 0)
         {
             double fd = V("t3"), fb = V("t2"), ftf = V("tf"), ftw = V("tw"), fr = V("FilletRadius");
-            if (code != 1 || (V("t2b") > 0 && V("t2b") != fb) || (V("tfb") > 0 && V("tfb") != ftf)) return null;
+            // A fillet on another shape, or on an I with two flanges that differ (DA's DA-FU): the radius is kept in field 18 and
+            // the properties are the square-cornered section's, which the save names not proven (FilletOnly).
+            if (FilletOnly(code, r))
+            {
+                var plain = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["FilletRadius"] = "0" };
+                if (ShapedFields(code, plain) is not { } square) return null;
+                square["18"] = fr;
+                square.Remove("40"); // DA-FU keeps 0 there
+                return square;
+            }
             if (SapFilletIValues(fd, fb, ftf, ftw, fr) is not { } fv || SapFilletShearAreas(fd, fb, ftf, ftw, fr) is not { } fs) return null;
             f["T3"] = fd; f["T2"] = fb; f["Tf"] = ftf; f["Tw"] = ftw; f["T2b"] = fb; f["Tfb"] = ftf; f["18"] = fr;
             foreach (var (k, v) in fv) f[k] = v;
@@ -155,6 +187,23 @@ public static partial class SdbSave
         // An I section's warping constant: h² (tf b³)(tfb bb³) / 12 (tf b³ + tfb bb³), h between the flanges' middles (FSEC1:
         // tf b³ h² / 24, SAP2000's 7.176e-8).
         if (code == 1) { double top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb, h = d - (tf + tfb) / 2; f["Cw"] = h * h * top3 * bot3 / (12 * (top3 + bot3)); }
+        // An I of two flanges (DA's eight DA-UI, 2026-12-23, each value SAP2000's to the last digits): the centroid from the
+        // bottom, the section moduli to the top and the bottom, the plastic modulus about the equal-area axis, the centre
+        // of gravity above mid depth (23), the shear centre above the centroid (25) and the centroid below the top (40).
+        if (code == 1 && (b != bb || tf != tfb))
+        {
+            double hw = d - tf - tfb, a = b * tf + bb * tfb + tw * hw;
+            var yb = (bb * tfb * tfb / 2 + tw * hw * (tfb + hw / 2) + b * tf * (d - tf / 2)) / a;
+            var i33 = b * tf * tf * tf / 12 + b * tf * Math.Pow(d - tf / 2 - yb, 2) + bb * tfb * tfb * tfb / 12 + bb * tfb * Math.Pow(yb - tfb / 2, 2) + tw * hw * hw * hw / 12 + tw * hw * Math.Pow(tfb + hw / 2 - yb, 2);
+            var yp = bb * tfb >= a / 2 ? a / 2 / bb : bb * tfb + tw * hw >= a / 2 ? tfb + (a / 2 - bb * tfb) / tw : d - a / 2 / b;
+            double Q(double y0, double y1, double w) => y1 <= yp ? w * (y1 - y0) * (yp - (y0 + y1) / 2) : y0 >= yp ? w * (y1 - y0) * ((y0 + y1) / 2 - yp) : w * (yp - y0) * (yp - y0) / 2 + w * (y1 - yp) * (y1 - yp) / 2;
+            double h = d - (tf + tfb) / 2, top3 = tf * b * b * b, bot3 = tfb * bb * bb * bb;
+            f["Area"] = a; f["I33"] = i33; f["R33"] = Math.Sqrt(i33 / a);
+            f["S33Top"] = i33 / (d - yb); f["S33Bot"] = i33 / yb;
+            f["Z33"] = Q(0, tfb, bb) + Q(tfb, d - tf, tw) + Q(d - tf, d, b);
+            f["Z22"] = b * b * tf / 4 + bb * bb * tfb / 4 + tw * tw * hw / 4;
+            f["23"] = yb - d / 2; f["25"] = tfb / 2 + h * top3 / (top3 + bot3) - yb; f["40"] = d - yb;
+        }
         return f;
     }
 
@@ -176,7 +225,7 @@ public static partial class SdbSave
         // Only what is SAP2000's own to the last digits goes in (Ahmed 2026-12-14: "keep refused until exact"): an angle with
         // legs of two thicknesses has its torsion constant learnt but not its warping constant (P5 CPM-L3, the API's 30
         // angles of pc-captures/tonight/sap-sectprops.csv), so it stays refused.
-        if (code == 4 && tf != tw) return null;
+        // (2026-12-23: written, and named not proven by the save: SectionNotes.)
         var word = code switch { 2 => "Channel", 3 => "Tee", _ => "Angle" };
         var dims = new Dictionary<string, double> { ["D"] = d, ["B"] = b, ["TF"] = tf, ["TW"] = tw };
         if (CsiProMax.S2k.S2kWriter.PropsOf("steel " + word.ToLowerInvariant(), dims) is not { } p) return null;
@@ -193,6 +242,8 @@ public static partial class SdbSave
             double b1 = b - tw / 2, h = d - tf, e = 3 * b1 * b1 * tf / (6 * b1 * tf + h * tw);
             f["J"] = 2 * Plate(b, tf, 0.21) + Plate(d - 2 * tf, tw, 0.21);
             f["As3"] = 2 * b * tf;
+            // The plastic modulus about the web's axis when the equal-area axis is inside the web (DA-CN1, 2026-12-23).
+            if (a / (2 * d) is var xp && xp <= tw) f["Z22"] = d * xp * xp / 2 + d * (tw - xp) * (tw - xp) / 2 + 2 * tf * (b - tw) * ((b + tw) / 2 - xp);
             f["22"] = b / 2 - xb; f["24"] = xb - tw / 2 + e; f["39"] = xb; f["62"] = e - tw / 2;
             // Warping: the flanges' sectorial area about the web's middle (tf h² b1³ / 6), moved to the thin-wall shear centre
             // e with the whole section's I33, not the thin-wall one: Cw = tf h² b1³/6 - 2 e Q + e² I33, Q = tf h² b1² / 4.
@@ -504,6 +555,7 @@ public static partial class SdbSave
             }
         }
         if (refused.Count > 0) return new Result(false, edits, refused);
+        writer?.KeepJoistMaterials();
         var bytes = model.Write();
 
         // The proof: the written file, read back, holds the Engine's tables.
@@ -527,7 +579,7 @@ public static partial class SdbSave
         // The solver's files of the old results go, as SAP2000 deletes them when it unlocks a model.
         if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
             try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new Result(true, edits, [], back) { NotProven = writer.Unproven };
+        return new Result(true, edits, [], back) { NotProven = writer!.Unproven };
     }
 
     /// <summary>A cable or tendon section has one size in the file, its area, and how it is given: a row by diameter gets the area
@@ -1007,6 +1059,24 @@ public static partial class SdbSave
                 row.TryAdd("FromFile", "No");
                 newSections[i] = row;
             }
+        // A section whose properties the save works out itself (a cold formed shape, an angle of two thicknesses, a
+        // trapezoid, a fillet on another shape: SectionNotes names each) reads back with those, not the row's own.
+        if (newSections is not null && back.TryGetValue(generalTable, out var saved01))
+            for (var i = 0; i < newSections.Count; i++)
+            {
+                var r = newSections[i];
+                var shape = S(r, "Shape");
+                var worked = shape.StartsWith("Cold Formed", StringComparison.OrdinalIgnoreCase) || shape.Equals("Trapezoidal", StringComparison.OrdinalIgnoreCase)
+                    || (shape.Equals("Angle", StringComparison.OrdinalIgnoreCase) && S(r, "tf") != S(r, "tw"))
+                    || (S(r, "FilletRadius").Length > 0 && D(r, "FilletRadius") > 0 && FilletOnly(shape.Equals("I/Wide Flange", StringComparison.OrdinalIgnoreCase) ? 1 : 0, r));
+                if (!worked || S(r, "FromFile") is "Yes" or "YES" || (oldShapes.TryGetValue(S(r, "SectionName"), out var before) && before != shape)) continue;
+                if (was.GetValueOrDefault(generalTable)?.Find(x => S(x, "SectionName") == S(r, "SectionName")) is { } old && old.Count == r.Count && old.All(kv => r.TryGetValue(kv.Key, out var same) && same == kv.Value)) continue;
+                if (saved01.Find(x => S(x, "SectionName") == S(r, "SectionName")) is not { } got) continue;
+                var row = new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase);
+                foreach (var k in new[] { "Area", "TorsConst", "I33", "I22", "I23", "AS2", "AS3", "S33Top", "S33Bot", "S22Left", "S22Right", "Z33", "Z22", "R33", "R22", "Cw", "CGOffset2", "CGOffset3", "EccV2", "EccV3", "FromFile" })
+                    if (got.TryGetValue(k, out var v)) row[k] = v; else row.Remove(k);
+                newSections[i] = row;
+            }
         // A frame or area the Engine deleted keeps no rows of its own (its design procedure, its overwrites).
         foreach (var (table, key) in new[] { ("CONNECTIVITY - FRAME", "Frame"), ("CONNECTIVITY - AREA", "Area") })
         {
@@ -1201,7 +1271,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection", "Radius", "LipDepth", "LipAngle", "IncludeSCAn", "FilletRadius", "t2b", "tfb", "tf", "tw", "dis", "I23"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
@@ -2211,7 +2281,8 @@ public static partial class SdbSave
             like ??= Like(false);
             // A channel, tee or angle is a copy of any steel I, tube or pipe record with its shape and fields set (the three P4
             // saved differ from the I CPM-IFIL in the shape, sizes, properties and these fields only).
-            if (like is null && shape is "Channel" or "Tee" or "Angle")
+            var cold = ColdFormedCode(shape) is not null;
+            if (like is null && (shape is "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" || cold))
             {
                 like = wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") is "I/Wide Flange" or "Box/Tube" or "Pipe" && S(o, "Material") == S(r, "Material") && S(o, "FromFile") != "Yes");
                 material = like is null ? S(r, "Material") : null;
@@ -2219,14 +2290,17 @@ public static partial class SdbSave
             }
             // A new channel unticked in Include Shear Center Offset in Analysis: a copied record's field 76 is not learnt for a
             // new channel (P5 learnt it on an existing one only), so it is refused by name rather than written ticked.
-            if (shape == "Channel" && S(r, "IncludeSCAn") == "No") { No($"frame section {name} (a new channel with Include Shear Center Offset in Analysis unticked)"); continue; }
-            // An I in a file with no I to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed).
-            if ((like is not null || shape == "I/Wide Flange") && ShapeCode(shape) is { } code)
+            // An I in a file with no I to copy starts from SAP2000's own I record (P19c's CPM-W10, SdbEdits.ISectionSeed), and so do the
+            // steel and cold formed shapes made from an I's record.
+            if ((like is not null || shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" or "Pipe" || cold) && ShapeCode(shape) is { } code)
             {
                 var fields = ShapedFields(code, r);
-                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? SapFilletRefusal : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete")})"); continue; }
+                // Include Shear Center Offset in Analysis unticked on a new channel, C or hat: the record's field 76 at 0 (DA's DA-CH-N).
+                if (fields is not null && shape is "Channel" or "Cold Formed C" or "Cold Formed Hat" && S(r, "IncludeSCAn") == "No") fields["76"] = 0;
+                if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? SapFilletRefusal : shape == "Angle" && D(r, "tf") != D(r, "tw") ? "an angle with legs of two thicknesses: its warping constant is not learnt yet" : "sizes not complete, or they do not fit each other")})"); continue; }
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
-                DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material));
+                var notes = SectionNotes(name, shape, code, r);
+                DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e => { e.AddShapedSection(name, from2, code, fields, colour2.Length > 0 ? Color(colour2) : null, material); foreach (var n in notes) e.NoteNotProven(n); });
                 continue;
             }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
@@ -3011,24 +3085,34 @@ public static partial class SdbSave
             var a = ByKey(was, ConcreteColumn, "SectionName");
             foreach (var (name, r) in ByKey(now, ConcreteColumn, "SectionName"))
             {
-                if (!a.TryGetValue(name, out var old) || Row(old) == Row(r) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
-                Handled(ConcreteColumn, old); Handled(ConcreteColumn, r);
+                // A new column's rebar goes in with it (DC2, 2026-12-23: it was left as its sibling's and the save refused on reading back).
+                a.TryGetValue(name, out var old);
+                if ((old is not null && Row(old) == Row(r)) || r.Keys.Any(k => k.StartsWith("Engine ", StringComparison.Ordinal))) continue;
+                if (old is null && S(ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName").GetValueOrDefault(name) ?? [], "Shape") is not ("Rectangular" or "Circle" or "Trapezoidal")) continue;
+                if (old is not null) Handled(ConcreteColumn, old);
+                Handled(ConcreteColumn, r);
                 // A circular column with ties, as PropFrame.SetRebarColumn saved it in P21b (pc-captures/sap-forms/P21,
                 // 2026-12-16): its bar count, cover, bar and tie sizes, tie spacing and the check/design switch
                 // (define_frame_rebar on D19011's C1300D, a 1.3 m circle).
-                if (S(r, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase) && S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase))
+                // SAP2000 26.3 gives column rebar to a rectangle, a circle and a trapezoid, each in either pattern, and refuses it on a
+                // tube, a pipe and a tee (DC and DC2, 2026-12-23: SetRebarColumn returned 1 for DC-B1, DC-P1 and DC-T1).
+                var columnShape = S(ByKey(now, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName").GetValueOrDefault(name) ?? [], "Shape");
+                if (columnShape is "Box/Tube" or "Pipe" or "Tee") { No($"column rebar of {name}: SAP2000 26.3 takes none on a {columnShape} section (its own SetRebarColumn refuses it)"); continue; }
+                if (S(r, "LatReinf") is not ("Ties" or "Spiral" or "TIES" or "SPIRAL")) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")}): SAP2000 has ties and spirals only"); continue; }
+                var spiral = S(r, "LatReinf").Equals("Spiral", StringComparison.OrdinalIgnoreCase);
+                if (S(r, "ReinfConfig").Equals("Circular", StringComparison.OrdinalIgnoreCase))
                 {
-                    // A circle has no bars along 2 and 3 nor tie legs (SdbModel reads none): a change to them is named, not lost.
-                    if (new[] { "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3" }.FirstOrDefault(r.ContainsKey) is { } rectOnly) { No($"column rebar of {name}: {rectOnly} on a circular column"); continue; }
+                    // A circular pattern has no bars along 2 and 3 nor tie legs (SdbModel reads none): a change to them is named, not lost.
+                    if (new[] { "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3" }.FirstOrDefault(r.ContainsKey) is { } rectOnly) { No($"column rebar of {name}: {rectOnly} on a circular pattern"); continue; }
                     var (cl, cc, ccover, cn, csl, csc, csp, cdesign) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBarsCirc"), S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"),
                         S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
-                    Do($"section {name}: circular column rebar cover {N(ccover)}, {cn} {csl}, {csc} at {N(csp)}", e => e.SetCircularColumnRebar(name, cl, cc, ccover, cn, csl, csc, csp, cdesign));
+                    Do($"section {name}: circular column rebar cover {N(ccover)}, {cn} {csl}, {csc} at {N(csp)}", e => e.SetCircularColumnRebar(name, cl, cc, ccover, cn, csl, csc, csp, cdesign, spiral));
                     continue;
                 }
-                if (!S(r, "ReinfConfig").Equals("Rectangular", StringComparison.OrdinalIgnoreCase) || !S(r, "LatReinf").Equals("Ties", StringComparison.OrdinalIgnoreCase)) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")})"); continue; }
+                if (!S(r, "ReinfConfig").Equals("Rectangular", StringComparison.OrdinalIgnoreCase)) { No($"column rebar of {name} ({S(r, "ReinfConfig")}, {S(r, "LatReinf")})"); continue; }
                 var (ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design) = (S(r, "RebarMatL"), S(r, "RebarMatC"), D(r, "Cover"), (long)D(r, "NumBars3Dir"), (long)D(r, "NumBars2Dir"),
                     S(r, "BarSizeL"), S(r, "BarSizeC"), D(r, "SpacingC"), (long)D(r, "NumCBars2"), (long)D(r, "NumCBars3"), S(r, "ReinfType").Equals("Design", StringComparison.OrdinalIgnoreCase));
-                Do($"section {name}: column rebar cover {N(cover)}, {b3} x {b2} {sl}, {sc} at {N(sp)}", e => e.SetColumnRebar(name, ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design));
+                Do($"section {name}: column rebar cover {N(cover)}, {b3} x {b2} {sl}, {sc} at {N(sp)}", e => e.SetColumnRebar(name, ml, mc, cover, b3, b2, sl, sc, sp, l2, l3, design, spiral));
             }
         }
 

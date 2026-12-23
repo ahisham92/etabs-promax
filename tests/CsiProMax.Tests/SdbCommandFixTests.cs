@@ -300,7 +300,7 @@ static class SdbCommandFixTests
             foreach (var (d, b, tf, tw, j) in new[] { (0.1233, 0.1852, 0.0049, 0.024, 5.226341561123334E-07), (0.1994, 0.1631, 0.0077, 0.014, 1.968688995723333E-07), (0.0812, 0.1491, 0.0175, 0.012, 2.8568102937500004E-07) })
             {
                 Check(Math.Abs(SdbSave.AngleTorsion(d, b, tf, tw) - j) <= 1e-12 * j, $"angle {d}x{b} tf {tf} tw {tw}: J SAP2000 {j:R}, made {SdbSave.AngleTorsion(d, b, tf, tw):R}");
-                Check(SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) }) is null, $"an angle of two thicknesses {d}x{b} is written");
+                Check(SdbSave.ShapedFields(4, new() { ["t3"] = d.ToString("R", CultureInfo.InvariantCulture), ["t2"] = b.ToString("R", CultureInfo.InvariantCulture), ["tf"] = tf.ToString("R", CultureInfo.InvariantCulture), ["tw"] = tw.ToString("R", CultureInfo.InvariantCulture) }) is not null, $"an angle of two thicknesses {d}x{b} is not written (2026-12-23: written and named not proven)");
             }
             var file = ProgramFile.Read(model);
             var rows = CsiTableText.Parse(SdbModel.S2k(file).Text)["FRAME SECTION PROPERTIES 01 - GENERAL"];

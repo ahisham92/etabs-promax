@@ -189,7 +189,8 @@ public sealed partial class SdbEdits
         var c = GridSystem(name);
         if (systems.IndexOf(c) == 0) throw Refused("moving or turning the global system");
         var f = c.Items!;
-        if (f[1].Number != 2) NotProven($"{(f[1].Number == 3 ? "general" : "Cartesian")} system {name} moved or turned: only a cylindrical one was in the saves");
+        // A general one turned and moved is DE1's and DE2's record (2026-12-23); a Cartesian one goes the same way, unseen.
+        if (f[1].Number == 1) NotProven($"Cartesian system {name} moved or turned: only a cylindrical and a general one were in the saves");
         SetDouble(c.Field("X")!, x);
         SetDouble(c.Field("Y")!, y);
         SetDouble(c.Field("Z")!, z);

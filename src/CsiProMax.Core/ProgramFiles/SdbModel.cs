@@ -1048,7 +1048,8 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (28, "Trapezoidal")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (28, "Trapezoidal"),
+                    (17, "Cold Formed C"), (19, "Cold Formed Z"), (20, "Cold Formed L"), (22, "Cold Formed Hat"), (29, "Cold Formed Box"), (30, "Cold Formed Pipe"), (31, "Cold Formed I"), (32, "Cold Formed T")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
@@ -1059,9 +1060,16 @@ public static class SdbModel
                     9 => ["T3"],
                     10 or 23 => ["T3", "T2"],
                     28 => ["T3", "T2", "T2b"],
+                    // The cold formed shapes (DA, 2026-12-23): one thickness, then the inside radius, the lip and a Z's lip angle below.
+                    17 or 19 or 22 or 29 or 32 => ["T3", "T2", "Tw"],
+                    31 => ["T3", "T2", "Tw", "T2b"],
+                    20 or 30 => ["T3", "Tw"],
                     _ => [],
                 };
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
+                if (shape is 17 or 19 or 20 or 22 or 29 or 31 or 32) Add(row, "Radius", N(At(s, 19).Double), from + ".19");
+                if (shape is 17 or 19 or 20 or 22) Add(row, "LipDepth", N(At(s, 20).Double), from + ".20");
+                if (shape == 19) Add(row, "LipAngle", N(At(s, 21).Double), from + ".21");
                 if (shape is 1 or 2 or 3 or 4 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on D19011; channel, tee, angle: P4)");
                 foreach (var (k, f) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                     ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") })
@@ -1071,7 +1079,7 @@ public static class SdbModel
                 foreach (var (k, at) in new[] { ("I23", 47), ("CGOffset3", 22), ("CGOffset2", 23), ("EccV2", 24), ("EccV3", 25) })
                     Add(row, k, N(At(s, at).Double), $"{from}.{at}");
                 // A channel's Include Shear Center Offset in Analysis: field 76, 1 Yes (P5 CPM-C2 Yes, CPM-C4 No, 2026-12-14).
-                if (shape == 2) Add(row, "IncludeSCAn", At(s, 76).Number != 0 ? "Yes" : "No", from + ".76");   // P5 CPM-C2/C4
+                if (shape is 2 or 17 or 22) Add(row, "IncludeSCAn", At(s, 76).Number != 0 ? "Yes" : "No", from + ".76");   // P5 CPM-C2/C4
                 Add(row, "Color", Color($"Section {name}", s.Field("Color")!.Number), from + ".Color");
                 var file = s.Field("LibraryFile")!.Text;
                 Add(row, "FromFile", file.Length > 0 ? "Yes" : "No", from + ".LibraryFile");
@@ -1117,7 +1125,7 @@ public static class SdbModel
                     Add(r, "RebarMatL", Name(materials, c.Field("RebarMatL")!.Number, $"Section {name}'s rebar material"), cf + ".RebarMatL -> Materials");
                     Add(r, "RebarMatC", Name(materials, c.Field("RebarMatC")!.Number, $"Section {name}'s rebar material"), cf + ".RebarMatC -> Materials");
                     Add(r, "ReinfConfig", Word($"Section {name} reinforcement", c.Field("ReinfConfig")!.Number, (1, "Rectangular"), (2, "Circular")), cf + ".ReinfConfig");
-                    Add(r, "LatReinf", Word($"Section {name} lateral reinforcement", c.Field("LateralReinf")!.Number, (1, "Ties")), cf + ".LateralReinf");
+                    Add(r, "LatReinf", Word($"Section {name} lateral reinforcement", c.Field("LateralReinf")!.Number, (1, "Ties"), (2, "Spiral")), cf + ".LateralReinf");
                     Add(r, "Cover", N(c.Field("Cover")!.Double), cf + ".Cover");
                     if (circular) Add(r, "NumBarsCirc", c.Field("NumBarsCirc")!.Number.ToString(CultureInfo.InvariantCulture), cf + ".NumBarsCirc");
                     else
@@ -1159,7 +1167,9 @@ public static class SdbModel
                 var name = j.Field("Name")!.Text;
                 var row = Row("FRAME SECTION PROPERTIES 10 - STEEL JOIST GENERAL");
                 Add(row, "SectionName", name, from + ".Name");
-                Add(row, "Material", Name(materials, j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
+                // A joist names its material by its place in the materials in name order, not in the file's order (DJ and P4:
+                // 5 of six is A992Fy50, the fifth name; SAP2000's table, 2026-12-23).
+                Add(row, "Material", Name([.. materials.OrderBy(m => m.Field("Name")!.Text, StringComparer.OrdinalIgnoreCase)], j.Field("Material")!.Number, $"Joist {name}'s material"), from + ".Material -> Materials");
                 Add(row, "Color", Color($"Joist {name}", j.Field("Color")!.Number), from + ".Color");
                 // 2: Envelope (P4 CPM-JENV, 2026-12-14), with its capacities and spans in this row and no table 11 rows.
                 var envelope = j.Field("JoistType")!.Number == 2;
