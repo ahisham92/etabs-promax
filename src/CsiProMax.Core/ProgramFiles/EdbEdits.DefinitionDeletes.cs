@@ -41,8 +41,9 @@ public sealed partial class EdbEdits
         var later = walls.SelectMany(s => new[] { s.Field("CompositeWall")!.Items![6], s.Field("CompositeWall")!.Items![7] }).Where(v => v.Number > at).ToList();
         // Before the end of the list: E1 of 2026-12-05 (ETABS 23.2 deleting M1 of M1, M2) took the record out and changed
         // nothing else, with nothing naming M2. RN3 of 2026-12-23 deleted RN-MA before RN-MB, the material of a section a column
-        // has: the section's material and that of its outline came down one, nothing else changed. The other places a material
-        // is named by come down the same way, not seen in a save.
+        // has: the section's material and that of its outline came down one, nothing else changed. RN9 the same day did it with
+        // RN-MB the material of a slab in use: the slab's came down one (a wall is in the same list, its material at the same
+        // place). The other places a material is named by come down the same way, not seen in a save.
         var seen = new List<Value>();
         foreach (var f in Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [])
         {
@@ -53,7 +54,7 @@ public sealed partial class EdbEdits
         }
         foreach (var s in Model.Section(PropertiesSection).Field("Shells")?.Items ?? [])
         {
-            if (s.Items is { Count: > 3 } si && si[3].Number > at) later.Add(si[3]);
+            if (s.Items is { Count: > 3 } si) seen.Add(si[3]);
             if (s.Field("Deck")?.Items is { Count: > 5 } deck && deck[5].Number > at) later.Add(deck[5]);
         }
         later.AddRange(ItemsAt(PropertiesSection, 7).Select(t => t.Field("Material")).OfType<Value>().Where(v => v.Number > at));
@@ -63,7 +64,7 @@ public sealed partial class EdbEdits
         RemoveLast(list, at, name, "material", () =>
         {
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
-            if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a slab, a wall, a deck, a tendon or a drawn section use");
+            if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a deck, a composite wall, a tendon or a drawn section use");
         });
     }
 
