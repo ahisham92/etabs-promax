@@ -396,6 +396,15 @@ public static class PropertyDefs
     public sealed record Deck(string Type, string SlabMaterial, string DeckMaterial, double SlabDepth, double RibDepth, double RibWidthTop, double RibWidthBottom,
         double RibSpacing, double ShearThickness, double UnitWeight, double StudDiameter, double StudHeight, double StudFu);
 
+    /// <summary>Puts ETABS's own words where the Engine wrote others until 2026-12-23: DECKTYPE "Solid Slab" and a waffle slab's
+    /// SLABRIBSPACING1 and SLABRIBSPACING2, as ETABS 23.2's .e2k gives them (GP5b). A model saved before still opens.</summary>
+    public static void OwnWords(ShellSection s)
+    {
+        foreach (var line in s.Lines)
+            for (var i = 0; i < line.Count; i++)
+                line[i] = line[i] switch { "SLABRIBSPACINGDIR1" => "SLABRIBSPACING1", "SLABRIBSPACINGDIR2" => "SLABRIBSPACING2", "\"SolidSlab\"" => "\"Solid Slab\"", var w => w };
+    }
+
     /// <summary>Adds or changes a deck section, written as ETABS 23 writes it in $ DECK PROPERTIES (SHELLPROP ... PROPTYPE
     /// "Deck" DECKTYPE ...): a filled deck has the concrete, the deck and the studs, an unfilled deck the deck only, a solid
     /// slab the concrete and the studs.</summary>
@@ -415,7 +424,7 @@ public static class PropertyDefs
         if (old is not null && !old.IsDeck) throw new ArgumentException($"'{old.Name}' is a slab or wall section, not a deck.");
         if (was is not null && was != name && m.ShellSections.Exists(x => x.Name == name)) throw new ArgumentException($"A section is already named '{name}'.");
         if (old is null && m.ShellSections.Exists(x => x.Name == name)) throw new ArgumentException($"A section is already named '{name}'.");
-        var line = new List<string> { "PROPTYPE", Quote("Deck"), "DECKTYPE", Quote(type == "Solid Slab" ? "SolidSlab" : type) };
+        var line = new List<string> { "PROPTYPE", Quote("Deck"), "DECKTYPE", Quote(type) };
         if (concrete) line.AddRange(["CONCMATERIAL", Quote(d.SlabMaterial)]);
         if (deck) line.AddRange(["DECKMATERIAL", Quote(d.DeckMaterial)]);
         if (concrete) line.AddRange(["DECKSLABDEPTH", Number(d.SlabDepth)]);
@@ -525,7 +534,7 @@ public static class PropertyDefs
                     var two = ribs.Spacing2 ?? ribs.Spacing;
                     if (!(two > ribs.WidthTop)) throw new ArgumentException("The rib spacing is more than the rib width.");
                     line.AddRange(["SLABTYPE", Quote(type), "OVERALLDEPTH", Number(ribs.OverallDepth), "SLABTHICKNESS", Number(thickness), "SLABRIBWIDTHTOP", Number(ribs.WidthTop),
-                        "SLABRIBWIDTHBOTTOM", Number(ribs.WidthBottom), "SLABRIBSPACINGDIR1", Number(ribs.Spacing), "SLABRIBSPACINGDIR2", Number(two)]);
+                        "SLABRIBWIDTHBOTTOM", Number(ribs.WidthBottom), "SLABRIBSPACING1", Number(ribs.Spacing), "SLABRIBSPACING2", Number(two)]);
                 }
                 else if (ribs.ParallelTo is not (1 or 2)) throw new ArgumentException("The ribs run along local axis 1 or 2.");
                 else line.AddRange(["SLABTYPE", Quote(type), "OVERALLDEPTH", Number(ribs.OverallDepth), "SLABTHICKNESS", Number(thickness), "SLABRIBWIDTHTOP", Number(ribs.WidthTop),
