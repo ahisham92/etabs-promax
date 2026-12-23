@@ -54,9 +54,10 @@ public static partial class EdbSave
             if (WithoutKeys(sp.Lines, changeable) != WithoutKeys(old.Lines, changeable)) continue;
             if (sp.Number("SLABTHICKNESS") is not { } t || old.Number("SLABTHICKNESS") is not { } t0 || t <= 0) continue;
             var spn = sp.Name;
-            if (t != t0) Do($"slab property {spn} thickness {N(t)}", e => e.SetSlabThickness(spn, t));
+            // The type before the thickness: a stiff slab made a plain one gets its membrane and bending thickness first (SetSlabType).
             if (sp.Get("SLABTYPE") is { } slabType && slabType != old.Get("SLABTYPE"))
                 Do($"slab property {spn} slab type {slabType}", e => e.SetSlabType(spn, slabType));
+            if (t != t0) Do($"slab property {spn} thickness {N(t)}", e => e.SetSlabThickness(spn, t));
             if (sp.Get("MODELINGTYPE") is { } modeling && modeling != old.Get("MODELINGTYPE"))
                 Do($"slab property {spn} modelling type {modeling}", e => e.SetSlabModeling(spn, modeling));
             var oneWay = sp.Get("ONEWAYLOADDIST") == "Yes";

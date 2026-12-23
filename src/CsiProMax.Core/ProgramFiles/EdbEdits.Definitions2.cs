@@ -125,7 +125,8 @@ public sealed partial class EdbEdits
     public void AddSlabPropertyOfType(string name, string like, string slabType, string modeling, double thickness, Ribs? ribs)
     {
         // SAFE 20.1 keeps a stiff slab (2) with membrane and bending thickness 0 (its own slab-stiff.FDB, Ehab 2026-12-22).
-        // SAFE 20.1 also keeps a mat (5) and a footing (6) so (its saves of CPM-M30 and CPM-F24, safe20-edits5, Ehab 2026-12-06).
+        // SAFE 22.7 gives a stiff slab its full thickness in all three (Col_Stiff of Ahmed's models, 0.45 and 0.525 m, 2026-12-23).
+        // A mat (5) and a footing (6) are in SAFE 20.1's saves of CPM-M30 and CPM-F24 (safe20-edits5, Ehab 2026-12-06).
         var type = slabType switch { "Slab" => 0, "Drop" => 1, "Stiff" when IsSafe20 || IsSafe227 => 2, "Ribbed" => 3, "Mat" when IsSafe20 || IsSafe227 => 5, "Footing" when IsSafe20 || IsSafe227 => 6, _ => throw Refused($"slab type {slabType}; the proven ones are Slab, Drop and Ribbed") };
         var model = modeling switch { "ShellThin" => 1, "ShellThick" => 2, "Membrane" when type == 0 => 3, _ => throw Refused($"modelling type {modeling}; the proven ones are ShellThin and ShellThick, and Membrane for a plain slab") };
         if (thickness <= 0) throw Refused($"a thickness of {N(thickness)}");
@@ -144,8 +145,11 @@ public sealed partial class EdbEdits
         if (type == 2)
         {
             copy.Field("Color")!.Number = Safe20SlabColour;
-            SetDouble(copy.Field("MembraneThickness")!, 0);
-            SetDouble(copy.Field("BendingThickness")!, 0);
+            if (IsSafe20)
+            {
+                SetDouble(copy.Field("MembraneThickness")!, 0);
+                SetDouble(copy.Field("BendingThickness")!, 0);
+            }
         }
         if (ribs is not null)
         {
