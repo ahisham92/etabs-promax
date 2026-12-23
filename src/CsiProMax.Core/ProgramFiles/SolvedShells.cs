@@ -9,8 +9,12 @@ namespace CsiProMax.ProgramFiles;
 ///
 /// Set against ETABS 23.2 on Ahmed's model, 467,854 rows a load case, dead, ceiling, steel, wind (12 steps) and
 /// temperature: every value within about 1e-6 of the load case's largest, except one sliver of 120,365 elements.
+/// SAP2000 26.3 has the same element, without the ties at a wall's framed corners (<paramref name="ties"/> false), exact
+/// to 1e-12 on a small model of our own (2026-12-23).
 /// </summary>
-public sealed class SolvedShells(SolvedMembers members)
+/// <param name="members">The analysis model's own records.</param>
+/// <param name="ties">Whether a wall's corner is held to a frame that ends at it, as ETABS does (<see cref="Ties"/>).</param>
+public sealed class SolvedShells(SolvedMembers members, bool ties = true)
 {
     private const double G2 = 0.5773502691896258;
     private static readonly double[] CornerX = [-1, 1, 1, -1], CornerY = [-1, -1, 1, 1];
@@ -303,7 +307,7 @@ public sealed class SolvedShells(SolvedMembers members)
                     for (var k = 0; k < n; k++) rows[6 * k + a] += lx[4 * g + k] * fx + ly[4 * g + k] * fy;
                 }
             }
-        if (n == 4 && Math.Abs(r[8]) <= 0.999) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
+        if (ties && n == 4 && Math.Abs(r[8]) <= 0.999) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
         return true;
     }
 
