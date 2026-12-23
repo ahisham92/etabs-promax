@@ -56,8 +56,10 @@ static class SdbLinkChangeTests
                 var mine = read.GetValueOrDefault(table)?.Find(r => r["Material"] == row["Material"]) ?? throw new Exception($"{table} has no row of {row["Material"]}");
                 foreach (var (field, value) in row) Check(mine.TryGetValue(field, out var v) && Same(v, value), $"{table} {row["Material"]}: {field} read as {mine.GetValueOrDefault(field)}, SAP2000 {value}");
             }
-        var edits = new SdbEdits(ProgramModel.Open(ProgramFile.Read(save + ".sdb")));
-        var all = edits.Model.Section(1).Field("Materials")!.Items!;
+        // Made in SC1c, the same model with no aluminum or cold formed material to copy.
+        var edits = new SdbEdits(ProgramModel.Open(ProgramFile.Read(Path.Combine(Path.GetDirectoryName(save)!, "SC1c.sdb"))));
+        var made = edits.Model.Section(1).Field("Materials")!.Items!;
+        var all = ProgramModel.Open(ProgramFile.Read(save + ".sdb")).Section(1).Field("Materials")!.Items!;
         var wrong = new List<string>();
         foreach (var (name, type) in names.Zip([4, 5, 3]))
         {
@@ -68,7 +70,7 @@ static class SdbLinkChangeTests
             const string aluminum = "MATERIAL PROPERTIES 03C - ALUMINUM DATA", cold = "MATERIAL PROPERTIES 03D - COLD FORMED DATA";
             if (type == 4) { edits.SetAluminumStrengths("CPM-OWN4", D(aluminum, "Fcy"), D(aluminum, "Fty"), D(aluminum, "Ftu"), D(aluminum, "Fsu")); edits.SetAluminumAlloy("CPM-OWN4", Of(aluminum)["AlumType"], Of(aluminum)["Alloy"]); }
             if (type == 5) edits.SetColdFormedStrengths("CPM-OWN5", D(cold, "Fy"), D(cold, "Fu"));
-            Alike(theirs, all.Single(m => m.Field("Name")!.Text == "CPM-OWN" + type), name, wrong);
+            Alike(theirs, made.Single(m => m.Field("Name")!.Text == "CPM-OWN" + type), name, wrong);
         }
         Check(wrong.Count == 0, string.Join("; ", wrong.Take(20)));
     }

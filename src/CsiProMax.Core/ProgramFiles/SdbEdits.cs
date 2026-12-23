@@ -628,8 +628,11 @@ public sealed partial class SdbEdits
         for (var k = 1; materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true); k++) name = $"{libName}-{k}";
         static bool Library(Value m, int t) => Is(m, "S_Material", 2) && m.Field("Type")?.Number == t && m.Field("Guid")?.Text.Length > 0 && m.Field("Grade")?.Text.Length > 0;
         var template = materials.LastOrDefault(m => Library(m, type)) ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Library(m, type))
+            // A steel's record has the aluminum and cold formed parts too, the same as theirs but for the strengths and curve (SC1e).
+            ?? (type is 4 or 5 ? materials.LastOrDefault(m => Library(m, 1)) : null)
             ?? throw NoTemplate($"a library material of type {type} (give a file that has one)");
         var m = Clone(template);
+        m.Field("Type")!.Number = type;
         double D(string key) => double.Parse(x.TryGetValue(key, out var t) ? t : throw new InvalidDataException($"The library's {libName} has no {key}."), CultureInfo.InvariantCulture);
         double Stress(string key) => D(key) * units.Stress;
 
@@ -815,7 +818,8 @@ public sealed partial class SdbEdits
         if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
         var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
             ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
-            ?? (type == 3 ? materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == 1) : null)
+            // Every material's record has the parts of every type: SC1e's first steel holds the same aluminum and cold formed parts as its aluminum.
+            ?? (type is 3 or 4 or 5 ? materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == 1) : null)
             ?? throw NoTemplate($"a material of type {type} (give a file that has one)");
         var mat = Clone(template);
         mat.Field("Type")!.Number = type;
@@ -833,7 +837,8 @@ public sealed partial class SdbEdits
         var g = f == 1 ? d.G : d.G.Select((v, i) => v == 0 ? 0 : e[i] / (2 * (1 + d.U[i]))).ToArray();
         foreach (var (field, values) in new[] { ("E", e), ("G", g), ("U", d.U), ("A", d.A) })
             for (var i = 0; i < 3; i++) SetDouble(t0.Field(field)!.Items![i], values[i]);
-        foreach (var (record, field, value) in d.Own)
+        // One copied from a steel gets that part's own defaults back, as every material that is not a steel has them (SC1e).
+        foreach (var (record, field, value) in type is 3 or 4 or 5 ? UserMaterials[1].Own.Concat(d.Own) : d.Own)
         {
             var own = mat.Field(record)!.Field(field)!;
             var stress = !field.StartsWith("Strain") && field != "UltimateStrain" && field is not ("SSCurveOpt" or "AlloyType");
@@ -844,6 +849,12 @@ public sealed partial class SdbEdits
         if (type is 4 or 5)
         {
             var own = d.Own.ToDictionary(x => x.Field, x => x.Value / f);
+            if (type == 4)
+            {
+                var al = mat.Field("Aluminum")!;
+                SetText(al.Field("Alloy")!, "6061"); SetText(al.Field("Temper")!, "T"); SetText(al.Items![3], "6");
+            }
+            mat.Items[22].Number = 2; // von Mises, as both of SC1e's
             if (type == 4) YieldCurve(mat, e[0], own["Ftu"], own["Fty"], own["Fcy"]); else YieldCurve(mat, e[0], own["Fy"], own["Fy"], own["Fu"]);
         }
         if (f != 1 && type == 1)
