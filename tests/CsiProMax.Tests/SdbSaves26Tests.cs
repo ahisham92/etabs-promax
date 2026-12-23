@@ -88,6 +88,12 @@ static partial class SdbSaves26Tests
                 finally { File.Delete(output); }
             });
         }
+        yield return ("sdb saves26: a direct history's additional modal damping, in no SAP2000 save, is said to be not proven (CPM_SAP_SAVES26)", () =>
+        {
+            var e = new SdbEdits(ProgramModel.Open(Path.Combine(folder, "S06.sdb")));
+            e.SetCaseDamping("CPM-LD", new([], null, []), true, "MODAL");
+            if (!e.Unproven.Any(x => x.Contains("CPM-LD") && x.Contains("additional modal damping"))) throw new Exception("not proven: " + string.Join("; ", e.Unproven));
+        });
         if (File.Exists(Path.Combine(folder, "PP1.sdb")))
             yield return ("sdb saves26: P1's arc by radius, parabola, axial hinge and damper made by table are read as exported, and the two curves made on P01 are P1's (CPM_SAP_SAVES26)", () =>
             {
