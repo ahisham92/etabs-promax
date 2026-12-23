@@ -69,7 +69,7 @@ public static partial class EdbSave
 
     /// <summary>The points whose punching overwrite the Engine set, changed or deleted: each written or refused by name.
     /// The read-back proves the lines.</summary>
-    static void PunchingPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    static void PunchingPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> joint, Action<string, Action<EdbEdits>> Do, Action<string, Action<EdbEdits>> First, Action<string> No)
     {
         var (before, after) = (PunchingLines(was), PunchingLines(now));
         var list = SlabDefs.PunchingList(now);
@@ -92,7 +92,9 @@ public static partial class EdbSave
                 Do($"set {what}", e => e.SetPunching(joint(point, story) ?? e.JointAt(at.X, at.Y, z, at.Below) ?? throw new NotSupportedException($"point {point} at {story} was not made in this save"), edit));
                 continue;
             }
-            Do(p is null ? $"take away {what}" : $"set {what}", e => e.SetPunching(unique, edit));
+            // One taken away goes before the objects' deletes: its joint may go with them, or with its whole story (2026-12-23).
+            if (p is null) First($"take away {what}", e => e.SetPunching(unique, edit));
+            else Do($"set {what}", e => e.SetPunching(unique, edit));
         }
     }
 }

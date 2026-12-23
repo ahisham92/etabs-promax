@@ -19,7 +19,8 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 | Slab rebar in ETABS's .EDB on layer A or B, or with a number of bars given | ETABS's own save of one on layer Other with a largest spacing (RB1); SAFE 20.1's own for the two layers and the number of bars | One of each drawn in ETABS Ultimate, saved (ETABS Plus's table refuses layers A and B) |
 | A point spring or an area spring in use given another name | ETABS's own renames of nine other kinds of definition, a line spring among them (RN1, RN5): the name alone changes | One of each renamed in a model that uses it, saved |
 | A material the model has given another weight, U, A or grade, and any new value of a tendon's | The fields a new material is given; ETABS's own saves of E and of a strength changed (38 of series 2, 145 to 147, RN2) | Each changed once in Define > Materials, saved |
-| A material deleted that comes before one that bars, a slab, a wall, a deck, a composite wall or a tendon use | ETABS's own delete before a frame section's material (RN3): the section's place came down one | A material deleted in ETABS from a model whose slab and wall use a later one |
+| A material deleted that comes before one that bars, a slab, a wall, a deck, a composite wall, a tendon or a drawn section (Section Designer) use | ETABS's own delete before a frame section's material (RN3): the section's place came down one | A material deleted in ETABS from a model whose slab and wall use a later one |
+| A load pattern deleted that comes before one a tendon is stressed in | ETABS's own delete before a pattern that loads, cases and the mass source take (E3, F1, F5): the place came down one | Such a pattern deleted in ETABS from a model with a tendon |
 | A story added above a design strip | ETABS's own delete of one (STS2): the strip counts its story from the top, as a joint, a beam and a tendon do | A story added in ETABS to a model with a design strip under it |
 | Walls and sloping floors on or past a story deleted with Keep Existing Structure at Story; auto loads, strips, gauges and design overwrites of that story, given to the story above | Columns, beams and a level floor kept so (ST2K, ST3K): new plan points below the story above, new labels | One wall over two stories and a wind load that ends on the story, the story deleted so and saved |
 | Keep Existing Structure at Story on the top story: refused, with no story above to keep it on | none | The same delete on the top story, saved |
@@ -34,6 +35,8 @@ Still not written: a punching overwrite's own openings, a perimeter corner's rad
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps.
 
 Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
+- Define > Frame Sections opens on a file with the Engine's new steel I, angle and pipe (NP05-FIX). ETABS closed there on NP01, whose steel I and
+  angle counted an outline they did not hold (Engine 0.4.113 to 0.4.119); such a file is put right at its next save.
 - A definition in use given another name: a material, a frame section, a slab (a wall section is in the same list), a load pattern, a load
   case, a combination, a group, a diaphragm and a line spring. ETABS changes the name in its own record and nothing else (RN1, RN5). It
   leaves the load case of a renamed pattern with its old name.
