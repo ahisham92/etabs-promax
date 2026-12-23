@@ -9,13 +9,14 @@ namespace CsiProMax.ProgramFiles;
 /// that name is written as EdbEdits.DeletePointSpring, before the other steps as every definition delete is, and the
 /// read-back proves it (every-option rerun 2026-12-15 on 00-base and the run copy). In SAFE's file a line spring property
 /// is deleted the same way, and renamed with the frames it is assigned to (EdbEdits.LineSprings.cs, Ahmed 2026-12-23).
+/// An area spring, and a line spring in ETABS's file, the same day (ETABS's own save RN9 is of a point and an area spring).
 /// </summary>
 public static partial class EdbSave
 {
-    static void SpringDeletePlan(StructuralModel now, List<string> lineDiffs, HashSet<string> takenLines, Action<int, string, Action<EdbEdits>> delete, bool lineSprings)
+    static void SpringDeletePlan(StructuralModel now, List<string> lineDiffs, HashSet<string> takenLines, Action<int, string, Action<EdbEdits>> delete)
     {
         const string fileOnly = "only in the file: ";
-        foreach (var word in lineSprings ? new[] { "POINTSPRING ", "LINESPRING " } : ["POINTSPRING "])
+        foreach (var word in new[] { "POINTSPRING ", "LINESPRING ", "AREASPRING " })
         {
             var engine = Lines(now).Keys.Where(l => l.StartsWith(word, StringComparison.Ordinal))
                 .Select(l => E2kText.Tokenize(l) is { Count: > 1 } t ? t[1] : "").ToHashSet(StringComparer.Ordinal);
@@ -27,6 +28,7 @@ public static partial class EdbSave
                 if (!done.Add(w[1])) continue;
                 var name = E2kText.Unquote(w[1]);
                 if (word == "LINESPRING ") delete(0, $"delete line spring {name}", e => e.DeleteLineSpring(name));
+                else if (word == "AREASPRING ") delete(0, $"delete area spring {name}", e => e.DeleteAreaSpring(name));
                 else delete(0, $"delete point spring {name}", e => e.DeletePointSpring(name));
             }
         }
