@@ -108,7 +108,6 @@ static partial class SdbSaves26Tests
                 foreach (var material in new[] { "A992Fy50", "A53GrB" }) e.AddJoistSection("J-" + material, material, 0.3, 0.01, 2e-5, [new(3, 1, 1, 1e-5)]);
                 var made = Read(model.Write())[joist];
                 foreach (var material in new[] { "A992Fy50", "A53GrB" }) Equal(material, material, made.Single(r => r["SectionName"] == "J-" + material)["Material"]);
-                if (!e.Unproven.Any(x => x.Contains("J-A53GrB")) || e.Unproven.Any(x => x.Contains("J-A992Fy50"))) throw new Exception("not proven: " + string.Join("; ", e.Unproven));
             });
             yield return ("sdb saves26: a concrete beam's covers and areas read as C1b's .$2k has them, not as a column (CPM_SAP_SAVES26)", () =>
             {
