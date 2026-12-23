@@ -307,7 +307,7 @@ static class SapOtherObjectsTests
             var sect = Rows(text, "CABLE SECTION ASSIGNMENTS");
             Check(sect.Count == 2 && sect[0]["Cable"] == "C1" && sect[0]["CableSect"] == "CAB2" && sect[0].GetValueOrDefault("GUID") == "cs-1" && sect[1]["CableSect"] == "CAB1", "the section row changed in place: " + string.Join(" | ", sect.Select(r => string.Join(" ", r.Select(kv => kv.Key + "=" + kv.Value)))));
             var mods = Rows(text, "CABLE PROPERTY MODIFIERS");
-            Check(mods.Count == 1 && mods[0]["Frame"] == "C1" && mods[0]["Cable"] == "Yes" && mods[0]["AMod"] == "0.5", "the modifiers in SAP2000's frame shape: " + string.Join(" ", mods.SelectMany(r => r.Select(kv => kv.Key + "=" + kv.Value))));
+            Check(mods.Count == 1 && mods[0]["Cable"] == "C1" && !mods[0].ContainsKey("Frame") && mods[0]["AMod"] == "0.5", "the modifiers named by the cable, as SAP2000's own files do: " + string.Join(" ", mods.SelectMany(r => r.Select(kv => kv.Key + "=" + kv.Value))));
             var back = S2kReader.Read(text, "Back").Model;
             Check(SapOtherObjects.RowsOf(back, "cable", "C1")["Cable Property Modifiers"][0]["AMod"] == "0.5", "the modifiers came back on C1");
             Check(!SapOtherObjects.RowsOf(back, "cable", "C2").ContainsKey("Cable Property Modifiers"), "C2 has no modifiers");
@@ -379,11 +379,11 @@ static class SapOtherObjectsTests
             Check(c1.Count == 1 && c1[0]["Dir"] == "Gravity" && !c1[0].ContainsKey("MOverL"), "Replace leaves the one new row, with none of the old fields: " + string.Join(" | ", c1.Select(r => string.Join(",", r))));
             var text = S2kWriter.Write(m).Text;
             var grav = Rows(text, "CABLE LOADS - GRAVITY");
-            Check(grav.Count == 1 && grav[0].GetValueOrDefault("Frame") == "C2" && grav[0].GetValueOrDefault("Cable") == "Yes" && grav[0].GetValueOrDefault("Tendon") == "No" && grav[0].GetValueOrDefault("MultiplierZ") == "-1",
-                "cable gravity in SAP2000's frame shape: " + string.Join(" | ", grav.Select(r => string.Join(",", r))));
+            Check(grav.Count == 1 && grav[0].GetValueOrDefault("Cable") == "C2" && !grav[0].ContainsKey("Frame") && !grav[0].ContainsKey("Tendon") && grav[0].GetValueOrDefault("MultiplierZ") == "-1",
+                "cable gravity named by the cable, as SAP2000's own files do: " + string.Join(" | ", grav.Select(r => string.Join(",", r))));
             Check(Rows(text, "CABLE LOADS - DISTRIBUTED").Single().GetValueOrDefault("Cable") == "C1", "cable distributed names the cable");
             Check(Rows(text, "TENDON LOADS - TENSION FORCE OR STRESS").Single() is var t && t.GetValueOrDefault("Tendon") == "T1" && t.GetValueOrDefault("Stress") == "1500000" && t.GetValueOrDefault("LoadPat") == pat, "the tendon load");
-            Check(Rows(text, "TENDON LOADS - STRAIN").Single().GetValueOrDefault("Tendon") == "Yes", "the tendon strain row says Tendon=Yes");
+            Check(Rows(text, "TENDON LOADS - STRAIN").Single().GetValueOrDefault("Tendon") == "T1", "the tendon strain row names the tendon");
             Check(Rows(text, "SOLID LOADS - SURFACE PRESSURE").Single().GetValueOrDefault("Face") == "6", "the solid face 6 pressure");
             Check(Rows(text, "LINK LOADS - GRAVITY").Single().GetValueOrDefault("Link") == "L1", "the link gravity");
             var again = S2kReader.Read(text, "Again").Model;
