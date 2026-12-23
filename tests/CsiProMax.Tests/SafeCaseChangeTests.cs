@@ -65,6 +65,13 @@ static class SafeCaseChangeTests
             foreach (var step in new[] { "load case Dead: loads 1.2 Dead + 0.5 Live; starts from NL", "load case Dead: starts from zero", "load case NL: geometric nonlinearity P-Delta", "load case Modal: MAXMODES 8", "load case H: hyperstatic of PT x 0.9 on Springs", "rename line spring A to B", "delete line spring A", "line spring A: stiffness" })
                 Check(EdbSave.Safe20Unproven(step) && !EdbSave.Safe20Writes(step) && !EdbSave.Safe20Derived(step), step);
         });
+        yield return ("safe changes: the staged construction form gives a stage its operations, and a staged case of the file opens in it", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var w in new[] { "const needed = it => st.form === \"Nonlinear Staged Construction\" ? (sub ? ((st.lists.stages || [])[st.stageAt || 0] || {}).ops : st.lists.stages)", "off = off || !(needed(it) || []).length;",
+                "const etabsFormOfModelType = t => t === \"Nonlinear Static Staged Construction\" ? \"Nonlinear Staged Construction\" :" })
+                Check(html.Contains(w, StringComparison.Ordinal), "missing: " + w);
+        });
         var folder = Environment.GetEnvironmentVariable("CPM_SAFE20_OWN");
         string? Own(string name) => folder is { Length: > 0 } && Path.Combine(folder, name) is var p && File.Exists(p) ? p : null;
         var real = Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } f && File.Exists(f) ? f : null;

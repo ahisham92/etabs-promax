@@ -33398,7 +33398,9 @@ function etabsCaseBody(spec, st, ctx, sub) {
       if (it.needs) x.disabled = !(ctx.lists[it.needs] || []).length;
     });
     // A control is greyed when it, or a box it sits in, is greyed.
-    root.querySelectorAll("input,select,button,textarea").forEach(y => { if (y.closest(".df")) return; let off = false; for (let p = y; p && p !== root; p = p.parentElement) if (p.dataset && p.dataset.off === "1") { off = true; break; } const it = items[+y.dataset.ci]; if (it && it.needRow) off = off || !((st.lists[(it.grid || "")] || st.lists.loads || []).length); if (it && it.needs) off = off || !(ctx.lists[it.needs] || []).length; if (it && it.out !== undefined) { y.readOnly = true; return; } y.disabled = off; });
+    // The row a button needs: a stage in the staged form, an operation in its Stage Data, else a load. (Stage Operations... looked for a load, so it was always grey and no stage could be given an operation: 2026-12-23.)
+    const needed = it => st.form === "Nonlinear Staged Construction" ? (sub ? ((st.lists.stages || [])[st.stageAt || 0] || {}).ops : st.lists.stages) : st.lists[it.grid || ""] || st.lists.loads;
+    root.querySelectorAll("input,select,button,textarea").forEach(y => { if (y.closest(".df")) return; let off = false; for (let p = y; p && p !== root; p = p.parentElement) if (p.dataset && p.dataset.off === "1") { off = true; break; } const it = items[+y.dataset.ci]; if (it && it.needRow) off = off || !(needed(it) || []).length; if (it && it.needs) off = off || !(ctx.lists[it.needs] || []).length; if (it && it.out !== undefined) { y.readOnly = true; return; } y.disabled = off; });
     root.querySelectorAll("[data-tx]").forEach(x => x.textContent = x.dataset.tx.replace(/\{#stages\}/, (st.lists.stages || []).length));
   };
   const bind = (root, hooks) => {
