@@ -1310,6 +1310,7 @@ foreach (var (name, body) in EdbLinearLinkTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFreedLabelTests.All()) Test(name, body);
 foreach (var (name, body) in EdbNewJointMeshTests.All()) Test(name, body);
 foreach (var (name, body) in EdbShellRenameTests.All()) Test(name, body);
+foreach (var (name, body) in EdbOwnDefinitionTests.All()) Test(name, body);
 foreach (var (name, body) in EdbCaseStartTests.All()) Test(name, body);
 foreach (var (name, body) in EdbCaseKindsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbEigenFromRitzTests.All()) Test(name, body);
