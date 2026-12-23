@@ -857,7 +857,7 @@ public static class EtabsTableRows
         {
             var type = c.Lines.Select(l => Token([l], "TYPE")).FirstOrDefault(x => x is not null);
             var words = c.Lines.SelectMany(l => l.Where((x, i) => i % 2 == 0)).Select(x => x.ToUpperInvariant()).ToHashSet();
-            if (type == "Response Spectrum" && words.IsSubsetOf(["TYPE", "MODALCASE", "ACCEL", "FUNC", "SF", "MODALDAMPTYPE", "CONSTDAMP", "ECCENRATIOTYPICAL"])
+            if (type == "Response Spectrum" && words.IsSubsetOf(["TYPE", "MODALCASE", "ACCEL", "FUNC", "SF", "MODALDAMPTYPE", "CONSTDAMP", "ECCENRATIOTYPICAL", "MODECOMBO", "DIRCOMBO"])
                 && Token(c.Lines, "MODALDAMPTYPE") == "Constant")
             {
                 var first = true;
@@ -868,7 +868,7 @@ public static class EtabsTableRows
                     foreach (var k in new[] { "ModalCase", "ModalCombo", "RigidResp", "f1", "f2", "RigidCombo", "td", "DirCombo", "AbsSF", "EccenRatio", "OverStory", "OverDiaph", "OverEccen", "DesignType", "UserDesType", "Notes" }) r[k] = "";
                     if (first)
                     {
-                        r["ModalCase"] = Token(c.Lines, "MODALCASE") ?? ""; r["ModalCombo"] = "CQC"; r["RigidResp"] = "No"; r["DirCombo"] = "SRSS";
+                        r["ModalCase"] = Token(c.Lines, "MODALCASE") ?? ""; r["ModalCombo"] = AnalysisDefs.ReadCase(c).ModalCombo; r["RigidResp"] = "No"; r["DirCombo"] = AnalysisDefs.ReadCase(c).DirCombo;
                         r["EccenRatio"] = Token(c.Lines, "ECCENRATIOTYPICAL") is { } e && E2kText.TryNumber(e, out var ecc) ? N(ecc) : "0";
                         r["DesignType"] = "Program Determined";
                     }
