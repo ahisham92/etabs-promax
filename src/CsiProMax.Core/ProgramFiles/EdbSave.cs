@@ -2661,7 +2661,8 @@ public static partial class EdbSave
                 var type = def?.Type switch { "LINEAR" => 1, "GAP" => 3, "HOOK" => 4, "RUBBER ISOLATOR" => 6, "FRICTION ISOLATOR" => 7, _ => 0 };
                 // A linear link the Engine holds as its Linear row (coupled terms, fixed directions, shear distance,
                 // force acceptance criteria) is written from it, as ETABS saved CPM-LLIN (batch I, I01).
-                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && linearLike is not null && LinearLinkFromRows(now, link, out _) is { } linear)
+                // A SAFE file with no linear link of its own takes the program's Link1 (P0155 062530, SAFE 22.7, 2026-12-23).
+                if (rowLinks.Contains(link) && def?.Type == "LINEAR" && (linearLike is not null || now.Target == "safe") && LinearLinkFromRows(now, link, out _) is { } linear)
                 { Do($"add linear link {link} from its rows", e => e.AddLinearLinkFromRows(link, linearLike, linear)); continue; }
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
                 if (rowLinks.Contains(link) && def is not null && linearLike is not null && lines.All(l => LinkWords.IsMatch(l)) && LinkFromRows(now, link, out _) is { } spec)

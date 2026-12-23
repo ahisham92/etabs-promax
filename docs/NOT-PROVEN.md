@@ -111,7 +111,7 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 | Tendons and slab rebar moved with their story (a height changed, a story added or deleted below) | The elevations their records hold | One tendon and one slab rebar, the story's height changed |
 | Slab rebar drawn in a model that is not in inches | Ehab's slab rebar saves, SAFE's 12 in default spacing turned into the file's unit | One drawn in a metric SAFE model |
 | A steel I with two different flanges and a fillet | `sec-steel-i-2` and `sec-steel-i-fillet` together | The same made in SAFE |
-| A linear link added from its table rows (SAFE's own forms have no links) | ETABS's link record | One in a SAFE model |
+| A linear link added from its table rows (SAFE's own forms have no links) | ETABS's link record, and SAFE's own Link1 in a file that has no link | One in a SAFE model |
 | Display colours, table sets | ETABS's records | One of each |
 | A design strip whose width at its end, or on its left and right, differs | ETABS's strip record: the four widths, start left and right, end left and right | A strip 1 m wide at its start and 2 m at its end |
 | The size of a point load (Load Size X, Y, for punching) | The two lengths after a joint load's moments in real SAFE 22.7 files | One load of 300 x 500, to say which of the two is X |
