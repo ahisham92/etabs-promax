@@ -52,6 +52,7 @@ public static partial class EdbModel
                 if (f.Class != "Frame") continue;
                 var a = lines.GetValueOrDefault((LineName(f), Story(f.Field("Story")!.Number)));
                 if (a is null) continue;
+                PutFrameOverwrites(model, a, f); // DesignOverwrites.cs
                 if (f.Field("Mass") is { Class: "FrameMass", Items: { Count: 3 } m }) Put(a, FrameMassTable, new() { ["AddedMass"] = N(m[2].Double) });
                 if (f.Field("Fixity") is { Class: "FrameFixity", Items: { Count: 3 } fx } && fx[2].Items is { Count: 12 } springs)
                 {
@@ -78,6 +79,7 @@ public static partial class EdbModel
             foreach (var s in shells4)
             {
                 var area = areas.GetValueOrDefault((AreaName(s), Story(s.Field("Story")!.Number)));
+                if (area is not null) PutSlabOverwrites(area, s);
                 if (s.Field("Mass") is { Class: "ShellMass", Items: { Count: 4 } m })
                     Put(area, AreaMassTable, new() { ["AddedMass"] = N(m[3].Double) });
                 // Edges released for moment (E1), in the table of ETABS's and SAFE's own form. Without them a floor deleted and put
