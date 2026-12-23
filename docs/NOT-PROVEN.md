@@ -38,9 +38,19 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
 and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
 
-Drawn and kept in the Engine only, while the model is open: slab panels and support lines (Ahmed 2026-12-23). The panels' columns
-are ETABS 23.2's own table's; the forms' layout is not. A save writes the rest and says these are not in the file. One save of ETABS Ultimate with one of each,
-and pictures of their Properties of Object boxes, would place them.
+Not in the .EDB itself: slab panels and support lines (Ahmed 2026-12-23). They are saved with the model in two places that can't stop ETABS opening it,
+and every save says so by name:
+- beside the file, in `<name>.EDB.panels.json` (Core `PanelsKept`), read back when the Engine opens the .EDB. It must stay with the file when that is moved.
+- in the .e2k, just before its end, as lines that start with `$ CSI ProMax`. ETABS takes a line starting with $ as a heading or a comment, so
+  it does not get the object from there; the Engine reads them back. No .e2k we have shows ETABS's own words for them.
+
+A slab panel also goes into an open ETABS through its table Slab Panel Geometry (ETABS 23.2's own field names) when a file the Engine wrote is opened there
+with CSI ProMax, and is read back before it is said to be in. Not tried in ETABS yet. Support lines have no table. An Engine run sends neither.
+
+What to open in ETABS first:
+1. GA4 (slab panel by table) on Ahmed's ETABS Plus: does the table take rows, and what does the saved .EDB hold?
+2. GA5: an .e2k of ours with one of each. ETABS should open it with no "Line Ignored" box.
+3. One save of ETABS Ultimate with one of each, its .e2k, and pictures of their Properties of Object boxes. This is what puts them into the .EDB.
 
 ETABS 23.2's own file has twelve lists of drawn objects. The tenth and eleventh hold the strain gauges. The eighth and ninth
 are empty in every file we have, SAFE's too, and they are as many as these two kinds; a SAFE 16 file shows how a slab panel was kept then (its name, story, number of
