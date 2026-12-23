@@ -10,7 +10,7 @@ namespace CsiProMax.Model;
 /// the program opening the whole model, so nothing is guessed there. They are kept in two places that can't harm it:
 /// a small file beside the program's own (<see cref="FileFor"/>), read back when the model is opened in the Engine, and
 /// lines of the .e2k that start with $, which ETABS takes as headings or comments. Every save says so by name, and
-/// docs/NOT-PROVEN.md lists them. A model with neither is written exactly as before, with no file beside it.
+/// docs/NOT-PROVEN.md lists them. A kind whose record the program's file is known to hold goes into it instead (EdbEdits.Panels.cs). A model with neither is written exactly as before, with no file beside it.
 /// </summary>
 public static class PanelsKept
 {
@@ -19,8 +19,9 @@ public static class PanelsKept
 
     sealed record Kept(string Kind, string Name, string Story, double[][] Points);
 
-    static IEnumerable<(PanelObjects.Kind Kind, PanelObjects.Item Item)> Of(StructuralModel m) =>
-        PanelObjects.Kinds.Where(k => k.Plan).SelectMany(k => PanelObjects.All(m, k).Select(o => (k, o)));
+    /// <param name="places">The kinds the program's own file holds itself (EdbEdits.PanelPlaces), which need no other place.</param>
+    static IEnumerable<(PanelObjects.Kind Kind, PanelObjects.Item Item)> Of(StructuralModel m, IReadOnlySet<string>? places = null) =>
+        PanelObjects.Kinds.Where(k => k.Plan && places?.Contains(k.Key) != true).SelectMany(k => PanelObjects.All(m, k).Select(o => (k, o)));
 
     /// <summary>The lines for the .e2k, just before its end: "$ CSI ProMax slab_panel "SP1" "Story1" X Y X Y ...".</summary>
     public static IEnumerable<string> Lines(StructuralModel m) => Of(m).Select(x =>
@@ -46,36 +47,38 @@ public static class PanelsKept
     /// <summary>The Engine's own file beside the program's that holds them.</summary>
     public static string FileFor(string path) => path + ".panels.json";
 
-    static string Json(StructuralModel m) => JsonSerializer.Serialize(Of(m).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray())));
+    static string Json(StructuralModel m, IReadOnlySet<string>? places) => JsonSerializer.Serialize(Of(m, places).Select(x => new Kept(x.Kind.Key, x.Item.Name, x.Item.Story, x.Item.Points.Select(p => new[] { p[0], p[1] }).ToArray())));
 
     /// <summary>True when the file beside the program's says something else than the model, both in the same units.</summary>
-    public static bool Changed(StructuralModel m, string path) => Json(m) != (File.Exists(FileFor(path)) ? File.ReadAllText(FileFor(path)) : "[]");
+    public static bool Changed(StructuralModel m, string path, IReadOnlySet<string>? places = null) => Json(m, places) != (File.Exists(FileFor(path)) ? File.ReadAllText(FileFor(path)) : "[]");
 
     /// <summary>Writes the file beside the program's, or takes it away when the model has none. The points are in the units of <paramref name="m"/>, the file's own.</summary>
-    public static void Write(StructuralModel m, string path)
+    public static void Write(StructuralModel m, string path, IReadOnlySet<string>? places = null)
     {
-        var text = Json(m);
+        var text = Json(m, places);
         if (text != "[]") File.WriteAllText(FileFor(path), text);
         else if (File.Exists(FileFor(path))) File.Delete(FileFor(path));
     }
 
     /// <summary>Puts them back into a model just read from its file. Returns what was left out, in words, or "".</summary>
-    public static string Read(StructuralModel m, string path)
+    public static string Read(StructuralModel m, string path, IReadOnlySet<string>? places = null)
     {
         if (!File.Exists(FileFor(path))) return "";
         try
         {
-            var gone = (JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? []).Where(k => !Put(m, k)).Select(k => k.Name).ToList();
+            var gone = (JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? [])
+                .Where(k => !(places?.Contains(k.Kind) == true && PanelObjects.All(m, PanelObjects.Of(k.Kind)).Exists(o => o.Name == k.Name))) // the program's own wins
+                .Where(k => !Put(m, k)).Select(k => k.Name).ToList();
             return gone.Count == 0 ? "" : $"Slab panels or support lines left out, as their story is not in the model any more: {string.Join(", ", gone)}.";
         }
         catch (Exception ex) when (ex is IOException or JsonException or NullReferenceException or ArgumentNullException) { return $"{Path.GetFileName(FileFor(path))}, which holds the model's slab panels and support lines, could not be read: {ex.Message}"; }
     }
 
     /// <summary>What a save says of them; "" with none.</summary>
-    public static string Said(StructuralModel m, string path)
+    public static string Said(StructuralModel m, string path, IReadOnlySet<string>? places = null)
     {
-        var names = Of(m).GroupBy(x => x.Kind.Word).Select(g => $"{g.Key}{(g.Count() > 1 ? "s" : "")} {string.Join(", ", g.Take(4).Select(x => x.Item.Name))}{(g.Count() > 4 ? $" and {g.Count() - 4} more" : "")}").ToList();
-        return names.Count == 0 ? "" : $". Not in {Path.GetFileName(path)} itself: {string.Join("; ", names)}. No file shows the record the program keeps them in, and a wrong one could stop it opening the whole model, so the Engine keeps them beside the file ({Path.GetFileName(FileFor(path))}, which must stay with it): draw them in the program before you rely on them there";
+        var names = Of(m, places).GroupBy(x => x.Kind.Word).Select(g => $"{g.Key}{(g.Count() > 1 ? "s" : "")} {string.Join(", ", g.Take(4).Select(x => x.Item.Name))}{(g.Count() > 4 ? $" and {g.Count() - 4} more" : "")}").ToList();
+        return names.Count == 0 ? "" : $". Not in {Path.GetFileName(path)} itself: {string.Join("; ", names)}. No save of the program shows the record it keeps them in, and a wrong one could stop it opening the whole model, so the Engine keeps them beside the file ({Path.GetFileName(FileFor(path))}, which must stay with it): draw them in the program before you rely on them there";
     }
 
     /// <summary>ETABS 23.2's own table of slab panels, one row a corner (field/table-keys). There is no table of support lines.</summary>
