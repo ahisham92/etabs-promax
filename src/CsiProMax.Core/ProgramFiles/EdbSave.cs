@@ -101,6 +101,7 @@ public static partial class EdbSave
         if (HoldsGauges(file)) TakeGauges(model, records);
         TakePanels(model, records);
         TakeConnection(model, records);
+        TakeJoistCode(model, records); // DesignCodes.cs
         // What SAFE's own forms set and its text has no line for: without it, saving a file opened here took an area spring's
         // nonlinear option and a slab's orthotropic thicknesses out of it (P0155 061520, 2026-12-23).
         EdbSafeValues.Take(model, records);
@@ -143,6 +144,7 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
@@ -163,6 +165,7 @@ public static partial class EdbSave
         OptionWords(target);
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
         if (safe20 || safe227) Safe20OptionWords(file, before, target); // EdbSave.Safe20Preferences.cs
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) PreferenceRows(before, target); // ETABS itself, DesignPreferences.cs
         LlrfWords(target);
         LayerLines(target);
         target.ShellSections.ForEach(PropertyDefs.OwnWords);
@@ -594,16 +597,10 @@ public static partial class EdbSave
         refused.AddRange(AssignRowsReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(SafeShapesReadBack(back, target));
         if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
-        // A steel code change puts back that code's own demand/capacity limit, as ETABS 23.2 did in H15a (AISC 360-22 to
-        // 360-16 set SRLimit 0.95, EdbEdits.SetSteelCode). When the Engine changed the code but left the limit as it was,
-        // the Engine takes the limit the file now holds, as ETABS's form shows it after the change (every-button test on
-        // Ahmed's run copy, 2026-12-06: AISC 360-22 with SRLIMIT 1 refused as "only in the file: ... SRLIMIT 0.95").
-        {
-            var (wasSteel, nowSteel, fileSteel) = (ProgramForms.E2kPreferences(before, "steel"), ProgramForms.E2kPreferences(target, "steel"), ProgramForms.E2kPreferences(back, "steel"));
-            if (wasSteel.GetValueOrDefault("CODE") != nowSteel.GetValueOrDefault("CODE") && wasSteel.GetValueOrDefault("SRLIMIT") == nowSteel.GetValueOrDefault("SRLIMIT")
-                && fileSteel.GetValueOrDefault("SRLIMIT") is { Length: > 0 } limit && limit != nowSteel.GetValueOrDefault("SRLIMIT"))
-                ProgramForms.SetPreferenceItems(target, "steel", new Dictionary<string, string> { ["e2k:SRLIMIT"] = limit });
-        }
+        // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
+        // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
+        // ETABS's form shows it after the change (every-button test on Ahmed's run copy, 2026-12-06).
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) PreferencesAfterCode(before, target, back); // ETABS itself, DesignPreferences.cs
         // A new load pattern gets its own linear static case, and a gravity one goes into the P-Delta load set, as ETABS
         // does it (EdbEdits.AddLoadPattern): those lines are the program's, not a difference.
         var added = target.LoadPatterns.Select(p => $"\"{p.Name}\"").Except(before.LoadPatterns.Select(p => $"\"{p.Name}\"")).ToList();
@@ -694,6 +691,7 @@ public static partial class EdbSave
         differ = PanelEdgeDifferences(before, planned, names, bytes, differ);
         differ.AddRange(SlabRebarDifferences(target, bytes));
         differ.AddRange(GaugeDifferences(planned, bytes));
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) differ.AddRange(JoistCodeDifferences(target, ProgramModel.Open(ProgramFile.Read(bytes)))); // ETABS itself
         differ.AddRange(PanelDifferences(planned, bytes));
         if (safe20 || safe227) differ.AddRange(Safe20CrackingDifferences(before, target, bytes).Concat(Safe20FactorDifferences(before, target, bytes)));
         differ.AddRange(TargetRowDifferences(before, target, bytes));
@@ -2962,22 +2960,9 @@ public static partial class EdbSave
             }
         }
 
-        // The steel design code and its demand/capacity limit, the STEELPREFERENCE words the file is read with (H15a, H15b).
-        {
-            var (wasSteel, nowSteel) = (ProgramForms.E2kPreferences(was, "steel"), ProgramForms.E2kPreferences(now, "steel"));
-            foreach (var key in wasSteel.Keys.Union(nowSteel.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(k => k.Equals("CODE", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
-            {
-                var (from, to) = (wasSteel.GetValueOrDefault(key), nowSteel.GetValueOrDefault(key));
-                if (from == to) continue;
-                if (key.Equals("CODE", StringComparison.OrdinalIgnoreCase) && to is { Length: > 0 }) Do($"steel design code {to}", e => e.SetSteelCode(to));
-                else if (key.Equals("SRLIMIT", StringComparison.OrdinalIgnoreCase) && double.TryParse(to, NumberStyles.Float, CultureInfo.InvariantCulture, out var limit))
-                {
-                    // A code change puts back that code's own limit first; the Engine's value is set after it.
-                    Do($"steel design limit {to}", e => e.SetSteelRatioLimit(limit));
-                }
-                else No($"the steel design preference {key} {to ?? "(removed)"}");
-            }
-        }
+        // The steel design code; its items, like every other design's, are written word by word (PreferencePlan).
+        if (ProgramForms.E2kPreferences(now, "steel").GetValueOrDefault("CODE") is { Length: > 0 } steelCode && steelCode != ProgramForms.E2kPreferences(was, "steel").GetValueOrDefault("CODE"))
+            Do($"steel design code {steelCode}", e => e.SetSteelCode(steelCode));
         // Definitions the text file keeps as lines of their own (every-button test 2026-12-05): new pier and spandrel
         // labels, diaphragms, area and point springs, groups of joints and frames, design strips and frame hinges, each
         // written as ETABS saved the same kind (series 2 and 3, edits4, strips) and read back.
@@ -2997,6 +2982,11 @@ public static partial class EdbSave
         LabelDeletePlan(was, now, lineDiffs, takenLines, afterLabels, No);
         // Active degrees of freedom and the merge tolerance (EdbSave.Options2.cs).
         OptionPlan(was, now, lineDiffs, takenLines, Do);
+        if (!names.Safe20 && !names.Safe227)
+        {
+            DesignCodePlan(was, now, lineDiffs, takenLines, Do); // DesignCodes.cs
+            PreferencePlan(was, now, lineDiffs, takenLines, Do, No); // DesignPreferences.cs
+        }
         if (!names.Safe20) DiaphragmTypePlan(was, now, lineDiffs, takenLines, Do);
         if (names.Safe20 || names.Safe227) { Safe20SlabPreferencePlan(was, now, lineDiffs, takenLines, Do, No); Safe20CrackingPlan(was, now, Do, No); }
         if (names.Safe20) Safe20ColourPlan(was, now, Do);
