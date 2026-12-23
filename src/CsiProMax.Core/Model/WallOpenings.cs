@@ -90,6 +90,9 @@ public static class WallOpenings
             var zs = holes.SelectMany(h => new[] { h.Z0, h.Z1 }).Append(rect.Bottom).Append(rect.Top).Distinct().OrderBy(v => v).ToList();
             us = Merge(us); zs = Merge(zs);
             var loads = m.AreaLoads.Where(l => l.Object == label && l.Story == story).ToList();
+            // Which side of the wall each of its edges is, as a piece numbers its own: 1 bottom, 2 end, 3 top, 4 start.
+            var ring = Corners(m, area, story);
+            var sides = ring.Select((c, i) => (A: c, B: ring[(i + 1) % ring.Count])).Select(e => Near(e.A.Z, e.B.Z) ? Near(e.A.Z, rect.Bottom) ? 1 : 3 : Near(U(e.A.X, e.A.Y), 0) ? 4 : 2).ToList();
             m.AreaAssigns.Remove(assign);
             m.AreaLoads.RemoveAll(l => l.Object == label && l.Story == story);
             if (!m.AreaAssigns.Exists(a => a.Label == label)) m.Areas.Remove(area);
@@ -109,6 +112,8 @@ public static class WallOpenings
                         Extra = assign.Extra.Select(e => e.ToList()).ToList(),
                         Tables = assign.Tables?.ToDictionary(t => t.Key, t => t.Value.Select(r => new Dictionary<string, string>(r)).ToList()),
                     });
+                    // A piece has the release of the wall's edges it lies on, none on the edges the division made.
+                    AssignTables.RenumberEdges(m.AreaAssigns[^1], e => e >= 1 && e <= sides.Count && (sides[e - 1] switch { 1 => k == 0, 2 => i + 2 == us.Count, 3 => k + 2 == zs.Count, _ => i == 0 }) ? sides[e - 1] : null);
                     foreach (var l in loads) m.AreaLoads.Add(new AreaLoad { Object = piece, Story = top, Tokens = [.. l.Tokens] });
                     made.Add(piece + "@" + top);
                 }
