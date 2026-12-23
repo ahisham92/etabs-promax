@@ -93,7 +93,7 @@ static class SapFormsRoundB
                 static string Joints(StructuralModel m) { var r = Rows(m, "CONNECTIVITY - LINK").Single(x => x["Link"] == "L1"); return r["JointI"] + " " + r["JointJ"]; }
                 static string Property(StructuralModel m) => Rows(m, "LINK PROPERTY ASSIGNMENTS").Single(x => x["Link"] == "L1")["LinkProp"];
                 Saved("C2f", m => { (before, property) = (Joints(m), Property(m)); SapOtherObjects.Reverse(m, "link", ["L1"]); return m; },
-                    m => Check(Joints(m) == string.Join(" ", before.Split(' ').Reverse()) && Property(m) == property, "the link is the old way round, or lost its property"));
+                    m => Check(Joints(m) == string.Join(" ", Enumerable.Reverse(before.Split(' '))) && Property(m) == property, "the link is the old way round, or lost its property"));
             });
         if (File.Exists(Path.Combine(folder, "C2f.sdb")))
             yield return ("SAP2000 forms B: a link's plane by a vector of the user's own reaches the .SDB (CPM_SAP_SAVES26)", () =>
