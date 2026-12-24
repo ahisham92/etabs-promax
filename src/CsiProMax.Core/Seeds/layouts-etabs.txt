@@ -497,6 +497,9 @@ QuadStrainGauge@4: s:Guid s:Name i i:Story i i:NumPoints L(i):Joints i:Property 
 # A slab panel as SAFE 16 kept it (all 18 records of the three SAFE 16.02 files in pc-captures/safe-samples; EdbEdits.Panels.cs,
 # 2026-12-23). Not seen in an ETABS or SAFE 20+ file yet: a record of another class or format there needs a line of its own here.
 S_PanelObject@2: s:Name i:Story i i:NumPoints L(d):X L(d):Y i:NumAreas L(i):Areas i:NumJoints L(i):Joints b:On b:On2
+# A support line: no file of any version shows one. A GUESS (Ahmed 2026-12-24: "i don't want anything to wait"): the slab panel's
+# fields less its mesh, under a name of the newer files' kind. Put right from the first real save.
+SupportLine@1: s:Name i:Story i i:NumPoints L(d):X L(d):Y b:On b:On2
 DimensionLine@2: i s:Guid b b L(b) L(b) i i d:X1 d:Y1 d:X2 d:Y2 d d d d d:Z
 TemperatureLoad@1: b i:Frame i:LoadPattern i b i d:T b*4 s:Guid
 S_FrameAutoMesh.19.04@1: b b b b b i d i d d b
