@@ -84,6 +84,37 @@ static class EdbPreferenceTests
             Check(ProgramForms.Values(EdbSave.Open(output), table).First(v => v.Field.Key == "CoverTop").Value == "31", "the cover is written");
             File.Delete(output);
         });
+
+        yield return ("edb save: the Chinese code's column overwrites no save shows a place for do not stop the save, and its note names them", () =>
+        {
+            const string table = "Concrete Column Overwrites - Chinese 2010";
+            var file = Path.Combine(saves, "PR11", "PR11.EDB");
+            var model = EdbSave.Open(file);
+            ProgramForms.SetCode(model, "concrete", "Chinese 2010");
+            var column = model.LineAssigns.First(a => model.Line(a.Label)?.Kind == LineKind.Column);
+            AssignTables.Set(column, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [new() { ["MMFTop"] = "1.3", ["LLRF"] = "0.8" }] });
+            var output = Path.Combine(Path.GetTempPath(), "cpm-overwrite-noplace.EDB");
+            var r = EdbSave.Save(file, model, output);
+            Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("MMFTop 1.3")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+            Check(EdbSave.Open(output).LineAssigns.First(a => a.Label == column.Label && a.Story == column.Story).Tables!.Any(t => t.Value[0].GetValueOrDefault("LLRF") == "0.8"), "the reduction factor beside it is written");
+            File.Delete(output);
+        });
+
+        var piers = Path.Combine(saves, "..", "PREFSOV", "OV00", "OV00.EDB");
+        if (File.Exists(piers))
+            yield return ("edb save: the Chinese code's pier overwrites no save shows a place for do not stop the save, and its note names them", () =>
+            {
+                const string table = "Shear Wall Pier Design Overwrites - Chinese 2010";
+                var model = EdbSave.Open(piers);
+                var row = model.DefinitionTables!.First(t => t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.Ordinal)).Value[0];
+                ProgramForms.SetCode(model, "shear_wall", "Chinese 2010");
+                model.DefinitionTables![table] = [new() { ["Pier"] = row["Pier"], ["Story"] = row["Story"], ["MMF"] = "1.2", ["LLRF"] = "0.8" }];
+                var output = Path.Combine(Path.GetTempPath(), "cpm-pier-noplace.EDB");
+                var r = EdbSave.Save(piers, model, output);
+                Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("MMF 1.2")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+                Check(EdbSave.Open(output).DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault("LLRF") == "0.8"), "the reduction factor beside it is written");
+                File.Delete(output);
+            });
     }
 
     static void Read(string file)
