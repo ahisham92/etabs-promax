@@ -494,22 +494,18 @@ byte for byte (`EdbFunctionCodesTests`). What they do not show:
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
-| KBC 2016's Fv on ETABS with Ss under 0.3: the form takes Fv from the table's column of Ss, at most 0.3, as ETABS does | ETABS's F219 to F226 (Ss 0.58) and G227 (S1 0.4); SAP2000 takes S1's | A KBC 2016 function with Ss 0.15, site class SD |
-| SP 14.13330.2014: the nonlinear soil factor | The code; ETABS's soils I to IV at 6 to 9 are proven (G376 to G392) | A function with it on |
+| KBC 2016 with Ss under 0.3, and on rock less than 20 m down for SC, SD and SE: Fa and Fv | ETABS's F219 to F226 and SAP2000's function for SC. ETABS gives the curve of the Fa and Fv the Engine writes (EF2, 2026-12-24); which ones it would work out itself is not known | One of each made in ETABS's own form |
 | SNiP KR 20-02:2018: Tc of soil I, and agv/ag of a vertical spectrum between 0.4 g and 1 g (0.9 taken) | ETABS's soils II and III (F355 to F359, G367); agv 0.8 ag at 0.4 g and 0.9 ag at 1 g (G365, G368) | A function of soil I; a vertical one with ag 0.6 |
-| NCh2369 and Peru E.030 zones 1 and 2; NCh433 zones 2 and 3; Peru 2014 zones 1, 3 and 4; TSC-2007 zones 2 to 4; Venezuela zones 1, 2 and 4 to 7; NSR-10 groups 1 to 3; Guatemala's distance of 2 km or less | The list's order, with the numbers of the choices ETABS saved | One function with each |
-| Site class SF of KBC, S6 of KDS and ZF of TSC-2018 | The list's order | One function with each, with its own Fa and Fv |
+| Site class ZF of TSC-2018 | The list's order; such a function is kept as points anyway | A function of ETABS's own form |
 | Eurocode 8-2004, vertical, in SAP2000: the form keeps to the code's 2.5/q; ETABS has 3.0/q, which its form here now shows | EN 1998-1, 3.2.2.5 (5) | The curve of a vertical function in SAP2000's own form |
-| Eurocode 8-2004: spectrum type 2; Singapore's ground types C and S1 | The list's order (type 1, and Singapore's D as 2, are ETABS's) | One function with each |
-| NCh2369: where its damping is kept | SAP2000's record | A function with a damping of 0.03 set in ETABS's form |
-| KBC 2016: site class SC and SD with rock less than 20 m down | SAP2000's function for SC | One of each |
 
 These stay User Defined points of the same curve, and the save says so, because no save shows how ETABS keeps them: a site by latitude and
 longitude, zip code or island; a site class F without its own coefficients; ASCE 7-22's vertical spectrum; Eurocode 8 for other countries than CEN Default,
-but for ground B of Norway and Portugal and ground D of Singapore; the Italian 3274's SLD levels; KDS's zone User; Mexico CFE-2008 with I 0.9 or
+but for ground B of Norway and Portugal and Singapore's three grounds; the Italian 3274's SLD levels; KDS's zone User; Mexico CFE-2008 with I 0.9 or
 0.7; Peru 2014's A1 and A2; SNiP's soil I; TSC-2018; Venezuela's factors 0.65 and 0.85. A function of each made in ETABS's own form
 would show it.
 
+ETABS also opened the 48 functions the Engine wrote at places no save had shown (EF2.EDB, 2026-12-24): it read every choice as it was written.
 ETABS opened 395 functions the Engine wrote (EF1.EDB, 2026-12-23) with the values given and the Engine's curve, but for these, which stay
 User Defined points now because ETABS's own curve is another: Peru E.030's irregular structure (ETABS takes a quarter off R again at each
 opening: 7 became 5.25, and its save held 3.94), NBCC 2015 (its save puts Sa(5.0) where F(5.0) is, so 5 s is wrong when the file is opened
