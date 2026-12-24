@@ -508,6 +508,24 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | A hyperstatic case on Restraints, or of a scale other than 1 | SAFE 20.1's saves (Springs is as SAFE 20.1 and ETABS 23.2 keep it) | One of each |
 | SAFE 20.1 and 22.7: a material, frame section, slab or wall property, load pattern, load case, combination, tendon section or spring property renamed while something uses it | The record's Name alone changes, its GUID and place kept, as SAFE 20.1's Group Definitions form renamed a group (group-rename-form.FDB). SAFE names each by its place in its list; no other text of the two real files names one, but for the two materials of SAFE 22.7's Autodesk exchange settings, which follow. A load case's DesignName is left as it is | One slab property, one column section and one load case renamed in SAFE's own forms, saved |
 
+## ETABS's design results in the Engine
+
+Every design value the Engine shows is read from ETABS's own design tables; none is worked out here. Held against ETABS 23.2
+value by value on 2026-12-24, on a small model (64 frames, 12 walls and floors): 25 design tables, 0 different. They are steel
+frames (AISC 360-16), concrete beams, columns and joints (ACI 318-19), composite beams and filled composite columns (AISC
+360-16), steel joists (SJI 2010), piers and spandrels (ACI 318-19).
+
+Not proven, and said so beside the design results and in the run's notes:
+
+| What | What is known | What would show it |
+| --- | --- | --- |
+| Punching shear | ETABS gave 40 rows and listed the table as empty, so the Engine missed it; it is asked for now, not run in ETABS since | A Run of the small model with the slab design |
+| Slab strips | The small model gave no strip rows | A Run of a model with design strips |
+| Masonry and composite walls | ETABS gave rows for the ACI 530-11 and AISC 360-22 tables of concrete walls too, and lists them as empty. The Engine shows only what ETABS lists as filled or of the code in use | Those rows, and a Run of a model with each kind of wall |
+| Encased composite columns | The table was empty on the small model | A Run of a model with one ETABS designs |
+| Steel connections | No row seen | A Run in an ETABS that designs them |
+| Any design of a large model (over 1,000 frames and areas) | The same reading as the small model's | The large copy with its designs, compared the same way |
+
 ## Thick slabs and walls shown right after a Run
 
 Proven on 2026-12-24, 1e-12 of the largest, on SAP2000 26.3's own numbers:
