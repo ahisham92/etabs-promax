@@ -55,10 +55,11 @@ public static class SdbModel
     public static readonly IReadOnlyList<string> TablesNotWritten = [];
 
     /// <summary>The model in the file, as SAP2000's text file of it gives it.</summary>
-    public static StructuralModel Read(ProgramFile file, string title = "Model")
+    /// <param name="beside">Values the Engine keeps beside the file, shown in their rows as if the file held them (SapKept).</param>
+    public static StructuralModel Read(ProgramFile file, string title = "Model", IReadOnlyList<SapKept.Item>? beside = null)
     {
         var section = Section(file);
-        var model = S2kReader.Read(S2k(section, file.Program, file.Version).Text, title).Model;
+        var model = S2kReader.Read(new Writer(section, file.Program, file.Version) { Beside = beside ?? [] }.Write().Text, title).Model;
         // Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is filled from
         // the records (SdbEdits.Foundations, sap2000-objects part 3, 2026-12-04), and a save writes back what changed.
         // Drawn sections (Section Designer): their shapes in the Engine's own lines, so they are shown and edited there (SDS, 2026-12-24).
@@ -206,7 +207,28 @@ public static class SdbModel
             return tables.ToDictionary(t => t.Key.ToUpperInvariant(), t => t.Value.Rows, StringComparer.OrdinalIgnoreCase);
         }
 
+        /// <summary>Values the Engine keeps beside the file, put into their rows.</summary>
+        public IReadOnlyList<SapKept.Item> Beside { get; init; } = [];
+
+        void TakeBeside()
+        {
+            foreach (var k in Beside)
+            {
+                var name = tables.Keys.FirstOrDefault(t => t.Equals(k.Table, StringComparison.OrdinalIgnoreCase)) ?? k.Table;
+                var row = tables.GetValueOrDefault(name)?.Rows.Find(r => k.Key.Length == 0 || r.Exists(c => c.Key == k.Key && c.Value == k.Object));
+                if (row is null) { row = Row(name); if (k.Key.Length > 0) row.Add((k.Key, k.Object, "beside the file")); }
+                row.RemoveAll(c => c.Key.Equals(k.Field, StringComparison.OrdinalIgnoreCase));
+                row.Add((k.Field, k.Value, "beside the file"));
+            }
+        }
+
         void Fill()
+        {
+            Tables();
+            if (Beside.Count > 0) TakeBeside();
+        }
+
+        void Tables()
         {
             points = List(model, "Points");
             frames = List(model, "Frames");
@@ -353,6 +375,7 @@ public static class SdbModel
         {
             // The rest of SAP2000's own list for the item, after the words a save has shown (SapDesign).
             if (SapDesign.Kinds.FirstOrDefault(k => k.Record == record).Kind is { } kind && model.Field(record)?.Field("Code")?.Text is { } code) words = SapDesign.WithListed(kind, 'P', code, key, words);
+            else if (record == "ConcreteShellEurocode2") words = SapDesign.WithListed("Concrete Shell", 'P', "Eurocode 2-2004", key, words);
             Add(row, key, Word($"{record} {key}", BitConverter.ToInt32(b, at), words), $"{record}.{blocks[record]} bytes {at}-{at + 3}");
         }
 
@@ -400,6 +423,7 @@ public static class SdbModel
                         // SAP2000's own table leaves torsion out until a user has set it (D19011's export).
                         if (n >= 0 && item.Name == "CTorsion") continue;
                         if (n > 0 && SapDesign.ShowsOwn.Contains(item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, own[n - 1], From(p) + " (minus the number when set)");
+                        else if (n < 0 && p.Type == 'B') Add(row, item.Name, Name(rebars, -(long)n, $"{kind.Kind} overwrite {i + 1}'s bar"), From(p) + " (minus the bar's place when set)");
                         else if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
                         else if (p.Type == 'S') Add(row, item.Name, Name(sections, -(long)n, $"{kind.Kind} overwrite {i + 1}'s design section"), From(p) + " (minus the section's place when set)");
                         else if (SapDesign.Words(kind.Kind, 'O', code, item.Name) is var words && -(long)n <= words.Length && words[-n - 1].Length > 0) Add(row, item.Name, words[-n - 1], From(p) + " (minus the number when set)");
@@ -424,6 +448,10 @@ public static class SdbModel
                 if (both == 1 && item.Name.StartsWith("Omega", StringComparison.Ordinal) && item.Name != "Omega0" || both == 2 && item.Name.StartsWith("Phi", StringComparison.Ordinal)) continue;
                 if (p.Type == 'D') { if (SapDesign.Sane(BitConverter.ToDouble(b, p.At))) Number(row, own.Record, b, item.Name, p.At); }
                 else if (p.Type == 'I') Number(row, own.Record, b, item.Name, p.At, whole: true);
+                else if (p.Type == 'B')
+                {
+                    if (BitConverter.ToInt32(b, p.At) is > 0 and var bar && bar <= rebars.Count) Add(row, item.Name, Name(rebars, bar, $"{own.Record} {item.Name}"), $"{own.Record}.{blocks[own.Record]} bytes {p.At}-{p.At + 3} -> RebarSizes");
+                }
                 else
                 {
                     (long, string)[] words = SapDesign.Words(kind, 'P', code, item.Name).Select((w, k) => ((long)k + 1, w)).ToArray();
@@ -582,6 +610,22 @@ public static class SdbModel
                 Code(row, shell, e, "ShrDesMet", 40, (1, "Method 1"), (2, "Method 2"));
                 Number(row, shell, e, "CotTheta", 44);
                 Code(row, shell, e, "AddTenForce", 52, NoYes);
+            }
+            // ACI 350-20 shells: the design's time history choice is in the preferences' own record, the rest in the code's (DS13, 2026-12-24).
+            if (model.Field("ConcreteShellPreferences") is { } shells && shells.Field("Code")?.Text == "ACI 350-20" && model.Field("ConcreteShellACI") is { Format: 1, Items: [{ Kind: Kind.Raw, Bytes.Length: 28 }] } aci)
+            {
+                var row = Row("PREFERENCES - CONCRETE SHELL DESIGN - ACI 350-20");
+                var main = shells.Items!.FindLastIndex(v => v.Kind == Kind.Raw);
+                foreach (var item in SapDesign.Items("Concrete Shell", 'P', "ACI 350-20"))
+                {
+                    if (SapDesign.PlaceOf("Concrete Shell", 'P', "ACI 350-20", item.Name) is not { } p || p.Block == 0 && main < 0) continue;
+                    var (record, own) = p.Block == 0 ? ("ConcreteShellPreferences", shells.Items[main].Bytes) : ("ConcreteShellACI", aci.Items[0].Bytes);
+                    blocks[record] = p.Block == 0 ? main : 0;
+                    if (own.Length < p.At + (p.Type == 'D' ? 8 : 4)) continue;
+                    if (p.Type == 'D') { if (SapDesign.Sane(BitConverter.ToDouble(own, p.At))) Number(row, record, own, item.Name, p.At); }
+                    else if (BitConverter.ToInt32(own, p.At) is var n && SapDesign.Words("Concrete Shell", 'P', "ACI 350-20", item.Name) is var words && n >= 1 && n <= words.Length)
+                        Code(row, record, own, item.Name, p.At, words.Select((w, k) => ((long)k + 1, w)).ToArray());
+                }
             }
             OtherCodePreferences("Steel", "AISC 360-16"); OtherCodePreferences("Concrete", "ACI 318-19"); OtherCodePreferences("Aluminum", "AA 2015"); OtherCodePreferences("Cold Formed", "AISI-16");
         }
@@ -1264,7 +1308,7 @@ public static class SdbModel
         void TimeDependent(List<(string, string, string)> row, Value td, string from)
         {
             var type = td.Field("TypeSize")!.Number;
-            Add(row, "TypeSize", Word("Time-dependent size", type, (0, "Auto"), (1, "User")), from + ".TypeSize");
+            Add(row, "TypeSize", Word("Time-dependent size", type, (0, "Auto"), (1, "User"), (2, "None")), from + ".TypeSize");
             Add(row, "AutoSFSize", N(At(td, 2).Double), from + ".2");
             if (type == 1) Add(row, "UserValSize", N(At(td, 3).Double), from + ".3");
         }

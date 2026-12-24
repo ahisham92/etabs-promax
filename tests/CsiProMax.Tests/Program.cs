@@ -624,6 +624,20 @@ Test("design: shear wall piers and spandrels, concrete beams and columns all go 
     if (Environment.GetEnvironmentVariable("CPM_KEEP_PACK") is { Length: > 0 } keep) File.WriteAllText(Path.Combine(keep, "design viewer.html"), Pack.ViewerHtml(built.Content));
 });
 
+Test("design: results ETABS has not confirmed yet say \"not proven\", the others do not", () =>
+{
+    string Not(int objects, params string[] tables) => string.Join("; ", DesignResults.NotProven(CsiProgram.Etabs, tables, objects));
+    string[] proven = ["Steel Frame Design Summary - AISC 360-16", "Composite Column Filled Summary - AISC 360-16", "Composite Beam Design Summary - AISC 360-16", "Shear Wall Pier Design Summary - ACI 318-19", "Uniform Load Steel Joist Design Summary - SJI 2010"];
+    Equal("", Not(76, proven), "a small model's proven designs");
+    Equal("every design of a model this large", Not(5000, proven), "a large model");
+    Equal("", Not(5000, "Story Drifts"), "a large model with no design");
+    Equal("Punching Shear; Shear Wall Pier Design of masonry walls; Shear Wall Spandrel Design of composite walls", Not(76, "Concrete Slab Design - Punching Shear Data", "Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp"), "punching and the other walls");
+    var e = new MemoryEtabs();
+    e.ResultTables["Concrete Slab Design - Punching Shear Data"] = new(["Story", "Point", "Ratio"], [["S1", "1", "0.5"]]);
+    var built = Pack.Build(e, [], [], [], null, null);
+    Check((string?)built.Content["manifest"]!["design"]!["not_proven"]?[0] == "Punching Shear" && built.Notes.Any(n => n.StartsWith("Not proven yet: Punching Shear.")), "the pack and its notes say so: " + string.Join(" | ", built.Notes));
+});
+
 Test("design: a kind with empty tables says what to run in the program, and run_design asks first and needs the analysis", () =>
 {
     var e = new MemoryEtabs();

@@ -173,7 +173,7 @@ public sealed partial class SdbEdits
         foreach (var (field, text) in to)
         {
             held = PutField(table, row, field, text, ownOnly, held, words).Rows;
-            if (!Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
+            if (SapDesign.Of(table) is var (kind, code) ? !SapDesign.Shown(kind, 'P', code, field, text) && (!Proven(table, field) || SapDesign.NotShown(table, field, text)) : !Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
         }
     }
 
@@ -208,6 +208,7 @@ public sealed partial class SdbEdits
             if (Gives(before, source.Table, row, field, text) is { } after)
             {
                 if (!ownOnly && source.Table.Equals("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) UniaxialAsTableImport();
+                if (field.Equals("TypeSize", StringComparison.OrdinalIgnoreCase) && text.Equals("None", StringComparison.OrdinalIgnoreCase)) NotProven($"{source.Table[..1]}{source.Table[1..].ToLowerInvariant()}: notional size None");
                 return (source.From, after);
             }
             leaf.Bytes = kept;
@@ -509,6 +510,9 @@ public sealed partial class SdbEdits
         _ => 31,
     };
 
+    /// <summary>The last restraint taken out in this save: what a new one is copied from when every support went first (P01, 2026-12-24).</summary>
+    Value? lastRestraint;
+
     /// <summary>Restrains a joint, or frees it, as PointObj.SetRestraint does: a fixed or pinned joint with no restraint gets a
     /// restraint record after the last one and the record's 1-based place (x001, x003); freeing a restrained joint takes its
     /// record out and every later joint's place moves down one (x002). Changing one restraint to another was not in the
@@ -534,6 +538,7 @@ public sealed partial class SdbEdits
                 had.Items![3].Number = code2;
                 return;
             }
+            lastRestraint = list[(int)place - 1];
             list.RemoveAt((int)place - 1);
             p.Items[JRestraint].Number = 0;
             foreach (var other in points)
@@ -543,7 +548,7 @@ public sealed partial class SdbEdits
         }
         if (!restrained.Any(x => x)) return;
         var code = RestraintCode(restrained) ?? throw Refused("a restraint that holds nothing");
-        var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? Shapes("Restraints").LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
+        var template = list.LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? lastRestraint ?? Shapes("Restraints").LastOrDefault(r => Is(r, "TYRestraint", 1)) ?? throw NoTemplate("a restraint");
         var record = Clone(template);
         record.Field("Point")!.Number = points.IndexOf(p) + 1;
         var switches = record.Field("Restrained")!.Items ?? throw NoTemplate("a restraint's six switches");
@@ -1539,7 +1544,7 @@ public sealed partial class SdbEdits
     /// <summary>Adds a mass source after the last one, as SourceMass.SetMassSource does (x032: MSSRC2 from elements,
     /// added masses and DEAD 1 + LIVE 0.25, made the default). A new default takes the old one's place in every load case
     /// that used it (field 7, the 1-based place).</summary>
-    public void AddMassSource(string name, bool elements, bool masses, IReadOnlyList<(string Pattern, double Factor)> loads, bool makeDefault)
+    public void AddMassSource(string name, bool elements, bool masses, IReadOnlyList<(string Pattern, double Factor)> loads, bool makeDefault, bool? useLoads = null)
     {
         Unlocked();
         var sources = List("MassSources");
@@ -1550,7 +1555,9 @@ public sealed partial class SdbEdits
         SetText(m.Field("Name")!, name);
         m.Field("Elements")!.Number = elements ? 1 : 0;
         m.Field("Masses")!.Number = masses ? 1 : 0;
-        m.Field("Loads")!.Number = loads.Count > 0 ? 1 : 0;
+        // "Specified load patterns" ticked with none in the list, or patterns in the list and not ticked: the tick is its own place.
+        m.Field("Loads")!.Number = useLoads ?? loads.Count > 0 ? 1 : 0;
+        if (useLoads is { } tick && tick != loads.Count > 0) NotProven($"mass source {name} {(tick ? "from load patterns, with none given" : "not from load patterns, with some given")}");
         m.Field("NumLoads")!.Number = loads.Count;
         var places = loads.Select(l =>
         {
@@ -4002,6 +4009,9 @@ public sealed partial class SdbEdits
         return [a1[0], a2[0], a3[0], a1[1], a2[1], a3[1], a1[2], a2[2], a3[2]];
     }
 
+    // The save says so by name: AR1's flat ones were gone after SAP2000's own save.
+    void Crossed(string area) => NotProven($"area {area}, whose edges cross: SAP2000 takes such an area off by itself when it saves the model, so put its corners in order");
+
     /// <summary>Areas whose edges cross for now, while the joints of one save move one after the other.</summary>
     readonly SortedSet<string> _crossed = new(StringComparer.Ordinal);
 
@@ -4067,9 +4077,9 @@ public sealed partial class SdbEdits
         }
         if (!more && _crossed.Count > 0)
         {
-            var names = string.Join(", ", _crossed);
+            // SAP2000 lets its user do it, so the file has it too and the answer says what SAP2000 does with it (Ahmed 2026-12-24: whatever SAP2000 allows is saved).
+            foreach (var area in _crossed) Crossed(area);
             _crossed.Clear();
-            throw Refused($"moving joint {name} so that the edges of area {names} cross: SAP2000 26.3 itself takes such an area off when it saves");
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
         var lengthOnly = new List<(Value Frame, double Length)>();
@@ -4849,7 +4859,7 @@ public sealed partial class SdbEdits
         // and axes come from AreaGeometry, which agrees with SAP2000's own on every area of D19011 and the pile model; a
         // joint with nothing connected yet starts its lists as a frame's does.
         var q = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
-        if (EdgesCross(q)) throw Refused($"an area whose edges cross (joints {string.Join(", ", joints)}): SAP2000 26.3 itself takes such an area off when it saves");
+        if (EdgesCross(q)) Crossed(name ?? $"on joints {string.Join(", ", joints)}");
         var shape = AreaGeometry(q) ?? throw NoTemplate("the area's corners");
         var shellPlace = ShellSectionPlace(section);
         name ??= NextNumber(areas, AName);
@@ -5144,7 +5154,7 @@ public sealed partial class SdbEdits
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
         var open = shape is 2 or 3 or 4 || cold || (like is null && shape is (6 or 7) || shape == 10) && sibling.Field("Shape")!.Number != shape;
-        if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is not (1 or 6 or 7) : sibling.Field("Shape")!.Number != shape)
+        if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is var own && own is not (1 or 6 or 7) && own != shape : sibling.Field("Shape")!.Number != shape)
             || !open && shape is not (1 or 6 or 7 or 10))
             throw Refused($"a section like {like} of shape {shape}");
         var section = Clone(sibling);

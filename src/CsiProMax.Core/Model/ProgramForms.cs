@@ -198,6 +198,39 @@ public static class ProgramForms
         return Catalog(target).Keys.Where(t => t.StartsWith(d.TablePrefix, StringComparison.OrdinalIgnoreCase)).Select(t => t[d.TablePrefix.Length..]).OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>The slab codes of SAFE's list that came with a later version than 20.1, and the version, by CSI's release notes
+    /// (csiamerica.com, read 2026-12-23): CSA A23.3-19 in SAFE 20.3, ACI 318-25 in 23.0, KDS 14 20 00:2022 in 23.2. The 2023
+    /// Eurocode came in ETABS 23.2, and SAFE's notes name none. // ETABS itself</summary>
+    public static readonly (string Code, double Since)[] SafeCodesSince = [("CSA A233-19", 20.3), ("ACI 318-25", 23), ("Eurocode 2-2023", 23.2), ("KDS 14 20 00:2022", 23.2)];
+
+    /// <summary>The codes a design of this model can take: SAFE's list without what its version has not got yet, so none is offered that
+    /// the save must refuse (Ahmed 2026-12-24 "so that everything is closed clearly"). The model's own code always stays.</summary>
+    public static List<string> CodesFor(StructuralModel m, string kind)
+    {
+        var codes = Codes(m.Target, kind);
+        if (m.Target != ProgramOptions.Safe || kind != "slab") return codes;
+        var (version, own) = (SafeVersionOf(m), Code(m, kind));
+        return codes.Where(c => c == own || !SafeCodesSince.Any(x => x.Code == c && x.Since > version)).ToList();
+    }
+
+    /// <summary>SAFE's version of the model's file. SAFE 22.7 writes its file format, 23.01, before its version, and the model carries
+    /// that one; a new model, which carries the plain 23.0.0, is saved into the empty SAFE 20.1 file the Engine has.</summary>
+    static double SafeVersionOf(StructuralModel m)
+    {
+        if (m.ProgramVersion.Trim() == "23.01") return 22.7;
+        if (m.OpenedFrom is null && m.ProgramVersion == new StructuralModel().ProgramVersion) return 20.1;
+        var parts = m.ProgramVersion.Trim().Split('.');
+        return E2kText.TryNumber(string.Join(".", parts.Take(2)), out var v) ? v : 20.1;
+    }
+
+    /// <summary>Says no to a code the model's version of SAFE has not got, before the model is changed.</summary>
+    public static void NeedsCode(StructuralModel m, string kind, string code)
+    {
+        var known = Codes(m.Target, kind).FirstOrDefault(c => c.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (known is null || CodesFor(m, kind) is var codes && codes.Contains(known)) return;
+        throw new ArgumentException($"SAFE {E2kText.Number(SafeVersionOf(m))}, which this model is saved as, has no {known} for slabs: it came with a later version. The codes it has: {string.Join(", ", codes)}.");
+    }
+
     /// <summary>The design codes chosen in the Modeler, by design kind (kept in the .cpm; for ETABS and SAFE also in the file).</summary>
     public const string CodesKept = "model|DESIGN CODES";
 

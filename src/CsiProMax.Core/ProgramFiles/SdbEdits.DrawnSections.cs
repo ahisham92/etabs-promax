@@ -361,7 +361,8 @@ public sealed partial class SdbEdits
     /// of its own for (HA2b's pile) keeps its place there the same way.</summary>
     void DropDrawn(Value section)
     {
-        var list = List("SDSections");
+        // A file with no drawn section has an empty list (P01: a steel section given a fillet was refused for it, 2026-12-24).
+        if (root.Field("SDSections")?.Items is not { Count: > 0 } list) return;
         if (section.Items is not { Count: > 56 } || section.Field("Shape")?.Number == 12 || DrawnPlace(section) is var place && (place < 1 || place > list.Count)) return;
         if (list[place - 1].Field("Name")?.Text != section.Field("Name")?.Text) return;
         foreach (var s in List("FrameSections").Where(s => s.Items is { Count: > 56 } && s.Field("Shape")?.Number != 12))

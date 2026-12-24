@@ -84,6 +84,50 @@ static class SolvedResultsTests
         public override ModelInfo Info() => new("m5.EDB", "23.2.0", "kN", "m", "C", true);
     }
 
+    /// <summary>The small model's own joint tables, as ETABS 23.2 wrote them in N and mm, given in kN and m with the same digits.</summary>
+    sealed class JointTablesLink(ICsiLink inner) : TesterBugTests.Forward(inner)
+    {
+        private readonly Dictionary<string, TableData> _tables = Read();
+        public List<string> Asked { get; } = [];
+        /// <summary>Changes a value of the program's table.</summary>
+        public Func<string, string, string, string, string> Changed = (_, _, _, v) => v;
+        /// <summary>A load case it does not come back from, once it has given a table's first.</summary>
+        public Func<string, bool> Silent = _ => false;
+
+        private static Dictionary<string, TableData> Read()
+        {
+            var all = new Dictionary<string, TableData>();
+            foreach (var part in File.ReadAllText(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/joint-tables-m5.txt")).Replace("\r", "").Split("== ", StringSplitOptions.RemoveEmptyEntries))
+            {
+                var lines = part.TrimEnd('\n').Split('\n');
+                var fields = lines[1].Split('\t');
+                all[lines[0]] = new(fields, lines.Skip(2).Select(l => l.Split('\t').Select((v, i) => v.Length == 0 ? v : fields[i] switch
+                {
+                    "DispX" or "DispY" or "FX" or "FY" or "FZ" => Power(v, -3), "MX" or "MY" or "MZ" => Power(v, -6), _ => v,
+                }).ToArray()).ToList());
+            }
+            return all;
+        }
+
+        private static string Power(string v, int by) => v.Split('E') is var p && p.Length == 2 ? $"{p[0]}E{int.Parse(p[1]) + by}" : $"{v}E{by}";
+
+        public TableData All(string name) => _tables[name];
+        public override IReadOnlyList<StoryRow> Stories() => [new("Story2", 6, 3), new("Story1", 3, 3)];
+        public override IReadOnlyList<PointRow> Points() => _tables["Joint Assignments - Summary"].Rows.Select(r => new PointRow(r[2], 0, 0, r[0] switch { "Story2" => 6, "Story1" => 3, _ => 0 })).ToList();
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+        {
+            if (!_tables.TryGetValue(key, out var t)) return base.ReadTable(key, cases, combos);
+            if (cases is { Count: > 0 })
+            {
+                var again = Asked.Any(a => a.StartsWith(key + ":", StringComparison.Ordinal));
+                Asked.Add($"{key}: {string.Join(", ", cases)}");
+                if (again && Silent(cases[0])) throw new EtabsException("it did not come back");
+            }
+            var at = t.Fields.ToList().IndexOf("OutputCase");
+            return at < 0 ? t : new(t.Fields, t.Rows.Where(r => cases!.Contains(r[at])).Select(r => r.Select((v, i) => Changed(key, t.Fields[i], r[at], v)).ToArray()).ToList());
+        }
+    }
+
     static NumericResults.Writer Writer(string folder) => new(Path.Combine(folder, "results"), "S", Cases, _ => { }) { YModel = Path.Combine(folder, "m5.EDB") };
 
     /// <summary>The same for a model said to be SAFE's.</summary>
@@ -177,7 +221,7 @@ static class SolvedResultsTests
             Check(text == string.Join("\n", t["Element Forces - Area Shells"]!["rows"]!.AsArray().Select(r => string.Join("\t", r!.AsArray().Select(x => x!.GetValue<string>())))), "the text is the rows");
             notes.Clear();
             var lin = NumericResults.Tables(results, "S", ["Element Forces - Area Shells"], ["LIN"], notes, null, Combos.Of(Combinations));
-            Check(notes.Count == 1 && notes[0].Contains("not proven yet"), "the combination says it: " + string.Join("; ", notes));
+            Check(notes.Count == 2 && notes.Any(n => n.Contains("not proven yet")) && notes.Any(n => n.Contains(NumericResults.ComboNotProven)), "the combination says it: " + string.Join("; ", notes));
             Check(lin?["Element Forces - Area Shells"]?["rows"] is JsonArray { Count: 200 }, "a combination of load cases ETABS calls \"Single Value\" is built");
             w.Prove(link, first: true);
             w.Prove(link, first: false);
@@ -305,6 +349,77 @@ static class SolvedResultsTests
             // the run's own check of them, with ETABS's names as its API gives them: null for a mesh joint's object, "Single Value" for no step
             var lines = Combos.Check(link, results, defs, Calls.ToHashSet(), "1");
             Check(lines.Count == 2 && lines.All(l => l.Contains("is the same as") && l.Contains("JointDispl") && l.Contains("FrameForce") && l.Contains("AreaForceShell") && !l.Contains("no rows")), string.Join(" / ", lines));
+        }));
+
+        yield return ("Joint Drifts and Joint Design Reactions made from the joint results are ETABS's own rows, every mode too, after one load case was checked (large model, 2026-12-24)", () => With((folder, fake, plain) =>
+        {
+            var w = Writer(folder);
+            w.Fast(plain, Calls); w.Prove(plain, true); w.Prove(plain, false); w.Probe(plain, Calls); w.Finish(plain, []);
+            var results = Path.Combine(folder, "results");
+            string[] names = ["Joint Drifts", "Joint Design Reactions"];
+            JsonObject Cut() => new() { ["manifest"] = new JsonObject { ["left_out_for_time"] = new JsonArray("Joint Drifts", "Joint Design Reactions", "Another Table") }, ["tables"] = new JsonObject() };
+
+            // one value that differs in the first load case: the table stays with the program, and nothing of it is shown
+            var link = new JointTablesLink(plain) { Changed = (t, f, _, v) => t == "Joint Drifts" && f == "DispX" ? "7" : v };
+            var content = Cut();
+            var lines = JointTables.Make(link, content, results, Calls.ToHashSet());
+            Check(lines.Any(l => l.StartsWith("Joint Drifts is read from ETABS")) && !JointTables.Serves(results, "S", "Joint Drifts"), string.Join(" / ", lines));
+            Check(content["manifest"]!["left_out_for_time"]!.AsArray().Select(n => n!.ToString()).SequenceEqual(["Joint Drifts", "Another Table"]), "it is still to be read: " + content);
+
+            // one that differs in a later load case: only what the program gave is shown
+            link = new JointTablesLink(plain) { Changed = (t, f, c, v) => t == "Joint Design Reactions" && c == "Live" && f == "FZ" ? "7" : v, Silent = c => c == "PX" };
+            File.Delete(Path.Combine(results, "joint tables.json"));
+            lines = JointTables.Make(link, Cut(), results, Calls.ToHashSet());
+            var some = new List<string>(); var shown = new List<string>();
+            NumericResults.Tables(results, "S", ["Joint Design Reactions"], Cases, some, shown);
+            Check(lines.Any(l => l.Contains("is given only for the load cases read from ETABS")) && shown.Order().SequenceEqual(["Dead", "Live", "P-DELTA"]) && some.Count == 2, string.Join(" / ", [.. lines, .. shown, .. some]));
+
+            // the program stops answering after the first load case and the one of several steps
+            link = new JointTablesLink(plain) { Silent = c => c != "P-DELTA" };
+            File.Delete(Path.Combine(results, "joint tables.json"));
+            content = Cut();
+            lines = JointTables.Make(link, content, results, Calls.ToHashSet());
+            var most = string.Join(" / ", lines);
+            Check(content["manifest"]!["left_out_for_time"]!.AsArray().Count == 1 && content["manifest"]!["deferred"]!.AsArray().Count == 2, most + content);
+            Check(link.Asked.Count(a => a.StartsWith("Joint Drifts")) == 3 && link.Asked.Contains("Joint Drifts: P-DELTA"), "one load case is checked and the one of several steps is read: " + string.Join(" / ", link.Asked));
+            foreach (var name in names)
+                foreach (var c in Cases)
+                {
+                    var notes = new List<string>(); var served = new List<string>();
+                    var t = NumericResults.Tables(results, "S", [name], [c], notes, served)![name]!;
+                    var fields = t["fields"]!.AsArray().Select(f => f!.ToString()).ToList();
+                    var mine = t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).ToList();
+                    var all = link.All(name);
+                    var own = all.Rows.Where(r => r[all.Fields.ToList().IndexOf("OutputCase")] == c).ToList();
+                    Check(served.SequenceEqual([c]) && mine.Count == own.Count && own.Count >= 4, $"{name} {c}: {mine.Count} rows, ETABS gave {own.Count}");
+                    Check((notes.Any(n => n.Contains("not proven"))) == (c != "P-DELTA" && !lines.Any(l => l.StartsWith(name + ", made") && l.Contains($"every value of {c} "))), $"{name} {c}: {string.Join(" / ", notes)}");
+                    string Of(IReadOnlyList<string> f, string[] r, string field) => r[f.ToList().IndexOf(field)];
+                    foreach (var r in own)
+                    {
+                        var m = mine.Single(x => new[] { "Story", "Label", "UniqueName", "StepType", "StepNumber" }.All(f => Of(fields, x, f) == Of(all.Fields, r, f)));
+                        foreach (var f in fields.Skip(6))
+                            Check(JointTables.AsWritten(double.Parse(Of(fields, m, f), System.Globalization.CultureInfo.InvariantCulture), Of(all.Fields, r, f)), $"{name} {c} joint {r[2]} step {Of(all.Fields, r, "StepNumber")}: {f} {Of(fields, m, f)}, ETABS gave {Of(all.Fields, r, f)}");
+                    }
+                }
+            // together with another table, and a combination, which is not made
+            var said = new List<string>(); var given = new List<string>();
+            var both = NumericResults.Tables(results, "S", ["Joint Displacements", "Joint Drifts"], ["Dead", "LIN"], said, given, Combos.Of(Combinations))!;
+            Check(both.Count == 2 && given.SequenceEqual(["Dead"]) && said.Any(s => s.Contains("LIN is a combination")), string.Join(" / ", said) + string.Join(",", given));
+            Check(NumericResults.Tables(results, "OTHER", ["Joint Drifts"], ["Dead"], []) is null, "another model's are not shown");
+        }));
+
+        yield return ("a combination of a kind the run did not set against the program says not proven, and one it did says nothing (large model, 2026-12-24)", () => With((folder, fake, link) =>
+        {
+            var w = Writer(folder);
+            w.Fast(link, Calls); w.Prove(link, true); w.Prove(link, false);
+            var results = Path.Combine(folder, "results");
+            var defs = Combos.Of(Combinations);
+            List<string> Notes() { var n = new List<string>(); NumericResults.Tables(results, "S", ["Joint Displacements"], ["LIN", "ENV", "Dead"], n, [], defs); return n.Where(x => x.Contains(NumericResults.ComboNotProven)).ToList(); }
+            Check(Notes().Count == 2, "before the check: " + string.Join(" / ", Notes()));
+            fake.Silent = "ENV";
+            var lines = Combos.Check(link, results, defs, Calls.ToHashSet(), "1");
+            Check(lines.Any(l => l.StartsWith("Combinations (envelope): not proven")), string.Join(" / ", lines));
+            Check(Notes().Count == 1 && Notes()[0].Contains(" for ENV:"), "after it: " + string.Join(" / ", Notes()));
         }));
 
         yield return ("results worked out at once: what cannot be worked out is still read from the program, and nothing else is (Ahmed 2026-12-23)", () => With((folder, fake, link) =>
