@@ -310,7 +310,6 @@ public sealed class SolvedMembers
         if (joints.Any(j => j < 0 || j >= JointNames.Count) || sec < 0 || sec >= ShellSections.Count) return No("its record is not laid out as expected");
         Shell NoWith(string why) => new(name, joints, sec, axes, [], why);
         if (ShellSections[sec].Why is { } s) return NoWith(s);
-        if (ShellSections[sec].Thick && joints.Length == 3) return NoWith("a thick shell with three corners"); // no model of the program shows one yet (ThickPlate)
         if (!Zero(b, q + 24, 12)) return NoWith("it is offset from its joints");
         if (axes is null && F64(b, q + 36) != 0) return NoWith("its local axes are not given");
         var p = q + 47; // after the angle and three flags

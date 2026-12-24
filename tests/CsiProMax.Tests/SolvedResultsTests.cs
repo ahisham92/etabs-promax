@@ -601,13 +601,48 @@ static class SolvedResultsTests
             }
         }, "s5-thick"));
 
-        yield return ("a thick shell with three corners is left to the program, a thin one is not", () => With((folder, _, _) =>
+        // 22 loose elements held at every corner; load pattern JjDc moves corner j of each one 0.01 in direction c, and nothing else.
+        yield return ("thick shells of every shape: square, long, skew, warped and with three corners, other concretes, thicknesses, stiffness modifiers and turned axes, are SAP2000 26.3's own (TS1, 2026-12-24)", () => With((folder, _, _) =>
         {
-            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "s5-thick.Y_"));
-            Check(m.Shells.Count == 6 && m.Shells.All(x => x.Why is null && m.ShellSections[x.Section].Thick), "six thick shells, none of them left out");
-            var five = new double[20];
-            Check(!CsiProMax.ProgramFiles.ThickPlate.Forces(3, [0, 0, 1, 0, 0, 1], new double[9], m.ShellSections[0], m.Materials[m.ShellSections[0].Material], default, five), "three corners");
-        }, "s5-thick"));
+            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "ts1.Y_"));
+            var left = string.Join("; ", m.Shells.Where(x => x.Why is not null).Select(x => x.Name + ": " + x.Why));
+            Check(left.Length == 0, "left to the program: " + left);
+            Check(m.Shells.Count == 22 && m.Shells.Count(x => x.Joints.Length == 3) == 5, "22 elements, 5 with three corners");
+            var shells = new CsiProMax.ProgramFiles.SolvedShells(m, false);
+            // what the program lists: each element's corner in each pattern
+            var theirs = new Dictionary<(string Kind, string Shell, string Joint, string Pattern), double[]>();
+            foreach (var p in File.ReadLines(Path.Combine(folder, "program.txt")).Select(l => l.Split('\t')).Where(p => p[0] is "SHELL" or "JOINT"))
+                theirs[(p[0], p[2], p[3], p[4])] = p.Skip(5).Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var u = Enumerable.Range(0, m.JointNames.Count).Select(_ => new double[6]).ToArray();
+            var none = new double[m.Patterns.Count];
+            var wrong = new List<string>();
+            for (var at = 0; at < m.Shells.Count; at++)
+            {
+                var e = m.Shells[at];
+                int n = e.Joints.Length;
+                double[] most = new double[14], off = new double[14], forces = new double[32], joints = new double[24];
+                for (var j = 0; j < n; j++) for (var c = 0; c < 6; c++)
+                {
+                    u[e.Joints[j]][c] = 0.01;
+                    Check(shells.Work(at, u, none, forces) && shells.Joints(at, u, null, none, joints), e.Name + " is worked out");
+                    u[e.Joints[j]][c] = 0;
+                    for (var k = 0; k < n; k++)
+                    {
+                        var joint = m.JointNames[e.Joints[k]];
+                        double[] f = theirs[("SHELL", e.Name, joint, $"J{j}D{c + 1}")], r = theirs[("JOINT", e.Name, joint, $"J{j}D{c + 1}")];
+                        for (var i = 0; i < 14; i++)
+                        {
+                            double their = i < 8 ? f[i] : r[i - 8], mine = i < 8 ? forces[8 * k + i] : joints[6 * k + i - 8];
+                            most[i] = Math.Max(most[i], Math.Abs(their)); off[i] = Math.Max(off[i], Math.Abs(their - mine));
+                        }
+                    }
+                }
+                // forces, moments and shears each against the largest of their kind; then a corner's forces and its moments
+                foreach (var (what, from, to) in new[] { ("membrane", 0, 3), ("moments", 3, 6), ("shears", 6, 8), ("joint forces", 8, 11), ("joint moments", 11, 14) })
+                    if (off[from..to].Max() is var o && !(o < 1e-10 * most[from..to].Max())) wrong.Add($"{e.Name} {what} {o / most[from..to].Max():0.0e0}");
+            }
+            Check(wrong.Count == 0, "off from the program's own: " + string.Join("; ", wrong));
+        }, "ts1"));
 
         yield return ("a thick shell gives a deep cantilever strip its bending and its shear, and holds a plain curve exactly", () =>
         {
