@@ -26,7 +26,7 @@ public static class SapDesign
 
     /// <summary>The design kinds: SAP2000's word in the table names, the record of the preferences, its format and length, and the overwrites' list.</summary>
     public static readonly (string Kind, string Record, int Format, int Length, string Overwrites)[] Kinds =
-        [("Steel", "SteelPreferences", 10, 1206, "SteelOverwrites"), ("Concrete", "ConcretePreferences", 17, 1093, "ConcreteOverwrites"), ("Aluminum", "AluminumPreferences", 5, 461, ""), ("Cold Formed", "ColdFormedPreferences", 4, 481, ""), ("Concrete Shell", "ConcreteShellPreferences", 0, 0, "")];
+        [("Steel", "SteelPreferences", 10, 1206, "SteelOverwrites"), ("Concrete", "ConcretePreferences", 17, 1093, "ConcreteOverwrites"), ("Aluminum", "AluminumPreferences", 5, 461, "AluminumOverwrites"), ("Cold Formed", "ColdFormedPreferences", 4, 481, "ColdFormedOverwrites"), ("Concrete Shell", "ConcreteShellPreferences", 0, 0, "")];
 
     static readonly Lazy<Dictionary<(string Kind, char Part, string Code), Item[]>> All = new(() =>
     {
@@ -84,15 +84,22 @@ public static class SapDesign
 
     /// <summary>The overwrites' places. Concrete: sap-vars w006 to w008. Steel: the record of D19011's sixteen steel frames, whose first
     /// block is ETABS's own steel record field for field (DLRat to NetRat 120, 120, 360, 240, 240) and whose second block goes on
-    /// with its factors in the same order; only the program's own values were seen there.</summary>
+    /// with its factors in the same order. SAP2000's own saves with every number set to a value of its own (DS00 AISC 360-16, DS01 ACI 318-19,
+    /// DS03 AISI-16, DS15 EN 1999, 2026-12-24) show every number of these four codes here. Of those codes FrameType, FastToDeck, WithHole,
+    /// C1C2C3Option, ZaProgDet, Za, and ACI 318-19's CTorsion, TanTheta and TorsCover were not taken from the table, and EN 1999's C3 is kept without its sign turned: refused by name.</summary>
     static readonly Dictionary<string, Dictionary<string, Place>> OverwritePlaces = new()
     {
         ["Concrete"] = Join(Places(0, 'S', ("DesignSect", 4)), Places(0, 'W', ("FrameType", 8), ("CTorsion", 120)), // CTorsion: ETABS's Torsion, the third after DsMinor
-            Places(0, 'D', ("RLLF", 24), ("XLMajor", 32), ("XLMinor", 40), ("XKMajor", 48), ("XKMinor", 56), ("CmMajor", 64), ("CmMinor", 72), ("DnsMajor", 80), ("DnsMinor", 88), ("DsMajor", 96), ("DsMinor", 104))),
+            Places(0, 'D', ("RLLF", 24), ("XLMajor", 32), ("XLMinor", 40), ("XKMajor", 48), ("XKMinor", 56), ("CmMajor", 64), ("CmMinor", 72), ("DnsMajor", 80), ("DnsMinor", 88), ("DsMajor", 96), ("DsMinor", 104),
+                ("TanTheta", 124), ("TorsCover", 164))), // SAP2000 puts the preference's TanTheta in 124, and a cover (0.03175 m, 1.25 in; DS01) in 164
         ["Steel"] = Join(Places(0, 'S', ("DesignSect", 56)), Places(0, 'W', ("FrameType", 60), ("CheckDefl", 140), ("DeflType", 144)), Places(1, 'W', ("HSSReduceT", 467), ("HSSWelding", 471)),
             Places(0, 'D', ("Omega0", 68), ("DLRat", 148), ("SDLAndLLRat", 156), ("LLRat", 164), ("TotalRat", 172), ("NetRat", 180), ("DLAbs", 188), ("SDLAndLLAbs", 196), ("LLAbs", 204), ("TotalAbs", 212), ("NetAbs", 220), ("SpecCamber", 232), ("AreaRatio", 240), ("RLLF", 256)),
-            Places(1, 'D', ("XLMajor", 27), ("XLMinor", 35), ("XLLTB", 43), ("K2Major", 51), ("K2Minor", 59), ("K1Major", 67), ("K1Minor", 75), ("KLTB", 83), ("CmMajor", 91), ("CmMinor", 99), ("Cb", 107), ("B1Minor", 115), ("B1Major", 123), ("B2Minor", 131), ("B2Major", 139),
+            Places(1, 'D', ("XLMajor", 27), ("XLMinor", 35), ("XLLTB", 43), ("K2Major", 51), ("K2Minor", 59), ("K1Major", 67), ("K1Minor", 75), ("KLTB", 83), ("CmMajor", 91), ("CmMinor", 99), ("Cb", 107), ("B1Minor", 131), ("B1Major", 139), ("B2Minor", 147), ("B2Major", 155),
                 ("Fy", 475), ("Ry", 483), ("Pnc", 523), ("Pnt", 531), ("Mn3", 539), ("Mn2", 547), ("Vn2", 563), ("Vn3", 571), ("DCLimit", 659))),
+        ["Aluminum"] = Join(Places(0, 'S', ("DesignSect", 8)), Places(0, 'W', ("FlexCurve", 296), ("TorFlexCurve", 300), ("LTBCurve", 304), ("MaterialBucklingClass", 568), ("LTBFixedEnd", 572)),
+            Places(0, 'D', ("NetAreaRatio", 24), ("LLRF", 176), ("Ky", 184), ("Kz", 192), ("Ly", 200), ("Lz", 208), ("C1", 232), ("C2", 280), ("LLTB", 388), ("KLTB", 396), ("DCLimit", 428), ("kw", 472), ("Mcr", 480), ("NcrT", 488), ("NcrTF", 496), ("NtRd", 504), ("NRk", 512), ("MyRk", 520), ("MzRk", 528), ("V2Rd", 536), ("V3Rd", 544), ("TRd", 552), ("TauwEd", 560))),
+        ["Cold Formed"] = Join(Places(0, 'S', ("DesignSect", 8)),
+            Places(0, 'D', ("RLLF", 112), ("XLMajor", 120), ("XLMinor", 128), ("XKMajor", 136), ("XKMinor", 144), ("CmMajor", 152), ("CmMinor", 160), ("CtfMajor", 168), ("CtfMinor", 176), ("AlphaMinor", 192), ("AlphaMajor", 200), ("FastEcc", 212), ("HoleDiaWeb", 236), ("Mn33LTB", 292), ("Mn22LTB", 300), ("SRLimit", 324), ("XLLTB", 332), ("XKLTB", 340), ("HoleLengthWeb", 364), ("HoleSpacing", 372), ("AsymIntRatioMajor", 380), ("AsymIntRatioMinor", 388), ("CbMajor", 408), ("CbMinor", 416), ("B1Major", 424), ("B1Minor", 432), ("B2Major", 440), ("B2Minor", 448), ("XLDIST", 496), ("XKDIST", 504), ("kPhiDistortional", 512))),
     };
 
     static readonly string[] Aisc360 = ["AISC 360", "AISC360", "API 4F", "KBC"], Aci = ["ACI ", "KBC"];

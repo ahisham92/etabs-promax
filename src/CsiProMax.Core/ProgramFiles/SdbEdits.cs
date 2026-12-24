@@ -4654,7 +4654,7 @@ public sealed partial class SdbEdits
         // that procedure's overwrite list. The frame's own overwrite goes, the later places of the same procedure move down,
         // and every overwrite's frame place after this frame moves down (pile P03 concrete; D19011 D07 with steel).
         var (procedure, overwrite) = (frame.Items[FOverwrite].Number, frame.Items[FMesh].Number);
-        if (overwrite > 0 && procedure is not (1 or 2)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
+        if (overwrite > 0 && procedure is not (1 or 2 or 7 or 8)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
         if (Nested(root, "ConcreteOverwrites") is { Items: { } concrete } concreteList)
         {
             if (procedure == 2 && overwrite > 0)

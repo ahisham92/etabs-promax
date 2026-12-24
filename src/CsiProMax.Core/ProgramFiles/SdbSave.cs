@@ -4461,12 +4461,12 @@ public static partial class SdbSave
             var (gone, added) = Diff(T(was, t), T(now, t));
             foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
         }
-        // Steel and concrete design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
+        // Steel, concrete, aluminum and cold formed design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
         foreach (var overwrites in was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase)).ToList())
         {
-            if (SapDesign.Of(overwrites) is not var (kind, code) || kind is not ("Steel" or "Concrete")) continue;
+            if (SapDesign.Of(overwrites) is not var (kind, code) || kind is "Concrete Shell") continue;
             // Only the table of the model's own code takes effect in the program; a row of another code's is named below.
-            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind == "Steel" ? "SteelCode" : "ConcCode") is { Length: > 0 } own && !own.Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
+            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind switch { "Steel" => "SteelCode", "Concrete" => "ConcCode", "Aluminum" => "AlumCode", _ => "ColdCode" }) is { Length: > 0 } own && !own.Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
             var had = ByKey(was, overwrites, "Frame");
             var designed = ByKey(was, "FRAME DESIGN PROCEDURES", "Frame");
             if (kind == "Concrete")
