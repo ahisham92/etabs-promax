@@ -42,7 +42,7 @@ internal static class ResultsCheck
             if (Pack.Later(t) && NumericResults.CallFor(t.Name) is { } call && numericCalls.Contains(call)) continue;
             var held = tables[t.Name] as JsonObject;
             var said = notes.FirstOrDefault(n => (n.Contains($"'{t.Key}'", StringComparison.Ordinal) || n.Contains($"'{t.Name}'", StringComparison.Ordinal))
-                && (n.Contains("left out", StringComparison.Ordinal) || n.Contains("stopped at", StringComparison.Ordinal) || n.Contains("could not be read", StringComparison.Ordinal)));
+                && (n.Contains("left out", StringComparison.Ordinal) || n.Contains("stopped at", StringComparison.Ordinal) || n.Contains("' is without ", StringComparison.Ordinal) || n.Contains("could not be read", StringComparison.Ordinal)));
             if (held is null)
             {
                 // Read and empty for these load cases and combinations: nothing to bring.
@@ -91,6 +91,7 @@ internal static class ResultsCheck
             if (tables.ContainsKey(name)) continue;
             say?.Invoke($"Reading {name} for the load cases");
             JsonObject got;
+            using var most = SlowTurn(name) > 0 ? Pack.Within(SlowMost) : null;
             try { got = Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes, tables); }
             catch (EtabsException ex) { notes.Add($"'{name}' could not be read for the load cases ({ex.Message})."); continue; }
             if (got[name] is not JsonObject table) continue;
@@ -117,14 +118,21 @@ internal static class ResultsCheck
 
     /// <summary>
     /// Where a table stands among those a large model's program is slow to give: 0 for one it gives fast. ETABS took
-    /// 9 minutes for "Joint Design Reactions" of a large model and over 2 for "Modal Direction Factors", and did not come
-    /// back in 3 from "Joint Displacements (Including Internal Mesh Joints)" for one load case; after that no call was
-    /// answered. These are read last, that one last of all (the large timed run of 2026-12-24).
+    /// 9 minutes for "Joint Design Reactions" of a large model, over 11 for "Joint Drifts" and over 2 for "Modal Direction
+    /// Factors", and did not come back in 3 from "Joint Displacements (Including Internal Mesh Joints)" for one load case;
+    /// after that no call was answered. So every table of the joints and members is read last, that one last of all
+    /// (the large timed runs of 2026-12-24).
     /// </summary>
     internal static int SlowTurn(string name) =>
         name.Contains("Internal Mesh", StringComparison.OrdinalIgnoreCase) ? 3
         : name.Equals("Modal Direction Factors", StringComparison.OrdinalIgnoreCase) ? 2
-        : name.Equals("Joint Design Reactions", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        : Pack.Later(new TableName(name, name, false)) ? 1 : 0;
+
+    /// <summary>
+    /// How long one table of <see cref="SlowTurn"/> may take; the load cases it had no time for are named. The joint and
+    /// member results themselves are in by then, and a run is not held for one more table of them (2026-12-24).
+    /// </summary>
+    internal static TimeSpan SlowMost { get; set; } = TimeSpan.FromMinutes(3);
 
     private static HashSet<string> Names(JsonNode? node) =>
         (node as JsonArray ?? []).Select(n => n?.ToString() ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
