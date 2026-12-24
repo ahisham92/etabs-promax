@@ -61,7 +61,7 @@ public sealed partial class EdbEdits
         {
             f.AddRange([D(0), D(0), D(0), D(0), I(0, "DoDesign"), D(0, "LLRF"), I(0, "Seismic"), I(0, "SDGrade")]);
             f.AddRange(new[] { "Length", "ThkLeft", "DepthLeft", "CovBotLeft", "CovTopLeft", "SlabWidthLeft", "SlabDepthLeft", "ThkRight", "DepthRight", "CovBotRight", "CovTopRight", "SlabWidthRight", "SlabDepthRight" }.Select(k => D(0, k)));
-            f.AddRange([I(0, "Material"), I(0, "ConsiderVc"), I(0, "IgnorePu"), new Value { Kind = Kind.Raw, Bytes = (byte[])SpandrelTail.Clone() }]);
+            f.AddRange([I(0, "Material"), I(0, "ConsiderVc"), I(0, "IgnorePu"), .. SpandrelTail()]);
             return new Value { Kind = Kind.Record, Name = "SpandrelOverwrite", Class = "SpandrelOverwrite", Format = 4, Items = f };
         }
         // WallOverwrite@10 after its colour, one letter a field: d, i, an empty list (l) or the four in one place (g).
