@@ -26,8 +26,8 @@ public static class EngineRun
     public static readonly IReadOnlyDictionary<string, (string Kind, string Name)[]> Kinds = new Dictionary<string, (string Kind, string Name)[]>
     {
         ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("composite_column", "Composite columns"), ("joist", "Steel joists"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs")],
-        ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames")],
-        ["safe"] = [("slab", "Slabs, strips and punching")],
+        ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("aluminum", "Aluminum frames"), ("cold_formed", "Cold formed steel frames")],
+        ["safe"] = [("slab", "Slabs, beams, strips and punching")],
     };
 
     private static readonly object Gate = new();
@@ -223,7 +223,7 @@ public static class EngineRun
 
     /// <summary>The arguments of run_design for the kinds asked, in each program's own tool.</summary>
     internal static string DesignArgs(CsiProgram program, IReadOnlyList<string> kinds) => program.Key == "sap2000"
-        ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete") })
+        ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete"), aluminum = kinds.Contains("aluminum"), cold_formed = kinds.Contains("cold_formed") })
         : JsonSerializer.Serialize(new { kinds });
 
     /// <summary>Where the selected objects are (frames by their ends, areas by their centre), to find them in the program, whose names may differ.</summary>
@@ -572,6 +572,8 @@ public static class EngineRun
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     lock (Gate)
                     {
+                        // SAP2000 names a kind the model has no frames of in "notes".
+                        if (designed["notes"] is JsonArray { Count: > 0 } told) Lines.Add("Designs that did not run: " + string.Join("; ", told.Select(x => x?.ToString())) + ".");
                         if (nothing.Count > 0) Lines.Add($"{program.Name} found nothing to design for: {string.Join(", ", nothing)}.");
                         foreach (var n in undone) { Lines.Add("Not designed. " + n + "."); _short.Add("Not designed. " + n); }
                     }
