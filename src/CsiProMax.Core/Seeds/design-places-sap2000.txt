@@ -215,7 +215,7 @@ place|Concrete|O|KPhiMinor|D|0|662||Indian IRC 112-2020
 place|Concrete|O|KcMajor|D|0|598||Eurocode 2-2004;Italian NTC 2008
 place|Concrete|O|KcMajor|D|0|702||Indian IRC 112-2020
 place|Concrete|O|KcMinor|D|0|606||Eurocode 2-2004;Italian NTC 2008
-place|Concrete|O|KcMinor|D|0|710||Indian IRC 112-2020
+place|Concrete|O|KcMinor|D|0|718||Indian IRC 112-2020
 place|Concrete|O|KrMajor|D|0|534||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
 place|Concrete|O|KrMajor|D|0|638||Indian IRC 112-2020
 place|Concrete|O|KrMinor|D|0|542||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
@@ -1121,8 +1121,8 @@ list|Steel|BS5950 90|FrameType|
 list|Steel|CAN-CSA-S16-01|FrameType|
 list|Steel|CISC 95|FrameType|
 list|Steel|CSA S16-14|FrameType|Type LD MRF~Type MD MRF~Type D MRF~Type LD CBF(V)~Type LD CBF(TC)~Type LD CBF(TO)~Type LD CBF(OT)~Type MD CBF(V)~Type MD CBF(TC)~Type MD CBF(TO)~Type MD CBF(OT)~EBF~Cantilever Column~Conventional MF~Conventional BF
-list|Steel|CSA S16-19|FrameType|Type LD MRF~Type MD MRF~Type D MRF~Type LD CBF(V)~Type LD CBF(TC)~Type LD CBF(TO)~Type LD CBF(OT)~Type MD CBF(V)~Type MD CBF(TC)~Type MD CBF(TO)~Type MD CBF(OT)~EBF~Cantilever Column~Conventional MF~Conventional BF
 list|Steel|CSA S16-19|SC|~~~SC3~SC4
+list|Steel|CSA S16-19|FrameType|Type LD MRF~Type MD MRF~Type D MRF~Type LD CBF(V)~Type LD CBF(TC)~Type LD CBF(TO)~Type LD CBF(OT)~Type MD CBF(V)~Type MD CBF(TC)~Type MD CBF(TO)~Type MD CBF(OT)~EBF~Cantilever Column~Conventional MF~Conventional BF
 list|Steel|CSA-S16-09|FrameType|Type LD MRF~Type MD MRF~Type D MRF~Type LD CBF(V)~Type LD CBF(TC)~Type LD CBF(TO)~Type LD CBF(OT)~Type MD CBF(V)~Type MD CBF(TC)~Type MD CBF(TO)~Type MD CBF(OT)~EBF~Cantilever Column~Conventional MF~Conventional BF
 list|Steel|Chinese 2010|FrameType|Sway Moment Frame, SMF~Concentrically Braced Frame, CBF~Eccentrically Braced Frame, EBF~NonSway Moment Frame, NMF
 list|Steel|Chinese 2018|FrameType|Sway Moment Frame, SMF~Concentrically Braced Frame, CBF~Eccentrically Braced Frame, EBF~NonSway Moment Frame, NMF
