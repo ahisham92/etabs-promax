@@ -82,15 +82,20 @@ static class EdbSaveSdCopyTests
             finally { File.Delete(output); }
         });
 
-        yield return ("edb save sd copy: a copy of a section no save showed copied (a concrete rectangle) is refused by name", () =>
+        yield return ("edb save sd copy: a copy of a concrete rectangle is written and read back as drawn (refused until the drawn shapes were built, PR 1118)", () =>
         {
             var start = Path.Combine(saves, "V01-steel-angle.EDB");
             var model = EdbSave.Open(start);
             var concrete = model.FrameSections.First(f => f.Shape == "Concrete Rectangular");
             var copy = FrameTableShapes.ToSd(model, concrete.Name, false);
             Check(copy.Name == "FSec1", "named FSec1");
-            var r = EdbSave.Save(start, model, Path.Combine(Path.GetTempPath(), "cpm-sd-refused.EDB"));
-            Check(!r.Written && r.Refused.Any(x => x.Contains("frame section FSec1 (SD Section)")), "not refused by name: " + string.Join(" | ", r.Refused));
+            var output = Path.Combine(Path.GetTempPath(), "cpm-sd-concrete.EDB");
+            var r = EdbSave.Save(start, model, output);
+            Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+            var back = EdbSave.Open(output).FrameSections.FirstOrDefault(f => f.Name == "FSec1");
+            File.Delete(output);
+            Check(back is not null && back.Shape == copy.Shape, $"read back as {back?.Shape ?? "nothing"}, the copy is {copy.Shape}");
+            Check(back!.Material == copy.Material, $"material {back.Material}, not {copy.Material}");
         });
     }
 
