@@ -76,6 +76,8 @@ public static class DefineTools
             form["kept"] = new JsonObject(kept.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value)));
             // The fields the file itself holds: the program's default set over one is a value, not a blank.
             form["held"] = new JsonArray(ProgramForms.HeldFields(m, d.TablePrefix + code).Select(x => (JsonNode)x).ToArray());
+            // What each field is picked from, for the form of a code no picture shows.
+            form["picks"] = new JsonObject(CsiProMax.ProgramFiles.EdbModel.PreferenceChoices(m, d.Kind, code).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)v).ToArray()))));
             return form;
         }
         return new JsonObject

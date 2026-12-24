@@ -99,7 +99,7 @@ static class SpectrumFormCurveTests
     }
 
     /// <summary>What a script prints, or null on a PC without node; GitHub's runners have it.</summary>
-    static string? Node(string js, params string[] more)
+    internal static string? Node(string js, params string[] more)
     {
         var file = Path.Combine(Path.GetTempPath(), "cpm-spectra-" + Guid.NewGuid().ToString("N")[..8] + ".js");
         File.WriteAllText(file, js);

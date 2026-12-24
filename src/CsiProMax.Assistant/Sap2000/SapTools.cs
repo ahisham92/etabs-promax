@@ -173,12 +173,12 @@ public static class SapTools
             """, Ask.Never, CheckDisplacement),
 
         new("run_design",
-            "Runs SAP2000's steel and concrete frame design (its own codes, as the model is set) on the analysed model. The engineer is always asked first.",
-            """{"type":"object","properties":{"steel":{"type":"boolean","description":"Default true."},"concrete":{"type":"boolean","description":"Default true."}}}""",
-            Ask.Always, RunDesign, _ => "Run steel and concrete frame design"),
+            "Runs SAP2000's steel, concrete, aluminum and cold formed steel frame design (its own codes, as the model is set) on the analysed model. A kind the model has no frames of is named in notes. Concrete shell design has no start in SAP2000's API: Design > Concrete Shell Design starts it. The engineer is always asked first.",
+            """{"type":"object","properties":{"steel":{"type":"boolean","description":"Default true."},"concrete":{"type":"boolean","description":"Default true."},"aluminum":{"type":"boolean","description":"Default true."},"cold_formed":{"type":"boolean","description":"Default true."}}}""",
+            Ask.Always, RunDesign, _ => "Run the frame design"),
 
         new("design_ratios",
-            "Design results from SAP2000's design summaries: steel frames' demand/capacity ratios (with the governing combination and the members over 1.0), and concrete columns' PMM ratios or reinforcing and beams' reinforcing. Needs run_design first.",
+            "Design results from SAP2000's design summaries: steel frames' demand/capacity ratios (with the governing combination and the members over 1.0), the same for aluminum and cold formed frames, and concrete columns' PMM ratios or reinforcing and beams' reinforcing. Needs run_design first.",
             """
             {"type":"object","properties":{
               "frames":{"type":"array","items":{"type":"string"},"description":"Default: every frame."},
@@ -878,18 +878,27 @@ public static class SapTools
         return result;
     }
 
+    /// <summary>What a design call answers when the design is not there: SAP2000's own refusal, or a version without the call.</summary>
+    private static bool NoDesign(Exception ex) => ex is EtabsException or MissingMethodException or MissingMemberException or ArgumentException
+        or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException;
+
     private static JsonNode RunDesign(JsonElement a, ICsiLink e)
     {
         var done = new JsonArray();
         var notes = new JsonArray();
         e.Raw("run the design", m =>
         {
-            if (a.Flag("steel", true))
-                try { Ok(m.DesignSteel.StartDesign(), "run steel design"); done.Add("steel"); }
-                catch (EtabsException ex) { notes.Add(ex.Message + " (no steel frames, or no steel design combinations?)"); }
-            if (a.Flag("concrete", true))
-                try { Ok(m.DesignConcrete.StartDesign(), "run concrete design"); done.Add("concrete"); }
-                catch (EtabsException ex) { notes.Add(ex.Message + " (no concrete frames, or no concrete design combinations?)"); }
+            // Each kind alone, so a kind the model has no frames of (or a version without it) does not stop the others.
+            void Start(string kind, string name, Func<object> start)
+            {
+                if (!a.Flag(kind, true)) return;
+                try { Ok(start(), $"run {name} design"); done.Add(kind); }
+                catch (Exception ex) when (NoDesign(ex)) { notes.Add($"{ex.Message.TrimEnd('.')} (no {name} frames, or no {name} design combinations?)"); }
+            }
+            Start("steel", "steel", () => m.DesignSteel.StartDesign());
+            Start("concrete", "concrete", () => m.DesignConcrete.StartDesign());
+            Start("aluminum", "aluminum", () => m.DesignAluminum.StartDesign());
+            Start("cold_formed", "cold formed steel", () => m.DesignColdFormed.StartDesign());
             return null;
         });
         return new JsonObject { ["designed"] = done, ["notes"] = notes, ["next"] = "Read the results with design_ratios." };
@@ -900,30 +909,36 @@ public static class SapTools
         var frames = a.Texts("frames");
         var limit = a.Whole("limit", 50);
         var result = new JsonObject();
+        var notRead = new Dictionary<string, string>();
         e.Raw("read the design results", m =>
         {
             var targets = frames.Count > 0 ? frames.Select(f => (f, 0)).ToList() : [("ALL", 1)]; // design takes eItemType: 0 object, 1 group, 2 selected (not the results' eItemTypeElm, where the group is 2)
-            var steel = new List<(string Frame, double Ratio, string Type, string Combo, string Error)>();
+            var steel = new List<(string Kind, string Frame, double Ratio, string Type, string Combo, string Error)>();
             var columns = new List<(string Frame, double Ratio, double Area, string Combo, string Error)>();
             var beams = new List<(string Frame, double Top, double Bottom, double Shear, string Error)>();
+            // A read that failed is said once for each kind: a silent miss would look like a model with no such frames.
+            void NotRead(string what, Exception ex) { if (!notRead.ContainsKey(what)) notRead[what] = ex.Message; }
             foreach (var (name, item) in targets)
             {
-                try
-                {
-                    int n = 0; string[] fn = None, combo = None, err = None, warn = None; double[] ratio = NoNumbers, loc = NoNumbers; int[] rtype = [];
-                    if (Convert.ToInt32(m.DesignSteel.GetSummaryResults(name, ref n, ref fn, ref ratio, ref rtype, ref loc, ref combo, ref err, ref warn, item)) == 0)
-                        for (var i = 0; i < n; i++)
-                            steel.Add((fn[i], ratio[i], rtype.Length > i ? rtype[i] switch { 1 => "PMM", 2 => "major shear", 3 => "minor shear", 4 => "major beam-column capacity", 5 => "minor beam-column capacity", _ => "other" } : "", combo[i], err[i]));
-                }
-                catch (Exception ex) when (ex is EtabsException or MissingMethodException or System.Runtime.InteropServices.COMException) { }
+                // Steel, aluminum and cold formed give the same summary.
+                foreach (var (kind, title, read) in new (string, string, Func<object>)[] { ("steel", "steel frames", () => m.DesignSteel), ("aluminum", "aluminum frames", () => m.DesignAluminum), ("cold_formed", "cold formed frames", () => m.DesignColdFormed) })
+                    try
+                    {
+                        dynamic design = read();
+                        int n = 0; string[] fn = None, combo = None, err = None, warn = None; double[] ratio = NoNumbers, loc = NoNumbers; int[] rtype = [];
+                        if (Convert.ToInt32(design.GetSummaryResults(name, ref n, ref fn, ref ratio, ref rtype, ref loc, ref combo, ref err, ref warn, item)) == 0)
+                            for (var i = 0; i < n; i++)
+                                steel.Add((kind, fn[i], ratio[i], rtype.Length > i ? rtype[i] switch { 1 => "PMM", 2 => "major shear", 3 => "minor shear", 4 => "major beam-column capacity", 5 => "minor beam-column capacity", _ => "other" } : "", combo[i], err[i]));
+                    }
+                    catch (Exception ex) when (NoDesign(ex)) { NotRead(title, ex); }
                 try
                 {
                     int n = 0; string[] fn = None, pc = None, vc = None, wc = None, err = None, warn = None;
-                    double[] loc = NoNumbers, area = NoNumbers, ratio = NoNumbers, av = NoNumbers, aw = NoNumbers; int option = 0;
+                    double[] loc = NoNumbers, area = NoNumbers, ratio = NoNumbers, av = NoNumbers, aw = NoNumbers; int[] option = []; // one for each row: 1 check, 2 design
                     if (Convert.ToInt32(m.DesignConcrete.GetSummaryResultsColumn(name, ref n, ref fn, ref option, ref loc, ref pc, ref area, ref ratio, ref vc, ref av, ref wc, ref aw, ref err, ref warn, item)) == 0)
                         for (var i = 0; i < n; i++) columns.Add((fn[i], ratio[i], area[i], pc[i], err[i]));
                 }
-                catch (Exception ex) when (ex is EtabsException or MissingMethodException or System.Runtime.InteropServices.COMException) { }
+                catch (Exception ex) when (NoDesign(ex)) { NotRead("concrete columns", ex); }
                 try
                 {
                     int n = 0; string[] fn = None, tc = None, bc = None, vc = None, tlc = None, ttc = None, err = None, warn = None;
@@ -931,12 +946,12 @@ public static class SapTools
                     if (Convert.ToInt32(m.DesignConcrete.GetSummaryResultsBeam(name, ref n, ref fn, ref loc, ref tc, ref top, ref bc, ref bottom, ref vc, ref shear, ref tlc, ref tl, ref ttc, ref tt, ref err, ref warn, item)) == 0)
                         for (var i = 0; i < n; i++) beams.Add((fn[i], top[i], bottom[i], shear[i], err[i]));
                 }
-                catch (Exception ex) when (ex is EtabsException or MissingMethodException or System.Runtime.InteropServices.COMException) { }
+                catch (Exception ex) when (NoDesign(ex)) { NotRead("concrete beams", ex); }
             }
-            if (steel.Count > 0)
+            foreach (var kind in steel.GroupBy(s => s.Kind))
             {
-                var worst = steel.GroupBy(s => s.Frame).Select(g => g.MaxBy(s => s.Ratio)).OrderByDescending(s => s.Ratio).ToList();
-                result["steel"] = new JsonObject
+                var worst = kind.GroupBy(s => s.Frame).Select(g => g.MaxBy(s => s.Ratio)).OrderByDescending(s => s.Ratio).ToList();
+                result[kind.Key] = new JsonObject
                 {
                     ["members"] = worst.Count, ["max_ratio"] = R(worst[0].Ratio, 3), ["at"] = worst[0].Frame, ["combination"] = worst[0].Combo,
                     ["over_1"] = List(worst.Where(s => s.Ratio > 1).Select(s => s.Frame).Take(200)),
@@ -968,7 +983,9 @@ public static class SapTools
             }
             return null;
         });
-        if (result.Count == 0) throw new ToolInputException("SAP2000 has no design results: run the analysis, then run_design, and check that the frames have steel or concrete sections.");
+        var missed = string.Join("; ", notRead.Select(n => $"{n.Key}: {n.Value}"));
+        if (result.Count == 0) throw new ToolInputException("SAP2000 has no design results: run the analysis, then run_design, and check that the frames have steel, concrete, aluminum or cold formed sections." + (missed.Length > 0 ? " Not read: " + missed : ""));
+        if (missed.Length > 0) result["not_read"] = missed;
         result["units"] = Units(e);
         return result;
     }

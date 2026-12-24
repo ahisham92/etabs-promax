@@ -631,34 +631,93 @@ static class SolvedResultsTests
             Check(most > 1e-6 * with.Max(Math.Abs), "the membrane force counts for something");
         }));
 
-        yield return ("a thick shell made stiff in shear is the thin shell ETABS proved, whichever way it is worked out", () => With((folder, _, _) =>
+        yield return ("thick slabs and walls: SAP2000 26.3's own forces, strains and joint forces are the ones worked out from its files (Ahmed 2026-12-23)", () => With((folder, fake, _) =>
         {
-            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "m5.Y_"));
-            using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB"));
-            var u = y.GetDisplacements(y.Case("PX"))!;
-            var none = new double[m.Patterns.Count];
-            (double[] Forces, double[] Joints) Of(CsiProMax.ProgramFiles.ThickPlate.Way way)
+            string[] cases = ["DEAD", "LIVE", "PX", "TEMP"], calls = ["AreaForceShell", "AreaStrainShell", "AreaJointForceShell"];
+            var loads = cases.ToDictionary(c => c, c => (List<(string, double)>?)[(c, 1.0)]);
+            var results = Path.Combine(folder, "results");
+            Directory.CreateDirectory(results);
+            var s = SolvedResults.Open(Path.Combine(folder, "s5-thick.sdb"), results, cases, loads, "kN", "m", out var why);
+            Check(s is not null, why ?? "");
+            foreach (var call in calls)
             {
-                var s = new CsiProMax.ProgramFiles.SolvedShells(m, true, way);
-                var f = new double[32 * m.Shells.Count]; var j = new double[24 * m.Shells.Count];
-                for (var k = 0; k < m.Shells.Count; k++) Check(s.Work(k, u, none, f.AsSpan(32 * k, 32)) && s.Joints(k, u, null, none, j.AsSpan(24 * k, 24)), "element " + m.Shells[k].Name);
-                return (f, j);
-            }
-            var thin = Of(default);
-            for (var k = 0; k < m.ShellSections.Count; k++) m.ShellSections[k] = m.ShellSections[k] with { Thick = true, Shear13 = 1e6, Shear23 = 1e6 };
-            foreach (var way in CsiProMax.ProgramFiles.ThickPlate.Ways.Where(w => !w.HasFlag(CsiProMax.ProgramFiles.ThickPlate.Way.MeanOut)))
-            {
-                var thick = Of(way);
-                for (var c = 0; c < (way == default ? 6 : 8); c++) // its own shears are left out: a strain of nearly nothing times 1e6
+                Check(s!.Take(call) is null, call + " is worked out");
+                foreach (var c in cases)
                 {
-                    double Big(double[] a) => Enumerable.Range(0, a.Length / 8).Max(i => Math.Abs(a[8 * i + c]));
-                    var off = Enumerable.Range(0, thin.Forces.Length / 8).Max(i => Math.Abs(thin.Forces[8 * i + c] - thick.Forces[8 * i + c]));
-                    Check(off <= 1e-4 * Big(thin.Forces), $"{way}, force {c + 1}: off by {off / Big(thin.Forces):0.0e0}");
+                    var mine = s.Rows(call, c);
+                    var (fields, rows) = fake.Rows(call, [c]);
+                    Check(mine.Rows == rows.Count && rows.Count == 24, $"{call} {c}: {mine.Rows} rows");
+                    foreach (var (name, v) in mine.Numbers.Where(n => !n.Name.Contains("Angle") && n.Name != "StepNum"))
+                    {
+                        var theirs = rows.Select(r => ETABSv1.SolvedFake.Number(r[Array.IndexOf(fields, name)])).ToArray();
+                        var off = theirs.Zip(v).Max(p => Math.Abs(p.First - p.Second)) / theirs.Max(Math.Abs);
+                        Check(off < 1e-10, $"{call} {c} {name}: off by {off:0.0e0} of the largest");
+                    }
                 }
-                var worst = thin.Joints.Zip(thick.Joints).Max(p => Math.Abs(p.First - p.Second));
-                Check(worst <= 1e-4 * thin.Joints.Max(Math.Abs), $"{way}, joint forces: off by {worst / thin.Joints.Max(Math.Abs):0.0e0}");
             }
-        }));
+        }, "s5-thick"));
+
+        yield return ("a shell whose own axes lie a little out of its plane, as a warped one's do, gives the same forces as with them in it (SAP2000 26.3's sloping slabs, 2026-12-24)", () => With((folder, _, _) =>
+        {
+            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "s5-thick.Y_"));
+            using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "s5-thick.EDB"));
+            var u = y.GetDisplacements(y.Case("PX"))!;
+            double[] Of() { var o = new double[32]; Check(new CsiProMax.ProgramFiles.SolvedShells(m, false).Work(0, u, new double[m.Patterns.Count], o), "the element"); return o; }
+            var flat = Of();
+            var a = m.Shells[0].Axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1];
+            foreach (var kept in new[] { 0, 1 }) // tilted about axis 1, then about axis 2
+            {
+                double c = Math.Cos(0.01), s = Math.Sin(0.01);
+                var t = (double[])a.Clone();
+                var other = 1 - kept;
+                for (var k = 0; k < 3; k++) { t[3 * other + k] = c * a[3 * other + k] + s * a[6 + k]; t[6 + k] = c * a[6 + k] - s * a[3 * other + k]; }
+                m.Shells[0] = m.Shells[0] with { Axes = t };
+                Check(Of().Zip(flat).All(p => Math.Abs(p.First - p.Second) <= 1e-10 * flat.Max(Math.Abs)), $"tilted about axis {kept + 1}");
+            }
+        }, "s5-thick"));
+
+        // 22 loose elements held at every corner; load pattern JjDc moves corner j of each one 0.01 in direction c, and nothing else.
+        yield return ("thick shells of every shape: square, long, skew, warped and with three corners, other concretes, thicknesses, stiffness modifiers and turned axes, are SAP2000 26.3's own (TS1, 2026-12-24)", () => With((folder, _, _) =>
+        {
+            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "ts1.Y_"));
+            var left = string.Join("; ", m.Shells.Where(x => x.Why is not null).Select(x => x.Name + ": " + x.Why));
+            Check(left.Length == 0, "left to the program: " + left);
+            Check(m.Shells.Count == 22 && m.Shells.Count(x => x.Joints.Length == 3) == 5, "22 elements, 5 with three corners");
+            var shells = new CsiProMax.ProgramFiles.SolvedShells(m, false);
+            // what the program lists: each element's corner in each pattern
+            var theirs = new Dictionary<(string Kind, string Shell, string Joint, string Pattern), double[]>();
+            foreach (var p in File.ReadLines(Path.Combine(folder, "program.txt")).Select(l => l.Split('\t')).Where(p => p[0] is "SHELL" or "JOINT"))
+                theirs[(p[0], p[2], p[3], p[4])] = p.Skip(5).Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var u = Enumerable.Range(0, m.JointNames.Count).Select(_ => new double[6]).ToArray();
+            var none = new double[m.Patterns.Count];
+            var wrong = new List<string>();
+            for (var at = 0; at < m.Shells.Count; at++)
+            {
+                var e = m.Shells[at];
+                int n = e.Joints.Length;
+                double[] most = new double[14], off = new double[14], forces = new double[32], joints = new double[24];
+                for (var j = 0; j < n; j++) for (var c = 0; c < 6; c++)
+                {
+                    u[e.Joints[j]][c] = 0.01;
+                    Check(shells.Work(at, u, none, forces) && shells.Joints(at, u, null, none, joints), e.Name + " is worked out");
+                    u[e.Joints[j]][c] = 0;
+                    for (var k = 0; k < n; k++)
+                    {
+                        var joint = m.JointNames[e.Joints[k]];
+                        double[] f = theirs[("SHELL", e.Name, joint, $"J{j}D{c + 1}")], r = theirs[("JOINT", e.Name, joint, $"J{j}D{c + 1}")];
+                        for (var i = 0; i < 14; i++)
+                        {
+                            double their = i < 8 ? f[i] : r[i - 8], mine = i < 8 ? forces[8 * k + i] : joints[6 * k + i - 8];
+                            most[i] = Math.Max(most[i], Math.Abs(their)); off[i] = Math.Max(off[i], Math.Abs(their - mine));
+                        }
+                    }
+                }
+                // forces, moments and shears each against the largest of their kind; then a corner's forces and its moments
+                foreach (var (what, from, to) in new[] { ("membrane", 0, 3), ("moments", 3, 6), ("shears", 6, 8), ("joint forces", 8, 11), ("joint moments", 11, 14) })
+                    if (off[from..to].Max() is var o && !(o < 1e-10 * most[from..to].Max())) wrong.Add($"{e.Name} {what} {o / most[from..to].Max():0.0e0}");
+            }
+            Check(wrong.Count == 0, "off from the program's own: " + string.Join("; ", wrong));
+        }, "ts1"));
 
         yield return ("a thick shell gives a deep cantilever strip its bending and its shear, and holds a plain curve exactly", () =>
         {
@@ -667,8 +726,7 @@ static class SolvedResultsTests
             var sec = new CsiProMax.ProgramFiles.SolvedMembers.ShellSection("S", 0, T, T, [1, 1, 1, 1, 1, 1], 0, null, true);
             foreach (var way in CsiProMax.ProgramFiles.ThickPlate.Ways)
             {
-                // a skew one holds it only with the book's own way, a square one with every way
-                double[] skew = way.HasFlag(CsiProMax.ProgramFiles.ThickPlate.Way.MeanOut) ? [0, 0, 1, 0.1, 1.2, 1.1, -0.1, 0.9] : [0, 0, 1, 0, 1, 1, 0, 1]; var d = new double[12]; var five = new double[20];
+                double[] skew = [0, 0, 1, 0.1, 1.2, 1.1, -0.1, 0.9]; var d = new double[12]; var five = new double[20];
                 for (var k = 0; k < 4; k++) { d[3 * k] = skew[2 * k] * skew[2 * k] / 2; d[3 * k + 1] = skew[2 * k]; }
                 Check(CsiProMax.ProgramFiles.ThickPlate.Forces(4, skew, d, sec, mat, way, five), "the element");
                 for (var g = 0; g < 4; g++) Check(Math.Abs(five[5 * g] / (E / 12) - 1) < 1e-9 && Enumerable.Range(1, 4).All(a => Math.Abs(five[5 * g + a]) < 1e-9 * E), $"{way}: a curvature of 1 is E t3/12 at every point");
