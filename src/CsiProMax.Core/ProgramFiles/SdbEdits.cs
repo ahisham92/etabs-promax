@@ -173,7 +173,7 @@ public sealed partial class SdbEdits
         foreach (var (field, text) in to)
         {
             held = PutField(table, row, field, text, ownOnly, held, words).Rows;
-            if (!Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
+            if (SapDesign.Of(table) is var (kind, code) ? !SapDesign.Shown(kind, 'P', code, field, text) && (!Proven(table, field) || SapDesign.NotShown(table, field, text)) : !Proven(table, field)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}, {name}: {field} {text}");
         }
     }
 

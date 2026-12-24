@@ -21,14 +21,17 @@ public static partial class SdbSave
     {
         /// <summary>The changes written as the nearest SAP2000 save has them, no save showing their own (SdbEdits.Unproven).</summary>
         public IReadOnlyList<string> NotProven { get; init; } = [];
+
+        /// <summary>Design settings SAP2000's file has no known place for: the caller keeps them beside it (SapKept).</summary>
+        public IReadOnlyList<SapKept.Item> Kept { get; init; } = [];
     }
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
     public static StructuralModel Open(string path) => Open(ProgramFile.Read(path), Path.GetFileNameWithoutExtension(path));
 
-    static StructuralModel Open(ProgramFile file, string title)
+    static StructuralModel Open(ProgramFile file, string title, IReadOnlyList<SapKept.Item>? beside = null)
     {
-        var model = SdbModel.Read(file, title);
+        var model = SdbModel.Read(file, title, beside);
         model.Target = "sap2000";
         return model;
     }
@@ -489,6 +492,9 @@ public static partial class SdbSave
             var (right, other) = direction[0] == 'R' ? ("RotAccSF", "TransAccSF") : ("TransAccSF", "RotAccSF");
             if (S(r, right).Length == 0 && S(r, other).Length > 0) { r[right] = S(r, other); r.Remove(other); }
         }
+        // Design settings with no known place in the file are kept beside it, not refused (Ahmed 2026-12-24).
+        var kept = SapKept.TakeOut(now);
+        SapKept.TakeOut(was);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
@@ -531,7 +537,7 @@ public static partial class SdbSave
             else { plan.Add((what, step)); edits.Add(what); }
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
         if (refused.Count > 0) return new Result(false, edits, refused);
-        if (plan.Count == 0) return new Result(false, edits, []);
+        if (plan.Count == 0) return new Result(false, edits, []) { Kept = kept };
 
         ProgramModel model;
         SdbEdits writer;
@@ -584,7 +590,7 @@ public static partial class SdbSave
         // The solver's files of the old results go, as SAP2000 deletes them when it unlocks a model.
         if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
             try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new Result(true, edits, [], back) { NotProven = writer.Unproven };
+        return new Result(true, edits, [], kept.Count > 0 ? Open(ProgramFile.Read(bytes), title, kept) : back) { NotProven = writer.Unproven, Kept = kept };
     }
 
     /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set, each temperature's its own (DB-TD-ST).</summary>

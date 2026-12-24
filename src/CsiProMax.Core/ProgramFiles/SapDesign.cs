@@ -22,7 +22,7 @@ public static class SapDesign
     /// <summary>An item of a code: its table field, and its words in SAP2000's order (their numbers count from 1).</summary>
     public sealed record Item(string Name, string[] Words);
 
-    /// <summary>Where an item is: the raw block of its record, the byte, and D a number, U a number whose sign says nothing (it can be below 0), I a whole number, W a word of the item's list, S a section.</summary>
+    /// <summary>Where an item is: the raw block of its record, the byte, and D a number, U a number whose sign says nothing (it can be below 0), I a whole number, W a word of the item's list, S a section, B a bar (its place in the model's list of rebar sizes).</summary>
     public readonly record struct Place(int Block, int At, char Type);
 
     /// <summary>The design kinds: SAP2000's word in the table names, the record of the preferences, its format and length, and the overwrites' list.</summary>
@@ -55,6 +55,8 @@ public static class SapDesign
     {
         public readonly Dictionary<(string Kind, char Part, string Code, string Item), Place> Of = new(Folded);
         public readonly Dictionary<(string Kind, char Part, string Code, string Item), Place> Everywhere = new(Folded);
+        /// <summary>Places no save shows an own value at: ETABS's order of the same items, or SAP2000's default standing there.</summary>
+        public readonly Dictionary<(string Kind, char Part, string Code, string Item), Place> Near = new(Folded);
         public readonly HashSet<(string Kind, char Part, string Code, string Word)> Words = new(Folded);
         public readonly Dictionary<(string Kind, char Part, string Code, string Item), string[]> Lists = new(Folded);
         public readonly Dictionary<(string Kind, string Code), string> Names = [];
@@ -78,6 +80,7 @@ public static class SapDesign
                         foreach (var code in p[8].Split(';')) Of[(p[1], p[2][0], code, p[3])] = place;
                         if (p[7] == "*") Everywhere[(p[1], p[2][0], "", p[3])] = place;
                         break;
+                    case "near": foreach (var code in p[7].Split(';')) Near[(p[1], p[2][0], code, p[3])] = new Place(p[5][0] - '0', int.Parse(p[6], System.Globalization.CultureInfo.InvariantCulture), p[4][0]); break;
                     case "words": foreach (var w in p[5].Split('~')) Words.Add((p[1], p[2][0], p[3], p[4] + "=" + w[(w.IndexOf('=') + 1)..])); break;
                     case "list": Lists[(p[1], ' ', p[2], p[3])] = p[4].Length == 0 ? [] : p[4].Split('~'); break;
                     case "name": Names[(p[1], p[2])] = p[3]; break;
@@ -106,6 +109,11 @@ public static class SapDesign
 
     public static IEnumerable<string> Codes(string kind) => All.Value.Keys.Where(k => k.Kind == kind && k.Part == 'P').Select(k => k.Code);
 
+    /// <summary>The item can be written into the file: its place is known, and a choice's words too. One that cannot is kept beside the file and put in
+    /// through SAP2000's own tables when the Engine runs the model (SapKept; Ahmed 2026-12-24: nothing left open).</summary>
+    public static bool InFile(string kind, char part, string code, string item) =>
+        PlaceOf(kind, part, code, item) is { } p && (p.Type != 'W' || Words(kind, part, code, item).Count(w => w.Length > 0) > 1);
+
     /// <summary>A code's items: 'P' its preferences, 'O' its overwrites; none for a code SAP2000 26.3 does not have.</summary>
     public static Item[] Items(string kind, char part, string code) => ItemsOf(kind, part, TableCode(kind, code));
     static Item[] ItemsOf(string kind, char part, string code) =>
@@ -123,7 +131,7 @@ public static class SapDesign
     }
 
     /// <summary>The overwrites SAP2000 shows as the program's own word, not "Program Determined", while the user has not set them (the unset rows of DS03, DS08 and DS71).</summary>
-    public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole" };
+    public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole", "ZaProgDet", "C1C2C3Option", "CombinedBendingShearAxial" };
 
     static Dictionary<string, Place> Places(int block, char type, params (string Name, int At)[] at) => at.ToDictionary(x => x.Name, x => new Place(block, x.At, type), StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, Place> Join(params Dictionary<string, Place>[] parts) => parts.SelectMany(p => p).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
@@ -217,6 +225,7 @@ public static class SapDesign
     {
         code = TableCode(kind, code);
         if (Saves.Value.Of.TryGetValue((kind, part, code, item), out var shown)) return shown;
+        if (Saves.Value.Near.TryGetValue((kind, part, code, item), out var near)) return near;
         // IRC 112's save shows its other items 104 bytes on from Eurocode 2's, and none for this one.
         if (kind == "Concrete" && item == "Phief" && code.StartsWith("Indian IRC", StringComparison.OrdinalIgnoreCase)) return null;
         if (ByRule(kind, part, code, item) is { } ruled) return ruled;
@@ -253,6 +262,7 @@ public static class SapDesign
     public static bool NotShown(string table, string field, string text)
     {
         if (!table.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase) || Of(table) is not var (kind, code)) return false;
+        if (Saves.Value.Near.ContainsKey((kind, 'P', TableCode(kind, code), field))) return true;
         return Words(kind, 'P', code, field).Contains(text, StringComparer.OrdinalIgnoreCase)
             && !Shown(kind, 'P', code, field, text) && !ShownWords.Contains(text) && !(field == "SRMethod" && text == (kind == "Steel" ? "Tau-b Variable" : "No Modification"));
     }
