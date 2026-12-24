@@ -268,6 +268,10 @@ internal sealed class SolvedResults
     internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is { } kind ? EachCase ? $"{kind}: {loadCase}" : kind : null;
 
     /// <summary>What kind of load case it is for a call (plain, temperature, steps, modes); null when the call does not come this way for it.</summary>
+    /// <summary>A linear static load case of one step; and the modes.</summary>
+    internal bool OneStep(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.LinearStatic, Steps: 1 };
+    internal bool IsModes(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.Modal };
+
     private string? KindOf(string call, string loadCase)
     {
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;

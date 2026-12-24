@@ -320,7 +320,7 @@ public static class Combos
         var file = new System.Text.Json.Nodes.JsonObject();
         foreach (var kind in new[] { "linear", "envelope", "absolute", "srss", "range" })
         {
-            var tried = 0;
+            var (tried, compared) = (0, false);
             foreach (var def in defs.Values.Where(d => d.Type == kind))
             {
                 if (++tried > 3) break;
@@ -348,6 +348,7 @@ public static class Combos
                     parts.Add($"{call} {cmp[0].Rows:N0} rows");
                 }
                 if (built == 0 && worstRatio < 0) continue; // nothing could be compared: the next combination of this kind
+                compared = true;
                 var same = worstRatio < 0;
                 var said = same ? "" : $"differed from {link.Program.Name}'s own in the run's check ({def.Name}: {worst})";
                 file[kind] = new System.Text.Json.Nodes.JsonObject { ["combination"] = def.Name, ["same"] = same, ["said"] = said, ["compared"] = string.Join("; ", parts) };
@@ -355,6 +356,8 @@ public static class Combos
                                : $"Combinations ({kind}): {def.Name} built in the Engine differs from {link.Program.Name}'s: {worst} ({string.Join("; ", parts)}).");
                 break;
             }
+            // said, not passed over: the Engine then says "not proven" beside each combination of the kind (2026-12-24)
+            if (tried > 0 && !compared) lines.Add($"Combinations ({kind}): not proven, none could be set against {link.Program.Name}'s own.");
         }
         try { File.WriteAllText(Path.Combine(folder, NumericResults.ComboCheckFile), file.ToJsonString()); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lines.Add("The combinations check could not be written: " + ex.Message); }

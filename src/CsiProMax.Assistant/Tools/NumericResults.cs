@@ -1118,6 +1118,23 @@ internal static class NumericResults
     internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false, bool reading = true)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
+        // Joint Drifts and Joint Design Reactions of a large model, made from the joint results (JointTables)
+        if (names.Where(n => JointTables.Serves(folder, stamp, n)).ToList() is { Count: > 0 } joint)
+        {
+            var given0 = new List<string>();
+            var others = names.Except(joint).ToList();
+            var all = others.Count > 0 ? Tables(folder, stamp, others, cases, notes, given0, combos, text, reading) : [];
+            if (all is null) return null;
+            IEnumerable<string> both = others.Count > 0 ? given0 : cases;
+            foreach (var n in joint)
+            {
+                var mine = new List<string>();
+                all[n] = JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text);
+                both = both.Intersect(mine).ToList();
+            }
+            served?.AddRange(both);
+            return all;
+        }
         var byCall = names.GroupBy(n => CallFor(n) ?? "").ToList();
         if (byCall.Any(g => g.Key.Length == 0 || !index.Calls.Contains(g.Key))) return null;
         // Nothing is "still being read" once no run is reading, whether or not that run could finish the folder.
@@ -1159,7 +1176,8 @@ internal static class NumericResults
                         });
                     }
                     catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} is not built: {ex.Message}."); continue; }
-                    if (checks.TryGetValue(def.Type, out var said) && said.Length > 0) notes.Add($"{name} for {c}: {said}");
+                    if (!checks.TryGetValue(def.Type, out var said)) notes.Add($"{name} for {c}: {ComboNotProven}");
+                    else if (said.Length > 0) notes.Add($"{name} for {c}: {said}");
                     if (waits is not null) notes.Add($"{name} for {c}: {waits}.");
                 }
                 else { notes.Add($"{c} is neither a load case nor a combination of this model's results."); continue; }
@@ -1203,6 +1221,12 @@ internal static class NumericResults
         served?.AddRange(cases.Where(c => given.GetValueOrDefault(c) == byCall.Count));
         return tables;
     }
+
+    /// <summary>
+    /// Said beside a combination of a kind the run has not set against the program: not yet, or it did not come that far
+    /// (Ahmed's large model, 2026-12-24, whose runs ended or went on without it, and nothing said so).
+    /// </summary>
+    internal const string ComboNotProven = "not proven (built from the load cases; the run has not set a combination of this kind against the program's own)";
 
     /// <summary>The file the run writes its check of the built combinations to, beside the folder's index.</summary>
     internal const string ComboCheckFile = "combinations check.json";
