@@ -1,0 +1,1168 @@
+# Where SAP2000 26.3 keeps each item of its design codes, and the names its files use: from its own saves of 2026-12-24, every item
+# of every code it took given a value of its own through its tables (PC script DS, DS00 to DS94, DSA1 to DSC2). Read by SapDesign.cs.
+# place | kind | P or O | item | type (D number, U number whose sign is not turned, I whole number, W word, S section) | block | byte | * when every other code of the kind has it there too | the codes whose save shows it
+# words | kind | P or O | code | item | the words with the numbers the saves show
+# list | kind | code | item | the code's words in order, where SAP2000's field list (asked under another code) had another code's; the ones no save shows are ETABS 23.2's for the same code; an empty one is not known (AASHTO LRFD: the save shows the first)
+# name | kind | the code in the tables' names | the code in the file
+# gone | kind | the codes SAP2000 26.3 has tables for and does not take (136 spellings tried)
+place|Aluminum|O|AreaRatio|D|0|24|*|AA 2015;AA 2020
+place|Aluminum|O|C1|D|0|280||AA 2015;AA 2020
+place|Aluminum|O|C1|D|0|232||EN 1999:2007
+place|Aluminum|O|C2|D|0|288||AA 2015;AA 2020
+place|Aluminum|O|C2|D|0|280||EN 1999:2007
+place|Aluminum|O|C3|U|0|288|*|EN 1999:2007
+place|Aluminum|O|Cb|D|0|232|*|AA 2015;AA 2020
+place|Aluminum|O|Ct|D|0|408|*|AA 2015
+place|Aluminum|O|DCLimit|D|0|428|*|EN 1999:2007
+place|Aluminum|O|DesignSect|S|0|8|*|AA 2015;EN 1999:2007;AA 2020
+place|Aluminum|O|FlexCurve|W|0|296|*|EN 1999:2007
+place|Aluminum|O|K1Bend|D|0|256|*|AA 2015;AA 2020
+place|Aluminum|O|K1Comp|D|0|240|*|AA 2015;AA 2020
+place|Aluminum|O|K2Bend|D|0|264|*|AA 2015;AA 2020
+place|Aluminum|O|K2Comp|D|0|248|*|AA 2015;AA 2020
+place|Aluminum|O|KLTB|D|0|396|*|EN 1999:2007
+place|Aluminum|O|KT|D|0|272|*|AA 2015;AA 2020
+place|Aluminum|O|Ky|D|0|184|*|EN 1999:2007
+place|Aluminum|O|Kz|D|0|192|*|EN 1999:2007
+place|Aluminum|O|LLRF|D|0|176|*|AA 2015;EN 1999:2007;AA 2020
+place|Aluminum|O|LLTB|D|0|388|*|EN 1999:2007
+place|Aluminum|O|LTBCurve|W|0|304|*|EN 1999:2007
+place|Aluminum|O|LTBFixedEnd|W|0|572|*|EN 1999:2007
+place|Aluminum|O|Ly|D|0|200|*|EN 1999:2007
+place|Aluminum|O|Lz|D|0|208|*|EN 1999:2007
+place|Aluminum|O|MaterialBucklingClass|W|0|568|*|EN 1999:2007
+place|Aluminum|O|Mcr|D|0|480|*|EN 1999:2007
+place|Aluminum|O|MyRk|D|0|520|*|EN 1999:2007
+place|Aluminum|O|MzRk|D|0|528|*|EN 1999:2007
+place|Aluminum|O|NRk|D|0|512|*|EN 1999:2007
+place|Aluminum|O|NcrT|D|0|488|*|EN 1999:2007
+place|Aluminum|O|NcrTF|D|0|496|*|EN 1999:2007
+place|Aluminum|O|NetAreaRatio|D|0|24|*|EN 1999:2007
+place|Aluminum|O|NtRd|D|0|504|*|EN 1999:2007
+place|Aluminum|O|SRLimit|D|0|428|*|AA 2015;AA 2020
+place|Aluminum|O|TRd|D|0|552|*|EN 1999:2007
+place|Aluminum|O|TauwEd|D|0|560|*|EN 1999:2007
+place|Aluminum|O|TorFlexCurve|W|0|300|*|EN 1999:2007
+place|Aluminum|O|V2Rd|D|0|536|*|EN 1999:2007
+place|Aluminum|O|V3Rd|D|0|544|*|EN 1999:2007
+place|Aluminum|O|XKLTB|D|0|396|*|AA 2015;AA 2020
+place|Aluminum|O|XKMajor|D|0|184|*|AA 2015;AA 2020
+place|Aluminum|O|XKMinor|D|0|192|*|AA 2015;AA 2020
+place|Aluminum|O|XLLTB|D|0|388|*|AA 2015;AA 2020
+place|Aluminum|O|XLMajor|D|0|200|*|AA 2015;AA 2020
+place|Aluminum|O|XLMinor|D|0|208|*|AA 2015;AA 2020
+place|Aluminum|O|kw|D|0|472|*|EN 1999:2007
+place|Aluminum|P|DCLimit|D|0|432|*|EN 1999:2007
+place|Aluminum|P|GammaM1|D|0|264||EN 1999:2007
+place|Aluminum|P|GammaM2|D|0|272||EN 1999:2007
+place|Aluminum|P|LatFact|D|0|16|*|AA 2015;AA 2020
+place|Aluminum|P|PatLLF|D|0|420|*|EN 1999:2007
+place|Aluminum|P|PhiBo|D|0|84||AA 2015;AA 2020
+place|Aluminum|P|PhiBr|D|0|92||AA 2015;AA 2020
+place|Aluminum|P|PhiC|D|0|76||AA 2015;AA 2020
+place|Aluminum|P|PhiTr|D|0|68||AA 2015;AA 2020
+place|Aluminum|P|PhiTy|D|0|60||AA 2015;AA 2020
+place|Aluminum|P|PhiVo|D|0|100||AA 2015;AA 2020
+place|Aluminum|P|PhiVr|D|0|108||AA 2015;AA 2020
+place|Aluminum|P|Provision|W|0|56|*|AA 2015;AA 2020
+place|Aluminum|P|SRatioLimit|D|0|432|*|AA 2015;AA 2020
+place|Aluminum|P|THDesign|W|0|0|*|AA 2015;EN 1999:2007;AA 2020
+place|Cold Formed|O|AlphaMajor|D|0|200|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|AlphaMinor|D|0|192|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|AsymIntRatioMajor|D|0|380|*|AISI-16
+place|Cold Formed|O|AsymIntRatioMinor|D|0|388|*|AISI-16
+place|Cold Formed|O|B1Major|D|0|424|*|AISI-16
+place|Cold Formed|O|B1Minor|D|0|432|*|AISI-16
+place|Cold Formed|O|B2Major|D|0|440|*|AISI-16
+place|Cold Formed|O|B2Minor|D|0|448|*|AISI-16
+place|Cold Formed|O|C1|D|0|564|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|C2|D|0|572|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|C3|D|0|580|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Cb|D|0|184|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|CbMajor|D|0|408|*|AISI-16
+place|Cold Formed|O|CbMinor|D|0|416|*|AISI-16
+place|Cold Formed|O|CmMajor|D|0|152|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|CmMinor|D|0|160|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|CtfMajor|D|0|168|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|CtfMinor|D|0|176|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|CurveLTB|W|0|560|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|CurveYY|W|0|552|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|CurveZZ|W|0|556|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|DCLimit|D|0|324|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|DesignSect|S|0|8|*|AISI-16;AISI-LRFD96;AISI-ASD96;Eurocode 3 1-3 2006
+place|Cold Formed|O|FastEcc|D|0|212|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|Fy|D|0|252|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|HoleDiaBot|D|0|228|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|HoleDiaTop|D|0|220|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|HoleDiaWeb|D|0|236|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|HoleLengthWeb|D|0|364|*|AISI-16
+place|Cold Formed|O|HoleSpacing|D|0|372|*|AISI-16
+place|Cold Formed|O|K1y|D|0|476|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|K1z|D|0|484|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|K2y|D|0|136|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|K2z|D|0|144|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|KLTB|D|0|340|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|LLTB|D|0|332|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Ly|D|0|120|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Lz|D|0|128|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Mcr|D|0|620|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Mn22LTB|D|0|300|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|Mn22Yield|D|0|284|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|Mn33LTB|D|0|292|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|Mn33Yield|D|0|276|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|MyRk|D|0|276|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|MzRk|D|0|284|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|NRk|D|0|260|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|NcrT|D|0|640|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|NcrTF|D|0|648|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|NetAreaRatio|D|0|244|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|NtRd|D|0|268|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Pnc|D|0|260|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|Pnt|D|0|268|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|RLLF|D|0|112|*|AISI-16;AISI-LRFD96;AISI-ASD96;Eurocode 3 1-3 2006
+place|Cold Formed|O|SRLimit|D|0|324|*|AISI-16
+place|Cold Formed|O|Vb2Rd|D|0|308|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Vb3Rd|D|0|316|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|Vn2|D|0|308|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|Vn3|D|0|316|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|XKDIST|D|0|504|*|AISI-16
+place|Cold Formed|O|XKLTB|D|0|340|*|AISI-16
+place|Cold Formed|O|XKMajor|D|0|136|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|XKMinor|D|0|144|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|XLDIST|D|0|496|*|AISI-16
+place|Cold Formed|O|XLLTB|D|0|332|*|AISI-16
+place|Cold Formed|O|XLMajor|D|0|120|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|XLMinor|D|0|128|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|O|fyb|D|0|252|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|kPhiDistortional|D|0|512|*|AISI-16
+place|Cold Formed|O|kw|D|0|588|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|kyy|D|0|152|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|kyz|D|0|432|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|kzy|D|0|424|*|Eurocode 3 1-3 2006
+place|Cold Formed|O|kzz|D|0|160|*|Eurocode 3 1-3 2006
+place|Cold Formed|P|DCLimit|D|0|276|*|Eurocode 3 1-3 2006
+place|Cold Formed|P|GammaM0|D|0|436||Eurocode 3 1-3 2006
+place|Cold Formed|P|GammaM1|D|0|444||Eurocode 3 1-3 2006
+place|Cold Formed|P|GammaM2|D|0|452||Eurocode 3 1-3 2006
+place|Cold Formed|P|LatFact|D|0|288|*|AISI-16
+place|Cold Formed|P|MaxIter|I|0|272|*|AISI-LRFD96;AISI-ASD96
+place|Cold Formed|P|OmegaBLTB|D|0|32||AISI-ASD96
+place|Cold Formed|P|OmegaBS|D|0|16||AISI-ASD96
+place|Cold Formed|P|OmegaBUS|D|0|24||AISI-ASD96
+place|Cold Formed|P|OmegaC|D|0|64||AISI-ASD96
+place|Cold Formed|P|OmegaT|D|0|56||AISI-ASD96
+place|Cold Formed|P|OmegaVNS|D|0|48||AISI-ASD96
+place|Cold Formed|P|OmegaVS|D|0|40||AISI-ASD96
+place|Cold Formed|P|PatLLF|D|0|264|*|Eurocode 3 1-3 2006
+place|Cold Formed|P|PhiB|D|0|324||AISI-16
+place|Cold Formed|P|PhiBLTB|D|0|88||AISI-LRFD96
+place|Cold Formed|P|PhiBPipe|D|0|332||AISI-16
+place|Cold Formed|P|PhiBS|D|0|72||AISI-LRFD96
+place|Cold Formed|P|PhiBUS|D|0|80||AISI-LRFD96
+place|Cold Formed|P|PhiC|D|0|316||AISI-16
+place|Cold Formed|P|PhiC|D|0|120||AISI-LRFD96
+place|Cold Formed|P|PhiT|D|0|112||AISI-LRFD96
+place|Cold Formed|P|PhiTr|D|0|308||AISI-16
+place|Cold Formed|P|PhiTy|D|0|300||AISI-16
+place|Cold Formed|P|PhiV|D|0|340||AISI-16
+place|Cold Formed|P|PhiVNS|D|0|104||AISI-LRFD96
+place|Cold Formed|P|PhiVS|D|0|96||AISI-LRFD96
+place|Cold Formed|P|SOMethod|W|0|396|*|AISI-16
+place|Cold Formed|P|SRatioLimit|D|0|276|*|AISI-16;AISI-LRFD96;AISI-ASD96
+place|Cold Formed|P|THDesign|W|0|0|*|AISI-16;AISI-LRFD96;AISI-ASD96;Eurocode 3 1-3 2006
+place|Concrete|O|AFMF|D|0|268|*|Chinese 2010
+place|Concrete|O|AgeAtCracking|D|0|782|*|Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|BetaMajor|D|0|48|*|Eurocode 2-2004;BS8110 97;Hong Kong CP 2013;Indian IRC 112-2020;Italian NTC 2008;Eurocode 2-2023;Singapore CP 65-99
+place|Concrete|O|BetaMinor|D|0|56|*|Eurocode 2-2004;BS8110 97;Hong Kong CP 2013;Indian IRC 112-2020;Italian NTC 2008;Eurocode 2-2023;Singapore CP 65-99
+place|Concrete|O|BmGravFact|D|0|236|*|Chinese 2010
+place|Concrete|O|BnsMajor|D|0|80|*|TS 500-2000;TS 500-2000(R2018)
+place|Concrete|O|BnsMinor|D|0|88|*|TS 500-2000;TS 500-2000(R2018)
+place|Concrete|O|BsMajor|D|0|96|*|TS 500-2000;TS 500-2000(R2018)
+place|Concrete|O|BsMinor|D|0|104|*|TS 500-2000;TS 500-2000(R2018)
+place|Concrete|O|CementType|W|0|790|*|Eurocode 2-2004;Eurocode 2-2023
+place|Concrete|O|CmMajor|D|0|64|*|ACI 318-19;ACI 318-14;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;Hong Kong CP 2013;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06;Singapore CP 65-99
+place|Concrete|O|CmMinor|D|0|72|*|ACI 318-19;ACI 318-14;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;Hong Kong CP 2013;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06;Singapore CP 65-99
+place|Concrete|O|ConcCompStressLimitRatio|D|0|754||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|ConcCompStressLimitRatio|D|0|726||Indian IRC 112-2020
+place|Concrete|O|CornerCol|W|0|16|*|Chinese 2010
+place|Concrete|O|CrackWidthLimit|D|0|774||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|CrackWidthLimit|D|0|746||Indian IRC 112-2020
+place|Concrete|O|DbMajor|D|0|80|*|AS 3600-2018;AS 3600-09;CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06
+place|Concrete|O|DbMinor|D|0|88|*|AS 3600-2018;AS 3600-09;CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06
+place|Concrete|O|DesignSect|S|0|4|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Hong Kong CP 2013;Indian IS 456-2000;Indian IRC 112-2020;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|O|DnsMajor|D|0|80|*|ACI 318-19;ACI 318-14;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;Hong Kong CP 2013;KBC 2009;KBC 2016;Singapore CP 65-99
+place|Concrete|O|DnsMinor|D|0|88|*|ACI 318-19;ACI 318-14;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;Hong Kong CP 2013;KBC 2009;KBC 2016;Singapore CP 65-99
+place|Concrete|O|DsMajor|D|0|96|*|ACI 318-19;ACI 318-14;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Hong Kong CP 2013;KBC 2009;KBC 2016;CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06;Singapore CP 65-99
+place|Concrete|O|DsMinor|D|0|104|*|ACI 318-19;ACI 318-14;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Hong Kong CP 2013;KBC 2009;KBC 2016;CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06;Singapore CP 65-99
+place|Concrete|O|DualSMF|D|0|244|*|Chinese 2010
+place|Concrete|O|EccRatio|D|0|630|*|Indian IRC 112-2020
+place|Concrete|O|EtaMajor|D|0|80|*|SP 63-13330-2012
+place|Concrete|O|EtaMinor|D|0|88|*|SP 63-13330-2012
+place|Concrete|O|ExposureClass|W|0|770||Eurocode 2-2004
+place|Concrete|O|ExposureClass|W|0|798||Eurocode 2-2023
+place|Concrete|O|ExposureCondition|W|0|742|*|Indian IRC 112-2020
+place|Concrete|O|FabMajor|D|0|80|*|Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|O|FabMinor|D|0|88|*|Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|O|FasMajor|D|0|96|*|Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|O|FasMinor|D|0|104|*|Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|O|FrameType|W|0|8|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Indian IS 456-2000;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|O|KMajorGrav|D|0|220|*|Chinese 2010
+place|Concrete|O|KMinorGrav|D|0|228|*|Chinese 2010
+place|Concrete|O|KPhiMajor|D|0|550||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|KPhiMajor|D|0|654||Indian IRC 112-2020
+place|Concrete|O|KPhiMinor|D|0|558||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|KPhiMinor|D|0|662||Indian IRC 112-2020
+place|Concrete|O|KcMajor|D|0|598||Eurocode 2-2004;Italian NTC 2008
+place|Concrete|O|KcMajor|D|0|702||Indian IRC 112-2020
+place|Concrete|O|KcMinor|D|0|606||Eurocode 2-2004;Italian NTC 2008
+place|Concrete|O|KcMinor|D|0|718||Indian IRC 112-2020
+place|Concrete|O|KrMajor|D|0|534||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|KrMajor|D|0|638||Indian IRC 112-2020
+place|Concrete|O|KrMinor|D|0|542||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|KrMinor|D|0|646||Indian IRC 112-2020
+place|Concrete|O|KsMajor|D|0|582||Eurocode 2-2004;Italian NTC 2008
+place|Concrete|O|KsMajor|D|0|686||Indian IRC 112-2020
+place|Concrete|O|KsMinor|D|0|590||Eurocode 2-2004;Italian NTC 2008
+place|Concrete|O|KsMinor|D|0|694||Indian IRC 112-2020
+place|Concrete|O|LongBarSpacing|D|0|810|*|ACI 350-20
+place|Concrete|O|MMF|D|0|252|*|Chinese 2010
+place|Concrete|O|MaxAggSize|D|0|510|*|CSA-A233-19;CSA-A233-14;CSA-A233-04
+place|Concrete|O|Phief|D|0|614||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|RLLF|D|0|24|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Hong Kong CP 2013;Indian IS 456-2000;Indian IRC 112-2020;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|O|Rd|D|0|494|*|CSA-A233-19;CSA-A233-14;CSA-A233-04
+place|Concrete|O|Ro|D|0|502|*|CSA-A233-19;CSA-A233-14;CSA-A233-04
+place|Concrete|O|SMF|D|0|260|*|Chinese 2010
+place|Concrete|O|ShortOrLongTerm|W|0|794|*|Eurocode 2-2004;Eurocode 2-2023
+place|Concrete|O|SteelTensStressLimitRatio|D|0|762||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|SteelTensStressLimitRatio|D|0|734||Indian IRC 112-2020
+place|Concrete|O|TanTheta|D|0|124|*|Eurocode 2-2004;Indian IRC 112-2020;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|TorsCover|D|0|164|*|Chinese 2010
+place|Concrete|O|TorsMod|D|0|148|*|Chinese 2010
+place|Concrete|O|TorsZeta|D|0|156|*|Chinese 2010
+place|Concrete|O|TransferObj|W|0|12|*|Chinese 2010
+place|Concrete|O|XKMajor|D|0|48|*|ACI 318-19;ACI 318-14;ACI 318-11;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Indian IS 456-2000;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06;SP 63-13330-2012
+place|Concrete|O|XKMinor|D|0|56|*|ACI 318-19;ACI 318-14;ACI 318-11;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Indian IS 456-2000;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;NZS 3101-06;SP 63-13330-2012
+place|Concrete|O|XLMajor|D|0|32|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Hong Kong CP 2013;Indian IS 456-2000;Indian IRC 112-2020;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|O|XLMinor|D|0|40|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Hong Kong CP 2013;Indian IS 456-2000;Indian IRC 112-2020;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|O|cMajor|D|0|566||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|cMajor|D|0|670||Indian IRC 112-2020
+place|Concrete|O|cMinor|D|0|574||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|O|cMinor|D|0|678||Indian IRC 112-2020
+place|Concrete|O|kmMajor|D|0|64|*|AS 3600-2018;AS 3600-09
+place|Concrete|O|kmMinor|D|0|72|*|AS 3600-2018;AS 3600-09
+place|Concrete|P|AlphaCC|D|0|413||Eurocode 2-2004;Italian NTC 2008
+place|Concrete|P|AlphaCT|D|0|421||Eurocode 2-2004;Italian NTC 2008
+place|Concrete|P|Alphae|D|0|453||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|P|FieldType|W|0|829|*|Chinese 2010
+place|Concrete|P|GammaC|D|0|405||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|P|GammaC|D|0|805||TS 500-2000;TS 500-2000(R2018)
+place|Concrete|P|GammaC|D|0|285||BS8110 97
+place|Concrete|P|GammaC|D|0|333||Hong Kong CP 2013
+place|Concrete|P|GammaC|D|0|505||Indian IS 456-2000
+place|Concrete|P|GammaC|D|0|1055||Indian IRC 112-2020
+place|Concrete|P|GammaC|D|0|309||Singapore CP 65-99
+place|Concrete|P|GammaM|D|0|813||TS 500-2000;TS 500-2000(R2018)
+place|Concrete|P|GammaM|D|0|293||BS8110 97
+place|Concrete|P|GammaM|D|0|341||Hong Kong CP 2013
+place|Concrete|P|GammaM|D|0|317||Singapore CP 65-99
+place|Concrete|P|GammaS|D|0|397||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|P|GammaS|D|0|797||TS 500-2000;TS 500-2000(R2018)
+place|Concrete|P|GammaS|D|0|277||BS8110 97
+place|Concrete|P|GammaS|D|0|325||Hong Kong CP 2013
+place|Concrete|P|GammaS|D|0|497||Indian IS 456-2000
+place|Concrete|P|GammaS|D|0|1047||Indian IRC 112-2020
+place|Concrete|P|GammaS|D|0|301||Singapore CP 65-99
+place|Concrete|P|GammaS|D|0|705||SP 63-13330-2012
+place|Concrete|P|GammaS1|D|0|713||SP 63-13330-2012
+place|Concrete|P|GammaV|D|0|465||Eurocode 2-2023
+place|Concrete|P|Gammab|D|0|633||SP 63-13330-2012
+place|Concrete|P|Gammab1L|D|0|657||SP 63-13330-2012
+place|Concrete|P|Gammab1S|D|0|649||SP 63-13330-2012
+place|Concrete|P|Gammab2|D|0|665||SP 63-13330-2012
+place|Concrete|P|Gammab3B|D|0|673||SP 63-13330-2012
+place|Concrete|P|Gammab3C|D|0|681||SP 63-13330-2012
+place|Concrete|P|Gammab4|D|0|689||SP 63-13330-2012
+place|Concrete|P|Gammab5|D|0|697||SP 63-13330-2012
+place|Concrete|P|Gammabt|D|0|641||SP 63-13330-2012
+place|Concrete|P|GammacE|D|0|445||Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|P|GammacE|D|0|1063||Indian IRC 112-2020
+place|Concrete|P|Humidity|D|0|617|*|SP 63-13330-2012
+place|Concrete|P|ImpFactor|D|0|837|*|Chinese 2010
+place|Concrete|P|LLDuration|D|0|721|*|SP 63-13330-2012
+place|Concrete|P|Moisture|D|0|625|*|SP 63-13330-2012
+place|Concrete|P|Omega|D|0|585||NZS 3101-06
+place|Concrete|P|PatLLF|D|0|857|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Hong Kong CP 2013;Indian IS 456-2000;Indian IRC 112-2020;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|P|PhiB|D|0|513||Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|P|PhiB|D|0|553||NZS 3101-06
+place|Concrete|P|PhiC|D|0|197||AS 3600-2018;AS 3600-09
+place|Concrete|P|PhiC|D|0|1079||CSA-A233-19
+place|Concrete|P|PhiC|D|0|237||CSA-A233-14
+place|Concrete|P|PhiC|D|0|253||CSA-A233-04
+place|Concrete|P|PhiC|D|0|569||NZS 3101-06
+place|Concrete|P|PhiCSpiral|D|0|152||ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|PhiCSpiral|D|0|537||Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|P|PhiCTied|D|0|144||ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|PhiCTied|D|0|529||Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|P|PhiS|D|0|1071||CSA-A233-19
+place|Concrete|P|PhiS|D|0|229||CSA-A233-14
+place|Concrete|P|PhiS|D|0|245||CSA-A233-04
+place|Concrete|P|PhiT|D|0|136||ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|PhiT|D|0|189||AS 3600-2018;AS 3600-09
+place|Concrete|P|PhiT|D|0|521||Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|P|PhiT|D|0|561||NZS 3101-06
+place|Concrete|P|PhiV|D|0|160||ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|PhiV|D|0|205||AS 3600-2018;AS 3600-09
+place|Concrete|P|PhiV|D|0|545||Mexican RCDF 2017;Mexican RCDF 2004
+place|Concrete|P|PhiV|D|0|577||NZS 3101-06
+place|Concrete|P|PhiVJoint|D|0|176||ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|PhiVJoint|D|0|221||AS 3600-2018;AS 3600-09
+place|Concrete|P|PhiVSeismic|D|0|168||ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009
+place|Concrete|P|PhiVSeismic|D|0|213||AS 3600-09
+place|Concrete|P|PhiZero|D|0|593||NZS 3101-06
+place|Concrete|P|Rho|D|0|120|*|ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|Rm|D|0|601|*|NZS 3101-06
+place|Concrete|P|Rv|D|0|609|*|NZS 3101-06
+place|Concrete|P|SLDuration|D|0|729|*|SP 63-13330-2012
+place|Concrete|P|Sds|D|0|128|*|ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|SeisGrade|W|0|833|*|Chinese 2010
+place|Concrete|P|Seismicity|W|0|761|*|SP 63-13330-2012
+place|Concrete|P|StrucSys|W|0|821|*|Chinese 2010
+place|Concrete|P|THDesign|W|0|0|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Hong Kong CP 2013;Indian IS 456-2000;Indian IRC 112-2020;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|P|TallBldg|W|0|825|*|Chinese 2010
+place|Concrete|P|TanTheta|D|0|56|*|ACI 318-19;ACI 318-14;ACI 318-11;ACI 350-20;ACI 318-08/IBC2009;KBC 2009;KBC 2016
+place|Concrete|P|Theta0|D|0|389|*|Eurocode 2-2004;Italian NTC 2008;Eurocode 2-2023
+place|Concrete|P|UFLimit|D|0|865|*|ACI 318-19;ACI 318-14;Eurocode 2-2004;ACI 318-11;BS8110 97;AASHTO LRFD 2012;AASHTO LRFD 2014;ACI 350-20;ACI 318-08/IBC2009;AS 3600-2018;AS 3600-09;Chinese 2010;Hong Kong CP 2013;Indian IS 456-2000;Indian IRC 112-2020;Italian NTC 2008;KBC 2009;KBC 2016;Mexican RCDF 2017;Mexican RCDF 2004;TS 500-2000;TS 500-2000(R2018);CSA-A233-19;CSA-A233-14;CSA-A233-04;Eurocode 2-2023;NZS 3101-06;Singapore CP 65-99;SP 63-13330-2012
+place|Concrete|P|a-crc-l-ult|D|0|777|*|SP 63-13330-2012
+place|Concrete|P|a-crc-ult|D|0|769|*|SP 63-13330-2012
+place|Concrete|P|kTC|D|0|473|*|Eurocode 2-2023
+place|Concrete|P|kTT|D|0|481|*|Eurocode 2-2023
+place|Concrete|P|mtrFlexural|D|0|745|*|SP 63-13330-2012
+place|Concrete|P|mtrShear|D|0|753|*|SP 63-13330-2012
+place|Steel|O|AlphaIIMaj|D|1|155|*|Chinese 2018
+place|Steel|O|AlphaIIMin|D|1|147|*|Chinese 2018
+place|Steel|O|Alpham|D|1|207|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|Alphas|D|1|215|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|AreaRatio|D|0|240|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|B1Major|D|1|139|*|AISC 360-16;AISC 360-22;AISC 360-10;AISC-LRFD93;API RP2A-LRFD 97;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|B1Minor|D|1|131|*|AISC 360-16;AISC 360-22;AISC 360-10;AISC-LRFD93;API RP2A-LRFD 97;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|B2Major|D|1|155|*|AISC 360-16;AISC 360-22;AISC 360-10;AISC-LRFD93;API RP2A-LRFD 97;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|B2Minor|D|1|147|*|AISC 360-16;AISC 360-22;AISC 360-10;AISC-LRFD93;API RP2A-LRFD 97;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|BeamMandN|W|0|132|*|Chinese 2018
+place|Steel|O|BetaMMajor|D|1|91|*|Chinese 2010;Chinese 2018
+place|Steel|O|BetaMMinor|D|1|99|*|Chinese 2010;Chinese 2018
+place|Steel|O|BetaMajor|D|1|51|*|Italian UNI 10011
+place|Steel|O|BetaMinor|D|1|59|*|Italian UNI 10011
+place|Steel|O|BetaTMajor|D|1|343|*|Chinese 2010;Chinese 2018
+place|Steel|O|BetaTMinor|D|1|351|*|Chinese 2010;Chinese 2018
+place|Steel|O|BothPinned|W|0|124|*|Chinese 2010;Chinese 2018
+place|Steel|O|C1|D|1|107|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|C2|D|1|115|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|C3|D|1|123|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Cb|D|1|107|*|AISC 360-16;AISC 360-22;AISC 360-10;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|CheckDefl|W|0|140|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|CmMajor|D|1|91|*|AISC 360-16;AISC 360-22;AISC 360-10;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;KBC 2009;KBC 2016;NZS 3404-1997;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|O|CmMinor|D|1|99|*|AISC 360-16;AISC 360-22;AISC 360-10;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;KBC 2009;KBC 2016;NZS 3404-1997;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|O|Cr|D|1|523|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|CurveLTB|W|1|231|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|CurveXX|W|1|223|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|CurveYY|W|1|223||EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|CurveYY|W|1|227||SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|CurveZZ|W|1|227|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Cw|D|1|499|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|DCLimit|D|1|659|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;API 4F-2020;AS 4100-1998;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008;KBC 2009;KBC 2016;NZS 3404-1997;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|DLAbs|D|0|188|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|DLRat|D|0|148|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|DbMajor|D|1|139|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|DbMinor|D|1|131|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|DeflType|W|0|144|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|DeltaMajor|D|1|139|*|Chinese 2010
+place|Steel|O|DeltaMinor|D|1|131|*|Chinese 2010
+place|Steel|O|DesignSect|S|0|56|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|DsMajor|D|1|155|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|DsMinor|D|1|147|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|DualMag|D|0|108|*|Chinese 2010;Chinese 2018
+place|Steel|O|EtaBC|D|1|415|*|Chinese 2010;Chinese 2018
+place|Steel|O|EtaSect|D|1|407|*|Chinese 2010;Chinese 2018
+place|Steel|O|ExtPres|U|1|459|*|API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;Norsok N-004 2013
+place|Steel|O|F|D|1|615|*|Chinese 2010;Chinese 2018
+place|Steel|O|Fa|D|1|523|*|AISC-ASD89;API RP2A-WSD2000;API RP2A-WSD2014
+place|Steel|O|Fb2|D|1|547|*|AISC-ASD89;API RP2A-WSD2000;API RP2A-WSD2014
+place|Steel|O|Fb3|D|1|539|*|AISC-ASD89;API RP2A-WSD2000;API RP2A-WSD2014
+place|Steel|O|FrameType|W|0|60|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|O|Ft|D|1|531|*|AISC-ASD89;API RP2A-WSD2000;API RP2A-WSD2014
+place|Steel|O|Fv|D|1|623|*|Chinese 2010;Chinese 2018
+place|Steel|O|Fv2|D|1|563|*|AISC-ASD89;API RP2A-WSD2000;API RP2A-WSD2014;ASCE 10-97
+place|Steel|O|Fv3|D|1|571|*|AISC-ASD89;API RP2A-WSD2000;API RP2A-WSD2014;ASCE 10-97
+place|Steel|O|Fy|D|1|475|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|GammaC|D|1|239|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|GammaC1|D|1|255|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|GammaMajor|D|1|391|*|Chinese 2010;Chinese 2018
+place|Steel|O|GammaMinor|D|1|399|*|Chinese 2010;Chinese 2018
+place|Steel|O|GammaOV|D|1|491|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|GammaU|D|1|247|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|GasCut|W|0|120|*|Chinese 2010;Chinese 2018
+place|Steel|O|HSSReduceT|W|1|467|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|HSSWelding|W|1|471|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|HSSclassH|W|1|443|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|IgnorBOverT|W|0|128|*|Chinese 2018
+place|Steel|O|Iw|D|1|499|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|K1Major|D|1|67|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|K1Minor|D|1|75|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|K1y|D|1|67|*|EN 1993-1-1:2005;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|K1z|D|1|75|*|EN 1993-1-1:2005;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|K2Major|D|1|51|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|K2Minor|D|1|59|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|K2y|D|1|51|*|EN 1993-1-1:2005;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|K2z|D|1|59|*|EN 1993-1-1:2005;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|KLTB|D|1|83|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;API 4F-2020;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008;KBC 2009;KBC 2016;AISC360-05-IBC2006;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|KLoRLimitC|D|1|423|*|Chinese 2010;Chinese 2018
+place|Steel|O|KMajor|D|1|91|*|Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|KMinor|D|1|99|*|Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|KYZ|D|1|131|*|Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|KZY|D|1|139|*|Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|Kf|D|1|167|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|KtAxial|D|1|175|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|Ky|D|1|51|*|EN 1993-1-1:2022
+place|Steel|O|Kz|D|1|59|*|EN 1993-1-1:2022
+place|Steel|O|LLAbs|D|0|204|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|O|LLRat|D|0|164|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|O|LLTB|D|1|43|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|LambdaUComA|D|1|263|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|LambdaUComB|D|1|271|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|LambdaUTens|D|1|279|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|LoRLimitT|D|1|431|*|Chinese 2010;Chinese 2018
+place|Steel|O|Ly|D|1|27|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Lz|D|1|35|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|MLT|D|1|107|*|BS5950 2000
+place|Steel|O|MMajor|D|1|91|*|BS5950 2000
+place|Steel|O|MMinor|D|1|99|*|BS5950 2000
+place|Steel|O|Ma2|D|1|547|*|ASCE 10-97
+place|Steel|O|Ma3|D|1|539|*|ASCE 10-97
+place|Steel|O|Mb|D|1|555|*|BS5950 2000;AS 4100-1998;Indian IS 800:2007;NZS 3404-1997;Norsok N-004 2013;AS 4100-2020
+place|Steel|O|MbRd|D|1|555|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Mc2|D|1|547|*|BS5950 2000;Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|Mc3|D|1|539|*|BS5950 2000;Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|Mcr|D|1|849|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|McyRd|D|1|539|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|MczRd|D|1|547|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|MeqMmaxMaj|D|1|91|*|Italian UNI 10011
+place|Steel|O|MeqMmaxMin|D|1|99|*|Italian UNI 10011
+place|Steel|O|Mn2|D|1|547|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|Mn3|D|1|539|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|Mr2|D|1|547|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Mr3|D|1|539|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Ms2|D|1|547|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|Ms3|D|1|539|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|MueMajor|D|1|51|*|Chinese 2010;Chinese 2018
+place|Steel|O|MueMinor|D|1|59|*|Chinese 2010;Chinese 2018
+place|Steel|O|NPower|D|1|447|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Nc|D|1|523|*|Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|NcRd|D|1|523|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|NcrT|D|1|507|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|NcrTF|D|1|515|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|NetAbs|D|0|220|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|NetRat|D|0|180|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|Ns|D|1|523|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|Nt|D|1|531|*|AS 4100-1998;Indian IS 800:2007;NZS 3404-1997;Norsok N-004 2013;AS 4100-2020
+place|Steel|O|NtRd|D|1|531|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Omega|D|0|84||EN 1993-1-1:2005;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Omega|D|0|68||Italian UNI 10011
+place|Steel|O|Omega0|D|0|68|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|Omega1|D|1|107|*|Italian UNI 10011
+place|Steel|O|Omega1Major|D|1|91|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Omega1Minor|D|1|99|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Omega2|D|1|107|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Pac|D|1|523|*|ASCE 10-97
+place|Steel|O|Pat|D|1|531|*|ASCE 10-97
+place|Steel|O|Pc|D|1|523|*|BS5950 2000
+place|Steel|O|PhiBMajor|D|1|375|*|Chinese 2010;Chinese 2018
+place|Steel|O|PhiBMinor|D|1|383|*|Chinese 2010;Chinese 2018
+place|Steel|O|PhiMajor|D|1|359|*|Chinese 2010;Chinese 2018
+place|Steel|O|PhiMinor|D|1|367|*|Chinese 2010;Chinese 2018
+place|Steel|O|PhiMn2|D|1|547|*|AISC-LRFD93;API RP2A-LRFD 97
+place|Steel|O|PhiMn3|D|1|539|*|AISC-LRFD93;API RP2A-LRFD 97
+place|Steel|O|PhiPnc|D|1|523|*|AISC-LRFD93;API RP2A-LRFD 97
+place|Steel|O|PhiPnt|D|1|531|*|AISC-LRFD93;API RP2A-LRFD 97
+place|Steel|O|PhiVn2|D|1|563|*|AISC-LRFD93;API RP2A-LRFD 97
+place|Steel|O|PhiVn3|D|1|571|*|AISC-LRFD93;API RP2A-LRFD 97
+place|Steel|O|PlasticStr|W|1|235|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|Pnc|D|1|523|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|Pnt|D|1|531|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|PresEqual|W|1|455|*|API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;Norsok N-004 2013
+place|Steel|O|Pt|D|1|531|*|BS5950 2000
+place|Steel|O|Pv2|D|1|563|*|BS5950 2000
+place|Steel|O|Pv3|D|1|571|*|BS5950 2000
+place|Steel|O|RLLF|D|0|256|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|Rolled|W|0|116|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|RolledSect|W|0|116|*|Chinese 2010;Chinese 2018
+place|Steel|O|Rs|D|1|651|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|Ru|D|1|643|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|Ry|D|1|483||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;CSA S16-19;CSA S16-14;CSA-S16-09;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|Ry|D|1|635||SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|SDG|W|1|439|*|Chinese 2018
+place|Steel|O|SDLAndLLAbs|D|0|196|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|SDLAndLLRat|D|0|156|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|SectClass|W|0|64|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|SeisMag|D|0|100|*|Chinese 2010;Chinese 2018
+place|Steel|O|SpecCamber|D|0|232|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|SteelType|W|1|163|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|TopLoaded|W|0|136|*|Chinese 2018;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|TotalAbs|D|0|212|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|TotalRat|D|0|172|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|Tr|D|1|531|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|TransCol|W|0|96|*|Chinese 2010
+place|Steel|O|TransMember|W|0|96|*|Chinese 2018
+place|Steel|O|U1Major|D|1|139|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|U1Minor|D|1|131|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|U2Major|D|1|155|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|U2Minor|D|1|147|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|V2|D|1|563|*|Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|V3|D|1|571|*|Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|Vc2Rd|D|1|563|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Vc3Rd|D|1|571|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|Vn2|D|1|563|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|Vn3|D|1|571|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|O|Vr2|D|1|563|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Vr3|D|1|571|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|Vv2|D|1|563|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|Vv3|D|1|571|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|XKLTB|D|1|83|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|O|XKMajor|D|1|51|*|BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;ASCE 10-97;CSA S16-19;CSA S16-14;CSA-S16-09;Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|XKMinor|D|1|59|*|BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;ASCE 10-97;CSA S16-19;CSA S16-14;CSA-S16-09;Indian IS 800:2007;Norsok N-004 2013
+place|Steel|O|XLLTB|D|1|43|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|XLMajor|D|1|27|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|XLMinor|D|1|35|*|AISC 360-16;AISC 360-22;AISC 360-10;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;Indian IS 800:2007;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|O|keMajor|D|1|67|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|keMinor|D|1|75|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|keSwayMajor|D|1|51|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|keSwayMinor|D|1|59|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|klLTB|D|1|199|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|krLTB|D|1|191|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|ktLTB|D|1|183|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|O|kw|D|1|579|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|kyy|D|1|91|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|kyz|D|1|131|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|kzy|D|1|139|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|O|kzz|D|1|99|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|P|AMethod|W|0|206||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|AMethod|W|0|482||AS 4100-1998;AS 4100-2020
+place|Steel|P|AMethod|W|0|530||NZS 3404-1997
+place|Steel|P|AccRat|D|0|72|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|P|AnaMethod|W|0|834|*|Chinese 2018
+place|Steel|P|BeamMandN|W|0|866|*|Chinese 2010;Chinese 2018
+place|Steel|P|CheckDefl|W|0|874|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|P|CodeSupplement|W|0|124|*|API RP2A-WSD2000
+place|Steel|P|DLRat|D|0|882|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|DuctFact|D|0|80|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|P|FrameType|W|0|12|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|P|Gamma0|D|0|854||Chinese 2010;Chinese 2018
+place|Steel|P|GammaC|D|0|810||SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|GammaC1|D|0|826||SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|GammaM|D|0|802||SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|GammaM0|D|0|766||EN 1993-1-1:2005;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Norsok N-004 2013
+place|Steel|P|GammaM1|D|0|774||EN 1993-1-1:2005;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Norsok N-004 2013
+place|Steel|P|GammaM2|D|0|782||EN 1993-1-1:2005;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Norsok N-004 2013
+place|Steel|P|GammaU|D|0|818||SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|HSSReduceT|W|0|342|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|HSSWelding|W|0|338|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|IgnoreBoT|W|0|862|*|Chinese 2010;Chinese 2018
+place|Steel|P|IgnorePhiB|W|0|846|*|Chinese 2018
+place|Steel|P|ImpFactor|D|0|24|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|LLRat|D|0|898|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020
+place|Steel|P|LatFactSeis|D|0|144|*|AISC-ASD89
+place|Steel|P|LatFactWind|D|0|136|*|AISC-ASD89
+place|Steel|P|LatFactor|D|0|136|*|API RP2A-WSD2000;API RP2A-WSD2014
+place|Steel|P|MaxIter|I|0|1018|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|NLCoeff|D|0|218|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|NetRat|D|0|914|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|Omega|D|0|112||EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+place|Steel|P|Omega0|D|0|56||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|OverFact|D|0|88|*|CSA S16-19;CSA S16-14;CSA-S16-09
+place|Steel|P|PatLLF|D|0|1010|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|PhiB|D|0|226||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|PhiB|D|0|490||AS 4100-1998;AS 4100-2020
+place|Steel|P|PhiB|D|0|402||AISC-LRFD93
+place|Steel|P|PhiB|D|0|702||CSA S16-19
+place|Steel|P|PhiB|D|0|670||CSA S16-14
+place|Steel|P|PhiB|D|0|638||CSA-S16-09
+place|Steel|P|PhiB|D|0|534||NZS 3404-1997
+place|Steel|P|PhiC|D|0|234||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|PhiC|D|0|498||AS 4100-1998;AS 4100-2020
+place|Steel|P|PhiC|D|0|410||AISC-LRFD93
+place|Steel|P|PhiC|D|0|710||CSA S16-19
+place|Steel|P|PhiC|D|0|678||CSA S16-14
+place|Steel|P|PhiC|D|0|646||CSA-S16-09
+place|Steel|P|PhiC|D|0|542||NZS 3404-1997
+place|Steel|P|PhiCA|D|0|434||AISC-LRFD93
+place|Steel|P|PhiT|D|0|418||AISC-LRFD93
+place|Steel|P|PhiT|D|0|718||CSA S16-19
+place|Steel|P|PhiT|D|0|686||CSA S16-14
+place|Steel|P|PhiT|D|0|654||CSA-S16-09
+place|Steel|P|PhiTF|D|0|250||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|PhiTF|D|0|514||AS 4100-1998;AS 4100-2020
+place|Steel|P|PhiTF|D|0|558||NZS 3404-1997
+place|Steel|P|PhiTY|D|0|242||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|PhiTY|D|0|506||AS 4100-1998;AS 4100-2020
+place|Steel|P|PhiTY|D|0|550||NZS 3404-1997
+place|Steel|P|PhiV|D|0|258||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|PhiV|D|0|522||AS 4100-1998;AS 4100-2020
+place|Steel|P|PhiV|D|0|426||AISC-LRFD93
+place|Steel|P|PhiV|D|0|726||CSA S16-19
+place|Steel|P|PhiV|D|0|694||CSA S16-14
+place|Steel|P|PhiV|D|0|662||CSA-S16-09
+place|Steel|P|PhiV|D|0|566||NZS 3404-1997
+place|Steel|P|PhiVRolledI|D|0|266||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|PhiVT|D|0|274||AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|PlasticStr|W|0|798|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|PlugWeld|W|0|198|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;API 4F-2020;CSA S16-19;CSA S16-14;CSA-S16-09;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|Provision|W|0|202|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;AISC360-05-IBC2006
+place|Steel|P|PunchMethod|W|0|120|*|API RP2A-LRFD 97;API RP2A-WSD2000
+place|Steel|P|Reliability|D|0|128|*|SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|SC|W|0|20|*|CSA S16-19
+place|Steel|P|SDC|W|0|20|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|SDG|W|0|870|*|Chinese 2018
+place|Steel|P|SDLAndLLRat|D|0|890|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|SOMethod|W|0|210|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|SRMethod|W|0|214|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|SRatioLimit|D|0|1022|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|SeisCode|W|0|190|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;API 4F-2020;CSA S16-19;CSA S16-14;CSA-S16-09;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|SeisLoad|W|0|194|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;API 4F-2020;CSA S16-19;CSA S16-14;CSA-S16-09;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|StabEta_cr|D|0|838|*|Chinese 2018
+place|Steel|P|SteelType|W|0|486|*|AS 4100-1998;NZS 3404-1997;AS 4100-2020
+place|Steel|P|SystemCd|D|0|64|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|SystemR|D|0|48|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|SystemRho|D|0|32|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|SystemSds|D|0|40|*|AISC 360-16;AISC 360-22;AISC 360-10;API 4F-2020;KBC 2009;KBC 2016;AISC360-05-IBC2006
+place|Steel|P|THDesign|W|0|0|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|TallBldg|W|0|850|*|Chinese 2010;Chinese 2018
+place|Steel|P|TotalRat|D|0|906|*|AISC 360-16;AISC 360-22;AISC 360-10;EN 1993-1-1:2005;BS5950 2000;AISC-ASD89;AISC-LRFD93;API RP2A-LRFD 97;API RP2A-WSD2000;API RP2A-WSD2014;API 4F-2020;ASCE 10-97;AS 4100-1998;CSA S16-19;CSA S16-14;CSA-S16-09;Chinese 2010;Chinese 2018;EN 1993-1-1:2022;Indian IS 800:2007;Italian NTC 2018;Italian NTC 2008;Italian UNI 10011;KBC 2009;KBC 2016;NZS 3404-1997;Norsok N-004 2013;AISC360-05-IBC2006;AS 4100-2020;SP 16-13330-2017;SP 16-13330-2011
+place|Steel|P|q|D|0|104|*|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2018;Italian NTC 2008
+words|Aluminum|O|EN 1999:2007|FlexCurve|1=Curve 1~2=Curve 2
+words|Aluminum|O|EN 1999:2007|LTBCurve|1=Curve 1~2=Curve 2
+words|Aluminum|O|EN 1999:2007|LTBFixedEnd|1=Left~2=Right
+words|Aluminum|O|EN 1999:2007|MaterialBucklingClass|1=Class A~2=Class B
+words|Aluminum|O|EN 1999:2007|TorFlexCurve|1=Curve 1~2=Curve 2
+words|Aluminum|P|AA 2015|Provision|1=LRFD~2=ASD
+words|Aluminum|P|AA 2015|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Aluminum|P|AA 2020|Provision|1=LRFD~2=ASD
+words|Aluminum|P|AA 2020|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Aluminum|P|EN 1999:2007|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Cold Formed|O|Eurocode 3 1-3 2006|CurveLTB|1=a0~2=a~3=b
+words|Cold Formed|O|Eurocode 3 1-3 2006|CurveYY|1=a0~2=a~3=b
+words|Cold Formed|O|Eurocode 3 1-3 2006|CurveZZ|1=a0~2=a~3=b
+words|Cold Formed|P|AISI-16|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Cold Formed|P|AISI-16|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Cold Formed|P|AISI-ASD96|THDesign|5=Step-by-Step - All
+words|Cold Formed|P|AISI-LRFD96|THDesign|5=Step-by-Step - All
+words|Cold Formed|P|Eurocode 3 1-3 2006|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|O|ACI 318-08/IBC2009|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|ACI 318-11|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|ACI 318-14|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|ACI 318-19|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|ACI 350-20|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|AS 3600-09|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|AS 3600-2018|FrameType|1=Sway Intermediate~2=Sway Ordinary~3=NonSway
+words|Concrete|O|BS8110 97|FrameType|1=Sway~2=NonSway
+words|Concrete|O|CSA-A233-04|FrameType|1=Ductile~2=Moderate~3=Conventional
+words|Concrete|O|CSA-A233-14|FrameType|1=Ductile~2=Moderate~3=Conventional
+words|Concrete|O|CSA-A233-19|FrameType|1=Ductile~2=Moderate~3=Conventional
+words|Concrete|O|Chinese 2010|CornerCol|2=Yes
+words|Concrete|O|Chinese 2010|TransferObj|2=Yes
+words|Concrete|O|Eurocode 2-2004|CementType|1=Class R~2=Class N~3=Class S
+words|Concrete|O|Eurocode 2-2004|ExposureClass|1=X0~2=XC1~3=XC2
+words|Concrete|O|Eurocode 2-2004|FrameType|1=DC High~2=DC Medium~3=DC Low
+words|Concrete|O|Eurocode 2-2004|ShortOrLongTerm|1=Short Term~2=Long Term
+words|Concrete|O|Eurocode 2-2023|CementType|1=Class R~2=Class N~3=Class S
+words|Concrete|O|Eurocode 2-2023|ExposureClass|1=X0~2=XC1~3=XC2
+words|Concrete|O|Eurocode 2-2023|FrameType|1=DC High~2=DC Medium~3=DC Low
+words|Concrete|O|Eurocode 2-2023|ShortOrLongTerm|1=Short Term~2=Long Term
+words|Concrete|O|Indian IRC 112-2020|ExposureCondition|1=Moderate~2=Severe~3=Very Severe
+words|Concrete|O|Indian IS 456-2000|FrameType|1=Ductile~2=Ordinary~3=NonSway
+words|Concrete|O|Italian NTC 2008|FrameType|1=DC High~2=DC Low~3=Secondary
+words|Concrete|O|KBC 2009|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|KBC 2016|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|Mexican RCDF 2004|FrameType|1=Sway Special~2=Sway Ordinary~3=NonSway
+words|Concrete|O|Mexican RCDF 2017|FrameType|1=Sway Special~2=Sway Intermediate~3=Sway Ordinary
+words|Concrete|O|NZS 3101-06|FrameType|1=Ductile~2=Limited~3=Elastic
+words|Concrete|O|SP 63-13330-2012|FrameType|1=Sway~2=NonSway
+words|Concrete|O|Singapore CP 65-99|FrameType|1=Sway~2=NonSway
+words|Concrete|O|TS 500-2000|FrameType|1=HIGH DUCTILE~2=NOMINAL DUCTILE~3=ORDINARY
+words|Concrete|O|TS 500-2000(R2018)|FrameType|1=HIGH DUCTILE~2=NOMINAL DUCTILE~3=ORDINARY
+words|Concrete|P|AASHTO LRFD 2012|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|AASHTO LRFD 2014|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|ACI 318-08/IBC2009|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|ACI 318-11|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|ACI 318-14|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|ACI 318-19|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|ACI 350-20|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|AS 3600-09|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|AS 3600-2018|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|BS8110 97|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|CSA-A233-04|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|CSA-A233-14|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|CSA-A233-19|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Chinese 2010|FieldType|2=II~4=IV
+words|Concrete|P|Chinese 2010|SeisGrade|3=Grade II~6=Non Seismic
+words|Concrete|P|Chinese 2010|StrucSys|3=Frame-Shearwall~12=CompositeColumn-Core
+words|Concrete|P|Chinese 2010|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Chinese 2010|TallBldg|1=No~2=Yes
+words|Concrete|P|Eurocode 2-2004|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Eurocode 2-2023|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Hong Kong CP 2013|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Indian IRC 112-2020|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Indian IS 456-2000|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Italian NTC 2008|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|KBC 2009|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|KBC 2016|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Mexican RCDF 2004|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Mexican RCDF 2017|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|NZS 3101-06|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|SP 63-13330-2012|Seismicity|1=Site Seismicity 9~4=Non-seismic
+words|Concrete|P|SP 63-13330-2012|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|Singapore CP 65-99|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|TS 500-2000|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Concrete|P|TS 500-2000(R2018)|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|O|AISC 360-10|CheckDefl|1=No~2=Yes
+words|Steel|O|AISC 360-10|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AISC 360-10|FrameType|1=SMF~2=IMF~3=OMF
+words|Steel|O|AISC 360-10|HSSReduceT|1=No~2=Yes
+words|Steel|O|AISC 360-10|HSSWelding|1=ERW~2=SAW
+words|Steel|O|AISC 360-16|CheckDefl|1=No~2=Yes
+words|Steel|O|AISC 360-16|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AISC 360-16|FrameType|1=SMF~2=IMF~3=OMF
+words|Steel|O|AISC 360-16|HSSReduceT|1=No~2=Yes
+words|Steel|O|AISC 360-16|HSSWelding|1=ERW~2=SAW
+words|Steel|O|AISC 360-22|CheckDefl|1=No~2=Yes
+words|Steel|O|AISC 360-22|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AISC 360-22|FrameType|1=SMF~2=IMF~3=OMF
+words|Steel|O|AISC 360-22|HSSReduceT|1=No~2=Yes
+words|Steel|O|AISC 360-22|HSSWelding|1=ERW~2=SAW
+words|Steel|O|AISC-ASD89|CheckDefl|1=No~2=Yes
+words|Steel|O|AISC-ASD89|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AISC-ASD89|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|AISC-LRFD93|CheckDefl|1=No~2=Yes
+words|Steel|O|AISC-LRFD93|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AISC-LRFD93|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|AISC360-05-IBC2006|CheckDefl|1=No~2=Yes
+words|Steel|O|AISC360-05-IBC2006|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AISC360-05-IBC2006|FrameType|1=SMF~2=IMF~3=OMF
+words|Steel|O|AISC360-05-IBC2006|HSSReduceT|1=No~2=Yes
+words|Steel|O|AISC360-05-IBC2006|HSSWelding|1=ERW~2=SAW
+words|Steel|O|API 4F-2020|CheckDefl|1=No~2=Yes
+words|Steel|O|API 4F-2020|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|API 4F-2020|FrameType|1=SMF~2=IMF~3=OMF
+words|Steel|O|API 4F-2020|HSSReduceT|1=No~2=Yes
+words|Steel|O|API 4F-2020|HSSWelding|1=ERW~2=SAW
+words|Steel|O|API RP2A-LRFD 97|CheckDefl|1=No~2=Yes
+words|Steel|O|API RP2A-LRFD 97|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|API RP2A-LRFD 97|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|API RP2A-LRFD 97|PresEqual|1=No~2=Yes
+words|Steel|O|API RP2A-WSD2000|CheckDefl|1=No~2=Yes
+words|Steel|O|API RP2A-WSD2000|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|API RP2A-WSD2000|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|API RP2A-WSD2000|PresEqual|1=No~2=Yes
+words|Steel|O|API RP2A-WSD2014|CheckDefl|1=No~2=Yes
+words|Steel|O|API RP2A-WSD2014|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|API RP2A-WSD2014|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|API RP2A-WSD2014|PresEqual|1=No~2=Yes
+words|Steel|O|AS 4100-1998|CheckDefl|1=No~2=Yes
+words|Steel|O|AS 4100-1998|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AS 4100-1998|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|AS 4100-1998|SteelType|1=Hot Rolled~2=Hot Finished~3=Cold Formed
+words|Steel|O|AS 4100-2020|CheckDefl|1=No~2=Yes
+words|Steel|O|AS 4100-2020|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|AS 4100-2020|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|AS 4100-2020|SteelType|1=Hot Rolled~2=Hot Finished~3=Cold Formed
+words|Steel|O|ASCE 10-97|CheckDefl|1=No~2=Yes
+words|Steel|O|ASCE 10-97|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|ASCE 10-97|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|BS5950 2000|CheckDefl|1=No~2=Yes
+words|Steel|O|BS5950 2000|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|BS5950 2000|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|CSA S16-14|CheckDefl|1=No~2=Yes
+words|Steel|O|CSA S16-14|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|CSA S16-14|FrameType|1=Type LD MRF~2=Type MD MRF~3=Type D MRF
+words|Steel|O|CSA S16-14|HSSclassH|1=No~2=Yes
+words|Steel|O|CSA S16-19|CheckDefl|1=No~2=Yes
+words|Steel|O|CSA S16-19|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|CSA S16-19|FrameType|1=Type LD MRF~2=Type MD MRF~3=Type D MRF
+words|Steel|O|CSA S16-19|HSSclassH|1=No~2=Yes
+words|Steel|O|CSA-S16-09|CheckDefl|1=No~2=Yes
+words|Steel|O|CSA-S16-09|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|CSA-S16-09|FrameType|1=Type LD MRF~2=Type MD MRF~3=Type D MRF
+words|Steel|O|CSA-S16-09|HSSclassH|1=No~2=Yes
+words|Steel|O|Chinese 2010|BothPinned|1=No~2=Yes
+words|Steel|O|Chinese 2010|CheckDefl|1=No~2=Yes
+words|Steel|O|Chinese 2010|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|Chinese 2010|FrameType|1=Sway Moment Frame, SMF~2=Concentrically Braced Frame, CBF~3=Eccentrically Braced Frame, EBF
+words|Steel|O|Chinese 2010|GasCut|1=No~2=Yes
+words|Steel|O|Chinese 2010|RolledSect|1=No~2=Yes
+words|Steel|O|Chinese 2010|TransCol|1=No~2=Yes
+words|Steel|O|Chinese 2018|BeamMandN|1=No~2=Yes
+words|Steel|O|Chinese 2018|BothPinned|1=No~2=Yes
+words|Steel|O|Chinese 2018|CheckDefl|1=No~2=Yes
+words|Steel|O|Chinese 2018|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|Chinese 2018|FrameType|1=Sway Moment Frame, SMF~2=Concentrically Braced Frame, CBF~3=Eccentrically Braced Frame, EBF
+words|Steel|O|Chinese 2018|GasCut|1=No~2=Yes
+words|Steel|O|Chinese 2018|IgnorBOverT|1=No~2=Yes
+words|Steel|O|Chinese 2018|RolledSect|1=No~2=Yes
+words|Steel|O|Chinese 2018|SDG|1=Grade I~2=Grade II~3=Grade III
+words|Steel|O|Chinese 2018|TopLoaded|1=No~2=Yes
+words|Steel|O|Chinese 2018|TransMember|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2005|CheckDefl|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2005|CurveLTB|1=a0~2=a~3=b
+words|Steel|O|EN 1993-1-1:2005|CurveYY|1=a0~2=a~3=b
+words|Steel|O|EN 1993-1-1:2005|CurveZZ|1=a0~2=a~3=b
+words|Steel|O|EN 1993-1-1:2005|DeflType|1=Ratio~2=Absolute
+words|Steel|O|EN 1993-1-1:2005|FrameType|1=DCH-MRF~2=DCM-MRF~3=DCL-MRF
+words|Steel|O|EN 1993-1-1:2005|Rolled|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2005|SectClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|O|EN 1993-1-1:2022|CheckDefl|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2022|CurveLTB|1=a0~2=a~3=b
+words|Steel|O|EN 1993-1-1:2022|CurveYY|1=a0~2=a~3=b
+words|Steel|O|EN 1993-1-1:2022|CurveZZ|1=a0~2=a~3=b
+words|Steel|O|EN 1993-1-1:2022|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|EN 1993-1-1:2022|FrameType|1=DCH-MRF~2=DCM-MRF~3=DCL-MRF
+words|Steel|O|EN 1993-1-1:2022|Rolled|1=No~2=Yes
+words|Steel|O|EN 1993-1-1:2022|SectClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|O|Indian IS 800:2007|CheckDefl|1=No~2=Yes
+words|Steel|O|Indian IS 800:2007|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|Indian IS 800:2007|FrameType|1=SMF~2=OMF~3=SCBF
+words|Steel|O|Italian NTC 2008|CheckDefl|1=No~2=Yes
+words|Steel|O|Italian NTC 2008|CurveLTB|1=a0~2=a~3=b
+words|Steel|O|Italian NTC 2008|CurveYY|1=a0~2=a~3=b
+words|Steel|O|Italian NTC 2008|CurveZZ|1=a0~2=a~3=b
+words|Steel|O|Italian NTC 2008|DeflType|1=Ratio~2=Absolute
+words|Steel|O|Italian NTC 2008|FrameType|1=DCH-MRF~2=DCL-MRF~3=DCH-CBF
+words|Steel|O|Italian NTC 2008|Rolled|1=No~2=Yes
+words|Steel|O|Italian NTC 2008|SectClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|O|Italian NTC 2018|CheckDefl|1=No~2=Yes
+words|Steel|O|Italian NTC 2018|CurveLTB|1=a0~2=a~3=b
+words|Steel|O|Italian NTC 2018|CurveYY|1=a0~2=a~3=b
+words|Steel|O|Italian NTC 2018|CurveZZ|1=a0~2=a~3=b
+words|Steel|O|Italian NTC 2018|DeflType|1=Ratio~2=Absolute
+words|Steel|O|Italian NTC 2018|FrameType|1=DCH-MRF~2=DCL-MRF~3=DCH-CBF
+words|Steel|O|Italian NTC 2018|Rolled|1=No~2=Yes
+words|Steel|O|Italian NTC 2018|SectClass|1=Class 1~2=Class 2~3=Class 3
+words|Steel|O|Italian UNI 10011|CheckDefl|1=No~2=Yes
+words|Steel|O|Italian UNI 10011|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|Italian UNI 10011|FrameType|1=Sway Frame~2=NonSway Frame
+words|Steel|O|KBC 2009|CheckDefl|1=No~2=Yes
+words|Steel|O|KBC 2009|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|KBC 2009|FrameType|1=SMF~2=IMF~3=OMF
+words|Steel|O|KBC 2009|HSSReduceT|1=No~2=Yes
+words|Steel|O|KBC 2009|HSSWelding|1=ERW~2=SAW
+words|Steel|O|KBC 2016|CheckDefl|1=No~2=Yes
+words|Steel|O|KBC 2016|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|KBC 2016|FrameType|1=SMF~2=IMF~3=OMF
+words|Steel|O|KBC 2016|HSSReduceT|1=No~2=Yes
+words|Steel|O|KBC 2016|HSSWelding|1=ERW~2=SAW
+words|Steel|O|NZS 3404-1997|CheckDefl|1=No~2=Yes
+words|Steel|O|NZS 3404-1997|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|NZS 3404-1997|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|NZS 3404-1997|SteelType|1=Hot Rolled~2=Hot Finished~3=Cold Formed
+words|Steel|O|Norsok N-004 2013|CheckDefl|1=No~2=Yes
+words|Steel|O|Norsok N-004 2013|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|Norsok N-004 2013|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|O|Norsok N-004 2013|PresEqual|1=No~2=Yes
+words|Steel|O|SP 16-13330-2011|CheckDefl|1=No~2=Yes
+words|Steel|O|SP 16-13330-2011|CurveXX|1=a~2=b~3=c
+words|Steel|O|SP 16-13330-2011|CurveYY|1=a~2=b~3=c
+words|Steel|O|SP 16-13330-2011|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|SP 16-13330-2011|PlasticStr|1=No~2=Yes
+words|Steel|O|SP 16-13330-2011|Rolled|1=No~2=Yes
+words|Steel|O|SP 16-13330-2011|TopLoaded|1=No~2=Yes
+words|Steel|O|SP 16-13330-2017|CheckDefl|1=No~2=Yes
+words|Steel|O|SP 16-13330-2017|CurveXX|1=a~2=b~3=c
+words|Steel|O|SP 16-13330-2017|CurveYY|1=a~2=b~3=c
+words|Steel|O|SP 16-13330-2017|DeflType|1=Ratio~2=Absolute~3=Both
+words|Steel|O|SP 16-13330-2017|PlasticStr|1=No~2=Yes
+words|Steel|O|SP 16-13330-2017|Rolled|1=No~2=Yes
+words|Steel|O|SP 16-13330-2017|TopLoaded|1=No~2=Yes
+words|Steel|P|AISC 360-10|AMethod|1=Direct Analysis~3=Limited 1st Order
+words|Steel|P|AISC 360-10|CheckDefl|1=No~2=Yes
+words|Steel|P|AISC 360-10|FrameType|1=SMF~7=EBF
+words|Steel|P|AISC 360-10|HSSReduceT|1=No~2=Yes
+words|Steel|P|AISC 360-10|HSSWelding|1=ERW~2=SAW
+words|Steel|P|AISC 360-10|PlugWeld|1=No~2=Yes
+words|Steel|P|AISC 360-10|Provision|1=LRFD~2=ASD
+words|Steel|P|AISC 360-10|SDC|4=D~6=F
+words|Steel|P|AISC 360-10|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|AISC 360-10|SRMethod|2=Tau-b Fixed~3=No Modification
+words|Steel|P|AISC 360-10|SeisCode|1=No~2=Yes
+words|Steel|P|AISC 360-10|SeisLoad|1=No~2=Yes
+words|Steel|P|AISC 360-10|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|AISC 360-16|AMethod|1=Direct Analysis~3=Limited 1st Order
+words|Steel|P|AISC 360-16|CheckDefl|1=No~2=Yes
+words|Steel|P|AISC 360-16|FrameType|1=SMF~7=EBF
+words|Steel|P|AISC 360-16|HSSReduceT|1=No~2=Yes
+words|Steel|P|AISC 360-16|HSSWelding|1=ERW~2=SAW
+words|Steel|P|AISC 360-16|PlugWeld|1=No~2=Yes
+words|Steel|P|AISC 360-16|Provision|1=LRFD~2=ASD
+words|Steel|P|AISC 360-16|SDC|4=D~6=F
+words|Steel|P|AISC 360-16|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|AISC 360-16|SRMethod|2=Tau-b Fixed~3=No Modification
+words|Steel|P|AISC 360-16|SeisCode|1=No~2=Yes
+words|Steel|P|AISC 360-16|SeisLoad|1=No~2=Yes
+words|Steel|P|AISC 360-16|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|AISC 360-22|AMethod|1=Direct Analysis~3=Limited 1st Order
+words|Steel|P|AISC 360-22|CheckDefl|1=No~2=Yes
+words|Steel|P|AISC 360-22|FrameType|1=SMF~7=EBF
+words|Steel|P|AISC 360-22|HSSReduceT|1=No~2=Yes
+words|Steel|P|AISC 360-22|HSSWelding|1=ERW~2=SAW
+words|Steel|P|AISC 360-22|PlugWeld|1=No~2=Yes
+words|Steel|P|AISC 360-22|Provision|1=LRFD~2=ASD
+words|Steel|P|AISC 360-22|SDC|4=D~6=F
+words|Steel|P|AISC 360-22|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|AISC 360-22|SRMethod|2=Tau-b Fixed~3=No Modification
+words|Steel|P|AISC 360-22|SeisCode|1=No~2=Yes
+words|Steel|P|AISC 360-22|SeisLoad|1=No~2=Yes
+words|Steel|P|AISC 360-22|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|AISC-ASD89|CheckDefl|1=No~2=Yes
+words|Steel|P|AISC-ASD89|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|AISC-ASD89|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|AISC-LRFD93|CheckDefl|1=No~2=Yes
+words|Steel|P|AISC-LRFD93|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|AISC-LRFD93|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|AISC360-05-IBC2006|AMethod|1=Direct Analysis~3=Limited 1st Order
+words|Steel|P|AISC360-05-IBC2006|CheckDefl|1=No~2=Yes
+words|Steel|P|AISC360-05-IBC2006|FrameType|1=SMF~7=EBF
+words|Steel|P|AISC360-05-IBC2006|HSSReduceT|1=No~2=Yes
+words|Steel|P|AISC360-05-IBC2006|HSSWelding|1=ERW~2=SAW
+words|Steel|P|AISC360-05-IBC2006|PlugWeld|1=No~2=Yes
+words|Steel|P|AISC360-05-IBC2006|Provision|1=LRFD~2=ASD
+words|Steel|P|AISC360-05-IBC2006|SDC|4=D~6=F
+words|Steel|P|AISC360-05-IBC2006|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|AISC360-05-IBC2006|SRMethod|2=Tau-b Fixed~3=No Modification
+words|Steel|P|AISC360-05-IBC2006|SeisCode|1=No~2=Yes
+words|Steel|P|AISC360-05-IBC2006|SeisLoad|1=No~2=Yes
+words|Steel|P|AISC360-05-IBC2006|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|API 4F-2020|AMethod|1=Direct Analysis~3=Limited 1st Order
+words|Steel|P|API 4F-2020|CheckDefl|1=No~2=Yes
+words|Steel|P|API 4F-2020|FrameType|1=SMF~7=EBF
+words|Steel|P|API 4F-2020|HSSReduceT|1=No~2=Yes
+words|Steel|P|API 4F-2020|HSSWelding|1=ERW~2=SAW
+words|Steel|P|API 4F-2020|PlugWeld|1=No~2=Yes
+words|Steel|P|API 4F-2020|Provision|1=LRFD~2=ASD
+words|Steel|P|API 4F-2020|SDC|4=D~6=F
+words|Steel|P|API 4F-2020|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|API 4F-2020|SRMethod|2=Tau-b Fixed~3=No Modification
+words|Steel|P|API 4F-2020|SeisCode|1=No~2=Yes
+words|Steel|P|API 4F-2020|SeisLoad|1=No~2=Yes
+words|Steel|P|API 4F-2020|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|API RP2A-LRFD 97|CheckDefl|1=No~2=Yes
+words|Steel|P|API RP2A-LRFD 97|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|API RP2A-LRFD 97|PunchMethod|1=Punching Shear~2=Nominal Load
+words|Steel|P|API RP2A-LRFD 97|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|API RP2A-WSD2000|CheckDefl|1=No~2=Yes
+words|Steel|P|API RP2A-WSD2000|CodeSupplement|1=None~2=Supplements 2 and 3
+words|Steel|P|API RP2A-WSD2000|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|API RP2A-WSD2000|PunchMethod|1=Punching Shear~2=Nominal Load
+words|Steel|P|API RP2A-WSD2000|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|API RP2A-WSD2014|CheckDefl|1=No~2=Yes
+words|Steel|P|API RP2A-WSD2014|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|API RP2A-WSD2014|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|AS 4100-1998|AMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|AS 4100-1998|CheckDefl|1=No~2=Yes
+words|Steel|P|AS 4100-1998|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|AS 4100-1998|SteelType|1=Hot Rolled~6=Heavily Welded
+words|Steel|P|AS 4100-1998|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|AS 4100-2020|AMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|AS 4100-2020|CheckDefl|1=No~2=Yes
+words|Steel|P|AS 4100-2020|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|AS 4100-2020|SteelType|1=Hot Rolled~6=Heavily Welded
+words|Steel|P|AS 4100-2020|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|ASCE 10-97|CheckDefl|1=No~2=Yes
+words|Steel|P|ASCE 10-97|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|ASCE 10-97|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|BS5950 2000|CheckDefl|1=No~2=Yes
+words|Steel|P|BS5950 2000|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|BS5950 2000|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|CSA S16-14|CheckDefl|1=No~2=Yes
+words|Steel|P|CSA S16-14|FrameType|3=Type D MRF~15=Conventional BF
+words|Steel|P|CSA S16-14|PlugWeld|1=No~2=Yes
+words|Steel|P|CSA S16-14|SeisCode|1=No~2=Yes
+words|Steel|P|CSA S16-14|SeisLoad|1=No~2=Yes
+words|Steel|P|CSA S16-14|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|CSA S16-19|CheckDefl|1=No~2=Yes
+words|Steel|P|CSA S16-19|FrameType|3=Type D MRF~15=Conventional BF
+words|Steel|P|CSA S16-19|PlugWeld|1=No~2=Yes
+words|Steel|P|CSA S16-19|SC|4=SC3~5=SC4
+words|Steel|P|CSA S16-19|SeisCode|1=No~2=Yes
+words|Steel|P|CSA S16-19|SeisLoad|1=No~2=Yes
+words|Steel|P|CSA S16-19|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|CSA-S16-09|CheckDefl|1=No~2=Yes
+words|Steel|P|CSA-S16-09|FrameType|3=Type D MRF~15=Conventional BF
+words|Steel|P|CSA-S16-09|PlugWeld|1=No~2=Yes
+words|Steel|P|CSA-S16-09|SeisCode|1=No~2=Yes
+words|Steel|P|CSA-S16-09|SeisLoad|1=No~2=Yes
+words|Steel|P|CSA-S16-09|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Chinese 2010|BeamMandN|1=No~2=Yes
+words|Steel|P|Chinese 2010|CheckDefl|1=No~2=Yes
+words|Steel|P|Chinese 2010|FrameType|1=Sway Moment Frame, SMF~4=NonSway Moment Frame, NMF
+words|Steel|P|Chinese 2010|IgnoreBoT|1=No~2=Yes
+words|Steel|P|Chinese 2010|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Chinese 2010|TallBldg|1=No~2=Yes
+words|Steel|P|Chinese 2018|AnaMethod|1=Direct Analysis~4=Limited 1st Order
+words|Steel|P|Chinese 2018|BeamMandN|1=No~2=Yes
+words|Steel|P|Chinese 2018|CheckDefl|1=No~2=Yes
+words|Steel|P|Chinese 2018|FrameType|1=Sway Moment Frame, SMF~4=NonSway Moment Frame, NMF
+words|Steel|P|Chinese 2018|IgnoreBoT|1=No~2=Yes
+words|Steel|P|Chinese 2018|IgnorePhiB|1=No~2=Yes
+words|Steel|P|Chinese 2018|SDG|2=Grade II~5=Non Seismic
+words|Steel|P|Chinese 2018|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Chinese 2018|TallBldg|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2005|CheckDefl|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2005|FrameType|1=DCH-MRF~11=Secondary
+words|Steel|P|EN 1993-1-1:2005|PlugWeld|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2005|SeisCode|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2005|SeisLoad|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2005|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|EN 1993-1-1:2022|CheckDefl|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2022|FrameType|1=DCH-MRF~11=Secondary
+words|Steel|P|EN 1993-1-1:2022|PlugWeld|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2022|SeisCode|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2022|SeisLoad|1=No~2=Yes
+words|Steel|P|EN 1993-1-1:2022|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Indian IS 800:2007|CheckDefl|1=No~2=Yes
+words|Steel|P|Indian IS 800:2007|FrameType|1=SMF~6=Secondary
+words|Steel|P|Indian IS 800:2007|PlugWeld|1=No~2=Yes
+words|Steel|P|Indian IS 800:2007|SeisCode|1=No~2=Yes
+words|Steel|P|Indian IS 800:2007|SeisLoad|1=No~2=Yes
+words|Steel|P|Indian IS 800:2007|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Italian NTC 2008|CheckDefl|1=No~2=Yes
+words|Steel|P|Italian NTC 2008|FrameType|1=DCH-MRF~8=Non Dissipative
+words|Steel|P|Italian NTC 2008|PlugWeld|1=No~2=Yes
+words|Steel|P|Italian NTC 2008|SeisCode|1=No~2=Yes
+words|Steel|P|Italian NTC 2008|SeisLoad|1=No~2=Yes
+words|Steel|P|Italian NTC 2008|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Italian NTC 2018|CheckDefl|1=No~2=Yes
+words|Steel|P|Italian NTC 2018|FrameType|1=DCH-MRF~8=Non Dissipative
+words|Steel|P|Italian NTC 2018|PlugWeld|1=No~2=Yes
+words|Steel|P|Italian NTC 2018|SeisCode|1=No~2=Yes
+words|Steel|P|Italian NTC 2018|SeisLoad|1=No~2=Yes
+words|Steel|P|Italian NTC 2018|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Italian UNI 10011|CheckDefl|1=No~2=Yes
+words|Steel|P|Italian UNI 10011|FrameType|1=Sway Frame~2=NonSway Frame
+words|Steel|P|Italian UNI 10011|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|KBC 2009|AMethod|1=Direct Analysis~3=Limited 1st Order
+words|Steel|P|KBC 2009|CheckDefl|1=No~2=Yes
+words|Steel|P|KBC 2009|FrameType|1=SMF~7=EBF
+words|Steel|P|KBC 2009|HSSReduceT|1=No~2=Yes
+words|Steel|P|KBC 2009|HSSWelding|1=ERW~2=SAW
+words|Steel|P|KBC 2009|PlugWeld|1=No~2=Yes
+words|Steel|P|KBC 2009|SDC|4=D~6=F
+words|Steel|P|KBC 2009|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|KBC 2009|SRMethod|2=Tau-b Fixed~3=No Modification
+words|Steel|P|KBC 2009|SeisCode|1=No~2=Yes
+words|Steel|P|KBC 2009|SeisLoad|1=No~2=Yes
+words|Steel|P|KBC 2009|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|KBC 2016|AMethod|1=Direct Analysis~3=Limited 1st Order
+words|Steel|P|KBC 2016|CheckDefl|1=No~2=Yes
+words|Steel|P|KBC 2016|FrameType|1=SMF~7=EBF
+words|Steel|P|KBC 2016|HSSReduceT|1=No~2=Yes
+words|Steel|P|KBC 2016|HSSWelding|1=ERW~2=SAW
+words|Steel|P|KBC 2016|PlugWeld|1=No~2=Yes
+words|Steel|P|KBC 2016|SDC|4=D~6=F
+words|Steel|P|KBC 2016|SOMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|KBC 2016|SRMethod|2=Tau-b Fixed~3=No Modification
+words|Steel|P|KBC 2016|SeisCode|1=No~2=Yes
+words|Steel|P|KBC 2016|SeisLoad|1=No~2=Yes
+words|Steel|P|KBC 2016|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|NZS 3404-1997|AMethod|1=General 2nd Order~2=Amplified 1st Order
+words|Steel|P|NZS 3404-1997|CheckDefl|1=No~2=Yes
+words|Steel|P|NZS 3404-1997|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|NZS 3404-1997|SteelType|1=Hot Rolled~6=Heavily Welded
+words|Steel|P|NZS 3404-1997|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|Norsok N-004 2013|FrameType|1=Moment Frame~2=Braced Frame
+words|Steel|P|Norsok N-004 2013|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|SP 16-13330-2011|PlasticStr|1=No~2=Yes
+words|Steel|P|SP 16-13330-2011|THDesign|1=Envelopes~5=Step-by-Step - All
+words|Steel|P|SP 16-13330-2017|PlasticStr|1=No~2=Yes
+words|Steel|P|SP 16-13330-2017|THDesign|1=Envelopes~5=Step-by-Step - All
+list|Concrete|AS 3600-01|FrameType|
+list|Concrete|AS 3600-2018|FrameType|Sway Intermediate~Sway Ordinary~NonSway
+list|Concrete|BS8110 89|FrameType|
+list|Concrete|BS8110 97|FrameType|Sway~NonSway
+list|Concrete|CSA-A233-04|FrameType|Ductile~Moderate~Conventional
+list|Concrete|CSA-A233-14|FrameType|Ductile~Moderate~Conventional
+list|Concrete|CSA-A233-19|FrameType|Ductile~Moderate~Conventional
+list|Concrete|CSA-A233-94|FrameType|
+list|Concrete|EUROCODE 2-1992|FrameType|
+list|Concrete|Eurocode 2-2004|FrameType|DC High~DC Medium~DC Low
+list|Concrete|Eurocode 2-2023|FrameType|DC High~DC Medium~DC Low
+list|Concrete|Hong Kong CP 2004|FrameType|
+list|Concrete|Indian IS 456-2000|FrameType|Ductile~Ordinary~NonSway
+list|Concrete|Italian DM 14-2-92|FrameType|
+list|Concrete|Italian NTC 2008|FrameType|DC High~DC Low~Secondary
+list|Concrete|Mexican RCDF 2001|FrameType|
+list|Concrete|Mexican RCDF 2004|FrameType|Sway Special~Sway Ordinary~NonSway
+list|Concrete|NZS 3101-06|FrameType|Ductile~Limited~Elastic
+list|Concrete|NZS 3101-95|FrameType|
+list|Concrete|SP 63-13330-2012|FrameType|Sway~NonSway
+list|Concrete|Singapore CP 65-99|FrameType|Sway~NonSway
+list|Concrete|TS 500-2000|FrameType|HIGH DUCTILE~NOMINAL DUCTILE~ORDINARY
+list|Concrete|TS 500-2000(R2018)|FrameType|HIGH DUCTILE~NOMINAL DUCTILE~ORDINARY
+list|Concrete|UBC97|FrameType|
+list|Steel|AASHTO-LRFD-2007|FrameType|Moment Frame~Braced Frame
+list|Steel|AASHTO-LRFD-2020|FrameType|Moment Frame~Braced Frame
+list|Steel|AISC-ASD01|FrameType|
+list|Steel|AISC-ASD89|FrameType|Moment Frame~Braced Frame
+list|Steel|AISC-LRFD93|FrameType|Moment Frame~Braced Frame
+list|Steel|AISC-LRFD99|FrameType|
+list|Steel|API RP2A-LRFD 97|FrameType|Moment Frame~Braced Frame
+list|Steel|API RP2A-WSD2000|FrameType|Moment Frame~Braced Frame
+list|Steel|API RP2A-WSD2014|FrameType|Moment Frame~Braced Frame
+list|Steel|AS 4100-1998|FrameType|Moment Frame~Braced Frame
+list|Steel|AS 4100-2020|FrameType|Moment Frame~Braced Frame
+list|Steel|ASCE 10-97|FrameType|Moment Frame~Braced Frame
+list|Steel|BS5950 2000|FrameType|Moment Frame~Braced Frame
+list|Steel|BS5950 90|FrameType|
+list|Steel|CAN-CSA-S16-01|FrameType|
+list|Steel|CISC 95|FrameType|
+list|Steel|CSA S16-14|FrameType|Type LD MRF~Type MD MRF~Type D MRF~Type LD CBF(V)~Type LD CBF(TC)~Type LD CBF(TO)~Type LD CBF(OT)~Type MD CBF(V)~Type MD CBF(TC)~Type MD CBF(TO)~Type MD CBF(OT)~EBF~Cantilever Column~Conventional MF~Conventional BF
+list|Steel|CSA S16-19|SC|~~~SC3~SC4
+list|Steel|CSA S16-19|FrameType|Type LD MRF~Type MD MRF~Type D MRF~Type LD CBF(V)~Type LD CBF(TC)~Type LD CBF(TO)~Type LD CBF(OT)~Type MD CBF(V)~Type MD CBF(TC)~Type MD CBF(TO)~Type MD CBF(OT)~EBF~Cantilever Column~Conventional MF~Conventional BF
+list|Steel|CSA-S16-09|FrameType|Type LD MRF~Type MD MRF~Type D MRF~Type LD CBF(V)~Type LD CBF(TC)~Type LD CBF(TO)~Type LD CBF(OT)~Type MD CBF(V)~Type MD CBF(TC)~Type MD CBF(TO)~Type MD CBF(OT)~EBF~Cantilever Column~Conventional MF~Conventional BF
+list|Steel|Chinese 2010|FrameType|Sway Moment Frame, SMF~Concentrically Braced Frame, CBF~Eccentrically Braced Frame, EBF~NonSway Moment Frame, NMF
+list|Steel|Chinese 2018|FrameType|Sway Moment Frame, SMF~Concentrically Braced Frame, CBF~Eccentrically Braced Frame, EBF~NonSway Moment Frame, NMF
+list|Steel|EN 1993-1-1:2005|FrameType|DCH-MRF~DCM-MRF~DCL-MRF~DCH-CBF~DCM-CBF~DCL-CBF~DCH-EBF~DCM-EBF~DCL-EBF~InvPendulum~Secondary
+list|Steel|EN 1993-1-1:2022|FrameType|DCH-MRF~DCM-MRF~DCL-MRF~DCH-CBF~DCM-CBF~DCL-CBF~DCH-EBF~DCM-EBF~DCL-EBF~InvPendulum~Secondary
+list|Steel|EUROCODE 3-1993|FrameType|
+list|Steel|Indian IS 800:2007|FrameType|SMF~OMF~SCBF~OCBF~EBF~Secondary
+list|Steel|Indian IS:800-1998|FrameType|
+list|Steel|Italian NTC 2008|FrameType|DCH-MRF~DCL-MRF~DCH-CBF~DCL-CBF~DCH-EBF~DCL-EBF~InvPendulum~Non Dissipative
+list|Steel|Italian NTC 2018|FrameType|DCH-MRF~DCL-MRF~DCH-CBF~DCL-CBF~DCH-EBF~DCL-EBF~InvPendulum~Non Dissipative
+list|Steel|Italian UNI 10011|FrameType|Sway Frame~NonSway Frame
+list|Steel|NZS 3404-1997|FrameType|Moment Frame~Braced Frame
+list|Steel|Norsok N-004|FrameType|
+list|Steel|Norsok N-004 2013|FrameType|Moment Frame~Braced Frame
+list|Steel|UBC97-ASD|FrameType|
+list|Steel|UBC97-LRFD|FrameType|
+list|Cold Formed|Eurocode 3 1-3 2006|KFactorMethod|Method 1 (Annex A)~Method 2 (Annex B)
+list|Steel|EN 1993-1-1:2005|KFactorMethod|Method 1 (Annex A)~Method 2 (Annex B)
+list|Steel|Italian NTC 2008|KFactorMethod|Method A~Method B
+list|Steel|Italian NTC 2018|KFactorMethod|Method A~Method B
+list|Steel|Norsok N-004|KFactorMethod|Method 1 (Annex A)~Method 2 (Annex B)
+list|Steel|Norsok N-004 2013|KFactorMethod|Method 1 (Annex A)~Method 2 (Annex B)
+list|Steel|SP 16-13330-2017|CurveXX|a~b~c
+list|Steel|SP 16-13330-2017|CurveYY|a~b~c
+list|Steel|SP 16-13330-2011|CurveXX|a~b~c
+list|Steel|SP 16-13330-2011|CurveYY|a~b~c
+name|Steel|AASHTO-LRFD-2020|AASHTO LRFD 2020
+name|Steel|AASHTO-LRFD-2007|AASHTO LRFD 2007
+name|Steel|AISC360-05-IBC2006|AISC360-05/IBC2006
+name|Steel|AS 4100-2020|AS 4100:2020
+name|Steel|SP 16-13330-2017|SP 16.13330.2017
+name|Steel|SP 16-13330-2011|SP 16.13330.2011
+name|Steel|EN 1993-1-1:2005|EN 1993-1-1:2005/A1:2014
+name|Concrete|CSA-A233-19|CSA A23.3-19
+name|Concrete|CSA-A233-14|CSA A23.3-14
+name|Concrete|CSA-A233-04|CSA A23.3-04
+name|Concrete|Eurocode 2-2023|EN 1992-1-1:2023
+name|Concrete|NZS 3101-06|NZS 3101:2006
+name|Concrete|Singapore CP 65-99|Singapore CP 65:99
+name|Concrete|SP 63-13330-2012|SP 63.13330.2012
+gone|Steel|AISC-ASD01~AISC-LRFD99~BS5950 90~CAN-CSA-S16-01~CISC 95~EUROCODE 3-1993~Indian IS:800-1998~Norsok N-004~UBC97-ASD~UBC97-LRFD
+gone|Concrete|ACI 318-02~ACI 318-05/IBC2003~ACI 318-99~AS 3600-01~BS8110 89~CSA-A233-94~EUROCODE 2-1992~Hong Kong CP 2004~Italian DM 14-2-92~Mexican RCDF 2001~NZS 3101-95~UBC97
+gone|Aluminum|AA-ASD 2000~AA-LRFD 2000

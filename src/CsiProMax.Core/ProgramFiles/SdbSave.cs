@@ -1799,6 +1799,12 @@ public static partial class SdbSave
         return false;
     }
 
+    /// <summary>A row of the file with a frame's design overwrites nobody set, where SAP2000 shows its own word or number for some items and not
+    /// "Program Determined" (a rolled section, C3): the records every frame of a design gets with the first overwrite (2026-12-24).</summary>
+    static bool Untouched(string table, Dictionary<string, string> r) =>
+        table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is var (kind, code)
+            && Plain(table, r.Where(kv => !SapDesign.ShowsOwn.Contains(kv.Key) && SapDesign.PlaceOf(kind, 'O', code, kv.Key)?.Type != 'U').ToDictionary(StringComparer.OrdinalIgnoreCase));
+
     /// <summary>A combination's options (type, design use) as on every one of its rows: SAP2000's export gives them on
     /// some rows only, and a combination the Engine rewrites (one naming a deleted combination) gives them on its first
     /// (button test, D19011 delete_definition, 2026-12-05).</summary>
@@ -1864,7 +1870,7 @@ public static partial class SdbSave
             // saves D01-D03 show: pile model, 2026-12-06).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
-            foreach (var r in gone) if (!Own(r) && !Plain(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
+            foreach (var r in gone) if (!Own(r) && !Plain(table, r) && !Untouched(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
             foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
         }
         return list;
@@ -4610,7 +4616,7 @@ public static partial class SdbSave
         {
             if (SapDesign.Of(overwrites) is not var (kind, code) || kind is "Concrete Shell") continue;
             // Only the table of the model's own code takes effect in the program; a row of another code's is named below.
-            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind switch { "Steel" => "SteelCode", "Concrete" => "ConcCode", "Aluminum" => "AlumCode", _ => "ColdCode" }) is { Length: > 0 } own && !own.Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
+            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind switch { "Steel" => "SteelCode", "Concrete" => "ConcCode", "Aluminum" => "AlumCode", _ => "ColdCode" }) is { Length: > 0 } own && !SapDesign.TableCode(kind, own).Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
             var had = ByKey(was, overwrites, "Frame");
             var designed = ByKey(was, "FRAME DESIGN PROCEDURES", "Frame");
             if (kind == "Concrete")
@@ -4635,7 +4641,7 @@ public static partial class SdbSave
         foreach (var t in was.Keys.Intersect(now.Keys, StringComparer.OrdinalIgnoreCase).Where(t => !Covered.Contains(t)).ToList())
         {
             var (gone, added) = Diff(T(was, t), T(now, t));
-            gone.RemoveAll(r => handled.Contains(t + "|" + Row(r)) || Plain(t, r)); added.RemoveAll(r => handled.Contains(t + "|" + Row(r)) || Plain(t, r));
+            gone.RemoveAll(r => handled.Contains(t + "|" + Row(r)) || Plain(t, r) || Untouched(t, r)); added.RemoveAll(r => handled.Contains(t + "|" + Row(r)) || Plain(t, r));
             if (gone.Count == 0 || gone.Count != added.Count || gone.Count > 60) continue;
             foreach (var old in gone)
             {

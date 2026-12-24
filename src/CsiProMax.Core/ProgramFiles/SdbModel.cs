@@ -374,10 +374,15 @@ public static class SdbModel
                 {
                     if (SdbEdits.OverwriteBlocks(list[i]) is not var (frame, blocks, raws)) { notes.Add($"{kind.Kind} overwrite {i + 1} is not the record learnt (format {list[i].Format}); its table is left out."); tables.Remove(table); break; }
                     var row = Row(table);
-                    string From(SapDesign.Place p) => $"{kind.Overwrites}[{i}].{raws[p.Block]} bytes {p.At}-{p.At + (p.Type == 'D' ? 7 : 3)}";
+                    string From(SapDesign.Place p) => $"{kind.Overwrites}[{i}].{raws[p.Block]} bytes {p.At}-{p.At + (p.Type is 'D' or 'U' ? 7 : 3)}";
                     Add(row, "Frame", Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame"), $"{kind.Overwrites}[{i}] -> Frames");
                     foreach (var (item, p) in placed)
                     {
+                        if (p.Type == 'U')
+                        {
+                            if (SapDesign.Sane(BitConverter.ToDouble(blocks[p.Block], p.At))) Add(row, item.Name, N(BitConverter.ToDouble(blocks[p.Block], p.At)), From(p));
+                            continue;
+                        }
                         if (p.Type == 'D')
                         {
                             var v = BitConverter.ToDouble(blocks[p.Block], p.At);
@@ -387,9 +392,10 @@ public static class SdbModel
                         var n = BitConverter.ToInt32(blocks[p.Block], p.At);
                         // SAP2000's own table leaves torsion out until a user has set it (D19011's export).
                         if (n >= 0 && item.Name == "CTorsion") continue;
-                        if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
+                        if (n > 0 && SapDesign.ShowsOwn.Contains(item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, own[n - 1], From(p) + " (minus the number when set)");
+                        else if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
                         else if (p.Type == 'S') Add(row, item.Name, Name(sections, -(long)n, $"{kind.Kind} overwrite {i + 1}'s design section"), From(p) + " (minus the section's place when set)");
-                        else if (SapDesign.Words(kind.Kind, 'O', code, item.Name) is var words && -(long)n <= words.Length) Add(row, item.Name, words[-n - 1], From(p) + " (minus the number when set)");
+                        else if (SapDesign.Words(kind.Kind, 'O', code, item.Name) is var words && -(long)n <= words.Length && words[-n - 1].Length > 0) Add(row, item.Name, words[-n - 1], From(p) + " (minus the number when set)");
                         else notes.Add($"{kind.Kind} overwrite {i + 1} {item.Name} number {-(long)n} is not in {code}'s list; left out.");
                     }
                 }
@@ -414,7 +420,7 @@ public static class SdbModel
                 else
                 {
                     (long, string)[] words = SapDesign.Words(kind, 'P', code, item.Name).Select((w, k) => ((long)k + 1, w)).ToArray();
-                    if (BitConverter.ToInt32(b, p.At) is var n && n >= 1 && n <= words.Length) Code(row, own.Record, b, item.Name, p.At, words);
+                    if (BitConverter.ToInt32(b, p.At) is var n && n >= 1 && n <= words.Length && words[n - 1].Item2.Length > 0) Code(row, own.Record, b, item.Name, p.At, words);
                 }
             }
         }
