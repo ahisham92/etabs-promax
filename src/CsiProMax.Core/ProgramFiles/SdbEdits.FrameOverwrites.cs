@@ -110,15 +110,46 @@ public sealed partial class SdbEdits
     /// and drops what is there; its own save DS65-1 does it too (the Engine's files DOPN, 2026-12-24).
     /// SAP2000 marks a frame added through its API as concrete whatever its material, and corrects that when it opens the file
     /// (DSBASE and DS00-0): such a frame gets its own material's design first.</summary>
-    void EveryFrameOfTheDesign(List<Value> frames, int design, Func<int, Value> add)
+    bool EveryFrameOfTheDesign(string kind, Value holder, List<Value> frames, byte[][] fresh)
     {
+        var (design, before) = (OverwriteShape(kind).Procedure, holder.Items!.Count);
         for (var n = 1; n <= frames.Count; n++)
         {
             var f = frames[n - 1].Items!;
             if (f[FMesh].Number > 0) continue;
             if (f[FOverwrite].Number == 2 && DesignOf(f[FSection].Number) is { } own) f[FOverwrite].Number = own;
-            if (f[FOverwrite].Number == design) add(n);
+            if (f[FOverwrite].Number == design) AddOverwrite(kind, holder, frames, n, fresh);
         }
+        return holder.Items.Count > before;
+    }
+
+    /// <summary>Adds a record with nothing of the user's for the frame at this place of the model's list, at the end of the design's list.</summary>
+    Value AddOverwrite(string kind, Value holder, List<Value> frames, int at, byte[][] fresh)
+    {
+        var shape = OverwriteShape(kind);
+        var one = kind == "Concrete" && holder.Items!.Count > 0 ? Clone(holder.Items[^1]) : Blank(shape.Class, shape.Format);
+        var (r, of) = (one.Items!, frames[at - 1].Items!);
+        if (kind != "Concrete") r[0].Number = at;
+        if (kind == "Steel") SetText(r[2], "");
+        var made = fresh.Select(x => (byte[])x.Clone()).ToArray();
+        if (kind == "Concrete") BinaryPrimitives.WriteInt32LittleEndian(made[0], at);
+        BinaryPrimitives.WriteInt32LittleEndian(made[0].AsSpan(shape.Section), (int)of[FSection].Number);
+        for (var k = 0; k < made.Length; k++) r[shape.Raws[k]].Bytes = made[k];
+        holder.Items!.Add(one);
+        (of[FOverwrite].Number, of[FMesh].Number) = (shape.Procedure, holder.Items.Count);
+        return one;
+    }
+
+    /// <summary>The last step of a save: a frame the Engine added, or gave another section or no overwrite, in a model with design overwrites gets
+    /// its record too, or SAP2000 drops every frame's on opening (EveryFrameOfTheDesign). A model with none, and records of a shape not learnt, stay as they are.</summary>
+    public void CompleteFrameOverwrites()
+    {
+        var frames = root.Field("Frames")?.Items;
+        if (frames is null) return;
+        foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
+            if (Nested(root, kind.Overwrites) is { Items: { Count: > 0 } list } holder && OverwriteBlocks(list[^1]) is not null && list[^1].Format == OverwriteShape(kind.Kind).Format
+                && EveryFrameOfTheDesign(kind.Kind, holder, frames, FreshOverwrite(kind.Kind, root.Field(kind.Record)?.Field("Code")?.Text ?? "", (kind.Record, kind.Length))))
+                Count(holder);
     }
 
     /// <summary>The design a frame of this section has from its material: 1 steel, 2 concrete, 7 aluminum, 8 cold formed (DS03 and DS15, 2026-12-24); null for another.</summary>
@@ -184,25 +215,9 @@ public sealed partial class SdbEdits
                 present.Items = [holder = new Value { Kind = steel ? Kind.ListNoFlag : Kind.List, Name = own.Overwrites, Items = [] }];
             }
             holder.Items ??= [];
-            record = Add(place);
-            EveryFrameOfTheDesign(frames, shape.Procedure, Add);
+            record = AddOverwrite(kind, holder, frames, place, fresh);
+            EveryFrameOfTheDesign(kind, holder, frames, fresh);
             Count(holder);
-
-            // A record with nothing of the user's for the frame at this place of the model's list, at the end of the design's list.
-            Value Add(int at)
-            {
-                var one = kind == "Concrete" && holder!.Items!.Count > 0 ? Clone(holder.Items[^1]) : Blank(shape.Class, shape.Format);
-                var (r, of) = (one.Items!, frames[at - 1].Items!);
-                if (kind != "Concrete") r[0].Number = at;
-                if (steel) SetText(r[2], "");
-                var made = fresh.Select(x => (byte[])x.Clone()).ToArray();
-                if (kind == "Concrete") BinaryPrimitives.WriteInt32LittleEndian(made[0], at);
-                BinaryPrimitives.WriteInt32LittleEndian(made[0].AsSpan(shape.Section), (int)of[FSection].Number);
-                for (var k = 0; k < made.Length; k++) r[shape.Raws[k]].Bytes = made[k];
-                holder!.Items!.Add(one);
-                (of[FOverwrite].Number, of[FMesh].Number) = (shape.Procedure, holder.Items.Count);
-                return one;
-            }
         }
         var blocks = OverwriteBlocks(record) ?? throw NoTemplate($"a {kind.ToLowerInvariant()} design overwrite of the shape SAP2000 26.3 saved");
         foreach (var group in changes.GroupBy(c => c.At.Block))
