@@ -829,6 +829,22 @@ static class RunMonitorTests
             }
             finally { CsiTools.InFile = was; }
         });
+        yield return ("a file is never opened in a minimised program window: ETABS 23.2 opened the model by half and later calls hung (the large timed run of 2026-12-24)", () =>
+        {
+            var model = new StuckModel();
+            var link = new WrappedApi(new MemoryEtabs(), model);
+            var (was, inFile) = (CsiTools.WindowUp, CsiTools.InFile);
+            var seen = new List<string>();
+            try
+            {
+                CsiTools.InFile = _ => null;
+                CsiTools.WindowUp = _ => { seen.Add("up"); return new AtEnd(() => seen.Add("down")); };
+                model.File.Opens = () => seen.Add("open");
+                CsiTools.OpenFile(link, "open the copy", "/models/other.EDB");
+                Check(string.Join(", ", seen) == "up, open, down", "the window while a file is opened: " + string.Join(", ", seen));
+            }
+            finally { (CsiTools.WindowUp, CsiTools.InFile) = (was, inFile); }
+        });
         yield return ("numeric results: the program's own hidden load cases are not read, and a program that stops answering near the end leaves the results already shown (the large timed run of 2026-12-23)", () =>
         {
             var cases = NumericResults.Shown(["Dead", "~P-Delta", "Live", "~LLRF", "~mine"], ["Dead", "Live", "~MINE"]);
@@ -1123,6 +1139,8 @@ public sealed class StuckModel
     public Counted PointObj { get; } = new();
     public Files File { get; } = new();
 }
+
+sealed class AtEnd(Action end) : IDisposable { public void Dispose() => end(); }
 
 sealed class WrappedApi(ICsiLink inner, object api) : TesterBugTests.Forward(inner)
 {
