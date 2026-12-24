@@ -93,6 +93,10 @@ public static partial class EdbSave
             var file = EdbModel.Safe20CodeItems(records, code);
             if (file.Count == 0) return;
             var row = target.DefinitionTables?.GetValueOrDefault(table)?.FirstOrDefault() ?? [];
+            if (code.Code == "Chinese 2010" && code.Code == now)
+                foreach (var (key, same) in EdbModel.ChineseStresses)
+                    if (row.Remove(key, out var stress) && stress.Length > 0)
+                        ProgramForms.SetPreferenceItems(target, "slab", new Dictionary<string, string> { ["kept:" + EdbModel.Safe20Items.First(i => i.Key == same).Label] = stress });
             // The form's rows that SAFE's table has no field for are kept by the form's names (KeptItems).
             if (code.Code == now)
                 foreach (var (key, value) in KeptItems(target, code))

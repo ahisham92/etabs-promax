@@ -1346,3 +1346,28 @@ words|Concrete Shell|P|Eurocode 2-2004|CrackCond|1=Program Determined~2=Cracked
 words|Concrete Shell|P|Eurocode 2-2004|ShrDesMet|1=Method 1~2=Method 2
 words|Concrete Shell|P|Eurocode 2-2004|AddTenForce|1=No~2=Yes
 words|Concrete Shell|P|ACI 350-20|THDesign|1=Envelopes~5=Step-by-Step - All
+# The last of the near lines (2026-12-24 evening), each the one free place that fits in the 19,696 records of SAP2000's own saves: a steel angle's Za after its ZaProgDet; ZsProgDet (2, Yes, in every
+#   save) and Zs just before Mcr, C1C2C3Option and CombinedBendingShearAxial, ETABS's order; FictShear after F and Fv, as in ETABS's record; ElemType before the transfer member, 1 (Column) in every save;
+#   the braced directions, two free numbers between Phief and IRC 112's EccRatio, 0 where SAP2000 shows Program Determined; the cold formed PDelta, 1 (No) after the K factor method and the buckling equation
+near|Steel|O|Za|U|1|591|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+near|Steel|O|ZsProgDet|W|1|837|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+near|Steel|O|Zs|U|1|841|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+near|Steel|O|FictShear|W|1|631|Chinese 2010;Chinese 2018
+near|Steel|O|ElemType|W|0|92|Chinese 2018
+near|Concrete|O|BracedMajor|W|0|622|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Concrete|O|BracedMinor|W|0|626|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Cold Formed|P|PDelta|W|0|468|Eurocode 3 1-3 2006
+list|Steel|EN 1993-1-1:2005|ZsProgDet|No~Yes
+list|Steel|EN 1993-1-1:2022|ZsProgDet|No~Yes
+list|Steel|Italian NTC 2008|ZsProgDet|No~Yes
+list|Steel|Italian NTC 2018|ZsProgDet|No~Yes
+list|Steel|Chinese 2010|FictShear|No~Yes
+list|Steel|Chinese 2018|FictShear|No~Yes
+list|Steel|Chinese 2018|ElemType|Column~Beam~Brace~Truss
+list|Concrete|Eurocode 2-2004|BracedMajor|No~Yes
+list|Concrete|Eurocode 2-2004|BracedMinor|No~Yes
+list|Concrete|Eurocode 2-2023|BracedMajor|No~Yes
+list|Concrete|Eurocode 2-2023|BracedMinor|No~Yes
+list|Concrete|Italian NTC 2008|BracedMajor|No~Yes
+list|Concrete|Italian NTC 2008|BracedMinor|No~Yes
+list|Cold Formed|Eurocode 3 1-3 2006|PDelta|No~Yes

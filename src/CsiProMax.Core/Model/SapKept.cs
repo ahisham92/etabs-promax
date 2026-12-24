@@ -4,8 +4,8 @@ using CsiProMax.ProgramFiles;
 namespace CsiProMax.Model;
 
 /// <summary>
-/// SAP2000 design settings its .SDB has no known place for (Ahmed 2026-12-24: nothing left open): Eurocode's Phief, a braced direction, a steel
-/// angle's Zs, the concrete shell overwrites of ACI 350-20. SapDesign says which. The save does not refuse them: they are kept in a file of the Engine's beside the .SDB
+/// SAP2000 design settings its .SDB has no known place for (Ahmed 2026-12-24: nothing left open): IRC 112's Phief, a
+/// cold formed section with holes, the concrete shell overwrites of ACI 350-20. SapDesign says which. The save does not refuse them: they are kept in a file of the Engine's beside the .SDB
 /// (<see cref="FileFor"/>), shown in the Engine as the rest, and the Engine's Run puts them into SAP2000 through its own tables
 /// once it has the model open. docs/NOT-PROVEN.md lists them.
 /// </summary>
