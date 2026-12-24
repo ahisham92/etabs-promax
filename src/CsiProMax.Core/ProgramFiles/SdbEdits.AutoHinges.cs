@@ -65,7 +65,6 @@ public sealed partial class SdbEdits
         SetSpread(assign, spread);
         if (hinges.Count == 0) return;
         var record = List("Frames")[place - 1].Items!;
-        var concrete = OnConcrete(place);
         var cases = List("LoadCases");
         var props = HingeProperties();
         int CaseAt(string name) => cases.FindIndex(c => c.Field("Name")?.Text == name) is >= 0 and var at ? at + 1 : throw new InvalidDataException($"The model has no load case {name}.");
@@ -75,8 +74,7 @@ public sealed partial class SdbEdits
         var (items, results) = (new List<Value>(), new List<Value>());
         foreach (var h in all)
         {
-            // SAP2000 keeps a steel hinge on a concrete section and the other way round (HA2c, 2026-12-24): whether its analysis takes it is its own check.
-            if (h.OnConcrete is { } wants && wants != concrete) NotProven($"frame {frame}: a hinge for {(wants ? "concrete" : "steel")} on a section that is {(concrete ? "" : "not ")}of concrete, kept by SAP2000 but not analysed by it yet");
+            // SAP2000 takes a steel hinge on a concrete section and the other way round (HA2c, and NP7 with its analysis model made, 2026-12-24).
             if (h.At.Kind != 1 && !(h.At.Distance >= 0 && h.At.Distance <= record[FLength].Double)) throw Refused($"a hinge {h.At.Distance} from the end of frame {frame}, {record[FLength].Double} long");
             var name = frame + "H" + (items.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (props.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a hinge on frame {frame}: the model has a hinge property {name} already");
@@ -102,7 +100,6 @@ public sealed partial class SdbEdits
             assign.Items[at] = own;
         }
         if (spread.Type == 3 && (spread.ByNumber || spread.AtEnds || all.Count > 1)) NotProven($"frame {frame}: {all.Count} hinges equally spaced; SAP2000's saves have one in the middle of its frame, so look at their places in SAP2000");
-        NotProven($"frame {frame}: its automatic hinge{(all.Count > 1 ? "s" : "")} as SAP2000's saves have {(all.Count > 1 ? "them" : "it")}; the strength shown is SAP2000's for another frame until it makes its analysis model, which works it out for this one");
     }
 
     static Value HingeRecord(Value assign, (byte[] Place, byte[] Asce17, byte[] Asce13, byte[] Fema, byte[] Caltrans) bytes, bool placed, string frame)

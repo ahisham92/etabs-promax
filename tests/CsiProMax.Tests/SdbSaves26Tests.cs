@@ -152,8 +152,7 @@ static partial class SdbSaves26Tests
                 static Dictionary<string, string> Row(string table, Dictionary<string, string> r) => r
                     // SAP2000's export leaves AS 1170's site class E out (Q9b's SA-5).
                     .Where(x => x.Value.Length > 0 && !(table.Contains("AS 1170", StringComparison.Ordinal) && x.Key == "SiteClass" && x.Value == "E"))
-                    // ASCE 7-22's Ssd in the export is Sds in the table's fields and in the Engine.
-                    .ToDictionary(x => table.EndsWith("ASCE 7-22", StringComparison.Ordinal) ? x.Key.Replace("Ssd", "Sds") : x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+                    .ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
                 static Dictionary<string, List<Dictionary<string, string>>> Functions(string text) => CsiProMax.CsiTables.CsiTableText.Parse(text).Where(t => SapFunctionRecords.Of(t.Key) is not null)
                     .ToDictionary(t => t.Key, t => t.Value.Select(r => Row(t.Key, r)).Where(r => r["Name"].StartsWith('Q')).ToList(), StringComparer.OrdinalIgnoreCase);
                 static string Said(string v) => double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var x) ? x.ToString("G10", System.Globalization.CultureInfo.InvariantCulture) : v;
@@ -1341,17 +1340,20 @@ static partial class SdbSaves26Tests
             var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(model.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"];
             if (rows.Exists(x => x["Frame"] == "CPM-F3") || !rows.Exists(x => x["Frame"] == "CPM-F4") || !e.Unproven.Any(u => u.Contains("CPM-F3"))) throw new Exception($"{rows.Count} hinges on frames; not proven: {string.Join("; ", e.Unproven)}");
         });
-        if (File.Exists(Path.Combine(folder, "Y1d.sdb"))) yield return ("sdb saves26: a shear or axial hinge is not put on a frame as a Moment M3 one (CPM_SAP_SAVES26)", () =>
+        if (File.Exists(Path.Combine(folder, "Y1d.sdb"))) yield return ("sdb saves26: a Moment M3 hinge frames have is made a shear V2 one, on the frames too (CPM_SAP_SAVES26)", () =>
         {
             var file = ProgramModel.Open(Path.Combine(folder, "Y1d.sdb"));
             var e = new SdbEdits(file);
             var hinged = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file.Write())).Text)["FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES"].Select(x => x["Frame"]).ToHashSet();
             var bare = file.Section(1).Field("Frames")!.Items!.Select(f => f.Field("Name")!.Text).First(n => !hinged.Contains(n));
             var v2 = SdbSave.DefaultHingeM3 with { Direction = 2 };
-            void No(string what, Action edit) { try { edit(); } catch (Exception x) when (x.Message.Contains("Shear V2")) { return; } throw new Exception(what + " was written"); }
             e.AddHingeM3("V2", v2);
             e.AssignUserHinge(bare, "V2", 0.1);
-            No("a V2 hinge in place of an M3 one frames have", () => e.SetHingeM3("CPM-H10", v2));
+            // Every direction goes on frames since NQ1 to NQ4 (2026-12-23), so a hinge frames have can change its own.
+            e.SetHingeM3("CPM-H10", v2);
+            var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file.Write())).Text);
+            var said = rows.Where(t => t.Key.StartsWith("HINGES DEF", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).Where(r => r.GetValueOrDefault("HingeName") == "CPM-H10").SelectMany(r => r.Values).ToList();
+            if (!said.Contains("Shear V2") || said.Contains("Moment M3")) throw new Exception("CPM-H10 reads " + string.Join(", ", said));
         });
         if (File.Exists(Path.Combine(folder, "Z4.sdb"))) yield return ("sdb saves26: what no save shows of multi-step loads, additional modal damping, typed surfaces and auto select lists is said to be not proven (CPM_SAP_SAVES26)", () =>
         {

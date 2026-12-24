@@ -340,7 +340,6 @@ do not show is written from the nearest of them, and the save names it:
 | A frame section changed to General, or the first General in a file with none; a steel I given a fillet radius | P7, a section changed to a steel I; the General records of the models that have one; P22g's fillets | One changed to General, and an I's fillet radius changed, saved |
 | A load case given another type | A new case of that type (each from its own SAP2000 save), put in the old one's place, so combinations, stages and limit states stay on it | A linear case used in a combination made nonlinear static, saved |
 | A solid given another name | As a joint, frame, area, group and section, which SAP2000 kept (NP5, 2026-12-24): the name alone, everything else names it by place | One solid with a load renamed, saved |
-| An automatic frame hinge: the property generated for it, which the Engine takes from one of the same kind SAP2000 generated on another frame. FEMA 356 ones are saved as ASCE 41-13, as SAP2000 26.3 does itself. A steel hinge on a concrete section, or the other way round, is kept by SAP2000 but was not analysed | P20e, HA1 and HA2 (2026-12-24): all eleven kinds and five distributions, every row and the frame's own record; ZH-B and ZHC-B of NP6: SAP2000 worked the generated hinge out again when it made the analysis model | The Engine's hinge of each kind on another frame, analysis model made: the generated properties SAP2000 saves |
 | An automatic ASCE 41-17 concrete column hinge's shear demand or reinforcement spacing typed; a Caltrans P-M hinge's number of curves | The place beside the ones HA1 and HA2 show | One hinge with each |
 | A solid moved onto other joints | A new solid's joint volumes and centre (S02, S03), and the joints' lists of objects as a new and a deleted one's | A solid with one corner on another joint, saved |
 | A link put on other joints | A new link's joints, length and axes (P19a) and the joints' lists of objects as a new and a deleted one's | A link with one end on another joint, saved |
@@ -416,9 +415,7 @@ else changed (Ahmed 2026-12-24). Every route was read back from the file on P01;
 | A shell section's material angle | The field a plane or asolid section keeps its angle in: SAP2000 exported 0 for the one tried before | The angle in SAP2000's export |
 | An X grid line's bubble at the start | Both fields SAP2000's own save has (sap-vars v131), not one | The end in SAP2000's export |
 | A joint made special, or ordinary again | The flag SAP2000's export is read from | SAP2000's export of the joint |
-| A load case's own design type or action while the program works it out | The choice "User" beside it | The type in SAP2000's export |
-| Eurocode 8 periods or factors typed under a country | The country "Other", as SAP2000 made of the Engine's file (NP6) | The values in SAP2000's export |
-| A lane's discretization by span or lane length typed | Its choice "Yes" too | The number in SAP2000's export |
+| A lane's discretization by span typed | Its choice "Yes" too; SAP2000 turned the span choice off again when it opened the file (NP7), as it does with a lane of its own | None: SAP2000 decides |
 | TCVN 9386 vertical: AvgOverAg, Tb, Tc and LBFact | Written as typed; SAP2000 put its own back when it opened the file (NP6) | None: SAP2000 works them out |
 
 A shear modulus typed gives Poisson's ratio, the Von Mises yield stress the material's own strength, and a load's distance along the frame its

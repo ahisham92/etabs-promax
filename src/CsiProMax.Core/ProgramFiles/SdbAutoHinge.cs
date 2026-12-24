@@ -74,8 +74,6 @@ public sealed record SdbAutoHinge
     public string Table => Kinds.First(k => k.Code == Code && k.Kind == Kind).Table;
     bool Concrete => Kind is ConcreteBeam or ConcreteColumn;
     bool Axial => Direction > 3;
-    /// <summary>True on a concrete section, false on a steel one, null on either.</summary>
-    public bool? OnConcrete => Code == Caltrans ? null : Concrete;
 
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
     static string YesNo(bool v) => v ? "Yes" : "No";
