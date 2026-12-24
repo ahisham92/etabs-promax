@@ -126,14 +126,14 @@ static class EdbDesignCodeTests
             var model = EdbSave.Open(source);
             Check(ProgramForms.Code(model, "joist") == "SJI-2010", "the joists' code is read: " + ProgramForms.Code(model, "joist"));
             ProgramForms.SetCode(model, "joist", "SJI 100-2020");
-            ProgramForms.SetCode(model, "concrete", "IS 456-2000");
+            ProgramForms.SetCode(model, "concrete", "Chinese 2010");
             var output = Path.Combine(Path.GetTempPath(), "cpm-design-code-two.EDB");
             var r = EdbSave.Save(source, model, output);
             Check(r.Written && r.Unproven!.Count(u => u.Contains("design code")) == 2, string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
             var diffs = ProgramFileDiff.Of(ProgramModel.Open(source), ProgramModel.Open(output), new HashSet<int> { 9, 10, 11 }).Where(d => d.Section == 8 && d.Path.Contains("Preferences")).ToList();
-            Check(diffs.Count == 2 && diffs.All(d => d.Theirs.Contains("SJI 100-2020") || d.Theirs.Contains("IS 456:2000")), string.Join(" | ", diffs.Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
+            Check(diffs.Count == 2 && diffs.All(d => d.Theirs.Contains("SJI 100-2020") || d.Theirs.Contains("Chinese 2010")), string.Join(" | ", diffs.Select(d => $"{d.Path}: {d.Ours} / {d.Theirs}")));
             var back = EdbSave.Open(output);
-            Check(ProgramForms.Code(back, "joist") == "SJI 100-2020" && ProgramForms.Code(back, "concrete") == "IS 456-2000", "read back");
+            Check(ProgramForms.Code(back, "joist") == "SJI 100-2020" && ProgramForms.Code(back, "concrete") == "Chinese 2010", "read back");
             File.Delete(output);
         });
     }

@@ -187,7 +187,7 @@ static class EdbDesignOverwriteTests
                 yield return ($"edb save: design overwrites of a {(name == "OV02" ? "spandrel" : "pier")}'s sections, sizes and material as ETABS saved {name}: read, taken off and put back", () => WallAsSaved(Path.Combine(last, name), name, name != "OV02"));
         }
 
-        foreach (var name in Enumerable.Range(0, 8).Select(i => $"PR0{i}"))
+        foreach (var name in Enumerable.Range(0, 29).Select(i => $"PR{i:00}").Where(n => File.Exists(Path.Combine(saves, n, n + ".EDB"))))
             yield return ($"edb save: design overwrites of a beam, a column and a slab as ETABS saved {name}: read, taken off and put back", () =>
             {
                 var (source, log) = (Path.Combine(saves, name, name + ".EDB"), Path.Combine(saves, name, "log.txt"));
@@ -195,20 +195,25 @@ static class EdbDesignOverwriteTests
                 var names = EdbModel.E2kWithNames(ProgramFile.Read(source)).Names;
                 LineAssign Frame(StructuralModel m, string unique) => m.LineAssigns.Single(a => names.Frames.GetValueOrDefault((a.Label, a.Story)) == unique);
                 AreaAssign Slab(StructuralModel m) => m.AreaAssigns.Single(a => names.Areas.GetValueOrDefault((a.Label, a.Story)) == "1");
+                // What ETABS took: Eurocode 2-2023 and the Korean code gave no table for some frames, the Chinese one took nothing.
+                Dictionary<string, string> Taken(string table) => File.ReadLines(log).Any(l => l.Contains($"BACK {table}", StringComparison.Ordinal)) ? Back(log, table).Where(x => x.Value != "0").ToDictionary() : [];
+                var frames = new[] { "Concrete Beam Overwrites", "Concrete Column Overwrites" }.Count(t => Taken(t).Any(x => x.Key != "UniqueName" && x.Value is not ("" or "Program Determined")));
                 void AsEtabs(StructuralModel m)
                 {
-                    Same(Back(log, "Concrete Beam Overwrites"), RowOf(Frame(m, "31"), "Concrete Beam"), "beam", _ => 1);
-                    Same(Back(log, "Concrete Column Overwrites"), RowOf(Frame(m, "22"), "Concrete Column"), "column", _ => 1);
+                    // The log is in m, the file in mm; ETABS's tables gave 0 for what they did not take (Eurocode 2-2004's moment coefficients).
+                    static double Scale(string k) => k is "TRLeft" or "BRLeft" or "TRRight" or "BRRight" ? 1e6 : k is "AggSize" or "MaxAggSize" or "TorsCover" or "CrackWidthLimit" ? 1000 : 1;
+                    Same(Taken("Concrete Beam Overwrites"), RowOf(Frame(m, "31"), "Concrete Beam"), "beam", Scale);
+                    Same(Taken("Concrete Column Overwrites"), RowOf(Frame(m, "22"), "Concrete Column"), "column", Scale);
                     Same(Back(log, "Concrete Slab Design Overwrites - Finite"), RowOf(Slab(m), "Concrete Slab"), "slab", k => k.EndsWith("Cov", StringComparison.Ordinal) ? 1000 : 1); // the log is in m, the file in mm
                 }
                 AsEtabs(model);
-                Check(model.LineAssigns.Count(a => a.Tables?.Keys.Any(k => k.Contains("Overwrites", StringComparison.Ordinal)) == true) == 2, "only the two frames have overwrites");
+                Check(model.LineAssigns.Count(a => a.Tables?.Keys.Any(k => k.Contains("Overwrites", StringComparison.Ordinal)) == true) == frames, "only the frames ETABS took overwrites for have them");
 
                 var (off, on) = (Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-off.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-on.EDB"));
                 var had = new[] { (Assign)Frame(model, "31"), Frame(model, "22"), Slab(model) }.Select(a => a.Tables).ToList();
                 foreach (var a in new[] { (Assign)Frame(model, "31"), Frame(model, "22"), Slab(model) }) a.Tables = null;
                 var r = EdbSave.Save(source, model, off);
-                Check(r.Refused.Count == 0 && r.Edits.Count == 3, $"taken off: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                Check(r.Refused.Count == 0 && r.Edits.Count == frames + 1, $"taken off: {string.Join("; ", r.Refused.Concat(r.Edits))}");
                 var bare = EdbSave.Open(off);
                 Check(!bare.LineAssigns.Cast<Assign>().Concat(bare.AreaAssigns).Any(a => a.Tables?.Keys.Any(k => k.Contains("Overwrites", StringComparison.Ordinal)) == true), "no overwrite is left");
                 (Frame(bare, "31").Tables, Frame(bare, "22").Tables, Slab(bare).Tables) = (had[0], had[1], had[2]);
