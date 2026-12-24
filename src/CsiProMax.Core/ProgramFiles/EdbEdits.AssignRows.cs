@@ -90,8 +90,10 @@ public sealed partial class EdbEdits
     /// <summary>Assign > Shell > Auto Edge Constraint (A11 of request 19: F32 off = shell field 58 from 1 to 0).</summary>
     public void SetAreaEdgeConstraint(string area, bool on)
     {
-        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30);
+        var shell = FindArea(area);
         shell.Items![SEdgeConstraint].Number = on ? 1 : 0;
+        // SAFE 20.1's shorter record has the same 1 in the same field of every area (RC-PN); no save of it shows a 0.
+        if (IsSafe20) NotProven($"auto edge constraint of area {area}");
         Changed();
     }
 

@@ -18,7 +18,7 @@ public static partial class EdbSave
     const string AutoWindTable = "Load Pattern Definitions - Auto Wind - ";
 
     /// <summary>The auto load tables whose rows are written as ETABS's own records (I06).</summary>
-    static readonly string[] AutoRowTables = [AutoSeismicTable + "ASCE 7-22", AutoSeismicTable + "User Coefficient", AutoWindTable + "ASCE 7-16"];
+    static readonly string[] AutoRowTables = [AutoSeismicTable + "ASCE 7-22", AutoSeismicTable + "User Coefficient", AutoWindTable + "ASCE 7-16", AutoSeismicTable + "User Loads", AutoWindTable + "User Loads"];
 
     /// <summary>Each pattern whose code load is given only by rows of one of <see cref="AutoRowTables"/>: the line (or
     /// lines) it is written as, or null with the reason it is not.</summary>
@@ -62,6 +62,12 @@ public static partial class EdbSave
             if (fileAuto.TryGetValue(name, out var have) && Covers(have, normal)) continue;
             var parts = normal.Split('\n');
             var tokens = E2kText.Tokenize(parts[0]);
+            if (E2kText.Unquote(tokens[2]) == "User Loads")
+            {
+                var all = parts.Select(x => (IReadOnlyList<string>)E2kText.Tokenize(x)).ToList();
+                doStep($"{name}: the User Loads {(tokens[0] == "WIND" ? "wind" : "seismic")} form's {(all.Count == 2 ? "row" : $"{all.Count - 1} rows")}, as ETABS's own User Loads", e => e.SetUserLoads(name, all));
+                continue;
+            }
             double? angle = parts.Length > 1 && E2kText.TryNumber(E2kText.Value(E2kText.Tokenize(parts[1]), "ANGLE"), out var an) ? an : null;
             doStep($"{name}: the {E2kText.Unquote(tokens[2])} {(tokens[0] == "WIND" ? "wind" : "seismic")} form's row, as ETABS's own automatic load", e => e.SetAutoLateral(name, tokens, angle));
         }
@@ -89,6 +95,35 @@ public static partial class EdbSave
 
     static bool IsAutoRowTable(string table) => AutoRowTables.Contains(table, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The lines ETABS writes for a pattern's rows of User Loads (L05: the head line, then a row for each story and
+    /// diaphragm with its forces), or null with why. The form was refused by the save until a diaphragm with such loads
+    /// had to be deleted (Ahmed 2026-12-24).</summary>
+    static string? UserLoadLines(StructuralModel m, string table, string pattern, List<Dictionary<string, string>> rows, out string why)
+    {
+        why = "";
+        var wind = table.StartsWith(AutoWindTable, StringComparison.OrdinalIgnoreCase);
+        var key = wind ? "WIND" : "SEISMIC";
+        static string V(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k)?.Trim() ?? "";
+        var lines = new List<string> { E2kText.Line(wind ? [key, E2kText.Quote(pattern), E2kText.Quote("User Loads"), "REVERSIBLE", E2kText.Quote(rows.Exists(r => V(r, "Reversible").Equals("Yes", StringComparison.OrdinalIgnoreCase)) ? "Yes" : "No")] : [key, E2kText.Quote(pattern), E2kText.Quote("User Loads")]) };
+        foreach (var r in rows)
+        {
+            var (story, diaphragm) = (V(r, "Story"), V(r, "Diaphragm"));
+            if (V(r, "SetNumber") is not ("" or "1")) { why = $"load set {V(r, "SetNumber")}; only load set 1 was saved"; return null; }
+            if (V(r, "LoadAtCM").Equals("No", StringComparison.OrdinalIgnoreCase)) { why = "loads at a point of their own (Load at CM? No), which no save of ETABS's has shown"; return null; }
+            if (m.Stories.Skip(1).All(s => s.Name != story)) { why = story.Length == 0 ? "a row with no story" : $"there is no story {story}"; return null; }
+            if (m.Diaphragms.All(d => d.Name != diaphragm)) { why = diaphragm.Length == 0 ? "a row with no diaphragm" : $"there is no diaphragm {diaphragm}"; return null; }
+            var words = new List<string> { key, E2kText.Quote(pattern), wind ? E2kText.Quote("USERLOAD") : "USERLOAD", "SET", wind ? E2kText.Quote("1") : "1", E2kText.Quote(story), E2kText.Quote(diaphragm) };
+            foreach (var (field, word, always, own) in wind ? new[] { ("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("X", "XLOC", true, 0), ("Y", "YLOC", true, 0) } : [("Fx", "FX", false, 0.0), ("Fy", "FY", false, 0), ("Mz", "MZ", false, 0), ("EccRatio", "ECC", true, 0.05)])
+            {
+                var value = own;
+                if (V(r, field).Length > 0 && !E2kText.TryNumber(V(r, field), out value)) { why = $"{field} {V(r, field)} is not a number"; return null; }
+                if (always || value != 0) words.AddRange([word, E2kText.Number(value)]);
+            }
+            lines.Add(E2kText.Line(words));
+        }
+        return string.Join("\n", lines);
+    }
+
     /// <summary>
     /// The line ETABS 23.2 writes for a pattern's row of an auto load table, or null with <paramref name="why"/>. I06 sent
     /// (ETABS's own table import, then its .e2k):
@@ -106,6 +141,7 @@ public static partial class EdbSave
     static string? AutoRowLine(StructuralModel m, string table, string pattern, List<Dictionary<string, string>> rows, out string why)
     {
         why = "";
+        if (table.EndsWith("User Loads", StringComparison.OrdinalIgnoreCase)) return UserLoadLines(m, table, pattern, rows, out why);
         if (rows.Count != 1) { why = $"{rows.Count} rows; ETABS's form gives one"; return null; }
         var r = rows[0];
         string V(string key) => r.GetValueOrDefault(key)?.Trim() ?? "";

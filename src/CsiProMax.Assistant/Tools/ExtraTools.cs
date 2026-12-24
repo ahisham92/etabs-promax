@@ -288,7 +288,7 @@ public static class ExtraTools
         new("draw_panel_object",
             "Draws, changes or deletes one of the Draw menu's line strain gauges (kind line_gauge: two joints), quad strain gauges (quad_gauge: four joints), slab panels (slab_panel: its corners in plan) or support lines (support_line: its points in plan), " +
             "by points [x, y] on the story, or [x, y, z] for a gauge that runs up a wall. property: a gauge's property (define_table_rows, 'Line Gauge Property Definitions' or 'Quad Gauge Property Definitions'); angle: a line gauge's local axis angle. No name takes the next free one. " +
-            "A gauge goes into the program's own file; a slab panel or support line is shown in the Engine's views, kept in a file beside the program's own and in the .e2k as a comment, and named by the save, because no file shows how the program keeps them yet.",
+            "A gauge goes into the program's own file; a slab panel or support line goes in too, but in a record that is a guess, as no save of the program shows it: the program may refuse to open the file, so each save keeps a copy without them beside it, '<name> (no slab panels)', and says so. Tell the user this. They are also kept in the Engine's own file beside the model and in the .e2k as a comment.",
             """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["line_gauge","quad_gauge","slab_panel","support_line"]},"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"property":{"type":"string"},"angle":{"type":"number"}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {

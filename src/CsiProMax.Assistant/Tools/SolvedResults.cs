@@ -19,7 +19,7 @@ namespace CsiProMax.Assistant.Tools;
 /// class it has (a plain one, one with temperature, one with steps, the modes). Until that is done the values are said to be not
 /// proven yet; a call or class that differs is taken out and read from the program as before; up to
 /// <see cref="MostRest"/> elements that differ are read from the program for every load case instead.
-/// What cannot be worked out (spectra, modes, histories, nonlinear cases, thick or layered shells, releases) stays with
+/// What cannot be worked out (spectra, modes, histories, nonlinear cases, layered shells, releases) stays with
 /// the program, load case by load case.
 ///
 /// Kept in the results folder as <see cref="FileName"/>, so the results show after the program is closed.
@@ -127,6 +127,15 @@ internal sealed class SolvedResults
     /// </summary>
     internal bool EachCase => IsSafe(_edb);
 
+    /// <summary>With <see cref="EachCase"/>, the calls a load case was found the same for that has more than zeros in it.</summary>
+    private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a call may be shown at all. With <see cref="EachCase"/> only once one load case of it was found the
+    /// program's own, and not one of nothing but zeros: those are the same however they are worked out.
+    /// </summary>
+    internal bool Shows(string call) { if (!EachCase) return true; lock (_lock) return _shown.Contains(call); }
+
     /// <summary>How the shells are worked out where the evidence does not say: SAFE's own numbers choose (<see cref="Prove"/>).</summary>
     private (bool Ties, ThickPlate.Way Thick) _way;
 
@@ -166,7 +175,7 @@ internal sealed class SolvedResults
         {
             if (Size(y.Units.Force, Forces) is not { } f || Size(force, Forces) is not { } pf || Size(y.Units.Length, Lengths) is not { } l || Size(length, Lengths) is not { } pl)
             { why = $"units {y.Units.Force}, {y.Units.Length} and {force}, {length} are not known"; return null; }
-            var m = SolvedMembers.Open(y.BasePath + ".Y_", thick: IsSafe(edb));
+            var m = SolvedMembers.Open(y.BasePath + ".Y_");
             if (m.JointNames.Count != y.Joints.Count || y.Joints.Any(j => j.Name != m.JointNames[j.Index])) { why = "the joints of the analysis model are not in the order expected"; return null; }
             var made = new SolvedResults(y, m, folder, cases, loads, f == pf ? 1 : f / pf, l == pl ? 1 : l / pl) { _edb = edb };
             return made;
@@ -203,7 +212,7 @@ internal sealed class SolvedResults
                 calls[c] = new JsonObject
                 {
                     ["classes"] = new JsonObject(s.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1),
+                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1), ["shown"] = _shown.Contains(c),
                 };
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick };
             var file = Path.Combine(_folder, FileName);
@@ -244,6 +253,7 @@ internal sealed class SolvedResults
                     if (v["rest"] is JsonArray { Count: > 0 } rest) made._rest[call] = rest.Select(x => x!.GetValue<string>()).ToList();
                     if (v["times"]?.GetValue<double>() is { } times && times != 1) made._times[call] = times;
                     if (v["differ"]?.GetValue<string>() is { } said) made._differ[call] = said;
+                    if (v["shown"]?.GetValue<bool>() == true) made._shown.Add(call);
                     if (v["by_object"]?.GetValue<bool>() == true) made._byObject.Add(call); else made._byObject.Remove(call);
                 }
                 return _of = made;
@@ -355,7 +365,7 @@ internal sealed class SolvedResults
     private readonly Dictionary<string, bool> _moves = new(StringComparer.Ordinal);
 
     /// <summary>Whether a load case moves any joint.</summary>
-    private bool Moves(string loadCase)
+    internal bool Moves(string loadCase)
     {
         lock (_lock)
         {
@@ -376,7 +386,7 @@ internal sealed class SolvedResults
             var of = Enumerable.Range(0, _cases.Count).Where(i => ClassOf(call, _cases[i]) == k).ToList();
             // zeros are the same however they are worked out: a load case with nothing in it proves nothing of the others
             if (of.Count == 0) continue;
-            var at = of.FirstOrDefault(i => Moves(_cases[i]), of[0]);
+            var at = of.Count == 1 ? of[0] : of.FirstOrDefault(i => Moves(_cases[i]), of[0]);
             yield return (k, KindOf(call, _cases[at])!, at);
         }
     }
@@ -671,6 +681,7 @@ internal sealed class SolvedResults
                     case "AreaJointForceShell": ok = shells.Joints(at, u, start, factors, into); break;
                     default:
                         ok = shells.Work(at, u, factors, into);
+                        if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);
                         if (ok && call != "AreaForceShell") for (var i = 0; i < count; i++) Face(call, at, into.Slice(8 * i, 8));
                         break;
                 }
@@ -684,7 +695,8 @@ internal sealed class SolvedResults
 
     /// <summary>
     /// A shell corner's eight forces as stresses or strains at its two faces, and on average through it for the shears:
-    /// stresses on the whole thickness, strains from the stiffness with its modifiers (ETABS 23.2, capture model m5, 2026-12-23).
+    /// stresses on the whole thickness, strains from the stiffness with its modifiers (ETABS 23.2, capture model m5, 2026-12-23). The
+    /// moments and the shears go with the section's bending thickness when it has one of its own (SAP2000 26.3, TS2, 2026-12-24).
     /// </summary>
     private void Face(string call, int at, Span<double> o)
     {
@@ -692,10 +704,10 @@ internal sealed class SolvedResults
         double t = sec.Thickness, tb = sec.BendingThickness, f1 = o[0], f2 = o[1], f3 = o[2], m1 = o[3], m2 = o[4], m3 = o[5];
         if (call == "AreaStressShell")
         {
-            double b = 6 / (t * t);
+            double b = 6 / (tb * tb);
             o[0] = f1 / t - b * m1; o[1] = f2 / t - b * m2; o[2] = f3 / t - b * m3;
             o[3] = f1 / t + b * m1; o[4] = f2 / t + b * m2; o[5] = f3 / t + b * m3;
-            o[6] /= t; o[7] /= t;
+            o[6] /= tb; o[7] /= tb;
             return;
         }
         var mat = _m.Materials[sec.Material];
@@ -704,7 +716,25 @@ internal sealed class SolvedResults
         var h = tb / 2;
         o[0] = e1 - h * k1; o[1] = e2 - h * k2; o[2] = e3 - h * k3;
         o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
-        o[6] *= 1.2 / (mat.G * t * sec.Shear13); o[7] *= 1.2 / (mat.G * t * sec.Shear23);
+        o[6] *= 1.2 / (mat.G * tb * sec.Shear13); o[7] *= 1.2 / (mat.G * tb * sec.Shear23);
+    }
+
+    /// <summary>
+    /// The strains in the plane of a thick shell, as SAP2000 26.3 gives them (s5-thick, 2026-12-24, every digit): the membrane forces
+    /// it lists are taken to the corners from the points at 0.58, but the strains from the same points as if they lay at 0.88,
+    /// where a thick shell's bending is worked out. So what changes across the element is 0.65 of the forces' own. With three
+    /// corners the strains are simply those of the forces (TS2).
+    /// </summary>
+    private void ThickStrain(int at, Span<double> o, int corners)
+    {
+        if (corners != 4 || !_m.ShellSections[_m.Shells[at].Section].Thick) return;
+        var near = Math.Sqrt(3.0 / 7);
+        for (var a = 0; a < 3; a++)
+        {
+            double p = o[a], q = o[8 + a], r = o[16 + a], s = o[24 + a];
+            double mean = (p + q + r + s) / 4, x = near * (q + r - p - s) / 4, y = near * (r + s - p - q) / 4, xy = near * near * (p + r - q - s) / 4;
+            o[a] = mean - x - y + xy; o[8 + a] = mean + x - y - xy; o[16 + a] = mean + x + y + xy; o[24 + a] = mean - x + y - xy;
+        }
     }
 
     private static (double, double, double) Strain(SolvedMembers.Material mat, double[] mods, int from, double size, double a, double b, double c)
@@ -761,6 +791,8 @@ internal sealed class SolvedResults
             }
             // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
             if (why is null && (times != 1 || !_times.ContainsKey(call))) _times[call] = times;
+            if (why is not null) _shown.Remove(call);
+            else if (api.Numbers.Any(n => Fields[call].Names.Contains(n.Name) && !n.Name.Contains("Angle", StringComparison.Ordinal) && n.Values.Any(x => x != 0))) _shown.Add(call);
             if (_calls.TryGetValue(call, out var classes))
             {
                 classes[ClassOf(call, loadCase)!] = why ?? Proven;
@@ -776,15 +808,15 @@ internal sealed class SolvedResults
     /// <summary>
     /// Takes the way of working out the shells that gives the program's own numbers for a load case, when the one in use
     /// does not: the ties at the walls' corners for the joint forces, and how a thick shell bends (<see cref="ThickPlate"/>).
-    /// What a call already found the same rests on is left as it is.
+    /// What a call already found the same rests on is left as it is (a load case of zeros says nothing of it).
     /// </summary>
     private void Choose(string call, string loadCase, NumericResults.Read api)
     {
         bool settled;
-        lock (_lock) settled = _calls.Any(c => IsShell(c.Key) && c.Value.Values.Contains(Proven));
+        lock (_lock) settled = _shown.Any(IsShell);
         var thick = !settled && _m.ShellSections.Any(s => s.Thick) ? ThickPlate.Ways : [_way.Thick];
         bool[] ties = call == "AreaJointForceShell" ? [_way.Ties, !_way.Ties] : [_way.Ties];
-        lock (_lock) if (_calls.TryGetValue(call, out var had) && had.Values.Contains(Proven)) return;
+        if (Shows(call)) return;
         if (thick.Count * ties.Length < 2) return;
         var (best, least) = (_way, int.MaxValue);
         foreach (var way in from b in ties from t in thick select (b, t))
@@ -799,7 +831,14 @@ internal sealed class SolvedResults
     }
 
     /// <summary>A call is given up: every class of it, with why.</summary>
-    internal void Drop(string call, string why) { lock (_lock) if (_calls.TryGetValue(call, out var classes)) foreach (var k in classes.Keys.ToList()) classes[k] = why; }
+    internal void Drop(string call, string why)
+    {
+        lock (_lock)
+        {
+            _shown.Remove(call);
+            if (_calls.TryGetValue(call, out var classes)) foreach (var k in classes.Keys.ToList()) classes[k] = why;
+        }
+    }
 
     /// <summary>The elements of a call that differ, to be read from the program for every load case worked out.</summary>
     internal IReadOnlyList<string> Rest(string call) { lock (_lock) return [.. _rest.GetValueOrDefault(call, [])]; }

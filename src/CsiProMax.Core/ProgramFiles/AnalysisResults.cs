@@ -189,7 +189,7 @@ public static class AnalysisResults
     /// <summary>
     /// What ETABS 23.2 drops on any change to the model, results or not (Ahmed's run copy, 2026-12-05: R00 saved as it
     /// was, R10 the same with one beam deleted): the floors' and walls' mesh and what the analysis works out
-    /// (ZeroComputed), the frame mesh pieces' flag 94 (256 to 0), and each wall section's design state (field 3's flag to
+    /// (ZeroComputed), the frame mesh pieces' flag 95 (1 to 0), and each wall section's design state (field 3's flag to
     /// 0, field 26 to 1, fields 27 and 28 to 0). Says what it changed.
     /// </summary>
     public static IReadOnlyList<string> ModelChanged(ProgramModel model)
@@ -202,7 +202,7 @@ public static class AnalysisResults
         if (shells > 0) done.Add($"{shells} floor and wall meshes to be made again");
         var pieces = 0;
         foreach (var piece in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All(FrameMeshPieceClass)))
-            if (piece.Format == 3 && piece.Items!.Count > 94 && piece.Items[94] is { Kind: RecordLayouts.Kind.Int32 or RecordLayouts.Kind.Int64 or RecordLayouts.Kind.Int16 } flag && flag.Number != 0)
+            if (piece.Format == 3 && piece.Items!.Count > 95 && piece.Items[95] is { Kind: RecordLayouts.Kind.Byte } flag && flag.Number != 0)
             { flag.Number = 0; pieces++; }
         if (pieces > 0) done.Add($"{pieces} frame mesh pieces marked to be meshed again");
         var walls = 0;

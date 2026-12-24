@@ -53,6 +53,10 @@ public static class DefineTables
         ["Link Property Definitions 15 - Friction Spring Damper"] = ["Link", "DOF", "Fixed", "NonLinear", "TransKE", "RotKE", "TransCE", "RotCE", "DJ", "TransK", "RotK", "TransK1", "RotK1", "TransK2", "RotK2", "TransU0", "RotU0", "TransUs", "RotUs", "ActiveDir"],
         ["Link Property Definitions 16 - High Damping Rubber Isolator"] = ["Link", "DOF", "Fixed", "NonLinear", "TransKE", "RotKE", "TransCE", "RotCE", "DJ", "Area", "EffHeight", "AddStiff", "NumHysTerms", "CoStrain1", "CoStrength1", "CoStrain2", "CoStrength2", "CoStrain3", "CoStrength3", "Resistance", "CoStrainDam", "StiffIter"],
         ["Link Property Definitions 17 - Sumitomo Damper"] = ["Link", "DOF", "Fixed", "NonLinear", "TransKE", "RotKE", "TransCE", "RotCE", "DJ", "ProdModel", "ShearArea", "Thickness", "Temp", "ExcitFreq", "RigidFluctCoeff", "DampFluctCoeff"],
+        // The values of a multilinear plastic direction's hysteresis (SC3c, 2026-12-24).
+        ["Link Property Definitions - Hysteresis - Concrete"] = ["Link", "DOF", "EnrgyDegFac"],
+        ["Link Property Definitions - Hysteresis - BRB Hardening"] = ["Link", "DOF", "IsSymmetric", "TensHardFac", "TensMaxPdef", "TensAccPDef", "TensProAcc", "CompHardFac", "CompMaxPDef", "CompAccPDef", "CompProAcc"],
+        ["Link Property Definitions - Hysteresis - Degrading"] = ["Link", "DOF", "IsSymmetric", "Tensf0", "Tensf1", "Tensf2", "Tensx1", "Tensx2", "TensADWtFac", "Compf0", "Compf1", "Compf2", "Compx1", "Compx2", "CompADWtFac", "StiffWtFac", "LrgSmlWtFac"],
         // Define > Coordinate Systems/Grids: the systems other than GLOBAL and their grid lines (GLOBAL's grids are the model's own).
         ["Coordinate Systems"] = ["Name", "Type", "X", "Y", "Z", "AboutZ", "AboutY", "AboutX"],
         ["Grid Lines"] = ["CoordSys", "AxisDir", "GridID", "XRYZCoord", "TAngle", "LineType", "LineColor", "Visible", "BubbleLoc", "AllVisible", "BubbleSize"],
@@ -318,11 +322,11 @@ public static class DefineTables
         ["Linear"] = "Link Property Definitions 02 - Linear", ["MultiLinear Elastic"] = "Link Property Definitions 03 - MultiLinear",
         ["MultiLinear Plastic"] = "Link Property Definitions 11 - Multilinear Plastic", ["Damper"] = "Link Property Definitions 04 - Damper",
         ["Damper - Exponential"] = "Link Property Definitions 04 - Damper", ["Damper - Bilinear"] = "Link Property Definitions 14 - Bilinear Damper",
-        ["Damper - Friction Spring"] = "Link Property Definitions 15 - Friction Spring Damper", ["Damper - Sumitomo Rubber QR4"] = "Link Property Definitions 17 - Sumitomo Damper",
+        ["Damper - Friction Spring"] = "Link Property Definitions 15 - Friction Spring Damper", ["Damper - Sumitomo Rubber GR4"] = "Link Property Definitions 17 - Sumitomo Damper",
         ["Gap"] = "Link Property Definitions 05 - Gap", ["Hook"] = "Link Property Definitions 06 - Hook", ["Plastic (Wen)"] = "Link Property Definitions 10 - Plastic (Wen)",
         ["Rubber Isolator"] = "Link Property Definitions 07 - Rubber Isolator", ["Friction Isolator"] = "Link Property Definitions 08 - Sliding Isolator",
         ["T/C Friction Isolator"] = "Link Property Definitions 09 - TC Sliding Isolator", ["Triple Pendulum Isolator"] = "Link Property Definitions 12 - Triple Pendulum Isolator",
-        ["High Damping Rubber Isolator"] = "Link Property Definitions 16 - High Damping Rubber Isolator", ["Linear Exponential Damper"] = "Link Property Definitions 13 - Linear Exponential Damper",
+        ["High Damping Rubber Isolator"] = "Link Property Definitions 16 - High Damping Rubber Isolator", ["Damper - Linear Exponential"] = "Link Property Definitions 13 - Linear Exponential Damper",
     };
 
     /// <summary>After a SAP2000 link's "01 - General" row changes: its directions stay only in its type's table, and the
@@ -332,7 +336,9 @@ public static class DefineTables
     {
         var row = m.DefinitionTables?.GetValueOrDefault(SapLinkGeneral)?.Find(r => r.GetValueOrDefault("Link") == name);
         var own = row is null ? null : SapLinkTypeTables.GetValueOrDefault(row.GetValueOrDefault("LinkType") ?? "");
-        foreach (var t in SapHinges.Keys.Where(k => k.StartsWith("Link Property Definitions ", StringComparison.Ordinal) && k != SapLinkGeneral && k != own).ToList())
+        // A multilinear plastic link's hysteresis values, in tables of their own, stay with it.
+        var plastic = own == SapLinkTypeTables["MultiLinear Plastic"];
+        foreach (var t in SapHinges.Keys.Where(k => k.StartsWith("Link Property Definitions ", StringComparison.Ordinal) && k != SapLinkGeneral && k != own && !(plastic && k.Contains(" - Hysteresis - ", StringComparison.Ordinal))).ToList())
             if (HasRow(m, t, name)) Set(m, t, name, []);
         if (row is null)
         {

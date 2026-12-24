@@ -9,7 +9,7 @@ public sealed partial class EdbEdits
     /// (X01: beam B612 alone on its bay; X02: B1 on LVL 02-TOC, whose bay B1 two other stories use too). The frame keeps
     /// its place in the list, its curve, length, section, loads and the rest; only these change: its two joints swap,
     /// its hinges stay where they are along it (relative distance x to 1 - x), its local axes are worked from J to I (axes 1 and 3 turn round, axis 2 stays up, BeamAxes gives ETABS's numbers
-    /// to the last digit with the zeros' signs), its auto mesh record's field 94 goes from 256 to 0, and it moves to a new
+    /// to the last digit with the zeros' signs), its auto mesh record's field 95 goes from 1 to 0, and it moves to a new
     /// bay at the end of the beam bay list, a copy of its old one with the plan points swapped, left selected, under the
     /// lowest free B label (B172 in both saves) or <see cref="NewLabel"/>. The old bay goes when no other frame uses it
     /// (X01: the beams after it moved down one), and stays when one does (X02).</summary>
@@ -25,7 +25,7 @@ public sealed partial class EdbEdits
         var bay = (int)f[FBay].Number;
         if (bay < 1 || bay > bays.Count || !Is(bays[bay - 1], "LineBay", 1)) throw NoTemplate($"beam {frame}'s bay");
         var old = bays[bay - 1];
-        var shared = frames.Any(o => o != record && !more.Contains(o) && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
+        var shared = frames.Any(o => o != record && !more.Contains(o) && OnBeamBays(o) && o.Items![FBay].Number == bay);
 
         TurnRound(frame, record);
         foreach (var o in more) TurnRound(o.Field("Name")?.Text ?? frame, o);
@@ -33,7 +33,7 @@ public sealed partial class EdbEdits
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
-            foreach (var o in frames) if (o.Items![FKind].Number == BeamKind && o.Items[FBay].Number > bay) o.Items[FBay].Number--;
+            foreach (var o in frames) if (OnBeamBays(o) && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
         }
         var fresh = Fresh(old);
         SetText(fresh.Items![1], BayLabel(bays, "B"));
@@ -45,11 +45,16 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A frame whose bay number counts in the beam bay list. A null line's record is a beam's too, but its bay is in the
+    /// null lines' own list: P0155's null line 22 on null line 1 was taken for a second beam on plan line B1, so B1 could not be
+    /// reversed or reshaped, and a beam bay taken away would have moved the null lines' numbers with the beams' (2026-12-24).</summary>
+    static bool OnBeamBays(Value frame) => frame.Items![FKind].Number == BeamKind && frame.Field("Kind2")?.Number != NullLineKind2;
+
     /// <summary>The frame's own record turned round: joints, axes, hinges and mesh, not its bay.</summary>
     void TurnRound(string frame, Value record)
     {
         var f = record.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
+        if (!OnBeamBays(record)) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
         if (f[FAngle].Double != 0) throw Refused($"reversing beam {frame}, turned about its axis; ETABS's own saves (X01, X02) reversed beams at 0");
         var curve = f[FCurve].Items!;
         if (curve[6].Items![0].Double != curve[6].Items![1].Double) throw Refused($"reversing beam {frame}, which is not level");
@@ -78,7 +83,12 @@ public sealed partial class EdbEdits
             }
             hinges.Items = Enumerable.Reverse(held).ToList();
         }
-        if (f[meshAt].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 94 } mesh && mesh[94].Number == 256) mesh[94].Number = 0;
+        if (f[meshAt].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items is { Count: > 94 } mesh)
+        {
+            // The same "to be meshed" flag a new column gets: place 95 in ETABS 23's record, 94 in the older one.
+            if (mesh.Count > 95 && mesh[95].Kind == Kind.Byte) mesh[95].Number = 0;
+            else if (mesh[94].Number == 256) mesh[94].Number = 0;
+        }
     }
 
     const int Safe20FHinge = 136, Safe20FAutoMesh = 142;

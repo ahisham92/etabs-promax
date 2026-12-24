@@ -46,9 +46,10 @@ public static class Pack
     /// <summary>
     /// The usual tables of a quick first pack: a row for each story, mode or load case, never one for each joint or
     /// member ("Joint ..." and "Element ..." tables are millions of rows on a large model: Ahmed's real model,
-    /// 2026-11-28, 762,926 degrees of freedom and 109 load cases).
+    /// 2026-11-28, 762,926 degrees of freedom and 109 load cases). "Story Stiffness" comes with the other tables: it took ETABS
+    /// 153 of the 311 s these tables took on the large model, for 48 rows (2026-12-24).
     /// </summary>
-    internal static bool Quick(string usualTable) =>
+    internal static bool Quick(string usualTable) => !usualTable.Equals("Story Stiffness", StringComparison.OrdinalIgnoreCase) &&
         !usualTable.StartsWith("Joint ", StringComparison.OrdinalIgnoreCase) && !usualTable.StartsWith("Element ", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -98,7 +99,9 @@ public static class Pack
             var t = known.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Key, name, StringComparison.OrdinalIgnoreCase));
             if (t is null) { notes.Add($"{e.Program.Name} has no table '{name}'."); continue; }
             TableData data;
-            try { data = cases.Count + combos.Count == 1 ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes); }
+            // Only a joint or member table is long enough to be read a load case at a time. A table of the modes or the messages
+            // was read once for each of a large model's 109 load cases and 497 combinations: 3 minutes for 3 rows (2026-12-24).
+            try { data = cases.Count + combos.Count == 1 || cases.Count + combos.Count > 0 && !Later(t) ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             tables[t.Name] = TableJson(t.Name, data, int.MaxValue, notes, null);
         }
@@ -476,10 +479,15 @@ public static class Pack
         var with = known.Where(t => !t.Empty && DesignResults.IsDesignTable(t.Name)).ToList();
         var codes = with.GroupBy(t => DesignResults.FamilyOf(t.Name)!.Key)
             .ToDictionary(g => g.Key, g => g.Select(t => CodeOf(t.Name)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
-        return known.Where(t => t.Empty && DesignResults.FamilyOf(t.Name) is { } f && codes.TryGetValue(f.Key, out var used)
+        return known.Where(t => t.Empty && !SapDetails(t.Name) && DesignResults.FamilyOf(t.Name) is { } f && codes.TryGetValue(f.Key, out var used)
                 && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code) || used.Any(u => code.StartsWith(u + " ", StringComparison.OrdinalIgnoreCase))))
             .DistinctBy(t => t.Key).ToList();
     }
+
+    /// <summary>SAP2000's second set of design tables ("Steel Details 1 - Summary Data - AISC 360-16"): all 23 came back blank for a
+    /// model with every design run (SAP2000 26.3, 2026-12-24), a third of a second each, so they are read only when it says they have data.</summary>
+    private static bool SapDetails(string table) =>
+        table.IndexOf(" Details ", StringComparison.OrdinalIgnoreCase) is > 0 and var at && at + 9 < table.Length && char.IsAsciiDigit(table[at + 9]);
 
     /// <summary>The design code a table is named for: its last " - " part when that has a figure in it ("ACI 318-19",
     /// "Hong Kong CP2013", "Eurocode 2-2004"), else none ("Long Term").</summary>
@@ -540,13 +548,14 @@ public static class Pack
         }
         // Which load cases and combinations a table is read for: a joint or member results table of a large model is
         // read for its envelope combinations only (objectCombos).
-        (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : objectCasesOnly && Later(t) ? (cases, []) : (cases, combos);
+        (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => ModalOnly(t, tables) is { } modal ? (modal, []) : objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : objectCasesOnly && Later(t) ? (cases, []) : (cases, combos);
         if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, For, tables, notes, timing, helpers, envelopes, cutForTime);
         var left = new JsonArray();
         // The results and the inputs beside them each have their own total, so that a model with many result rows
         // still brings its load assignments and design inputs (0.4.49: SAP2000's Load Assigns were greyed out).
         var budget = new Dictionary<string, int> { ["result"] = PackTables.TotalMostRows, ["input"] = PackTables.InputMostRows };
-        foreach (var t in PackTables.More(known, wanted))
+        // The modes' tables together: they are read for other load cases than the rest, so the selection changes once.
+        foreach (var t in PackTables.More(known, wanted).OrderBy(t => ModalTurn(t, tables)).ToList())
         {
             if (tables.ContainsKey(t.Name)) continue;
             var kind = PackTables.Kind(t) ?? "result";
@@ -706,8 +715,10 @@ public static class Pack
     /// frame stresses of 12 modes in 3 minutes, and the 31 s read for the first load case were lost with it).</param>
     private static TableData ByCase(ICsiLink e, TableName t, IReadOnlyList<string> cases, IReadOnlyList<string> combos, Timing timing, List<string> notes, JsonObject? tables = null)
     {
-        var caseList = cases.Count > 0 ? cases : e.LoadCases();
-        var comboList = combos.Count > 0 || tables is not null && cases.Count > 0 ? combos : e.Combos();
+        // Asked for load cases only, it reads no combination, and the other way round; asked for nothing, it reads them all.
+        var every = cases.Count + combos.Count == 0;
+        var caseList = every ? e.LoadCases() : cases;
+        var comboList = every ? e.Combos() : combos;
         var modes = ModesOf(tables);
         var all = new TablePieces();
         var left = new List<string>();
@@ -738,6 +749,21 @@ public static class Pack
         }
         return all.Whole();
     }
+
+    /// <summary>
+    /// The load cases to select for a table of the modes: the modal cases alone, once the pack knows them; null for any other
+    /// table. ETABS gives "Modal Participation Factors" of a large model in 0.3 s with only its modal case selected (timed on
+    /// 2026-12-24), and no other load case or combination has a row in it.
+    /// </summary>
+    internal static IReadOnlyList<string>? ModalOnly(TableName t, JsonObject? tables) =>
+        t.Name.StartsWith("Modal ", StringComparison.OrdinalIgnoreCase) && ModesOf(tables) is { Count: > 0 } modes ? modes.Keys.ToList() : null;
+
+    /// <summary>
+    /// When a table is read: the modes' tables first, then the others, and "Modal Direction Factors" last, which took ETABS over
+    /// 2 minutes on a large model for 30 rows even with only its modal case selected (2026-12-24).
+    /// </summary>
+    internal static int ModalTurn(TableName t, JsonObject? tables) =>
+        t.Name.Equals("Modal Direction Factors", StringComparison.OrdinalIgnoreCase) ? 2 : ModalOnly(t, tables) is null ? 1 : 0;
 
     /// <summary>The modal cases of a pack and how many modes each has, from its table of the modes.</summary>
     private static Dictionary<string, int> ModesOf(JsonObject? tables)

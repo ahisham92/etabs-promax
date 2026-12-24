@@ -65,6 +65,27 @@ public static partial class EdbSave
         }
     }
 
+    /// <summary>
+    /// A material made User Defined with no points given takes the curve the program worked out for it, which the file holds beside its own:
+    /// the form's Convert to User Defined does the same (Ahmed 2026-12-24: carry out the user's steps, do not refuse).
+    /// </summary>
+    static void ProgramCurves(ProgramFile file, StructuralModel m)
+    {
+        var bare = m.Materials.Where(x => x.Type is "Concrete" or "Steel" or "Rebar" or "Tendon" && x.Get("SSTYPE") == "User" && !x.Lines.Exists(l => l.Count > 0 && l[0] == "STRAIN")).ToList();
+        if (bare.Count == 0) return;
+        var held = ProgramModel.Open(file).Section(2).Field("Materials")?.Items ?? [];
+        foreach (var x in bare)
+        {
+            if (held.Find(r => r.Field("Name")?.Text == x.Name)?.Field("SSCurves")?.Items?.FirstOrDefault() is not { Items: { Count: > 3 } c } curve) continue;
+            List<Value> strain = curve.Field("Strain")?.Items ?? [], stress = curve.Field("Stress")?.Items ?? [], ids = c[3].Items ?? [];
+            for (var i = 0; i < strain.Count && i < stress.Count; i++)
+            {
+                var id = i < ids.Count ? ids[i].Number : 0;
+                x.Lines.Add(["STRAIN", E2kText.Number(strain[i].Double), "STRESS", E2kText.Number(stress[i].Double), .. id != 0 ? ["POINTID", E2kText.Quote((id < 0 ? "-" : "") + (char)('A' + Math.Abs(id) - 1))] : Array.Empty<string>()]);
+            }
+        }
+    }
+
     /// <summary>The words of a material's nonlinear line and its time dependent code.</summary>
     static Dictionary<string, string> NonlinearWords(Material m)
     {
