@@ -49,14 +49,10 @@ public static class MenuCommand
             // A hidden window (the Engine's program) opens no drop-down: it is shown, not brought forward, while the menu
             // is picked, then hidden again.
             var shown = !IsWindowVisible(window) && ShowWindow(window, 4 /* SW_SHOWNOACTIVATE */) is var _ && IsWindowVisible(window);
-            // So does a minimised one: it is put back as it was, not brought forward, then minimised again (design check, 2026-12-24).
-            var raised = IsIconic(window) && ShowWindow(window, 4 /* SW_SHOWNOACTIVATE */) is var _ && !IsIconic(window);
+            // So does a minimised one, put up for the pick and minimised again after.
+            using var up = ScratchDialogs.WhileUp(processId);
             try { return OnItsOwn(p, step => PickIn(window, path, processId, most, step)); }
-            finally
-            {
-                if (shown) ShowWindow(window, 0 /* SW_HIDE */);
-                else if (raised) ShowWindow(window, 7 /* SW_SHOWMINNOACTIVE */);
-            }
+            finally { if (shown) ShowWindowAsync(window, 0 /* SW_HIDE */); } // asked, not waited for: the program may hang
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -210,8 +206,8 @@ public static class MenuCommand
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint cmd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int cmd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int cmd);
 
     /// <summary>The item under a menu (its drop-down opens in a window of its own, so the program's windows are looked in
     /// too), looked for until it shows or the wait is over.</summary>
