@@ -30908,15 +30908,16 @@ SAP_RS["Chile Norma NCh2369-2003"] = {
     {k: "SoilType", label: "Soil Type", choices: ["I", "II", "III", "IV"], def: "III"},
   ],
   calc(v) {
-    // NCh2369-2003 5.4: Sa = 2.75 A0 I / R (T'/T)^n (0.05/xi)^0.4 <= Cmax I (Table 5.7); Sa(0) = Cmin = 0.25 A0 I.
+    // NCh2369-2003 5.4: Sa = 2.75 A0 I / R (T'/T)^n (0.05/xi)^0.4 <= Cmax I (Table 5.7, for zone 3; 0.75 and 0.5 of it in zones 2 and 1);
+    // Sa(0) = Cmin = 0.25 A0 I. ETABS's own points (F035 to F043, EF2's G026 to G034, 2026-12-24); it falls by 1.38 on soil IV, where the code has 1.80.
     const R = RS.n(v.R), xi = RS.n(v.Si);
     const A0 = {1: 0.2, 2: 0.3, 3: 0.4}[RS.of(v.Zone)] ?? 0.4;
     const I = {C1: 1.2, C2: 1.0, C3: 0.8}[v.Category] ?? 1;
-    const [Tp, n] = {I: [0.20, 1.00], II: [0.35, 1.33], III: [0.62, 1.80], IV: [1.35, 1.80]}[v.SoilType] || [0.62, 1.8];
-    const CM = [[0.79, 0.68, 0.55], [0.60, 0.49, 0.42], [0.40, 0.34, 0.28], [0.32, 0.27, 0.22], [0.26, 0.22, 0.18]];
+    const [Tp, n] = {I: [0.20, 1.00], II: [0.35, 1.33], III: [0.62, 1.80], IV: [1.35, v._etabs ? 1.38 : 1.80]}[v.SoilType] || [0.62, 1.8];
+    const CM = [[0.79, 0.68, 0.55], [0.60, 0.49, 0.42], [0.40, 0.34, 0.28], [0.32, 0.27, 0.22], [0.26, 0.23, 0.18]];
     const byXi = row => RS.interp([[0.02, row[0]], [0.03, row[1]], [0.05, row[2]]], xi);
     const Cmax = RS.interp([1, 2, 3, 4, 5].map((r, i) => [r, byXi(CM[i])]), R);
-    const sa = t => t === 0 ? 0.25 * A0 * I : Math.min(Cmax * I, 2.75 * A0 * I / R * Math.pow(Tp / t, n) * Math.pow(0.05 / xi, 0.4));
+    const sa = t => t === 0 ? 0.25 * A0 * I : Math.min(Cmax * I * A0 / 0.4, 2.75 * A0 * I / R * Math.pow(Tp / t, n) * Math.pow(0.05 / xi, 0.4));
     const grid = [...RS.range(0, 0.3, 0.05), ...RS.range(0.5, 1.5, 0.1), ...RS.range(1.75, 3, 0.25), ...RS.range(3.5, 10, 0.5)];
     return {set: {}, pts: RS.curve(sa, grid)};
   },
@@ -31151,9 +31152,9 @@ SAP_RS["EuroCode8 1994"] = {
 
 // A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
 const EC8_OWN = v => (["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1") && !EC8_COUNTRY(v);
-// Three ETABS has itself and lets no one change (F119, F120, F122, G107 to G110, 2026-12-23): [S, TB, TC, TD], type 1.
+// Five ETABS has itself and lets no one change (F119, F120, F122, G107 to G111, 2026-12-23): [S, TB, TC, TD], type 1.
 const EC8_COUNTRY = v => v._etabs && v.Direction !== "Vertical" && v.SpecType !== "2" && {"Norway B": [1.3, 0.1, 0.25, 1.5],
-  "Portugal B": [1.35 - 0.35 / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1), 0.1, 0.6, 2], "Singapore D": [2.5, 0.9, 1.6, 4.6]}[v.Country + " " + v.GroundType];
+  "Portugal B": [1.35 - 0.35 / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1), 0.1, 0.6, 2], "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4]}[v.Country + " " + v.GroundType];
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
@@ -31614,13 +31615,15 @@ function KBC_FAFV(sc, Ss, S1) {
   return [RS.interp([0.25, 0.5, 0.75, 1, 1.25].map((x, i) => [x, FA[sc][i]]), Ss), RS.interp([0.1, 0.2, 0.3, 0.4, 0.5].map((x, i) => [x, FV[sc][i]]), S1)];
 }
 // SC on rock less than 20 m down: 1.4 to 1.3, as SAP2000's own Q154 (2026-12-23). The other soils do not change with the depth in its saves.
-const KBC_SHALLOW = (Ss, S1) => [RS.interp([[0.5, 1.4], [0.75, 1.3]], Ss), RS.interp([[0.2, 1.4], [0.3, 1.3]], S1)];
+// On ETABS SD has those of KDS's S3, which is what the Engine writes into the file (EtabsFunctionRecords.Site, not proven).
+const KBC_SHALLOW = (Ss, S1, sc) => sc === "SD" ? [RS.interp([[0.25, 1.7], [0.5, 1.5], [0.75, 1.3]], Ss), RS.interp([[0.1, 1.7], [0.2, 1.6], [0.3, 1.5]], S1)]
+  : [RS.interp([[0.5, 1.4], [0.75, 1.3]], Ss), RS.interp([[0.2, 1.4], [0.3, 1.3]], S1)];
 // ETABS takes Fv of KBC 2016 from the column of 0.3, where SAP2000 (and the code) take S1's own: 3 to 7% lower at S1 0.25 (F223 to F225).
-// Its saves all have Ss 0.58, so what it does under Ss 0.3 is not proven.
+// Its saves have Ss 0.58; under 0.3 ETABS's curve is the Engine's own Fv (EF2's G227 to G230), its own choice there is not known.
 function KBC_CALC(v, is2016) {
   const Ss = RS.n(v.Ss), S1 = RS.n(v.S1), sc = v.SiteClass;
   const user = x => isFinite(RS.n(x)) && RS.n(x) > 0 ? RS.n(x) : 1;
-  const [Fa, Fv] = sc === "SF" ? [user(v.Fa), user(v.Fv)] : is2016 && sc === "SC" && v.SoilDepth === "< 20 m" ? KBC_SHALLOW(Ss, S1) : KBC_FAFV(sc, Ss, is2016 && v._etabs ? Math.min(Ss, 0.3) : S1);
+  const [Fa, Fv] = sc === "SF" ? [user(v.Fa), user(v.Fv)] : is2016 && v.SoilDepth === "< 20 m" && (sc === "SC" || sc === "SD" && v._etabs) ? KBC_SHALLOW(Ss, v._etabs ? Ss : S1, sc) : KBC_FAFV(sc, Ss, is2016 && v._etabs ? Math.min(Ss, 0.3) : S1);
   const SDS = 2 / 3 * Fa * Ss, SD1 = 2 / 3 * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
   const sa = t => t < T0 ? SDS * (0.4 + 0.6 * t / T0) : t <= Ts ? SDS : SD1 / t; // no long period: 1/T to 10 s in both editions
   return {set: {Fa, Fv, SDS, SD1}, pts: RS.curve(sa, [0, T0, Ts, ...RS.range(0.2, 10, 0.2).filter(t => t >= Ts + 0.2)])};
