@@ -61,6 +61,13 @@ public static class SdbModel
         var model = S2kReader.Read(S2k(section, file.Program, file.Version).Text, title).Model;
         // Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is filled from
         // the records (SdbEdits.Foundations, sap2000-objects part 3, 2026-12-04), and a save writes back what changed.
+        // Drawn sections (Section Designer): their shapes in the Engine's own lines, so they are shown and edited there (SDS, 2026-12-24).
+        foreach (var (name, lines) in SdbEdits.DrawnLines(section))
+            if (model.FrameSections.Find(x => x.Name == name) is { } drawn)
+            {
+                drawn.Lines = [["MATERIAL", E2k.E2kText.Quote(drawn.Material), "SHAPE", E2k.E2kText.Quote("SD Section")], .. drawn.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0]))];
+                SectionDesigner.Set(model, name, lines);
+            }
         if (SdbEdits.FoundationRows(section) is { } foundations)
             (model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;
         return model;
@@ -1107,7 +1114,7 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (28, "Trapezoidal"),
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (13, "SD Section"), (28, "Trapezoidal"),
                     // P6, P9 and P10 (pc-captures/sap-forms, 2026-12-14).
                     (17, "Cold Formed C"), (19, "Cold Formed Z"), (20, "Cold Formed L"), (22, "Cold Formed Hat"), (29, "Cold Formed Box"), (30, "Cold Formed Pipe"), (31, "Cold Formed I"), (32, "Cold Formed T")), from + ".Shape"); // 6: big test D19011; 2 to 4: P4 2026-12-14
                 // The dimensions each shape's row gives, as the export writes them.
