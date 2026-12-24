@@ -205,6 +205,17 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         return result;
     }
 
+    /// <summary>An edit that gives the model anew, written and read back (SAP2000's Change Labels: SapLabels.Rename).</summary>
+    public T EditWhole<T>(Func<StructuralModel, (StructuralModel Model, T Result)> work)
+    {
+        var (model, result) = Try(() => work(Model));
+        Model = model;
+        _selected.Clear();
+        CsiProMax.Lateral.LateralLoads.Refresh(Model);
+        Changed();
+        return result;
+    }
+
     // ---- reading ----
 
     // A model not saved yet has no file, as in ETABS: its chats then follow it to the file at the first Save As.

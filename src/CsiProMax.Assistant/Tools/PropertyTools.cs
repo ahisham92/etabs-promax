@@ -404,15 +404,14 @@ public static class PropertyTools
         var spring = Spring(a, m0, "line");
         var hinges = Hinges(a);
         List<string>? hingeLines = a.TryGetProperty("hinge_lines", out var hl) && hl.ValueKind == JsonValueKind.Array ? hl.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : null;
-        // An auto hinge goes to SAP2000 as an Auto FEMA 356 concrete beam row (S2kWriter), and SAP2000 26.3 has no FEMA 356
-        // auto hinge: its Assign > Frame > Hinges window offers ASCE 41-17, ASCE 41-13 and Idealized Flexural only (P20e, the
-        // PC 2026-12-16), and it refused P19e's FEMA 356 row. Its ASCE 41-17 hinge is not written: the hinge SAP2000
-        // generates from it (P20e's 213H1) takes its values from the section's design. User defined hinges (HINGEPROP) go.
+        // SAP2000 26.3 has no FEMA 356 auto hinge: its Assign > Frame > Hinges window offers ASCE 41-17, ASCE 41-13 and Idealized
+        // Flexural (P20e, the PC 2026-12-16). An M3 hinge of 'hinges' on a concrete beam is saved as its ASCE 41-17 one (SdbSave.FollowedValues,
+        // Ahmed 2026-12-24); these lines are another program's own.
         // SAFE has no nonlinear hinges (no hinge form or table in SAFE 20.1; Ahmed 2026-12-17: hide what SAFE has not).
         if ((hinges is not null || hingeLines is not null) && m0.Target == ProgramOptions.Safe)
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no nonlinear hinges: frame hinges are another program's, so they are hidden on a {StructuralModel.TargetName(ProgramOptions.Safe)} model.");
         if (hingeLines is not null && m0.Target == "sap2000" && hingeLines.Any(x => x.TrimStart().StartsWith("AUTOHINGETYPE", StringComparison.OrdinalIgnoreCase)))
-            throw new ToolInputException("SAP2000 26.3 has no FEMA 356 auto hinge (Assign > Frame > Hinges offers ASCE 41-17, ASCE 41-13 and Idealized Flexural), and the Engine does not write SAP2000's auto hinges yet: assign a user defined hinge (HINGEPROP) here, or the auto hinge in SAP2000 itself.");
+            throw new ToolInputException("SAP2000 26.3 has no FEMA 356 auto hinge (Assign > Frame > Hinges offers ASCE 41-17, ASCE 41-13 and Idealized Flexural), so these lines are not its own: give 'hinges' (M3 on a concrete beam is saved as ASCE 41-17's), its own hinge table in 'tables', or a user defined hinge (HINGEPROP).");
         var tables = AssignRows(a);
         Dictionary<string, double>? fixity = Has(a, "partial_fixity") ? Values(a, "partial_fixity", true).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value, StringComparer.Ordinal) : null;
         var reverse = a.Text("reverse", "").Trim().ToLowerInvariant();

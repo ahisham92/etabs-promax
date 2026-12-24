@@ -1,0 +1,163 @@
+using System.Globalization;
+using System.Text;
+using CsiProMax.CsiTables;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+namespace CsiProMax.S2k;
+
+/// <summary>
+/// SAP2000's Edit > Change Labels (Interactive Name Change) on a SAP2000 model: joints, frames, areas, solids, sections, functions, load
+/// cases, load patterns and materials get new names one by one or by Auto Relabel, and every table that names one follows (groups, loads,
+/// assignments, constraints, load cases). The model's own tables are rewritten and read back, so nothing else of them changes; the save
+/// then renames each in its place in the .SDB (SdbSave), as SAP2000 does (Ahmed 2026-12-24).
+/// </summary>
+public static class SapLabels
+{
+    /// <summary>What can be given a name: its kind, the table that lists it and the column of its name.</summary>
+    static readonly (string Kind, string Table, string Key)[] Kinds =
+    [
+        ("joint", "JOINT COORDINATES", "Joint"), ("frame", "CONNECTIVITY - FRAME", "Frame"), ("area", "CONNECTIVITY - AREA", "Area"), ("solid", "CONNECTIVITY - SOLID", "Solid"),
+        ("frame section", "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName"), ("area section", "AREA SECTION PROPERTIES", "Section"),
+        ("case", "LOAD CASE DEFINITIONS", "Case"), ("pattern", "LOAD PATTERN DEFINITIONS", "LoadPat"), ("material", "MATERIAL PROPERTIES 01 - GENERAL", "Material"),
+        ("function", "FUNCTION - ", "Name"),
+    ];
+
+    /// <summary>The order and numbers of the form's Auto Relabel Control, with its defaults.</summary>
+    public sealed record Control(string Prefix = "", int Next = 1, int Increment = 1, string First = "Z", string Second = "Y", int Digits = 0);
+
+    static bool Lists(string table, (string Kind, string Table, string Key) k) =>
+        k.Kind == "function" ? table.StartsWith(k.Table, StringComparison.OrdinalIgnoreCase) : table.Equals(k.Table, StringComparison.OrdinalIgnoreCase);
+
+    static List<string> Have(Dictionary<string, List<Dictionary<string, string>>> tables, string kind)
+    {
+        var k = Kinds.First(x => x.Kind == kind);
+        return [.. tables.Where(t => Lists(t.Key, k)).SelectMany(t => t.Value).Select(r => r.GetValueOrDefault(k.Key) ?? "").Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>The names Auto Relabel gives every joint, frame, area or solid (or those of <paramref name="only"/>): in the order of the two
+    /// directions, then the third, a frame at its first joint and an area or solid at its first corner.</summary>
+    public static Dictionary<string, string> Auto(Dictionary<string, List<Dictionary<string, string>>> tables, string kind, Control c, IReadOnlyCollection<string>? only = null)
+    {
+        var joints = tables.GetValueOrDefault("JOINT COORDINATES") ?? [];
+        double N(Dictionary<string, string> r, string a, string b) => double.TryParse(r.GetValueOrDefault(a) ?? r.GetValueOrDefault(b), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? Math.Round(v, 6) : 0;
+        var at = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in joints) if (r.GetValueOrDefault("Joint") is { Length: > 0 } j) at[j] = [N(r, "GlobalX", "XorR"), N(r, "GlobalY", "Y"), N(r, "GlobalZ", "Z")];
+        var k = Kinds.FirstOrDefault(x => x.Kind == kind && x.Kind is "joint" or "frame" or "area" or "solid");
+        if (k.Kind is null) throw new ArgumentException($"Auto Relabel gives joints, frames, areas and solids their names, not {kind}s.");
+        int Axis(string a) => a.ToUpperInvariant() switch { "X" => 0, "Y" => 1, "Z" => 2, _ => throw new ArgumentException($"The relabel order is X, Y or Z, not {a}.") };
+        int first = Axis(c.First), second = Axis(c.Second);
+        double[] Place(Dictionary<string, string> r) => at.GetValueOrDefault((kind == "joint" ? r.GetValueOrDefault("Joint") : kind == "frame" ? r.GetValueOrDefault("JointI") : r.GetValueOrDefault("Joint1")) ?? "") ?? [0, 0, 0];
+        var rows = (tables.GetValueOrDefault(k.Table) ?? []).Where(r => r.GetValueOrDefault(k.Key) is { Length: > 0 } n && (only is null || only.Contains(n))).DistinctBy(r => r[k.Key]).Select(r => (Name: r[k.Key], At: Place(r)))
+            .OrderBy(x => x.At[first]).ThenBy(x => x.At[second]).ThenBy(x => first == second ? 0 : x.At[3 - first - second]).ToList();
+        // A name an object outside the list has is passed over, so no two end up with the same.
+        var others = only is null ? [] : Have(tables, kind).Except(rows.Select(r => r.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var n = c.Next;
+        if (c.Increment < 1) throw new ArgumentException("The increment is 1 or more.");
+        foreach (var (name, _) in rows)
+        {
+            string next;
+            do { next = c.Prefix + n.ToString(CultureInfo.InvariantCulture).PadLeft(c.Digits, '0'); n += c.Increment; } while (others.Contains(next));
+            map[name] = next;
+        }
+        return map;
+    }
+
+    /// <summary>The model with the names of <paramref name="maps"/> (by kind: old name to new name) given all at once, so two can swap names,
+    /// and how many changed.</summary>
+    public static (StructuralModel Model, int Changed) Rename(StructuralModel m, IReadOnlyDictionary<string, Dictionary<string, string>> maps)
+    {
+        var text = S2kWriter.Write(m).Text;
+        var tables = CsiTableText.Parse(text);
+        var change = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var (kind, map) in maps)
+        {
+            if (!Kinds.Any(k => k.Kind == kind)) throw new ArgumentException($"There is no {kind} to rename.");
+            var have = Have(tables, kind);
+            var names = have.ToHashSet(StringComparer.Ordinal);
+            // An object drawn since the file was read is B1 on the screen and B1_Story2 in the tables.
+            foreach (var was in map.Keys.Where(n => !names.Contains(n)).ToList())
+                if (have.Where(n => n.StartsWith(was + "_", StringComparison.Ordinal)).Take(2).ToList() is [var full]) { map[full] = map[was]; map.Remove(was); }
+            foreach (var (was, now) in map)
+            {
+                if (!names.Contains(was)) throw new ArgumentException($"There is no {kind} {was}.");
+                if (string.IsNullOrWhiteSpace(now)) throw new ArgumentException($"Give {kind} {was} a name.");
+                if (now.Contains('"')) throw new ArgumentException($"A name has no double quotes: {now}.");
+            }
+            if (have.Select(n => map.GetValueOrDefault(n) ?? n).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                throw new ArgumentException($"Two {kind}s would be named {twice.Key}. Nothing was changed.");
+            var real = map.Where(x => x.Key != x.Value).ToDictionary(StringComparer.Ordinal);
+            if (real.Count > 0) change[kind] = real;
+        }
+        if (change.Count == 0) return (m, 0);
+        var renamed = Text(text, change);
+        var made = S2kReader.Read(renamed, m.Title).Model;
+        made.Target = m.Target;
+        made.ProgramVersion = m.ProgramVersion;
+        made.OpenedFrom = m.OpenedFrom;
+        // The text has no foundation properties (SdbModel.Read): they are the model's own.
+        if (m.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable) is { } foundations)
+            (made.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;
+        if (Different(renamed, S2kWriter.Write(made).Text) is { } lost) throw new ArgumentException($"The new names did not come back the same in {lost}. Nothing was changed.");
+        return (made, change.Sum(c => c.Value.Count));
+    }
+
+    /// <summary>Whether a field of a row names a thing of this kind.</summary>
+    static bool Names(string table, Dictionary<string, string> row, string key, string kind)
+    {
+        if (kind == "solid") return key.Equals("Solid", StringComparison.OrdinalIgnoreCase) || key.Equals("ObjectLabel", StringComparison.OrdinalIgnoreCase) && Is("ObjectType") || Staged();
+        if (kind is "joint" or "frame" or "area" && Staged()) return true;
+        // Text of the same letters in another field is no name: only a field for a load case.
+        if (kind == "case" && !key.Contains("Case", StringComparison.OrdinalIgnoreCase) && key is not ("LCName" or "LoadName" or "InitialCond")) return false;
+        return SdbSave.NamesIt(table, row, key, kind);
+        bool Is(string type) => (row.GetValueOrDefault(type) ?? "").Equals(kind, StringComparison.OrdinalIgnoreCase);
+        // A nonlinear stage's object, and one a collapse case takes out.
+        bool Staged() => key.Equals("ObjName", StringComparison.OrdinalIgnoreCase) && Is("ObjType") || key.Equals("ObjectName", StringComparison.OrdinalIgnoreCase) && Is("ObjectType");
+    }
+
+    /// <summary>The table text with the new names; a row that names none of them stays as it was, letter for letter.</summary>
+    static string Text(string text, Dictionary<string, Dictionary<string, string>> change)
+    {
+        var o = new StringBuilder(text.Length + 1024);
+        var table = "";
+        var row = new StringBuilder();
+        var raw = new StringBuilder();
+        foreach (var line in text.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
+        {
+            raw.Append(line).Append("\r\n");
+            var t = line.TrimEnd();
+            if (t.EndsWith(" _", StringComparison.Ordinal)) { row.Append(t[..^2]).Append(' '); continue; }
+            row.Append(t);
+            var whole = row.ToString();
+            row.Clear();
+            if (whole.StartsWith("TABLE:", StringComparison.OrdinalIgnoreCase)) table = whole[6..].Trim().Trim('"');
+            else if (table.Length > 0 && whole.Contains('=') && CsiTableText.Pairs(whole) is { Count: > 0 } pairs)
+            {
+                var now = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (key, value) in pairs)
+                    foreach (var (kind, map) in change)
+                        if (map.TryGetValue(value, out var name) && Names(table, pairs, key, kind)) { now[key] = name; break; }
+                if (now.Count > 0)
+                {
+                    o.Append("   ").AppendJoin("   ", pairs.Select(p => CsiTableText.Key(p.Key) + "=" + CsiTableText.Value(now.GetValueOrDefault(p.Key) ?? p.Value))).Append("\r\n");
+                    raw.Clear();
+                    continue;
+                }
+            }
+            o.Append(raw);
+            raw.Clear();
+        }
+        o.Append(raw);
+        return o.ToString();
+    }
+
+    /// <summary>The first table whose rows are not the same in both texts, in any order; null when all are.</summary>
+    static string? Different(string a, string b)
+    {
+        static Dictionary<string, List<string>> Of(string t) => CsiTableText.Parse(t).Where(x => x.Value.Count > 0).ToDictionary(x => x.Key.ToUpperInvariant(),
+            x => x.Value.Select(r => string.Join("|", r.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => p.Key.ToUpperInvariant() + "=" + p.Value))).Order(StringComparer.Ordinal).ToList());
+        var (x, y) = (Of(a), Of(b));
+        return x.Keys.Union(y.Keys).FirstOrDefault(k => !(x.GetValueOrDefault(k) ?? []).SequenceEqual(y.GetValueOrDefault(k) ?? []));
+    }
+}
