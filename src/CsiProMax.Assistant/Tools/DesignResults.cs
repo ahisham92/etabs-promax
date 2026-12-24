@@ -103,6 +103,33 @@ public static class DesignResults
 
     public static bool IsDesignTable(string table) => FamilyOf(table) is not null;
 
+    /// <summary>Above this many frames and areas together a model is said to be large: the design check in ETABS was made on 76.</summary>
+    internal const int LargeForDesign = 1000;
+
+    /// <summary>
+    /// The design results shown that have not yet been held value by value against a running ETABS (Ahmed 2026-12-24: what
+    /// ETABS has not confirmed says "not proven"; docs/NOT-PROVEN.md). They are ETABS's own tables all the same. Proven on
+    /// a small model that day: steel, concrete, composite beams, filled composite columns, joists, piers and spandrels.
+    /// </summary>
+    internal static List<string> NotProven(CsiProgram program, IEnumerable<string> shown, int objects)
+    {
+        var not = new List<string>();
+        if (program.Key != "etabs") return not;
+        var any = false;
+        foreach (var name in shown)
+        {
+            if (FamilyOf(name) is not { } f) continue;
+            any = true;
+            var what = f == Slab || f == Punching || f == Connection ? f.Name
+                : f == CompositeColumn && name.Contains("Encased", StringComparison.OrdinalIgnoreCase) ? "Composite Column Design of encased columns"
+                : (f == Pier || f == Spandrel) && name.Contains("Masonry", StringComparison.OrdinalIgnoreCase) ? f.Name + " of masonry walls"
+                : (f == Pier || f == Spandrel) && name.Contains(" Comp", StringComparison.OrdinalIgnoreCase) ? f.Name + " of composite walls" : null;
+            if (what is not null && !not.Contains(what)) not.Add(what);
+        }
+        if (any && objects > LargeForDesign) not.Add("every design of a model this large");
+        return not;
+    }
+
     /// <summary>Tables that say which walls (and columns, beams) make each pier and spandrel, and their sections.</summary>
     public static bool IsWallTable(string table)
     {
