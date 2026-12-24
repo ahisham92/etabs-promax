@@ -58,7 +58,7 @@ public static class HandTools
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"was":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"Three [x, y, z] points."},"frames":{"type":"array","items":{"type":"string"},"description":"Two frame names."},"frame":{"type":"string","description":"A frame's name, with 'point'."},"point":{"type":"array","items":{"type":"number"},"description":"[x, y, z], off the frame's line, with 'frame'."},"area":{"type":"string","description":"An area's name."}}}""",
             Ask.Changes, DefineWorkPlane, a => $"Define the work plane {Text(a, "name")}"),
         new("delete_definition",
-            "Deletes a material, frame section, slab or wall section, load pattern (with its loads and case), load case, function, combination, work plane or (SAP2000) a mass source other than the default. One still in use is not deleted, and the answer says what uses it.",
+            "Deletes a material, frame section, slab or wall section, load pattern (with its loads and case), load case, function, combination, work plane or (SAP2000) a mass source other than the default. A load pattern or load case in use is taken out of the combinations, load cases, mass source and P-Delta option that use it, and the answer (also_changed) says which: tell the engineer. Any other one still in use is not deleted, and the answer says what uses it.",
             """{"type":"object","required":["kind","name"],"properties":{"kind":{"type":"string","enum":["material","frame_section","shell_section","load_pattern","load_case","function","combination","work_plane","mass_source"]},"name":{"type":"string"}}}""",
             Ask.Changes, DeleteDefinition, a => $"Delete {Text(a, "kind").Replace('_', ' ')} {Text(a, "name")}"),
         new("model_definitions",
@@ -873,6 +873,7 @@ public static class HandTools
             void InUse(int count, string by) { if (count > 0) throw new ToolInputException($"'{name}' is used by {count} {by}, so it was not deleted."); }
             // The table sets of the Show Tables form no longer show it.
             void LeaveTableSets(string word) { foreach (var r in m.Passthrough) r.Lines.RemoveAll(l => l.Contains(word, StringComparison.Ordinal) && E2kText.Tokenize(l) is { Count: > 2 } t && t[0] == word && E2kText.Unquote(t[2]) == name); }
+            List<string> also = [];
             switch (kind)
             {
                 case "material":
@@ -908,10 +909,7 @@ public static class HandTools
                 case "load_pattern":
                     if (!m.LoadPatterns.Exists(p => p.Name == name)) throw new ToolInputException($"There is no load pattern named '{name}'.");
                     if (m.LoadPatterns.Count == 1) throw new ToolInputException("A model keeps one load pattern at least.");
-                    InUse(m.Combos.Count(c => c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADCASE" && E2kText.Unquote(l[1]) == name)), "combinations (take it out of them first)");
-                    InUse(m.LoadCases.Count(c => c.Name != name && c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADPAT" && E2kText.Unquote(l[1]) == name)), "other load cases (take it out of them first)");
-                    InUse(CsiProMax.Lateral.MassSource.Of(m).Loads.Count(l => l.Pattern == name), "the mass source (take it out first)");
-                    InUse(AnalysisDefs.PDelta(m).Loads.Count(l => l.Pattern == name), "the P-Delta option (take it out first)");
+                    also = AlongWith.LoadGone(m, name, pattern: true); // out of what uses it, and the answer says so (Ahmed 2026-12-24)
                     m.LoadPatterns.RemoveAll(p => p.Name == name);
                     m.LoadCases.RemoveAll(c => c.Name == name);
                     LeaveTableSets("DBTABLESETLOADPATTERN"); LeaveTableSets("DBTABLESETLOADCASE");
@@ -944,8 +942,9 @@ public static class HandTools
                     LeaveTableSets("DBTABLESETCOMBO");
                     break;
                 case "load_case":
-                    InUse(m.Combos.Count(c => c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADCASE" && E2kText.Unquote(l[1]) == name)), "combinations (take it out of them first)");
-                    InUse(m.LoadCases.Count(c => c.Lines.Any(l => (E2kText.Value(l, "MODALCASE") == name || E2kText.Value(l, "INITCOND") == name) && c.Name != name)), "other load cases (as their modal case or initial conditions)");
+                    if (!m.LoadCases.Exists(c => c.Name == name)) throw new ToolInputException($"There is no load case named '{name}'.");
+                    if (AlongWith.OnlyModesOf(m, name) is { Count: > 0 } modes) throw new ToolInputException($"'{name}' gives its modes to {string.Join(", ", modes)}, and the model has no other modal case for them. Add another modal case, or delete those cases, then delete '{name}'.");
+                    also = AlongWith.LoadGone(m, name, pattern: false);
                     if (m.LoadCases.RemoveAll(c => c.Name == name) == 0) throw new ToolInputException($"There is no load case named '{name}'.");
                     LeaveTableSets("DBTABLESETLOADCASE");
                     EtabsLoadTables.Drop(m, "case", name);
@@ -961,7 +960,7 @@ public static class HandTools
                 default:
                     throw new ToolInputException("kind is material, frame_section, shell_section, load_pattern, load_case, function, combination or work_plane.");
             }
-            return Done($"deleted {kind.Replace('_', ' ')} {name}");
+            return PropertyTools.Also(Done($"deleted {kind.Replace('_', ' ')} {name}"), also);
         });
     }
 }
