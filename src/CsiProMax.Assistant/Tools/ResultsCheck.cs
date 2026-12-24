@@ -82,12 +82,13 @@ internal static class ResultsCheck
         if (cases.Count == 0) return [];
         var notes = new List<string>();
         var done = new List<string>();
-        foreach (var name in cutList.Select(n => n?.ToString() ?? "").Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).ToList())
+        foreach (var name in cutList.Select(n => n?.ToString() ?? "").Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
+            .OrderBy(n => Pack.ModalTurn(new TableName(n, n, false), tables)).ToList())
         {
             if (tables.ContainsKey(name)) continue;
             say?.Invoke($"Reading {name} for the load cases");
             JsonObject got;
-            try { got = Pack.ReadLater(e, [name], cases, [], notes); }
+            try { got = Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes); }
             catch (EtabsException ex) { notes.Add($"'{name}' could not be read for the load cases ({ex.Message})."); continue; }
             if (got[name] is not JsonObject table) continue;
             got.Remove(name);
