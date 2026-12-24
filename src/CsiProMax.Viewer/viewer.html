@@ -1293,7 +1293,7 @@ function famOf(name) {
   // The same sorting as the pack's (DesignResults.FamilyOf).
   const own = numberedDesign.exec(norm(name)); if (own) return own[1] === "concreteshell" ? "shell" : own[1];
   const n = norm(name), has = (...w) => w.some(x => n.includes(x)), dw = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
-  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity")) return null;
+  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity", "hingesdef")) return null;
   if (has("punch")) return "punching";
   if (has("composite") && has("column") && has("detail")) return "compcol";
   if (!has(...dw) && !has("strip", "reinforc", "rebar")) return null;
