@@ -238,6 +238,8 @@ public static class DefineTools
         var tables = new JsonObject();
         // The shear wall overwrites only for the code the shear wall design has now (each code has its own table).
         var walls = ProgramForms.Designs(m.Target).Any(d => d.Kind == "shear_wall") ? ProgramForms.OverwriteTables(m.Target, "shear_wall", ProgramForms.Code(m, "shear_wall") is { Length: > 0 } wc ? wc : ProgramForms.Codes(m.Target, "shear_wall").FirstOrDefault() ?? "") : [];
+        // A model with composite walls has their pier overwrites beside the code's own (2026-12-24).
+        if (m.Target == ProgramOptions.Etabs && m.ShellSections.Any(s => s.IsWall && s.Get("MODELINGTYPE") == "Composite")) walls = [.. walls, .. ProgramForms.OverwriteTables(m.Target, "shear_wall", ProgramForms.CompositeWallCode)];
         foreach (var name in DefineTables.Tables.Keys.Where(t => ProgramOptions.HasDefinitionTable(m.Target, t) && (!ProgramForms.IsWallOverwrite(t) || walls.Contains(t))))
             tables[name] = new JsonObject
             {

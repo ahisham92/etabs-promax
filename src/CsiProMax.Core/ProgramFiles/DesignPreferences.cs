@@ -42,7 +42,7 @@ public static partial class EdbModel
         /// <summary>Whether the text has a line for the item in a design with these words.</summary>
         internal bool OnText(IReadOnlyDictionary<string, string> words)
         {
-            if (!InText || At == NoPlace) return false;
+            if (!InText) return false;
             if (When.Length == 0) return true;
             var not = When.Contains("!=");
             var at = When.IndexOf(not ? "!=" : "=", StringComparison.Ordinal);
@@ -295,7 +295,7 @@ public static partial class EdbModel
         var now = new Dictionary<string, string>(words, StringComparer.OrdinalIgnoreCase);
         foreach (var (word, value) in changed) now[word] = value;
         var code = line.GetValueOrDefault("CODE") ?? "";
-        return (kind, changed.Where(w => line.ContainsKey(w.Key) || words.ContainsKey(w.Key) && OnLine(kind, code, w.Key, now)).ToDictionary(w => "e2k:" + w.Key, w => w.Value));
+        return (kind, changed.Where(w => line.ContainsKey(w.Key) || items.First(p => p.Word == w.Key) is { At: NoPlace, InText: true } || words.ContainsKey(w.Key) && OnLine(kind, code, w.Key, now)).ToDictionary(w => "e2k:" + w.Key, w => w.Value));
     }
 
     /// <summary>The same for the items ETABS's table has no field for, by the form's names.</summary>
@@ -314,7 +314,8 @@ public sealed partial class EdbEdits
         var record = EdbModel.PreferenceRecord(Model.Section(DesignSection), kind) ?? throw NoTemplate($"the {EdbSave.PreferenceName(kind)} design's preferences");
         if (p.At == EdbModel.NoPlace)
         {
-            SayNotInFile($"{name} {word}");
+            if (p.InText) NoSaveShows($"{name} {word}: the program's own save does not keep it, only its text file does, so the Engine keeps it beside the file and it goes to the program with the text file");
+            else SayNotInFile($"{name} {word}");
             return;
         }
         var v = EdbModel.PreferenceField(Model.Section(DesignSection), record, p) ?? throw NoTemplate(name);
@@ -419,6 +420,14 @@ public static partial class EdbSave
         foreach (var d in ProgramForms.Designs(ProgramOptions.Etabs).Where(d => d.E2kHeading is not null))
         {
             var (was, now, file) = (ProgramForms.E2kPreferences(before, d.Kind), ProgramForms.E2kPreferences(target, d.Kind), ProgramForms.E2kPreferences(back, d.Kind));
+            // A word the text has and the .EDB does not hold (CSA A23.3-19's slab factors) is no difference: the save's note names it.
+            var code = now.GetValueOrDefault("CODE") ?? "";
+            if (file.Count > 0 && EdbModel.Preferences[d.Kind].Where(p => p is { At: EdbModel.NoPlace, InText: true } && p.Of(code) && now.ContainsKey(p.Word)).ToList() is { Count: > 0 } lost)
+            {
+                foreach (var p in lost) file[p.Word] = now[p.Word];
+                PutWords(back, d.Kind, file);
+                PutWords(target, d.Kind, file.Keys.Where(now.ContainsKey).Concat(now.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(k => k, k => now[k], StringComparer.OrdinalIgnoreCase));
+            }
             if (was.GetValueOrDefault("CODE") == now.GetValueOrDefault("CODE") || file.Count == 0) continue;
             foreach (var (word, value) in now) if (word != "CODE" && was.GetValueOrDefault(word) != value) file[word] = value;
             file["CODE"] = now["CODE"];
@@ -445,6 +454,7 @@ public static partial class EdbSave
             {
                 var (from, to) = (a.GetValueOrDefault(word), b.GetValueOrDefault(word));
                 if (word == "CODE" || from == to || from is not null && to is not null && SameValue(from, to)) continue;
+                if (to is null && EdbModel.Preferences[kind].Any(p => p is { At: EdbModel.NoPlace } && p.Word.Equals(word, StringComparison.OrdinalIgnoreCase) && p.Of(code))) continue; // taken off, and the file never had it
                 if (to is null && (otherCode || !EdbModel.OnLine(kind, code, word, b))) continue;
                 if (to is not null && EdbModel.Preferences[kind].FirstOrDefault(p => p.Word.Equals(word, StringComparison.OrdinalIgnoreCase) && p.Of(code)) is { } p)
                     Do($"{PreferenceName(kind)} design preference {word} {to}", e => e.SetDesignPreference(kind, code, p, to));
