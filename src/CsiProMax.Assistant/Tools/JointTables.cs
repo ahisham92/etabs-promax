@@ -12,7 +12,10 @@ namespace CsiProMax.Assistant.Tools;
 /// The run reads one load case of each table from the program and compares every value; a table with one that differs is
 /// left to the program as before. Load cases of several steps (their rows are a largest and a smallest, whose difference
 /// is not a drift) are read from the program and kept, then as many of the others as fit in the time; the rest are made and
-/// say "not proven". Only for tables the run's time limit ended.
+/// say "not proven". Only for tables the run's time limit ended. Their combinations (Ahmed 2026-12-24, results go on):
+/// ETABS's own rows of the small model show that a linear combination's drift is that of its combined displacements, and an
+/// envelope's largest and smallest are of its parts' drifts with their sign, written without it (so a row "Max" can hold
+/// less than the row "Min"); the design reactions add up as the reactions do.
 /// </summary>
 internal static class JointTables
 {
@@ -33,7 +36,7 @@ internal static class JointTables
     /// Makes the tables the time limit ended (<see cref="ResultsCheck.ReadCutForCases"/> would read them) shown from the
     /// results folder, when the program's own rows of one load case are the same. What was found, in words.
     /// </summary>
-    internal static List<string> Make(ICsiLink link, JsonObject content, string folder, IReadOnlySet<string> calls, Action<string>? say = null)
+    internal static List<string> Make(ICsiLink link, JsonObject content, string folder, IReadOnlySet<string> calls, Action<string>? say = null, IReadOnlyDictionary<string, Combos.Def>? defs = null)
     {
         var said = new List<string>();
         if (content["manifest"] is not JsonObject manifest || manifest["left_out_for_time"] is not JsonArray cut) return said;
@@ -44,7 +47,7 @@ internal static class JointTables
             if (!Serves(folder, index.Stamp, name))
             {
                 say?.Invoke($"Checking {name}, made from the joint results, against {link.Program.Name}");
-                if (One(link, content, folder, index.Cases, solved, name, said) is not { } made) continue;
+                if (One(link, content, folder, index.Cases, solved, name, said, defs) is not { } made) continue;
                 ((JsonObject)state["tables"]!)[ResultTools.Norm(name)] = made;
                 File.WriteAllText(Path.Combine(folder, StateFile), state.ToJsonString());
             }
@@ -56,7 +59,7 @@ internal static class JointTables
         return said;
     }
 
-    private static JsonObject? One(ICsiLink link, JsonObject content, string folder, List<string> cases, SolvedResults solved, string name, List<string> said)
+    private static JsonObject? One(ICsiLink link, JsonObject content, string folder, List<string> cases, SolvedResults solved, string name, List<string> said, IReadOnlyDictionary<string, Combos.Def>? defs)
     {
         var call = Call(name)!;
         // the load case that moves the joints most sideways, of the first few: a table shows a drift of 1E-06 to one digit
@@ -95,6 +98,24 @@ internal static class JointTables
         var watch = System.Diagnostics.Stopwatch.StartNew();
         string? silent = null, differs = null;
         var left = 0;
+        // one combination of each kind the model has, set against the program's own as well
+        var kinds = new JsonObject();
+        foreach (var kind in (defs?.Values.Select(d => d.Type).Distinct() ?? []).Order(StringComparer.Ordinal))
+        {
+            var made = defs!.Values.Where(d => d.Type == kind).Take(50).Select(d =>
+            {
+                try { return (d.Name, Rows: Combination(folder, cases, solved, name, d.Name, defs, places)); }
+                catch (Combos.NotBuilt) { return (d.Name, Rows: null); }
+            }).FirstOrDefault(d => d.Rows is { Count: > 0 });
+            if (made.Rows is null || silent is not null) continue;
+            try
+            {
+                var off = Differs(name, link.ReadTable(name, [], [made.Name]), made.Rows);
+                kinds[kind] = off is null;
+                said.Add(off is null ? $"{name} of the combinations ({kind}) is {link.Program.Name}'s own, checked on {made.Name}." : $"{name} of the combinations ({kind}) is not given: {made.Name} is not the same as {link.Program.Name}'s ({off}).");
+            }
+            catch (EtabsException ex) { silent = ex.Message; }
+        }
         foreach (var i in Enumerable.Range(0, cases.Count).Where(i => i != check && !solved.IsModes(cases[i])).OrderBy(i => solved.OneStep(cases[i])))
         {
             if (silent is null && watch.Elapsed > ResultsCheck.SlowMost) silent = "no time left";
@@ -117,7 +138,7 @@ internal static class JointTables
         if (differs is not null && left > 0) said.Add($"Not read: {name} for {left} load cases ({silent}).");
         return new JsonObject
         {
-            ["checked"] = cases[check], ["own"] = own, ["differs"] = differs is not null,
+            ["checked"] = cases[check], ["own"] = own, ["differs"] = differs is not null, ["combinations"] = kinds,
             ["places"] = new JsonArray(places.Select(p => (JsonNode)new JsonArray(p.Story, p.Label, p.Name, p.Below, p.Height)).ToArray()),
         };
     }
@@ -168,8 +189,41 @@ internal static class JointTables
         return ways;
     }
 
-    /// <summary>A table's rows for one load case, in the fields <see cref="Keys"/> and the table's own values.</summary>
-    internal static List<(string[] Key, double[] Values)> Rows(string name, NumericResults.Read read, string loadCase, IReadOnlyList<Place> places)
+    /// <summary>
+    /// A combination's rows. Throws <see cref="Combos.NotBuilt"/> for one that cannot be made: a drift with a load case of
+    /// several steps in it, or of a kind other than a linear sum of load cases or an envelope.
+    /// </summary>
+    private static List<(string[] Key, double[] Values)> Combination(string folder, List<string> cases, SolvedResults? solved, string name, string combo, IReadOnlyDictionary<string, Combos.Def> defs, IReadOnlyList<Place> places)
+    {
+        var call = Call(name)!;
+        NumericResults.Read Read(string c) => cases.IndexOf(c) is var i && i >= 0 && NumericResults.Have(folder, call, i) ? NumericResults.Load(folder, call, i) : throw new KeyNotFoundException("not read in the run");
+        if (!IsDrift(name)) return Rows(name, Combos.Build(call, combo, defs, Read), combo, places);
+
+        bool Sum(string c, int deep) => deep < 20 && defs.TryGetValue(c, out var d) && d.Type == "linear" && d.Parts.Count > 0 && d.Parts.All(p => p.IsCombo ? Sum(p.Name, deep + 1) : solved?.OneStep(p.Name) == true);
+        List<(string[] Key, double[] Values)> Of(string c, int deep)
+        {
+            if (Sum(c, 0)) return Rows(name, Combos.Build(call, c, defs, Read), combo, places, signed: true);
+            if (deep > 20 || !defs.TryGetValue(c, out var d) || d.Type != "envelope" || d.Parts.Count == 0) throw new Combos.NotBuilt("a drift is made only for linear sums of load cases of one step, and envelopes of them");
+            var most = new Dictionary<string, (string[] Key, double[] Max, double[] Min)>(StringComparer.Ordinal);
+            var order = new List<string>();
+            foreach (var p in d.Parts)
+            {
+                if (!p.IsCombo && solved?.OneStep(p.Name) != true) throw new Combos.NotBuilt($"{p.Name} has several steps, whose drifts only the program has");
+                foreach (var (key, v) in p.IsCombo ? Of(p.Name, deep + 1) : Rows(name, Read(p.Name), combo, places, signed: true))
+                {
+                    var x = v.Select(n => n * p.Factor).ToArray();
+                    if (!most.TryGetValue(key[2], out var had)) { most[key[2]] = (key, x, (double[])x.Clone()); order.Add(key[2]); continue; }
+                    for (var k = 0; k < x.Length; k++) { had.Max[k] = Math.Max(had.Max[k], x[k]); had.Min[k] = Math.Min(had.Min[k], x[k]); }
+                }
+            }
+            return order.Select(j => most[j]).SelectMany(m => new[] { ("Max", m.Max), ("Min", m.Min) }.Select(s => (new[] { m.Key[0], m.Key[1], m.Key[2], m.Key[3], s.Item1, "" }, s.Item2))).ToList();
+        }
+        try { return Of(combo, 0).Select(r => (r.Key, r.Values.Select((v, k) => k < 2 ? v : Math.Abs(v)).ToArray())).ToList(); }
+        catch (Exception ex) when (ex is KeyNotFoundException or IOException) { throw new Combos.NotBuilt(ex.Message); }
+    }
+
+    /// <summary>A table's rows for one load case, in the fields <see cref="Keys"/> and the table's own values; <paramref name="signed"/> keeps a drift's sign.</summary>
+    internal static List<(string[] Key, double[] Values)> Rows(string name, NumericResults.Read read, string loadCase, IReadOnlyList<Place> places, bool signed = false)
     {
         var obj = read.Texts.First(t => t.Name == "Obj").Values;
         var type = read.Texts.FirstOrDefault(t => t.Name == "StepType").Values;
@@ -188,9 +242,10 @@ internal static class JointTables
             {
                 var i = mine[k];
                 var mode = type is not null && type[i] == "Mode";
-                string[] key = [p.Story, p.Label, p.Name, loadCase, mode ? "Mode" : "", mode ? step![i].ToString("G", CultureInfo.InvariantCulture) : ""];
+                string[] key = [p.Story, p.Label, p.Name, loadCase, mode ? "Mode" : type?[i] is "Max" or "Min" ? type[i] : "", mode ? step![i].ToString("G", CultureInfo.InvariantCulture) : ""];
                 var v = columns.Select(c => c[i]).ToArray();
-                rows.Add((key, low is null ? v : [v[0], v[1], Math.Abs(v[0] - columns[0][low[k]]) / p.Height, Math.Abs(v[1] - columns[1][low[k]]) / p.Height]));
+                double Drift(int d) => (v[d] - columns[d][low![k]]) / p.Height is var x && signed ? x : Math.Abs(x);
+                rows.Add((key, low is null ? v : [v[0], v[1], Drift(0), Drift(1)]));
             }
         }
         return rows;
@@ -203,12 +258,12 @@ internal static class JointTables
         if (theirs.Rows.Count != mine.Count) return $"it has {theirs.Rows.Count:N0} rows, {mine.Count:N0} were made";
         var fields = IsDrift(name) ? Drifts : Reactions;
         var at = fields.Select(f => Field(theirs.Fields, f)).ToArray();
-        int joint = Field(theirs.Fields, "UniqueName"), step = Field(theirs.Fields, "StepNumber");
+        int joint = Field(theirs.Fields, "UniqueName"), step = Field(theirs.Fields, "StepNumber"), kind = Field(theirs.Fields, "StepType");
         if (joint < 0 || at.Any(a => a < 0)) return "its fields are not the ones known";
-        var rows = mine.ToDictionary(m => m.Key[2] + "\u0001" + m.Key[5], m => m.Values);
+        var rows = mine.ToDictionary(m => m.Key[2] + "\u0001" + m.Key[4] + "\u0001" + m.Key[5], m => m.Values);
         foreach (var r in theirs.Rows)
         {
-            if (!rows.TryGetValue(r[joint] + "\u0001" + (step < 0 ? "" : r[step]), out var v)) return $"joint {r[joint]} was not made";
+            if (!rows.TryGetValue(r[joint] + "\u0001" + (kind < 0 ? "" : r[kind]) + "\u0001" + (step < 0 ? "" : r[step]), out var v)) return $"joint {r[joint]} was not made";
             for (var k = 0; k < at.Length; k++)
                 if (!AsWritten(v[k], r[at[k]])) return $"joint {r[joint]}: {fields[k]} {r[at[k]]}, made {v[k].ToString("G6", CultureInfo.InvariantCulture)}";
         }
@@ -236,11 +291,13 @@ internal static class JointTables
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
     }
 
+    private static string[] Written((string[] Key, double[] Values) r) => [.. r.Key, .. r.Values.Select(v => v.ToString("G10", CultureInfo.InvariantCulture))];
+
     /// <summary>Whether a table of this analysis is shown from the results folder this way.</summary>
     internal static bool Serves(string folder, string stamp, string name) => Call(name) is not null && State(folder, stamp)?["tables"]?[ResultTools.Norm(name)] is JsonObject;
 
     /// <summary>One such table for the load cases asked, in the shape the Viewer reads; the load cases given are added to <paramref name="served"/>.</summary>
-    internal static JsonObject Table(string folder, string stamp, List<string> all, string name, IReadOnlyList<string> cases, List<string> notes, List<string> served, bool text)
+    internal static JsonObject Table(string folder, string stamp, List<string> all, string name, IReadOnlyList<string> cases, List<string> notes, List<string> served, bool text, IReadOnlyDictionary<string, Combos.Def>? defs = null)
     {
         var made = (JsonObject)State(folder, stamp)!["tables"]![ResultTools.Norm(name)]!;
         var own = made["own"]!.AsArray().Select(i => i!.GetValue<int>()).ToHashSet();
@@ -251,7 +308,17 @@ internal static class JointTables
         foreach (var c in cases)
         {
             var i = all.IndexOf(c);
-            if (i < 0) { notes.Add($"{name} is given for the load cases; {c} is a combination, which only the program has for this table."); continue; }
+            if (i < 0)
+            {
+                if (defs is null || !defs.TryGetValue(c, out var def)) { notes.Add($"{name} for {c} was not read from the program in the run."); continue; }
+                var same = made["combinations"]?[def.Type]?.GetValue<bool>();
+                if (made["differs"]!.GetValue<bool>() || same == false) { notes.Add($"{name} for {c} is not given: what the joint results give is not the same as the program's own (the run's check)."); continue; }
+                try { rows.AddRange(Combination(folder, all, solved, name, c, defs, places).Select(Written)); }
+                catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} was not read from the program in the run, and is not made: {ex.Message}."); continue; }
+                if (same is null) notes.Add($"{name} for {c}: {NumericResults.ComboNotProven}");
+                served.Add(c);
+                continue;
+            }
             if (own.Contains(i))
             {
                 var lines = File.ReadAllLines(OwnFile(folder, name, i)).Select(l => l.Split('\t')).ToList();
@@ -262,7 +329,7 @@ internal static class JointTables
             {
                 var modes = solved?.IsModes(c) == true;
                 if (made["differs"]!.GetValue<bool>() || !modes && solved?.OneStep(c) != true || !NumericResults.Have(folder, Call(name)!, i)) { notes.Add($"{name} for {c} was not read from the program in the run."); continue; }
-                rows.AddRange(Rows(name, NumericResults.Load(folder, Call(name)!, i), c, places).Select(r => r.Key.Concat(r.Values.Select(v => v.ToString("G10", CultureInfo.InvariantCulture))).ToArray()));
+                rows.AddRange(Rows(name, NumericResults.Load(folder, Call(name)!, i), c, places).Select(Written));
                 notes.Add($"{name} for {c}: not proven (made from the joint results, as {made["checked"]} is, which the run found the same as the program's own).");
             }
             served.Add(c);

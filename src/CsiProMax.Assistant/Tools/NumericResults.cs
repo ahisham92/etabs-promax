@@ -1129,7 +1129,7 @@ internal static class NumericResults
             foreach (var n in joint)
             {
                 var mine = new List<string>();
-                all[n] = JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text);
+                all[n] = JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos);
                 both = both.Intersect(mine).ToList();
             }
             served?.AddRange(both);
@@ -1152,7 +1152,21 @@ internal static class NumericResults
             {
                 Read read;
                 var at = index.Cases.IndexOf(c);
-                if (at >= 0)
+                // one mode of a modal case, by the name the Viewer gives it
+                var (modal, mode) = at < 0 ? OneMode(c, index.Cases) : ("", 0);
+                if (mode > 0)
+                {
+                    at = index.Cases.IndexOf(modal);
+                    if (InFolder(folder, g.Key, at)) read = Only(Load(folder, g.Key, at), mode);
+                    else if (Worked(folder, g.Key, at) is { } by && mode <= by.From.ModesOfCase(modal))
+                    {
+                        read = by.From.Mode(g.Key, modal, mode);
+                        if (by.From.Unproven(g.Key, modal, oneMode: true) is { } still) notes.Add($"{name} for {c}: {still}.");
+                    }
+                    else read = new Read();
+                    if (read.Rows == 0) { notes.Add($"{name} for {c} is not in the results the run read."); continue; }
+                }
+                else if (at >= 0)
                 {
                     if (!Have(folder, g.Key, at))
                     {
@@ -1192,7 +1206,8 @@ internal static class NumericResults
                 var place = mine.Select(f => fields.IndexOf(f)).ToArray();
                 var obj = keys.FindIndex(k => k.Name == "Obj");
                 var elm = keys.FindIndex(k => k.Name == "Elm");
-                if (text) written.AddRange(Written(read, c, keys, nums, place, fields.Count, obj, elm));
+                var of = mode > 0 ? modal : c;
+                if (text) written.AddRange(Written(read, of, keys, nums, place, fields.Count, obj, elm));
                 else for (var i = 0; i < read.Rows; i++)
                 {
                     var cells = new string[fields.Count];
@@ -1205,7 +1220,7 @@ internal static class NumericResults
                         if (k == obj && v.Length == 0 && elm >= 0) v = keys[elm].Values[i];
                         cells[place[m++]] = v;
                     }
-                    cells[place[m++]] = c;
+                    cells[place[m++]] = of;
                     foreach (var n in nums) cells[place[m++]] = n.Values[i].ToString(n.Name == "StepNum" ? "G" : read.Width == 4 ? "G7" : "G10", CultureInfo.InvariantCulture);
                     rows.Add(new JsonArray(cells.Select(x => (JsonNode)x).ToArray()));
                 }
@@ -1220,6 +1235,35 @@ internal static class NumericResults
         // A load case or combination counts as given only when every table asked has it.
         served?.AddRange(cases.Where(c => given.GetValueOrDefault(c) == byCall.Count));
         return tables;
+    }
+
+    /// <summary>A name as "Modal · Mode 9" (the Viewer's caseKey) in two; the mode is 0 when it is not one of these load cases'.</summary>
+    internal static (string Case, int Mode) OneMode(string name, IReadOnlyList<string> cases)
+    {
+        const string Between = " \u00B7 Mode ";
+        var at = name.LastIndexOf(Between, StringComparison.Ordinal);
+        return at > 0 && cases.Contains(name[..at]) && int.TryParse(name[(at + Between.Length)..], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? (name[..at], n) : ("", 0);
+    }
+
+    /// <summary>The rows of one mode.</summary>
+    private static Read Only(Read all, int mode)
+    {
+        var type = all.Texts.FirstOrDefault(t => t.Name == "StepType").Values;
+        var step = all.Numbers.FirstOrDefault(n => n.Name == "StepNum").Values;
+        var take = type is null || step is null ? [] : Enumerable.Range(0, all.Rows).Where(i => type[i] == "Mode" && step[i] == mode).ToArray();
+        var one = new Read { Rows = take.Length, Width = all.Width };
+        foreach (var (n, v) in all.Texts) one.Texts.Add((n, take.Select(i => v[i]).ToArray()));
+        foreach (var (n, v) in all.Numbers) one.Numbers.Add((n, take.Select(i => v[i]).ToArray()));
+        return one;
+    }
+
+    /// <summary>How many modes each of these load cases has in the results folder, for the modal ones.</summary>
+    internal static JsonObject ModesIn(string folder, IEnumerable<string> cases)
+    {
+        var o = new JsonObject();
+        if (SolvedResults.Of(folder) is { } solved)
+            foreach (var c in cases) if (solved.ModesOfCase(c) is var n && n > 0) o[c] = n;
+        return o;
     }
 
     /// <summary>

@@ -333,9 +333,9 @@ internal sealed class SolvedResults
     }
 
     /// <summary>What to say beside a load case's worked out rows: that they are not proven yet; null once they are.</summary>
-    internal string? Unproven(string call, string loadCase)
+    internal string? Unproven(string call, string loadCase, bool oneMode = false)
     {
-        if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase);
+        if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase, oneMode);
         lock (_lock)
         {
             if (_calls.TryGetValue(call, out var classes) && ClassOf(call, loadCase) is { } k && classes.GetValueOrDefault(k) == Waiting)
@@ -346,7 +346,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>What to say beside the modes of a frame or shell call: whether they are proven, the flat elements, and the modes left out.</summary>
-    private string? UnprovenModes(string call, string loadCase)
+    private string? UnprovenModes(string call, string loadCase, bool oneMode)
     {
         var said = new List<string>();
         lock (_lock)
@@ -355,7 +355,7 @@ internal sealed class SolvedResults
                 said.Add("not proven (worked out from the modes' own displacements; the run asks the program for them last, and a large model's may not come back)");
             if (_rest.GetValueOrDefault(call) is { Count: > 0 } rest) said.Add($"{rest.Count} very flat element{(rest.Count == 1 ? "" : "s")} can differ from the program's in the last digits");
             var c = _y.Case(loadCase)!;
-            if (ModesShown(call, c) is var shown && shown < c.Steps) said.Add($"the first {shown} of {c.Steps} modes, as the model is large");
+            if (!oneMode && ModesShown(call, c) is var shown && shown < c.Steps) said.Add($"the first {shown} of {c.Steps} modes, as the model is large; a later one is given when it is picked");
         }
         return said.Count > 0 ? string.Join("; ", said) : null;
     }
@@ -530,7 +530,13 @@ internal sealed class SolvedResults
     /// <summary>One load case's rows of one call, laid out as the program's API gives them. Throws when they cannot be worked out.</summary>
     internal NumericResults.Read Rows(string call, string loadCase) => Rows(call, loadCase, _byObject.Contains(call), withRest: true);
 
-    private NumericResults.Read Rows(string call, string loadCase, bool byObject, bool withRest)
+    /// <summary>One mode's rows of a modal case (1 for the first): the ones a large model's rows leave out are asked for this way.</summary>
+    internal NumericResults.Read Mode(string call, string loadCase, int mode) => Rows(call, loadCase, _byObject.Contains(call), withRest: false, mode);
+
+    /// <summary>How many modes a modal case has; 0 for another load case.</summary>
+    internal int ModesOfCase(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.Modal } c ? c.Steps : 0;
+
+    private NumericResults.Read Rows(string call, string loadCase, bool byObject, bool withRest, int mode = 0)
     {
         var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
         var l = LayoutOf(call);
@@ -539,8 +545,8 @@ internal sealed class SolvedResults
         var read = new NumericResults.Read();
         try
         {
-            if (c.Kind == EtabsY.CaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject);
-            else if (c.Kind == EtabsY.CaseKind.Modal) Modes(read, call, c, l, names);
+            if (c.Kind == EtabsY.CaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject, mode);
+            else if (c.Kind == EtabsY.CaseKind.Modal) Modes(read, call, c, l, names, mode);
             else if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
             {
                 double[][]? max = null, min = null;
@@ -609,16 +615,16 @@ internal sealed class SolvedResults
     }
 
     /// <summary>A modal case's frame or shell rows: each frame object's or shell element's rows of the first mode, then of the next, as the steps' go.</summary>
-    private void MemberModes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, int worked, string[] names, bool byObject)
+    private void MemberModes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, int worked, string[] names, bool byObject, int only)
     {
-        int n = l.Elm.Length, modes = ModesShown(call, c);
+        int n = l.Elm.Length, first = only > 0 ? only - 1 : 0, modes = only > 0 ? 1 : ModesShown(call, c);
         var from = new int[n * modes]; var type = new string[n * modes]; var num = new double[n * modes];
         var key = byObject ? l.Obj : l.Elm;
         for (int i = 0, r = 0; i < n;)
         {
             var to = i + 1;
             while (to < n && key[to] == key[i]) to++;
-            for (var s = 0; s < modes; s++) for (var k = i; k < to; k++, r++) { from[r] = k; type[r] = "Mode"; num[r] = s + 1; }
+            for (var s = 0; s < modes; s++) for (var k = i; k < to; k++, r++) { from[r] = k; type[r] = "Mode"; num[r] = first + s + 1; }
             i = to;
         }
         T[] Pick<T>(T[] a) { if (a.Length == 0) return a; var o = new T[from.Length]; for (var i = 0; i < o.Length; i++) o[i] = a[from[i]]; return o; }
@@ -626,25 +632,25 @@ internal sealed class SolvedResults
         var v = names.Select(_ => new double[from.Length]).ToArray();
         for (var s = 0; s < modes; s++)
         {
-            var one = Work(call, c.Name, c, s, l, worked, names.Length);
-            Parallel.For(0, worked, k => { for (var i = 0; i < from.Length; i++) if (num[i] == s + 1) v[k][i] = one[k][from[i]]; });
+            var one = Work(call, c.Name, c, first + s, l, worked, names.Length);
+            Parallel.For(0, worked, k => { for (var i = 0; i < from.Length; i++) if (num[i] == first + s + 1) v[k][i] = one[k][from[i]]; });
         }
         Fill(read, call, laid, from.Length, names, v, type, num);
         Principal.Work(call, read);
     }
 
     /// <summary>A modal case's joint rows: each joint's modes one after the other.</summary>
-    private void Modes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, string[] names)
+    private void Modes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, string[] names, int only)
     {
-        int n = l.Elm.Length, modes = c.Steps;
-        var all = Enumerable.Range(0, modes).Select(s => Joints(call, c, s)).ToArray();
+        int n = l.Elm.Length, first = only > 0 ? only - 1 : 0, modes = only > 0 ? 1 : c.Steps;
+        var all = Enumerable.Range(first, modes).Select(s => Joints(call, c, s)).ToArray();
         var v = names.Select(_ => new double[n * modes]).ToArray();
         var laid = new Layout { Obj = new string[n * modes], Elm = new string[n * modes] };
         var type = new string[n * modes]; var num = new double[n * modes];
         for (int i = 0, r = 0; i < n; i++)
             for (var s = 0; s < modes; s++, r++)
             {
-                laid.Obj[r] = l.Obj[i]; laid.Elm[r] = l.Elm[i]; type[r] = "Mode"; num[r] = s + 1;
+                laid.Obj[r] = l.Obj[i]; laid.Elm[r] = l.Elm[i]; type[r] = "Mode"; num[r] = first + s + 1;
                 var x = all[s][l.Parts[i].At];
                 for (var k = 0; k < 6; k++) v[k][r] = x[k] * Scale(call, k);
             }
