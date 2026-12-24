@@ -297,6 +297,9 @@ public static class F2kReader
 
         // Line springs with the beams and columns on them, and temperatures with their gradient (F2kWriter's own tables).
         var lineAssigns = m.LineAssigns.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        // A frame left out of the floors' mesh. SAFE lists every frame, and says Include in Mesh of one nobody set too, so only the other word says something.
+        foreach (var r in T("FRAME ASSIGNMENTS - FRAME FLOOR MESHING OPTION"))
+            if (AssignTables.InFloorMesh(S(r, "Offset Option")) == false && lineAssigns.GetValueOrDefault(S(r, "UniqueName", S(r, "Unique Name"))) is { } leftOut) AssignTables.SetFloorMesh(leftOut, false);
         void Options(string kind, string name, params (string Key, string Value)[] options)
         {
             var row = new Dictionary<string, string> { ["Name"] = name };

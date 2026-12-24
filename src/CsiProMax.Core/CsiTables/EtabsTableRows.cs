@@ -1109,6 +1109,8 @@ public static class EtabsTableRows
                 add("Frame Assignments - Frame Auto Mesh Options", new() { ["UniqueName"] = u, ["AutoMesh"] = "Yes", ["AtIntJoints"] = "Yes", ["AtIntersect"] = "Yes",
                     ["MinNumber"] = Yes(Token(a.Extra, "MESHMINSEGMENTS")) ? "Yes" : "No", ["NumSegments"] = Yes(Token(a.Extra, "MESHMINSEGMENTS")) ? Token(a.Extra, "MINMESHSEGMENTS") ?? "" : "",
                     ["MaxLength"] = "No", ["SegLength"] = "" });
+            // ETABS lists the frames whose option is given and no other (no rows in A36-Part4 and P0155, 2026-12-05).
+            if (AssignTables.InFloorMesh(a) is { } inMesh) add(AssignTables.FrameInMesh, new() { ["UniqueName"] = u, ["MeshOption"] = inMesh ? AssignTables.InMesh : AssignTables.NotInMesh });
             // Releases (RELEASE "M3I M3J"): Yes for each named end, no partial fixity springs.
             if (Token(a.Extra, "RELEASE") is { Length: > 0 } released)
             {

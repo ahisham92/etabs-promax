@@ -208,7 +208,7 @@ internal static class F2kSafeTables
             Add("FRAME ASSIGNMENTS - FRAME AUTO MESH OPTIONS", Table("FRAME ASSIGNMENTS - FRAME AUTO MESH OPTIONS", frames.Select(f => Row(("UniqueName", f.Name),
                 ("Auto Mesh", YesNo(LineValue(f.Name, "AUTOMESH"), "Yes")), ("At Intermediate Joints", YesNo(LineValue(f.Name, "MESHATINTERMEDIATEJOINTS"), "Yes")),
                 ("At Intersections", YesNo(LineValue(f.Name, "MESHATINTERSECTIONS"), "Yes")), ("Min Number?", "No"), ("Max Length?", "No")))));
-            Add("FRAME ASSIGNMENTS - FRAME FLOOR MESHING OPTION", Table("FRAME ASSIGNMENTS - FRAME FLOOR MESHING OPTION", frames.Select(f => Row(("UniqueName", f.Name), ("Offset Option", "Include in Mesh")))));
+            Add("FRAME ASSIGNMENTS - FRAME FLOOR MESHING OPTION", Table("FRAME ASSIGNMENTS - FRAME FLOOR MESHING OPTION", frames.Select(f => Row(("UniqueName", f.Name), ("Offset Option", LineAssignOf(f.Name) is { } a && AssignTables.InFloorMesh(a) == false ? AssignTables.NotInMesh : AssignTables.InMesh)))));
         }
 
         // ---- SAFE's summaries of the points and areas ----

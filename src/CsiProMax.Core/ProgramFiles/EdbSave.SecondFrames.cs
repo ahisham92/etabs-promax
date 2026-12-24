@@ -31,7 +31,7 @@ public static partial class EdbSave
             foreach (var s in has.Skip(had.Count))
             {
                 if (s.Section is not { Length: > 0 } section || now.Line(a.Label) is null) { No($"new {label}"); continue; }
-                var left = Rest(s.Extra, "MAXSTASPC", ["MINNUMSTA", "CARDINALPT", "AUTOMESH", "MESHATINTERSECTIONS"]);
+                var left = Rest(s.Extra, "MAXSTASPC", ["MINNUMSTA", "CARDINALPT", "AUTOMESH", "MESHATINTERSECTIONS", AssignTables.FloorMeshWord]);
                 if (left.Length > 0) { No($"new {label}: {left}"); continue; }
                 var (spacing, cardinal) = (Number(s.Extra, "MAXSTASPC"), (int)(Number(s.Extra, "CARDINALPT") ?? 10));
                 // FP1 shows the beam; a column, a brace and a reversed beam are made the same way, and ETABS opened them
@@ -43,6 +43,7 @@ public static partial class EdbSave
                     var made = e.AddSecondFrame(under, section);
                     NewFrameSpacing(e, made, spacing);
                     if (e.CardinalPointOf(made) != cardinal) e.SetDrawnCardinalPoint(made, cardinal);
+                    if (Text(s.Extra, AssignTables.FloorMeshWord) is { } inMesh) e.SetFrameInFloorMesh(made, SaysYes(inMesh));
                 });
             }
         }

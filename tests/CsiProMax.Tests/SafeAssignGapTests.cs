@@ -72,7 +72,7 @@ static class SafeAssignGapTests
 
                 // The value the file has already is nothing to save, not a refusal.
                 Shell(wall, "Auto Edge Constraints", """{"Constraint":"Yes"}""");
-                Do("assign_frame_data", $$"""{"objects":["{{Beam(0)}}"],"tables":{"Frame Assignments - Frame Floor Meshing Option":[{"MeshOption":"Include in Mesh"}]} }""");
+                Do("assign_frame_data", $$"""{"objects":["{{Beam(0)}}"],"tables":{"{{AssignTables.FrameInMesh}}":[{"MeshOption":"Program Determined"}]} }""");
                 Check(link.SaveIntoOpenedFile() is { } same && same.Contains("nothing to save", StringComparison.Ordinal), "the file's own values: " + link.LastSave);
 
                 // The first beam's plan line and the null line are both number 1, each in its own list.
@@ -97,17 +97,48 @@ static class SafeAssignGapTests
                 Save("a column's top moved");
                 Check(link.Model.Line(column) is null && link.Model.Lines.Count(l => l.Kind == LineKind.Brace) == 1, "the column is no brace");
 
+                // Assign > Frame > Frame Floor Meshing Option, in SAFE's own file (Ahmed, 2026-12-24: "find a way for it"): each option read back
+                // from it, in the forms and in the .f2k, and nothing beside the file.
+                void InMesh(string of, string option) => Do("assign_frame_data", $$"""{"objects":["{{of}}"],"tables":{"{{AssignTables.FrameInMesh}}":[{"MeshOption":"{{option}}"}]} }""");
+                bool? MeshOf(string label) => AssignTables.InFloorMesh(link.Model.LineAssigns.First(a => a.Label == label.Split('@')[0]));
+                var post = link.Model.Lines.First(l => l.Kind == LineKind.Column).Label + "@" + story;
+                foreach (var (option, is_) in new (string, bool?)[] { (AssignTables.NotInMesh, false), (AssignTables.InMesh, true), ("Do Not Include in Mesh", false), ("Program Determined", null) })
+                {
+                    InMesh(Beam(0), option);
+                    InMesh(post, option);
+                    var did = link.SaveIntoOpenedFile() ?? "";
+                    Check(did.Contains("not proven", StringComparison.OrdinalIgnoreCase) && did.Contains("the floor mesh", StringComparison.Ordinal), did);
+                    link = Open();
+                    Check(MeshOf(Beam(0)) == is_ && MeshOf(post) == is_ && link.Model.LineAssigns.Count(a => AssignTables.InFloorMesh(a) is not null) == (is_ is null ? 0 : 2), $"{option}: {MeshOf(Beam(0))}, {MeshOf(post)}");
+                    Check(AssignTables.Shown(link.Model.LineAssigns.First(a => a.Label + "@" + a.Story == post)).ContainsKey(AssignTables.FrameInMesh) == is_ is not null, option + " in the form");
+                    Check(System.Text.RegularExpressions.Regex.Count(CsiProMax.F2k.F2kWriter.Write(link.Model).Text, "\"Offset Option\"=\"Exclude from Mesh\"") == (is_ == false ? 2 : 0), option + " in the .f2k");
+                    Check(!File.Exists(SafeKept.FileFor(work)), option + " is beside the file");
+                }
+
+                // Version 0.4.125 kept it beside the file: such a file is read, and the next save puts the option into SAFE's own.
+                Shell(slab, "Slab Rib Locations", """{"X":"12","Y":"24"}""");
+                link.SaveIntoOpenedFile();
+                var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(SafeKept.FileFor(work)))!;
+                old["Rows"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse($$"""{"Table":"{{AssignTables.FrameInMesh}}","Name":"{{Beam(0)}}","Row":{"MeshOption":"Do Not Include in Mesh"},"Part":false}"""));
+                File.WriteAllText(SafeKept.FileFor(work), old.ToJsonString());
+                var opened = ProgramModelOpen.ReadItself(work)!;
+                Check(string.Join(" ", opened.Notes).Contains("floor meshing option of 1 frame", StringComparison.Ordinal), string.Join(" ", opened.Notes));
+                link = new(opened.Model);
+                Save("the option kept beside the file", "floor mesh");
+                Check(MeshOf(Beam(0)) == false && !File.ReadAllText(SafeKept.FileFor(work)).Contains("Floor Meshing", StringComparison.Ordinal), "the option is still beside the file");
+                InMesh(Beam(0), "Program Determined");
+                Shell(slab, "Slab Rib Locations", "");
+                link.SaveIntoOpenedFile();
+
                 // What has no known place: beside the file, back when it is opened, in the .f2k, and gone when it is taken off.
                 Shell(slab, "Slab Rib Locations", """{"X":"12","Y":"24"}""");
-                Do("assign_frame_data", $$"""{"objects":["{{Beam(0)}}"],"tables":{"Frame Assignments - Frame Floor Meshing Option":[{"MeshOption":"Do Not Include in Mesh"}]} }""");
                 var beside = link.SaveIntoOpenedFile() ?? "";
-                Check(beside.Contains($"{slab}'s rib locations", StringComparison.Ordinal) && beside.Contains($"{Beam(0)}'s floor meshing option", StringComparison.Ordinal) && beside.Contains("not proven", StringComparison.Ordinal), beside);
+                Check(beside.Contains($"{slab}'s rib locations", StringComparison.Ordinal) && beside.Contains("not proven", StringComparison.Ordinal), beside);
                 link = Open();
                 Check(Area(AreaKind.Floor).Tables?.GetValueOrDefault(SafeKept.RibTable) is [var rib] && rib["X"] == "12" && rib["Y"] == "24", "the rib locations are not back");
                 var f2k = CsiProMax.F2k.F2kWriter.Write(link.Model).Text;
-                Check(f2k.Contains("AREA ASSIGNMENTS - SLAB RIB LOCATIONS", StringComparison.Ordinal) && f2k.Contains("Do Not Include in Mesh", StringComparison.Ordinal), "they are not in the .f2k");
+                Check(f2k.Contains("AREA ASSIGNMENTS - SLAB RIB LOCATIONS", StringComparison.Ordinal), "they are not in the .f2k");
                 Do("assign_shell_data", $$"""{"objects":["{{slab}}"],"tables":{"{{SafeKept.RibTable}}":[]} }""");
-                Do("assign_frame_data", $$"""{"objects":["{{Beam(0)}}"],"tables":{"{{SafeKept.FrameInMesh}}":[]} }""");
                 link.SaveIntoOpenedFile();
                 Check(!File.Exists(SafeKept.FileFor(work)), "the file beside it stays with nothing in it");
 
