@@ -723,41 +723,54 @@ public static class EngineRun
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EtabsException or InvalidOperationException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
             finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
             // Nothing dropped (Ahmed 2026-12-02, "without missing anything"): a result table the time limit ended is read
-            // again for the load cases only, which the program gives fast; its combinations are built from them.
-            try
+            // again for the load cases only, which the program gives fast; its combinations are built from them. The tables a
+            // large model's program may not come back from wait until everything else is read and checked (2026-12-24: ETABS
+            // did not come back from "Joint Displacements (Including Internal Mesh Joints)", and the checks after it were lost).
+            void CutTables(bool slow)
             {
-                if (ResultsCheck.ReadCutForCases(window.Link, built.Content, Say) is { Count: > 0 } again)
+                try
                 {
-                    built = built with { Zip = Pack.ZipOf(built.Content), Tables = [.. built.Tables, .. again] };
+                    var again = ResultsCheck.ReadCutForCases(window.Link, built.Content, Say, slow);
+                    if (again.Count == 0) return;
+                    built = built with { Tables = [.. built.Tables, .. again] };
                     lock (Gate) Lines.Add($"{again.Count} result tables the time limit ended were read for the load cases: {string.Join(", ", again.Take(8))}{(again.Count > 8 ? ", ..." : "")}.");
                 }
+                catch (Exception ex) when (!_cancel && ex is (EtabsException or InvalidOperationException)) { lock (Gate) Lines.Add("The result tables the time limit ended could not be read again: " + ex.Message); }
             }
-            catch (Exception ex) when (!_cancel && ex is (EtabsException or InvalidOperationException)) { lock (Gate) Lines.Add("The result tables the time limit ended could not be read again: " + ex.Message); }
+            var comboLines = new List<string>();
+            var tablesBefore = built.Tables.Count;
+            IReadOnlyList<TableName>? known = null;
+            try { known = window.Link.Tables(); CutTables(slow: false); }
+            catch (Exception ex) when (known is null && !_cancel && ex is (EtabsException or InvalidOperationException)) { lock (Gate) Lines.Add("The list of result tables could not be read: " + ex.Message); }
             finally { envelopes.Dispose(); }
             // What came back against what the program holds, while it is still open: "results check.txt" beside the run copy.
             try
             {
-                var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls);
                 // The combinations the Engine builds from the load cases, checked against the program's own (Ahmed 2026-11-29: "100% the same").
                 if (numeric is not null && copyName is not null && numericCalls.Count > 0)
-                {
-                    Say("Checking the combinations built from the load cases against " + program.Name);
-                    var comboLines = Combos.Check(window.Link, NumericResults.Folder(folder, copyName), Combos.Of(_model!.Model.Combos), numericCalls, window.Link.Areas().FirstOrDefault(a => a.Kind is "floor" or "wall")?.Name ?? window.Link.Areas().FirstOrDefault()?.Name);
-                    comboLines.AddRange(Combos.CheckTables(window.Link, built.Content, Combos.Of(_model!.Model.Combos)));
-                    whole.Lines.AddRange(comboLines);
-                    if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
-                    lock (Gate) Lines.AddRange(comboLines);
-                }
+                    try
+                    {
+                        Say("Checking the combinations built from the load cases against " + program.Name);
+                        comboLines = Combos.Check(window.Link, NumericResults.Folder(folder, copyName), Combos.Of(_model!.Model.Combos), numericCalls, window.Link.Areas().FirstOrDefault(a => a.Kind is "floor" or "wall")?.Name ?? window.Link.Areas().FirstOrDefault()?.Name);
+                        comboLines.AddRange(Combos.CheckTables(window.Link, built.Content, Combos.Of(_model!.Model.Combos), known));
+                    }
+                    catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) { Lines.Add("The combinations could not be checked: " + ex.Message); _short.Add("The combinations could not be checked: " + ex.Message); } }
+                // The members' modes after them: ETABS did not come back from them on the large model, and the check above was lost (2026-12-23).
+                if (numeric is not null && !_cancel)
+                    try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
+                if (!_cancel) using (PackTables.MultistepEnvelopes(window.Link, null)) CutTables(slow: true);
+                var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls, known);
+                whole.Lines.AddRange(comboLines);
+                if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
+                lock (Gate) Lines.AddRange(comboLines);
                 File.WriteAllText(Path.Combine(folder, ResultsCheck.FileName), string.Join(Environment.NewLine, whole.Lines) + Environment.NewLine);
                 if (!whole.Whole) lock (Gate) _short.AddRange(whole.Lines.Skip(1).Where(l => !l.Contains(" is the same as ", StringComparison.Ordinal)));
                 lock (Gate) Lines.Add(whole.Whole ? "Results check: every result the program holds came back." : $"Results check: {whole.Gaps} gaps, named in \"{ResultsCheck.FileName}\" beside the run copy: {string.Join("; ", whole.Lines.Skip(1).Take(4))}{(whole.Gaps > 4 ? "; ..." : "")}");
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
-            catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
-            // The members' modes last: ETABS did not come back from them on the large model, and the check above was lost (2026-12-23).
-            if (numeric is not null && !_cancel)
-                try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.AddRange(comboLines); Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
+            if (built.Tables.Count > tablesBefore) built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
