@@ -51,7 +51,7 @@ public static class MenuCommand
             var shown = !IsWindowVisible(window) && ShowWindow(window, 4 /* SW_SHOWNOACTIVATE */) is var _ && IsWindowVisible(window);
             // So does a minimised one: it is put back as it was, not brought forward, then minimised again (design check, 2026-12-24).
             var raised = IsIconic(window) && ShowWindow(window, 4 /* SW_SHOWNOACTIVATE */) is var _ && !IsIconic(window);
-            try { return PickIn(window, path, processId, most); }
+            try { return OnItsOwn(p, step => PickIn(window, path, processId, most, step)); }
             finally
             {
                 if (shown) ShowWindow(window, 0 /* SW_HIDE */);
@@ -64,8 +64,49 @@ public static class MenuCommand
         }
     }
 
-    private static string? PickIn(IntPtr window, IReadOnlyList<string> path, int processId, TimeSpan most)
+    /// <summary>What Limited's work says when it presses the last item: from here the command itself runs.</summary>
+    internal const string Pressing = "pressing the command";
+
+    /// <summary>
+    /// The pick on a thread of its own, never on the caller's: the Engine's run is on a window's kind of thread (STA), where
+    /// UI Automation can wait for ever (design check in ETABS, 2026-12-24: 6 minutes at the shear wall menu, both programs idle).
+    /// </summary>
+    private static string? OnItsOwn(Process program, Func<Action<string>, string?> pick) =>
+        Limited(pick, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(20), () =>
+        {
+            // A program busy with the command it was given does not answer its window's messages.
+            program.Refresh();
+            return !program.HasExited && !program.Responding;
+        });
+
+    /// <summary>
+    /// Runs a pick with a limit, and says at which step it stood when it did not come back. Once the last item is pressed
+    /// the command itself runs and the press may not come back until it is done: it is waited for while the program is
+    /// busy, and taken as picked once the program has been free for idle.
+    /// </summary>
+    internal static string? Limited(Func<Action<string>, string?> pick, TimeSpan most, TimeSpan idle, Func<bool> busy)
     {
+        var at = "starting"; string? said = null; Exception? failed = null;
+        var thread = new Thread(() => { try { said = pick(s => Volatile.Write(ref at, s)); } catch (Exception ex) when (ex is not OutOfMemoryException) { failed = ex; } }) { IsBackground = true, Name = "CSI ProMax menu" };
+        if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.MTA);
+        thread.Start();
+        var since = Stopwatch.StartNew(); Stopwatch? free = null;
+        while (!thread.Join(100))
+        {
+            if (Volatile.Read(ref at) != Pressing)
+            {
+                if (since.Elapsed > most) return $"the program's menu did not answer in {most.TotalSeconds:0} seconds ({Volatile.Read(ref at)})";
+                continue;
+            }
+            if (busy()) free = null;
+            else if ((free ??= Stopwatch.StartNew()).Elapsed > idle) return null;
+        }
+        return failed is null ? said : $"the menu could not be picked ({failed.GetType().Name}: {failed.Message})";
+    }
+
+    private static string? PickIn(IntPtr window, IReadOnlyList<string> path, int processId, TimeSpan most, Action<string> step)
+    {
+        step("looking for the main menu");
         try
         {
             var main = AutomationElement.FromHandle(window);
@@ -84,7 +125,7 @@ public static class MenuCommand
                     if (item is null) return $"\"{path[1]}\" shows no \"{path[i]}\"";
                     if (i == path.Count - 1)
                     {
-                        if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var inv)) { ((InvokePattern)inv).Invoke(); return null; }
+                        if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var inv)) { step(Pressing); ((InvokePattern)inv).Invoke(); return null; }
                         return $"\"{path[i]}\" cannot be picked";
                     }
                     if (item.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var ec)) ((ExpandCollapsePattern)ec).Expand();
@@ -97,6 +138,7 @@ public static class MenuCommand
             AutomationElement under = menu;
             for (var i = 0; i < path.Count; i++)
             {
+                step($"looking for \"{path[i]}\"");
                 var item = Find(under, path[i], processId, most);
                 // A WinForms drop-down that Expand did not open (the window not in front) is opened as a click opens it.
                 if (item is null && i > 0 && under.TryGetCurrentPattern(InvokePattern.Pattern, out var click))
@@ -108,9 +150,10 @@ public static class MenuCommand
                 if (!item.Current.IsEnabled) return $"\"{string.Join(" > ", path.Take(i + 1))}\" is greyed out";
                 if (i == path.Count - 1)
                 {
-                    if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var inv)) { ((InvokePattern)inv).Invoke(); return null; }
+                    if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var inv)) { step(Pressing); ((InvokePattern)inv).Invoke(); return null; }
                     return $"\"{path[i]}\" cannot be picked";
                 }
+                step($"opening \"{path[i]}\"");
                 if (item.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var ec)) ((ExpandCollapsePattern)ec).Expand();
                 else if (item.TryGetCurrentPattern(InvokePattern.Pattern, out var open)) ((InvokePattern)open).Invoke();
                 else return $"\"{path[i]}\" does not open";
