@@ -1272,7 +1272,7 @@ public static partial class EdbSave
         + @"|^group .+: colour "
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
-        + @"|^frame .+: (auto mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        + @"|^frame .+: (auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
         + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |end offsets back to automatic)"
@@ -2173,6 +2173,8 @@ public static partial class EdbSave
             // safe20-edits5/01, Ehab 2026-12-06).
             if (FrameModifiers(a.Extra) is var nmods && nmods.Any(x => x != 1))
                 Do($"new frame {a.Label} at {a.Story}: modifiers {string.Join(" ", nmods.Select(N))}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameModifiers(f, nmods); });
+            if (Text(a.Extra, AssignTables.FloorMeshWord) is { } inMesh)
+                Do($"new frame {a.Label} at {a.Story}: floor mesh {(SaysYes(inMesh) ? "included" : "left out")}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameInFloorMesh(f, SaysYes(inMesh)); });
             if (Text(a.Extra, "SPANDREL") is { } span) Late($"new frame {a.Label} at {a.Story}: spandrel {span}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFrameSpandrel(f, span); });
             if (Text(a.Extra, "PIER") is { } pier) Late($"new frame {a.Label} at {a.Story}: pier {pier}", e => { if (newFrames.GetValueOrDefault(key) is { } f) e.SetFramePier(f, pier); });
         }

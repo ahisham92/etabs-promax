@@ -82,6 +82,34 @@ public static class AssignTables
         return tables;
     }
 
+    /// <summary>
+    /// Assign > Frame > Frame Floor Meshing Option. The .e2k's FLOORMESH word on the frame's line holds it, as ETABS 23.2 writes it (OW00 of the
+    /// steel examples), so an object has the word and no row: one place for the forms, the .e2k and the program's own file (Ahmed 2026-12-24).
+    /// ETABS's list of table fields names the three options: Program Determined, Include in Mesh, Exclude from Mesh.
+    /// </summary>
+    public const string FrameInMesh = "Frame Assignments - Frame Floor Meshing Option", FloorMeshWord = "FLOORMESH", InMesh = "Include in Mesh", NotInMesh = "Exclude from Mesh";
+
+    /// <summary>What an option's words mean: true for included, false for left out, null for Program Determined or none.</summary>
+    public static bool? InFloorMesh(string? option) => (option ?? "").Trim() is var o && o.StartsWith("Include", StringComparison.OrdinalIgnoreCase) ? true
+        : o.StartsWith("Exclude", StringComparison.OrdinalIgnoreCase) || o.StartsWith("Do Not Include", StringComparison.OrdinalIgnoreCase) ? false : null;
+
+    /// <summary>A frame's option: from the word, or from the row a model saved by an earlier version still has.</summary>
+    public static bool? InFloorMesh(Assign a) => a.Tables?.GetValueOrDefault(FrameInMesh) is [var row, ..] ? InFloorMesh(row.GetValueOrDefault("MeshOption"))
+        : PropertyDefs.Value(a.Extra, FloorMeshWord) is { } word ? E2k.E2kText.Unquote(word).Equals("Yes", StringComparison.OrdinalIgnoreCase) : null;
+
+    public static void SetFloorMesh(Assign a, bool? include)
+    {
+        PropertyDefs.Put(a.Extra, FloorMeshWord, include is { } on ? E2k.E2kText.Quote(on ? "Yes" : "No") : null);
+        if (a.Tables?.Remove(FrameInMesh) == true && a.Tables.Count == 0) a.Tables = null;
+    }
+
+    /// <summary>An object's rows as the forms and tables show them, the one its word holds with them.</summary>
+    public static IReadOnlyDictionary<string, List<Dictionary<string, string>>> Shown(Assign a)
+    {
+        if (a is not LineAssign || InFloorMesh(a) is not { } include) return a.Tables ?? new(StringComparer.OrdinalIgnoreCase);
+        return new Dictionary<string, List<Dictionary<string, string>>>(a.Tables ?? [], StringComparer.OrdinalIgnoreCase) { [FrameInMesh] = [new() { ["MeshOption"] = include ? InMesh : NotInMesh }] };
+    }
+
     public const string PartialFixity = "Frame Assignments - Releases and Partial Fixity";
     public const string Insertion = "Frame Assignments - Insertion Point";
     public const string JointForceSize = "Joint Loads Assignments - Force";
@@ -145,6 +173,14 @@ public static class AssignTables
             a.Tables ??= new(StringComparer.OrdinalIgnoreCase);
             var clean = rows.Select(r => r.Where(kv => kv.Value is not null).ToDictionary(kv => t.Fields.First(x => x.Key.Equals(kv.Key, StringComparison.OrdinalIgnoreCase)).Key, kv => kv.Value.Trim(), StringComparer.Ordinal))
                 .Where(r => r.Values.Any(v => v.Length > 0)).ToList();
+            if (name == FrameInMesh)
+            {
+                var option = clean.FirstOrDefault()?.GetValueOrDefault("MeshOption");
+                if (InFloorMesh(option) is null && option is { Length: > 0 } && !option.StartsWith("Program", StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException($"'{name}' has no option '{option}'. Its options: Program Determined, {InMesh}, {NotInMesh}.");
+                SetFloorMesh(a, InFloorMesh(option));
+                continue;
+            }
             if (clean.Count == 0) a.Tables.Remove(name);
             else a.Tables[name] = clean;
             // A joint has one set of springs in SAP2000: the row is all of it, in place of the spring read from the file and of the other kind.
@@ -167,7 +203,7 @@ public static class AssignTables
         var all = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         void Take(Assign a, string label)
         {
-            foreach (var (table, rows) in a.Tables ?? [])
+            foreach (var (table, rows) in Shown(a))
                 foreach (var row in rows)
                 {
                     var full = new Dictionary<string, string>(StringComparer.Ordinal) { ["Story"] = a.Story, ["Label"] = label };

@@ -1138,7 +1138,7 @@ public static class PropertyTools
         }));
     }
 
-    private static JsonNode TablesOf(Assign a) => JsonSerializer.SerializeToNode(a.Tables ?? new()) ?? new JsonObject();
+    private static JsonNode TablesOf(Assign a) => JsonSerializer.SerializeToNode(AssignTables.Shown(a)) ?? new JsonObject();
 
     private static JsonObject Numbers_(Dictionary<string, double> d) => new(d.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
 

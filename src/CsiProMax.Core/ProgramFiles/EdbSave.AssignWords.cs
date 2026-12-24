@@ -88,6 +88,8 @@ public static partial class EdbSave
                 else return false;
                 return true;
             });
+            // A model an earlier version saved has the floor meshing option as a row.
+            if (a.Tables?.ContainsKey(AssignTables.FrameInMesh) == true) AssignTables.SetFloorMesh(a, AssignTables.InFloorMesh(a));
             Take(a, FrameCreepTable, row => Creep(a, row, "RebarOpt"));
             Take(a, FrameMeshTable, row =>
             {
@@ -199,7 +201,7 @@ public static partial class EdbSave
         }
     }
 
-    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER", "TRANSFORMSTIFF", "OFFSETSYS"];
+    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER", "TRANSFORMSTIFF", "OFFSETSYS", AssignTables.FloorMeshWord];
 
     /// <summary>A frame's mesh, splice and creep ratio, where its words differ from the file's.</summary>
     static void FrameWordSteps(string label, string unique, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do)
@@ -209,6 +211,11 @@ public static partial class EdbSave
             var on = SaysYes(Text(now, "AUTOMESH"));
             var least = SaysYes(Text(now, "MESHMINSEGMENTS")) ? (int?)Number(now, "MINMESHSEGMENTS") : null;
             Do($"{label}: auto mesh {(on ? least is { } n ? $"into at least {n}" : "Yes" : "No")}", e => e.SetFrameAutoMesh(unique, on, least));
+        }
+        if (Text(was, AssignTables.FloorMeshWord) != Text(now, AssignTables.FloorMeshWord))
+        {
+            bool? include = Text(now, AssignTables.FloorMeshWord) is { } word ? SaysYes(word) : null;
+            Do($"{label}: floor mesh {(include is null ? "as the program decides" : include == true ? "included" : "left out")}", e => e.SetFrameInFloorMesh(unique, include));
         }
         // With a first cardinal point the flag is written beside it (SetCardinalPoint).
         if (SaysYes(Text(was, "TRANSFORMSTIFF")) != SaysYes(Text(now, "TRANSFORMSTIFF")) && !(Number(was, "CARDINALPT") is null && Number(now, "CARDINALPT") is not null))

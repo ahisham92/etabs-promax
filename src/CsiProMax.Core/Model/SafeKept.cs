@@ -48,25 +48,17 @@ public static class SafeKept
     static readonly string[] OwnTables = [StructureExtras.SpringTable("point"), StructureExtras.SpringTable("line"), StructureExtras.SpringTable("area")];
     public static bool Own(string table) => OwnTables.Contains(table, StringComparer.OrdinalIgnoreCase);
     /// <summary>
-    /// Two of SAFE's own Assign forms whose place in its file no save shows: Shell > Rib Locations, and a frame left out of the
-    /// floors' mesh. Their rows stay on the object (Assign.Tables), are kept beside the .FDB and go into the .f2k (2026-12-24).
+    /// SAFE's Assign > Shell > Rib Locations, whose place in its file no save shows. Its rows stay on the object (Assign.Tables), are
+    /// kept beside the .FDB and go into the .f2k (2026-12-24).
     /// </summary>
-    public const string RibTable = "Area Assignments - Slab Rib Locations", FrameInMesh = "Frame Assignments - Frame Floor Meshing Option";
-    static bool OnObjects(string table) => table.Equals(RibTable, StringComparison.OrdinalIgnoreCase) || table.Equals(FrameInMesh, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>True for a row that says what SAFE says of every frame itself: Include in Mesh, in each .f2k SAFE has written (RC-PN's).</summary>
-    static bool AsSafeHasIt(string table, IReadOnlyDictionary<string, string> row) =>
-        table.Equals(FrameInMesh, StringComparison.OrdinalIgnoreCase) && (row.GetValueOrDefault("MeshOption") ?? "").StartsWith("Include", StringComparison.OrdinalIgnoreCase);
-
-    static IEnumerable<(Assign On, string Name)> Objects(StructuralModel m, string table) => table.Equals(RibTable, StringComparison.OrdinalIgnoreCase)
-        ? m.AreaAssigns.Select(a => ((Assign)a, a.Label + "@" + a.Story)) : m.LineAssigns.Select(a => ((Assign)a, a.Label + "@" + a.Story));
+    public const string RibTable = "Area Assignments - Slab Rib Locations";
+    static bool OnObjects(string table) => table.Equals(RibTable, StringComparison.OrdinalIgnoreCase);
 
     static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> ObjectRows(StructuralModel m)
     {
         if (m.Target != ProgramOptions.Safe) yield break;
-        foreach (var t in new[] { RibTable, FrameInMesh })
-            foreach (var (on, name) in Objects(m, t))
-                if (on.Tables?.GetValueOrDefault(t) is [var row, ..] && !AsSafeHasIt(t, row)) yield return (t, name, row);
+        foreach (var a in m.AreaAssigns)
+            if (a.Tables?.GetValueOrDefault(RibTable) is [var row, ..]) yield return (RibTable, a.Label + "@" + a.Story, row);
     }
 
     /// <summary>A SAFE object's rows without the ones kept here: what a save has to find a place for in the file itself.</summary>
@@ -274,7 +266,7 @@ public static class SafeKept
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
             BeamOverwrites => $"{x.Name}'s beam design overwrites",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
-        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + (x.Table.Equals(RibTable, StringComparison.OrdinalIgnoreCase) ? "'s rib locations" : "'s floor meshing option")))
+        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + "'s rib locations"))
             .Concat(rows.Where(x => IsPreference(x.Table)).Select(x => $"{x.Table[SlabPreferences.Length..]}'s slab design preferences {string.Join(", ", x.Row.Select(kv => kv.Key + " " + kv.Value))}")).Where(s => s.Length > 0).ToList();
         return all.Count == 0 ? "" : $". Not in SAFE's own file: {string.Join("; ", all.Take(6))}{(all.Count > 6 ? $" and {all.Count - 6} more" : "")}. No save of SAFE shows where it keeps {(all.Count == 1 ? "this" : "these")}: the Engine keeps {(all.Count == 1 ? "it" : "them")} beside the file and writes {(all.Count == 1 ? "it" : "them")} into the .f2k (not proven), so set {(all.Count == 1 ? "it" : "them")} in SAFE before you rely on {(all.Count == 1 ? "it" : "them")}";
     }
@@ -340,6 +332,7 @@ public static class SafeKept
     public static string Read(StructuralModel m, string fdb)
     {
         if (!File.Exists(FileFor(fdb))) return "";
+        var moving = 0;
         try
         {
             var file = Load(fdb);
@@ -365,9 +358,17 @@ public static class SafeKept
                     foreach (var (f, v) in k.Row) list[0].TryAdd(f, v);
                     continue;
                 }
+                // Versions 0.4.124 and 0.4.125 kept a frame's floor meshing option here; it has its place in the file now, so the next save writes it there.
+                if (k.Table.Equals(AssignTables.FrameInMesh, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (AssignTables.InFloorMesh(k.Row.GetValueOrDefault("MeshOption")) is not { } include || m.LineAssigns.Find(a => a.Label + "@" + a.Story == k.Name) is not { } frame || AssignTables.InFloorMesh(frame) is not null) continue;
+                    AssignTables.SetFloorMesh(frame, include);
+                    moving++;
+                    continue;
+                }
                 if (OnObjects(k.Table))
                 {
-                    if (Objects(m, k.Table).FirstOrDefault(o => o.Name == k.Name).On is not { } on || on.Tables?.ContainsKey(k.Table) == true) continue;
+                    if (m.AreaAssigns.Find(a => a.Label + "@" + a.Story == k.Name) is not { } on || on.Tables?.ContainsKey(k.Table) == true) continue;
                     AssignTables.Set(on, new Dictionary<string, List<Dictionary<string, string>>> { [k.Table] = [k.Row] });
                     continue;
                 }
@@ -388,7 +389,7 @@ public static class SafeKept
         var stay = Of(m).Select(x => x.Row).ToHashSet();
         foreach (var (t, rows) in gone) { rows.RemoveAll(r => !stay.Contains(r)); if (rows.Count == 0) m.DefinitionTables!.Remove(t); }
         if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
-        return "";
+        return moving == 0 ? "" : $"The floor meshing option of {moving} frame{(moving == 1 ? "" : "s")}, kept beside {Path.GetFileName(fdb)} until now, goes into the file itself at the next save.";
     }
 
     /// <summary>
@@ -444,18 +445,17 @@ public static class SafeKept
     {
         foreach (var group in ObjectRows(m).GroupBy(x => x.Table))
         {
-            var (name, ribs) = (group.Key.ToUpperInvariant(), group.Key == RibTable);
+            var name = group.Key.ToUpperInvariant();
             var at = tables.FindIndex(t => CsiTableText.Names(t) is [var n] && n == name);
             var rows = at >= 0 ? CsiTableText.Parse(tables[at]).Values.FirstOrDefault() ?? [] : [];
             var any = false;
             foreach (var x in group)
             {
-                if ((ribs ? area(x.Name) : frame(x.Name)) is not { } item) continue;
+                if (area(x.Name) is not { } item) continue;
                 any = true;
                 var row = rows.Find(r => r.GetValueOrDefault("UniqueName") == item);
                 if (row is null) rows.Add(row = new Dictionary<string, string> { ["UniqueName"] = item });
-                // The option's heading in SAFE's own table is Offset Option (RC-PN's .f2k).
-                foreach (var (f, v) in x.Row) row[f == "MeshOption" ? "Offset Option" : f] = v;
+                foreach (var (f, v) in x.Row) row[f] = v;
             }
             if (!any) continue;
             var text = CsiTableText.Table(name, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
