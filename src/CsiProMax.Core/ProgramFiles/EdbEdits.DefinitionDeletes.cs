@@ -79,9 +79,10 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>The materials the steel connection design picks, each by its name: its concrete and its plates' steel (C 50MPa
-    /// and A992Fy50 on Ahmed's run copy, 2026-12-23).</summary>
+    /// and A992Fy50 on Ahmed's run copy, 2026-12-23). The steel stands once for each connection type, ten times in all: only the
+    /// first was followed, so renaming A992Fy50 was refused (2026-12-24). ETABS's own rename leaves the old name here (RN1).</summary>
     internal static IEnumerable<Value> ConnectionMaterials(ProgramModel model) => (model.SectionCount >= 10 ? model.Section(10).All("AutoDeskModel") : [])
-        .SelectMany(r => new[] { r.Field("Concrete"), r.Field("Material") }).OfType<Value>().Where(v => v.Text is { Length: > 0 });
+        .SelectMany(r => r.Items ?? []).Where(v => v.Name is "Concrete" or "Material" && v.Text is { Length: > 0 });
 
     // The materials a section designer section names by place: its own (field 2), and each shape's and its bars'.
     static IEnumerable<Value> SdMaterialPlaces(Value sd) => [sd.Items![2], .. (sd.Field("Shapes")?.Items ?? [])
