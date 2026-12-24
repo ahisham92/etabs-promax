@@ -417,6 +417,7 @@ static class RunMonitorTests
         {
             Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
             Check(!Pack.Quick("Joint Displacements") && !Pack.Quick("Element Forces - Columns"), "a row a joint or member: after");
+            Check(!Pack.Quick("Story Stiffness") && Pack.UsualTables.Contains("Story Stiffness"), "the slow one of the story tables: after, but still read");
             var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/Pack.cs"));
             Check(pack.Contains("if (withTables && !quick) AddEverything(") && pack.Contains("if (quick) manifest[\"partial\"] = true;"), "the first pack reads only the quick tables and says it is partial");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));

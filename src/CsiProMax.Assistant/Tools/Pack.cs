@@ -46,9 +46,10 @@ public static class Pack
     /// <summary>
     /// The usual tables of a quick first pack: a row for each story, mode or load case, never one for each joint or
     /// member ("Joint ..." and "Element ..." tables are millions of rows on a large model: Ahmed's real model,
-    /// 2026-11-28, 762,926 degrees of freedom and 109 load cases).
+    /// 2026-11-28, 762,926 degrees of freedom and 109 load cases). "Story Stiffness" comes with the other tables: it took ETABS
+    /// 153 of the 311 s these tables took on the large model, for 48 rows (2026-12-24).
     /// </summary>
-    internal static bool Quick(string usualTable) =>
+    internal static bool Quick(string usualTable) => !usualTable.Equals("Story Stiffness", StringComparison.OrdinalIgnoreCase) &&
         !usualTable.StartsWith("Joint ", StringComparison.OrdinalIgnoreCase) && !usualTable.StartsWith("Element ", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
