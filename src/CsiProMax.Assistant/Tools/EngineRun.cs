@@ -493,6 +493,12 @@ public static class EngineRun
                         lock (Gate) Lines.Add($"{program.Name} would not take the cases set not to run, so every case runs. {Failed(ctx)}");
                 MeshedDelta.Remove(meshBase);
             }
+            // SAP2000's design settings its file has no known place for, and a code it opened as another one, before the analysis locks
+            // the model; before the design when nothing is analysed (Ahmed 2026-12-24).
+            // SAFE's slab design preferences of that kind go in the same way.
+            if (program != CsiProgram.Etabs && (mustAnalyse || kinds.Count > 0))
+                foreach (var line in program == CsiProgram.Sap2000 ? Sap2000.SapDesignAtRun.PutInto(window.Link, _model!.Model) : Sap2000.SapDesignAtRun.PutIntoSafe(window.Link, _model!.Model))
+                    lock (Gate) { Lines.Add(line); if (line.Contains(" did not ", StringComparison.Ordinal)) _short.Add(line); }
             if (mustAnalyse)
             {
                 mon.Begin("analysis", mon.CaseCount > 0 ? $"{mon.CaseCount} load cases" : "");
@@ -739,6 +745,7 @@ public static class EngineRun
             }
             var comboLines = new List<string>();
             var tablesBefore = built.Tables.Count;
+            var jointTables = false;
             IReadOnlyList<TableName>? known = null;
             try { known = window.Link.Tables(); CutTables(slow: false); }
             catch (Exception ex) when (known is null && !_cancel && ex is (EtabsException or InvalidOperationException)) { lock (Gate) Lines.Add("The list of result tables could not be read: " + ex.Message); }
@@ -759,18 +766,29 @@ public static class EngineRun
                 if (numeric is not null && !_cancel)
                     try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
+                // Joint Drifts and Joint Design Reactions from the joint results, when one load case of ETABS's own is the same (2026-12-24).
+                if (numeric is not null && copyName is not null && !_cancel)
+                    try
+                    {
+                        using var steps = PackTables.MultistepEnvelopes(window.Link, null);
+                        var said = JointTables.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say);
+                        lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
+                        jointTables = said.Count > 0;
+                    }
+                    catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The joint tables could not be made from the joint results: " + ex.Message); }
                 if (!_cancel) using (PackTables.MultistepEnvelopes(window.Link, null)) CutTables(slow: true);
                 var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls, known);
                 whole.Lines.AddRange(comboLines);
                 if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
                 lock (Gate) Lines.AddRange(comboLines);
+                if (whole.Whole) lock (Gate) _short.AddRange(comboLines.Where(l => l.Contains(" not proven", StringComparison.Ordinal)));
                 File.WriteAllText(Path.Combine(folder, ResultsCheck.FileName), string.Join(Environment.NewLine, whole.Lines) + Environment.NewLine);
                 if (!whole.Whole) lock (Gate) _short.AddRange(whole.Lines.Skip(1).Where(l => !l.Contains(" is the same as ", StringComparison.Ordinal)));
                 lock (Gate) Lines.Add(whole.Whole ? "Results check: every result the program holds came back." : $"Results check: {whole.Gaps} gaps, named in \"{ResultsCheck.FileName}\" beside the run copy: {string.Join("; ", whole.Lines.Skip(1).Take(4))}{(whole.Gaps > 4 ? "; ..." : "")}");
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
             catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.AddRange(comboLines); Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
-            if (built.Tables.Count > tablesBefore) built = built with { Zip = Pack.ZipOf(built.Content) };
+            if (built.Tables.Count > tablesBefore || jointTables) built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
@@ -1569,6 +1587,8 @@ public static class EngineRun
             var r = sap is not null
                 ? Same(sap)
                 : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
+            // Nothing for the file itself, only design settings kept beside it (SapKept): the file goes as it is, and the run puts them in.
+            if (sap is { Written: false, Refused.Count: 0, Kept.Count: > 0 }) { File.Copy(source, copy, true); return (copy, [$"{Path.GetFileName(source)} holds the rest of the model; {SapKept.Names(sap.Kept)} go{(sap.Kept.Count == 1 ? "es" : "")} into {program.Name} through its own tables."]); }
             if (r.Written && !NoPanels(program, copy)) return (null, ["The slab panels could not be taken out of the run's copy, so the model goes in as its text file."]);
             if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(r.Edits, program.Name, r.Unproven)}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);

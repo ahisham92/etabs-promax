@@ -45,7 +45,23 @@ public static partial class EdbModel
             "GammaOV", "Iw", "NcrT", "NcrTF", "Mb", "Ru", "Rs", "C2", "C3", "kw", "Mcr"),
         // za is taken beside zaProgDet at No: the saves have only the number ETABS put there itself (1 and 0), not turned.
         Named("zaProgDet", OverwriteType.YesNo), Named("za", form: OverwriteForm.Plain, proven: false), Named("zsProgDet", OverwriteType.YesNo), Named("zs", form: OverwriteForm.Plain, proven: false),
+        // ETABS's tables take none of these and no save shows one (Ahmed 2026-12-24: nothing left open). Their places are SAP2000 26.3's:
+        // its steel record has the same fields in the same order with the same values left to the program (AISC 360-22, Chinese 2010
+        // and 2018: 1, 1, 1, 2, 1, 1, 2, 1 from the transfer member to the flexo-compression, 2 for the grade), and its own saves show
+        // each item there (DS00 to DSC2, 2026-12-24). The element type is 2 for the beams of ETABS's saves and 1 for SAP2000's columns.
+        Named("ElemType", OverwriteType.Choice, proven: false, list: ["Column", "Beam", "Brace", "Truss"]), Named("TransferMember", OverwriteType.YesNo, proven: false),
+        Named("GasCut", OverwriteType.YesNo, proven: false), Named("BothEndsPinned", OverwriteType.YesNo, proven: false), Named("IgnoreBT", OverwriteType.YesNo, proven: false), Named("BeamFlexo", OverwriteType.YesNo, proven: false),
+        Named("SDGrade", OverwriteType.Choice, proven: false, list: ["Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"]), Named("FictShear", OverwriteType.YesNo, proven: false),
+        Named("BCurveYY", OverwriteType.Choice, proven: false), Named("BCurveZZ", OverwriteType.Choice, proven: false), Named("BCurveLTB", OverwriteType.Choice, proven: false),
+        Named("CFactorOption", OverwriteType.Choice, proven: false, list: ["Method 1 - EC3", "Method 2 - General", "Method 3 - User Defined"]),
+        .. new[] { "SeisMagFact", "DualSMF", "BetaTMajor", "BetaTMinor", "PhiMajor", "PhiMinor", "PhibMajor", "PhibMinor", "GammaMajor", "GammaMinor", "EtaSect", "EtaBC", "L0RLimitC", "LRLimitT", "F", "Fv", RySp }.Select(k => Named(k, proven: false)),
+        // SAP2000 has neither of these two. ETABS's record has two choices more than SAP2000's: one beside the seismic grade, as the
+        // energy dissipation member is in ETABS's table, and one after the ratio limit, which leaves the Phi_b choice.
+        Named("EDMember", OverwriteType.YesNo, proven: false), Named("IgnorePhiB", OverwriteType.YesNo, proven: false),
     ];
+
+    /// <summary>SP 16's steel strength Ry, a place of its own beside Ru: the others' Ry is AISC's overstrength.</summary>
+    const string RySp = "RySP";
 
     /// <summary>A composite column's overwrites (OW02, OW09 and OW16).</summary>
     static readonly DesignOverwrite[] CompositeFrameColumnOverwrites =
@@ -60,6 +76,8 @@ public static partial class EdbModel
         Named("SDC", OverwriteType.Choice, list: ["Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"]), Named("TrColType", OverwriteType.Choice, proven: false, list: ["No-Transfer", "Transfer", "Transfer-Support Wall"]),
         Named("ColLoc", OverwriteType.Choice, proven: false, list: ["Center Column", "Side Column", "Corner Column", "End Column", "Individual Column"]),
         .. Numbers("SMFDual", "MMFTop", "MMFBot", "SMF", "AFMF", "GammaOV", "Ke", "KeII", "K0", "phi_t", "alphaM", "n", "AggSize"),
+        // The two whole numbers in front of Eurocode 4's own group, as its table has the two curves in front of GammaOV; no save has either.
+        Named("BCurveYY", OverwriteType.Choice, proven: false), Named("BCurveZZ", OverwriteType.Choice, proven: false),
     ];
 
     /// <summary>The Chinese column factors a composite column's record holds a second time (OW46).</summary>
@@ -115,6 +133,10 @@ public static partial class EdbModel
         // Of BS 5950-1990 and the Chinese codes (OW40, 2026-12-24): the number of beams is the user's beside the condition at 2, User
         // Defined, and would be worked out from the spacing at 1, which no save shows.
         Shared("nEffCondition", "NeffCondition"), Named("NumEffBeams"), Named("BeamSpacing", proven: false),
+        // The empty places of the record where the table has these: after the beam's Fu, between the velocity limit and the lower
+        // frequency, and after the live load factor (2026-12-24). ETABS kept none in OV03 to OV06, so no save has one filled.
+        Named("PlateFy", form: OverwriteForm.Own, proven: false), Named("TypeOfWalking", OverwriteType.Choice, OverwriteForm.Own, proven: false, list: ["Very Slow", "Slow", "Moderate", "Fast"]),
+        Named("LongTermLLRatio", form: OverwriteForm.Own, proven: false),
     ];
 
     /// <summary>Another code's own name for the same place, as ETABS's tables of the OW saves showed them: steel frames,
@@ -128,6 +150,7 @@ public static partial class EdbModel
             ["CmLT"] = "B2Major", ["k_LT"] = "B2Minor", ["BetaMMajor"] = "CmMajor", ["BetaMMinor"] = "CmMinor", ["AlphaIIMajor"] = "B2Major", ["AlphaIIMinor"] = "B2Minor",
             ["NcRd"] = "Pnc", ["NtRd"] = "Pnt", ["McyRd"] = "Mn3", ["MczRd"] = "Mn2", ["V2Rd"] = "Vn2", ["V3Rd"] = "Vn3", ["Ryn"] = "Fy", ["MbRd"] = "Mb", ["Cw"] = "Iw",
             ["Fa"] = "Pnc", ["Ft"] = "Pnt", ["Fb3"] = "Mn3", ["Fb2"] = "Mn2", ["Fv2"] = "Vn2", ["Fv3"] = "Vn3",
+            ["RolledSect"] = "Rolled", ["TCamberRat"] = "CamberRat", ["BCurveXX"] = "BCurveYY", ["C1C2C3Option"] = "CFactorOption", ["PsiC2C3Option"] = "CFactorOption",
         },
         [CompositeBeamOverwrites] = new(StringComparer.Ordinal)
         {
@@ -150,24 +173,23 @@ public static partial class EdbModel
         ["RebarTop"] = "LBarTop", ["RebarBot"] = "LBarBot", ["RibbedBar"] = "LRebarRibbed",
     };
 
-    /// <summary>A name that is another item in this code than in AISC's: ETABS's own table showed another value there.</summary>
-    static readonly (string Prefix, string Code, string Key)[] OtherPlaces =
-    [
-        (SteelOverwrites, "SP 16", "Ry"), (SteelOverwrites, "Italian NTC 2008", "V3Rd"),
-        (SteelOverwrites, "Chinese", "LLRat"), (SteelOverwrites, "Chinese", "TotalRat"),
-    ];
-
     /// <summary>A name with a place of its own in some codes (2026-12-24): the overstrength of EN 1993 and Italian NTC, and IS 800's Mcr,
     /// which is the others' buckling moment.</summary>
     static readonly (string Prefix, string Code, string Key, string Item)[] CodesOwnPlaces =
     [
+        (ConcreteColumnOverwrites, "Chinese", "SMF", "SMFColumn"), (ConcreteColumnOverwrites, "Chinese", "AFMF", "AFMFColumn"), // a beam's are other places
         (SteelOverwrites, "EN 1993", "Omega0", "Omega0EN"), (SteelOverwrites, "Italian NTC", "Omega0", "Omega0EN"), (SteelOverwrites, "IS 800", "Mcr", "Mb"),
+        (SteelOverwrites, "SP 16", "Ry", RySp), (SteelOverwrites, "SP 16", "BCurveYY", "BCurveZZ"), // SP 16 has the two curves XX and YY (SAP2000's DS saves)
     ];
 
     /// <summary>The section classes of a steel code, by their numbers. ETABS keeps Italian NTC's Class 1 under a0's number (OW67), so only
     /// a0 is known there.</summary>
     static string[] SectionClasses(string table) => table.Contains("Italian NTC", StringComparison.OrdinalIgnoreCase) ? ["a0"]
         : table.Contains("IS 800", StringComparison.OrdinalIgnoreCase) ? ["Class 1 (Plastic)", "Class 2 (Compact)", "Class 3 (Semicompact)", "Class 4 (Slender)"] : ["Class 1", "Class 2", "Class 3", "Class 4"];
+
+    /// <summary>The buckling curves of a steel code by their numbers from 1: SAP2000 26.3's saves show a0, a and b as 1 to 3 under EN 1993 and
+    /// Italian NTC, and a, b and c under SP 16. IS 800's own list has no a0 either.</summary>
+    static string[] BucklingCurves(string table) => table.Contains("SP 16", StringComparison.OrdinalIgnoreCase) || table.Contains("IS 800", StringComparison.OrdinalIgnoreCase) ? ["a", "b", "c", "d"] : ["a0", "a", "b", "c", "d"];
 
     /// <summary>A code's frame types in the order of ETABS's own list, whose numbers the record holds from 1. In OW00 to OW19
     /// ETABS's table of every one of these codes showed the type at the number's place in its list.</summary>

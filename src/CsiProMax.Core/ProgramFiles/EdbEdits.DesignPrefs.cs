@@ -96,13 +96,20 @@ public sealed partial class EdbEdits
             if (value is null)
             {
                 // Yes and No with no user's value: 0, as J05's records after the table was applied; Check Compression Block's is No.
-                if (item.Type == OverwriteType.YesNo) v.Number = key == "CheckCompBlock" ? -1 : 0; else SetDouble(v, -0.0);
+                if (item.Type == OverwriteType.YesNo) v.Number = EdbModel.NoIsOwn(key) ? -1 : 0; else if (item.Type == OverwriteType.Whole) v.Number = (long)item.Own; else SetDouble(v, EdbModel.WallOwn(item));
                 NotProvenInEtabs($"{what} {label} at {story}: {key} back to the program's own");
             }
             else if (item.Type == OverwriteType.YesNo)
             {
                 v.Number = value switch { "Yes" => -2, "No" => -1, _ => throw Refused($"the {what} design overwrite {key} {value}") };
-                if (value == "No" && key != "CheckCompBlock") NotProvenInEtabs($"{what} {label} at {story}: {key} No");
+                if (!item.Proven) NoSaveShows($"the {what} design overwrite {key}");
+                else if (value == "No" && key != "CheckCompBlock") NotProvenInEtabs($"{what} {label} at {story}: {key} No");
+            }
+            else if (item.Type == OverwriteType.Whole)
+            {
+                if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 1 || key == "PNAStep" && n is < 5 or > 90 && key == "PNAStep") throw Refused($"the {what} design overwrite {key} {value}");
+                v.Number = -n;
+                NoSaveShows($"the {what} design overwrite {key}");
             }
             else
             {
@@ -172,7 +179,7 @@ public sealed partial class EdbEdits
     static void ApplyPierOverwrites(List<Value> list)
     {
         if (list.Any(w => w.Format != 10 || w.Items!.Count < 92 || PierOverwriteApplied.Any(x => w.Items[x.At].Kind is not (Kind.Double or Kind.Int32)))) throw NoTemplate("pier design overwrites of format 10");
-        foreach (var w in list.Where(w => w.Items![PierOverwriteIsApplied] is var applied && (applied.Kind == Kind.Int32 ? applied.Number : applied.Double) != 1))
+        foreach (var w in list.Where(w => w.Items![PierOverwriteIsApplied] is var applied && (applied.Kind == Kind.Int32 ? applied.Number : applied.Double) is not (1 or < 0))) // the user's own factor of a dual system is there too
         {
             SetText(w.Field("Name")!, Guid.NewGuid().ToString("D"));
             // A user's value in a file whose table was never applied stays (A36-Part4), and so does what a general section's pier has at 91 (OW03).
@@ -200,11 +207,19 @@ public sealed partial class EdbEdits
         if (user) return;
         SetText(w.Field("Name")!, Guid.NewGuid().ToString("D"));
         for (var k = f.FindIndex(x => ReferenceEquals(x, w.Field("Colour"))) + 1; k < f.Count; k++)
-            if (f[k].Kind == Kind.Int32) f[k].Number = 0; else if (f[k].Kind == Kind.Double) SetDouble(f[k], 0); else if (f[k].Bytes.Length == SpandrelTail.Length) SpandrelTail.CopyTo(f[k].Bytes, 0);
+            if (f[k].Kind == Kind.Int32) f[k].Number = 0; else if (f[k].Kind == Kind.Double) SetDouble(f[k], 0);
+        var tail = SpandrelTail();
+        f.RemoveRange(f.Count - tail.Count, tail.Count);
+        f.AddRange(tail);
     }
 
     /// <summary>The end of a spandrel overwrite record once its table is applied, the same in OW04, OW11 and OW18.</summary>
-    static readonly byte[] SpandrelTail = Convert.FromHexString("0000000000000000000000000000F03F00000000000000000000000002000000000000000000F03F000000000000E03F000000000000E03F");
+    static List<Value> SpandrelTail()
+    {
+        static Value D(double d, string? name = null) { var v = new Value { Kind = Kind.Double, Name = name, Bytes = new byte[8] }; SetDouble(v, d); return v; }
+        static Value I(int n, string? name = null) => new() { Kind = Kind.Int32, Name = name, Number = n };
+        return [D(0), D(1, "DualSystemSMF"), D(0, "SMF"), I(0, "EnergyDisMem"), I(2), D(1), D(0.5), D(0.5)];
+    }
 
     internal static List<Value> SpandrelOverwrites(Value section8) => section8.All("SpandrelOverwrite").Where(w => w.Format == 4).ToList();
 

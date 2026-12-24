@@ -42,13 +42,17 @@ public static partial class EdbSave
             Dictionary<(string Label, string Story), Dictionary<string, string>> Rows(StructuralModel m)
             {
                 var all = new Dictionary<(string, string), Dictionary<string, string>>();
-                if (EdbModel.WallOverwriteTable(pier, CodeOf(m)) is not { } table) return all;
-                foreach (var r in m.DefinitionTables?.GetValueOrDefault(table) ?? [])
-                    all[(r.GetValueOrDefault(key) ?? "", r.GetValueOrDefault("Story") ?? "")] = r.Where(kv => kv.Key != key && kv.Key != "Story" && !NoValue(kv.Key, kv.Value)).ToDictionary();
+                foreach (var table in EdbModel.WallOverwriteTables(pier, CodeOf(m)))
+                    foreach (var r in m.DefinitionTables?.GetValueOrDefault(table) ?? [])
+                    {
+                        var at = (r.GetValueOrDefault(key) ?? "", r.GetValueOrDefault("Story") ?? "");
+                        var values = r.Where(kv => kv.Key != key && kv.Key != "Story" && !NoValue(kv.Key, kv.Value)).ToDictionary();
+                        if (all.TryGetValue(at, out var first)) foreach (var (k, v) in values) first.TryAdd(k, v); else all[at] = values;
+                    }
                 return all;
             }
             // What says that the item is left to the program: nothing, Program Determined, a length or factor of 0, and the No of Check Comp Block Depth.
-            static bool NoValue(string item, string value) => value.Trim() is "" or "Program Determined" || E2kText.TryNumber(value, out var d) && d == 0 || item == "CheckCompBlock" && value == "No";
+            static bool NoValue(string item, string value) => value.Trim() is "" or "Program Determined" || E2kText.TryNumber(value, out var d) && d == 0 || EdbModel.NoIsOwn(item) && value == "No";
             static bool Same(string? x, string? y) => x == y || x is not null && y is not null && E2kText.TryNumber(x, out var a) && E2kText.TryNumber(y, out var b) && Math.Abs(a - b) <= 1e-9 * Math.Max(Math.Abs(a), Math.Abs(b));
             var (a, b) = (Rows(was), Rows(now));
             // The code changed by the same save: the file's rows are still the ones shown under the code it had.
@@ -94,8 +98,8 @@ public static partial class EdbSave
     }
 
     /// <summary>An item of the code's pier or spandrel table that no save shows a place for: the save's note names it (Ahmed 2026-12-24).</summary>
-    static bool HasNoWallPlace(StructuralModel m, bool pier, string key) => !Array.Exists(EdbModel.WallOverwritesOf(pier), x => x.Key == key)
-        && EdbModel.WallOverwriteTable(pier, ProgramForms.Code(m, "shear_wall")) is { } table && EdbModel.WallItemIn(table, key);
+    internal static bool HasNoWallPlace(StructuralModel m, bool pier, string key) => !Array.Exists(EdbModel.WallOverwritesOf(pier), x => x.Key == key)
+        && EdbModel.WallOverwriteTables(pier, ProgramForms.Code(m, "shear_wall")).Any(table => EdbModel.WallItemIn(table, key));
 
     /// <summary>The written preferences and overwrites read back against the Engine's rows.</summary>
     static IEnumerable<string> DesignPrefRowDifferences(StructuralModel before, StructuralModel target, byte[] written)
@@ -118,7 +122,7 @@ public static partial class EdbSave
         foreach (var c in walls)
         {
             var row = (read.DefinitionTables ?? []).Where(t => t.Key.StartsWith(c.Pier ? EdbEdits.PierOverwriteTable : EdbEdits.SpandrelOverwriteTable, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value)
-                .FirstOrDefault(r => r.GetValueOrDefault(c.Pier ? "Pier" : "Spandrel") == c.Label && r.GetValueOrDefault("Story") == c.Story) ?? [];
+                .Where(r => r.GetValueOrDefault(c.Pier ? "Pier" : "Spandrel") == c.Label && r.GetValueOrDefault("Story") == c.Story).SelectMany(r => r).GroupBy(f => f.Key).ToDictionary(g => g.Key, g => g.First().Value);
             foreach (var (key, value) in c.Values)
                 if (!HasNoWallPlace(target, c.Pier, key) && row.GetValueOrDefault(key) is var got && got != value && !(got is not null && value is not null && E2kText.TryNumber(got, out var x) && E2kText.TryNumber(value, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Abs(y))
                     && !(c.Pier && key == "DoDesign" && value == "Yes" && row.Count == 0))

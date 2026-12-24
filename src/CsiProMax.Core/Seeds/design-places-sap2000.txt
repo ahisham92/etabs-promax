@@ -2,6 +2,8 @@
 # of every code it took given a value of its own through its tables (PC script DS, DS00 to DS94, DSA1 to DSC2). Read by SapDesign.cs.
 # place | kind | P or O | item | type (D number, U number whose sign is not turned, I whole number, W word, S section) | block | byte | * when every other code of the kind has it there too | the codes whose save shows it
 # words | kind | P or O | code | item | the words with the numbers the saves show
+# near | the same as place without its star | a place no save shows an own value at, so what is written there is named not proven: ETABS's record of the same code keeps the items in the same order, and
+#   SAP2000's own default stands there in its saves (2026-12-24, Ahmed: nothing left open). Type B: a bar, by its place in the model's list of rebar sizes. Concrete Shell: block 0 is the preferences' record, 1 the code's own
 # list | kind | code | item | the code's words in order, where SAP2000's field list (asked under another code) had another code's; the ones no save shows are ETABS 23.2's for the same code; an empty one is not known (AASHTO LRFD: the save shows the first)
 # name | kind | the code in the tables' names | the code in the file
 # gone | kind | the codes SAP2000 26.3 has tables for and does not take (136 spellings tried)
@@ -1166,3 +1168,181 @@ name|Concrete|SP 63-13330-2012|SP 63.13330.2012
 gone|Steel|AISC-ASD01~AISC-LRFD99~BS5950 90~CAN-CSA-S16-01~CISC 95~EUROCODE 3-1993~Indian IS:800-1998~Norsok N-004~UBC97-ASD~UBC97-LRFD
 gone|Concrete|ACI 318-02~ACI 318-05/IBC2003~ACI 318-99~AS 3600-01~BS8110 89~CSA-A233-94~EUROCODE 2-1992~Hong Kong CP 2004~Italian DM 14-2-92~Mexican RCDF 2001~NZS 3101-95~UBC97
 gone|Aluminum|AA-ASD 2000~AA-LRFD 2000
+place|Concrete Shell|P|Country|W|1|0||Eurocode 2-2004
+place|Concrete Shell|P|GammaC|D|1|4||Eurocode 2-2004
+place|Concrete Shell|P|GammaS|D|1|12||Eurocode 2-2004
+place|Concrete Shell|P|AlphaCC|D|1|20||Eurocode 2-2004
+place|Concrete Shell|P|AlphaCT|D|1|28||Eurocode 2-2004
+place|Concrete Shell|P|CrackCond|W|1|36||Eurocode 2-2004
+place|Concrete Shell|P|ShrDesMet|W|1|40||Eurocode 2-2004
+place|Concrete Shell|P|CotTheta|D|1|44||Eurocode 2-2004
+place|Concrete Shell|P|AddTenForce|W|1|52||Eurocode 2-2004
+place|Concrete Shell|P|THDesign|W|0|0||ACI 350-20
+place|Concrete Shell|P|CotTheta|D|1|8||ACI 350-20
+near|Concrete Shell|P|CShrDes|W|1|0|ACI 350-20
+near|Concrete Shell|P|ShrDesMet|W|1|4|ACI 350-20
+near|Concrete Shell|P|AddTenForce|W|1|16|ACI 350-20
+near|Concrete Shell|P|CDurability|W|1|20|ACI 350-20
+near|Concrete|P|IgnoreBPu|W|0|44|ACI 318-19;ACI 350-20
+near|Concrete|P|Zone|W|0|48|AASHTO Concrete 07;AASHTO LRFD 2012;AASHTO LRFD 2014;TS 500-2000;TS 500-2000(R2018)
+near|Concrete|P|Country|W|0|373|Eurocode 2-2004;Eurocode 2-2023
+near|Concrete|P|CombosEq|W|0|377|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Concrete|P|RelClass|W|0|381|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Concrete|P|SOM|W|0|385|Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Concrete|P|AlphaLCC|D|0|429|Italian NTC 2008
+near|Concrete|P|AlphaLCT|D|0|437|Italian NTC 2008
+near|Concrete|P|SOM|W|0|1043|Indian IRC 112-2020
+near|Concrete|P|Reliability|D|0|737|SP 63-13330-2012
+near|Concrete|P|CheckCrack|W|0|765|SP 63-13330-2012
+near|Concrete|P|RebarTop|B|0|785|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
+near|Concrete|P|RebarBot|B|0|789|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
+near|Concrete|P|RibbedBar|W|0|793|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Steel|P|PDelta|W|0|96|EN 1993-1-1:2005;EN 1993-1-1:2022
+near|Steel|P|CTorsion|W|0|100|EN 1993-1-1:2005;EN 1993-1-1:2022
+near|Steel|P|Country|W|0|754|EN 1993-1-1:2005;EN 1993-1-1:2022
+near|Steel|P|CombosEq|W|0|758|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018;Norsok N-004 2013
+near|Steel|P|RelClass|W|0|762|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+near|Steel|P|KFactorMethod|W|0|790|Norsok N-004 2013
+near|Steel|P|AnalysisMethod|W|0|794|EN 1993-1-1:2022
+near|Steel|P|SlenderMod|W|0|734|CSA S16-14;CSA S16-19;CSA-S16-09
+near|Steel|P|PhiC|D|0|458|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+near|Steel|P|PhiY|D|0|474|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+near|Aluminum|P|Country|W|0|244|EN 1999:2007
+near|Aluminum|P|CombosEq|W|0|248|EN 1999:2007
+near|Aluminum|P|RelClass|W|0|252|EN 1999:2007
+near|Aluminum|P|PDelta|W|0|440|EN 1999:2007
+near|Aluminum|P|CTorsion|W|0|444|EN 1999:2007
+near|Cold Formed|P|Country|W|0|424|Eurocode 3 1-3 2006
+near|Cold Formed|P|CombosEq|W|0|428|Eurocode 3 1-3 2006
+near|Cold Formed|P|RelClass|W|0|432|Eurocode 3 1-3 2006
+near|Cold Formed|P|KFactorMethod|W|0|460|Eurocode 3 1-3 2006
+near|Concrete|O|TopLeftAs|D|0|172|Indian IS 456-2000
+near|Concrete|O|BotLeftAs|D|0|180|Indian IS 456-2000
+near|Concrete|O|TopRhtAs|D|0|188|Indian IS 456-2000
+near|Concrete|O|BotRhtAs|D|0|196|Indian IS 456-2000
+near|Concrete|O|CheckCrack|W|0|292|SP 63-13330-2012
+near|Concrete|O|a-crc-ult|D|0|296|SP 63-13330-2012
+near|Concrete|O|a-crc-l-ult|D|0|304|SP 63-13330-2012
+near|Concrete|O|RebarTop|B|0|312|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
+near|Concrete|O|RebarBot|B|0|316|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008;ACI 350-20
+near|Concrete|O|RibbedBar|W|0|320|SP 63-13330-2012;Eurocode 2-2004;Eurocode 2-2023;Italian NTC 2008
+near|Concrete|O|EnvExposure|W|0|818|ACI 350-20
+near|Concrete|O|FrameType|W|0|8|Hong Kong CP 2013
+near|Concrete|O|SDGrade|W|0|8|Chinese 2010
+near|Concrete|O|ColLoc|W|0|20|Chinese 2010
+near|Concrete|O|ExposureClass|W|0|770|Italian NTC 2008
+near|Concrete|O|CementType|W|0|790|Italian NTC 2008
+near|Concrete|O|ShortOrLongTerm|W|0|794|Italian NTC 2008
+near|Steel|O|UFactor|D|0|248|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+near|Steel|O|KMajor|D|1|51|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+near|Steel|O|KMinor|D|1|59|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+near|Steel|O|Prc|D|1|523|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+near|Steel|O|Prt|D|1|531|AASHTO-LRFD-2007;AASHTO-LRFD-2020
+near|Steel|O|ZaProgDet|W|1|587|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+near|Steel|O|C1C2C3Option|W|1|857|EN 1993-1-1:2005;EN 1993-1-1:2022;Italian NTC 2008;Italian NTC 2018
+near|Steel|O|CombinedBendingShearAxial|W|1|861|EN 1993-1-1:2022
+near|Aluminum|O|CmMajor|D|0|216|AA 2015;AA 2020
+near|Aluminum|O|CmMinor|D|0|224|AA 2015;AA 2020
+near|Aluminum|O|K1Major|D|0|580|AA 2015;AA 2020
+near|Aluminum|O|K1Minor|D|0|588|AA 2015;AA 2020
+near|Aluminum|O|B1Major|D|0|596|AA 2015;AA 2020
+near|Aluminum|O|B1Minor|D|0|604|AA 2015;AA 2020
+near|Aluminum|O|B2Major|D|0|612|AA 2015;AA 2020
+near|Aluminum|O|B2Minor|D|0|620|AA 2015;AA 2020
+near|Aluminum|O|ZaProgDet|W|0|416|AA 2015;AA 2020;EN 1999:2007
+near|Aluminum|O|Za|U|0|420|AA 2015;AA 2020;EN 1999:2007
+near|Aluminum|O|C1C2C3Option|W|0|576|EN 1999:2007
+near|Cold Formed|O|ZaProgDet|W|0|596|Eurocode 3 1-3 2006
+near|Cold Formed|O|Za|U|0|604|Eurocode 3 1-3 2006
+near|Cold Formed|O|C1C2C3Option|W|0|668|Eurocode 3 1-3 2006
+list|Concrete|Eurocode 2-2004|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland~Italy~Malaysia~Kyrgyztan
+list|Concrete|Eurocode 2-2023|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland~Italy~Malaysia~Kyrgyztan
+list|Concrete Shell|Eurocode 2-2004|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland
+list|Aluminum|EN 1999:2007|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland
+list|Cold Formed|Eurocode 3 1-3 2006|Country|CEN Default~United Kingdom~Slovenia~Bulgaria~Norway~Singapore~Sweden~Finland~Denmark~Portugal~Germany~Poland~Ireland
+list|Steel|EN 1993-1-1:2005|Country|CEN Default - CEN EN 1993-1-1/2015-06~United Kingdom - BS EN 1993-1-1/NA:2016-07~Slovenia - SIST EN 1993-1-1/NA:2016-09~Bulgaria - BDS EN 1993-1-1/NA:2015-10~Norway - NS EN 1993-1-1/NA:2015-09~Singapore - SS EN 1993-1-1/NA:2019-05~Sweden - SS EN 1993-1-1/NA:2015-06~Finland - SFS EN 1993-1-1/NA:2015-08~Denmark - DS EN 1993-1-1/NA:2015-07~Portugal - NP EN 1993-1-1/NA:2009-03~Germany - DIN EN 1993-1-1/NA:2022-10~Poland - PN EN 1993-1-1/NA:2015-08~Ireland - IS EN 1993-1-1/NA:2016-03
+list|Steel|EN 1993-1-1:2022|Country|CEN Default - CEN EN 1993-1-1:2022~United Kingdom - BS EN 1993-1-1/NA:2016-07~Slovenia - SIST EN 1993-1-1/NA:2016-09~Bulgaria - BDS EN 1993-1-1/NA:2015-10~Norway - NS EN 1993-1-1/NA:2015-09~Singapore - SS EN 1993-1-1/NA:2019-05~Sweden - SS EN 1993-1-1/NA:2015-06~Finland - SFS EN 1993-1-1/NA:2015-08~Denmark - DS EN 1993-1-1/NA:2015-07~Portugal - NP EN 1993-1-1/NA:2009-03~Germany - DIN EN 1993-1-1/NA:2022-10~Poland - PN EN 1993-1-1/NA:2015-08~Ireland - IS EN 1993-1-1/NA:2016-03
+list|Concrete|Eurocode 2-2004|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Concrete|Eurocode 2-2023|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Concrete|Italian NTC 2008|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Concrete|Eurocode 2-2004|RelClass|Class 1~Class 2~Class 3
+list|Concrete|Eurocode 2-2023|RelClass|Class 1~Class 2~Class 3
+list|Concrete|Italian NTC 2008|RelClass|Class 1~Class 2~Class 3
+list|Steel|EN 1993-1-1:2005|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Steel|EN 1993-1-1:2022|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Steel|Italian NTC 2008|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Steel|Italian NTC 2018|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Steel|EN 1993-1-1:2005|RelClass|Class 1~Class 2~Class 3
+list|Steel|EN 1993-1-1:2022|RelClass|Class 1~Class 2~Class 3
+list|Steel|Italian NTC 2008|RelClass|Class 1~Class 2~Class 3
+list|Steel|Italian NTC 2018|RelClass|Class 1~Class 2~Class 3
+list|Aluminum|EN 1999:2007|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Aluminum|EN 1999:2007|RelClass|Class 1~Class 2~Class 3
+list|Cold Formed|Eurocode 3 1-3 2006|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Cold Formed|Eurocode 3 1-3 2006|RelClass|Class 1~Class 2~Class 3
+list|Steel|Norsok N-004 2013|CombosEq|Eq. 6.10~Max of Eq. 6.10a/6.10b
+list|Concrete|AASHTO Concrete 07|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
+list|Concrete|AASHTO LRFD 2012|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
+list|Concrete|AASHTO LRFD 2014|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
+list|Concrete|TS 500-2000|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
+list|Concrete|TS 500-2000(R2018)|Zone|Zone 0~Zone 1~Zone 2~Zone 3~Zone 4
+list|Concrete|Eurocode 2-2004|ExposureClass|X0~XC1~XC2~XC3~XC4~XD1~XD2~XD3~XS1~XS2~XS3
+list|Concrete|Eurocode 2-2023|ExposureClass|X0~XC1~XC2~XC3~XC4~XD1~XD2~XD3~XS1~XS2~XS3
+list|Concrete|Italian NTC 2008|ExposureClass|X0~XC1~XC2~XC3~XC4~XD1~XD2~XD3~XS1~XS2~XS3
+list|Concrete|Hong Kong CP 2013|FrameType|Sway~NonSway
+list|Concrete|Chinese 2010|SDGrade|Super I~Grade I~Grade II~Grade III~Grade IV~Non Seismic
+list|Concrete|Chinese 2010|ColLoc|Center Column~Side Column~Corner Column~End Column~Individual Column
+list|Concrete|Italian NTC 2008|CementType|Class R~Class N~Class S
+list|Concrete|Italian NTC 2008|ShortOrLongTerm|Short Term~Long Term
+list|Concrete|ACI 350-20|EnvExposure|Normal~Severe
+list|Concrete|SP 63-13330-2012|CheckCrack|No~Yes
+list|Concrete|SP 63-13330-2012|RibbedBar|No~Yes
+list|Concrete|Eurocode 2-2004|RibbedBar|No~Yes
+list|Concrete|Eurocode 2-2023|RibbedBar|No~Yes
+list|Concrete|Italian NTC 2008|RibbedBar|No~Yes
+list|Concrete|ACI 318-19|IgnoreBPu|No~Yes
+list|Concrete|ACI 350-20|IgnoreBPu|No~Yes
+list|Concrete|Eurocode 2-2004|SOM|Nominal Stiffness~Nominal Curvature~None
+list|Concrete|Eurocode 2-2023|SOM|Nominal Stiffness~Nominal Curvature~None
+list|Concrete|Italian NTC 2008|SOM|Nominal Stiffness~Nominal Curvature~None
+list|Concrete|Indian IRC 112-2020|SOM|Nominal Stiffness~Nominal Curvature~None
+list|Steel|CSA S16-14|SlenderMod|Modify Geometry~Modify Fy
+list|Steel|CSA S16-19|SlenderMod|Modify Geometry~Modify Fy
+list|Steel|CSA-S16-09|SlenderMod|Modify Geometry~Modify Fy
+list|Steel|EN 1993-1-1:2022|AnalysisMethod|EM~M0~M1~M2~M3~M4~M5
+list|Steel|EN 1993-1-1:2005|ZaProgDet|No~Yes
+list|Steel|EN 1993-1-1:2022|ZaProgDet|No~Yes
+list|Steel|Italian NTC 2008|ZaProgDet|No~Yes
+list|Steel|Italian NTC 2018|ZaProgDet|No~Yes
+list|Aluminum|AA 2015|ZaProgDet|No~Yes
+list|Aluminum|AA 2020|ZaProgDet|No~Yes
+list|Aluminum|EN 1999:2007|ZaProgDet|No~Yes
+list|Cold Formed|Eurocode 3 1-3 2006|ZaProgDet|No~Yes
+list|Steel|EN 1993-1-1:2005|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2~Method 3
+list|Steel|EN 1993-1-1:2022|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2~Method 3
+list|Steel|Italian NTC 2008|C1C2C3Option|Method 1 - EC3~Method 2~Method 3
+list|Steel|Italian NTC 2018|C1C2C3Option|Method 1 - EC3~Method 2~Method 3
+list|Aluminum|EN 1999:2007|C1C2C3Option|Method 1~Method 2~Method 3
+list|Cold Formed|Eurocode 3 1-3 2006|C1C2C3Option|Method 1~Method 2~Method 3
+list|Steel|EN 1993-1-1:2022|CombinedBendingShearAxial|No~Yes
+list|Cold Formed|AISI-16|FastToDeck|No~Yes
+list|Cold Formed|AISI-ASD96|FastToDeck|No~Yes
+list|Cold Formed|AISI-LRFD96|FastToDeck|No~Yes
+list|Steel|EN 1993-1-1:2005|PDelta|No~Yes
+list|Steel|EN 1993-1-1:2022|PDelta|No~Yes
+list|Steel|EN 1993-1-1:2005|CTorsion|No~Yes
+list|Steel|EN 1993-1-1:2022|CTorsion|No~Yes
+list|Aluminum|EN 1999:2007|PDelta|No~Yes
+list|Aluminum|EN 1999:2007|CTorsion|No~Yes
+list|Concrete Shell|Eurocode 2-2004|CrackCond|Program Determined~Cracked
+list|Concrete Shell|Eurocode 2-2004|ShrDesMet|Method 1~Method 2
+list|Concrete Shell|Eurocode 2-2004|AddTenForce|No~Yes
+list|Concrete Shell|ACI 350-20|CDurability|No~Yes
+list|Concrete Shell|ACI 350-20|CShrDes|No~Yes
+list|Concrete Shell|ACI 350-20|ShrDesMet|Method 1~Method 2
+list|Concrete Shell|ACI 350-20|AddTenForce|No~Yes
+words|Concrete Shell|P|Eurocode 2-2004|Country|1=CEN Default~2=United Kingdom
+words|Concrete Shell|P|Eurocode 2-2004|CrackCond|1=Program Determined~2=Cracked
+words|Concrete Shell|P|Eurocode 2-2004|ShrDesMet|1=Method 1~2=Method 2
+words|Concrete Shell|P|Eurocode 2-2004|AddTenForce|1=No~2=Yes
+words|Concrete Shell|P|ACI 350-20|THDesign|1=Envelopes~5=Step-by-Step - All

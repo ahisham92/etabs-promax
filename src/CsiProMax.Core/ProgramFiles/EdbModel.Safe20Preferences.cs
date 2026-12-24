@@ -58,8 +58,11 @@ public static partial class EdbModel
     /// order with the same defaults; its covers 0.015 m in Ahmed's metric models for 0.75 in). Null for another format.</summary>
     internal static int? SlabPreferenceShift(Value p) => p is { Class: "ConcreteSlabPreferences", Items.Count: > 117 } ? p.Format switch { 12 => 0, 16 => 5, _ => null } : null;
 
+    /// <summary>Added to a place that only SAFE 22.7's record has, which is that place as it stands.</summary>
+    internal const int Own227 = 1000;
+
     /// <summary>The place of an item in this record: the shift begins at place 50, after the resistance factors.</summary>
-    internal static int SlabPreferencePlace(Value p, int field) => field < 50 ? field : field + SlabPreferenceShift(p)!.Value;
+    internal static int SlabPreferencePlace(Value p, int field) => field >= Own227 ? field - Own227 : field < 50 ? field : field + SlabPreferenceShift(p)!.Value;
 
     sealed partial class Writer
     {

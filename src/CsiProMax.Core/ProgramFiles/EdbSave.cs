@@ -152,6 +152,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
+        if (source.Length > 0) DesignKept.Read(before, source); // kept beside the file already: no change, and nothing to say again
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
@@ -732,6 +733,7 @@ public static partial class EdbSave
             differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
         }
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
+        differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && LeftAsNew(d[fileOnly.Length..], target)); // EdbSave.Labels.cs
         if (settled is not null) differ.RemoveAll(settled.Contains);
         // Nothing to write and nothing differs: the definition-table rows that changed say what the file holds (EdbSave.HeldRows.cs).
         if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union(preferenceRows).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : []).Union(RunTables.Where(t => RunItems(target, t).Count > 0))]);
@@ -3919,7 +3921,9 @@ public static partial class EdbSave
             if (safe20 && table.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase) && now is [var all])
             {
                 var written = Safe20FactorChanges(before, target).Select(c => SlabPreferenceTable + c.Code + c.Key).ToHashSet();
-                var items = all.Where(kv => !written.Contains(table + kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+                var beside = SafeKept.NoPlace(target, table); // kept beside the .FDB and said (SafeKept)
+                // What the file holds already stands in both rows (Safe20CodeRows).
+                var items = all.Where(kv => !written.Contains(table + kv.Key) && !beside.Contains(kv.Key) && !(was is [var old] && old.TryGetValue(kv.Key, out var held) && SameValue(held, kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value);
                 if (items.Count == 0) continue;
                 said.Add($"the {table} item{(items.Count > 1 ? "s" : "")} {string.Join(", ", items.Select(kv => kv.Key + " " + kv.Value))}, which no save of SAFE 20.1 shows, {(items.Count > 1 ? "are" : "is")} not written into the .FDB by the Engine yet");
                 continue;

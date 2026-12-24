@@ -72,12 +72,13 @@ public static class ProgramModelOpen
             var keptAside = "";
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
             var panels = PanelsKept.Read(model, path, CsiProMax.ProgramFiles.EdbEdits.PanelPlaces(records)); // slab panels and support lines, kept beside the file
+            var design = CsiProMax.ProgramFiles.DesignKept.Read(model, path); // design values ETABS's own file does not hold
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model), Rest = SafeKept.RestStamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
-            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels }.Where(x => x.Length > 0)]);
+            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels, design }.Where(x => x.Length > 0)]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
     }
@@ -95,12 +96,13 @@ public static class ProgramModelOpen
     static Result? ReadSdb(string path, CsiProMax.ProgramFiles.ProgramFile file, Action<string>? say)
     {
         if (!int.TryParse(file.Version.Split('.')[0], out var major) || major < 20) return null;
-        var model = CsiProMax.ProgramFiles.SdbModel.Read(file, Path.GetFileNameWithoutExtension(path));
+        var (beside, aside) = SapKept.Read(path); // design settings SAP2000's file has no known place for
+        var model = CsiProMax.ProgramFiles.SdbModel.Read(file, Path.GetFileNameWithoutExtension(path), beside);
         model.Target = CsiProgram.Sap2000.Key;
         model.ProgramVersion = file.Version;
         model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
         say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Sap2000.Name} window");
-        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; saving writes the changes into it, and a run in that version takes them straight into a copy of it."]);
+        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; saving writes the changes into it, and a run in that version takes them straight into a copy of it.", .. new[] { aside }.Where(x => x.Length > 0)]);
     }
 
     /// <summary>The file opened in the program, hidden, as before: for files CSI ProMax cannot read itself.</summary>

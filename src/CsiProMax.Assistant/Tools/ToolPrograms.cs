@@ -156,9 +156,9 @@ public static class ToolPrograms
         // failures on Ehab's SAFE 20.1 file (Ahmed 2026-12-17: hide what SAFE has not, don't build it).
         ["define_function"] = new([Etabs, Sap], "response spectrum or time history functions", new Dictionary<string, string> { [Safe] = "its load cases are static, modal and hyperstatic only, with no response spectrum or time history case to use a function" }),
         // SAFE 20.1's Draw and Define menus have no work plane (Ehab's pictures, issue 784, 2026-12-15), and no program file
-        // holds one: hidden on a SAFE model (Ahmed 2026-12-21). SAP2000 and ETABS keep the tool and its own refusal on a
-        // model saved into their files.
-        ["define_work_plane"] = new([Etabs, Sap], "work planes"),
+        // holds one: hidden on a SAFE model (Ahmed 2026-12-21), and on a SAP2000 one, which has none either (Ahmed 2026-12-24:
+        // nobody meets a refusal). ETABS keeps the tool and its own refusal on a model saved into its .EDB. // ETABS itself
+        ["define_work_plane"] = new([Etabs], "work planes", new Dictionary<string, string> { [Sap] = "draw on its grids or a general reference line (general_reference_line)" }),
         ["define_deck"] = new([Etabs, Safe], "deck sections", new Dictionary<string, string> { [Sap] = "its area sections are Shell, Plane and Asolid (Define > Section Properties > Area Sections): give the slab a shell section of its own thickness (define_shell_type) instead" }),
     };
 
@@ -283,6 +283,23 @@ public static class ToolPrograms
         new("define_load_case", "type", "Nonlinear Modal History (FNA)", [Etabs, Sap]),
         new("define_load_case", "type", "Nonlinear Direct History", [Etabs, Sap]),
         new("define_load_case", "type", "Buckling", [Etabs, Sap]),
+        // Each program's own curve types (Ahmed 2026-12-24: what SAP2000 has not is hidden, so nobody meets a refusal): SAP2000's curved frames are arcs
+        // and a parabola through a third point, with no floor edges and no spline tension; ETABS's have no segments or radius. // ETABS itself
+        new("set_curve", "type", "Straight Line", [Etabs]),
+        new("set_curve", "type", "Circular Curve", [Etabs]),
+        new("set_curve", "type", "Multilinear Curve", [Etabs]),
+        new("set_curve", "type", "Spline Curve", [Etabs]),
+        new("set_curve", "type", "Bezier Curve", [Etabs]),
+        new("set_curve", "edge", null, [Etabs]),
+        new("set_curve", "tension", null, [Etabs]),
+        new("set_curve", "type", "Straight Frame", [Sap]),
+        new("set_curve", "type", "Circular Arc - 3rd Point Coords", [Sap]),
+        new("set_curve", "type", "Circular Arc - Planar Point & Radius", [Sap]),
+        new("set_curve", "type", "Parabolic Arc - 3rd Point Coords", [Sap]),
+        new("set_curve", "radius", null, [Sap]),
+        new("set_curve", "segments", null, [Sap]),
+        // SAP2000's hyperstatic case has no scale factor (P17a's own save).
+        new("define_hyperstatic_case", "scale", null, [Etabs, Safe]),
     ];
 
     /// <summary>True when the option at <paramref name="path"/> (or that one value of it) of <paramref name="tool"/> is in
