@@ -2447,18 +2447,6 @@ static class TesterBugTests
         public override object? Raw(string what, Func<dynamic, object?> work) => work(api);
     }
 
-    public sealed class PointsAndAreas
-    {
-        public bool Makes = true;
-        public PointsAndFrames.PointApi PointObj { get; } = new(new PointsAndFrames());
-        public AreaApi AreaObj => new(this);
-        public sealed class AreaApi(PointsAndAreas o)
-        {
-            public int AddByPoint(int NumberPoints, ref string[] Point, ref string Name, string PropName = "Default", string UserName = "") { Name = "F7"; return 0; }
-            public int GetNameList(ref int NumberNames, ref string[] MyName) { MyName = o.Makes ? ["F7"] : []; NumberNames = MyName.Length; return 0; }
-        }
-    }
-
     /// <summary>SAFE 20.1's story as the tester's run suggests: SetElevation keeps the height (the base moves), SetHeight keeps the base.</summary>
     public sealed class BaseStoryApi(double elevation, double height)
     {
@@ -2631,5 +2619,22 @@ public sealed class SampleApi
             System.IO.File.WriteAllText(path, "TABLE: \"PROGRAM CONTROL\" type " + type);
             return 0;
         }
+    }
+}
+
+/// <summary>SAFE's API with points and areas; public and on its own, as the build calls it by name (dynamic).</summary>
+public sealed class PointsAndAreas
+{
+    public bool Makes = true;
+    public PointApi PointObj => new();
+    public AreaApi AreaObj => new(this);
+    public sealed class PointApi
+    {
+        public int AddCartesian(double x, double y, double z, ref string Name, string UserName = "", string CSys = "Global", bool MergeOff = false, int MergeNumber = 0) { Name = $"P{x},{y}"; return 0; }
+    }
+    public sealed class AreaApi(PointsAndAreas o)
+    {
+        public int AddByPoint(int NumberPoints, ref string[] Point, ref string Name, string PropName = "Default", string UserName = "") { Name = "F7"; return 0; }
+        public int GetNameList(ref int NumberNames, ref string[] MyName) { MyName = o.Makes ? ["F7"] : []; NumberNames = MyName.Length; return 0; }
     }
 }
