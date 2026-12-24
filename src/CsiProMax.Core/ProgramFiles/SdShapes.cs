@@ -8,11 +8,11 @@ namespace CsiProMax.ProgramFiles;
 /// rectangle, arc, steel I, reference point, line and circle) and SDALL (2026-12-23: 25 sections, one for each other shape, turned,
 /// with bars of its own, and of the composite column and Other design types) and SDBAR (2026-12-23: every side's bars unlike). EdbEdits.SdShapes.cs writes them.
 /// </summary>
-public sealed class SdShapes
+public sealed partial class SdShapes
 {
     public enum Kind
     {
-        SteelI = 1, Channel = 2, SteelTee = 3, Angle = 4, Tube = 6, Pipe = 7, Plate = 8, Rectangle = 9, Circle = 10, Arc = 11, Sector = 23, Polygon = 24,
+        SteelI = 1, Channel = 2, SteelTee = 3, Angle = 4, DoubleAngle = 5, Tube = 6, Pipe = 7, Plate = 8, Rectangle = 9, Circle = 10, Arc = 11, Segment = 22, Sector = 23, Polygon = 24,
         Bar = 30, BarLine = 31, BarRectangle = 32, BarCircle = 33, BarArc = 34, RefPoint = 40, RefLine = 41, RefCircle = 42, Wall = 51,
         Tee = 61, Ell = 62, Box = 63, ConcretePipe = 64, Cross = 65, Rod = 71,
     }
@@ -39,6 +39,8 @@ public sealed class SdShapes
         public string[] Corners { get; init; } = [];
         public string Tie { get; init; } = "";
         public bool EndBars { get; init; }
+        /// <summary>Where a ring's first bar stands, in degrees (SAP2000's SD23 and SD27, 2026-12-24).</summary>
+        public double StartAngle { get; init; }
     }
 
     // Each kind's words after SHAPE, MATERIAL and SHAPETYPE; those before the bar are its sizes, all over 0.
@@ -55,8 +57,16 @@ public sealed class SdShapes
         ["REF POINT"] = (Kind.RefPoint, [], []), ["REF LINE"] = (Kind.RefLine, [], ["X1", "Y1", "X2", "Y2"]), ["REF CIRCLE"] = (Kind.RefCircle, ["D"], []),
     };
 
+    // SAP2000's own: two angles back to back and a part of a circle cut off by a straight line (SD36 and SD15 of SDS, 2026-12-24).
+    static readonly Dictionary<string, (Kind Kind, string[] Sizes, string[] Others)> SapWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["STEEL DOUBLE ANGLE"] = (Kind.DoubleAngle, ["D", "B", "TF", "TW", "DIS"], []), ["SEGMENT"] = (Kind.Segment, ["R", "SA"], ["ROTN"]),
+        ["STEEL I/WIDE FLANGE"] = (Kind.SteelI, ["D", "B", "TF", "TW"], ["BBOTTOM", "TFBOTTOM"]),
+    };
+
     /// <summary>The shapes of a section's lines after its header, or null with why one is not written.</summary>
-    public static List<Shape>? Read(IReadOnlyList<List<string>> lines, out string why)
+    /// <param name="sap2000">SAP2000's Section Designer, which has a few shapes and values of its own.</param>
+    public static List<Shape>? Read(IReadOnlyList<List<string>> lines, out string why, bool sap2000 = false)
     {
         why = "";
         var shapes = new List<Shape>();
@@ -66,18 +76,21 @@ public sealed class SdShapes
             if (group.Key != (shapes.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) { why = $"shape {group.Key}, out of order"; return null; }
             var first = rows[0];
             var type = Word(first, "SHAPETYPE");
-            if (!Words.TryGetValue(type, out var word)) { why = $"shape {group.Key}, a {type}"; return null; }
+            if (!(sap2000 && SapWords.TryGetValue(type, out var word)) && !Words.TryGetValue(type, out word)) { why = $"shape {group.Key}, a {type}"; return null; }
             var kind = word.Kind;
             if (KeysOf(first).Except([.. word.Sizes, .. word.Others, "SHAPE", "MATERIAL", "SHAPETYPE", "XC", "YC", "ROT", "REBARMATERIAL"]).FirstOrDefault() is { } other) { why = $"shape {group.Key}, a {type} with {other}"; return null; }
             double N(string key) => Number(first, key) ?? 0;
             var (x, y, material, turn, size) = (N("XC"), N("YC"), Word(first, "MATERIAL"), N("ROT"), word.Sizes.Select(N).ToArray());
             Shape? shape = null;
+            // An I with a bottom flange of its own.
+            if (sap2000 && kind == Kind.SteelI && N("BBOTTOM") > 0 && N("TFBOTTOM") > 0) size = [.. size, N("BBOTTOM"), N("TFBOTTOM")];
             if (size.All(v => v > 0) && Outline(kind, size, N("ROTN")) is { } about)
             {
-                shape = Drawn(kind, material, (kind is Kind.Sector or Kind.Arc) ? [.. size, N("ROTN")] : size, x, y, about, turn);
+                shape = Drawn(kind, material, (kind is Kind.Sector or Kind.Arc or Kind.Segment) ? [.. size, N("ROTN")] : size, x, y, about, turn);
                 if (kind == Kind.Sector)
                 {
-                    var parts = Math.Ceiling(size[1] / 11.25 - 1e-9);
+                    // SAP2000 takes the nearest whole number of parts (80 degrees: 7, SD14).
+                    var parts = sap2000 ? Math.Max(1, Math.Round(size[1] / 11.25)) : Math.Ceiling(size[1] / 11.25 - 1e-9);
                     var arc = Enumerable.Range(0, (int)parts + 1).Select(k => (N("ROTN") + size[1] * (0.5 - k / parts)) * Math.PI / 180);
                     shape = shape with { Worked = Drawn(kind, material, size, x, y, [.. arc.Select(a => (size[0] * Math.Cos(a), size[0] * Math.Sin(a))), (0, 0)], turn).Outline };
                 }
@@ -91,9 +104,9 @@ public sealed class SdShapes
                         if (rows.Count != 2 || Word(rows[1], "TIEBARSIZE") is not { Length: > 0 } ties) { why = $"shape {group.Key}, a {type} with no tie size"; return null; }
                         shape = shape with { BarMaterial = bars, Tie = ties };
                     }
-                    else if (OwnBars(rows, kind switch { Kind.Rectangle or Kind.Wall => 4, Kind.ConcretePipe => 2, _ => 1 }, kind is not (Kind.Circle or Kind.ConcretePipe), true, kind == Kind.Wall) is not { } own) { why = $"shape {group.Key}, a {type} with bars of these sizes"; return null; }
+                    else if (OwnBars(rows, sap2000, kind switch { Kind.Rectangle or Kind.Wall => 4, Kind.ConcretePipe => 2, _ => 1 }, kind is not (Kind.Circle or Kind.ConcretePipe), true, kind == Kind.Wall) is not { } own) { why = $"shape {group.Key}, a {type} with bars of these sizes"; return null; }
                     else if (kind == Kind.ConcretePipe && own.Counts[0] != own.Counts[1]) { why = $"shape {group.Key}, a {type} with {own.Counts[0]} bars outside and {own.Counts[1]} inside (ETABS keeps one number for both)"; return null; }
-                    else shape = shape with { BarMaterial = bars, Bars = own.Bars, Counts = own.Counts, Spacings = own.Spacings, Covers = own.Covers, Corners = kind == Kind.Wall ? [] : own.Corners, Tie = own.Tie };
+                    else shape = shape with { BarMaterial = bars, Bars = own.Bars, Counts = own.Counts, Spacings = own.Spacings, Covers = own.Covers, Corners = kind == Kind.Wall ? [] : own.Corners, Tie = own.Tie, StartAngle = own.Start };
                 }
                 // A wall's or a flange's empty edge lines say nothing (cpm-forms-scratch-sd2.e2k's wall).
                 else if (rows.Skip(1).Any(r => KeysOf(r).Any(k => k is "EDGEBARSIZE" or "CORNERBARSIZE" or "TIEBARSIZE"))) { why = $"shape {group.Key}, a {type} with bars of its own"; return null; }
@@ -110,7 +123,7 @@ public sealed class SdShapes
                         if (area != 0) shape = Drawn(kind, material, [], 0, 0, outline) with { X = cx, Y = cy };
                         if (Word(first, "REBARMATERIAL") is { Length: > 0 } steel)
                         {
-                            if (OwnBars([first, .. rows.Skip(1 + (int)count)], (int)count, true, true) is not { } kept) { why = $"shape {group.Key}, a {type} with bars of these sizes"; return null; }
+                            if (OwnBars([first, .. rows.Skip(1 + (int)count)], sap2000, (int)count, true, true) is not { } kept) { why = $"shape {group.Key}, a {type} with bars of these sizes"; return null; }
                             if (shape is not null) shape = shape with { BarMaterial = steel, Bars = kept.Bars, Counts = kept.Counts, Spacings = kept.Spacings, Covers = kept.Covers, Corners = kept.Corners, Tie = kept.Tie };
                         }
                         break;
@@ -128,9 +141,9 @@ public sealed class SdShapes
                         shape = new Shape(kind, material, line ? [x1, y1, x2, y2] : [N("R"), N("SA"), N("ROTN")], line ? (x1 + x2) / 2 : x, line ? (y1 + y2) / 2 : y, [], box)
                             { Bars = [bar], Spacings = [N("SPACING")], Counts = [Between(length, N("SPACING")) + (ends ? 2 : 0)], EndBars = ends };
                         break;
-                    case Kind.BarRectangle or Kind.BarCircle when OwnBars(rows, kind == Kind.BarRectangle ? 4 : 1, kind == Kind.BarRectangle, false) is { } own:
+                    case Kind.BarRectangle or Kind.BarCircle when OwnBars(rows, sap2000, kind == Kind.BarRectangle ? 4 : 1, kind == Kind.BarRectangle, false) is { } own:
                         var frame = kind == Kind.BarRectangle ? Box(size[1], size[0]) : [.. Facets(size[0] / 2, 0, 360)];
-                        shape = Drawn(kind, material, size, x, y, frame, turn) with { Outline = [], Bars = own.Bars, Counts = own.Counts, Spacings = own.Spacings, Corners = own.Corners, Tie = own.Tie };
+                        shape = Drawn(kind, material, size, x, y, frame, turn) with { Outline = [], Bars = own.Bars, Counts = own.Counts, Spacings = own.Spacings, Corners = own.Corners, Tie = own.Tie, StartAngle = own.Start };
                         break;
                     case Kind.RefPoint when rows.Count == 1: shape = new Shape(kind, "", [], x, y, [], (x, x, y, y)); break;
                     case Kind.RefLine when rows.Count == 1:
@@ -193,7 +206,7 @@ public sealed class SdShapes
 
     // The bars of a shape with corners (each side's and corner's, a tie) or a round one (a ring, two on a pipe, and a tie), by number or by
     // spacing. Null when a size is missing, or a ring's bars start at an angle, which no save showed.
-    static (string[] Bars, int[] Counts, double[] Spacings, double[] Covers, string[] Corners, string Tie)? OwnBars(List<List<string>> rows, int sides, bool cornered, bool covers, bool cornersOptional = false)
+    static (string[] Bars, int[] Counts, double[] Spacings, double[] Covers, string[] Corners, string Tie, double Start)? OwnBars(List<List<string>> rows, bool angles, int sides, bool cornered, bool covers, bool cornersOptional = false)
     {
         if (cornersOptional && rows.Count == 2 + sides) cornered = false;
         else if (rows.Count != 2 + sides * (cornered ? 2 : 1)) return null;
@@ -207,8 +220,8 @@ public sealed class SdShapes
         var spacings = edges.Select(e => Number(e!, "EDGEBARSPACING")).ToList();
         var cover = edges.Select(e => Number(e!, "EDGEBARCOVER")).ToList();
         var byNumber = counts.All(c => c is >= 0);
-        if (!byNumber && !(angled && spacings.All(s => s is > 0)) || covers && cover.Any(c => c is null) || edges.Any(e => Number(e!, "STARTANGLE") is not (null or 0))) return null;
-        return ([.. edges.Select(e => Word(e!, "EDGEBARSIZE"))], byNumber ? [.. counts.Select(c => (int)c!.Value)] : [], byNumber ? [] : [.. spacings.Select(s => s!.Value)], covers ? [.. cover.Select(c => c!.Value)] : [], corners, tie);
+        if (!byNumber && !(angled && spacings.All(s => s is > 0)) || covers && cover.Any(c => c is null) || !angles && edges.Any(e => Number(e!, "STARTANGLE") is not (null or 0))) return null;
+        return ([.. edges.Select(e => Word(e!, "EDGEBARSIZE"))], byNumber ? [.. counts.Select(c => (int)c!.Value)] : [], byNumber ? [] : [.. spacings.Select(s => s!.Value)], covers ? [.. cover.Select(c => c!.Value)] : [], corners, tie, Number(edges[0]!, "STARTANGLE") ?? 0);
     }
 
     // A shape's outline about its own place, clockwise from the top left, as ETABS drew it (SDALL); null for one with none or of sizes that do not fit.
@@ -228,6 +241,18 @@ public sealed class SdShapes
             case Kind.Channel when 2 * d > 2 * tf && 2 * b > tw: return [(-b, d), (b, d), (b, d - tf), (tw - b, d - tf), (tw - b, tf - d), (b, tf - d), (b, -d), (-b, -d)];
             case Kind.Cross when 2 * d > tf && 2 * b > tw:
                 return [(-tw / 2, d), (tw / 2, d), (tw / 2, tf / 2), (b, tf / 2), (b, -tf / 2), (tw / 2, -tf / 2), (tw / 2, -d), (-tw / 2, -d), (-tw / 2, -tf / 2), (-b, -tf / 2), (-b, tf / 2), (-tw / 2, tf / 2)];
+            // The bottom flange of its own (SD31 of SDS).
+            case Kind.SteelI when z.Length > 5 && 2 * d > tf + z[5] && 2 * b > tw && z[4] > tw:
+                double low = z[4] / 2, rise = z[5];
+                return [(-b, d), (b, d), (b, d - tf), (tw / 2, d - tf), (tw / 2, rise - d), (low, rise - d), (low, -d), (-low, -d), (-low, rise - d), (-tw / 2, rise - d), (-tw / 2, d - tf), (-b, d - tf)];
+            // Two angles back to back, B over both and the gap between them (SD36): their flanges at the top, joined by a seam.
+            case Kind.DoubleAngle when 2 * d > tf && b > tw + z[4] / 2:
+                var gap = z[4] / 2;
+                return [(-b, d), (-gap, d), (gap, d), (b, d), (b, d - tf), (gap + tw, d - tf), (gap + tw, -d), (gap, -d), (gap, d), (-gap, d), (-gap, -d), (-gap - tw, -d), (-gap - tw, d - tf), (-b, d - tf)];
+            // Cut off by the line between the arc's ends; equal parts, the nearest whole number of 11.25 degrees (SD15).
+            case Kind.Segment when z[1] < 360:
+                var pieces = Math.Max(1, (int)Math.Round(z[1] / 11.25));
+                return [.. Enumerable.Range(0, pieces + 1).Select(k => (turned + z[1] * (0.5 - (double)k / pieces)) * Math.PI / 180).Select(a => (z[0] * Math.Cos(a), z[0] * Math.Sin(a)))];
             case Kind.SteelI when 2 * d > 2 * tf && 2 * b > tw:
                 return [(-b, d), (b, d), (b, d - tf), (tw / 2, d - tf), (tw / 2, tf - d), (b, tf - d), (b, -d), (-b, -d), (-b, tf - d), (-tw / 2, tf - d), (-tw / 2, d - tf), (-b, d - tf)];
             case Kind.Angle when 2 * d > tf && 2 * b > tw: return [.. EdbEdits.AngleOutline(z[0], z[1], tf, tw).Select(p => (p.X - b, p.Y - d))];
@@ -522,6 +547,10 @@ public sealed class SdShapes
         {
             case Kind.Rectangle: return EdbEdits.RectangleTorsion(z[0], z[1]);
             case Kind.Wall or Kind.Plate: return EdbEdits.RectangleTorsion(z[0], z[1]);
+            // One flange another size than the other (SD31).
+            case Kind.SteelI when z.Length > 5 && (z[4] != z[1] || z[5] != z[2]):
+                var most = Math.Max(z[1], z[4]);
+                return Mesh([.. new[] { 0, Math.Abs(z[1] - z[4]) / 2, (most - z[3]) / 2, (most + z[3]) / 2, (z[1] + z[4]) / 2, most }.Distinct().Order()], [0, z[5], z[0] - z[2], z[0]]);
             case Kind.SteelI: return EdbEdits.IShapeTorsion(z[0], z[1], z[2], z[3]);
             case Kind.Angle: return Mesh([0, z[3], z[1]], [0, z[2], z[0]]);
             case Kind.Tee or Kind.SteelTee: return Mesh([0, (z[1] - z[3]) / 2, (z[1] + z[3]) / 2, z[1]], [0, z[0] - z[2], z[0]]);

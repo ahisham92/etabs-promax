@@ -428,6 +428,7 @@ Area, inertias, moduli, radii, and an I's torsion and warping constants are SAP2
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
+| Section Designer: what a drawn section is designed as (steel, concrete or none); shapes of different materials together; the torsion constant of several shapes that do not touch; a turned shape other than a rectangle or an I | Every shape and arrangement of bars of SDS1 to SDS3 (25 sections, 2026-12-24): each drawn again gives SAP2000's own record, its torsion constant within 0.5% (a polygon's, a sector's and a turned I's within 2.5%, as SAP2000 meshes them its own way) | One section of each design type, one with steel in concrete and one with a turned channel, made in Section Designer and saved |
 | A trapezoid's torsion constant, on sizes whose mesh cuts a corner off (27 of the 40) | ETABS's mesh rule: SAP2000's own value on the other 13, up to 0.7% off on these | How SAP2000 meshes such a corner |
 | A trapezoid's shear areas | Read off the 40 between their proportions: within 0.01%. One width under 0.14 of the other, or a top 2 to 2.4 times the bottom, is past them and the gap is not known | Trapezoids of those proportions |
 | A steel I whose fillet ends on one of the 100 lines SAP2000 slices the depth at: its shear area along 2 | ETABS's outline rule, up to 1.2% off on three of P22g; within 0.07% on every other size | Why these differ |
