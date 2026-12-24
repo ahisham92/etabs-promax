@@ -64,6 +64,15 @@ public static class DesignKept
         List<Kept> all;
         try { all = JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? []; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return $"{Path.GetFileName(FileFor(path))}, the Engine's design values beside the file, could not be read ({ex.Message})."; }
+        var back = PutBack(m, all);
+        return back.Count == 0 ? "" : $"Design values the program's own file does not hold, put back from {Path.GetFileName(FileFor(path))}: {string.Join(", ", back.Take(6))}{(back.Count > 6 ? $" and {back.Count - 6} more" : "")}.";
+    }
+
+    /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>
+    public static void Carry(StructuralModel from, StructuralModel to) => PutBack(to, Of(from));
+
+    static List<string> PutBack(StructuralModel m, IEnumerable<Kept> all)
+    {
         var codes = ProgramForms.Designs(m.Target).Select(d => ProgramForms.Code(m, d.Kind)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var back = new List<string>();
         foreach (var k in all)
@@ -87,6 +96,6 @@ public static class DesignKept
             else continue;
             back.AddRange(k.Values.Select(v => (k.Name.Length > 0 ? k.Name + " " : "") + $"{v.Key} {v.Value}"));
         }
-        return back.Count == 0 ? "" : $"Design values the program's own file does not hold, put back from {Path.GetFileName(FileFor(path))}: {string.Join(", ", back.Take(6))}{(back.Count > 6 ? $" and {back.Count - 6} more" : "")}.";
+        return back;
     }
 }
