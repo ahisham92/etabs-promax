@@ -1498,6 +1498,7 @@ foreach (var (name, body) in SdbP20TendonTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19eHingeLengthTests.All()) Test(name, body);
 foreach (var (name, body) in SdbFdLinkTests.All()) Test(name, body);
 foreach (var (name, body) in SdbAutoHingeTests.All()) Test(name, body);
+foreach (var (name, body) in SdbDrawnSectionTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP16bTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP18Tests.All()) Test(name, body);
 foreach (var (name, body) in SdbP17Tests.All()) Test(name, body);

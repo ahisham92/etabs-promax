@@ -59,6 +59,8 @@ public static partial class SdbSave
     {
         var now = Tables(target);
         if (HingeDefaults(was, now, target)) now = Tables(target);
+        DrawnRows(opened, was, null);
+        var drawings = DrawnRows(target, now, was);
         var relabels = Relabelled(ref was, now);
         RenamedMaterial(was, now);
         NoStoryGroups(was, now, target);
@@ -77,6 +79,7 @@ public static partial class SdbSave
         NoGoneDiaphragms(was, now);
         var codes = CodeLoads(target, was, now);
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
+        codes.AddRange(drawings);
         var foundations = target.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable);
         if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations,
             was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") is { Count: > 1 } mats ? mats[1].GetValueOrDefault("Material") : null));
@@ -558,6 +561,7 @@ public static partial class SdbSave
         // Its tables are worked out once and copied, as each step may change the rows it is given (about a fifth of a save
         // on D19011 went into working them out twice more, 2026-12-23).
         var read = Tables(back);
+        if ((now.GetValueOrDefault(FrameGeneral) ?? []).Exists(r => r.ContainsKey(DrawnColumn))) DrawnRows(back, read, null);
         var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
@@ -607,6 +611,11 @@ public static partial class SdbSave
         List<Dictionary<string, string>> Now(string table) => now.GetValueOrDefault(table) ?? [];
         ILookup<string, Dictionary<string, string>> Was(string table, string key) => (was.GetValueOrDefault(table) ?? []).ToLookup(r => S(r, key), StringComparer.Ordinal);
         bool Same(Dictionary<string, string> a, Dictionary<string, string> b, string k) => Value(S(a, k)) == Value(S(b, k));
+
+        // A response spectrum case has no start in SAP2000's table, only its modal case. The Engine writes Zero for one it changed and renamed
+        // (define_load_case with "was", options run on D19011 and P01, 2026-12-24).
+        foreach (var r in Now("LOAD CASE DEFINITIONS").Where(r => S(r, "Type") == "LinRespSpec" && S(r, "InitialCond").Equals("Zero", StringComparison.OrdinalIgnoreCase) && S(r, "ModalCase").Length > 0))
+            r.Remove("InitialCond");
 
         // An isotropic material's shear modulus typed: Poisson's ratio that gives it.
         const string mechanical = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", general = "MATERIAL PROPERTIES 01 - GENERAL";
@@ -1927,7 +1936,7 @@ public static partial class SdbSave
     // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
     // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
-    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection"], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
+    static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection", DrawnColumn], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond"], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["PROJECT INFORMATION"] = ["Data"], // no item of the file has a text yet (AR1, PI1)
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
@@ -3221,6 +3230,8 @@ public static partial class SdbSave
         {
             if (!wasFrameSections.TryGetValue(name, out var o) || S(o, "FromFile") == "Yes") return false;
             var shape = S(r, "Shape");
+            // A section drawn anew in Section Designer.
+            if (shape == "SD Section" && S(r, DrawnColumn).Length > 0) return S(r, DrawnColumn) != S(o, DrawnColumn) || S(r, "Material") != S(o, "Material");
             if (shape == S(o, "Shape")) return shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" && Num(r, "FilletRadius") > 0 && Num(o, "FilletRadius") != Num(r, "FilletRadius");
             if (shape is "Joist" or "Auto Select" or "Built Up I" || S(o, "Shape") is "Auto Select" or "Joist" or "Built Up I") return false;
             return !(ShapeCode(shape) is 1 or 6 or 7 && ShapedFields(ShapeCode(shape)!.Value, r) is not null && wasFrameSections.Values.Any(x => S(x, "Shape") == shape && S(x, "FromFile") != "Yes"));
@@ -3262,6 +3273,18 @@ public static partial class SdbSave
             if (shape == "Built Up I")
             {
                 if (CoverPlated(name, r) is { } add) DoSection($"add Cover Plated I {name}", e => add(e, name));
+                continue;
+            }
+            // A section drawn in Section Designer (SdbEdits.AddDrawnSection, SDS 2026-12-24).
+            if (shape == "SD Section" && S(r, DrawnColumn).Length > 0)
+            {
+                var (drawn, ink) = (DrawnOf(r), S(r, "Color"));
+                DoSection($"{(changed ? "draw" : "add")} Section Designer section {name} of {drawn.Shapes.Count} shape(s)", e =>
+                {
+                    e.AddDrawnSection(key, drawn, ink.Length > 0 ? Color(ink) : null);
+                    if (!changed) FillNew(e, now, name, "SectionName", t => t.Equals(FrameGeneral, StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal));
+                });
+                InPlace();
                 continue;
             }
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
