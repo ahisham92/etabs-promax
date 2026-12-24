@@ -828,6 +828,11 @@ public static class F2kRebuild
                     string name = "";
                     var answer = Convert.ToInt32(m.AreaObj.AddByPoint(points.Length, ref points, ref name, section, ""), CultureInfo.InvariantCulture);
                     if (answer != 0 || string.IsNullOrEmpty(name)) throw new EtabsException($"AreaObj.AddByPoint answered {answer}");
+                    // SAFE 20.1 answered 0 with a name and made no slab (Ehab, 2026-12-24, #784): only an area the program lists is there.
+                    int n = 0;
+                    string[] listed = [];
+                    if (Convert.ToInt32(m.AreaObj.GetNameList(ref n, ref listed), CultureInfo.InvariantCulture) != 0 || listed is null || !listed.Contains(name, StringComparer.OrdinalIgnoreCase))
+                        throw new EtabsException($"AreaObj.AddByPoint answered 0 and named the area {name}, but the model does not have it");
                     return (object?)name;
                 }) as string;
             }
