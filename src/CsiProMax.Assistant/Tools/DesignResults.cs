@@ -113,6 +113,8 @@ public static class DesignResults
     /// </summary>
     internal static List<string> NotProven(CsiProgram program, IEnumerable<string> shown, int objects)
     {
+        // No designed SAFE file has been seen: each kind of design SAFE shows is still to be compared with SAFE (Ahmed 2026-12-24).
+        if (program.Key == CsiProgram.Safe.Key) return [.. shown.Select(FamilyOf).OfType<Family>().Select(f => f.Name).Distinct()];
         var not = new List<string>();
         if (program.Key != "etabs") return not;
         var any = false;

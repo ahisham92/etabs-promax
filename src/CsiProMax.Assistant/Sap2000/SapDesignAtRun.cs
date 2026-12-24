@@ -22,7 +22,6 @@ public static class SapDesignAtRun
     /// <summary>The same code, whichever of its two names it has ("CSA A23.3-19", "CSA-A233-19").</summary>
     internal static bool SameCode(string kind, string a, string b)
     {
-        static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
         return Plain(SapDesign.TableCode(kind, a)) == Plain(SapDesign.TableCode(kind, b));
     }
 
@@ -66,10 +65,40 @@ public static class SapDesignAtRun
                 if (!taken) again.Remove(kind);
             }
             Put(link, ToPut(tables, again), said);
+            Inferred(link, tables, again, said);
         }
         catch (Exception ex) when (Expected(ex)) { said.Add(NotIn(link, ex)); }
         return said;
     }
+
+    /// <summary>The settings written at a place no save of SAP2000's shows, against what SAP2000 reads there: an overwrite it reads otherwise is the user's, so it
+    /// goes in through the table; a preference is named only, since the file may not have held what the Engine showed.</summary>
+    static void Inferred(ICsiLink link, Dictionary<string, List<Dictionary<string, string>>> tables, IReadOnlySet<string> again, List<string> said)
+    {
+        var names = new Lazy<IReadOnlyList<TableName>>(() => [.. link.Tables()]);
+        foreach (var group in InferredItems(tables, again).GroupBy(i => i.Table))
+        {
+            if (names.Value.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table || Rows(link, table.Key) is not { Count: > 0 } rows) continue;
+            // An item SAP2000's table does not show says nothing.
+            var other = Missing(rows, [.. group.Where(i => rows.Exists(r => (i.Key.Length == 0 || r.GetValueOrDefault(i.Key) == i.Object) && r.GetValueOrDefault(i.Field) is { Length: > 0 }))]);
+            if (other.Count == 0) continue;
+            if (other[0].Key.Length > 0) Put(link, other, said);
+            else said.Add($"{link.Program.Name} did not read {(other.Count == 1 ? "a preference" : "preferences")} as the Engine wrote {(other.Count == 1 ? "it" : "them")}: {SapKept.Names(other)}. Check {(other.Count == 1 ? "it" : "them")} in its form.");
+        }
+    }
+
+    internal static List<SapKept.Item> InferredItems(Dictionary<string, List<Dictionary<string, string>>> tables, IReadOnlySet<string> again) =>
+    [
+        .. from c in SapKept.CodesOf(tables).Where(c => !again.Contains(c.Kind)).ToList()
+           from part in new[] { 'P', 'O' }
+           let table = SapDesign.Table(part, c.Kind, c.Code)
+           from row in tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? []
+           from kv in row
+           where SapDesign.Inferred(c.Kind, part, c.Code, kv.Key) && (part == 'P' ? kv.Value.Length > 0 : !Free(kv.Value) && row.ContainsKey("Frame"))
+           select new SapKept.Item(table, part == 'P' ? "" : "Frame", part == 'P' ? "" : row["Frame"], kv.Key, kv.Value)
+    ];
+
+    static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     /// <summary>SAFE's slab design preferences that its .FDB has no known place for (SafeKept.NoPlace), of the code the model designs by, put in the same way.</summary>
     public static List<string> PutIntoSafe(ICsiLink link, StructuralModel model)
@@ -100,7 +129,6 @@ public static class SapDesignAtRun
     static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said)
     {
         if (items.Count == 0) return;
-        static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
         var program = link.Program.Name;
         var names = link.Tables();
         var missed = new List<SapKept.Item>();

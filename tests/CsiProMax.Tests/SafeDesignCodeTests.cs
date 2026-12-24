@@ -133,6 +133,11 @@ static class SafeDesignCodeTests
                 var beside = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Chinese 2010"); ProgramForms.Set(m, Table + "Chinese 2010", new Dictionary<string, string> { ["MinNegRRatio"] = "0.3", ["Gamma0"] = "1.1" }); });
                 Check(beside.Written && Record(two, "ConcreteSlab").Items![20].Double == 1.1, "Chinese 2010's MinNegRRatio stops the save: " + string.Join(" | ", beside.Refused));
                 File.Delete(two);
+                // China's four stress limits are the other codes' at the same places (ETABS 23.2's saves), under those items' names.
+                var china = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Chinese 2010"); ProgramForms.Set(m, Table + "Chinese 2010", new Dictionary<string, string> { ["InitExtTen"] = "2.5", ["SusExtTen"] = "0.4" }); });
+                var limits = china.Written ? EdbModel.Safe20CodeItems(ProgramModel.Open(two), EdbModel.Safe20Codes.First(c => c.Code == "Chinese 2010")) : [];
+                Check(limits.GetValueOrDefault("InitTopTen") == "2.5" && limits.GetValueOrDefault("SusExComp") == "0.4", "Chinese 2010's stress limits: " + china.Written + " " + string.Join(", ", limits) + string.Join(" | ", china.Refused.Concat(china.Edits)));
+                File.Delete(two);
                 // Two places hold Eurocode's 1.15, bars and tendons, in CSA's order: written, said to be not proven (Ahmed 2026-12-24).
                 var kept = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Eurocode 2-2004"); ProgramForms.Set(m, Table + "Eurocode 2-2004", new Dictionary<string, string> { ["GammaSteel"] = "1.1" }); });
                 Check(kept.Written && Record(two, "ConcreteSlab").Items![EdbModelPlace(start, 57)].Double == 1.1 && (kept.Unproven ?? []).Any(x => x.Contains("GammaSteel", StringComparison.Ordinal)), "Eurocode's GammaSteel: " + string.Join(" | ", kept.Refused));

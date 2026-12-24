@@ -81,9 +81,13 @@ public static partial class EdbModel
     /// through its own table when the Engine runs the model (SafeKept, SapDesignAtRun). SAFE 20.1's record also ends before the last three choices. // ETABS itself</summary>
     public static IReadOnlyList<string> Safe20Beside(string code, bool safe20) =>
     [
-        .. code == "Chinese 2010" ? new[] { "MinNegRRatio", "MinPosRRatio", "InitExtTen", "InitExtComp", "FinExtTen", "SusExtTen" } : [],
+        .. code == "Chinese 2010" ? new[] { "MinNegRRatio", "MinPosRRatio" } : [],
         .. safe20 ? Safe20Items.Where(i => i.Only227 && i.Codes?.Contains(code) != false).Select(i => i.Key) : [],
     ];
+
+    /// <summary>Chinese 2010's four stress limits are the other codes' at the same places: ETABS 23.2's saves show its InitExtComp and SusExtTen there (PR00 to
+    /// PR28, 2026-12-24), and the two others stand between them. They go under those items' names, as the form's rows do. // ETABS itself</summary>
+    public static readonly (string Key, string As)[] ChineseStresses = [("InitExtTen", "InitTopTen"), ("InitExtComp", "InitExComp"), ("FinExtTen", "FinTopTen"), ("SusExtTen", "SusExComp")];
 
     /// <summary>The field an item is in, or null where the file has none of that kind there.</summary>
     internal static Value? Safe20ItemField(Value slab, Value? frame, Safe20Item item) => item.How switch

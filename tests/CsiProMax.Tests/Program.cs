@@ -631,6 +631,7 @@ Test("design: results ETABS has not confirmed yet say \"not proven\", the others
     Equal("", Not(76, proven), "a small model's proven designs");
     Equal("every design of a model this large", Not(5000, proven), "a large model");
     Equal("", Not(5000, "Story Drifts"), "a large model with no design");
+    Equal("Punching Shear", string.Join("; ", DesignResults.NotProven(CsiProgram.Safe, ["Concrete Slab Design - Punching Shear Data", "Joint Reactions"], 76)), "SAFE's design results are all still to be compared");
     Equal("Punching Shear; Shear Wall Pier Design of masonry walls; Shear Wall Spandrel Design of composite walls", Not(76, "Concrete Slab Design - Punching Shear Data", "Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp"), "punching and the other walls");
     var e = new MemoryEtabs();
     e.ResultTables["Concrete Slab Design - Punching Shear Data"] = new(["Story", "Point", "Ratio"], [["S1", "1", "0.5"]]);

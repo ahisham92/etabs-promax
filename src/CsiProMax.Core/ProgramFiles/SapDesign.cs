@@ -131,7 +131,7 @@ public static class SapDesign
     }
 
     /// <summary>The overwrites SAP2000 shows as the program's own word, not "Program Determined", while the user has not set them (the unset rows of DS03, DS08 and DS71).</summary>
-    public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole", "ZaProgDet", "C1C2C3Option", "CombinedBendingShearAxial" };
+    public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole", "ZaProgDet", "ZsProgDet", "C1C2C3Option", "CombinedBendingShearAxial" };
 
     static Dictionary<string, Place> Places(int block, char type, params (string Name, int At)[] at) => at.ToDictionary(x => x.Name, x => new Place(block, x.At, type), StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, Place> Join(params Dictionary<string, Place>[] parts) => parts.SelectMany(p => p).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
@@ -242,6 +242,10 @@ public static class SapDesign
         if (FamilyItems.TryGetValue(kind, out var family) && family.Items.Contains(item, StringComparer.OrdinalIgnoreCase) && !Of(family.Codes)) return null;
         return PreferencePlaces.GetValueOrDefault(kind)?.TryGetValue(item, out var place) == true ? place : null;
     }
+
+    /// <summary>Whether an item is at a place taken from a sister code or ETABS, which no save of SAP2000's shows (the "near" lines).</summary>
+    public static bool Inferred(string kind, char part, string code, string item) =>
+        TableCode(kind, code) is var own && !Saves.Value.Of.ContainsKey((kind, part, own, item)) && Saves.Value.Near.ContainsKey((kind, part, own, item));
 
     /// <summary>The words SAP2000 lists for an item with their numbers, after those a save has shown (<paramref name="shown"/>), whose numbers stand.</summary>
     public static (long Code, string Word)[] WithListed(string kind, char part, string code, string item, (long Code, string Word)[] shown)
