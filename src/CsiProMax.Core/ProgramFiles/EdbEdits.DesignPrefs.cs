@@ -77,8 +77,9 @@ public sealed partial class EdbEdits
         if (s == 0 || p == 0) throw Refused($"a {what} design overwrite of {label} at {story}, which the file has no {what} label or story for");
         var list = pier ? PierOverwrites(Model.Section(DesignSection)) : SpandrelOverwrites(Model.Section(DesignSection));
         var w = list.Find(x => x.Field("StoryNumber")!.Number == s && x.Field(pier ? "PierNumber" : "SpandrelNumber")!.Number == p)
-            ?? throw Refused($"a {what} design overwrite of {label} at {story}, where the {what} has no wall");
-        if (pier) ApplyPierOverwrites(list); else ApplySpandrelOverwrite(w);
+            ?? FirstWallOverwrite(pier, s, p) // EdbEdits.FirstWallOverwrites.cs
+            ?? throw Refused($"a {what} design overwrite of {label} at {story}, where the {what} has no wall ETABS has worked it out from"); // ETABS itself
+        if (pier) ApplyPierOverwrites(PierOverwrites(Model.Section(DesignSection))); else ApplySpandrelOverwrite(w);
         var type = pier ? Array.Find(EdbModel.WallOverwritesOf(true), x => x.Key == "PierSecType")!.Of(w)! : null;
         // The section type first: whether the bars and Design are the user's hangs on it. A bar given to a pier left to the program
         // makes it the user's Uniform one, as A36-Part4's are.
@@ -183,6 +184,8 @@ public sealed partial class EdbEdits
                 foreach (var k in new[] { 28, 29, 30, 69, 70, 71, 72 }) if (w.Items[k].Kind == Kind.Int32) w.Items[k].Number = Math.Min(w.Items[k].Number, 0); else if (w.Items[k].Double > 0) SetDouble(w.Items[k], 0);
                 foreach (var v in w.Items.GetRange(31, 23).SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).Where(v => v.Kind == Kind.List)) v.Items = null;
             }
+            // The program's own Design, bars, spacing and cover go too (one pier before its table was applied and after: edits3/127 and 205).
+            else foreach (var k in new[] { 15, 69, 70, 71, 72 }) if (w.Items[k].Kind == Kind.Int32) w.Items[k].Number = Math.Min(w.Items[k].Number, 0); else if (w.Items[k].Double > 0) SetDouble(w.Items[k], 0);
             if (w.Items![PierOverwriteLlrf].Double >= 0) SetDouble(w.Items[PierOverwriteLlrf], -0.0);
         }
     }
