@@ -160,14 +160,18 @@ static class EdbSaveObjects2Tests
             var b = text.FindIndex(l => l.TrimStart().StartsWith("LINEASSIGN \"B608\" \"LVL 03-TOC\"", StringComparison.Ordinal) || l.TrimStart().StartsWith("LINEASSIGN  \"B608\"  \"LVL 03-TOC\"", StringComparison.Ordinal));
             Check(b >= 0, "B608 line");
             text[b] += "  SPANDREL \"CPM-S1\"";
-            var r = EdbSave.Save(copy, E2kReader.Read(string.Join("\n", text)), output);
+            // The Engine's text does not carry a frame's design overwrites (every frame here has its concrete frame type),
+            // so they are given back: this test is about the label.
+            var edited = E2kReader.Read(string.Join("\n", text));
+            foreach (var l in edited.LineAssigns) l.Tables ??= model.LineAssigns.FirstOrDefault(o => o.Label == l.Label && o.Story == l.Story)?.Tables;
+            var r = EdbSave.Save(copy, edited, output);
             Check(r.Written, "SP1 not written: " + string.Join(" | ", r.Refused));
             var ours = ProgramModel.Open(output);
             var b608 = "/1/" + ours.Section(4).Items![1].Items!.FindIndex(f => f.Items![1].Text == "703") + "/";
             // Beam B608 (frame 703) and the spandrel list; the API save also re-flags other frames and their auto mesh
             // (field 127, 94), which ETABS works out again on every save.
             var diffs = ProgramFileDiff.Of(ours, ProgramModel.Open(Path.Combine(saves, "SP1-spandrel-B608.EDB")), new HashSet<int> { 9, 10, 11 })
-                .Where(d => d.Section == 4 && d.Path.StartsWith(b608, StringComparison.Ordinal) && !d.Path.EndsWith("/95", StringComparison.Ordinal) || d.Section == 8 && !d.Path.StartsWith("/12/5/", StringComparison.Ordinal)).ToList(); // 12/5: wall design the writer drops with the results
+                .Where(d => d.Section == 4 && d.Path.StartsWith(b608, StringComparison.Ordinal) && !d.Path.EndsWith("/95", StringComparison.Ordinal) || d.Section == 8 && !System.Text.RegularExpressions.Regex.IsMatch(d.Path, @"^/12/Piers/.*/WallSection@3/(3/[01]|26|27|28)$")).ToList(); // the wall design the writer drops with the results
             File.Delete(output);
             Check(diffs.Count == 0, diffs.Count + ": " + string.Join(" | ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} / {d.Theirs}")));
         });
