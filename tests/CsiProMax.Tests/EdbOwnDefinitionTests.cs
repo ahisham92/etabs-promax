@@ -240,6 +240,97 @@ static class EdbOwnDefinitionTests
                 Check(e.Unproven.Count > 0, "it is said to be not proven");
             });
         }
+        // A pier of a wall and a column, and spandrels of beams and of a wall, worked out anew: ETABS's own sections (2026-12-24).
+        foreach (var (path, pier) in new[] { ($"{edits3}/205-pier-ow-ACI318-14-P1.EDB", true), ($"{edits3}/127-wall-pier-P1.EDB", true), ($"{inUse}/../../../results/FINALSAVES/FS18/FS18.EDB", false),
+                     ($"{inUse}/../../sap-run/design-full.EDB", false), ($"{inUse}/../GAPS/GP10b/GP10b.EDB", false) })
+            if (File.Exists(path))
+                yield return ($"own definitions: the first design overwrite of a {(pier ? "pier with a column" : "spandrel")} just given makes ETABS's own section ({Path.GetFileNameWithoutExtension(path)})", () =>
+                {
+                    var model = ProgramModel.Open(path);
+                    var theirs = WallRecords(model, "WallSection").Where(s => s.Items![pier ? 4 : 5].Number > 0).ToList();
+                    if (Path.GetFileName(path).StartsWith("127", StringComparison.Ordinal)) model.Section(4).Items![2].Items!.Single(a => a.Field("Pier")!.Number > 0).Field("Pier")!.Number = 0; // the wall ETABS had not taken up yet
+                    var holder = model.Section(8).Items![12].Items!.Single(v => v.Name == (pier ? "Piers" : "Spandrels"));
+                    holder.Items = null;
+                    var stories = model.Section(1).All("Story").Select(x => x.Field("Name")!.Text).ToList();
+                    var e = new EdbEdits(model);
+                    foreach (var s in theirs)
+                        e.SetWallOverwrites(pier, stories[(int)s.Items![7].Number - 1], model.Section(8).Items![pier ? 9 : 10].Items![(int)s.Items[pier ? 4 : 5].Number - 1].Field("Name")!.Text, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
+                    var ours = WallRecords(ProgramModel.Open(ProgramFile.Read(model.Write())), "WallSection").Where(s => s.Items![pier ? 4 : 5].Number > 0).ToList();
+                    Check(ours.Count == theirs.Count, $"{ours.Count} sections, not {theirs.Count}");
+                    foreach (var (o, t) in ours.Zip(theirs))
+                    {
+                        // 3 and 29 say what ETABS has designed and run.
+                        var unlike = Unlike(o, t).Split(", ").Where(k => k is not ("" or "3" or "29")).ToList();
+                        Check(unlike.Count == 0, "fields other than ETABS's: " + string.Join(", ", unlike));
+                    }
+                });
+        if (File.Exists($"{inUse}/IU0/IU0.EDB") && File.Exists($"{inUse}/IU4/IU4.EDB"))
+        {
+            yield return ("own definitions: a deleted pier's section goes and the walls follow the others', as ETABS 23.2 saved it (IU4)", () =>
+            {
+                static string Sections(ProgramModel m) => string.Join(" ", WallRecords(m, "WallSection").Select(s => $"{s.Items![4].Number}:{s.Items[10].Items![0].Number}")) + " | "
+                    + string.Join(" ", m.Section(4).Items![2].Items!.Select(a => $"{a.Field("Pier")!.Number}/{a.Items![a.Items.IndexOf(a.Field("Pier")!) + 3].Number}"));
+                var model = ProgramModel.Open($"{inUse}/IU0/IU0.EDB");
+                new EdbEdits(model).DeletePierLabel("IU PA");
+                Check(Sections(model) == Sections(ProgramModel.Open($"{inUse}/IU4/IU4.EDB")), Sections(model));
+            });
+            yield return ("own definitions: every pier, spandrel and diaphragm deleted leaves what a model that never used any holds (IU0)", () =>
+            {
+                var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+                try
+                {
+                    var model = ProgramModel.Open($"{inUse}/IU0/IU0.EDB");
+                    var names = model.Section(8).Items![9].Items!.Select(p => p.Field("Name")!.Text).ToList();
+                    var e = new EdbEdits(model);
+                    foreach (var name in names) e.DeletePierLabel(name);
+                    e.DeleteSpandrelLabel("S1");
+                    foreach (var d in EdbModel.Read(model.File).Diaphragms.Select(d => d.Name).ToList()) e.DeleteDiaphragm(d);
+                    var bytes = model.Write();
+                    var back = ProgramModel.Open(ProgramFile.Read(bytes));
+                    var design = back.Section(8).Items!;
+                    Check(design[9].Items!.Single().Field("Name")!.Text == "P1" && design[10].Items!.Single().Field("Name")!.Text == "S1", "one free P1 and S1");
+                    Check(WallRecords(back, "WallSection").Count == 0 && WallRecords(back, "WallOverwrite").Count == 0 && design[12].Items!.Where(v => v.Name is "Piers" or "Spandrels").All(v => v.Items is null), "no design of a pier is left");
+                    Check(back.Section(4).Items![2].Items!.All(a => a.Field("Pier")!.Number == 0 && a.Field("Diaphragm")!.Number == 0), "nothing has a pier or diaphragm");
+                    var read = EdbModel.Read(ProgramFile.Read(bytes));
+                    Check(read.Diaphragms.Single().Name == "D1", "one free D1");
+                    Check(e.Unproven.Count(u => u.Contains("ETABS always keeps one", StringComparison.Ordinal)) == 3, "each is said: " + string.Join(" | ", e.Unproven)); // ETABS itself
+                }
+                finally { File.Delete(output); }
+            });
+            yield return ("own definitions: every pier label deleted in the Engine is saved, and P1 is left on nothing (IU0)", () =>
+            {
+                var (file, output) = ($"{inUse}/IU0/IU0.EDB", Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB"));
+                try
+                {
+                    var m = EdbSave.Open(file);
+                    foreach (var name in new[] { "P1", "IU PA", "IU PB", "IU PC" })
+                    {
+                        DefinitionUses.FreeLabel(m, "pier", name);
+                        foreach (var raw in m.Passthrough) raw.Lines.RemoveAll(l => E2kText.Tokenize(l) is ["PIERNAME", var n, ..] && E2kText.Unquote(n) == name);
+                    }
+                    var r = EdbSave.Save(file, m, output);
+                    Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                    var back = EdbSave.Open(output);
+                    Check(back.AreaAssigns.All(x => PropertyDefs.Value(x.Extra, "PIER") is null), "no wall has a pier");
+                    Check(ProgramModel.Open(output).Section(8).Items![9].Items!.Single().Field("Name")!.Text == "P1", "P1 alone is left");
+                }
+                finally { File.Delete(output); }
+            });
+            yield return ("own definitions: a model's only diaphragm deleted in the Engine is saved, and D1 is left on nothing (IU0)", () =>
+            {
+                var (file, output) = ($"{inUse}/IU0/IU0.EDB", Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB"));
+                try
+                {
+                    var m = EdbSave.Open(file);
+                    foreach (var name in m.Diaphragms.Select(d => d.Name).ToList()) { DefinitionUses.FreeDiaphragm(m, name); m.Diaphragms.RemoveAll(d => d.Name == name); }
+                    var r = EdbSave.Save(file, m, output);
+                    Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                    var back = EdbSave.Open(output);
+                    Check(back.Diaphragms.Single() is { Name: "D1", Type: "RIGID" } && back.AreaAssigns.All(a => a.Diaphragm is null), "D1 alone, on nothing");
+                }
+                finally { File.Delete(output); }
+            });
+        }
         if (File.Exists($"{edits3}/../defs-J/J05-pier-llrf.EDB"))
             yield return ("own definitions: pier sections worked out from their walls are ETABS's own (J05)", () =>
             {

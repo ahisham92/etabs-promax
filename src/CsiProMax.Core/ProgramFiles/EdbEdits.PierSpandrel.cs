@@ -35,11 +35,11 @@ public sealed partial class EdbEdits
         var list = LabelList(PierList, "WallPier", "pier");
         var place = list.FindIndex(p => p.Field("Name")?.Text == name) + 1;
         if (place == 0) throw new InvalidDataException($"The model has no pier label {name}.");
-        if (list.Count == 1) throw Refused($"deleting pier label {name}, the model's only pier label (no save shows the list left empty)");
         // IU4 (2026-12-24): ETABS deleted a pier before others once its wall was at None; its overwrites went and the later piers'
         // took the place before. A frame that has one is in no save.
         var proven = true;
         TakeOverwrites("PierNumber", place);
+        TakeSections(true, place); // EdbEdits.FirstWallOverwrites.cs
         foreach (var area in List(ObjectsSection, ShellList, "areas"))
             if (area.Field("Pier") is { } p) { if (p.Number == place) p.Number = 0; else if (p.Number > place) p.Number--; }
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
@@ -49,7 +49,7 @@ public sealed partial class EdbEdits
                 if ((both & 0xFFFFFFFF) is var at && at >= place) { BitConverter.GetBytes((both & ~0xFFFFFFFFL) | (at == place ? 0 : at - 1)).CopyTo(slots[FPierSlot].Bytes, 0); proven = false; }
             }
         if (!proven) NotProvenInEtabs($"pier label {name} deleted");
-        list.RemoveAt(place - 1);
+        if (!LeftAsNew(list, "pier label", name, "P1")) list.RemoveAt(place - 1);
         Changed();
     }
 
@@ -61,9 +61,9 @@ public sealed partial class EdbEdits
         var list = LabelList(SpandrelList, "WallSpandrel", "spandrel");
         var place = list.FindIndex(p => p.Field("Name")?.Text == name) + 1;
         if (place == 0) throw new InvalidDataException($"The model has no spandrel label {name}.");
-        if (list.Count == 1) throw Refused($"deleting spandrel label {name}, the model's only spandrel label (no save shows the list left empty)");
         long Moved(long at) => at == place ? 0 : at > place ? at - 1 : at;
         TakeOverwrites("SpandrelNumber", place);
+        TakeSections(false, place);
         foreach (var area in List(ObjectsSection, ShellList, "areas")) area.Items![WallSpandrelLabel].Number = Moved(area.Items[WallSpandrelLabel].Number);
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
             if (frame.Items is { } f && f.Count > LabelsAt(frame) && f[LabelsAt(frame)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double)
@@ -71,9 +71,22 @@ public sealed partial class EdbEdits
                 var both = BitConverter.ToInt64(slots[FPierSlot].Bytes);
                 if (both >> 32 is var at and > 0) BitConverter.GetBytes((Moved(at) << 32) | (both & 0xFFFFFFFF)).CopyTo(slots[FPierSlot].Bytes, 0);
             }
-        list.RemoveAt(place - 1);
+        if (!LeftAsNew(list, "spandrel label", name, "S1")) list.RemoveAt(place - 1);
         NotProvenInEtabs($"spandrel label {name} deleted");
         Changed();
+    }
+
+    /// <summary>The only label or diaphragm of a model, once it is off everything (Ahmed 2026-12-24: every case closed). ETABS never has none: a
+    /// model that uses no pier, spandrel or diaphragm still holds one P1, one S1 and one rigid D1 (over 200 saves), and it closed itself when
+    /// its last ones were deleted (IU5). So the record stays as that one, on nothing, and the save says so.</summary>
+    bool LeftAsNew(List<Value> list, string kind, string name, string first)
+    {
+        if (list.Count != 1) return false;
+        SetText(list[0].Field("Name")!, first);
+        if (kind == "diaphragm") { list[0].Field("SemiRigid")!.Number = 0; list[0].Items![3].Number = 1; }
+        else for (var k = 2; k < list[0].Items!.Count; k++) list[0].Items![k].Number = k == 2 ? 1 : 0;
+        NoSaveShows($"the only {kind} {name} deleted: ETABS always keeps one, so {first} is left as in a new model, on nothing"); // ETABS itself
+        return true;
     }
 
     /// <summary>The design records that name a pier or a spandrel label by its place.</summary>
