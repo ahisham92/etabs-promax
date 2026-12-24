@@ -295,7 +295,8 @@ public sealed partial class SdbEdits
         Field("DefLength", link.DefLength, $"end bytes {LinkLengthAt}");
         Field("DefArea", link.DefArea, $"end bytes {LinkAreaAt}");
         foreach (var (field, q) in new[] { ("PDM2I", 0), ("PDM2J", 1), ("PDM3I", 2), ("PDM3J", 3) }) Field(field, link.PDelta[q], $"6 bytes {LinkPDeltaAt + 8 * q}");
-        if (link.Type != 1)
+        // SAP2000 names them only for a link with a nonlinear direction (NP5 and every save so far, 2026-12-24).
+        if (link.Type != 1 && link.Dofs.Any(d => d.Nonlinear))
         {
             Text("StiffLOpt", StiffLWords.First(w => w.Number == link.StiffL).Word, $"end bytes {LinkStiffLAt}");
             Text("StiffDOpt", StiffDWords.First(w => w.Number == link.StiffD).Word, $"end bytes {LinkStiffDAt}");

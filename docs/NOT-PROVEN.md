@@ -389,6 +389,9 @@ else changed (Ahmed 2026-12-24). Every route was read back from the file on P01;
 | Another kind of hardening, or station spacing by the other rule, with no number given | The choice, with the number the file has for it | The choice and the number in SAP2000's export |
 | A section cut's axis vector | The axis given by a vector too | The cut's axes in SAP2000's export |
 | The rebar diagram's negative fill colour | The positive one, which the file has for both | None: SAP2000 has one colour |
+| A vehicle's own class given a factor other than 1 | A second class of that vehicle (its name with -1), as SAP2000 made of the Engine's file, with the moving load cases on it | Both classes and the cases in SAP2000's export |
+| A shell section's material angle | The field a plane or asolid section keeps its angle in: SAP2000 exported 0 for the one tried before | The angle in SAP2000's export |
+| An X grid line's bubble at the start | Both fields SAP2000's own save has (sap-vars v131), not one | The end in SAP2000's export |
 | A joint made special, or ordinary again | The flag SAP2000's export is read from | SAP2000's export of the joint |
 
 A shear modulus typed gives Poisson's ratio, the Von Mises yield stress the material's own strength, and a load's distance along the frame its
