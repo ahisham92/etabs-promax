@@ -276,7 +276,7 @@ public static class AnalysisResults
         // The flag after the wall sections in the wall design settings (section 8, 23.1 and later).
         if (model.SectionCount >= 8 && model.Section(8).Items is { } design)
             foreach (var group in design)
-                if (group.Items is { Count: > WallGroupRun } g && g.Any(v => v.Items is { } l && l.Any(r => r.Class == "WallSection"))
+                if (group.Items is { Count: > WallGroupRun } g && group.All("WallSection").Any()
                     && g[WallGroupRun] is { Kind: RecordLayouts.Kind.Byte, Number: not 0 } run)
                 { run.Number = 0; changed++; }
         return changed > 0 ? [$"{changed} values the analysis works out put back to 0"] : [];

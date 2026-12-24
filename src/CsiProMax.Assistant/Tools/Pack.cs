@@ -469,6 +469,7 @@ public static class Pack
     /// Flexural Stress Check - Long Term / Normal / Transfer" as empty and gave 708 rows each (0.4.73 full test), so the
     /// pack left real design results out. Read: every such table of a design family that has data, unless it is of a
     /// design code other than the ones that family's tables with data are of (ETABS lists a table per code, all codes).
+    /// A code's second table is of the same code: "AISC 360-16 Castellatd/Cellular" had 16 rows and was left out (2026-12-24).
     /// </summary>
     internal static IReadOnlyList<TableName> DesignListedEmpty(IReadOnlyList<TableName> known)
     {
@@ -476,7 +477,7 @@ public static class Pack
         var codes = with.GroupBy(t => DesignResults.FamilyOf(t.Name)!.Key)
             .ToDictionary(g => g.Key, g => g.Select(t => CodeOf(t.Name)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
         return known.Where(t => t.Empty && DesignResults.FamilyOf(t.Name) is { } f && codes.TryGetValue(f.Key, out var used)
-                && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code)))
+                && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code) || used.Any(u => code.StartsWith(u + " ", StringComparison.OrdinalIgnoreCase))))
             .DistinctBy(t => t.Key).ToList();
     }
 

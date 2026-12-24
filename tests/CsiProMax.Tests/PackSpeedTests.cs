@@ -244,6 +244,9 @@ static class PackSpeedTests
             var read = Pack.DesignListedEmpty([T("Concrete Beam Design Summary - ACI 318-19", false), T("Concrete Beam Design Summary - Hong Kong CP2013", true),
                 T("Concrete Joint Design Summary - ACI 318-19", true), T("Steel Frame Design Summary - AISC 360-16", true)]).Select(t => t.Name).ToList();
             Check(read.SequenceEqual(["Concrete Joint Design Summary - ACI 318-19"]), "only the code in use, of a family with data: " + string.Join(", ", read));
+            read = Pack.DesignListedEmpty([T("Composite Beam Design Envelope - AISC 360-16", false), T("Composite Beam Design Envelope - AISC 360-16 Castellatd/Cellular", true),
+                T("Composite Beam Design Envelope - AISC 360-22 Castellatd/Cellular", true)]).Select(t => t.Name).ToList();
+            Check(read.SequenceEqual(["Composite Beam Design Envelope - AISC 360-16 Castellatd/Cellular"]), "a code's second table (16 rows in ETABS, 2026-12-24): " + string.Join(", ", read));
             Check(PackTables.Kind(T("Frame Assignments - Summary", false, 0)) == "input" && PackTables.Kind(T("Material List by Section Property", false, 0)) == "input", "model summaries go with the inputs");
             Check(PackTables.Kind(T("Frame Assignments - Section Properties", false, 1)) is null, "an importable assignment table is not added");
         });

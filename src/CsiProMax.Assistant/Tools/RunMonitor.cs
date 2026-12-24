@@ -458,7 +458,8 @@ public static class RunLog
             {
                 if (r is not JsonArray row) continue;
                 string V(int i) => i >= 0 && i < row.Count ? row[i]?.ToString() ?? "" : "";
-                bool Said(string v) => v.Trim().Length > 0 && !v.Trim().Equals("No Messages", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("None", StringComparison.OrdinalIgnoreCase) && v.Trim() != "0";
+                // A program writes "No Message" on every member that is fine, in all three fields (design-small Run, 2026-12-24).
+                bool Said(string v) => v.Trim().Length > 0 && !v.Trim().Equals("No Message", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("No Messages", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("None", StringComparison.OrdinalIgnoreCase) && v.Trim() != "0";
                 var s = V(status);
                 var bad = s.Contains("O/S", StringComparison.OrdinalIgnoreCase) || s.Contains("Overstress", StringComparison.OrdinalIgnoreCase) || s.Contains("Fail", StringComparison.OrdinalIgnoreCase) || s.Contains("Error", StringComparison.OrdinalIgnoreCase) || s.Trim() == "NG";
                 var e = Said(V(err)); var w = Said(V(warn));

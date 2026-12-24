@@ -563,7 +563,8 @@ public static class EngineRun
                 if (ctx.Tool("run_design", DesignArgs(program, kinds)) is not { } designed)
                 {
                     var why = Failed(ctx);
-                    lock (Gate) Lines.Add("The design did not run: " + why);
+                    // Also in the Run Report's headline: a run whose wall design stopped said "no warnings" (design check, 2026-12-24).
+                    lock (Gate) { Lines.Add("The design did not run: " + why); _short.Add("The design did not run: " + why); }
                     mon.End("design", "failed", why);
                 }
                 else
