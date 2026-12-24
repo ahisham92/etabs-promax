@@ -573,6 +573,8 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         /// <summary>The cases and combinations the display selection was set for in this session.</summary>
         public string? ShownFor;
         public readonly Dictionary<string, TableData> Reads = new(StringComparer.Ordinal);
+        /// <summary>The objects of the model, which a session does not change: read once for all of its packs.</summary>
+        public readonly Dictionary<string, object> Kept = new(StringComparer.Ordinal);
         public int Depth = 1;
     }
 
@@ -587,6 +589,20 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             else _session = new ReadCache();
         }
         return new Ending(this);
+    }
+
+    /// <summary>
+    /// What <paramref name="read"/> gives, read once in a read session (and every time outside one). A Run makes three packs
+    /// of one model, and SAP2000 gives its joints, frames and areas one by one: 20 to 26 s for each pack of a real model
+    /// (P01, 7,292 joints and 8,003 frames and areas, the timed run of 2026-12-24).
+    /// </summary>
+    internal T Keep<T>(string what, Func<T> read) where T : class
+    {
+        if (_session is not { } session) return read();
+        lock (_gate) if (session.Kept.TryGetValue(what, out var kept)) return (T)kept;
+        var got = read();
+        lock (_gate) if (_session == session) session.Kept[what] = got;
+        return got;
     }
 
     /// <summary>Forgets what the session read (the program's output options changed), keeping the session.</summary>
