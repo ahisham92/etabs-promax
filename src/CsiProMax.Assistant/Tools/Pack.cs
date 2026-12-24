@@ -480,8 +480,11 @@ public static class Pack
         var with = known.Where(t => !t.Empty && DesignResults.IsDesignTable(t.Name)).ToList();
         var codes = with.GroupBy(t => DesignResults.FamilyOf(t.Name)!.Key)
             .ToDictionary(g => g.Key, g => g.Select(t => CodeOf(t.Name)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
-        return known.Where(t => t.Empty && !SapDetails(t.Name) && DesignResults.FamilyOf(t.Name) is { } f && codes.TryGetValue(f.Key, out var used)
-                && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code) || used.Any(u => code.StartsWith(u + " ", StringComparison.OrdinalIgnoreCase))))
+        // The punching table is the only one of its kind and names no code: ETABS 23.2 listed it as empty after a slab design
+        // and gave its 40 rows (Ahmed's PC, 2026-12-24), so once any design has data it is asked for.
+        return known.Where(t => t.Empty && !SapDetails(t.Name) && DesignResults.FamilyOf(t.Name) is { } f
+                && (f == DesignResults.Punching && with.Count > 0 && CodeOf(t.Name) is null || codes.TryGetValue(f.Key, out var used)
+                && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code) || used.Any(u => code.StartsWith(u + " ", StringComparison.OrdinalIgnoreCase)))))
             .DistinctBy(t => t.Key).ToList();
     }
 
