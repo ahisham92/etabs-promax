@@ -79,6 +79,19 @@ static class SdbSingleChangeTests
 
     static bool Number(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
 
+    /// <summary>What no form of the Engine gives, so no save is asked for it (each is told as it is given: "sap2000 entries" in SapOtherObjectsTests): a frame from a joint to
+    /// itself, a load past the end of its frame, a round column with bars along its sides, and the word that a frame is
+    /// curved without its curve (the curve is given with Assign > Frame > Curved).</summary>
+    static bool Impossible(Row r, string field, string to, HashSet<string> round) => field switch
+    {
+        "JointI" => r["JointJ"] == to,
+        "JointJ" => r["JointI"] == to,
+        "IsCurved" => true,
+        "RelDist" or "RelDistA" or "RelDistB" => Number(to) && double.Parse(to, CultureInfo.InvariantCulture) is < 0 or > 1,
+        "ReinfConfig" => to == "Rectangular" && r.Table.StartsWith("FRAME SECTION PROPERTIES 02", StringComparison.Ordinal) && round.Contains(r["SectionName"] ?? ""),
+        _ => false,
+    };
+
     /// <summary>Which definition a field names, so another of the same is picked: null when it names none.</summary>
     static string? Names(string table, string field) => field switch
     {
@@ -95,6 +108,8 @@ static class SdbSingleChangeTests
         "SectionName" or "AnalSect" or "DesignSect" when !table.StartsWith("FRAME SECTION PROPERTIES", StringComparison.Ordinal) => "FRAME SECTION PROPERTIES 01 - GENERAL|SectionName",
         "Section" when table == "AREA SECTION ASSIGNMENTS" => "AREA SECTION PROPERTIES|Section",
         "LinkProp" or "LinkJoint" when table != "LINK PROPERTY DEFINITIONS 01 - GENERAL" => "LINK PROPERTY DEFINITIONS 01 - GENERAL|Link",
+        "TendonSect" when table == "TENDON SECTION ASSIGNMENTS" => "TENDON SECTION DEFINITIONS|TendonSect",
+        "LoadGroup" => "GROUPS 1 - DEFINITIONS|GroupName",
         "BarSizeL" or "BarSizeC" or "RebarSize" => "REBAR SIZES|RebarID",
         "Function" when table.StartsWith("CASE -", StringComparison.Ordinal) => "*FUNCTION",
         _ => null,
@@ -432,6 +447,7 @@ static class SdbSingleChangeTests
         List<string> Domain(string d) => d == "*FUNCTION" ? rows.Where(r => r.Table.StartsWith("FUNCTION -", StringComparison.Ordinal)).Select(r => r["Name"]).Distinct().ToList()
             : d.Split('|') is var p && domains.TryGetValue(p[0], out var rs) ? rs.Select(r => r[p[1]]).Distinct().ToList() : [];
         var cases = new List<(string What, string Was, string To, int Line, Action<List<string>> Do)>();
+        var round = rows.Where(r => r["Shape"] == "Circle").Select(r => r["SectionName"] ?? "").ToHashSet(StringComparer.Ordinal);
         foreach (var r in rows)
             foreach (var (k, v) in r.Fields)
             {
@@ -439,7 +455,9 @@ static class SdbSingleChangeTests
                 if (Skip(r, k) || only?.IsMatch(what) == false || !known.Add(what)) continue;
                 var seen = words.GetValueOrDefault(r.Table)?.GetValueOrDefault(k);
                 var to = new List<string>();
-                if (Names(r.Table, k) is { } d) { if (Domain(d).FirstOrDefault(x => x != v) is { } other) to.Add(other); }
+                if (Names(r.Table, k) is { } d) { if (Domain(d).FirstOrDefault(x => x != v && !Impossible(r, k, x, round)) is { } other) to.Add(other); }
+                // A fillet there is room for, a tenth of the width.
+                else if (k == "FilletRadius" && v == "0" && r["t2"] is { } wide && Number(wide)) to.Add((double.Parse(wide, CultureInfo.InvariantCulture) / 10).ToString("G6", CultureInfo.InvariantCulture));
                 else if (v is "Yes" or "No") to.Add(v == "Yes" ? "No" : "Yes");
                 else if (Number(v) && (seen is null || seen.Keys.Count(Number) * 2 >= seen.Count) )
                 {
@@ -450,6 +468,7 @@ static class SdbSingleChangeTests
                 }
                 else if (seen is { Count: <= 60 } && !Named.Any(n => n.Table == r.Table && n.Field == k) && k is not ("Name" or "Notes"))
                     to.AddRange(seen.Keys.Where(s => s != v && s.Length > 0 && !Number(s)).Take(k.Contains("Color", StringComparison.Ordinal) || r.Table.StartsWith("OPTIONS - COLORS", StringComparison.Ordinal) || k == "Data" ? 1 : 60));
+                to.RemoveAll(t => Impossible(r, k, t, round));
                 foreach (var t in to) cases.Add((what, v, t, r.Line, l => l[r.Line] = Changed(l[r.Line], k, t)));
             }
         // What the engineer types: a name and a note, with the signs a name can hold.

@@ -22,8 +22,8 @@ public static class HandTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_stories",
-            "Sets the model's stories, bottom first (the base level is kept), as Story Data shows them: each with a name and a height, master story or similar to one, splice story with its splice height, and its colour; 'was' for a story that is renamed or kept. Objects on a story left out are deleted with it (Delete Existing Structure at Story), unless it is named in 'keep_structure' (Keep Existing Structure at Story): then they stay where they are, on the story above, whose height must be given with the deleted story's height in it, so that no other story moves.",
-            """{"type":"object","required":["stories"],"properties":{"base_name":{"type":"string"},"base_elevation":{"type":"number"},"keep_structure":{"type":"array","items":{"type":"string"},"description":"Stories left out whose objects stay, on the story above (building models with stories only)."},"stories":{"type":"array","items":{"type":"object","required":["name","height"],"properties":{"name":{"type":"string"},"height":{"type":"number"},"was":{"type":"string"},"master":{"type":"boolean","description":"Master Story."},"similar_to":{"type":"string","description":"Similar To: a master story, or None."},"splice":{"type":"boolean","description":"Splice Story."},"splice_height":{"type":"number"},"color":{"type":"string","description":"Story Color, a name or #rrggbb."}}}}}}""",
+            "Sets the model's stories, bottom first (the base level is kept), as Story Data shows them: each with a name and a height, master story or similar to one, splice story with its splice height, and its colour; 'was' for a story that is renamed or kept. Objects on a story left out are deleted with it (Delete Existing Structure at Story), unless it is named in 'keep_structure' (Keep Existing Structure at Story): then they stay where they are, on the story above, whose height must be given with the deleted story's height in it, so that no other story moves. On a SAP2000 model the levels are its Z grid lines: one left out below another goes alone, and what stands there stays.",
+            """{"type":"object","required":["stories"],"properties":{"base_name":{"type":"string"},"base_elevation":{"type":"number"},"base_was":{"type":"string","description":"The level that is the lowest one now, when it is not the lowest any more or a new one is below it (empty for a new one): SAP2000's Z grid lines only."},"keep_structure":{"type":"array","items":{"type":"string"},"description":"Stories left out whose objects stay, on the story above (building models with stories only)."},"stories":{"type":"array","items":{"type":"object","required":["name","height"],"properties":{"name":{"type":"string"},"height":{"type":"number"},"was":{"type":"string"},"master":{"type":"boolean","description":"Master Story."},"similar_to":{"type":"string","description":"Similar To: a master story, or None."},"splice":{"type":"boolean","description":"Splice Story."},"splice_height":{"type":"number"},"color":{"type":"string","description":"Story Color, a name or #rrggbb."}}}}}}""",
             Ask.Changes, DefineStories, a => "Change the story data"),
         new("define_grids",
             "Sets the model's grid lines as Grid System Data shows them: each with its Grid ID (label), direction (X: a line at x = coordinate; Y: a line at y = coordinate), ordinate, visible and bubble location; the system's name and bubble size. Lines left out are deleted.",
@@ -169,68 +169,97 @@ public static class HandTools
         if (link.Model.Target == ProgramOptions.Sap2000) SapStoryFields(link.Model, a);
         if (link.Model.Target == ProgramOptions.Safe) SafeStoryFields(link.Model, a);
         var keep = Kept(link.Model, a, rows);
-        return link.Edit(m =>
+        var given = a.GetProperty("stories").EnumerateArray().ToList();
+        if (link.Model.Target != ProgramOptions.Sap2000) return link.Edit(m => SetStories(m, rows, given, keep, baseName, Num(a, "base_elevation")));
+        return link.EditWhole(m => SetSapLevels(m, rows, (baseName, Num(a, "base_elevation") ?? m.Stories[0].Elevation, a.TryGetProperty("base_was", out _) ? Opt(a, "base_was") : m.Stories[0].Name)));
+    }
+
+    /// <summary>Define Stories on a SAP2000 model, whose stories are its Z grid lines: the joints on a line go with it, all else keeps
+    /// its name, loads and joints. Moving a level the way a story moves gave a frame another name and lost joint loads where a joint
+    /// lay a hair off the level (D19011's joints at 11.599999999999998; found on P01 and D19011, 2026-12-24). A line deleted goes
+    /// alone, as in SAP2000's Grids form; only one above all that are kept goes with what stands on it, for the joints up there would make a level again.</summary>
+    private static (StructuralModel, JsonNode) SetSapLevels(StructuralModel m, List<(string Name, double Height, string? Was)> rows, (string Name, double At, string? Was) lowest)
+    {
+        double At(string name) => m.Elevation(m.Stories.FindIndex(s => s.Name == name));
+        var levels = new List<(string Name, double To, string? Was)> { lowest };
+        foreach (var r in rows) levels.Add((r.Name, Math.Round(levels[^1].To + r.Height, 10), r.Was));
+        for (var i = 0; i < levels.Count; i++) if (!m.Stories.Exists(s => s.Name == levels[i].Was)) levels[i] = levels[i] with { Was = null };
+        if (levels.Where(l => l.Was is not null).GroupBy(l => l.Was).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"'{twice.Key}' is the 'was' of two stories.");
+        JsonNode? said = null;
+        var top = m.Stories.FindLastIndex(s => levels.Exists(l => l.Was == s.Name));
+        if (top < m.Stories.Count - 1)
         {
-            var oldBase = m.Stories[0];
-            // Lowest first, as the save does them (EdbSave.KeptStories.cs).
-            var stay = m.Stories.Select(s => s.Name).Where(keep.Contains).ToList().Select(n => CsiProMax.Model.StoryKeep.Apply(m, n)!).ToList();
-            var kept = rows.Where(r => r.Was is not null).Select(r => r.Was!).ToHashSet(StringComparer.Ordinal);
-            var gone = m.Stories.Skip(1).Select(s => s.Name).Where(n => !kept.Contains(n)).ToHashSet(StringComparer.Ordinal);
-            var rename = rows.Where(r => r.Was is not null && r.Was != r.Name).ToDictionary(r => r.Was!, r => r.Name, StringComparer.Ordinal);
-            if (baseName != oldBase.Name) rename[oldBase.Name] = baseName;
-            // What stood on a story that is gone goes with it, as it does in ETABS.
-            var bottomFirst = m.Stories.Select(s => s.Name).ToList();
-            var supports = gone.Count == 0 ? 0 : CsiProMax.Model.StorySpans.DropJoints(m, gone);
-            foreach (var g in gone)
-                if (bottomFirst.Take(bottomFirst.IndexOf(g)).LastOrDefault(n => !gone.Contains(n)) is { } under)
-                    CsiProMax.Model.StorySpans.KeepJoints(m, g, under, gone);
-            var standing = CsiProMax.Model.StorySpans.PointsOn(m, gone);
-            var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
-            m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
-            m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
-            m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
-            m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
-            CsiProMax.Model.StorySpans.DropOpenings(m);
-            CsiProMax.Model.StorySpans.DropPoints(m, standing);
-            string R(string s) => rename.TryGetValue(s, out var n) ? n : s;
-            foreach (var x in m.LineAssigns) x.Story = R(x.Story);
-            foreach (var x in m.AreaAssigns) x.Story = R(x.Story);
-            foreach (var x in m.PointAssigns) x.Story = R(x.Story);
-            foreach (var x in m.LineLoads) x.Story = R(x.Story);
-            foreach (var x in m.AreaLoads) x.Story = R(x.Story);
-            foreach (var x in m.PointLoads) x.Story = R(x.Story);
-            CsiProMax.Model.EtabsObjects.StoriesChanged(m, rename, gone);
-            var old = m.Stories.ToDictionary(s => s.Name, StringComparer.Ordinal);
-            var list = new List<Story> { new() { Name = baseName, Elevation = Num(a, "base_elevation") ?? oldBase.Elevation, Extra = oldBase.Extra } };
-            var given = a.GetProperty("stories").EnumerateArray().ToList();
-            var splices = new List<(string, bool, double, string?)>();
-            for (var i = 0; i < rows.Count; i++)
-            {
-                var r = rows[i]; var g = given[i];
-                var was = r.Was is not null && old.TryGetValue(r.Was, out var s) ? s : null;
-                var story = new Story { Name = r.Name, Height = r.Height, Extra = was?.Extra.ToList() ?? [] };
-                if (g.TryGetProperty("master", out _) || g.TryGetProperty("similar_to", out _))
-                    StoryGridOptions.SetMaster(story, g.Flag("master", StoryGridOptions.IsMaster(story)), Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null);
-                else if (StoryGridOptions.SimilarTo(story) is { } sim2 && rename.TryGetValue(sim2, out var to)) StoryGridOptions.SetMaster(story, false, to);
-                // A story similar to one that is gone is similar to none, as the file says once it is deleted (00-base, 2026-12-23).
-                else if (StoryGridOptions.SimilarTo(story) is { } sim3 && gone.Contains(sim3)) StoryGridOptions.SetMaster(story, false, null);
-                var before = was is null ? (false, 0d, (string?)null) : StoryGridOptions.Splice(m, was.Name);
-                splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
-                list.Add(story);
-            }
-            // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
-            CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
-            // Each story's level before the change, under its name after it, so a curve point on a story below stays there.
-            var levels = new Dictionary<string, double>(StringComparer.Ordinal);
-            for (var i = 0; i < m.Stories.Count; i++) if (!gone.Contains(m.Stories[i].Name)) levels[R(m.Stories[i].Name)] = m.Elevation(i);
-            m.Stories = list;
-            PanelObjects.FollowStories(m, levels, rename, gone);
-            CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
-            StoryGridOptions.SetSplices(m, splices);
-            return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : "")
-                + string.Concat(stay.Select(s => $"; {s.Gone} deleted and its {s.Objects} objects kept where they are, on the story above it, under new labels"))
-                + (supports > 0 ? $"; {supports} supports went with the objects that stood on them, as {Csi.Name} does it: assign supports to what stands there now" : ""));
-        });
+            var stay = m.Stories.Take(Math.Max(top, 0) + 1).Skip(1).Select(s => s.Name).ToList();
+            var heights = stay.Select(At).Prepend(m.Stories[0].Elevation).ToList();
+            var none = JsonDocument.Parse("{}").RootElement;
+            said = SetStories(m, stay.Select((n, i) => (n, heights[i + 1] - heights[i], (string?)n)).ToList(), stay.Select(_ => none).ToList(), [], m.Stories[0].Name, null);
+        }
+        var moves = levels.Where(l => l.Was is not null).Select(l => (At(l.Was!), (double?)l.To, l.Name == l.Was ? null : l.Name)).ToList();
+        moves.AddRange(m.Stories.Where(s => !levels.Exists(l => l.Was == s.Name)).Select(s => (At(s.Name), (double?)null, (string?)null)));
+        m = CsiProMax.S2k.SapLabels.MoveLevels(m, moves, levels.Where(l => l.Was is null).Select(l => (l.Name, l.To)).ToList());
+        return (m, said ?? Done($"{rows.Count} stories above {lowest.Name}"));
+    }
+
+    private static JsonNode SetStories(StructuralModel m, List<(string Name, double Height, string? Was)> rows, List<JsonElement> given, HashSet<string> keep, string baseName, double? baseAt)
+    {
+        var oldBase = m.Stories[0];
+        // Lowest first, as the save does them (EdbSave.KeptStories.cs).
+        var stay = m.Stories.Select(s => s.Name).Where(keep.Contains).ToList().Select(n => CsiProMax.Model.StoryKeep.Apply(m, n)!).ToList();
+        var kept = rows.Where(r => r.Was is not null).Select(r => r.Was!).ToHashSet(StringComparer.Ordinal);
+        var gone = m.Stories.Skip(1).Select(s => s.Name).Where(n => !kept.Contains(n)).ToHashSet(StringComparer.Ordinal);
+        var rename = rows.Where(r => r.Was is not null && r.Was != r.Name).ToDictionary(r => r.Was!, r => r.Name, StringComparer.Ordinal);
+        if (baseName != oldBase.Name) rename[oldBase.Name] = baseName;
+        // What stood on a story that is gone goes with it, as it does in ETABS.
+        var bottomFirst = m.Stories.Select(s => s.Name).ToList();
+        var supports = gone.Count == 0 ? 0 : CsiProMax.Model.StorySpans.DropJoints(m, gone);
+        foreach (var g in gone)
+            if (bottomFirst.Take(bottomFirst.IndexOf(g)).LastOrDefault(n => !gone.Contains(n)) is { } under)
+                CsiProMax.Model.StorySpans.KeepJoints(m, g, under, gone);
+        var standing = CsiProMax.Model.StorySpans.PointsOn(m, gone);
+        var removed = m.LineAssigns.RemoveAll(x => gone.Contains(x.Story)) + m.AreaAssigns.RemoveAll(x => gone.Contains(x.Story));
+        m.PointAssigns.RemoveAll(x => gone.Contains(x.Story));
+        m.LineLoads.RemoveAll(x => gone.Contains(x.Story)); m.AreaLoads.RemoveAll(x => gone.Contains(x.Story)); m.PointLoads.RemoveAll(x => gone.Contains(x.Story));
+        m.Lines.RemoveAll(l => !m.LineAssigns.Exists(x => x.Label == l.Label));
+        m.Areas.RemoveAll(l => !m.AreaAssigns.Exists(x => x.Label == l.Label));
+        CsiProMax.Model.StorySpans.DropOpenings(m);
+        CsiProMax.Model.StorySpans.DropPoints(m, standing);
+        string R(string s) => rename.TryGetValue(s, out var n) ? n : s;
+        foreach (var x in m.LineAssigns) x.Story = R(x.Story);
+        foreach (var x in m.AreaAssigns) x.Story = R(x.Story);
+        foreach (var x in m.PointAssigns) x.Story = R(x.Story);
+        foreach (var x in m.LineLoads) x.Story = R(x.Story);
+        foreach (var x in m.AreaLoads) x.Story = R(x.Story);
+        foreach (var x in m.PointLoads) x.Story = R(x.Story);
+        CsiProMax.Model.EtabsObjects.StoriesChanged(m, rename, gone);
+        var old = m.Stories.ToDictionary(s => s.Name, StringComparer.Ordinal);
+        var list = new List<Story> { new() { Name = baseName, Elevation = baseAt ?? oldBase.Elevation, Extra = oldBase.Extra } };
+        var splices = new List<(string, bool, double, string?)>();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i]; var g = given[i];
+            var was = r.Was is not null && old.TryGetValue(r.Was, out var s) ? s : null;
+            var story = new Story { Name = r.Name, Height = r.Height, Extra = was?.Extra.ToList() ?? [] };
+            if (g.TryGetProperty("master", out _) || g.TryGetProperty("similar_to", out _))
+                StoryGridOptions.SetMaster(story, g.Flag("master", StoryGridOptions.IsMaster(story)), Opt(g, "similar_to") is { } sim && !sim.Equals("None", StringComparison.OrdinalIgnoreCase) ? sim : null);
+            else if (StoryGridOptions.SimilarTo(story) is { } sim2 && rename.TryGetValue(sim2, out var to)) StoryGridOptions.SetMaster(story, false, to);
+            // A story similar to one that is gone is similar to none, as the file says once it is deleted (00-base, 2026-12-23).
+            else if (StoryGridOptions.SimilarTo(story) is { } sim3 && gone.Contains(sim3)) StoryGridOptions.SetMaster(story, false, null);
+            var before = was is null ? (false, 0d, (string?)null) : StoryGridOptions.Splice(m, was.Name);
+            splices.Add((r.Name, g.Flag("splice", before.Item1), Num(g, "splice_height") ?? before.Item2, g.TryGetProperty("color", out _) ? Opt(g, "color") : before.Item3));
+            list.Add(story);
+        }
+        // Columns and walls over more than one story keep their ends where they are, as ETABS does (S02, Ahmed 2026-12-05).
+        CsiProMax.Model.StorySpans.Keep(m, m.Stories.Select(x => x.Name).ToList(), list.Select(x => x.Name).ToList(), rename);
+        // Each story's level before the change, under its name after it, so a curve point on a story below stays there.
+        var levels = new Dictionary<string, double>(StringComparer.Ordinal);
+        for (var i = 0; i < m.Stories.Count; i++) if (!gone.Contains(m.Stories[i].Name)) levels[R(m.Stories[i].Name)] = m.Elevation(i);
+        m.Stories = list;
+        PanelObjects.FollowStories(m, levels, rename, gone);
+        CsiProMax.Model.EtabsObjects.FollowLevels(m, levels);
+        StoryGridOptions.SetSplices(m, splices);
+        return Done($"{rows.Count} stories above {baseName}" + (gone.Count > 0 ? $"; {gone.Count} deleted with {removed} objects on them" : "")
+            + string.Concat(stay.Select(s => $"; {s.Gone} deleted and its {s.Objects} objects kept where they are, on the story above it, under new labels"))
+            + (supports > 0 ? $"; {supports} supports went with the objects that stood on them, as {Csi.Name} does it: assign supports to what stands there now" : ""));
     }
 
     /// <summary>The stories deleted with Keep Existing Structure at Story (ETABS 23.2's saves ST2K and ST3K, 2026-12-23). A story with none
@@ -267,15 +296,6 @@ public static class HandTools
     /// </summary>
     private static void SapStoryFields(StructuralModel m, JsonElement a)
     {
-        // The base's name too: on D19011 it changed the Engine's model and was written nowhere (silent drop); on P01, where
-        // the base is Z grid line Z1, the save refused it as a Z grid line deleted (harness, 2026-12-14).
-        if (Opt(a, "base_name") is { } baseName && baseName != m.Stories[0].Name)
-            throw new ToolInputException($"SAP2000 has no base story name: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so the base {m.Stories[0].Name} cannot be renamed {baseName} in its model file. Rename the Z grid line in SAP2000 itself (Define > Coordinate Systems/Grids).");
-        // The base's elevation too: SAP2000 has no base level to set (its base is the lowest Z grid line). On P01 a base
-        // of -1 left the save refusing restraints it could not copy (cloud .SDB option run, 2026-12-17); the model is moved
-        // with Edit > Move instead.
-        if (Num(a, "base_elevation") is { } baseAt && Math.Abs(baseAt - m.Stories[0].Elevation) > 1e-9)
-            throw new ToolInputException($"SAP2000 has no base elevation: it has no stories (the Engine keeps a SAP2000 model's levels as Z grid lines), so the base {m.Stories[0].Name} cannot be set to {baseAt}. Move the model with Edit > Move instead.");
         foreach (var g in a.GetProperty("stories").EnumerateArray())
         {
             var name = Opt(g, "was") ?? Opt(g, "name") ?? "";

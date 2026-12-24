@@ -22120,7 +22120,8 @@ function sapPropsShow(name, p) {
 function hmSapReinforcement(shape, now, sizes, rebars, done) {
   const r = {...(now || {TYPE: "Column", PATTERN: shape === "Concrete Circle" ? "C-8" : "R-3-3", TRANSREINF: "TIES", DESIGNCHECK: "DESIGN", COVER: 0.04 * (uLen[hmU().l] || 1), CONFINEBARSPACING: 0.15 * (uLen[hmU().l] || 1), NUMCONFINEBARS3: 3, NUMCONFINEBARS2: 3})};
   const pat = /^R-(\d+)-(\d+)$/.exec(r.PATTERN || "") || /^C-(\d+)$/.exec(r.PATTERN || "") || [];
-  const circ = /^C-/.test(r.PATTERN || "") || (!r.PATTERN && shape === "Concrete Circle");
+  // SAP2000 gives a round column a circle of bars only.
+  const circ = shape === "Concrete Circle" || /^C-/.test(r.PATTERN || "");
   const sizeOf = a => { const x = sizes.find(b => Math.abs(b.area - parseFloat(a)) < 1e-9 * Math.max(1, b.area) || Math.abs(b.area - parseFloat(a)) / b.area < 1e-3); return x ? x.name : ""; };
   const sizeSel = (id, a, def) => `<button title="Define bar sizes" class="rbPlus" style="width:22px;padding:0">+</button><select id="${id}">${opts(sizes.map(b => b.name), sizeOf(a) || def || (sizes[0] || {}).name)}</select>`;
   const plus = (id, v) => `<span style="display:flex;gap:4px"><button class="rbMat" title="Define a material" style="width:22px;padding:0">+</button><select id="${id}" style="flex:1;min-width:150px">${opts(rebars, v || rebars[0])}</select></span>`;
@@ -22129,7 +22130,7 @@ function hmSapReinforcement(shape, now, sizes, rebars, done) {
   const d = dialog("Reinforcement Data", `<div class="sapRb"><style>.sapRb fieldset{margin:0 0 6px}.sapRb .g2{grid-template-columns:1fr auto}</style>
     <fieldset><legend>Rebar Material</legend><div class="g2"><span>Longitudinal Bars</span>${plus("rbL", r.LONGBARMATERIAL)}<span>Confinement Bars  (Ties)</span>${plus("rbC", r.CONFINEBARMATERIAL)}</div></fieldset>
     <fieldset><legend>Design Type</legend><label style="display:block"><input type="radio" name="rbT" value="Column" ${r.TYPE !== "Beam" ? "checked" : ""}> Column  (P-M2-M3 Design)</label><label style="display:block"><input type="radio" name="rbT" value="Beam" ${r.TYPE === "Beam" ? "checked" : ""}> Beam  (M3 Design Only)</label></fieldset>
-    <div id="rbCol"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Reinforcement Configuration</legend><label style="display:block"><input type="radio" name="rbG" value="R" ${circ ? "" : "checked"}> Rectangular</label><label style="display:block"><input type="radio" name="rbG" value="C" ${circ ? "checked" : ""}> Circular</label></fieldset>
+    <div id="rbCol"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Reinforcement Configuration</legend><label style="display:block"><input type="radio" name="rbG" value="R" ${circ ? "" : "checked"} ${shape === "Concrete Circle" ? "disabled" : ""}> Rectangular</label><label style="display:block"><input type="radio" name="rbG" value="C" ${circ ? "checked" : ""}> Circular</label></fieldset>
       <fieldset><legend>Confinement Bars</legend><label style="display:block"><input type="radio" name="rbS" value="TIES" ${r.TRANSREINF !== "SPIRAL" ? "checked" : ""}> Ties</label><label style="display:block"><input type="radio" name="rbS" value="SPIRAL" ${r.TRANSREINF === "SPIRAL" ? "checked" : ""}> Spiral</label></fieldset></div>
       <fieldset><legend id="rbLg">Longitudinal Bars - Rectangular Configuration</legend><div class="g2">${row("Clear Cover for Confinement Bars", inp("rbCv", r.COVER))}
         <span class="rbR">Number of Longit Bars Along 3-dir Face</span><span class="rbR" style="text-align:right">${inp("rb3", circ ? 3 : pat[1] || 3)}</span><span class="rbR">Number of Longit Bars Along 2-dir Face</span><span class="rbR" style="text-align:right">${inp("rb2", circ ? 3 : pat[2] || 3)}</span>
@@ -25539,8 +25540,8 @@ async function hmExtras(what, direct) {
     slabpanels: panelList("slab_panel", "Slab Panels", "Slab Panel"),
     supportlines: panelList("support_line", "Support Lines", "Support Line"),
     hyperstatic: {title: "Hyperstatic Load Cases", list: xd.hyperstatic_cases, tool: "define_hyperstatic_case", form: (c, after) =>
-      dialog("Hyperstatic Load Case Data", `<div class="g2"><span>Load Case Name</span><input id="xN" value="${esc(c ? c.name : (xd.prestress_cases[0] || "PT") + "-HP")}" ${c ? "disabled" : ""}><span>Linear static case (prestress)</span><select id="xBC">${opts(xd.prestress_cases, c ? c.base_case : xd.prestress_cases[0])}</select><span>Scale factor</span><input id="xSF" type="number" step="any" value="${c ? c.scale : 1}"></div>${xd.prestress_cases.length ? "" : '<p class="kv">Add a load pattern of type Prestress-Final first: its linear static case is the base case.</p>'}`,
-        [["OK", d => submit(d, "define_hyperstatic_case", {name: q(d, "#xN").value.trim(), base_case: q(d, "#xBC").value, scale: fnum(d, "#xSF")}, after), true], ["Cancel"]], {width: 420})},
+      dialog("Hyperstatic Load Case Data", `<div class="g2"><span>Load Case Name</span><input id="xN" value="${esc(c ? c.name : (xd.prestress_cases[0] || "PT") + "-HP")}" ${c ? "disabled" : ""}><span>Linear static case (prestress)</span><select id="xBC">${opts(xd.prestress_cases, c ? c.base_case : xd.prestress_cases[0])}</select>${program === "sap2000" ? "" : `<span>Scale factor</span><input id="xSF" type="number" step="any" value="${c ? c.scale : 1}">`}</div>${xd.prestress_cases.length ? "" : '<p class="kv">Add a load pattern of type Prestress-Final first: its linear static case is the base case.</p>'}`,
+        [["OK", d => submit(d, "define_hyperstatic_case", {name: q(d, "#xN").value.trim(), base_case: q(d, "#xBC").value, scale: q(d, "#xSF") ? fnum(d, "#xSF") : undefined}, after), true], ["Cancel"]], {width: 420})},
   };
   if (what === "jconstraint") {
     const names = hmJoints(); if (!names.length) return hmSay("Select the members whose joints go in the constraint first.", true);
@@ -26118,7 +26119,7 @@ async function hmSapGridSystems() {
           if (!j.ok) { formError(d, j.error); return false; }
           if (JSON.stringify(T.Z) !== JSON.stringify(JSON.parse(was).Z)) {
             const z = T.Z.slice().sort((a, b) => a.at - b.at); if (z.length < 2) { formError(d, "GLOBAL's Z grid lines are the model's levels: keep the base and at least one above it."); return false; }
-            const j2 = await hmRun("define_stories", {base_name: z[0].id, base_elevation: z[0].at, stories: z.slice(1).map((g, i) => ({name: g.id.trim(), height: +(g.at - z[i].at).toFixed(6), was: g.was && !g.base ? g.was : undefined}))}, true);
+            const j2 = await hmRun("define_stories", {base_name: z[0].id, base_elevation: z[0].at, ...(z[0].base ? {} : {base_was: z[0].was || ""}), stories: z.slice(1).map((g, i) => ({name: g.id.trim(), height: +(g.at - z[i].at).toFixed(6), was: g.was || undefined}))}, true);
             if (!j2.ok) { formError(d, j2.error); return false; }
           }
         } else {
