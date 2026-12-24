@@ -1293,7 +1293,7 @@ function famOf(name) {
   // The same sorting as the pack's (DesignResults.FamilyOf).
   const own = numberedDesign.exec(norm(name)); if (own) return own[1] === "concreteshell" ? "shell" : own[1];
   const n = norm(name), has = (...w) => w.some(x => n.includes(x)), dw = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
-  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity")) return null;
+  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity", "hingesdef")) return null;
   if (has("punch")) return "punching";
   if (has("composite") && has("column") && has("detail")) return "compcol";
   if (!has(...dw) && !has("strip", "reinforc", "rebar")) return null;
@@ -1321,7 +1321,7 @@ function readWallLabels() {
   const real = v => v && !/^none$/i.test(String(v).trim());
   for (const t of Object.values(P.tables)) {
     const n = norm(t.name); if (!/pier|spandrel/.test(n) || !n.includes("label")) continue;
-    const u = col(t.fields, "UniqueName", "Unique Name"), pc = col(t.fields, "Pier Name", "PierName", "Pier", "Pier Label"), sc = col(t.fields, "Spandrel Name", "SpandrelName", "Spandrel", "Spandrel Label");
+    const u = col(t.fields, "UniqueName", "Unique Name"), pc = col(t.fields, "Pier Name", "PierName", "Pier", "Pier Label", "PierLabel"), sc = col(t.fields, "Spandrel Name", "SpandrelName", "Spandrel", "Spandrel Label", "SpandName", "SpandLabel");
     if (u < 0) continue;
     const by = /area|wall|shell/.test(n) ? aBy : fBy;
     for (const r of t.rows) { const o = by.get(String(r[u])); if (!o) continue; if (pc >= 0 && real(r[pc])) o.pier = String(r[pc]); if (sc >= 0 && real(r[sc])) o.spandrel = String(r[sc]); }
@@ -1339,20 +1339,23 @@ function readRatios() {
     const k = famOf(t.name); if (!k || !t.rows || !t.rows.length) continue;
     const f = t.fields, c = {
       u: col(f, "UniqueName", "Unique Name", "Frame", "Area"), label: col(f, "Label", "Beam", "Column", "Brace", "Point"), story: col(f, "Story"),
-      pier: col(f, "Pier", "Pier Label", "PierLabel", "Pier Name"), spandrel: col(f, "Spandrel", "Spandrel Label", "SpandrelLabel", "Spandrel Name"),
+      pier: col(f, "Pier", "Pier Label", "PierLabel", "Pier Name"), spandrel: col(f, "Spandrel", "Spandrel Label", "SpandrelLabel", "Spandrel Name", "SpandName", "SpandLabel"),
       station: col(f, "Station", "Location", "Station Location", "StationLoc", "Station Loc", "Loc"),
       status: col(f, "Status", "Error Summary", "Errors", "ErrMsg", "Error", "Warnings", "WarnMsg", "Messages", "Warning")};
     const skip = new Set([c.u, c.label, c.story, c.pier, c.spandrel, c.station]);
+    // A stress check of a beam with no tendon was not made: ETABS lists it as 0 with no combination, which is no ratio (Ahmed's PC, 2026-12-24).
+    const by = f.map(x => /^dc(tens|comp)(top|bot)$/.test(norm(x)) ? col(f, "Cmb" + x.slice(2)) : -1), made = (r, i) => by[i] < 0 || String(r[by[i]] ?? "").trim() !== "";
+    const unmade = f.map((x, i) => by[i] >= 0 && !t.rows.some(r => made(r, i)));
     const numeric = f.map((x, i) => { if (skip.has(i) || /combo|elev/.test(norm(x))) return false; let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; } return m > 0 && n >= m * 0.6; });
     const overall = f.findIndex(x => norm(x) === "overallratio"), isR = i => numeric[i] && (overall >= 0 ? i === overall : isRatioField(f[i])), detail = designDetail(t.name);
     let fam = fams.get(k); if (!fam) fams.set(k, fam = {key: k, name: famInfo[k], items: new Map(), fields: [], tables: [], from: new Set()});
     fam.tables.push(t.name); fam.from.add(t.from ? (t.from === "api" ? "the API's summary" : t.from.replace(/^file: /, "exported file ")) : "design tables");
     // A field a design is shown by is kept however few of its rows hold a number: the others say why in words.
-    const known = f.map(x => inTable.has(norm(x)));
+    const known = f.map((x, i) => inTable.has(norm(x)) && t.rows.some(r => r[i] !== undefined && r[i] !== null && String(r[i]).trim() !== ""));
     // A slab strip has no object of its own and a punching check stands at a joint: both are placed by the table's own point.
     const strip = k === "slab" ? col(f, "StripObject", "Strip Object", "Strip") : -1, joint = k === "punching" ? col(f, "Point", "PointLabel", "Joint", "Label") : -1;
     const layer = col(f, "Layer"), gx = col(f, "GlobalX", "X"), gy = col(f, "GlobalY", "Y");
-    f.forEach((x, i) => { if ((numeric[i] || known[i]) && !fam.fields.some(y => y.name === x)) fam.fields.push({name: x, ratio: isR(i)}); });
+    f.forEach((x, i) => { if ((numeric[i] || known[i]) && !unmade[i] && !fam.fields.some(y => y.name === x)) fam.fields.push({name: x, ratio: isR(i)}); });
     const combos = f.map((x, i) => /combo/.test(norm(x)) ? i : -1).filter(i => i >= 0);
     for (const r of t.rows) {
       const story = c.story >= 0 ? String(r[c.story]) : "";
@@ -1371,13 +1374,13 @@ function readRatios() {
         key = o ? o.type + ":" + o.name : u || l + "@" + story; objs = o ? [o] : []; label = l || (o ? o.name : u);
       }
       let it = fam.items.get(key); if (!it) fam.items.set(key, it = {key, label, story, objs, rows: [], ratio: undefined, ratioField: "", combo: "", status: "", fam: k});
-      const vals = {}; f.forEach((x, i) => { if ((numeric[i] || known[i]) && isNum(r[i])) vals[x] = parseFloat(r[i]); });
+      const vals = {}; f.forEach((x, i) => { if ((numeric[i] || known[i]) && isNum(r[i]) && made(r, i)) vals[x] = parseFloat(r[i]); });
       const row = {t: t.name, st: c.station >= 0 ? String(r[c.station]) : "", vals, raw: r, fields: f, detail}; it.rows.push(row);
       if (!objs.length && (strip >= 0 || joint >= 0)) {
         if (gx >= 0 && gy >= 0 && isNum(r[gx]) && isNum(r[gy])) row.at = [+r[gx], +r[gy], elevOf(story) ?? slabLevel()];
         else if (joint >= 0) row.at = pointXyz.get(label) || pointXyz.get(label + "@" + story);
       }
-      if (!detail) f.forEach((x, i) => { if (isR(i) && isNum(r[i])) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
+      if (!detail) f.forEach((x, i) => { if (isR(i) && isNum(r[i]) && made(r, i)) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = by[i] >= 0 ? String(r[by[i]]) : combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
       if (c.status >= 0 && r[c.status] && !/^(no message|no messages|ok|none|)$/i.test(String(r[c.status]).trim())) it.status = String(r[c.status]);
     }
   }
@@ -1452,7 +1455,7 @@ function buildDesignView() {
   for (const it of fam.list) {
     if (!it.objs.length) {
       // A slab strip's stations and a punching check, at the points their own table gives; the largest is drawn first, so it is never the one left out.
-      const text = x => show.ratio ? x.toFixed(2) : k !== 1 ? String(Math.round(x * k)) : fmt(x), at = it.rows.filter(r => r.at && has(r)), own = [];
+      const text = x => show.ratio ? String(+x.toFixed(3)) : k !== 1 ? String(Math.round(x * k)) : fmt(x), at = it.rows.filter(r => r.at && has(r)), own = [];
       if (res.dvalues) for (const r of at) { const a = valOf(r, fa), b = fb ? valOf(r, fb) : undefined;
         if (a !== undefined) own.push({at: r.at, pt: true, text: text(a), dy: fb ? -1 : 0, objs: [], v: a, over: show.ratio && a > 1}); if (b !== undefined) own.push({at: r.at, pt: true, text: text(b), dy: 1, objs: [], v: b}); }
       labels.push(...own.sort((x, y) => Math.abs(y.v) - Math.abs(x.v))); continue;
@@ -1464,7 +1467,7 @@ function buildDesignView() {
       const pts = it.objs.flatMap(o => o.type === "f" ? [o.a, o.b] : o.pts);
       labels.push({at: [0, 1, 2].map(i => pts.reduce((m, q) => m + q[i], 0) / pts.length), text: words, dy: 0, objs: it.objs, over: /^o\/s/i.test(words)}); continue;
     }
-    const text = x => x === undefined ? "" : show.ratio ? x.toFixed(2) : k !== 1 ? String(Math.round(x * k)) : fmt(x);
+    const text = x => x === undefined ? "" : show.ratio ? String(+x.toFixed(3)) : k !== 1 ? String(Math.round(x * k)) : fmt(x);
     const name = res.dnames && (fam.key === "pier" || fam.key === "spandrel") ? it.label + ": " : "";
     if (it.objs.length === 1 && it.objs[0].type === "f") {
       // Along the member at its stations: the first, the largest and the last, as the programs label them.
@@ -1801,7 +1804,7 @@ function rowPlacer(t) {
   const f = t.fields, fBy = new Map(frames.map(x => [x.name, x])), aBy = new Map(areas.map(x => [x.name, x])), tn = norm(t.name);
   // The programs number joints, frames and areas apart, so a table's kind says which a unique name is.
   const jointTable = /^(joint|diaphragm|pointspring|soilpressure|assembledjoint|point)/.test(tn), areaFirst = /(area|shell|slab|wall|plane|floor)/.test(tn) && !/(frame|beam|column|brace)/.test(tn);
-  const u = jointTable ? -1 : col(f, ...objWords), lab = col(f, "Label"), story = col(f, "Story"), pier = col(f, "Pier", "Pier Label", "PierLabel", "Pier Name"), span = col(f, "Spandrel", "Spandrel Label", "SpandrelLabel", "Spandrel Name");
+  const u = jointTable ? -1 : col(f, ...objWords), lab = col(f, "Label"), story = col(f, "Story"), pier = col(f, "Pier", "Pier Label", "PierLabel", "Pier Name"), span = col(f, "Spandrel", "Spandrel Label", "SpandrelLabel", "Spandrel Name", "SpandName", "SpandLabel");
   const jt = jointTable ? col(f, "UniqueName", "Unique Name", "Joint", "Point", "Node", "PointLabel", "Label") : col(f, "Joint", "Point", "Node", "PointLabel", "Joint Label"), gx = col(f, "GlobalX", "X"), gy = col(f, "GlobalY", "Y"), gz = col(f, "GlobalZ", "Z");
   const station = col(f, "Station", "Loc", "ElemStation", "Location"), loc = col(f, "Location");
   const walls = {pier: new Map(), spandrel: new Map()};

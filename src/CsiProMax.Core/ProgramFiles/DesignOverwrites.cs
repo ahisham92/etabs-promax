@@ -527,6 +527,13 @@ public sealed partial class EdbEdits
         var inch = 0.0254 / (ModelUnits.LengthM(EdbModel.LengthUnits.ElementAtOrDefault((int)Model.Section(1).Items![1].Items![1].Number) ?? "") ?? throw NoTemplate("the file's length unit"));
         if (!column) foreach (var key in new[] { "MaxDepth", "MaxWidth" }) SetDouble(made.Field(key)!, made.Field(key)!.Double * inch);
         list.Add(made);
+        // The file says beside the list that there are overwrites, and whether the program's design envelopes follow them, one for
+        // each: a new overwrite has none, so the old results go (design-small, 2026-12-24: 12 overwrites and no envelope).
+        if (!column && Model.Section(DesignSection).Field("Composite") is { } composite)
+        {
+            (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, 0);
+            composite.Field("Envelopes")!.Items = null;
+        }
         SetDouble(record.Items[12], BitConverter.Int64BitsToDouble((BitConverter.DoubleToInt64Bits(record.Items[12].Double) & ~0xFFFFFFFFL) | (uint)list.Count));
         NoSaveShows($"design overwrites of frame {frame}, which had no {what} design record of its own");
         return made;

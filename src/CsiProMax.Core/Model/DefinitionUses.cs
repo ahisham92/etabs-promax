@@ -65,6 +65,8 @@ public static class DefinitionUses
     }
 
     /// <summary>What is made of a group goes with it: its section cuts, its performance checks and the stage operations on it.
+    /// ETABS 23.2 shows such a cut with GROUP " " and then saves an empty place for it, so the cut is lost without a word
+    /// (IU1, 2026-12-24); here it is deleted and said.
     /// A stage with nothing else to do goes too. A staged case with nothing else at all is refused by name, as
     /// a case is not something to lose without a word.</summary>
     public static List<string> FreeGroup(StructuralModel m, string name)

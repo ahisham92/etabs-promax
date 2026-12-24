@@ -367,7 +367,8 @@ public static class SdbModel
         /// SAP2000's API) and steel (format 11, two blocks; D19011's sixteen frames). Each value is kept as minus itself when the user
         /// set it, and the program's own (0 or a positive number) when not, which the export shows as 0 or "Program Determined"; the
         /// design section is minus its 1-based place in the sections list, and a choice minus its number in the code's own list. Every
-        /// code keeps an item at the same place (SapDesign). Aluminum and cold formed overwrites are in no save yet.</summary>
+        /// code keeps an item at the same place (SapDesign). Aluminum (format 8) and cold formed (format 7) have one
+        /// block after the frame's place (DS15 and DS03, 2026-12-24).</summary>
         void FrameOverwrites()
         {
             foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
@@ -530,7 +531,7 @@ public static class SdbModel
                 foreach (var (key, at) in new[] { ("Rho", 120), ("Sds", 128), ("PhiT", 136), ("PhiCTied", 144), ("PhiCSpiral", 152), ("PhiV", 160), ("PhiVSeismic", 168), ("PhiVJoint", 176), ("TanTheta", 56) }) Number(row, concrete, c, key, at);
             }
             const string aluminum = "AluminumPreferences";
-            if (model.Field(aluminum)?.Field("Code")?.Text == "AA 2015" && Settings(aluminum, 5, 462) is { } a)
+            if (model.Field(aluminum)?.Field("Code")?.Text == "AA 2015" && Settings(aluminum, 5, 461) is { } a)
             {
                 var row = Row("PREFERENCES - ALUMINUM DESIGN - AA 2015");
                 // The methods: SAP2000 26.3 kept table edits of these unchanged (v185 to v187), its API changed them
@@ -549,7 +550,7 @@ public static class SdbModel
                     Number(row, aluminum, a, (asd ? "Omega" : "Phi") + key, asd ? at + 56 : at);
             }
             const string cold = "ColdFormedPreferences";
-            if (model.Field(cold)?.Field("Code")?.Text == "AISI-16" && Settings(cold, 4, 487) is { } f)
+            if (model.Field(cold)?.Field("Code")?.Text == "AISI-16" && Settings(cold, 4, 481) is { } f)
             {
                 var row = Row("PREFERENCES - COLD FORMED DESIGN - AISI-16");
                 Code(row, cold, f, "THDesign", 0, Envelopes);
@@ -1963,7 +1964,7 @@ public static class SdbModel
                 {
                     var d = Row("FRAME DESIGN PROCEDURES");
                     Add(d, "Frame", name, from + ".Name");
-                    Add(d, "DesignProc", Word($"Frame {name} design procedure", At(f, 52).Number, (1, "From Material"), (2, "From Material"), (9, "No Design"), (-9, "No Design")), from + ".52"); // 1 (steel frames), 9: big test D19011
+                    Add(d, "DesignProc", Word($"Frame {name} design procedure", At(f, 52).Number, (1, "From Material"), (2, "From Material"), (7, "From Material"), (8, "From Material"), (9, "No Design"), (-9, "No Design")), from + ".52"); // 1 (steel frames), 9: big test D19011
                     var t = Row("FRAME LOAD TRANSFER OPTIONS");
                     Add(t, "Frame", name, from + ".Name");
                     Add(t, "Transfer", At(f, 57).Bytes[64] == 0 ? "Yes" : "No", from + ".57 byte 64");

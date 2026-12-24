@@ -1,0 +1,72 @@
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// An .EDB whose members were given a design in ETABS opens in the Engine: several composite beams, a steel joist of ETABS's own
+/// library, and walls with piers and spandrels. ETABS's save of the design check's small model (design-small, 2026-12-24) had all
+/// three and was refused, so the Run on it never started.
+/// </summary>
+static class EdbDesignedFileTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static Value Number(double d) => new() { Kind = RecordLayouts.Kind.Double, Bytes = BitConverter.GetBytes(d) };
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("record layouts: Y(...) after a list is read only when the byte before the list is 1", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: b L(i) Y(L(i)) b");
+            byte[] one = [1, 1, 0, 0, 0, 7, 0, 0, 0]; // a list of one whole number
+            foreach (var there in new[] { false, true })
+            {
+                byte[] data = [(byte)(there ? 1 : 0), .. one, .. there ? one : [], 9];
+                var section = new RecordReader(data, layouts).ReadSection(1, 0, data.Length);
+                Check(section.Items![1].Items is { Count: 1 } && section.Items[^1].Number == 9 && section.Items[2].Items is not null == there, there ? "the second list is read" : "no second list");
+                var written = new MemoryStream();
+                RecordReader.Write(section, written);
+                Check(written.ToArray().AsSpan().SequenceEqual(data), "written back byte for byte");
+            }
+        });
+        // The empty ETABS file is not in the public repository: the generic save on this PC, else the project's small model.
+        const string small = "/mnt/project-files/pc-captures/big-test/models/etabs-small-00-base.EDB";
+        if ((BlankFiles.For("etabs") ?? (File.Exists(small) ? File.ReadAllBytes(small) : null)) is { } start) yield return ("edb records: several composite beams' overwrites, their design envelopes only when the file says so, and a joist's capacities", () =>
+        {
+            var file = ProgramFile.Read(start);
+            var layouts = RecordLayouts.Shipped("ETABS");
+            Value Seed()
+            {
+                var line = File.ReadLines(Path.Combine(SourceText.Root(), "src/CsiProMax.Core/Seeds/records-etabs.txt")).First(l => l.StartsWith("CompositeOverwrite@26 frame ", StringComparison.Ordinal));
+                return layouts.ReadRecord(Convert.FromHexString(line.Split(' ')[^1].Trim()), 2305);
+            }
+            foreach (var envelopes in new[] { false, true })
+            {
+                var model = ProgramModel.Open(file);
+                var composite = model.Section(8).Field("Composite")!;
+                composite.Field("Overwrites")!.Items = [Seed(), Seed(), Seed()];
+                (composite.Field("HasOverwrites")!.Number, composite.Field("HasEnvelopes")!.Number) = (1, envelopes ? 1 : 0);
+                if (envelopes) composite.Field("Envelopes")!.Items = [new Value { Kind = RecordLayouts.Kind.List, Items = [] }];
+                var joist = model.Section(2).All("FrameSection").First();
+                joist.Field("JoistSpans")!.Items = [.. new double[] { 0.19, 3048, 6096 }.Select(Number)];
+
+                var written = model.Write();
+                var again = ProgramModel.Open(ProgramFile.Read(written)); // refused unless every section reads whole and writes back the same
+                var back = again.Section(8).Field("Composite")!;
+                Check(back.Field("Overwrites")!.Items is { Count: 3 }, "the three beams' overwrites");
+                Check(envelopes == back.Field("Envelopes")!.Items is not null, "the envelopes are read only when the byte before the overwrites says so");
+                Check(again.Section(2).All("FrameSection").First().Field("JoistSpans")!.Items is { Count: 3 } spans && spans[1].Double == 3048, "the joist's spans");
+            }
+        });
+
+        var saved = Environment.GetEnvironmentVariable("CPM_BIG_TEST") is { Length: > 0 } folder
+            ? Path.Combine(Path.GetDirectoryName(folder)!, "solver", "design-run", "small", "design-small-full.EDB") : "";
+        if (!File.Exists(saved)) yield break;
+        yield return ("edb save: ETABS's own save with 12 composite beams, a joist, piers and a spandrel opens, and a change is written into it", () =>
+        {
+            var records = ProgramModel.Open(saved);
+            Check(records.Section(8).Field("Composite")!.Field("Overwrites")!.Items!.Count == 12 && records.Section(8).All("WallOverwrite").Count() == 4 && records.Section(8).All("SpandrelOverwrite").Count() == 2, "every design record");
+            Check(records.Section(2).All("JoistCapacity").Count() == 25, "the joist's 25 spans");
+            var model = EdbSave.Open(saved);
+            Check(new[] { "FST300", "ENC500", "24K10" }.All(n => model.FrameSections.Any(s => s.Name == n)), "the tube, the encased column and the joist");
+        });
+    }
+}

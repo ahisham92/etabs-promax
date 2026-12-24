@@ -458,12 +458,14 @@ public static class RunLog
             {
                 if (r is not JsonArray row) continue;
                 string V(int i) => i >= 0 && i < row.Count ? row[i]?.ToString() ?? "" : "";
-                bool Said(string v) => v.Trim().Length > 0 && !v.Trim().Equals("No Messages", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("None", StringComparison.OrdinalIgnoreCase) && v.Trim() != "0";
+                // A program writes "No Message" on every member that is fine, in all three fields (design-small Run, 2026-12-24).
+                bool Said(string v) => v.Trim().Length > 0 && !v.Trim().Equals("No Message", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("No Messages", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("None", StringComparison.OrdinalIgnoreCase) && v.Trim() != "0";
                 var s = V(status);
                 var bad = s.Contains("O/S", StringComparison.OrdinalIgnoreCase) || s.Contains("Overstress", StringComparison.OrdinalIgnoreCase) || s.Contains("Fail", StringComparison.OrdinalIgnoreCase) || s.Contains("Error", StringComparison.OrdinalIgnoreCase) || s.Trim() == "NG";
                 var e = Said(V(err)); var w = Said(V(warn));
                 if (bad) fail++; if (e) errors++; if (w) warnings++;
-                if ((bad || e) && examples.Count < 8)
+                // One line an object and message: SAP2000's shell design says the same at every joint, load case and step of an area (504 rows, 2026-12-24).
+                if ((bad || e) && examples.Count < 8 && !examples.Any(x => x!["object"]!.ToString() == V(obj) && x["status"]!.ToString() == s && x["message"]!.ToString() == (e ? V(err) : V(warn))))
                     examples.Add(new JsonObject { ["object"] = V(obj), ["status"] = s, ["message"] = e ? V(err) : V(warn) });
             }
             if (fail + errors + warnings == 0) continue;

@@ -4702,7 +4702,7 @@ public sealed partial class SdbEdits
         // that procedure's overwrite list. The frame's own overwrite goes, the later places of the same procedure move down,
         // and every overwrite's frame place after this frame moves down (pile P03 concrete; D19011 D07 with steel).
         var (procedure, overwrite) = (frame.Items[FOverwrite].Number, frame.Items[FMesh].Number);
-        if (overwrite > 0 && procedure is not (1 or 2)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
+        if (overwrite > 0 && procedure is not (1 or 2 or 7 or 8)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
         if (Nested(root, "ConcreteOverwrites") is { Items: { } concrete } concreteList)
         {
             if (procedure == 2 && overwrite > 0)
@@ -5817,6 +5817,7 @@ public sealed partial class SdbEdits
     /// <returns>What was changed.</returns>
     public IReadOnlyList<string> ClearResults()
     {
+        ClearDesign();
         if (!HasResults) return [];
         var cases = List("LoadCases");
         foreach (var c in cases)
@@ -5848,6 +5849,15 @@ public sealed partial class SdbEdits
             combo.Items![7].Number = 0;
         }
         return [$"{done} load cases marked not run", $"{combos.Count} combinations marked not run"];
+    }
+
+    /// <summary>The concrete design's results go with the analysis: their list, and the last byte of the concrete preferences
+    /// that says it is there (0 in every save made before a design, 1 in the DR save after one, 2026-12-24).</summary>
+    void ClearDesign()
+    {
+        if (root.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).FirstOrDefault(v => v.Name == "ConcreteDesignResults") is not { Items: not null } results) return;
+        results.Items = null;
+        root.Field("ConcretePreferences")!.Items![^1].Bytes[^1] = 0;
     }
 
     /// <summary>The solver's files beside a model that SAP2000 deletes when it unlocks it (the series: .K_0, .K_I, .K_J,
