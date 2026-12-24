@@ -577,6 +577,19 @@ non-uniform load tables have not been seen, nor how long SAFE takes to list them
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not. With a proof, `SolvedResults.EachCase` goes back to one check of each kind.
 
+## A large ETABS model's results shown right after a Run
+
+ETABS 23.2 on a large building model (timed runs of 2026-12-23 and 24): the load cases' joint, frame and shell results were found the
+same as ETABS's, and the modes' `FrameForce`. The PC was not there after that (Ahmed 2026-12-24: "There will be no PC"), so the rows below are
+not proven on a large model. The Engine says "not proven" beside each of them until a Run has found it the same. On our small model (m5) all are ETABS's own.
+
+| What | What is known | What would prove it |
+| --- | --- | --- |
+| The modes' `FrameJointForce`, `AreaForceShell`, `AreaStressShell`, `AreaStrainShell` and `AreaJointForceShell` | The same as ETABS's on m5. On the large model ETABS did not come back from the first within 3 minutes, so a Run now asks for up to 60 single elements | The timed run's version 23 with `--modes`, on the analysed large model: a line for each call |
+| Combinations built from the load cases | Linear Add and Envelope the same on m5, SAP2000's s5 too. The large model's check was made, its lines are on the PC only | The lines "Combinations (...)" of that run's `results check.txt` |
+| `Joint Drifts` and `Joint Design Reactions` made from the joint results (`JointTables.cs`), when the time limit ended them | Every row the same on m5, all 12 modes too (`samples/joint-tables-m5.txt`). ETABS needs 16 and 9 minutes for the large model's | A Run of the large model: it checks a load case, then more in 3 minutes, and says what it found. A load case it did not reach, and the modes, say "not proven". Their combinations are not made |
+| A minimised ETABS window kept up while a file opens | A file opened in a minimised ETABS gave error miOpen and half a model | A Run started with the window minimised |
+
 ## Spectra and time functions by code (ETABS)
 
 ETABS 23.2's own saves FN1 to FN4 (2026-12-23) hold 471 functions of every table it has, and the Engine writes each of them the same
