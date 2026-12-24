@@ -1,3 +1,4 @@
+using System.Globalization;
 using CsiProMax.Assistant.Sap2000;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
@@ -20,12 +21,12 @@ public static class EtabsDesignAtRun
         try
         {
             var rows = DesignKept.Rows(model);
-            return rows.Count == 0 ? [] : Put(link, rows);
+            return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length);
         }
         catch (Exception ex) when (SapDesignAtRun.Expected(ex)) { return [SapDesignAtRun.NotIn(link, ex)]; }
     }
 
-    static List<string> Put(ICsiLink link, List<DesignKept.Row> rows)
+    static List<string> Put(ICsiLink link, List<DesignKept.Row> rows, string length)
     {
         var program = link.Program.Name;
         var names = link.Tables();
@@ -35,7 +36,8 @@ public static class EtabsDesignAtRun
             var table = names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key.Table) || Plain(t.Key) == Plain(group.Key.Table));
             if (table is null) why.Add($"{program} has no table {group.Key.Table}");
             var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
-            foreach (var row in group) if (KeyOf(row, table is null || row.Kind != "Label" ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            var units = table is null ? [] : UnitsOf(link, table.Key);
+            foreach (var row in group.Select(g => g with { Values = InUnits(g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind != "Label" ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
             if (table is not null && sent.Count > 0)
             {
                 // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
@@ -68,6 +70,22 @@ public static class EtabsDesignAtRun
         "Label" => unique is { Length: > 0 } ? new() { ["UniqueName"] = unique } : null,
         _ => new() { [row.Kind] = row.Name, ["Story"] = row.Story },
     };
+
+    /// <summary>The unit each of the table's fields is in, as the program says it.</summary>
+    static Dictionary<string, string> UnitsOf(ICsiLink link, string table) => (Dictionary<string, string>)link.Raw($"read the units of '{table}'", m =>
+    {
+        int version = 0, n = 0; string[] keys = [], names = [], about = [], units = []; bool[] importable = [];
+        var of = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Convert.ToInt32(m.DatabaseTables.GetAllFieldsInTable(table, ref version, ref n, ref keys, ref names, ref about, ref units, ref importable)) != 0 || keys is null || units is null) return of;
+        for (var i = 0; i < Math.Min(keys.Length, units.Length); i++) of[keys[i]] = units[i] ?? "";
+        return of;
+    })!;
+
+    /// <summary>The model's lengths in the unit the program's table is in; every other kept value has no unit.</summary>
+    internal static Dictionary<string, string> InUnits(Dictionary<string, string> values, string length, Dictionary<string, string> units) => values.ToDictionary(v => v.Key, v =>
+        ModelUnits.FieldDim(v.Key) == ModelUnits.Dim.Len && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
+            && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            ? ModelUnits.Round(number * ours / theirs).ToString(CultureInfo.InvariantCulture) : v.Value);
 
     static string? UniqueName(ICsiLink link, DesignKept.Row row) => (string?)link.Raw($"find frame {row.Name} at {row.Story}", m =>
     {
