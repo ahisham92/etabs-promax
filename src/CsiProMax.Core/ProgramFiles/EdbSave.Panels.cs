@@ -4,19 +4,33 @@ using CsiProMax.Model;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// Slab panels and support lines in the program's own file where that file shows their record (EdbEdits.Panels.cs, 2026-12-23):
-/// read into the model the Engine opens, written as steps said to be not proven, and read back. In any other file nothing
-/// here writes a byte, and PanelsKept keeps them beside it.
+/// Slab panels and support lines in the program's own file (EdbEdits.Panels.cs, 2026-12-24): read into the model the Engine
+/// opens, written as steps said to be not proven, and read back. A model with neither is written exactly as before.
 /// </summary>
 public static partial class EdbSave
 {
-    static bool HoldsPanels(ProgramFile file) => EdbEdits.PanelRecords.Any(r => r.List is not null || file.Data.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(r.Class)) >= 0);
+    /// <summary>True when the file names one of their records (its name after its length), looked up in its bytes as HoldsSlabRebar does.</summary>
+    static bool HoldsPanels(ProgramFile file) => EdbEdits.PanelRecords.Any(r => file.Data.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes((char)r.Class.Length + r.Class)) >= 0);
 
-    /// <summary>The kinds the file at <paramref name="path"/> holds itself; it is only read for a model that has any.</summary>
+    static bool AnyPanel(StructuralModel m) => PanelObjects.Kinds.Any(k => k.Plan && PanelObjects.All(m, k).Count > 0);
+
+    /// <summary>Writes the program's file at <paramref name="path"/> to <paramref name="output"/> without its slab panel and support line
+    /// records; false, with nothing written, when it holds none.</summary>
+    public static bool WithoutPanels(string path, string output)
+    {
+        var file = ProgramFile.Read(path);
+        if (!HoldsPanels(file)) return false;
+        var records = ProgramModel.Open(file);
+        if (!EdbEdits.TakePanelsOut(records)) return false;
+        records.Write(output);
+        return true;
+    }
+
+    /// <summary>The kinds the file at <paramref name="path"/> has a place for; it is only read for a model that has any.</summary>
     public static IReadOnlySet<string> PanelPlaces(StructuralModel model, string path)
     {
-        if (!PanelsKept.Lines(model).Any() || !File.Exists(path) || ProgramFile.Read(path) is not { } file || !HoldsPanels(file)) return new HashSet<string>();
-        return EdbEdits.PanelPlaces(ProgramModel.Open(file));
+        if (!PanelsKept.Lines(model).Any() || !File.Exists(path)) return new HashSet<string>();
+        return EdbEdits.PanelPlaces(ProgramModel.Open(path));
     }
 
     /// <summary>Puts the file's own slab panels and support lines into the model read from it.</summary>
@@ -35,7 +49,7 @@ public static partial class EdbSave
 
     static void PanelPlan(StructuralModel before, StructuralModel target, ProgramFile file, List<(string What, Action<EdbEdits> Step)> plan, List<string> edits)
     {
-        if (!HoldsPanels(file)) return;
+        if (!HoldsPanels(file) && !AnyPanel(target)) return;
         foreach (var key in EdbEdits.PanelPlaces(ProgramModel.Open(file)))
         {
             var kind = PanelObjects.Of(key);
@@ -62,7 +76,7 @@ public static partial class EdbSave
     static IEnumerable<string> PanelDifferences(StructuralModel target, byte[] written)
     {
         var file = ProgramFile.Read(written);
-        if (!HoldsPanels(file)) yield break;
+        if (!HoldsPanels(file) && !AnyPanel(target)) yield break;
         var records = ProgramModel.Open(file);
         var places = EdbEdits.PanelPlaces(records);
         var back = EdbEdits.Panels(records, target).Select(p => PanelKey(p.Kind, p.Name, p.Story, p.Points)).Order(StringComparer.Ordinal).ToList();

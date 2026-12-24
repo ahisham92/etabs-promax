@@ -1543,6 +1543,7 @@ public static class EngineRun
             var r = sap is not null
                 ? Same(sap)
                 : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
+            if (r.Written && !NoPanels(program, copy)) return (null, ["The slab panels could not be taken out of the run's copy, so the model goes in as its text file."]);
             if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(r.Edits, program.Name, r.Unproven)}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
         }
@@ -1562,9 +1563,19 @@ public static class EngineRun
         {
             File.Copy(source, copy, overwrite: true);
             File.SetAttributes(copy, FileAttributes.Normal);
-            return copy;
+            return NoPanels(null, copy) ? copy : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Takes the slab panels and support lines out of a run's copy of an .EDB or .FDB: their record is a guess
+    /// (EdbEdits.Panels.cs, 2026-12-24) and could stop the program opening it. False when it could not.</summary>
+    static bool NoPanels(CsiProgram? program, string copy)
+    {
+        if (program == CsiProgram.Sap2000 || Path.GetExtension(copy).ToLowerInvariant() is not (".edb" or ".fdb")) return true;
+        try { CsiProMax.ProgramFiles.EdbSave.WithoutPanels(copy, copy); return true; }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException) { return true; } // a file this reader does not know holds none of ours
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The pack and its Viewer page: beside the model's own file, named after it; in the run folder for a model never saved.</summary>
