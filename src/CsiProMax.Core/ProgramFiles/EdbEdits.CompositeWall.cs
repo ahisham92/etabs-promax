@@ -19,8 +19,9 @@ namespace CsiProMax.ProgramFiles;
 /// Y01 and Y02 of FINALSAVES4 (2026-12-22, Wall1 made in the form on Ahmed's run copy) place three more: with
 /// CSTIFFNESSMODIFIER1 0.7 and CSTIFFNESSMODIFIER2 0.5 field 9 is 0.7 and field 10 is 0.5, and changing the wall to
 /// Beam / Spandrel turns byte 5 to 1 and nothing else.
-/// A pair of fields these saves show equal is written only when the Engine's two values are equal too; otherwise it is
-/// refused by name until a save with two different values shows which is which.
+/// No save shows two different values in the pairs 0 and 1 (plates) and 2 and 4 (total thickness, tie spacing): they are written in the
+/// order of ETABS's own .e2k line (total thickness, web plate, flange plate, tie diameter, tie spacing), with the tie spacing
+/// after its diameter, and said not proven until script IU7 shows them (Ahmed 2026-12-24: every real wall was refused for it).
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -36,8 +37,6 @@ public sealed partial class EdbEdits
         // ETABS keeps a length in every composite wall (field 8; its own .e2k always gives WALLLENGTH, a spandrel's too):
         // without one the file would hold the form's default, which the Engine's model does not say.
         if (c.Length is null) return "a composite wall without WALLLENGTH: the file always keeps one (field 8 of CompositeWallData), and the Engine's model gives none";
-        if (c.PlateThick != c.FlangeThick) return $"a composite wall with PLATETHICK {N(c.PlateThick)} and FLANGEPLATETHICK {N(c.FlangeThick)} unequal: W01 has both 12, so which of fields 0 and 1 of CompositeWallData is the web plate is not known";
-        if (c.TotalThick != c.TieSpacing) return $"a composite wall with TOTALTHICK {N(c.TotalThick)} and TIEBARSPACING {N(c.TieSpacing)} unequal: W01 has both 300, so which of fields 2 and 4 of CompositeWallData is the total thickness is not known";
         return null;
     }
 
@@ -75,6 +74,7 @@ public sealed partial class EdbEdits
         SetDouble(d[8], c.Length!.Value);
         SetDouble(d[9], c.InPlane);
         SetDouble(d[10], c.OutOfPlane);
+        if (c.PlateThick != c.FlangeThick || c.TotalThick != c.TieSpacing) NotProvenInEtabs($"composite wall {name}: which plate is the web's and which thickness the wall's, by the order of ETABS's text file");
         shells.Add(copy);
         Changed();
     }

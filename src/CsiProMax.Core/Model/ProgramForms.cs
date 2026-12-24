@@ -237,6 +237,16 @@ public static class ProgramForms
     /// <summary>The code of ETABS's composite walls, on a tab of its own in the wall preferences.</summary>
     public const string CompositeWallCode = "AISC 360-22 Composite";
 
+    /// <summary>What picking the composite walls' code comes to: the walls designed by it now, and what makes another wall one of them.</summary>
+    public static string CompositeWallNote(StructuralModel m)
+    {
+        var sections = m.ShellSections.Where(s => s.IsWall && s.Get("MODELINGTYPE") == "Composite").Select(s => s.Name).ToHashSet();
+        var walls = m.AreaAssigns.Count(a => a.Section is { } s && sections.Contains(s));
+        var own = Code(m, "shear_wall");
+        return $"Nothing had to change: {CompositeWallCode} is already the code of every wall with a composite section ({walls} wall{(walls == 1 ? "" : "s")} in this model), and the other walls stay on {(own.Length > 0 ? own : "their own code")}. "
+            + "To design a wall by it, give the wall a composite section: define_shell_type with modeling Composite (its concrete, steel plates and ties), then assign it to the wall.";
+    }
+
     /// <summary>Sets a design's code, refused unless the program has it.</summary>
     public static void SetCode(StructuralModel m, string kind, string code)
     {
@@ -245,9 +255,9 @@ public static class ProgramForms
         var known = codes.FirstOrDefault(c => c.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"{d.Name} has no code '{code}'. Its codes: {string.Join(", ", codes)}.");
         // ETABS keeps its composite walls' preferences by themselves, always by this code: picked for the walls, ETABS 23.2 kept
-        // the concrete walls' code as it was (edits3 209).
-        if (kind == "shear_wall" && known == CompositeWallCode)
-            throw new ArgumentException($"{known} is the code of composite walls alone, which always use it: it is not a code to pick for {d.Name}. Set its values with its own table, '{d.TablePrefix}{known}'.");
+        // the concrete walls' code as it was (edits3 209). So picking it is no fault and changes nothing: CompositeWallNote says
+        // which walls go by it and how another one does (Ahmed 2026-12-24).
+        if (kind == "shear_wall" && known == CompositeWallCode) return;
         ProgramFiles.EdbModel.OverwritesFollowCode(m, kind, known);
         m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
         var rows = m.Kept.TryGetValue(CodesKept, out var have) ? have : m.Kept[CodesKept] = [];
