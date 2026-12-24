@@ -109,7 +109,7 @@ public sealed partial class SdbEdits
         var section = f[FSection].Number;
         var material = section > 0 ? Item(List("FrameSections"), (int)section, "frame section").Field("Material")!.Number : 0;
         var type = material > 0 ? Item(List("Materials"), (int)material, "material").Field("Type")!.Number : 0;
-        f[FOverwrite].Number = type is 1 or 2 ? type
+        f[FOverwrite].Number = type is 1 or 2 ? type : type is 4 ? 7 : type is 5 ? 8 // aluminum and cold formed: DS03 and DS15, 2026-12-24
             : frames.FirstOrDefault(x => x.Items![FSection].Number == section && x.Items[FCurved].Number == 0 && x.Items[FOrientation].Number is 1 or 2 or 3)?.Items![FOverwrite].Number ?? 9;
     }
 }

@@ -148,7 +148,7 @@ public sealed partial class SdbEdits
         return PutField(table, row, field, text).Place;
     }
 
-    static bool Proven(string table, string field) => ProvenFields.TryGetValue(table, out var proven) && proven.Contains(field, StringComparer.OrdinalIgnoreCase);
+    static bool Proven(string table, string field) => new[] { ProvenFields, KeptFields }.Any(t => t.TryGetValue(table, out var proven) && proven.Contains(field, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Changes fields of one row of SAP2000's table text in the places the reader has for them, also where no save has shown the
     /// field changed alone (Ahmed 2026-12-23: try what has no save): those are named as not proven. The rest of
@@ -273,6 +273,53 @@ public sealed partial class SdbEdits
         ["PREFERENCES - CONCRETE DESIGN - ACI 318-19"] = ["NumCurves", "NumPoints", "PatLLF", "UFLimit", "Rho", "Sds", "PhiT", "PhiCTied", "PhiCSpiral", "PhiV", "PhiVSeismic", "PhiVJoint", "TanTheta", "THDesign", "SeisCat"], // v170, v171, v176
         ["PREFERENCES - CONCRETE SHELL DESIGN - EUROCODE 2-2004"] = ["GammaS", "GammaC", "AlphaCC", "AlphaCT", "CotTheta", "Country", "CrackCond", "ShrDesMet"], // v200, v201, v202, v203
         ["PREFERENCES - STEEL DESIGN - AISC 360-16"] = ["PatLLF", "SRatioLimit", "MaxIter", "ImpFactor", "SystemRho", "SystemSds", "SystemR", "SystemCd", "Omega0", "NLCoeff", "PhiB", "PhiC", "PhiTY", "PhiTF", "PhiV", "PhiVRolledI", "PhiVT", "DLRat", "SDLAndLLRat", "LLRat", "TotalRat", "NetRat", "THDesign", "FrameType", "SDC", "Provision", "OmegaB", "OmegaC", "OmegaTY", "OmegaTF", "OmegaV", "OmegaVRolledI", "OmegaVT", "AMethod", "SOMethod", "SRMethod", "HSSWelding"], // v150, v151, v152, v153, v156, v157, v158, v159, v161
+    };
+
+    /// <summary>More fields SAP2000 26.3 kept as the Engine wrote them, in 35 files it opened and saved again (NP5, 2026-12-24).</summary>
+    static readonly IReadOnlyDictionary<string, string[]> KeptFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ACTIVE DEGREES OF FREEDOM"] = ["RY", "UZ"],
+        ["AREA SECTION PROPERTIES"] = ["DrillDOF"],
+        ["AUTO COMBINATION OPTION DATA 01 - GENERAL"] = ["AutoGen"],
+        ["AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL"] = ["KinFactor", "SWaterDepth", "WaveHeight", "WavePeriod"],
+        ["CASE - MODAL 1 - GENERAL"] = ["AutoShift"],
+        ["CONNECTIVITY - TENDON"] = ["JointI", "JointJ"],
+        ["FRAME DESIGN PROCEDURES"] = ["DesignProc"],
+        ["FRAME LOAD TRANSFER OPTIONS"] = ["Transfer"],
+        ["FRAME OUTPUT STATION ASSIGNMENTS"] = ["AddAtElmInt", "AddAtPtLoad", "MaxStaSpcg", "MinNumSta"],
+        ["FRAME SECTION ASSIGNMENTS"] = ["MatProp"],
+        ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["A2Mod", "A3Mod", "AMod", "AS2", "AS3", "Area", "CGOffset2", "CGOffset3", "Color", "Cw",
+            "EccV2", "EccV3", "I22", "I23", "I33", "JMod", "MMod", "Material", "R22", "R33", "S22Left", "S22Right", "S33Bot", "S33Top", "TorsConst",
+            "WMod", "Z22", "Z33", "t2", "t2b", "t3", "tf", "tfb", "tw"],
+        ["GRID LINES"] = ["AllVisible"],
+        ["GROUPS 1 - DEFINITIONS"] = ["Aluminum", "AutoSeismic", "AutoWind", "Bridge", "ColdFormed", "Color", "Concrete", "MassWeight", "SectionCut",
+            "SelDesAlum", "SelDesCold", "SelDesSteel", "Selection", "Stage", "Steel"],
+        ["LOAD CASE DEFINITIONS"] = ["BaseCase"],
+        ["LOAD PATTERN DEFINITIONS"] = ["DesignType"],
+        ["MATERIAL PROPERTIES 01 - GENERAL"] = ["Color"],
+        ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["UnitMass"],
+        ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["FinalSlope", "SHard", "SMax", "SRup", "SSHysType"],
+        ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["DAngle", "FAngle", "Fc", "FinalSlope", "LtWtConc", "SCap", "SFc", "SSCurveOpt", "eFc"],
+        ["MATERIAL PROPERTIES 03E - REBAR DATA"] = ["FinalSlope", "SCap", "SHard", "UseCTDef"],
+        ["MATERIAL PROPERTIES 03F - TENDON DATA"] = ["FinalSlope"],
+        ["MATERIAL PROPERTIES 06 - DAMPING PARAMETERS"] = ["HysMass", "HysStiff", "VisMass", "VisStiff"],
+        ["MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA"] = ["CPComp", "CPTens", "IOComp", "IOTens", "IgnoreTens", "LSComp", "LSTens"],
+        ["OPTIONS - COLORS - DISPLAY"] = ["AreaEdge", "AreaFillBot", "AreaFillSd", "Axes", "GuideLines", "Highlight", "LinesCable", "LinesFrame",
+            "LinesFrmDL", "LinesTendon", "Points", "Releases", "Restraints", "ShadowLines", "SolidEdge", "SolidF1", "SolidF2", "SolidF3", "SolidF4",
+            "SolidF5", "SolidF6", "SpringLinks"],
+        ["OPTIONS - COLORS - OUTPUT"] = ["Contour1", "Contour10", "Contour11", "Contour12", "Contour13", "Contour14", "Contour15", "Contour2",
+            "Contour3", "Contour4", "Contour5", "Contour6", "Contour7", "Contour8", "Contour9", "DFillNeg", "DFillPos", "DFillRPos", "Ratio1",
+            "Ratio2", "Ratio3", "Ratio4", "Ratio5", "RatioNotC", "RatioVal1", "RatioVal2", "RatioVal3", "RatioVal4", "Transpare"],
+        ["PREFERENCES - ALUMINUM DESIGN - AA 2015"] = ["Bridge", "UseLatFact"],
+        ["PREFERENCES - COLD FORMED DESIGN - AISI-16"] = ["UseLatFact"],
+        ["PREFERENCES - CONCRETE DESIGN - ACI 318-19"] = ["BCCDesign", "CTorsion", "IgnoreBPu", "MinEccen"],
+        ["PREFERENCES - CONCRETE SHELL DESIGN - EUROCODE 2-2004"] = ["AddTenForce"],
+        ["PREFERENCES - DIMENSIONAL"] = ["AutoZoom", "MaxFont", "MergeTol", "PLineThick", "SLineThick", "ShrinkFact", "SnapTol", "TextFileLen"],
+        ["PREFERENCES - STEEL DESIGN - AISC 360-16"] = ["CheckDefl", "HSSReduceT", "PlugWeld", "SeisCode", "SeisLoad"],
+        ["PROGRAM CONTROL"] = ["RegenHinge"],
+        ["REBAR SIZES"] = ["Area", "Diameter"],
+        ["TENDON LAYOUT DATA 01 - GENERAL"] = ["MaxDiscLen"],
+        ["TENDON LAYOUT DATA 02 - SEGMENTS"] = ["SegType", "XGlobal", "YGlobal", "ZGlobal"],
     };
 
     /// <summary>The 0-based row of a table whose field <paramref name="key"/> is <paramref name="value"/>, as the reader
@@ -4654,7 +4701,7 @@ public sealed partial class SdbEdits
         // that procedure's overwrite list. The frame's own overwrite goes, the later places of the same procedure move down,
         // and every overwrite's frame place after this frame moves down (pile P03 concrete; D19011 D07 with steel).
         var (procedure, overwrite) = (frame.Items[FOverwrite].Number, frame.Items[FMesh].Number);
-        if (overwrite > 0 && procedure is not (1 or 2)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
+        if (overwrite > 0 && procedure is not (1 or 2 or 7 or 8)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
         if (Nested(root, "ConcreteOverwrites") is { Items: { } concrete } concreteList)
         {
             if (procedure == 2 && overwrite > 0)
@@ -5766,6 +5813,7 @@ public sealed partial class SdbEdits
     /// <returns>What was changed.</returns>
     public IReadOnlyList<string> ClearResults()
     {
+        ClearDesign();
         if (!HasResults) return [];
         var cases = List("LoadCases");
         foreach (var c in cases)
@@ -5797,6 +5845,15 @@ public sealed partial class SdbEdits
             combo.Items![7].Number = 0;
         }
         return [$"{done} load cases marked not run", $"{combos.Count} combinations marked not run"];
+    }
+
+    /// <summary>The concrete design's results go with the analysis: their list, and the last byte of the concrete preferences
+    /// that says it is there (0 in every save made before a design, 1 in the DR save after one, 2026-12-24).</summary>
+    void ClearDesign()
+    {
+        if (root.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).FirstOrDefault(v => v.Name == "ConcreteDesignResults") is not { Items: not null } results) return;
+        results.Items = null;
+        root.Field("ConcretePreferences")!.Items![^1].Bytes[^1] = 0;
     }
 
     /// <summary>The solver's files beside a model that SAP2000 deletes when it unlocks it (the series: .K_0, .K_I, .K_J,

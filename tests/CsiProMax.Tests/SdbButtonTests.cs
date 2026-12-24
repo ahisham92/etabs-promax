@@ -376,10 +376,9 @@ static class SdbButtonTests
             var (text, failed) = (result.Text, result.IsError);
             // A form SAP2000 does not have (P-Delta Options, Live Load Reduction Factors, Spring Properties, Convert to SD Section) answers so and changes nothing.
             if (failed && tool is "define_pdelta" or "set_live_load_reduction" or "define_spring" or "define_pier_spandrel" or "set_connection_preferences" or "frame_section_to_sd" && text.Contains("SAP2000 has no", StringComparison.Ordinal)) return;
-            // ETABS's link, curve and relabel items answer in SAP2000's own words on its .SDB: links are drawn with
-            // draw_sap_object, and no SAP2000 26.3 save shows a curved frame or relabelled objects (0.4.113 SAP2000 report
-            // bugs 7 and 13, Ehab 2026-12-07).
-            if (failed && tool is "add_links" or "relabel_objects" && text.Contains("SAP2000", StringComparison.Ordinal) && !text.Contains("ETABS", StringComparison.Ordinal)) return; // ETABS itself
+            // ETABS's link item answers in SAP2000's own words on its .SDB: links are drawn with draw_sap_object (0.4.113
+            // SAP2000 report bug 13, Ehab 2026-12-07).
+            if (failed && tool is "add_links" && text.Contains("SAP2000", StringComparison.Ordinal) && !text.Contains("ETABS", StringComparison.Ordinal)) return; // ETABS itself
             if (failed) throw new Exception("the command failed: " + text[..Math.Min(400, text.Length)]);
             // The input must really change the model (Ahmed 2026-12-06: "nothing to write" is no pass), and the change must
             // reach the .SDB: a save that finds the file already holding it dropped the change.

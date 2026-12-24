@@ -146,10 +146,10 @@ static class SapOtherObjectsTests
             var steps = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Sap2000", "SapObjectsRoundTrip.cs"));
             Check(steps.Contains("found.Contains((d.Kind, d.Name))", StringComparison.Ordinal) && steps.Contains("so there is none to delete", StringComparison.Ordinal), "the field test deletes only what SAP2000 read back");
         });
-        // 0.4.113 SAP2000 report bugs 4, 7 and 13 (Ehab 2026-12-07): on a model saved into SAP2000's own .SDB, a work plane
-        // and new labels were kept in the Engine and lost at the save, and add_links and set_curve answered as another
+        // 0.4.113 SAP2000 report bugs 4 and 13 (Ehab 2026-12-07): on a model saved into SAP2000's own .SDB, a work plane
+        // was kept in the Engine and lost at the save, and add_links and set_curve answered as another
         // program's objects. Each now says no in SAP2000's own words and changes nothing; an ETABS model keeps its work plane.
-        yield return ("sap2000 .SDB model: work planes, relabels, ETABS-style links and curves are refused in SAP2000's words", () =>
+        yield return ("sap2000 .SDB model: work planes, ETABS-style links and curves are refused in SAP2000's words", () =>
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Sdb", [6, 5], [4], 2, 3.2));
             link.Model.Target = ProgramOptions.Sap2000;
@@ -169,8 +169,6 @@ static class SapOtherObjectsTests
                 throw new Exception($"{tool} was taken on a SAP2000 .SDB model");
             }
             Says(HandTools.All, "define_work_plane", new { name = "WP1", points = new[] { new[] { 0.0, 0, 0 }, new[] { 6.0, 0, 0 }, new[] { 0.0, 6, 3 } } }, "SAP2000 has no work planes");
-            Says(EditTools.All, "relabel_objects", new { }, "Edit > Change Labels");
-            Says(EditTools.All, "relabel_objects", new { frames = new Dictionary<string, string> { [beam.Label] = "NEW1" } }, "Edit > Change Labels");
             Says(EtabsObjectTools.All, "add_links", new { links = new[] { new[] { 0.0, 0, 6, 0 } }, stories = new[] { beam.Story } }, "draw_sap_object");
             // SAP2000's curved frames are Circular Arc - 3rd Point Coords (sap-kinds-am V01): ETABS's types, floor edges and
             // spline tension are not SAP2000's.
