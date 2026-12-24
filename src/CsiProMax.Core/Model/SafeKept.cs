@@ -47,6 +47,36 @@ public static class SafeKept
     /// </summary>
     static readonly string[] OwnTables = [StructureExtras.SpringTable("point"), StructureExtras.SpringTable("line"), StructureExtras.SpringTable("area")];
     public static bool Own(string table) => OwnTables.Contains(table, StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Two of SAFE's own Assign forms whose place in its file no save shows: Shell > Rib Locations, and a frame left out of the
+    /// floors' mesh. Their rows stay on the object (Assign.Tables), are kept beside the .FDB and go into the .f2k (2026-12-24).
+    /// </summary>
+    public const string RibTable = "Area Assignments - Slab Rib Locations", FrameInMesh = "Frame Assignments - Frame Floor Meshing Option";
+    static bool OnObjects(string table) => table.Equals(RibTable, StringComparison.OrdinalIgnoreCase) || table.Equals(FrameInMesh, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for a row that says what SAFE says of every frame itself: Include in Mesh, in each .f2k SAFE has written (RC-PN's).</summary>
+    static bool AsSafeHasIt(string table, IReadOnlyDictionary<string, string> row) =>
+        table.Equals(FrameInMesh, StringComparison.OrdinalIgnoreCase) && (row.GetValueOrDefault("MeshOption") ?? "").StartsWith("Include", StringComparison.OrdinalIgnoreCase);
+
+    static IEnumerable<(Assign On, string Name)> Objects(StructuralModel m, string table) => table.Equals(RibTable, StringComparison.OrdinalIgnoreCase)
+        ? m.AreaAssigns.Select(a => ((Assign)a, a.Label + "@" + a.Story)) : m.LineAssigns.Select(a => ((Assign)a, a.Label + "@" + a.Story));
+
+    static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> ObjectRows(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe) yield break;
+        foreach (var t in new[] { RibTable, FrameInMesh })
+            foreach (var (on, name) in Objects(m, t))
+                if (on.Tables?.GetValueOrDefault(t) is [var row, ..] && !AsSafeHasIt(t, row)) yield return (t, name, row);
+    }
+
+    /// <summary>A SAFE object's rows without the ones kept here: what a save has to find a place for in the file itself.</summary>
+    public static Dictionary<string, List<Dictionary<string, string>>>? WithoutKept(StructuralModel m, Dictionary<string, List<Dictionary<string, string>>>? tables)
+    {
+        if (m.Target != ProgramOptions.Safe || tables is null || !tables.Keys.Any(OnObjects)) return tables;
+        var rest = tables.Where(t => !OnObjects(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
+        return rest.Count > 0 ? rest : null;
+    }
+
     static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> OwnRows(StructuralModel m)
     {
         if (m.Target != ProgramOptions.Safe || m.DefinitionTables is null) yield break;
@@ -57,7 +87,7 @@ public static class SafeKept
     }
 
     /// <summary>Every row under its whole table name, the springs' own tables with them.</summary>
-    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> All(StructuralModel m) => Of(m).Select(x => (Prefix + x.Table, x.Name, x.Row)).Concat(OwnRows(m));
+    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> All(StructuralModel m) => Of(m).Select(x => (Prefix + x.Table, x.Name, x.Row)).Concat(OwnRows(m)).Concat(ObjectRows(m));
 
     /// <summary>The rows as the .FDB itself holds them, in its own units; none when there is nothing to compare.</summary>
     static List<ProgramFiles.EdbSafeValues.Row> InFile(StructuralModel m, string fdb)
@@ -223,12 +253,12 @@ public static class SafeKept
     {
         var rows = Beside(m, fdb);
         // A beam section's bar materials and covers are written into the .FDB with the section; they stay here for the .f2k, unsaid.
-        var all = rows.Where(x => !Own(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
+        var all = rows.Where(x => !Own(x.Table) && !OnObjects(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
         {
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
             BeamOverwrites => $"{x.Name}'s beam design overwrites",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
-        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Where(s => s.Length > 0).ToList();
+        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + (x.Table.Equals(RibTable, StringComparison.OrdinalIgnoreCase) ? "'s rib locations" : "'s floor meshing option"))).Where(s => s.Length > 0).ToList();
         return all.Count == 0 ? "" : $". Not in SAFE's own file: {string.Join("; ", all.Take(6))}{(all.Count > 6 ? $" and {all.Count - 6} more" : "")}. No save of SAFE shows where it keeps {(all.Count == 1 ? "this" : "these")}: the Engine keeps {(all.Count == 1 ? "it" : "them")} beside the file and writes {(all.Count == 1 ? "it" : "them")} into the .f2k (not proven), so set {(all.Count == 1 ? "it" : "them")} in SAFE before you rely on {(all.Count == 1 ? "it" : "them")}";
     }
 
@@ -264,7 +294,9 @@ public static class SafeKept
         if (m.Target != ProgramOptions.Safe) return "";
         var was = m.DefinitionTables;
         m.DefinitionTables = was?.Where(t => !Has(t.Key) && !Own(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
-        try { return ModelFile.Stamp(m); } finally { m.DefinitionTables = was; }
+        var held = m.LineAssigns.Cast<Assign>().Concat(m.AreaAssigns).Where(a => a.Tables?.Keys.Any(OnObjects) == true).Select(a => (a, a.Tables)).ToList();
+        foreach (var (a, tables) in held) a.Tables = WithoutKept(m, tables);
+        try { return ModelFile.Stamp(m); } finally { m.DefinitionTables = was; foreach (var (a, tables) in held) a.Tables = tables; }
     }
 
     /// <summary>True when the file beside the .FDB says something else than the model, both in the same units.</summary>
@@ -306,6 +338,12 @@ public static class SafeKept
                 if (k.Part)
                 {
                     if (m.DefinitionTables?.GetValueOrDefault(k.Table)?.Find(r => ProgramFiles.EdbSafeValues.NameOf(r) == k.Name) is { } had) foreach (var (f, v) in k.Row) had.TryAdd(f, v);
+                    continue;
+                }
+                if (OnObjects(k.Table))
+                {
+                    if (Objects(m, k.Table).FirstOrDefault(o => o.Name == k.Name).On is not { } on || on.Tables?.ContainsKey(k.Table) == true) continue;
+                    AssignTables.Set(on, new Dictionary<string, List<Dictionary<string, string>>> { [k.Table] = [k.Row] });
                     continue;
                 }
                 if (Own(k.Table))
@@ -355,7 +393,7 @@ public static class SafeKept
             {
                 foreach (var f in new[] { "Longitudinal Rebar Material", "Shear Rebar Material" }) if (row.TryGetValue(f, out var v) && material.TryGetValue(v, out var to)) row[f] = to;
                 if (row.TryGetValue("Column Drop Panel Slab Property", out var drop) && slab.TryGetValue(drop, out var dropTo)) row["Column Drop Panel Slab Property"] = dropTo;
-                if (Own(table) || Tables[table[Prefix.Length..]][0] is not { Length: > 0 } key) continue;
+                if (Own(table) || OnObjects(table) || Tables[table[Prefix.Length..]][0] is not { Length: > 0 } key) continue;
                 var map = table[Prefix.Length..] switch { Slabs => slab, CrackedCase => lc, BeamOverwrites => beam, LineSprings => new(), _ => frame };
                 if (!map.TryGetValue(name, out var next) || row.GetValueOrDefault(key) != name) continue;
                 // A form that moved the row itself (Move) has put it under its new name already.
@@ -376,8 +414,28 @@ public static class SafeKept
     /// further loads) as they are; an item the written table has no row of, and a table it lacks, are added.
     /// </summary>
     /// <param name="frame">A beam's (label@story) name in this .f2k; null when it is on another floor.</param>
-    public static void WriteInto(StructuralModel m, List<string> tables, Func<string, string?> frame)
+    /// <param name="area">A slab's, the same way.</param>
+    public static void WriteInto(StructuralModel m, List<string> tables, Func<string, string?> frame, Func<string, string?> area)
     {
+        foreach (var group in ObjectRows(m).GroupBy(x => x.Table))
+        {
+            var (name, ribs) = (group.Key.ToUpperInvariant(), group.Key == RibTable);
+            var at = tables.FindIndex(t => CsiTableText.Names(t) is [var n] && n == name);
+            var rows = at >= 0 ? CsiTableText.Parse(tables[at]).Values.FirstOrDefault() ?? [] : [];
+            var any = false;
+            foreach (var x in group)
+            {
+                if ((ribs ? area(x.Name) : frame(x.Name)) is not { } item) continue;
+                any = true;
+                var row = rows.Find(r => r.GetValueOrDefault("UniqueName") == item);
+                if (row is null) rows.Add(row = new Dictionary<string, string> { ["UniqueName"] = item });
+                // The option's heading in SAFE's own table is Offset Option (RC-PN's .f2k).
+                foreach (var (f, v) in x.Row) row[f == "MeshOption" ? "Offset Option" : f] = v;
+            }
+            if (!any) continue;
+            var text = CsiTableText.Table(name, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
+            if (at >= 0) tables[at] = text; else tables.Add(text);
+        }
         foreach (var group in Of(m).GroupBy(x => x.Table))
         {
             var name = group.Key.ToUpperInvariant(); var key = Tables[group.Key][0];

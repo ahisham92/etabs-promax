@@ -751,6 +751,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             m.OpenedFrom = null;
             if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
             if (m.Kept is { Count: 0 }) m.Kept = null;
+            CsiProMax.ProgramFiles.EdbSave.PlainAssigns(m);
             // An assignment's keyword and value pairs, on one line or several.
             static List<List<string>> Pairs(List<List<string>> lines) => lines.All(l => l.Count % 2 == 0)
                 ? lines.SelectMany(l => l.Chunk(2)).Select(p => p.ToList()).OrderBy(p => string.Join(" ", p), StringComparer.Ordinal).ToList() : lines;

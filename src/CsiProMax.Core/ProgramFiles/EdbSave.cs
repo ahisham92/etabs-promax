@@ -1256,6 +1256,8 @@ public static partial class EdbSave
         + @"|^(point|line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
         // The run record's and the dimension record's items (EdbEdits.RunOptions.cs), rebar and tendon sizes changed, a strip moved.
         + @"|^analysis option |^tolerance |^rebar size .+: |^tendon section .+: |^strip .+: other points"
+        // An area's assignments whose fields SAFE 20.1's record has with ETABS's values in them (RC-PN, 2026-12-24).
+        + @"|^area .+: (auto edge constraint|restraints added on its edges|local axis angle) "
         // A load case changed (EdbEdits.CaseChanges.cs) and a line spring renamed or deleted (EdbEdits.LineSprings.cs).
         + @"|^add (modal Ritz|staged construction) case |^load case .+: (made |loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring "
         // A combination of the file given another type, other loads or notes (EdbEdits.ChangeCombination), and the patterns' order.
@@ -2490,13 +2492,13 @@ public static partial class EdbSave
                 Do($"{label}: modifiers {string.Join(" ", modsNow.Select(N))}", e => e.SetAreaModifiers(unique, modsNow));
             }
             // A flat floor's local axis angle (Assign > Shell > Local Axes; every-button test 2026-12-06 on F695): turned in
-            // plan as replace floors turns a new one (SetFloorAngle). A wall's or sloped area's turn stays refused.
+            // plan as replace floors turns a new one (SetFloorAngle). A wall or sloped area turns about its own axis 3 (SetAreaAngle).
             var (angWas, angNow) = (Number(old.Extra, "ANG") ?? 0, Number(a.Extra, "ANG") ?? 0);
             if (angWas != angNow)
             {
                 if (now.Areas.Find(x => x.Label == a.Label) is { Kind: AreaKind.Floor } floor && floor.StoriesBelow.All(b => b == 0))
                     Do($"{label}: local axis angle {N(angNow)}", e => e.SetFloorAngle(unique, angNow));
-                else No($"{label}: turning its local axes");
+                else Do($"{label}: local axis angle {N(angNow)}", e => e.SetAreaAngle(unique, angNow));
             }
             // An area spring (soil support), as SAFE 20.1 keeps it (safe20-edits4/02, Ehab 2026-12-06).
             var (asWas, asNow) = (Text(old.Extra, "SPRINGPROP"), Text(a.Extra, "SPRINGPROP"));
@@ -2504,8 +2506,8 @@ public static partial class EdbSave
             // A wall's ADDRESTRAINT is always "Yes" in an .EDB (EdbObjects reads every wall so; ETABS 23.2's own wall, big-test
             // R14 W226), whatever the Engine's text had: no change to plan (0.4.113 small sample, Ehab 2026-12-07).
             var isWall = now.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall;
-            AreaWordSteps(label, unique, isWall, old.Extra, a.Extra, Do, Late, No);
-            string[] areaHandled = isWall ? [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP", "ADDRESTRAINT"] : [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP"];
+            AreaWordSteps(label, unique, isWall, old.Extra, a.Extra, Do, Late, No, EdbModel.IsRigidMesh(a));
+            string[] areaHandled = isWall ? [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP"] : [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP"];
             if (!SameRest(old.Extra, a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
@@ -4182,8 +4184,8 @@ public static partial class EdbSave
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, OverwritesReadBack).
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));
-        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
-        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(SafeKept.WithoutKept(m, a.Tables)));
+        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(SafeKept.WithoutKept(m, a.Tables)));
         return d;
     }
 
