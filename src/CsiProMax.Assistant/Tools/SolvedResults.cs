@@ -88,7 +88,7 @@ internal sealed class SolvedResults
 
     private SolvedResults(EtabsY.EtabsResults y, SolvedMembers m, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, double force, double length)
     {
-        _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
+        _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         for (var k = 0; k < m.Frames.Count; k++)
         {
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
@@ -105,27 +105,30 @@ internal sealed class SolvedResults
 
     private static bool IsSap(string log) => Wrote(log, "SAP2000");
 
-    /// <summary>Whether the .LOG beside the files names a program as the one that ran them.</summary>
-    private static bool Wrote(string log, string program)
+    /// <summary>Whether SAFE 20.1 ran the files: the one whose own numbers are the ones worked out (Ehab's three models, 2026-12-24).</summary>
+    private readonly bool _safe201;
+
+    /// <summary>Whether the .LOG beside the files names a program, and a version of it, as the one that ran them.</summary>
+    private static bool Wrote(string log, string program, string version = "")
     {
-        try { return File.Exists(log) && File.ReadLines(log).FirstOrDefault(l => l.Trim().Length > 0)?.TrimStart().StartsWith(program, StringComparison.OrdinalIgnoreCase) == true; }
+        try { return File.Exists(log) && File.ReadLines(log).FirstOrDefault(l => l.Trim().Length > 0)?.Trim() is { } first && first.StartsWith(program, StringComparison.OrdinalIgnoreCase) && first.Contains(version, StringComparison.Ordinal); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>
     /// Whether a model file is SAFE's. SAFE runs on the same engine as ETABS and writes the same result files (its .Y of
-    /// SAFE 23.1 reads as ETABS's), but no analysed SAFE model has been there to prove what is worked out from them
-    /// (Ahmed 2026-12-23: build it, "we will check later"; docs/NOT-PROVEN.md). So each of its load cases is a class of
-    /// its own (<see cref="EachCase"/>).
+    /// SAFE 23.1 reads as ETABS's). SAFE 20.1's are proven, on three analysed models of Ehab's (2026-12-24); no other
+    /// version's are (Ahmed 2026-12-23: build it, "we will check later"; docs/NOT-PROVEN.md), so there each load case is
+    /// a class of its own (<see cref="EachCase"/>).
     /// </summary>
     internal static bool IsSafe(string model) => Path.GetExtension(model).Equals(".fdb", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Whether every load case is set against the program's own numbers, not one of each kind: for SAFE until a model of
-    /// it is proven. The first is checked before anything is shown, the others say they are not proven until theirs is, and
+    /// Whether every load case is set against the program's own numbers, not one of each kind: for a SAFE version until a
+    /// model of it is proven. The first is checked before anything is shown, the others say they are not proven until theirs is, and
     /// one that differs sends the whole call back to the program.
     /// </summary>
-    internal bool EachCase => IsSafe(_edb);
+    internal bool EachCase => IsSafe(_edb) && !_safe201;
 
     /// <summary>With <see cref="EachCase"/>, the calls a load case was found the same for that has more than zeros in it.</summary>
     private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
@@ -272,7 +275,7 @@ internal sealed class SolvedResults
     internal bool OneStep(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.LinearStatic, Steps: 1 };
     internal bool IsModes(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.Modal };
 
-    private string? KindOf(string call, string loadCase)
+    internal string? KindOf(string call, string loadCase)
     {
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
@@ -333,9 +336,9 @@ internal sealed class SolvedResults
     }
 
     /// <summary>What to say beside a load case's worked out rows: that they are not proven yet; null once they are.</summary>
-    internal string? Unproven(string call, string loadCase)
+    internal string? Unproven(string call, string loadCase, bool oneMode = false)
     {
-        if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase);
+        if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase, oneMode);
         lock (_lock)
         {
             if (_calls.TryGetValue(call, out var classes) && ClassOf(call, loadCase) is { } k && classes.GetValueOrDefault(k) == Waiting)
@@ -346,7 +349,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>What to say beside the modes of a frame or shell call: whether they are proven, the flat elements, and the modes left out.</summary>
-    private string? UnprovenModes(string call, string loadCase)
+    private string? UnprovenModes(string call, string loadCase, bool oneMode)
     {
         var said = new List<string>();
         lock (_lock)
@@ -355,7 +358,7 @@ internal sealed class SolvedResults
                 said.Add("not proven (worked out from the modes' own displacements; the run asks the program for them last, and a large model's may not come back)");
             if (_rest.GetValueOrDefault(call) is { Count: > 0 } rest) said.Add($"{rest.Count} very flat element{(rest.Count == 1 ? "" : "s")} can differ from the program's in the last digits");
             var c = _y.Case(loadCase)!;
-            if (ModesShown(call, c) is var shown && shown < c.Steps) said.Add($"the first {shown} of {c.Steps} modes, as the model is large");
+            if (!oneMode && ModesShown(call, c) is var shown && shown < c.Steps) said.Add($"the first {shown} of {c.Steps} modes, as the model is large; a later one is given when it is picked");
         }
         return said.Count > 0 ? string.Join("; ", said) : null;
     }
@@ -530,7 +533,13 @@ internal sealed class SolvedResults
     /// <summary>One load case's rows of one call, laid out as the program's API gives them. Throws when they cannot be worked out.</summary>
     internal NumericResults.Read Rows(string call, string loadCase) => Rows(call, loadCase, _byObject.Contains(call), withRest: true);
 
-    private NumericResults.Read Rows(string call, string loadCase, bool byObject, bool withRest)
+    /// <summary>One mode's rows of a modal case (1 for the first): the ones a large model's rows leave out are asked for this way.</summary>
+    internal NumericResults.Read Mode(string call, string loadCase, int mode) => Rows(call, loadCase, _byObject.Contains(call), withRest: false, mode);
+
+    /// <summary>How many modes a modal case has; 0 for another load case.</summary>
+    internal int ModesOfCase(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.Modal } c ? c.Steps : 0;
+
+    private NumericResults.Read Rows(string call, string loadCase, bool byObject, bool withRest, int mode = 0)
     {
         var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
         var l = LayoutOf(call);
@@ -539,8 +548,8 @@ internal sealed class SolvedResults
         var read = new NumericResults.Read();
         try
         {
-            if (c.Kind == EtabsY.CaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject);
-            else if (c.Kind == EtabsY.CaseKind.Modal) Modes(read, call, c, l, names);
+            if (c.Kind == EtabsY.CaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject, mode);
+            else if (c.Kind == EtabsY.CaseKind.Modal) Modes(read, call, c, l, names, mode);
             else if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
             {
                 double[][]? max = null, min = null;
@@ -609,16 +618,16 @@ internal sealed class SolvedResults
     }
 
     /// <summary>A modal case's frame or shell rows: each frame object's or shell element's rows of the first mode, then of the next, as the steps' go.</summary>
-    private void MemberModes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, int worked, string[] names, bool byObject)
+    private void MemberModes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, int worked, string[] names, bool byObject, int only)
     {
-        int n = l.Elm.Length, modes = ModesShown(call, c);
+        int n = l.Elm.Length, first = only > 0 ? only - 1 : 0, modes = only > 0 ? 1 : ModesShown(call, c);
         var from = new int[n * modes]; var type = new string[n * modes]; var num = new double[n * modes];
         var key = byObject ? l.Obj : l.Elm;
         for (int i = 0, r = 0; i < n;)
         {
             var to = i + 1;
             while (to < n && key[to] == key[i]) to++;
-            for (var s = 0; s < modes; s++) for (var k = i; k < to; k++, r++) { from[r] = k; type[r] = "Mode"; num[r] = s + 1; }
+            for (var s = 0; s < modes; s++) for (var k = i; k < to; k++, r++) { from[r] = k; type[r] = "Mode"; num[r] = first + s + 1; }
             i = to;
         }
         T[] Pick<T>(T[] a) { if (a.Length == 0) return a; var o = new T[from.Length]; for (var i = 0; i < o.Length; i++) o[i] = a[from[i]]; return o; }
@@ -626,25 +635,25 @@ internal sealed class SolvedResults
         var v = names.Select(_ => new double[from.Length]).ToArray();
         for (var s = 0; s < modes; s++)
         {
-            var one = Work(call, c.Name, c, s, l, worked, names.Length);
-            Parallel.For(0, worked, k => { for (var i = 0; i < from.Length; i++) if (num[i] == s + 1) v[k][i] = one[k][from[i]]; });
+            var one = Work(call, c.Name, c, first + s, l, worked, names.Length);
+            Parallel.For(0, worked, k => { for (var i = 0; i < from.Length; i++) if (num[i] == first + s + 1) v[k][i] = one[k][from[i]]; });
         }
         Fill(read, call, laid, from.Length, names, v, type, num);
         Principal.Work(call, read);
     }
 
     /// <summary>A modal case's joint rows: each joint's modes one after the other.</summary>
-    private void Modes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, string[] names)
+    private void Modes(NumericResults.Read read, string call, EtabsY.YCase c, Layout l, string[] names, int only)
     {
-        int n = l.Elm.Length, modes = c.Steps;
-        var all = Enumerable.Range(0, modes).Select(s => Joints(call, c, s)).ToArray();
+        int n = l.Elm.Length, first = only > 0 ? only - 1 : 0, modes = only > 0 ? 1 : c.Steps;
+        var all = Enumerable.Range(first, modes).Select(s => Joints(call, c, s)).ToArray();
         var v = names.Select(_ => new double[n * modes]).ToArray();
         var laid = new Layout { Obj = new string[n * modes], Elm = new string[n * modes] };
         var type = new string[n * modes]; var num = new double[n * modes];
         for (int i = 0, r = 0; i < n; i++)
             for (var s = 0; s < modes; s++, r++)
             {
-                laid.Obj[r] = l.Obj[i]; laid.Elm[r] = l.Elm[i]; type[r] = "Mode"; num[r] = s + 1;
+                laid.Obj[r] = l.Obj[i]; laid.Elm[r] = l.Elm[i]; type[r] = "Mode"; num[r] = first + s + 1;
                 var x = all[s][l.Parts[i].At];
                 for (var k = 0; k < 6; k++) v[k][r] = x[k] * Scale(call, k);
             }
@@ -653,7 +662,25 @@ internal sealed class SolvedResults
 
     private double[][] Joints(string call, EtabsY.YCase c, int step)
     {
-        lock (_lock) return (call == "JointReact" ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
+        double[][] all;
+        lock (_lock) all = (call == "JointReact" ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
+        if (call == "JointReact") foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) all[joint][k] += all[ground][k];
+        return all;
+    }
+
+    private List<(int Joint, int Ground)>? _grounds;
+
+    /// <summary>
+    /// The joints that stand on an area spring, each with the joint the program makes under it ("~9" has "~9~Link", held
+    /// still, with the soil between them). The files have the reaction at the made one; SAFE lists it at the joint
+    /// itself (Ehab's soil model, SAFE 20.1, 2026-12-24).
+    /// </summary>
+    private List<(int Joint, int Ground)> Grounds()
+    {
+        const string made = "~Link";
+        var at = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < _m.JointNames.Count; i++) at.TryAdd(_m.JointNames[i].Trim(), i);
+        return at.Where(x => x.Key.EndsWith(made, StringComparison.Ordinal) && at.ContainsKey(x.Key[..^made.Length])).Select(x => (at[x.Key[..^made.Length]], x.Value)).ToList();
     }
 
     /// <summary>What a value field is multiplied by to be in the units the program gives its results in.</summary>
@@ -801,12 +828,13 @@ internal sealed class SolvedResults
                 NumericResults.Read ByMode(NumericResults.Read r) { var step = r.Numbers.First(n => n.Name == "StepNum").Values; return NumericResults.Pick(r, Enumerable.Range(0, r.Rows).OrderBy(i => step[i]).ToList()); }
                 (api, mine) = (ByMode(api), ByMode(mine));
             }
-            why = Compare(api, mine, off, out times);
+            var rounding = HeldBack(call, loadCase);
+            why = Compare(api, mine, off, out times, rounding);
             // which way round an object's or element's largest and smallest go is the program's own choice
             if (why is not null && kind == Steps && !IsJoint(call))
             {
                 off.Clear();
-                if (Compare(api, Rows(call, loadCase, !_byObject.Contains(call), withRest: false), off, out times) is null)
+                if (Compare(api, Rows(call, loadCase, !_byObject.Contains(call), withRest: false), off, out times, rounding) is null)
                 {
                     why = null;
                     lock (_lock) if (!_byObject.Remove(call)) _byObject.Add(call);
@@ -858,7 +886,7 @@ internal sealed class SolvedResults
         {
             _way = way;
             List<string> off = [];
-            try { if (Compare(api, Rows(call, loadCase, _byObject.Contains(call), withRest: false), off, out _) is null && off.Count < least) (best, least) = (way, off.Count); }
+            try { if (Compare(api, Rows(call, loadCase, _byObject.Contains(call), withRest: false), off, out _, HeldBack(call, loadCase)) is null && off.Count < least) (best, least) = (way, off.Count); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or IndexOutOfRangeException or AggregateException) { }
             if (least == 0) break;
         }
@@ -904,13 +932,43 @@ internal sealed class SolvedResults
     internal void Differ(string call, string said) { lock (_lock) _differ[call] = said; }
 
     /// <summary>
+    /// The size below which a shell's values are rounding in a load case with a temperature: 12 digits below what the
+    /// heat would give if nothing could move. A slab free to grow has next to no force left once the two are taken from
+    /// each other, 1e-5 kN/m out of 1,300 on Ehab's soil model (SAFE 20.1, 2026-12-24), and its last digits are not the
+    /// program's or ours to know. 0 for every other load case.
+    /// </summary>
+    private double HeldBack(string call, string loadCase)
+    {
+        if (!IsShell(call) || KindOf(call, loadCase) != Heat || _y.Case(loadCase) is not { } c || Factors(loadCase, c, 0) is not { } f) return 0;
+        double most = 0;
+        foreach (var s in _m.Shells)
+        {
+            if (s.Why is not null) continue;
+            var sec = _m.ShellSections[s.Section]; var mat = _m.Materials[sec.Material];
+            var strain = Math.Abs(mat.Alpha * s.Loads.Where(l => l.Kind == SolvedMembers.LoadKind.Temperature).Sum(l => f[l.Pattern] * l.Values[0]));
+            var stress = strain * mat.E / (1 - mat.Nu);
+            most = Math.Max(most, call switch { "AreaStrainShell" => strain, "AreaStressShell" => stress, "AreaForceShell" => stress * sec.Thickness, _ => stress * sec.Thickness * Side(s) } * Math.Abs(Scale(call, 0)));
+        }
+        return 1e-12 * most;
+    }
+
+    /// <summary>The length between a shell element's first two joints.</summary>
+    private double Side(SolvedMembers.Shell s)
+    {
+        double sum = 0;
+        for (var a = 0; a < 3; a++) sum += Math.Pow(_m.Xyz[3 * s.Joints[0] + a] - _m.Xyz[3 * s.Joints[1] + a], 2);
+        return Math.Sqrt(sum);
+    }
+
+    /// <summary>
     /// The program's rows against the ones worked out: the same names in the same order, and each value within
     /// <see cref="Same"/> of its column's largest. Null when they are, with the elements that differ in
     /// <paramref name="off"/>. The angles are not compared (where a value is nearly the same all round, its direction is
     /// rounding); they come from values that are. ETABS 23.2 gives the shell strains a thousand
     /// times its own strain table's: a factor of ten to some power over all of them is allowed for that call.
     /// </summary>
-    internal static string? Compare(NumericResults.Read api, NumericResults.Read mine, List<string> off, out double times)
+    /// <param name="rounding">A size below which a difference is rounding (<see cref="HeldBack"/>).</param>
+    internal static string? Compare(NumericResults.Read api, NumericResults.Read mine, List<string> off, out double times, double rounding = 0)
     {
         times = 1;
         if (api.Rows != mine.Rows) return $"the program gave {api.Rows:N0} rows, {mine.Rows:N0} were worked out";
@@ -943,7 +1001,7 @@ internal sealed class SolvedResults
         {
             var (_, b, a) = columns[k];
             // a column that is nothing but rounding (the torsion of a model with none) is held to the others' size
-            var most = Math.Max(Same * biggest[k], 1e-9 * all);
+            var most = Math.Max(rounding * times, Math.Max(Same * biggest[k], 1e-9 * all));
             for (var i = 0; i < a.Length; i++) if (!(Math.Abs(a[i] - times * b[i]) <= most)) bad.Add(elm[i]);
         }
         off.AddRange(bad);

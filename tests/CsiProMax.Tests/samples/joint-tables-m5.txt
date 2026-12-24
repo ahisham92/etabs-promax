@@ -220,3 +220,43 @@ Base	1	1	From Area	UX; UY; UZ; RX; RY; RZ
 Base	2	3	From Area	UX; UY; UZ; RX; RY; RZ
 Base	3	5	From Area	UX; UY; UZ; RX; RY; RZ
 Base	4	7	From Area	UX; UY; UZ; RX; RY; RZ
+== Joint Drifts (combinations, kN and m)
+Story	Label	Unique Name	Output Case	Case Type	Step Type	Step Number	Disp X	Disp Y	Drift  X	Drift Y
+Story2	1	9	LIN	Combination			0.001097	7E-06	0.000194	4E-06
+Story2	1	9	ENV	Combination	Max		0.001088	4E-06	0.000189	2E-06
+Story2	1	9	ENV	Combination	Min		5E-06	-1E-06	3E-06	1.775E-07
+Story2	2	10	LIN	Combination			0.001097	-7E-06	0.000194	4E-06
+Story2	2	10	ENV	Combination	Max		0.001088	1E-06	0.000189	1.775E-07
+Story2	2	10	ENV	Combination	Min		5E-06	-4E-06	3E-06	2E-06
+Story2	3	11	LIN	Combination			0.001073	7E-06	0.000183	4E-06
+Story2	3	11	ENV	Combination	Max		0.001083	4E-06	0.000188	2E-06
+Story2	3	11	ENV	Combination	Min		-5E-06	-1E-06	3E-06	7.769E-08
+Story2	4	12	LIN	Combination			0.001073	-7E-06	0.000183	4E-06
+Story2	4	12	ENV	Combination	Max		0.001083	1E-06	0.000188	7.769E-08
+Story2	4	12	ENV	Combination	Min		-5E-06	-4E-06	3E-06	2E-06
+Story1	1	2	LIN	Combination			0.000516	-5E-06	0.000172	2E-06
+Story1	1	2	ENV	Combination	Max		0.000522	-3.359E-07	0.000174	1.12E-07
+Story1	1	2	ENV	Combination	Min		-3E-06	-3E-06	1E-06	1E-06
+Story1	2	4	LIN	Combination			0.000516	5E-06	0.000172	2E-06
+Story1	2	4	ENV	Combination	Max		0.000522	3E-06	0.000174	1E-06
+Story1	2	4	ENV	Combination	Min		-3E-06	3.359E-07	1E-06	1.12E-07
+Story1	3	6	LIN	Combination			0.000525	-5E-06	0.000175	2E-06
+Story1	3	6	ENV	Combination	Max		0.000519	-4.259E-07	0.000173	1.42E-07
+Story1	3	6	ENV	Combination	Min		3E-06	-3E-06	1E-06	1E-06
+Story1	4	8	LIN	Combination			0.000525	5E-06	0.000175	2E-06
+Story1	4	8	ENV	Combination	Max		0.000519	3E-06	0.000173	1E-06
+Story1	4	8	ENV	Combination	Min		3E-06	4.259E-07	1E-06	1.42E-07
+== Joint Design Reactions (combinations, kN and m)
+Story	Label	Unique Name	Output Case	Case Type	Step Type	Step Number	FX	FY	FZ	MX	MY	MZ
+Base	1	1	LIN	Combination			-0.6319	13.5013	274.9224	-13.257	-14.9585	-0.0086
+Base	1	1	ENV	Combination	Max		7.5356	7.1639	169.95	0.1747	7.3254	0.0053
+Base	1	1	ENV	Combination	Min		-15.0338	-0.1853	-15.4176	-7.0305	-28.9588	-0.0188
+Base	2	3	LIN	Combination			-0.6319	-13.5013	274.9224	13.257	-14.9585	0.0086
+Base	2	3	ENV	Combination	Max		7.5356	0.1853	169.95	7.0305	7.3254	0.0188
+Base	2	3	ENV	Combination	Min		-15.0338	-7.1639	-15.4176	-0.1747	-28.9588	-0.0053
+Base	3	5	LIN	Combination			-29.3681	13.8845	305.7576	-13.6324	-42.8147	0.0095
+Base	3	5	ENV	Combination	Max		-7.5356	7.1639	169.95	-0.2006	-7.3254	0.0197
+Base	3	5	ENV	Combination	Min		-14.9662	0.1979	15.4176	-7.0305	-28.8144	-0.0053
+Base	4	7	LIN	Combination			-29.3681	-13.8845	305.7576	13.6324	-42.8147	-0.0095
+Base	4	7	ENV	Combination	Max		-7.5356	-0.1979	169.95	7.0305	-7.3254	0.0053
+Base	4	7	ENV	Combination	Min		-14.9662	-7.1639	15.4176	0.2006	-28.8144	-0.0197

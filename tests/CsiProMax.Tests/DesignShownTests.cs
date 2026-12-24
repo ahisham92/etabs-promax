@@ -100,5 +100,46 @@ static class DesignShownTests
             }
             finally { File.Delete(file); }
         });
+
+        yield return ("design shown: composite and masonry walls, encased columns, a strip's stresses and a punching check with no number, by ETABS 23.2's own field keys", () =>
+        {
+            var tables = new JsonObject();
+            foreach (var t in new[]
+            {
+                Table("Shear Wall Pier Design Summary - AISC 360-22 Composite", "Story|Pier|Station|Pucombo|Pu|Pn|Pratio|Vucombo|Vleg|Vu|Vn|Vratio|PMMcombo|PMMpu|PMMru|PMMrn|PMMratio|AreaOfSteel|Slenderness|TieBars",
+                    "Story1|P1|Top|U1|-900|3000|0.3|U2|Leg 1|400|500|0.8|U1|-900|1|2|0.45|0.02|OK|OK", "Story1|P1|Bottom|U1|-950|3000|0.32|U2|Leg 1|400|500|0.82|U1|-950|1|2|0.65|0.02|OK|OK"),
+                Table("Shear Wall Spandrel Design Summary - AISC 360-22 Composite", "Story|Spandrel|Station|Vucombo|Vu|Vn|Vratio|Mucombo|Mu|Mn|Mratio|AreaOfSteel|Slenderness", "Story1|S1|Left|U1|10|20|0.5|U1|7|10|0.7|0.004|OK"),
+                Table("Frame Assignments - Spandrel Labels", "Story|Label|UniqueName|SpandLabel", "Story1|B1|1|S1"),
+                Table("Composite Column Encased Summary - Chinese 2010", "Story|Label|UniqueName|DesignSect|Station|DesignOpt|Status|CompRatio|PMMCombo|AsMin|As|PMMRatio|VMajCombo|LambdaMajor|rhoVMajor|VMajRebar|VMinCombo|LambdaMinor|rhoVMinor|VMinRebar|WarnMsg|ErrMsg|CompMsg",
+                    "Story1|C1|2|SRC|0|Check|No Message|0.95|U1|0.002|0.003|0.6|U1|2|0.01|0.0005|U1|2|0.01|0.0004|No Message|No Message|No Message"),
+                Table("Concrete Slab Design - Flexural Stress Check - Normal", "Story|StripObject|Station|ConcWidth|CmbTensTop|DCTensTop|CmbCompTop|DCCompTop|CmbTensBot|DCTensBot|CmbCompBot|DCCompBot|GlobalX|GlobalY|Layer",
+                    "Story1|CSA1|0|3|U1|0.4|U1|0.2||0||0|0|2|A"),
+                Table("Concrete Slab Design - Punching Shear Data", "Story|Point|GlobalX|GlobalY|ReinfType|Status|Ratio|Combo|Depth|Perimeter|Location", "Story1|1|0|0|None|OK|0.83|U1|0.2|2.8|Interior", "Story1|2|6|0|None|Not calculated|N/C|||||"),
+            }) tables[t["name"]!.GetValue<string>()] = t;
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, tables.ToJsonString());
+            try
+            {
+                var js = Viewer(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"))) + """
+                    readRatios();
+                    for (const fam of design) for (const s of designShows(fam)) {
+                      res.mode = "design"; res.dfam = fam.key; res.dshow = s.id; buildDesignView();
+                      console.log(`${fam.key} ${s.id}: ` + dview.labels.map(l => `${l.text}@${l.at.map(x => +x.toFixed(2))}`).join(" "));
+                    }
+                    console.log("largest: " + design.map(f => f.key + " " + f.list.map(i => i.label + "=" + i.ratio).join(",")).join("; "));
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                foreach (var want in new[]
+                {
+                    "pier dc: 0.45@10.5,0,2.46 0.65@10.5,0,0.54", "pier pr: 0.3@10.5,0,2.46 0.32@10.5,0,0.54", "pier vr: 0.8@10.5,0,2.46 0.82@10.5,0,0.54", "pier ws: 20000@10.5,0,2.46 20000@10.5,0,0.54",
+                    "spandrel dc: 0.7@0.24,0,3", "spandrel mr: 0.7@0.24,0,3", "spandrel vr: 0.5@0.24,0,3", "spandrel ws: 4000@0.24,0,3",
+                    "compcol dc: 0.6@0,0,0.12", "compcol long: 3000@0,0,0.12", "slab st: 0.4@0,2,3", "punching dc: 0.83@0,0,3 N/C@6,0,3",
+                    // the compression ratio of a Chinese column is no demand over capacity
+                    "largest: compcol C1=0.6; pier P1=0.82; spandrel S1=0.7; slab CSA1=0.4; punching 1=0.83,2=undefined",
+                })
+                    Check(said.Split('\n').Any(l => l.Trim() == want), "not shown as ETABS has it: " + want + "\nshown:\n" + said);
+            }
+            finally { File.Delete(file); }
+        });
     }
 }

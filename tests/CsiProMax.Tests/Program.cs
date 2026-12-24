@@ -568,11 +568,11 @@ Test("design: every kind of design table is sorted into its kind, and analysis t
         Check(DesignResults.FamilyOf(table) is null, "not a design result: " + table);
     foreach (var field in new[] { "Ratio", "TotalRatio", "PMMRatio", "D/C Ratio", "VMajRatio", "AspectRatioCheckRatio", "DCTensTop", "DCCompBot", "NRatio" })
         Check(DesignResults.IsRatioField(field), "a demand over capacity ratio: " + field);
-    foreach (var field in new[] { "DCLimit", "DCRatioLim", "DCEquation", "Dc", "LRatioMajor", "LhRatioMinor", "AsRatio", "AstRatio", "MaxAspectRatio", "SpacingRatio", "p0Ratio", "StudRatio", "RatioRebar", "RatioType", "RatioCombo", "Combo" })
+    foreach (var field in new[] { "CompRatio", "PcrRatio_y", "DCLimit", "DCRatioLim", "DCEquation", "Dc", "LRatioMajor", "LhRatioMinor", "AsRatio", "AstRatio", "MaxAspectRatio", "SpacingRatio", "p0Ratio", "StudRatio", "RatioRebar", "RatioType", "RatioCombo", "Combo" })
         Check(!DesignResults.IsRatioField(field), "not a demand over capacity ratio: " + field);
     // The Viewer sorts and picks with the same words: a word added on one side only would show other tables or ratios than the pack holds.
     var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
-    foreach (var part in new[] { "/^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\\d/", "/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$/", "\"targets\", \"objectgeometry\"" })
+    foreach (var part in new[] { "/^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\\d/", "/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/", "\"targets\", \"objectgeometry\"" })
         Check(page.Contains(part, StringComparison.Ordinal), "the Viewer's design rule differs from DesignResults: " + part);
     Check(DesignResults.RatioFields(["ShearRatio", "OverallRatio", "WidthCheckRatio"]).SequenceEqual([1]), "a composite beam's own overall ratio is used alone");
     Check(DesignResults.IsWallTable("Area Assignments - Pier Labels") && DesignResults.IsWallTable("Frame Assignments - Spandrel Labels") && DesignResults.IsWallTable("Pier Section Properties"), "the wall label tables");
@@ -631,6 +631,7 @@ Test("design: results ETABS has not confirmed yet say \"not proven\", the others
     Equal("", Not(76, proven), "a small model's proven designs");
     Equal("every design of a model this large", Not(5000, proven), "a large model");
     Equal("", Not(5000, "Story Drifts"), "a large model with no design");
+    Equal("Punching Shear", string.Join("; ", DesignResults.NotProven(CsiProgram.Safe, ["Concrete Slab Design - Punching Shear Data", "Joint Reactions"], 76)), "SAFE's design results are all still to be compared");
     Equal("Punching Shear; Shear Wall Pier Design of masonry walls; Shear Wall Spandrel Design of composite walls", Not(76, "Concrete Slab Design - Punching Shear Data", "Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp"), "punching and the other walls");
     var e = new MemoryEtabs();
     e.ResultTables["Concrete Slab Design - Punching Shear Data"] = new(["Story", "Point", "Ratio"], [["S1", "1", "0.5"]]);

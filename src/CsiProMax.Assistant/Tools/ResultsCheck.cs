@@ -92,6 +92,7 @@ internal static class ResultsCheck
             say?.Invoke($"Reading {name} for the load cases");
             JsonObject got;
             using var most = SlowTurn(name) > 0 ? Pack.Within(SlowMost) : null;
+            using var longer = SlowTurn(name) == 2 ? Longer(e, DirectionMost) : null;
             try { got = Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes, tables); }
             catch (EtabsException ex) { notes.Add($"'{name}' could not be read for the load cases ({ex.Message})."); continue; }
             if (got[name] is not JsonObject table) continue;
@@ -133,6 +134,24 @@ internal static class ResultsCheck
     /// member results themselves are in by then, and a run is not held for one more table of them (2026-12-24).
     /// </summary>
     internal static TimeSpan SlowMost { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// How long the program may take for "Modal Direction Factors", one call that can't be read in parts: ETABS came back with a
+    /// large model's in 134, 266 and 268 seconds (timed runs of 2026-12-23 and 24), and an ordinary call is given up after 180,
+    /// so the table was lost, and every table after it.
+    /// </summary>
+    internal static TimeSpan DirectionMost { get; set; } = TimeSpan.FromMinutes(7);
+
+    /// <summary>A link that waits longer for one call, until disposed.</summary>
+    internal static IDisposable? Longer(ICsiLink link, TimeSpan most)
+    {
+        if (link is not ComEtabs com || com.CallLimit >= most) return null;
+        var was = com.CallLimit;
+        com.CallLimit = most;
+        return new Back(() => com.CallLimit = was);
+    }
+
+    private sealed class Back(Action work) : IDisposable { public void Dispose() => work(); }
 
     private static HashSet<string> Names(JsonNode? node) =>
         (node as JsonArray ?? []).Select(n => n?.ToString() ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);

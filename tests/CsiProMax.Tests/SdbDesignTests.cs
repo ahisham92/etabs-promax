@@ -119,14 +119,14 @@ static class SdbDesignTests
         {
             Dictionary<string, List<Dictionary<string, string>>> tables = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["PROGRAM CONTROL"] = [new() { ["SteelCode"] = "AISC-ASD89", ["ConcCode"] = "Eurocode 2-2004", ["ConcSCode"] = "ACI 350-20" }],
+                ["PROGRAM CONTROL"] = [new() { ["SteelCode"] = "AISC-ASD89", ["ConcCode"] = "Indian IRC 112-2020", ["ConcSCode"] = "ACI 350-20" }],
                 ["PREFERENCES - STEEL DESIGN - AISC-ASD89"] = [new() { ["PatLLF"] = "0.75", ["CmTol"] = "0.2" }],
-                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2004"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }, new() { ["Frame"] = "8", ["BracedMajor"] = "Yes" }],
+                ["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"] = [new() { ["Frame"] = "7", ["Phief"] = "0.5", ["XLMajor"] = "0.9" }, new() { ["Frame"] = "8", ["Phief"] = "0.5" }],
                 ["OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20"] = [new() { ["Area"] = "3", ["CoverTop1"] = "0.05" }],
             };
             var kept = SapKept.TakeOut(tables);
-            That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == " CmTol 0.2; 3 CoverTop1 0.05; 7 BracedMajor Yes; 8 BracedMajor Yes", "kept: " + SapKept.Names(kept));
-            That(tables["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2004"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - AISC-ASD89"][0].Count == 1, "the rest stays for the file");
+            That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == " CmTol 0.2; 3 CoverTop1 0.05; 7 Phief 0.5; 8 Phief 0.5", "kept: " + SapKept.Names(kept));
+            That(tables["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - AISC-ASD89"][0].Count == 1, "the rest stays for the file");
             var folder = Directory.CreateTempSubdirectory("cpm-kept").FullName;
             try
             {
@@ -141,8 +141,15 @@ static class SdbDesignTests
             }
             finally { Directory.Delete(folder, true); }
             // At the Run: what SAP2000 shows after it was sent is taken, the rest is named; a code set again goes in with its own row.
-            var missing = CsiProMax.Assistant.Sap2000.SapDesignAtRun.Missing([new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = "7", ["BracedMajor"] = "Yes" }], kept.Where(k => k.Key == "Frame").ToList());
+            var missing = CsiProMax.Assistant.Sap2000.SapDesignAtRun.Missing([new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = "7", ["Phief"] = "0.5" }], kept.Where(k => k.Key == "Frame").ToList());
             That(missing.Count == 1 && missing[0].Object == "8", "the one not taken is named");
+            // What goes into the file at a sister code's or ETABS's place is laid beside what SAP2000 reads there; the program's own is no question.
+            Dictionary<string, List<Dictionary<string, string>>> inferred = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["PROGRAM CONTROL"] = [new() { ["ConcCode"] = "Eurocode 2-2004" }],
+                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2004"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }],
+            };
+            That(SapKept.TakeOut(inferred).Count == 0 && CsiProMax.Assistant.Sap2000.SapDesignAtRun.InferredItems(inferred, new HashSet<string>()).Single() is { Object: "7", Field: "BracedMajor", Value: "Yes" }, "the inferred ones are checked at the Run");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
             That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Single() is { Field: "PatLLF" }, "a code set again: its preferences");
         });

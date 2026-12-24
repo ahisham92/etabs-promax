@@ -772,7 +772,7 @@ public static class EngineRun
                     try
                     {
                         using var steps = PackTables.MultistepEnvelopes(window.Link, null);
-                        var said = JointTables.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say);
+                        var said = JointTables.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, Combos.Of(_model!.Model.Combos));
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
                         jointTables = said.Count > 0;
                     }
@@ -1186,6 +1186,8 @@ public static class EngineRun
                 {
                     // Only the load cases given: one still being read is asked for again when it is shown again.
                     ["ok"] = true, ["tables"] = tables, ["cases"] = new JsonArray(served.Select(c => (JsonNode)c).ToArray()),
+                    // how many modes a modal case has: a large model's shells come for the first ones, and the others when picked
+                    ["modes"] = NumericResults.ModesIn(NumericResults.Folder(folder, copyName), served),
                     ["notes"] = new JsonArray(notes.Select(n => (JsonNode)n).ToArray()), ["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1),
                 };
         }
