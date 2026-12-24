@@ -75,7 +75,7 @@ public static class EditTools
             "{\"type\":\"object\",\"required\":[\"objects\",\"outlines\"],\"properties\":{" + Objects + ",\"outlines\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}}}}",
             Ask.Changes, ReplaceFloors, a => $"Reshape {a.Texts("objects").Count} floors into {a.Items("outlines").Count()}"),
         new("relabel_objects",
-            "Edit > Auto Relabel All: frames, floors and walls get the program's labels again (B, C, D, F, W by kind, from the lowest plan point up). An object something else names by its label (a group, an overwrite, a kept table row) keeps its label. With 'frames' or 'areas' (each {\"B1\": \"F1\"}, label to new label) only those get those names (SAP2000's Edit > Change Labels).",
+            "Edit > Auto Relabel All: frames, floors and walls get the program's labels again (B, C, D, F, W by kind, from the lowest plan point up). What names an object (a group, an overwrite, a table row) takes its new label too. With 'frames' or 'areas' (each {\"B1\": \"F1\"}, label to new label) only those get those names (SAP2000's Edit > Change Labels).",
             """{"type":"object","properties":{"frames":{"type":"object","additionalProperties":{"type":"string"}},"areas":{"type":"object","additionalProperties":{"type":"string"}}}}""",
             Ask.Changes, RelabelObjects, a => a.TryGetProperty("frames", out _) || a.TryGetProperty("areas", out _) ? "Change Labels" : "Auto Relabel All"),
         new("add_template",
