@@ -95,6 +95,14 @@ static class OldProgramTests
                 DesignResults.PickMenu = (_, _) => "the menu has no \"Shear Wall Design\" under \"Design\"";
                 var no = DesignResults.RunDesign(link, ["shear_wall"]);
                 Check(no["run_in_program"]!.ToJsonString().Contains("could not be picked either"), "why it could not: " + no.ToJsonString());
+                // Composite columns and joists were in no run; a greyed command is a model with none of them, which is no fault.
+                DesignResults.PickMenu = (pid, path) => { picked.Add(pid + ": " + string.Join(" > ", path)); return path[1].StartsWith("Composite", StringComparison.Ordinal) ? "\"Design > Composite Column Design > Start Design/Check\" is greyed out" : null; };
+                var more = DesignResults.RunDesign(link, ["composite_column", "joist"]);
+                Check(more["ran"]!.AsArray().Single()!.GetValue<string>() == "joist" && more["not_designed"]!.AsArray().Single()!["kind"]!.GetValue<string>() == "composite_column", "composite columns and joists: " + more.ToJsonString());
+                Check(picked.Contains("4242: Design > Steel Joist Design > Start Design/Check"), "the joists' own menu: " + string.Join(" | ", picked));
+                var (nothing, notRun) = DesignResults.Outcome(no, k => k == "shear_wall" ? "Shear walls" : k);
+                Check(nothing.Count == 0 && notRun.Single().StartsWith("Shear walls: ", StringComparison.Ordinal) && notRun[0].Contains("Design > Shear Wall Design > Start Design/Check"), "the run says what was not designed: " + string.Join(" | ", notRun));
+                Check(DesignResults.Outcome(more, k => k) is { Nothing: ["composite_column"], NotRun.Count: 0 }, "nothing to design is told apart");
                 DesignResults.ProcessOf = _ => null;
                 Check(DesignResults.RunDesign(link, ["shear_wall"])["run_in_program"] is not null, "a stand-in has no window: listed with the menu");
             }

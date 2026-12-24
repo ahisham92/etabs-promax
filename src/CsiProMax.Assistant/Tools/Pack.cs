@@ -98,7 +98,9 @@ public static class Pack
             var t = known.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Key, name, StringComparison.OrdinalIgnoreCase));
             if (t is null) { notes.Add($"{e.Program.Name} has no table '{name}'."); continue; }
             TableData data;
-            try { data = cases.Count + combos.Count == 1 ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes); }
+            // Only a joint or member table is long enough to be read a load case at a time. A table of the modes or the messages
+            // was read once for each of a large model's 109 load cases and 497 combinations: 3 minutes for 3 rows (2026-12-24).
+            try { data = cases.Count + combos.Count == 1 || cases.Count + combos.Count > 0 && !Later(t) ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             tables[t.Name] = TableJson(t.Name, data, int.MaxValue, notes, null);
         }
@@ -544,13 +546,14 @@ public static class Pack
         }
         // Which load cases and combinations a table is read for: a joint or member results table of a large model is
         // read for its envelope combinations only (objectCombos).
-        (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : objectCasesOnly && Later(t) ? (cases, []) : (cases, combos);
+        (IReadOnlyList<string>, IReadOnlyList<string>) For(TableName t) => ModalOnly(t, tables) is { } modal ? (modal, []) : objectCombos is { Count: > 0 } && Later(t) ? ([], objectCombos) : objectCasesOnly && Later(t) ? (cases, []) : (cases, combos);
         if (helpers is { Asked: > 0 }) ReadTogether(e, known, wanted, For, tables, notes, timing, helpers, envelopes, cutForTime);
         var left = new JsonArray();
         // The results and the inputs beside them each have their own total, so that a model with many result rows
         // still brings its load assignments and design inputs (0.4.49: SAP2000's Load Assigns were greyed out).
         var budget = new Dictionary<string, int> { ["result"] = PackTables.TotalMostRows, ["input"] = PackTables.InputMostRows };
-        foreach (var t in PackTables.More(known, wanted))
+        // The modes' tables together: they are read for other load cases than the rest, so the selection changes once.
+        foreach (var t in PackTables.More(known, wanted).OrderBy(t => ModalTurn(t, tables)).ToList())
         {
             if (tables.ContainsKey(t.Name)) continue;
             var kind = PackTables.Kind(t) ?? "result";
@@ -710,8 +713,10 @@ public static class Pack
     /// frame stresses of 12 modes in 3 minutes, and the 31 s read for the first load case were lost with it).</param>
     private static TableData ByCase(ICsiLink e, TableName t, IReadOnlyList<string> cases, IReadOnlyList<string> combos, Timing timing, List<string> notes, JsonObject? tables = null)
     {
-        var caseList = cases.Count > 0 ? cases : e.LoadCases();
-        var comboList = combos.Count > 0 || tables is not null && cases.Count > 0 ? combos : e.Combos();
+        // Asked for load cases only, it reads no combination, and the other way round; asked for nothing, it reads them all.
+        var every = cases.Count + combos.Count == 0;
+        var caseList = every ? e.LoadCases() : cases;
+        var comboList = every ? e.Combos() : combos;
         var modes = ModesOf(tables);
         var all = new TablePieces();
         var left = new List<string>();
@@ -742,6 +747,21 @@ public static class Pack
         }
         return all.Whole();
     }
+
+    /// <summary>
+    /// The load cases to select for a table of the modes: the modal cases alone, once the pack knows them; null for any other
+    /// table. ETABS gives "Modal Participation Factors" of a large model in 0.3 s with only its modal case selected (timed on
+    /// 2026-12-24), and no other load case or combination has a row in it.
+    /// </summary>
+    internal static IReadOnlyList<string>? ModalOnly(TableName t, JsonObject? tables) =>
+        t.Name.StartsWith("Modal ", StringComparison.OrdinalIgnoreCase) && ModesOf(tables) is { Count: > 0 } modes ? modes.Keys.ToList() : null;
+
+    /// <summary>
+    /// When a table is read: the modes' tables first, then the others, and "Modal Direction Factors" last, which took ETABS over
+    /// 2 minutes on a large model for 30 rows even with only its modal case selected (2026-12-24).
+    /// </summary>
+    internal static int ModalTurn(TableName t, JsonObject? tables) =>
+        t.Name.Equals("Modal Direction Factors", StringComparison.OrdinalIgnoreCase) ? 2 : ModalOnly(t, tables) is null ? 1 : 0;
 
     /// <summary>The modal cases of a pack and how many modes each has, from its table of the modes.</summary>
     private static Dictionary<string, int> ModesOf(JsonObject? tables)

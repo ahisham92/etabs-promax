@@ -153,6 +153,8 @@ public static partial class ModelUnits
         ["Vrx"] = Dim.Force, ["Vry"] = Dim.Force, ["McyRd"] = Dim.Moment, ["MczRd"] = Dim.Moment, ["MbRd"] = Dim.Moment, ["Mb"] = Dim.Moment, ["Mcr"] = Dim.Moment, ["Mrcx"] = Dim.Moment, ["Mrcy"] = Dim.Moment,
         ["Ryn"] = Dim.Stress, ["Ru"] = Dim.Stress, ["Rs"] = Dim.Stress, ["Fa"] = Dim.Stress, ["Ft"] = Dim.Stress, ["Fb2"] = Dim.Stress, ["Fb3"] = Dim.Stress, ["Fv2"] = Dim.Stress, ["Fv3"] = Dim.Stress,
         ["Iw"] = new Dim(0, 6), ["Cw"] = new Dim(0, 6), ["AggSize"] = Dim.Len, ["BeamSpacing"] = Dim.Len,
+        // A concrete beam's and column's of the other codes (PR12, PR13 and PR15, 2026-12-24): the crack width limits of SP 63 are in millimetres always.
+        ["MaxAggSize"] = Dim.Len, ["TorsCover"] = Dim.Len, ["CrackWidthLimit"] = Dim.Len, ["TRLeft"] = Dim.Area, ["BRLeft"] = Dim.Area, ["TRRight"] = Dim.Area, ["BRRight"] = Dim.Area,
         ["AddDLLoad"] = Dim.Stress, ["AddLLLoad"] = Dim.Stress, ["ColateralLoad"] = Dim.Stress,
     };
 
