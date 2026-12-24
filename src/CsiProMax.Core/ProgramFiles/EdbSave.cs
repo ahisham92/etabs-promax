@@ -3500,6 +3500,8 @@ public static partial class EdbSave
         // a story wrote SAFE's default colours over the file's own (2026-12-23).
         foreach (var table in (string[])[ DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable, .. RunTables ])
             if (from.DefinitionTables?.GetValueOrDefault(table) is { } rows) (copy.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
+        // The same for the design preferences ETABS's text has no word for (DesignPreferences.cs, 2026-12-24).
+        if (from.Kept?.GetValueOrDefault(EdbModel.PreferencesKept) is { } preferences) (copy.Kept ??= new(StringComparer.OrdinalIgnoreCase))[EdbModel.PreferencesKept] = preferences;
         return copy;
     }
 
