@@ -165,6 +165,9 @@ public sealed partial class SdbEdits
         var name = keys.Count > 0 ? $"{keys[0].Key} {keys[0].Value}" : "its row";
         // The row with every field of the old one; else the only one of its first field, the name of what the row is for.
         var row = rows.FindIndex(r => keys.All(k => !r.TryGetValue(k.Key, out var v) || Same(v, k.Value)) && keys.Take(1).All(k => r.ContainsKey(k.Key)));
+        // An earlier step of the same save may have changed the row: a pattern given another type changes its case's design type, and the
+        // case set not to run was then refused (D19011's SDL, 2026-12-23). The one row of that name is still the row.
+        if (row < 0 && keys.Count > 0 && rows.Count(r => r.GetValueOrDefault(keys[0].Key) == keys[0].Value) == 1) row = rows.FindIndex(r => r.GetValueOrDefault(keys[0].Key) == keys[0].Value);
         if (row < 0) throw new InvalidDataException($"{table} has no row of {name} as it was.");
         foreach (var (field, text) in to)
         {

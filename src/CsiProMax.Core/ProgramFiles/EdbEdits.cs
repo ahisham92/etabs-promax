@@ -849,6 +849,7 @@ public sealed partial class EdbEdits
         }
 
         var shell = Fresh(template);
+        NoSlabOverwrites(shell);
         var f = shell.Items!;
         SetText(f[SName], name);
         f[SBay].Number = restoredBay ?? bays.Count;
@@ -1045,6 +1046,7 @@ public sealed partial class EdbEdits
         }
 
         var shell = Fresh(template);
+        NoSlabOverwrites(shell);
         var f = shell.Items!;
         SetText(f[SName], name);
         f[SBay].Number = shared >= 0 ? shared + 1 : bays.Items.Count;
