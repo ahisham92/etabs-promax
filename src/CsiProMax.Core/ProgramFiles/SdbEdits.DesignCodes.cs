@@ -18,16 +18,24 @@ public sealed partial class SdbEdits
     ];
 
     /// <summary>Changes the code of a design (Design > ... > View/Revise Preferences > Design Code). A setting the two codes keep
-    /// alike stays as it is in the file. A code no file of ours has is refused by name.</summary>
-    /// <param name="record">SteelPreferences, ConcretePreferences or ColdFormedPreferences.</param>
+    /// alike stays as it is in the file. For any other code of SAP2000's own lists (SapDesign) the name alone is written, as ETABS 23.2 does in its
+    /// saves PR00 to PR28 (2026-12-23): the values stay, and SAP2000 shows them under the new code. A name SAP2000 does not list is refused.</summary>
+    /// <param name="record">SteelPreferences, ConcretePreferences, AluminumPreferences, ColdFormedPreferences or ConcreteShellPreferences.</param>
     public void SetDesignCode(string record, string code)
     {
         Unlocked();
         var own = root.Field(record) ?? throw Refused($"the design code {code}: the file has no {record}");
         var from = own.Field("Code")?.Text ?? "";
         if (from == code) return;
+        var kind = SapDesign.Kinds.First(k => k.Record == record).Kind;
+        var listed = SapDesign.Codes(kind).FirstOrDefault(c => c.Equals(code, StringComparison.OrdinalIgnoreCase)) ?? throw Refused($"the design code {from} changed to {code}: SAP2000 26.3 does not list {code} for {kind.ToLowerInvariant()} design");
         var to = DesignCodeBytes.FirstOrDefault(c => c.Record == record && c.Code == code);
-        if (to.Bytes is null || !DesignCodeBytes.Any(c => c.Record == record && c.Code == from)) throw Refused($"the design code {from} changed to {code}: no SAP2000 file of ours has both");
+        if (to.Bytes is null || !DesignCodeBytes.Any(c => c.Record == record && c.Code == from))
+        {
+            SetText(own.Field("Code")!, listed);
+            NotProven($"the design code {from} changed to {listed} by its name alone: look over that design's preferences");
+            return;
+        }
         var block = own.Items!.LastOrDefault(v => v.Kind == Kind.Raw);
         if (block is null || block.Bytes.Length != to.Length) throw NoTemplate($"the {record} of the shape SAP2000 26.3 saved");
         var b = (byte[])block.Bytes.Clone();
