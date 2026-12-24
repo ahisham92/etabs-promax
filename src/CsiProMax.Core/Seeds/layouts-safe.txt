@@ -65,7 +65,7 @@ ConcreteOverwrite@10: s:Guid i*14 d*12 i*3 d*6 i*12 d*9 i d*2 i*3 d*8 i*9 d i*7 
 LoadPattern@4: s:Name s:Guid s:Notes i:Type i i i i i:AutoSeismic i:AutoWind i i i d b d d:SelfWeight d:PDeltaFactor i:NUserLateral L(i) b b b b b i
 MaterialPropertyRebar@4: d:Fy d:Fu d:Fye d:Fue i i o:Hysteresis b d d d s s o:Acceptance g g   # two texts before the acceptance criteria
 Standards@1: i s s b d   # a material's standards: two texts and a byte where ETABS's line has three bytes
-ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i d d d d d d b b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b   # the notes, as ETABS's format 10 has them
+ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i (i i:LayerCount) L(o):Layers d d d d d b o:Deck d:SlabThickness d*5 i d d d b i d d b b i b o:TimeDependent b   # the notes, as ETABS's format 10 has them; the layers stand where format 10 has them: the same 50 bytes, all 0 in every file seen (2026-12-24)
 AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d i i d d d d   # soil supports: the notes, as the line springs above
 # SAFE 22.7's springs, the same: ETABS's lines read the notes as one byte (0 in all of Ahmed's SAFE 22.7 models).
 AreaSpringProperty@7: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d d d d d

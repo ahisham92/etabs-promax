@@ -504,7 +504,7 @@ public static class F2kWriter
             })));
         if (wallProps.Count > 0)
             tables.Add(CsiTableText.Table("WALL PROPERTY DEFINITIONS - SPECIFIED", wallProps.Select(s => (IReadOnlyList<(string, string)>)Row(
-                ("Name", s.Name), ("Modeling Type", ElementType(s, "Shell-Thin")), ("Material", s.Material), ("Wall Thickness", N(s.Thickness ?? s.Number("WALLTHICKNESS") ?? 0)), ("Include Auto Rigid Zone?", "No")).Concat(ShellMods(s)).ToList())));
+                ("Name", s.Name), ("Modeling Type", ElementType(s, "Shell-Thin")), ("Material", s.Material), ("Wall Thickness", N(s.Thickness ?? s.Number("WALLTHICKNESS") ?? 0)), ("Include Auto Rigid Zone?", s.Get("AUTORIGIDZONEAREA") == "Yes" ? "Yes" : "No")).Concat(ShellMods(s)).ToList())));
 
         // Soil: one subgrade modulus under every slab when asked for, else each slab's own area spring (Assign > Shell >
         // Area Springs, its U3 as the modulus). SAFE 20 keeps soil as area springs.
