@@ -1,0 +1,117 @@
+
+
+ SAFE Post Tensioning 64-bit 20.1.0 Build 1877 (Analysis Build 9888/64)
+ File: C:\xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\soil.LOG
+
+
+
+
+ B E G I N   A N A L Y S I S                                2026/12/24  19:13:39
+
+
+ RUNNING ANALYSIS AS A SEPARATE PROCESS
+ USING THE ADVANCED SOLVER (PROVIDES LIMITED INSTABILITY INFORMATION)
+
+ NUMBER OF JOINTS                          =         161
+    WITH RESTRAINTS                        =          80
+    WITH MASS                              =          80
+ NUMBER OF FRAME/TENDON ELEMENTS           =          14
+ NUMBER OF SHELL ELEMENTS                  =          64
+ NUMBER OF LINK/SUPPORT ELEMENTS           =         255
+ NUMBER OF LOAD PATTERNS                   =           4
+ NUMBER OF ACCELERATION LOADS              =           9
+ NUMBER OF LOAD CASES                      =           5
+ NUMBER OF MASS SOURCES                    =           1
+
+ UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = N, mm, °C, sec
+ GRAVITATIONAL ACCELERATION                =    9806.650
+
+ ADDRESSABLE PHYSICAL MEMORY (RAM)         =      13.914 GB
+
+ PARALLELIZATION OF ANALYSIS OPERATIONS:
+  (Env. variable SAPFIRE_NUM_THREADS not set)
+ NUMBER OF THREADS: STATE (AUTOMATIC)      =           4
+ NUMBER OF THREADS: STIFFNESS (AUTOMATIC)  =           4
+ NUMBER OF THREADS: EVENT (AUTOMATIC)      =           4
+ NUMBER OF THREADS: MOVE (AUTOMATIC)       =           4
+ NUMBER OF THREADS: RESPONSE (AUTOMATIC)   =           4
+ NUMBER OF THREADS: SOLVE (AUTOMATIC)      =           4
+ NUMBER OF THREADS: FORM (AUTOMATIC)       =           4
+
+
+ E L E M E N T   F O R M A T I O N                                      19:13:40
+
+
+
+ L I N E A R   E Q U A T I O N   S O L U T I O N                        19:13:40
+
+ FORMING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF EQUILIBRIUM EQUATIONS     =         486
+ NUMBER OF NON-ZERO STIFFNESS TERMS        =       11457
+
+ ---------------------------------
+ BASIC STABILITY CHECK FOR LINEAR LOAD CASES:
+    NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY.
+    (NOTE: FURTHER CHECKS SHOULD BE CONSIDERED AS DEEMED NECESSARY,
+     SUCH AS REVIEWING EIGEN MODES FOR MECHANISMS AND RIGID-BODY MOTION)
+
+    NUMBER OF NEGATIVE EIGENVALUES         =           0,  OK.
+ ---------------------------------
+
+
+ L I N E A R   S T A T I C   C A S E S                                  19:13:40
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ TOTAL NUMBER OF CASES TO SOLVE            =           4
+ NUMBER OF CASES TO SOLVE PER BLOCK        =           4
+
+ LINEAR STATIC CASES TO BE SOLVED:
+
+ CASE: DEAD
+ CASE: LIVE
+ CASE: TEMP
+ CASE: ~LLRF
+
+
+ E I G E N   M O D A L   A N A L Y S I S                                19:13:40
+
+ CASE: MODAL
+
+ USING STIFFNESS AT ZERO (UNSTRESSED) INITIAL CONDITIONS
+
+ NUMBER OF STIFFNESS DEGREES OF FREEDOM    =         486
+ NUMBER OF MASS DEGREES OF FREEDOM         =          80
+ MAXIMUM NUMBER OF EIGEN MODES SOUGHT      =          12
+ MINIMUM NUMBER OF EIGEN MODES SOUGHT      =           1
+ NUMBER OF RESIDUAL-MASS MODES SOUGHT      =           0
+ NUMBER OF SUBSPACE VECTORS USED           =          24
+ RELATIVE CONVERGENCE TOLERANCE            =    1.00E-09
+
+ FREQUENCY SHIFT  (CENTER) (CYC/TIME)      =     .000000
+ FREQUENCY CUTOFF (RADIUS) (CYC/TIME)      =  -INFINITY-
+ ALLOW AUTOMATIC FREQUENCY SHIFTING        =         YES
+
+
+ Original stiffness at shift : EV= 0.0000000E+00, f=     .000000, T=  -INFINITY-
+ Number of eigenvalues below shift =      0
+ Found mode      1 of     12:  EV= 3.0318689E+04, f=   27.712476, T=    0.036085
+ Found mode      2 of     12:  EV= 3.2015298E+04, f=   28.477306, T=    0.035116
+ Found mode      3 of     12:  EV= 3.5474724E+04, f=   29.976412, T=    0.033360
+ Found mode      4 of     12:  EV= 3.9226601E+04, f=   31.521761, T=    0.031724
+ Found mode      5 of     12:  EV= 4.2123683E+04, f=   32.665048, T=    0.030614
+ Found mode      6 of     12:  EV= 4.5523294E+04, f=   33.957599, T=    0.029448
+ Found mode      7 of     12:  EV= 5.0266340E+04, f=   35.682787, T=    0.028025
+ Found mode      8 of     12:  EV= 5.4140258E+04, f=   37.032267, T=    0.027003
+ Found mode      9 of     12:  EV= 7.0460114E+04, f=   42.246604, T=    0.023671
+ Found mode     10 of     12:  EV= 7.6941287E+04, f=   44.146864, T=    0.022652
+ Found mode     11 of     12:  EV= 8.8188081E+04, f=   47.263413, T=    0.021158
+ Found mode     12 of     12:  EV= 1.0866563E+05, f=   52.464583, T=    0.019060
+
+ NUMBER OF EIGEN MODES FOUND               =          12
+ NUMBER OF ITERATIONS PERFORMED            =           9
+ NUMBER OF STIFFNESS SHIFTS                =           0
+
+
+ A N A L Y S I S   C O M P L E T E                          2026/12/24  19:13:40

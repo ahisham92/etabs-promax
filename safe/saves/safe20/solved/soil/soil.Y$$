@@ -1,0 +1,14 @@
+  RespType: Case     ,  File: .Y06   ,  Records:                     0
+                  2644
+  RespType: Displ    ,  File: .Y00   ,  Records:                     0
+                123648
+  RespType: React    ,  File: .Y04   ,  Records:                     0
+                123648
+  RespType: JFJoint  ,  File: .Y01   ,  Records:                     0
+                123648
+  RespType: JFLink   ,  File: .Y02   ,  Records:                     0
+                391680
+  RespType: JFSpring ,  File: .Y03   ,  Records:                     0
+                123648
+  RespType: DisplTran,  File: .Y05   ,  Records:                     0
+                 92736
