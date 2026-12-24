@@ -213,6 +213,14 @@ static class SdbSingleChangeTests
             Console.WriteLine($"      {items.Count} items; {string.Join("; ", r.Edits)}" + (said.Count > 0 ? " NOT RUN: " + string.Join("; ", said) : "") + string.Join("; ", r.Refused));
             if (said.Count + r.Refused.Count > 0) throw new Exception(string.Join("; ", said.Concat(r.Refused)));
             if (r.Edits.FirstOrDefault(e => e.EndsWith("'s notes", StringComparison.Ordinal)) is { } gone) throw new Exception("a note went with another change: " + gone);
+            // A material and a section of it, a pattern (its case follows) renamed by the Engine in one session: only new names in the file.
+            var other = new CsiProMax.Assistant.Etabs.OfflineEtabs((ProgramModelOpen.ReadItself(noted) ?? throw new Exception("not read")).Model);
+            foreach (var (tool, args) in new (string, object)[] { ("define_material", new { name = "CPM M", was = conc, fc = 28122.785, elastic_modulus = 31000000 }), ("define_load_pattern", new { name = "CPM P", was = pattern, type = "Dead", self_weight = 1 }) })
+                HandModel.Tools[tool].Invoke(System.Text.Json.JsonSerializer.SerializeToElement(args), other);
+            foreach (var x in other.Model.FrameSections.Where(x => x.Name == rect)) x.Name = "CPM S";
+            foreach (var x in other.Model.LineAssigns.Where(x => x.Section == rect)) x.Section = "CPM S";
+            var names = SdbSave.Save(noted, other.Model, noted + ".out");
+            if (!names.Written || names.Edits.Any(e => e.StartsWith("delete material", StringComparison.Ordinal))) throw new Exception("renamed together: " + string.Join("; ", names.Refused.Concat(names.Edits.Where(e => !e.StartsWith("frame ", StringComparison.Ordinal)))));
             // Two changes of one thing in one save, refused until 2026-12-23: a tendon section's note and colour, a pattern's type and its case set not to run.
             var lines = Lines(TextOf(file));
             foreach (var x in Rows(lines))
@@ -377,12 +385,16 @@ static class SdbSingleChangeTests
                     if (g.LastOrDefault(r => r[field] is { Length: > 0 } n && n is not ("GLOBAL" or "ALL" or "All" or "DEAD" or "MODAL" or "MSSSRC1")) is { } r)
                     {
                         var old = r[field];
-                        foreach (var to in new[] { "CPM NEW 1", "C&A 5% (r2)/x" })
-                            if (known.Add($"{table}|{r.Kind}|{field} renamed {to}") && only?.IsMatch($"{table}|{r.Kind}|{field} renamed") != false)
+                        foreach (var plain in new[] { "CPM NEW 1", "C&A 5% (r2)/x" })
+                        {
+                            // Put together in one file (CPM_SAP_SINGLE_KEEP) each needs a name of its own.
+                            var to = Env("KEEP") is null ? plain : $"{plain} {cases.Count}";
+                            if (known.Add($"{table}|{r.Kind}|{field} renamed {plain}") && only?.IsMatch($"{table}|{r.Kind}|{field} renamed") != false)
                                 cases.Add(($"{table}|{r.Kind}|{field} renamed", old, to, r.Line, l =>
                                 {
                                     foreach (var x in rows) foreach (var (k, v) in x.Fields) if (v == old && Refers(x.Table, k, table, field)) l[x.Line] = Changed(l[x.Line], k, to);
                                 }));
+                        }
                     }
         foreach (var (table, rs) in domains)
             if (words.GetValueOrDefault(table)?.ContainsKey("Notes") == true)
@@ -507,7 +519,7 @@ static class SdbSingleChangeTests
             Directory.CreateDirectory(into);
             var good = File.ReadLines(Env("GOOD")!).ToHashSet();
             var list = Path.Combine(into, name + ".changes.tsv");
-            var pending = Enumerable.Range(0, cases.Count).Where(i => good.Contains($"{cases[i].What}\t{cases[i].Was}\t{cases[i].To}")).ToList();
+            var pending = Enumerable.Range(0, cases.Count).Where(i => good.Contains($"{cases[i].What}\t{cases[i].Was}\t{(Renamed(i) ? cases[i].To[..cases[i].To.LastIndexOf(' ')] : cases[i].To)}")).ToList();
             Console.WriteLine($"      {pending.Count} changes to pack");
             string Field(int i) => cases[i].What.Split('|')[^1].Split(' ')[0];
             bool Renamed(int i) => cases[i].What.EndsWith(" renamed", StringComparison.Ordinal);

@@ -201,11 +201,35 @@ public static class PropertyDefs
         // The steel connection design's concrete is picked by name (C 50MPa on Ahmed's run copy).
         foreach (var r in (m.Kept ?? []).Values.SelectMany(rows => rows))
             if (r.GetValueOrDefault("Item") == "Pedestal Material" && r.GetValueOrDefault("Value") == was) r["Value"] = name;
+        FollowInTables(m, "material", was, name);
+    }
+
+    /// <summary>SAP2000's own rows the model keeps (solid, cable and tendon sections, loads on solids and links) name a material or pattern
+    /// too: a material renamed left its solid property on the old name, and the save was refused (D19011, 2026-12-24).</summary>
+    static void FollowInTables(StructuralModel m, string kind, string was, string name)
+    {
+        if (m.Target != ProgramOptions.Sap2000 || was == name) return;
+        foreach (var (table, rows) in (m.DefinitionTables ?? []).Concat(m.Kept ?? []))
+            foreach (var r in rows)
+                foreach (var key in r.Keys.ToList())
+                    if (r[key] == was && ProgramFiles.SdbSave.NamesIt(table, r, key, kind)) r[key] = name;
     }
 
     /// <summary>A load pattern renamed: the lines kept as text that load it (shell uniform load sets, the mass source) follow,
     /// as the cases do (00-base's load set kept the old name and the save refused it, 2026-12-23).</summary>
-    public static void PatternRenamed(StructuralModel m, string was, string name) => FollowInText(m, w => w == "LOADPAT", was, name);
+    public static void PatternRenamed(StructuralModel m, string was, string name)
+    {
+        FollowInText(m, w => w == "LOADPAT", was, name);
+        // The mass source's own lines name the pattern by position: MASSSOURCELOAD "MsSrc1" "Dead" 1 (P01's DEAD, 2026-12-24).
+        foreach (var r in m.Passthrough)
+            for (var i = 0; i < r.Lines.Count; i++)
+                if (r.Lines[i].Contains("MASSSOURCELOAD", StringComparison.Ordinal) && Tokenize(r.Lines[i]) is { Count: > 2 } t && t[0] == "MASSSOURCELOAD" && Unquote(t[2]) == was)
+                {
+                    t[2] = Quote(name);
+                    r.Lines[i] = "  " + string.Join("  ", t);
+                }
+        FollowInTables(m, "pattern", was, name);
+    }
 
     static bool Follow(List<string> line, Func<string, bool> word, string was, string name)
     {
