@@ -26,9 +26,11 @@ public sealed partial class SdbEdits
         Unlocked();
         var own = root.Field(record) ?? throw Refused($"the design code {code}: the file has no {record}");
         var from = own.Field("Code")?.Text ?? "";
-        if (from == code) return;
         var kind = SapDesign.Kinds.First(k => k.Record == record).Kind;
-        var listed = SapDesign.Codes(kind).FirstOrDefault(c => c.Equals(code, StringComparison.OrdinalIgnoreCase)) ?? throw Refused($"the design code {from} changed to {code}: SAP2000 26.3 does not list {code} for {kind.ToLowerInvariant()} design");
+        if (from == code || SapDesign.TableCode(kind, from).Equals(SapDesign.TableCode(kind, code), StringComparison.OrdinalIgnoreCase)) return;
+        if (SapDesign.NoLonger(kind, code)) throw Refused($"the design code {from} changed to {code}: SAP2000 26.3 does not take {code} any more (asked by its own SetCode, 2026-12-24)");
+        // The file has the code by the program's own name, which is not always the one in its tables' names (CSA A23.3-19, CSA-A233-19).
+        var listed = SapDesign.Codes(kind).FirstOrDefault(c => c.Equals(SapDesign.TableCode(kind, code), StringComparison.OrdinalIgnoreCase)) is { } known ? SapDesign.FileCode(kind, known) : throw Refused($"the design code {from} changed to {code}: SAP2000 26.3 does not list {code} for {kind.ToLowerInvariant()} design");
         var to = DesignCodeBytes.FirstOrDefault(c => c.Record == record && c.Code == code);
         if (to.Bytes is null || !DesignCodeBytes.Any(c => c.Record == record && c.Code == from))
         {

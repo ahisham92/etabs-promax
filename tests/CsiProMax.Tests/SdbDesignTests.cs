@@ -12,13 +12,13 @@ static class SdbDesignTests
     static Dictionary<string, List<Dictionary<string, string>>> Rows(string file) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text);
 
     /// <summary>The item has a place in the file, and a choice its words.</summary>
-    static bool Known(string kind, char part, string code, string item) => SapDesign.PlaceOf(kind, part, code, item) is { } p && (p.Type != 'W' || SapDesign.Words(kind, part, code, item).Length > 1);
+    static bool Known(string kind, char part, string code, string item) => SapDesign.PlaceOf(kind, part, code, item) is { } p && (p.Type != 'W' || SapDesign.Words(kind, part, code, item).Count(w => w.Length > 0) > 1);
 
     static string Other(string[] words, SapDesign.Place p, string now, int seq) => p.Type switch
     {
-        'D' => (0.41 + 0.013 * (seq + 1)).ToString("0.####", CultureInfo.InvariantCulture),
+        'D' or 'U' => (0.41 + 0.013 * (seq + 1)).ToString("0.####", CultureInfo.InvariantCulture),
         'I' => (int.Parse(now, CultureInfo.InvariantCulture) + 4).ToString(CultureInfo.InvariantCulture),
-        _ => words.Last(w => !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
+        _ => words.Last(w => w.Length > 0 && !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
     };
 
     static void That(bool right, string what) { if (!right) throw new Exception(what); }
@@ -59,14 +59,25 @@ static class SdbDesignTests
             {
                 var faults = new List<string>();
                 int right = 0, unread = 0;
+                static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase) || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var g) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && Math.Abs(g - s) <= 1e-5 * Math.Max(1e-3, Math.Abs(s));
                 foreach (var folder in Directory.GetDirectories(saves).Where(f => File.Exists(Path.Combine(f, "log.txt")) && File.Exists(Path.Combine(f, Path.GetFileName(f) + "-1.sdb"))).Order())
                 {
                     var name = Path.GetFileName(folder);
                     var log = File.ReadAllLines(Path.Combine(folder, "log.txt"));
                     if (log.Select(l => System.Text.RegularExpressions.Regex.Match(l, @"PLAN (.+?) \| (.+)$")).FirstOrDefault(m => m.Success) is not { } plan) continue;
-                    var (kind, code) = (plan.Groups[1].Value, plan.Groups[2].Value.Trim());
+                    // "kind | the code's name for SetCode", then its name in the tables when that is another one.
+                    var (kind, code) = (plan.Groups[1].Value, plan.Groups[2].Value.Split(" | ")[^1].Trim());
                     var read = new Dictionary<int, Dictionary<string, List<Dictionary<string, string>>>>();
                     var missing = new List<string>();
+                    // What a code starts with (file 0): " WAS item=value | item=value"; an item SAP2000 shows empty (the ASD factors of an LRFD model) is left out.
+                    if (log.LastOrDefault(l => l.Contains(" WAS ")) is { } was && File.Exists(Path.Combine(folder, name + "-0.sdb")))
+                    {
+                        var first = Rows(Path.Combine(folder, name + "-0.sdb")).GetValueOrDefault(SapDesign.Table('P', kind, code))?.FirstOrDefault();
+                        foreach (var pair in was[(was.IndexOf(" WAS ", StringComparison.Ordinal) + 5)..].Split(" | ").Select(p => p.Split('=', 2)).Where(p => p.Length == 2 && p[1].Trim().Length > 0))
+                            if (first?.GetValueOrDefault(pair[0]) is not { } shown) { unread++; missing.Add(pair[0]); }
+                            else if (Same(shown, pair[1].Trim())) right++;
+                            else faults.Add($"{name} {kind} {code} file 0 {pair[0]}: SAP2000 {pair[1]}, read {shown}");
+                    }
                     foreach (var line in log)
                     {
                         if (System.Text.RegularExpressions.Regex.Match(line, @" TAKEN (?:bit (\d+) )?(?:overwrite (\S+) )?(\S+) sent .* now (.*)$") is not { Success: true } m) continue;
@@ -77,7 +88,7 @@ static class SdbDesignTests
                         var (frame, item, said) = (m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value.Trim());
                         var row = t.GetValueOrDefault(SapDesign.Table(frame.Length > 0 ? 'O' : 'P', kind, code))?.FirstOrDefault(r => frame.Length == 0 || r["Frame"] == frame);
                         if (row?.GetValueOrDefault(item) is not { } got) { unread++; missing.Add(item); }
-                        else if (got.Equals(said, StringComparison.OrdinalIgnoreCase) || double.TryParse(got, NumberStyles.Float, CultureInfo.InvariantCulture, out var g) && double.TryParse(said, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && Math.Abs(g - s) <= 1e-5 * Math.Max(1e-3, Math.Abs(s))) right++;
+                        else if (Same(got, said)) right++;
                         else faults.Add($"{name} {kind} {code} file {file} {frame} {item}: SAP2000 {said}, read {got}");
                     }
                     if (missing.Count > 0) Console.WriteLine($"      {name} {kind} {code}: not read {string.Join(", ", missing.Distinct())}");
@@ -103,10 +114,14 @@ static class SdbDesignTests
                         prefs += known.Count; overs += knownOver.Count;
                         list.Add($"{kind}\t{code}\t{known.Count}\t{string.Join(",", SapDesign.Items(kind, 'P', code).Except(known).Select(i => i.Name))}\t{knownOver.Count}\t{string.Join(",", SapDesign.Items(kind, 'O', code).Except(knownOver).Select(i => i.Name))}");
                     }
-                if (codes != 96 || prefs < 1000 || overs < 1350) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
+                if (codes != 96 || prefs < 1400 || overs < 2400) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
                 if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is not { Length: > 0 } model) return;
                 var only = Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_ONLY") is { Length: > 0 } text ? new System.Text.RegularExpressions.Regex(text) : null;
-                var frame = Rows(model)["CONNECTIVITY - FRAME"][0]["Frame"];
+                // The first frame, or the one of the kind's own material in the model SAP2000's saves were made from (DSS1 steel, DSC1 concrete, DSA1 aluminum, DSF1 cold formed).
+                var frames = Rows(model)["CONNECTIVITY - FRAME"].Select(r => r["Frame"]).ToList();
+                string FrameOf(string kind) => frames.Find(f => f == (kind switch { "Steel" => "DSS1", "Concrete" => "DSC1", "Aluminum" => "DSA1", _ => "DSF1" })) ?? frames[0];
+                // CPM_SAP_DESIGN_KEEP = a folder that keeps each written file with the values it should show, to open them in SAP2000.
+                var keep = Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_KEEP") is { Length: > 0 } to2 ? Directory.CreateDirectory(to2).FullName : null;
                 Parallel.ForEach(CodeFields.SelectMany(k => SapDesign.Codes(k.Kind).Select(c => (k.Kind, k.Field, Code: c))).Where(c => only is null || only.IsMatch(c.Kind + " " + c.Code)), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, x =>
                 {
                     var (kind, field, code) = x;
@@ -117,10 +132,12 @@ static class SdbDesignTests
                         var now = Rows(model);
                         now["PROGRAM CONTROL"][0][field] = code;
                         var saved = SdbSave.Save(model, now, one);
+                        // An older edition SAP2000 26.3 has tables for and does not take: refused by name.
+                        if (SapDesign.NoLonger(kind, code)) { if (saved.Refused.Count == 0) faults.Add($"{kind} {code}: written, and SAP2000 does not take it"); return; }
                         if (saved.Refused.Count > 0) { faults.Add($"{kind} {code}: {saved.Refused[0]}"); return; }
                         if (!File.Exists(one)) File.Copy(model, one); // the model's own code: nothing to write
                         var back = Rows(one);
-                        if (back["PROGRAM CONTROL"][0][field] != code) { faults.Add($"{kind} {code}: the file says {back["PROGRAM CONTROL"][0][field]}"); return; }
+                        if (back["PROGRAM CONTROL"][0][field] != SapDesign.FileCode(kind, code)) { faults.Add($"{kind} {code}: the file says {back["PROGRAM CONTROL"][0][field]}"); return; }
                         // Every preference and overwrite with a place.
                         var sent = new List<(string Table, string Field, string Value)>();
                         var table = SapDesign.Table('P', kind, code);
@@ -136,12 +153,20 @@ static class SdbDesignTests
                             var rows = back.TryGetValue(over, out var had) ? had : back[over] = [];
                             // A frame's overwrites are of the design it has: one of the kind, or the first frame of a model with none.
                             var own = rows.FirstOrDefault();
-                            if (own is null) rows.Add(own = new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = frame });
+                            if (own is null) rows.Add(own = new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = FrameOf(kind) });
                             foreach (var item in placed) { own[item.Name] = Other(SapDesign.Words(kind, 'O', code, item.Name), SapDesign.PlaceOf(kind, 'O', code, item.Name)!.Value, "", seq++); sent.Add((over, item.Name, own[item.Name])); }
                         }
                         if (sent.Count == 0) return;
                         saved = SdbSave.Save(one, back, two);
                         if (saved.Refused.Count > 0) { faults.Add($"{kind} {code}: {string.Join(" / ", saved.Refused.Take(2))}"); return; }
+                        if (keep is not null)
+                        {
+                            File.Copy(two, Path.Combine(keep, Path.GetFileName(name) + ".sdb"), true);
+                            File.WriteAllLines(Path.Combine(keep, Path.GetFileName(name) + ".txt"), sent.Select(x => $"{x.Table}|{x.Field}|{x.Value}").Prepend($"PROGRAM CONTROL|{field}|{SapDesign.FileCode(kind, code)}"));
+                        }
+                        // A record for every frame of the design, or SAP2000 drops them all on opening (its own message, 2026-12-24): field 52 is the design, 53 the record.
+                        if (placed.Count > 0 && ProgramModel.Open(ProgramFile.Read(two)).Section(1).Field("Frames")!.Items!.Count(x => x.Items![52].Number == (kind switch { "Steel" => 1, "Concrete" => 2, "Aluminum" => 7, _ => 8 }) && x.Items[53].Number == 0) is > 0 and var bare)
+                            faults.Add($"{kind} {code}: {bare} frames with no design record");
                         var read = Rows(two);
                         foreach (var (t, f, v) in sent)
                             if ((read.GetValueOrDefault(t) ?? []).All(r => r.GetValueOrDefault(f) != v)) faults.Add($"{t} {f}: {v} reads back as {read.GetValueOrDefault(t)?.FirstOrDefault()?.GetValueOrDefault(f)}");
