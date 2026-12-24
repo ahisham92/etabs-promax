@@ -30,21 +30,59 @@ public static class DesignResults
     public static readonly Family Slab = new("slab", "Concrete Slab Design", "slab");
     public static readonly Family Steel = new("steel", "Steel Frame Design", "frame");
     public static readonly Family Concrete = new("concrete", "Concrete Frame Design", "frame");
+    public static readonly Family Aluminum = new("aluminum", "Aluminum Frame Design", "frame");
+    public static readonly Family ColdFormed = new("coldformed", "Cold-Formed Steel Frame Design", "frame");
+    public static readonly Family Shell = new("shell", "Concrete Shell Design", "area");
     public static readonly Family OtherFrame = new("otherframe", "Other Frame Design", "frame");
 
-    public static IReadOnlyList<Family> All { get; } = [Steel, Concrete, Composite, CompositeColumn, Joist, Connection, Pier, Spandrel, Slab, Punching, OtherFrame];
+    public static IReadOnlyList<Family> All { get; } = [Steel, Concrete, Composite, CompositeColumn, Joist, Connection, Pier, Spandrel, Slab, Punching, Aluminum, ColdFormed, Shell, OtherFrame];
 
-    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist"];
+    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry"];
     private static readonly string[] DesignWords = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
+
+    /// <summary>SAP2000 numbers its design tables ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "Concrete Shell Design 1 -
+    /// Envelope Data - Eurocode 2-2004", and each again as "Steel Details 7 - ..."), so the number alone says it is a design result, whatever the rest of the name is
+    /// (all 414 names of SAP2000 26.3's table list, 2026-12-24).</summary>
+    private static readonly (string Start, Family Family)[] Numbered =
+        [("steeldesign", Steel), ("concretedesign", Concrete), ("aluminumdesign", Aluminum), ("coldformeddesign", ColdFormed), ("concreteshelldesign", Shell),
+         ("steeldetails", Steel), ("concretedetails", Concrete), ("aluminumdetails", Aluminum), ("coldformeddetails", ColdFormed), ("concreteshelldetails", Shell)];
+
+    private static Family? NumberedFamily(string norm) =>
+        Numbered.FirstOrDefault(k => norm.StartsWith(k.Start, StringComparison.Ordinal) && norm.Length > k.Start.Length && char.IsAsciiDigit(norm[k.Start.Length])).Family;
+
+    /// <summary>True for a field that holds a demand over capacity ratio. A field with "ratio" in its name is often something
+    /// else: SAP2000's DCLimit (the limit itself, 0.95), LRatioMajor and LhRatioMajor (unbraced lengths), Dc (a buckling constant),
+    /// ETABS's AspectRatio, StudRatio and SpacingRatio. The Viewer's isRatioField is the same rule.</summary>
+    public static bool IsRatioField(string field)
+    {
+        var n = ResultTools.Norm(field);
+        if (!n.Contains("ratio", StringComparison.Ordinal) && !(n.Contains("dc", StringComparison.Ordinal) && n.Length is > 2 and <= 10)) return false;
+        if (NotRatio.Any(w => n.Contains(w, StringComparison.Ordinal))) return false;
+        if (n.StartsWith("lratio", StringComparison.Ordinal) || n.StartsWith("lhratio", StringComparison.Ordinal) || n.StartsWith("p0", StringComparison.Ordinal) || n is "asratio" or "astratio") return false;
+        return !n.Contains("aspect", StringComparison.Ordinal) || n.Contains("check", StringComparison.Ordinal);
+    }
+
+    private static readonly string[] NotRatio = ["combo", "rebar", "reinf", "percent", "mass", "lim", "type", "spacing", "stud", "equation"];
+
+    /// <summary>The places of a table's ratio fields. A composite beam's row gives each check's ratio and OverallRatio, the one the
+    /// program shows, so that one is used alone.</summary>
+    public static IReadOnlyList<int> RatioFields(IReadOnlyList<string> fields)
+    {
+        var all = Enumerable.Range(0, fields.Count).Where(i => IsRatioField(fields[i])).ToList();
+        var overall = all.Where(i => ResultTools.Norm(fields[i]) == "overallratio").ToList();
+        return overall.Count > 0 ? overall : all;
+    }
 
     /// <summary>The kind of design a table holds, by its name, or null for a table that is not a design result.</summary>
     public static Family? FamilyOf(string table)
     {
         var n = ResultTools.Norm(table);
+        if (NumberedFamily(n) is { } numbered) return numbered;
         // What the engineer entered (design load combinations, overwrites, preferences) is not a result: one rule, Verdict's.
         if (Verdict.IsInputTable(table) || NotDesign.Any(w => n.Contains(w, StringComparison.Ordinal))) return null;
         bool Has(params string[] words) => words.Any(w => n.Contains(w, StringComparison.Ordinal));
         if (Has("punch")) return Punching;
+        if (Has("composite") && Has("column") && Has("detail")) return CompositeColumn;   // "Composite Column Axial Detail - Eurocode 4-2004"
         if (!Has(DesignWords) && !Has("strip", "reinforc", "rebar")) return null;
         if (Has("pier")) return Pier;
         if (Has("spandrel")) return Spandrel;
@@ -52,10 +90,11 @@ public static class DesignResults
         if (Has("composite") && Has("column")) return CompositeColumn;
         if (Has("composite", "compbeam")) return Composite;
         if (Has("connection", "baseplate")) return Connection;
-        if (Has("slab", "strip")) return Slab;
+        if (Has("slab", "strip", "concreteshell")) return Slab;   // ETABS's "Concrete Shell Summary - Eurocode 2-2004" is per area
         if (Has("steel") && Has(DesignWords)) return Steel;
         if (Has("concrete") && (Has("beam", "column", "joint", "frame") || Has(DesignWords))) return Concrete;
-        if (Has("aluminum", "coldformed", "coldform")) return OtherFrame;
+        if (Has("aluminum")) return Aluminum;
+        if (Has("coldform")) return ColdFormed;
         // SAFE's beam design and anything else that calls itself a design summary.
         if (Has("beam", "column") && Has("design")) return Concrete;
         if (Has("design") && Has("summary")) return OtherFrame;

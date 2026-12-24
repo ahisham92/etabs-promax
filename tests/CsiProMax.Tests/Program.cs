@@ -555,10 +555,26 @@ Test("design: every kind of design table is sorted into its kind, and analysis t
                  ("Shear Wall Spandrel Design Summary - ACI 318-19", "spandrel"), ("Pier Design Envelope - Eurocode 2-2004", "pier"), ("Concrete Slab Design Summary - Strip Based Design", "slab"),
                  ("Concrete Slab Design - Punching Shear Data", "punching"), ("Steel Design 1 - Summary Data - AISC 360-16", "steel"), ("Concrete Design 2 - Beam Summary Data - ACI 318-14", "concrete"),
                  ("Steel Frame Design Summary (from the API)", "steel"),
+                 // SAP2000 26.3's own names: the number says it is a design, also where the name says forces.
+                 ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Steel Details 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Concrete Shell Details 1 - Envelope Data - Eurocode 2-2004", "shell"), ("Aluminum Design 1 - Summary Data - AA 2015", "aluminum"),
+                 ("Cold Formed Design 1 - Summary Data - AISI-16", "coldformed"), ("Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004", "shell"),
+                 // ETABS 23.2's.
+                 ("Composite Column Axial Detail - Eurocode 4-2004", "compcol"), ("Concrete Shell Summary - Eurocode 2-2004", "slab"),
              })
         Equal(kind, DesignResults.FamilyOf(table)?.Key, table);
     foreach (var table in new[] { "Pier Forces", "Spandrel Forces", "Mass Summary by Story", "Modal Participating Mass Ratios", "Story Drifts", "Shear Wall Pier Design Preferences", "Steel Frame Design Overwrites - AISC 360-16", "Concrete Frame Design Preferences - ACI 318-19", "Area Assignments - Pier Labels", "Element Forces - Beams" })
         Check(DesignResults.FamilyOf(table) is null, "not a design result: " + table);
+    foreach (var table in new[] { "Steel Frame Design Lateral Displacement Targets", "Slab Rebar Object Geometry" })
+        Check(DesignResults.FamilyOf(table) is null, "not a design result: " + table);
+    foreach (var field in new[] { "Ratio", "TotalRatio", "PMMRatio", "D/C Ratio", "VMajRatio", "AspectRatioCheckRatio", "DCTensTop", "DCCompBot", "NRatio" })
+        Check(DesignResults.IsRatioField(field), "a demand over capacity ratio: " + field);
+    foreach (var field in new[] { "DCLimit", "DCRatioLim", "DCEquation", "Dc", "LRatioMajor", "LhRatioMinor", "AsRatio", "AstRatio", "MaxAspectRatio", "SpacingRatio", "p0Ratio", "StudRatio", "RatioRebar", "RatioType", "RatioCombo", "Combo" })
+        Check(!DesignResults.IsRatioField(field), "not a demand over capacity ratio: " + field);
+    // The Viewer sorts and picks with the same words: a word added on one side only would show other tables or ratios than the pack holds.
+    var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+    foreach (var part in new[] { "/^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\\d/", "/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$/", "\"targets\", \"objectgeometry\"" })
+        Check(page.Contains(part, StringComparison.Ordinal), "the Viewer's design rule differs from DesignResults: " + part);
+    Check(DesignResults.RatioFields(["ShearRatio", "OverallRatio", "WidthCheckRatio"]).SequenceEqual([1]), "a composite beam's own overall ratio is used alone");
     Check(DesignResults.IsWallTable("Area Assignments - Pier Labels") && DesignResults.IsWallTable("Frame Assignments - Spandrel Labels") && DesignResults.IsWallTable("Pier Section Properties"), "the wall label tables");
 });
 

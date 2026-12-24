@@ -26,8 +26,8 @@ public static class EngineRun
     public static readonly IReadOnlyDictionary<string, (string Kind, string Name)[]> Kinds = new Dictionary<string, (string Kind, string Name)[]>
     {
         ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs")],
-        ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames")],
-        ["safe"] = [("slab", "Slabs, strips and punching")],
+        ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("aluminum", "Aluminum frames"), ("cold_formed", "Cold formed steel frames")],
+        ["safe"] = [("slab", "Slabs, beams, strips and punching")],
     };
 
     private static readonly object Gate = new();
@@ -223,7 +223,7 @@ public static class EngineRun
 
     /// <summary>The arguments of run_design for the kinds asked, in each program's own tool.</summary>
     internal static string DesignArgs(CsiProgram program, IReadOnlyList<string> kinds) => program.Key == "sap2000"
-        ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete") })
+        ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete"), aluminum = kinds.Contains("aluminum"), cold_formed = kinds.Contains("cold_formed") })
         : JsonSerializer.Serialize(new { kinds });
 
     /// <summary>Where the selected objects are (frames by their ends, areas by their centre), to find them in the program, whose names may differ.</summary>
@@ -560,13 +560,20 @@ public static class EngineRun
                         lock (Gate) Lines.Add("Design codes set: " + string.Join(", ", codes.Select(c => $"{c.Key} {c.Value}")) + ".");
                 }
                 Say("Running the design: " + string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)) + (only is not null ? " (selected objects)" : ""));
-                if (ctx.Tool("run_design", DesignArgs(program, kinds)) is null)
+                var designed = ctx.Tool("run_design", DesignArgs(program, kinds));
+                if (designed is null)
                 {
                     var why = Failed(ctx);
                     lock (Gate) Lines.Add("The design did not run: " + why);
                     mon.End("design", "failed", why);
                 }
-                else mon.End("design");
+                else
+                {
+                    // A kind that did not run is said: its results would only be missing, with no reason.
+                    if (designed["notes"] is JsonArray { Count: > 0 } said)
+                        lock (Gate) Lines.Add("Designs that did not run: " + string.Join("; ", said.Select(x => x?.ToString())) + ".");
+                    mon.End("design");
+                }
             }
             else mon.Skip("design", "no design was asked");
             if (Cancelled()) return;
