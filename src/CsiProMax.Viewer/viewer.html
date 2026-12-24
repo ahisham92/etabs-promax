@@ -40964,7 +40964,7 @@ async function etfSaveAs(title, types, name) {
       }], ["Cancel", () => end(null)]], {width: 560});
   });
 }
-const etfSaid = (j, path) => { if (j.ok) { hmSay("Exported " + ((j.result && j.result.saved) || path)); return true; } return false; };
+const etfSaid = (j, path) => { if (j.ok) { hmSay("Exported " + ((j.result && j.result.saved) || path) + (j.result && j.result.note ? ". " + j.result.note : "")); return true; } return false; };
 // ETABS .e2k Text File: Windows' Save As ("Export ETABS Model Text File As", ETABS Model Files (*.e2k)), then ETABS's
 // Consistent Units form (Length, Force, Temperature Unit, as a grid with drop-downs; OK, Cancel): the file is written in them.
 async function etfExportE2k() {

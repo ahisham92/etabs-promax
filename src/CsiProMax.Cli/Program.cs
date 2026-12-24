@@ -148,7 +148,7 @@ try
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(input);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return SdbFileModel(file, output);
             var model = CsiProMax.ProgramFiles.EdbModel.Read(file);
-            E2kWriter.WriteFile(model, output);
+            foreach (var note in E2kWriter.ExportFile(model, output)) Console.WriteLine("  left out: " + note);
             Console.WriteLine($"Wrote {output}: {Summary(model)}");
             if (Option("--compare") is not { } reference) return 0;
             var written = File.ReadAllText(output);
@@ -572,7 +572,7 @@ static string Save(StructuralModel model, string path)
     }
     else if (path.EndsWith(".s2k", StringComparison.OrdinalIgnoreCase))
         foreach (var note in CsiProMax.S2k.S2kWriter.WriteFile(model, path).Notes) Console.WriteLine("  left out: " + note);
-    else E2kWriter.WriteFile(model, path);
+    else foreach (var note in E2kWriter.ExportFile(model, path)) Console.WriteLine("  left out: " + note);
     return path;
 }
 

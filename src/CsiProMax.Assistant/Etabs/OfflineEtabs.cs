@@ -122,6 +122,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             (said.Target, said.ProgramVersion) = (model.Target, model.ProgramVersion);
             // Slab panels and support lines are read back from the .EDB only where it has a list for them: the text keeps the model's own (2026-12-23).
             foreach (var line in PanelsKept.Lines(model)) PanelsKept.TakeLine(said, line[2..]);
+            CsiProMax.ProgramFiles.DesignKept.Carry(model, said); // the design values the .EDB has no place for (Ahmed 2026-12-24)
             return said;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException) { return model; }
