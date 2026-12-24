@@ -98,6 +98,11 @@ static class SafeDesignCodeTests
                 Check(first.Written && twice.DefinitionTables?[Table + "BS 8110-97"].Single()["GammaConc"] == "1.4", "a save takes the file's GammaConc off the model: " + string.Join(" | ", first.Refused));
                 var second = EdbSave.Save(two, twice, two + ".2");
                 Check(!second.Written && second.Refused.Count == 0, "a second save changes: " + string.Join(" | ", second.Edits.Concat(second.Refused)));
+                ProgramForms.SetCode(twice, "slab", "IS 456-2000");
+                var coded = EdbSave.Save(two, twice, two + ".2");
+                var after = EdbSave.Save(two + ".2", twice, two + ".3");
+                Check(coded.Written && !after.Written && after.Refused.Count == 0, "a save after another code is picked changes: " + string.Join(" | ", after.Edits.Concat(after.Refused)));
+                File.Delete(two + ".2");
                 File.Delete(two);
                 // What the file keeps for its code is what the Engine reads; the default again goes back into the file.
                 Check(EdbSave.Open(one).DefinitionTables?[Table + "BS 8110-97"].Single()["GammaConc"] == "1.4", "the file's GammaConc is not read");

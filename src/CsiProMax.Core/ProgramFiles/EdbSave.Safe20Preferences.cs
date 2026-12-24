@@ -100,6 +100,10 @@ public static partial class EdbSave
             // A factor given back its default has no item in the row any more.
             if (code.Code == now && code.Code == was)
                 foreach (var key in had.Keys.Where(k => file.ContainsKey(k) && !row.ContainsKey(k))) row[key] = EdbModel.Safe20Default(code, key);
+            // A code only now picked leaves the items every code shares as the file has them, and the model says so, or the save
+            // after this one put them to their defaults (P0155 changed to IS 456, 2026-12-24).
+            if (code.Code == now && code.Code != was)
+                foreach (var key in file.Keys.Where(k => !row.ContainsKey(k) && code.Factors.All(f => f.Key != k) && !SameValue(file[k], EdbModel.Safe20Default(code, k))).ToList()) row[key] = file[key];
             var kept = new Dictionary<string, string>();
             foreach (var key in row.Keys.Where(file.ContainsKey).ToList())
             {
