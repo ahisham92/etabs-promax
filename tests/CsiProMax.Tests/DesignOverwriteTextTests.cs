@@ -62,8 +62,8 @@ static class DesignOverwriteTextTests
             m.DefinitionTables = new() { [piers] = [new() { ["Pier"] = "P1", ["Story"] = "Story1", ["LLRF"] = "0.8", ["EndDepth"] = "0.4" }] };
             ProgramForms.SetCode(m, "shear_wall", "Chinese 2010");
             var rows = DesignKept.Rows(m);
-            Check(EtabsDesignAtRun.InUnits(rows[0].Values, "m", new() { ["DeckWidthLeft"] = "mm" }) is var mm && mm["DeckWidthLeft"] == "1500" && mm["DeckLeftWidthCond"] == "User Defined"
-                && EtabsDesignAtRun.InUnits(rows[0].Values, "m", [])["DeckWidthLeft"] == "1.5", "a length goes in the unit the program's table is in");
+            Check(EtabsDesignAtRun.InUnits(beams, rows[0].Values, "m", new() { ["DeckWidthLeft"] = "mm" }) is var mm && mm["DeckWidthLeft"] == "1500" && mm["DeckLeftWidthCond"] == "User Defined"
+                && EtabsDesignAtRun.InUnits(beams, rows[0].Values, "m", [])["DeckWidthLeft"] == "1.5", "a length goes in the unit the program's table is in");
             Check(rows is [{ Table: beams, Kind: "Label", Name: "B1", Story: "Story1", Values.Count: 2 }, { Table: piers, Kind: "Pier", Name: "P1", Story: "Story1", Values.Count: 1 }], string.Join(" | ", rows));
             Check(EtabsDesignAtRun.KeyOf(rows[0], "7") is { Count: 1 } frame && frame["UniqueName"] == "7" && EtabsDesignAtRun.KeyOf(rows[0], null) is null, "a frame goes by its unique name, and not at all when the program has none");
             Check(EtabsDesignAtRun.KeyOf(rows[1], null) is { Count: 2 } wall && wall["Pier"] == "P1" && wall["Story"] == "Story1", "a pier goes by its name and story");
@@ -71,9 +71,103 @@ static class DesignOverwriteTextTests
             Check(EtabsDesignAtRun.Missing(read, new() { ["UniqueName"] = "7" }, rows[0].Values) is { Count: 1 } gone && gone.ContainsKey("DeckWidthLeft"), "only the value the program did not take is named");
         });
 
+        // The build thread, 2026-12-24: 80 kN stayed 80 in a text file exported in N, mm.
+        yield return ("design units: an overwrite or preference with a unit is converted with the model, in ETABS's, SAP2000's and SAFE's tables and in an opened .e2k's own lines", () =>
+        {
+            Units knm = new() { Force = "kN", Length = "m", Temperature = "C" }, nmm = new() { Force = "N", Length = "mm", Temperature = "C" };
+            var m = Small();
+            m.Units = knm;
+            const string beams = "Composite Beam Design Overwrites - AISC 360-16";
+            m.LineAssigns[0].Tables = new()
+            {
+                [beams] = [new() { ["StudCapacity"] = "80", ["PlWidth"] = "0.2", ["PlThick"] = "0.012", ["PlateFy"] = "355000", ["DrivingForce"] = "65", ["LLRF"] = "0.8" }],
+                ["Steel Frame Design Overwrites - EN 1993-1-1-2005"] = [new() { ["za"] = "0.15", ["zs"] = "0.1", ["Iw"] = "0.000001", ["Ry"] = "1.25" }],
+                ["Steel Frame Design Overwrites - SP 16-13330-2017"] = [new() { ["Ry"] = "345000" }],
+            };
+            m.DefinitionTables = new()
+            {
+                ["OVERWRITES - STEEL DESIGN - AS 4100-2020"] = [new() { ["Frame"] = "1", ["Ns"] = "500", ["Ms3"] = "120", ["NetAbs"] = "0.03", ["Vv2"] = "90" }],
+                ["OVERWRITES - COLD FORMED DESIGN - AISI-16"] = [new() { ["Frame"] = "1", ["HoleSpacing"] = "0.6", ["Mn33LTB"] = "12" }],
+                ["Composite Beam Design Preferences - AISC 360-16"] = [new() { ["CamAbsMax"] = "0.1524", ["MinBmSpan"] = "7.2" }],
+                ["Concrete Slab Design Preferences - ACI 318-19"] = [new() { ["CoverTop"] = "0.02", ["PTCGSTop"] = "0.025", ["PhiTen"] = "0.9" }],
+            };
+            m.Passthrough.Add(new() { Heading = "COMPOSITE DESIGN OVERWRITES", After = "", Lines = ["  COMPOSITEDATA  \"B2\"  \"Story1\"  STUDSTRENGTH 80  CPLATEWIDTH 0.2  P0 65  LLRF 0.8"] });
+            m.Passthrough.Add(new() { Heading = "STEEL DESIGN OVERWRITES", After = "", Lines = ["  STEELDATA  \"B2\"  \"Story1\"  za 0.15  RY 1.1"] });
+            var now = ModelUnits.Convert(m, nmm);
+            string Said(Dictionary<string, List<Dictionary<string, string>>>? tables) => string.Join(" ", tables!.SelectMany(t => t.Value).SelectMany(r => r).Select(f => $"{f.Key}={f.Value}"));
+            var (frame, rows, lines) = (Said(now.LineAssigns[0].Tables), Said(now.DefinitionTables), string.Join(" ", now.Passthrough.SelectMany(r => r.Lines)));
+            Check(frame == "StudCapacity=80000 PlWidth=200 PlThick=12 PlateFy=355 DrivingForce=65 LLRF=0.8 za=150 zs=100 Iw=1000000000000 Ry=1.25 Ry=345", frame);
+            Check(rows == "Frame=1 Ns=500000 Ms3=120000000 NetAbs=30 Vv2=90000 Frame=1 HoleSpacing=600 Mn33LTB=12000000 CamAbsMax=152.4 MinBmSpan=7200 CoverTop=20 PTCGSTop=25 PhiTen=0.9", rows);
+            Check(lines.Contains("STUDSTRENGTH 80000  CPLATEWIDTH 200  P0 65  LLRF 0.8") && lines.Contains("za 150  RY 1.1"), lines);
+            var there = Said(ModelUnits.Convert(now, knm).LineAssigns[0].Tables);
+            Check(there.Split(' ').Zip(Said(m.LineAssigns[0].Tables).Split(' ')).All(p => Same(p.First[(p.First.IndexOf('=') + 1)..], p.Second[(p.Second.IndexOf('=') + 1)..])), "not the same there and back: " + there);
+            Check(Words(E2kWriter.Write(now, null, []).Split('\n'))["COMPOSITEDATA B1 Story1 STUDSTRENGTH"] == "80000", "the text has the old number");
+        });
+
+        yield return ("save as .e2k: the text is the one File > Export writes, and what it leaves out is named", () =>
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "cpm-saveas-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var m = Small();
+                m.LineAssigns.Add(new() { Label = "B2", Story = "Story1", Section = "S", Tables = new() { ["Concrete Beam Overwrites - ACI 318-19"] = [new() { ["FrameType"] = "Sway Special" }] } });
+                var link = new OfflineEtabs(m);
+                var text = File.ReadAllLines(link.SaveAs(Path.Combine(dir, "A.e2k")));
+                Check(Words(text)["CONCRETEDATA B1 Story1 LLRF"] == "0.8", "Save As left the overwrites out");
+                Check(link.LeftOut is [var left] && left.Contains("B2 at Story1"), "Save As did not name what it left out: " + string.Join(" | ", link.LeftOut));
+                link.Save();
+                Check(link.LastSave.Contains("B2 at Story1"), "Save did not say it: " + link.LastSave);
+                E2kWriter.ExportFile(link.ForText(), Path.Combine(dir, "B.e2k"));
+                Check(text.Skip(1).SequenceEqual(File.ReadAllLines(Path.Combine(dir, "B.e2k")).Skip(1)), "Save As and Export are not the same text");
+            }
+            finally { Directory.Delete(dir, true); }
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results");
         if (!Directory.Exists(saves)) yield break;
+        var lists = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(folder)!)!, "live-bridge", "program-tables");
+        if (Directory.Exists(lists))
+            yield return ("design units: every design field ETABS 23.2 and SAP2000 26.3 give a unit has it in the Engine", () =>
+            {
+                var (wrong, count) = (new List<string>(), 0);
+                foreach (var list in new[] { "etabs23", "sap26" })
+                    foreach (var line in File.ReadLines(Path.Combine(lists, list + "-editable-fields.txt")))
+                    {
+                        if (line.Split(" | ") is not { Length: >= 6 } f || f[^2].Trim() is not { Length: > 0 } unit || !System.Text.RegularExpressions.Regex.IsMatch(f[0], "Design (Overwrites|Preferences)|(Beam|Column|Shell) (Overwrites|Preferences) - |^(Overwrites|Preferences) - .* Design - ")) continue;
+                        // Kept as they are: a frequency, an angle and a percentage; a factor ETABS gives a stress's unit (Italian NTC 2018); Chinese and SP 16 strengths called forces.
+                        if (unit is "cyc/sec" or "%" or "deg" || f[1] is "GammaOV" || f[1] is "Fv" or "Ry" or "Rs" or "Ru") continue;
+                        var dim = DesignUnits.FieldDim(f[0], f[1]) ?? ModelUnits.Dim.None;
+                        var theirs = unit.ToLowerInvariant().Replace("tonf", "F").Replace("kn", "F") switch { "m" => (0, 1), "m2" => (0, 2), "m6" => (0, 6), "F" => (1, 0), "F-m" => (1, 1), "F/m2" => (1, -2), _ => (9, 9) };
+                        count++;
+                        if ((dim.F, dim.L) != theirs) wrong.Add($"{f[0]}: {f[1]} is in {unit}");
+                    }
+                Check(count > 1000 && wrong.Count == 0, $"{wrong.Count} of {count}: {string.Join(" | ", wrong.Take(12))}");
+            });
+
+        yield return ("design units: an overwrite typed while the model is shown in other units is saved in the .EDB in the file's own", () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), "cpm-typed-" + Guid.NewGuid().ToString("N") + ".EDB");
+            try
+            {
+                File.Copy(Path.Combine(saves, "PREFS2", "OW01", "OW01.EDB"), path);
+                var link = new OfflineEtabs(ProgramModelOpen.Open(path).Model);
+                Check(link.Model.Units.Force.Equals("LB", StringComparison.OrdinalIgnoreCase), "OW01 is not in lb, in");
+                Dictionary<string, string> Row(StructuralModel m) => m.LineAssigns.SelectMany(a => a.Tables ?? []).Where(t => t.Key.StartsWith("Composite Beam", StringComparison.Ordinal)).Select(t => t.Value[0]).First(r => r.ContainsKey("StudCapacity"));
+                link.ShowIn(new Units { Force = "kN", Length = "m", Temperature = "C" });
+                var row = Row(link.Model);
+                (row["StudCapacity"], row["CoverPlate"], row["PlWidth"], row["PlThick"]) = ("80", "Yes", "0.254", "0.0127");
+                row.Remove("BottomTee"); // a beam has the one or the other
+                link.ClearSelection(); // counts as a change
+                link.Save();
+                var back = Row(EdbSave.Open(path)!);
+                Check(back.ContainsKey("PlWidth") && back.ContainsKey("PlThick"), "the cover plate was not saved: " + link.LastSave);
+                Check(Same(back["StudCapacity"], "17984.72") && Same(back["PlWidth"], "10") && Same(back["PlThick"], "0.5"), $"stud {back["StudCapacity"]} lb, plate {back["PlWidth"]} x {back["PlThick"]} in");
+            }
+            finally { File.Delete(path); }
+        });
+
         foreach (var set in new[] { "PREFS", "PREFS2", "PREFSOV" })
             yield return ($"e2k export: every design overwrite of ETABS's saves {set} is said as ETABS's own .e2k of the model says it", () =>
             {

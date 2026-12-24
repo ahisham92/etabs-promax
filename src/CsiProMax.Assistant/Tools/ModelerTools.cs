@@ -400,7 +400,7 @@ public static class ModelerTools
         var findings = ModelChecks.Run(o.Model);
         var saved = o.SaveAs(path);
         var program = o.Model.Target;
-        return new JsonObject
+        var said = new JsonObject
         {
             ["file"] = o.ProgramFile.Length > 0 ? o.ProgramFile : saved, ["e2k"] = saved, ["modeler_file"] = ModelFile.PathFor(saved, o.Model.Target),
             ["program"] = StructuralModel.TargetName(program),
@@ -413,6 +413,8 @@ public static class ModelerTools
                 _ => "In licensed ETABS: File > Import > ETABS .e2k text file, then run the analysis there. The Modeler does not analyse.",
             },
         };
+        if (E2k.DesignOverwriteText.Note(o.LeftOut) is { Length: > 0 } left) said["note"] = left;
+        return said;
     }
 
     private static JsonNode AddStories(JsonElement a, ICsiLink e)
