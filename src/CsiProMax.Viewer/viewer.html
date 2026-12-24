@@ -1343,6 +1343,9 @@ function readRatios() {
       station: col(f, "Station", "Location", "Station Location", "StationLoc", "Station Loc", "Loc"),
       status: col(f, "Status", "Error Summary", "Errors", "ErrMsg", "Error", "Warnings", "WarnMsg", "Messages", "Warning")};
     const skip = new Set([c.u, c.label, c.story, c.pier, c.spandrel, c.station]);
+    // A stress check of a beam with no tendon was not made: ETABS lists it as 0 with no combination, which is no ratio (Ahmed's PC, 2026-12-24).
+    const by = f.map(x => /^dc(tens|comp)(top|bot)$/.test(norm(x)) ? col(f, "Cmb" + x.slice(2)) : -1), made = (r, i) => by[i] < 0 || String(r[by[i]] ?? "").trim() !== "";
+    const unmade = f.map((x, i) => by[i] >= 0 && !t.rows.some(r => made(r, i)));
     const numeric = f.map((x, i) => { if (skip.has(i) || /combo|elev/.test(norm(x))) return false; let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; } return m > 0 && n >= m * 0.6; });
     const overall = f.findIndex(x => norm(x) === "overallratio"), isR = i => numeric[i] && (overall >= 0 ? i === overall : isRatioField(f[i])), detail = designDetail(t.name);
     let fam = fams.get(k); if (!fam) fams.set(k, fam = {key: k, name: famInfo[k], items: new Map(), fields: [], tables: [], from: new Set()});
@@ -1352,7 +1355,7 @@ function readRatios() {
     // A slab strip has no object of its own and a punching check stands at a joint: both are placed by the table's own point.
     const strip = k === "slab" ? col(f, "StripObject", "Strip Object", "Strip") : -1, joint = k === "punching" ? col(f, "Point", "PointLabel", "Joint", "Label") : -1;
     const layer = col(f, "Layer"), gx = col(f, "GlobalX", "X"), gy = col(f, "GlobalY", "Y");
-    f.forEach((x, i) => { if ((numeric[i] || known[i]) && !fam.fields.some(y => y.name === x)) fam.fields.push({name: x, ratio: isR(i)}); });
+    f.forEach((x, i) => { if ((numeric[i] || known[i]) && !unmade[i] && !fam.fields.some(y => y.name === x)) fam.fields.push({name: x, ratio: isR(i)}); });
     const combos = f.map((x, i) => /combo/.test(norm(x)) ? i : -1).filter(i => i >= 0);
     for (const r of t.rows) {
       const story = c.story >= 0 ? String(r[c.story]) : "";
@@ -1371,13 +1374,13 @@ function readRatios() {
         key = o ? o.type + ":" + o.name : u || l + "@" + story; objs = o ? [o] : []; label = l || (o ? o.name : u);
       }
       let it = fam.items.get(key); if (!it) fam.items.set(key, it = {key, label, story, objs, rows: [], ratio: undefined, ratioField: "", combo: "", status: "", fam: k});
-      const vals = {}; f.forEach((x, i) => { if ((numeric[i] || known[i]) && isNum(r[i])) vals[x] = parseFloat(r[i]); });
+      const vals = {}; f.forEach((x, i) => { if ((numeric[i] || known[i]) && isNum(r[i]) && made(r, i)) vals[x] = parseFloat(r[i]); });
       const row = {t: t.name, st: c.station >= 0 ? String(r[c.station]) : "", vals, raw: r, fields: f, detail}; it.rows.push(row);
       if (!objs.length && (strip >= 0 || joint >= 0)) {
         if (gx >= 0 && gy >= 0 && isNum(r[gx]) && isNum(r[gy])) row.at = [+r[gx], +r[gy], elevOf(story) ?? slabLevel()];
         else if (joint >= 0) row.at = pointXyz.get(label) || pointXyz.get(label + "@" + story);
       }
-      if (!detail) f.forEach((x, i) => { if (isR(i) && isNum(r[i])) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
+      if (!detail) f.forEach((x, i) => { if (isR(i) && isNum(r[i]) && made(r, i)) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = by[i] >= 0 ? String(r[by[i]]) : combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
       if (c.status >= 0 && r[c.status] && !/^(no message|no messages|ok|none|)$/i.test(String(r[c.status]).trim())) it.status = String(r[c.status]);
     }
   }
