@@ -26,8 +26,8 @@ Functions - Response Spectrum - Italian NTC2018	1	47		Source i 855 2=User Specif
 Functions - Response Spectrum - Italian 3274	1	11		PGA d 214	SoilType i 194 1=A|2=B|3=C|4=E|5=D	StructFact d 198	LevDirStr i 222 0=SLU/H/Building|1=SLU/H/Bridge|2=SLU/V/Building|3=SLU/V/Bridge|4=EL/H/Building
 Functions - Response Spectrum - Korean KBC 2009	1	34		Ss d 715	S1 d 723	SiteClass i 739 1=SA|2=SB|3=SC|4=SD|5=SE|6=~SF	Fa d 743	Fv d 751
 Functions - Response Spectrum - Korean KBC 2016	1	45		Ss d 715	S1 d 723	Depth i 1306 1=>= 20 m|2=< 20 m	SiteClass i 739 1=SA|2=SB|3=SC|4=SD|5=SE|6=~SF	Fa d 743	Fv d 751
-Functions - Response Spectrum - KDS 41 17 00-2019	1	48		Zone i 1310 1=I|2=II	S d 1326	S-Wave i 1306 1=Yes|2=No	SiteClass i 739 1=S1|2=S2|3=S3|4=S4|5=S5|6=~S6	Fa d 743	Fv d 751
-Functions - Response Spectrum - KDS 41 17 00-2024	1	54		Zone i 1310 1=I|2=II	S d 1326	S-Wave i 1306 1=Yes|2=No	SiteClass i 739 1=S1|2=S2|3=S3|4=S4|5=S5|6=~S6	Fa d 743	Fv d 751
+Functions - Response Spectrum - KDS 41 17 00-2019	1	48		Zone i 1310 1=I|2=II	S d 1326	TL d 731	S-Wave i 1306 1=Yes|2=No	SiteClass i 739 1=S1|2=S2|3=S3|4=S4|5=S5|6=~S6	Fa d 743	Fv d 751
+Functions - Response Spectrum - KDS 41 17 00-2024	1	54		Zone i 1310 1=I|2=II	S d 1326	TL d 731	S-Wave i 1306 1=Yes|2=No	SiteClass i 739 1=S1|2=S2|3=S3|4=S4|5=S5|6=~S6	Fa d 743	Fv d 751
 Functions - Response Spectrum - Mexico CFE-2008	1	37		Z i 1306 1=A|2=B|3=C|4=D	Class i 1310 1=1|2=2	S i 1314 1=I|2=II|3=III	Q i 1318 1=1|2=1.5|3=2|4=3|5=4	I i 1322 1=1.0|2=0.8
 Functions - Response Spectrum - Mexico CFE-93	1	35		Z i 1306 1=A|2=B|3=C|4=D	Class i 1310 1=1|2=2	S i 1314 1=I|2=II|3=III	Q i 1318 1=1|2=1.5|3=2|4=3|5=4	I i 1322 1=1.0|2=0.8
 Functions - Response Spectrum - Mexico NTC-2004	1	30		Zone i 1306 1=I|2=II|3=IIIA|4=IIIB|5=IIIC|6=IIID	Group i 1310 1=A|2=B	Behavior i 1314 1=1|2=1.5|3=2|4=3|5=4	Correction d 1326

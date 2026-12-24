@@ -15,11 +15,30 @@ static class SdbLinkChangeTests
         {
             yield return ("sdb links: a linear, rubber and damper link changed in place are P15b's records byte for byte (CPM_SAP_P15)", () => Changes(p15));
         }
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SC2") is { Length: > 0 } sc2 && File.Exists(Path.Combine(sc2, "SC2a.sdb")))
+            yield return ("sdb links: a tendon's end moved above, past or before its joint is SAP2000's record (CPM_SAP_SC2)", () => MovedEnds(sc2));
         if (Environment.GetEnvironmentVariable("CPM_SAP_SC1") is { Length: > 0 } sc1 && File.Exists(Path.Combine(sc1, "SC1a.sdb")))
         {
             yield return ("sdb links: gap, hook, Wen, friction, multilinear, rubber and linear links made from SAP2000's rows are its records byte for byte (CPM_SAP_SC1)", () => { foreach (var save in new[] { "SC1a", "SC1b", "SC1k" }) FromRows(Path.Combine(sc1, save)); });
             yield return ("sdb fillets: a channel, tee, angle and tube with a fillet radius have SAP2000's own values (CPM_SAP_SC1)", () => Fillets(Path.Combine(sc1, "SC1c")));
             yield return ("sdb materials: an aluminum, a cold formed and an Other material made in the Engine are SAP2000's records, and every row of its export is read (CPM_SAP_SC1)", () => OwnMaterials(Path.Combine(sc1, "SC1e")));
+        }
+    }
+
+    // SC2a's straight tendon given SC2b to SC2e's ends (above, past and before its joints) is SAP2000's record, to the last digits.
+    static void MovedEnds(string folder)
+    {
+        static Value Tendon(ProgramModel m) => m.Section(1).Field("Frames")!.Items!.Single(f => f.Field("Name")!.Text == "TS2");
+        // A segment's last number says which call gave it (1 when drawn, 0 by SetTendonData); SAP2000's tables show the same either way.
+        static IEnumerable<Value> Flat(Value v) => v.Items is null ? [v] : v.Items.Take(v.Class == "S_TendonSegmentData" ? 4 : v.Items.Count).SelectMany(Flat);
+        foreach (var (save, start, end) in new[] { ("SC2b", (0d, 80d, 5d), (3d, 80d, 7d)), ("SC2c", (0, 80, 5), (4.6, 80, 5)), ("SC2d", (-1.6, 80, 5), (3, 80, 5)), ("SC2e", (0, 80, 7), (3, 80, 7)) })
+        {
+            var mine = ProgramModel.Open(Path.Combine(folder, "SC2a.sdb"));
+            var edits = new SdbEdits(mine);
+            edits.SetTendonShape("TS2", 1, start, [(SdbEdits.TendonLinear, end.Item1, end.Item2, end.Item3)]);
+            var (a, b) = (Flat(Tendon(mine)).ToList(), Flat(Tendon(ProgramModel.Open(Path.Combine(folder, save + ".sdb")))).ToList());
+            Check(a.Count == b.Count, $"{save}: {a.Count} values, SAP2000 {b.Count}");
+            foreach (var (x, y) in a.Zip(b)) Check(x.Kind == y.Kind && (x.Kind == RecordLayouts.Kind.Double ? Math.Abs(x.Double - y.Double) < 1e-9 : x.Number == y.Number && x.Bytes.SequenceEqual(y.Bytes)), $"{save} {x.Name}: {x.Double}, SAP2000 {y.Double}");
         }
     }
 

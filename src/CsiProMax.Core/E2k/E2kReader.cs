@@ -146,7 +146,9 @@ public static class E2kReader
                 Definition(model.Materials, Name(0)).Lines.Add(rest.Skip(1).ToList());
                 return true;
             case "FRAMESECTION":
-                Definition(model.FrameSections, Name(0)).Lines.Add(rest.Skip(1).ToList());
+                var frame = Definition(model.FrameSections, Name(0));
+                frame.Lines.Add(rest.Skip(1).ToList());
+                PropertyDefs.TakeFlangedWords(frame);
                 return true;
             case "SHELLPROP":
                 var shell = Definition(model.ShellSections, Name(0));
