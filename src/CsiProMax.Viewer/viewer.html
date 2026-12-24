@@ -13130,7 +13130,11 @@ async function hmAssignTable(table, as, title0) {
   const now = ((pd.objects || [])[0] || {}).tables || {};
   let rows = (now[table] || []).map(r => ({...r})); if (!rows.length) rows = [{}];
   const tool = kind === "Joint" ? "assign_joint_data" : kind === "Frame" ? "assign_frame_data" : "assign_shell_data";
-  const picks = def.choices || {}; // a design overwrite's own lists, as the program has them
+  const picks = {...(def.choices || {})}; // a design overwrite's own lists, as the program has them
+  if (/Design Overwrites - /.test(table)) { // and the sections and decks one is picked from: the model's own
+    const decks = (pd.shell_sections || []).filter(s => s.deck).map(s => s.name), frames = (pd.frame_sections || []).map(s => s.name);
+    for (const [k] of def.fields) if (!picks[k]) { if (/^Deck(Left|Right)$/.test(k)) picks[k] = ["", ...decks]; else if (/^(DesignSect|BottomTeeSection)$/.test(k)) picks[k] = ["", ...frames]; }
+  }
   const cell = (k, v) => picks[k] ? `<select data-k="${k}">${opts(v && !picks[k].includes(v) ? [v, ...picks[k]] : picks[k], v || picks[k][0])}</select>` : asgYesNo.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : asgChoices[k] ? `<select data-k="${k}">${opts(["", ...asgChoices[k]], v || "")}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const title = title0 ? title0 : table.includes(" - ") ? "Assign " + ({Frame: "Frame", Area: "Shell", Joint: "Joint"})[kind] + " " + table.split(" - ").slice(1).join(" - ") : ({"Area Edge Release Assignments": "Assign Area Edge Releases", "Joint Panel Zone Assignments": "Assign Joint Panel Zone"})[table] || table;
   const d = dialog(title, `<div id="atB"></div>${def.many ? `<button id="atAdd" style="margin-top:6px">Add</button>` : ""}<p class="kv">${names.length} selected. The values are as the program's own table holds them, in the model's units; empty values take the table off.</p>`,
@@ -18671,8 +18675,13 @@ async function hmDefineTable(spec) {
   const labels = wallOver ? ((((await hmRun("structure_definitions", {}, true)) || {}).result || {})[wallOver[1] === "Pier" ? "piers" : "spandrels"] || []).map(x => x.name) : [];
   // A pier's section type, bars and Design or Check, and a ductility grade, are picked from the table's own lists.
   const wallBars = wallOver ? ["", ...((dd.rebar_sizes || []).map(b => String(b.name)))] : [];
+  const pierKept = wallOver && wallOver[1] === "Pier" ? await hmPost({tool: "program_forms", args: {design: "pier_sections"}}).catch(() => null) : null;
+  const pierSecs = Object.keys((pierKept && pierKept.ok && pierKept.result.kept) || {});
   const wallPicks = {PierSecType: ["", "General Reinforcing Section", "Simplified C and T", "Uniform Reinforcing Section", "NEHRP Wall Section"], DesignCheck: ["Program Determined", "Design", "Check"],
-    SDGrade: ["Program Determined", "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], EndBar: wallBars, EdgeBar: wallBars};
+    SDGrade: ["Program Determined", "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], EndBar: wallBars, EdgeBar: wallBars,
+    Material: ["Program Determined", ...(wallOver ? (dd.materials || []).map(m => m.name) : [])], PierSecBot: ["", ...pierSecs], PierSecTop: ["", ...pierSecs],
+    SeisDesignGrade: ["Program Determined", ...(/Eurocode/.test(spec) ? ["DC High", "DC Medium", "DC Low", "Secondary"] : /CSA.*14$/.test(spec) ? ["Ductile Flexural Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Wall", "Ordinary Wall"]
+      : ["Ductile Shear Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Shear Wall", "Moderately Ductile Coupled Wall", "Moderately Ductile Partially Coupled Wall", "Conventional Wall"])]};
   const names = [...new Set([...tables.flatMap(t => dd.tables[t].rows.map(r => r[key(t)])), ...labels])];
   let name = names[0] || "", rows = {};
   const load = n => { rows = Object.fromEntries(tables.map(t => [t, dd.tables[t].rows.filter(r => r[key(t)] === n).map(r => ({...r}))])); for (const t of tables) if (!rows[t].length) rows[t] = [{}]; };
