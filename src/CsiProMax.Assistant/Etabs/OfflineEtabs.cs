@@ -120,7 +120,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             }
             if (said is null) return model;
             (said.Target, said.ProgramVersion) = (model.Target, model.ProgramVersion);
-            // Slab panels and support lines are not in the .EDB (PanelsKept): the text keeps them from the model (2026-12-23).
+            // Slab panels and support lines are read back from the .EDB only where it has a list for them: the text keeps the model's own (2026-12-23).
             foreach (var line in PanelsKept.Lines(model)) PanelsKept.TakeLine(said, line[2..]);
             return said;
         }
@@ -562,6 +562,40 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         : $". Not proven yet against a file {program} saved, so check it there: {string.Join("; ", unproven.Take(6))}{(unproven.Count > 6 ? $" and {unproven.Count - 6} more" : "")}";
 
     /// <summary>
+    /// Slab panels and support lines are in the program's file in a record that is a guess (EdbEdits.Panels.cs), which could stop
+    /// it opening the file. So a save with any also writes the same file without them beside it, and the copy goes when the last
+    /// one is deleted (2026-12-24). Returns what went wrong, in words, or "".
+    /// </summary>
+    static string KeepOpenable(string path, bool any, bool changed)
+    {
+        var copy = PanelsKept.CleanCopy(path);
+        try
+        {
+            if (any) CsiProMax.ProgramFiles.EdbSave.WithoutGuesses(path, copy);
+            else if (changed && File.Exists(copy)) File.Delete(copy);
+            return "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $". {System.IO.Path.GetFileName(copy)} could not be written ({ex.Message}), so there is no newer copy without them"; }
+    }
+
+    /// <summary>
+    /// The layers of a slab or wall in SAFE 20.1's file are in ETABS 23.2's record, and SAFE may not open a file whose layer is another. So a
+    /// save with any also keeps the same file without them, and says which to open (2026-12-24). The copy goes with the last layered one.
+    /// </summary>
+    static string KeepWithoutLayers(string path)
+    {
+        var (file, copy) = (System.IO.Path.GetFileName(path), CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(path));
+        try
+        {
+            if (CsiProMax.ProgramFiles.EdbSave.WithoutGuesses(path, copy) is { Count: > 0 } names)
+                return $". The layers of {string.Join(", ", names.Take(4))}{(names.Count > 4 ? $" and {names.Count - 4} more" : "")} are not proven: no save of SAFE 20.1 shows how it keeps them, so it may refuse to open {file}. Then open {System.IO.Path.GetFileName(copy)}, saved beside it, the same model with one thickness in their place, and put the layers on there";
+            if (File.Exists(copy)) File.Delete(copy); // none layered: a file with slab panels alone has its own copy
+            return "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $". {System.IO.Path.GetFileName(copy)} could not be written ({ex.Message}), so there is no newer copy without the layers"; }
+    }
+
+    /// <summary>
     /// Saves the model into the .EDB it was read from, with no program (Ahmed 2026-12-05 "proceed accordingly": the
     /// Engine works on the .EDB directly). The file is written only when every change is one CSI ProMax's writer makes
     /// and the file read back is the model (EdbSave); otherwise nothing is written and the refusal is said. Never while
@@ -602,7 +636,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var rowsHeld = false;
         var places = sap ? null : CsiProMax.ProgramFiles.EdbSave.PanelPlaces(Model, from.Path);
         var engineOnly = sap ? "" : PanelsKept.Said(Model, from.Path, places);
-        var panelsChanged = !sap && PanelsKept.Changed(ForSave, from.Path, places);
+        var panelsChanged = !sap && PanelsKept.Changed(ForSave, from.Path);
         // What SAFE's forms set that its .FDB has no known place for goes into the Engine's file beside it, and is said.
         var kept = own == CsiProgram.Safe ? ForSave : null;
         var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
@@ -611,8 +645,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             if (held is { Count: > 0 }) rowsHeld = true; else if (sap || !SaysTheSame(from.Path)) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
         if (panelsChanged)
-            try { PanelsKept.Write(ForSave, from.Path, places); }
+            try { PanelsKept.Write(ForSave, from.Path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(PanelsKept.FileFor(from.Path))} could not be written ({ex.Message}), so the slab panels and support lines are not saved"; }
+        if (!sap && (written || panelsChanged)) engineOnly += KeepOpenable(from.Path, places!.Count > 0,
+            panelsChanged || edits.Any(e => e.EndsWith(" deleted", StringComparison.Ordinal) && PanelObjects.Kinds.Any(k => k.Plan && e.StartsWith(k.Word + " ", StringComparison.Ordinal))));
+        if (written && own == CsiProgram.Safe) engineOnly += KeepWithoutLayers(from.Path);
         // Written too when only the .FDB changed: the file beside it says which .FDB it is for.
         var keptLost = kept is not null && (keptChanged || written && File.Exists(SafeKept.FileFor(from.Path))) ? KeepBeside(kept, from.Path) : "";
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
@@ -743,6 +780,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             m.OpenedFrom = null;
             if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
             if (m.Kept is { Count: 0 }) m.Kept = null;
+            CsiProMax.ProgramFiles.EdbSave.PlainAssigns(m);
             // An assignment's keyword and value pairs, on one line or several.
             static List<List<string>> Pairs(List<List<string>> lines) => lines.All(l => l.Count % 2 == 0)
                 ? lines.SelectMany(l => l.Chunk(2)).Select(p => p.ToList()).OrderBy(p => string.Join(" ", p), StringComparer.Ordinal).ToList() : lines;
@@ -842,7 +880,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             var keptLost = own == CsiProgram.Safe ? KeepBeside(ForSave, path) : "";
             if (own == CsiProgram.Safe)
                 try { File.Delete(SafeKept.FileFor(work)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path, CsiProMax.ProgramFiles.EdbSave.PanelPlaces(Model, path)); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
+            if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
+            // The copy without slab panels and support lines goes with it under the new name.
+            if (own != CsiProgram.Sap2000 && File.Exists(PanelsKept.CleanCopy(work))) File.Move(PanelsKept.CleanCopy(work), PanelsKept.CleanCopy(path), true);
+            if (own == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(work) is var single && File.Exists(single)) File.Move(single, CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(path), true);
             // SAP2000's model name is its file's name (read from the file's path, not kept in it): the work copy's name
             // taken from the read-back goes, so the next Save does not see a name change (Ehab 2026-12-07).
             if (own == CsiProgram.Sap2000 && Model.Passthrough.Find(x => x.Heading == "PROJECT INFORMATION") is { } info)

@@ -25,9 +25,9 @@ public static class EngineRun
     /// <summary>The design kinds each program can run from the Run form, in its own words.</summary>
     public static readonly IReadOnlyDictionary<string, (string Kind, string Name)[]> Kinds = new Dictionary<string, (string Kind, string Name)[]>
     {
-        ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs")],
-        ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames")],
-        ["safe"] = [("slab", "Slabs, strips and punching")],
+        ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("composite_column", "Composite columns"), ("joist", "Steel joists"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs")],
+        ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("aluminum", "Aluminum frames"), ("cold_formed", "Cold formed steel frames")],
+        ["safe"] = [("slab", "Slabs, beams, strips and punching")],
     };
 
     private static readonly object Gate = new();
@@ -223,7 +223,7 @@ public static class EngineRun
 
     /// <summary>The arguments of run_design for the kinds asked, in each program's own tool.</summary>
     internal static string DesignArgs(CsiProgram program, IReadOnlyList<string> kinds) => program.Key == "sap2000"
-        ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete") })
+        ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete"), aluminum = kinds.Contains("aluminum"), cold_formed = kinds.Contains("cold_formed") })
         : JsonSerializer.Serialize(new { kinds });
 
     /// <summary>Where the selected objects are (frames by their ends, areas by their centre), to find them in the program, whose names may differ.</summary>
@@ -560,13 +560,25 @@ public static class EngineRun
                         lock (Gate) Lines.Add("Design codes set: " + string.Join(", ", codes.Select(c => $"{c.Key} {c.Value}")) + ".");
                 }
                 Say("Running the design: " + string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)) + (only is not null ? " (selected objects)" : ""));
-                if (ctx.Tool("run_design", DesignArgs(program, kinds)) is null)
+                if (ctx.Tool("run_design", DesignArgs(program, kinds)) is not { } designed)
                 {
                     var why = Failed(ctx);
                     lock (Gate) Lines.Add("The design did not run: " + why);
                     mon.End("design", "failed", why);
                 }
-                else mon.End("design");
+                else
+                {
+                    // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
+                    var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
+                    lock (Gate)
+                    {
+                        // SAP2000 names a kind the model has no frames of in "notes".
+                        if (designed["notes"] is JsonArray { Count: > 0 } told) Lines.Add("Designs that did not run: " + string.Join("; ", told.Select(x => x?.ToString())) + ".");
+                        if (nothing.Count > 0) Lines.Add($"{program.Name} found nothing to design for: {string.Join(", ", nothing)}.");
+                        foreach (var n in undone) { Lines.Add("Not designed. " + n + "."); _short.Add("Not designed. " + n); }
+                    }
+                    mon.End("design", undone.Count > 0 ? "warning" : "done", undone.Count > 0 ? "not designed: " + string.Join("; ", undone.Select(n => n.Split(':')[0])) : nothing.Count > 0 ? "nothing to design for: " + string.Join(", ", nothing) : "");
+                }
             }
             else mon.Skip("design", "no design was asked");
             if (Cancelled()) return;
@@ -1543,6 +1555,7 @@ public static class EngineRun
             var r = sap is not null
                 ? Same(sap)
                 : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
+            if (r.Written && !NoPanels(program, copy)) return (null, ["The slab panels could not be taken out of the run's copy, so the model goes in as its text file."]);
             if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(r.Edits, program.Name, r.Unproven)}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);
         }
@@ -1562,9 +1575,19 @@ public static class EngineRun
         {
             File.Copy(source, copy, overwrite: true);
             File.SetAttributes(copy, FileAttributes.Normal);
-            return copy;
+            return NoPanels(null, copy) ? copy : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Takes the slab panels and support lines out of a run's copy of an .EDB or .FDB: their record is a guess
+    /// (EdbEdits.Panels.cs, 2026-12-24) and could stop the program opening it. False when it could not.</summary>
+    static bool NoPanels(CsiProgram? program, string copy)
+    {
+        if (program == CsiProgram.Sap2000 || Path.GetExtension(copy).ToLowerInvariant() is not (".edb" or ".fdb")) return true;
+        try { CsiProMax.ProgramFiles.EdbSave.WithoutPanels(copy, copy); return true; }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException) { return true; } // a file this reader does not know holds none of ours
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The pack and its Viewer page: beside the model's own file, named after it; in the run folder for a model never saved.</summary>

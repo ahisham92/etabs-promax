@@ -77,7 +77,8 @@ public sealed partial class EdbEdits
         // naming either; where something does, the save says it is not proven.
         var stages = List(LoadsSection, LoadCaseList, "load cases").SelectMany(c => c.All("Stage")).Where(s => s.Items is { Count: > 7 }).ToList();
         IEnumerable<Value> StageGroups() => stages.SelectMany(s => (s.Items![6].Items ?? []).Zip(s.Items[7].Items ?? [])).Where(x => x.First.Number == 0).Select(x => x.Second);
-        if (StageGroups().Any(v => v.Number == at)) throw Refused($"deleting group {name}, which a staged construction case takes");
+        // The stages on it are written anew by their case's own step, without it (DefinitionUses.FreeGroup).
+        foreach (var v in StageGroups().Where(v => v.Number == at).ToList()) v.Number = 0;
         var moved = (Model.Section(GroupsSection).Field("SectionCuts")?.Items ?? []).Any(cut => cut.Items is { Count: > 5 } c && c[5].Number > at)
             || PerformanceChecks().Any(c => c.Field("Group")?.Number > at) || StageGroups().Any(v => v.Number > at);
         groups.Remove(group);

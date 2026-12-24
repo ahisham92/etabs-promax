@@ -30,21 +30,59 @@ public static class DesignResults
     public static readonly Family Slab = new("slab", "Concrete Slab Design", "slab");
     public static readonly Family Steel = new("steel", "Steel Frame Design", "frame");
     public static readonly Family Concrete = new("concrete", "Concrete Frame Design", "frame");
+    public static readonly Family Aluminum = new("aluminum", "Aluminum Frame Design", "frame");
+    public static readonly Family ColdFormed = new("coldformed", "Cold-Formed Steel Frame Design", "frame");
+    public static readonly Family Shell = new("shell", "Concrete Shell Design", "area");
     public static readonly Family OtherFrame = new("otherframe", "Other Frame Design", "frame");
 
-    public static IReadOnlyList<Family> All { get; } = [Steel, Concrete, Composite, CompositeColumn, Joist, Connection, Pier, Spandrel, Slab, Punching, OtherFrame];
+    public static IReadOnlyList<Family> All { get; } = [Steel, Concrete, Composite, CompositeColumn, Joist, Connection, Pier, Spandrel, Slab, Punching, Aluminum, ColdFormed, Shell, OtherFrame];
 
-    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist"];
+    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity"];
     private static readonly string[] DesignWords = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
+
+    /// <summary>SAP2000 numbers its design tables ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "Concrete Shell Design 1 -
+    /// Envelope Data - Eurocode 2-2004", and each again as "Steel Details 7 - ..."), so the number alone says it is a design result, whatever the rest of the name is
+    /// (all 414 names of SAP2000 26.3's table list, 2026-12-24).</summary>
+    private static readonly (string Start, Family Family)[] Numbered =
+        [("steeldesign", Steel), ("concretedesign", Concrete), ("aluminumdesign", Aluminum), ("coldformeddesign", ColdFormed), ("concreteshelldesign", Shell),
+         ("steeldetails", Steel), ("concretedetails", Concrete), ("aluminumdetails", Aluminum), ("coldformeddetails", ColdFormed), ("concreteshelldetails", Shell)];
+
+    private static Family? NumberedFamily(string norm) =>
+        Numbered.FirstOrDefault(k => norm.StartsWith(k.Start, StringComparison.Ordinal) && norm.Length > k.Start.Length && char.IsAsciiDigit(norm[k.Start.Length])).Family;
+
+    /// <summary>True for a field that holds a demand over capacity ratio. A field with "ratio" in its name is often something
+    /// else: SAP2000's DCLimit (the limit itself, 0.95), LRatioMajor and LhRatioMajor (unbraced lengths), Dc (a buckling constant),
+    /// ETABS's AspectRatio, StudRatio and SpacingRatio. The Viewer's isRatioField is the same rule.</summary>
+    public static bool IsRatioField(string field)
+    {
+        var n = ResultTools.Norm(field);
+        if (!n.Contains("ratio", StringComparison.Ordinal) && !(n.Contains("dc", StringComparison.Ordinal) && n.Length is > 2 and <= 10)) return false;
+        if (NotRatio.Any(w => n.Contains(w, StringComparison.Ordinal))) return false;
+        if (n.StartsWith("lratio", StringComparison.Ordinal) || n.StartsWith("lhratio", StringComparison.Ordinal) || n.StartsWith("p0", StringComparison.Ordinal) || n is "asratio" or "astratio") return false;
+        return !n.Contains("aspect", StringComparison.Ordinal) || n.Contains("check", StringComparison.Ordinal);
+    }
+
+    private static readonly string[] NotRatio = ["combo", "rebar", "reinf", "percent", "mass", "lim", "type", "spacing", "stud", "equation"];
+
+    /// <summary>The places of a table's ratio fields. A composite beam's row gives each check's ratio and OverallRatio, the one the
+    /// program shows, so that one is used alone.</summary>
+    public static IReadOnlyList<int> RatioFields(IReadOnlyList<string> fields)
+    {
+        var all = Enumerable.Range(0, fields.Count).Where(i => IsRatioField(fields[i])).ToList();
+        var overall = all.Where(i => ResultTools.Norm(fields[i]) == "overallratio").ToList();
+        return overall.Count > 0 ? overall : all;
+    }
 
     /// <summary>The kind of design a table holds, by its name, or null for a table that is not a design result.</summary>
     public static Family? FamilyOf(string table)
     {
         var n = ResultTools.Norm(table);
+        if (NumberedFamily(n) is { } numbered) return numbered;
         // What the engineer entered (design load combinations, overwrites, preferences) is not a result: one rule, Verdict's.
         if (Verdict.IsInputTable(table) || NotDesign.Any(w => n.Contains(w, StringComparison.Ordinal))) return null;
         bool Has(params string[] words) => words.Any(w => n.Contains(w, StringComparison.Ordinal));
         if (Has("punch")) return Punching;
+        if (Has("composite") && Has("column") && Has("detail")) return CompositeColumn;   // "Composite Column Axial Detail - Eurocode 4-2004"
         if (!Has(DesignWords) && !Has("strip", "reinforc", "rebar")) return null;
         if (Has("pier")) return Pier;
         if (Has("spandrel")) return Spandrel;
@@ -52,10 +90,11 @@ public static class DesignResults
         if (Has("composite") && Has("column")) return CompositeColumn;
         if (Has("composite", "compbeam")) return Composite;
         if (Has("connection", "baseplate")) return Connection;
-        if (Has("slab", "strip")) return Slab;
+        if (Has("slab", "strip", "concreteshell")) return Slab;   // ETABS's "Concrete Shell Summary - Eurocode 2-2004" is per area
         if (Has("steel") && Has(DesignWords)) return Steel;
         if (Has("concrete") && (Has("beam", "column", "joint", "frame") || Has(DesignWords))) return Concrete;
-        if (Has("aluminum", "coldformed", "coldform")) return OtherFrame;
+        if (Has("aluminum")) return Aluminum;
+        if (Has("coldform")) return ColdFormed;
         // SAFE's beam design and anything else that calls itself a design summary.
         if (Has("beam", "column") && Has("design")) return Concrete;
         if (Has("design") && Has("summary")) return OtherFrame;
@@ -189,7 +228,8 @@ public static class DesignResults
     }
 
     private static T? At<T>(T[]? list, int i) => list is not null && i < list.Length ? list[i] : default;
-    private static string N(double v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
+    // Seven figures, not five decimals: a bar area of 0.000314 m² must not come out as 0.00031.
+    private static string N(double v) => v.ToString("G7", CultureInfo.InvariantCulture);
 
     private static string RatioType(int type) => type switch
     {
@@ -209,6 +249,9 @@ public static class DesignResults
         ("steel", "DesignSteel", "Design > Steel Frame Design > Start Design/Check"),
         ("concrete", "DesignConcrete", "Design > Concrete Frame Design > Start Design/Check"),
         ("composite", "DesignCompositeBeam", "Design > Composite Beam Design > Start Design/Check"),
+        // The two below were left out of every run (found 2026-12-24). Where the API has no such object or call, their menu is picked.
+        ("composite_column", "DesignCompositeColumn", "Design > Composite Column Design > Start Design/Check"),
+        ("joist", "", "Design > Steel Joist Design > Start Design/Check"),
         ("shear_wall", "DesignShearWall", "Design > Shear Wall Design > Start Design/Check"),
         ("slab", "DesignConcreteSlab", "Design > Concrete Slab Design > Start Design/Check"),
     ];
@@ -228,10 +271,10 @@ public static class DesignResults
             string outcome;
             try
             {
-                outcome = (string)e.Raw("start the " + kind.Replace('_', ' ') + " design", m =>
+                outcome = api.Length == 0 ? "no api" : (string)e.Raw("start the " + kind.Replace('_', ' ') + " design", m =>
                 {
                     dynamic design;
-                    try { design = api switch { "DesignSteel" => m.DesignSteel, "DesignConcrete" => m.DesignConcrete, "DesignCompositeBeam" => m.DesignCompositeBeam, "DesignShearWall" => m.DesignShearWall, _ => m.DesignConcreteSlab }; }
+                    try { design = api switch { "DesignSteel" => m.DesignSteel, "DesignConcrete" => m.DesignConcrete, "DesignCompositeBeam" => m.DesignCompositeBeam, "DesignCompositeColumn" => m.DesignCompositeColumn, "DesignShearWall" => m.DesignShearWall, _ => m.DesignConcreteSlab }; }
                     catch (Exception ex) when (ex is not System.Runtime.InteropServices.COMException) { return "no api"; }
                     int ret;
                     try { ret = api == "DesignConcreteSlab" ? StartSlab(design) : design.StartDesign(); }
@@ -242,6 +285,8 @@ public static class DesignResults
             catch (EtabsException ex) { outcome = "failed: " + ex.Message; }
             // No API call for it (ETABS 23's shear walls): the program's own menu, picked as a person would.
             if (outcome == "no api" && ProcessOf(e) is int pid) outcome = ByMenu(e, pid, menu);
+            // A greyed Start Design/Check is the program saying the model has nothing of this kind to design.
+            if (outcome.StartsWith("no api; ", StringComparison.Ordinal) && outcome.EndsWith("is greyed out", StringComparison.Ordinal)) outcome = "nothing";
             if (outcome == "ran") ran.Add(kind);
             else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = $"{e.Program.Name} did not design (no members of this kind, or no design code set). If there are, run {menu} there." });
             else manual.Add(new JsonObject { ["kind"] = kind, ["menu"] = menu, ["why"] = outcome == "no api" ? $"{e.Program.Name}'s API has no call to start this design" : outcome.StartsWith("no api; ", StringComparison.Ordinal) ? $"{e.Program.Name}'s API has no call to start this design, and " + outcome["no api; ".Length..] : outcome });
@@ -253,6 +298,18 @@ public static class DesignResults
             result["note"] = "Ask the engineer to run these from the menu given, then export_pack takes their results from the design tables. If the tables stay empty, the engineer can export them (File > Export > tables to Excel) into the model's folder with the model's name, and the pack takes them from that file.";
         }
         return result;
+    }
+
+    /// <summary>
+    /// What run_design answered, in words for the run's window and report: the kinds the program found nothing to design
+    /// for, and the kinds that did not run and why. Until 2026-12-24 a run said "design done" for both.
+    /// </summary>
+    public static (List<string> Nothing, List<string> NotRun) Outcome(JsonNode? answer, Func<string, string> nameOf)
+    {
+        static string S(JsonNode? n) => n?.ToString() ?? "";
+        var nothing = (answer?["not_designed"] as JsonArray ?? []).Select(n => nameOf(S(n?["kind"]))).ToList();
+        var notRun = (answer?["run_in_program"] as JsonArray ?? []).Select(n => $"{nameOf(S(n?["kind"]))}: {S(n?["why"])}. To have it, run {S(n?["menu"])} in the program").ToList();
+        return (nothing, notRun);
     }
 
     /// <summary>The process of the program behind the link, when it is a running program (never a stand-in).</summary>

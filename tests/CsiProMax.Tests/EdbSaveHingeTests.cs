@@ -94,10 +94,10 @@ static class EdbSaveHingeTests
                 // Nothing changed since: the next save has nothing to write.
                 var again = engine.SaveIntoOpenedFile();
                 Check(again is not null && again.Contains("already holds"), "a save with no change wrote: " + again);
-                // A hinge changed in the Engine after the file holds it is named, not written as a second one.
+                // A hinge changed after the file holds it is changed in place (since 859a188f), so one side alone of a symmetric hinge is refused by its name.
                 engine.Model.DefinitionTables!["Hinge Definitions - Moment M3"].First(r => r["Name"] == "CPM-H1" && r.ContainsKey("IOPos"))["IOPos"] = "1.6";
                 try { engine.SaveIntoOpenedFile(); Check(false, "a changed hinge was written"); }
-                catch (CsiProMax.Assistant.Etabs.EtabsException ex) { Check(ex.Message.Contains("Hinge Definitions - Moment M3 rows (CPM-H1)") && !ex.Message.Contains("second hinge"), "a changed hinge not named as a change: " + ex.Message); }
+                catch (CsiProMax.Assistant.Etabs.EtabsException ex) { Check(ex.Message.Contains("hinge CPM-H1") && ex.Message.Contains("symmetric") && !ex.Message.Contains("second hinge"), "a changed hinge not named as a change: " + ex.Message); }
             }
             finally { File.Delete(work); }
         });

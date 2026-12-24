@@ -204,7 +204,7 @@ static class AnalysisTests
             Refused(link, "define_load_case", new { name = "X", type = "Linear Modal History", steps = 0, loads = new object[] { new { accel = "U1", factor = 1, function = "TH1" } } }, "steps");
             Run(link, "define_load_case", new { name = "RSX", type = "Response Spectrum", loads = new object[] { new { accel = "U1", factor = 1, function = "RS1" } } });
             Refused(link, "delete_definition", new { kind = "function", name = "RS1" }, "used by");
-            Refused(link, "delete_definition", new { kind = "load_case", name = "Modal" }, "used by");
+            Refused(link, "delete_definition", new { kind = "load_case", name = "Modal" }, "no other modal case");
             Run(link, "delete_definition", new { kind = "load_case", name = "RSX" });
             Run(link, "delete_definition", new { kind = "function", name = "RS1" });
             Check(!AnalysisDefs.ListFunctions(link.Model).Any(f => f.Name == "RS1") && !link.Model.LoadCases.Any(c => c.Name == "RSX"), "deleted");
@@ -221,7 +221,7 @@ static class AnalysisTests
             var ms = CsiProMax.Lateral.MassSource.Of(ViaE2k(link.Model));
             Check(ms.Elements && ms.Loads.Single() == ("Live", 0.25), "the mass source reads back from the .e2k");
             Check(S2kWriter.Write(link.Model, "a.s2k").Text.Contains("LoadPat=Live") , "the .s2k mass source names Live");
-            Refused(link, "delete_definition", new { kind = "load_pattern", name = "Live" }, "mass source");
+            Check(Run(link, "delete_definition", new { kind = "load_pattern", name = "Live" })["also_changed"]!.ToJsonString().Contains("mass source") && CsiProMax.Lateral.MassSource.Of(link.Model).Loads.Count == 0, "a pattern the mass source takes is taken out of it, and the answer says so (Ahmed 2026-12-24)");
             Refused(link, "define_mass_source", new { loads = new object[] { new { pattern = "Nope", factor = 1 } } }, "no load pattern");
         });
 

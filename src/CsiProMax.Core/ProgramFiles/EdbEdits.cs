@@ -473,7 +473,10 @@ public sealed partial class EdbEdits
         // Millimetres per file length unit, a power of ten (1 or 1000), so 31.75 / 1000 gives ETABS's 0.03175 exactly.
         var perUnit = meshRecord[8].Kind == Kind.Double && meshRecord[8].Double > 0 ? Math.Pow(10, Math.Round(Math.Log10(76.2 / meshRecord[8].Double))) : 1;
         SetDouble(mesh[15], 1); SetDouble(mesh[16], 1); SetDouble(mesh[33], 31.75 / perUnit);
-        mesh[74].Number = 1; mesh[94].Number = 256;
+        mesh[74].Number = 1;
+        // "To be meshed": a byte of its own at place 95 in ETABS 23's record (AnalysisResults.ModelChanged clears the same
+        // one). The older record, format 2, has no such byte and keeps the place it always had here.
+        if (mesh.Count > 95 && mesh[95].Kind == Kind.Byte) mesh[95].Number = 1; else mesh[94].Number = 256;
         // The record's own section and field 9 (R02: the column's section, and 1 where the column copied held -3).
         if (meshRecord[11].Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
         if (mesh[9].Kind is Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64) mesh[9].Number = 1;
@@ -3934,7 +3937,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    const int SFloorMesh = 40;
+    internal const int SFloorMesh = 40;
 
     /// <summary>Gives an area a pier label (127 of series 3: wall 2 to P1), the label's place in the pier list. A wall
     /// that has a label already gets the new one in the same field (R08 of the big test on Ahmed's run copy,
