@@ -249,6 +249,8 @@ static class PackSpeedTests
             Check(Pack.DesignListedEmpty([T("Steel Frame Design Summary - AISC 360-16", false), T("Concrete Slab Design - Punching Shear Data", true), T("Concrete Slab Design - Flexure and Shear Data", true)]).Select(t => t.Name)
                 .SequenceEqual(["Concrete Slab Design - Punching Shear Data"]), "punching, which ETABS lists as empty even with rows");
             Check(Pack.DesignListedEmpty([T("Concrete Slab Design - Punching Shear Data", true)]).Count == 0, "no design ran: not asked for");
+            Check(Pack.DesignListedEmpty([T("Concrete Slab Design - Punching Shear Data", true), T("Concrete Slab Design - Flexure and Shear Data", true), T("Concrete Slab Design Overwrites - Strip Based", true)], CsiProgram.Safe).Select(t => t.Name)
+                .SequenceEqual(["Concrete Slab Design - Punching Shear Data", "Concrete Slab Design - Flexure and Shear Data"]), "SAFE's slab and punching results are asked for whatever its list says");
             Check(read.SequenceEqual(["Composite Beam Design Envelope - AISC 360-16 Castellatd/Cellular"]), "a code's second table (16 rows in ETABS, 2026-12-24): " + string.Join(", ", read));
             Check(PackTables.Kind(T("Frame Assignments - Summary", false, 0)) == "input" && PackTables.Kind(T("Material List by Section Property", false, 0)) == "input", "model summaries go with the inputs");
             Check(PackTables.Kind(T("Frame Assignments - Section Properties", false, 1)) is null, "an importable assignment table is not added");

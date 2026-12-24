@@ -540,6 +540,10 @@ Not proven, and said so beside the design results and in the run's notes:
 | Steel connections | No row seen | A Run in an ETABS that designs them |
 | Any design of a large model (over 1,000 frames and areas) | The same reading as the small model's | The large copy with its designs, compared the same way |
 
+SAFE's slab, strip, punching and beam design results are read from SAFE's own design tables in the same way, and all say "not proven":
+no designed SAFE file was seen yet. The Engine asks for the slab and punching tables even where SAFE lists them as empty, as ETABS
+does with punching. What would show it: a small SAFE model analysed and designed, with every design table exported.
+
 ## Thick slabs and walls shown right after a Run
 
 Proven on 2026-12-24, 1e-12 of the largest, on SAP2000 26.3's own numbers:

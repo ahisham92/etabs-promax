@@ -338,7 +338,7 @@ public static class Pack
         if (later is not null && withTables)
             manifest["deferred"] = new JsonArray(known.Where(t => !t.Empty && later(t)).DistinctBy(t => t.Key).Select(t => (JsonNode)t.Name).ToArray());
         wanted.AddRange(known.Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) || DesignResults.IsWallTable(t.Name))));
-        wanted.AddRange(DesignListedEmpty(known));
+        wanted.AddRange(DesignListedEmpty(known, e.Program));
         // Not a table read when it is opened: a large SAP2000 run read its joint and frame results here once more, 145 s of a
         // real model's 12 minutes (P01, 2026-12-24).
         if (!quick) wanted.AddRange(known.Where(t => !t.Empty && ProgramTools.PackTable(e.Program, t.Name) && (later is null || !later(t))));
@@ -434,7 +434,7 @@ public static class Pack
         var read = content["manifest"]?["read_rows"] as JsonObject;
         var parts = (content["manifest"]?["notes"] as JsonArray ?? []).Select(n => n?.ToString() ?? "").Where(n => n.Contains("at a time", StringComparison.Ordinal)).ToList();
         var lost = new List<string>();
-        var readEmpty = DesignListedEmpty(e.Tables()).Select(t => t.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var readEmpty = DesignListedEmpty(e.Tables(), e.Program).Select(t => t.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var t in e.Tables().DistinctBy(t => t.Key))
         {
             var kind = PackTables.Kind(t);
@@ -474,8 +474,10 @@ public static class Pack
     /// pack left real design results out. Read: every such table of a design family that has data, unless it is of a
     /// design code other than the ones that family's tables with data are of (ETABS lists a table per code, all codes).
     /// A code's second table is of the same code: "AISC 360-16 Castellatd/Cellular" had 16 rows and was left out (2026-12-24).
+    /// SAFE's slab, strip and punching results name no code and are asked for whatever SAFE's list says: ETABS lists its punching rows
+    /// as empty and SAP2000 every design table, so a SAFE design would else come back as none. No designed SAFE file was seen yet (2026-12-24).
     /// </summary>
-    internal static IReadOnlyList<TableName> DesignListedEmpty(IReadOnlyList<TableName> known)
+    internal static IReadOnlyList<TableName> DesignListedEmpty(IReadOnlyList<TableName> known, CsiProgram? program = null)
     {
         var with = known.Where(t => !t.Empty && DesignResults.IsDesignTable(t.Name)).ToList();
         var codes = with.GroupBy(t => DesignResults.FamilyOf(t.Name)!.Key)
@@ -483,7 +485,8 @@ public static class Pack
         // The punching table is the only one of its kind and names no code: ETABS 23.2 listed it as empty after a slab design
         // and gave its 40 rows (Ahmed's PC, 2026-12-24), so once any design has data it is asked for.
         return known.Where(t => t.Empty && !SapDetails(t.Name) && DesignResults.FamilyOf(t.Name) is { } f
-                && (f == DesignResults.Punching && with.Count > 0 && CodeOf(t.Name) is null || codes.TryGetValue(f.Key, out var used)
+                && (program?.Key == CsiProgram.Safe.Key && (f == DesignResults.Punching || f == DesignResults.Slab) && CodeOf(t.Name) is null
+                    || f == DesignResults.Punching && with.Count > 0 && CodeOf(t.Name) is null || codes.TryGetValue(f.Key, out var used)
                 && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code) || used.Any(u => code.StartsWith(u + " ", StringComparison.OrdinalIgnoreCase)))))
             .DistinctBy(t => t.Key).ToList();
     }
