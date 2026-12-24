@@ -18,6 +18,25 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.121 (2026-12-24, design settings and design results of the three programs, on Ahmed's ask 2026-12-24 04:28 Cairo): PR 1200, 1203, 1204, 1207, 1208, 1209, 1210, 1211
+**New**
+- ETABS: every design runs with the Engine's Run and its results show as ETABS has them. Design preferences of every code, and the concrete overwrites of the other countries' codes, are saved into the .EDB. Files with several composite beams, a joist from ETABS's own library or designed walls open in the Engine now (the known gap of 0.4.120).
+- SAP2000: steel, concrete, aluminum and cold formed design run and come back, and a design that did not run is named with the reason. A Run with every design ticked was compared with SAP2000 26.3 on a small model: 54,090 values, none different. All 96 design codes can be picked and saved, with most of their preferences and overwrites. A file saved after a design opens, and so does one with a Section Designer section open.
+- SAP2000: Change Labels and every automatic frame hinge are written into the .SDB (the known gaps of 0.4.120). A load case's own design type, Eurocode 8 values under a country and lane spacing are kept.
+- SAFE: the slab design preferences that were refused are written into the .FDB.
+- Results: thick slabs and walls are worked out right after a Run, compared with SAP2000 26.3 and ETABS 23.2, not yet with SAFE. On a large model the tables the program may not come back from are read last, after every check.
+
+**Fault in earlier versions, fixed here**
+- **Design ratios.** Any design field with "ratio" in its name could be shown as a member's demand/capacity ratio, such as SAP2000's `DCLimit` (0.95) and `LRatioMajor` or ETABS's `AspectRatio`. Design it again in this version, or read the ratio in the program, before relying on one shown by an earlier version.
+
+**Not proven yet**
+- [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md) lists each item with the save that would confirm it; the save message names them too. New there: many design preferences and overwrites of codes no save of the program shows, above all SAP2000's (AISC 360-16, ACI 318-19, AISI-16 and EN 1999 are checked against its own saves) and SAFE's slab design. Check the design settings in the program before you rely on a design made with them.
+- SAFE's design results have not been compared with SAFE.
+- The save still calls automatic SAP2000 hinges not proven.
+
+**Known gaps**
+- SAP2000: 252 design preferences and 973 overwrites are refused by name, because no save shows where they go. SAP2000's own API cannot start concrete shell design; its results are taken when the program has them.
+
 ### 0.4.120 (2026-12-24, modelling options and forms of the three programs, on Ahmed's ask 2026-12-23 20:19 Cairo): PR 1094, 1096, 1097, 1098, 1099, 1100, 1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108, 1109, 1110, 1111, 1112, 1113, 1114, 1115, 1116, 1117, 1118, 1119, 1120, 1121, 1122, 1123, 1124, 1125, 1126, 1127, 1128, 1129, 1130, 1131, 1132, 1133, 1134, 1135, 1136, 1137, 1138, 1139, 1140, 1141, 1142, 1144, 1145, 1147, 1148, 1149, 1150, 1151, 1152, 1153, 1154, 1155, 1156, 1157, 1158, 1159, 1160, 1161, 1162, 1163, 1164, 1165, 1166, 1167, 1168, 1169, 1170, 1171, 1172, 1173, 1174, 1175, 1176, 1177, 1178, 1179, 1180, 1181, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189, 1190, 1191, 1192, 1193, 1194, 1195, 1196, 1197, 1198, 1199, 1201, 1202, 1205
 **New: modelling options and forms in all three programs**
 - ETABS (.EDB): changes to what a model already has are written: assignments, loads, load cases, combinations, hinges, links, section cuts, renames and deletes. A story can be deleted with its structure or with the structure kept. Also Section Designer shapes, Concrete Tee and L, layered slabs and walls, response spectrum functions kept as their own code, .dxf import, slab panels and support lines.
