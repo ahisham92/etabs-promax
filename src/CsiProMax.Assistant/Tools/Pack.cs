@@ -98,7 +98,7 @@ public static class Pack
             var t = known.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Key, name, StringComparison.OrdinalIgnoreCase));
             if (t is null) { notes.Add($"{e.Program.Name} has no table '{name}'."); continue; }
             TableData data;
-            try { data = cases.Count + combos.Count == 1 ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, 0, notes); }
+            try { data = cases.Count + combos.Count == 1 ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             tables[t.Name] = TableJson(t.Name, data, int.MaxValue, notes, null);
         }
@@ -293,9 +293,10 @@ public static class Pack
         // The first results of a large model's run (Ahmed 2026-11-28: results back about 3 minutes after the analysis):
         // the story, modal and design tables only; the full pack follows (EngineRun).
         if (quick) manifest["partial"] = true;
-        var frames = e.Frames();
-        var areas = e.Areas();
-        var points = e.Points();
+        // Read once for all the packs of a run (PackSession.Keep): the results step does not change the model.
+        var points = PackSession.Keep(e, "points", e.Points);
+        var frames = PackSession.Keep(e, "frames", e.Frames);
+        var areas = PackSession.Keep(e, "areas", e.Areas);
         var model = new JsonObject
         {
             ["stories"] = new JsonArray(Levels(e, points).Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["elevation"] = R(s.Elevation), ["height"] = R(s.Height) }).ToArray()),
@@ -312,7 +313,7 @@ public static class Pack
         };
 
         timing.Step("model");
-        Drawing.AddTo(model, e, points);
+        foreach (var (name, drawn) in PackSession.Keep(e, "drawing", () => { var o = new JsonObject(); Drawing.AddTo(o, e, points); return o; })) model[name] = drawn?.DeepClone();
         timing.Step("drawing");
 
         var known = withTables ? e.Tables() : [];
@@ -334,7 +335,9 @@ public static class Pack
             manifest["deferred"] = new JsonArray(known.Where(t => !t.Empty && later(t)).DistinctBy(t => t.Key).Select(t => (JsonNode)t.Name).ToArray());
         wanted.AddRange(known.Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) || DesignResults.IsWallTable(t.Name))));
         wanted.AddRange(DesignListedEmpty(known));
-        if (!quick) wanted.AddRange(known.Where(t => !t.Empty && ProgramTools.PackTable(e.Program, t.Name)));
+        // Not a table read when it is opened: a large SAP2000 run read its joint and frame results here once more, 145 s of a
+        // real model's 12 minutes (P01, 2026-12-24).
+        if (!quick) wanted.AddRange(known.Where(t => !t.Empty && ProgramTools.PackTable(e.Program, t.Name) && (later is null || !later(t))));
         foreach (var name in extraTables)
         {
             var t = known.FirstOrDefault(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Key, name, StringComparison.OrdinalIgnoreCase));
@@ -553,7 +556,7 @@ public static class Pack
             // A table of sums of the load cases: read for them, its combinations built (as in the usual tables above).
             var built = buildCombos is not null && Combos.IsSumTable(t.Name) && tk.Count > 0 ? tk : null;
             if (built is not null) tk = [];
-            try { data = TooBig(e, t, known, tc, tk, tables, timing) is { } guess ? ByCase(e, t, tc, tk, timing, guess, notes) : timing.Read(e, t, tc, tk); }
+            try { data = TooBig(e, t, known, tc, tk, tables, timing) ? ByCase(e, t, tc, tk, timing, notes, tables) : timing.Read(e, t, tc, tk); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (built is not null) data = Combos.WithCombos(data, buildCombos!, built, notes, t.Name);
             if (data.Rows.Count == 0) continue;
@@ -597,7 +600,7 @@ public static class Pack
             // Past the results budget a result table is not started (an empty table is left out of the pack).
             if (PastBudget()) { cutForTime.Enqueue(t.Name); return new TableData([], []); }
             var (cases, combos) = forTable(t);
-            return TooBig(by, t, known, cases, combos, new JsonObject(), timing) is { } guess ? ByCase(by, t, cases, combos, timing, guess, notes) : timing.Read(by, t, cases, combos);
+            return TooBig(by, t, known, cases, combos, new JsonObject(), timing) ? ByCase(by, t, cases, combos, timing, notes, tables) : timing.Read(by, t, cases, combos);
         }
         var helperThreads = new List<Thread>();
         var feeder = new Thread(() =>
@@ -696,32 +699,70 @@ public static class Pack
     public static readonly TimeSpan LargeMostTime = TimeSpan.FromMinutes(6);
 
     /// <summary>A table read one load case, then one combination, at a time: the rows of each, one after the other.</summary>
-    private static TableData ByCase(ICsiLink e, TableName t, IReadOnlyList<string> cases, IReadOnlyList<string> combos, Timing timing, long guess, List<string> notes)
+    /// <param name="tables">The pack's tables so far, when a pack is being made. Its modes' table says how many modes a
+    /// modal case has: one whose rows could not come back in one call is left out, last and named, and so is a part the
+    /// program does not give or that is past the results budget (P01 of 2026-12-24: SAP2000 did not come back from the
+    /// frame stresses of 12 modes in 3 minutes, and the 31 s read for the first load case were lost with it).</param>
+    private static TableData ByCase(ICsiLink e, TableName t, IReadOnlyList<string> cases, IReadOnlyList<string> combos, Timing timing, List<string> notes, JsonObject? tables = null)
     {
         var caseList = cases.Count > 0 ? cases : e.LoadCases();
-        var comboList = combos.Count > 0 ? combos : e.Combos();
+        var comboList = combos.Count > 0 || tables is not null && cases.Count > 0 ? combos : e.Combos();
+        var modes = ModesOf(tables);
         var all = new TablePieces();
-        foreach (var c in caseList) all.Add(timing.Read(e, t, [c], []));
-        foreach (var c in comboList) all.Add(timing.Read(e, t, [], [c]));
-        lock (notes) notes.Add($"'{t.Name}' ({all.Rows:N0} rows) was read one load case or combination at a time ({caseList.Count + comboList.Count} parts).");
+        var left = new List<string>();
+        EtabsException? last = null;
+        long most = 0; // the rows of the largest load case that has no modes
+        var read = 0;
+        void Part(string name, IReadOnlyList<string> oneCase, IReadOnlyList<string> oneCombo)
+        {
+            var steps = oneCase.Count > 0 ? modes.GetValueOrDefault(name) : 0;
+            if (tables is not null && PastBudget()) { left.Add(name + " (no time left)"); return; }
+            if (steps > 0 && most * steps > HeavyMostRows) { left.Add($"{name} ({steps} modes, about {most * steps:N0} rows)"); return; }
+            try
+            {
+                var part = timing.Read(e, t, oneCase, oneCombo);
+                if (steps == 0) most = Math.Max(most, part.Rows.Count);
+                all.Add(part);
+                read++;
+            }
+            catch (EtabsException ex) when (tables is not null) { last = ex; left.Add($"{name} ({ex.Message})"); }
+        }
+        foreach (var c in caseList.OrderBy(c => modes.ContainsKey(c) ? 1 : 0)) Part(c, [c], []);
+        foreach (var c in comboList) Part(c, [], [c]);
+        if (read == 0 && last is not null) throw last;
+        lock (notes)
+        {
+            notes.Add($"'{t.Name}' ({all.Rows:N0} rows) was read one load case or combination at a time ({caseList.Count + comboList.Count} parts).");
+            if (left.Count > 0) notes.Add($"'{t.Name}' is without {string.Join(", ", left.Take(12))}{(left.Count > 12 ? $" and {left.Count - 12} more" : "")}: show them in {e.Program.Name}.");
+        }
         return all.Whole();
     }
 
-    /// <summary>The rows <paramref name="t"/> would have when that is more than <see cref="HeavyMostRows"/>; otherwise null.</summary>
-    private static long? TooBig(ICsiLink e, TableName t, IReadOnlyList<TableName> known, IReadOnlyList<string> cases, IReadOnlyList<string> combos, JsonObject tables, Timing timing)
+    /// <summary>The modal cases of a pack and how many modes each has, from its table of the modes.</summary>
+    private static Dictionary<string, int> ModesOf(JsonObject? tables)
     {
-        if (!string.Equals(t.Name, Stresses, StringComparison.OrdinalIgnoreCase)) return null;
+        if (tables?["Modal Periods And Frequencies"] is not JsonObject modal || modal["fields"] is not JsonArray fields || modal["rows"] is not JsonArray rows) return [];
+        var at = fields.Select(f => ResultTools.Norm(f!.GetValue<string>())).ToList().FindIndex(f => f is "outputcase" or "case" or "loadcase");
+        return at < 0 ? [] : rows.Select(r => r![at]!.GetValue<string>()).GroupBy(c => c, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="t"/> would have more than <see cref="HeavyMostRows"/> rows. It cannot be told when the
+    /// frame forces are read later (a large Engine run), so the stresses are then read a load case at a time.
+    /// </summary>
+    private static bool TooBig(ICsiLink e, TableName t, IReadOnlyList<TableName> known, IReadOnlyList<string> cases, IReadOnlyList<string> combos, JsonObject tables, Timing timing)
+    {
+        if (!string.Equals(t.Name, Stresses, StringComparison.OrdinalIgnoreCase)) return false;
         int forces;
         if (tables[StressesFrom]?["rows"] is JsonArray have) forces = have.Count + (tables[StressesFrom]?["left_out"]?.GetValue<int>() ?? 0);
         else
         {
             var from = known.FirstOrDefault(k => string.Equals(k.Name, StressesFrom, StringComparison.OrdinalIgnoreCase));
-            if (from is null) return null;
+            if (from is null) return true;
             try { forces = timing.Read(e, from, cases, combos).Rows.Count; }
-            catch (EtabsException) { return null; }
+            catch (EtabsException) { return false; }
         }
-        var guess = (long)Math.Round(forces * StressRowsPerForceRow);
-        return guess > HeavyMostRows ? guess : null;
+        return forces * StressRowsPerForceRow > HeavyMostRows;
     }
 
     private static JsonObject TableJson(string name, TableData data, int most, List<string> notes, string? from)
