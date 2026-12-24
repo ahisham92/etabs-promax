@@ -1,0 +1,168 @@
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+namespace CsiProMax.Assistant.Sap2000;
+
+/// <summary>
+/// The design settings of the Engine's model that SAP2000's own file does not bring with it, put in through SAP2000 when the Engine's Run has
+/// the model open there (Ahmed 2026-12-24: every design setting closed, with no PC):
+/// - a setting whose place in the .SDB no save shows (SapKept) goes in through SAP2000's own preference or overwrite table;
+/// - a design code SAP2000 opened under another name (AASHTO Concrete 07 came up as ACI 318-08 and Chinese 2010 as ACI 318-99 from files that are
+///   byte for byte SAP2000's own there, DOPN 2026-12-24) is set again, and that code's preferences and overwrites with it.
+/// Each value is read back; one SAP2000 did not take is named in the Run Report. Not proven on SAP2000 yet.
+/// </summary>
+public static class SapDesignAtRun
+{
+    static readonly (string Kind, string Api)[] Designs = [("Steel", "DesignSteel"), ("Concrete", "DesignConcrete"), ("Aluminum", "DesignAluminum"), ("Cold Formed", "DesignColdFormed")];
+
+    static bool Free(string v) => v.Trim().Length == 0 || v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase)
+        || double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && n == 0;
+
+    /// <summary>The same code, whichever of its two names it has ("CSA A23.3-19", "CSA-A233-19").</summary>
+    internal static bool SameCode(string kind, string a, string b)
+    {
+        static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        return Plain(SapDesign.TableCode(kind, a)) == Plain(SapDesign.TableCode(kind, b));
+    }
+
+    /// <summary>What goes into SAP2000's tables: the settings kept beside the file, and for a code set again (<paramref name="again"/>) its whole preference row and
+    /// what the user set of its overwrites.</summary>
+    internal static List<SapKept.Item> ToPut(Dictionary<string, List<Dictionary<string, string>>> tables, IReadOnlySet<string> again)
+    {
+        var items = new List<SapKept.Item>();
+        foreach (var (kind, code) in SapKept.CodesOf(tables).Where(c => again.Contains(c.Kind)))
+            foreach (var part in new[] { 'P', 'O' })
+            {
+                var table = SapDesign.Table(part, kind, code);
+                foreach (var row in tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [])
+                    foreach (var (field, value) in row)
+                        // A choice SAP2000 shows by its own word is not told from the user's here, so it is left to SAP2000.
+                        if (field is not ("Frame" or "GUID") && (part == 'P' ? value.Length > 0 : !Free(value) && !SapDesign.ShowsOwn.Contains(field)))
+                            items.Add(new(table, part == 'P' ? "" : "Frame", part == 'P' ? "" : row.GetValueOrDefault("Frame") ?? "", field, value));
+            }
+        foreach (var k in SapKept.TakeOut(tables)) if (!items.Contains(k)) items.Add(k);
+        return items;
+    }
+
+    /// <summary>Puts them in and says what was done, a line each for the Run Report; nothing to do says nothing.</summary>
+    public static List<string> PutInto(ICsiLink link, StructuralModel model)
+    {
+        var said = new List<string>();
+        try
+        {
+            var tables = SdbSave.Tables(model);
+            var program = link.Program.Name;
+            var again = new HashSet<string>();
+            foreach (var (kind, api) in Designs)
+            {
+                if (SapKept.CodesOf(tables).FirstOrDefault(c => c.Kind == kind).Code is not { Length: > 0 } code) continue;
+                var want = SapDesign.FileCode(kind, code);
+                if (SapDesign.NoLonger(kind, code) || CodeIn(link, api) is not { } has || SameCode(kind, has, want)) continue;
+                again.Add(kind);
+                var taken = (bool)link.Raw($"set the {kind.ToLowerInvariant()} design code to {want}", m => Convert.ToInt32(Design(m, api).SetCode(want)) == 0)! && CodeIn(link, api) is { } now && SameCode(kind, now, want);
+                said.Add(taken ? $"{program} had opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")}; it is set to {want} again, with its preferences and overwrites."
+                    : $"{program} opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")} and did not take {want}: set it there before you use its design results.");
+                if (!taken) again.Remove(kind);
+            }
+            Put(link, ToPut(tables, again), said);
+        }
+        catch (Exception ex) when (Expected(ex)) { said.Add(NotIn(link, ex)); }
+        return said;
+    }
+
+    /// <summary>SAFE's slab design preferences that its .FDB has no known place for (SafeKept.NoPlace), of the code the model designs by, put in the same way.</summary>
+    public static List<string> PutIntoSafe(ICsiLink link, StructuralModel model)
+    {
+        var said = new List<string>();
+        try { Put(link, SafeItems(model), said); }
+        catch (Exception ex) when (Expected(ex)) { said.Add(NotIn(link, ex)); }
+        return said;
+    }
+
+    internal static List<SapKept.Item> SafeItems(StructuralModel model)
+    {
+        var code = ProgramForms.E2kPreferences(model, "slab").GetValueOrDefault("CODE");
+        return [.. SafeKept.PreferenceRows(model).Where(r => r.Table.EndsWith(" - " + code, StringComparison.OrdinalIgnoreCase)).SelectMany(r => r.Row.Select(kv => new SapKept.Item(r.Table, "", "", kv.Key, kv.Value)))];
+    }
+
+    static bool Expected(Exception ex) => ex is EtabsException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or System.Runtime.InteropServices.COMException;
+    static string NotIn(ICsiLink link, Exception ex) => $"The design settings kept beside the file did not go into {link.Program.Name}: {ex.Message}";
+
+    static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said)
+    {
+        if (items.Count == 0) return;
+        static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        var program = link.Program.Name;
+        var names = link.Tables();
+        var missed = new List<SapKept.Item>();
+        var why = new List<string>();
+        foreach (var group in items.GroupBy(i => i.Table))
+        {
+            if (names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table) { missed.AddRange(group); why.Add($"{program} has no table {group.Key}"); continue; }
+            // Overwrites are sent whole, preferences too; when a table is refused, each field is sent on its own, so one word SAP2000 does not know stops nothing else.
+            if (Send(link, table.Key, [.. group]) is { } refused)
+            {
+                if (group.Select(i => i.Field).Distinct().Count() == 1) why.Add(refused);
+                else foreach (var one in group.GroupBy(i => i.Field)) if (Send(link, table.Key, [.. one]) is { } no) why.Add(no);
+            }
+            missed.AddRange(Missing(Rows(link, table.Key), [.. group]));
+        }
+        var put = items.Count - missed.Count;
+        if (put > 0) said.Add($"{put} design setting{(put == 1 ? "" : "s")} put into {program} through its own tables: {SapKept.Names(items.Except(missed).ToList())}.");
+        if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} design setting{(missed.Count == 1 ? "" : "s")}, so its design is without {(missed.Count == 1 ? "it" : "them")}: {SapKept.Names(missed)}.{(why.Count > 0 ? " " + why[0] : "")}");
+    }
+
+    static dynamic Design(dynamic m, string api) => api switch { "DesignSteel" => m.DesignSteel, "DesignConcrete" => m.DesignConcrete, "DesignAluminum" => m.DesignAluminum, _ => m.DesignColdFormed };
+
+    static string? CodeIn(ICsiLink link, string api)
+    {
+        try
+        {
+            return (string?)link.Raw("read the design code", m => { string code = ""; return Convert.ToInt32(Design(m, api).GetCode(ref code)) == 0 ? code ?? "" : null; });
+        }
+        catch (EtabsException) { return null; }
+    }
+
+    /// <summary>Null when the table took the rows, else why not.</summary>
+    static string? Send(ICsiLink link, string key, IReadOnlyList<SapKept.Item> items)
+    {
+        try
+        {
+            var rows = items.GroupBy(i => i.Object).Select(g =>
+            {
+                var row = g.GroupBy(i => i.Field, StringComparer.OrdinalIgnoreCase).ToDictionary(f => f.Key, f => f.Last().Value, StringComparer.OrdinalIgnoreCase);
+                if (g.First().Key.Length > 0) row[g.First().Key] = g.Key;
+                return (IReadOnlyDictionary<string, string>)row;
+            }).ToList();
+            EditableTables.Put(link, key, items[0].Key, rows, "put the design settings in");
+            return null;
+        }
+        catch (EtabsException ex) { return ex.Message; }
+    }
+
+    static List<Dictionary<string, string>> Rows(ICsiLink link, string key)
+    {
+        try
+        {
+            return (List<Dictionary<string, string>>)link.Raw($"read {key}", m =>
+            {
+                int version = 0, records = 0; string[] fields = [], data = [];
+                m.DatabaseTables.GetTableForEditingArray(key, "", ref version, ref fields, ref records, ref data);
+                fields ??= []; data ??= [];
+                return Enumerable.Range(0, fields.Length == 0 ? 0 : data.Length / fields.Length)
+                    .Select(r => { var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); for (var c = 0; c < fields.Length; c++) row[fields[c]] = data[r * fields.Length + c] ?? ""; return row; }).ToList();
+            })!;
+        }
+        catch (EtabsException) { return []; }
+    }
+
+    /// <summary>The settings the program's rows do not show after they were sent.</summary>
+    internal static List<SapKept.Item> Missing(List<Dictionary<string, string>> rows, IReadOnlyList<SapKept.Item> sent)
+    {
+        static bool Same(string a, string b) => a.Trim().Equals(b.Trim(), StringComparison.OrdinalIgnoreCase)
+            || double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x)
+                && double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-5 * Math.Max(1e-3, Math.Abs(y));
+        return sent.Where(i => !rows.Exists(r => (i.Key.Length == 0 || r.GetValueOrDefault(i.Key) == i.Object) && r.TryGetValue(i.Field, out var v) && Same(v, i.Value))).ToList();
+    }
+}
