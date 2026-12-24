@@ -582,6 +582,25 @@ static class SolvedResultsTests
             }
         }, "s5-thick"));
 
+        yield return ("a shell whose own axes lie a little out of its plane, as a warped one's do, gives the same forces as with them in it (SAP2000 26.3's sloping slabs, 2026-12-24)", () => With((folder, _, _) =>
+        {
+            var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "s5-thick.Y_"));
+            using var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "s5-thick.EDB"));
+            var u = y.GetDisplacements(y.Case("PX"))!;
+            double[] Of() { var o = new double[32]; Check(new CsiProMax.ProgramFiles.SolvedShells(m, false).Work(0, u, new double[m.Patterns.Count], o), "the element"); return o; }
+            var flat = Of();
+            var a = m.Shells[0].Axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1];
+            foreach (var kept in new[] { 0, 1 }) // tilted about axis 1, then about axis 2
+            {
+                double c = Math.Cos(0.01), s = Math.Sin(0.01);
+                var t = (double[])a.Clone();
+                var other = 1 - kept;
+                for (var k = 0; k < 3; k++) { t[3 * other + k] = c * a[3 * other + k] + s * a[6 + k]; t[6 + k] = c * a[6 + k] - s * a[3 * other + k]; }
+                m.Shells[0] = m.Shells[0] with { Axes = t };
+                Check(Of().Zip(flat).All(p => Math.Abs(p.First - p.Second) <= 1e-10 * flat.Max(Math.Abs)), $"tilted about axis {kept + 1}");
+            }
+        }, "s5-thick"));
+
         yield return ("a thick shell with three corners is left to the program, a thin one is not", () => With((folder, _, _) =>
         {
             var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "s5-thick.Y_"));
