@@ -88,15 +88,17 @@ AUTOARRAY@1: i:AutoSection i:Section   # SAP2000 26.3: one per section in an aut
 JOISTDATAARRAY@1: s:Name i i:JoistType d:Depth d:UnitWt d i i:Color b d:AnalysisI33 d:MinSpan d:MaxSpan d:MomCap d:ShearCap i:NumCapacities L(o):Capacities i b
 JOISTCAPACITYARRAY@1: d:SpanLength d:TLCap d:LLDeflCap d:I33
 # Drawn sections (Section Designer). SAP2000 makes one itself for the section of a Caltrans hinge: a circular pile with its bars, worked out from HA1b and
-# HA2b (2026-12-24); the records ETABS has too are in ETABS's order, and what SAP2000 left at zero in both is kept as bytes.
-S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d b d i b b i L(d) i d d i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
-S_SDSectionObject@2: i s:Name h:ShapeType i:Color x7 i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:AreaLayout o:SolidLayout o:RefLine o:Properties b i:NumParts L(i):Parts b
-S_SDMaterialModel@1: i i:Color i o:Rebar1 d*5 i o:Rebar2 d*3
+# HA2b (2026-12-24), and a drawn steel I with its fibres in P22h (2026-12-17); the records ETABS has too are in ETABS's order.
+S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d b d i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
+S_SDSectionObject@2: i s:Name i:ShapeType b i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:AreaLayout o:SolidLayout o:RefLine o:Properties b i:NumParts L(i):Parts s
+S_SDMaterialModel@1: i:Material i:Color i o:Rebar1 d*3 i i i d o:Rebar2 d*3
 S_SDRebar@3: i i:BarSize d:Area d:Diameter d*5 b*7
 S_SDCaltransObject@1: d*7 i i i L(o):Regions L(d) i i i
-S_SDStructSteelObject@2: d*13 b L(o) L(o) Z(i d) i i
+S_SDCaltransConcreteRegion@1: L(o):Rings
+S_SDCaltransConcreteRing@1: i:NumBars i o:LongBar i d o:Spiral i d o:Hoop b b s:Type d L(d) L(d) d L(d) L(d)
+S_SDStructSteelObject@2: d*7 b L(o) L(o) L(d) i i d*6
 S_SDRebarObject@1: d d i L(d):X L(d):Y b L(o):Bars1 L(o):Bars2 L(d) i:NumBars b*8
-S_SDSolidObject@2: d:Width d:Depth d*8 i:NumPoints L(d):X L(d):Y L(d) o o o o
+S_SDSolidObject@2: d:Width d:Depth i:NumPoints L(d):X L(d):Y L(d) L(d) L(o):PointRebars1 L(o):PointRebars2 L(d) i d*7 i
 S_SDPiePieArcObject@1: d*3
 S_SDRefObject@1: d d i:NumPoints L(d):X L(d):Y
 S_BridgeSectAreaModelLayout@1: x72
@@ -104,7 +106,8 @@ S_BridgeSectSolidModelLayout@1: i L(d) L(d) x8
 S_BridgeSectionRefLine@1: d i L(d) L(d)
 S_SDProperties@5: d*36
 S_SDFiberLayout@1: i i d b b L(d) L(d)
-S_SDFiberHinge@1: d*3 b b d*10 x13 d
+S_SDFiberHinge@1: i:NumFibers i b L(o):Fibers d*12 x13 d
+S_SDFiber@2: d:X d:Y d:Area i i i i:Material i
 SHELLSECTIONARRAY@1: s:Name s s:Notes i:Material d:MatAngle b i:Type d:Thickness d:BendThick d d i:Color d i i L(d):Modifiers b b L(d) L(d) x5 i:NumLayers L(o):Layers b:RebarOpt x3 x8 x8 x8 x8 i:RebarMaterial i:DrillDOF b o:TimeDependent
 SOLIDPROPERTYARRAY@1: s:Name s s:Notes i:NoIncompatible i:Material L(d):MaterialAngles i:Color b b L(d) L(d) W2600(d b b b) V2600(b*5)   # SAP2000 26: six of these bytes come after the list instead (written even when there is no solid property)
 NLLINKPROPARRAY@5: s:Name s:Guid s:Notes x235 L(d):Stiffness L(d):Damping x282 L(b):Dofs L(b):Fixed L(i):Nonlinear o o o o o o i:NumPoints L(o):Points x1 i:Color x62   # sap-writer-z z004/z005 (2026-12-05): a linear link; Stiffness and Damping are the 6x6 upper triangles by rows (U1 at 0, U2 at 2, U3 at 5, R1 at 9, R2 at 14, R3 at 20); the link list is the first byte of what was x3; Fixed = the nonlinear directions, Nonlinear = each one's hysteresis, then its values and a multilinear link's points (SC1a, 2026-12-23)

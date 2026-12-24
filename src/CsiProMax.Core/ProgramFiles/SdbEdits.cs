@@ -2008,6 +2008,7 @@ public sealed partial class SdbEdits
         var halves = frames.Where(f => f.Items?.Count > 9).Select(f => (Value: f.Items![9], At: 0))
             .Concat(sections.Where(x => x != s && x.Field("Shape")?.Number == 12 && x.Items!.Count > 56).Select(x => (Value: x.Items![56], At: 4))).ToList();
         if (halves.Exists(h => Half(h.Value, h.At) == place)) throw Refused($"deleting section {name}, which a frame's auto select list or its start is");
+        DropDrawn(s);
         sections.Remove(s);
         Recount("FrameSections");
         // A steel joist's own record goes with it.
@@ -5214,7 +5215,10 @@ public sealed partial class SdbEdits
         var at = sections.FindIndex(s => s.Field("Name")?.Text == name);
         if (at < 0 || sections.Count == 0 || sections[^1].Field("Name")?.Text != added) throw new InvalidDataException($"The model has no frame section {name} to change.");
         var section = sections[^1];
+        // A drawn section's drawing goes when it is drawn anew or given another shape, and the new one's drawing takes its name.
+        DropDrawn(sections[at]);
         sections.RemoveAt(sections.Count - 1);
+        if (section.Field("Shape")!.Number == DrawnShape && DrawnPlace(section) is var drawing && drawing >= 1 && drawing <= List("SDSections").Count) SetText(List("SDSections")[drawing - 1].Field("Name")!, name);
         SetText(section.Field("Name")!, name);
         var m = section.Field("Modifiers")!.Items!;
         for (var i = 0; i < m.Count && i < modifiers.Length; i++) SetDouble(m[i], modifiers[i]);
