@@ -18,6 +18,27 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.126 (2026-12-24, the modelling release, on Ahmed's ask): PR 1235, 1239, 1241
+
+The modelling release Ahmed asked for: the last two open modelling items of SAFE. Results and design work follows in a release of its own.
+
+**Fault of earlier versions, fixed here**
+- **Concrete tee, L and General sections in ETABS 23.2 and SAFE 22.7 files, 0.4.121 to 0.4.125:**
+  - Saving a new or changed one failed with "Index was outside the bounds of the array", and nothing was saved.
+  - **A mirrored tee or L already in the file was read as not mirrored, with no message.** An .e2k or .f2k exported from such a model has the section the wrong way round. Export it again with this version, or put the Mirror tick back, then analyse and design again. The model's own file was not changed by reading it.
+  - SAFE 20.1 files are not affected.
+- **SAFE 20.1 files that SAFE has analysed, 0.4.125 and earlier:** some did not open in the Engine ("format ... is not known yet"), because SAFE had kept concrete frame overwrites in them with no envelopes after them. They open now, and nothing was lost or changed in such a file. Found on three models Ehab analysed in SAFE 20.1; all three open.
+
+**New**
+- ETABS and SAFE: Assign > Frame > Frame Floor Meshing Option (Program Determined, Include in Mesh, Exclude from Mesh) is saved in the program's own file (ETABS 23.2, SAFE 20.1 and 22.7) and read back, and it goes into the .e2k and .f2k. 0.4.124 and 0.4.125 kept it in a file beside the .FDB and said so; that file is still read, and the next save moves the option into the .FDB.
+- SAFE 22.7: a concrete tee or L is saved as a real tee or L with its Mirror ticks, and General sections are saved.
+
+**Not proven yet:** none of the programs has opened a file of this version.
+- The floor meshing option: all of it in SAFE; in ETABS, a frame left out of the mesh or put back to Program Determined.
+- Tee, L and General sections in SAFE 22.7. They are written as ETABS 23.2 saves them.
+
+After saving one of these, open the file in the program and look at the frame or section before you analyse. What else is not proven or still refused is as in 0.4.125 and 0.4.124 below, except for the frame left out of the floor mesh, which is written now. Slab rib locations are still kept beside the file and named at the save. The list is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
+
 ### 0.4.125 (2026-12-24, design values keep their units; ETABS design overwrites in the .e2k and at the Run, on Ahmed's ask to leave nothing open): PR 1231, 1233
 **None of the three programs has tried this version's changes yet:** there was no PC.
 
