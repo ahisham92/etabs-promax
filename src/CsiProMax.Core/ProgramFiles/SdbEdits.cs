@@ -144,6 +144,7 @@ public sealed partial class SdbEdits
     public string SetField(string table, int row, string field, string text)
     {
         if (!Proven(table, field)) throw Refused($"{table} {field}: no SAP2000 save has shown this field changed alone yet");
+        if (SapDesign.NotShown(table, field, text)) NotProven($"{table[..1]}{table[1..].ToLowerInvariant()}: {field} {text}");
         return PutField(table, row, field, text).Place;
     }
 
@@ -5196,53 +5197,6 @@ public sealed partial class SdbEdits
         }
         shells[at] = section;
         Recount("ShellSections");
-    }
-
-    /// <summary>Sets some of a frame's concrete design overwrites (ACI 318-19) in its 830-byte record: each number, the design section's place and
-    /// the frame type is kept as minus itself when set, and as the program's own positive number when not (SdbModel.ConcreteOverwrites,
-    /// w006 to w008). A frame with no record gets one, as a new frame of D19011 does (N01 to N04).</summary>
-    public void SetConcreteOverwrites(string frame, IReadOnlyDictionary<string, string> set)
-    {
-        Unlocked();
-        string[] numbers = ["RLLF", "XLMajor", "XLMinor", "XKMajor", "XKMinor", "CmMajor", "CmMinor", "DnsMajor", "DnsMinor", "DsMajor", "DsMinor"];
-        var frames = List("Frames");
-        var place = frames.FindIndex(x => x.Items![0].Text == frame) + 1;
-        if (place == 0) throw new InvalidDataException($"The model has no frame {frame}.");
-        if (Nested(root, "ConcreteOverwrites") is not { Items: { } list } holder) throw NoTemplate("the concrete design overwrites");
-        static byte[] Block(Value o) => o is { Format: 12, Items: [{ Kind: Kind.Raw, Bytes.Length: 830 } raw] } ? raw.Bytes : throw NoTemplate("a concrete design overwrite of the shape SAP2000 26.3 saved");
-        var f = frames[place - 1].Items!;
-        var own = list.Find(o => BinaryPrimitives.ReadInt32LittleEndian(Block(o)) == place);
-        if (own is null)
-        {
-            if (list.Count == 0) throw NoTemplate("a concrete design overwrite");
-            own = Clone(list[^1]);
-            var made = (byte[])NewConcreteOverwrite.Clone();
-            BinaryPrimitives.WriteInt32LittleEndian(made, place);
-            BinaryPrimitives.WriteInt32LittleEndian(made.AsSpan(4), (int)f[FSection].Number);
-            own.Items![0].Bytes = made;
-            list.Add(own);
-            Count(holder);
-            (f[FOverwrite].Number, f[FMesh].Number) = (2, list.Count);
-        }
-        var b = (byte[])Block(own).Clone();
-        foreach (var (field, text) in set)
-        {
-            var free = text.StartsWith("Prog", StringComparison.OrdinalIgnoreCase);
-            if (field.Equals("DesignSect", StringComparison.OrdinalIgnoreCase))
-            {
-                var section = free ? (int)f[FSection].Number : -(List("FrameSections").FindIndex(s => s.Field("Name")?.Text == text) + 1);
-                if (section == 0) throw new InvalidDataException($"The model has no frame section {text}.");
-                BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(4), section);
-            }
-            else if (field.Equals("FrameType", StringComparison.OrdinalIgnoreCase))
-                BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(8), free ? BinaryPrimitives.ReadInt32LittleEndian(NewConcreteOverwrite.AsSpan(8)) : text.Equals("Sway Special", StringComparison.OrdinalIgnoreCase) ? -1
-                    : throw Refused($"frame {frame}'s frame type {text} (Design > Concrete Frame Design > View/Revise Overwrites: only Sway Special is in SAP2000 26.3's saves)"));
-            else if (Array.FindIndex(numbers, n => n.Equals(field, StringComparison.OrdinalIgnoreCase)) is >= 0 and var k && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0)
-                BinaryPrimitives.WriteDoubleLittleEndian(b.AsSpan(24 + 8 * k), v > 0 ? -v : Math.Abs(BinaryPrimitives.ReadDoubleLittleEndian(NewConcreteOverwrite.AsSpan(24 + 8 * k))));
-            else throw Refused($"frame {frame}'s concrete design overwrite {field} {text}");
-            NotProven($"concrete design overwrite {field}");
-        }
-        own.Items![0].Bytes = b;
     }
 
     /// <summary>An I section's torsion constant as SAP2000 keeps it: each plate L t³ (1/3 - 0.21 t/L), the web between the

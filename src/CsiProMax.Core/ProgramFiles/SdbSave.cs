@@ -288,7 +288,8 @@ public static partial class SdbSave
     public static void NoneFramesNoDesign(Dictionary<string, List<Dictionary<string, string>>> now)
     {
         var undesigned = (now.GetValueOrDefault("FRAME DESIGN PROCEDURES") ?? []).Where(r => S(r, "DesignProc") == "No Design").Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
-        if (undesigned.Count > 0 && now.GetValueOrDefault("OVERWRITES - CONCRETE DESIGN - ACI 318-19") is { } overwrites) overwrites.RemoveAll(r => undesigned.Contains(S(r, "Frame")));
+        if (undesigned.Count > 0)
+            foreach (var overwrites in now.Where(kv => kv.Key.StartsWith("OVERWRITES - CONCRETE DESIGN - ", StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value)) overwrites.RemoveAll(r => undesigned.Contains(S(r, "Frame")));
         var none = (now.GetValueOrDefault("FRAME SECTION ASSIGNMENTS") ?? []).Where(r => S(r, "AnalSect").Equals("None", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
         if (none.Count == 0) return;
         foreach (var r in now.GetValueOrDefault("FRAME DESIGN PROCEDURES") ?? []) if (none.Contains(S(r, "Frame"))) r["DesignProc"] = "No Design";
@@ -1555,6 +1556,11 @@ public static partial class SdbSave
         foreach (var (table, rows) in o.Where(kv => kv.Key.StartsWith("OVERWRITES -", StringComparison.OrdinalIgnoreCase)))
         {
             var saved = (back.GetValueOrDefault(table) ?? []).Select(r => KeyOf(r) is { } k ? k + "=" + r[k] : "").ToHashSet(StringComparer.Ordinal);
+            // An overwrite the user leaves out of the row is the program's own, as SAP2000's row says (0 or "Program Determined").
+            var filed = (back.GetValueOrDefault(table) ?? []).Where(r => r.ContainsKey("Frame")).DistinctBy(r => r["Frame"]).ToDictionary(r => r["Frame"], StringComparer.Ordinal);
+            foreach (var r in rows)
+                if (r.TryGetValue("Frame", out var fr) && filed.GetValueOrDefault(fr) is { } own)
+                    foreach (var (k, v) in own) if (Value(v) is "0" || v.StartsWith("Program", StringComparison.OrdinalIgnoreCase)) r.TryAdd(k, v);
             rows.RemoveAll(r => KeyOf(r) is { } k && k is "Frame" or "Area" && !known.Contains(k + "=" + r[k]) && !saved.Contains(k + "=" + r[k])
                 && r.Where(kv => kv.Key != k).All(kv => Value(kv.Value) is "0" || kv.Value.StartsWith("Program", StringComparison.OrdinalIgnoreCase)));
         }
@@ -4432,24 +4438,30 @@ public static partial class SdbSave
             var (gone, added) = Diff(T(was, t), T(now, t));
             foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
         }
-        // Concrete design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
+        // Steel and concrete design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
+        foreach (var overwrites in was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase)).ToList())
         {
-            const string overwrites = "OVERWRITES - CONCRETE DESIGN - ACI 318-19";
+            if (SapDesign.Of(overwrites) is not var (kind, code) || kind is not ("Steel" or "Concrete")) continue;
+            // Only the table of the model's own code takes effect in the program; a row of another code's is named below.
+            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind == "Steel" ? "SteelCode" : "ConcCode") is { Length: > 0 } own && !own.Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
             var had = ByKey(was, overwrites, "Frame");
             var designed = ByKey(was, "FRAME DESIGN PROCEDURES", "Frame");
-            foreach (var r in T(now, "FRAME DESIGN PROCEDURES").Where(r => S(r, "DesignProc") == "No Design"))
-                if (S(r, "Frame") is var frame && had.TryGetValue(frame, out var gone) && designed.TryGetValue(frame, out var wasSo) && S(wasSo, "DesignProc") != "No Design")
-                {
-                    Handled(overwrites, gone);
-                    Do($"frame {frame}'s concrete design overwrites taken off, as it has no design", e => e.RemoveConcreteOverwrite(frame));
-                }
+            if (kind == "Concrete")
+                foreach (var r in T(now, "FRAME DESIGN PROCEDURES").Where(r => S(r, "DesignProc") == "No Design"))
+                    if (S(r, "Frame") is var frame && had.TryGetValue(frame, out var gone) && designed.TryGetValue(frame, out var wasSo) && S(wasSo, "DesignProc") != "No Design")
+                    {
+                        Handled(overwrites, gone);
+                        Do($"frame {frame}'s concrete design overwrites taken off, as it has no design", e => e.RemoveConcreteOverwrite(frame));
+                    }
             foreach (var (frame, r) in ByKey(now, overwrites, "Frame"))
             {
                 var old = had.GetValueOrDefault(frame);
                 if (old is not null && Row(old) == Row(r) || old is null && (Plain(overwrites, r) || Owned(r))) continue;
                 Handled(overwrites, r); if (old is not null) Handled(overwrites, old);
-                var set = r.Where(kv => kv.Key is not ("Frame" or "GUID") && (old is null || Value(S(old, kv.Key)) != Value(kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
-                Do($"frame {frame}'s concrete design overwrites: {string.Join(", ", set.Select(kv => $"{kv.Key} {kv.Value}"))}", e => e.SetConcreteOverwrites(frame, set));
+                static bool Free(string v) => v.Length == 0 || v == "0" || v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase);
+                var set = r.Where(kv => kv.Key is not ("Frame" or "GUID") && Value(old is null ? "" : S(old, kv.Key)) != Value(kv.Value) && !(Free(Value(old is null ? "" : S(old, kv.Key))) && Free(Value(kv.Value)))).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                if (set.Count == 0) continue;
+                Do($"frame {frame}'s {kind.ToLowerInvariant()} design overwrites: {string.Join(", ", set.Select(kv => $"{kv.Key} {kv.Value}"))}", e => e.SetFrameOverwrites(kind, frame, set));
             }
         }
         // A row left over in the file with one of the same name in the Engine: its fields changed in place.
