@@ -564,8 +564,9 @@ public static class Pack
             if (tables.ContainsKey(t.Name)) continue;
             var kind = PackTables.Kind(t) ?? "result";
             if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
+            if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
             // a run with a time limit reads the modes' slow table after its checks, where it may take longer (ResultsCheck.DirectionMost)
-            if (kind == "result" && (PastBudget() || Interlocked.Read(ref _resultsUntil) > 0 && ModalTurn(t, tables) == 2)) { cutForTime.Enqueue(t.Name); continue; }
+            if (Interlocked.Read(ref _resultsUntil) > 0 && ModalTurn(t, tables) == 2) { cutForTime.Enqueue(t.Name); continue; }
             TableData data;
             var (tc, tk) = For(t);
             // A table of sums of the load cases: read for them, its combinations built (as in the usual tables above).
