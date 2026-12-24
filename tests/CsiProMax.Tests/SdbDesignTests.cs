@@ -21,8 +21,70 @@ static class SdbDesignTests
         _ => words.Last(w => !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
     };
 
+    static void That(bool right, string what) { if (!right) throw new Exception(what); }
+
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("sdb design: the design results SAP2000 saves after the concrete overwrites are read only when its preferences say so (DR save, 2026-12-24)", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: o:ConcretePreferences Z(L(b):Overwrites) D(L(o)):Results b:Next\nS_ConcretePreferences@17: x2\nS_ConcreteEnvelopes@1: r");
+            static byte[] Record(string name, int format, params byte[] body) => [1, (byte)name.Length, .. System.Text.Encoding.ASCII.GetBytes(name), .. BitConverter.GetBytes(format), .. body];
+            byte[] envelopes = [1, 2, 0, 0, 0, .. Record("S_ConcreteEnvelopes", 1, 5, 6, 7), .. Record("S_ConcreteEnvelopes", 1, 8)];
+            byte[] none = [.. Record("S_ConcretePreferences", 17, 9, 0), 0, 4];
+            byte[] designed = [.. Record("S_ConcretePreferences", 17, 9, 1), 0, .. envelopes];
+            var section = new RecordReader(none, layouts).ReadSection(1, 0, none.Length);
+            That(section.Items![2].Items is null && section.Items[3].Number == 4 && new RecordReader(none, layouts).CheckSection(1, 0, none.Length), "not designed: nothing between");
+            var whole = RecordLayouts.Parse("Section@1: o:ConcretePreferences Z(L(b):Overwrites) D(L(o)):Results\nS_ConcretePreferences@17: x2\nS_ConcreteEnvelopes@1: r");
+            section = new RecordReader(designed, whole).ReadSection(1, 0, designed.Length);
+            That(section.Items![2].Items?[0].Items?.Count == 2 && new RecordReader(designed, whole).CheckSection(1, 0, designed.Length), "designed: a record a frame, written back the same");
+        });
+        // A small .sdb of our own saved after a concrete design (not in the repo): it opens, is written back the same, and a change drops the results.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGNED") is { Length: > 0 } after)
+            yield return ("sdb design: a file saved after a concrete design opens, and a change drops the design with the analysis", () =>
+            {
+                static bool Has(byte[] data) => data.AsSpan().IndexOf("S_ConcreteEnvelopes"u8) >= 0;
+                var file = ProgramFile.Read(after);
+                That(Has(file.Data) && ProgramFile.Read(ProgramModel.Open(file).Write()).Data.AsSpan().SequenceEqual(file.Data), "written back the same");
+                var model = ProgramModel.Open(ProgramFile.Read(after));
+                new SdbEdits(model).ClearResults();
+                var cleared = ProgramFile.Read(model.Write());
+                That(!Has(cleared.Data), "the design results are gone");
+                var (before, now) = (CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(after)).Text), CsiTableText.Parse(SdbModel.S2k(cleared).Text));
+                That(before.Count > 20 && before.Keys.Any(k => k.Contains("ALUMINUM DESIGN - AA 2015", StringComparison.OrdinalIgnoreCase)) && before.Keys.Any(k => k.Contains("COLD FORMED DESIGN - AISI-16", StringComparison.OrdinalIgnoreCase)) && before.Keys.All(k => now.TryGetValue(k, out var rows) && rows.Count == before[k].Count), "every table is still there");
+            });
+        // SAP2000's own saves of each code with every setting given a value of its own through its tables (PC script DS; not in the repo):
+        // each value SAP2000 said it took is read at the same setting, or not shown at all where no place is known.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_SAVES") is { Length: > 0 } saves)
+            yield return ("sdb design saves: every setting SAP2000 took reads as SAP2000 said", () =>
+            {
+                var faults = new List<string>();
+                int right = 0, unread = 0;
+                foreach (var folder in Directory.GetDirectories(saves).Where(f => File.Exists(Path.Combine(f, "log.txt")) && File.Exists(Path.Combine(f, Path.GetFileName(f) + "-1.sdb"))).Order())
+                {
+                    var name = Path.GetFileName(folder);
+                    var log = File.ReadAllLines(Path.Combine(folder, "log.txt"));
+                    if (log.Select(l => System.Text.RegularExpressions.Regex.Match(l, @"PLAN (.+?) \| (.+)$")).FirstOrDefault(m => m.Success) is not { } plan) continue;
+                    var (kind, code) = (plan.Groups[1].Value, plan.Groups[2].Value.Trim());
+                    var read = new Dictionary<int, Dictionary<string, List<Dictionary<string, string>>>>();
+                    var missing = new List<string>();
+                    foreach (var line in log)
+                    {
+                        if (System.Text.RegularExpressions.Regex.Match(line, @" TAKEN (?:bit (\d+) )?(?:overwrite (\S+) )?(\S+) sent .* now (.*)$") is not { Success: true } m) continue;
+                        var file = m.Groups[1].Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) + 2 : 1;
+                        var path = Path.Combine(folder, $"{name}-{file}.sdb");
+                        if (!File.Exists(path)) continue;
+                        if (!read.TryGetValue(file, out var t)) t = read[file] = Rows(path);
+                        var (frame, item, said) = (m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value.Trim());
+                        var row = t.GetValueOrDefault(SapDesign.Table(frame.Length > 0 ? 'O' : 'P', kind, code))?.FirstOrDefault(r => frame.Length == 0 || r["Frame"] == frame);
+                        if (row?.GetValueOrDefault(item) is not { } got) { unread++; missing.Add(item); }
+                        else if (got.Equals(said, StringComparison.OrdinalIgnoreCase) || double.TryParse(got, NumberStyles.Float, CultureInfo.InvariantCulture, out var g) && double.TryParse(said, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && Math.Abs(g - s) <= 1e-5 * Math.Max(1e-3, Math.Abs(s))) right++;
+                        else faults.Add($"{name} {kind} {code} file {file} {frame} {item}: SAP2000 {said}, read {got}");
+                    }
+                    if (missing.Count > 0) Console.WriteLine($"      {name} {kind} {code}: not read {string.Join(", ", missing.Distinct())}");
+                }
+                Console.WriteLine($"      {right} settings read as SAP2000 said, {faults.Count} differ, {unread} not read");
+                if (faults.Count > 0) throw new Exception(string.Join("\n", faults.Take(40)));
+            });
         yield return ("sdb design: every code of SAP2000 is written, with every preference and overwrite whose place is known, and reads back", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-design").FullName;
@@ -41,7 +103,7 @@ static class SdbDesignTests
                         prefs += known.Count; overs += knownOver.Count;
                         list.Add($"{kind}\t{code}\t{known.Count}\t{string.Join(",", SapDesign.Items(kind, 'P', code).Except(known).Select(i => i.Name))}\t{knownOver.Count}\t{string.Join(",", SapDesign.Items(kind, 'O', code).Except(knownOver).Select(i => i.Name))}");
                     }
-                if (codes != 96 || prefs < 1000 || overs < 1300) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
+                if (codes != 96 || prefs < 1000 || overs < 1350) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
                 if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is not { Length: > 0 } model) return;
                 var only = Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_ONLY") is { Length: > 0 } text ? new System.Text.RegularExpressions.Regex(text) : null;
                 var frame = Rows(model)["CONNECTIVITY - FRAME"][0]["Frame"];

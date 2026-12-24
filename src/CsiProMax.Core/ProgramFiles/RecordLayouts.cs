@@ -43,6 +43,8 @@ namespace CsiProMax.ProgramFiles;
 /// each empty list's 0 byte in its place; a list that has items is kept in the block's Items, its place in the bytes in its
 /// Number (a response spectrum case's eccentricity overrides, F7 save of 2026-12-22). What is known of the block by its
 /// place in the bytes stays true with and without the lists.</item>
+/// <item><c>D(...)</c> fields that are there only when the last byte of the design preferences record read before it is 1:
+/// SAP2000 saves the results of a concrete design after the overwrites, and says so there (DR save, 2026-12-24).</item>
 /// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
 /// <item><c>x@S_HingeCurveData+432</c> is one block of bytes that ends that many bytes past the name of the next record of
 /// that class in it: a record made of others whose lists change its length.</item>
@@ -52,7 +54,7 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
 
@@ -159,7 +161,7 @@ public sealed class RecordLayouts
                 tokens.Add(")"); tokens.Add(spec[(i + 1)..stop]); i = stop; continue;
             }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
-            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' or 'Q' or 'I' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' or 'Q' or 'I' or 'D' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
             if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
             {
                 var open = spec.IndexOf('(', i);
@@ -204,7 +206,7 @@ public sealed class RecordLayouts
                 fields.Add(new Field(Kind.Named, t[1..]));
                 continue;
             }
-            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(" or "Q(" or "I(")
+            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(" or "Q(" or "I(" or "D(")
             {
                 var inner = Sequence(tokens, ref at, ")");
                 if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
@@ -213,7 +215,7 @@ public sealed class RecordLayouts
                 if (at < tokens.Count && tokens[at].StartsWith(':')) groupName = tokens[at++][1..];
                 fields.Add(new Field(t switch
                 {
-                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "I(" => Kind.When, "Q(" => Kind.Overwritten, "E(" => Kind.RestOfList, _ => Kind.Group,
+                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "I(" => Kind.When, "D(" => Kind.WhenDesigned, "Q(" => Kind.Overwritten, "E(" => Kind.RestOfList, _ => Kind.Group,
                 }, groupName, Items: inner, Size: t == "R(" ? inner.Sum(BlockSize) : 0));
                 continue;
             }
