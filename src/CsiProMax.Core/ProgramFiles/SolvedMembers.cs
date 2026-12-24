@@ -70,6 +70,8 @@ public sealed class SolvedMembers
     private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
     /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>
     private static readonly byte[] Body = [0xE1, 0xAB, 0, 0, 1, 0, 0, 0];
+    /// <summary>Where a frame's record says whether its fixities follow, from the end of its name.</summary>
+    private const int NoFixities = 112;
 
 
     /// <summary>Reads the analysis model; throws <see cref="InvalidDataException"/> when it is not laid out as ETABS 23.2 writes it.</summary>
@@ -250,12 +252,15 @@ public sealed class SolvedMembers
         if (Sections[sec].Why is { } s) return No(s);
         if (!Zero(b, q + 25, 4)) return No("it has a joint offset");
         var a = b.AsSpan(q, size - (q - at)).IndexOf(Body);
-        if (a < 0) return No("its record is not laid out as expected");
-        var r = q + a + 8;
+        // SAFE 20.1 has a byte 0 where ETABS 23.2 has a byte 1, int32 44001 and 1 and the six fixities: the rest is the
+        // same (Ehab's three analysed models, 2026-12-24). Any other byte there is a layout not met yet.
+        var older = a < 0;
+        if (older && b[q + NoFixities] != 0) return No("its record is not laid out as expected");
+        var r = older ? q + NoFixities + 1 - 28 : q + a + 8;
         // six fixities (333 each), the output segments, six again and their partial fixities (none), the beam flag, end
         // offsets and rigid zone factor, then nothing up to -1 and 1
-        if (r + 153 > end || I32(b, r) != 6) return No("its record is not laid out as expected");
-        for (var k = 0; k < 6; k++) if (I32(b, r + 4 + 4 * k) != 333) return No("it has end releases or a spring at its end");
+        if (r + 153 > end || !older && I32(b, r) != 6) return No("its record is not laid out as expected");
+        for (var k = 0; k < 6 && !older; k++) if (I32(b, r + 4 + 4 * k) != 333) return No("it has end releases or a spring at its end");
         var segments = I32(b, r + 28);
         if (I32(b, r + 32) != 6 || !Zero(b, r + 36, 28) || b[r + 64] > 1) return No("it has end releases or a spring at its end");
         double oi = F64(b, r + 65), oj = F64(b, r + 73);
@@ -313,11 +318,12 @@ public sealed class SolvedMembers
         if (!Zero(b, q + 24, 12)) return NoWith("it is offset from its joints");
         if (axes is null && F64(b, q + 36) != 0) return NoWith("its local axes are not given");
         var p = q + 47; // after the angle and three flags
-        if (p + 8 > end || !b.AsSpan(p, 8).SequenceEqual(Body)) return NoWith("its record is not laid out as expected");
+        var older = b[p - 1] == 0; // SAFE 20.1: a byte 0 and no edge fixities, as on a frame
+        if (p + 8 > end || !older && !b.AsSpan(p, 8).SequenceEqual(Body)) return NoWith("its record is not laid out as expected");
         var lists = b.AsSpan(p, end - p).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
         if (lists < 0) return NoWith("its record is not laid out as expected");
-        if (I32(b, p + 8) != 16) return NoWith("its record is not laid out as expected");
-        for (var k = 0; k < 16; k++) if (I32(b, p + 12 + 4 * k) != 333) return NoWith("it has edge releases");
+        if (!older && I32(b, p + 8) != 16) return NoWith("its record is not laid out as expected");
+        for (var k = 0; k < 16 && !older; k++) if (I32(b, p + 12 + 4 * k) != 333) return NoWith("it has edge releases");
         p += lists;
         List<(int Tag, int At, int Size)> springs = [], loads = [];
         if (!Nested(b, ref p, end, springs) || !Nested(b, ref p, end, loads)) return NoWith("its record is not laid out as expected");

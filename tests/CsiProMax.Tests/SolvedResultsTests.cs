@@ -175,6 +175,7 @@ static class SolvedResultsTests
     static void Sent(string folder, bool say = false)
     {
         var name = Path.GetFileNameWithoutExtension(Directory.GetFiles(folder, "*.Y").Single());
+        if (Directory.Exists(Path.Combine(folder, "results"))) Directory.Delete(Path.Combine(folder, "results"), true); // of an earlier try
         var fake = new ETABSv1.SolvedFake(File.ReadLines(Path.Combine(folder, ProgramRows)));
         var copy = Path.Combine(folder, name + ".FDB");
         if (!File.Exists(copy)) File.WriteAllBytes(copy, new byte[16]); // only its name is used
@@ -186,6 +187,16 @@ static class SolvedResultsTests
         Check(w.Solved is not null, string.Join("; ", w.SolvedNotes));
         var left = calls.Where(c => !w.Solved!.Calls.Contains(c) && !w.SolvedNotes.Any(n => n.StartsWith(c + " is read from") && n.Contains("nothing but zeros"))).ToList();
         Check(calls.Length > 0 && left.Count == 0, $"{left.Count} of {calls.Length} calls are not SAFE's: " + string.Join("; ", w.SolvedNotes.Where(n => n.Contains("is read from"))));
+        // the run checks one load case of each kind where SAFE's version is proven; here it is every one, the modes too
+        var wrong = new List<string>();
+        foreach (var call in calls.Where(w.Solved!.Calls.Contains))
+            foreach (var c in fake.CasesOf(call).Where(c => c == "Modal" || fake.Loaded(c))) // a nonlinear case and a combination are not worked out
+            {
+                if (w.Solved.KindOf(call, c) is not { } kind) { if (!w.Solved.EachCase || c != "Modal") wrong.Add($"{call} {c} is not worked out"); continue; }
+                if (w.Solved.Prove(call, kind, c, NumericResults.Call(link, call, c)) is { } why) wrong.Add($"{call} {c}: {why}");
+                else if (w.Solved.Rest(call) is { Count: > 0 } rest) wrong.Add($"{call} {c}: {string.Join(", ", rest)}");
+            }
+        Check(wrong.Count == 0, "not SAFE's own: " + string.Join("; ", wrong));
     }
 
     /// <summary>A load case's joint movements and reactions set to nothing in the program's own files.</summary>
@@ -674,6 +685,35 @@ static class SolvedResultsTests
             foreach (var c in cases.Take(4)) Check(w.Solved!.Has("AreaJointForceShell", c) && w.Solved.Unproven("AreaJointForceShell", c) is null, "the joint forces are found the same: " + c + "; " + string.Join("; ", w.SolvedNotes));
         }, "s5"));
 
+        // Two of Ehab's three analysed models of 2026-12-24 (his folders thick and soil; the third, thin, passes with CPM_SAFE_SOLVED).
+        foreach (var (sample, about) in new[] { ("thick", "a thick slab with skew elements on beams, columns and a wall"), ("soil", "a slab on an area spring") })
+            yield return ($"results worked out at once: SAFE 20.1's own numbers of {about}, every joint, frame and shell result of every load case and the first mode (Ehab 2026-12-24)", () =>
+            {
+                var folder = Path.Combine(Path.GetTempPath(), "cpm-solved-" + Guid.NewGuid().ToString("N")[..8]);
+                try
+                {
+                    ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples", $"solved-safe-{sample}.zip"), folder);
+                    Sent(folder);
+                }
+                finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+            });
+
+        yield return ("results worked out at once: SAFE 20.1 is checked on one load case of each kind, any other SAFE on every one", () => With((folder, fake, link) =>
+        {
+            var log = Path.Combine(folder, "m5.LOG");
+            var said = File.ReadAllLines(log, System.Text.Encoding.Latin1);
+            var first = Array.FindIndex(said, l => l.Trim().Length > 0);
+            foreach (var (version, each) in new[] { (" SAFE Post Tensioning 64-bit 20.1.0 Build 1877 (Analysis Build 9888/64)", false), (" SAFE Post Tensioning 64-bit 22.7.0 Build 1 (Analysis Build 1/64)", true) })
+            {
+                said[first] = version;
+                File.WriteAllLines(log, said, System.Text.Encoding.Latin1);
+                if (Directory.Exists(Path.Combine(folder, "results"))) Directory.Delete(Path.Combine(folder, "results"), true);
+                var w = Safe(folder, Cases);
+                w.Fast(link, Calls);
+                Check(w.Solved is { } s && s.EachCase == each, version + ": " + string.Join("; ", w.SolvedNotes));
+            }
+        }));
+
         // An analysed SAFE model, when somebody has sent one: a folder a model, with the files docs/NOT-PROVEN.md lists.
         if (Environment.GetEnvironmentVariable("CPM_SAFE_SOLVED") is { Length: > 0 } sent)
             foreach (var model in Directory.GetDirectories(sent).Append(sent).Where(d => Directory.GetFiles(d, "*.Y").Length == 1 && File.Exists(Path.Combine(d, ProgramRows))).Order())
@@ -977,6 +1017,9 @@ namespace ETABSv1
         /// <summary>Whether the file has a call's rows.</summary>
         public bool Has(string call) => _tables.TryGetValue(call, out var t) && t.Rows.Count > 0;
 
+        /// <summary>Whether the file gives a load case's loads: a linear static one.</summary>
+        public bool Loaded(string loadCase) => _tables.TryGetValue("CaseLoads", out var t) && t.Rows.Any(r => r[0] == loadCase);
+
         /// <summary>The factor of a load case's pattern.</summary>
         public Func<string, string, double> Factor = (_, _) => 1;
         /// <summary>Gives a load case the rows another has.</summary>
@@ -1028,7 +1071,8 @@ namespace ETABSv1
         public (string[] Fields, List<string[]> Rows) Rows(string call, IReadOnlyList<string> cases, string element = "All")
         {
             var (fields, rows) = _tables[call];
-            int lc = Array.IndexOf(fields, "LoadCase"), elm = Array.IndexOf(fields, "Elm"), values = Array.IndexOf(fields, "StepNum") + 1;
+            int Of(string name) => Array.FindIndex(fields, f => f.Equals(name, StringComparison.OrdinalIgnoreCase)); // SAFE's API writes the strains' names small
+            int lc = Of("LoadCase"), elm = Of("Elm"), values = Of("StepNum") + 1;
             return (fields, rows.Where(r => cases.Contains(r[lc]) && (element == "All" || r[elm] == element || r[0] == element)).Select(r =>
             {
                 var by = Changed(call, r[elm]) * ChangedCase(call, r[lc]);

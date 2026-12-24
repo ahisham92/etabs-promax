@@ -22,6 +22,8 @@ public sealed class YManifest
     public string CaseData => Ext("Resp", "Case");
 
     static readonly Regex Line = new(@"^\s*(Resp|State)\s+(\S+)\s+(\.\S+)\s", RegexOptions.Compiled);
+    // SAFE 20.1 writes the same as "RespType: React    ,  File: .Y04   ,  Records: 0" (Ehab's models, 2026-12-24).
+    static readonly Regex OlderLine = new(@"^\s*(Resp|State)Type:\s*(\S+)\s*,\s*File:\s*(\.\S+)\s", RegexOptions.Compiled);
     static readonly Regex Ver = new(@"version:\s*(\d+)", RegexOptions.Compiled);
 
     public static YManifest Load(string path)
@@ -34,7 +36,7 @@ public sealed class YManifest
             {
                 var v = Ver.Match(line);
                 if (v.Success) m.Version = int.Parse(v.Groups[1].Value);
-                var x = Line.Match(line);
+                var x = Line.Match(line) is { Success: true } now ? now : OlderLine.Match(line);
                 if (x.Success) m.Files[x.Groups[1].Value + "/" + x.Groups[2].Value] = x.Groups[3].Value.ToUpperInvariant();
             }
         }
