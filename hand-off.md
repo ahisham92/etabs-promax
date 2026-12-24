@@ -18,8 +18,30 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.125 (2026-12-24, design values keep their units; ETABS design overwrites in the .e2k and at the Run, on Ahmed's ask to leave nothing open): PR 1231, 1233
+**None of the three programs has tried this version's changes yet:** there was no PC.
+
+**Faults of earlier versions, fixed here**
+- **Design values typed in units other than the file's own could be saved with the wrong number.** When the Engine showed a model in other units and one of the items below was typed, the file got the typed number as it was. Seen on an ETABS file in lb and in, shown in kN and m: a stud capacity of 80 kN was saved as 80 lb, and a cover plate of 0.254 m as 0.254 in.
+  - **Versions:** ETABS .EDB files saved by 0.4.120 to 0.4.124 (tried in 0.4.124). SAP2000 .sdb files of 0.4.121 to 0.4.124 and SAFE slab preferences of 0.4.120 to 0.4.124 (read from the code, not tried).
+  - **Not affected:** values nobody typed while other units were shown, and models always edited in their own units.
+  - **What to do:** if one of these items was typed while other units were shown, open the model in its program, compare the item with what you meant, type it again and design again. The update does not repair a saved file. The form also showed these items without converting them, so a number read there in other units may be wrong too.
+  - **ETABS items:** composite beam overwrites: cover plate width and thickness, stud capacity. Composite beam preferences: stud spacings, minimum beam depth, web thickness and span, camber limits and interval. Slab preferences: PTCGSTop, PTCGSBotExt, PTCGSBotInt. Steel overwrites: za, zs. Concrete shell covers.
+  - **SAP2000 items:** steel overwrites: the capacities and allowable stresses typed by hand, NetAbs, ExtPres, Za, Zs, and Ry in SP 16. Aluminum: Fs2, Fs3, NRk, MyRk, MzRk, TRd, TauwEd. Cold formed: the bending, buckling and shear capacities, hole sizes and spacing, FastEcc, fyb. Concrete: LongBarSpacing, the four rebar areas, the SP 63 crack widths. Concrete shell covers.
+  - **SAFE items:** slab preferences PTCGSTop, PTCGSBotExt, PTCGSBotInt.
+- **SAP2000 and SAFE, only in 0.4.124:** the design values the file has no place for were put in at the Engine's Run in the units the Engine showed, not the ones the program worked in (read from the code, not tried). If you ran a model with such values, compare them in the program.
+- **ETABS: a .e2k exported from a model opened from an .EDB was without the design overwrites, and nothing said so.** This covers frames (concrete, steel, composite), piers, spandrels and slabs. File > Save As with a .e2k name left them out too, and wrote code loads as joint forces. If you made an ETABS model from such a file, export it again with this version, or set the overwrites again, then design again.
+
+**New**
+- ETABS: File > Export > .e2k and File > Save As .e2k write the design overwrites in ETABS's own words. All 3,291 words checked against 99 of ETABS's own saves are the same. An overwrite whose word is not known is left out and named with its object. **Not proven:** ETABS has not imported such a file. After the import, compare the overwrites with the Engine's.
+- ETABS: design values the .EDB has no known place for, such as Phi Steel and Phi Concrete of CSA A23.3-19 slabs and a composite beam's own slab widths, are put into ETABS through its own tables at the Engine's Run. The Run Report names one ETABS does not take. **Not proven:** no such Run has been made. Read the Run Report before you use the design.
+
+**Taken from their meaning, not proven:** the units of the stud capacity (a force) and of za and zs (lengths) in ETABS, and of FastEcc (a length) in SAP2000, as the programs' own lists name none. A composite beam's vibration driving force is in pounds in every ETABS file we have, so it is never converted.
+
+What else is not proven or still refused is as in 0.4.124 below, but for its .e2k limit, which is gone. The list is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
+
 ### 0.4.124 (2026-12-24, closing release of the day: design settings, results and options of the three programs, on Ahmed's ask to finalize everything today, without a PC): PR 1225, 1226, 1227, 1228, 1229
-No CSI program has opened the files of this version's changes: there was no PC. What that leaves open is listed below.
+No CSI program has opened the files of this version's changes: there was no PC. What that leaves open is listed below. **Fault in this version:** design values typed in units other than the file's own can be saved with the wrong number; see 0.4.125.
 
 **Faults of earlier versions, fixed here**
 - **SAFE (.FDB), in the code of 0.4.120 to 0.4.123: slab design preferences could go back to their defaults by themselves.** On the second save of a model in the Engine, an item that was not at its default was put back to it (seen: Ignore Beneficial Pu went from No to Yes). The same happened on the save after a change of slab code. If you saved a SAFE model more than once in these versions, check Slab Design Preferences in SAFE, set them again and design again.
@@ -51,7 +73,7 @@ Keep the `.json` files beside the model when you move it. A model opened in the 
 - ETABS: a multilinear plastic link with a hysteresis type other than Kinematic or Takeda.
 
 **Known limits**
-- ETABS: an exported .e2k does not carry the frames' design overwrites. Set them again in a model made from one, such as for an older ETABS.
+- ETABS: an exported .e2k does not carry the frames' design overwrites. Set them again in a model made from one, such as for an older ETABS. Corrected in 0.4.125.
 - ETABS and SAFE: slab rib locations and a frame left out of the floor mesh do not reach the program's own file.
 
 ### 0.4.123 (2026-12-24, SAP2000 overwrite records of added frames and drawn sections, on Ahmed's standing ask to publish when needed): PR 1221, 1222
