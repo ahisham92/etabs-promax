@@ -32,6 +32,9 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 **Not proven yet:** see [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md), and the steel overwrites above.
 
+**Known limit, not new in this version (the correction comes in 0.4.123)**
+- SAP2000: a steel frame added in the Engine to a model that already has steel design overwrites gets no overwrite record, and neither does a concrete frame whose section no other frame with overwrites has. SAP2000 is then expected to drop that design's overwrites on opening, as above. It is in the code since at least 0.4.119 and has not been seen in SAP2000 yet. Until 0.4.123, add such frames in SAP2000 itself, or check the overwrites there after opening the file.
+
 ### 0.4.121 (2026-12-24, design settings and design results of the three programs, on Ahmed's ask 2026-12-24 04:28 Cairo): PR 1200, 1203, 1204, 1207, 1208, 1209, 1210, 1211
 **New**
 - ETABS: every design runs with the Engine's Run and its results show as ETABS has them. Design preferences of every code, and the concrete overwrites of the other countries' codes, are saved into the .EDB. Files with several composite beams, a joist from ETABS's own library or designed walls open in the Engine now (the known gap of 0.4.120).
