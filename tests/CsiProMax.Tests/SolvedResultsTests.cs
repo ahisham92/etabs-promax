@@ -719,6 +719,43 @@ static class SolvedResultsTests
             Check(wrong.Count == 0, "off from the program's own: " + string.Join("; ", wrong));
         }, "ts1"));
 
+        yield return ("thick shells of every shape: the strains and stresses are SAP2000 26.3's own too (TS2, 2026-12-24)", () => With((folder, _, _) =>
+        {
+            var cases = Enumerable.Range(0, 24).Select(i => $"J{i / 6}D{i % 6 + 1}").ToArray();
+            var results = Path.Combine(folder, "results");
+            Directory.CreateDirectory(results);
+            var s = SolvedResults.Open(Path.Combine(folder, "ts1.sdb"), results, cases, cases.ToDictionary(c => c, c => (List<(string, double)>?)[(c, 1.0)]), "kN", "m", out var why);
+            Check(s is not null, why ?? "");
+            var lines = File.ReadLines(Path.Combine(folder, "strains.txt")).Select(l => l.Split('\t')).ToList();
+            foreach (var (call, kind, names) in new[] { ("AreaStrainShell", "STRAIN", new[] { "E11Top", "E22Top", "G12Top", "E11Bot", "E22Bot", "G12Bot", "G13Avg", "G23Avg" }), ("AreaStressShell", "STRESS", ["S11Top", "S22Top", "S12Top", "S11Bot", "S22Bot", "S12Bot", "S13Avg", "S23Avg"]) })
+            {
+                Check(s!.Take(call) is null, call + " is worked out");
+                var wrong = new SortedSet<string>();
+                foreach (var c in cases)
+                {
+                    var mine = s.Rows(call, c);
+                    var theirs = lines.Where(l => l[0] == kind && l[4] == c).ToList();
+                    Check(mine.Rows == theirs.Count && theirs.Count == 83, $"{call} {c}: {mine.Rows} rows of {theirs.Count}");
+                    var ours = names.Select(n => mine.Numbers.First(x => x.Name == n).Values).ToArray();
+                    foreach (var shell in Enumerable.Range(0, theirs.Count).GroupBy(r => theirs[r][2]))
+                    {
+                        // a face's six numbers against the largest of them, the two shears against theirs
+                        foreach (var (from, to) in new[] { (0, 6), (6, 8) })
+                        {
+                            double most = 0, off = 0;
+                            foreach (var r in shell) for (var k = from; k < to; k++)
+                            {
+                                var their = double.Parse(theirs[r][5 + k], System.Globalization.CultureInfo.InvariantCulture);
+                                most = Math.Max(most, Math.Abs(their)); off = Math.Max(off, Math.Abs(their - ours[k][r]));
+                            }
+                            if (!(off <= 1e-9 * most)) if (most > 1e-9 * (kind == "STRAIN" ? 0.01 : 1e5)) wrong.Add($"{shell.Key} {names[from]}");
+                        }
+                    }
+                }
+                Check(wrong.Count == 0, call + " off from the program's own: " + string.Join("; ", wrong));
+            }
+        }, "ts1"));
+
         yield return ("a thick shell gives a deep cantilever strip its bending and its shear, and holds a plain curve exactly", () =>
         {
             const double E = 30e6, L = 4, B = 0.5, T = 1; const int N = 8;
