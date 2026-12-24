@@ -163,7 +163,7 @@ public static class ModelerTables
             catch (EtabsException) { }
             return unique[summary] = map;
         }
-        foreach (var (table, rows) in AssignTables.Rows(model).Where(t => ProgramOptions.HasAssignTable(ProgramOptions.Etabs, t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal))
+        foreach (var (table, rows) in RowsAfter(model).Where(t => ProgramOptions.HasAssignTable(ProgramOptions.Etabs, t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal))
         {
             try
             {
@@ -190,11 +190,20 @@ public static class ModelerTables
         return (done, refused);
     }
 
+    /// <summary>The assignment rows that go in after the file opens. A frame included in the floor mesh is there already by its own word in the text
+    /// (FLOORMESH "Yes", as the program writes it); no file shows the word of one left out, so its row goes in too.</summary>
+    private static Dictionary<string, List<Dictionary<string, string>>> RowsAfter(StructuralModel model)
+    {
+        var all = AssignTables.Rows(model);
+        if (all.TryGetValue(AssignTables.FrameInMesh, out var rows) && rows.RemoveAll(r => AssignTables.InFloorMesh(r["MeshOption"]) == true) > 0 && rows.Count == 0) all.Remove(AssignTables.FrameInMesh);
+        return all;
+    }
+
     /// <summary>True when the Modeler's model at <paramref name="cpm"/> holds rows that go in after the file opens.</summary>
     public static bool HasRows(string cpm, CsiProgram program)
     {
         var model = ModelFile.Load(cpm);
-        return ProgramCarry.Has(model, program) || AssignTables.Rows(model).Count > 0 || (program.Key == CsiProgram.Etabs.Key && (model.Materials.Any(x => x.Tables is not null) || model.FrameSections.Any(x => x.Tables is not null || FrameTableShapes.Is(x.Shape)) || (model.DefinitionTables ?? []).Keys.Any(k => ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, k) && !EtabsDetailingTables.IsEngineOnly(k))))
+        return ProgramCarry.Has(model, program) || RowsAfter(model).Count > 0 || (program.Key == CsiProgram.Etabs.Key && (model.Materials.Any(x => x.Tables is not null) || model.FrameSections.Any(x => x.Tables is not null || FrameTableShapes.Is(x.Shape)) || (model.DefinitionTables ?? []).Keys.Any(k => ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, k) && !EtabsDetailingTables.IsEngineOnly(k))))
             || (program.Key != CsiProgram.Sap2000.Key && SlabDefs.SlabRebars(model).Count > 0)
             || (program.Key == CsiProgram.Etabs.Key && PanelsKept.Lines(model).Any())
             || (program.Key == CsiProgram.Etabs.Key && RunCases.NotRun(model).Count > 0);

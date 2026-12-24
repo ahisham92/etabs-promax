@@ -139,6 +139,7 @@ public sealed partial class EdbEdits
             if (frame.Field(name) is { Class: not null } field) f[f.IndexOf(field)] = new Value { Kind = field.Kind, Name = name };
         f[MirrorAt(frame)].Number = 0;
         f[MirrorAt(frame) + 1].Number = 0;
+        (f[FloorMeshAt(frame)].Number, f[FloorMeshAt(frame) + 1].Number) = (0, 1); // no floor meshing option given
         if (HoldsLimits(frame)) for (var k = 0; k < 18; k++) f[LimitsAt(frame) + k].Number = 0;
         if (FrameMaterialOf(frame) != 0) f[FMaterialOverwrite].Bytes = [.. f[FMaterialOverwrite].Bytes.Take(4), 0, 0, 0, 0];
         if (FrameOffsetsOf(frame) is not null && frame.Field("Offset") is { } moved) f[f.IndexOf(moved)] = new Value { Kind = moved.Kind, Name = moved.Name };

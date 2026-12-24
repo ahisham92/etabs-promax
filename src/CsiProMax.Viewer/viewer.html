@@ -15815,9 +15815,9 @@ async function etaFrameAutoMesh() {
 // Frame Assignment - Frame Floor Meshing Option: Program Determined, Include or Do Not Include Selected Frame Objects in Mesh.
 async function etaFrameFloorMesh() {
   const f = await etaFirst("f"), T = "Frame Assignments - Frame Floor Meshing Option", v = ((f.t[T] || [])[0] || {}).MeshOption || "";
-  const now = /not/i.test(v) ? "no" : /include/i.test(v) ? "yes" : "pd";
+  const now = /not|exclude/i.test(v) ? "no" : /include/i.test(v) ? "yes" : "pd";
   return dialog("Frame Assignment - Frame Floor Meshing Option", `${etaCss}<div class="etaF"><fieldset><legend>Options for Inclusion in Analysis Mesh</legend>${[["pd", "Program Determined"], ["yes", "Include Selected Frame Objects in Mesh"], ["no", "Do Not Include Selected Frame Objects in Mesh"]].map(([k, l]) => `<label><input type="radio" name="fM" value="${k}" ${k === now ? "checked" : ""}> ${l}</label>`).join("")}</fieldset></div>`,
-    etaTableApply("assign_frame_data", etaFrames, T, d => { const k = q(d, "[name=fM]:checked").value; return k === "pd" ? [] : [{MeshOption: k === "yes" ? "Include in Mesh" : "Do Not Include in Mesh"}]; }), {width: 340});
+    etaTableApply("assign_frame_data", etaFrames, T, d => { const k = q(d, "[name=fM]:checked").value; return k === "pd" ? [] : [{MeshOption: k === "yes" ? "Include in Mesh" : "Exclude from Mesh"}]; }), {width: 340});
 }
 // Frame Assignment - Moment Frame Beam Connection Type: Standard, Reduced Beam Section or SidePlate, the Connection
 // Location and the Reduced Beam Section Options (x1, x2, x3).
