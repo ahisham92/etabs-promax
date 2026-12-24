@@ -5,29 +5,49 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Concrete Tee, L and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19), and Concrete
-/// Tee and L in ETABS 23.2's, whose record is SAFE 22.7's format 19: no ETABS save of either is at hand, so there they are not proven.
+/// Tee and L in ETABS 23.2's, whose record is SAFE 22.7's format 19.
+/// - ETABS's own: a tee and an L made through its API and ones of the Engine's it opened and saved again, plain, resized, with a web that tapers,
+///   mirrored, as a beam and as a column of 3 x 3 bars (pc-captures' TEEL, TL1 to TL4, 2026-12-23). The Mirror ticks are the last byte of
+///   field 79 (about axis 2) and the first of field 80 (about axis 3). SAFE 22.7 has the same record and gets the same; no save of its own shows one.
 /// - The tee: SAFE 20.1's own TEE1 and TEE2 (Ehab's last-values-1, 2026-12-23; the test "a concrete tee is the record SAFE 20.1
 ///   itself saved" gives the record field for field). Its shape number is 40, its flange is at the top, and with Ignore Flange for
 ///   Area, Weight and Mass its two areas are the web's below the flange. Not seen in a save, so said to be not proven: other sizes'
-///   torsion constant, a web that tapers, Ignore Flange off, a tee as a column, and all of it in SAFE 22.7.
+///   torsion constant, a web that tapers, Ignore Flange off, a tee as a column, and all of it in SAFE 22.7 (all but the first are ETABS's own).
 /// - The outline's values: ETABS 23.2's steel tee (SWEEP5's E01), the same outline, which SAFE's own tee agrees with.
 /// - General: the only one in a save (CP1 of ETABS 16's Example01, saved by 23.2: no outline, no rebar), and SAFE's table fields
 ///   in the order the steel angle's record has the same values. Not proven.
 /// - The L and the Mirror ticks: SAFE 20.1's own L-none, L-m2 and T-m3 (Ehab's safe20-sections-l-tee, made through its API, 2026-12-23).
 ///   The L's shape number is 26, its horizontal leg at the bottom and its corner at the left; the ticks are the sixth and seventh bytes of
-///   field 78, about axis 2 and axis 3, and the outline and every value are those of the mirrored shape. Where SAFE 22.7 keeps the ticks
-///   is not known, so there a mirrored one goes in as a General section (EdbEdits.SafeStandIn.cs).
+///   field 78, about axis 2 and axis 3, and the outline and every value are those of the mirrored shape.
 /// SAFE 20.1 has one value more before the area, so everything from the bottom flange on is one place later.
 /// </summary>
 public sealed partial class EdbEdits
 {
     internal const int GeneralShape = 10, ConcreteTeeShape = (int)EdbSafeValues.TeeShape, ConcreteLShape = (int)EdbSafeValues.EllShape;
-    // The eight bytes with SAFE 20.1's Mirror ticks, and the byte of each.
-    const int Safe20Mirrors = 78, MirrorAbout2 = 5, MirrorAbout3 = 6;
 
-    /// <summary>The Mirror ticks of a SAFE 20.1 section, about its axis 2 and its axis 3.</summary>
-    internal static (bool Two, bool Three) MirrorsOf(Value section) =>
-        section.Format == 14 && section.Items is { Count: > Safe20Mirrors } s && s[Safe20Mirrors].Bytes is { Length: 8 } b ? (b[MirrorAbout2] == 1, b[MirrorAbout3] == 1) : (false, false);
+    /// <summary>A Concrete Tee or L with its form's values, in the file's units.</summary>
+    public sealed record FlangedShape(string Shape, double D, double B, double Tf, double Tw, double Tip, bool IgnoreFlange, bool Mirror2, bool Mirror3);
+
+    // The field and the byte in it of each Mirror tick, about axis 2 and axis 3: SAFE 20.1's record, and ETABS 23.2's and SAFE 22.7's.
+    static ((int At, int Byte) Two, (int At, int Byte) Three)? MirrorPlaces(Value section) => section.Format switch { 14 => ((78, 5), (78, 6)), 19 => ((79, 7), (80, 0)), _ => null };
+
+    /// <summary>The Mirror ticks of a section, about its axis 2 and its axis 3.</summary>
+    internal static (bool Two, bool Three) MirrorsOf(Value section)
+    {
+        bool On((int At, int Byte) place) => section.Items is { } s && s.Count > place.At && s[place.At].Bytes is { Length: 8 } b && b[place.Byte] == 1;
+        return MirrorPlaces(section) is var (two, three) ? (On(two), On(three)) : (false, false);
+    }
+
+    static void SetMirrors(Value section, bool about2, bool about3)
+    {
+        if (MirrorPlaces(section) is not var (two, three)) return;
+        foreach (var (place, on) in new[] { (two, about2), (three, about3) })
+        {
+            var bytes = section.Items![place.At].Bytes.ToArray();
+            bytes[place.Byte] = (byte)(on ? 1 : 0);
+            section.Items[place.At].Bytes = bytes;
+        }
+    }
 
     /// <summary>A General section's fields by the table's names, with their place in ETABS 23.2's record.</summary>
     internal static readonly (string Field, int At)[] GeneralFields =
@@ -70,15 +90,15 @@ public sealed partial class EdbEdits
         // The plastic axes as the program's search leaves them, the one across the width on the outline turned over.
         var across = p.Select(q => (X: q.Y, Y: q.X)).ToArray();
         double py = PlasticAxis(y => AreaBelow(p, y), area, d, yc), px = tee ? w / 2 : PlasticAxis(x => AreaBelow(across, x), area, w, xc);
-        // The torsion constant on the program's mesh of rectangles; a web that tapers has its mean thickness.
+        // The torsion constant on the program's mesh; an L's shear centre has the mean thickness of a web that tapers, a tee's the one at its flange.
         var mean = (tw + tip) / 2;
-        var square = tee ? TeeOutline(d, b, tf, mean, mean) : AngleOutline(d, b, tf, mean);
-        var j = MeshTorsion([.. square.Select(q => q.X).Distinct().Order()], [0, tee ? d - tf : tf, d], square, b * tf + mean * (d - tf));
+        var square = tee ? TeeOutline(d, b, tf, tw, tw) : AngleOutline(d, b, tf, tw);
+        var j = tip != tw ? TaperedWebTorsion(tee, d, b, tf, tw, tip, out _) : MeshTorsion([.. square.Select(q => q.X).Distinct().Order()], [0, tee ? d - tf : tf, d], square, b * tf + tw * (d - tf));
         double s3, s2;
         if (tee)
         {
             // Its shear centre is the mean of the flange's and the web's middles, each weighted by its inertia about axis 2.
-            double flange = tf * b * b * b / 12, web = (d - tf) * mean * mean * mean / 12;
+            double flange = tf * b * b * b / 12, web = (d - tf) * tw * tw * tw / 12;
             (s3, s2) = (0, ((d - tf / 2) * flange + (d - tf) / 2 * web) / (flange + web) - d / 2);
         }
         else (s3, s2) = AngleShearCentre(d, b, tf, mean);
@@ -132,13 +152,12 @@ public sealed partial class EdbEdits
     public static string? TeeUnknown(string shape, double d, double b, double tf, double tw, double tip) =>
         d > 0 && b > 0 && tf > 0 && tw > 0 && tip > 0 && tf < d && tw < b && tip < b ? null : $"a {shape} {N(d)} x {N(b)} x {N(tf)} x {N(tw)}{(tip == tw ? "" : $" ({N(tip)} at its tip)")}";
 
-    /// <summary>Adds a Concrete Tee or L, a beam section, to SAFE's file, on a copy of one of its concrete sections with an outline.</summary>
+    /// <summary>Adds a Concrete Tee or L, a beam section, to SAFE's or ETABS's file, on a copy of one of its concrete sections with an outline.</summary>
     /// <param name="it">Its sizes, Mirror ticks and Ignore Flange for Area, Weight and Mass, which SAFE's form ticks for a new one.</param>
     /// <param name="lengthM">The file's length unit in metres.</param>
-    public void AddSafeTee(string name, string like, string material, StandIn it, double lengthM)
+    public void AddSafeTee(string name, string like, string material, FlangedShape it, double lengthM)
     {
-        if (!IsSafe20 && (it.Mirror2 || it.Mirror3)) { AddSafeStandIn(name, like, material, it); return; }
-        var (shape, d, b, tf, tw, tip, ignoreFlange, two, three, _) = it;
+        var (shape, d, b, tf, tw, tip, ignoreFlange, two, three) = it;
         var tee = shape == "Concrete Tee";
         if (TeeUnknown(shape, d, b, tf, tw, tip) is { } unknown) throw Refused($"frame section {name}: {unknown}");
         var section = SafeShapeCopy(name, like, material);
@@ -147,17 +166,12 @@ public sealed partial class EdbEdits
         var s = section.Items!;
         polygon.Items![0].Number = s[FrameSectionMaterial].Number;
         s[8].Number = tee ? ConcreteTeeShape : ConcreteLShape;
-        // The bottom flange of a tee is what SAFE's form had before it, 24 x 6 in, and an L's 0 x 6; neither has a use for it.
-        var inch = 0.0254 / lengthM;
-        foreach (var (at, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tip), (17, tee ? 24 * inch : 0), (18, 6 * inch) }) SetDouble(s[SectionAt(section, at)], v);
+        // The bottom flange of a tee is what the form had before it, 24 x 6 in or 600 x 150 mm, and an L's 0 x 6; neither has a use for it.
+        double inch = 0.0254 / lengthM, six = Math.Abs(lengthM - 0.0254) < 1e-9 || Math.Abs(lengthM - 0.3048) < 1e-9 ? 6 * inch : 0.15 / lengthM;
+        foreach (var (at, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tip), (17, tee ? 4 * six : 0), (18, six) }) SetDouble(s[SectionAt(section, at)], v);
         // SAFE 20.1 has the web once more after it; which of the two is the tip's is not known, so both are.
         if (section.Format == 14) SetDouble(s[17], tip);
-        if (IsSafe20)
-        {
-            var ticks = new byte[8];
-            (ticks[MirrorAbout2], ticks[MirrorAbout3]) = ((byte)(two ? 1 : 0), (byte)(three ? 1 : 0));
-            s[Safe20Mirrors].Bytes = ticks;
-        }
+        SetMirrors(section, two, three);
         foreach (var (at, v) in TeeValues(tee, d, b, tf, tw, tip, IsSafe20 ? Safe20ShearArea : OutlineShearArea, two, three)) SetDouble(s[SectionAt(section, at)], v);
         var outline = StandingOutline(tee, d, b, tf, tw, tip, two, three);
         Safe20Outline(section, outline, steel: false);
@@ -165,24 +179,30 @@ public sealed partial class EdbEdits
         double mean = (tw + tip) / 2, area = b * tf + mean * (d - tf);
         if (IsSafe20) SetDouble(s[SectionAt(section, 35)], Safe20TeeTorsion(tee, d, b, tf, mean));
         if (ignoreFlange) foreach (var at in new[] { 33, 34 }) SetDouble(s[SectionAt(section, at)], area - b * tf);
-        // The warping constant: the flange's and the web's, each about its own middle; an L's leg is as long as from the other's middle.
-        SetDouble(s[SectionAt(section, 68)], (tee ? Math.Pow(b * tf, 3) / 144 : Math.Pow(tf * (b - mean / 2), 3) / 36) + Math.Pow(mean * (d - tf / 2), 3) / 36);
+        // The warping constant: the flange's and the web's, each about its own middle; an L's leg is as long as from the other's middle. ETABS has the
+        // web's thickness at the flange also where it tapers, and an L's flange thickness for both its legs (TL2, TL4).
+        SetDouble(s[SectionAt(section, 68)], (tee ? Math.Pow(b * tf, 3) / 144 : Math.Pow(tf * (b - tw / 2), 3) / 36) + Math.Pow((tee ? tw : tf) * (d - tf / 2), 3) / 36);
         s[7].Items![3].Number = 2;
-        s[7].Items![14].Number = s[7].Items![15].Number = 4;
+        s[7].Items![14].Number = s[7].Items![15].Number = IsSafe20 ? 4 : 3;
         NoDrawnBars(section);
         var time = section.Field("TimeDependent") is { } t && FlangeOf(t) is not null ? t : throw NoTemplate($"the design data of frame section {like}");
         // The notional size: twice the whole area over the outline's length. The design flange is the section's own until its form says another.
         SetDouble(time.Items![1], 2 * area / outline.Select((p, k) => Math.Sqrt(Sq(p.X - outline[(k + 1) % outline.Length].X) + Sq(p.Y - outline[(k + 1) % outline.Length].Y))).Sum());
-        SetFlange(time, ignoreFlange, b, tf);
+        // ETABS leaves that one's sizes as the section it copies has them (TL3, TL4).
+        if (IsEtabsFile && FlangeOf(time) is { } design) SetFlange(time, ignoreFlange, design.Width.Double, design.Depth.Double); else SetFlange(time, ignoreFlange, b, tf);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
         // SAFE's own: TEE1 and T-m3, and an L with no tick or the one about axis 2, in inches.
         var seen = Math.Abs(inch - 1) < 1e-6 && (d, b, tf, tw, tip) == (30, 30, 8, 8, 8) && (tee ? ignoreFlange != three : !ignoreFlange && !three);
-        if (!IsSafe20 || !seen) NoSaveShows($"{shape} {name}");
+        if (!IsEtabsFile && !(IsSafe20 && seen)) NoSaveShows($"{shape} {name}");
+        // ETABS joins points of its mesh that are too close, as a trapezoid's (TrapezoidUnknown).
+        else if (IsEtabsFile && tip != tw) { TaperedWebTorsion(tee, d, b, tf, tw, tip, out var closest); if (closest < 0.02) NoSaveShows($"the torsion constant of {shape} {name}"); }
+        // Its two with both (TL4) had the tick set later in a table, which left their areas whole.
+        if (IsEtabsFile && tip != tw && ignoreFlange) NoSaveShows($"the area of {shape} {name}, whose web tapers, with Ignore Flange");
         Changed();
     }
 
     /// <summary>Adds a General section to SAFE's file: its values as typed, no outline and no rebar.</summary>
-    public void AddSafeGeneral(string name, string like, string material, IReadOnlyDictionary<string, string> values, string? said = null)
+    public void AddSafeGeneral(string name, string like, string material, IReadOnlyDictionary<string, string> values)
     {
         double V(string field) => E2kText.TryNumber(values.GetValueOrDefault(field), out var v) ? v : 0;
         if (V("Area") <= 0 || V("t3") <= 0 || V("t2") <= 0) throw Refused($"General section {name} without a depth, a width and an area");
@@ -201,7 +221,7 @@ public sealed partial class EdbEdits
         NoDrawnBars(section);
         if (section.Field("TimeDependent") is { Items: { Count: > 1 } time }) SetDouble(time[1], 1);
         Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Add(section);
-        NoSaveShows(said ?? $"General section {name}");
+        NoSaveShows($"General section {name}");
         Changed();
     }
 
@@ -238,6 +258,7 @@ public sealed partial class EdbEdits
         section.Items[FrameSectionMaterial].Number = MaterialOf(material).Number;
         if (IsSafe20) section.Items[63].Number = 0; // as each of SAFE 20.1's own new sections
         section.Field("Color")!.Number = Safe20SectionColour;
+        SetMirrors(section, false, false);
         return section;
     }
 
@@ -252,13 +273,15 @@ public sealed partial class EdbEdits
     {
         var name = section.Items![0].Text;
         if (!IsSafe20 && !IsSafe227 && section.Field("Shape")!.Number is not (ConcreteTeeShape or ConcreteLShape)) throw Refused($"section {name}'s rebar changed between beam and column");
-        // A tee's or L's own bars have no form of their own: SAFE does not design a column, and no save shows how they would be drawn.
-        if (column && section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape) { c[3].Number = 1; NoSaveShows($"section {name} made a column, with no bars drawn"); return; }
-        if (column && section.Field("Shape")!.Number is not (8 or 9 or TrapezoidShape)) throw Refused($"section {name} as a column: no save shows a column's bars in this shape");
+        var flanged = section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape;
+        if (column && !flanged && section.Field("Shape")!.Number is not (8 or 9 or TrapezoidShape)) throw Refused($"section {name} as a column: no save shows a column's bars in this shape");
         c[3].Number = column ? 1 : 2;
-        NoSaveShows($"section {name} made a {(column ? "column" : "beam")}");
+        // ETABS's own tee and L columns show theirs (TL4).
+        if (!(IsEtabsFile && flanged && column)) NoSaveShows($"section {name} made a {(column ? "column" : "beam")}");
         if (!column || section.Field("Rebars")?.Items is { Count: > 0 }) return;
-        var bar = Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Select(x => x.Field("Rebars")?.Items?.FirstOrDefault()).FirstOrDefault(b => b is not null)
+        var bar = Model.Section(PropertiesSection).Field("FrameSections")!.Items!.Select(x => x.Field("Rebars")?.Items?.FirstOrDefault()).FirstOrDefault(b => b is not null);
+        if (bar is null && flanged) { NoSaveShows($"section {name} made a column, with no bars drawn"); return; }
+        bar = bar
             ?? throw Refused($"section {name} as a column: the file has no column section whose bars show how they are kept");
         bar = Fresh(bar);
         bar.Items![0].Number = c[1].Number; // the bars' material
