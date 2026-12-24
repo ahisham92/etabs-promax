@@ -5695,7 +5695,7 @@ const dialogs = {
     dialog("Mouse and Keys", `<table class="list">${[["Left click", "Select or unselect an object"], ["Left drag, left to right", "Select what lies inside the box"], ["Left drag, right to left", "Select what the box touches"], ["Right drag", "Turn the 3-D view (pans plan and elevation)"], ["Middle drag", "Pan"], ["Shift + middle drag", "Turn the 3-D view"], ["Wheel", "Zoom about the pointer"], ["Double middle click", "Restore full view"], ["Click a joint or support", "Select or unselect the joint"], ["Double click or right click an object or joint", "Its information: geometry, assignments, loads, results, design"], ["Shift + right click", "Menu for the object"], ["Right click on empty space", "Menu for the window"], ["Filter button", "Keep only some kinds of the selected objects"], ["F3", "Restore full view"], ["F4 / F6 / F8", "Undeformed / deformed shape / frame forces"], ["Page Up / Page Down", "Story up or down in plan"], ["Ctrl+T", "Tables"], ["Ctrl+A / Esc", "Select all / clear selection"], ...(window.cpmLive && program === "etabs" ? [["Ctrl+Alt+E", "Engine Commands: the Engine's own items, which the program's menus have not got"]] : [])].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`, [["Close"]], {width: 460});
   },
   designSummary() {
-    const man = (P && P.manifest) || {}, md = man.design || {}, notRun = md.not_run || [];
+    const man = (P && P.manifest) || {}, md = man.design || {}, notRun = md.not_run || [], unproven = md.not_proven || [];
     const fams = design.map(f => { const r = f.list.filter(i => i.ratio !== undefined), top = r.length ? Math.max(...r.map(i => i.ratio)) : undefined;
       return `<tr data-fam="${esc(f.key)}" style="cursor:default"><td>${esc(f.name)}</td><td class="r">${f.list.length}</td><td class="r">${r.length}</td><td class="r">${top === undefined ? "" : top.toFixed(3)}</td><td class="r">${r.length ? r.filter(i => i.ratio > 1).length : ""}</td><td>${esc([...f.from].join(", "))}</td></tr>`; }).join("");
     const worst = design.flatMap(f => f.list.filter(i => i.ratio !== undefined)).sort((a, b) => b.ratio - a.ratio).slice(0, 200);
@@ -5704,6 +5704,7 @@ const dialogs = {
       <p class="kv" style="margin:8px 0 3px">Largest demand/capacity ratios, worst first. Click one to select it and zoom to it.</p>
       <div class="scroll" style="max-height:300px"><table class="list"><tr><th>Design</th><th>Story</th><th>Member, pier or spandrel</th><th>D/C</th><th>Combination</th><th>Status</th></tr>${worst.map((i, n) => `<tr data-w="${n}" style="cursor:default${i.ratio > 1 ? ";color:var(--bad, #c62828)" : ""}"><td>${esc(famInfo[i.fam])}</td><td>${esc(i.story)}</td><td>${esc(i.label)}</td><td class="r">${i.ratio.toFixed(3)}</td><td>${esc(i.combo)}</td><td>${esc(i.status || (i.ratio > 1 ? "Overstressed" : ""))}</td></tr>`).join("")}</table></div>
       ${unplaced ? `<p class="kv">${unplaced} rows name members, piers or spandrels this pack's model does not have (or no pier and spandrel labels came with it), so they are in the tables but not drawn.</p>` : ""}` : `<p class="kv">This pack has no design results.</p>`}
+      ${unproven.length ? `<p class="kv"><b>Not proven yet:</b> ${esc(unproven.join(", "))}. The values are the program's own tables, not yet compared with the program one by one: check them there.</p>` : ""}
       ${notRun.length ? `<p class="kv">No results for: ${esc(notRun.join(", "))}. Run that design in the program (its Design menu), then make the pack again. If the program's tables stay empty, export the design tables to Excel into the model's folder, named after the model: the next pack takes them from that file.</p>` : ""}`,
       [["Close"]], {width: 720, float: true});
     const d = document.querySelector(".dlg:last-of-type");
@@ -6474,12 +6475,13 @@ function designHtml(o) {
 }
 function designCard() {
   // The side panel's summary of every design in the pack, beside the checks.
-  const man = (P && P.manifest) || {}, notRun = ((man.design || {}).not_run) || [];
+  const man = (P && P.manifest) || {}, notRun = ((man.design || {}).not_run) || [], unproven = ((man.design || {}).not_proven) || [];
   if (!design.length && !notRun.length) return "";
   const rows = design.map(f => { const r = f.list.filter(i => i.ratio !== undefined), top = r.length ? Math.max(...r.map(i => i.ratio)) : undefined, over = r.filter(i => i.ratio > 1).length;
     return `<tr data-fam="${esc(f.key)}" style="cursor:default" title="Show it on the model"><td>${esc(f.name.replace(/ Design$/, ""))}</td><td class="r">${f.list.length}</td><td class="r">${top === undefined ? "" : top.toFixed(2)}</td><td class="r">${r.length ? over : ""}</td></tr>`; }).join("");
   return `<div class="card"><h3><span>Design results</span>${design.length ? pill(design.some(f => f.list.some(i => i.ratio > 1)) ? "fail" : design.some(f => f.list.some(i => i.ratio !== undefined)) ? "pass" : "reported") : pill("not available")}</h3>
     ${design.length ? `<table class="list"><tr><th>Design</th><th>Items</th><th>Max D/C</th><th>&gt;1.0</th></tr>${rows}</table><div class="row" style="margin-top:6px"><button data-do-design="summary">Summary...</button><button data-do-design="show">Display...</button></div>` : ""}
+    ${unproven.length ? `<div class="kv"><b>Not proven yet:</b> ${esc(unproven.join(", "))}. Check them in the program.</div>` : ""}
     ${notRun.map(n => `<div class="kv">No results for ${esc(n)} in this pack: the design was not run, or was not kept, in the program.</div>`).join("")}</div>`;
 }
 function wireDesignCard(el) {
