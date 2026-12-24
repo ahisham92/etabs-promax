@@ -25,8 +25,8 @@ public sealed partial class EdbEdits
         var loads = Model.Section(LoadsSection).All("UserLateralLoadSet").Where(r => r.Items is { Count: > 3 } && r.Items[3].Kind == Kind.List).SelectMany(r => r.Items![3].Items ?? []).ToList();
         static int Place(Value joint) => BitConverter.ToInt32(joint.Bytes, 0);
 
-        // RN3 had nothing on the deleted one.
-        if (areas.Exists(d => d.Number == at) || loads.Exists(d => d.Number == at) || joints.Exists(j => Place(j) == at)) NotProvenInEtabs($"diaphragm {name} deleted while floors, joints or user loads have it");
+        // IU2 (2026-12-24) had a floor on the deleted one: left with none.
+        if (loads.Exists(d => d.Number == at) || joints.Exists(j => Place(j) == at)) NotProvenInEtabs($"diaphragm {name} deleted while joints or user loads have it");
         diaphragms.RemoveAt(at - 1);
         foreach (var story in stories)
         {

@@ -832,6 +832,7 @@ public static class CsiTools
 
             try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
             string restored;
+            using var up = saved.Length > 0 ? WindowUp(e) : null;
             if (saved.Length > 0 && e.OpenForm() is null && SafeOpen(m, saved))
                 restored = $"The model was opened again as it was saved just before the edit ({Path.GetFileName(saved)}), so nothing of the refused edit is left in it.";
             else
