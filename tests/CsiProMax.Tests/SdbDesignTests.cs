@@ -52,6 +52,21 @@ static class SdbDesignTests
                 var (before, now) = (CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(after)).Text), CsiTableText.Parse(SdbModel.S2k(cleared).Text));
                 That(before.Count > 20 && before.Keys.Any(k => k.Contains("ALUMINUM DESIGN - AA 2015", StringComparison.OrdinalIgnoreCase)) && before.Keys.Any(k => k.Contains("COLD FORMED DESIGN - AISI-16", StringComparison.OrdinalIgnoreCase)) && before.Keys.All(k => now.TryGetValue(k, out var rows) && rows.Count == before[k].Count), "every table is still there");
             });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011") is { Length: > 0 } designed)
+            yield return ("sdb design: a frame added to a model with design overwrites gets its record, or SAP2000 drops them all", () =>
+            {
+                var model = ProgramModel.Open(ProgramFile.Read(designed));
+                var edits = new SdbEdits(model);
+                edits.ClearResults();
+                var t = Rows(designed);
+                var ends = t["CONNECTIVITY - FRAME"].ToDictionary(r => r["Frame"]);
+                var used = t["FRAME SECTION ASSIGNMENTS"].GroupBy(r => r["AnalSect"]).Select(g => (Section: g.Key, Ends: ends[g.First()["Frame"]])).ToList();
+                foreach (var (section, at) in used) edits.AddFrame(at["JointI"], at["JointJ"], section, "CPM-" + section);
+                edits.CompleteFrameOverwrites();
+                var frames = ProgramModel.Open(ProgramFile.Read(model.Write())).Section(1).Field("Frames")!.Items!;
+                foreach (var (list, design) in new[] { ("SteelOverwrites", 1), ("ConcreteOverwrites", 2) })
+                    That(frames.Where(x => x.Items![52].Number == design) is var of && of.Any() && of.All(x => x.Items![53].Number > 0) && of.Select(x => x.Items![53].Number).Distinct().Count() == of.Count(), $"{list}: a record of its own for each frame");
+            });
         // SAP2000's own saves of each code with every setting given a value of its own through its tables (PC script DS; not in the repo):
         // each value SAP2000 said it took is read at the same setting, or not shown at all where no place is known.
         if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_SAVES") is { Length: > 0 } saves)
