@@ -18,6 +18,42 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.124 (2026-12-24, closing release of the day: design settings, results and options of the three programs, on Ahmed's ask to finalize everything today, without a PC): PR 1225, 1226, 1227, 1228, 1229
+No CSI program has opened the files of this version's changes: there was no PC. What that leaves open is listed below.
+
+**Faults of earlier versions, fixed here**
+- **SAFE (.FDB), in the code of 0.4.120 to 0.4.123: slab design preferences could go back to their defaults by themselves.** On the second save of a model in the Engine, an item that was not at its default was put back to it (seen: Ignore Beneficial Pu went from No to Yes). The same happened on the save after a change of slab code. If you saved a SAFE model more than once in these versions, check Slab Design Preferences in SAFE, set them again and design again.
+- **SAP2000, only in 0.4.123:** in a file with no drawn section, giving a steel section a fillet or another shape was refused. Nothing was written wrong.
+
+**New**
+- ETABS: first design overwrites of piers and spandrels are written, also with columns and with leaning or sloped walls. 80 overwrites and 17 preferences that were only named are now written; the few the .EDB has no place for are kept in `<name>.EDB.design.json`. The only pier, spandrel or diaphragm of a model can be deleted.
+- SAP2000: 1,524 of 1,570 design preferences and 2,583 of 2,682 overwrites have a place in the .SDB. Most of the rest are kept in `<file>.sdb.not-proven.json` and put into SAP2000 at the Engine's Run. Z grid lines can be added, moved, renamed and deleted.
+- SAFE: more slab design items; the lists show only the codes the model's SAFE version has.
+- Results: Joint Drifts and Joint Design Reactions of a large ETABS Run come from its joint results when ETABS hits the time limit. A Run checks them against ETABS first. Their combinations are not made.
+- Results and designs a Run has not checked say "not proven" beside them.
+
+Keep the `.json` files beside the model when you move it. A model opened in the program without the Engine's Run is without what they hold.
+
+**Not proven in the real programs.** Written from the nearest save of the program. The whole list, with the save that would settle each item, is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md), and the save message names them. Keep a copy of the model before such a save, and look at the item in the program before you design with it. The ones that matter most:
+- ETABS and SAFE: slab panels and support lines. The program may refuse to open the file; the same file without them is saved beside it.
+- ETABS: the 97 design settings above, most of them for the Chinese codes; the first overwrites of a pier or spandrel just given in the Engine; the last pier, spandrel or diaphragm deleted.
+- ETABS design results: punching, slab strips, masonry and composite walls, encased columns, connections, and any design of a model over 1,000 frames and areas. On a small model 25 design tables were the same as ETABS's.
+- ETABS, large models: combinations, the two joint tables above and the modes' member forces.
+- SAP2000: a first steel design overwrite, and a frame added to a model that has overwrites. Open the file and check the overwrites before you design.
+- SAP2000: Chinese 2010 and AASHTO Concrete 07 concrete, AASHTO LRFD 2007 and 2020 steel open under another code. The Engine's Run sets them again, not tried yet. Opening the file yourself, set the code by hand.
+- SAP2000: design settings put at the place of a sister edition; what a drawn section is designed as.
+- SAFE 22.7: nobody has opened a file of ours, so nearly every change is named. SAFE 20.1 read 30 of 33 kinds of change.
+- SAFE: no designed or analysed model was there to compare. A Run on a larger model checks results against SAFE's own first, or reads them from SAFE.
+
+**Still refused, by name** (the main ones)
+- SAP2000: 24 older design code editions that SAP2000 26.3 does not take itself; three settings of a history in the frequency domain; a cable or tendon in Consider Collapse; .mdb report files.
+- SAFE: a slab design code newer than the model's SAFE; in Load Case Data, the mass source, design load type, load application, results saved and nonlinear parameters other than the defaults.
+- ETABS: a multilinear plastic link with a hysteresis type other than Kinematic or Takeda.
+
+**Known limits**
+- ETABS: an exported .e2k does not carry the frames' design overwrites. Set them again in a model made from one, such as for an older ETABS.
+- ETABS and SAFE: slab rib locations and a frame left out of the floor mesh do not reach the program's own file.
+
 ### 0.4.123 (2026-12-24, SAP2000 overwrite records of added frames and drawn sections, on Ahmed's standing ask to publish when needed): PR 1221, 1222
 **Faults of earlier versions, fixed here**
 - **SAP2000: a frame added in the Engine to a model that already has design overwrites** (the known limit of 0.4.122, in the code since at least 0.4.119). A steel frame, or a concrete frame whose section no other frame with overwrites has, got no overwrite record, and SAP2000 is expected to drop that design's overwrites on opening such a file. Every save now gives each frame of that design its record. **Not proven yet:** SAP2000 has not opened such a file. After adding frames to such a model, open it in SAP2000 and check the overwrites before you design. If SAP2000 has already dropped them, set them again.
