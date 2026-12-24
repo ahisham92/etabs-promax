@@ -4249,6 +4249,15 @@ public sealed partial class SdbEdits
         return new AreaShape([cx / area, cy / area, cz / area], perimeter, area, axes);
     }
 
+    /// <summary>Makes a joint a special one, which SAP2000 keeps when nothing is joined to it, or an ordinary one: the field the SpecialJt
+    /// column is read from (-1 = Yes, sap-vars v081). No save shows it changed on a joint that was there.</summary>
+    public void SetSpecialJoint(string name, bool special)
+    {
+        Unlocked();
+        Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3).Items![16].Number = special ? -1 : 0;
+        NotProven($"joint {name} {(special ? "made" : "no longer")} a special joint");
+    }
+
     /// <summary>Gives a joint its place in the coordinate system it is defined in, as "JOINT COORDINATES" says it (C2b, 2026-12-23: J-CS1 in
     /// CSYS1 and J-CYL in CSYS2 at R 6, T 45): the system's place, the three numbers and whether they are X, Y, Z (1) or R, T, Z (2).
     /// Its place in GLOBAL is the one it already has.</summary>

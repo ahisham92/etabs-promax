@@ -64,6 +64,7 @@ public static partial class SdbSave
         // A joint with every restraint taken off has no row in SAP2000's table (P01's joint 92, 2026-12-23).
         if (now.TryGetValue("JOINT RESTRAINT ASSIGNMENTS", out var restraints))
             restraints.RemoveAll(r => new[] { "U1", "U2", "U3", "R1", "R2", "R3" }.All(k => S(r, k).Equals("No", StringComparison.OrdinalIgnoreCase)));
+        FollowedValues(was, now);
         RowsPerTemperature(was, now);
         KeepObjectJoints(was, now);
         OneRowPerJoint(now);
@@ -483,6 +484,17 @@ public static partial class SdbSave
         // The code first: its preferences are changed after it.
         plan.InsertRange(0, designs);
         edits.InsertRange(0, designs.Select(d => d.What));
+        // Whether a joint is a special one (it stays when nothing is joined to it): only where nothing else of its row differs, as a row the
+        // Engine writes afresh says No for every joint.
+        foreach (var (joint, r) in Joints(now))
+        {
+            if (!filed.TryGetValue(joint, out var o) || S(r, "SpecialJt") is not ("Yes" or "No") || S(o, "SpecialJt").Length == 0 || S(r, "SpecialJt") == S(o, "SpecialJt")
+                || r.Any(kv => kv.Key != "SpecialJt" && Value(kv.Value) != Value(S(o, kv.Key)))) continue;
+            var special = S(r, "SpecialJt") == "Yes";
+            var what = $"joint {joint} {(special ? "made" : "no longer")} a special joint";
+            plan.Add((what, e => e.SetSpecialJoint(joint, special)));
+            edits.Add(what);
+        }
         foreach (var (joint, r) in ownSystems)
         {
             var round = S(r, "CoordType").StartsWith("Cyl", StringComparison.OrdinalIgnoreCase);
@@ -531,6 +543,7 @@ public static partial class SdbSave
         // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
         // were refused as different where an area of five corners brings a save here (D19011, 2026-12-23).
         if (differ.Count > 0) { var text = Differences(Plain(WithoutAuto(CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text), coded)), Plain(Copy(now)), addedPatterns); if (text.Count < differ.Count) differ = text; }
+        differ = WithoutKeptNumbers(differ, edits);
         // The foundation properties, which the tables do not carry, read back as the Engine has them.
         if (foundations is not null)
         {
@@ -564,6 +577,116 @@ public static partial class SdbSave
                 foreach (var (r, strength) in rows.Zip(own))
                     if (S(strength, key).Length > 0 && r.ContainsKey("YieldStress")) r["YieldStress"] = S(strength, key);
             }
+    }
+
+    /// <summary>A value SAP2000 has no box for by itself is set the way its user gets it: through the value it follows, or together with the
+    /// choice it counts under (Ahmed 2026-12-24: do what the SAP2000 user does, not say it is not allowed). Each is a step of its own in the
+    /// save's list, so the answer names what else changed.</summary>
+    static void FollowedValues(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        List<Dictionary<string, string>> Now(string table) => now.GetValueOrDefault(table) ?? [];
+        ILookup<string, Dictionary<string, string>> Was(string table, string key) => (was.GetValueOrDefault(table) ?? []).ToLookup(r => S(r, key), StringComparer.Ordinal);
+        bool Same(Dictionary<string, string> a, Dictionary<string, string> b, string k) => Value(S(a, k)) == Value(S(b, k));
+
+        // An isotropic material's shear modulus typed: Poisson's ratio that gives it.
+        const string mechanical = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES", general = "MATERIAL PROPERTIES 01 - GENERAL";
+        var isotropic = Now(general).Where(r => S(r, "SymType").Equals("Isotropic", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Material")).ToHashSet(StringComparer.Ordinal);
+        var had = Was(mechanical, "Material");
+        foreach (var rows in Now(mechanical).Where(r => isotropic.Contains(S(r, "Material"))).GroupBy(r => S(r, "Material")))
+            foreach (var (r, old) in rows.Zip(had[rows.Key]))
+                if (!Same(r, old, "G12") && Same(r, old, "E1") && Same(r, old, "U12") && D(r, "G12") > 0 && D(r, "E1") / (2 * D(r, "G12")) - 1 is > -1 and < 0.5 and var u)
+                    (r["U12"], r["G12"]) = (N(u), N(D(r, "E1") / (2 * (1 + u))));
+
+        // The Von Mises yield stress typed: it is the material's own expected yield, or its yield.
+        const string mises = "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA";
+        var yields = Was(mises, "Material");
+        foreach (var (table, key) in new[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", "EffFy"), ("MATERIAL PROPERTIES 03E - REBAR DATA", "EffFy"), ("MATERIAL PROPERTIES 03F - TENDON DATA", "Fy"), ("MATERIAL PROPERTIES 03D - COLD FORMED DATA", "Fy") })
+        {
+            var strengths = Was(table, "Material");
+            foreach (var rows in Now(mises).GroupBy(r => S(r, "Material")))
+                foreach (var ((r, old), (own, before)) in rows.Zip(yields[rows.Key]).Zip(Now(table).Where(x => S(x, "Material") == rows.Key).Zip(strengths[rows.Key])))
+                    if (S(r, "YieldStress").Length > 0 && !Same(r, old, "YieldStress") && Same(own, before, key)) own[key] = S(r, "YieldStress");
+        }
+
+        // A case moved to a list of automatic combinations it is in already leaves the one it was in.
+        const string listed = "AUTO COMBINATION OPTION DATA 02 - USER DATA";
+        if (now.TryGetValue(listed, out var cases)) now[listed] = cases.DistinctBy(r => (S(r, "DesignType"), S(r, "LCName"), S(r, "LSType"))).ToList();
+
+        // A section cut's axis vector typed counts once its axis is given by a vector.
+        const string cutAxes = "SECTION CUTS 2 - ADVANCED LOCAL AXES";
+        var axes = Was(cutAxes, "SectionCut");
+        foreach (var r in Now(cutAxes))
+            if (axes[S(r, "SectionCut")].FirstOrDefault() is { } old)
+                foreach (var (option, vector) in new[] { ("AxOption1", "AxVec"), ("PlOption1", "PlVec") })
+                    if (S(r, option) != "User Vector" && Same(r, old, option) && new[] { "X", "Y", "Z" }.Any(x => !Same(r, old, vector + x))) r[option] = "User Vector";
+
+        // The rebar diagram's negative fill is the positive one's number: typed alone, it is given to the positive one, and the file has it for both.
+        var colours = Was("OPTIONS - COLORS - OUTPUT", "DeviceType");
+        foreach (var r in Now("OPTIONS - COLORS - OUTPUT"))
+            if (colours[S(r, "DeviceType")].FirstOrDefault() is { } old && S(r, "DFillRNeg") != S(old, "DFillRNeg") && S(r, "DFillRPos") == S(old, "DFillRPos")) (r["DFillRPos"], r["DFillRNeg"]) = (S(r, "DFillRNeg"), S(old, "DFillRNeg"));
+
+        // The distance along the frame typed on a load placed by relative distances: the relative distance that gives it.
+        foreach (var table in new[] { "FRAME LOADS - DISTRIBUTED", "FRAME LOADS - POINT" })
+        {
+            static string Load(Dictionary<string, string> r) => S(r, "Frame") + "\n" + S(r, "LoadPat");
+            var loads = (was.GetValueOrDefault(table) ?? []).ToLookup(Load, StringComparer.Ordinal);
+            foreach (var rows in Now(table).GroupBy(Load))
+                foreach (var (r, old) in rows.Zip(loads[rows.Key]))
+                {
+                    if (!S(r, "DistType").StartsWith("Rel", StringComparison.OrdinalIgnoreCase)) continue;
+                    var ends = old.Keys.Where(k => k.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).Select(k => (Abs: k, Rel: "Rel" + k[3..])).ToList();
+                    if (ends.Find(e => D(old, e.Rel) > 0 && D(old, e.Abs) > 0) is not { Abs: { } a, Rel: { } b }) continue;
+                    var length = D(old, a) / D(old, b);
+                    foreach (var (abs, rel) in ends)
+                        if (S(r, abs).Length > 0 && !Same(r, old, abs) && Same(r, old, rel)) r[rel] = N(D(r, abs) / length);
+                }
+        }
+
+        // A case started from a linear one: SAP2000 starts a case only from a nonlinear one, so its user makes a nonlinear copy of the
+        // linear case, with the same loads, and starts from that. The linear case and what uses it stay.
+        const string definitions = "LOAD CASE DEFINITIONS", assigned = "CASE - STATIC 1 - LOAD ASSIGNMENTS";
+        var definedBefore = Was(definitions, "Case");
+        foreach (var r in Now(definitions).ToList())
+        {
+            var start = S(r, "InitialCond");
+            if (start.Length == 0 || S(definedBefore[S(r, "Case")].FirstOrDefault() ?? [], "InitialCond") == start || Now(definitions).Find(c => S(c, "Case") == start) is not { } from || S(from, "Type") != "LinStatic") continue;
+            var name = start + "-NL";
+            for (var k = 2; Now(definitions).Exists(c => S(c, "Case") == name && (S(c, "Type") != "NonStatic" || definedBefore.Contains(name))); k++) name = $"{start}-NL{k}";
+            if (!Now(definitions).Exists(c => S(c, "Case") == name))
+            {
+                now[definitions].Add(new(from, StringComparer.OrdinalIgnoreCase) { ["Case"] = name, ["Type"] = "NonStatic", ["InitialCond"] = "Zero", ["GUID"] = "" });
+                now[assigned] = [.. Now(assigned), .. Now(assigned).Where(l => S(l, "Case") == start).Select(l => new Dictionary<string, string>(l, StringComparer.OrdinalIgnoreCase) { ["Case"] = name })];
+            }
+            r["InitialCond"] = name;
+        }
+    }
+
+    /// <summary>Choices that bring a number of their own, which the file keeps while another is chosen: given without it, the number the file
+    /// has counts, as it stands in SAP2000's form when the choice is made there.</summary>
+    static readonly Dictionary<string, string[]> KeptNumbers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["FRAME OUTPUT STATION ASSIGNMENTS"] = ["MaxStaSpcg", "MinNumSta"],
+        ["MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA"] = ["IsoHardMod", "KinHardMod", "UltStress", "HardRate"],
+    };
+
+    static List<string> WithoutKeptNumbers(List<string> differ, List<string> edits)
+    {
+        const string inFile = "only in the file: ", inEngine = "only in the Engine: ";
+        foreach (var d in differ.Where(d => d.StartsWith(inFile, StringComparison.Ordinal)).ToList())
+            foreach (var (table, keys) in KeptNumbers)
+            {
+                if (!d.StartsWith(inFile + table + ": ", StringComparison.OrdinalIgnoreCase)) continue;
+                var parts = d[(inFile.Length + table.Length + 2)..].Split("   ");
+                var kept = parts.Where(p => keys.Any(k => p.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))).ToList();
+                string Rest(string line) => string.Join("   ", line[(line.IndexOf(": ", StringComparison.Ordinal) + 2 + table.Length + 2)..].Split("   ").Where(p => !keys.Any(k => p.StartsWith(k + "=", StringComparison.OrdinalIgnoreCase))));
+                // The Engine's row has no number for the choice, or still the one of the choice it had.
+                if (kept.Count == 0 || differ.Find(x => x.StartsWith(inEngine + table + ": ", StringComparison.OrdinalIgnoreCase) && Rest(x).Equals(Rest(d), StringComparison.OrdinalIgnoreCase)
+                    && !kept.Any(p => x.Contains("   " + p[..(p.IndexOf('=') + 1)], StringComparison.OrdinalIgnoreCase))) is not { } engine) continue;
+                differ = differ.Where(x => x != d && x != engine).ToList();
+                edits.Add($"{parts.First(p => p.StartsWith("Frame=", StringComparison.OrdinalIgnoreCase) || p.StartsWith("Material=", StringComparison.OrdinalIgnoreCase))}: {string.Join(", ", kept)}, the number the file has for this choice");
+                break;
+            }
+        return differ;
     }
 
     /// <summary>An isotropic material's shear modulus is E / (2 (1 + U)), in SAP2000's form and export both: a row whose E or U
