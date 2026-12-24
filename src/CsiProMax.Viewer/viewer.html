@@ -1293,7 +1293,7 @@ function famOf(name) {
   // The same sorting as the pack's (DesignResults.FamilyOf).
   const own = numberedDesign.exec(norm(name)); if (own) return own[1] === "concreteshell" ? "shell" : own[1];
   const n = norm(name), has = (...w) => w.some(x => n.includes(x)), dw = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
-  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity")) return null;
+  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity", "hingesdef")) return null;
   if (has("punch")) return "punching";
   if (has("composite") && has("column") && has("detail")) return "compcol";
   if (!has(...dw) && !has("strip", "reinforc", "rebar")) return null;
@@ -37528,6 +37528,7 @@ function sapMergeDuplicates() {
 // Replace..., Reset To Current Names, Auto Relabel) and View menu (Hide Selected Rows, Show All Rows), the item types in
 // SAP2000's order, Auto Relabel Control and the list with New Name to type in.
 const sapLabelTypes = ["Element Labels - Area", "Element Labels - Frame", "Element Labels - Joint", "Element Labels - Solid", "Element Section Properties - Area", "Element Section Properties - Frame", "Element Section Properties - Solid", "Functions - Plot", "Functions - Response Spectrum", "Functions - Time History", "Joint Patterns", "Load Cases", "Load Patterns", "Material Properties", "Rebars"];
+const sapLabelFields = {"Element Labels - Area": "areas", "Element Labels - Frame": "frames", "Element Labels - Joint": "joints", "Element Labels - Solid": "solids", "Element Section Properties - Area": "area_sections", "Element Section Properties - Frame": "frame_sections", "Functions - Response Spectrum": "functions", "Functions - Time History": "functions", "Load Cases": "load_cases", "Load Patterns": "load_patterns", "Material Properties": "materials"};
 async function sapChangeLabels() {
   const defs = await hmDefs(), dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, nm = l => (l || []).map(x => String(x.name || x));
   const tab = (re, f) => Object.entries(dd.tables || {}).filter(([k]) => re.test(k)).flatMap(([, t]) => (t.rows || []).map(r => r[f])).filter((x, i, a) => x && a.indexOf(x) === i);
@@ -37563,9 +37564,9 @@ async function sapChangeLabels() {
     const all = [...names].map(([k, v]) => { const i = k.indexOf("|"); return [k.slice(0, i), k.slice(i + 1), v]; }).filter(([, a, b]) => a !== b);
     if (!all.length) return d.close();
     if (all.some(x => !x[2])) return formError(d, "Each item needs a name.");
-    const other = all.find(x => !/^Element Labels - (Area|Frame)$/.test(x[0])); if (other) return formError(d, `The Engine gives new names to frames and areas here; rename ${other[0]} in its own Define form. Nothing was changed.`);
-    const of = t => Object.fromEntries(all.filter(x => x[0].endsWith(t)).map(x => [x[1], x[2]]));
-    await eteApply(d, "relabel_objects", {frames: of("Frame"), areas: of("Area")}, true, () => { sel.clear(); selChanged(); });
+    const other = all.find(x => !sapLabelFields[x[0]]); if (other) return formError(d, `${other[0]}: rename ${other[1]} in its own Define form. Nothing was changed.`);
+    const args = {}; for (const [t, a, b] of all) (args[sapLabelFields[t]] ??= {})[a] = b;
+    await eteApply(d, "relabel_objects", args, true, () => { sel.clear(); selJ.clear(); selChanged(); });
   }
 }
 // Edit Points > Disconnect and Connect; Edit Areas > Add Point To Area Edge: no form.
