@@ -405,7 +405,7 @@ public sealed record SdbHingeSpread(int Type, bool Relative = false, double Leng
             case 1: return [new(2, Length / 2, 2, Length, fibres), new(3, Length / 2, 2, Length, fibres)];
             case 2:
                 var half = Points[Rule];
-                return [.. half.Select(p => new SdbEdits.HingeAt(1, p.At, 3, p.Weight, fibres)), .. half[..^1].Reverse().Select(p => new SdbEdits.HingeAt(1, 1 - p.At, 3, p.Weight, fibres))];
+                return [.. half.Select(p => new SdbEdits.HingeAt(1, p.At, 3, p.Weight, fibres)), .. Enumerable.Reverse(half[..^1]).Select(p => new SdbEdits.HingeAt(1, 1 - p.At, 3, p.Weight, fibres))];
             case 3:
                 var n = ByNumber ? Number : Math.Max(1, (int)Math.Ceiling(frameLength / Spacing - 1e-9));
                 if (!AtEnds || n == 1 && ByNumber) return [.. Enumerable.Range(0, n).Select(i => new SdbEdits.HingeAt(1, (i + 0.5) / n, 3, 1.0 / n, fibres))];

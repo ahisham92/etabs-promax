@@ -79,6 +79,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
 {
     readonly Stack<string> owners = new();
     const int MaxCount = 50_000_000;
+    /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
+    bool designed;
 
     /// <summary>Section n (1-based, as the layouts number them) from start to end, by its Section line. The whole
     /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
@@ -303,6 +305,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 owners.Push(cls);
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
+                if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - 1] == 1;
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields });
                 return at;
             }
@@ -345,6 +348,13 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 }
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.WhenDesigned:
+            {
+                var fields = designed ? new List<Value>() : null;
+                if (fields is not null) foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
                 return at;
             }
@@ -525,7 +535,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 else { BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Items.Count); output.Write(buffer[..4]); }
                 foreach (var v in value.Items) Write(v, output);
                 return;
-            case Kind.Otherwise:
+            case Kind.Otherwise or Kind.WhenDesigned:
                 if (value.Items is null) return;
                 foreach (var v in value.Items) Write(v, output);
                 return;
