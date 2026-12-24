@@ -158,8 +158,12 @@ static class EdbDesignOverwriteTests
         var differ = ProgramFileDiff.Of(ProgramModel.Open(on), ProgramModel.Open(source), new HashSet<int> { 9, 11 })
             .Where(d => d.Path.Contains("CompositeOverwrite", StringComparison.Ordinal) && !d.Path.Contains("CompositeEnvelope", StringComparison.Ordinal)).ToList();
         Check(differ.Count == 0, $"ETABS's own record, {differ.Count}: " + string.Join("; ", differ.Take(8).Select(d => $"{d.Path}: {d.Ours} | {d.Theirs}")));
-        // What ETABS leaves blank is refused by its name, and nothing else of the row is.
-        foreach (var (key, value) in new[] { ("DeckLeftCond", "Yes"), ("DeckWidthLeft", "2"), ("RELL22", "0.4"), ("FixedCamber", "1") })
+        // What contradicts the rest is refused by its name, and nothing else of the row is; a field ETABS itself leaves blank is
+        // written in the note and stops nothing (Ahmed 2026-12-24).
+        bare.LineAssigns.Single(a => a.Label == beam.Label && a.Story == beam.Story).Tables = new() { [Table] = [new(row) { ["DeckWidthLeft"] = "2" }] };
+        r = EdbSave.Save(off, bare, on);
+        Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(x => x.Contains("DeckWidthLeft 2", StringComparison.Ordinal)), "DeckWidthLeft is in the note: " + string.Join("; ", r.Refused.Concat(r.Unproven ?? [])));
+        foreach (var (key, value) in new[] { ("DeckLeftCond", "Yes"), ("RELL22", "0.4"), ("FixedCamber", "1") })
         {
             var odd = new Dictionary<string, string>(row) { [key] = value };
             if (key == "RELL22") { odd["IsL22Abs"] = "Yes"; odd["Bracing"] = "Bracing Specified"; odd.Remove("ABSL22"); }
