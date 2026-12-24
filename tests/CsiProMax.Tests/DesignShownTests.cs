@@ -45,6 +45,9 @@ static class DesignShownTests
                 Table("Concrete Beam Design Summary - ACI 318-19", "Story|Label|UniqueName|DesignSect|Station|Status|AsTopCombo|AsMinTop|AsTop|AsBotCombo|AsMinBot|AsBot|VCombo|VRebar|TLngCombo|TLngRebar|TTrnCombo|TTrnRebar|WarnMsg|ErrMsg",
                     "Story1|B1|1|B300|0.25|No Message|U1|0.0009|0.0011|U1|0.0008|0.0005|U1|0.00071|U1|0.0002|U1|0.0001|No Message|No Message",
                     "Story1|B1|1|B300|3|No Message|U1|0.0009|0.0002|U1|0.0008|0.0007|U1|0.0003|U1|0|U1|0|No Message|No Message"),
+                // a beam with no tendon: ETABS lists the stress checks as 0 with no combination, so B1 has no ratio; B2 has one
+                Table("Concrete Beam Design - Flexural Stress Check - Normal", "Story|Label|UniqueName|DesignSect|Station|CmbTensTop|DCTensTop|CmbCompTop|DCCompTop",
+                    "Story1|B1|1|B300|3||0||0", "Story1|B2|9|B300|3|U1|0.44||0"),
                 Table("Concrete Beam Flexure Envelope - ACI 318-19", "Story|Label|UniqueName|DesignSect|Location|AsTopCombo|MomentTop|AsTop|AsBotCombo|MomentBot|AsBot|Status",
                     "Story1|B1|1|B300|End-I|U1|-250|0.0011|U1|90|0.0005|No Message"),
                 Table("Concrete Column Design Summary - ACI 318-19", "Story|Label|UniqueName|DesignSect|Station|DesignOpt|Status|PMMRatio|PMMCombo|AsMin|As|BarAs|CornerBarAs|VMajCombo|VMajRebar|VMinCombo|VMinRebar|WarnMsg|ErrMsg",
@@ -89,7 +92,7 @@ static class DesignShownTests
                     "compcol vr: 0.31@0,0,1.5", "pier pct: 0.25@10.5,0,2.46 0.31@10.5,0,0.54", "pier cur: 0.4@10.5,0,2.46 0.4@10.5,0,0.54", "pier shear: 750@10.5,0,2.46 800@10.5,0,0.54",
                     // strips and punching at the points ETABS gives, on their story; the largest first
                     "slab long: 1200@0,2,3 900@4,2,3 300@4,2,3 100@0,2,3", "punching dc: 0.83@0,0,3",
-                    "largest: steel B1=0.77; concrete B1=undefined,C1=1.31; composite B1=0.66; compcol C1=0.31; pier P1=0.71; spandrel S1=undefined; slab CSA1=undefined; punching 1=0.83",
+                    "largest: steel B1=0.77; concrete B1=undefined,B2=0.44,C1=1.31; composite B1=0.66; compcol C1=0.31; pier P1=0.71; spandrel S1=undefined; slab CSA1=undefined; punching 1=0.83",
                     "spandrel long: 500@0.24,0,3 600@0.24,0,3", "spandrel shear: 400@0.24,0,3 300@0.24,0,3",
                 })
                     Check(said.Split('\n').Any(l => l.Trim() == want), "not shown as ETABS has it: " + want + "\nshown:\n" + said);
