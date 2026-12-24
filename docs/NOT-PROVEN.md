@@ -317,6 +317,10 @@ do not show is written from the nearest of them, and the save names it:
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
+| A Z grid line put below another one, or deleted | sap-cmd C01, one added above the last, and the X lines: in order of height, the levels' elevations "Z>>1", "Z>>2" numbered again and the counts one up or down | A Z line added between two in the Grids form, and one deleted |
+| An area whose edges cross (a joint moved past a neighbour) | Areas with four corners in order; SAP2000 26.3 takes a crossed one off by itself when it saves, and the save says so | One opened in SAP2000 before it is saved again |
+| Mass source: Specified Load Patterns ticked with no pattern in the list, or patterns in the list and not ticked | z007 and x032: the tick has a place of its own beside the number of patterns | One of each |
+| A frame or area section's notional size None | v026, v122: Auto is 0 and User 1, so None is taken as 2 | A concrete section with Notional Size None |
 | A foundation property deleted while foundations are drawn; an object of a drawn foundation deleted | FD01 to FD04: a drawn foundation's record names its property, joints, areas and links by place | The same model before and after each delete |
 | A joint's added mass, by mass or by weight, in its own axes | x053 and Q1p: the same in GLOBAL, whose record names the system by its place; -1 is a load's own axes | Joint Added Mass with Coord Sys Local |
 | A joint deleted at or before one with an added mass, springs, a panel zone or a joint pattern value; a joint pattern deleted before one that joints have values of | x053, x054 and Q1s: those records name the joint and the pattern by place, as restraints do | The same model before and after each delete |

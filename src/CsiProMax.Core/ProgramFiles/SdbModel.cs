@@ -1308,7 +1308,7 @@ public static class SdbModel
         void TimeDependent(List<(string, string, string)> row, Value td, string from)
         {
             var type = td.Field("TypeSize")!.Number;
-            Add(row, "TypeSize", Word("Time-dependent size", type, (0, "Auto"), (1, "User")), from + ".TypeSize");
+            Add(row, "TypeSize", Word("Time-dependent size", type, (0, "Auto"), (1, "User"), (2, "None")), from + ".TypeSize");
             Add(row, "AutoSFSize", N(At(td, 2).Double), from + ".2");
             if (type == 1) Add(row, "UserValSize", N(At(td, 3).Double), from + ".3");
         }

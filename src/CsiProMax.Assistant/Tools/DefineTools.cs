@@ -152,6 +152,10 @@ public static class DefineTools
         if (values.Count == 0) throw new ToolInputException("Give what to change in values.");
         var sizes = a.TryGetProperty("sizes", out var z) && z.ValueKind == JsonValueKind.Object
             ? z.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : throw new ToolInputException($"sizes.{p.Name} is a bar size's name.")) : null;
+        // SAP2000 gives a round column a circle of bars only: told here, before the model is changed, and not at the save.
+        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.FrameSections.Find(x => x.Name == section)?.Shape == "Concrete Circle"
+            && values.FirstOrDefault(x => x.Key.Equals("PATTERN", StringComparison.OrdinalIgnoreCase)).Value is { } bars && bars.StartsWith("R-", StringComparison.OrdinalIgnoreCase))
+            throw new ToolInputException($"{section} is a round column: its bars stand in a circle. Give PATTERN as C-n, n bars.");
         return Core(() => link.Edit(m =>
         {
             DefineTables.SetRebar(m, section, values);

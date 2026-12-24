@@ -95,6 +95,11 @@ public static class PropertyTools
                 var shape = a.Need("shape");
                 var fields = a.TryGetProperty("extras", out var ex0) && ex0.ValueKind == JsonValueKind.Object
                     ? ex0.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString()) : new Dictionary<string, string>();
+                if (link.Model.Target == ProgramOptions.Sap2000 && (fields.GetValueOrDefault("FilletRad") ?? fields.GetValueOrDefault("CornerRad")) is { } round && E2kText.TryNumber(round, out var radius))
+                {
+                    var had = link.Model.FrameSections.Find(x => x.Name == (Was(a) ?? a.Need("name")));
+                    if (CsiProMax.ProgramFiles.SdbSave.FilletProblem(shape, k => dims.TryGetValue(k, out var v) ? v : had?.Shape == shape ? had.Number(k) ?? 0 : 0, radius) is { } big) throw new ToolInputException(big);
+                }
                 if (FrameTableShapes.Is(shape))
                 {
                     var rows = a.TryGetProperty("rows", out var rs) && rs.ValueKind == JsonValueKind.Array
