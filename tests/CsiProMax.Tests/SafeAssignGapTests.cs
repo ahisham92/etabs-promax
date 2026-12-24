@@ -118,5 +118,57 @@ static class SafeAssignGapTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        // A column, a beam and a floor that a group names take new labels, and the group follows (Ahmed, 2026-12-24: a column of RC-PN).
+        // ETABS's file is the PC captures' 00-base, so its case runs where they are.
+        const string Etabs = "/mnt/project-files/pc-captures/tonight/bases/00-base.EDB";
+        foreach (var etabs in File.Exists(Etabs) ? new[] { false, true } : [false])
+            yield return ($"change labels: a column, a beam and a floor of a group take new labels and the group follows, {(etabs ? "ETABS" : "SAFE")}'s own file", () =>
+            {
+                var folder = Directory.CreateTempSubdirectory("cpm-labels-").FullName;
+                try
+                {
+                    var work = Path.Combine(folder, etabs ? "S.EDB" : "S.FDB");
+                    using (var from = etabs ? File.OpenRead(Etabs) : typeof(EdbSave).Assembly.GetManifestResourceStream("blank-safe.fdb")!) using (var to = File.Create(work)) from.CopyTo(to);
+                    OfflineEtabs Open() => new((ProgramModelOpen.ReadItself(work) ?? throw new Exception("the file is not read by CSI ProMax itself")).Model);
+                    var link = Open();
+                    void Do(string tool, string json) => HandModel.Tools[tool].Invoke(JsonDocument.Parse(json).RootElement, link);
+                    void Save(string what) { var said = link.SaveIntoOpenedFile() ?? ""; Check(said.StartsWith("Saved", StringComparison.Ordinal), $"{what}: {said}"); link = Open(); }
+                    var story = link.Model.Stories[^1].Name;
+                    Do("add_concrete", """{"name":"CPM-C","fc":4,"elastic_modulus":3600,"unit_weight":0.0000868}""");
+                    Do("define_frame_section", """{"name":"CPM-F","kind":"beam","depth":20,"width":12,"material":"CPM-C"}""");
+                    Do("define_shell_type", """{"name":"CPM-S","kind":"slab","material":"CPM-C","thickness":10}""");
+                    Do("add_columns", $$"""{"points":[[900,900],[900,1200]],"section":"CPM-F","stories":["{{story}}"]}""");
+                    Do("add_beams", $$"""{"lines":[[0,0,200,0]],"section":"CPM-F","stories":["{{story}}"]}""");
+                    Do("add_slabs", $$"""{"outlines":[[[1000,0],[1300,0],[1300,300],[1000,300]]],"section":"CPM-S","stories":["{{story}}"]}""");
+                    string Column(double y) => link.Model.Lines.First(l => l.Kind == LineKind.Column && link.Model.Point(l.PointI) is { X: 900 } p && p.Y == y).Label;
+                    var (one, two) = (Column(900), Column(1200));
+                    var beam = link.Model.Lines.First(l => l.Kind == LineKind.Beam).Label; var slab = link.Model.Areas.First(a => a.Kind == AreaKind.Floor).Label;
+                    Do("assign_group_data", $$"""{"group":"CPM-G","objects":["{{one}}@{{story}}","{{beam}}@{{story}}","{{slab}}@{{story}}"]}""");
+                    Save("a group");
+                    string[] Members() => link.Model.Passthrough.Where(r => r.Heading == GroupDefs.Heading).SelectMany(r => r.Lines).Select(E2kText.Tokenize)
+                        .Where(t => t.Count == 5 && t[1] == "\"CPM-G\"").Select(t => E2kText.Unquote(t[3])).Order(StringComparer.Ordinal).ToArray();
+                    void Holds(string what, params string[] names) => Check(Members().SequenceEqual(names.Order(StringComparer.Ordinal)), $"{what}: the group has {string.Join(", ", Members())}");
+                    Holds("before", one, beam, slab);
+
+                    Do("relabel_objects", $$"""{"frames":{"{{one}}":"CPM-1","{{beam}}":"CPM-B"},"areas":{"{{slab}}":"CPM-S1"} }""");
+                    Holds("relabelled", "CPM-1", "CPM-B", "CPM-S1");
+                    Save("new labels");
+                    Holds("read back", "CPM-1", "CPM-B", "CPM-S1");
+                    Check(Column(900) == "CPM-1" && link.Model.Areas.Exists(a => a.Label == "CPM-S1"), "the labels are not in the file");
+
+                    // Two columns change labels: the group stays with its own column, not with its label.
+                    Do("relabel_objects", $$"""{"frames":{"CPM-1":"{{two}}","{{two}}":"CPM-1"} }""");
+                    Save("two labels swapped");
+                    Check(Column(900) == two, "the labels were not swapped");
+                    Holds("swapped", two, "CPM-B", "CPM-S1");
+
+                    Do("relabel_objects", "{}");
+                    Save("Auto Relabel All");
+                    var auto = link.Model.Lines.Select(l => l.Label).Concat(link.Model.Areas.Select(a => a.Label)).ToList();
+                    Check(!auto.Exists(l => l.StartsWith("CPM", StringComparison.Ordinal)), "Auto Relabel All kept " + string.Join(", ", auto));
+                    Holds("relabelled by the program's rule", Column(900), link.Model.Lines.First(l => l.Kind == LineKind.Beam).Label, link.Model.Areas.First(a => a.Kind == AreaKind.Floor).Label);
+                }
+                finally { Directory.Delete(folder, true); }
+            });
     }
 }
