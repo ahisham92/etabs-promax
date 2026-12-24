@@ -1201,6 +1201,8 @@ public static partial class EdbSave
         // A slab rebar object drawn, changed or deleted: the SlabRebar@3 record SAFE 20.1 itself saved (Ehab's slab-rebar,
         // -b, -size and -spacing saves, issue 784, 2026-12-21; EdbEdits.SetSafe20SlabRebar).
         + @"|^slab rebar .+ (drawn|changed|deleted)$"
+        // A slab panel and a support line, a guess in every program's file, said so by the step itself (EdbSave.Panels.cs, 2026-12-24).
+        + @"|^(slab panel|support line) .+ (drawn|changed|deleted)( \[not proven\])?$"
         // A tendon's strands, jacking stress and losses changed in place, as SAFE 20.1 saved tendon-2 and tendon-loss (Ehab's
         // saves, issue 784, 2026-12-21; EdbEdits.SetSafe20TendonLoad).
         + @"|^tendon .+ at .+: strands [0-9]+, jacking [-0-9.E+]+, (Percent|Fixed|Detailed) losses(, layer (Other|A|B))?$"
