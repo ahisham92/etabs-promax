@@ -100,12 +100,18 @@ public static partial class EdbSave
             // A factor given back its default has no item in the row any more.
             if (code.Code == now && code.Code == was)
                 foreach (var key in had.Keys.Where(k => file.ContainsKey(k) && !row.ContainsKey(k))) row[key] = EdbModel.Safe20Default(code, key);
+            // A code only now picked leaves the items every code shares as the file has them, and the model says so, or the save
+            // after this one put them to their defaults (P0155 changed to IS 456, 2026-12-24).
+            if (code.Code == now && code.Code != was)
+                foreach (var key in file.Keys.Where(k => !row.ContainsKey(k) && code.Factors.All(f => f.Key != k) && !SameValue(file[k], EdbModel.Safe20Default(code, k))).ToList()) row[key] = file[key];
             var kept = new Dictionary<string, string>();
             foreach (var key in row.Keys.Where(file.ContainsKey).ToList())
             {
                 // A code only now picked starts with its own factors; the items every code shares stay as the file has them.
                 var held = code.Code == now && code.Code != was && code.Factors.Any(f => f.Key == key) ? EdbModel.Safe20Default(code, key) : file[key];
-                if (SameValue(held, row[key])) row.Remove(key); else kept[key] = held;
+                // The Engine's own model is saved, so what the file holds other than the default stays in its row: taken off, the next
+                // save read the item as given back its default and changed it unasked (P0155's Ignore Beneficial Pu, 2026-12-24).
+                if (SameValue(held, row[key]) && (code.Code != now || SameValue(held, EdbModel.Safe20Default(code, key)))) row.Remove(key); else kept[key] = held;
             }
             if (row.Count == 0) target.DefinitionTables?.Remove(table);
             else (target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = [row];

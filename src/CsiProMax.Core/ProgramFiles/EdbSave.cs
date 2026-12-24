@@ -3920,7 +3920,8 @@ public static partial class EdbSave
             if (safe20 && table.StartsWith(SlabPreferenceTable, StringComparison.OrdinalIgnoreCase) && now is [var all])
             {
                 var written = Safe20FactorChanges(before, target).Select(c => SlabPreferenceTable + c.Code + c.Key).ToHashSet();
-                var items = all.Where(kv => !written.Contains(table + kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+                // What the file holds already stands in both rows (Safe20CodeRows).
+                var items = all.Where(kv => !written.Contains(table + kv.Key) && !(was is [var old] && old.TryGetValue(kv.Key, out var held) && SameValue(held, kv.Value))).ToDictionary(kv => kv.Key, kv => kv.Value);
                 if (items.Count == 0) continue;
                 said.Add($"the {table} item{(items.Count > 1 ? "s" : "")} {string.Join(", ", items.Select(kv => kv.Key + " " + kv.Value))}, which no save of SAFE 20.1 shows, {(items.Count > 1 ? "are" : "is")} not written into the .FDB by the Engine yet");
                 continue;
