@@ -78,6 +78,8 @@ public static class UnknownRecord
 public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version = int.MaxValue)
 {
     readonly Stack<string> owners = new();
+    // The last byte named If, which an I(...) after it goes by.
+    int lastIf;
     const int MaxCount = 50_000_000;
     /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
     bool designed;
@@ -151,7 +153,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     {
         switch (f.Kind)
         {
-            case Kind.Byte: Need(at, 1, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = data[at] }); return at + 1;
+            case Kind.Byte: Need(at, 1, end); if (f.Name == "If") lastIf = data[at]; output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = data[at] }); return at + 1;
             case Kind.Int16: Need(at, 2, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(at)) }); return at + 2;
             case Kind.Int32: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = Int(at) }); return at + 4;
             case Kind.Int64: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(at)) }); return at + 8;
@@ -358,6 +360,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
                 return at;
             }
+            case Kind.When:
+                // Read in place, as if the fields stood there by themselves, or nothing at all.
+                if (lastIf == 1) foreach (var inner in f.Items!) at = Read(inner, at, output, end);
+                return at;
             case Kind.Present:
             {
                 var flag = Flag(at, end, "optional value");
