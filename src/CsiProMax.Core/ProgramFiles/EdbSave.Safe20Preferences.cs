@@ -105,7 +105,9 @@ public static partial class EdbSave
             {
                 // A code only now picked starts with its own factors; the items every code shares stay as the file has them.
                 var held = code.Code == now && code.Code != was && code.Factors.Any(f => f.Key == key) ? EdbModel.Safe20Default(code, key) : file[key];
-                if (SameValue(held, row[key])) row.Remove(key); else kept[key] = held;
+                // The Engine's own model is saved, so what the file holds other than the default stays in its row: taken off, the next
+                // save read the item as given back its default and changed it unasked (P0155's Ignore Beneficial Pu, 2026-12-24).
+                if (SameValue(held, row[key]) && (code.Code != now || SameValue(held, EdbModel.Safe20Default(code, key)))) row.Remove(key); else kept[key] = held;
             }
             if (row.Count == 0) target.DefinitionTables?.Remove(table);
             else (target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = [row];

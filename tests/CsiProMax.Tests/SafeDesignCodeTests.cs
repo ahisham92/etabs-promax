@@ -90,6 +90,15 @@ static class SafeDesignCodeTests
                 File.Delete(two);
                 var other = Save(one, two, m => ProgramForms.SetCode(m, "slab", "BS 8110-97"));
                 Check(!other.Written && other.Refused.Count == 0, "the file's own code is a change: " + string.Join(" | ", other.Refused));
+                // The Engine saves its own model, then saves it again: what the file held other than the default (P0155's Ignore
+                // Beneficial Pu, No) went back to its default on that second save, unasked (Ahmed 2026-12-24).
+                var twice = EdbSave.Open(one);
+                ProgramForms.SetPreferenceItems(twice, "slab", new Dictionary<string, string> { ["e2k:COVERTOP"] = "1.25" });
+                var first = EdbSave.Save(one, twice, two);
+                Check(first.Written && twice.DefinitionTables?[Table + "BS 8110-97"].Single()["GammaConc"] == "1.4", "a save takes the file's GammaConc off the model: " + string.Join(" | ", first.Refused));
+                var second = EdbSave.Save(two, twice, two + ".2");
+                Check(!second.Written && second.Refused.Count == 0, "a second save changes: " + string.Join(" | ", second.Edits.Concat(second.Refused)));
+                File.Delete(two);
                 // What the file keeps for its code is what the Engine reads; the default again goes back into the file.
                 Check(EdbSave.Open(one).DefinitionTables?[Table + "BS 8110-97"].Single()["GammaConc"] == "1.4", "the file's GammaConc is not read");
                 var again = Save(one, two, m => ProgramForms.Set(m, Table + "BS 8110-97", new Dictionary<string, string> { ["GammaConc"] = "" }));

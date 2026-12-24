@@ -1,3 +1,5 @@
+using CsiProMax.Model;
+
 /// <summary>
 /// SAFE 20.1's Concrete Design Preferences for ACI 318-19 and its Design Load Combinations Selection in the Engine
 /// (pictures field/reference-forms/safe/Design, Ehab's PC 2026-12-15).
@@ -18,6 +20,30 @@ static class SafeDesignFormsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("safe design: only the slab codes the model's SAFE version has are offered, a later one is stopped before the model changes, and ribs go to slabs alone", () =>
+        {
+            // SAFE 20.1 has neither CSA A23.3-19 nor the three codes of SAFE 23; SAFE 22.7's file says 23.01, its format (Ahmed 2026-12-24).
+            string[] late = ["ACI 318-25", "Eurocode 2-2023", "KDS 14 20 00:2022"];
+            StructuralModel Of(string version, bool opened = true) => new() { Target = ProgramOptions.Safe, ProgramVersion = version, OpenedFrom = opened ? new OpenedFromFile { Path = "a.FDB" } : null };
+            foreach (var (m, missing) in new[] { (Of("20.1.0"), (string[])[.. late, "CSA A233-19"]), (Of("23.0.0", false), [.. late, "CSA A233-19"]), (Of("23.01"), late), (Of("22.7.0"), late), (Of("23.0.0"), late[1..]), (Of("23.3.0", false), []) })
+            {
+                var gone = ProgramForms.Codes(m.Target, "slab").Except(ProgramForms.CodesFor(m, "slab")).Order().ToList();
+                Check(gone.SequenceEqual(missing.Order()), $"SAFE {m.ProgramVersion} is not offered {string.Join(", ", gone)}");
+                ProgramForms.NeedsCode(m, "slab", "ACI 318-19");
+                if (missing.Length == 0) continue;
+                var said = "";
+                try { ProgramForms.NeedsCode(m, "slab", missing[^1]); } catch (ArgumentException ex) { said = ex.Message; }
+                Check(said.Contains($"has no {missing[^1]} for slabs", StringComparison.Ordinal), $"SAFE {m.ProgramVersion} takes {missing[^1]}: {said}");
+            }
+            // A code the model has already is always in its list; the other programs' lists are whole.
+            var own = Of("20.1.0");
+            ProgramForms.SetCode(own, "slab", "ACI 318-25");
+            Check(ProgramForms.CodesFor(own, "slab").Contains("ACI 318-25"), "the model's own code is not in its list");
+            var etabs = new StructuralModel { Target = ProgramOptions.Etabs };
+            Check(ProgramForms.CodesFor(etabs, "slab").SequenceEqual(ProgramForms.Codes(etabs.Target, "slab")), "ETABS's slab codes are cut"); // ETABS itself
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("it(\"Rib Locations...\", \"aRibs\", hmSelected(\"a\").length > 0 && !etaFloors().length)", StringComparison.Ordinal) && html.Contains("}, etaFloors), {width: 390});", StringComparison.Ordinal), "Rib Locations goes to walls");
+        });
         yield return ("safe design: Concrete Design Preferences for ACI 318-19 has SAFE 20.1's four tabs, rows and defaults, and its combinations form is SAFE's", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
