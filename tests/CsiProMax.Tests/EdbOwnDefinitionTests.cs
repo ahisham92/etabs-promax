@@ -311,9 +311,13 @@ static class EdbOwnDefinitionTests
                     engine = Open();
                     Check(SlabDefs.Strips(engine.Model).Count == 1 && SlabDefs.Tendons(engine.Model).Count == 1 && SlabDefs.SlabRebars(engine.Model).Count == 1, "the file has not all of them");
                     Run("define_stories", new { stories = engine.Model.Stories.Skip(1).Where(s => !delete || s.Name != story).Select(s => new { name = s.Name == story ? "CPM-TOP" : s.Name, was = s.Name, height = s.Height }) });
+                    // A preference ETABS's text has no word for, changed in the same save (2026-12-24).
+                    const string joists = "Steel Joist Design Preferences - SJI-2010";
+                    (engine.Model.DefinitionTables ??= [])[joists] = [new() { ["DesProv"] = "ASD" }];
                     said = engine.SaveIntoOpenedFile() ?? "";
                     Check(said.StartsWith("Saved", StringComparison.Ordinal), "saved: " + said);
                     var m = Open().Model;
+                    Check(ProgramForms.Values(m, joists).Any(v => v.Field.Key == "DesProv" && v.Value == "ASD"), "the joists' provision is not in the file");
                     var on = SlabDefs.Strips(m).Select(s => s.Story).Concat(SlabDefs.Tendons(m).Select(t => t.Story)).Concat(SlabDefs.SlabRebars(m).Select(b => b.Story)).ToList();
                     Check(delete ? on.Count == 0 : on.Count == 3 && on.TrueForAll(s => s == "CPM-TOP"), "they stand on " + string.Join(", ", on));
                 }

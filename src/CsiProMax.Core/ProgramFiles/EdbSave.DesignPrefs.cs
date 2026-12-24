@@ -83,9 +83,19 @@ public static partial class EdbSave
             Do($"steel design preferences {code} ({string.Join(", ", row.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key + " " + kv.Value))})", e => e.SetSteelPreferenceRow(code, row));
         }
         foreach (var c in WallOverwriteChanges(was, now))
-            Do($"shear wall {(c.Pier ? "pier" : "spandrel")} {c.Label} at {c.Story}: design overwrites {string.Join(", ", c.Values.Select(kv => kv.Key + " " + (kv.Value ?? "from the program")))}",
-                e => e.SetWallOverwrites(c.Pier, c.Story, c.Label, c.Values));
+        {
+            var (what, none) = (c.Pier ? "pier" : "spandrel", c.Values.Where(kv => HasNoWallPlace(now, c.Pier, kv.Key)).ToList());
+            if (none.Any(kv => kv.Value is not null))
+                Do($"shear wall {what} {c.Label} at {c.Story}: design overwrites with no known place", e => e.SayNotInFile($"{what} {c.Label} at {c.Story}: the design overwrites {string.Join(", ", none.Select(kv => $"{kv.Key} {kv.Value}"))}"));
+            var values = c.Values.Except(none).ToDictionary(kv => kv.Key, kv => kv.Value);
+            if (values.Count > 0)
+                Do($"shear wall {what} {c.Label} at {c.Story}: design overwrites {string.Join(", ", values.Select(kv => kv.Key + " " + (kv.Value ?? "from the program")))}", e => e.SetWallOverwrites(c.Pier, c.Story, c.Label, values));
+        }
     }
+
+    /// <summary>An item of the code's pier or spandrel table that no save shows a place for: the save's note names it (Ahmed 2026-12-24).</summary>
+    static bool HasNoWallPlace(StructuralModel m, bool pier, string key) => !Array.Exists(EdbModel.WallOverwritesOf(pier), x => x.Key == key)
+        && EdbModel.WallOverwriteTable(pier, ProgramForms.Code(m, "shear_wall")) is { } table && EdbModel.WallItemIn(table, key);
 
     /// <summary>The written preferences and overwrites read back against the Engine's rows.</summary>
     static IEnumerable<string> DesignPrefRowDifferences(StructuralModel before, StructuralModel target, byte[] written)
@@ -110,7 +120,7 @@ public static partial class EdbSave
             var row = (read.DefinitionTables ?? []).Where(t => t.Key.StartsWith(c.Pier ? EdbEdits.PierOverwriteTable : EdbEdits.SpandrelOverwriteTable, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value)
                 .FirstOrDefault(r => r.GetValueOrDefault(c.Pier ? "Pier" : "Spandrel") == c.Label && r.GetValueOrDefault("Story") == c.Story) ?? [];
             foreach (var (key, value) in c.Values)
-                if (row.GetValueOrDefault(key) is var got && got != value && !(got is not null && value is not null && E2kText.TryNumber(got, out var x) && E2kText.TryNumber(value, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Abs(y))
+                if (!HasNoWallPlace(target, c.Pier, key) && row.GetValueOrDefault(key) is var got && got != value && !(got is not null && value is not null && E2kText.TryNumber(got, out var x) && E2kText.TryNumber(value, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Abs(y))
                     && !(c.Pier && key == "DoDesign" && value == "Yes" && row.Count == 0))
                     yield return $"the {(c.Pier ? "pier" : "spandrel")} {c.Label} at {c.Story} reads back {key} {got ?? "from the program"}, {value ?? "from the program"} in the Engine";
         }

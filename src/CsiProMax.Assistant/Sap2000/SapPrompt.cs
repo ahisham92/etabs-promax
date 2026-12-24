@@ -20,7 +20,7 @@ public static class SapPrompt
         - Results come from SAP2000's own analysis: joint_displacements, frame_forces, base_reactions, modal_results
           and check_displacement read them; read_table reads any SAP2000 table (Display > Show Tables), such as
           "Joint Displacements", "Element Forces - Frames", "Base Reactions", "Modal Participating Mass Ratios".
-          run_design runs SAP2000's steel and concrete frame design and design_ratios reads its summaries.
+          run_design runs SAP2000's steel, concrete, aluminum and cold formed frame design and design_ratios reads its summaries.
         - Code for run_etabs_query_code and run_etabs_code runs against SAP2000's API: sap is SAP2000's cSapModel
           (SAP2000v1). Its calls differ from ETABS's in places (no Story, no GetAllFrames in older versions; joints are
           PointObj): check names against SAP2000's API and retry on errors.

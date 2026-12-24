@@ -621,7 +621,7 @@ public static partial class EdbSave
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
         // ETABS's form shows it after the change (every-button test on Ahmed's run copy, 2026-12-06).
-        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) PreferencesAfterCode(before, target, back); // ETABS itself, DesignPreferences.cs
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) PreferencesAfterCode(before, target, back, () => ProgramModel.Open(ProgramFile.Read(bytes))); // ETABS itself, DesignPreferences.cs
         // A new load pattern gets its own linear static case, and a gravity one goes into the P-Delta load set, as ETABS
         // does it (EdbEdits.AddLoadPattern): those lines are the program's, not a difference.
         var added = target.LoadPatterns.Select(p => $"\"{p.Name}\"").Except(before.LoadPatterns.Select(p => $"\"{p.Name}\"")).ToList();
@@ -3518,6 +3518,8 @@ public static partial class EdbSave
         // a story wrote SAFE's default colours over the file's own (2026-12-23).
         foreach (var table in (string[])[ DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable, .. RunTables ])
             if (from.DefinitionTables?.GetValueOrDefault(table) is { } rows) (copy.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
+        // The same for the design preferences ETABS's text has no word for (DesignPreferences.cs, 2026-12-24).
+        if (from.Kept?.GetValueOrDefault(EdbModel.PreferencesKept) is { } preferences) (copy.Kept ??= new(StringComparer.OrdinalIgnoreCase))[EdbModel.PreferencesKept] = preferences;
         return copy;
     }
 

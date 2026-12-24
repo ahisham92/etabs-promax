@@ -1,5 +1,6 @@
 using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
 
 /// <summary>
 /// The four CSI examples of Ehab's SAP2000 24 field test (issue #802, 2026-12-15) kept the same table differences after the
@@ -93,6 +94,55 @@ static class Sap24OwnImportTests
             var right = CsiProMax.Assistant.Etabs.ComEtabs.ListTables(new AllEmptyLists(false), "SAP2000");
             Check(right.Single(t => t.Name == "Base Reactions").Empty, "a model not analysed yet: the program's word stands");
         });
+        yield return ("SAP2000 26.3 calls every design result table empty: those of a design that ran, in the code the model uses, are read (PC capture, 2026-12-24)", () =>
+        {
+            static TableName T(string name, bool empty) => new(name, name, empty, -1);
+            IReadOnlyList<TableName> list = [T("Preferences - Steel Design - AISC 360-16", false), T("Preferences - Steel Design - AISC 360-10", true), T("Preferences - Concrete Design - ACI 318-19", false),
+                T("Preferences - Cold Formed Design - AISI-16", false), T("Preferences - Concrete Shell Design - Eurocode 2-2004", false), T("Steel Design 1 - Summary Data - AISC 360-16", true),
+                T("Steel Design 10 - Deflection Checks - AISC 360-16", true), T("Steel Design 1 - Summary Data - AISC 360-10", true), T("Steel Details 1 - Summary Data - AISC 360-16", true),
+                T("Concrete Design 1 - Column Summary Data - ACI 318-19", true), T("Cold Formed Design 3a - Major Flexure Details - AISI-16", true), T("Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", true),
+                T("Overwrites - Steel Design - AISC 360-16", true)];
+            var read = CsiProMax.Assistant.Etabs.ComEtabs.WithDesigns(list, (IReadOnlyCollection<string>)CsiProMax.Assistant.Etabs.ComEtabs.DesignsDone(new CpmFakes.SapTwoDesigns()));
+            var now = read.Where((t, i) => list[i].Empty && !t.Empty).Select(t => t.Name).ToList();
+            Check(now.SequenceEqual(["Steel Design 1 - Summary Data - AISC 360-16", "Steel Design 10 - Deflection Checks - AISC 360-16", "Cold Formed Design 3a - Major Flexure Details - AISI-16",
+                "Concrete Shell Design 1 - Summary Data - Eurocode 2-2004"]), "taken: " + string.Join("; ", now));
+            Check(Pack.DesignListedEmpty(read).All(t => !t.Name.Contains(" Details 1", StringComparison.Ordinal)), "the second set, blank in SAP2000, is not asked for");
+            Check(ReferenceEquals(CsiProMax.Assistant.Etabs.ComEtabs.WithDesigns(list, []), list), "no design ran: the program's word stands");
+        });
+        // SAP2000's own design tables as its capture wrote them (a .tsv each, with its table list), not in the repo: every table and cell in the pack.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_TABLES") is { Length: > 0 } captured)
+            yield return ("SAP2000's own design tables, every row and cell, are in the pack of a Run", () =>
+            {
+                var m = new MemoryEtabs { ModelFile = @"C:\Jobs\T\T.sdb" };
+                m.AddFrame(0, 0, 0, 0, 0, 3, "C1");
+                m.Locked = true;
+                var listed = File.ReadAllLines(Path.Combine(captured, "all-tables-designed.txt")).Select(l => l.Split('|')).Where(l => l.Length > 2)
+                    .Select(l => new TableName(l[1], l[2], l[0] == "empty", -1)).ToList();
+                var taken = CsiProMax.Assistant.Etabs.ComEtabs.WithDesigns(listed, ["Steel Design", "Concrete Design", "Aluminum Design", "Cold Formed Design", "Concrete Shell Design"]);
+                var rows = 0; var cells = 0; var had = 0;
+                foreach (var t in taken.Where(t => DesignResults.IsDesignTable(t.Name)))
+                {
+                    var file = Path.Combine(captured, t.Name.Replace('/', '_') + ".tsv");
+                    if (!File.Exists(file)) { Check(t.Empty, "captured: " + t.Name); continue; }
+                    var lines = File.ReadAllLines(file);
+                    var fields = lines[1].Split('\t');
+                    if (fields.All(string.IsNullOrWhiteSpace)) continue; // blank field keys: SAP2000 has nothing in it (ComEtabs reads it so)
+                    Check(!t.Empty, "a table with rows is taken: " + t.Name);
+                    m.ResultTables[t.Name] = new(fields, lines[2..].Where(l => l.Length > 0).Select(l => l.Split('\t')).ToList());
+                    had++;
+                }
+                var tables = Pack.Build(m, [], [], [], null, null).Content["tables"]!.AsObject();
+                foreach (var (name, data) in m.ResultTables)
+                {
+                    var held = tables[name] ?? throw new Exception("not in the pack: " + name);
+                    var got = held["rows"]!.AsArray();
+                    Check(data.Rows.Count == got.Count, $"{name}: {got.Count} of {data.Rows.Count} rows");
+                    for (var r = 0; r < got.Count; r++, rows++)
+                        for (var c = 0; c < data.Fields.Count; c++, cells++) Check(data.Rows[r][c] == (got[r]![c]?.ToString() ?? ""), $"{name}, row {r}, {data.Fields[c]}: {got[r]![c]} for {data.Rows[r][c]}");
+                }
+                Console.WriteLine($"        {had} tables, {rows:N0} rows, {cells:N0} cells the same");
+                Check(had > 0, "tables were read");
+            });
         yield return ("a section's library path alone is not put back into SAP2000: that table loses every result in SAP2000 24 (issue #802, 2026-12-23)", () =>
         {
             const string sections = "Frame Section Properties 01 - General";
@@ -166,6 +216,19 @@ public sealed class AllEmptyLists(bool all)
 
 namespace CpmFakes
 {
+    /// <summary>An analysed SAP2000 with steel and cold formed designed, concrete not, and no call for aluminum.</summary>
+    public sealed class SapTwoDesigns
+    {
+        public sealed class Design(bool has)
+        {
+            public bool GetResultsAvailable() => has;
+        }
+        public Design DesignSteel { get; } = new(true);
+        public Design DesignConcrete { get; } = new(false);
+        public Design DesignColdFormed { get; } = new(true);
+        public bool GetModelIsLocked() => true;
+    }
+
     /// <summary>A SAP2000 that has only the aluminium design's automatic combinations, and no tables.</summary>
     public sealed class SapAluminumOnly
     {
