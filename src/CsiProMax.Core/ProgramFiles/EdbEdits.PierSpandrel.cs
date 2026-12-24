@@ -7,8 +7,8 @@ namespace CsiProMax.ProgramFiles;
 /// Ehab 2026-12-07). A label is a WallPier@3 or WallSpandrel@3 record (a GUID, the name, two flags) in section 8's lists 9
 /// and 10, and every object that carries one keeps the label's 1-based place in that list, never its name (R08: wall 240
 /// moved from C4 to BT-P by its Pier field alone; SP1 and R33: a beam's spandrel in the upper half of its label slot). So
-/// a rename is the name field alone. A delete is the exact opposite of the add ETABS saved (163 of series 3, R33, SP1: a
-/// record put after the last), so only the last label, held by no wall, frame or pier design overwrite, is taken away.
+/// a rename is the name field alone. A delete takes the record out and moves every later label's place down one, as ETABS 23.2 did
+/// when it deleted spandrel S B before S C (GP10b, 2026-12-23).
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -27,23 +27,26 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Takes away the last pier label when nothing holds it: no wall's Pier field, no frame's pier half of its
-    /// label slot and no pier design overwrite names its place. A label in use, or one before others (whose places would
-    /// all move), is named: no save of the program's own shows that.</summary>
+    /// <summary>Takes a pier label away (Ahmed 2026-12-24). An object that still has it is left with none, its design overwrites go,
+    /// and every label after it moves up one place in the walls' Pier field, the frames' half of the label slot and the design's
+    /// pier numbers, as ETABS did for a spandrel label (GP10b).</summary>
     public void DeletePierLabel(string name)
     {
         var list = LabelList(PierList, "WallPier", "pier");
         var place = list.FindIndex(p => p.Field("Name")?.Text == name) + 1;
         if (place == 0) throw new InvalidDataException($"The model has no pier label {name}.");
-        if (place != list.Count) throw Refused($"deleting pier label {name}, which is not the last pier label (every pier label after it would move up one place; the program's saves only add a label at the end)");
         if (list.Count == 1) throw Refused($"deleting pier label {name}, the model's only pier label (no save shows the list left empty)");
+        var last = place == list.Count && !LabelHeld(place, "PierNumber");
+        TakeOverwrites("PierNumber", place);
         foreach (var area in List(ObjectsSection, ShellList, "areas"))
-            if (area.Field("Pier")?.Number == place) throw Refused($"deleting pier label {name}, which area {area.Items![SName].Text} still has");
+            if (area.Field("Pier") is { } p) { if (p.Number == place) (p.Number, last) = (0, false); else if (p.Number > place) p.Number--; }
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
-            if (frame.Items is { } f && f.Count > LabelsAt(frame) && f[LabelsAt(frame)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double
-                && (BitConverter.ToInt64(slots[FPierSlot].Bytes) & 0xFFFFFFFF) == place)
-                throw Refused($"deleting pier label {name}, which frame {f[FName].Text} still has");
-        if (PierOverwrites(Model.Section(DesignSection)).Any(w => w.Field("PierNumber")?.Number == place)) throw Refused($"deleting pier label {name}, which has pier design overwrites");
+            if (frame.Items is { } f && f.Count > LabelsAt(frame) && f[LabelsAt(frame)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double)
+            {
+                var both = BitConverter.ToInt64(slots[FPierSlot].Bytes);
+                if ((both & 0xFFFFFFFF) is var at && at >= place) { BitConverter.GetBytes((both & ~0xFFFFFFFFL) | (at == place ? 0 : at - 1)).CopyTo(slots[FPierSlot].Bytes, 0); last = false; }
+            }
+        if (!last) NotProvenInEtabs($"pier label {name} deleted");
         list.RemoveAt(place - 1);
         Changed();
     }
@@ -58,9 +61,7 @@ public sealed partial class EdbEdits
         if (place == 0) throw new InvalidDataException($"The model has no spandrel label {name}.");
         if (list.Count == 1) throw Refused($"deleting spandrel label {name}, the model's only spandrel label (no save shows the list left empty)");
         long Moved(long at) => at == place ? 0 : at > place ? at - 1 : at;
-        foreach (var n in Model.Section(DesignSection).All("SpandrelOverwrite").Concat(Model.Section(DesignSection).All("WallOverwrite")).Select(w => w.Field("SpandrelNumber")).OfType<Value>())
-            if (n.Number == place) throw Refused($"deleting spandrel label {name}, which has spandrel design overwrites");
-            else n.Number = Moved(n.Number);
+        TakeOverwrites("SpandrelNumber", place);
         foreach (var area in List(ObjectsSection, ShellList, "areas")) area.Items![WallSpandrelLabel].Number = Moved(area.Items[WallSpandrelLabel].Number);
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
             if (frame.Items is { } f && f.Count > LabelsAt(frame) && f[LabelsAt(frame)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double)
@@ -71,6 +72,25 @@ public sealed partial class EdbEdits
         list.RemoveAt(place - 1);
         NotProvenInEtabs($"spandrel label {name} deleted");
         Changed();
+    }
+
+    bool LabelHeld(long place, string field) => Overwrites(field).Any(w => w.Field(field)?.Number == place);
+
+    /// <summary>The design records that name a pier or a spandrel label by its place.</summary>
+    List<Value> Overwrites(string field) => Model.Section(DesignSection).All("SpandrelOverwrite").Concat(Model.Section(DesignSection).All("WallOverwrite")).Where(w => w.Field(field) is not null).ToList();
+
+    /// <summary>The design overwrites of the label at a place go with it, and the later labels' take the place before.</summary>
+    void TakeOverwrites(string field, long place)
+    {
+        var gone = Overwrites(field).Where(w => w.Field(field)!.Number == place && w.Class == (field == "PierNumber" ? "WallOverwrite" : "SpandrelOverwrite")).ToHashSet(ReferenceEqualityComparer.Instance);
+        void Walk(Value v)
+        {
+            if (v.Items is not { } items) return;
+            if (items.RemoveAll(gone.Contains) > 0 && v.Kind == Kind.List) { if (v.Rows > 1) v.Rows = items.Count; else v.Columns = items.Count; if (items.Count == 0) { v.Items = null; v.Rows = v.Columns = 0; } }
+            foreach (var x in items) Walk(x);
+        }
+        if (gone.Count > 0) Walk(Model.Section(DesignSection));
+        foreach (var n in Overwrites(field).Select(w => w.Field(field)!)) if (n.Number == place) n.Number = 0; else if (n.Number > place) n.Number--;
     }
 
     /// <summary>Makes spandrel label <paramref name="name"/> multistory or not (Define > Spandrel Labels; every-option

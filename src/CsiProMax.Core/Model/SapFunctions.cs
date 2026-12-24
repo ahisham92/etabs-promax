@@ -39,7 +39,7 @@ public static class SapFunctions
         ["Function - Response Spectrum - IBC2009"] = ["Name", "Period", "Accel", "FuncDamp", "AccOption", "Latitude", "Longitude", "ZipCode", "Ss", "S1", "TL", "SiteClass", "Fa", "Fv", "SDS", "SD1"],
         ["Function - Response Spectrum - IBC2012"] = ["Name", "Period", "Accel", "FuncDamp", "AccOption", "Latitude", "Longitude", "ZipCode", "Ss", "S1", "TL", "SiteClass", "Fa", "Fv", "SDS", "SD1"],
         ["Function - Response Spectrum - ASCE 7-16"] = ["Name", "Period", "Accel", "FuncDamp", "Ss", "S1", "TL", "SiteClass", "Fa", "Fv", "SDS", "SD1"],
-        ["Function - Response Spectrum - ASCE 7-22"] = ["Name", "Period", "Accel", "FuncDamp", "Direction", "SpecType", "SiteClass", "Sds", "Sd1", "Sms", "Sm1", "TL"],
+        ["Function - Response Spectrum - ASCE 7-22"] = ["Name", "Period", "Accel", "FuncDamp", "Direction", "SpecType", "SiteClass", "Ssd", "Sd1", "Sms", "Sm1", "TL"],
         ["Function - Response Spectrum - IS1893:2002"] = ["Name", "Period", "Accel", "FuncDamp", "Z", "SoilType"],
         ["Function - Response Spectrum - IS 1893:2016"] = ["Name", "Period", "Accel", "FuncDamp", "SeismicZone", "Z", "I", "SoilType", "R"],
         ["Function - Response Spectrum - Italian 3274"] = ["Name", "Period", "Accel", "FuncDamp", "PGA", "SoilType", "StructFact", "SpecLevel", "Direction", "StructType"],

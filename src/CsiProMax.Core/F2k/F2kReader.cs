@@ -401,6 +401,8 @@ public static class F2kReader
             if (m.ShellSections.Find(x => x.Name == S(r, "Name")) is { IsWall: false } wall)
                 try { PropertyDefs.SetShellType(m, wall.Name, wall.Name, true, "Slab", wall.Get("MODELINGTYPE") ?? "ShellThin", wall.Thickness ?? D(r, "Wall Thickness"), wall.Material, false); }
                 catch (ArgumentException ex) { notes.Add($"Wall section {wall.Name}: {ex.Message}"); }
+        foreach (var r in T("WALL PROPERTY DEFINITIONS - SPECIFIED").Where(r => S(r, "Include Auto Rigid Zone?").Equals("Yes", StringComparison.OrdinalIgnoreCase)))
+            if (m.ShellSections.Find(x => x.Name == S(r, "Name")) is { IsWall: true, Lines.Count: > 0 } zoned && zoned.Get("AUTORIGIDZONEAREA") is null) zoned.Lines[0].AddRange(["AUTORIGIDZONEAREA", E2kText.Quote("Yes")]);
         foreach (var r in T("SLAB PROPERTY DEFINITIONS").Where(r => S(r, "One Way Load Distribution?").Equals("Yes", StringComparison.OrdinalIgnoreCase)))
             if (m.ShellSections.Find(x => x.Name == S(r, "Name")) is { IsWall: false } slab && slab.Lines.Count > 0 && slab.Get("ONEWAYLOADDIST") is null)
             {

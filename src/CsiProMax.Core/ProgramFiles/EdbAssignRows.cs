@@ -18,7 +18,7 @@ public static partial class EdbModel
         AutoEdgeTable = "Area Assignments - Auto Edge Constraints", AreaMaterialTable = "Area Assignments - Material Overwrites";
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
-    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable,
+    public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable, FloorMeshTable,
         FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable];
 
     /// <summary>The tables ETABS showed the places of in AS1a to AS1c (2026-12-23, EdbEdits.AssignKinds.cs). An area's insertion point itself is
@@ -31,8 +31,12 @@ public static partial class EdbModel
     /// joints or not, at crossings or not, a longest length).</summary>
     public const string FrameMeshTable = "Frame Assignments - Frame Auto Mesh Options";
 
+    /// <summary>A floor's auto mesh: the .e2k has words for every option but one, Rigid Diaphragm and Mass Only, which stays a row.</summary>
+    public const string FloorMeshTable = "Area Assignments - Floor Auto Mesh Options", RigidMesh = "Rigid Diaphragm and Mass Only";
+    public static bool IsRigidMesh(Assign a) => MeaningOf(a, FloorMeshTable).GetValueOrDefault("MeshOption") == RigidMesh;
+
     /// <summary>The area tables of <see cref="RecordTables"/>.</summary>
-    public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable];
+    public static readonly string[] AreaRecordTables = [AreaMassTable, AreaMaterialTable, AutoEdgeTable, FloorMeshTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable];
 
     /// <summary>The assignment rows the file's records hold, put on the model's objects (after the text is read).</summary>
     public static void PutAssignRows(ProgramFile file, StructuralModel model)
@@ -44,6 +48,7 @@ public static partial class EdbModel
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
         writer.PutSafeShapes(model); // a tee whose web tapers and a General section, or each save wrote them again
+        writer.PutRigidZones(model);
     }
 
     internal sealed partial class Writer
@@ -135,6 +140,7 @@ public static partial class EdbModel
                 if (s.Items is { Count: > EdbEdits.SEdgeConstraint } si)
                 {
                     if (si[EdbEdits.SMaterialOverwrite].Number > 0) Put(area, AreaMaterialTable, new() { ["Material"] = Material(si[EdbEdits.SMaterialOverwrite].Number) });
+                    if (si[EdbEdits.SFloorMesh].Number == EdbEdits.RigidFloorMesh && s.Field("WallMesh")?.Number != -2 && s.Field("Kind")?.Number == 3) Put(area, FloorMeshTable, new() { ["MeshOption"] = RigidMesh });
                     if (si[EdbEdits.SEdgeConstraint].Number == 0) Put(area, AutoEdgeTable, new() { ["Constraint"] = "No" });
                 }
             }
@@ -228,6 +234,12 @@ public static partial class EdbModel
             if (V("AutoMesh").Equals("No", StringComparison.OrdinalIgnoreCase)) return o;
             foreach (var k in new[] { "AtIntJoints", "AtIntersect" }) if (V(k).Equals("No", StringComparison.OrdinalIgnoreCase)) o[k] = "No";
             if (V("MaxLength").Equals("Yes", StringComparison.OrdinalIgnoreCase) && Num(V("SegLength"), out var longest) && longest > 0) o["SegLength"] = N(longest);
+            return o;
+        }
+        // The words say the options a floor's row has words for, and its Add Restraints.
+        if (table.Equals(FloorMeshTable, StringComparison.OrdinalIgnoreCase) && (row.GetValueOrDefault("MeshOption") ?? "").Trim().StartsWith("Rigid", StringComparison.OrdinalIgnoreCase))
+        {
+            o["MeshOption"] = RigidMesh;
             return o;
         }
         // Auto edge constraint: Yes is every area's default, so only No means something (A11).

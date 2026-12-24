@@ -18,7 +18,7 @@ public sealed partial class EdbEdits
         long Whole(string key) => long.Parse(words[key], NumberStyles.Integer, CultureInfo.InvariantCulture);
         var column = words.GetValueOrDefault("TYPE") == "Column";
         var switched = column != (c[3].Number == 1);
-        string Drawn() => string.Join("|", new[] { 12, 13, 14, 15, 20, 22 }.Where(k => k < c.Count).Select(k => c[k].Number + ":" + Convert.ToHexString(c[k].Bytes)));
+        string Drawn() => string.Join("|", new[] { 10, 12, 13, 14, 15, 20, 22 }.Where(k => k < c.Count).Select(k => c[k].Number + ":" + Convert.ToHexString(c[k].Bytes)));
         var (drawn, bar) = (Drawn(), c.Count > 21 ? Convert.ToHexString(c[20].Bytes) : "");
         foreach (var (key, value) in words)
         {
@@ -44,9 +44,14 @@ public sealed partial class EdbEdits
                 case "DESIGNCHECK" when column && value is "DESIGN" or "CHECK": c[16].Number = value == "DESIGN" ? 1 : 0; break;
                 case "PATTERN" when column:
                     var p = value.Split('-');
-                    if (p[0] == "C" && s.Field("Shape")!.Number == 8) throw Refused($"a ring of bars ({value}) on section {name}, a rectangle, which the program lays out in rows");
-                    if (p is ["C", var n] && long.TryParse(n, out var bars)) c[13].Number = bars;
-                    else if (p is ["R", var n3, var n2] && long.TryParse(n3, out var b3) && long.TryParse(n2, out var b2)) { c[15].Number = b3; c[14].Number = b2; }
+                    // The bar layout's kind is the value before the ties': 1 in rows, 2 round a ring, as every rectangle and circle
+                    // of the files seen has them (2026-12-24). So a rectangle takes a ring too (Ahmed: find how it is done).
+                    if (p is ["C", var n] && long.TryParse(n, out var bars) && bars >= 3) { c[13].Number = bars; c[10].Number = 2; }
+                    else if (p is ["R", var n3, var n2] && long.TryParse(n3, out var b3) && long.TryParse(n2, out var b2))
+                    {
+                        (c[15].Number, c[14].Number) = (b3, b2);
+                        if (s.Field("Shape")!.Number != 9) c[10].Number = 1;
+                    }
                     else throw Refused($"bar pattern {value}");
                     break;
                 default:
@@ -71,6 +76,7 @@ public sealed partial class EdbEdits
             }
             DrawColumnBars(s);
         }
+        if (column && c[10].Number == 2 && s.Field("Shape")!.Number != 9) NotProven($"bars in a ring in section {name}");
         Changed();
     }
 }

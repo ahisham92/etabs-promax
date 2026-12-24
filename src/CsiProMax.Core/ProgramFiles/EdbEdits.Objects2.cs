@@ -158,6 +158,28 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A wall's or sloped area's local axes turned about axis 3 (Assign > Shell > Local Axes), its angle with them. The
+    /// record holds the three axes as columns: P0155's walls have axis 1 along the wall, axis 2 up and axis 3 across, at angle 0,
+    /// and its slab at -11.74 has the same columns turned. No save shows a wall turned, so it is said as not proven.</summary>
+    public void SetAreaAngle(string area, double degrees)
+    {
+        var shell = FindArea(area);
+        var angle = shell.Field("Angle") ?? throw NoTemplate("an area's angle");
+        if (shell.Items![SAxes].Items is not { Count: 9 } ax) throw NoTemplate("an area's local axes");
+        if (degrees == angle.Double) return;
+        var turn = Math.PI * (degrees - angle.Double) / 180;
+        var (c, s) = (Math.Cos(turn), Math.Sin(turn));
+        for (var k = 0; k < 9; k += 3)
+        {
+            var (one, two) = (ax[k].Double, ax[k + 1].Double);
+            SetDouble(ax[k], c * one + s * two);
+            SetDouble(ax[k + 1], c * two - s * one);
+        }
+        SetDouble(angle, degrees);
+        NotProven($"local axes of area {area} turned");
+        Changed();
+    }
+
     /// <summary>What ETABS 23.2 gives a floor added by coordinates, whatever the floor copied for it held (R24 on Ahmed's
     /// run copy, 2026-12-05: a 5 m square on four new corners at LVL 02-TOC, D600): its bay left selected, the new-area
     /// flag 7, no angle (local axes along X and Y, or turned over for corners clockwise), insertion point not at the top,

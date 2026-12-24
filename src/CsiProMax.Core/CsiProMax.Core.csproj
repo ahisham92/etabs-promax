@@ -19,6 +19,8 @@
     <EmbeddedResource Include="Seeds/forms-sap2000.txt" LogicalName="forms-sap2000.txt" />
     <!-- SAFE's own tables and fields, from SAFE's own .f2k exports (SafeTables). -->
     <EmbeddedResource Include="Seeds/tables-safe.txt" LogicalName="tables-safe.txt" />
+    <!-- The section library's sizes and the program's own auto select lists (LibrarySizes). -->
+    <EmbeddedResource Include="Seeds/library-sizes.txt" LogicalName="library-sizes.txt" />
     <!-- SAP2000's own tables and fields, from its XML file of table and field keys (SapTableKeys). -->
     <EmbeddedResource Include="Seeds/tables-sap2000.txt" LogicalName="tables-sap2000.txt" />
     <EmbeddedResource Include="Seeds/functions-sap2000.txt" LogicalName="functions-sap2000.txt" />
