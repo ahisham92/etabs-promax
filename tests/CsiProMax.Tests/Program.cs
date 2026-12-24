@@ -1035,6 +1035,7 @@ foreach (var (name, body) in Safe20CasesTests.All()) Test(name, body);
 foreach (var (name, body) in SafeDefineMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SafeFormsRound2Tests.All()) Test(name, body);
 foreach (var (name, body) in SafeNewModelTests.All()) Test(name, body);
+foreach (var (name, body) in SafeAssignGapTests.All()) Test(name, body);
 foreach (var (name, body) in SafeKeptTests.All()) Test(name, body);
 foreach (var (name, body) in SafeKeptTests.Follows()) Test(name, body);
 foreach (var (name, body) in StripWidthsTests.All()) Test(name, body);
