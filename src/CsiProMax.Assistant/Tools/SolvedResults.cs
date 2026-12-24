@@ -127,6 +127,15 @@ internal sealed class SolvedResults
     /// </summary>
     internal bool EachCase => IsSafe(_edb);
 
+    /// <summary>With <see cref="EachCase"/>, the calls a load case was found the same for that has more than zeros in it.</summary>
+    private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a call may be shown at all. With <see cref="EachCase"/> only once one load case of it was found the
+    /// program's own, and not one of nothing but zeros: those are the same however they are worked out.
+    /// </summary>
+    internal bool Shows(string call) { if (!EachCase) return true; lock (_lock) return _shown.Contains(call); }
+
     /// <summary>How the shells are worked out where the evidence does not say: SAFE's own numbers choose (<see cref="Prove"/>).</summary>
     private (bool Ties, ThickPlate.Way Thick) _way;
 
@@ -203,7 +212,7 @@ internal sealed class SolvedResults
                 calls[c] = new JsonObject
                 {
                     ["classes"] = new JsonObject(s.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1),
+                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1), ["shown"] = _shown.Contains(c),
                 };
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick };
             var file = Path.Combine(_folder, FileName);
@@ -244,6 +253,7 @@ internal sealed class SolvedResults
                     if (v["rest"] is JsonArray { Count: > 0 } rest) made._rest[call] = rest.Select(x => x!.GetValue<string>()).ToList();
                     if (v["times"]?.GetValue<double>() is { } times && times != 1) made._times[call] = times;
                     if (v["differ"]?.GetValue<string>() is { } said) made._differ[call] = said;
+                    if (v["shown"]?.GetValue<bool>() == true) made._shown.Add(call);
                     if (v["by_object"]?.GetValue<bool>() == true) made._byObject.Add(call); else made._byObject.Remove(call);
                 }
                 return _of = made;
@@ -355,7 +365,7 @@ internal sealed class SolvedResults
     private readonly Dictionary<string, bool> _moves = new(StringComparer.Ordinal);
 
     /// <summary>Whether a load case moves any joint.</summary>
-    private bool Moves(string loadCase)
+    internal bool Moves(string loadCase)
     {
         lock (_lock)
         {
@@ -376,7 +386,7 @@ internal sealed class SolvedResults
             var of = Enumerable.Range(0, _cases.Count).Where(i => ClassOf(call, _cases[i]) == k).ToList();
             // zeros are the same however they are worked out: a load case with nothing in it proves nothing of the others
             if (of.Count == 0) continue;
-            var at = of.FirstOrDefault(i => Moves(_cases[i]), of[0]);
+            var at = of.Count == 1 ? of[0] : of.FirstOrDefault(i => Moves(_cases[i]), of[0]);
             yield return (k, KindOf(call, _cases[at])!, at);
         }
     }
@@ -761,6 +771,8 @@ internal sealed class SolvedResults
             }
             // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
             if (why is null && (times != 1 || !_times.ContainsKey(call))) _times[call] = times;
+            if (why is not null) _shown.Remove(call);
+            else if (api.Numbers.Any(n => Fields[call].Names.Contains(n.Name) && !n.Name.Contains("Angle", StringComparison.Ordinal) && n.Values.Any(x => x != 0))) _shown.Add(call);
             if (_calls.TryGetValue(call, out var classes))
             {
                 classes[ClassOf(call, loadCase)!] = why ?? Proven;
@@ -776,15 +788,15 @@ internal sealed class SolvedResults
     /// <summary>
     /// Takes the way of working out the shells that gives the program's own numbers for a load case, when the one in use
     /// does not: the ties at the walls' corners for the joint forces, and how a thick shell bends (<see cref="ThickPlate"/>).
-    /// What a call already found the same rests on is left as it is.
+    /// What a call already found the same rests on is left as it is (a load case of zeros says nothing of it).
     /// </summary>
     private void Choose(string call, string loadCase, NumericResults.Read api)
     {
         bool settled;
-        lock (_lock) settled = _calls.Any(c => IsShell(c.Key) && c.Value.Values.Contains(Proven));
+        lock (_lock) settled = _shown.Any(IsShell);
         var thick = !settled && _m.ShellSections.Any(s => s.Thick) ? ThickPlate.Ways : [_way.Thick];
         bool[] ties = call == "AreaJointForceShell" ? [_way.Ties, !_way.Ties] : [_way.Ties];
-        lock (_lock) if (_calls.TryGetValue(call, out var had) && had.Values.Contains(Proven)) return;
+        if (Shows(call)) return;
         if (thick.Count * ties.Length < 2) return;
         var (best, least) = (_way, int.MaxValue);
         foreach (var way in from b in ties from t in thick select (b, t))
@@ -799,7 +811,14 @@ internal sealed class SolvedResults
     }
 
     /// <summary>A call is given up: every class of it, with why.</summary>
-    internal void Drop(string call, string why) { lock (_lock) if (_calls.TryGetValue(call, out var classes)) foreach (var k in classes.Keys.ToList()) classes[k] = why; }
+    internal void Drop(string call, string why)
+    {
+        lock (_lock)
+        {
+            _shown.Remove(call);
+            if (_calls.TryGetValue(call, out var classes)) foreach (var k in classes.Keys.ToList()) classes[k] = why;
+        }
+    }
 
     /// <summary>The elements of a call that differ, to be read from the program for every load case worked out.</summary>
     internal IReadOnlyList<string> Rest(string call) { lock (_lock) return [.. _rest.GetValueOrDefault(call, [])]; }
