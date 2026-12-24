@@ -335,8 +335,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // Read only when the Z(...) just before it held 0 (edits2/28 and A36 saved by ETABS 23.2: a spring
                 // property keeps either a list of links or one spring's numbers inline). After a whole number, read only
                 // when that number is not 0: a beam's web openings, whose list is there only when it has some (OW01,
-                // ETABS 23.2, 2026-12-23).
-                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 }))
+                // ETABS 23.2, 2026-12-23). After a list, read only when the byte just before that list is 1: the design envelopes
+                // of composite beams, which follow all of their overwrites (OW01, and design-small of 2026-12-24 with 12 beams and none).
+                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 })
+                    && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }]))
                 {
                     output.Add(new Value { Kind = f.Kind, Name = f.Name });
                     return at;
