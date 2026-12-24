@@ -643,6 +643,29 @@ public static partial class SdbSave
                 }
         }
 
+        // SAP2000 keeps a class of its own for every vehicle, by its name and at factor 1. One given another factor became a second class when
+        // SAP2000 opened it, C93-HL-1, and the moving load cases took the wrong one (NP5): the second class is made here, and the cases go to it.
+        const string classes = "VEHICLES 4 - VEHICLE CLASSES";
+        foreach (var r in Now(classes).Where(r => S(r, "VehClass") == S(r, "VehName") && S(r, "ScaleFactor").Length > 0 && D(r, "ScaleFactor") != 1).ToList())
+        {
+            var vehicle = S(r, "VehName");
+            var k = 1;
+            while (Now(classes).Exists(c => S(c, "VehClass") == $"{vehicle}-{k}")) k++;
+            Now(classes).Add(new(r, StringComparer.OrdinalIgnoreCase) { ["VehClass"] = $"{vehicle}-{k}" });
+            r["ScaleFactor"] = "1";
+            foreach (var c in Now("CASE - MOVING LOAD 1 - LANE ASSIGNMENTS").Where(c => S(c, "VehClass") == vehicle)) c["VehClass"] = $"{vehicle}-{k}";
+        }
+
+        // A friction isolator's axial direction is always nonlinear: SAP2000 made it so when it opened one given as linear (NP5, SC3a, 2026-12-24).
+        foreach (var r in Now("LINK PROPERTY DEFINITIONS 08 - SLIDING ISOLATOR").Where(r => S(r, "DOF") == "U1" && S(r, "Fixed") != "Yes" && S(r, "NonLinear") != "Yes"))
+        {
+            r["NonLinear"] = "Yes";
+            foreach (var k in new[] { "TransK", "TransC" }) if (S(r, k).Length == 0) r[k] = "0";
+        }
+        // The stiffness and damping a link takes in linear cases are asked only once a direction of it is nonlinear.
+        var nonlinear = now.Where(t => t.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).Where(r => S(r, "NonLinear") == "Yes").Select(r => S(r, "Link")).ToHashSet(StringComparer.Ordinal);
+        foreach (var r in Now("LINK PROPERTY DEFINITIONS 01 - GENERAL").Where(r => !nonlinear.Contains(S(r, "Link")))) { r.Remove("StiffLOpt"); r.Remove("StiffDOpt"); }
+
         // A case started from a linear one: SAP2000 starts a case only from a nonlinear one, so its user makes a nonlinear copy of the
         // linear case, with the same loads, and starts from that. The linear case and what uses it stay.
         const string definitions = "LOAD CASE DEFINITIONS", assigned = "CASE - STATIC 1 - LOAD ASSIGNMENTS";
@@ -3948,7 +3971,7 @@ public static partial class SdbSave
             (SdbEdits.LinkShape? Shape, string? Why, List<string> NotProven) Build(string name, Dictionary<string, string> r, List<(string Key, Dictionary<string, string> x)> typeRows)
             {
                 var own = SdbEdits.LinkTypes.FirstOrDefault(t => t.Word.Equals(S(r, "LinkType"), StringComparison.OrdinalIgnoreCase)).Table;
-                if (own is not null && typeRows.Where(x => !x.Key.Equals(own, StringComparison.OrdinalIgnoreCase)).Select(x => x.Key).Distinct().ToList() is { Count: > 0 } others)
+                if (own is not null && typeRows.Where(x => !x.Key.Equals(own, StringComparison.OrdinalIgnoreCase) && !x.Key.StartsWith(SdbEdits.LinkHysteresisPrefix, StringComparison.OrdinalIgnoreCase)).Select(x => x.Key).Distinct().ToList() is { Count: > 0 } others)
                     return (null, $"link property {name} ({S(r, "LinkType")}) with rows in {string.Join(", ", others)}", []);
                 var (shape, why, unproven) = SdbEdits.LinkOf(r, [.. typeRows.Select(x => x.x)], S(r, "Color") is { Length: > 0 } c ? Color(c) : 8421504);
                 return (shape, why is null ? null : $"link property {name} ({why})", unproven);

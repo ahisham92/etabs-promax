@@ -5192,8 +5192,7 @@ public sealed partial class SdbEdits
         {
             // A plane or asolid turned into a shell: its kind, arc and own angle go.
             section.Items[12].Bytes = new byte[section.Items[12].Bytes.Length];
-            SetDouble(section.Items[9], 0); SetDouble(section.Items[10], 0);
-            SetDouble(section.Field("MatAngle")!, angle);
+            SetDouble(section.Items[9], 0); SetDouble(section.Items[10], angle);
         }
         shells[at] = section;
         Recount("ShellSections");

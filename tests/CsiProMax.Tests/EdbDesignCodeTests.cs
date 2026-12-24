@@ -31,12 +31,14 @@ static class EdbDesignCodeTests
             Check(ProgramForms.E2kPreferences(safe, "slab")["CODE"] == "IS 456-2000", "SAFE's line keeps the table's name");
         });
 
-        yield return ("design codes: the composite walls' code is not one to pick for the concrete walls", () =>
+        yield return ("design codes: the composite walls' code picked leaves the concrete walls' code, and says how a wall goes by it", () =>
         {
             var m = new StructuralModel { Target = "etabs" };
-            try { ProgramForms.SetCode(m, "shear_wall", ProgramForms.CompositeWallCode); }
-            catch (ArgumentException e) { Check(e.Message.Contains("composite walls"), e.Message); return; }
-            throw new Exception("it was taken");
+            ProgramForms.SetCode(m, "shear_wall", "ACI 318-19");
+            ProgramForms.SetCode(m, "shear_wall", ProgramForms.CompositeWallCode);
+            Check(ProgramForms.Code(m, "shear_wall") == "ACI 318-19", "the concrete walls' code is " + ProgramForms.Code(m, "shear_wall"));
+            var said = ProgramForms.CompositeWallNote(m);
+            Check(said.Contains("0 walls") && said.Contains("stay on ACI 318-19") && said.Contains("define_shell_type"), said);
         });
 
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");

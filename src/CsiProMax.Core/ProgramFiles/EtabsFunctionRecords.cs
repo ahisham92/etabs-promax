@@ -201,7 +201,7 @@ public static class EtabsFunctionRecords
     /// ETABS's own table took them (FN3).</summary>
     static bool NothingSaid(Shape shape, string column, string value) => column is "R" or "D" or "I" && shape.Code == 46 && Num(value) == 0;
 
-    /// <summary>S, Tb, Tc and Td ETABS has for a country of its own and ground (type 1, F119, F120 and F122 of FN1), or null for one no save showed.
+    /// <summary>S, Tb, Tc and Td ETABS has for a country of its own and ground (type 1, F119, F120 and F122 of FN1, G109 and G111 of EF2), or null for one no save showed.
     /// Portugal's S falls from 1.35 to 1 as ag goes from 1 to 4 m/s2 (its annex, NA.3.2.2.2; ETABS's curve at 0.4 g has 1.009, G108 of EF1).</summary>
     static double[]? OfCountry(Dictionary<string, string> row)
     {
@@ -211,7 +211,9 @@ public static class EtabsFunctionRecords
         {
             ("Norway", "B") => [1.3, 0.1, 0.25, 1.5],
             ("Portugal", "B") => [Num(row.GetValueOrDefault("Ag")) is { } ag ? 1.35 - 0.35 / 3 * (Math.Clamp(ag * 9.80665, 1, 4) - 1) : 1, 0.1, 0.6, 2],
+            ("Singapore", "C") => [1.6, 0.4, 1.1, 10.4],
             ("Singapore", "D") => [2.5, 0.9, 1.6, 4.6],
+            ("Singapore", "S1") => [3.2, 1.6, 2.4, 2.4],
             _ => null,
         };
     }
@@ -228,6 +230,7 @@ public static class EtabsFunctionRecords
                 var own = OfCountry(row);
                 return own is not null && new[] { "S", "Tb", "Tc", "Td" }.Zip(own).All(x => Num(W(x.First)) is { } y && Math.Abs(y - x.Second) < 0.0006) ? null
                     : $"The program has values of its own for S, Tb, Tc and Td in {W("Country")} and does not take the ones given";
+            case 26 when Num(W("DampParam")) is not > 0: return "The program gives no spectrum for a damping of 0"; // F035 to F043
             case 31 when W("Config") == "Irregular": return "The program takes a quarter off the R of an irregular structure again each time it opens the file"; // G349: 5.25 saved back as 3.9375
             case 40: return "The program puts Sa(5.0) in the place of F(5.0) when it saves, and its curve is wrong from 5 s on when the file is opened again"; // F302 to F308, G327: 0.0012 g for 0.065
             case 41 when W("Seismicity") == "9" && W("SoilCat") is "III" or "IV": return "The program gives no spectrum for soil III or IV at seismicity 9"; // G391, G392: all nought
@@ -250,6 +253,7 @@ public static class EtabsFunctionRecords
             if (!Has("Fa")) yield return ("Fa", N(SiteCoefficients.Fa(code, site, ss)));
             if (!Has("Fv")) yield return ("Fv", N(SiteCoefficients.Fv(code, site, s1)));
         }
+        if (shape.Code == 26 && !Has("DampParam")) yield return ("DampParam", "0.05"); // with 0 ETABS's curve is nought (F035 to F043)
         if (shape.Code is 48 or 54 && !Has("TL")) yield return ("TL", "5"); // the form's; ETABS's own table has no TL and leaves 8 s there
         if (shape.Code is 20 or 47 && !Has("Xi") && (row.GetValueOrDefault("SpecType") ?? "").StartsWith("Elastic", StringComparison.Ordinal)) yield return ("Xi", "5"); // left empty it was 0, and ETABS's curve 1.41 times the code's (G155)
         if (shape.Code is 15 or 42 && row.GetValueOrDefault("Direction") != "Vertical" && !(Has("S") && Has("Tb") && Has("Tc") && Has("Td")))
@@ -291,7 +295,6 @@ public static class EtabsFunctionRecords
                 var ground = W("SGroundType") is { Length: > 0 } own ? own : W("GroundType");
                 var n = SingaporeGround.FirstOrDefault(x => x.Value.Equals(ground, StringComparison.OrdinalIgnoreCase)).Key;
                 if (n == 0) throw new InvalidDataException($"The function's SGroundType is \"{ground}\"; Singapore's are C, D and S1.");
-                if (n != 2) unproven.Add($"SGroundType {ground} of {shape.Table}");
                 BitConverter.GetBytes(n).CopyTo(run, 484);
                 break;
             }

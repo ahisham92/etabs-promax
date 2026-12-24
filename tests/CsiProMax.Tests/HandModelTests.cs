@@ -393,7 +393,10 @@ static class HandModelTests
             var uls = m.Model.Combos.Find(c => c.Name == "ULS")!;
             Check(uls.Lines.Any(l => l.Contains("\"Finishes\"")), "and the combinations that use it");
             Check(m.Model.Combos.Find(c => c.Name == "ENV")!.Lines.Any(l => l[0] == "LOADCOMBO"), "a combination of combinations");
-            Check(Error(m, "delete_definition", """{"kind":"load_pattern","name":"Finishes"}""").Contains("combinations"), "a pattern used by a combination is not deleted");
+            var also = Ok(m, "delete_definition", """{"kind":"load_pattern","name":"Finishes"}""")["result"]!["also_changed"]!.ToJsonString();
+            Check(also.Contains("ULS") && !m.Model.Combos.Find(c => c.Name == "ULS")!.Lines.Any(l => l.Contains("\"Finishes\"")), "a pattern a combination uses is taken out of it, and the answer says so (Ahmed 2026-12-24): " + also);
+            Undo(m);
+            Check(m.Model.Combos.Find(c => c.Name == "ULS")!.Lines.Any(l => l.Contains("\"Finishes\"")), "and one undo brings both back");
             Check(Error(m, "delete_definition", """{"kind":"combination","name":"ULS"}""").Contains("other combinations"), "a combination inside another is not deleted");
             Ok(m, "define_combination", """{"name":"ULS2","was":"ULS","type":"Linear Add","cases":[{"case":"Dead","factor":1.35},{"case":"Live","factor":1.5}]}""");
             Check(m.Model.Combos.Find(c => c.Name == "ENV")!.Lines.Any(l => l.Contains("\"ULS2\"")), "renaming a combination follows into the envelope");

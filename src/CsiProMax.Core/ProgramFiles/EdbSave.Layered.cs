@@ -14,6 +14,26 @@ public static partial class EdbSave
     static readonly (string Main, string Layers)[] LayeredTables =
         [("Slab Property Definitions", "Slab Property Definitions - Layers"), ("Wall Property Definitions - Specified", "Wall Property Definitions - Layers")];
 
+    /// <summary>The copy of a SAFE 20.1 file whose slabs and walls have one thickness in place of their layers.</summary>
+    public static string NoLayersCopy(string path) => Path.Combine(Path.GetDirectoryName(path) ?? "", $"{Path.GetFileNameWithoutExtension(path)} (no layers){Path.GetExtension(path)}");
+
+    /// <summary>
+    /// Writes the program's file at <paramref name="path"/> to <paramref name="output"/> without the records that could stop the program
+    /// opening it: slab panels, support lines, and the layers of SAFE 20.1's slabs and walls, whose record is ETABS 23.2's (2026-12-24).
+    /// Returns the layered slabs and walls, or null, with nothing written, when it holds none of these.
+    /// </summary>
+    public static List<string>? WithoutGuesses(string path, string output)
+    {
+        var file = ProgramFile.Read(path);
+        var layered = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Data.AsSpan().IndexOf("ShellPropertyLayer"u8) >= 0;
+        if (!layered && !HoldsPanels(file)) return null;
+        var records = ProgramModel.Open(file);
+        var layers = layered && EdbEdits.IsSafe20File(records) ? EdbEdits.TakeSafe20LayersOut(records) : [];
+        if (!EdbEdits.TakePanelsOut(records) && layers.Count == 0) return null;
+        records.Write(output);
+        return layers;
+    }
+
     static bool Layered(ShellSection s) => s.Get("MODELINGTYPE") == "Layered" && (s.Get("PROPTYPE") is "Slab" or "Wall");
     static bool LayerLine(List<string> line) => line.Contains("LAYERNAME");
 
