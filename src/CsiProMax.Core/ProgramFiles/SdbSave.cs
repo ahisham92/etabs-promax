@@ -3942,7 +3942,7 @@ public static partial class SdbSave
             (SdbEdits.LinkShape? Shape, string? Why, List<string> NotProven) Build(string name, Dictionary<string, string> r, List<(string Key, Dictionary<string, string> x)> typeRows)
             {
                 var own = SdbEdits.LinkTypes.FirstOrDefault(t => t.Word.Equals(S(r, "LinkType"), StringComparison.OrdinalIgnoreCase)).Table;
-                if (own is not null && typeRows.Where(x => !x.Key.Equals(own, StringComparison.OrdinalIgnoreCase)).Select(x => x.Key).Distinct().ToList() is { Count: > 0 } others)
+                if (own is not null && typeRows.Where(x => !x.Key.Equals(own, StringComparison.OrdinalIgnoreCase) && !x.Key.StartsWith(SdbEdits.LinkHysteresisPrefix, StringComparison.OrdinalIgnoreCase)).Select(x => x.Key).Distinct().ToList() is { Count: > 0 } others)
                     return (null, $"link property {name} ({S(r, "LinkType")}) with rows in {string.Join(", ", others)}", []);
                 var (shape, why, unproven) = SdbEdits.LinkOf(r, [.. typeRows.Select(x => x.x)], S(r, "Color") is { Length: > 0 } c ? Color(c) : 8421504);
                 return (shape, why is null ? null : $"link property {name} ({why})", unproven);
