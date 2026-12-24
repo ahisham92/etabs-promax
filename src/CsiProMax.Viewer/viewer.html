@@ -7942,7 +7942,7 @@ function etgItems(kind, code, table) {
   if (s) return s.tabs ? s.tabs : [["", s.items]];
   const named = {}; Object.keys(etgSpecs).filter(k => k.startsWith(kind + "|")).forEach(k => { const sp = etgSpecs[k]; (sp.tabs ? sp.tabs.flatMap(t => t[1]) : sp.items).forEach(it => { if (it[1] && it[1] !== "~" && !named[it[1]]) named[it[1]] = it[0]; }); });
   const own = program === "safe" && kind === "slab" ? safeFactorsOf(code) : {};
-  const list = (table || []).map(f => [named[f.field] || f.name, f.field, "", own[f.field] ?? null, /\?$/.test(f.name) ? YN : null]);
+  const list = (table || []).map(f => [named[f.field] || f.name, f.field, "", own[f.field] ?? null, /\?$/.test(f.name) ? YN : f.picks || null]);
   return [["", kind === "joist" ? list.map(x => x[1] === "DesProv" ? [...x.slice(0, 4), ["LRFD", "ASD"]] : x) : kind === "composite" ? list : [...(kind === "joist" ? [] : []), ...list]]];
 }
 async function etgPrefs(kind, code, tab) {
@@ -7955,6 +7955,7 @@ async function etgPrefs(kind, code, tab) {
   const j = tableCode ? await hmPost({tool: "program_forms", args: {design: kind, code: tableCode}}) : {ok: true, result: {items: [], e2k: {}, kept: {}, table: ""}};
   if (!j.ok) return hmSay(j.error, true);
   const r = j.result, row = Object.fromEntries((r.items || []).map(x => [x.field, x.value])), e2k = r.e2k || {}, kept = r.kept || {};
+  (r.items || []).forEach(x => { x.picks = (r.picks || {})[x.field]; }); // ETABS's own lists, for a code no picture shows (DesignPreferences.cs)
   const defs = hm.defs || {}, rebars = (defs.materials || []).filter(m => /rebar/i.test(m.type || "")).map(m => m.name), stories = (defs.stories || []).map(s => s.name || s).filter(Boolean);
   const safeSlab = program === "safe" && kind === "slab", bars = safeSlab ? ((((await hmRun("definition_data", {}, true)) || {}).result || {}).rebar_sizes || []).map(b => String(b.name)) : [], tabs = etgItems(kind, code, r.items), wall = kind === "shear_wall", composite = kind === "composite" || safeSlab;
   const sameCode = etgNorm(code) === etgNorm(now);
@@ -18681,7 +18682,7 @@ async function hmDefineTable(spec) {
   const pierSecs = Object.keys((pierKept && pierKept.ok && pierKept.result.kept) || {});
   const wallPicks = {PierSecType: ["", "General Reinforcing Section", "Simplified C and T", "Uniform Reinforcing Section", "NEHRP Wall Section"], DesignCheck: ["Program Determined", "Design", "Check"],
     SDGrade: ["Program Determined", "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], EndBar: wallBars, EdgeBar: wallBars,
-    Material: ["Program Determined", ...(wallOver ? (dd.materials || []).map(m => m.name) : [])], PierSecBot: ["", ...pierSecs], PierSecTop: ["", ...pierSecs],
+    Material: ["Program Determined", ...(wallOver ? ((hm.defs || {}).materials || []).map(m => m.name) : [])], PierSecBot: ["", ...pierSecs], PierSecTop: ["", ...pierSecs],
     SeisDesignGrade: ["Program Determined", ...(/Eurocode/.test(spec) ? ["DC High", "DC Medium", "DC Low", "Secondary"] : /CSA.*14$/.test(spec) ? ["Ductile Flexural Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Wall", "Ordinary Wall"]
       : ["Ductile Shear Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Shear Wall", "Moderately Ductile Coupled Wall", "Moderately Ductile Partially Coupled Wall", "Conventional Wall"])]};
   const names = [...new Set([...tables.flatMap(t => dd.tables[t].rows.map(r => r[key(t)])), ...labels])];

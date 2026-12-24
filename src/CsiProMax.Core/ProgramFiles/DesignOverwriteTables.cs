@@ -140,7 +140,14 @@ public static partial class EdbModel
             ["Omega1Major"] = "CmMajor", ["Omega1Minor"] = "CmMinor", ["U1Major"] = "B1Major", ["U1Minor"] = "B1Minor", ["U2Major"] = "B2Major", ["U2Minor"] = "B2Minor",
             ["Crc"] = "Pnc", ["Tr"] = "Pnt", ["Mrcx"] = "Mn3", ["Mrcy"] = "Mn2", ["Vrx"] = "Vn3", ["Vry"] = "Vn2",
         },
-        [ConcreteColumnOverwrites] = new(StringComparer.Ordinal) { ["BetaMajor"] = "KMajor", ["BetaMinor"] = "KMinor", ["EtaMajor"] = "DnsMajor", ["EtaMinor"] = "DnsMinor" },
+        [ConcreteColumnOverwrites] = ConcreteNames, [ConcreteBeamOverwrites] = ConcreteNames,
+    };
+
+    static Dictionary<string, string> ConcreteNames => new(StringComparer.Ordinal)
+    {
+        ["BetaMajor"] = "KMajor", ["BetaMinor"] = "KMinor", ["EtaMajor"] = "DnsMajor", ["EtaMinor"] = "DnsMinor", ["CTorsion"] = "Torsion", ["Tan(Theta)"] = "TanTheta", ["MaxAggSize"] = "AggSize",
+        ["cMajor"] = "c1rMajor", ["cMinor"] = "c1rMinor", ["k1ConcCompStressLimitRatio"] = "ConcCompStressLimitRatio", ["k3SteelTensStressLimitRatio"] = "SteelTensStressLimitRatio",
+        ["RebarTop"] = "LBarTop", ["RebarBot"] = "LBarBot", ["RibbedBar"] = "LRebarRibbed",
     };
 
     /// <summary>A name that is another item in this code than in AISC's: ETABS's own table showed another value there.</summary>
