@@ -381,6 +381,22 @@ creep rebar ratio.
 | An area meshed by points on edges, cookie cut lines, cookie cut points or general divide | The mesh record of Q1m2, its unused fields taken in the API's order | One area of each type, with a group other than ALL, a rotation and a general size |
 | Thickness or joint offsets by joint pattern | The 12 bytes after the "by object" word of Q1j and Q1k: pattern, then factor | One area of each by pattern Default times 0.3 |
 
+## SAP2000 values set through another one (.SDB)
+
+Some values SAP2000's forms have no box for, or only beside a choice. The Engine sets them the way SAP2000's user does and the save says what
+else changed (Ahmed 2026-12-24). Every route was read back from the file on P01; SAP2000 has not opened these yet:
+
+| Asked for | What the save does | Proof wanted |
+| --- | --- | --- |
+| A load case started from a linear static case | A nonlinear static copy of that case (its name with -NL), with the same loads, and the start from it | SAP2000 opens it, both cases as given |
+| Another kind of hardening, or station spacing by the other rule, with no number given | The choice, with the number the file has for it | The choice and the number in SAP2000's export |
+| A section cut's axis vector | The axis given by a vector too | The cut's axes in SAP2000's export |
+| The rebar diagram's negative fill colour | The positive one, which the file has for both | None: SAP2000 has one colour |
+| A joint made special, or ordinary again | The flag SAP2000's export is read from | SAP2000's export of the joint |
+
+A shear modulus typed gives Poisson's ratio, the Von Mises yield stress the material's own strength, and a load's distance along the frame its
+relative distance: values proven on their own.
+
 ## SAP2000 26.3's own file (.SDB): frame sections
 
 Compared with 13 fillet sections of SAP2000's save DA (2026-12-23), its trapezoid DC-Z1, 14 of P22g, and its API's 40 fillet sections and 40 trapezoids.
