@@ -12,7 +12,7 @@ public sealed partial class SdbEdits
     /// <summary>Changes a mass source in place, as SourceMass.SetMassSource does with a name the model has: the same fields
     /// x032 showed for a new one (Elements, Masses, Loads, NumLoads, the pattern places and factors). With
     /// <paramref name="makeDefault"/> it becomes the default and takes the old default's place in every load case.</summary>
-    public void SetMassSource(string name, bool elements, bool masses, IReadOnlyList<(string Pattern, double Factor)> loads, bool makeDefault)
+    public void SetMassSource(string name, bool elements, bool masses, IReadOnlyList<(string Pattern, double Factor)> loads, bool makeDefault, bool? useLoads = null)
     {
         Unlocked();
         var sources = List("MassSources");
@@ -22,7 +22,9 @@ public sealed partial class SdbEdits
         var patterns = List("LoadPatterns");
         m.Field("Elements")!.Number = elements ? 1 : 0;
         m.Field("Masses")!.Number = masses ? 1 : 0;
-        m.Field("Loads")!.Number = loads.Count > 0 ? 1 : 0;
+        // "Specified load patterns" ticked with none in the list, or patterns in the list and not ticked: the tick is its own place.
+        m.Field("Loads")!.Number = useLoads ?? loads.Count > 0 ? 1 : 0;
+        if (useLoads is { } tick && tick != loads.Count > 0) NotProven($"mass source {name} {(tick ? "from load patterns, with none given" : "not from load patterns, with some given")}");
         m.Field("NumLoads")!.Number = loads.Count;
         var places = loads.Select(l =>
         {
@@ -195,6 +197,7 @@ public sealed partial class SdbEdits
     {
         var cs = GridSystem(system);
         if (axis.ToUpperInvariant() is "R" or "T") { DeleteCylindricalLine(cs, system, axis.ToUpperInvariant() == "R" ? 0 : 1, id, coordinate); return; }
+        if (axis.Equals("Z", StringComparison.OrdinalIgnoreCase)) { DeleteZGridLine(cs, system, id, coordinate); return; }
         var a = axis.ToUpperInvariant() switch { "X" => 0, "Y" => 1, _ => throw Refused($"deleting a {axis} grid line; only an X line deleted was in the saves") };
         var holder = cs.Field(a == 0 ? "XGrids" : "YGrids")!;
         var lines = holder.Items ?? [];
@@ -394,8 +397,6 @@ public sealed partial class SdbEdits
         var zs = GridLines(cs, 2);
         if (zs.Count == 0) throw NoTemplate($"a Z grid line in {system}");
         if (zs.Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a Z grid line at {N(coordinate)}.");
-        if (zs.Any(g => g.Field("Coordinate")!.Double > coordinate))
-            throw Refused($"a Z grid line in {system} below another one; only a Z line above the last was in the saves");
         CheckPlanLines(cs, system);
         var general = cs.Field("GeneralGrids")!.Items!;
         // Field 17 of the plan lines held the number of Z lines on the pile model (2) and took the new one (3) in C01.
@@ -418,7 +419,10 @@ public sealed partial class SdbEdits
         g.Items[2].Number = 0;
         g.Items[16].Number = 2;
         g.Items[17].Number = zs.Count + 1;
-        holder.Items!.Add(g);
+        // In order of height, as SAP2000 keeps them; only a line above the last was in the saves.
+        var above = zs.FindIndex(z => z.Field("Coordinate")!.Double > coordinate);
+        if (above >= 0) { holder.Items!.Insert(holder.Items.IndexOf(zs[above]), g); NotProven($"Z grid line {id} at {N(coordinate)}, below another one"); }
+        else holder.Items!.Add(g);
         Count(holder);
         cs.Items![4].Number = zs.Count + 1;
         foreach (var p in general) p.Items![17].Number = zs.Count + 1;
@@ -426,8 +430,35 @@ public sealed partial class SdbEdits
         var e = Clone(zElevations[^1]);
         SetText(e.Field("Name")!, "Z>>" + (zs.Count + 1).ToString(CultureInfo.InvariantCulture));
         SetDouble(e.Field("Coordinate")!, coordinate);
-        elevations.Insert(elevations.IndexOf(zElevations[^1]) + 1, e);
+        elevations.Insert(elevations.IndexOf(above >= 0 ? zElevations[above] : zElevations[^1]) + (above >= 0 ? 0 : 1), e);
+        NumberZElevations(elevations);
         Recount("DevelopedElevations");
+    }
+
+    static void NumberZElevations(List<Value> elevations)
+    {
+        var n = 0;
+        foreach (var e in elevations.Where(e => e.Field("Axis")!.Number == 3)) SetText(e.Field("Name")!, "Z>>" + (++n).ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Takes a Z grid line out with its developed elevation, and the counts one down: the other way round of
+    /// <see cref="AddZGridLine"/> (no save had one deleted).</summary>
+    void DeleteZGridLine(Value cs, string system, string id, double coordinate)
+    {
+        var holder = cs.Field("ZGrids")!;
+        var zs = GridLines(cs, 2);
+        var at = zs.FindIndex(l => l.Field("Coordinate")!.Double == coordinate && l.Field("GridID")!.Text == id);
+        if (at < 0) throw new InvalidDataException($"{system} has no Z grid line {id} at {N(coordinate)}.");
+        if (zs.Count < 2) throw Refused($"deleting the last Z grid line of {system}, which the saves did not show");
+        holder.Items!.Remove(zs[at]);
+        Count(holder);
+        cs.Items![4].Number = zs.Count - 1;
+        foreach (var z in GridLines(cs, 2).Where(z => z.Items![17].Number == zs.Count)) z.Items![17].Number = zs.Count - 1;
+        foreach (var p in (cs.Field("GeneralGrids")!.Items ?? []).Where(p => p.Class is not null && p.Items![17].Number == zs.Count)) p.Items![17].Number = zs.Count - 1;
+        var elevations = List("DevelopedElevations", create: true);
+        var z3 = elevations.Where(e => e.Field("Axis")!.Number == 3).ToList();
+        if (z3.Count == zs.Count) { elevations.Remove(z3[at]); NumberZElevations(elevations); Recount("DevelopedElevations"); }
+        NotProven($"Z grid line {id} at {N(coordinate)} deleted");
     }
 
     /// <summary>The first elevation along X (k 0) or Y (k 1) of a system that had none, as SAP2000 made it in D19011

@@ -395,7 +395,7 @@ public static class Pack
         // Tables read a load case at a time that took longer than one table may (ComEtabs.PagedTableBudget): named.
         notes.AddRange(Etabs.ComEtabs.TakeCuts());
         if (withTables && tables.Count <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
-        if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes);
+        if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes, frames.Count + areas.Count);
         timing.Step("design");
         if (withTables && (areas.Any(a => a.Kind == "wall") || tables.Select(t => t.Key).Any(n => DesignResults.FamilyOf(n) is { On: "pier" or "spandrel" })))
             model["wall_labels"] = DesignResults.WallLabels(e, known, notes);
@@ -826,7 +826,7 @@ public static class Pack
     /// then tables exported from the program into files (given, or beside the model). Says per family where its
     /// results came from, and what to do in the program for a family that has none.
     /// </summary>
-    private static JsonObject AddDesign(ICsiLink e, ModelInfo info, IReadOnlyList<TableName> known, JsonObject tables, IReadOnlyList<string> files, int most, List<string> notes)
+    private static JsonObject AddDesign(ICsiLink e, ModelInfo info, IReadOnlyList<TableName> known, JsonObject tables, IReadOnlyList<string> files, int most, List<string> notes, int objects)
     {
         var from = new Dictionary<string, List<string>>();
         void Took(string family, string what) { if (!from.TryGetValue(family, out var l)) from[family] = l = []; if (!l.Contains(what)) l.Add(what); }
@@ -868,6 +868,12 @@ public static class Pack
         notes.AddRange(apiNotes.Take(3));
         var o = new JsonObject();
         foreach (var (k, list) in from) o[k] = new JsonObject { ["name"] = DesignResults.All.First(f => f.Key == k).Name, ["from"] = new JsonArray(list.Select(x => (JsonNode)x).ToArray()) };
+        var unproven = DesignResults.NotProven(e.Program, tables.Where(t => t.Value?["rows"] is JsonArray { Count: > 0 }).Select(t => t.Key), objects);
+        if (unproven.Count > 0)
+        {
+            o["not_proven"] = new JsonArray(unproven.Select(n => (JsonNode)n).ToArray());
+            notes.Add($"Not proven yet: {string.Join(", ", unproven)}. The values are read from {e.Program.Name}'s own tables but were not yet compared with {e.Program.Name} one by one, so check them there.");
+        }
         if (waiting.Count > 0) o["not_run"] = new JsonArray(waiting.Select(f => (JsonNode)f.Name).ToArray());
         return o;
     }

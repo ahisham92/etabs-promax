@@ -15,7 +15,6 @@ public sealed partial class EdbEdits
     {
         var diaphragms = Model.Section(1).Items![DiaphragmList].Items ?? throw NoTemplate("the diaphragm list");
         var at = DefinitionAt(diaphragms, d => d.Field("Name")?.Text, name, "diaphragm");
-        if (diaphragms.Count == 1) throw Refused($"deleting diaphragm {name}, the only one of the model");
         var stories = Stories();
         foreach (var story in stories.SkipLast(1))
             for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++)
@@ -27,10 +26,12 @@ public sealed partial class EdbEdits
 
         // IU2 (2026-12-24) had a floor on the deleted one: left with none.
         if (loads.Exists(d => d.Number == at) || joints.Exists(j => Place(j) == at)) NotProvenInEtabs($"diaphragm {name} deleted while joints or user loads have it");
-        diaphragms.RemoveAt(at - 1);
+        // The last one stays as a new model's D1, with its one entry in each story (LeftAsNew).
+        var only = LeftAsNew(diaphragms, "diaphragm", name, "D1");
+        if (!only) diaphragms.RemoveAt(at - 1);
         foreach (var story in stories)
         {
-            if (story != stories[^1]) for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++) story.Items![k].Items!.RemoveAt(at - 1);
+            if (!only && story != stories[^1]) for (var k = StoryDiaphragmFirst; k <= StoryDiaphragms; k++) story.Items![k].Items!.RemoveAt(at - 1);
             foreach (var d in story.Items![StoryDiaphragms].Items ?? []) if (Is(d, "StoryDiaphragm", 1)) { d.Items![0].Number = 0; d.Items[1].Number = 1; d.Items[2].Items = null; }
         }
         foreach (var d in areas) if (d.Number == at) d.Number = 0; else if (d.Number > at) d.Number--;

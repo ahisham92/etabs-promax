@@ -96,12 +96,13 @@ public static class ProgramModelOpen
     static Result? ReadSdb(string path, CsiProMax.ProgramFiles.ProgramFile file, Action<string>? say)
     {
         if (!int.TryParse(file.Version.Split('.')[0], out var major) || major < 20) return null;
-        var model = CsiProMax.ProgramFiles.SdbModel.Read(file, Path.GetFileNameWithoutExtension(path));
+        var (beside, aside) = SapKept.Read(path); // design settings SAP2000's file has no known place for
+        var model = CsiProMax.ProgramFiles.SdbModel.Read(file, Path.GetFileNameWithoutExtension(path), beside);
         model.Target = CsiProgram.Sap2000.Key;
         model.ProgramVersion = file.Version;
         model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
         say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Sap2000.Name} window");
-        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; saving writes the changes into it, and a run in that version takes them straight into a copy of it."]);
+        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; saving writes the changes into it, and a run in that version takes them straight into a copy of it.", .. new[] { aside }.Where(x => x.Length > 0)]);
     }
 
     /// <summary>The file opened in the program, hidden, as before: for files CSI ProMax cannot read itself.</summary>

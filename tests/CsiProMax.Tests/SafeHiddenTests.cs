@@ -103,10 +103,11 @@ static class SafeHiddenTests
                 Check(ToolPrograms.SafeTableRefusal("safe", t) is null, "SAFE keeps " + t);
         });
 
-        yield return ("SAFE hidden: work planes and joint panel zones are refused on a SAFE model, kept on ETABS and SAP2000 (Ehab's SAFE 20.1 pictures, Ahmed 2026-12-21)", () =>
+        yield return ("SAFE hidden: work planes and joint panel zones are refused on a SAFE model, kept on ETABS (Ehab's SAFE 20.1 pictures, Ahmed 2026-12-21)", () =>
         {
             Check(!ToolPrograms.Has("safe", "define_work_plane"), "SAFE has no define_work_plane");
-            Check(ToolPrograms.Has("etabs", "define_work_plane") && ToolPrograms.Has("sap2000", "define_work_plane"), "ETABS and SAP2000 keep it");
+            Check(ToolPrograms.Has("etabs", "define_work_plane"), "ETABS keeps it");
+            Check(!ToolPrograms.Has("sap2000", "define_work_plane"), "SAP2000 has none (Ahmed 2026-12-24)");
             var safe = Model("safe");
             var joint = safe.Model.PointAssigns.First();
             Refused(safe, "assign_joint_data", $$$"""{"objects":["{{{joint.Point}}}@{{{joint.Story}}}"],"tables":{"Joint Panel Zone Assignments":[{"PZFrom":"Elastic","DoublerPl":"0"}]}}""", "SAFE has no panel zones");

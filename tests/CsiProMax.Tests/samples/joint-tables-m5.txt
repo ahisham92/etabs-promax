@@ -1,0 +1,222 @@
+== Joint Drifts
+Story	Label	UniqueName	OutputCase	CaseType	StepType	StepNumber	DispX	DispY	DriftX	DriftY
+Story2	1	9	Dead	LinStatic			0.005	0.004	3E-06	2E-06
+Story2	1	9	Live	LinStatic			0.002	0.002	1E-06	1E-06
+Story2	1	9	Modal	LinModEigen	Mode	1	-6.256E-05	-0.157	6.168E-09	2.6E-05
+Story2	1	9	Modal	LinModEigen	Mode	2	-0.159	-8.329E-05	2.7E-05	9.697E-09
+Story2	1	9	Modal	LinModEigen	Mode	3	-0.14	0.14	2.3E-05	2.3E-05
+Story2	1	9	Modal	LinModEigen	Mode	4	0.0003405	0.083	3.228E-07	7.7E-05
+Story2	1	9	Modal	LinModEigen	Mode	5	-0.079	-0.0004781	7.7E-05	4.697E-07
+Story2	1	9	Modal	LinModEigen	Mode	6	-0.075	0.075	6.8E-05	6.9E-05
+Story2	1	9	Modal	LinModEigen	Mode	7	0.005	-0.015	2.2E-05	6.5E-05
+Story2	1	9	Modal	LinModEigen	Mode	8	0.018	-0.007	6.3E-05	2.2E-05
+Story2	1	9	Modal	LinModEigen	Mode	9	0.013	-0.012	5.1E-05	5.2E-05
+Story2	1	9	Modal	LinModEigen	Mode	10	-0.01	-0.011	4.8E-05	4.8E-05
+Story2	1	9	Modal	LinModEigen	Mode	11	0.089	-0.224	3.1E-05	7.9E-05
+Story2	1	9	Modal	LinModEigen	Mode	12	-0.223	0.089	8E-05	3.2E-05
+Story2	1	9	PX	LinStatic			1.088	-0.001	0.000189	1.775E-07
+Story2	1	9	P-DELTA	NonStatic	Max		0.005	0.004	3E-06	2E-06
+Story2	1	9	P-DELTA	NonStatic	Min		0.005	0.004	3E-06	2E-06
+Story2	2	10	Dead	LinStatic			0.005	-0.004	3E-06	2E-06
+Story2	2	10	Live	LinStatic			0.002	-0.002	1E-06	1E-06
+Story2	2	10	Modal	LinModEigen	Mode	1	6.256E-05	-0.157	6.168E-09	2.6E-05
+Story2	2	10	Modal	LinModEigen	Mode	2	-0.159	8.329E-05	2.7E-05	9.697E-09
+Story2	2	10	Modal	LinModEigen	Mode	3	0.14	0.14	2.3E-05	2.3E-05
+Story2	2	10	Modal	LinModEigen	Mode	4	-0.0003405	0.083	3.228E-07	7.7E-05
+Story2	2	10	Modal	LinModEigen	Mode	5	-0.079	0.0004781	7.7E-05	4.697E-07
+Story2	2	10	Modal	LinModEigen	Mode	6	0.075	0.075	6.8E-05	6.9E-05
+Story2	2	10	Modal	LinModEigen	Mode	7	0.005	0.015	2.2E-05	6.5E-05
+Story2	2	10	Modal	LinModEigen	Mode	8	-0.018	-0.007	6.3E-05	2.2E-05
+Story2	2	10	Modal	LinModEigen	Mode	9	0.013	0.012	5.1E-05	5.2E-05
+Story2	2	10	Modal	LinModEigen	Mode	10	0.01	-0.011	4.8E-05	4.8E-05
+Story2	2	10	Modal	LinModEigen	Mode	11	0.089	0.224	3.1E-05	7.9E-05
+Story2	2	10	Modal	LinModEigen	Mode	12	0.223	0.089	8E-05	3.2E-05
+Story2	2	10	PX	LinStatic			1.088	0.001	0.000189	1.775E-07
+Story2	2	10	P-DELTA	NonStatic	Max		0.005	-0.004	3E-06	2E-06
+Story2	2	10	P-DELTA	NonStatic	Min		0.005	-0.004	3E-06	2E-06
+Story2	3	11	Dead	LinStatic			-0.005	0.004	3E-06	2E-06
+Story2	3	11	Live	LinStatic			-0.002	0.002	1E-06	1E-06
+Story2	3	11	Modal	LinModEigen	Mode	1	6.256E-05	-0.157	6.168E-09	2.6E-05
+Story2	3	11	Modal	LinModEigen	Mode	2	-0.159	8.329E-05	2.7E-05	9.697E-09
+Story2	3	11	Modal	LinModEigen	Mode	3	-0.14	-0.14	2.3E-05	2.3E-05
+Story2	3	11	Modal	LinModEigen	Mode	4	-0.0003405	0.083	3.228E-07	7.7E-05
+Story2	3	11	Modal	LinModEigen	Mode	5	-0.079	0.0004781	7.7E-05	4.697E-07
+Story2	3	11	Modal	LinModEigen	Mode	6	-0.075	-0.075	6.8E-05	6.9E-05
+Story2	3	11	Modal	LinModEigen	Mode	7	0.005	0.015	2.2E-05	6.5E-05
+Story2	3	11	Modal	LinModEigen	Mode	8	-0.018	-0.007	6.3E-05	2.2E-05
+Story2	3	11	Modal	LinModEigen	Mode	9	-0.013	-0.012	5.1E-05	5.2E-05
+Story2	3	11	Modal	LinModEigen	Mode	10	-0.01	0.011	4.8E-05	4.8E-05
+Story2	3	11	Modal	LinModEigen	Mode	11	0.089	0.224	3.1E-05	7.9E-05
+Story2	3	11	Modal	LinModEigen	Mode	12	0.223	0.089	8E-05	3.2E-05
+Story2	3	11	PX	LinStatic			1.083	-0.001	0.000188	7.769E-08
+Story2	3	11	P-DELTA	NonStatic	Max		-0.005	0.004	3E-06	2E-06
+Story2	3	11	P-DELTA	NonStatic	Min		-0.005	0.004	3E-06	2E-06
+Story2	4	12	Dead	LinStatic			-0.005	-0.004	3E-06	2E-06
+Story2	4	12	Live	LinStatic			-0.002	-0.002	1E-06	1E-06
+Story2	4	12	Modal	LinModEigen	Mode	1	-6.256E-05	-0.157	6.168E-09	2.6E-05
+Story2	4	12	Modal	LinModEigen	Mode	2	-0.159	-8.329E-05	2.7E-05	9.697E-09
+Story2	4	12	Modal	LinModEigen	Mode	3	0.14	-0.14	2.3E-05	2.3E-05
+Story2	4	12	Modal	LinModEigen	Mode	4	0.0003405	0.083	3.228E-07	7.7E-05
+Story2	4	12	Modal	LinModEigen	Mode	5	-0.079	-0.0004781	7.7E-05	4.697E-07
+Story2	4	12	Modal	LinModEigen	Mode	6	0.075	-0.075	6.8E-05	6.9E-05
+Story2	4	12	Modal	LinModEigen	Mode	7	0.005	-0.015	2.2E-05	6.5E-05
+Story2	4	12	Modal	LinModEigen	Mode	8	0.018	-0.007	6.3E-05	2.2E-05
+Story2	4	12	Modal	LinModEigen	Mode	9	-0.013	0.012	5.1E-05	5.2E-05
+Story2	4	12	Modal	LinModEigen	Mode	10	0.01	0.011	4.8E-05	4.8E-05
+Story2	4	12	Modal	LinModEigen	Mode	11	0.089	-0.224	3.1E-05	7.9E-05
+Story2	4	12	Modal	LinModEigen	Mode	12	-0.223	0.089	8E-05	3.2E-05
+Story2	4	12	PX	LinStatic			1.083	0.001	0.000188	7.769E-08
+Story2	4	12	P-DELTA	NonStatic	Max		-0.005	-0.004	3E-06	2E-06
+Story2	4	12	P-DELTA	NonStatic	Min		-0.005	-0.004	3E-06	2E-06
+Story1	1	2	Dead	LinStatic			-0.003	-0.003	1E-06	1E-06
+Story1	1	2	Live	LinStatic			-0.001	-0.001	4.677E-07	3.739E-07
+Story1	1	2	Modal	LinModEigen	Mode	1	-4.406E-05	-0.08	1.469E-08	2.7E-05
+Story1	1	2	Modal	LinModEigen	Mode	2	-0.077	-5.42E-05	2.6E-05	1.807E-08
+Story1	1	2	Modal	LinModEigen	Mode	3	-0.07	0.07	2.3E-05	2.3E-05
+Story1	1	2	Modal	LinModEigen	Mode	4	-0.001	-0.149	2.092E-07	5E-05
+Story1	1	2	Modal	LinModEigen	Mode	5	0.15	0.001	5E-05	3.103E-07
+Story1	1	2	Modal	LinModEigen	Mode	6	0.129	-0.13	4.3E-05	4.3E-05
+Story1	1	2	Modal	LinModEigen	Mode	7	0.072	-0.209	2.4E-05	7E-05
+Story1	1	2	Modal	LinModEigen	Mode	8	0.208	-0.072	6.9E-05	2.4E-05
+Story1	1	2	Modal	LinModEigen	Mode	9	0.167	-0.169	5.6E-05	5.6E-05
+Story1	1	2	Modal	LinModEigen	Mode	10	-0.155	-0.154	5.2E-05	5.1E-05
+Story1	1	2	Modal	LinModEigen	Mode	11	-0.005	0.014	2E-06	5E-06
+Story1	1	2	Modal	LinModEigen	Mode	12	0.017	-0.006	6E-06	2E-06
+Story1	1	2	PX	LinStatic			0.522	-0.0003359	0.000174	1.12E-07
+Story1	1	2	P-DELTA	NonStatic	Max		-0.004	-0.003	1E-06	1E-06
+Story1	1	2	P-DELTA	NonStatic	Min		-0.004	-0.003	1E-06	1E-06
+Story1	2	4	Dead	LinStatic			-0.003	0.003	1E-06	1E-06
+Story1	2	4	Live	LinStatic			-0.001	0.001	4.677E-07	3.739E-07
+Story1	2	4	Modal	LinModEigen	Mode	1	4.406E-05	-0.08	1.469E-08	2.7E-05
+Story1	2	4	Modal	LinModEigen	Mode	2	-0.077	5.42E-05	2.6E-05	1.807E-08
+Story1	2	4	Modal	LinModEigen	Mode	3	0.07	0.07	2.3E-05	2.3E-05
+Story1	2	4	Modal	LinModEigen	Mode	4	0.001	-0.149	2.092E-07	5E-05
+Story1	2	4	Modal	LinModEigen	Mode	5	0.15	-0.001	5E-05	3.103E-07
+Story1	2	4	Modal	LinModEigen	Mode	6	-0.129	-0.13	4.3E-05	4.3E-05
+Story1	2	4	Modal	LinModEigen	Mode	7	0.072	0.209	2.4E-05	7E-05
+Story1	2	4	Modal	LinModEigen	Mode	8	-0.208	-0.072	6.9E-05	2.4E-05
+Story1	2	4	Modal	LinModEigen	Mode	9	0.167	0.169	5.6E-05	5.6E-05
+Story1	2	4	Modal	LinModEigen	Mode	10	0.155	-0.154	5.2E-05	5.1E-05
+Story1	2	4	Modal	LinModEigen	Mode	11	-0.005	-0.014	2E-06	5E-06
+Story1	2	4	Modal	LinModEigen	Mode	12	-0.017	-0.006	6E-06	2E-06
+Story1	2	4	PX	LinStatic			0.522	0.0003359	0.000174	1.12E-07
+Story1	2	4	P-DELTA	NonStatic	Max		-0.004	0.003	1E-06	1E-06
+Story1	2	4	P-DELTA	NonStatic	Min		-0.004	0.003	1E-06	1E-06
+Story1	3	6	Dead	LinStatic			0.003	-0.003	1E-06	1E-06
+Story1	3	6	Live	LinStatic			0.001	-0.001	4.677E-07	3.739E-07
+Story1	3	6	Modal	LinModEigen	Mode	1	4.406E-05	-0.08	1.469E-08	2.7E-05
+Story1	3	6	Modal	LinModEigen	Mode	2	-0.077	5.42E-05	2.6E-05	1.807E-08
+Story1	3	6	Modal	LinModEigen	Mode	3	-0.07	-0.07	2.3E-05	2.3E-05
+Story1	3	6	Modal	LinModEigen	Mode	4	0.001	-0.149	2.092E-07	5E-05
+Story1	3	6	Modal	LinModEigen	Mode	5	0.15	-0.001	5E-05	3.103E-07
+Story1	3	6	Modal	LinModEigen	Mode	6	0.129	0.13	4.3E-05	4.3E-05
+Story1	3	6	Modal	LinModEigen	Mode	7	0.072	0.209	2.4E-05	7E-05
+Story1	3	6	Modal	LinModEigen	Mode	8	-0.208	-0.072	6.9E-05	2.4E-05
+Story1	3	6	Modal	LinModEigen	Mode	9	-0.167	-0.169	5.6E-05	5.6E-05
+Story1	3	6	Modal	LinModEigen	Mode	10	-0.155	0.154	5.2E-05	5.1E-05
+Story1	3	6	Modal	LinModEigen	Mode	11	-0.005	-0.014	2E-06	5E-06
+Story1	3	6	Modal	LinModEigen	Mode	12	-0.017	-0.006	6E-06	2E-06
+Story1	3	6	PX	LinStatic			0.519	-0.0004259	0.000173	1.42E-07
+Story1	3	6	P-DELTA	NonStatic	Max		0.004	-0.003	1E-06	1E-06
+Story1	3	6	P-DELTA	NonStatic	Min		0.004	-0.003	1E-06	1E-06
+Story1	4	8	Dead	LinStatic			0.003	0.003	1E-06	1E-06
+Story1	4	8	Live	LinStatic			0.001	0.001	4.677E-07	3.739E-07
+Story1	4	8	Modal	LinModEigen	Mode	1	-4.406E-05	-0.08	1.469E-08	2.7E-05
+Story1	4	8	Modal	LinModEigen	Mode	2	-0.077	-5.42E-05	2.6E-05	1.807E-08
+Story1	4	8	Modal	LinModEigen	Mode	3	0.07	-0.07	2.3E-05	2.3E-05
+Story1	4	8	Modal	LinModEigen	Mode	4	-0.001	-0.149	2.092E-07	5E-05
+Story1	4	8	Modal	LinModEigen	Mode	5	0.15	0.001	5E-05	3.103E-07
+Story1	4	8	Modal	LinModEigen	Mode	6	-0.129	0.13	4.3E-05	4.3E-05
+Story1	4	8	Modal	LinModEigen	Mode	7	0.072	-0.209	2.4E-05	7E-05
+Story1	4	8	Modal	LinModEigen	Mode	8	0.208	-0.072	6.9E-05	2.4E-05
+Story1	4	8	Modal	LinModEigen	Mode	9	-0.167	0.169	5.6E-05	5.6E-05
+Story1	4	8	Modal	LinModEigen	Mode	10	0.155	0.154	5.2E-05	5.1E-05
+Story1	4	8	Modal	LinModEigen	Mode	11	-0.005	0.014	2E-06	5E-06
+Story1	4	8	Modal	LinModEigen	Mode	12	0.017	-0.006	6E-06	2E-06
+Story1	4	8	PX	LinStatic			0.519	0.0004259	0.000173	1.42E-07
+Story1	4	8	P-DELTA	NonStatic	Max		0.004	0.003	1E-06	1E-06
+Story1	4	8	P-DELTA	NonStatic	Min		0.004	0.003	1E-06	1E-06
+== Joint Design Reactions
+Story	Label	UniqueName	OutputCase	CaseType	StepType	StepNumber	FX	FY	FZ	MX	MY	MZ
+Base	1	1	Dead	LinStatic			7535.61	7163.89	169950	-7030513.54	7325425.21	5321.51
+Base	1	1	Live	LinStatic			3349.5	3181.21	54000	-3121979.32	3256087.54	2381.18
+Base	1	1	Modal	LinModEigen	Mode	1	27.62	1746.6	1826.03	-3122789.58	27737.38	1576.37
+Base	1	1	Modal	LinModEigen	Mode	2	2216.76	28.89	2248.8	-29111.2	4253457.58	-1947.71
+Base	1	1	Modal	LinModEigen	Mode	3	2088.42	-1523.62	294.78	2731823.28	3950283.65	532253.68
+Base	1	1	Modal	LinModEigen	Mode	4	43.36	5339.66	-2826.61	-7851470.54	59061.66	21908.81
+Base	1	1	Modal	LinModEigen	Mode	5	-8116.72	-44.86	3433.34	60259.15	-11968449.56	31975.15
+Base	1	1	Modal	LinModEigen	Mode	6	-7026.98	4676.65	531.61	-6874509.37	-10331748.73	-814030.73
+Base	1	1	Modal	LinModEigen	Mode	7	-3444.39	6465.86	717.32	-10014306.17	-5310312.35	-2940955.69
+Base	1	1	Modal	LinModEigen	Mode	8	-9535.58	2294.59	-538.18	-3517651.25	-14942370.42	-2945719.83
+Base	1	1	Modal	LinModEigen	Mode	9	-7525.14	5132.63	-0.0001396	-7997387.96	-11851355.71	-3089555.81
+Base	1	1	Modal	LinModEigen	Mode	10	7512	5007.75	-2789.72	-7619719.79	11519993.63	-467.04
+Base	1	1	Modal	LinModEigen	Mode	11	1126.75	-1962.59	-1709.18	2161391.53	1224866.88	-32580.32
+Base	1	1	Modal	LinModEigen	Mode	12	-3236.05	718.31	-1405.62	-811775.45	-3578474.44	-14409.93
+Base	1	1	PX	LinStatic			-15033.81	-185.33	-15417.57	174735.82	-28958789.98	-18825.4
+Base	1	1	P-DELTA	NonStatic	Max		8372.99	7959.19	183450	-7811009.69	8139448.73	5916.8
+Base	1	1	P-DELTA	NonStatic	Min		8372.99	7959.19	183450	-7811009.69	8139448.73	5916.8
+Base	2	3	Dead	LinStatic			7535.61	-7163.89	169950	7030513.54	7325425.21	-5321.51
+Base	2	3	Live	LinStatic			3349.5	-3181.21	54000	3121979.32	3256087.54	-2381.18
+Base	2	3	Modal	LinModEigen	Mode	1	-27.62	1746.6	-1826.03	-3122789.58	-27737.38	1576.37
+Base	2	3	Modal	LinModEigen	Mode	2	2216.76	-28.89	2248.8	29111.2	4253457.58	1947.71
+Base	2	3	Modal	LinModEigen	Mode	3	-2088.42	-1523.62	-294.78	2731823.28	-3950283.65	532253.68
+Base	2	3	Modal	LinModEigen	Mode	4	-43.36	5339.66	2826.61	-7851470.54	-59061.66	21908.81
+Base	2	3	Modal	LinModEigen	Mode	5	-8116.72	44.86	3433.34	-60259.15	-11968449.56	-31975.15
+Base	2	3	Modal	LinModEigen	Mode	6	7026.98	4676.65	-531.61	-6874509.37	10331748.73	-814030.73
+Base	2	3	Modal	LinModEigen	Mode	7	-3444.39	-6465.86	717.32	10014306.51	-5310312.08	2940956.05
+Base	2	3	Modal	LinModEigen	Mode	8	9535.58	2294.59	538.18	-3517651.37	14942369.31	-2945718.62
+Base	2	3	Modal	LinModEigen	Mode	9	-7525.14	-5132.63	0.0002167	7997387.02	-11851355.76	3089555.54
+Base	2	3	Modal	LinModEigen	Mode	10	-7512	5007.75	2789.72	-7619719.87	-11519992.93	-468.23
+Base	2	3	Modal	LinModEigen	Mode	11	1126.75	1962.59	-1709.18	-2161393.53	1224865.98	32579.53
+Base	2	3	Modal	LinModEigen	Mode	12	3236.05	718.31	1405.62	-811777.89	3578475.74	-14418.88
+Base	2	3	PX	LinStatic			-15033.81	185.33	-15417.57	-174735.82	-28958789.98	18825.4
+Base	2	3	P-DELTA	NonStatic	Max		8372.99	-7959.19	183450	7811009.69	8139448.73	-5916.8
+Base	2	3	P-DELTA	NonStatic	Min		8372.99	-7959.19	183450	7811009.69	8139448.73	-5916.8
+Base	3	5	Dead	LinStatic			-7535.61	7163.89	169950	-7030513.54	-7325425.21	-5321.51
+Base	3	5	Live	LinStatic			-3349.5	3181.21	54000	-3121979.32	-3256087.54	-2381.18
+Base	3	5	Modal	LinModEigen	Mode	1	-27.62	1746.6	1826.03	-3122789.58	-27737.38	-1576.37
+Base	3	5	Modal	LinModEigen	Mode	2	2216.76	-28.89	-2248.8	29111.2	4253457.58	-1947.71
+Base	3	5	Modal	LinModEigen	Mode	3	2088.42	1523.62	-294.78	-2731823.28	3950283.65	532253.68
+Base	3	5	Modal	LinModEigen	Mode	4	-43.36	5339.66	-2826.61	-7851470.54	-59061.66	-21908.81
+Base	3	5	Modal	LinModEigen	Mode	5	-8116.72	44.86	-3433.34	-60259.15	-11968449.56	31975.15
+Base	3	5	Modal	LinModEigen	Mode	6	-7026.98	-4676.65	-531.61	6874509.37	-10331748.73	-814030.73
+Base	3	5	Modal	LinModEigen	Mode	7	-3444.39	-6465.86	-717.32	10014305.85	-5310313.11	-2940955.87
+Base	3	5	Modal	LinModEigen	Mode	8	9535.58	2294.59	-538.18	-3517651.41	14942369.44	2945718.58
+Base	3	5	Modal	LinModEigen	Mode	9	7525.14	5132.63	-0.0002259	-7997386.99	11851356.51	3089553.18
+Base	3	5	Modal	LinModEigen	Mode	10	7512	-5007.75	2789.72	7619719.74	11519993.7	-466.95
+Base	3	5	Modal	LinModEigen	Mode	11	1126.75	1962.59	1709.18	-2161391.89	1224867.72	-32580.09
+Base	3	5	Modal	LinModEigen	Mode	12	3236.05	718.31	-1405.62	-811776.02	3578478.24	14417.76
+Base	3	5	PX	LinStatic			-14966.19	197.92	15417.57	-200579.03	-28814446.38	19716.01
+Base	3	5	P-DELTA	NonStatic	Max		-8372.99	7959.19	183450	-7811009.69	-8139448.73	-5916.8
+Base	3	5	P-DELTA	NonStatic	Min		-8372.99	7959.19	183450	-7811009.69	-8139448.73	-5916.8
+Base	4	7	Dead	LinStatic			-7535.61	-7163.89	169950	7030513.54	-7325425.21	5321.51
+Base	4	7	Live	LinStatic			-3349.5	-3181.21	54000	3121979.32	-3256087.54	2381.18
+Base	4	7	Modal	LinModEigen	Mode	1	27.62	1746.6	-1826.03	-3122789.58	27737.38	-1576.37
+Base	4	7	Modal	LinModEigen	Mode	2	2216.76	28.89	-2248.8	-29111.2	4253457.58	1947.71
+Base	4	7	Modal	LinModEigen	Mode	3	-2088.42	1523.62	294.78	-2731823.28	-3950283.65	532253.68
+Base	4	7	Modal	LinModEigen	Mode	4	43.36	5339.66	2826.61	-7851470.54	59061.66	-21908.81
+Base	4	7	Modal	LinModEigen	Mode	5	-8116.72	-44.86	-3433.34	60259.15	-11968449.56	-31975.15
+Base	4	7	Modal	LinModEigen	Mode	6	7026.98	-4676.65	531.61	6874509.37	10331748.73	-814030.73
+Base	4	7	Modal	LinModEigen	Mode	7	-3444.39	6465.86	-717.32	-10014305.92	-5310312.78	2940955.65
+Base	4	7	Modal	LinModEigen	Mode	8	-9535.58	2294.59	538.18	-3517651.95	-14942369.48	2945718.94
+Base	4	7	Modal	LinModEigen	Mode	9	7525.14	-5132.63	0.0001487	7997386.79	11851355.83	-3089551.78
+Base	4	7	Modal	LinModEigen	Mode	10	-7512	-5007.75	-2789.72	7619719.89	-11519993.61	-466.87
+Base	4	7	Modal	LinModEigen	Mode	11	1126.75	-1962.59	1709.18	2161393.02	1224864.82	32583.51
+Base	4	7	Modal	LinModEigen	Mode	12	-3236.05	718.31	1405.62	-811774.25	-3578476.08	14409.75
+Base	4	7	PX	LinStatic			-14966.19	-197.92	15417.57	200579.03	-28814446.38	-19716.01
+Base	4	7	P-DELTA	NonStatic	Max		-8372.99	-7959.19	183450	7811009.69	-8139448.73	5916.8
+Base	4	7	P-DELTA	NonStatic	Min		-8372.99	-7959.19	183450	7811009.69	-8139448.73	5916.8
+== Joint Assignments - Summary
+Story	Label	UniqueName	Diaphragm	Restraints
+Story2	1	9	From Area	
+Story2	2	10	From Area	
+Story2	3	11	From Area	
+Story2	4	12	From Area	
+Story1	1	2	From Area	
+Story1	2	4	From Area	
+Story1	3	6	From Area	
+Story1	4	8	From Area	
+Base	1	1	From Area	UX; UY; UZ; RX; RY; RZ
+Base	2	3	From Area	UX; UY; UZ; RX; RY; RZ
+Base	3	5	From Area	UX; UY; UZ; RX; RY; RZ
+Base	4	7	From Area	UX; UY; UZ; RX; RY; RZ

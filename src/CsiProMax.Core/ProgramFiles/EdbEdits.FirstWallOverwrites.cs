@@ -10,7 +10,7 @@ namespace CsiProMax.ProgramFiles;
 // whose table was applied is the same in every save, 0 everywhere but in a few places (edits3/205 and the 30 of PREFS2 and PREFSOV).
 public sealed partial class EdbEdits
 {
-    const int DesignGroup = 12, WSecPier = 4, WSecSpandrel = 5, WSecStory = 7, WSecAreas = 10;
+    const int DesignGroup = 12, WSecPier = 4, WSecSpandrel = 5, WSecStory = 7, WSecKinds = 9, WSecAreas = 10, PartIsWall = 3, PartIsFrame = 2;
 
     /// <summary>A pier's or spandrel's record in a file that has none for it: every section of the file is given its own, as ETABS does,
     /// each left to the program. A pier the Engine has just given to walls has no section yet either, and gets it first.</summary>
@@ -21,7 +21,7 @@ public sealed partial class EdbEdits
         var holder = group.Find(v => v.Name == (pier ? "Piers" : "Spandrels"));
         if (holder is null) return null;
         bool This(Value s) => s.Items![pier ? WSecPier : WSecSpandrel].Number == label && s.Items[WSecStory].Number == story;
-        var fresh = holder.Items?.FirstOrDefault()?.Items?.Any(This) == true ? null : pier ? NewPierSection(story, label) : null;
+        var fresh = holder.Items?.FirstOrDefault()?.Items?.Any(This) == true ? null : NewWallSection(pier, story, label);
         if (holder.Items?.FirstOrDefault()?.Items?.Any(This) != true && fresh is null) return null;
 
         foreach (var (present, piers) in new[] { (group.Find(v => v.Name == "Piers"), true), (group.Find(v => v.Name == "Spandrels"), false) })
@@ -41,10 +41,11 @@ public sealed partial class EdbEdits
             if (sections.Count != records.Count) throw NoTemplate("a wall design list with an overwrite for each section");
             // At the end, not in its pier's place: every wall holds the place of its pier's section in this list (5,515 walls of the saves).
             sections.Add(fresh);
-            records.Add(LeftToTheProgram(true, fresh));
+            records.Add(LeftToTheProgram(pier, fresh));
             var areas = Model.Section(ObjectsSection).Items![ShellList].Items!;
-            foreach (var wall in fresh.Items![WSecAreas].Items!.Select(n => areas[(int)n.Number - 1])) wall.Items![wall.Items.IndexOf(wall.Field("Pier")!) + 3].Number = sections.Count;
-            NoSaveShows($"the first design overwrites of pier {Model.Section(DesignSection).Items![PierList].Items![label - 1].Field("Name")!.Text}, which ETABS has not worked out yet");
+            foreach (var (kind, number) in fresh.Items![WSecKinds].Items!.Zip(fresh.Items[WSecAreas].Items!))
+                if (kind.Number == PartIsWall) SectionPlace(areas[(int)number.Number - 1], pier).Number = sections.Count;
+            NoSaveShows($"the first design overwrites of {(pier ? "pier" : "spandrel")} {Model.Section(DesignSection).Items![pier ? PierList : SpandrelList].Items![label - 1].Field("Name")!.Text}, which ETABS has not worked out yet");
         }
         return holder.Items![1].Items!.Find(x => x.Field("StoryNumber")!.Number == story && x.Field(pier ? "PierNumber" : "SpandrelNumber")!.Number == label);
     }
@@ -79,59 +80,159 @@ public sealed partial class EdbEdits
         return new Value { Kind = Kind.Record, Name = "WallOverwrite", Class = "WallOverwrite", Format = 10, Items = f };
     }
 
-    /// <summary>The section of a pier at a story, from the walls that have its label there; null when none has.</summary>
-    Value? NewPierSection(int story, int pier)
+    /// <summary>The place of a wall's pier or spandrel section in its list, kept three and four numbers after the pier label (IU0; GP10b).</summary>
+    static Value SectionPlace(Value area, bool pier) => area.Items![area.Items.IndexOf(area.Field("Pier")!) + (pier ? 3 : 4)];
+
+    /// <summary>What a pier or spandrel section is worked out from: a wall by its bottom edge and its top edge (two points and a thickness
+    /// each), or a column or beam by its two ends, the lower one first, with its width, area and depth.</summary>
+    internal readonly record struct WallPart(int Number, (double X, double Y, double Z)[] Points, double Bottom, double Top, double Area, double Depth, Value? Axes);
+
+    /// <summary>The section of a pier or spandrel at a story, from the walls and frames that have its label there; null when none has.</summary>
+    Value? NewWallSection(bool pier, int story, int label)
     {
-        var areas = Model.Section(ObjectsSection).Items![ShellList].Items ?? [];
-        var walls = areas.Select((a, i) => (Area: a, Number: i + 1)).Where(x => x.Area.Field("Pier")?.Number == pier && x.Area.Items![SStory].Number == story).ToList();
-        if (walls.Count == 0) return null;
-        var label = Model.Section(DesignSection).Items![PierList].Items![pier - 1].Field("Name")!.Text;
-        if ((Model.Section(ObjectsSection).Items![FrameList].Items ?? []).Any(f => f.Items![FStory].Number == story && f.Items.Count > LabelsAt(f) && f.Items[LabelsAt(f)].Items is { Count: 6 } slots
-                && slots[FPierSlot].Kind == Kind.Double && (BitConverter.ToInt64(slots[FPierSlot].Bytes) & 0xFFFFFFFF) == pier))
-            throw Refused($"the first design overwrites of pier {label}, which has a column with its walls and which ETABS has not worked out yet");
+        var what = $"the first design overwrites of {(pier ? "pier" : "spandrel")} {Model.Section(DesignSection).Items![pier ? PierList : SpandrelList].Items![label - 1].Field("Name")!.Text}";
+        long LabelOf(Value area) => pier ? area.Field("Pier")?.Number ?? 0 : area.Items![WallSpandrelLabel].Number;
+        long FrameLabelOf(Value f) => f.Items!.Count > LabelsAt(f) && f.Items[LabelsAt(f)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double
+            ? BitConverter.ToInt64(slots[FPierSlot].Bytes) is var both && pier ? both & 0xFFFFFFFF : both >> 32 : 0;
+        var walls = ItemsAt(ObjectsSection, ShellList).Select((a, i) => (Object: a, Number: i + 1)).Where(x => x.Object.Items![SStory].Number == story && LabelOf(x.Object) == label).ToList();
+        var frames = ItemsAt(ObjectsSection, FrameList).Select((f, i) => (Object: f, Number: i + 1)).Where(x => x.Object.Items![FStory].Number == story && FrameLabelOf(x.Object) == label).ToList();
+        if (walls.Count + frames.Count == 0) return null;
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? [];
-        // A wall drawn with a slab's property has that slab's thickness (first-IU1: Slab1, 200).
-        double ThicknessOf(int at) => at < 1 || at > shells.Count || !Is(shells[at - 1], "ShellProperty", 10) ? 0
-            : shells[at - 1].Items![4].Number == 1 ? shells[at - 1].Field("SlabThickness")!.Double : shells[at - 1].Items![WallThickness].Double;
-        var parts = walls.Select(w => (w.Number, Corners: WallCorners(w.Area), Thickness: ThicknessOf((int)w.Area.Items![SProperty].Number))).ToList();
-        if (parts.Any(p => p.Corners is null || !(p.Thickness > 0)) || walls.Any(w => ThicknessesOf(w.Area).Count > 0))
-            throw Refused($"the first design overwrites of pier {label}, whose walls are not all plain ones with four corners and one thickness, and which ETABS has not worked out yet");
+        var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
+        // A wall drawn with a slab's property has that slab's thickness (first-IU1: Slab1, 200), a layered one all its layers', a composite one its total.
+        double ThicknessOf(int at)
+        {
+            if (at < 1 || at > shells.Count || !Is(shells[at - 1], "ShellProperty", 10)) return 0;
+            var p = shells[at - 1];
+            if (p.Field("LayerCount") is { Number: > 0 }) return p.Field("Layers")?.Items?.Sum(l => l.Field("Thickness")?.Double ?? 0) ?? 0;
+            if (p.Items![CompositeModelField].Number == CompositeModel) return p.Field("CompositeWall")?.Items?[2].Double ?? 0;
+            return p.Items[4].Number == 3 ? p.Items[WallThickness].Double : p.Field("SlabThickness")!.Double;
+        }
+        var parts = new List<WallPart>();
+        foreach (var (wall, number) in walls)
+        {
+            var thickness = ThicknessOf((int)wall.Items![SProperty].Number);
+            var own = ThicknessesOf(wall);
+            if (WallEdges(wall) is not { } edge) throw Refused($"{what}: area {wall.Items[SName].Text} lies flat, so it is no wall");
+            // An edge with thickness overwrites at its corners has the mean of its two.
+            double Edge(int a, int b) => (own.GetValueOrDefault(a + 1, thickness) + own.GetValueOrDefault(b + 1, thickness)) / 2;
+            var (bottom, top) = (Edge(edge.At[0], edge.At[1]), Edge(edge.At[2], edge.At[3]));
+            if (!(bottom > 0) || !(top > 0)) throw Refused($"{what}: wall {wall.Items[SName].Text} has no thickness");
+            parts.Add(new(number, edge.Points, bottom, top, 0, 0, null));
+            var level = edge.Points;
+            if (own.Count > 0 || Math.Abs(level[0].Z - level[1].Z) + Math.Abs(level[2].Z - level[3].Z) > 1e-6 * Math.Max(1, Math.Abs(level[2].Z - level[0].Z)))
+                NoSaveShows($"the design section of wall {wall.Items[SName].Text}, whose edges are not level or whose corners have thicknesses of their own");
+        }
+        foreach (var (frame, number) in frames)
+        {
+            var section = (int)frame.Items![FSection].Number is > 0 and var at && at <= sections.Count ? sections[at - 1] : null;
+            var (area, depth, width) = (section?.Field("Area")?.Double ?? 0, section?.Field("T3")?.Double ?? 0, section?.Field("T2")?.Double ?? 0);
+            if (!(area > 0) || !(depth > 0) || !(width > 0) || frame.Items[FCurve].Items is not { Count: > 6 } c || c[4].Items is not { Count: > 1 } x || c[5].Items is not { Count: > 1 } y || c[6].Items is not { Count: > 1 } z || frame.Items[FAxes].Items is not { Count: 9 })
+                throw Refused($"{what}: frame {frame.Items[FName].Text} has no section with a size");
+            (double X, double Y, double Z)[] two = [(x[0].Double, y[0].Double, z[0].Double), (x[^1].Double, y[^1].Double, z[^1].Double)];
+            parts.Add(new(number, pier ? [.. two.OrderBy(p => p.Z)] : two, width, width, area, depth, frame.Items[FAxes]));
+        }
         // ETABS writes a length among the acceptance values: 1000 in every file in mm, 1 in those in m and in inches (OW59).
         var unit = Model.Section(1).Items![1].Items![1].Number switch { 4 => 1000, 5 => 100, _ => 1 };
-        return PierSectionOf(story, pier, parts.Select(p => (p.Number, p.Corners!, p.Thickness)).ToList(), shells[(int)walls[0].Area.Items![SProperty].Number - 1].Items![3].Number, unit);
+        var material = walls.Count > 0 ? shells[(int)walls[0].Object.Items![SProperty].Number - 1].Items![3].Number : sections[(int)frames[0].Object.Items![FSection].Number - 1].Items![FrameSectionMaterial].Number;
+        return pier ? PierSectionOf(story, label, parts, material, unit) : SpandrelSectionOf(story, label, parts, material, unit);
     }
 
-    /// <summary>The corners of an upright wall with a level bottom and top; null for any other area.</summary>
-    public static (double X, double Y, double Z)[]? WallCorners(Value area)
+    /// <summary>A wall's lowest edge and its highest one, two corners each; null for an area that lies flat. A corner that is a point on top (a
+    /// triangle) stands for its whole edge.</summary>
+    public static (double X, double Y, double Z)[]? WallCorners(Value area) => WallEdges(area)?.Points;
+
+    static ((double X, double Y, double Z)[] Points, int[] At)? WallEdges(Value area)
     {
         var c = (area.Items![SCurves].Items ?? []).Select(k => (X: k.Items![4].Items![0].Double, Y: k.Items[5].Items![0].Double, Z: k.Items[6].Items![0].Double)).ToArray();
-        if (c.Length != 4) return null;
-        var (low, high) = (c.Min(p => p.Z), c.Max(p => p.Z));
-        var small = 1e-6 * Math.Max(1, high - low);
-        var (bottom, top) = (c.Where(p => Math.Abs(p.Z - low) < small).ToArray(), c.Where(p => Math.Abs(p.Z - high) < small).ToArray());
-        return bottom.Length == 2 && top.Length == 2 && bottom.All(b => top.Any(t => Math.Abs(t.X - b.X) + Math.Abs(t.Y - b.Y) < small)) ? [.. bottom, .. top] : null;
+        if (c.Length < 3 || c.Max(p => p.Z) - c.Min(p => p.Z) is var high && high <= 1e-6 * Math.Max(1, c.Max(p => Math.Abs(p.X) + Math.Abs(p.Y)))) return null;
+        double Plan(int k) => Math.Sqrt(Math.Pow(c[(k + 1) % c.Length].X - c[k].X, 2) + Math.Pow(c[(k + 1) % c.Length].Y - c[k].Y, 2));
+        double Middle(int k) => (c[(k + 1) % c.Length].Z + c[k].Z) / 2;
+        // An edge that goes up more than along is a side, not a bottom or top.
+        var edges = Enumerable.Range(0, c.Length).Where(k => Plan(k) > Math.Abs(c[(k + 1) % c.Length].Z - c[k].Z)).ToList();
+        if (edges.Count == 0) return null;
+        var (low, up) = (edges.MinBy(Middle), edges.MaxBy(Middle));
+        int[] At(int k) => [k, (k + 1) % c.Length];
+        // One such edge alone: the other end of the wall is its highest or lowest corner.
+        var (bottom, top) = low != up ? (At(low), At(up))
+            : Middle(low) < c.Average(p => p.Z) ? (At(low), Enumerable.Repeat(Enumerable.Range(0, c.Length).MaxBy(k => c[k].Z), 2).ToArray())
+            : (Enumerable.Repeat(Enumerable.Range(0, c.Length).MinBy(k => c[k].Z), 2).ToArray(), At(low));
+        int[] at = [.. bottom, .. top];
+        return ([.. at.Select(k => c[k])], at);
     }
 
-    /// <summary>A pier's section as ETABS 23.2 writes it, worked out from its walls: the centre of their areas in plan, how far they reach in
-    /// x and y, the turn of the longest one, the length along it of the box around them, the walls' material and the thickness that gives the walls' own area.</summary>
-    public static Value PierSectionOf(int story, int pier, IReadOnlyList<(int Number, (double X, double Y, double Z)[] Corners, double Thickness)> walls, long material, double unit)
+    /// <summary>A pier's section as ETABS 23.2 writes it, worked out from its walls at the bottom and at the top: the centre of their areas in plan, how
+    /// far they reach in x and y, the turn of the longest one, the length along it of the box around them, the walls' material and the thickness that
+    /// gives the walls' own area. The two differ for a wall that leans (pier 8 at story 7 of J05, a wall 0.06 mm out of plumb). A column with walls adds its
+    /// area at its place and no length (edits3/205); columns alone are turned as the first one is, and a single one is its own depth long (edits3/127).</summary>
+    public static Value PierSectionOf(int story, int pier, IReadOnlyList<(int Number, (double X, double Y, double Z)[] Corners, double Thickness)> walls, long material, double unit) =>
+        PierSectionOf(story, pier, walls.Select(w => new WallPart(w.Number, w.Corners, w.Thickness, w.Thickness, 0, 0, null)).ToList(), material, unit);
+
+    static Value PierSectionOf(int story, int pier, IReadOnlyList<WallPart> parts, long material, double unit)
     {
-        static Value I(long n) => new() { Kind = Kind.Int32, Number = n };
-        static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
-        static Value D(double d) { var v = new Value { Kind = Kind.Double, Bytes = new byte[8] }; SetDouble(v, d); return v; }
-        static Value L(params Value[] items) => new() { Kind = Kind.List, Items = [.. items] };
-        static Value Two(double a) => L(D(a), D(a));
-        var plan = walls.Select(w => (A: w.Corners[0], B: w.Corners[1], w.Thickness)).Select(w => (w.A, w.B, Long: Math.Sqrt(Math.Pow(w.B.X - w.A.X, 2) + Math.Pow(w.B.Y - w.A.Y, 2)), w.Thickness)).ToList();
-        var area = plan.Sum(p => p.Long * p.Thickness);
-        var (cx, cy) = (plan.Sum(p => p.Long * p.Thickness * (p.A.X + p.B.X) / 2) / area, plan.Sum(p => p.Long * p.Thickness * (p.A.Y + p.B.Y) / 2) / area);
-        var ends = plan.SelectMany(p => new[] { p.A, p.B }).ToList();
-        var main = plan.MaxBy(p => p.Long);
-        var (dx, dy) = ((main.B.X - main.A.X) / main.Long, (main.B.Y - main.A.Y) / main.Long);
+        static double Long((double X, double Y, double Z) a, (double X, double Y, double Z) b) => Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+        var edges = parts.Where(p => p.Axes is null).SelectMany(p => new[] { (A: p.Points[0], B: p.Points[1]), (A: p.Points[2], B: p.Points[3]) }).ToList();
+        var main = edges.Count > 0 ? edges.MaxBy(e => Math.Round(Long(e.A, e.B), 3)) : default;
+        var along = edges.Count > 0 ? Long(main.A, main.B) : 0;
+        var (dx, dy) = along > 0 ? ((main.B.X - main.A.X) / along, (main.B.Y - main.A.Y) / along) : (parts[0].Axes!.Items![1].Double, parts[0].Axes!.Items![4].Double);
         if (dx < -1e-9 || Math.Abs(dx) <= 1e-9 && dy < 0) (dx, dy) = (-dx, -dy);
+        (double X, double Y, double Right, double Left, double Back, double Front, double Length, double Thickness) At(bool top)
+        {
+            var plan = parts.Select(p => p.Axes is null
+                ? top ? (A: p.Points[2], B: p.Points[3], Area: Long(p.Points[2], p.Points[3]) * p.Top) : (A: p.Points[0], B: p.Points[1], Area: Long(p.Points[0], p.Points[1]) * p.Bottom)
+                : (A: p.Points[top ? 1 : 0], B: p.Points[top ? 1 : 0], p.Area)).ToList();
+            var area = plan.Sum(p => p.Area);
+            var ends = plan.SelectMany(p => new[] { p.A, p.B }).ToList();
+            var (right, left, back, front) = (ends.Max(p => p.X), ends.Min(p => p.X), ends.Max(p => p.Y), ends.Min(p => p.Y));
+            // The box around the walls along that turn, not the walls themselves.
+            var length = (right - left) * Math.Abs(dx) + (back - front) * Math.Abs(dy) + (along > 0 ? 0 : parts[0].Depth);
+            return (plan.Sum(p => p.Area * (p.A.X + p.B.X) / 2) / area, plan.Sum(p => p.Area * (p.A.Y + p.B.Y) / 2) / area, right, left, back, front, length, area / length);
+        }
+        bool Point(bool top) => !(parts.Sum(p => p.Axes is null ? Long(p.Points[top ? 2 : 0], p.Points[top ? 3 : 1]) : p.Area) > 0);
+        // A wall that comes to a point has the size of its other edge at both ends.
+        var (b, t) = (At(Point(false)), At(!Point(true)));
         var (cos, sin) = (Math.Abs(dx) < 1e-9 ? 0 : dx, Math.Abs(dy) < 1e-9 ? 0 : dy);
-        // The box around the walls along that turn, not the walls themselves.
-        var length = (ends.Max(p => p.X) - ends.Min(p => p.X)) * Math.Abs(dx) + (ends.Max(p => p.Y) - ends.Min(p => p.Y)) * Math.Abs(dy);
-        var (low, high) = (walls.Min(w => w.Corners.Min(c => c.Z)), walls.Max(w => w.Corners.Max(c => c.Z)));
+        return SectionRecord(true, story, pier, parts, L(D(parts.Min(LowOf)), D(parts.Max(HighOf))), L(D(b.X), D(t.X)), L(D(b.Y), D(t.Y)),
+            [L(D(b.Right), D(t.Right)), L(D(b.Left), D(t.Left)), L(D(b.Back), D(t.Back)), L(D(b.Front), D(t.Front))], parts.Max(HighOf) - parts.Min(LowOf),
+            Math.Atan2(sin, cos) * 180 / Math.PI, [0, cos, -sin, 0, sin, cos, 1, 0, 0], L(D(b.Length), D(t.Length)), L(D(b.Thickness), D(t.Thickness)), material, material, unit);
+    }
+
+    /// <summary>A spandrel's section as ETABS 23.2 writes it (beams: FS18 and design-full; a wall: GP10b): at its left end and its right one the
+    /// height of its middle, the place in plan, the depth (a wall's height there) and the thickness, and its length. Several in one spandrel, which
+    /// no save shows, are taken from the first end to the last along the longest one.</summary>
+    static Value SpandrelSectionOf(int story, int spandrel, IReadOnlyList<WallPart> parts, long material, double unit)
+    {
+        static (double X, double Y, double Z, double Depth, double Thickness)[] Ends(WallPart p)
+        {
+            if (p.Axes is not null) return [.. p.Points.Select(e => (e.X, e.Y, e.Z, p.Depth, p.Bottom))];
+            var (a, b, c, d) = (p.Points[0], p.Points[1], p.Points[2], p.Points[3]);
+            // The top corner over each bottom one: the two edges run the same way or against each other.
+            if ((b.X - a.X) * (d.X - c.X) + (b.Y - a.Y) * (d.Y - c.Y) < 0) (c, d) = (d, c);
+            return [((a.X + c.X) / 2, (a.Y + c.Y) / 2, (a.Z + c.Z) / 2, c.Z - a.Z, (p.Bottom + p.Top) / 2), ((b.X + d.X) / 2, (b.Y + d.Y) / 2, (b.Z + d.Z) / 2, d.Z - b.Z, (p.Bottom + p.Top) / 2)];
+        }
+        var plan = parts.Select(Ends).Select(e => (A: e[0], B: e[1], Long: Math.Sqrt(Math.Pow(e[1].X - e[0].X, 2) + Math.Pow(e[1].Y - e[0].Y, 2)))).ToList();
+        var main = plan.MaxBy(p => p.Long);
+        if (!(main.Long > 0)) throw Refused("design overwrites of a spandrel with no length in plan");
+        var (dx, dy) = ((main.B.X - main.A.X) / main.Long, (main.B.Y - main.A.Y) / main.Long);
+        var ends = plan.SelectMany(p => new[] { p.A, p.B }).OrderBy(p => p.X * dx + p.Y * dy).ToList();
+        var (from, to) = (ends[0], ends[^1]);
+        var length = Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2));
+        var (cos, sin) = (Math.Abs(dx) < 1e-9 ? 0 : dx, Math.Abs(dy) < 1e-9 ? 0 : dy);
+        return SectionRecord(false, story, spandrel, parts, L(D(from.Z), D(to.Z)), L(D(from.X), D(to.X)), L(D(from.Y), D(to.Y)), [Two(0), Two(0), Two(0), Two(0)], length,
+            Math.Atan2(sin, cos) * 180 / Math.PI, [cos, 0, sin, sin, 0, -cos, 0, 1, 0], L(D(from.Depth), D(to.Depth)), L(D(from.Thickness), D(to.Thickness)), material, 0, unit);
+    }
+
+    static double LowOf(WallPart p) => p.Points.Min(c => c.Z);
+    static double HighOf(WallPart p) => p.Points.Max(c => c.Z);
+    static Value L(params Value[] items) => new() { Kind = Kind.List, Items = [.. items] };
+    static Value Two(double a) => L(Dbl(a), Dbl(a));
+
+    /// <summary>A WallSection@3 with what ETABS has not designed yet left as in first-IU1.</summary>
+    static Value SectionRecord(bool pier, int story, int label, IReadOnlyList<WallPart> parts, Value heights, Value x, Value y, Value[] reach, double along,
+        double angle, double[] turn, Value length, Value thickness, long material, long second, double unit)
+    {
+        static Value I(long n) => I32(n);
+        static Value B(long n) => new() { Kind = Kind.Byte, Number = n };
         var guid = new Value { Kind = Kind.Text, Name = "Guid" };
         SetText(guid, Guid.NewGuid().ToString("D"));
         Value Units() => L(D(unit), D(unit), D(unit));
@@ -141,14 +242,30 @@ public sealed partial class EdbEdits
             Items = [I(0), B(1), L(Units(), Units()), new Value { Kind = Kind.Present }, D(0.5), D(2), D(unit), D(unit),
                 new Value { Kind = Kind.Group, Items = [] }, new Value { Kind = Kind.Group, Items = [I(0)] }],
         };
-        var axes = new Value { Kind = Kind.Table, Rows = 3, Columns = 3, Items = [D(0), D(cos), D(-sin), D(0), D(sin), D(cos), D(1), D(0), D(0)] };
         return new Value
         {
             Kind = Kind.Record, Name = "WallSection", Class = "WallSection", Format = 3,
-            Items = [guid, B(1), B(0), L([.. Enumerable.Range(0, 10).Select(_ => B(0))]), I(pier), I(0), I(1), I(story), I(walls.Count),
-                L([.. walls.Select(_ => I(3))]), L([.. walls.Select(w => I(w.Number))]), L(D(low), D(high)), Two(cx), Two(cy),
-                Two(ends.Max(p => p.X)), Two(ends.Min(p => p.X)), Two(ends.Max(p => p.Y)), Two(ends.Min(p => p.Y)), L(I(0), I(0)), L(D(0), D(high - low)),
-                D(Math.Atan2(sin, cos) * 180 / Math.PI), axes, Two(length), Two(area / length), I(material), I(material), D(1), I(0), I(0), acceptance],
+            Items = [guid, B(1), B(0), L([.. Enumerable.Range(0, 10).Select(_ => B(0))]), I(pier ? label : 0), I(pier ? 0 : label), I(1), I(story), I(parts.Count),
+                L([.. parts.Select(p => I(p.Axes is null ? PartIsWall : PartIsFrame))]), L([.. parts.Select(p => I(p.Number))]), heights, x, y,
+                .. reach, L(I(0), I(0)), L(D(0), D(along)), D(angle), new Value { Kind = Kind.Table, Rows = 3, Columns = 3, Items = [.. turn.Select(D)] },
+                length, thickness, I(material), I(second), D(1), I(0), I(0), acceptance],
         };
+    }
+
+    static Value D(double d) => Dbl(d);
+
+    /// <summary>The sections of a pier or spandrel label deleted go with it, the later labels' take the place before, and each wall is told
+    /// the new place of its section (IU4, 2026-12-24). With none left the list is not there at all, as in a file that never had one.</summary>
+    void TakeSections(bool pier, long place)
+    {
+        if (Model.Section(DesignSection).Items is not { Count: > DesignGroup } design
+            || design[DesignGroup].Items?.Find(v => v.Name == (pier ? "Piers" : "Spandrels")) is not { Items: { Count: > 0 } lists } holder || lists[0].Items is not { } sections) return;
+        var at = pier ? WSecPier : WSecSpandrel;
+        foreach (var area in ItemsAt(ObjectsSection, ShellList).Where(a => a.Field("Pier") is not null))
+            if (SectionPlace(area, pier) is { Number: > 0 } n)
+                n.Number = n.Number > sections.Count || sections[(int)n.Number - 1].Items![at].Number == place ? 0 : sections.Take((int)n.Number).Count(s => s.Items![at].Number != place);
+        sections.RemoveAll(s => s.Items![at].Number == place);
+        foreach (var s in sections) if (s.Items![at].Number > place) s.Items[at].Number--;
+        if (sections.Count == 0) holder.Items = null;
     }
 }

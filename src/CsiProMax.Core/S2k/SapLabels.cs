@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using System.Globalization;
 using System.Text;
 using CsiProMax.CsiTables;
@@ -91,7 +92,42 @@ public static class SapLabels
             if (real.Count > 0) change[kind] = real;
         }
         if (change.Count == 0) return (m, 0);
-        var renamed = Text(text, change);
+        return (Reread(m, Text(text, change), "The new names"), change.Sum(c => c.Value.Count));
+    }
+
+    /// <summary>The model with its levels changed, all at once: the Z grid line at From and every joint on it go to To (null: the line goes and the joints
+    /// stay), the line taking a new label where one is given; and a Z grid line for each level added.</summary>
+    public static StructuralModel MoveLevels(StructuralModel m, IReadOnlyList<(double From, double? To, string? Label)> levels, IReadOnlyList<(string Label, double At)> added)
+    {
+        const double on = 1e-4;
+        var toAdd = added;
+        var text = Text(S2kWriter.Write(m).Text, (table, row) =>
+        {
+            var line = table.Equals("GRID LINES", StringComparison.OrdinalIgnoreCase) && row.GetValueOrDefault("AxisDir") == "Z";
+            var field = line ? "XRYZCoord" : table.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) ? "Z" : null;
+            if (field is null || !row.TryGetValue(field, out var at) || !E2kText.TryNumber(at, out var z)) return null;
+            if (!(row.GetValueOrDefault("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) return null;
+            var rows = new List<Dictionary<string, string>>();
+            // The new lines look as the first one does; what only a system's first line carries stays with that.
+            if (line)
+            {
+                foreach (var (label, to) in toAdd)
+                    rows.Add(new(row.Where(f => f.Key is not ("AllVisible" or "BubbleSize")).ToDictionary(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase) { ["GridID"] = label, [field] = E2kText.Number(to) });
+                toAdd = [];
+            }
+            if (levels.Where(l => Math.Abs(z - l.From) < on).Select(l => ((double From, double? To, string? Label)?)l).FirstOrDefault() is not { } level) return rows.Count == 0 ? null : [row, .. rows];
+            if (level.To is not { } height) return line ? rows : null;
+            if (Math.Abs(level.From - height) < 1e-9 && (!line || level.Label is null) && rows.Count == 0) return null;
+            var now = new Dictionary<string, string>(row, StringComparer.OrdinalIgnoreCase);
+            if (Math.Abs(level.From - height) >= 1e-9) now[field] = E2kText.Number(height);
+            if (line && level.Label is not null) now["GridID"] = level.Label;
+            return [now, .. rows];
+        });
+        return Reread(m, text, "The moved levels");
+    }
+
+    static StructuralModel Reread(StructuralModel m, string renamed, string what)
+    {
         var made = S2kReader.Read(renamed, m.Title).Model;
         made.Target = m.Target;
         made.ProgramVersion = m.ProgramVersion;
@@ -99,8 +135,8 @@ public static class SapLabels
         // The text has no foundation properties (SdbModel.Read): they are the model's own.
         if (m.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable) is { } foundations)
             (made.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;
-        if (Different(renamed, S2kWriter.Write(made).Text) is { } lost) throw new ArgumentException($"The new names did not come back the same in {lost}. Nothing was changed.");
-        return (made, change.Sum(c => c.Value.Count));
+        if (Different(renamed, S2kWriter.Write(made).Text) is { } lost) throw new ArgumentException($"{what} did not come back the same in {lost}. Nothing was changed.");
+        return made;
     }
 
     /// <summary>Whether a field of a row names a thing of this kind.</summary>
@@ -117,7 +153,17 @@ public static class SapLabels
     }
 
     /// <summary>The table text with the new names; a row that names none of them stays as it was, letter for letter.</summary>
-    static string Text(string text, Dictionary<string, Dictionary<string, string>> change)
+    static string Text(string text, Dictionary<string, Dictionary<string, string>> change) => Text(text, (table, pairs) =>
+    {
+        Dictionary<string, string>? now = null;
+        foreach (var (key, value) in pairs)
+            foreach (var (kind, map) in change)
+                if (map.TryGetValue(value, out var name) && Names(table, pairs, key, kind)) { (now ??= new(pairs, StringComparer.OrdinalIgnoreCase))[key] = name; break; }
+        return now is null ? null : [now];
+    });
+
+    /// <summary>The table text with the rows <paramref name="change"/> gives in place of a table's row; a row it gives null for stays, letter for letter.</summary>
+    static string Text(string text, Func<string, Dictionary<string, string>, IReadOnlyList<Dictionary<string, string>>?> change)
     {
         var o = new StringBuilder(text.Length + 1024);
         var table = "";
@@ -134,13 +180,9 @@ public static class SapLabels
             if (whole.StartsWith("TABLE:", StringComparison.OrdinalIgnoreCase)) table = whole[6..].Trim().Trim('"');
             else if (table.Length > 0 && whole.Contains('=') && CsiTableText.Pairs(whole) is { Count: > 0 } pairs)
             {
-                var now = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var (key, value) in pairs)
-                    foreach (var (kind, map) in change)
-                        if (map.TryGetValue(value, out var name) && Names(table, pairs, key, kind)) { now[key] = name; break; }
-                if (now.Count > 0)
+                if (change(table, pairs) is { } rows)
                 {
-                    o.Append("   ").AppendJoin("   ", pairs.Select(p => CsiTableText.Key(p.Key) + "=" + CsiTableText.Value(now.GetValueOrDefault(p.Key) ?? p.Value))).Append("\r\n");
+                    foreach (var r in rows) o.Append("   ").AppendJoin("   ", r.Select(p => CsiTableText.Key(p.Key) + "=" + CsiTableText.Value(p.Value))).Append("\r\n");
                     raw.Clear();
                     continue;
                 }

@@ -85,7 +85,7 @@ public static class DefineTools
             ["designs"] = new JsonArray(ProgramForms.Designs(m.Target).Select(d => (JsonNode)new JsonObject
             {
                 ["design"] = d.Kind, ["name"] = d.Name, ["code"] = ProgramForms.Code(m, d.Kind), ["table_prefix"] = d.TablePrefix,
-                ["codes"] = new JsonArray(ProgramForms.Codes(m.Target, d.Kind).Select(c => (JsonNode)c).ToArray()),
+                ["codes"] = new JsonArray(ProgramForms.CodesFor(m, d.Kind).Select(c => (JsonNode)c).ToArray()),
                 ["overwrites"] = new JsonArray(ProgramForms.OverwriteTables(m.Target, d.Kind, ProgramForms.Code(m, d.Kind) is { Length: > 0 } oc ? oc : ProgramForms.Codes(m.Target, d.Kind).FirstOrDefault() ?? "").Select(t => (JsonNode)t).ToArray()),
             }).ToArray()),
             ["analysis"] = new JsonArray(ProgramForms.AnalysisForms(m.Target).Select(f => (JsonNode)new JsonObject { ["item"] = f.Item, ["table"] = f.Table, ["set"] = ProgramForms.Values(m, f.Table).Count(v => v.Value.Length > 0) }).ToArray()),
@@ -113,6 +113,7 @@ public static class DefineTools
         Core(() =>
         {
             var copy = ModelFile.FromJson(ModelFile.ToJson(link.Model));
+            if (kind.Length > 0 && code.Length > 0) ProgramForms.NeedsCode(link.Model, kind, code);
             if (kind.Length > 0 && code.Length > 0) ProgramForms.SetCode(copy, kind, code);
             if (table.Length > 0) ProgramForms.Set(copy, table, values);
             if (items.Count > 0) ProgramForms.SetPreferenceItems(copy, kind, items);
@@ -151,6 +152,10 @@ public static class DefineTools
         if (values.Count == 0) throw new ToolInputException("Give what to change in values.");
         var sizes = a.TryGetProperty("sizes", out var z) && z.ValueKind == JsonValueKind.Object
             ? z.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : throw new ToolInputException($"sizes.{p.Name} is a bar size's name.")) : null;
+        // SAP2000 gives a round column a circle of bars only: told here, before the model is changed, and not at the save.
+        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.FrameSections.Find(x => x.Name == section)?.Shape == "Concrete Circle"
+            && values.FirstOrDefault(x => x.Key.Equals("PATTERN", StringComparison.OrdinalIgnoreCase)).Value is { } bars && bars.StartsWith("R-", StringComparison.OrdinalIgnoreCase))
+            throw new ToolInputException($"{section} is a round column: its bars stand in a circle. Give PATTERN as C-n, n bars.");
         return Core(() => link.Edit(m =>
         {
             DefineTables.SetRebar(m, section, values);

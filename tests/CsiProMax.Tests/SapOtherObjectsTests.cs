@@ -184,6 +184,26 @@ static class SapOtherObjectsTests
             HandTools.All.Single(x => x.Name == "define_work_plane").Invoke(JsonDocument.Parse("""{"name":"WP1","points":[[0,0,0],[6,0,0],[0,6,3]]}""").RootElement, etabs);
             Check(etabs.Model.WorkPlanes?.Exists(w => w.Name == "WP1") == true, "an ETABS model lost its work plane");
         });
+        // Ahmed 2026-12-24, "find a way so that everything is closed clearly": what no SAP2000 model can hold is told as it is given, and
+        // never at the save.
+        yield return ("sap2000 entries: a fillet with no room and bars along a round column's sides are stopped before the model changes, and one that fits is taken", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Sap", [6, 5], [4], 2, 3.2));
+            link.Model.Target = ProgramOptions.Sap2000;
+            var steel = new Material { Name = "CPM-S", Lines = [["MATERIAL", "\"CPM-S\"", "TYPE", "\"Steel\""]] };
+            link.Model.Materials.Add(steel);
+            string? Run(string tool, string json) { try { HandModel.Tools[tool].Invoke(JsonDocument.Parse(json).RootElement, link); return null; } catch (ToolInputException ex) { return ex.Message; } }
+            string Shape(string name, string shape, string dims, string extras) => $$$"""{"name":"{{{name}}}","shape":"{{{shape}}}","material":"CPM-S","dims":{{{dims}}},"extras":{{{extras}}}}""";
+            var i = """{"D":0.4,"B":0.2,"TF":0.016,"TW":0.01}""";
+            Check(Run("define_frame_shape", Shape("CPM-I", "Steel I/Wide Flange", i, """{"FilletRad":0.15}""")) is { } big && big.Contains("0.095 is the largest", StringComparison.Ordinal), "an I with a fillet of 0.15");
+            Check(!link.Model.FrameSections.Exists(x => x.Name == "CPM-I"), "nothing was added");
+            Check(Run("define_frame_shape", Shape("CPM-I", "Steel I/Wide Flange", i, """{"FilletRad":0.02}""")) is null, "an I with a fillet that fits");
+            Check(Run("define_frame_shape", Shape("CPM-A", "Steel Angle", """{"D":0.1,"B":0.1,"TF":0.01,"TW":0.01}""", """{"FilletRad":0.1}""")) is { } angle && angle.Contains("0.09 is the largest", StringComparison.Ordinal), "an angle");
+            var concrete = link.Model.Materials.First(x => x.IsConcrete).Name;
+            Check(Run("define_frame_shape", $$$"""{"name":"CPM-C","shape":"Concrete Circle","material":"{{{concrete}}}","dims":{"D":0.5}}""") is null, "a round section");
+            Check(Run("define_frame_rebar", """{"section":"CPM-C","values":{"TYPE":"Column","PATTERN":"R-3-3"}}""") is { } bars && bars.Contains("C-n", StringComparison.Ordinal), "bars along its sides");
+            Check(Run("define_frame_rebar", """{"section":"CPM-C","values":{"TYPE":"Column","PATTERN":"C-8"}}""") is null, "bars in a circle");
+        });
         // 0.4.113 SAP2000 report bug 5 (Ehab 2026-12-07): a section renamed after a save left its file's time-dependent row
         // under the old name in the Engine's tables; it goes with the section, the other sections' rows stay.
         yield return ("sap2000 .SDB save: a renamed section's old time-dependent row goes with it", () =>
