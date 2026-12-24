@@ -206,6 +206,8 @@ public static class CaseTools
         var sapValues = new Dictionary<string, string>(StringComparer.Ordinal);
         if (a.TryGetProperty("sap_values", out var sv) && sv.ValueKind == JsonValueKind.Object)
             foreach (var x in sv.EnumerateObject()) sapValues[x.Name] = x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() ?? "" : x.Value.GetRawText();
+        // SAP2000's own column for it is Ssd; Sds is what the code and the other tables say.
+        if (sapTable.EndsWith("ASCE 7-22", StringComparison.Ordinal) && !sapValues.ContainsKey("Ssd") && sapValues.Remove("Sds", out var ssd)) sapValues["Ssd"] = ssd;
         // ETABS's own table for the function (its code or type and every parameter, put into ETABS through its tables).
         var etabsTable = a.Text("etabs_table").Trim();
         if (etabsTable.Length > 0)

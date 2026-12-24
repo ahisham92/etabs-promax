@@ -30853,16 +30853,16 @@ SAP_RS["ASCE 7-22"] = {
     {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal"], def: "Horizontal"}, // SAP2000's list has no Vertical (Q9b, 2026-12-23); ETABS's has
     {k: "SpecType", label: "Spectrum Type", choices: ["Design Spectrum", "MCER Spectrum"], def: "Design Spectrum"},
     {k: "SiteClass", label: "Site Class", choices: ["A", "B", "BC", "C", "CD", "D", "DE", "E", "Default"], def: "Default"},
-    {k: "Sds", label: "Short-Period Design Accel, Sds", def: "2.29"},
+    {k: "Ssd", label: "Short-Period Design Accel, Sds", def: "2.29"},
     {k: "Sd1", label: "1 sec Design Accel, Sd1", def: "0.869"},
     {k: "Sms", hidden: true, out: true, def: "3.435"},
     {k: "Sm1", hidden: true, out: true, def: "1.3035"},
     {k: "TL", label: "Long-Period Transition Period, TL", def: "8."},
   ],
   calc(v) {
-    // MCER spectrum = 1.5 x design spectrum (SMS = 1.5 SDS, SM1 = 1.5 SD1), computed from the Sds / Sd1 boxes.
-    const mce = /^MCE/.test(v.SpecType), Sms = 1.5 * RS.n(v.Sds), Sm1 = 1.5 * RS.n(v.Sd1);
-    const S0 = mce ? Sms : RS.n(v.Sds), S1 = mce ? Sm1 : RS.n(v.Sd1), TL = RS.n(v.TL);
+    // MCER spectrum = 1.5 x design spectrum (SMS = 1.5 SDS, SM1 = 1.5 SD1), computed from the Sds / Sd1 boxes (SAP2000 calls its column Ssd, ETABS Sds).
+    const mce = /^MCE/.test(v.SpecType), Sms = 1.5 * RS.n((v.Sds ?? v.Ssd)), Sm1 = 1.5 * RS.n(v.Sd1);
+    const S0 = mce ? Sms : RS.n((v.Sds ?? v.Ssd)), S1 = mce ? Sm1 : RS.n(v.Sd1), TL = RS.n(v.TL);
     if (v.Direction === "Vertical") {
       // ASCE 7 11.9: SaMv with Cv from Table 11.9-1 (SMS); design = 2/3 SaMv. SMS = 1.5 SDS for the design spectrum.
       const SMS = mce ? S0 : 1.5 * S0, sc = v.SiteClass;
