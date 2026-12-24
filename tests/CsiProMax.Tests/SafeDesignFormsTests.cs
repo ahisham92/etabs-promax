@@ -42,6 +42,12 @@ static class SafeDesignFormsTests
             var etabs = new StructuralModel { Target = ProgramOptions.Etabs };
             Check(ProgramForms.CodesFor(etabs, "slab").SequenceEqual(ProgramForms.Codes(etabs.Target, "slab")), "ETABS's slab codes are cut"); // ETABS itself
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            // File > New Model offers the same codes, whatever sign the name is written with there.
+            static string Word(string c) => new(c.Where(char.IsAsciiLetterOrDigit).ToArray());
+            string[] Quoted(string start) { var at = html.IndexOf(start, StringComparison.Ordinal); return html[at..html.IndexOf("];", at, StringComparison.Ordinal)].Split('"').Where((_, i) => i % 2 == 1).ToArray(); }
+            var all = html.IndexOf("  conc: [\"ACI 318-25\"", StringComparison.Ordinal);
+            var offered = html[all..html.IndexOf(']', all)].Split('"').Where((_, i) => i % 2 == 1).Except(Quoted("const nmSafeLate = [")).Concat(["Italian NTC 2008", "Chinese 2010"]).Select(Word).Order().ToList();
+            Check(offered.SequenceEqual(ProgramForms.CodesFor(Of("23.0.0", false), "slab").Select(Word).Order()), "a new SAFE model is offered " + string.Join(", ", offered));
             Check(html.Contains("it(\"Rib Locations...\", \"aRibs\", hmSelected(\"a\").length > 0 && !etaFloors().length)", StringComparison.Ordinal) && html.Contains("}, etaFloors), {width: 390});", StringComparison.Ordinal), "Rib Locations goes to walls");
         });
         yield return ("safe design: Concrete Design Preferences for ACI 318-19 has SAFE 20.1's four tabs, rows and defaults, and its combinations form is SAFE's", () =>

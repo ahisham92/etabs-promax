@@ -35438,6 +35438,10 @@ const nmLists = {
   steel: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "AISC LRFD 93", "AISC ASD 89", "AS 4100-2020", "AS 4100-1998", "BS 5950-2000", "CSA S16-24", "CSA S16-19", "CSA S16-14", "EN 1993-1-1:2022", "EN 1993-1-1:2005/A1:2014", "IS 800:2007", "Italian NTC 2018", "Italian NTC 2008", "KDS 14 31 00 : 2022", "KBC 2016", "KBC 2009", "NZS 3404:1997", "SP 16.13330.2017"],
   conc: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-24", "CSA A23.3-19", "CSA A23.3-14", "EN 1992-1-1:2023", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "Italian NTC 2018", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012", "TS 500-2000(R2018)", "TS 500-2000", "TCVN 5574:2012", "TCVN 5574:2018"],
 };
+// SAFE: the codes a new model can take, those of the SAFE 20.1 file it is saved into (ProgramForms.CodesFor); a later one was
+// offered and then not set (Ahmed 2026-12-24).
+const nmSafeLate = ["ACI 318-25", "CSA A23.3-24", "CSA A23.3-19", "EN 1992-1-1:2023", "Italian NTC 2018", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "TS 500-2000(R2018)", "TCVN 5574:2012", "TCVN 5574:2018"];
+const nmConc = () => program === "safe" ? nmLists.conc.filter(c => !nmSafeLate.includes(c)).flatMap(c => c === "BS 8110-97" ? [c, "Chinese 2010"] : c === "IS 456:2000" ? [c, "Italian NTC 2008"] : [c]) : nmLists.conc;
 // Lengths in plan (L), sizes (S) and area loads (Q) per unit system, and their factor to m or kN/m².
 const nmU = {
   us: {L: "ft", S: "in", Q: "lb/ft²", l: 0.3048, s: 0.0254, q: 0.04788026, force: "kip", length: "ft", temp: "F"},
@@ -35522,7 +35526,7 @@ function hmNew() {
     <div class="nmr"><label><input type="radio" name="mi" value="saved" checked>Use Saved User Default Settings</label>${i("Starts from the settings last saved as the defaults.")}</div>
     <div class="nmr"><label><input type="radio" name="mi" value="file">Use Settings from a Model File...</label>${i("Starts from the units and codes of a model file you choose.")}</div>
     <div class="nmr"><label><input type="radio" name="mi" value="builtin">Use Built-in Settings With:</label><span></span></div>
-    <div class="nmgrid">${row("miU", "Display Units", nmLists.units, sv.units, "The units the model is shown in.")}${row("miR", "Region for Default Materials", nmLists.region, sv.region, "The region whose materials the model starts with.")}${row("miD", "Steel Section Database", nmLists.db, sv.db)}${row("miS", "Steel Design Code", nmLists.steel, sv.steel, "The steel frame design code.")}${row("miC", "Concrete Design Code", nmLists.conc, sv.conc, "The concrete frame design code.")}</div></fieldset>`,
+    <div class="nmgrid">${row("miU", "Display Units", nmLists.units, sv.units, "The units the model is shown in.")}${row("miR", "Region for Default Materials", nmLists.region, sv.region, "The region whose materials the model starts with.")}${row("miD", "Steel Section Database", nmLists.db, sv.db)}${row("miS", "Steel Design Code", nmLists.steel, sv.steel, "The steel frame design code.")}${row("miC", "Concrete Design Code", nmConc(), nmConc().includes(sv.conc) ? sv.conc : "ACI 318-19", "The concrete frame design code.")}</div></fieldset>`,
     [["OK", d => { nmInitOk(d); return false; }, true], ["Cancel"]], {width: 470});
   d.querySelectorAll("[name=mi]").forEach(r => r.onchange = () => { const b = q(d, "[name=mi]:checked").value === "builtin"; d.querySelectorAll(".nmgrid select").forEach(x => x.disabled = !b); d.querySelectorAll(".nmgrid .nmind").forEach(x => x.classList.toggle("dis", !b)); });
   d.querySelectorAll(".nmgrid .nmind").forEach(x => x.classList.add("dis"));
@@ -35925,8 +35929,8 @@ async function nmBuild(d, plan, quick, form, use) {
   const rp = grids.refPts || [], rl = grids.refPlanes || [];
   if (rp.length || rl.length) { j = await hmRun("set_reference_geometry", {points: rp.map(r => ({x: +(r.x * u.l).toFixed(9), y: +(r.y * u.l).toFixed(9), visible: r.vis})), planes: rl.map(r => ({z: +(r.z * u.l).toFixed(9), label: r.label, visible: r.vis}))}, true); if (!j.ok) return err(j.error); }
   if (!u.start) j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
-  const notIn = [];
-  for (const [design, code] of [["steel", init.steel], program === "safe" ? ["slab", await safeSlabCode(init.conc)] : ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
+  const notIn = []; // SAFE's form asks for a steel code too, but SAFE has no steel design to set it on
+  for (const [design, code] of [["steel", program === "safe" ? "" : init.steel], program === "safe" ? ["slab", await safeSlabCode(init.conc)] : ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
   try { localStorage.setItem("cpm.newModel", JSON.stringify({units: init.units, region: init.region, db: init.db, steel: init.steel, conc: init.conc})); nmSaved = null; } catch (e) {}
   if (form) form.close(); d.close();
   hmSay(`New ${progLabel(program)} model: ${(nmTemplates.find(t => t[0] === kind) || nmSafeTemplates.find(t => t[0] === kind) || [kind, kind === "beam" ? "Beam" : kind])[1]}.` + (notIn.length ? ` The Engine has no design code ${notIn.join(" or ")}; the model keeps its own.` : ""), notIn.length > 0);
