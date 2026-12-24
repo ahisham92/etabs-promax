@@ -1,3 +1,4 @@
+using CsiProMax.Assistant.Etabs;
 using CsiProMax.E2k;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
@@ -51,6 +52,20 @@ static class DesignOverwriteTextTests
             var words = Words(E2kWriter.Write(m, null, left).Split('\n'));
             Check(left is [var said] && said.Contains("B1 at Story1") && said.Contains("FrameType Sway Special"), string.Join(" | ", left));
             Check(words.Count == 1 && words["CONCRETEDATA B1 Story1 LLRF"] == "0.8", string.Join(" | ", words));
+        });
+
+        yield return ("engine run: the design values an .EDB has no place for go into the program as rows of its own tables, each checked as it is read back", () =>
+        {
+            const string beams = "Composite Beam Design Overwrites - AISC 360-16", piers = "Shear Wall Pier Design Overwrites - Chinese 2010";
+            var m = Small();
+            m.LineAssigns[0].Tables = new() { [beams] = [new() { ["phiB"] = "0.9", ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "1.5" }] };
+            m.DefinitionTables = new() { [piers] = [new() { ["Pier"] = "P1", ["Story"] = "Story1", ["LLRF"] = "0.8", ["EndDepth"] = "0.4" }] };
+            var rows = DesignKept.Rows(m);
+            Check(rows is [{ Table: beams, Kind: "Label", Name: "B1", Story: "Story1", Values.Count: 2 }, { Table: piers, Kind: "Pier", Name: "P1", Story: "Story1", Values.Count: 1 }], string.Join(" | ", rows));
+            Check(EtabsDesignAtRun.KeyOf(rows[0], "7") is { Count: 1 } frame && frame["UniqueName"] == "7" && EtabsDesignAtRun.KeyOf(rows[0], null) is null, "a frame goes by its unique name, and not at all when the program has none");
+            Check(EtabsDesignAtRun.KeyOf(rows[1], null) is { Count: 2 } wall && wall["Pier"] == "P1" && wall["Story"] == "Story1", "a pier goes by its name and story");
+            List<Dictionary<string, string>> read = [new() { ["UniqueName"] = "6", ["DeckWidthLeft"] = "1.5" }, new() { ["UniqueName"] = "7", ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "0" }];
+            Check(EtabsDesignAtRun.Missing(read, new() { ["UniqueName"] = "7" }, rows[0].Values) is { Count: 1 } gone && gone.ContainsKey("DeckWidthLeft"), "only the value the program did not take is named");
         });
 
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;

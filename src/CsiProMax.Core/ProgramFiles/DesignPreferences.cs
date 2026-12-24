@@ -314,7 +314,7 @@ public sealed partial class EdbEdits
         var record = EdbModel.PreferenceRecord(Model.Section(DesignSection), kind) ?? throw NoTemplate($"the {EdbSave.PreferenceName(kind)} design's preferences");
         if (p.At == EdbModel.NoPlace)
         {
-            if (p.InText) NoSaveShows($"{name} {word}: the program's own save does not keep it, only its text file does, so the Engine keeps it beside the file and it goes to the program with the text file");
+            if (p.InText) NoSaveShows($"{name} {word}: the program's own save does not keep it, only its text file does, so the Engine keeps it beside the file and puts it into the program at its Run, or with the text file");
             else SayNotInFile($"{name} {word}");
             return;
         }

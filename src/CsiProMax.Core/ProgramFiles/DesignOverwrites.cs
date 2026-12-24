@@ -438,13 +438,13 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>An item the Engine keeps and the file cannot: the save's note says so.</summary>
-    internal void SayNotInFile(string what) => NoSaveShows($"{what}: no save shows where the program keeps it, so the file does not hold it: the Engine keeps it beside the file and it has to be set in the program too");
+    internal void SayNotInFile(string what) => NoSaveShows($"{what}: no save shows where the program keeps it, so the file does not hold it: the Engine keeps it beside the file and puts it into the program at its Run; set it in the program too when you open the file there yourself");
 
     /// <summary>The same for overwrites, each kind with its own reason: the program loses a slab width itself (OV03 to OV06: its table took
     /// four and its own save of them held none), and makes the counts from tables of its own.</summary>
     internal void SayNotInFile(string what, IEnumerable<(string Key, string Value)> items)
     {
-        foreach (var why in items.GroupBy(x => x.Key.StartsWith("Deck", StringComparison.Ordinal) ? "the program's own save does not keep it either, so the Engine keeps it beside the file and it has to be set in the program each time it opens the model"
+        foreach (var why in items.GroupBy(x => x.Key.StartsWith("Deck", StringComparison.Ordinal) ? "the program's own save does not keep it either, so the Engine keeps it beside the file and puts it into the program at each Run; set it in the program each time you open the file there yourself"
             : x.Key == "NumAddSections" || x.Key.Contains("Braces", StringComparison.Ordinal) ? "the program counts it itself from the bracing and stud section tables" : ""))
         {
             var said = $"{what} {string.Join(", ", why.Select(x => $"{x.Key} {x.Value}"))}";
