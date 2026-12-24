@@ -101,6 +101,8 @@ static class SolvedResultsTests
             {
                 var lines = part.TrimEnd('\n').Split('\n');
                 var fields = lines[1].Split('\t');
+                // the combinations' rows are of the same model's capture in kN and m (2026-12-04)
+                if (lines[0].Split(" (combinations")[0] is var of && of != lines[0]) { all[of] = new(all[of].Fields, [.. all[of].Rows, .. lines.Skip(2).Select(l => l.Split('\t'))]); continue; }
                 all[lines[0]] = new(fields, lines.Skip(2).Select(l => l.Split('\t').Select((v, i) => v.Length == 0 ? v : fields[i] switch
                 {
                     "DispX" or "DispY" or "FX" or "FY" or "FZ" => Power(v, -3), "MX" or "MY" or "MZ" => Power(v, -6), _ => v,
@@ -117,7 +119,8 @@ static class SolvedResultsTests
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             if (!_tables.TryGetValue(key, out var t)) return base.ReadTable(key, cases, combos);
-            if (cases is { Count: > 0 })
+            if (combos is { Count: > 0 }) cases = combos;
+            else if (cases is { Count: > 0 })
             {
                 var again = Asked.Any(a => a.StartsWith(key + ":", StringComparison.Ordinal));
                 Asked.Add($"{key}: {string.Join(", ", cases)}");
@@ -335,6 +338,24 @@ static class SolvedResultsTests
                     SolvedResults.MostModeRows = 1;
                     Check(NumericResults.Load(results, "FrameForce", Array.IndexOf(cases, modal)).Numbers.First(n => n.Name == "StepNum").Values.All(x => x == 1), "the first mode only");
                     Check(SolvedResults.Of(results)!.Unproven("FrameForce", modal)!.Contains("the first 1 of"), "and it is said");
+                    // the others by name, each the same rows as in the whole (coordinator 2026-12-24: every result comes back)
+                    SolvedResults.MostModeRows = most;
+                    foreach (var (call, table) in new[] { given.Contains("AreaForceShell") ? ("AreaForceShell", "Element Forces - Area Shells") : ("FrameForce", "Element Forces - Beams"), ("JointDispl", "Joint Displacements") })
+                    {
+                        List<string[]> Of(string c, List<string> n, List<string> s) => NumericResults.Tables(results, "S", [table], [c], n, s)![table]!["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).ToList();
+                        SolvedResults.MostModeRows = most;
+                        var whole = Of(modal, [], []);
+                        SolvedResults.MostModeRows = 1;
+                        var notes = new List<string>(); var served = new List<string>();
+                        var third = Of(modal + " \u00B7 Mode 3", notes, served);
+                        var fields = NumericResults.Tables(results, "S", [table], [modal + " \u00B7 Mode 3"], [], [])![table]!["fields"]!.AsArray().Select(f => f!.ToString()).ToList();
+                        int step = fields.IndexOf("StepNumber") is var a && a >= 0 ? a : fields.IndexOf("StepNum");
+                        Check(served.SequenceEqual([modal + " \u00B7 Mode 3"]) && third.Count > 0 && third.All(r => r[step] == "3" && r[fields.IndexOf("OutputCase")] == modal), $"{call}: {string.Join(" / ", notes)}");
+                        Check(third.Select(r => string.Join("|", r)).SequenceEqual(whole.Where(r => r[step] == "3").Select(r => string.Join("|", r))), $"{call}: mode 3 alone is mode 3 of all of them");
+                        Check(!notes.Any(n => n.Contains("the first")), string.Join(" / ", notes));
+                        Check(NumericResults.Tables(results, "S", [table], [modal + " \u00B7 Mode 99"], [], served = [])![table]!["rows"]!.AsArray().Count == 0 && served.Count == 0, "a mode it does not have");
+                    }
+                    Check(NumericResults.ModesIn(results, cases)[modal]!.GetValue<int>() == 12, "and how many there are is told");
                 }
                 finally { SolvedResults.MostModeRows = most; }
             }, name));
@@ -404,7 +425,37 @@ static class SolvedResultsTests
             // together with another table, and a combination, which is not made
             var said = new List<string>(); var given = new List<string>();
             var both = NumericResults.Tables(results, "S", ["Joint Displacements", "Joint Drifts"], ["Dead", "LIN"], said, given, Combos.Of(Combinations))!;
-            Check(both.Count == 2 && given.SequenceEqual(["Dead"]) && said.Any(s => s.Contains("LIN is a combination")), string.Join(" / ", said) + string.Join(",", given));
+            Check(both.Count == 2 && given.SequenceEqual(["Dead", "LIN"]) && said.Count(s => s.Contains(NumericResults.ComboNotProven)) == 2, string.Join(" / ", said) + string.Join(",", given));
+
+            // the combinations, against ETABS's own rows: said to be not proven until the run has set one of the kind against them
+            var defs = Combos.Of([.. Combinations, new() { Name = "ABS", Lines = [["TYPE", "\"Absolute Add\""], ["LOADCASE", "\"Dead\"", "SF", "1"]] }, new() { Name = "STEPS", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"P-DELTA\"", "SF", "1"]] }]);
+            foreach (var proven in new[] { false, true })
+            {
+                if (proven)
+                {
+                    File.Delete(Path.Combine(results, "joint tables.json"));
+                    lines = JointTables.Make(new JointTablesLink(plain), Cut(), results, Calls.ToHashSet(), null, defs);
+                    Check(lines.Count(l => l.Contains("of the combinations (") && l.Contains("is ETABS's own")) >= 4, string.Join(" / ", lines));
+                }
+                foreach (var name in names)
+                    foreach (var c in new[] { "LIN", "ENV" })
+                    {
+                        var notes = new List<string>(); var served = new List<string>();
+                        var t = NumericResults.Tables(results, "S", [name], [c], notes, served, defs)![name]!;
+                        var rows = t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).Select(r => (r[..6], r[6..].Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray())).ToList();
+                        var off = JointTables.Differs(name, new JointTablesLink(plain).ReadTable(name, [], [c]), rows);
+                        Check(off is null && served.SequenceEqual([c]) && notes.Count == (proven ? 0 : 1), $"{name} {c}: {off} {string.Join(" / ", notes)}");
+                    }
+            }
+            said.Clear(); given.Clear();
+            NumericResults.Tables(results, "S", ["Joint Drifts"], ["ABS", "STEPS"], said, given, defs);
+            Check(given.Count == 0 && said.Count == 2 && said.All(s => s.Contains("is not made")), string.Join(" / ", said));
+            // a kind that differs is not given
+            File.Delete(Path.Combine(results, "joint tables.json"));
+            JointTables.Make(new JointTablesLink(plain) { Changed = (_, f, c, v) => c == "ENV" && f is "DriftX" or "FX" && c == "ENV" ? "7" : v }, Cut(), results, Calls.ToHashSet(), null, defs);
+            said.Clear(); given.Clear();
+            NumericResults.Tables(results, "S", ["Joint Drifts"], ["LIN", "ENV"], said, given, defs);
+            Check(given.SequenceEqual(["LIN"]) && said.Any(s => s.Contains("ENV is not given")), string.Join(" / ", said));
             Check(NumericResults.Tables(results, "OTHER", ["Joint Drifts"], ["Dead"], []) is null, "another model's are not shown");
         }));
 
@@ -561,7 +612,7 @@ static class SolvedResultsTests
             // The viewer's own functions, run when node is on the PATH (GitHub's runners have it).
             var js = "const src = " + System.Text.Json.JsonSerializer.Serialize(html[from..to]) + ";\n" + """
                 const replies=[];
-                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>x;const isShellTable=()=>false;let seen=[];
+                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>/^[A-Z]$/.test(x)?x:x.toLowerCase();const isShellTable=()=>false;let seen=[];
                 const readDisplacements=()=>{},readForces=()=>{},readReactions=()=>{},readShells=()=>{},syncResults=()=>{},draw=()=>{},panes=[];let pointsDirty,colourDirty;const res={};
                 const enginePost=()=>new Promise(r=>replies.push(r));${src}
                 return {ask:laterAsk,reset:p=>{P=p;laterReset();},P:()=>P,later};`)(replies);
@@ -573,6 +624,10 @@ static class SolvedResultsTests
                  run.ask(['F'],'C');
                  replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tC\t7'}},cases:['C'],notes:[],seconds:0});await wait();
                  console.log(JSON.stringify(run.P().tables.F.rows));
+                 run.reset(pack());run.ask(['F'],'M');
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','StepType','StepNum','P'],text:'B1\tM\tMode\t1\t5\nB1\tM\tMode\t2\t6'}},cases:['M'],modes:{M:3},notes:['F for M: not proven (x).'],seconds:0});await wait();
+                 const k=n=>'M \u00b7 Mode '+n;
+                 console.log(JSON.stringify([run.ask(['F'],k(2)),run.ask(['F'],k(3)),run.later.unproven.has('F\u0001'+k(2)),run.later.unproven.has('F\u0001'+k(3)),[...run.later.modes].length]));replies.length=0;
                  run.reset(pack());run.ask(['F'],'Dead');run.reset(pack());
                  replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tDead\t5'}},cases:['Dead'],notes:['not proven yet'],seconds:0});await wait();
                  console.log(JSON.stringify(run.P().tables));
@@ -587,8 +642,9 @@ static class SolvedResultsTests
                 catch (System.ComponentModel.Win32Exception) { return; } // no node here
                 var said = node!.StandardOutput.ReadToEnd().Trim().Split('\n');
                 node.WaitForExit();
-                Check(said.Length == 2 && said[0].Trim() == """[["B1","Dead","0","5"],["B1","C","","7"]]""", "the combination's P is under P: " + said[0]);
-                Check(said[1].Trim() == "{}", "an answer of before the newer results is left out: " + said[1]);
+                Check(said.Length == 3 && said[0].Trim() == """[["B1","Dead","0","5"],["B1","C","","7"]]""", "the combination's P is under P: " + said[0]);
+                Check(said[1].Trim() == "[false,true,true,false,3]", "a mode that came is not asked again and stays not proven, a later one is asked: " + said[1]);
+                Check(said[2].Trim() == "{}", "an answer of before the newer results is left out: " + said[2]);
             }
             finally { File.Delete(file); }
         });
@@ -932,7 +988,7 @@ static class SolvedResultsTests
             int fast = run.IndexOf("numeric.Fast(", StringComparison.Ordinal), story = run.IndexOf("Reading the story, modal and design results first", StringComparison.Ordinal), rest = run.IndexOf("numeric.Prove(window.Link, first: false)", StringComparison.Ordinal);
             Check(fast > 0 && fast < story && story < rest, "shown before the story tables are read, and all proven after them");
             var viewer = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
-            Check(viewer.Contains("laterUnproven(") && viewer.Contains("not proven yet"), "the view says it");
+            Check(viewer.Contains("laterUnproven(") && viewer.Contains("(not proven)"), "the view says it");
         });
     }
 }

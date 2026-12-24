@@ -620,11 +620,19 @@ ETABS 23.2 on a large building model (timed runs of 2026-12-23 and 24): the load
 same as ETABS's, and the modes' `FrameForce`. The PC was not there after that (Ahmed 2026-12-24: "There will be no PC"), so the rows below are
 not proven on a large model. The Engine says "not proven" beside each of them until a Run has found it the same. On our small model (m5) all are ETABS's own.
 
+The files kept from the large Runs were looked through on 2026-12-24: they hold reports, timings and the start of the displacements
+(P-Delta and Dead), and ETABS's own rows of one call only (`AreaJointForceShell` of Dead). None of the rows below can be settled from them.
+What was checked instead, on m5: the worked out forces of all frames and shells add up at every joint to ETABS's own reactions and applied
+loads (within 1E-11 of the largest), and in the first three modes to the same joint masses, with no moment left over.
+
 | What | What is known | What would prove it |
 | --- | --- | --- |
 | The modes' `FrameJointForce`, `AreaForceShell`, `AreaStressShell`, `AreaStrainShell` and `AreaJointForceShell` | The same as ETABS's on m5. On the large model ETABS did not come back from the first within 3 minutes, so a Run now asks for up to 60 single elements | The timed run's version 23 with `--modes`, on the analysed large model: a line for each call |
 | Combinations built from the load cases | Linear Add and Envelope the same on m5, SAP2000's s5 too. The large model's check was made, its lines are on the PC only | The lines "Combinations (...)" of that run's `results check.txt` |
-| `Joint Drifts` and `Joint Design Reactions` made from the joint results (`JointTables.cs`), when the time limit ended them | Every row the same on m5, all 12 modes too (`samples/joint-tables-m5.txt`). ETABS needs 16 and 9 minutes for the large model's | A Run of the large model: it checks a load case, then more in 3 minutes, and says what it found. A load case it did not reach, and the modes, say "not proven". Their combinations are not made |
+| `Joint Drifts` and `Joint Design Reactions` made from the joint results (`JointTables.cs`), when the time limit ended them | Every row the same on m5, all 12 modes too (`samples/joint-tables-m5.txt`). ETABS needs 16 and 9 minutes for the large model's | A Run of the large model: it checks a load case, then more in 3 minutes, and says what it found. A load case it did not reach, and the modes, say "not proven" |
+| Combinations of those two tables: a linear sum's drift from its combined displacements, an envelope's from its parts' drifts with their sign | Linear Add and Envelope the same as ETABS's rows on m5. A drift with a load case of several steps in it, or of an Absolute, SRSS or Range combination, is not made | The same Run: it sets one combination of each kind against ETABS's own |
+| A shell result of a mode after the first few (8 of 30 on the large model), given when it is picked | The same rows as in the whole, on m5 and s5 | The timed run with `--modes`, for one of them |
+| `Modal Direction Factors` read last, for up to 7 minutes | ETABS came back with it in 134, 266 and 268 seconds | A Run of the large model that brings it |
 | A minimised ETABS window kept up while a file opens | A file opened in a minimised ETABS gave error miOpen and half a model | A Run started with the window minimised |
 
 ## Spectra and time functions by code (ETABS)

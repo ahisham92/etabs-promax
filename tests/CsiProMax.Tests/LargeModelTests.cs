@@ -217,6 +217,24 @@ static class LargeModelTests
             Equal("DEAD+LIVE+MODAL+ULT", Asked("Diaphragm Forces"), "any other table, for everything");
             Equal("Modal Direction Factors", link.Asked[^1].Split('|')[0], "the slow one last");
 
+            // A run with a time limit leaves the slow one until after its checks, and then waits longer for it than for another call.
+            var limit = Pack.ResultsBudget;
+            try
+            {
+                Pack.ResultsBudget = TimeSpan.FromMinutes(6);
+                link.Asked.Clear();
+                var run = Pack.Build(link, [], [], [], null, null, zip: false).Content;
+                Equal("", Asked("Modal Direction Factors"), "not read in the pack of a large run");
+                Check(run["manifest"]!["left_out_for_time"]!.AsArray().Any(n => n!.ToString() == "Modal Direction Factors"), "named to be read later");
+                Check(ResultsCheck.ReadCutForCases(link, run, null, slow: true).Contains("Modal Direction Factors"), "and read then");
+            }
+            finally { Pack.ResultsBudget = limit; }
+            using (var com = new ComEtabs(CsiProgram.Etabs, () => new object()))
+            {
+                using (ResultsCheck.Longer(com, ResultsCheck.DirectionMost)) Check(com.CallLimit > TimeSpan.FromSeconds(268), "ETABS came back in 268 seconds");
+                Equal(TimeSpan.FromMinutes(3), com.CallLimit, "the usual limit again");
+            }
+
             // The time limit ended four of them.
             string[] cut = ["Modal Direction Factors", "Analysis Messages", "Modal Participation Factors", "Joint Displacements"];
             foreach (var name in cut) ((JsonObject)content["tables"]!).Remove(name);
