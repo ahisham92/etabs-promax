@@ -34,6 +34,15 @@ public sealed partial class SdbEdits
         "0000F03F00000000000000000000000002000000000000000000F03FE6913F1878EEEC3F0100000000000000000000000000000000000000000000000000F03F000000000000F03F00000000000000800000000000000080000000000000008000000000" +
         "00000080000000000000008000000000000000800000000000000080000000000000008000000000000000800000000000000080000000000000008000000000000000800000000000000000FFFFFFFF000000000000F03F000000000000F03F00000000" +
         "0000F03F000000000000F03F000000000000F03F000000000000F03F");
+    /// <summary>The same under AA 2015 and AA 2020, which SAP2000 fills in another way (DS02 and DS18).</summary>
+    static readonly byte[] NewAluminumOverwriteAa = Convert.FromHexString(
+        "000000000000000005000000010000000100000001000000000000000000F03F0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
+        "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000F03F9B9C095EE0FEFF3F9B9C095EE0FEFF3F" +
+        "000000000000F03F000000000000F03F333333333333EB3F333333333333EB3F000000000000F03F000000000000E03F52B81E85EB510040000000000000E03F52B81E85EB510040000000000000F03F0000000000000000000000000000000001000000" +
+        "01000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000F03F00000000" +
+        "0000F03F00000000000000000000000002000000000000000000F03F335019FF3EE3EC3F0100000000000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F0000000000000000000000000000000000000000" +
+        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000200000001000000000000000000F03F000000000000F03F00000000" +
+        "0000F03F000000000000F03F000000000000F03F000000000000F03F");
     static readonly byte[] NewColdFormedOverwrite = Convert.FromHexString(
         "00000000000000000600000002000000010000000000000000005E400000000000005E4000000000008076400000000000006E400000000000006E4000000000000000000000000000000000000000000000000000000000000000000000000000000000" +
         "000000000000000000000000000000000000F03F000000000000F03F000000000000F03F9B9C095EE0FEFF3F9B9C095EE0FEFF3F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F" +
@@ -43,8 +52,37 @@ public sealed partial class SdbEdits
         "0000F03F000000000000F03F0000000000000000000000000000000000000000020000000000000000000000000000000000F03F010000000100000002000000000000000000F03F00000000000000000000000000000000000000000000F03F02000000" +
         "02000000000000000000F03F000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000001000000");
 
-    static readonly (string Item, int Block, int At)[] FromSteelPreferences =
-        [("Omega0", 0, 68), ("DLRat", 0, 148), ("SDLAndLLRat", 0, 156), ("LLRat", 0, 164), ("TotalRat", 0, 172), ("NetRat", 0, 180), ("SRatioLimit", 1, 659)];
+    /// <summary>What a new record takes from the preferences, as SAP2000 did in every record of DS00 to DS94 (2026-12-24).</summary>
+    static readonly Dictionary<string, (string Item, int Block, int At)[]> FromPreferences = new()
+    {
+        ["Steel"] = [("FrameType", 0, 60), ("Omega0", 0, 68), ("Omega", 0, 84), ("DLRat", 0, 148), ("SDLAndLLRat", 0, 156), ("LLRat", 0, 164), ("TotalRat", 0, 172), ("NetRat", 0, 180), ("SRatioLimit", 1, 659)],
+        ["Concrete"] = [("TanTheta", 0, 124)],
+        ["Aluminum"] = [("SRatioLimit", 0, 428), ("DCLimit", 0, 428)],
+    };
+
+    /// <summary>The blocks of a frame with nothing of the user's under this code: what one save of the kind has, with the preferences'
+    /// values and the few numbers SAP2000 fills in another way for some codes.</summary>
+    byte[][] FreshOverwrite(string kind, string code, (string Record, int Length) own)
+    {
+        bool Is(params string[] codes) => codes.Any(c => code.StartsWith(c, StringComparison.OrdinalIgnoreCase));
+        byte[][] of = kind == "Aluminum" && Is("AA") ? [NewAluminumOverwriteAa] : OverwriteShape(kind).Fresh;
+        var fresh = of.Select(x => (byte[])x.Clone()).ToArray();
+        void Number(int block, int at, double v) => BinaryPrimitives.WriteDoubleLittleEndian(fresh[block].AsSpan(at), v);
+        if (kind == "Steel" && Is("Chinese")) Number(0, 240, 0.9); // the net area ratio
+        if (kind == "Concrete" && !Is("ACI", "AASHTO"))
+        {
+            // Metric codes: 25 mm and 1 mm where ACI and AASHTO have 1 inch, and 0.4 mm (DS09, DS12, DS67 to DS94).
+            Number(0, 510, 0.025); Number(0, 774, 0.0004); Number(0, 810, 0.001);
+            // The program's own frame type, by its number in the code's list (DS67, DS68, DS71, DS81).
+            if ((Is("AS 3600-2018") ? 2 : Is("AS 3600", "Chinese") ? 3 : Is("Indian IRC") ? 4 : 1) is > 1 and var type) BinaryPrimitives.WriteInt32LittleEndian(fresh[0].AsSpan(8), type);
+        }
+        if (root.Field(own.Record)?.Items?.FirstOrDefault(x => x.Kind == Kind.Raw)?.Bytes is not { } preferences || preferences.Length != own.Length) return fresh;
+        foreach (var (item, block, at) in FromPreferences.GetValueOrDefault(kind) ?? [])
+            if (SapDesign.PlaceOf(kind, 'P', code, item) is not { } p) continue;
+            else if (p.Type == 'D' && BitConverter.ToDouble(preferences, p.At) is > 0 and var v && SapDesign.Sane(v)) Number(block, at, v);
+            else if (p.Type == 'W' && BitConverter.ToInt32(preferences, p.At) is > 0 and < 60 and var n) BinaryPrimitives.WriteInt32LittleEndian(fresh[block].AsSpan(at), n);
+        return fresh;
+    }
 
     /// <summary>The frame's design (its field 52), the record and its format, the raw blocks' places in it, where the first block has
     /// the frame's section, and the blocks of a frame with nothing of the user's.</summary>
@@ -86,29 +124,25 @@ public sealed partial class SdbEdits
         var holder = Nested(root, own.Overwrites);
         // The values are worked out before the record is made, so a refusal leaves the file as it was.
         var changes = new List<(SapDesign.Place At, byte[] Bytes)>();
-        // A new record takes these from the preferences, as SAP2000 did in all of DS00's and DS01's records (2026-12-24).
-        var fresh = shape.Fresh.Select(x => (byte[])x.Clone()).ToArray();
-        if (Array.Find(root.Field(own.Record)?.Items?.ToArray() ?? [], x => x.Kind == Kind.Raw)?.Bytes is { } preferences && preferences.Length == own.Length)
-            foreach (var (item, block, at) in steel ? FromSteelPreferences : kind == "Concrete" ? [("TanTheta", 0, 124)] : [])
-                if (SapDesign.PlaceOf(kind, 'P', code, item) is { Type: 'D' } p && BitConverter.ToDouble(preferences, p.At) is > 0 and var v && SapDesign.Sane(v)) BinaryPrimitives.WriteDoubleLittleEndian(fresh[block].AsSpan(at), v);
+        var fresh = FreshOverwrite(kind, code, (own.Record, own.Length));
         foreach (var (field, text) in set)
         {
             var item = items.FirstOrDefault(i => i.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
             if (item is null || SapDesign.PlaceOf(kind, 'O', code, item.Name) is not { } p) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text} under {code} (no save shows where SAP2000 keeps it)");
             var free = text.Length == 0 || text.StartsWith("Prog", StringComparison.OrdinalIgnoreCase);
-            var b = new byte[p.Type == 'D' ? 8 : 4];
-            if (p.Type == 'D')
+            var b = new byte[p.Type is 'D' or 'U' ? 8 : 4];
+            if (p.Type is 'D' or 'U')
             {
                 double v = 0;
-                if (!free && (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || v < 0)) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text}");
-                BinaryPrimitives.WriteDoubleLittleEndian(b, v > 0 ? -v : Math.Abs(BinaryPrimitives.ReadDoubleLittleEndian(fresh[p.Block].AsSpan(p.At))));
+                if (!free && (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || v < 0 && p.Type == 'D')) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text}");
+                BinaryPrimitives.WriteDoubleLittleEndian(b, p.Type == 'U' ? v : v > 0 ? -v : Math.Abs(BinaryPrimitives.ReadDoubleLittleEndian(fresh[p.Block].AsSpan(p.At))));
             }
             else
             {
                 var words = SapDesign.Words(kind, 'O', code, item.Name);
                 var n = free ? p.Type == 'S' ? (int)f[FSection].Number : BinaryPrimitives.ReadInt32LittleEndian(fresh[p.Block].AsSpan(p.At))
                     : p.Type == 'S' ? -(List("FrameSections").FindIndex(s => s.Field("Name")?.Text == text) + 1) : -(Array.FindIndex(words, w => w.Equals(text, StringComparison.OrdinalIgnoreCase)) + 1);
-                if (n == 0) throw p.Type == 'S' ? new InvalidDataException($"The model has no frame section {text}.") : Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text}: {code} has {string.Join(", ", words)}");
+                if (n == 0 || p.Type == 'W' && text.Length == 0 && !free) throw p.Type == 'S' ? new InvalidDataException($"The model has no frame section {text}.") : Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text}: {code} has {string.Join(", ", words.Where(w => w.Length > 0))}");
                 BinaryPrimitives.WriteInt32LittleEndian(b, n);
             }
             changes.Add((p, b));
@@ -145,6 +179,7 @@ public sealed partial class SdbEdits
             foreach (var (p, bytes) in group) bytes.CopyTo(b, p.At);
             record.Items![blocks.At[group.Key]].Bytes = b;
         }
-        NotProven($"{kind.ToLowerInvariant()} design overwrite {string.Join(", ", set.Keys)}");
+        var unseen = set.Where(s => !SapDesign.Shown(kind, 'O', code, s.Key, s.Value) && !s.Value.StartsWith("Prog", StringComparison.OrdinalIgnoreCase)).Select(s => s.Key).ToList();
+        if (unseen.Count > 0) NotProven($"{kind.ToLowerInvariant()} design overwrite {string.Join(", ", unseen)}");
     }
 }

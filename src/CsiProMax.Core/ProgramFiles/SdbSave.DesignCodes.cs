@@ -25,6 +25,8 @@ public static partial class SdbSave
         {
             var (from, to) = (S(have, field), S(want, field));
             if (to.Length == 0 || from.Length == 0 || from == to) continue;
+            var kind = SapDesign.Kinds.First(k => k.Record == record).Kind;
+            if (SapDesign.TableCode(kind, from).Equals(SapDesign.TableCode(kind, to), StringComparison.OrdinalIgnoreCase)) { want[field] = from; continue; }
             var what = $"design code {from} -> {to}";
             Action<SdbEdits> step = e => e.SetDesignCode(record, to);
             Dictionary<string, List<Dictionary<string, string>>> changed;
@@ -35,8 +37,8 @@ public static partial class SdbSave
                 changed = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(trial.Write())).Text);
             }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or NotSupportedException) { refused.Add($"{what}: {e.Message}"); continue; }
-            have[field] = to;
-            var table = prefix + to.ToUpperInvariant();
+            have[field] = want[field] = SapDesign.FileCode(kind, to);
+            var table = SapDesign.Table('P', kind, to);
             foreach (var side in new[] { was, now })
                 foreach (var old in side.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !k.Equals(table, StringComparison.OrdinalIgnoreCase)).ToList()) side.Remove(old);
             if (changed.GetValueOrDefault(table)?.FirstOrDefault() is { } filed)
