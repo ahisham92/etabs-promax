@@ -442,6 +442,13 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         Span<double> q = stackalloc double[4], at8 = stackalloc double[8];
         for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) q[2 * i + j] = ax[3 * i] * r[3 * j] + ax[3 * i + 1] * r[3 * j + 1] + ax[3 * i + 2] * r[3 * j + 2];
         var side = Math.Sign(ax[6] * r[6] + ax[7] * r[7] + ax[8] * r[8]);
+        // a warped element's own axes lie a little out of the plane it is worked out in: axis 2 is laid in that plane and axis 1 put
+        // square to it, so nothing of the forces is lost (SAP2000 26.3, the 22 warped elements of a real model's stair slabs, 2026-12-24)
+        double long2 = Math.Sqrt(q[2] * q[2] + q[3] * q[3]);
+        if (!(long2 > 0)) return false;
+        var hand = Math.Sign(q[0] * q[3] - q[1] * q[2]);
+        q[2] /= long2; q[3] /= long2;
+        q[0] = hand * q[3]; q[1] = -hand * q[2];
         for (var k = 0; k < n; k++)
         {
             Spread(n, n == 4 ? CornerX[k] : TriCornerX[k], n == 4 ? CornerY[k] : TriCornerY[k], v, vx, vy);
