@@ -107,6 +107,29 @@ static class AlongWithTests
                 var back = Saved(m => { var f = Rectangle(m); PropertyDefs.SetFrameExtras(f, new Dictionary<string, string>(PropertyDefs.FrameExtras(f)) { ["RigidZone"] = "Yes" }); });
                 Check(back.FrameSections.Count(f => PropertyDefs.FrameExtras(f).GetValueOrDefault("RigidZone") == "Yes") == 1, "one section with it on");
             });
+            yield return ($"along with: layers on SAFE 20.1 are saved with an openable copy beside, and the save says so ({which})", () =>
+            {
+                var dir = Directory.CreateTempSubdirectory("cpm-layers-").FullName;
+                try
+                {
+                    var path = Path.Combine(dir, "m.FDB");
+                    File.Copy(file, path);
+                    var link = new OfflineEtabs(); link.Replace(ProgramModelOpen.ReadItself(path)!.Model, "");
+                    var slab = link.Model.ShellSections.First(s => !s.IsWall && s.Get("PROPTYPE") == "Slab" && s.Get("SLABTYPE") is null or "Slab" && s.Material is not null && s.Thickness is not null);
+                    object Slab(string modeling) => new { name = slab.Name, was = slab.Name, kind = "slab", slab_type = "Slab", modeling, thickness = slab.Thickness, material = slab.Material };
+                    Ok(link, "define_shell_type", Text(Slab("Layered")));
+                    var said = link.SaveIntoOpenedFile()!;
+                    var copy = EdbSave.NoLayersCopy(path);
+                    var safe20 = EdbEdits.IsSafe20File(ProgramModel.Open(path));
+                    Check(EdbSave.Open(path).ShellSections.Find(s => s.Name == slab.Name)!.Get("MODELINGTYPE") == "Layered", "the file has the layers");
+                    Check(File.Exists(copy) == safe20 && said.Contains("(no layers)") == safe20, $"the copy only on SAFE 20.1: {said}");
+                    if (!safe20) return;
+                    var (plain, held) = (EdbSave.Open(copy).ShellSections.Find(s => s.Name == slab.Name)!, EdbSave.Open(file).ShellSections.Find(s => s.Name == slab.Name)!);
+                    Check(plain.Get("MODELINGTYPE") == "ShellThin" && plain.Thickness == held.Thickness, $"the copy's slab: {plain.Get("MODELINGTYPE")} {plain.Thickness}");
+                    Check(ProgramFile.Read(copy).Data.AsSpan().IndexOf("ShellPropertyLayer"u8) < 0, "no layer record in the copy");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
             yield return ($"along with: a ring of bars on a rectangle is in the file ({which})", () =>
             {
                 var name = "";

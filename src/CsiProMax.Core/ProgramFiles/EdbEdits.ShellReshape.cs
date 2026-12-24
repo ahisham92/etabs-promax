@@ -113,6 +113,21 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Takes the layers off every slab and wall of a SAFE 20.1 file: each is Shell-Thin again, of the thickness its record kept.
+    /// The names of those that had any.</summary>
+    internal static List<string> TakeSafe20LayersOut(ProgramModel model)
+    {
+        var gone = new List<string>();
+        foreach (var p in model.Section(PropertiesSection).Field("Shells")?.Items ?? [])
+            if (Is(p, "ShellProperty", 8) && p.Field("LayerCount") is { Number: not 0 })
+            {
+                ClearLayers(p);
+                p.Items![6].Number = 1;
+                gone.Add(p.Field("Name")!.Text);
+            }
+        return gone;
+    }
+
     static void ClearLayers(Value p)
     {
         if (p.Field("LayerCount") is not { Number: not 0 } count) return;

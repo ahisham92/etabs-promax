@@ -560,11 +560,28 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var copy = PanelsKept.CleanCopy(path);
         try
         {
-            if (any) CsiProMax.ProgramFiles.EdbSave.WithoutPanels(path, copy);
+            if (any) CsiProMax.ProgramFiles.EdbSave.WithoutGuesses(path, copy);
             else if (changed && File.Exists(copy)) File.Delete(copy);
             return "";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $". {System.IO.Path.GetFileName(copy)} could not be written ({ex.Message}), so there is no newer copy without them"; }
+    }
+
+    /// <summary>
+    /// The layers of a slab or wall in SAFE 20.1's file are in ETABS 23.2's record, and SAFE may not open a file whose layer is another. So a
+    /// save with any also keeps the same file without them, and says which to open (2026-12-24). The copy goes with the last layered one.
+    /// </summary>
+    static string KeepWithoutLayers(string path)
+    {
+        var (file, copy) = (System.IO.Path.GetFileName(path), CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(path));
+        try
+        {
+            if (CsiProMax.ProgramFiles.EdbSave.WithoutGuesses(path, copy) is { Count: > 0 } names)
+                return $". The layers of {string.Join(", ", names.Take(4))}{(names.Count > 4 ? $" and {names.Count - 4} more" : "")} are not proven: no save of SAFE 20.1 shows how it keeps them, so it may refuse to open {file}. Then open {System.IO.Path.GetFileName(copy)}, saved beside it, the same model with one thickness in their place, and put the layers on there";
+            if (File.Exists(copy)) File.Delete(copy); // none layered: a file with slab panels alone has its own copy
+            return "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $". {System.IO.Path.GetFileName(copy)} could not be written ({ex.Message}), so there is no newer copy without the layers"; }
     }
 
     /// <summary>
@@ -621,6 +638,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(PanelsKept.FileFor(from.Path))} could not be written ({ex.Message}), so the slab panels and support lines are not saved"; }
         if (!sap && (written || panelsChanged)) engineOnly += KeepOpenable(from.Path, places!.Count > 0,
             panelsChanged || edits.Any(e => e.EndsWith(" deleted", StringComparison.Ordinal) && PanelObjects.Kinds.Any(k => k.Plan && e.StartsWith(k.Word + " ", StringComparison.Ordinal))));
+        if (written && own == CsiProgram.Safe) engineOnly += KeepWithoutLayers(from.Path);
         // Written too when only the .FDB changed: the file beside it says which .FDB it is for.
         var keptLost = kept is not null && (keptChanged || written && File.Exists(SafeKept.FileFor(from.Path))) ? KeepBeside(kept, from.Path) : "";
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
@@ -854,6 +872,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
             // The copy without slab panels and support lines goes with it under the new name.
             if (own != CsiProgram.Sap2000 && File.Exists(PanelsKept.CleanCopy(work))) File.Move(PanelsKept.CleanCopy(work), PanelsKept.CleanCopy(path), true);
+            if (own == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(work) is var single && File.Exists(single)) File.Move(single, CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(path), true);
             // SAP2000's model name is its file's name (read from the file's path, not kept in it): the work copy's name
             // taken from the read-back goes, so the next Save does not see a name change (Ehab 2026-12-07).
             if (own == CsiProgram.Sap2000 && Model.Passthrough.Find(x => x.Heading == "PROJECT INFORMATION") is { } info)
