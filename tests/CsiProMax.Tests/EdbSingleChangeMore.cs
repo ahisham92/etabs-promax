@@ -192,7 +192,7 @@ static partial class EdbSingleChangeMore
             yield return (Sections, $"{name} of another material", "define_frame_section", new { name, was = name, kind, depth = 0.6, width = 0.6, material = concrete });
             yield return (Sections, $"{name} made a {(kind == "beam" ? "column" : "beam")}", "define_frame_section", new { name, was = name, kind = kind == "beam" ? "column" : "beam", depth = 0.6, width = 0.6, material = "E-CON" });
         }
-        foreach (var (key, value) in new (string, object)[] { ("COVER", 0.05), ("PATTERN", "R-5-4"), ("PATTERN", "C-8"), ("TRANSREINF", "SPIRAL"), ("DESIGNCHECK", "CHECK"), ("CONFINEBARSPACING", 0.1), ("NUMCONFINEBARS3", 4), ("NUMCONFINEBARS2", 4), ("LONGBARMATERIAL", "E-BAR"), ("CONFINEBARMATERIAL", "E-BAR") })
+        foreach (var (key, value) in new (string, object)[] { ("COVER", 0.05), ("PATTERN", "R-5-4"), ("PATTERN", "R-6-5"), ("TRANSREINF", "SPIRAL"), ("DESIGNCHECK", "CHECK"), ("CONFINEBARSPACING", 0.1), ("NUMCONFINEBARS3", 4), ("NUMCONFINEBARS2", 4), ("LONGBARMATERIAL", "E-BAR"), ("CONFINEBARMATERIAL", "E-BAR") })
             yield return (Sections, $"E-COL rebar {key} {value}", "define_frame_rebar", new { section = "E-COL", values = new Dictionary<string, object> { [key] = value } });
         yield return (Sections, "E-COL rebar bar size", "define_frame_rebar", new { section = "E-COL", values = new { COVER = 0.045 }, sizes = new { BarSizeLong = "E-20", BarSizeCorn = "E-20" } });
         foreach (var (key, value) in new (string, object)[] { ("COVERTOP", 0.05), ("COVERBOTTOM", 0.05), ("ATI", 0.001), ("ABI", 0.001), ("ATJ", 0.001), ("ABJ", 0.001), ("LONGBARMATERIAL", "E-BAR") })
@@ -259,7 +259,7 @@ static partial class EdbSingleChangeMore
             var table = kind.TablePrefix + code;
             if (code.Length > 0 && ProgramForms.HasForm(m.Target, table))
                 foreach (var (field, value) in ProgramForms.Values(m, table))
-                    if (Other(value) is { } other) yield return (Design, $"{table}: {field.Label} {value} to {other}", "set_program_form", new { table, values = new Dictionary<string, string> { [field.Key] = other } });
+                    if ((field.Key == "BarSize" ? "E-20" : Other(value)) is { } other) yield return (Design, $"{table}: {field.Label} {value} to {other}", "set_program_form", new { table, values = new Dictionary<string, string> { [field.Key] = other } });
             foreach (var c in ProgramForms.Codes(m.Target, kind.Kind).Where(c => c != code)) yield return (Design, $"{kind.Kind} design code {c}", "set_program_form", new { design = kind.Kind, code = c });
         }
         yield return (Design, "strip E-ST widened", "define_strip", new { name = "E-ST", story = Story(m), layer = "A", points = new[] { new[] { X + 10, Y + 3 }, new[] { X + 16, Y + 3 } }, width_left = 1.5, width_right = 1.2 });
