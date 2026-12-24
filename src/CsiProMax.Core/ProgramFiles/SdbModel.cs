@@ -716,7 +716,8 @@ public static class SdbModel
                         Add(r, "Visible", Yes(At(guide, 19).Number), at + ".19");
                         // Field 15 decides it: a line added in SAP2000's Grids form has 16 = 2 whatever its end, and 15 = 1 is exported
                         // Start (sap-writer-z z003g); on every older sample 16 went with 15.
-                        Add(r, "BubbleLoc", Word("Grid bubble place", At(guide, 15).Number, (1, "Start"), (0, "End")), at + ".15");
+                        // An X line with 15 = 1 and 16 = 2, as the Engine once wrote it, is exported End: its end is field 16 (NP5, 2026-12-24).
+                        Add(r, "BubbleLoc", axis == "X" ? Word("Grid bubble place", At(guide, 16).Number, (1, "Start"), (2, "End")) : Word("Grid bubble place", At(guide, 15).Number, (1, "Start"), (0, "End")), at + (axis == "X" ? ".16" : ".15"));
                         // The system's bubble size is given on its first grid line (sap-vars v131: 3.25).
                         // Whether all lines are shown is a flag of the system, given on its first line (sap-vars w003: No is 0).
                         if (first) Add(r, "AllVisible", Yes(At(cs, 34).Number), from + ".34");
@@ -1260,11 +1261,11 @@ public static class SdbModel
                 Add(row, "Section", name, from + ".Name");
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Area section {name}'s material"), from + ".Material -> Materials");
                 // Shell, plane or asolid: the low whole number of field 12 (sap-vars v023, DB 2026-12-23), whose high whole number
-                // is 1 on a plane or asolid without incompatible modes. Those two keep their material angle in field 10, the
-                // shell one left at 0 (DB-PN 15, DB-AS2 10).
+                // is 1 on a plane or asolid without incompatible modes. The material angle is field 10 (DB-PN 15, DB-AS2 10):
+                // SAP2000 kept a 1 the Engine wrote in the field once named MatAngle of a shell and exported 0 (NP5, 2026-12-24).
                 var areaType = BitConverter.ToInt32(At(s, 12).Bytes, 0);
                 var shell = areaType == 0;
-                Add(row, "MatAngle", N((shell ? s.Field("MatAngle")! : At(s, 10)).Double), from + (shell ? ".MatAngle" : ".10"));
+                Add(row, "MatAngle", N(At(s, 10).Double), from + ".10");
                 Add(row, "AreaType", Word($"Area section {name} kind", areaType, (0, "Shell"), (1, "Plane"), (2, "Asolid")), from + ".12 bytes 0-3");
                 if (shell)
                 {
