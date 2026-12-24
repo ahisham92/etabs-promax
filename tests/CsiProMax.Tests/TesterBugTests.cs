@@ -2473,8 +2473,8 @@ static class TesterBugTests
         public IReadOnlyList<string> AreaSections() => inner.AreaSections();
         public IReadOnlyList<string> Materials() => inner.Materials();
         public IReadOnlyList<LoadPatternRow> LoadPatterns() => inner.LoadPatterns();
-        public IReadOnlyList<string> LoadCases() => inner.LoadCases();
-        public IReadOnlyList<string> Combos() => inner.Combos();
+        public virtual IReadOnlyList<string> LoadCases() => inner.LoadCases();
+        public virtual IReadOnlyList<string> Combos() => inner.Combos();
         public virtual string AddFrame(double x1, double y1, double z1, double x2, double y2, double z2, string section) => inner.AddFrame(x1, y1, z1, x2, y2, z2, section);
         public virtual string AddArea(IReadOnlyList<(double X, double Y, double Z)> corners, string section) => inner.AddArea(corners, section);
         public void SetFrameSection(string name, string section) => inner.SetFrameSection(name, section);
