@@ -36,17 +36,19 @@ public sealed partial class EdbEdits
         var place = list.FindIndex(p => p.Field("Name")?.Text == name) + 1;
         if (place == 0) throw new InvalidDataException($"The model has no pier label {name}.");
         if (list.Count == 1) throw Refused($"deleting pier label {name}, the model's only pier label (no save shows the list left empty)");
-        var last = place == list.Count && !LabelHeld(place, "PierNumber");
+        // IU4 (2026-12-24): ETABS deleted a pier before others once its wall was at None; its overwrites went and the later piers'
+        // took the place before. A frame that has one is in no save.
+        var proven = true;
         TakeOverwrites("PierNumber", place);
         foreach (var area in List(ObjectsSection, ShellList, "areas"))
-            if (area.Field("Pier") is { } p) { if (p.Number == place) (p.Number, last) = (0, false); else if (p.Number > place) p.Number--; }
+            if (area.Field("Pier") is { } p) { if (p.Number == place) p.Number = 0; else if (p.Number > place) p.Number--; }
         foreach (var frame in List(ObjectsSection, FrameList, "frames"))
             if (frame.Items is { } f && f.Count > LabelsAt(frame) && f[LabelsAt(frame)].Items is { Count: 6 } slots && slots[FPierSlot].Kind == Kind.Double)
             {
                 var both = BitConverter.ToInt64(slots[FPierSlot].Bytes);
-                if ((both & 0xFFFFFFFF) is var at && at >= place) { BitConverter.GetBytes((both & ~0xFFFFFFFFL) | (at == place ? 0 : at - 1)).CopyTo(slots[FPierSlot].Bytes, 0); last = false; }
+                if ((both & 0xFFFFFFFF) is var at && at >= place) { BitConverter.GetBytes((both & ~0xFFFFFFFFL) | (at == place ? 0 : at - 1)).CopyTo(slots[FPierSlot].Bytes, 0); proven = false; }
             }
-        if (!last) NotProvenInEtabs($"pier label {name} deleted");
+        if (!proven) NotProvenInEtabs($"pier label {name} deleted");
         list.RemoveAt(place - 1);
         Changed();
     }
@@ -73,8 +75,6 @@ public sealed partial class EdbEdits
         NotProvenInEtabs($"spandrel label {name} deleted");
         Changed();
     }
-
-    bool LabelHeld(long place, string field) => Overwrites(field).Any(w => w.Field(field)?.Number == place);
 
     /// <summary>The design records that name a pier or a spandrel label by its place.</summary>
     List<Value> Overwrites(string field) => Model.Section(DesignSection).All("SpandrelOverwrite").Concat(Model.Section(DesignSection).All("WallOverwrite")).Where(w => w.Field(field) is not null).ToList();
