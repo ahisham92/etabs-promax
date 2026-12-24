@@ -18,6 +18,16 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.123 (2026-12-24, SAP2000 overwrite records of added frames and drawn sections, on Ahmed's standing ask to publish when needed): PR 1221, 1222
+**Faults of earlier versions, fixed here**
+- **SAP2000: a frame added in the Engine to a model that already has design overwrites** (the known limit of 0.4.122, in the code since at least 0.4.119). A steel frame, or a concrete frame whose section no other frame with overwrites has, got no overwrite record, and SAP2000 is expected to drop that design's overwrites on opening such a file. Every save now gives each frame of that design its record. **Not proven yet:** SAP2000 has not opened such a file. After adding frames to such a model, open it in SAP2000 and check the overwrites before you design. If SAP2000 has already dropped them, set them again.
+- **SAP2000: sections drawn in the Engine's Section Designer** were left out of the .SDB with no word. If you drew one in an earlier version, check in SAP2000 that it is there, and draw it again if it is not.
+
+**New**
+- SAP2000: Section Designer sections are added, changed, deleted and opened in the .SDB. All 25 sample sections drawn again give SAP2000's own record, the torsion constant within 0.5% (2.5% for a polygon, a sector and a turned I). One that cannot be written is refused by name. Response spectrum cases can be changed and renamed.
+
+**Not proven yet:** see [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md). New there: what a drawn section is designed as, shapes of different materials together, and turned shapes other than a rectangle or an I. The first steel design overwrite of a model (0.4.122) is still not proven either.
+
 ### 0.4.122 (2026-12-24, correction of 0.4.121's SAP2000 design overwrites, on Ahmed's standing ask to publish when needed): PR 1212, 1213, 1215, 1216, 1217, 1218, 1219, 1220
 **Fault of 0.4.121, fixed here**
 - **SAP2000: the first concrete or steel design overwrite of a model.** 0.4.121 wrote a record for the changed frame only. SAP2000 then said on opening that an indexing error in the design overwrites was detected and corrected, and dropped the concrete overwrites. The Engine now writes a record for every frame of that design, as SAP2000 does.
