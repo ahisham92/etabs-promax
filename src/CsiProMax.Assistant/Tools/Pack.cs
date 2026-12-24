@@ -472,10 +472,15 @@ public static class Pack
         var with = known.Where(t => !t.Empty && DesignResults.IsDesignTable(t.Name)).ToList();
         var codes = with.GroupBy(t => DesignResults.FamilyOf(t.Name)!.Key)
             .ToDictionary(g => g.Key, g => g.Select(t => CodeOf(t.Name)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
-        return known.Where(t => t.Empty && DesignResults.FamilyOf(t.Name) is { } f && codes.TryGetValue(f.Key, out var used)
+        return known.Where(t => t.Empty && !SapDetails(t.Name) && DesignResults.FamilyOf(t.Name) is { } f && codes.TryGetValue(f.Key, out var used)
                 && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code)))
             .DistinctBy(t => t.Key).ToList();
     }
+
+    /// <summary>SAP2000's second set of design tables ("Steel Details 1 - Summary Data - AISC 360-16"): all 23 came back blank for a
+    /// model with every design run (SAP2000 26.3, 2026-12-24), a third of a second each, so they are read only when it says they have data.</summary>
+    private static bool SapDetails(string table) =>
+        table.IndexOf(" Details ", StringComparison.OrdinalIgnoreCase) is > 0 and var at && at + 9 < table.Length && char.IsAsciiDigit(table[at + 9]);
 
     /// <summary>The design code a table is named for: its last " - " part when that has a figure in it ("ACI 318-19",
     /// "Hong Kong CP2013", "Eurocode 2-2004"), else none ("Long Term").</summary>
