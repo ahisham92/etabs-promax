@@ -51,7 +51,7 @@ public static class SapDesignAtRun
         var said = new List<string>();
         try
         {
-            var tables = SdbSave.Tables(model);
+            var tables = SdbSave.Tables(InItsUnits(link, model));
             var program = link.Program.Name;
             var again = new HashSet<string>();
             foreach (var (kind, api) in Designs)
@@ -75,9 +75,17 @@ public static class SapDesignAtRun
     public static List<string> PutIntoSafe(ICsiLink link, StructuralModel model)
     {
         var said = new List<string>();
-        try { Put(link, SafeItems(model), said); }
+        try { Put(link, SafeItems(InItsUnits(link, model)), said); }
         catch (Exception ex) when (Expected(ex)) { said.Add(NotIn(link, ex)); }
         return said;
+    }
+
+    /// <summary>The model in the units the program works in now, which its tables take their numbers in: the Engine may show it in others.</summary>
+    static StructuralModel InItsUnits(ICsiLink link, StructuralModel model)
+    {
+        var now = link.Info();
+        var to = new Units { Force = now.Force, Length = now.Length, Temperature = model.Units.Temperature };
+        return ModelUnits.Known(to) && ModelUnits.Known(model.Units) && !ModelUnits.Same(to, model.Units) ? ModelUnits.Convert(model, to) : model;
     }
 
     internal static List<SapKept.Item> SafeItems(StructuralModel model)

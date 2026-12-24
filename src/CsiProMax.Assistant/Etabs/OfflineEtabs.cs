@@ -540,7 +540,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             catch (EtabsException ex) when (!System.IO.Path.GetExtension(Model.OpenedFrom?.Path ?? "").Equals(".sdb", StringComparison.OrdinalIgnoreCase)) { notInFile = ex.Message; }
         }
         var saved = SaveAs(Path.Length > 0 ? Path : System.IO.Path.Combine(DefaultFolder, FileName(Model.Title) + ".e2k"));
-        LastSave = notInFile is null ? "" : $"{notInFile} The model was saved as its text file: {saved}";
+        var left = DesignOverwriteText.Note(LeftOut);
+        LastSave = notInFile is null ? left : $"{notInFile} The model was saved as its text file: {saved}" + (left.Length > 0 ? ". " + left : "");
     }
 
     /// <summary>True when the model's stamp now differs from the one taken when its file was read or last saved, so a save
@@ -951,6 +952,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         finally { foreach (var p in running) p.Dispose(); }
     }
 
+    /// <summary>What the last text file (.e2k) saved had to leave out, by its object.</summary>
+    public IReadOnlyList<string> LeftOut { get; private set; } = [];
+
     public string SaveAs(string path)
     {
         if (!path.EndsWith(".e2k", StringComparison.OrdinalIgnoreCase)) path = System.IO.Path.ChangeExtension(path, ".e2k");
@@ -958,7 +962,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
             var saved = ForSave;
-            E2kWriter.WriteFile(saved, path);
+            // The same text as File > Export writes: the code loads and the design overwrites in ETABS's own words, and what it has
+            // no word for is named (the build thread, 2026-12-24: Save As left the overwrites out without a word). // ETABS itself
+            if (saved.Target is "etabs" or "") LeftOut = E2kWriter.ExportFile(ForText(), path);
+            else { LeftOut = []; E2kWriter.WriteFile(saved, path); }
             ModelFile.Save(saved, ModelFile.PathFor(path, saved.Target), Workspace);
             ProgramFile = WriteProgramFile(path, saved);
         }
