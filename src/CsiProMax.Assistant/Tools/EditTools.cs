@@ -1,3 +1,4 @@
+using CsiProMax.S2k;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
@@ -75,9 +76,11 @@ public static class EditTools
             "{\"type\":\"object\",\"required\":[\"objects\",\"outlines\"],\"properties\":{" + Objects + ",\"outlines\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"number\"}}}}}}",
             Ask.Changes, ReplaceFloors, a => $"Reshape {a.Texts("objects").Count} floors into {a.Items("outlines").Count()}"),
         new("relabel_objects",
-            "Edit > Auto Relabel All: frames, floors and walls get the program's labels again (B, C, D, F, W by kind, from the lowest plan point up). What names an object (a group, an overwrite, a table row) takes its new label too. With 'frames' or 'areas' (each {\"B1\": \"F1\"}, label to new label) only those get those names (SAP2000's Edit > Change Labels).",
-            """{"type":"object","properties":{"frames":{"type":"object","additionalProperties":{"type":"string"}},"areas":{"type":"object","additionalProperties":{"type":"string"}}}}""",
-            Ask.Changes, RelabelObjects, a => a.TryGetProperty("frames", out _) || a.TryGetProperty("areas", out _) ? "Change Labels" : "Auto Relabel All"),
+            "Edit > Auto Relabel All: frames, floors and walls get the program's labels again (B, C, D, F, W by kind, from the lowest plan point up). What names an object (a group, an overwrite, a table row) takes its new label too. With 'frames' or 'areas' (each {\"B1\": \"F1\"}, label to new label) only those get those names (SAP2000's Edit > Change Labels). On a model read from a SAP2000 file 'joints', 'solids', 'frame_sections', 'area_sections', 'functions', 'load_cases', 'load_patterns' and 'materials' are renamed the same way, whatever names one follows, and 'auto' (joint, frame, area, solid) numbers all of a kind as SAP2000's Auto Relabel does: prefix, next, increment, digits, in the order of 'first' then 'second' (X, Y or Z).",
+            "{\"type\":\"object\",\"properties\":{" + string.Join(",", SapNames.Select(k => $"\"{k.Field}\":{{\"type\":\"object\",\"additionalProperties\":{{\"type\":\"string\"}}}}"))
+                + ",\"auto\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"joint\",\"frame\",\"area\",\"solid\"]}},\"prefix\":{\"type\":\"string\"},\"next\":{\"type\":\"integer\"},\"increment\":{\"type\":\"integer\"},\"digits\":{\"type\":\"integer\"}"
+                + ",\"first\":{\"type\":\"string\",\"enum\":[\"X\",\"Y\",\"Z\"]},\"second\":{\"type\":\"string\",\"enum\":[\"X\",\"Y\",\"Z\"]}}}",
+            Ask.Changes, RelabelObjects, a => a.TryGetProperty("auto", out _) || !SapNames.Any(k => a.TryGetProperty(k.Field, out _)) ? "Auto Relabel All" : "Change Labels"),
         new("add_template",
             "Edit > Add to Model from Template: adds a 2D Frame (type portal, concentric or eccentric), 2D Truss (sloped, vertical or pratt), 2D Wall (with 'opening' {l,h,b,d} or without) laid along a line from x, y at 'angle' degrees about Z, or a 3D structure (steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab, two_way_or_ribbed_slab) over the model's grid lines, on the stories from 'bottom_story' up to 'top_story' ('story' for a truss). Sections are the model's own: 2D columns/beams/braces, chords/diagonals/verticals or section; 3D 'use' maps column, beam, slab, drop (steel deck: lat_col, lat_bm, grav_col, grav_bm, sec_bm, deck; staggered truss t1..t12) to sections, with the rest in 'quick' as new_model takes it. Lengths in model units. On a SAP2000 model, kind sap_... is one of SAP2000's own templates with 'sap' as new_model takes it (type, values, rows, restraints, gridlines, origin), its sections the model's own.",
             """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["2d_frame","2d_truss","2d_wall","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab","sap_beam","sap_2d_trusses","sap_3d_trusses","sap_2d_frames","sap_3d_frames","sap_wall","sap_flat_slab","sap_shells","sap_staircases","sap_storage"]},"sap":{"type":"object"},"type":{"type":"string"},"top_story":{"type":"string"},"bottom_story":{"type":"string"},"story":{"type":"string"},"bays":{"type":"integer"},"bay_width":{"type":"number"},"gap_width":{"type":"number"},"divisions":{"type":"integer"},"length":{"type":"number"},"height":{"type":"number"},"columns":{"type":"string"},"beams":{"type":"string"},"braces":{"type":"string"},"chords":{"type":"string"},"diagonals":{"type":"string"},"verticals":{"type":"string"},"section":{"type":"string"},"opening":{"type":"object"},"restraints":{"type":"string","enum":["none","pinned","fixed"]},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"use":{"type":"object"},"quick":{"type":"object"}}}""",
@@ -425,18 +428,35 @@ public static class EditTools
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["floors"] = Names(ModelOps.ReplaceFloors(m, objects, outlines.Select(o => (IReadOnlyList<(double, double)>)o).ToList())) }));
     }
 
+    /// <summary>The names SAP2000's Change Labels can give, by the field of relabel_objects.</summary>
+    private static (string Field, string Kind)[] SapNames =>
+        [("joints", "joint"), ("frames", "frame"), ("areas", "area"), ("solids", "solid"), ("frame_sections", "frame section"), ("area_sections", "area section"),
+         ("functions", "function"), ("load_cases", "case"), ("load_patterns", "pattern"), ("materials", "material")];
+
     private static JsonNode RelabelObjects(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        // A SAP2000 model read from SAP2000's own file keeps that file's object names: the file is written back with them,
-        // so new labels were dropped without a word (relabel_objects on P01, 0.4.113 SAP2000 report bug 7, Ehab 2026-12-07).
-        // No SAP2000 26.3 save shows Edit > Change Labels' records yet, so it is refused by name on a model saved into an .SDB.
-        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.OpenedFrom?.Path.EndsWith(".sdb", StringComparison.OrdinalIgnoreCase) == true)
-            throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)}'s objects here keep the names its own .SDB gives them: Edit > Change Labels on a model saved into a {StructuralModel.TargetName(ProgramOptions.Sap2000)} .SDB is not done by the Engine yet (no {StructuralModel.TargetName(ProgramOptions.Sap2000)} 26.3 save shows relabelled objects' records). Relabel in {StructuralModel.TargetName(ProgramOptions.Sap2000)} itself (Edit > Change Labels).");
         Dictionary<string, string> Map(string name) => a.TryGetProperty(name, out var o) && o.ValueKind == JsonValueKind.Object
             ? o.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()!.Trim() : throw new ToolInputException($"'{name}' gives each label a new label.")) : [];
         var frames = Map("frames");
         var areas = Map("areas");
+        // A SAP2000 model with SAP2000's own tables: every kind of name, and all that names it follows (S2k/SapLabels.cs).
+        if (link.Model.Target == ProgramOptions.Sap2000 && link.Model.Source is { Program: "sap2000" })
+        {
+            var maps = SapNames.Select(k => (k.Kind, Map: Map(k.Field))).Where(k => k.Map.Count > 0).ToDictionary(k => k.Kind, k => k.Map);
+            var auto = a.Texts("auto");
+            if (auto.Count == 0 && maps.Count == 0) auto = ["joint", "frame", "area"];
+            var control = new SapLabels.Control(a.Text("prefix"), (int)a.Number("next", 1), (int)a.Number("increment", 1), a.Text("first", "Z"), a.Text("second", "Y"), (int)a.Number("digits", 0));
+            return Core(() => link.EditWhole(m =>
+            {
+                var tables = auto.Count > 0 ? CsiTables.CsiTableText.Parse(S2kWriter.Write(m).Text) : null;
+                foreach (var kind in auto) maps[kind] = SapLabels.Auto(tables!, kind, control);
+                var (made, n) = SapLabels.Rename(m, maps);
+                return (made, (JsonNode)new JsonObject { ["relabelled"] = n, ["kept"] = new JsonArray() });
+            }));
+        }
+        if (SapNames.FirstOrDefault(k => k.Field is not ("frames" or "areas") && Map(k.Field).Count > 0) is { Field: not null } other)
+            throw new ToolInputException($"'{other.Field}' are renamed on a model with SAP2000's own tables: save this one as a SAP2000 file first."); // SAP2000 itself
         return Core(() => link.Edit(m =>
         {
             if (frames.Count + areas.Count > 0) return (JsonNode)new JsonObject { ["relabelled"] = ModelOps.ChangeLabels(m, frames, areas), ["kept"] = new JsonArray() };

@@ -86,9 +86,10 @@ public static class Pack
 
     /// <summary>
     /// Tables read later (<see cref="Later"/>), for the load cases and combinations asked, one at a time: the tables as a
-    /// pack holds them, by name (a table with no rows for those cases is there with its fields and no rows).
+    /// pack holds them, by name (a table with no rows for those cases is there with its fields and no rows). With the
+    /// pack's tables given, the load cases read are kept when a later one does not come back.
     /// </summary>
-    public static JsonObject ReadLater(ICsiLink e, IReadOnlyList<string> names, IReadOnlyList<string> cases, IReadOnlyList<string> combos, List<string> notes)
+    public static JsonObject ReadLater(ICsiLink e, IReadOnlyList<string> names, IReadOnlyList<string> cases, IReadOnlyList<string> combos, List<string> notes, JsonObject? packTables = null)
     {
         using var session = PackSession.Start(e);
         var known = e.Tables();
@@ -101,7 +102,7 @@ public static class Pack
             TableData data;
             // Only a joint or member table is long enough to be read a load case at a time. A table of the modes or the messages
             // was read once for each of a large model's 109 load cases and 497 combinations: 3 minutes for 3 rows (2026-12-24).
-            try { data = cases.Count + combos.Count == 1 || cases.Count + combos.Count > 0 && !Later(t) ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes); }
+            try { data = cases.Count + combos.Count == 1 || cases.Count + combos.Count > 0 && !Later(t) ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes, packTables); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             tables[t.Name] = TableJson(t.Name, data, int.MaxValue, notes, null);
         }

@@ -227,6 +227,24 @@ static class LargeModelTests
             Equal("DEAD+LIVE+MODAL", Asked("Analysis Messages"), "one read, no combination");
             Equal("DEAD; LIVE; MODAL", Asked("Joint Displacements"), "a joint table, a load case at a time, no combination");
             Equal("Modal Direction Factors", link.Asked[^1].Split('|')[0], "the slow one last again");
+
+            // The run reads the ones the program may not come back from after its checks (the large timed run of 2026-12-24).
+            string[] slow = ["Joint Displacements (Including Internal Mesh Joints)", "Modal Direction Factors", "Joint Design Reactions"];
+            string[] both = [slow[0], "Analysis Messages", slow[1], slow[2], "Joint Displacements"];
+            foreach (var name in both) ((JsonObject)content["tables"]!).Remove(name);
+            content["manifest"]!["left_out_for_time"] = new JsonArray(both.Select(n => (JsonNode)n).ToArray());
+            link.Asked.Clear();
+            Equal("Analysis Messages, Joint Displacements", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, slow: false)), "before the checks");
+            Check(!link.Asked.Any(a => slow.Contains(a.Split('|')[0])), "a slow table asked before the checks");
+            Equal(3, content["manifest"]!["left_out_for_time"]!.AsArray().Count, "still named as not read");
+            link.Asked.Clear();
+            link.Silent = slow[0] + "|LIVE";
+            Equal("Joint Design Reactions, Modal Direction Factors, " + slow[0], string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, slow: true)), "after the checks, the one that did not come back last");
+            Equal(2, content["tables"]![slow[0]]!["rows"]!.AsArray().Count, "the load cases that came back are kept");
+            // Every table is named once by the check, from the list read before the program stopped answering.
+            var known = link.Tables();
+            link.Silent = "";
+            Check(ResultsCheck.Run(link, content, [], [], new HashSet<string>(), known).Lines.Count > 0 && link.ListsAfter == 0, "the check asks a program that no longer answers");
         });
 
         yield return ("a large SAP2000 run reads no joint or member table it has already, and the frame stresses a load case at a time without the modes that would not come back (P01, 2026-12-24)", () =>
@@ -272,13 +290,21 @@ static class LargeModelTests
     sealed class ModalTables(ICsiLink inner) : TesterBugTests.Forward(inner)
     {
         internal readonly List<string> Asked = [];
+        /// <summary>The table and load case that does not come back; empty: the program answers nothing any more.</summary>
+        internal string? Silent;
+        internal int ListsAfter;
         public override IReadOnlyList<string> LoadCases() => ["DEAD", "LIVE", "MODAL"];
         public override IReadOnlyList<string> Combos() => ["ULT"];
-        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Modal Direction Factors", "Diaphragm Forces", "Analysis Messages", "Modal Participation Factors", "Joint Displacements",
-            "Modal Periods And Frequencies" }.Select(n => new TableName(n, n, false, 0))];
+        public override IReadOnlyList<TableName> Tables()
+        {
+            if (Silent == "") ListsAfter++;
+            return [.. new[] { "Modal Direction Factors", "Diaphragm Forces", "Analysis Messages", "Modal Participation Factors", "Joint Displacements",
+                "Modal Periods And Frequencies", "Joint Design Reactions", "Joint Displacements (Including Internal Mesh Joints)" }.Select(n => new TableName(n, n, false, 0))];
+        }
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             Asked.Add($"{key}|{string.Join("+", (cases ?? []).Concat(combos ?? []))}");
+            if (Asked[^1] == Silent) throw new EtabsException("it did not come back");
             return new(["Case", "Mode"], [[key.StartsWith("Modal", StringComparison.Ordinal) ? "MODAL" : "DEAD", "1"]]);
         }
     }

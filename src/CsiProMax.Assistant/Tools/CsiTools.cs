@@ -1178,6 +1178,8 @@ public static class CsiTools
         OpenForms.Check(e, what);
         var held = Objects(e);
         var from = held is null ? "" : e.Info().File;
+        // Never opened minimised: ETABS 23.2 then opens the model by half (ScratchDialogs.WhileUp).
+        using var up = WindowUp(e);
         try { Call(e, what, "File.OpenFile", D(("FileName", path))); }
         catch (EtabsException first)
         {
@@ -1189,6 +1191,9 @@ public static class CsiTools
         catch (Exception ex) when (ex is EtabsException or InvalidOperationException or NotSupportedException) { /* the units stay as they are */ }
         if (held is not null && held == Objects(e) && !SameModel(from, path)) SureOpened(e, path);
     }
+
+    /// <summary>Keeps a minimised program window up while a file is opened in it (a test gives its own).</summary>
+    internal static Func<ICsiLink, IDisposable?> WindowUp { get; set; } = e => DesignResults.ProcessOf(e) is int pid ? ScratchDialogs.WhileUp(pid) : null;
 
     /// <summary>How many frames, areas and joints the open model has; null when the program does not say.</summary>
     private static (int Frames, int Areas, int Joints)? Objects(ICsiLink e)

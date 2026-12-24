@@ -829,6 +829,22 @@ static class RunMonitorTests
             }
             finally { CsiTools.InFile = was; }
         });
+        yield return ("a file is never opened in a minimised program window: ETABS 23.2 opened the model by half and later calls hung (the large timed run of 2026-12-24)", () =>
+        {
+            var model = new StuckModel();
+            var link = new WrappedApi(new MemoryEtabs(), model);
+            var (was, inFile) = (CsiTools.WindowUp, CsiTools.InFile);
+            var seen = new List<string>();
+            try
+            {
+                CsiTools.InFile = _ => null;
+                CsiTools.WindowUp = _ => { seen.Add("up"); return new AtEnd(() => seen.Add("down")); };
+                model.File.Opens = () => seen.Add("open");
+                CsiTools.OpenFile(link, "open the copy", "/models/other.EDB");
+                Check(string.Join(", ", seen) == "up, open, down", "the window while a file is opened: " + string.Join(", ", seen));
+            }
+            finally { (CsiTools.WindowUp, CsiTools.InFile) = (was, inFile); }
+        });
         yield return ("numeric results: the program's own hidden load cases are not read, and a program that stops answering near the end leaves the results already shown (the large timed run of 2026-12-23)", () =>
         {
             var cases = NumericResults.Shown(["Dead", "~P-Delta", "Live", "~LLRF", "~mine"], ["Dead", "Live", "~MINE"]);
@@ -1051,7 +1067,9 @@ static class RunMonitorTests
             var one = EngineRun.ResultsMissing(Enumerable.Range(1, 8).Select(i => $"Not read: AreaForceShell for Case {i}").ToList(), "ETABS")!;
             Check(one["level"]!.GetValue<string>() == "warning" && one["said"]!.AsArray().Count == 7 && one["said"]![6]!.GetValue<string>().Contains("2 more"), one.ToJsonString());
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
-            Check(run.IndexOf("numeric.ProveModes(", StringComparison.Ordinal) > run.IndexOf("ResultsCheck.Run(", StringComparison.Ordinal), "the modes are asked after the results check");
+            int At(string words) => run.IndexOf(words, StringComparison.Ordinal);
+            Check(At("CutTables(slow: false)") > 0 && At("Combos.CheckTables(") > At("CutTables(slow: false)") && At("numeric.ProveModes(") > At("Combos.CheckTables(")
+                && At("CutTables(slow: true)") > At("numeric.ProveModes(") && At("ResultsCheck.Run(") > At("CutTables(slow: true)"), "the tables the program may not come back from are read after the combinations and the modes are checked");
             Check(run.Contains("ResultsMissing(missing, program.Name) is { } few) trouble.Add(few);") && run.Contains("Lines.Clear(); _short.Clear();"), "the report has them, and each run starts anew");
         });
 
@@ -1121,6 +1139,8 @@ public sealed class StuckModel
     public Counted PointObj { get; } = new();
     public Files File { get; } = new();
 }
+
+sealed class AtEnd(Action end) : IDisposable { public void Dispose() => end(); }
 
 sealed class WrappedApi(ICsiLink inner, object api) : TesterBugTests.Forward(inner)
 {

@@ -59,6 +59,7 @@ public static partial class SdbSave
     {
         var now = Tables(target);
         if (HingeDefaults(was, now, target)) now = Tables(target);
+        var relabels = Relabelled(ref was, now);
         RenamedMaterial(was, now);
         NoStoryGroups(was, now, target);
         // A joint with every restraint taken off has no row in SAP2000's table (P01's joint 92, 2026-12-23).
@@ -80,7 +81,24 @@ public static partial class SdbSave
         if (foundations is not null) codes.AddRange(FoundationSteps(SapFoundations.Properties(opened), foundations,
             was.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") is { Count: > 1 } mats ? mats[1].GetValueOrDefault("Material") : null));
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations,
-            target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal));
+            target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal), relabels);
+    }
+
+    /// <summary>The joints, frames, areas and solids given new names (Edit > Change Labels), as the first steps of the save, and the file's
+    /// tables with those names: every later step looks an object up by its new name.</summary>
+    static List<(string What, Action<SdbEdits> Step)> Relabelled(ref Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        var steps = new List<(string, Action<SdbEdits>)>();
+        foreach (var (kind, table, key, list) in NamedInPlace)
+        {
+            if (kind is not ("joint" or "frame" or "area" or "solid")) continue;
+            var names = GivenNames(was, now, table, key);
+            if (names.Count == 0) continue;
+            was = WithNames(was, kind, names);
+            steps.Add(names.Count == 1 ? names.Select(n => ($"rename {kind} {n.Key} to {n.Value}", (Action<SdbEdits>)(e => e.RenameInPlace(kind, list, n.Key, n.Value)))).First()
+                : ($"give {names.Count} {kind}s new names", e => e.RenameAllInPlace(kind, list, names)));
+        }
+        return steps;
     }
 
     /// <summary>Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is
@@ -447,7 +465,7 @@ public static partial class SdbSave
     }
 
     static Result Save(ProgramFile file, string title, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string output,
-        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null, IReadOnlySet<string>? coded = null)
+        List<(string What, Action<SdbEdits>? Step, string? Refusal)>? codes = null, byte[]? shapes = null, List<Dictionary<string, string>>? foundations = null, IReadOnlySet<string>? coded = null, List<(string What, Action<SdbEdits> Step)>? relabels = null)
     {
         var refused = new List<string>();
         var edits = new List<string>();
@@ -508,6 +526,7 @@ public static partial class SdbSave
         foreach (var (what, step, refusal) in codes ?? [])
             if (step is null) refused.Add(refusal!);
             else { plan.Add((what, step)); edits.Add(what); }
+        if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
         if (refused.Count > 0) return new Result(false, edits, refused);
         if (plan.Count == 0) return new Result(false, edits, []);
 
@@ -583,7 +602,7 @@ public static partial class SdbSave
     /// <summary>A value SAP2000 has no box for by itself is set the way its user gets it: through the value it follows, or together with the
     /// choice it counts under (Ahmed 2026-12-24: do what the SAP2000 user does, not say it is not allowed). Each is a step of its own in the
     /// save's list, so the answer names what else changed.</summary>
-    static void FollowedValues(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    public static void FollowedValues(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
         List<Dictionary<string, string>> Now(string table) => now.GetValueOrDefault(table) ?? [];
         ILookup<string, Dictionary<string, string>> Was(string table, string key) => (was.GetValueOrDefault(table) ?? []).ToLookup(r => S(r, key), StringComparer.Ordinal);
@@ -597,6 +616,40 @@ public static partial class SdbSave
             foreach (var (r, old) in rows.Zip(had[rows.Key]))
                 if (!Same(r, old, "G12") && Same(r, old, "E1") && Same(r, old, "U12") && D(r, "G12") > 0 && D(r, "E1") / (2 * D(r, "G12")) - 1 is > -1 and < 0.5 and var u)
                     (r["U12"], r["G12"]) = (N(u), N(D(r, "E1") / (2 * (1 + u))));
+
+        // SAP2000 26.3 has no FEMA 356 hinges: it makes each one given the ASCE 41-13 one of its kind (HA2a to HA2c), and so does the save. The
+        // Engine's own concrete beam M3 hinge is such a row, at a place on its frame.
+        var firstCase = S((now.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).FirstOrDefault(r => S(r, "Type") == "LinStatic" && S(r, "DesignType").Equals("Dead", StringComparison.OrdinalIgnoreCase))
+            ?? Now("LOAD CASE DEFINITIONS").FirstOrDefault(r => S(r, "Type") == "LinStatic") ?? [], "Case");
+        var spreads = Now(SdbHingeSpread.Table).ToList();
+        foreach (var (fema, asce) in SdbAutoHinge.Fema)
+        {
+            var filed = (was.GetValueOrDefault(fema) ?? []).Select(Row).ToHashSet(StringComparer.Ordinal);
+            var given = Now(fema).Where(r => !filed.Contains(Row(r))).ToList();
+            if (given.Count == 0) continue;
+            now[fema] = [.. Now(fema).Except(given)];
+            if (now[fema].Count == 0) now.Remove(fema);
+            now[asce] = [.. Now(asce), .. given.Select(r => new Dictionary<string, string>(r.Where(kv => kv.Key != "CompType"), StringComparer.OrdinalIgnoreCase))];
+            foreach (var f in given.Where(r => S(r, "RelDist").Length > 0 || S(r, "DistType").Length > 0).Select(r => S(r, "Frame")).Distinct(StringComparer.Ordinal).ToList())
+            {
+                spreads.RemoveAll(r => S(r, "Frame") == f);
+                spreads.Add(new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = f, ["HgeDistrTyp"] = "User Defined" });
+            }
+        }
+        // The automatic hinges and the spread of a frame's hinges as SAP2000 exports them: the fields its choices use, in its own words. A row that can't
+        // be read stays as it is, for the save to say why.
+        var automatic = SdbAutoHinge.Tables.SelectMany(Now).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+        if (spreads.Count > 0 || automatic.Count > 0)
+        {
+            var plain = new List<Dictionary<string, string>>();
+            Dictionary<string, string> AsRow(string frame, IEnumerable<(string Field, string Value)> fields) => new([new("Frame", frame), .. fields.Select(f => KeyValuePair.Create(f.Field, f.Value))], StringComparer.OrdinalIgnoreCase);
+            foreach (var r in spreads) plain.Add(SdbHingeSpread.Read(r, out _) is { } spread ? AsRow(S(r, "Frame"), spread.Row()) : r);
+            foreach (var f in automatic.Where(f => !plain.Exists(r => S(r, "Frame") == f))) plain.Add(AsRow(f, new SdbHingeSpread(1).Row()));
+            now[SdbHingeSpread.Table] = plain;
+            var placed = plain.Where(r => S(r, "HgeDistrTyp") == "User Defined").Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+            foreach (var table in SdbAutoHinge.Tables.Where(t => Now(t).Count > 0))
+                now[table] = [.. Now(table).Select(r => SdbAutoHinge.Read(table, r, firstCase, out _) is { } h ? AsRow(S(r, "Frame"), h.Row(placed.Contains(S(r, "Frame")))) : r)];
+        }
 
         // The Von Mises yield stress typed: it is the material's own expected yield, or its yield.
         const string mises = "MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA";
@@ -666,6 +719,34 @@ public static partial class SdbSave
         var nonlinear = now.Where(t => t.Key.StartsWith("LINK PROPERTY DEFINITIONS", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).Where(r => S(r, "NonLinear") == "Yes").Select(r => S(r, "Link")).ToHashSet(StringComparer.Ordinal);
         foreach (var r in Now("LINK PROPERTY DEFINITIONS 01 - GENERAL").Where(r => !nonlinear.Contains(S(r, "Link")))) { r.Remove("StiffLOpt"); r.Remove("StiffDOpt"); }
 
+        // Periods typed under a country's Eurocode 8 values: SAP2000 opens them only for the country Other, and put a country's own back (NP6).
+        const string eurocode = "FUNCTION - RESPONSE SPECTRUM - EUROCODE8 2004";
+        var spectra = Was(eurocode, "Name");
+        foreach (var r in Now(eurocode))
+            if (S(r, "Country") is { Length: > 0 } country && country != "Other" && spectra[S(r, "Name")].FirstOrDefault() is { } old && Same(r, old, "Country") && Same(r, old, "GroundType") && Same(r, old, "SpecType") && Same(r, old, "Direction")
+                && new[] { "SoilFact", "Tb", "Tc", "Td", "LBFact", "AvgOverAg" }.Any(k => !Same(r, old, k))) r["Country"] = "Other";
+
+        // A lane's fraction of the span typed: the choice it belongs to.
+        const string lanes = "LANE DEFINITION DATA";
+        var hadLanes = Was(lanes, "Lane");
+        foreach (var rows in Now(lanes).GroupBy(r => S(r, "Lane")))
+            foreach (var (r, old) in rows.Zip(hadLanes[rows.Key]))
+                foreach (var (option, number) in new[] { ("DiscSpan", "DiscSpanFac"), ("DiscLane", "DiscLaneFac") })
+                    if (S(r, option) == "No" && Same(r, old, option) && S(r, number).Length > 0 && !Same(r, old, number)) r[option] = "Yes";
+
+        // A case's design type or action typed is the user's own choice: left to the program, SAP2000 works it out again (NP6). One the Engine
+        // worked out anew because a pattern or the case's own kind changed stays the program's.
+        const string patterns = "LOAD PATTERN DEFINITIONS", defined = "LOAD CASE DEFINITIONS";
+        var typed = Was(patterns, "LoadPat");
+        if (Now(patterns).TrueForAll(r => typed[S(r, "LoadPat")].FirstOrDefault() is not { } old || Same(r, old, "DesignType")))
+        {
+            var hadCases = Was(defined, "Case");
+            foreach (var r in Now(defined))
+                if (hadCases[S(r, "Case")].FirstOrDefault() is { } old && Same(r, old, "Type"))
+                    foreach (var (option, word) in new[] { ("DesTypeOpt", "DesignType"), ("DesActOpt", "DesignAct") })
+                        if (S(r, option) == "Prog Det" && Same(r, old, option) && S(r, word).Length > 0 && !Same(r, old, word)) r[option] = "User";
+        }
+
         // A case started from a linear one: SAP2000 starts a case only from a nonlinear one, so its user makes a nonlinear copy of the
         // linear case, with the same loads, and starts from that. The linear case and what uses it stay.
         const string definitions = "LOAD CASE DEFINITIONS", assigned = "CASE - STATIC 1 - LOAD ASSIGNMENTS";
@@ -684,6 +765,10 @@ public static partial class SdbSave
             r["InitialCond"] = name;
         }
     }
+
+    /// <summary>The frames with a hinge, given by a property or automatic.</summary>
+    static HashSet<string> HingedFrames(Dictionary<string, List<Dictionary<string, string>>> tables) =>
+        SdbAutoHinge.Tables.Append("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES").SelectMany(t => tables.GetValueOrDefault(t) ?? []).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Choices that bring a number of their own, which the file keeps while another is chosen: given without it, the number the file
     /// has counts, as it stands in SAP2000's form when the choice is made there.</summary>
@@ -797,11 +882,12 @@ public static partial class SdbSave
         if (kind == "pattern")
             return key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadName", StringComparison.OrdinalIgnoreCase) && S(r, "LoadType").Equals("Load pattern", StringComparison.OrdinalIgnoreCase);
         if (kind == "material") return MaterialFields.Contains(key);
-        if (kind is "joint" or "frame" or "area" && key.Equals("ObjectLabel", StringComparison.OrdinalIgnoreCase)) return S(r, "ObjectType").Equals(kind, StringComparison.OrdinalIgnoreCase);
+        if (kind is "joint" or "frame" or "area" or "solid" && key.Equals("ObjectLabel", StringComparison.OrdinalIgnoreCase)) return S(r, "ObjectType").Equals(kind, StringComparison.OrdinalIgnoreCase);
         if (kind == "joint") return JointField().IsMatch(key) && !key.Equals("SpecialJt", StringComparison.OrdinalIgnoreCase);
+        if (kind == "solid") return key.Equals("Solid", StringComparison.OrdinalIgnoreCase);
         if (kind == "group") return key is "GroupName" or "Group" or "LoadGroup";
         if (kind == "frame") return key.Equals("Frame", StringComparison.OrdinalIgnoreCase);
-        if (kind == "area") return key.Equals("Area", StringComparison.OrdinalIgnoreCase) && !table.Contains("SECTION PROPERT", StringComparison.OrdinalIgnoreCase) && !table.Contains("DEFINITIONS", StringComparison.OrdinalIgnoreCase);
+        if (kind == "area") return key.Equals("Area", StringComparison.OrdinalIgnoreCase) && !table.Contains("PROPERT", StringComparison.OrdinalIgnoreCase) && !table.StartsWith("REBAR", StringComparison.OrdinalIgnoreCase) && !table.Contains("DEFINITIONS", StringComparison.OrdinalIgnoreCase);
         if (kind == "area section") return key.Equals("Section", StringComparison.OrdinalIgnoreCase) && table.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase);
         if (kind == "frame section") return key is "SectionName" or "AnalSect" or "DesignSect" or "StartSect" or "EndSect";
         if (table.Equals("LOAD PATTERN DEFINITIONS", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
@@ -811,7 +897,7 @@ public static partial class SdbSave
             || key.Equals("LoadType", StringComparison.OrdinalIgnoreCase) || key.Equals("CaseType", StringComparison.OrdinalIgnoreCase));
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex("^(Joint[IJ1-8]?|\\w*Jt[12IJ]?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    [System.Text.RegularExpressions.GeneratedRegex("^(Joint([IJ]|\\d+)?|[RE]joint|\\w*Jt[12IJ]?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex JointField();
 
     /// <summary>What the model names by its place in a list, so another name is one text in the file: its kind, the table that lists it, the
@@ -820,7 +906,7 @@ public static partial class SdbSave
     [
         ("joint", "JOINT COORDINATES", "Joint", "Points"), ("frame section", "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName", "FrameSections"), ("area section", "AREA SECTION PROPERTIES", "Section", "ShellSections"),
         ("frame", "CONNECTIVITY - FRAME", "Frame", "Frames"), ("area", "CONNECTIVITY - AREA", "Area", "Areas"),
-        ("group", "GROUPS 1 - DEFINITIONS", "GroupName", "Groups"),
+        ("group", "GROUPS 1 - DEFINITIONS", "GroupName", "Groups"), ("solid", "CONNECTIVITY - SOLID", "Solid", "Solids"),
     ];
 
     /// <summary>The joints, sections, frames and areas the Engine gave another name: one the file has and the Engine has not, whose row in its
@@ -828,19 +914,45 @@ public static partial class SdbSave
     /// not be made where the old one stood (single changes test, 2026-12-23).</summary>
     static Dictionary<string, string> RenamedInPlace(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string table, string key)
     {
-        var a = Listed(was);
-        var b = Listed(now);
-        Dictionary<string, Dictionary<string, string>> Listed(Dictionary<string, List<Dictionary<string, string>>> t) =>
-            (t.GetValueOrDefault(table) ?? []).Where(r => S(r, key).Length > 0).GroupBy(r => S(r, key)).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        string But(Dictionary<string, string> r) => Row(r.Where(kv => !kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).ToDictionary());
+        var (a, b) = (Listed(was, table, key), Listed(now, table, key));
+        string But(Dictionary<string, string> r) => ButName(r, key);
+        var pairs = GivenNames(was, now, table, key);
         var added = b.Where(kv => !a.ContainsKey(kv.Key)).ToList();
-        var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
         if (added.Count == 0) return pairs;
-        foreach (var (old, name) in SameGuid(was, now, table, key)) pairs[old] = name;
         added.RemoveAll(kv => pairs.ContainsValue(kv.Key));
         var by = added.GroupBy(kv => But(kv.Value)).ToDictionary(g => g.Key, g => new Queue<string>(g.Select(kv => kv.Key)));
         foreach (var (old, row) in a.Where(kv => !b.ContainsKey(kv.Key) && !pairs.ContainsKey(kv.Key)))
             if (by.TryGetValue(But(row), out var names) && names.Count > 0) pairs[old] = names.Dequeue();
+        return pairs;
+    }
+
+    static Dictionary<string, Dictionary<string, string>> Listed(Dictionary<string, List<Dictionary<string, string>>> t, string table, string key) =>
+        (t.GetValueOrDefault(table) ?? []).Where(r => S(r, key).Length > 0).GroupBy(r => S(r, key)).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    static string ButName(Dictionary<string, string> r, string key) => Row(r.Where(kv => !kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).ToDictionary());
+
+    /// <summary>The objects of the file that have another name now, by SAP2000's GUID: a name the file has too may go from one to another
+    /// (two swapped, Auto Relabel from 1 up).</summary>
+    static Dictionary<string, string> GivenNames(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string table, string key)
+    {
+        var (a, b) = (Listed(was, table, key), Listed(now, table, key));
+        string But(Dictionary<string, string> r) => ButName(r, key);
+        var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
+        static Dictionary<string, string> Single(Dictionary<string, Dictionary<string, string>> t) => t.Where(r => S(r.Value, "GUID").Length > 0).GroupBy(r => S(r.Value, "GUID"), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
+        var (had, guids) = (Single(a), Single(b));
+        foreach (var (id, old) in had) if (guids.TryGetValue(id, out var given) && given != old) pairs[old] = given;
+        // One the file gives no GUID of its own (made by the Engine) while others are given new names: the row that is its own but for the name.
+        if (pairs.Count > 0)
+        {
+            bool Own(Dictionary<string, string> r) => S(r, "GUID") is { Length: > 0 } id && guids.ContainsKey(id) && had.ContainsKey(id);
+            var kept = pairs.Values.ToHashSet(StringComparer.Ordinal);
+            var free = b.Where(kv => !Own(kv.Value) && !kept.Contains(kv.Key) && !(a.TryGetValue(kv.Key, out var o) && But(o) == But(kv.Value))).GroupBy(kv => But(kv.Value)).ToDictionary(g => g.Key, g => new Queue<string>(g.Select(kv => kv.Key)));
+            foreach (var (old, row) in a.Where(kv => !pairs.ContainsKey(kv.Key) && !Own(kv.Value)))
+                if (!(b.TryGetValue(old, out var same) && But(same) == But(row)) && free.TryGetValue(But(row), out var spare) && spare.Count > 0) pairs[old] = spare.Dequeue();
+        }
+        // One given the name of an object that keeps it was not renamed.
+        while (pairs.Where(p => a.ContainsKey(p.Value) && !pairs.ContainsKey(p.Value)).Select(p => p.Key).FirstOrDefault() is { } wrong) pairs.Remove(wrong);
         return pairs;
     }
 
@@ -1089,12 +1201,22 @@ public static partial class SdbSave
             if (engine.TryGetValue(t, out var hr))
                 engine[t] = hr.Select(HingePlaceAsExported).Select(r => S(r, "HgeDistrTyp") != "User Defined" ? r : r.Where(kv => keep.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)
                     || !(kv.Value is "" or "0" or "No" || kv.Key is "GenHinge" or "ActualRDist" or "ActualDist")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+        // A frame of no hinges with SAP2000's default distribution has no row (P19e: only another length is exported).
+        if (engine.TryGetValue(SdbHingeSpread.Table, out var spread))
+        {
+            var hinges = HingedFrames(engine);
+            engine[SdbHingeSpread.Table] = [.. spread.Where(r => hinges.Contains(S(r, "Frame")) || SdbHingeSpread.Read(r, out _) is not { IsDefault: true })];
+        }
         // Hinge overwrites as SAP2000 exports them (HO1 to HO5): a row for each frame with a hinge, the defaults where the Engine gives none, and no
         // value the choices do not use.
         {
             const string t = "FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES";
-            var hinged = (engine.GetValueOrDefault("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES") ?? []).Select(r => S(r, "Frame")).Distinct(StringComparer.Ordinal).ToList();
+            var hinged = HingedFrames(engine);
             var given = engine.GetValueOrDefault(t) ?? [];
+            // A frame whose last hinge was taken off has none any more.
+            var were = (file.GetValueOrDefault(t) ?? []).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+            given = [.. given.Where(r => hinged.Contains(S(r, "Frame")) || !were.Contains(S(r, "Frame")))];
+            engine.Remove(t);
             if (hinged.Count + given.Count > 0)
             {
                 var had = given.Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
@@ -1809,6 +1931,7 @@ public static partial class SdbSave
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["PROJECT INFORMATION"] = ["Data"], // no item of the file has a text yet (AR1, PI1)
         ["JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"] = ["AdvanceAxes"],
+        ["FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE"] = ["IsHgeLenRel", "HgeLenRel", "HgeLenAbs", "IntgrType", "SpaceType", "MaxSpace", "NumHgeSpace", "HngAtEnds"], // P19e beside P20e
         ["FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES"] = ["RelLength", "UseHngLenOW", "LimNegStiff"], // HO1, HO3 (2026-12-23)
         [SdbEdits.PanelZoneTable] = ["DoublerPl", "MajorStiff", "MinorStiff", "PZLink", "PZAxesAngle"],
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
@@ -1929,7 +2052,8 @@ public static partial class SdbSave
                     if (was.Any(t => t.Key.Contains(" SECTION PROPERT", StringComparison.OrdinalIgnoreCase) && t.Value.Exists(r => S(r, key) == old) && now.GetValueOrDefault(t.Key)?.Exists(r => S(r, key) == name) != true)) names.Remove(old);
             if (names.Count == 0) continue;
             was = WithNames(was, kind, names);
-            foreach (var (old, name) in names) Rename($"rename {kind} {old} to {name}", e => e.RenameInPlace(kind, list, old, name));
+            if (names.Count > 20 || names.Values.Any(names.ContainsKey)) Rename($"give {names.Count} {kind}s new names", e => e.RenameAllInPlace(kind, list, names));
+            else foreach (var (old, name) in names) Rename($"rename {kind} {old} to {name}", e => e.RenameInPlace(kind, list, old, name));
         }
 
         // Load patterns: new ones, like a pattern of the same design type the file has.
@@ -2579,20 +2703,6 @@ public static partial class SdbSave
         // Assign > Frame > Hinges, User Defined at a relative distance (P12, SdbEdits.AssignUserHinge); the distribution row
         // (table 00) says only "User Defined", as SAP2000 exports it, and goes with it. Done after the hinge properties.
         var hingeAssigns = new List<(string, Action<SdbEdits>)>();
-        Each("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE", "Frame", r =>
-        {
-            if (S(r, "HgeDistrTyp") == "User Defined" && ByKey(now, "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES", "Frame").ContainsKey(S(r, "Frame"))) return null;
-            // Nonlinear Beam Column with an absolute hinge length, as SAP2000 26.3 saved it in P19e (2026-12-16): only the
-            // record's absolute length changes. The other fields (relative length, integration, spacing) are not learnt.
-            if (!S(r, "HgeDistrTyp").Equals("Nonlinear Beam Column", StringComparison.OrdinalIgnoreCase) || S(r, "IsHgeLenRel") is { Length: > 0 } rel && !rel.Equals("No", StringComparison.OrdinalIgnoreCase)
-                || new[] { "HgeLenRel", "IntgrType", "SpaceType", "MaxSpace", "NumHgeSpace", "HngAtEnds" }.Any(k => S(r, k).Length > 0) || !(D(r, "HgeLenAbs") > 0)) return Row(r);
-            var f = S(r, "Frame"); var len = D(r, "HgeLenAbs");
-            Do($"frame {f}: Nonlinear Beam Column hinge length {N(len)}", e => e.SetHingeLengthAbsolute(f, len)); return null;
-        });
-        // Auto FEMA 356 concrete beam hinges: SAP2000 26.3 refused P19e's row (213, M3, relative distance 0.5: "Error reading
-        // CompType field; record skipped"), so no save shows what it writes for one. Refused by name until a save does.
-        Each("FRAME HINGE ASSIGNS 04 - AUTO FEMA 356 - CONCRETE BEAM", "Frame", r =>
-            "an Auto FEMA 356 concrete beam hinge (SAP2000 26.3 refused P19e's row for its CompType, so no save shows its record)");
         // One row per hinge, so a frame has as many as it has hinges: those it had stay first, and the new ones go on after them.
         const string userHinges = "FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES";
         var hadHinges = T(was, userHinges).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -2620,6 +2730,40 @@ public static partial class SdbSave
                 hingeAssigns.Add(($"frame {f}: hinge {h} at {(kind == 1 ? "relative distance " : "")}{N(at.Distance)}{(kind == 1 ? "" : kind == 2 ? " from the I-end" : " from the J-end")}", e => e.AssignUserHinge(f, h, at)));
             }
         }
+        // Automatic hinges and the spread of a frame's hinges (HA1 and HA2, 2026-12-24): a frame whose rows changed has them all given again.
+        {
+            ILookup<string, (string Table, Dictionary<string, string> Row)> Auto(Dictionary<string, List<Dictionary<string, string>>> tables) => SdbAutoHinge.Tables.SelectMany(t => T(tables, t).Select(r => (t, r))).ToLookup(x => S(x.r, "Frame"), StringComparer.Ordinal);
+            var (before, after) = (Auto(was), Auto(now));
+            var (spreadWas, spreadNow) = (ByKey(was, SdbHingeSpread.Table, "Frame"), ByKey(now, SdbHingeSpread.Table, "Frame"));
+            foreach (var r in spreadWas.Values.Concat(spreadNow.Values)) Handled(SdbHingeSpread.Table, r);
+            static string Said((string Table, Dictionary<string, string> Row) x) => x.Table + " " + Row(x.Row);
+            foreach (var f in before.Select(g => g.Key).Union(after.Select(g => g.Key)).Union(spreadWas.Keys).Union(spreadNow.Keys))
+            {
+                foreach (var (table, r) in before[f].Concat(after[f])) Handled(table, r);
+                var (a, b) = (spreadWas.GetValueOrDefault(f), spreadNow.GetValueOrDefault(f));
+                var same = before[f].Select(Said).SequenceEqual(after[f].Select(Said));
+                if (same && (a is null ? "" : Row(a)) == (b is null ? "" : Row(b)) || b is null && !after[f].Any() && owned.Contains(("Frame", f))) continue;
+                var why = "";
+                var spread = b is null ? new SdbHingeSpread(1) : SdbHingeSpread.Read(b, out why);
+                if (spread is null) { No($"frame {f}: a hinge distribution: {why}"); continue; }
+                if (hingesNow.ContainsKey(f) || hadHinges.ContainsKey(f) && !after[f].Any())
+                {
+                    // Hinges given by a property are placed one by one, and their own steps set that.
+                    if (after[f].Any()) No($"frame {f}: a hinge given by a property and an automatic one on one frame, which no save shows");
+                    else if (hingesNow.ContainsKey(f) && !spread.Placed) No($"frame {f}: hinges given by a property, spread as {S(b!, "HgeDistrTyp")}, which no save shows");
+                    else if (before[f].Any()) hingeAssigns.Insert(0, ($"frame {f}: its automatic hinges taken off", e => e.SetAutoHinges(f, new SdbHingeSpread(1), [])));
+                    continue;
+                }
+                var hinges = new List<SdbAutoHinge>();
+                foreach (var (table, r) in after[f])
+                    if (SdbAutoHinge.Read(table, r, "", out why) is { } h) hinges.Add(h); else { No($"frame {f}: {table}: {why}"); break; }
+                if (hinges.Count < after[f].Count()) continue;
+                if (hinges.Count == 0 && !before[f].Any()) { if (!spread.Placed) hingeAssigns.Add(($"frame {f}: hinge distribution {string.Join(" ", spread.Row().Select(x => x.Value))}", e => e.SetHingeSpread(f, spread))); continue; }
+                if (hinges.Count == 0 && spread.Placed) spread = new SdbHingeSpread(1);
+                hingeAssigns.Add((hinges.Count == 0 ? $"frame {f}: its automatic hinges taken off" : $"frame {f}: {string.Join(", ", hinges.Select(h => h.Table[(h.Table.IndexOf(" - ", StringComparison.Ordinal) + 3)..].ToLowerInvariant()).Distinct())} hinge{(hinges.Count > 1 ? "s" : "")}", e => e.SetAutoHinges(f, spread, hinges)));
+            }
+        }
+        var hingedNow = HingedFrames(now);
         // Hinge overwrites (HO1 to HO5, 2026-12-23), after the hinges: a frame with none has no row in SAP2000. A row taken off is SAP2000's defaults.
         {
             const string t = "FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES";
@@ -2628,7 +2772,7 @@ public static partial class SdbSave
             {
                 var (a, b) = (before.GetValueOrDefault(f), after.GetValueOrDefault(f));
                 foreach (var r in new[] { a, b }) if (r is not null) Handled(t, r);
-                if (a is not null && b is not null && Row(a) == Row(b) || b is null && (owned.Contains(("Frame", f)) || !hingesNow.ContainsKey(f))) continue;
+                if (a is not null && b is not null && Row(a) == Row(b) || b is null && (owned.Contains(("Frame", f)) || !hingedNow.Contains(f))) continue;
                 var x = b ?? HingeOverwriteDefaults(f);
                 bool divide = Yes(x, "AutoDivide"), noDrop = Yes(x, "NoLoadDrop");
                 double? length = divide && S(x, "RelLength").Length > 0 ? D(x, "RelLength") : null, ratio = !noDrop && S(x, "LimNegStiff").Length > 0 ? D(x, "LimNegStiff") : null;
@@ -4461,12 +4605,12 @@ public static partial class SdbSave
             var (gone, added) = Diff(T(was, t), T(now, t));
             foreach (var r in gone.Concat(added)) if (Owned(r)) Handled(t, r);
         }
-        // Steel and concrete design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
+        // Steel, concrete, aluminum and cold formed design overwrites changed: a row left to the program altogether says nothing, so each frame's is set by its own step.
         foreach (var overwrites in was.Keys.Union(now.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase)).ToList())
         {
-            if (SapDesign.Of(overwrites) is not var (kind, code) || kind is not ("Steel" or "Concrete")) continue;
+            if (SapDesign.Of(overwrites) is not var (kind, code) || kind is "Concrete Shell") continue;
             // Only the table of the model's own code takes effect in the program; a row of another code's is named below.
-            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind == "Steel" ? "SteelCode" : "ConcCode") is { Length: > 0 } own && !own.Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
+            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind switch { "Steel" => "SteelCode", "Concrete" => "ConcCode", "Aluminum" => "AlumCode", _ => "ColdCode" }) is { Length: > 0 } own && !own.Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
             var had = ByKey(was, overwrites, "Frame");
             var designed = ByKey(was, "FRAME DESIGN PROCEDURES", "Frame");
             if (kind == "Concrete")

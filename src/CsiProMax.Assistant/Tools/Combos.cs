@@ -463,11 +463,11 @@ public static class Combos
     /// The run's check of the sum tables' built combinations: one combination of each kind read from the program for
     /// each such table in the pack (one combination is fast; all 497 of Ahmed's model were not), compared value by value.
     /// </summary>
-    internal static List<string> CheckTables(ICsiLink link, System.Text.Json.Nodes.JsonObject content, IReadOnlyDictionary<string, Def> defs)
+    internal static List<string> CheckTables(ICsiLink link, System.Text.Json.Nodes.JsonObject content, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<TableName>? known = null)
     {
         var lines = new List<string>();
         var tables = content["tables"] as System.Text.Json.Nodes.JsonObject ?? [];
-        var known = link.Tables();
+        known ??= link.Tables();
         foreach (var t in known.Where(t => !t.Empty && IsSumTable(t.Name) && tables.ContainsKey(t.Name)).DistinctBy(t => t.Key))
             foreach (var kind in new[] { "linear", "envelope", "absolute", "srss", "range" })
             {
