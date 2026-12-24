@@ -139,6 +139,9 @@ public static partial class ModelUnits
         // and a composite beam's camber, deflection limits, depths, strengths and construction loads.
         ["ThkLeft"] = Dim.Len, ["DepthLeft"] = Dim.Len, ["CovBotLeft"] = Dim.Len, ["CovTopLeft"] = Dim.Len, ["SlabWidthLeft"] = Dim.Len, ["SlabDepthLeft"] = Dim.Len,
         ["ThkRight"] = Dim.Len, ["DepthRight"] = Dim.Len, ["CovBotRight"] = Dim.Len, ["CovTopRight"] = Dim.Len, ["SlabWidthRight"] = Dim.Len, ["SlabDepthRight"] = Dim.Len,
+        // A pier's bar spacing and its section's sizes.
+        ["EdgeBarSpc"] = Dim.Len, ["ThkBot"] = Dim.Len, ["LenBot"] = Dim.Len, ["DB1LBot"] = Dim.Len, ["DB2LBot"] = Dim.Len, ["DB1RBot"] = Dim.Len, ["DB2RBot"] = Dim.Len,
+        ["ThkTop"] = Dim.Len, ["LenTop"] = Dim.Len, ["DB1LTop"] = Dim.Len, ["DB2LTop"] = Dim.Len, ["DB1RTop"] = Dim.Len, ["DB2RTop"] = Dim.Len,
         ["Dir1TopCov"] = Dim.Len, ["Dir1BotCov"] = Dim.Len, ["Dir2TopCov"] = Dim.Len, ["Dir2BotCov"] = Dim.Len, ["TopCov"] = Dim.Len, ["BotCov"] = Dim.Len,
         ["SpecCamber"] = Dim.Len, ["DLAbs"] = Dim.Len, ["LLAbs"] = Dim.Len, ["TotalAbs"] = Dim.Len, ["CamberAbs"] = Dim.Len,
         ["SDLandLLAbs"] = Dim.Len, ["PCDLLimitAbs"] = Dim.Len, ["SDLLLimitAbs"] = Dim.Len, ["LLLimitAbs"] = Dim.Len, ["NetLimitAbs"] = Dim.Len,
