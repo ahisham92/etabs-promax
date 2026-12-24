@@ -25,7 +25,7 @@ public sealed partial class EdbEdits
         var bay = (int)f[FBay].Number;
         if (bay < 1 || bay > bays.Count || !Is(bays[bay - 1], "LineBay", 1)) throw NoTemplate($"beam {frame}'s bay");
         var old = bays[bay - 1];
-        var shared = frames.Any(o => o != record && !more.Contains(o) && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
+        var shared = frames.Any(o => o != record && !more.Contains(o) && OnBeamBays(o) && o.Items![FBay].Number == bay);
 
         TurnRound(frame, record);
         foreach (var o in more) TurnRound(o.Field("Name")?.Text ?? frame, o);
@@ -33,7 +33,7 @@ public sealed partial class EdbEdits
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
-            foreach (var o in frames) if (o.Items![FKind].Number == BeamKind && o.Items[FBay].Number > bay) o.Items[FBay].Number--;
+            foreach (var o in frames) if (OnBeamBays(o) && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
         }
         var fresh = Fresh(old);
         SetText(fresh.Items![1], BayLabel(bays, "B"));
@@ -45,11 +45,16 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A frame whose bay number counts in the beam bay list. A null line's record is a beam's too, but its bay is in the
+    /// null lines' own list: P0155's null line 22 on null line 1 was taken for a second beam on plan line B1, so B1 could not be
+    /// reversed or reshaped, and a beam bay taken away would have moved the null lines' numbers with the beams' (2026-12-24).</summary>
+    static bool OnBeamBays(Value frame) => frame.Items![FKind].Number == BeamKind && frame.Field("Kind2")?.Number != NullLineKind2;
+
     /// <summary>The frame's own record turned round: joints, axes, hinges and mesh, not its bay.</summary>
     void TurnRound(string frame, Value record)
     {
         var f = record.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
+        if (!OnBeamBays(record)) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
         if (f[FAngle].Double != 0) throw Refused($"reversing beam {frame}, turned about its axis; ETABS's own saves (X01, X02) reversed beams at 0");
         var curve = f[FCurve].Items!;
         if (curve[6].Items![0].Double != curve[6].Items![1].Double) throw Refused($"reversing beam {frame}, which is not level");

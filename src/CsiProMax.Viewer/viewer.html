@@ -7627,6 +7627,8 @@ async function hmRun(tool, args, quiet) {
   catch (e) { j = {ok: false, error: "The Modeler could not be reached: " + e.message}; }
   finally { hm.busy = false; document.body.classList.remove("hmbusy"); }
   if ("rev" in j) hm.state = j;
+  // What was changed along with it (a load case taken out of its combinations): said after the form's own "Done".
+  if (j.ok && j.result && Array.isArray(j.result.also_changed)) { const also = j.result.also_changed.join(" "); setTimeout(() => hmSay("Done. Also changed: " + also), 0); }
   if (j.ok) {
     hm.lastError = ""; hm.defs = null; if (window.cpmPull) await window.cpmPull(); await hmDefs();
     etnChanged(tool, args);
@@ -13130,7 +13132,11 @@ async function hmAssignTable(table, as, title0) {
   const now = ((pd.objects || [])[0] || {}).tables || {};
   let rows = (now[table] || []).map(r => ({...r})); if (!rows.length) rows = [{}];
   const tool = kind === "Joint" ? "assign_joint_data" : kind === "Frame" ? "assign_frame_data" : "assign_shell_data";
-  const picks = def.choices || {}; // a design overwrite's own lists, as the program has them
+  const picks = {...(def.choices || {})}; // a design overwrite's own lists, as the program has them
+  if (/Design Overwrites - /.test(table)) { // and the sections and decks one is picked from: the model's own
+    const decks = (pd.shell_sections || []).filter(s => s.deck).map(s => s.name), frames = (pd.frame_sections || []).map(s => s.name);
+    for (const [k] of def.fields) if (!picks[k]) { if (/^Deck(Left|Right)$/.test(k)) picks[k] = ["", ...decks]; else if (/^(DesignSect|BottomTeeSection)$/.test(k)) picks[k] = ["", ...frames]; }
+  }
   const cell = (k, v) => picks[k] ? `<select data-k="${k}">${opts(v && !picks[k].includes(v) ? [v, ...picks[k]] : picks[k], v || picks[k][0])}</select>` : asgYesNo.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : asgChoices[k] ? `<select data-k="${k}">${opts(["", ...asgChoices[k]], v || "")}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const title = title0 ? title0 : table.includes(" - ") ? "Assign " + ({Frame: "Frame", Area: "Shell", Joint: "Joint"})[kind] + " " + table.split(" - ").slice(1).join(" - ") : ({"Area Edge Release Assignments": "Assign Area Edge Releases", "Joint Panel Zone Assignments": "Assign Joint Panel Zone"})[table] || table;
   const d = dialog(title, `<div id="atB"></div>${def.many ? `<button id="atAdd" style="margin-top:6px">Add</button>` : ""}<p class="kv">${names.length} selected. The values are as the program's own table holds them, in the model's units; empty values take the table off.</p>`,
@@ -18671,8 +18677,13 @@ async function hmDefineTable(spec) {
   const labels = wallOver ? ((((await hmRun("structure_definitions", {}, true)) || {}).result || {})[wallOver[1] === "Pier" ? "piers" : "spandrels"] || []).map(x => x.name) : [];
   // A pier's section type, bars and Design or Check, and a ductility grade, are picked from the table's own lists.
   const wallBars = wallOver ? ["", ...((dd.rebar_sizes || []).map(b => String(b.name)))] : [];
+  const pierKept = wallOver && wallOver[1] === "Pier" ? await hmPost({tool: "program_forms", args: {design: "pier_sections"}}).catch(() => null) : null;
+  const pierSecs = Object.keys((pierKept && pierKept.ok && pierKept.result.kept) || {});
   const wallPicks = {PierSecType: ["", "General Reinforcing Section", "Simplified C and T", "Uniform Reinforcing Section", "NEHRP Wall Section"], DesignCheck: ["Program Determined", "Design", "Check"],
-    SDGrade: ["Program Determined", "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], EndBar: wallBars, EdgeBar: wallBars};
+    SDGrade: ["Program Determined", "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], EndBar: wallBars, EdgeBar: wallBars,
+    Material: ["Program Determined", ...(wallOver ? (dd.materials || []).map(m => m.name) : [])], PierSecBot: ["", ...pierSecs], PierSecTop: ["", ...pierSecs],
+    SeisDesignGrade: ["Program Determined", ...(/Eurocode/.test(spec) ? ["DC High", "DC Medium", "DC Low", "Secondary"] : /CSA.*14$/.test(spec) ? ["Ductile Flexural Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Wall", "Ordinary Wall"]
+      : ["Ductile Shear Wall", "Ductile Coupled Wall", "Ductile Partially Coupled Wall", "Moderately Ductile Shear Wall", "Moderately Ductile Coupled Wall", "Moderately Ductile Partially Coupled Wall", "Conventional Wall"])]};
   const names = [...new Set([...tables.flatMap(t => dd.tables[t].rows.map(r => r[key(t)])), ...labels])];
   let name = names[0] || "", rows = {};
   const load = n => { rows = Object.fromEntries(tables.map(t => [t, dd.tables[t].rows.filter(r => r[key(t)] === n).map(r => ({...r}))])); for (const t of tables) if (!rows[t].length) rows[t] = [{}]; };
@@ -23572,14 +23583,24 @@ async function hmShellSection(s, after, copy, newKind) {
 // ---- SAP2000: Define > Section Properties > Link/Support Properties, as SAP2000 26.3 shows them. Every type is
 // kept as SAP2000's own rows (Link Property Definitions 01 - General plus the type's table); the Engine's link of the
 // same name follows with each direction's effective stiffness and damping. ----
-const sapLinkTypes = ["Linear", "MultiLinear Elastic", "MultiLinear Plastic", "Damper - Exponential", "Damper - Bilinear", "Damper - Friction Spring", "Damper - Sumitomo Rubber QR4", "Gap", "Hook", "Plastic (Wen)", "Rubber Isolator", "Friction Isolator", "T/C Friction Isolator", "Triple Pendulum Isolator", "High Damping Rubber Isolator"];
+const sapLinkTypes = ["Linear", "MultiLinear Elastic", "MultiLinear Plastic", "Damper - Exponential", "Damper - Bilinear", "Damper - Friction Spring", "Damper - Sumitomo Rubber GR4", "Gap", "Hook", "Plastic (Wen)", "Rubber Isolator", "Friction Isolator", "T/C Friction Isolator", "Triple Pendulum Isolator", "High Damping Rubber Isolator"];
 const sapLinkTables = {"Linear": "02 - Linear", "MultiLinear Elastic": "03 - MultiLinear", "MultiLinear Plastic": "11 - Multilinear Plastic", "Damper": "04 - Damper", "Damper - Exponential": "04 - Damper",
-  "Damper - Bilinear": "14 - Bilinear Damper", "Damper - Friction Spring": "15 - Friction Spring Damper", "Damper - Sumitomo Rubber QR4": "17 - Sumitomo Damper", "Gap": "05 - Gap", "Hook": "06 - Hook",
+  "Damper - Bilinear": "14 - Bilinear Damper", "Damper - Friction Spring": "15 - Friction Spring Damper", "Damper - Sumitomo Rubber GR4": "17 - Sumitomo Damper", "Gap": "05 - Gap", "Hook": "06 - Hook",
   "Plastic (Wen)": "10 - Plastic (Wen)", "Rubber Isolator": "07 - Rubber Isolator", "Friction Isolator": "08 - Sliding Isolator", "T/C Friction Isolator": "09 - TC Sliding Isolator",
-  "Triple Pendulum Isolator": "12 - Triple Pendulum Isolator", "High Damping Rubber Isolator": "16 - High Damping Rubber Isolator", "Linear Exponential Damper": "13 - Linear Exponential Damper"};
+  "Triple Pendulum Isolator": "12 - Triple Pendulum Isolator", "High Damping Rubber Isolator": "16 - High Damping Rubber Isolator", "Damper - Linear Exponential": "13 - Linear Exponential Damper"};
 const sapLinkTable = t => "Link Property Definitions " + (sapLinkTables[t] || sapLinkTables.Linear);
 const sapLinkFromEngine = {LINEAR: "Linear", DAMPER: "Damper - Exponential", GAP: "Gap", HOOK: "Hook", "PLASTIC (WEN)": "Plastic (Wen)", "RUBBER ISOLATOR": "Rubber Isolator", "FRICTION ISOLATOR": "Friction Isolator", "MULTILINEAR ELASTIC": "MultiLinear Elastic", "MULTILINEAR PLASTIC": "MultiLinear Plastic"};
 const sapLinkDofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
+// The values of the hysteresis types that have a table of their own, each with what SAP2000 starts from (SC3c, 2026-12-24).
+const sapLinkHysTable = t => "Link Property Definitions - Hysteresis - " + t;
+const sapLinkHysVals = {Concrete: [["EnrgyDegFac", "Energy Degradation Factor", 0]],
+  "BRB Hardening": [["TensHardFac", "Tension Hardening Factor", 1], ["TensMaxPdef", "Tension Max Plastic Deformation", 25], ["TensAccPDef", "Tension Accumulated Plastic Deformation", 50], ["TensProAcc", "Tension Proportion Accumulated", 0],
+    ["CompHardFac", "Compression Hardening Factor", 1], ["CompMaxPDef", "Compression Max Plastic Deformation", 25], ["CompAccPDef", "Compression Accumulated Plastic Deformation", 50], ["CompProAcc", "Compression Proportion Accumulated", 0]],
+  Degrading: [["Tensf0", "Tension f0", 1], ["Tensf1", "Tension f1", 1], ["Tensf2", "Tension f2", 1], ["Tensx1", "Tension x1", 5], ["Tensx2", "Tension x2", 10], ["TensADWtFac", "Tension Axial Deformation Weight", 0],
+    ["Compf0", "Compression f0", 1], ["Compf1", "Compression f1", 1], ["Compf2", "Compression f2", 1], ["Compx1", "Compression x1", 5], ["Compx2", "Compression x2", 10], ["CompADWtFac", "Compression Axial Deformation Weight", 0],
+    ["StiffWtFac", "Stiffness Weight Factor", 0], ["LrgSmlWtFac", "Large/Small Weight Factor", 0]]};
+// What SAP2000 starts a new direction with where it is not 0.
+const sapLinkStart = {CExp: 1, YieldExp: 2, NumHysTerms: 1, CoStrain1: 0.1, CoStrain2: 0.1, CoStrain3: 0.1, Resistance: 0.3, CoStrainDam: 0.3, ExcitFreq: 1, RigidFluctCoeff: 1, DampFluctCoeff: 1};
 const sapLinkHys = ["Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Isotropic", "Degrading"];
 // The nonlinear properties of one direction of a type: [field (Trans/Rot by the direction when the table has both), label, choices?].
 function sapLinkNl(type, dof) {
@@ -23587,10 +23608,10 @@ function sapLinkNl(type, dof) {
   switch (type) {
     case "Gap": case "Hook": return [K, ["Open", "Initial Opening"]];
     case "Damper": case "Damper - Exponential": return [K, C, ["CExp", "Damping Exponent"], ...brace];
-    case "Linear Exponential Damper": return [K, C, ["CExp", "Damping Exponent"], ["Limit", "Force Limit"]];
+    case "Damper - Linear Exponential": return [K, C, ["CExp", "Damping Exponent"], ["Limit", "Force Limit"]];
     case "Damper - Bilinear": return [K, ["C", "Initial Damping"], ["Cy", "Yielded Damping"], ["Limit", "Force Limit"], ...brace];
     case "Damper - Friction Spring": return [["K", "Initial Stiffness"], ["K1", "Slipping Stiffness for Loading"], ["K2", "Slipping Stiffness for Unloading"], ["U0", "Precompression Displacement"], ["Us", "Stop Displacement"], ["ActiveDir", "Active Direction", ["Compression", "Tension", "Both"]]];
-    case "Damper - Sumitomo Rubber QR4": return [["ProdModel", "Product Model"], ["ShearArea", "Shear Area"], ["Thickness", "Thickness"], ["Temp", "Temperature"], ["ExcitFreq", "Excitation Frequency"], ["RigidFluctCoeff", "Rigidity Fluctuation Coefficient"], ["DampFluctCoeff", "Damping Fluctuation Coefficient"]];
+    case "Damper - Sumitomo Rubber GR4": return [["ProdModel", "Product Model", ["User Defined", "SR4008-GR4", "SR4015-GR4", "SR4020-GR4", "SR4025-GR4"]], ["ShearArea", "Shear Area"], ["Thickness", "Thickness"], ["Temp", "Temperature"], ["ExcitFreq", "Excitation Frequency"], ["RigidFluctCoeff", "Rigidity Fluctuation Coefficient"], ["DampFluctCoeff", "Damping Fluctuation Coefficient"]];
     case "Plastic (Wen)": return [K, ["Yield", "Yield Strength"], ["Ratio", "Post Yield Stiffness Ratio"], ["YieldExp", "Yielding Exponent"]];
     case "Rubber Isolator": return ax ? [K] : [K, ["Yield", "Yield Strength"], ["Ratio", "Post Yield Stiffness Ratio"]];
     case "Friction Isolator": return ax ? [K, C] : [K, ["Slow", "Slow Friction Coefficient"], ["Fast", "Fast Friction Coefficient"], ["Rate", "Rate Parameter"], ["Radius", "Net Pendulum Radius"]];
@@ -23600,7 +23621,7 @@ function sapLinkNl(type, dof) {
       ...[["OutTop", "Outer Top"], ["OutBot", "Outer Bottom"], ["InTop", "Inner"]].flatMap(([s, l]) => [["K" + s, l + " Stiffness"], ["Slow" + s, l + " Slow Friction Coefficient"], ["Fast" + s, l + " Fast Friction Coefficient"], ["Rate" + s, l + " Rate Parameter"], ["Rad" + s, l + " Sliding Surface Radius"], ["Stop" + s, l + " Stop Distance"]])];
     case "High Damping Rubber Isolator": return [["Area", "Isolator Area"], ["EffHeight", "Isolator Effective Height"], ["AddStiff", "Added Elastic Stiffness"], ["NumHysTerms", "Number of Hysteretic Terms"],
       ["CoStrain1", "Control Strain #1"], ["CoStrength1", "Control Strength #1"], ["CoStrain2", "Control Strain #2"], ["CoStrength2", "Control Strength #2"], ["CoStrain3", "Control Strain #3"], ["CoStrength3", "Control Strength #3"],
-      ["Resistance", "Damage Resistance Ratio"], ["CoStrainDam", "Damage Control Strain"], ["StiffIter", "Stiffness for Iteration"]];
+      ["Resistance", "Damage Resistance Ratio"], ["CoStrainDam", "Damage Control Strain"], ["StiffIter", "Stiffness for Iteration", ["Elastic", "Incremental Secant"]]];
   }
   return [];
 }
@@ -23620,6 +23641,7 @@ async function hmSapLinks() {
       if (rs.length) st.dofs[k] = {on: true, fixed: /^y/i.test(rs[0].Fixed || ""), nl: /^y/i.test(rs[0].NonLinear || ""), row: Object.assign({}, rs[0]), pts: rs.filter(r => (r.Point ?? r.Force ?? r.Moment) != null).map(r => [+(r.Displ ?? r.Rotation ?? 0), +(r.Force ?? r.Moment ?? 0)])};
       else if (e) st.dofs[k] = {on: true, fixed: false, nl: false, row: {[k[0] === "U" ? "TransKE" : "RotKE"]: String(e.stiffness), [k[0] === "U" ? "TransCE" : "RotCE"]: String(e.damping)}, pts: []};
     }
+    if (g) for (const h of Object.keys(sapLinkHysVals)) for (const r of T(sapLinkHysTable(h)).filter(r => r.Link === n)) { const s = st.dofs[(r.DOF || "").toUpperCase()]; if (s) s.hys = {[h]: Object.assign({}, r)}; }
     for (const r of rows) if ((r.DOF || "").length === 4) st.coupled[r.DOF.toUpperCase()] = r;
     return st;
   };
@@ -23662,9 +23684,15 @@ async function hmSapLinks() {
         }
         if (type === "Linear") Object.values(st.coupled).forEach(r => rows.push(Object.assign({}, r, {Link: undefined})));
         rows.forEach(r => delete r.Link);
-        if (was && was !== type) { const j = await hmRun("define_table_rows", {table: sapLinkTable(was), name: nm, rows: []}, true); if (!j.ok) { formError(d, j.error); return false; } }
-        let j = await hmRun("define_table_rows", {table: sapLinkTable(type), name: nm, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
-        delete gen.Link; j = await hmRun("define_table_rows", {table: "Link Property Definitions 01 - General", name: nm, rows: [gen]}, true); if (!j.ok) { formError(d, j.error); return false; }
+        // The general row first: a direction's row is taken only for a link that is there, of that type.
+        delete gen.Link; let j = await hmRun("define_table_rows", {table: "Link Property Definitions 01 - General", name: nm, rows: [gen]}, true); if (!j.ok) { formError(d, j.error); return false; }
+        j = await hmRun("define_table_rows", {table: sapLinkTable(type), name: nm, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
+        for (const h of Object.keys(sapLinkHysVals)) {
+          const own = type !== "MultiLinear Plastic" ? [] : sapLinkDofs.filter(x => { const s = st.dofs[x]; return s && s.on && !s.fixed && s.nl && s.row.HysType === h && s.hys && s.hys[h]; }).map(x => Object.assign({}, st.dofs[x].hys[h], {DOF: x}));
+          own.forEach(r => delete r.Link);
+          if (!own.length && !T(sapLinkHysTable(h)).some(r => r.Link === nm)) continue;
+          j = await hmRun("define_table_rows", {table: sapLinkHysTable(h), name: nm, rows: own}, true); if (!j.ok) { formError(d, j.error); return false; }
+        }
         again();
       }], ["Cancel"]], {width: 640});
     const type = () => q(d, "#lT").value;
@@ -23775,21 +23803,30 @@ function hmSapLinkDir(st, name, type, dk, fields) {
   const inp = (f, v, ch) => ch ? `<select data-f="${f}">${opts(ch, v || ch[0])}</select>` : `<input data-f="${f}" type="number" step="any" value="${esc(v ?? 0)}">`;
   const pts = s.pts.length ? s.pts : [[-1, -1], [0, 0], [1, 1]];
   const ptsHtml = () => `<table class="hmgrid" id="dP"><tr><th></th><th>${rot ? "Rotation" : "Displacement"}</th><th>${rot ? "Moment" : "Force"}</th></tr>${pts.map((p, i) => `<tr><td>${i + 1}</td><td><input data-px="${i}" type="number" step="any" value="${p[0]}" style="width:90px"></td><td><input data-pf="${i}" type="number" step="any" value="${p[1]}" style="width:90px"></td></tr>`).join("")}</table><div style="margin-top:4px"><button id="dPa">Add Point</button> <button id="dPd">Delete Point</button></div>`;
-  const hys = type === "MultiLinear Plastic" ? g(`<span>Hysteresis Type</span>${inp("HysType", r.HysType, sapLinkHys)}`) + `<div id="dPv">${g(["PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta"].map(f => `<span>${f.replace("Pivot", "").replace(/(\d)$/, " $1").replace("Eta", "Eta")}</span>${inp(f, r[f])}`).join(""))}</div>` : "";
+  const hys = type === "MultiLinear Plastic" ? g(`<span>Hysteresis Type</span>${inp("HysType", r.HysType, sapLinkHys)}`) + `<div id="dPv">${g(["PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta"].map(f => `<span>${f.replace("Pivot", "").replace(/(\d)$/, " $1").replace("Eta", "Eta")}</span>${inp(f, r[f] ?? {PivotAlpha1: 10, PivotAlpha2: 10, PivotBeta1: 0.7, PivotBeta2: 0.7}[f])}`).join(""))}</div><div id="dHv"></div>` : "";
+  const hysBody = h => { const list = sapLinkHysVals[h]; if (!list) return ""; const v = (s.hys || {})[h] || {}, two = list.some(([f]) => /^Comp/.test(f)), sym = !/^n/i.test(v.IsSymmetric || "Yes");
+    return g((two ? `<label style="grid-column:1/-1"><input id="dHs" type="checkbox" ${sym ? "checked" : ""}> Symmetric</label>` : "") + list.map(([f, l, def]) => `<span>${l}</span><input data-h="${f}" type="number" step="any" value="${esc(v[f] ?? def)}">`).join("")); };
   const d = dialog("Link/Support Directional Properties", fsx("Identification", g(`<span>Property Name</span>${ro(name)}<span>Direction</span>${ro(dk)}<span>Type</span>${ro(type)}<span>NonLinear</span>${ro(nl ? "Yes" : "No")}`))
     + fsx(nl ? "Properties Used For Linear Analysis Cases" : "Properties Used For All Analysis Cases", g(`<span>Effective Stiffness</span>${inp(ke, r[ke])}<span>Effective Damping</span>${inp(ce, r[ce])}`))
     + (shear && nl ? fsx("Shear Deformation Location", g(`<span>Distance from End-J</span>${inp("DJ", r.DJ)}`)) : "")
-    + (nl ? fsx("Properties Used For Nonlinear Analysis Cases", (multi ? hys + `<div id="dPw">${ptsHtml()}</div>` : "") + g(items.map(([f, l, ch]) => `<span>${l}</span>${inp(field(f), r[field(f)], ch)}`).join(""))) : ""),
+    + (nl ? fsx("Properties Used For Nonlinear Analysis Cases", (multi ? hys + `<div id="dPw">${ptsHtml()}</div>` : "") + g(items.map(([f, l, ch]) => `<span>${l}</span>${inp(field(f), r[field(f)] ?? sapLinkStart[f], ch)}`).join(""))) : ""),
     [["OK", d => {
       d.querySelectorAll("[data-f]").forEach(i => r[i.dataset.f] = i.tagName === "SELECT" ? i.value : String(parseFloat(i.value) || 0));
       if (multi && nl) { savePts(); s.pts = pts.slice(); }
+      if (hys && nl && sapLinkHysVals[r.HysType]) { const v = {}, sy = q(d, "#dHs"); if (sy) v.IsSymmetric = sy.checked ? "Yes" : "No";
+        d.querySelectorAll("[data-h]").forEach(i => { if (!(sy && sy.checked && /^Comp/.test(i.dataset.h))) v[i.dataset.h] = String(parseFloat(i.value) || 0); });
+        s.hys = {[r.HysType]: v}; }
+      // U2 and U3 of a pendulum and of a high damping rubber isolator have one set of values, as in SAP2000 (SC3a, SC3b).
+      const twin = dk === "U2" ? "U3" : "U2";
+      if (nl && shear && /^(Triple|High)/.test(type) && st.dofs[twin]) { const o = st.dofs[twin]; o.row = o.row || {}; items.forEach(([f]) => { if (r[f] != null) o.row[f] = r[f]; }); }
     }], ["Cancel"]], {width: 440});
   const savePts = () => d.querySelectorAll("[data-px]").forEach(i => { const k = +i.dataset.px; pts[k] = [parseFloat(i.value) || 0, parseFloat(q(d, `[data-pf="${k}"]`).value) || 0]; });
   const wire = () => { if (!q(d, "#dPa")) return;
     q(d, "#dPa").onclick = () => { savePts(); const l = pts[pts.length - 1]; pts.push([l[0] + 1, l[1]]); q(d, "#dPw").innerHTML = ptsHtml(); wire(); };
     q(d, "#dPd").onclick = () => { savePts(); if (pts.length > 2) pts.pop(); q(d, "#dPw").innerHTML = ptsHtml(); wire(); }; };
   wire();
-  const hy = d.querySelector('[data-f="HysType"]'); if (hy) { const pv = () => q(d, "#dPv").style.display = hy.value === "Pivot" ? "" : "none"; hy.onchange = pv; pv(); }
+  const hy = d.querySelector('[data-f="HysType"]'); if (hy) { const pv = () => { q(d, "#dPv").style.display = hy.value === "Pivot" ? "" : "none"; q(d, "#dHv").innerHTML = hysBody(hy.value);
+    const sy = q(d, "#dHs"), grey = () => d.querySelectorAll("[data-h^=Comp]").forEach(i => i.disabled = sy.checked); if (sy) { sy.onchange = grey; grey(); } }; hy.onchange = pv; pv(); }
   return d;
 }
 
@@ -25476,8 +25513,10 @@ async function hmExtras(what, direct) {
 async function hmStructure(kind) {
   const sd = (await hmRun("structure_definitions", {}, true)).result; if (!sd) return;
   const u = hmU(), sapX = program === "sap2000";
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmStructure(kind); };
-  const del = (tool, args) => hmRun(tool, Object.assign(args, {delete: true}), true).then(j => j.ok ? again() : hmSay(j.error, true));
+  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); return hmStructure(kind); };
+  // A definition in use is taken off what holds it: the line at the foot says what else changed.
+  const alsoSaid = j => { const also = (j.result || {}).also_changed; if (also && also.length) hmSay(`Deleted ${j.result.deleted}: ${also.join("; ")}.`); };
+  const del = (tool, args) => hmRun(tool, Object.assign(args, {delete: true}), true).then(async j => { if (!j.ok) return hmSay(j.error, true); await again(); alsoSaid(j); });
   if (kind === "diaphragm") {
     const one = d0 => dialog("Diaphragm Data", `<div class="g2"><span>Diaphragm</span><input id="zN" value="${esc(d0 ? d0.name : "D" + (sd.diaphragms.length + 1))}" ${d0 ? "disabled" : ""}></div>
       <fieldset><legend>Rigidity</legend><label style="display:block"><input type="radio" name="zR" value="rigid" ${d0 && d0.semi_rigid ? "" : "checked"}> Rigid</label><label style="display:block"><input type="radio" name="zR" value="semi" ${d0 && d0.semi_rigid ? "checked" : ""}> Semi Rigid</label></fieldset>`,
@@ -25499,7 +25538,7 @@ async function hmStructure(kind) {
     const go = args => hmRun("define_pier_spandrel", Object.assign({kind}, args, ms()), true).then(j => j.ok ? again() : formError(d, j.error));
     q(d, "#zAdd").onclick = () => go({name: q(d, "#zN").value.trim()});
     q(d, "#zRen").onclick = () => L.value && go({name: q(d, "#zN").value.trim(), was: L.value});
-    q(d, "#zDel").onclick = () => L.value && hmRun("define_pier_spandrel", {kind, name: L.value, delete: true}, true).then(j => j.ok ? again() : formError(d, j.error));
+    q(d, "#zDel").onclick = () => L.value && hmRun("define_pier_spandrel", {kind, name: L.value, delete: true}, true).then(async j => { if (!j.ok) return formError(d, j.error); await again(); alsoSaid(j); });
     if (q(d, "#zM")) q(d, "#zM").onchange = () => L.value && hmRun("define_pier_spandrel", {kind, name: L.value, multistory: q(d, "#zM").checked}, true).then(j => j.ok || formError(d, j.error));
     return d;
   }
@@ -25542,10 +25581,11 @@ async function hmStructure(kind) {
           const names = rows.map(r => r.name.trim());
           if (names.some(n => !n)) { formError(d, "Each group needs a name."); return false; }
           if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { formError(d, "Two groups have the same name."); return false; }
-          for (const g of sd.groups) if (!rows.some(r => r.was === g.name)) { const j = await hmRun("define_group", {name: g.name, delete: true}, true); if (!j.ok) { formError(d, j.error); return false; } }
+          const gone = [];
+          for (const g of sd.groups) if (!rows.some(r => r.was === g.name)) { const j = await hmRun("define_group", {name: g.name, delete: true}, true); if (!j.ok) { formError(d, j.error); return false; } gone.push(...((j.result || {}).also_changed || [])); }
           for (const r of rows) { const g = sd.groups.find(x => x.name === r.was); if (g && g.name === r.name.trim() && g.color === r.color) continue; if (!g && r.fixed) continue;
             const j = await hmRun("define_group", Object.assign({name: r.name.trim(), color: r.color}, g && g.name !== r.name.trim() ? {was: g.name} : {}), true); if (!j.ok) { formError(d, j.error); return false; } }
-          if (hm.defs) hm.defs = null; return true;
+          if (hm.defs) hm.defs = null; if (gone.length) hmSay(`Deleted: ${gone.join("; ")}.`); return true;
         }, true], ["Cancel"]], {width: 330});
       const body = q(d, "#gG tbody");
       const paint = () => {
@@ -30843,16 +30883,16 @@ SAP_RS["ASCE 7-22"] = {
     {k: "Direction", label: "Spectrum Direction", choices: ["Horizontal"], def: "Horizontal"}, // SAP2000's list has no Vertical (Q9b, 2026-12-23); ETABS's has
     {k: "SpecType", label: "Spectrum Type", choices: ["Design Spectrum", "MCER Spectrum"], def: "Design Spectrum"},
     {k: "SiteClass", label: "Site Class", choices: ["A", "B", "BC", "C", "CD", "D", "DE", "E", "Default"], def: "Default"},
-    {k: "Sds", label: "Short-Period Design Accel, Sds", def: "2.29"},
+    {k: "Ssd", label: "Short-Period Design Accel, Sds", def: "2.29"},
     {k: "Sd1", label: "1 sec Design Accel, Sd1", def: "0.869"},
     {k: "Sms", hidden: true, out: true, def: "3.435"},
     {k: "Sm1", hidden: true, out: true, def: "1.3035"},
     {k: "TL", label: "Long-Period Transition Period, TL", def: "8."},
   ],
   calc(v) {
-    // MCER spectrum = 1.5 x design spectrum (SMS = 1.5 SDS, SM1 = 1.5 SD1), computed from the Sds / Sd1 boxes.
-    const mce = /^MCE/.test(v.SpecType), Sms = 1.5 * RS.n(v.Sds), Sm1 = 1.5 * RS.n(v.Sd1);
-    const S0 = mce ? Sms : RS.n(v.Sds), S1 = mce ? Sm1 : RS.n(v.Sd1), TL = RS.n(v.TL);
+    // MCER spectrum = 1.5 x design spectrum (SMS = 1.5 SDS, SM1 = 1.5 SD1), computed from the Sds / Sd1 boxes (SAP2000 calls its column Ssd, ETABS Sds).
+    const mce = /^MCE/.test(v.SpecType), Sms = 1.5 * RS.n((v.Sds ?? v.Ssd)), Sm1 = 1.5 * RS.n(v.Sd1);
+    const S0 = mce ? Sms : RS.n((v.Sds ?? v.Ssd)), S1 = mce ? Sm1 : RS.n(v.Sd1), TL = RS.n(v.TL);
     if (v.Direction === "Vertical") {
       // ASCE 7 11.9: SaMv with Cv from Table 11.9-1 (SMS); design = 2/3 SaMv. SMS = 1.5 SDS for the design spectrum.
       const SMS = mce ? S0 : 1.5 * S0, sc = v.SiteClass;
@@ -30908,15 +30948,16 @@ SAP_RS["Chile Norma NCh2369-2003"] = {
     {k: "SoilType", label: "Soil Type", choices: ["I", "II", "III", "IV"], def: "III"},
   ],
   calc(v) {
-    // NCh2369-2003 5.4: Sa = 2.75 A0 I / R (T'/T)^n (0.05/xi)^0.4 <= Cmax I (Table 5.7); Sa(0) = Cmin = 0.25 A0 I.
+    // NCh2369-2003 5.4: Sa = 2.75 A0 I / R (T'/T)^n (0.05/xi)^0.4 <= Cmax I (Table 5.7, for zone 3; 0.75 and 0.5 of it in zones 2 and 1);
+    // Sa(0) = Cmin = 0.25 A0 I. ETABS's own points (F035 to F043, EF2's G026 to G034, 2026-12-24); it falls by 1.38 on soil IV, where the code has 1.80.
     const R = RS.n(v.R), xi = RS.n(v.Si);
     const A0 = {1: 0.2, 2: 0.3, 3: 0.4}[RS.of(v.Zone)] ?? 0.4;
     const I = {C1: 1.2, C2: 1.0, C3: 0.8}[v.Category] ?? 1;
-    const [Tp, n] = {I: [0.20, 1.00], II: [0.35, 1.33], III: [0.62, 1.80], IV: [1.35, 1.80]}[v.SoilType] || [0.62, 1.8];
-    const CM = [[0.79, 0.68, 0.55], [0.60, 0.49, 0.42], [0.40, 0.34, 0.28], [0.32, 0.27, 0.22], [0.26, 0.22, 0.18]];
+    const [Tp, n] = {I: [0.20, 1.00], II: [0.35, 1.33], III: [0.62, 1.80], IV: [1.35, v._etabs ? 1.38 : 1.80]}[v.SoilType] || [0.62, 1.8];
+    const CM = [[0.79, 0.68, 0.55], [0.60, 0.49, 0.42], [0.40, 0.34, 0.28], [0.32, 0.27, 0.22], [0.26, 0.23, 0.18]];
     const byXi = row => RS.interp([[0.02, row[0]], [0.03, row[1]], [0.05, row[2]]], xi);
     const Cmax = RS.interp([1, 2, 3, 4, 5].map((r, i) => [r, byXi(CM[i])]), R);
-    const sa = t => t === 0 ? 0.25 * A0 * I : Math.min(Cmax * I, 2.75 * A0 * I / R * Math.pow(Tp / t, n) * Math.pow(0.05 / xi, 0.4));
+    const sa = t => t === 0 ? 0.25 * A0 * I : Math.min(Cmax * I * A0 / 0.4, 2.75 * A0 * I / R * Math.pow(Tp / t, n) * Math.pow(0.05 / xi, 0.4));
     const grid = [...RS.range(0, 0.3, 0.05), ...RS.range(0.5, 1.5, 0.1), ...RS.range(1.75, 3, 0.25), ...RS.range(3.5, 10, 0.5)];
     return {set: {}, pts: RS.curve(sa, grid)};
   },
@@ -31151,9 +31192,9 @@ SAP_RS["EuroCode8 1994"] = {
 
 // A country with values of its own and ground S1 (Q5, 2026-12-23): the Engine does not know them, so S, Tb, Tc, Td and Beta are typed.
 const EC8_OWN = v => (["Norway", "Portugal", "Singapore", "Other"].includes(v.Country) || v.GroundType === "S1") && !EC8_COUNTRY(v);
-// Three ETABS has itself and lets no one change (F119, F120, F122, G107 to G110, 2026-12-23): [S, TB, TC, TD], type 1.
+// Five ETABS has itself and lets no one change (F119, F120, F122, G107 to G111, 2026-12-23): [S, TB, TC, TD], type 1.
 const EC8_COUNTRY = v => v._etabs && v.Direction !== "Vertical" && v.SpecType !== "2" && {"Norway B": [1.3, 0.1, 0.25, 1.5],
-  "Portugal B": [1.35 - 0.35 / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1), 0.1, 0.6, 2], "Singapore D": [2.5, 0.9, 1.6, 4.6]}[v.Country + " " + v.GroundType];
+  "Portugal B": [1.35 - 0.35 / 3 * (Math.min(4, Math.max(1, RS.n(v.Ag) * 9.80665)) - 1), 0.1, 0.6, 2], "Singapore C": [1.6, 0.4, 1.1, 10.4], "Singapore D": [2.5, 0.9, 1.6, 4.6], "Singapore S1": [3.2, 1.6, 2.4, 2.4]}[v.Country + " " + v.GroundType];
 SAP_RS["EuroCode8 2004"] = {
   table: "Function - Response Spectrum - EuroCode8 2004",
   title: "Response Spectrum EuroCode 8 - 2004 Function Definition",
@@ -31614,13 +31655,15 @@ function KBC_FAFV(sc, Ss, S1) {
   return [RS.interp([0.25, 0.5, 0.75, 1, 1.25].map((x, i) => [x, FA[sc][i]]), Ss), RS.interp([0.1, 0.2, 0.3, 0.4, 0.5].map((x, i) => [x, FV[sc][i]]), S1)];
 }
 // SC on rock less than 20 m down: 1.4 to 1.3, as SAP2000's own Q154 (2026-12-23). The other soils do not change with the depth in its saves.
-const KBC_SHALLOW = (Ss, S1) => [RS.interp([[0.5, 1.4], [0.75, 1.3]], Ss), RS.interp([[0.2, 1.4], [0.3, 1.3]], S1)];
+// On ETABS SD has those of KDS's S3, which is what the Engine writes into the file (EtabsFunctionRecords.Site, not proven).
+const KBC_SHALLOW = (Ss, S1, sc) => sc === "SD" ? [RS.interp([[0.25, 1.7], [0.5, 1.5], [0.75, 1.3]], Ss), RS.interp([[0.1, 1.7], [0.2, 1.6], [0.3, 1.5]], S1)]
+  : [RS.interp([[0.5, 1.4], [0.75, 1.3]], Ss), RS.interp([[0.2, 1.4], [0.3, 1.3]], S1)];
 // ETABS takes Fv of KBC 2016 from the column of 0.3, where SAP2000 (and the code) take S1's own: 3 to 7% lower at S1 0.25 (F223 to F225).
-// Its saves all have Ss 0.58, so what it does under Ss 0.3 is not proven.
+// Its saves have Ss 0.58; under 0.3 ETABS's curve is the Engine's own Fv (EF2's G227 to G230), its own choice there is not known.
 function KBC_CALC(v, is2016) {
   const Ss = RS.n(v.Ss), S1 = RS.n(v.S1), sc = v.SiteClass;
   const user = x => isFinite(RS.n(x)) && RS.n(x) > 0 ? RS.n(x) : 1;
-  const [Fa, Fv] = sc === "SF" ? [user(v.Fa), user(v.Fv)] : is2016 && sc === "SC" && v.SoilDepth === "< 20 m" ? KBC_SHALLOW(Ss, S1) : KBC_FAFV(sc, Ss, is2016 && v._etabs ? Math.min(Ss, 0.3) : S1);
+  const [Fa, Fv] = sc === "SF" ? [user(v.Fa), user(v.Fv)] : is2016 && v.SoilDepth === "< 20 m" && (sc === "SC" || sc === "SD" && v._etabs) ? KBC_SHALLOW(Ss, v._etabs ? Ss : S1, sc) : KBC_FAFV(sc, Ss, is2016 && v._etabs ? Math.min(Ss, 0.3) : S1);
   const SDS = 2 / 3 * Fa * Ss, SD1 = 2 / 3 * Fv * S1, Ts = SD1 / SDS, T0 = 0.2 * Ts;
   const sa = t => t < T0 ? SDS * (0.4 + 0.6 * t / T0) : t <= Ts ? SDS : SD1 / t; // no long period: 1/T to 10 s in both editions
   return {set: {Fa, Fv, SDS, SD1}, pts: RS.curve(sa, [0, T0, Ts, ...RS.range(0.2, 10, 0.2).filter(t => t >= Ts + 0.2)])};

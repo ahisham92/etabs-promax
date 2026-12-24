@@ -67,6 +67,8 @@ public static class SapFunctionRecords
     {
         var said = new Dictionary<string, string>(given, StringComparer.OrdinalIgnoreCase);
         void Rename(string from, string to) { if (!said.ContainsKey(to) && said.Remove(from, out var v)) said[to] = v; }
+        // SAP2000's own column for the ASCE 7-22 short-period design value is Ssd (its saves Q3g and NP5); a model kept from before says Sds.
+        if (shape.Table.EndsWith("ASCE 7-22", StringComparison.OrdinalIgnoreCase)) Rename("Sds", "Ssd");
         if (shape.Table.Contains("Mexico CFE", StringComparison.OrdinalIgnoreCase)) Rename("Classification", "Category");
         if (shape.Table.Contains("Italian NTC", StringComparison.OrdinalIgnoreCase)) { Rename("BehaviorFactor", "q"); Rename("Damping", "Xi"); }
         // The Italian 3274 form's one list, "SLU/H/Building", is three columns.

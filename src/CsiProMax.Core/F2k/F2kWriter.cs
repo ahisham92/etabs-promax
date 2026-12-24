@@ -504,7 +504,7 @@ public static class F2kWriter
             })));
         if (wallProps.Count > 0)
             tables.Add(CsiTableText.Table("WALL PROPERTY DEFINITIONS - SPECIFIED", wallProps.Select(s => (IReadOnlyList<(string, string)>)Row(
-                ("Name", s.Name), ("Modeling Type", ElementType(s, "Shell-Thin")), ("Material", s.Material), ("Wall Thickness", N(s.Thickness ?? s.Number("WALLTHICKNESS") ?? 0)), ("Include Auto Rigid Zone?", "No")).Concat(ShellMods(s)).ToList())));
+                ("Name", s.Name), ("Modeling Type", ElementType(s, "Shell-Thin")), ("Material", s.Material), ("Wall Thickness", N(s.Thickness ?? s.Number("WALLTHICKNESS") ?? 0)), ("Include Auto Rigid Zone?", s.Get("AUTORIGIDZONEAREA") == "Yes" ? "Yes" : "No")).Concat(ShellMods(s)).ToList())));
 
         // Soil: one subgrade modulus under every slab when asked for, else each slab's own area spring (Assign > Shell >
         // Area Springs, its U3 as the modulus). SAFE 20 keeps soil as area springs.
@@ -953,7 +953,7 @@ public static class F2kWriter
                 lineRows.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => (g.First().Source.Label, g.First().Source.Story ?? "", g.First().Type), StringComparer.OrdinalIgnoreCase));
         // What the Engine's SAFE forms set (SAFE's own definition and option tables, SafeTables): their fields over the written ones.
         SafeTables.WriteInto(m, tables);
-        SafeKept.WriteInto(m, tables, name => lineRows.Find(l => l.Source.Label + "@" + l.Source.Story == name).Label);
+        SafeKept.WriteInto(m, tables, name => lineRows.Find(l => l.Source.Label + "@" + l.Source.Story == name).Label, name => areaRows.Find(a => a.Source is { } s && s.Label + "@" + s.Story == name).Label);
         // A model read from SAFE's own file: what did not change goes back exactly as SAFE wrote it, field for field.
         tables = F2kSource.Merge(m, story, tables);
 

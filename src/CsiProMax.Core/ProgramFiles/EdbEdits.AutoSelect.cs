@@ -1,3 +1,5 @@
+using static CsiProMax.ProgramFiles.RecordLayouts;
+
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -42,6 +44,58 @@ public sealed partial class EdbEdits
         s.Items![s.Items.IndexOf(list) - 1].Number = places.Count;
         first.Number = start is { Length: > 0 } && sizes.Contains(start) ? Place(start) : places.Contains(first.Number) ? first.Number : places[0];
         Changed();
+    }
+
+    /// <summary>
+    /// Adds an auto select list (Ahmed 2026-12-24). The lists the programs make for a new model (A-LatCol of 00-base in mm and of RC-PN in
+    /// inches) are the same record as any section's, with no outline, no bars and the values of a plain rectangle: 500 x 300 mm with 25 and
+    /// 15 mm, or 18 x 10 in with 0.9 and 0.5 in. The start is the one asked for, or the size of middle area.
+    /// </summary>
+    internal void AddAutoSelectList(string name, IReadOnlyList<string> sizes, string? start, double lengthM)
+    {
+        var all = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? throw NoTemplate("the frame section list");
+        if (all.Any(s => s.Field("Name")?.Text == name)) throw Refused($"a second frame section named {name}");
+        var places = sizes.Select(size => all.FindIndex(x => x.Field("Name")?.Text == size) is var i and >= 0 ? i + 1 : throw new InvalidDataException($"The model has no frame section {size}.")).ToList();
+        var byArea = places.OrderByDescending(p => all[p - 1].Items![SectionAt(all[p - 1], 33)].Double).ToList();
+        var first = start is { Length: > 0 } && sizes.ToList().IndexOf(start) is var asked and >= 0 ? places[asked] : byArea[byArea.Count / 2];
+        var sibling = all.FirstOrDefault(s => s.Field("Shape")?.Number == AutoSelectShape) ?? all[^1];
+        if (!Is(sibling, "FrameSection", IsSafe20 ? 14 : 19)) throw NoTemplate("a frame section of a known format");
+        var section = Fresh(sibling);
+        var s = section.Items!;
+        int At(int place) => SectionAt(section, place);
+        foreach (var k in new[] { 1, 5 }) SetText(s[k], "");
+        SetText(s[0], name);
+        s[FrameSectionMaterial].Number = all[first - 1].Items![FrameSectionMaterial].Number;
+        section.Field("Shape")!.Number = AutoSelectShape;
+        for (var k = 12; k <= At(32); k++) if (s[k].Kind == Kind.Double) SetDouble(s[k], 0);
+        var inches = Math.Abs(lengthM - 0.0254) < 1e-9 || Math.Abs(lengthM - 0.3048) < 1e-9;
+        double L(double inch, double metre) => (inches ? inch * 0.0254 : metre) / lengthM;
+        double d = L(18, 0.5), b = L(10, 0.3), tf = L(0.9, 0.025), tw = L(0.5, 0.015);
+        foreach (var (k, v) in new[] { (12, d), (13, b), (14, tf), (15, tw), (16, tw), (At(17), b), (At(18), tf), (At(19), L(0.75, 0.02)) }) SetDouble(s[k], v);
+        if (section.Format == 14) SetDouble(s[17], tw);
+        double area = b * d, i33 = b * d * d * d / 12, i22 = d * b * b * b / 12;
+        foreach (var (k, v) in new[] { (33, area), (34, area), (35, RectangleTorsion(d, b)), (36, i33), (37, i22), (38, 0), (39, area * 5 / 6), (40, area * 5 / 6), (41, b * d * d / 6), (42, b * d * d / 6), (43, d * b * b / 6), (44, d * b * b / 6),
+            (45, b * d * d / 4), (46, d * b * b / 4), (47, d / Math.Sqrt(12)), (48, b / Math.Sqrt(12)), (50, 0), (51, 0), (52, 0), (68, 0) }) SetDouble(s[At(k)], v);
+        if (section.Field("Concrete") is { Items: { Count: > 22 } c }) for (var k = 17; k <= 22; k++) if (c[k].Kind == Kind.Double) SetDouble(c[k], 0); else c[k].Number = 0;
+        foreach (var part in new[] { "Polygons", "Rebars" })
+            if (section.Field(part) is { } list) { list.Items = null; if (s.IndexOf(list) is > 0 and var at && s[at - 1].Kind == Kind.Int32) s[at - 1].Number = 0; }
+        section.Field("Color")!.Number = NewColour;
+        var members = section.Field("AutoSelectList") ?? throw NoTemplate("a frame section with an auto select list");
+        members.Items = [.. places.Select(p => I32(p))];
+        (members.Rows, members.Columns) = (1, places.Count);
+        var place = s.IndexOf(members);
+        (s[place - 1].Number, s[place - 2].Number) = (places.Count, first);
+        all.Add(section);
+        Changed();
+    }
+
+    /// <summary>Gives the frames on a section it again after it was made an auto select list, or was one: a frame on a list holds the size it
+    /// is analysed with and the list's place beside it.</summary>
+    void GiveSectionAgain(string name)
+    {
+        var at = SectionIndex(name);
+        foreach (var frame in List(ObjectsSection, FrameList, "frames"))
+            if (frame.Items is { Count: > FAutoList } f && (AutoListOf(frame) == at || AutoListOf(frame) == 0 && f[FSection].Number == at)) GiveSection(f, at);
     }
 
     void GiveSection(List<Value> frame, int section)

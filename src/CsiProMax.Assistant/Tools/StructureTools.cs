@@ -22,7 +22,7 @@ public static class StructureTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_diaphragm",
-            "Adds, changes or deletes a diaphragm (Define > Diaphragms): rigid or semi-rigid. A diaphragm in use cannot be deleted.",
+            "Adds, changes or deletes a diaphragm (Define > Diaphragms): rigid or semi-rigid. Deleting one in use takes it off its floors and joints, with the user seismic and wind loads on it; the answer says what else changed (also_changed): tell the user.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"semi_rigid":{"type":"boolean"},"delete":{"type":"boolean"}}}""",
             Ask.Changes, DefineDiaphragm, a => a.Flag("delete") ? $"Delete the diaphragm {a.Text("name")}" : $"Define the diaphragm {a.Text("name")}"),
         new("assign_diaphragm_data",
@@ -30,7 +30,7 @@ public static class StructureTools
             """{"type":"object","required":["objects","diaphragm"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"joints":{"type":"boolean","description":"The objects are joints. Default false: floors."},"diaphragm":{"type":"string"}}}""",
             Ask.Changes, AssignDiaphragm, a => $"Assign the diaphragm {a.Text("diaphragm")}"),
         new("define_pier_spandrel",
-            "Adds or deletes a pier or spandrel label (Define > Pier Labels, Spandrel Labels), for shear wall design. A label in use cannot be deleted.",
+            "Adds or deletes a pier or spandrel label (Define > Pier Labels, Spandrel Labels), for shear wall design. Deleting a label in use takes it off its walls and frames, with its design overwrites; the answer says what else changed (also_changed): tell the user.",
             """{"type":"object","required":["kind","name"],"properties":{"kind":{"type":"string","enum":["pier","spandrel"]},"name":{"type":"string"},"multistory":{"type":"boolean","description":"A spandrel: Multi-Story Spandrel."},"was":{"type":"string","description":"Change Name: the label's name now."},"delete":{"type":"boolean"}}}""",
             Ask.Changes, DefineLabel, a => $"{(a.Flag("delete") ? "Delete" : "Define")} the {a.Text("kind")} {a.Text("name")}"),
         new("assign_pier_spandrel_data",
@@ -38,7 +38,7 @@ public static class StructureTools
             """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"pier":{"type":"string"},"spandrel":{"type":"string"}}}""",
             Ask.Changes, AssignLabel, a => "Assign pier and spandrel labels"),
         new("define_group",
-            "Adds, changes, renames (was) or deletes a group (Define > Groups), with its color. A renamed group keeps its objects and uses. Deleting a group takes its objects out of it, and refuses while a section cut uses it.",
+            "Adds, changes, renames (was) or deletes a group (Define > Groups), with its color. A renamed group keeps its objects and uses. Deleting a group keeps its objects, and deletes the section cuts and performance checks made of it and the stage operations on it; the answer says what else changed (also_changed): tell the user.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"was":{"type":"string"},"color":{"type":"string"},"delete":{"type":"boolean"},"uses":{"type":"object","additionalProperties":{"type":"boolean"},"description":"What the group is used for, by the program's field names: Steel, Concrete, Composite (design groups); SAP2000 also Selection, SectionCut, Aluminum, ColdFormed, Stage, Bridge, AutoSeismic, AutoWind, MassWeight, ConcShell (Concrete Shell Design Group, held by the Engine)."}}}""",
             Ask.Changes, DefineGroup, a => $"{(a.Flag("delete") ? "Delete" : "Define")} the group {a.Text("name")}"),
         new("assign_group_data",
@@ -98,6 +98,14 @@ public static class StructureTools
         m.Passthrough.RemoveAll(r => r.Heading == heading && r.Lines.Count == 0);
     }
 
+    /// <summary>The answer to a delete: the name, and what else changed because the model had it in use.</summary>
+    private static JsonObject Deleted(string name, List<string> also)
+    {
+        var done = new JsonObject { ["deleted"] = name };
+        if (also.Count > 0) done["also_changed"] = new JsonArray([.. also.Select(x => (JsonNode)x)]);
+        return done;
+    }
+
     // ---- diaphragms ----
 
     private static JsonNode DefineDiaphragm(JsonElement a, ICsiLink e)
@@ -108,10 +116,7 @@ public static class StructureTools
         if (a.Flag("delete"))
         {
             if (!m0.Diaphragms.Exists(d => d.Name == name)) throw new ToolInputException($"There is no diaphragm '{name}'.");
-            var users = m0.AreaAssigns.Where(x => x.Diaphragm == name).Select(x => x.Label + "@" + x.Story).Concat(m0.PointAssigns.Where(x => x.Diaphragm == name).Select(x => x.Point + "@" + x.Story)).Take(5).ToList();
-            if (users.Count > 0) throw new ToolInputException($"{name} is on {string.Join(", ", users)}: take it off those first.");
-            Core(link, m => m.Diaphragms.RemoveAll(d => d.Name == name));
-            return new JsonObject { ["deleted"] = name };
+            return Deleted(name, Core(link, m => { var also = DefinitionUses.FreeDiaphragm(m, name); m.Diaphragms.RemoveAll(d => d.Name == name); return also; }));
         }
         var type = a.Flag("semi_rigid") ? "SEMIRIGID" : "RIGID";
         Core(link, m =>
@@ -181,10 +186,13 @@ public static class StructureTools
         if (a.Flag("delete"))
         {
             if (!Labels(link.Model).Contains((kind, name))) throw new ToolInputException($"There is no {kind} '{name}'.");
-            var users = LabelUsers(link.Model, kind, name).Take(5).ToList();
-            if (users.Count > 0) throw new ToolInputException($"{name} labels {string.Join(", ", users)}: take it off those first.");
-            Core(link, m => { RemoveLines(m, PierHeading, t => t[0] == (kind == "pier" ? "PIERNAME" : "SPANDRELNAME") && Unquote(t[1]) == name); if (kind == "spandrel") StructureExtras.Remove(m, StructureExtras.SpandrelTable, name); return 0; });
-            return new JsonObject { ["deleted"] = name };
+            return Deleted(name, Core(link, m =>
+            {
+                var also = DefinitionUses.FreeLabel(m, kind, name);
+                RemoveLines(m, PierHeading, t => t[0] == (kind == "pier" ? "PIERNAME" : "SPANDRELNAME") && Unquote(t[1]) == name);
+                if (kind == "spandrel") StructureExtras.Remove(m, StructureExtras.SpandrelTable, name);
+                return also;
+            }));
         }
         var was = a.Text("was").Trim();
         if (was.Length > 0 && was != name)
@@ -269,10 +277,13 @@ public static class StructureTools
         if (a.Flag("delete"))
         {
             if (!Groups(link.Model).Exists(g => g.Name == name)) throw new ToolInputException($"There is no group '{name}'.");
-            var cuts = Cuts(link.Model).Where(c => c.Group == name).Select(c => c.Name).ToList();
-            if (cuts.Count > 0) throw new ToolInputException($"The section cut {string.Join(", ", cuts)} uses {name}: delete it first.");
-            Core(link, m => { RemoveLines(m, GroupHeading, t => t[0] == "GROUP" && Unquote(t[1]) == name); StructureExtras.Remove(m, StructureExtras.GroupTable, name); return 0; });
-            return new JsonObject { ["deleted"] = name };
+            return Deleted(name, Core(link, m =>
+            {
+                var also = DefinitionUses.FreeGroup(m, name);
+                RemoveLines(m, GroupHeading, t => t[0] == "GROUP" && Unquote(t[1]) == name);
+                StructureExtras.Remove(m, StructureExtras.GroupTable, name);
+                return also;
+            }));
         }
         var was = a.Text("was", "");
         if (was.Length > 0 && was != name)
@@ -291,6 +302,7 @@ public static class StructureTools
                         if (Tokenize(r.Lines[i]) is { Count: > 2 } t && t[0] == "SECTIONCUT" && t.IndexOf("GROUP") is > 1 and var g && g + 1 < t.Count && Unquote(t[g + 1]) == was) { t[g + 1] = Quote(name); r.Lines[i] = "  " + Line(t); }
                 foreach (var r in m.DefinitionTables?.GetValueOrDefault(StructureExtras.CutTable) ?? [])
                     if (r.GetValueOrDefault("Group") == was) r["Group"] = name;
+                DefinitionUses.GroupRenamed(m, was, name);
                 var old = StructureExtras.Get(m, StructureExtras.GroupTable, was);
                 StructureExtras.Remove(m, StructureExtras.GroupTable, was);
                 if (old.Count > 0) StructureExtras.Set(m, StructureExtras.GroupTable, name, old);

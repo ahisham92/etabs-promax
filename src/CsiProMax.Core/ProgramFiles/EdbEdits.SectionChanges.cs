@@ -12,9 +12,12 @@ public sealed partial class EdbEdits
         var made = sections.FirstOrDefault(s => s.Field("Name")?.Text == Passing(name)) ?? throw NoTemplate($"the changed frame section {name}");
         sections.Remove(made);
         sections.Add(made);
-        var colour = sections.FirstOrDefault(s => s.Field("Name")?.Text == name)?.Field("Color")?.Number;
+        var stood = sections.FirstOrDefault(s => s.Field("Name")?.Text == name);
+        var colour = stood?.Field("Color")?.Number;
+        var list = made.Field("Shape")?.Number == AutoSelectShape || stood?.Field("Shape")?.Number == AutoSelectShape;
         PutInPlaceOf(sections, name, "frame section");
         if (colour is { } c && made.Field("Color") is { } own) own.Number = c;
+        if (list) GiveSectionAgain(name);
         for (var k = 0; k < unproven.Count; k++) unproven[k] = unproven[k].Replace(Passing(name), name, StringComparison.Ordinal);
     }
 

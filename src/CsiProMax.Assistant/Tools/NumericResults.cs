@@ -392,10 +392,36 @@ internal static class NumericResults
 
         private void Check(ICsiLink main, string call, string? only)
         {
+            if (only is not null && Solved!.EachCase) { CheckFirst(main, call, only); return; }
             var checks = Solved!.Checks(call).Where(k => (only is null || k.Kind == only) && !Solved.MemberModes(call, cases[k.Case])).ToList();
-            if (only is not null && Solved.EachCase && checks.Count > 1) checks.RemoveRange(1, checks.Count - 1);
             // the frames' and joints' rows are laid out from a plain load case: without one the call stays with the program
             if (checks.Count == 0) { if (only == SolvedResults.Plain && !Solved.HasPlain(call)) GiveUp(main, call, "it has no plain load case to check it on"); return; }
+            Check(main, call, checks);
+        }
+
+        /// <summary>The most load cases a SAFE call is tried on before it is shown, when they give nothing but zeros.</summary>
+        private const int MostFirst = 3;
+
+        /// <summary>
+        /// SAFE's: one load case found the same before anything of the call is shown (<see cref="SolvedResults.Shows"/>).
+        /// One that moves nothing, or has only zeros in this call (the reactions of a mat on soil), proves nothing, so the
+        /// next one is taken; after a few the call stays with the program.
+        /// </summary>
+        private void CheckFirst(ICsiLink main, string call, string kind)
+        {
+            if (Solved!.Shows(call)) return; // by an earlier run of this same analysis
+            var tried = 0;
+            foreach (var k in Solved.Checks(call).Where(k => k.Kind == kind && Solved.Moves(cases[k.Case])).Take(MostFirst).ToList())
+            {
+                Check(main, call, [k]);
+                tried++;
+                if (Solved.Shows(call) || !Solved.Calls.Contains(call)) return;
+            }
+            GiveUp(main, call, tried > 0 ? $"the {tried} load case{(tried == 1 ? "" : "s")} it was checked on gave nothing but zeros" : "it has no plain load case that moves the model to check it on");
+        }
+
+        private void Check(ICsiLink main, string call, List<(string Class, string Kind, int Case)> checks)
+        {
             var todo = checks.Where(k => !InFolder(folder, call, k.Case)).Select(k => k.Case).ToArray();
             string? why = null;
             foreach (var chunk in todo.Chunk(CasesPerCall(call))) if (!Read(main, call, chunk, out why, out _)) break;
@@ -405,7 +431,7 @@ internal static class NumericResults
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 if (!InFolder(folder, call, at)) { GiveUp(main, call, $"it did not give {cases[at]} to check it on ({why ?? _diskFull ?? "no answer"})"); break; }
                 // a call given up while its load cases are checked one by one: the ones read are the program's own
-                if (Solved.EachCase && !Solved.Has(call, cases[at])) break;
+                if (Solved!.EachCase && !Solved.Has(call, cases[at])) break;
                 var differs = Solved.Prove(call, kind, cases[at], Load(folder, call, at));
                 TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}: {differs ?? "the same"}{(Solved.Rest(call) is { Count: > 0 } rest ? $" but {string.Join(", ", rest.Take(12))}{(rest.Count > 12 ? ", ..." : "")}" : "")} ({watch.ElapsedMilliseconds} ms)");
                 if (differs is null && Solved.EachCase) same.Add(cases[at]); // said once for all of them
@@ -802,7 +828,7 @@ internal static class NumericResults
 
     /// <summary>What works out a call's rows for a load case, with the case's name; null when they are not worked out.</summary>
     private static (SolvedResults From, string Case)? Worked(string folder, string call, int caseIndex) =>
-        SolvedResults.Of(folder) is { } solved && Index(folder) is { } index && caseIndex >= 0 && caseIndex < index.Cases.Count && solved.Has(call, index.Cases[caseIndex]) ? (solved, index.Cases[caseIndex]) : null;
+        SolvedResults.Of(folder) is { } solved && Index(folder) is { } index && caseIndex >= 0 && caseIndex < index.Cases.Count && solved.Shows(call) && solved.Has(call, index.Cases[caseIndex]) ? (solved, index.Cases[caseIndex]) : null;
 
     /// <summary>Whether one call's results for one load case are in the folder whole (a file is written aside and then moved in).</summary>
     internal static bool InFolder(string folder, string call, int caseIndex)

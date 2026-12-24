@@ -16,6 +16,16 @@ public static partial class EdbModel
 
     static DesignOverwrite[] Numbers(params string[] keys) => keys.Select(k => Named(k)).ToArray();
 
+    // A composite beam's own number for its unbraced length and its driving force, which the table has two names or one for.
+    const string UnbracedC = "L22C", Unbraced = "L22", WalkingForce = "WalkingForce", RunningForce = "RunningForce";
+    static readonly string[] Bracings = ["Program Determined", "Bracing Specified", "Length Specified"], DeckDirections = ["Perpendicular", "Parallel"];
+
+    /// <summary>A table's field that says whether the one it goes with is the user's.</summary>
+    static DesignOverwrite UserDefined(string key, string of) => Named(key, OverwriteType.UserDefined, OverwriteForm.Own, of);
+
+    /// <summary>A table's name for a place another item has.</summary>
+    static DesignOverwrite Shared(string key, string of) => Named(key, OverwriteType.Shared, OverwriteForm.Own, of);
+
     static readonly string[] DeflectionTypes = ["Ratio", "Absolute", "Both"], HssWelds = ["ERW", "SAW"];
 
     /// <summary>A steel frame's overwrites (OW00, OW07 and OW14).</summary>
@@ -27,6 +37,14 @@ public static partial class EdbModel
         .. Numbers("Omega0", "RelHingeDistL", "RelHingeDistR", "RelYcYLMParam", "BRBBetaFact", "BRBBOFact", "DLRat", "SDLandLLRat", "LLRat", "TotalRat", "CamberRat",
             "DLAbs", "SDLandLLAbs", "LLAbs", "TotalAbs", "CamberAbs", "SpecCamber", "AreaRatio", "LLRF", "LMajor", "LMinor", "LTB", "K1Major", "K1Minor", "K2Major", "K2Minor", "KLTB",
             "CmMajor", "CmMinor", "Cb", "B1Major", "B1Minor", "B2Major", "B2Minor", "Fy", "Ry", "Pnc", "Pnt", "Mn3", "Mn2", "Vn2", "Vn3", "DCLimit"),
+        // Items only other codes have, each at a value of its own in a save of that code (2026-12-24): EN 1993 and Italian NTC (OW39,
+        // OW67, OW68), CSA S16 (OW49), AS 4100 and NZS 3404 (OW54, OW63), IS 800 (OW58), SP 16 (OW64), BS 5950 (OW44).
+        Named("SectClass", OverwriteType.Choice), Named("Rolled", OverwriteType.YesNo), Named("TopLoaded", OverwriteType.YesNo), Named("AllowPlastic", OverwriteType.YesNo), Named("HSSClassH", OverwriteType.YesNo),
+        Named("SteelType", OverwriteType.Choice, list: ["Hot Rolled", "Hot Finished", "Cold Formed", "Stress Relieved", "Lightly Welded", "Heavily Welded"]), Named("CombinedBendingShearAxial", OverwriteType.YesNo),
+        .. Numbers("Omega0EN", "Kf", "Kt", "KtLTB", "Kr", "Kl", "Alpha_b", "Alpha_m", "Alpha_s", "GammaC", "GammaU", "GammaC1", "KLoRlimC", "KLoRlimS", "KLoRlimT", "n",
+            "GammaOV", "Iw", "NcrT", "NcrTF", "Mb", "Ru", "Rs", "C2", "C3", "kw", "Mcr"),
+        // za is taken beside zaProgDet at No: the saves have only the number ETABS put there itself (1 and 0), not turned.
+        Named("zaProgDet", OverwriteType.YesNo), Named("za", form: OverwriteForm.Plain, proven: false), Named("zsProgDet", OverwriteType.YesNo), Named("zs", form: OverwriteForm.Plain, proven: false),
     ];
 
     /// <summary>A composite column's overwrites (OW02, OW09 and OW16).</summary>
@@ -35,10 +53,22 @@ public static partial class EdbModel
         Named("DesignSect", OverwriteType.Section), Named("RHSSThk", OverwriteType.YesNo), Named("HSSWeld", OverwriteType.Choice, list: HssWelds),
         .. Numbers("AreaRatio", "LLRF", "LMajor", "LMinor", "LTB", "K1Major", "K1Minor", "K2Major", "K2Minor", "KLTB", "CmMajor", "CmMinor", "Cb", "B1Major", "B1Minor", "B2Major", "B2Minor",
             "Fy", "Pnc", "Pnt", "Mn3", "Mn2", "Vn2", "Vn3"),
+        // Of other codes: Eurocode 4 and IS 11384 (OW41, OW51), CSA S16 (OW35) and Chinese 2010 (OW46), 2026-12-24. Rolled and Consider
+        // Reinforcement were Yes in both saves, so which of the two places is which is not proven. ETABS kept Transfer and Side Column at
+        // their places in its lists, but its table then said the one before.
+        Named("FrameType", OverwriteType.FrameType), Named("Rolled", OverwriteType.YesNo, proven: false), Named("ConsRebar", OverwriteType.YesNo, proven: false),
+        Named("SDC", OverwriteType.Choice, list: ["Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"]), Named("TrColType", OverwriteType.Choice, proven: false, list: ["No-Transfer", "Transfer", "Transfer-Support Wall"]),
+        Named("ColLoc", OverwriteType.Choice, proven: false, list: ["Center Column", "Side Column", "Corner Column", "End Column", "Individual Column"]),
+        .. Numbers("SMFDual", "MMFTop", "MMFBot", "SMF", "AFMF", "GammaOV", "Ke", "KeII", "K0", "phi_t", "alphaM", "n", "AggSize"),
     ];
 
-    /// <summary>A composite beam's overwrites (OW01, OW08 and OW15). ETABS took no value for the deck sides, the live load
-    /// factor, the bracing and the panel widths by its tables, so no save shows them: they are refused by their names.</summary>
+    /// <summary>The Chinese column factors a composite column's record holds a second time (OW46).</summary>
+    internal static readonly string[] KeptTwice = ["MMFTop", "MMFBot", "SMF"];
+
+    /// <summary>A composite beam's overwrites (OW01, OW08 and OW15), and since 2026-12-24 its decks, bracing, studs, live load factor,
+    /// vibration items and floor size, each at its own value in OV03 to OV06 (one save for each vibration criterion). ETABS's table
+    /// takes these beside a "...Cond" at User Defined. It gave no slab width back once the file was opened again, nor a cover plate's
+    /// strength, a walking speed or added stud sections: those are refused by their names.</summary>
     static readonly DesignOverwrite[] CompositeFrameBeamOverwrites =
     [
         Named("DesignSect", OverwriteType.Section), Named("BeamType", OverwriteType.Choice, list: ["Composite", "NC w/ Studs", "NC w/o Studs", "Force Composite", "Fit Max Studs"]),
@@ -51,6 +81,15 @@ public static partial class EdbModel
         Named("ResWidth", OverwriteType.YesNo, OverwriteForm.Plain), Named("MaxWidth", form: OverwriteForm.Plain, proven: false), Named("MinWidth", form: OverwriteForm.Plain, proven: false),
         Named("MinPCCPercent", form: OverwriteForm.Own), Named("MaxPCCPercent", form: OverwriteForm.Own),
         Named("UserStudPattern", OverwriteType.YesNo, OverwriteForm.Plain), Named("SingleSegment", OverwriteType.YesNo, OverwriteForm.Own),
+        // The unbraced length is one number, a length or a ratio of the beam's own; 1 is the program's own of each.
+        Named("BracingC", OverwriteType.Choice, OverwriteForm.Plain, list: Bracings), Named("IsL22CAbs", OverwriteType.YesNo, OverwriteForm.Plain), Named(UnbracedC, form: OverwriteForm.Plain), Shared("ABSL22C", UnbracedC), Shared("RELL22C", UnbracedC),
+        Named("Bracing", OverwriteType.Choice, list: Bracings), Named("IsL22Abs", OverwriteType.YesNo, OverwriteForm.Plain), Named(Unbraced, form: OverwriteForm.Plain), Shared("ABSL22", Unbraced), Shared("RELL22", Unbraced),
+        UserDefined("LLRFCond", "LLRF"), Named("LLRF", form: OverwriteForm.Own),
+        // Every save has the same deck, parallel, on both sides, so which of the two places is the left one is not proven.
+        UserDefined("DeckLeftCond", "DeckLeft"), Named("DeckLeft", OverwriteType.Deck, OverwriteForm.Own, proven: false), UserDefined("DeckRightCond", "DeckRight"), Named("DeckRight", OverwriteType.Deck, OverwriteForm.Own, proven: false),
+        UserDefined("DeckDirLeftCond", "DeckDirLeft"), Named("DeckDirLeft", OverwriteType.Direction, OverwriteForm.Own, proven: false, list: DeckDirections),
+        UserDefined("DeckDirRightCond", "DeckDirRight"), Named("DeckDirRight", OverwriteType.Direction, OverwriteForm.Own, proven: false, list: DeckDirections),
+        Named("UnifSpacing", form: OverwriteForm.Plain), Named("StudCapacity"), Named("FixedCamber", form: OverwriteForm.Plain),
         // ETABS made 1 of the fractions sent to it (OW01, OW08 and OW15); no save has another number.
         Named("MaxStudsPerRow", OverwriteType.Whole, OverwriteForm.Own, proven: false),
         Named("DeflType", OverwriteType.Choice, list: DeflectionTypes),
@@ -60,8 +99,22 @@ public static partial class EdbModel
         Named("DampingRatio", form: OverwriteForm.Own), Named("BayFreq"),
         Named("ActivityType", OverwriteType.Choice, OverwriteForm.Own, list: ["Aerobics", "Dancing", "Live Concert", "Sports Event", "Other"]),
         Named("AffectedOccCategory", OverwriteType.Choice, OverwriteForm.Own, list: ["Office or Residential", "Dining", "Weightlifting", "Rythmic Activity Only"]),
+        // Of codes with creep and shrinkage (CSA S16 and Eurocode 4: OW45 and OW50, 2026-12-24).
+        Named("CreepFactor", form: OverwriteForm.Own), Named("FreeShrinkStrain", form: OverwriteForm.Own), Named("ChiShrinkage", form: OverwriteForm.Own), Named("PhiShrinkage", form: OverwriteForm.Own),
+        Named("OccCategory", OverwriteType.Choice, OverwriteForm.Own, list: ["Paper Office", "Electronic Office", "Residential", "Church", "Assembly", "Dining", "Exercise Room", "Shopping Mall", "Indoor Footbridge", "Outdoor Footbridge", "Other"]),
+        Named("WalkAccelLimit", form: OverwriteForm.Own), Named("RhythmicAccelLimit", form: OverwriteForm.Own), Named("UStepFreq", form: OverwriteForm.Own), Named("LStepFreq", form: OverwriteForm.Own), Named("NumFreqChecked", OverwriteType.Whole, OverwriteForm.Own),
+        Named("EqOrUseCAtegory", OverwriteType.Choice, OverwriteForm.Own, "EquipmentCategory", list: ["Computer System", "Lab Robots", "Class A", "Class B", "Class C", "Class D", "Class E"]), Named("VibVelocityLimit", form: OverwriteForm.Own),
+        Named("f_L", form: OverwriteForm.Own, field: "SensVibFL"), Named("f_U", form: OverwriteForm.Own, field: "SensVibFU"), Named("fStep", form: OverwriteForm.Own, field: "SensVibFStep"), Named("YFactor", form: OverwriteForm.Own, field: "SensVibGamma"), Named("ModeShapeFactor", form: OverwriteForm.Own, field: "SensVibPhi"),
+        // The one driving force of the form is P0 for walking and Q for running, each with its place (OV03 and OV06).
+        Shared("DrivingForce", WalkingForce), Named(WalkingForce, form: OverwriteForm.Own), Named(RunningForce, form: OverwriteForm.Own),
+        UserDefined("BjCond", "Bj"), Named("Bj", form: OverwriteForm.Own), UserDefined("BgCond", "Bg"), Named("Bg", form: OverwriteForm.Own),
+        UserDefined("FloorLengthCond", "FloorLength"), Named("FloorLength", form: OverwriteForm.Own), UserDefined("FloorWidthCond", "FloorWidth"), Named("FloorWidth", form: OverwriteForm.Own),
+        UserDefined("FreeEdgeCond", "FreeEdge"), Named("FreeEdge", OverwriteType.YesNo, OverwriteForm.Own),
         Named("AddDLLoad", form: OverwriteForm.Own), Named("AddLLLoad", form: OverwriteForm.Own), Named("ColateralLoad", form: OverwriteForm.Own),
         Named("CompSteelGirder", OverwriteType.YesNo, OverwriteForm.Plain),
+        // Of BS 5950-1990 and the Chinese codes (OW40, 2026-12-24): the number of beams is the user's beside the condition at 2, User
+        // Defined, and would be worked out from the spacing at 1, which no save shows.
+        Shared("nEffCondition", "NeffCondition"), Named("NumEffBeams"), Named("BeamSpacing", proven: false),
     ];
 
     /// <summary>Another code's own name for the same place, as ETABS's tables of the OW saves showed them: steel frames,
@@ -73,10 +126,12 @@ public static partial class EdbModel
             ["Ly"] = "LMajor", ["Lz"] = "LMinor", ["LLTB"] = "LTB", ["K1y"] = "K1Major", ["K1z"] = "K1Minor", ["K2y"] = "K2Major", ["K2z"] = "K2Minor", ["KMajor"] = "K2Major", ["KMinor"] = "K2Minor",
             ["MueMajor"] = "K2Major", ["MueMinor"] = "K2Minor", ["C1"] = "Cb", ["kyy"] = "CmMajor", ["kzz"] = "CmMinor", ["kzy"] = "B1Major", ["kyz"] = "B1Minor", ["kz"] = "B1Major", ["ky"] = "B1Minor",
             ["CmLT"] = "B2Major", ["k_LT"] = "B2Minor", ["BetaMMajor"] = "CmMajor", ["BetaMMinor"] = "CmMinor", ["AlphaIIMajor"] = "B2Major", ["AlphaIIMinor"] = "B2Minor",
-            ["NcRd"] = "Pnc", ["NtRd"] = "Pnt", ["McyRd"] = "Mn3", ["MczRd"] = "Mn2", ["V2Rd"] = "Vn2", ["V3Rd"] = "Vn3", ["Ryn"] = "Fy",
+            ["NcRd"] = "Pnc", ["NtRd"] = "Pnt", ["McyRd"] = "Mn3", ["MczRd"] = "Mn2", ["V2Rd"] = "Vn2", ["V3Rd"] = "Vn3", ["Ryn"] = "Fy", ["MbRd"] = "Mb", ["Cw"] = "Iw",
+            ["Fa"] = "Pnc", ["Ft"] = "Pnt", ["Fb3"] = "Mn3", ["Fb2"] = "Mn2", ["Fv2"] = "Vn2", ["Fv3"] = "Vn3",
         },
         [CompositeBeamOverwrites] = new(StringComparer.Ordinal)
         {
+            ["Damp3"] = "DampingRatio", // the same place, under Sensitive Equipment (OV05)
             ["C1FactorC"] = "phiBC", ["C1Factor"] = "phiB", ["Omega2FactC"] = "phiBC", ["Omega2Fact"] = "phiB", ["nFactorC"] = "phiBC", ["nFactor"] = "phiB",
         },
         [CompositeColumnOverwrites] = new(StringComparer.Ordinal)
@@ -91,9 +146,21 @@ public static partial class EdbModel
     /// <summary>A name that is another item in this code than in AISC's: ETABS's own table showed another value there.</summary>
     static readonly (string Prefix, string Code, string Key)[] OtherPlaces =
     [
-        (SteelOverwrites, "SP 16", "Ry"), (SteelOverwrites, "Italian NTC 2008", "V3Rd"), (SteelOverwrites, "Italian NTC", "Omega0"), (SteelOverwrites, "EN 1993", "Omega0"),
+        (SteelOverwrites, "SP 16", "Ry"), (SteelOverwrites, "Italian NTC 2008", "V3Rd"),
         (SteelOverwrites, "Chinese", "LLRat"), (SteelOverwrites, "Chinese", "TotalRat"),
     ];
+
+    /// <summary>A name with a place of its own in some codes (2026-12-24): the overstrength of EN 1993 and Italian NTC, and IS 800's Mcr,
+    /// which is the others' buckling moment.</summary>
+    static readonly (string Prefix, string Code, string Key, string Item)[] CodesOwnPlaces =
+    [
+        (SteelOverwrites, "EN 1993", "Omega0", "Omega0EN"), (SteelOverwrites, "Italian NTC", "Omega0", "Omega0EN"), (SteelOverwrites, "IS 800", "Mcr", "Mb"),
+    ];
+
+    /// <summary>The section classes of a steel code, by their numbers. ETABS keeps Italian NTC's Class 1 under a0's number (OW67), so only
+    /// a0 is known there.</summary>
+    static string[] SectionClasses(string table) => table.Contains("Italian NTC", StringComparison.OrdinalIgnoreCase) ? ["a0"]
+        : table.Contains("IS 800", StringComparison.OrdinalIgnoreCase) ? ["Class 1 (Plastic)", "Class 2 (Compact)", "Class 3 (Semicompact)", "Class 4 (Slender)"] : ["Class 1", "Class 2", "Class 3", "Class 4"];
 
     /// <summary>A code's frame types in the order of ETABS's own list, whose numbers the record holds from 1. In OW00 to OW19
     /// ETABS's table of every one of these codes showed the type at the number's place in its list.</summary>
