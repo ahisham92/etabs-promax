@@ -157,6 +157,23 @@ static class EdbOwnDefinitionTests
                      ("IU4", "a group, a diaphragm and a pier with overwrites deleted after their cut, floor and wall were freed") })
             if (File.Exists($"{inUse}/IU0/IU0.EDB") && File.Exists($"{inUse}/{after}/{after}.EDB"))
                 yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs($"{inUse}/IU0/IU0.EDB", $"{inUse}/{after}/{after}.EDB", Kept));
+        // Walls just given piers, saved before ETABS had made a pier overwrite: the file was not read for changes at all.
+        if (File.Exists($"{inUse}/first-IU1/IU1.EDB"))
+            yield return ("own definitions: a file with piers and no pier overwrites yet is changed and read back (first-IU1)", () =>
+            {
+                var file = $"{inUse}/first-IU1/IU1.EDB";
+                var output = Path.Combine(Path.GetTempPath(), "cpm-own-" + Guid.NewGuid().ToString("N")[..8] + ".EDB");
+                try
+                {
+                    var m = EdbSave.Open(file);
+                    Check(m.AreaAssigns.Count(x => PropertyDefs.Value(x.Extra, "PIER") is not null) == 3, "the walls' piers are not read");
+                    PropertyDefs.MaterialRenamed(m, m.Materials[0].Name, "CPM-M"); m.Materials[0].Name = "CPM-M";
+                    var r = EdbSave.Save(file, m, output);
+                    Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join(" | ", r.Refused));
+                    Check(EdbSave.Open(output).Materials[0].Name == "CPM-M", "the change is not in the file");
+                }
+                finally { File.Delete(output); }
+            });
         if (File.Exists($"{renames}/RN3/RN3.EDB"))
             yield return ("own definitions: a diaphragm is added to and taken off a file ETABS deleted one from (RN3)", () =>
             {
