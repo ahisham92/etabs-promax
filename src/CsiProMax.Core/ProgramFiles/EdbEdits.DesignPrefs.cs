@@ -86,7 +86,8 @@ public sealed partial class EdbEdits
         {
             var item = Array.Find(EdbModel.WallOverwritesOf(pier), x => x.Key == key) ?? throw Refused($"the {what} design overwrite {key} (no save of ETABS's own shows its place)");
             var v = item.Of(w) ?? throw NoTemplate($"a {what} design overwrite of the shape ETABS 23.2 saved");
-            if (item.Type is OverwriteType.Choice or OverwriteType.Bar || EdbModel.GoesWithPierType(key))
+            if (item.Type == OverwriteType.PierSection) { SetPierSection(what, label, story, key, w, value); continue; }
+            if (item.Type is OverwriteType.Choice or OverwriteType.Bar or OverwriteType.Material || EdbModel.GoesWithPierType(key))
             {
                 SetWallPick(what, label, story, item, v, value, type);
                 continue;
@@ -104,12 +105,28 @@ public sealed partial class EdbEdits
             }
             else
             {
-                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || d < 0 || key == "LLRF" && d > 1) throw Refused($"the {what} design overwrite {key} {value}");
+                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || d < 0 || key == "LLRF" && d > 1 || key == "PTMax" && d > 0.08) throw Refused($"the {what} design overwrite {key} {value}");
                 SetDouble(v, -d);
                 if (!item.Proven) NoSaveShows($"the {what} design overwrite {key}");
             }
         }
+        if (type is { Number: -1 } && EdbModel.PierSectionsOf(w) is var (bottom, top) && (bottom >= 0 || top >= 0))
+            throw Refused($"{what} {label} at {story} as a {EdbModel.GeneralPier} without its bottom and top pier sections");
+        // The two sections are a general pier's alone: 0 in OV01, once ETABS had another section type for the pier.
+        if (type is not null && Math.Abs(type.Number) != 1 && EdbModel.PierSectionsOf(w) is not (0, 0)) SetDouble(w.Items![EdbModel.PierSectionPair], 0);
         Changed();
+    }
+
+    /// <summary>A general pier's bottom or top pier section, by its place in the pier sections with the sign turned (OV00, 2026-12-24).</summary>
+    void SetPierSection(string what, string label, string story, string key, Value w, string? value)
+    {
+        var (bottom, top) = EdbModel.PierSectionsOf(w);
+        var at = value is null ? 0 : (Model.Section(PropertiesSection).Field("PierSections")?.Items ?? []).FindIndex(x => x.Field("Name")?.Text == value) + 1;
+        if (value is not null && at == 0) throw Refused($"the {what} design overwrite {key} {value}, a pier section the file has not");
+        if (value is not null && Array.Find(EdbModel.WallOverwritesOf(true), x => x.Key == "PierSecType")!.Of(w) is not { Number: -1 })
+            throw Refused($"the {what} design overwrite {key} {value} of {label} at {story}, which is not a {EdbModel.GeneralPier}");
+        if (key == "PierSecBot") bottom = -at; else top = -at;
+        SetDouble(w.Items![EdbModel.PierSectionPair], BitConverter.Int64BitsToDouble((long)top << 32 | (uint)bottom));
     }
 
     /// <summary>An overwrite picked from a list (a ductility grade, a pier's section type, a bar size, Design or Check), or one that goes
@@ -117,6 +134,7 @@ public sealed partial class EdbEdits
     void SetWallPick(string what, string label, string story, DesignOverwrite item, Value v, string? value, Value? type)
     {
         var key = item.Key;
+        var grades = EdbModel.SeismicGrades(Model.Section(DesignSection).All("WallPreferences").FirstOrDefault()?.Field("Code")?.Text ?? "");
         if (key == "SDGrade")
         {
             // Under ACI 318-19 ETABS's own table took Grade I and gave Program Determined back (OW03, OW04).
@@ -127,7 +145,7 @@ public sealed partial class EdbEdits
         {
             if (key == "PierSecType") v.Number = 3;
             else if (key == "DesignCheck") v.Number = type!.Number < 0 ? 0 : -1;
-            else if (key == "SDGrade") v.Number = 0;
+            else if (key is "SDGrade" or "SeisDesignGrade" or "Material") v.Number = 0;
             // Every pier has bars, a spacing and a cover: with the section type gone back to the program they are its own again.
             else if (type!.Number < 0) throw Refused($"{what} {label} at {story} without {key}, which every pier with a section type of its own has");
             NotProvenInEtabs($"{what} {label} at {story}: {key} back to the program's own");
@@ -140,13 +158,11 @@ public sealed partial class EdbEdits
         }
         else
         {
-            var list = item.Type == OverwriteType.Bar ? (Model.Section(PropertiesSection).Field("Rebars")?.Items ?? []).Select(b => b.Field("Name")?.Text ?? "").ToList() : item.List.ToList();
+            var list = item.Type is OverwriteType.Bar or OverwriteType.Material ? (Model.Section(PropertiesSection).Field(item.Type == OverwriteType.Bar ? "Rebars" : "Materials")?.Items ?? []).Select(b => b.Field("Name")?.Text ?? "").ToList() : (key == "SeisDesignGrade" ? grades : item.List).ToList();
             var at = list.IndexOf(value) + 1;
             if (at == 0) throw Refused($"the {what} design overwrite {key} {value}, which is not in the list");
-            // A general section needs its two pier sections, and no save shows where a pier keeps them.
-            if (key == "PierSecType" && value == EdbModel.GeneralPier && Math.Abs(v.Number) != 1) throw Refused($"the {what} design overwrite {key} {value} (no save shows where the pier's bottom and top sections are kept)");
             v.Number = -at;
-            if (!item.Proven || key == "PierSecType" && value is not (EdbModel.UniformPier or EdbModel.GeneralPier) || key == "DesignCheck" && value == "Check") NoSaveShows($"the {what} design overwrite {key} {value}");
+            if (!item.Proven || key == "PierSecType" && value == "NEHRP Wall Section" || key == "DesignCheck" && value == "Check") NoSaveShows($"the {what} design overwrite {key} {value}");
         }
         if (type is { Number: > 0 } && EdbModel.GoesWithPierType(key)) type.Number = -type.Number;
     }
@@ -161,6 +177,12 @@ public sealed partial class EdbEdits
             // A user's value in a file whose table was never applied stays (A36-Part4), and so does what a general section's pier has at 91 (OW03).
             foreach (var (at, value) in PierOverwriteApplied.Where(x => !(x.At == 91 && Math.Abs(w.Items![24].Number) == 1) && !EdbModel.IsUsersPierValue(w, x.At)))
                 if (w.Items![at].Kind == Kind.Int32) w.Items[at].Number = (long)value; else SetDouble(w.Items[at], value);
+            // The lists of a section the program worked out, its bars and its spacing go with it for a general pier (OW42 before, OW36 after).
+            if (Math.Abs(w.Items![24].Number) == 1)
+            {
+                foreach (var k in new[] { 28, 29, 30, 69, 70, 71, 72 }) if (w.Items[k].Kind == Kind.Int32) w.Items[k].Number = Math.Min(w.Items[k].Number, 0); else if (w.Items[k].Double > 0) SetDouble(w.Items[k], 0);
+                foreach (var v in w.Items.GetRange(31, 23).SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).Where(v => v.Kind == Kind.List)) v.Items = null;
+            }
             if (w.Items![PierOverwriteLlrf].Double >= 0) SetDouble(w.Items[PierOverwriteLlrf], -0.0);
         }
     }
