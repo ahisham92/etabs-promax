@@ -298,6 +298,24 @@ internal sealed class SolvedResults
     /// </summary>
     internal bool MemberModes(string call, string loadCase) => !IsJoint(call) && KindOf(call, loadCase) == ModesOf;
 
+    /// <summary>Rows of one mode from which a call's modes are set against the program for a few elements, and how many of them.</summary>
+    internal static int SampleFrom { get; set; } = 5_000;
+    private const int SampleSize = 60;
+
+    /// <summary>
+    /// The elements a large model's modes are set against the program for, spread evenly over all of them; empty for a
+    /// model small enough to ask for every one. The elements read from the program for the load cases are left out.
+    /// </summary>
+    internal List<string> Sample(string call)
+    {
+        var elm = LayoutOf(call).Elm;
+        if (elm.Length < SampleFrom) return [];
+        List<string> rest;
+        lock (_lock) rest = _rest.GetValueOrDefault(call, []);
+        var all = elm.Distinct(StringComparer.Ordinal).Except(rest).ToList();
+        return all.Count <= SampleSize ? all : Enumerable.Range(0, SampleSize).Select(i => all[(int)((long)i * all.Count / SampleSize)]).ToList();
+    }
+
     /// <summary>The most rows a call's modes are given in: a large model's shells have half a million rows a mode.</summary>
     internal static int MostModeRows { get; set; } = 4_000_000;
 
@@ -749,7 +767,8 @@ internal sealed class SolvedResults
     /// Sets one class of a call against the program's rows for its check case. Null when they are the same (or all but a
     /// few elements, which <see cref="Rest"/> then names); otherwise why not, and the class is no longer worked out here.
     /// </summary>
-    internal string? Prove(string call, string kind, string loadCase, NumericResults.Read api)
+    /// <param name="only">The elements the program's rows are of, in their order (<see cref="Sample"/>); null for all.</param>
+    internal string? Prove(string call, string kind, string loadCase, NumericResults.Read api, IReadOnlyList<string>? only = null)
     {
         string? why;
         double times = 1;
@@ -759,12 +778,24 @@ internal sealed class SolvedResults
         {
             var mine = Rows(call, loadCase, _byObject.Contains(call), withRest: false);
             // ETABS 23.2's API gives only the first mode unless its output options are changed: the modes it gave are compared
+            if (only is not null)
+            {
+                // both in the order asked, a mode at a time: the program gives an element's modes together
+                var order = only.Select((e, i) => (e, i)).ToDictionary(x => x.e, x => x.i, StringComparer.Ordinal);
+                var elm = mine.Texts.First(t => t.Name == "Elm").Values;
+                mine = NumericResults.Pick(mine, Enumerable.Range(0, mine.Rows).Where(i => order.ContainsKey(elm[i])).OrderBy(i => order[elm[i]]).ToList());
+            }
             if (kind == ModesOf && api.Rows < mine.Rows)
             {
                 double[] Mode(NumericResults.Read r) => r.Numbers.First(n => n.Name == "StepNum").Values;
                 var given = Mode(api).Take(api.Rows).ToHashSet();
                 var modes = Mode(mine);
                 mine = NumericResults.Pick(mine, Enumerable.Range(0, mine.Rows).Where(i => given.Contains(modes[i])).ToList());
+            }
+            if (only is not null)
+            {
+                NumericResults.Read ByMode(NumericResults.Read r) { var step = r.Numbers.First(n => n.Name == "StepNum").Values; return NumericResults.Pick(r, Enumerable.Range(0, r.Rows).OrderBy(i => step[i]).ToList()); }
+                (api, mine) = (ByMode(api), ByMode(mine));
             }
             why = Compare(api, mine, off, out times);
             // which way round an object's or element's largest and smallest go is the program's own choice
