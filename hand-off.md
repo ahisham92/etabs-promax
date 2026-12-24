@@ -18,6 +18,23 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.122 (2026-12-24, correction of 0.4.121's SAP2000 design overwrites, on Ahmed's standing ask to publish when needed): PR 1212, 1213, 1215, 1216, 1217, 1218, 1219, 1220
+**Fault of 0.4.121, fixed here**
+- **SAP2000: the first concrete or steel design overwrite of a model.** 0.4.121 wrote a record for the changed frame only. SAP2000 then said on opening that an indexing error in the design overwrites was detected and corrected, and dropped the concrete overwrites. The Engine now writes a record for every frame of that design, as SAP2000 does.
+- Concrete: SAP2000 26.3 opened all 30 corrected files without the message, and 28 kept their overwrites. The two others, AASHTO Concrete 07 and Chinese 2010, open under another code: check the code and the overwrites in SAP2000 if you use one of them.
+- Steel: **not proven yet**. It has the same correction, but SAP2000 has not opened such a file, and the save message does not say so. After the first steel overwrite, open the file in SAP2000 and check the overwrites before you design.
+- A file already saved with the fault is not repaired by the update. Set its overwrites again, check them in SAP2000 and design again.
+
+**New**
+- SAP2000: the design settings are written where SAP2000's own saves of 72 codes have them (4,741 values read the same, none different): 1,441 of 1,570 preferences and 2,507 of 2,682 overwrites; the rest are refused by name. The 24 older code editions SAP2000 26.3 did not take are refused by name now. Automatic frame hinges are proven in SAP2000.
+- ETABS: files with piers and no pier design overwrites open for changes, and a steel the connection design uses can be renamed. Deleting a group, a diaphragm or a pier in use is proven against ETABS's own saves.
+- Runs: a design started from the menu (walls, joists) has a 90 second limit, so it cannot hold up a Run; punching results reach the Engine; a file is no longer opened in a minimised program window, where ETABS 23.2 gave an error. On a large model the slow joint tables are read last, 3 minutes each at most, and the modes are checked on a spread of elements. These Run changes have still to be tried on a large model.
+
+**Not proven yet:** see [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md), and the steel overwrites above.
+
+**Known limit, not new in this version (the correction comes in 0.4.123)**
+- SAP2000: a steel frame added in the Engine to a model that already has steel design overwrites gets no overwrite record, and neither does a concrete frame whose section no other frame with overwrites has. SAP2000 is then expected to drop that design's overwrites on opening, as above. It is in the code since at least 0.4.119 and has not been seen in SAP2000 yet. Until 0.4.123, add such frames in SAP2000 itself, or check the overwrites there after opening the file.
+
 ### 0.4.121 (2026-12-24, design settings and design results of the three programs, on Ahmed's ask 2026-12-24 04:28 Cairo): PR 1200, 1203, 1204, 1207, 1208, 1209, 1210, 1211
 **New**
 - ETABS: every design runs with the Engine's Run and its results show as ETABS has them. Design preferences of every code, and the concrete overwrites of the other countries' codes, are saved into the .EDB. Files with several composite beams, a joist from ETABS's own library or designed walls open in the Engine now (the known gap of 0.4.120).
