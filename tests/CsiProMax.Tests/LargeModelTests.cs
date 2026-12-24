@@ -206,6 +206,66 @@ static class LargeModelTests
             Built(m);
             Equal(all.Length, link.Asked.Intersect(all).Count(), "load tables asked in other units");
         });
+
+        yield return ("a large SAP2000 run reads no joint or member table it has already, and the frame stresses a load case at a time without the modes that would not come back (P01, 2026-12-24)", () =>
+        {
+            var link = new SapResults(new OfflineEtabs(Templates.ConcreteFrame("Sap", [6.0], [5.0], 1, 3.2)));
+            JsonObject Built(Func<TableName, bool>? later) { link.Asked.Clear(); return Pack.Build(link, [], [], [], null, null, zip: false, later: later, objectCasesOnly: true).Content; }
+            string Stresses() => string.Join(", ", link.Asked.Where(a => a.StartsWith("Element Stresses - Frames", StringComparison.Ordinal)).Select(a => a.Split('|')[1]));
+
+            var content = Built(t => Pack.Later(t) && NumericResults.CallFor(t.Name) is not null);
+            Equal("", string.Join(", ", link.Asked.Where(a => NumericResults.CallFor(a.Split('|')[0]) is not null)), "asked again");
+            Check(link.Asked.Any(a => a.StartsWith("Assembled Joint Masses", StringComparison.Ordinal)), "the tables that are not read later are still read");
+            Equal(4, content["manifest"]!["deferred"]!.AsArray().Count, "read when they are opened");
+            Equal("DEAD, LIVE, WIND", Stresses(), "the stresses, a load case at a time, no combination");
+            Equal(2 * SapResults.Many, content["tables"]!["Element Stresses - Frames"]!["rows"]!.AsArray().Count + (content["tables"]!["Element Stresses - Frames"]!["left_out"]?.GetValue<int>() ?? 0), "the two load cases that came back are kept");
+            var said = string.Join(" ", content["manifest"]!["notes"]!.AsArray().Select(n => n!.ToString()));
+            Check(said.Contains("without WIND (it did not come back), MODAL (12 modes", StringComparison.Ordinal), "what is missing is named: " + said);
+            // Without the tables read later, as a small model's pack: they are all read.
+            Built(null);
+            Equal(4, link.Asked.Select(a => a.Split('|')[0]).Where(a => NumericResults.CallFor(a) is not null).Distinct().Count(), "a pack that reads everything");
+        });
+
+        yield return ("the joints, frames and areas are read once for all the packs of a run, and again after it", () =>
+        {
+            using var com = new ComEtabs(CsiProgram.Sap2000, () => new object());
+            var link = new CsiProMax.Assistant.Sap2000.SapLink(com);
+            var read = 0;
+            List<string> Read() { read++; return []; }
+            using (PackSession.Start(link))
+            {
+                for (var pack = 0; pack < 3; pack++) using (PackSession.Start(link)) PackSession.Keep(link, "frames", Read);
+                PackSession.Forget(link); // the output options changed, not the model
+                PackSession.Keep(link, "frames", Read);
+                Equal(1, read, "reads in the run");
+                PackSession.Keep(link, "areas", Read);
+                Equal(2, read, "another thing is read on its own");
+            }
+            PackSession.Keep(link, "frames", Read);
+            Equal(3, read, "after the run");
+        });
+    }
+
+    /// <summary>SAP2000's joint and member tables of a large model: one load case does not come back.</summary>
+    sealed class SapResults(ICsiLink inner) : TesterBugTests.Forward(inner)
+    {
+        internal const int Many = 130_000;
+        internal readonly List<string> Asked = [];
+        private static readonly string[] Row = ["1", "2"];
+        private static readonly IReadOnlyList<string[]> Big = Enumerable.Repeat(Row, Many).ToArray();
+        public override CsiProgram Program => CsiProgram.Sap2000;
+        public override IReadOnlyList<string> LoadCases() => ["MODAL", "DEAD", "LIVE", "WIND"];
+        public override IReadOnlyList<string> Combos() => ["ULT"];
+        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Joint Displacements", "Joint Reactions", "Element Forces - Frames", "Element Joint Forces - Frames",
+            "Element Stresses - Frames", "Assembled Joint Masses", "Modal Periods And Frequencies" }.Select(n => new TableName(n, n, false, 0))];
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+        {
+            var asked = string.Join("+", (cases ?? []).Concat(combos ?? []));
+            Asked.Add($"{key}|{asked}");
+            if (key.StartsWith("Modal", StringComparison.Ordinal)) return new(["OutputCase", "StepNum"], Enumerable.Range(1, 12).Select(i => new[] { "MODAL", i.ToString() }).ToArray());
+            if (!key.StartsWith("Element Stresses", StringComparison.Ordinal)) return new(["Joint", "U1"], [Row]);
+            return asked == "WIND" ? throw new EtabsException("it did not come back") : new(["Frame", "S11"], Big);
+        }
     }
 
     /// <summary>A link that lists the load assignment tables with one row each, and says which tables it was asked for.</summary>

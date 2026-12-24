@@ -51,7 +51,7 @@ public sealed class SapLink : ICsiLink, IDisposable
     /// <summary>SAP2000 has no stories.</summary>
     public IReadOnlyList<StoryRow> Stories() => [];
 
-    public IReadOnlyList<PointRow> Points() => Say(() => (IReadOnlyList<PointRow>)_inner.Raw("read the joints", m => ReadPoints(m))!);
+    public IReadOnlyList<PointRow> Points() => PackSession.Keep(_inner, "joints", () => Say(() => (IReadOnlyList<PointRow>)_inner.Raw("read the joints", m => ReadPoints(m))!));
 
     private static List<PointRow> ReadPoints(dynamic m)
     {
@@ -77,9 +77,10 @@ public sealed class SapLink : ICsiLink, IDisposable
         return rows;
     }
 
-    public IReadOnlyList<FrameRow> Frames() => Say(() => (IReadOnlyList<FrameRow>)_inner.Raw("read the frames", m =>
+    public IReadOnlyList<FrameRow> Frames() => Frames(Points());
+
+    private IReadOnlyList<FrameRow> Frames(IReadOnlyList<PointRow> all) => Say(() => (IReadOnlyList<FrameRow>)_inner.Raw("read the frames", m =>
     {
-        List<PointRow> all = ReadPoints(m);
         var at = all.ToDictionary(p => p.Name, StringComparer.Ordinal);
         int n = 0; string[] names = None;
         Ok(m.FrameObj.GetNameList(ref n, ref names), "list the frames");
@@ -95,9 +96,10 @@ public sealed class SapLink : ICsiLink, IDisposable
         return rows;
     })!);
 
-    public IReadOnlyList<AreaRow> Areas() => Say(() => (IReadOnlyList<AreaRow>)_inner.Raw("read the areas", m =>
+    public IReadOnlyList<AreaRow> Areas() => Areas(Points());
+
+    private IReadOnlyList<AreaRow> Areas(IReadOnlyList<PointRow> all) => Say(() => (IReadOnlyList<AreaRow>)_inner.Raw("read the areas", m =>
     {
-        List<PointRow> all = ReadPoints(m);
         var at = all.ToDictionary(p => p.Name, StringComparer.Ordinal);
         int n = 0; string[] names = None;
         Ok(m.AreaObj.GetNameList(ref n, ref names), "list the areas");
