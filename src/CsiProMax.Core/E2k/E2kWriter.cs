@@ -14,7 +14,17 @@ public static class E2kWriter
 
     public static void WriteFile(StructuralModel model, string path) => File.WriteAllText(path, Write(model, path));
 
-    public static string Write(StructuralModel model, string? path = null)
+    /// <summary>The .e2k an engineer asks for (File > Export): with the design overwrites the Engine keeps as rows of ETABS's
+    /// tables (DesignOverwriteText). Returns those the text has no word for, by their object (Ahmed 2026-12-24).</summary>
+    public static List<string> ExportFile(StructuralModel model, string path)
+    {
+        var left = new List<string>();
+        File.WriteAllText(path, Write(model, path, left));
+        return left;
+    }
+
+    /// <summary>The text; with the design overwrites when <paramref name="leftOut"/> is given, which gets what they lose.</summary>
+    public static string Write(StructuralModel model, string? path = null, List<string>? leftOut = null)
     {
         var text = new StringBuilder();
         // The first line as ETABS writes it: the file's path and when it was saved.
@@ -45,6 +55,7 @@ public static class E2kWriter
         if (path is not null)
             passthrough = passthrough.Select(r => r.Heading != AnalysisDefs.Functions ? r
                 : new RawSection { Heading = r.Heading, After = r.After, Lines = ProgramFiles.EtabsFunctionRecords.ForText(model, r.Lines) }).ToList();
+        if (leftOut is not null) passthrough = DesignOverwriteText.Add(model, passthrough, leftOut);
         passthrough.InsertRange(0, PanelObjectsText.Sections(model)); // strain gauges
         EmitPassthroughAfter(text, passthrough, "");
 

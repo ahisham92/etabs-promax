@@ -86,8 +86,8 @@ public static class SapDesignAtRun
         return [.. SafeKept.PreferenceRows(model).Where(r => r.Table.EndsWith(" - " + code, StringComparison.OrdinalIgnoreCase)).SelectMany(r => r.Row.Select(kv => new SapKept.Item(r.Table, "", "", kv.Key, kv.Value)))];
     }
 
-    static bool Expected(Exception ex) => ex is EtabsException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or System.Runtime.InteropServices.COMException;
-    static string NotIn(ICsiLink link, Exception ex) => $"The design settings kept beside the file did not go into {link.Program.Name}: {ex.Message}";
+    internal static bool Expected(Exception ex) => ex is EtabsException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or System.Runtime.InteropServices.COMException;
+    internal static string NotIn(ICsiLink link, Exception ex) => $"The design settings kept beside the file did not go into {link.Program.Name}: {ex.Message}";
 
     static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said)
     {
@@ -141,7 +141,7 @@ public static class SapDesignAtRun
         catch (EtabsException ex) { return ex.Message; }
     }
 
-    static List<Dictionary<string, string>> Rows(ICsiLink link, string key)
+    internal static List<Dictionary<string, string>> Rows(ICsiLink link, string key)
     {
         try
         {

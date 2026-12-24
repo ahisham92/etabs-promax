@@ -496,8 +496,9 @@ public static class EngineRun
             // SAP2000's design settings its file has no known place for, and a code it opened as another one, before the analysis locks
             // the model; before the design when nothing is analysed (Ahmed 2026-12-24).
             // SAFE's slab design preferences of that kind go in the same way.
-            if (program != CsiProgram.Etabs && (mustAnalyse || kinds.Count > 0))
-                foreach (var line in program == CsiProgram.Sap2000 ? Sap2000.SapDesignAtRun.PutInto(window.Link, _model!.Model) : Sap2000.SapDesignAtRun.PutIntoSafe(window.Link, _model!.Model))
+            // So do the few design values ETABS's own file loses or has no known place for (DesignKept). // ETABS itself
+            if (mustAnalyse || kinds.Count > 0)
+                foreach (var line in program == CsiProgram.Etabs ? EtabsDesignAtRun.PutInto(window.Link, _model!.ForSave) : program == CsiProgram.Sap2000 ? Sap2000.SapDesignAtRun.PutInto(window.Link, _model!.Model) : Sap2000.SapDesignAtRun.PutIntoSafe(window.Link, _model!.Model))
                     lock (Gate) { Lines.Add(line); if (line.Contains(" did not ", StringComparison.Ordinal)) _short.Add(line); }
             if (mustAnalyse)
             {

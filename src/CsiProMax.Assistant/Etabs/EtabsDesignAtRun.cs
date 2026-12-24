@@ -1,0 +1,115 @@
+using System.Globalization;
+using CsiProMax.Assistant.Sap2000;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+namespace CsiProMax.Assistant.Etabs;
+
+/// <summary>
+/// The few design values an .EDB has no place for (DesignKept: CSA A23.3-19's slab factors, a composite beam's slab widths, a Chinese pier's end
+/// column...), put into ETABS through its own tables when the Engine's Run has the model open there, as SapDesignAtRun does for SAP2000 and
+/// SAFE (Ahmed 2026-12-24, "find a way so that everything is closed clearly"). ETABS loses some of them as it saves, so they go in at every
+/// run. Each value is read back; one ETABS did not take is named in the Run Report. Not proven on ETABS yet.
+/// </summary>
+public static class EtabsDesignAtRun
+{
+    static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+    /// <summary>Puts them in and says what was done, for the Run Report; nothing to do says nothing.</summary>
+    public static List<string> PutInto(ICsiLink link, StructuralModel model)
+    {
+        try
+        {
+            var rows = DesignKept.Rows(model);
+            return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length);
+        }
+        catch (Exception ex) when (SapDesignAtRun.Expected(ex)) { return [SapDesignAtRun.NotIn(link, ex)]; }
+    }
+
+    static List<string> Put(ICsiLink link, List<DesignKept.Row> rows, string length)
+    {
+        var program = link.Program.Name;
+        var names = link.Tables();
+        var (taken, missed, why) = (new List<string>(), new List<string>(), new List<string>());
+        foreach (var group in rows.GroupBy(r => (r.Table, r.Kind)))
+        {
+            var table = names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key.Table) || Plain(t.Key) == Plain(group.Key.Table));
+            if (table is null) why.Add($"{program} has no table {group.Key.Table}");
+            var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
+            var units = table is null ? [] : UnitsOf(link, table.Key);
+            foreach (var row in group.Select(g => g with { Values = InUnits(g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind != "Label" ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            if (table is not null && sent.Count > 0)
+            {
+                // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
+                var fields = sent.SelectMany(s => s.Row.Values.Keys).Distinct().ToList();
+                if (Send(link, table.Key, sent, null) is { } refused)
+                    if (fields.Count == 1) why.Add(refused); else foreach (var field in fields) if (Send(link, table.Key, sent, field) is { } no) why.Add(no);
+            }
+            var has = table is null ? [] : SapDesignAtRun.Rows(link, table.Key);
+            foreach (var (row, key) in sent)
+            {
+                var gone = Missing(has, key, row.Values);
+                missed.AddRange(Said(row, gone));
+                taken.AddRange(Said(row, row.Values.Where(v => !gone.ContainsKey(v.Key))));
+            }
+        }
+        static string List(List<string> what) => string.Join(", ", what.Take(8)) + (what.Count > 8 ? $" and {what.Count - 8} more" : "");
+        var said = new List<string>();
+        if (taken.Count > 0) said.Add($"{taken.Count} design setting{(taken.Count == 1 ? "" : "s")} put into {program} through its own tables: {List(taken)}.");
+        if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} design setting{(missed.Count == 1 ? "" : "s")}, so its design is without {(missed.Count == 1 ? "it" : "them")}: {List(missed)}.{(why.Count > 0 ? " " + why[0] : "")}");
+        return said;
+    }
+
+    static IEnumerable<string> Said(DesignKept.Row row, IEnumerable<KeyValuePair<string, string>> values) => values.Select(v => (row.Name.Length > 0 ? $"{row.Name} at {row.Story} " : "") + $"{v.Key} {v.Value}");
+
+    /// <summary>The fields that name the row in the program's table: a frame's unique name, a wall's label and story, none for the preferences' one row.
+    /// Null for a frame the program does not know.</summary>
+    internal static Dictionary<string, string>? KeyOf(DesignKept.Row row, string? unique) => row.Kind switch
+    {
+        "" => new(),
+        "Label" => unique is { Length: > 0 } ? new() { ["UniqueName"] = unique } : null,
+        _ => new() { [row.Kind] = row.Name, ["Story"] = row.Story },
+    };
+
+    /// <summary>The unit each of the table's fields is in, as the program says it.</summary>
+    static Dictionary<string, string> UnitsOf(ICsiLink link, string table) => (Dictionary<string, string>)link.Raw($"read the units of '{table}'", m =>
+    {
+        int version = 0, n = 0; string[] keys = [], names = [], about = [], units = []; bool[] importable = [];
+        var of = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Convert.ToInt32(m.DatabaseTables.GetAllFieldsInTable(table, ref version, ref n, ref keys, ref names, ref about, ref units, ref importable)) != 0 || keys is null || units is null) return of;
+        for (var i = 0; i < Math.Min(keys.Length, units.Length); i++) of[keys[i]] = units[i] ?? "";
+        return of;
+    })!;
+
+    /// <summary>The model's lengths in the unit the program's table is in; every other kept value has no unit.</summary>
+    internal static Dictionary<string, string> InUnits(Dictionary<string, string> values, string length, Dictionary<string, string> units) => values.ToDictionary(v => v.Key, v =>
+        ModelUnits.FieldDim(v.Key) == ModelUnits.Dim.Len && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
+            && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            ? ModelUnits.Round(number * ours / theirs).ToString(CultureInfo.InvariantCulture) : v.Value);
+
+    static string? UniqueName(ICsiLink link, DesignKept.Row row) => (string?)link.Raw($"find frame {row.Name} at {row.Story}", m =>
+    {
+        string name = "";
+        return Convert.ToInt32(m.FrameObj.GetNameFromLabel(row.Name, row.Story, ref name)) == 0 ? name : null;
+    });
+
+    /// <summary>Null when the table took the rows (of one field, or of all), else why not.</summary>
+    static string? Send(ICsiLink link, string table, List<(DesignKept.Row Row, Dictionary<string, string> Key)> sent, string? field)
+    {
+        var rows = sent.Where(s => field is null || s.Row.Values.ContainsKey(field)).Select(s =>
+        {
+            var row = new Dictionary<string, string>(s.Key, StringComparer.OrdinalIgnoreCase);
+            foreach (var (f, v) in s.Row.Values) if (field is null || f == field) row[f] = v;
+            return (IReadOnlyDictionary<string, string>)row;
+        }).ToList();
+        try { EditableTables.Put(link, table, string.Join("|", sent[0].Key.Keys), rows, "put the design settings in"); return null; }
+        catch (EtabsException ex) { return ex.Message; }
+    }
+
+    /// <summary>The values the program's row does not show after they were sent.</summary>
+    internal static Dictionary<string, string> Missing(List<Dictionary<string, string>> rows, Dictionary<string, string> key, Dictionary<string, string> values)
+    {
+        var row = rows.Find(r => key.All(k => r.TryGetValue(k.Key, out var v) && v.Equals(k.Value, StringComparison.OrdinalIgnoreCase)));
+        return values.Where(v => row is null || SapDesignAtRun.Missing([row], [new("", "", "", v.Key, v.Value)]).Count > 0).ToDictionary();
+    }
+}
