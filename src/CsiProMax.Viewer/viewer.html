@@ -14952,7 +14952,7 @@ function hmEtabsAssignMenu() {
       it("Material Overwrite...", "fMaterial"), it("Column/Brace Rebar Ratio for Creep Analysis...", "fCreep"), it("Floor Cracking...", "fCracking")]],
     ["Shell", [it("Slab Section...", "aSlab"), it("Deck Section...", "aDeck"), it("Wall Section...", "aWall"), it("Openings...", "aOpenings"), 0,
       it("Stiffness Modifiers...", "aModifiers"), it("Thickness Overwrites...", "aThickness"), it("Insertion Point...", "aInsertion"), 0,
-      it("Diaphragms...", "aDiaphragms"), it("Edge Releases...", "aEdgeReleases"), it("Line Releases...", "aLineReleases", !any), 0, it("Rib Locations...", "aRibs"), 0, it("Local Axes...", "aAxes"), 0,
+      it("Diaphragms...", "aDiaphragms"), it("Edge Releases...", "aEdgeReleases"), it("Line Releases...", "aLineReleases", !any), 0, it("Rib Locations...", "aRibs", hmSelected("a").length > 0 && !etaFloors().length), 0, it("Local Axes...", "aAxes"), 0,
       it("Area Springs...", "aSprings"), it("Additional Mass...", "aMass"), 0, it("Pier Label...", "aPier"), it("Spandrel Label...", "aSpandrel"), 0, it("Wall Hinge...", "aWallHinge"), it("Reinforcement for Wall Hinge...", "aWallHingeRebar"), 0,
       it("Floor Auto Mesh Options...", "aFloorMesh"), it("Wall Auto Mesh Options...", "aWallMesh"), it("Auto Edge Constraint...", "aEdgeConstraint"), 0,
       it("Material Overwrite...", "aMaterial"), it("Wall Rebar Ratio for Creep Analysis...", "aCreep"), it("Floor Cracking...", "aCracking")]],
@@ -16335,7 +16335,9 @@ function etaShowNamed() {
 
 // ---- ETABS 23.2's Assign > Shell forms (pictures Assign/Shell). ----
 const etaShells = () => hmSelected("a");
-const etaShellTable = (T, rows) => sapOkCloseApply(async d => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; const r = rows(d); if (r === false) return false; return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[T]: r}})); });
+// The selected shells that are not walls: what only a slab has goes to them alone, whatever else is selected (Ahmed 2026-12-24).
+const etaFloors = () => etaShells().filter(n => (areas.find(a => a.name === n) || {}).kind !== "wall");
+const etaShellTable = (T, rows, of = etaShells) => sapOkCloseApply(async d => { const n = of(); if (!etaNeed(n, "shells")) return false; const r = rows(d); if (r === false) return false; return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[T]: r}})); });
 // Shell Assignment - Slab Section, Deck Section, Wall Section: None and the sections of that kind.
 async function etaShellSection(kind) {
   const f = await etaFirst("a"), title = {slab: "Slab", deck: "Deck", wall: "Wall"}[kind];
@@ -16408,7 +16410,7 @@ async function etaShellRibs() {
   return dialog("Shell Assignment - Rib Locations", `${etaCss}<div class="etaF"><fieldset><legend>Point Location on Rib</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px 8px;align-items:center;margin:4px 20px">
     <span>Point X</span><input id="rbX" value="${esc(r.X || "0")}"><span>${u.l}</span><span>Point Y</span><input id="rbY" value="${esc(r.Y || "0")}"><span>${u.l}</span></div>
     <p style="margin:10px 20px 4px">Note:&nbsp; Assignment only applies to waffle and ribbed slabs</p></fieldset></div>`,
-    etaShellTable(T, d => { const x = q(d, "#rbX").value.trim(), y = q(d, "#rbY").value.trim(); if (x === "" || y === "" || !isFinite(+x) || !isFinite(+y)) { formError(d, "Point X and Y are numbers."); return false; } return [{X: String(+x), Y: String(+y)}]; }), {width: 390});
+    etaShellTable(T, d => { const x = q(d, "#rbX").value.trim(), y = q(d, "#rbY").value.trim(); if (x === "" || y === "" || !isFinite(+x) || !isFinite(+y)) { formError(d, "Point X and Y are numbers."); return false; } return [{X: String(+x), Y: String(+y)}]; }, etaFloors), {width: 390});
 }
 // Shell Assignment - Auto Edge Constraints: Do NOT Create, or Create around Walls and/or Floors; Apply to Full Structure.
 async function etaShellEdgeConstraint() {
