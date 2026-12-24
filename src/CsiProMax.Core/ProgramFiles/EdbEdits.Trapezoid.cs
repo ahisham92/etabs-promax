@@ -224,31 +224,8 @@ public sealed partial class EdbEdits
             if (!nodes.TryGetValue(key, out var id)) { nodes[key] = id = points.Count; points.Add(p); }
             return id;
         }
-        List<(double X, double Y)> Clip(List<(double X, double Y)> poly, IEnumerable<(double A, double C, double E)> planes)
-        {
-            foreach (var (a, c, e) in planes)
-            {
-                var kept = new List<(double X, double Y)>();
-                for (var k = 0; k < poly.Count; k++)
-                {
-                    var (p, q) = (poly[k], poly[(k + 1) % poly.Count]);
-                    double fp = (a * p.X + c * p.Y + e) / Math.Sqrt(a * a + c * c), fq = (a * q.X + c * q.Y + e) / Math.Sqrt(a * a + c * c);
-                    if (fp >= -tolerance) kept.Add(p);
-                    if ((fp > tolerance && fq < -tolerance) || (fp < -tolerance && fq > tolerance))
-                    {
-                        var t = fp / (fp - fq);
-                        kept.Add((p.X + t * (q.X - p.X), p.Y + t * (q.Y - p.Y)));
-                    }
-                }
-                poly = [];
-                foreach (var p in kept)
-                    if (poly.Count == 0 || Math.Abs(p.X - poly[^1].X) > tolerance || Math.Abs(p.Y - poly[^1].Y) > tolerance) poly.Add(p);
-                if (poly.Count > 1 && Math.Abs(poly[0].X - poly[^1].X) <= tolerance && Math.Abs(poly[0].Y - poly[^1].Y) <= tolerance) poly.RemoveAt(poly.Count - 1);
-                if (poly.Count < 3) return [];
-            }
-            return poly;
-        }
-        static double Area(List<(double X, double Y)> p) => Enumerable.Range(0, p.Count).Sum(k => p[k].X * p[(k + 1) % p.Count].Y - p[(k + 1) % p.Count].X * p[k].Y) / 2;
+        List<(double X, double Y)> Clip(List<(double X, double Y)> poly, IEnumerable<(double A, double C, double E)> planes) => ClipPiece(poly, planes, tolerance);
+        static double Area(List<(double X, double Y)> p) => PieceArea(p);
         var elements = new List<int[]>();
         void Add(List<(double X, double Y)> p) { if (p.Count is 3 or 4 && Area(p) > 1e-12 * h * h) elements.Add(p.Select(Node).ToArray()); }
         cutCorners = 0;
@@ -262,27 +239,73 @@ public sealed partial class EdbEdits
                 if (piece.Count == 4 && Math.Abs(Area(piece) - Area(cell)) < 1e-9 * h * h && !InTriangles(triangles, xs[i], xs[i + 1], ys[j], ys[j + 1])) continue;
                 if (piece.Count != 5) { Add(piece); continue; }
                 cutCorners++;
-                bool Same((double X, double Y) p, (double X, double Y) q) => Math.Abs(p.X - q.X) <= tolerance && Math.Abs(p.Y - q.Y) <= tolerance;
-                bool OnSide((double X, double Y) p) => Math.Abs(p.X - xs[i]) <= tolerance || Math.Abs(p.X - xs[i + 1]) <= tolerance;
-                bool OnEnd((double X, double Y) p) => Math.Abs(p.Y - ys[j]) <= tolerance || Math.Abs(p.Y - ys[j + 1]) <= tolerance;
-                var corner = cell.First(c => !piece.Any(p => Same(p, c)));
-                var cuts = piece.Where(p => !cell.Any(c => Same(p, c))).ToList();
-                var onSide = cuts.First(p => OnSide(p) && !OnEnd(p));
-                var onEnd = cuts.First(p => OnEnd(p) && !OnSide(p));
-                // The shares of the cell's width and height that are cut off (98 trapezoids of ETABS's, 2026-12-22).
-                var across = !alwaysAlong && Math.Abs(onEnd.X - corner.X) / (xs[i + 1] - xs[i]) + Math.Abs(onSide.Y - corner.Y) / (ys[j + 1] - ys[j]) < 1;
-                (double, double, double)[] halves = across ? [(0, 1, -onSide.Y), (0, -1, onSide.Y)] : [(1, 0, -onEnd.X), (-1, 0, onEnd.X)];
-                foreach (var half in halves) Add(Clip(piece, [half]));
+                foreach (var half in HalvesOf(piece, cell, tolerance, alwaysAlong)) Add(half);
             }
 
-        // The closest two points of the mesh, as a share of h (TrapezoidTorsionKnown).
-        closest = double.MaxValue;
+        closest = ClosestPoints(points) / h;
+        double cx = w / 2, cy = d * (bb + 2 * b) / (3 * (b + bb));
+        return WarpingTorsion(points, elements, cx, cy);
+    }
+
+    // Part of a cell inside the half planes a x + c y + e >= 0.
+    static List<(double X, double Y)> ClipPiece(List<(double X, double Y)> poly, IEnumerable<(double A, double C, double E)> planes, double tolerance)
+    {
+        foreach (var (a, c, e) in planes)
+        {
+            var kept = new List<(double X, double Y)>();
+            for (var k = 0; k < poly.Count; k++)
+            {
+                var (p, q) = (poly[k], poly[(k + 1) % poly.Count]);
+                double fp = (a * p.X + c * p.Y + e) / Math.Sqrt(a * a + c * c), fq = (a * q.X + c * q.Y + e) / Math.Sqrt(a * a + c * c);
+                if (fp >= -tolerance) kept.Add(p);
+                if ((fp > tolerance && fq < -tolerance) || (fp < -tolerance && fq > tolerance))
+                {
+                    var t = fp / (fp - fq);
+                    kept.Add((p.X + t * (q.X - p.X), p.Y + t * (q.Y - p.Y)));
+                }
+            }
+            poly = [];
+            foreach (var p in kept)
+                if (poly.Count == 0 || Math.Abs(p.X - poly[^1].X) > tolerance || Math.Abs(p.Y - poly[^1].Y) > tolerance) poly.Add(p);
+            if (poly.Count > 1 && Math.Abs(poly[0].X - poly[^1].X) <= tolerance && Math.Abs(poly[0].Y - poly[^1].Y) <= tolerance) poly.RemoveAt(poly.Count - 1);
+            if (poly.Count < 3) return [];
+        }
+        return poly;
+    }
+
+    static double PieceArea(List<(double X, double Y)> p) => Enumerable.Range(0, p.Count).Sum(k => p[k].X * p[(k + 1) % p.Count].Y - p[(k + 1) % p.Count].X * p[k].Y) / 2;
+
+    // The two parts of a cell cut to five corners, split as ETABS does (TrapezoidTorsion's summary).
+    static IEnumerable<List<(double X, double Y)>> HalvesOf(List<(double X, double Y)> piece, List<(double X, double Y)> cell, double tolerance, bool alwaysAlong)
+    {
+        double left = cell[0].X, right = cell[2].X, bottom = cell[0].Y, top = cell[2].Y;
+        bool Same((double X, double Y) p, (double X, double Y) q) => Math.Abs(p.X - q.X) <= tolerance && Math.Abs(p.Y - q.Y) <= tolerance;
+        bool OnSide((double X, double Y) p) => Math.Abs(p.X - left) <= tolerance || Math.Abs(p.X - right) <= tolerance;
+        bool OnEnd((double X, double Y) p) => Math.Abs(p.Y - bottom) <= tolerance || Math.Abs(p.Y - top) <= tolerance;
+        var corner = cell.First(c => !piece.Any(p => Same(p, c)));
+        var cuts = piece.Where(p => !cell.Any(c => Same(p, c))).ToList();
+        var onSide = cuts.First(p => OnSide(p) && !OnEnd(p));
+        var onEnd = cuts.First(p => OnEnd(p) && !OnSide(p));
+        // The shares of the cell's width and height that are cut off (98 trapezoids of ETABS's, 2026-12-22).
+        var across = !alwaysAlong && Math.Abs(onEnd.X - corner.X) / (right - left) + Math.Abs(onSide.Y - corner.Y) / (top - bottom) < 1;
+        (double, double, double)[] halves = across ? [(0, 1, -onSide.Y), (0, -1, onSide.Y)] : [(1, 0, -onEnd.X), (-1, 0, onEnd.X)];
+        return halves.Select(half => ClipPiece(piece, [half], tolerance));
+    }
+
+    // The distance between the closest two points of a mesh (TrapezoidTorsionKnown).
+    static double ClosestPoints(List<(double X, double Y)> points)
+    {
+        var closest = double.MaxValue;
         for (var p = 0; p < points.Count; p++)
             for (var q = 0; q < p; q++)
-                closest = Math.Min(closest, Math.Sqrt(Sq(points[p].X - points[q].X) + Sq(points[p].Y - points[q].Y)) / h);
+                closest = Math.Min(closest, Math.Sqrt(Sq(points[p].X - points[q].X) + Sq(points[p].Y - points[q].Y)));
+        return closest;
+    }
 
-        // The warping function: four-node elements by two by two Gauss points, triangles exactly, about the centroid.
-        double cx = w / 2, cy = d * (bb + 2 * b) / (3 * (b + bb));
+    // The torsion constant of a mesh of elements of three and four points, about the centroid.
+    static double WarpingTorsion(List<(double X, double Y)> points, List<int[]> elements, double cx, double cy)
+    {
+        // The warping function: four-node elements by two by two Gauss points, triangles exactly.
         int n = points.Count;
         var k2 = new double[n, n];
         var load = new double[n];
@@ -343,6 +366,56 @@ public sealed partial class EdbEdits
         var work = 0.0;
         for (var r = 0; r < m; r++) work += z[r] * load[r + 1];
         return polar - work;
+    }
+
+    /// <summary>
+    /// ETABS's torsion constant of a concrete tee or L whose web tapers: a trapezoid's mesh for the web and whole cells for the flange, the
+    /// width cut at every corner's x and the depth at the flange's edge. ETABS's own two (TEEL's TL2, 700 x 1200 x 200 x 300 with 250 at the
+    /// tip, in mm: 6981109201 for the tee, 6650570209 for the L; 2026-12-23) to the last digits.
+    /// </summary>
+    /// <param name="closest">The distance between the two closest points of the mesh over the element size, as TrapezoidTorsion's.</param>
+    public static double TaperedWebTorsion(bool tee, double d, double b, double tf, double tw, double tip, out double closest)
+    {
+        double area = b * tf + (tw + tip) / 2 * (d - tf), h = Math.Sqrt(area / 400), tolerance = 1e-9 * h;
+        // The web's trapezoid, counter-clockwise, and the levels between which the flange is.
+        (double X, double Y)[] web = tee ? [((b - tip) / 2, 0), ((b + tip) / 2, 0), ((b + tw) / 2, d - tf), ((b - tw) / 2, d - tf)] : [(0, tf), (tw, tf), (tip, d), (0, d)];
+        var (flangeBottom, flangeTop) = tee ? (d - tf, d) : (0, tf);
+        var sides = Enumerable.Range(0, 4).Select(k => (P: web[k], Q: web[(k + 1) % 4])).Select(s => (A: s.P.Y - s.Q.Y, C: s.Q.X - s.P.X, E: (s.Q.Y - s.P.Y) * s.P.X - (s.Q.X - s.P.X) * s.P.Y)).ToArray();
+        var xs = MeshLines([.. web.Select(p => p.X).Append(0).Append(b).Distinct().Order()], h);
+        var ys = MeshLines([0, tee ? d - tf : tf, d], h);
+        var nodes = new Dictionary<(long, long), int>();
+        var points = new List<(double X, double Y)>();
+        var elements = new List<int[]>();
+        double sx = 0, sy = 0;
+        int Node((double X, double Y) p)
+        {
+            var key = ((long)Math.Round(p.X / h * 1e7), (long)Math.Round(p.Y / h * 1e7));
+            if (!nodes.TryGetValue(key, out var id)) { nodes[key] = id = points.Count; points.Add(p); }
+            return id;
+        }
+        void Add(List<(double X, double Y)> piece)
+        {
+            if (piece.Count is not (3 or 4) || PieceArea(piece) <= 1e-12 * h * h) return;
+            elements.Add([.. piece.Select(Node)]);
+            for (var k = 0; k < piece.Count; k++)
+            {
+                var (p, q) = (piece[k], piece[(k + 1) % piece.Count]);
+                var cross = p.X * q.Y - q.X * p.Y;
+                (sx, sy) = (sx + (p.X + q.X) * cross / 6, sy + (p.Y + q.Y) * cross / 6);
+            }
+        }
+        for (var i = 0; i + 1 < xs.Length; i++)
+            for (var j = 0; j + 1 < ys.Length; j++)
+            {
+                List<(double X, double Y)> cell = [(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])];
+                var middle = (ys[j] + ys[j + 1]) / 2;
+                if (middle > flangeBottom && middle < flangeTop) { Add(cell); continue; }
+                var piece = ClipPiece(cell, sides, tolerance);
+                if (piece.Count != 5) { Add(piece); continue; }
+                foreach (var half in HalvesOf(piece, cell, tolerance, false)) Add(half);
+            }
+        closest = ClosestPoints(points) / h;
+        return WarpingTorsion(points, elements, sx / area, sy / area);
     }
 
     /// <summary>The torsion constant as the program works it out (TrapezoidTorsion), for the .s2k writer and AddTrapezoidSection.</summary>
