@@ -18,6 +18,34 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.127 (2026-12-24, the results and design release, on Ahmed's ask): PR 1236, 1237, 1238, 1240 (together in PR 1242)
+
+The results and design release Ahmed asked for, after the modelling one (0.4.126).
+
+**Faults of earlier versions, fixed here**
+- **ETABS design ratios:** a Chinese column's axial compression ratio and IS 11384's Pcr ratio were counted as demand over capacity. They are still shown, as what they are.
+- ETABS punching: one check without a number hid the ratios of the others. It now shows ETABS's own words at its point, and the others show.
+- Large ETABS models: a call was given up after 3 minutes, so Modal Direction Factors and what was read after it could be missing. It is now read last, for up to 7 minutes. Shell results came for the first 8 modes only; every mode is now offered by name.
+
+**Results after a Run**
+- Combinations of Joint Drifts and Joint Design Reactions are given. The Run sets one combination of each kind against the program's own and does not give a kind that differs. A drift with a load case of several steps in it is not made, and is named.
+- SAFE 20.1: joint, frame and shell results worked out from SAFE's own result files equal SAFE's on three models Ehab analysed (Dead, Live, Temp and the first mode).
+- "Not proven" stays in the view's title for as long as such a result is shown.
+
+**Design**
+- ETABS: design results of composite walls, and diagonal reinforcing of masonry and concrete spandrels, are shown. ETABS 23.2 has no table of steel connection design.
+- ETABS: a Chinese pier's three end values are saved in the .EDB. Ten values that ETABS itself drops when it saves are kept in the .EDB's File > Comments and Log; ETABS shows them there but does not design with them, and the Engine puts them in at its Run.
+- SAP2000 and SAFE: 26 of the 51 design settings that only went in at the Run are now saved in the file. The other 25 still go in at the Run only.
+- SAFE: slab, strip and punching results are asked for even when SAFE lists their tables as empty.
+
+**Not proven yet:** none of the programs has run or opened a file of this version.
+- **Every SAFE design result:** no designed SAFE model has been seen. Compare with SAFE's own tables before you use one.
+- Results of SAFE 21, 22 and 23 after a Run; every load case is checked against SAFE there. For SAFE 20.1, end releases, line springs, drop and ribbed slabs, prestress and large models were not in the three models.
+- ETABS: composite wall, masonry and concrete spandrel design results, a Chinese pier's end values, and combinations and joint tables on a large model.
+- SAP2000 and SAFE: the 26 settings. After a Run the Engine compares SAP2000's with what SAP2000 reads and says what differs.
+
+The list, with what would prove each, is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
+
 ### 0.4.126 (2026-12-24, the modelling release, on Ahmed's ask): PR 1235, 1239, 1241
 
 The modelling release Ahmed asked for: the last two open modelling items of SAFE. Results and design work follows in a release of its own.
