@@ -290,7 +290,7 @@ CompositeOverwrite@26: s:Guid i i:DesignSect Q(b):Shored Q(d):BeamFy Q(d):BeamFu
 CompositeEnvelope@23: s:Guid x1098   # its design envelope, the program's own results, kept as read
 CompositeOverwrite@16: s:Guid x932   # kept byte for byte: 1,719 in HC1 MICE R135, each 993 bytes from one name to the next (Ehab 2026-12-14)
 SpandrelOverwrite@3: s:Name i i:StoryNumber i:SpandrelNumber b i:Colour x220   # kept byte for byte after the colour: 27 in HC1 MICE R135 (Ehab 2026-12-14)
-SpandrelOverwrite@4: s:Name i i:StoryNumber i:SpandrelNumber b i:Colour d d d d i:DoDesign d:LLRF i:Seismic i d:Length d:ThkLeft d:DepthLeft d:CovBotLeft d:CovTopLeft d:SlabWidthLeft d:SlabDepthLeft d:ThkRight d:DepthRight d:CovBotRight d:CovTopRight d:SlabWidthRight d:SlabDepthRight i:Material i:ConsiderVc i:IgnorePu x56   # ETABS 23.2 (E1, CPM-SP2 multistory): four bytes more than format 3; the values named from OW04, OW11 and OW18 (2026-12-23), each one different
+SpandrelOverwrite@4: s:Name i i:StoryNumber i:SpandrelNumber b i:Colour d d d d i:DoDesign d:LLRF i:Seismic i:SDGrade d:Length d:ThkLeft d:DepthLeft d:CovBotLeft d:CovTopLeft d:SlabWidthLeft d:SlabDepthLeft d:ThkRight d:DepthRight d:CovBotRight d:CovTopRight d:SlabWidthRight d:SlabDepthRight i:Material i:ConsiderVc i:IgnorePu x56   # ETABS 23.2 (E1, CPM-SP2 multistory): four bytes more than format 3; the values named from OW04, OW11 and OW18 (2026-12-23), each one different
 CompositeColumnPreferences@4: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4
 CompositeColumnPreferences@2: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4   # as format 4 (Laheq models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 CompositeColumnPreferences@1: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*3 d i d
