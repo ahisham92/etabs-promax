@@ -62,7 +62,9 @@ public static class ProgramForms
         var found = new List<string>();
         foreach (var prefix in OverwritePrefixes(target, kind))
             if ((cat.Keys.FirstOrDefault(k => k.Equals(prefix + code, StringComparison.OrdinalIgnoreCase))
-                ?? cat.Keys.FirstOrDefault(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && Norm(k[prefix.Length..]) == Norm(code))) is { } t)
+                ?? cat.Keys.FirstOrDefault(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && Norm(k[prefix.Length..]) == Norm(code))
+                // The preferences of BS 5950-1990 are "BS 5950-90" in ETABS's tables, its overwrites "BS 5950-1990" (OW40, 2026-12-24).
+                ?? cat.Keys.FirstOrDefault(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && Norm(k[prefix.Length..]) == Norm(CodeInFile(target, code)))) is { } t) // ETABS itself
                 found.Add(t);
         return found;
     }
