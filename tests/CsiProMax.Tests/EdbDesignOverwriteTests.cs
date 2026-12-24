@@ -291,6 +291,22 @@ static class EdbDesignOverwriteTests
             if (File.Exists(Path.Combine(more, name, name + ".EDB")))
                 yield return ($"edb save: {table} design overwrites of {code.Trim()} as ETABS saved {name}: read, taken off and put back", () => AsSaved(Path.Combine(more, name), name, table, count, code));
 
+        // Every overwrite and its code that no save of ETABS's shows with a value (Ahmed 2026-12-24, nothing left open): each is written
+        // at the place found for it, read back the same, said to be not proven, and gone when it is taken off again.
+        foreach (var (name, kind, code, prefix, count) in new[]
+        {
+            ("PREFS/PR11", "concrete", "Chinese 2010", "Concrete Beam Overwrites - ", 10), ("PREFS/PR11", "concrete", "Chinese 2010", "Concrete Column Overwrites - ", 9),
+            ("PREFS2/OW00", "steel", "Chinese 2018", "Steel Frame Design Overwrites - ", 20), ("PREFS2/OW00", "steel", "SP 16-13330-2017", "Steel Frame Design Overwrites - ", 3),
+            ("PREFS2/OW00", "steel", "EN 1993-1-1-2022", "Steel Frame Design Overwrites - ", 3), ("PREFS2/OW00", "steel", "Italian NTC 2018", "Steel Frame Design Overwrites - ", 3), ("PREFS2/OW00", "steel", "IS 800-2007", "Steel Frame Design Overwrites - ", 2),
+            ("PREFS2/OW01", "composite", "AISC 360-22", "Composite Beam Design Overwrites - ", 2), ("PREFS2/OW01", "composite", "Chinese 2018", "Composite Beam Design Overwrites - ", 3), ("PREFS2/OW41", "composite_column", "Eurocode 4-2004", "Composite Column Design Overwrites - ", 2),
+            ("PREFSOV/OV00", "shear_wall", "Chinese 2010", "Shear Wall Pier Design Overwrites - ", 7), ("PREFSOV/OV00", "shear_wall", "ACI 318-19", "Shear Wall Pier Design Overwrites - AISC 360-22 Composite", 7), ("PREFS2/OW04", "shear_wall", "Chinese 2010", "Shear Wall Spandrel Design Overwrites - ", 3),
+        })
+        {
+            var source = Path.Combine(Path.GetDirectoryName(saves)!, name.Replace('/', Path.DirectorySeparatorChar), name[(name.IndexOf('/') + 1)..] + ".EDB");
+            if (File.Exists(source))
+                yield return ($"edb save: every {prefix.TrimEnd(' ', '-').ToLowerInvariant()} item no save shows is written under {code}, read back and taken off", () => NotSeen(source, kind, code, prefix, count));
+        }
+
         // A36-Part4's piers: 34 with bars 20 and 14 left to be checked and 3 with bars 12 designed, as ETABS's own table and .e2k of them say.
         var samples = Path.GetFullPath(Path.Combine(folder, "..", "..", "edb-older-versions", "samples"));
         var a36 = Path.Combine(samples, "edits4", "a36", "421-EQZ-ASCE710.EDB");
@@ -413,4 +429,48 @@ static class EdbDesignOverwriteTests
             File.Delete(output);
         });
     }
+
+    static void NotSeen(string source, string kind, string code, string prefix, int count)
+    {
+        var (wall, column) = (kind == "shear_wall", prefix.Contains("Column", StringComparison.Ordinal));
+        var work = Path.Combine(Path.GetTempPath(), $"cpm-notseen-{Guid.NewGuid():N}.EDB");
+        var model = EdbSave.Open(source);
+        ProgramForms.SetCode(model, kind, code);
+        var table = prefix.EndsWith("Composite", StringComparison.Ordinal) ? prefix : ProgramForms.OverwriteTables("etabs", kind, ProgramForms.Code(model, kind)).First(t => t.StartsWith(prefix, StringComparison.Ordinal));
+        var pier = prefix.Contains("Pier", StringComparison.Ordinal);
+        // The decks, bars, plates and limits have rules of their own beside other items; their tests are the ones above.
+        string[] other = ["za", "zs", "PlWidth", "PlThick", "CoverPlate", "BeamSpacing", "MaxStudsPerRow", "MaxDepth", "MinDepth", "MaxWidth", "MinWidth", "DeckLeft", "DeckRight", "DeckDirLeft", "DeckDirRight", "LBarTop", "LBarBot", "RebarTop", "RebarBot", "Rolled", "ConsRebar"];
+        var items = EdbModel.NotProvenOverwrites(table).Where(x => !other.Contains(x.Key)).Select((x, i) => (x.Key, x.Said, Value: x.Choices.Length > 0 ? x.Choices[^1] is "No" ? "Yes" : x.Choices[^1] : x.Whole ? "45" : N(1.25 + i / 100.0))).ToList();
+        Check(items.Count >= count, $"{items.Count} items no save shows in {table}: {string.Join(", ", items.Select(i => i.Key))}");
+        Assign? At(StructuralModel m) => wall ? null : m.LineAssigns.First(a => a.Tables?.Keys.Any(t => t.StartsWith(prefix, StringComparison.Ordinal)) == true || kind == "concrete" && m.Line(a.Label)?.Kind == (column ? LineKind.Column : LineKind.Beam));
+        var on = At(model) as LineAssign;
+        var labelled = pier ? "Pier" : "Spandrel";
+        var first = wall ? model.DefinitionTables!.First(t => t.Key.StartsWith($"Shear Wall {labelled} Design Overwrites", StringComparison.Ordinal)).Value[0] : null;
+        Dictionary<string, string> Row(StructuralModel m) => (wall ? m.DefinitionTables?.GetValueOrDefault(table)?.Find(r => r[labelled] == first![labelled] && r["Story"] == first["Story"])
+            : m.LineAssigns.First(a => a.Label == on!.Label && a.Story == on.Story).Tables?.GetValueOrDefault(table)?.FirstOrDefault()) ?? [];
+        void Put(StructuralModel m, IEnumerable<(string Key, string Value)> values)
+        {
+            var row = values.ToDictionary(v => v.Key, v => v.Value);
+            if (!wall) { AssignTables.Set(m.LineAssigns.First(a => a.Label == on!.Label && a.Story == on.Story), new Dictionary<string, List<Dictionary<string, string>>> { [table] = row.Count == 0 ? [] : [row] }); return; }
+            var rows = m.DefinitionTables![table] = (m.DefinitionTables.GetValueOrDefault(table) ?? []).Where(r => !(r[labelled] == first![labelled] && r["Story"] == first["Story"])).ToList();
+            if (row.Count > 0) { row[labelled] = first![labelled]; row["Story"] = first["Story"]; rows.Add(row); }
+        }
+        Put(model, items.Select(i => (i.Key, i.Value)));
+        var r = EdbSave.Save(source, model, work);
+        Check(r.Written && r.Refused.Count == 0, $"refused: {string.Join("; ", r.Refused.Take(5))}");
+        var unsaid = items.Where(i => !r.Unproven!.Any(u => u.Contains(i.Said, StringComparison.Ordinal))).Select(i => i.Key).ToList();
+        Check(unsaid.Count == 0, $"not said to be not proven: {string.Join(", ", unsaid)}");
+        var back = EdbSave.Open(work);
+        var (now, wrong) = (Row(back), new List<string>());
+        foreach (var (key, _, value) in items) if (now.GetValueOrDefault(key) != value) wrong.Add($"{key} {value} reads back {now.GetValueOrDefault(key) ?? "nothing"}");
+        Check(wrong.Count == 0, string.Join("; ", wrong));
+        Put(back, []);
+        r = EdbSave.Save(work, back, work + ".off");
+        Check(r.Written && r.Refused.Count == 0, $"taken off, refused: {string.Join("; ", r.Refused.Take(5))}");
+        now = Row(EdbSave.Open(work + ".off"));
+        Check(!items.Any(i => now.ContainsKey(i.Key)), $"left after it was taken off: {string.Join(", ", items.Where(i => now.ContainsKey(i.Key)).Select(i => i.Key))}");
+        File.Delete(work); File.Delete(work + ".off");
+    }
+
+    static string N(double d) => d.ToString("G15", System.Globalization.CultureInfo.InvariantCulture);
 }

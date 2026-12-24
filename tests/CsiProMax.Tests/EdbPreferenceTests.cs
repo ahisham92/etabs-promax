@@ -26,6 +26,17 @@ static class EdbPreferenceTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("design overwrites: a Chinese steel's F and Fv and SP 16's Ry change with the units, and AISC's Ry does not", () =>
+        {
+            var m = new StructuralModel { Target = ProgramOptions.Etabs, Units = new Units { Force = "KN", Length = "M", Temperature = "C" } };
+            void Add(string label, string table, params (string, string)[] row) => m.LineAssigns.Add(new LineAssign { Label = label, Story = "Story1", Tables = new() { [table] = [row.ToDictionary(x => x.Item1, x => x.Item2)] } });
+            Add("B1", "Steel Frame Design Overwrites - Chinese 2010", ("F", "215000"), ("Fv", "125000"));
+            Add("B2", "Steel Frame Design Overwrites - SP 16-13330-2017", ("Ry", "240000"));
+            Add("B3", "Steel Frame Design Overwrites - AISC 360-16", ("Ry", "1.1"));
+            var o = ModelUnits.Convert(m, new Units { Force = "N", Length = "MM", Temperature = "C" }).LineAssigns.SelectMany(a => a.Tables!.Values.First()[0].Values).ToList();
+            Check(o is ["215", "125", "240", "1.1"], string.Join(" ", o));
+        });
+
         yield return ("design preferences: every field of every code's form has its item, once", () =>
         {
             var m = new StructuralModel { Target = "etabs" };
@@ -80,25 +91,76 @@ static class EdbPreferenceTests
             ProgramForms.Set(model, table, new Dictionary<string, string> { ["PhiSteel"] = "0.8", ["CoverTop"] = "31" });
             var output = Path.Combine(Path.GetTempPath(), "cpm-pref-noplace.EDB");
             var r = EdbSave.Save(file, model, output);
-            Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("PhiSteel 0.8")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+            Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("PHISTEELCSA 0.8")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
             Check(ProgramForms.Values(EdbSave.Open(output), table).First(v => v.Field.Key == "CoverTop").Value == "31", "the cover is written");
+            // It goes to ETABS with the text file, by the word ETABS's own text of this save has, and is kept beside the .EDB (2026-12-24).
+            Check(ProgramForms.E2kPreferences(model, "slab").GetValueOrDefault("PHISTEELCSA") == "0.8", "PHISTEELCSA is on the text's line");
+            DesignKept.Write(model, output);
+            var kept = EdbSave.Open(output);
+            Check(DesignKept.Read(kept, output).Contains("PhiSteel 0.8") && ProgramForms.Values(kept, table).First(v => v.Field.Key == "PhiSteel").Value == "0.8" && !DesignKept.Changed(kept, output), "put back from the file beside it");
+            File.Delete(DesignKept.FileFor(output));
             File.Delete(output);
         });
 
-        yield return ("edb save: the Chinese code's column overwrites no save shows a place for do not stop the save, and its note names them", () =>
+        yield return ("edb save: a column overwrite no save shows a place for does not stop the save, and its note names it", () =>
         {
-            const string table = "Concrete Column Overwrites - Chinese 2010";
-            var file = Path.Combine(saves, "PR11", "PR11.EDB");
+            // ETABS's own table does not keep the crack width factor either (PR12: 1.75355 sent, nothing back).
+            const string table = "Concrete Column Overwrites - EN 1992-1-1-2023";
+            var file = Path.Combine(saves, "PR12", "PR12.EDB");
             var model = EdbSave.Open(file);
-            ProgramForms.SetCode(model, "concrete", "Chinese 2010");
             var column = model.LineAssigns.First(a => model.Line(a.Label)?.Kind == LineKind.Column);
-            AssignTables.Set(column, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [new() { ["MMFTop"] = "1.3", ["LLRF"] = "0.8" }] });
+            AssignTables.Set(column, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [new() { ["CrackKw"] = "1.3", ["LLRF"] = "0.8" }] });
             var output = Path.Combine(Path.GetTempPath(), "cpm-overwrite-noplace.EDB");
             var r = EdbSave.Save(file, model, output);
-            Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("MMFTop 1.3")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+            Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("CrackKw 1.3")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
             Check(EdbSave.Open(output).LineAssigns.First(a => a.Label == column.Label && a.Story == column.Story).Tables!.Any(t => t.Value[0].GetValueOrDefault("LLRF") == "0.8"), "the reduction factor beside it is written");
-            File.Delete(output);
+            DesignKept.Write(model, output);
+            var kept = EdbSave.Open(output);
+            Check(DesignKept.Read(kept, output).Contains("CrackKw 1.3") && kept.LineAssigns.First(a => a.Label == column.Label && a.Story == column.Story).Tables![table][0] is var back && back["CrackKw"] == "1.3" && back["LLRF"] == "0.8", "put back from the file beside it");
+            File.Delete(output); File.Delete(DesignKept.FileFor(output));
         });
+
+        // As the engineer does it in the Engine: set, saved, opened again, saved again and taken off (Ahmed 2026-12-24).
+        var deck = Path.Combine(saves, "..", "PREFSOV", "OV03", "OV03.EDB");
+        if (File.Exists(deck))
+            yield return ("edb save: a composite beam's own slab width, which ETABS's save loses, is there again when the Engine opens the file", () =>
+            {
+                var work = Path.Combine(Path.GetTempPath(), "cpm-kept-" + Guid.NewGuid().ToString("N") + ".EDB");
+                File.Copy(deck, work);
+                try
+                {
+                    CsiProMax.Assistant.Etabs.OfflineEtabs Opened()
+                    {
+                        var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+                        engine.Replace(CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(work)!.Model, "");
+                        return engine;
+                    }
+                    static (LineAssign Beam, string Table, Dictionary<string, string> Row) Of(CsiProMax.Assistant.Etabs.OfflineEtabs e)
+                    {
+                        var beam = e.Model.LineAssigns.First(a => a.Tables?.Keys.Any(t => t.StartsWith("Composite Beam Design Overwrites", StringComparison.Ordinal)) == true);
+                        var table = beam.Tables!.Keys.First(t => t.StartsWith("Composite Beam Design Overwrites", StringComparison.Ordinal));
+                        return (beam, table, new(beam.Tables[table][0]));
+                    }
+                    static void Set(CsiProMax.Assistant.Etabs.OfflineEtabs e, string? width)
+                    {
+                        var (beam, table, row) = Of(e);
+                        foreach (var (key, value) in new[] { ("DeckLeftWidthCond", width is null ? null : "User Defined"), ("DeckWidthLeft", width) }) if (value is null) row.Remove(key); else row[key] = value;
+                        AssignTables.Set(beam, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
+                    }
+                    var engine = Opened();
+                    Set(engine, "37.5");
+                    var said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("DeckWidthLeft 37.5") && File.Exists(DesignKept.FileFor(work)), said);
+                    engine = Opened();
+                    Check(Of(engine).Row.GetValueOrDefault("DeckWidthLeft") == "37.5", "not there after opening: " + string.Join(" ", Of(engine).Row.Select(x => x.Key + "=" + x.Value)));
+                    said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(said.Contains("already holds the model"), "saved again: " + said);
+                    Set(engine, null);
+                    said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(!File.Exists(DesignKept.FileFor(work)) && !Of(Opened()).Row.ContainsKey("DeckWidthLeft"), "taken off: " + said);
+                }
+                finally { File.Delete(work); File.Delete(DesignKept.FileFor(work)); }
+            });
 
         var piers = Path.Combine(saves, "..", "PREFSOV", "OV00", "OV00.EDB");
         if (File.Exists(piers))
@@ -108,12 +170,15 @@ static class EdbPreferenceTests
                 var model = EdbSave.Open(piers);
                 var row = model.DefinitionTables!.First(t => t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.Ordinal)).Value[0];
                 ProgramForms.SetCode(model, "shear_wall", "Chinese 2010");
-                model.DefinitionTables![table] = [new() { ["Pier"] = row["Pier"], ["Story"] = row["Story"], ["MMF"] = "1.2", ["LLRF"] = "0.8" }];
+                model.DefinitionTables![table] = [new() { ["Pier"] = row["Pier"], ["Story"] = row["Story"], ["EndDepth"] = "300", ["LLRF"] = "0.8" }];
                 var output = Path.Combine(Path.GetTempPath(), "cpm-pier-noplace.EDB");
                 var r = EdbSave.Save(piers, model, output);
-                Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("MMF 1.2")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+                Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("EndDepth 300")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
                 Check(EdbSave.Open(output).DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault("LLRF") == "0.8"), "the reduction factor beside it is written");
-                File.Delete(output);
+                DesignKept.Write(model, output);
+                var kept = EdbSave.Open(output);
+                Check(DesignKept.Read(kept, output).Contains("EndDepth 300") && kept.DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault("EndDepth") == "300" && x.GetValueOrDefault("LLRF") == "0.8"), "put back from the file beside it");
+                File.Delete(output); File.Delete(DesignKept.FileFor(output));
             });
     }
 

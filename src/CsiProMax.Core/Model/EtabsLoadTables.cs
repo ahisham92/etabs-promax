@@ -103,6 +103,8 @@ public static class EtabsLoadTables
     /// overwrites, exposure widths and ordinates, parapet height, user loads, control displacement), else null.</summary>
     public static ModelUnits.Dim? FieldDim(string table, string field)
     {
+        // F and Fv are a Chinese steel's strengths and Ry is SP 16's; in other tables they are plain factors.
+        if (table.StartsWith("Steel Frame Design Overwrites - ", StringComparison.OrdinalIgnoreCase) && (field is "F" or "Fv" || field == "Ry" && table.Contains("SP 16", StringComparison.OrdinalIgnoreCase))) return ModelUnits.Dim.Stress;
         if (!Has(table)) return null;
         return field switch
         {

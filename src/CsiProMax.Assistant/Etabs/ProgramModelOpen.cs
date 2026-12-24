@@ -72,12 +72,13 @@ public static class ProgramModelOpen
             var keptAside = "";
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
             var panels = PanelsKept.Read(model, path, CsiProMax.ProgramFiles.EdbEdits.PanelPlaces(records)); // slab panels and support lines, kept beside the file
+            var design = CsiProMax.ProgramFiles.DesignKept.Read(model, path); // design values ETABS's own file does not hold
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model), Rest = SafeKept.RestStamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
-            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels }.Where(x => x.Length > 0)]);
+            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels, design }.Where(x => x.Length > 0)]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
     }
