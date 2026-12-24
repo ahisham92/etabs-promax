@@ -135,7 +135,7 @@ public static class DesignResults
             var type = n.Contains("area", StringComparison.Ordinal) || n.Contains("wall", StringComparison.Ordinal) || n.Contains("shell", StringComparison.Ordinal) ? "a" : "f";
             var unique = Col(data.Fields, "UniqueName", "Unique Name", "Area", "Frame");
             var pier = Col(data.Fields, "Pier Name", "PierName", "Pier", "Pier Label", "PierLabel");
-            var spandrel = Col(data.Fields, "Spandrel Name", "SpandrelName", "Spandrel", "Spandrel Label", "SpandrelLabel");
+            var spandrel = Col(data.Fields, "Spandrel Name", "SpandrelName", "Spandrel", "Spandrel Label", "SpandrelLabel", "SpandName", "SpandLabel"); // the last two are ETABS 23.2's own keys // ETABS itself
             if (unique < 0 || pier < 0 && spandrel < 0) continue;
             foreach (var r in data.Rows) Put(type, r[unique], pier >= 0 ? r[pier] : null, spandrel >= 0 ? r[spandrel] : null);
         }
