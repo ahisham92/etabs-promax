@@ -85,23 +85,24 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var xyz = members.Xyz;
         Span<double> p = stackalloc double[12];
         for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) p[3 * k + a] = xyz[3 * el.Joints[k] + a];
-        Span<double> e1 = stackalloc double[3], d1 = stackalloc double[3], d2 = stackalloc double[3];
+        Span<double> e2 = stackalloc double[3], d1 = stackalloc double[3], d2 = stackalloc double[3];
         for (var a = 0; a < 3; a++)
         {
-            e1[a] = n == 4 ? (p[3 + a] + p[6 + a] - p[a] - p[9 + a]) / 2 : p[3 + a] - p[a];
-            d1[a] = n == 4 ? p[6 + a] - p[a] : e1[a];
+            d1[a] = n == 4 ? p[6 + a] - p[a] : p[3 + a] - p[a];
             d2[a] = n == 4 ? p[9 + a] - p[3 + a] : p[6 + a] - p[a];
         }
         double n1 = d1[1] * d2[2] - d1[2] * d2[1], n2 = d1[2] * d2[0] - d1[0] * d2[2], n3 = d1[0] * d2[1] - d1[1] * d2[0];
         var len = Math.Sqrt(n1 * n1 + n2 * n2 + n3 * n3);
         if (!(len > 0)) return false;
         r[6] = n1 / len; r[7] = n2 / len; r[8] = n3 / len;
-        var dot = e1[0] * r[6] + e1[1] * r[7] + e1[2] * r[8];
-        for (var a = 0; a < 3; a++) e1[a] -= r[6 + a] * dot;
-        len = Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
-        if (!(len > 0)) return false;
-        for (var a = 0; a < 3; a++) r[a] = e1[a] / len;
-        r[3] = r[7] * r[2] - r[8] * r[1]; r[4] = r[8] * r[0] - r[6] * r[2]; r[5] = r[6] * r[1] - r[7] * r[0];
+        // Its axes are the element's own, laid in its plane: the stiffness modifiers lie along them (SAP2000 26.3, TS1, 2026-12-24).
+        ReadOnlySpan<double> own = el.Axes ?? Global;
+        var dot = own[3] * r[6] + own[4] * r[7] + own[5] * r[8];
+        for (var a = 0; a < 3; a++) e2[a] = own[3 + a] - r[6 + a] * dot;
+        len = Math.Sqrt(e2[0] * e2[0] + e2[1] * e2[1] + e2[2] * e2[2]);
+        if (!(len > 1e-6)) return false;
+        for (var a = 0; a < 3; a++) r[3 + a] = e2[a] / len;
+        r[0] = r[4] * r[8] - r[5] * r[7]; r[1] = r[5] * r[6] - r[3] * r[8]; r[2] = r[3] * r[7] - r[4] * r[6];
         Span<double> c = stackalloc double[3];
         for (var a = 0; a < 3; a++) { for (var k = 0; k < n; k++) c[a] += p[3 * k + a]; c[a] /= n; }
         for (var k = 0; k < n; k++)
