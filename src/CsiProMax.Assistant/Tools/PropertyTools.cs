@@ -29,6 +29,13 @@ public static class PropertyTools
     }
 
     /// <summary>Refuses extras the form has no field for before anything changes (a refusal leaves the model as it was).</summary>
+    /// <summary>The answer with what else was changed along with it (AlongWith), which the assistant and the page say.</summary>
+    internal static JsonObject Also(JsonObject answer, IReadOnlyCollection<string> also)
+    {
+        if (also.Count > 0) answer["also_changed"] = new JsonArray([.. also.Select(x => (JsonNode)x)]);
+        return answer;
+    }
+
     private static void CheckExtras(JsonElement a, string[] fields, string what)
     {
         if (!a.TryGetProperty("extras", out var x) || x.ValueKind != JsonValueKind.Object) return;
@@ -57,8 +64,9 @@ public static class PropertyTools
             Ask.Changes, (a, e) =>
             {
                 var link = Offline(e);
-                var mat = Core(() => link.Edit(m => PropertyDefs.SetMaterial(m, a.Need("name"), Was(a), a.Need("type"), a.Text("grade") is { Length: > 0 } g ? g : null, Values(a, "values", true), Texts(a), RowsOf(a))));
-                return new JsonObject { ["material"] = mat.Name, ["type"] = mat.Type };
+                var also = new List<string>();
+                var mat = Core(() => link.Edit(m => { var kept = AlongWith.Kept(m, Was(a) ?? a.Need("name")); var made = PropertyDefs.SetMaterial(m, a.Need("name"), Was(a), a.Need("type"), a.Text("grade") is { Length: > 0 } g ? g : null, Values(a, "values", true), Texts(a), RowsOf(a)); also = AlongWith.MaterialType(m, kept, made); return made; }));
+                return Also(new JsonObject { ["material"] = mat.Name, ["type"] = mat.Type }, also);
             }, a => $"Define the material {a.Text("name")}"),
         new("frame_section_to_sd",
             "Define > Frame Sections > Convert to SD Section (convert true: the section itself becomes a Section Designer section, its members keep it) or Copy to SD Section (convert false: a new Section Designer section named SD + its name).",
@@ -91,9 +99,14 @@ public static class PropertyTools
                 {
                     var rows = a.TryGetProperty("rows", out var rs) && rs.ValueKind == JsonValueKind.Array
                         ? rs.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object).Select(r => (IReadOnlyDictionary<string, string>)r.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString())).ToList() : null;
+                    var also = new List<string>();
                     var t = Core(() => link.Edit(m =>
                     {
+                        // SAP2000's lists take their sections in a form and table of their own.
+                        var unlisted = shape == "Auto Select" && rows is not { Count: > 0 } && !fields.ContainsKey("IncludedSec") && m.Target != ProgramOptions.Sap2000;
+                        if (unlisted && AlongWith.NoAutoSelect(m) is { } why) throw new ArgumentException(why);
                         var sec = FrameTableShapes.Set(m, a.Need("name"), Was(a), shape, a.Text("material"), fields, rows);
+                        if (unlisted) also = AlongWith.AutoSelectSizes(m, sec);
                         if (mods.Count > 0) PropertyDefs.SetModifiers(sec.Lines, PropertyDefs.FrameModifiers, mods);
                         // A Section Designer section's shapes, as its SDSECTION lines (each without SDSECTION and the name).
                         if (shape == "SD Section" && a.TryGetProperty("sd_lines", out var sd) && sd.ValueKind == JsonValueKind.Array)
@@ -104,17 +117,22 @@ public static class PropertyTools
                         }
                         return sec;
                     }));
-                    return new JsonObject { ["section"] = t.Name, ["shape"] = t.Shape };
+                    return Also(new JsonObject { ["section"] = t.Name, ["shape"] = t.Shape }, also);
                 }
+                var library = new List<string>();
                 var s = Core(() => link.Edit(m =>
                 {
-                    var sec = PropertyDefs.SetShape(m, a.Need("name"), Was(a), shape, a.Need("material"), dims);
+                    // A size of the program's library (W14X455) the section does not have yet.
+                    var size = dims.Count == 0 && m.FrameSections.Find(x => x.Name == (Was(a) ?? a.Need("name")))?.Shape != shape ? AlongWith.LibraryShape(m, shape) : null;
+                    if (size is { } own) library = [own.Said];
+                    var sec = PropertyDefs.SetShape(m, a.Need("name"), Was(a), size is null ? shape : "Steel I/Wide Flange", a.Need("material"), size?.Dims ?? dims);
                     if (mods.Count > 0) PropertyDefs.SetModifiers(sec.Lines, PropertyDefs.FrameModifiers, mods);
                     if (a.TryGetProperty("extras", out var x) && x.ValueKind == JsonValueKind.Object)
                         PropertyDefs.SetFrameExtras(sec, x.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString()));
+                    if (size is { Fillet: > 0 } rounded) PropertyDefs.SetFrameExtras(sec, new Dictionary<string, string>(PropertyDefs.FrameExtras(sec)) { ["FilletRad"] = E2kText.Number(rounded.Fillet) });
                     return sec;
                 }));
-                return new JsonObject { ["section"] = s.Name, ["shape"] = s.Shape, ["area"] = s.Area };
+                return Also(new JsonObject { ["section"] = s.Name, ["shape"] = s.Shape, ["area"] = s.Area }, library);
             }, a => $"Define the frame section {a.Text("name")}"),
         new("define_shell_type",
             "Adds or changes a slab or wall section with its type (Define > Section Properties > Slab or Wall Sections): kind slab or wall; slab_type Slab, Drop, Stiff, Ribbed, Waffle, Mat, Footing; modeling ShellThin, ShellThick, Membrane, Layered (a wall also Composite where the model's program has it, with composite: concrete, steel, length (Wall / Pier; left out for Beam / Spandrel), total_thick, plate_thick (web), flange_thick, tie_diameter, tie_spacing, in_plane and out_of_plane cracked modifiers, spandrel); one_way load distribution; a Ribbed slab also takes overall_depth, rib_width_top, rib_width_bottom, rib_spacing and rib_direction (local axis 1 or 2 the ribs run along); a Waffle slab takes the same with rib_spacing for the ribs parallel to the 1 axis and rib_spacing_2 for those parallel to the 2 axis; a Layered section may leave material empty (its layers carry the materials); modifiers F11MOD F22MOD F12MOD M11MOD M22MOD M12MOD V13MOD V23MOD MMOD WMOD (e.g. cracked slabs M11MOD 0.25). extras: the form's other fields (NotSizeType NotAutoFact NotUserSize Color Notes; a wall's RigidZone; MatAngle and BendThick for SAP2000); given, they replace the ones it has.",
@@ -126,6 +144,7 @@ public static class PropertyTools
                 Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.ShellModifiers, mods); return 0; });
                 var wall = a.Need("kind").Equals("wall", StringComparison.OrdinalIgnoreCase);
                 CheckExtras(a, PropertyDefs.ShellExtraFields(wall), wall ? "A wall section" : "A slab section");
+                var also = new List<string>();
                 var s = Core(() => link.Edit(m =>
                 {
                     var sec = PropertyDefs.SetShellType(m, a.Need("name"), Was(a), wall, a.Text("slab_type", "Slab"), a.Text("modeling", wall ? "ShellThin" : "ShellThin"), a.Number("thickness"), a.Text("material", ""), a.Flag("one_way"),
@@ -135,9 +154,10 @@ public static class PropertyTools
                     if (mods.Count > 0) PropertyDefs.SetModifiers(sec.Lines, PropertyDefs.ShellModifiers, mods);
                     if (a.TryGetProperty("extras", out var x) && x.ValueKind == JsonValueKind.Object)
                         PropertyDefs.SetShellExtras(sec, x.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString()));
+                    also = AlongWith.OneLayer(m, sec, a.Number("thickness"), a.Text("material", ""));
                     return sec;
                 }));
-                return new JsonObject { ["section"] = s.Name, ["wall"] = s.IsWall, ["thickness"] = s.Thickness };
+                return Also(new JsonObject { ["section"] = s.Name, ["wall"] = s.IsWall, ["thickness"] = s.Thickness }, also);
             }, a => $"Define the section {a.Text("name")}"),
         new("define_deck",
             "Adds or changes a deck section (Define > Section Properties > Deck Sections, the Deck Property Data form): deck_type Filled, Unfilled or Solid Slab; slab_material (concrete) and deck_material (steel); slab_depth (tc, above the ribs), rib_depth (hr), rib_width_top (wrt), rib_width_bottom (wrb), rib_spacing (sr), shear_thickness and unit_weight of the deck; stud_diameter, stud_height and stud_fu of the shear studs; modifiers as a slab's; extras Color and Notes.",

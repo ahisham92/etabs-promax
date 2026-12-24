@@ -191,6 +191,7 @@ public static partial class EdbSave
         NotionalWords(target);
         MaterialDampingWords(target);
         MaterialFormWords(target);
+        ProgramCurves(file, target);
         NotionalFormWords(target);
         UnitModifiers(target);
         RowPatterns(target);
@@ -462,6 +463,7 @@ public static partial class EdbSave
         NotesPlan(planned, file, plan, edits, refused);
         MaterialRowsPlan(before, planned, file, plan, edits);
         AutoSelectPlan(planned, file, plan, edits, refused);
+        RigidZonePlan(planned, file, plan, edits); // EdbSave.RigidZone.cs
         if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
@@ -548,6 +550,7 @@ public static partial class EdbSave
         }
         SdRefusalsByName(before, target, refused); // a new section designer section named once, with why (EdbSave.Fsd.cs)
         if (refused.Count > 0) return new Result(false, edits, refused);
+        LibraryWords(before, target); // for the read-back only: the sections it names are not changed
         // Nothing planned is no proof that nothing changed: a change the plan has no step for (merge_joints, a floor's
         // corner moved, an area's corners in the other order) left the file as it was and was called "nothing to save"
         // (0.4.113 every-command test, silent drops; Ehab 2026-12-07). The file as it is goes through the same read-back
@@ -697,6 +700,7 @@ public static partial class EdbSave
         differ.AddRange(LinkRowDifferences(target, rowLinks, bytes));
         differ.AddRange(SapLinkDifferences(target, sapLinks, bytes));
         differ.AddRange(NotesDifferences(target, bytes));
+        differ.AddRange(RigidZoneDifferences(target, bytes));
         differ.AddRange(MaterialRowDifferences(target, bytes));
         differ.AddRange(NotionalDifferences(target, bytes));
         differ.AddRange(AutoSelectDifferences(target, bytes));
@@ -1242,7 +1246,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^display colours: |^add linear link |^add table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^add table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // A slab made another type or a membrane, and a deck given another type or other values: ETABS 23.2's own changes (GP5b), in
         // the same fields of SAFE 20.1's record (EdbEdits.ShellReshape.cs, 2026-12-23).
         + @"|^slab property .+ (slab type (Stiff|Mat|Footing|Ribbed|Waffle|Slab|Drop), .+|modelling type Membrane)$|^deck property .+ (changed \(.+\)|material .+|modifiers)$"
@@ -1477,7 +1481,7 @@ public static partial class EdbSave
             if (was.Combos.Find(w => w.Name == c.Name) is not { } before || ComboOf(before, true) is not var (kindWas, loadsWas) || ComboOf(c, true) is not var (kind, loads)) continue;
             if (kind == kindWas && loads.Count == loadsWas.Count && loads.Zip(loadsWas).All(p => p.First.Item1 == p.Second.Item1 && p.First.Item2 == p.Second.Item2 && Math.Abs(p.First.Item3 - p.Second.Item3) <= 1e-9 * Math.Max(1, Math.Abs(p.First.Item3)))) continue;
             if (loads is [(var only, false, 1.0)] && newCases.Contains(only) && now.LoadCases.Find(x => x.Name == only) is { } nl && AnalysisDefs.ReadCase(nl).Type == "Nonlinear Static") continue;
-            var gone = loadsWas.Where(l => l.Item2 ? now.Combos.All(x => x.Name != l.Item1) && !names.AutoCombos.Contains(l.Item1) : now.LoadCases.All(x => x.Name != l.Item1) && now.LoadPatterns.All(x => x.Name != l.Item1)).Select(l => (l.Item1, l.Item2)).ToList();
+            var gone = loadsWas.Where(l => l.Item2 ? now.Combos.All(x => x.Name != l.Item1) && !names.AutoCombos.Contains(l.Item1) : now.LoadCases.All(x => x.Name != l.Item1) && (now.LoadPatterns.All(x => x.Name != l.Item1) || was.LoadCases.Exists(x => x.Name == l.Item1))).Select(l => (l.Item1, l.Item2)).ToList();
             var cn = c.Name;
             if (gone.Count > 0) Delete(0, $"combination {cn}: without {string.Join(", ", gone.Select(g => g.Item1))}, deleted in this save", e => e.FreeCombination(cn, gone));
             Action<string, Action<EdbEdits>> change = loads.Any(l => l.Item2 ? lateCombos.Contains(l.Item1) || was.Combos.All(w => w.Name != l.Item1) : newCases.Contains(l.Item1)) ? Late : Do;
@@ -1570,11 +1574,13 @@ public static partial class EdbSave
         // Copies to a section designer section are written after every new section, as one may copy a section new in the
         // same save (every-button test 2026-12-06: CPM-ANGLE made, then Copy to SD Section on it).
         var sdCopies = new List<(string Name, string Source, List<double> Mods)>();
+        var autoLists = new List<(FrameSection List, List<string> Sizes)>();
         var sdDrawn = new HashSet<string>(StringComparer.Ordinal);
         var lengthM = ModelUnits.LengthM(was.Units.Length) ?? 1;
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             if (SafeShapePlan(was, now, f, outlined, Do, refused, names.Safe20 || names.Safe227)) continue;
+            if (AutoSizes(f) is { Count: > 0 } listed) { autoLists.Add((f, listed)); continue; } // after every new section, as it takes them by name
             if (SdCopySource(now, f) is { } sdSource) { sdCopies.Add((f.Name, sdSource, FrameModifiers(f.Lines))); continue; }
             if (SdOneRectangle(now, f) is not null || SdDrawnShapes(now, f, out var sdWhy) is not null) { sdDrawn.Add(f.Name); continue; }
             if (sdWhy.Length > 0) { No($"frame section {f.Name} (SD Section: {sdWhy})"); continue; }
@@ -1740,6 +1746,13 @@ public static partial class EdbSave
             if (old is not null && old.Count == bars.Count && old.All(kv => bars.GetValueOrDefault(kv.Key) == kv.Value)) continue;
             var (fn, words) = (f.Name, bars);
             Do($"section {fn}: rebar", e => e.SetConcreteRebar(fn, words));
+        }
+        // An auto select list that is new, or that a section is made into (EdbSave.AutoSelect.cs).
+        foreach (var (list, sizes) in autoLists)
+        {
+            if (sizes.FirstOrDefault(n => !now.FrameSections.Exists(x => x.Name == n)) is { } gone) { No($"auto select list {list.Name}: there is no frame section {gone}; the list"); continue; }
+            var (listName, listStart, listMods) = (list.Name, AutoStart(list), FrameModifiers(list.Lines));
+            Do($"add auto select list {listName} of {sizes.Count} sizes{NotProvenMark}", e => { e.AddAutoSelectList(listName, sizes, listStart, lengthM); e.SetFrameSectionModifiers(listName, listMods); });
         }
         // Copy to SD Section on a steel angle, I or pipe, as ETABS 23.2 saved it (V03, V03b of the big test, 2026-12-06).
         foreach (var (sdName, sdSource, sdMods) in sdCopies)
@@ -4209,7 +4222,6 @@ public static partial class EdbSave
         var (a, b) = (ObjectTables(before), ObjectTables(target));
         Dictionary<string, List<Dictionary<string, string>>>? fromText = null;
         var lost = new SortedDictionary<(string Kind, string Table), List<string>>();
-        var rigid = new HashSet<(string Kind, string Table)>();
         foreach (var key in a.Keys.Union(b.Keys))
         {
             if (a.GetValueOrDefault(key) == b.GetValueOrDefault(key)) continue;
@@ -4232,10 +4244,8 @@ public static partial class EdbSave
                 && rows.All(r => r.All(kv => kv.Key is "Name" or "Material" || kv is { Key: "DesignType", Value: "Concrete Column" }))) continue;
             if (!lost.TryGetValue((kind, table), out var names)) lost[(kind, table)] = names = [];
             names.Add(name);
-            if (rows.Any(row => row.GetValueOrDefault("RigidZone") == "Yes")) rigid.Add((kind, table));
         }
-        // A rigid zone turned on stays refused, with why (Ahmed 2026-12-23): every section and wall of every file seen has it off.
-        return lost.Select(kv => $"a change to the {kv.Key.Table} rows of {kv.Key.Kind} {string.Join(", ", kv.Value.Take(3))}{(kv.Value.Count > 3 ? $" and {kv.Value.Count - 3} more" : "")} is not written into the .EDB by the Engine yet{(rigid.Contains(kv.Key) ? ": no save shows where the file keeps a rigid zone turned on, and a wrong place would change something else of it" : "")}").ToList();
+        return lost.Select(kv => $"a change to the {kv.Key.Table} rows of {kv.Key.Kind} {string.Join(", ", kv.Value.Take(3))}{(kv.Value.Count > 3 ? $" and {kv.Value.Count - 3} more" : "")} is not written into the .EDB by the Engine yet").ToList();
     }
 
     // The text model's row says every value the Engine's row gives (numbers by value).
