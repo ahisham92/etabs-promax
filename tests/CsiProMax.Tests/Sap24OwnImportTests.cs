@@ -107,6 +107,10 @@ static class Sap24OwnImportTests
             Check(now.SequenceEqual(["Steel Design 1 - Summary Data - AISC 360-16", "Steel Design 10 - Deflection Checks - AISC 360-16", "Cold Formed Design 3a - Major Flexure Details - AISI-16",
                 "Concrete Shell Design 1 - Summary Data - Eurocode 2-2004"]), "taken: " + string.Join("; ", now));
             Check(Pack.DesignListedEmpty(read).All(t => !t.Name.Contains(" Details 1", StringComparison.Ordinal)), "the second set, blank in SAP2000, is not asked for");
+            Check(!DesignResults.IsDesignTable("Hinges Def 19e - Steel Parametric PM2M3 - Deformation Capacity"), "a hinge definition is no design result");
+            var said = RunLog.DesignTrouble(new System.Text.Json.Nodes.JsonObject { ["Concrete Shell Design 1 - Summary Data - Eurocode 2-2004"] = System.Text.Json.Nodes.JsonNode.Parse(
+                """{"fields":["Area","Joint","ErrMsg"],"rows":[["1","6","Reinforcement is not found."],["1","9","Reinforcement is not found."],["2","9","Reinforcement is not found."]]}""") })[0]!;
+            Check(said["errors"]!.GetValue<int>() == 3 && said["examples"]!.AsArray().Count == 2, "every row counted, an area's message shown once");
             Check(ReferenceEquals(CsiProMax.Assistant.Etabs.ComEtabs.WithDesigns(list, []), list), "no design ran: the program's word stands");
         });
         // SAP2000's own design tables as its capture wrote them (a .tsv each, with its table list), not in the repo: every table and cell in the pack.

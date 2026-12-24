@@ -523,7 +523,7 @@ public static class SdbModel
                 foreach (var (key, at) in new[] { ("Rho", 120), ("Sds", 128), ("PhiT", 136), ("PhiCTied", 144), ("PhiCSpiral", 152), ("PhiV", 160), ("PhiVSeismic", 168), ("PhiVJoint", 176), ("TanTheta", 56) }) Number(row, concrete, c, key, at);
             }
             const string aluminum = "AluminumPreferences";
-            if (model.Field(aluminum)?.Field("Code")?.Text == "AA 2015" && Settings(aluminum, 5, 462) is { } a)
+            if (model.Field(aluminum)?.Field("Code")?.Text == "AA 2015" && Settings(aluminum, 5, 461) is { } a)
             {
                 var row = Row("PREFERENCES - ALUMINUM DESIGN - AA 2015");
                 // The methods: SAP2000 26.3 kept table edits of these unchanged (v185 to v187), its API changed them
@@ -542,7 +542,7 @@ public static class SdbModel
                     Number(row, aluminum, a, (asd ? "Omega" : "Phi") + key, asd ? at + 56 : at);
             }
             const string cold = "ColdFormedPreferences";
-            if (model.Field(cold)?.Field("Code")?.Text == "AISI-16" && Settings(cold, 4, 487) is { } f)
+            if (model.Field(cold)?.Field("Code")?.Text == "AISI-16" && Settings(cold, 4, 481) is { } f)
             {
                 var row = Row("PREFERENCES - COLD FORMED DESIGN - AISI-16");
                 Code(row, cold, f, "THDesign", 0, Envelopes);

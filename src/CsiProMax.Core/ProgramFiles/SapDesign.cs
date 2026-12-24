@@ -26,7 +26,7 @@ public static class SapDesign
 
     /// <summary>The design kinds: SAP2000's word in the table names, the record of the preferences, its format and length, and the overwrites' list.</summary>
     public static readonly (string Kind, string Record, int Format, int Length, string Overwrites)[] Kinds =
-        [("Steel", "SteelPreferences", 10, 1206, "SteelOverwrites"), ("Concrete", "ConcretePreferences", 17, 1093, "ConcreteOverwrites"), ("Aluminum", "AluminumPreferences", 5, 462, ""), ("Cold Formed", "ColdFormedPreferences", 4, 487, ""), ("Concrete Shell", "ConcreteShellPreferences", 0, 0, "")];
+        [("Steel", "SteelPreferences", 10, 1206, "SteelOverwrites"), ("Concrete", "ConcretePreferences", 17, 1093, "ConcreteOverwrites"), ("Aluminum", "AluminumPreferences", 5, 461, ""), ("Cold Formed", "ColdFormedPreferences", 4, 481, ""), ("Concrete Shell", "ConcreteShellPreferences", 0, 0, "")];
 
     static readonly Lazy<Dictionary<(string Kind, char Part, string Code), Item[]>> All = new(() =>
     {

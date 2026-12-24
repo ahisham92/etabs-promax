@@ -21,8 +21,37 @@ static class SdbDesignTests
         _ => words.Last(w => !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
     };
 
+    static void That(bool right, string what) { if (!right) throw new Exception(what); }
+
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("sdb design: the design results SAP2000 saves after the concrete overwrites are read only when its preferences say so (DR save, 2026-12-24)", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: o:ConcretePreferences Z(L(b):Overwrites) D(L(o)):Results b:Next\nS_ConcretePreferences@17: x2\nS_ConcreteEnvelopes@1: r");
+            static byte[] Record(string name, int format, params byte[] body) => [1, (byte)name.Length, .. System.Text.Encoding.ASCII.GetBytes(name), .. BitConverter.GetBytes(format), .. body];
+            byte[] envelopes = [1, 2, 0, 0, 0, .. Record("S_ConcreteEnvelopes", 1, 5, 6, 7), .. Record("S_ConcreteEnvelopes", 1, 8)];
+            byte[] none = [.. Record("S_ConcretePreferences", 17, 9, 0), 0, 4];
+            byte[] designed = [.. Record("S_ConcretePreferences", 17, 9, 1), 0, .. envelopes];
+            var section = new RecordReader(none, layouts).ReadSection(1, 0, none.Length);
+            That(section.Items![2].Items is null && section.Items[3].Number == 4 && new RecordReader(none, layouts).CheckSection(1, 0, none.Length), "not designed: nothing between");
+            var whole = RecordLayouts.Parse("Section@1: o:ConcretePreferences Z(L(b):Overwrites) D(L(o)):Results\nS_ConcretePreferences@17: x2\nS_ConcreteEnvelopes@1: r");
+            section = new RecordReader(designed, whole).ReadSection(1, 0, designed.Length);
+            That(section.Items![2].Items?[0].Items?.Count == 2 && new RecordReader(designed, whole).CheckSection(1, 0, designed.Length), "designed: a record a frame, written back the same");
+        });
+        // A small .sdb of our own saved after a concrete design (not in the repo): it opens, is written back the same, and a change drops the results.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGNED") is { Length: > 0 } after)
+            yield return ("sdb design: a file saved after a concrete design opens, and a change drops the design with the analysis", () =>
+            {
+                static bool Has(byte[] data) => data.AsSpan().IndexOf("S_ConcreteEnvelopes"u8) >= 0;
+                var file = ProgramFile.Read(after);
+                That(Has(file.Data) && ProgramFile.Read(ProgramModel.Open(file).Write()).Data.AsSpan().SequenceEqual(file.Data), "written back the same");
+                var model = ProgramModel.Open(ProgramFile.Read(after));
+                new SdbEdits(model).ClearResults();
+                var cleared = ProgramFile.Read(model.Write());
+                That(!Has(cleared.Data), "the design results are gone");
+                var (before, now) = (CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(after)).Text), CsiTableText.Parse(SdbModel.S2k(cleared).Text));
+                That(before.Count > 20 && before.Keys.Any(k => k.Contains("ALUMINUM DESIGN - AA 2015", StringComparison.OrdinalIgnoreCase)) && before.Keys.Any(k => k.Contains("COLD FORMED DESIGN - AISI-16", StringComparison.OrdinalIgnoreCase)) && before.Keys.All(k => now.TryGetValue(k, out var rows) && rows.Count == before[k].Count), "every table is still there");
+            });
         yield return ("sdb design: every code of SAP2000 is written, with every preference and overwrite whose place is known, and reads back", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-design").FullName;
