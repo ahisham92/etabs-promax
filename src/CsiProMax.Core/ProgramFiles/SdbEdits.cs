@@ -3953,10 +3953,14 @@ public sealed partial class SdbEdits
         return [a1[0], a2[0], a3[0], a1[1], a2[1], a3[1], a1[2], a2[2], a3[2]];
     }
 
+    /// <summary>Areas whose edges cross for now, while the joints of one save move one after the other.</summary>
+    readonly SortedSet<string> _crossed = new(StringComparer.Ordinal);
+
     /// <summary>Moves a joint (the series moved free joint 28 by 0.5 m in X with EditGeneral.Move; pile P04 a joint between
     /// two columns): its four copies of the coordinates, its plan radius and angle, and the lengths and axes of the frames
-    /// connected to it.</summary>
-    public void MoveJoint(string name, double dx, double dy, double dz)
+    /// connected to it. more: other joints move in the same save (a story), so an area whose edges cross between two moves is looked at
+    /// again when the last one has moved.</summary>
+    public void MoveJoint(string name, double dx, double dy, double dz, bool more = false)
     {
         Unlocked();
         var joint = Find(List("Points"), JName, name, "joint", "S_POINTOBJECTS", 3);
@@ -3990,7 +3994,9 @@ public sealed partial class SdbEdits
             var corners = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => Item(points, (int)j.Number, "joint")).ToList();
             var before = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
             var after = corners.Select(c => c == joint ? new[] { x, y, z } : new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
-            if (EdgesCross(after) && !EdgesCross(before)) throw Refused($"moving joint {name} so that the edges of area {a.Items[AName].Text} cross: SAP2000 26.3 itself takes such an area off when it saves");
+            var area = a.Items[AName].Text;
+            if (!EdgesCross(after)) _crossed.Remove(area);
+            else if (!EdgesCross(before)) _crossed.Add(area);
             var shape = AreaGeometry(after) ?? throw NoTemplate($"area {a.Items[AName].Text}'s corners");
             var level = before.All(q => q[2] == before[0][2]) && after.All(q => q[2] == after[0][2]);
             // A turned area's axes turn about its new axis 3 by its own angle (SetAreaLocalAngle); no save moved one.
@@ -4009,6 +4015,12 @@ public sealed partial class SdbEdits
             // A level area keeps its axes, unless the move turned it over (AR2's ML0X).
             var over = level && AreaGeometry(before)?.Axes is { } had && shape.Axes is { } has && had[8] * has[8] < 0;
             reshaped.Add((a, level && !over ? shape with { Axes = null } : shape));
+        }
+        if (!more && _crossed.Count > 0)
+        {
+            var names = string.Join(", ", _crossed);
+            _crossed.Clear();
+            throw Refused($"moving joint {name} so that the edges of area {names} cross: SAP2000 26.3 itself takes such an area off when it saves");
         }
         var moved = new List<(Value Frame, double Length, double[] Axes)>();
         var lengthOnly = new List<(Value Frame, double Length)>();
@@ -4668,6 +4680,24 @@ public sealed partial class SdbEdits
         Renumbered(FrameObject, place);
         StagedObjectGoes(1, place, $"frame {name}");
         foreach (var end in orphans.OrderDescending()) RemoveJoint((int)end);
+    }
+
+    /// <summary>A frame set to No Design has no concrete design overwrite: kept, SAP2000 said "An indexing error in the Concrete Design Overwrites
+    /// was detected and corrected" when it opened the file, and took it off (P01plus-07, 2026-12-24).</summary>
+    public void RemoveConcreteOverwrite(string name)
+    {
+        Unlocked();
+        var frames = List("Frames");
+        var place = frames.FindIndex(x => x.Items![FName].Text == name) + 1;
+        if (place == 0) throw new InvalidDataException($"The model has no frame {name}.");
+        if (Nested(root, "ConcreteOverwrites") is not { Items: { } concrete } list) return;
+        var at = concrete.FindIndex(o => o.Items is [{ Kind: Kind.Raw, Bytes.Length: >= 4 } head, ..] && BinaryPrimitives.ReadInt32LittleEndian(head.Bytes) == place) + 1;
+        if (at == 0) return;
+        concrete.RemoveAt(at - 1);
+        Count(list);
+        frames[place - 1].Items![FMesh].Number = 0;
+        foreach (var other in frames)
+            if (other.Items![FOverwrite].Number == 2 && other.Items[FMesh].Number > at) other.Items[FMesh].Number--;
     }
 
     /// <summary>Removes a joint with nothing connected and no load, with its restraint, takes it out of its groups, and moves every later joint's place down by

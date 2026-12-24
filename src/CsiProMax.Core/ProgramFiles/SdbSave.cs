@@ -286,6 +286,8 @@ public static partial class SdbSave
     /// 2026-12-14, frame 1011), so the row the Engine kept from the file says so too.</summary>
     public static void NoneFramesNoDesign(Dictionary<string, List<Dictionary<string, string>>> now)
     {
+        var undesigned = (now.GetValueOrDefault("FRAME DESIGN PROCEDURES") ?? []).Where(r => S(r, "DesignProc") == "No Design").Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
+        if (undesigned.Count > 0 && now.GetValueOrDefault("OVERWRITES - CONCRETE DESIGN - ACI 318-19") is { } overwrites) overwrites.RemoveAll(r => undesigned.Contains(S(r, "Frame")));
         var none = (now.GetValueOrDefault("FRAME SECTION ASSIGNMENTS") ?? []).Where(r => S(r, "AnalSect").Equals("None", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "Frame")).ToHashSet(StringComparer.Ordinal);
         if (none.Count == 0) return;
         foreach (var r in now.GetValueOrDefault("FRAME DESIGN PROCEDURES") ?? []) if (none.Contains(S(r, "Frame"))) r["DesignProc"] = "No Design";
@@ -1920,6 +1922,8 @@ public static partial class SdbSave
         var nowJoints = ByKey(now, "JOINT COORDINATES", "Joint");
         static (double, double, double) Xyz(Dictionary<string, string> r) => r.ContainsKey("GlobalX") ? (D(r, "GlobalX"), D(r, "GlobalY"), D(r, "GlobalZ")) : (D(r, "XorR"), D(r, "Y"), D(r, "Z"));
         static Dictionary<string, string> Beside(Dictionary<string, string> r) => r.Where(kv => !kv.Key.StartsWith("Global", StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        // The joints that move, in one go: an area is looked at when the last of them has moved (a story moved, 2026-12-24).
+        var lastMoved = nowJoints.LastOrDefault(j => wasJoints.TryGetValue(j.Key, out var o) && Xyz(o) != Xyz(j.Value)).Key;
         foreach (var (name, r) in nowJoints)
         {
             Handled("JOINT COORDINATES", r);
@@ -1928,7 +1932,7 @@ public static partial class SdbSave
             if (!wasJoints.TryGetValue(name, out var old)) { owned.Add(("Joint", name)); var forObject = usedByNew.Contains(name); Do($"add joint {name} at ({N(x)}, {N(y)}, {N(z)})", e => e.AddJoint(x, y, z, name, forObject)); continue; }
             Handled("JOINT COORDINATES", old);
             var (x0, y0, z0) = Xyz(old);
-            if (x != x0 || y != y0 || z != z0) Do($"move joint {name} by ({N(x - x0)}, {N(y - y0)}, {N(z - z0)})", e => e.MoveJoint(name, x - x0, y - y0, z - z0));
+            if (x != x0 || y != y0 || z != z0) Do($"move joint {name} by ({N(x - x0)}, {N(y - y0)}, {N(z - z0)})", e => e.MoveJoint(name, x - x0, y - y0, z - z0, name != lastMoved));
             // Its place in GLOBAL said beside its numbers or not is no change: one whose system was deleted says it once only (C2b).
             else if (Beside(old) is var o0 && Beside(r) is var r0 && Row(o0) != Row(r0)) Change("JOINT COORDINATES", o0, r0, $"joint {name}");
         }
@@ -4115,7 +4119,15 @@ public static partial class SdbSave
             static string Say(Dictionary<string, string> x) => string.Join(" ", S(x, "SegType"), S(x, "XGlobal"), S(x, "YGlobal"), S(x, "ZGlobal"));
             if (a.Select(Say).SequenceEqual(b.Select(Say)) && S(ga, "MaxDiscLen") == S(gb, "MaxDiscLen")) continue;
             var path = TendonPath(b);
-            if (path is null) continue;
+            if (path is null)
+            {
+                // A curve cut short: SAP2000 opened such a file (D19011-01, P01plus-09 and -13, 2026-12-24) but answered that it was not right.
+                if (a.Select(x => S(x, "SegType")).SequenceEqual(b.Select(x => S(x, "SegType")))) continue;
+                foreach (var x in a.Concat(b)) Handled(Layout2, x);
+                Handled(Layout1, ga); Handled(Layout1, gb);
+                refused.Add($"tendon {name} as {string.Join(", ", b.Select(x => S(x, "SegType")))} is not a whole shape: it begins with its start, and a parabola or a circle has a middle point and then its end point, so give both");
+                continue;
+            }
             foreach (var x in a.Concat(b)) Handled(Layout2, x);
             Handled(Layout1, ga); Handled(Layout1, gb);
             var (start, disc) = ((D(b[0], "XGlobal"), D(b[0], "YGlobal"), D(b[0], "ZGlobal")), D(gb, "MaxDiscLen"));
@@ -4301,6 +4313,13 @@ public static partial class SdbSave
         {
             const string overwrites = "OVERWRITES - CONCRETE DESIGN - ACI 318-19";
             var had = ByKey(was, overwrites, "Frame");
+            var designed = ByKey(was, "FRAME DESIGN PROCEDURES", "Frame");
+            foreach (var r in T(now, "FRAME DESIGN PROCEDURES").Where(r => S(r, "DesignProc") == "No Design"))
+                if (S(r, "Frame") is var frame && had.TryGetValue(frame, out var gone) && designed.TryGetValue(frame, out var wasSo) && S(wasSo, "DesignProc") != "No Design")
+                {
+                    Handled(overwrites, gone);
+                    Do($"frame {frame}'s concrete design overwrites taken off, as it has no design", e => e.RemoveConcreteOverwrite(frame));
+                }
             foreach (var (frame, r) in ByKey(now, overwrites, "Frame"))
             {
                 var old = had.GetValueOrDefault(frame);
