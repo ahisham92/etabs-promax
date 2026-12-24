@@ -334,7 +334,7 @@ public static partial class EdbSave
         .ToDictionary(g => g.Key, g => g.Select(x => x.Line).ToList());
 
     /// <summary>New cuts of a proven shape are added; any other new or changed cut is named.</summary>
-    static void CutPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    static void CutPlan(StructuralModel was, StructuralModel now, Action<string, Action<EdbEdits>> Do, Action<string, Action<EdbEdits>> First, Action<string> No)
     {
         var (a, b) = (CutLines(was), CutLines(now));
         foreach (var (name, lines) in b)
@@ -345,8 +345,9 @@ public static partial class EdbSave
             if (EdbSectionCuts.Parse(name, lines) is { } cut) Do($"add section cut {name} by {(cut.Quad is null ? "group " + cut.Group : "a quadrilateral")}{(cut.Design ? $", {cut.Axes} Design at {E2kText.Number(cut.Angle)} degrees" : "")}{(!cut.Design && cut.At is not null ? $", analysis at a user place turned {E2kText.Number(cut.TurnY)} about Y and {E2kText.Number(cut.TurnX)} about X" : "")}", e => e.AddSectionCut(cut));
             else No($"section cut {name} ({CutWhat(now, name, group)}; ETABS's own saves I08, Q01, E1, E2, FS10, FS11, W02 and W03 show a cut by a group for analysis at the default place or at a user place turned about Y or X, a Wall Design cut by a group, a Spandrel or Slab Design cut by a group at the default place at angle 0 and a cut by one quadrilateral for analysis, so its other fields are not known)");
         }
-        // A cut taken away (define_section_cut delete): RemoveSectionCut, which names a cut of a shape no save shows.
-        foreach (var name in a.Keys.Where(n => !b.ContainsKey(n))) Do($"delete section cut {name}", e => e.RemoveSectionCut(name));
+        // A cut taken away (define_section_cut delete): RemoveSectionCut, which names a cut of a shape no save shows. Before
+        // the groups' own deletes: a group goes with the cuts made of it (Ahmed 2026-12-24).
+        foreach (var name in a.Keys.Where(n => !b.ContainsKey(n))) First($"delete section cut {name}", e => e.RemoveSectionCut(name));
     }
 
     /// <summary>What a new cut has beyond the proven shapes, in the form's words, from its Section Cut Definitions row.</summary>

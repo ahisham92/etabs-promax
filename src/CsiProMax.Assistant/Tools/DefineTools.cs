@@ -119,7 +119,7 @@ public static class DefineTools
         return Core(() => link.Edit(m =>
         {
             var o = new JsonObject();
-            if (kind.Length > 0 && code.Length > 0) { ProgramForms.SetCode(m, kind, code); o["design"] = kind; o["code"] = ProgramForms.Code(m, kind); }
+            if (kind.Length > 0 && code.Length > 0) { ProgramForms.SetCode(m, kind, code); o["design"] = kind; o["code"] = ProgramForms.Code(m, kind); if (kind == "shear_wall" && code.Trim().Equals(ProgramForms.CompositeWallCode, StringComparison.OrdinalIgnoreCase)) o["note"] = ProgramForms.CompositeWallNote(m); }
             if (table.Length > 0) { ProgramForms.Set(m, table, values); o["form"] = FormJson(m, table); }
             if (items.Count > 0) { ProgramForms.SetPreferenceItems(m, kind, items); o["items"] = items.Count; }
             return (JsonNode)o;
