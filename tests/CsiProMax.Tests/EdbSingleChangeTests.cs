@@ -60,7 +60,17 @@ static class EdbSingleChangeTests
         }
         // Then what the longer list changes (EdbSingleChangeMore), each saved alone: one that is refused is named and left out.
         var refused = new List<string>();
-        foreach (var (name, tool, args) in ready is null ? EdbSingleChangeMore.Start(concrete, steel, dead, live) : [])
+        // Saved in one go where every one is written, which a large model needs (half a minute a save); each alone otherwise, to name the one that is not.
+        var atOnce = false;
+        if (ready is null)
+            try
+            {
+                engine = Engine(start);
+                foreach (var (_, tool, args) in EdbSingleChangeMore.Start(concrete, steel, dead, live)) Tool(engine, tool, EdbSingleChangeMore.InUnits(engine.Model, args(engine.Model)));
+                if (EdbSave.Save(start, engine.Model, output) is { Written: true, Refused.Count: 0 }) { File.Move(output, start, true); atOnce = true; }
+            }
+            catch (Exception) { }
+        foreach (var (name, tool, args) in ready is null && !atOnce ? EdbSingleChangeMore.Start(concrete, steel, dead, live) : [])
             try
             {
                 engine = Engine(start);
