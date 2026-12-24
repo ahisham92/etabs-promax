@@ -461,12 +461,21 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 | A hyperstatic case on Restraints, or of a scale other than 1 | SAFE 20.1's saves (Springs is as SAFE 20.1 and ETABS 23.2 keep it) | One of each |
 | SAFE 20.1 and 22.7: a material, frame section, slab or wall property, load pattern, load case, combination, tendon section or spring property renamed while something uses it | The record's Name alone changes, its GUID and place kept, as SAFE 20.1's Group Definitions form renamed a group (group-rename-form.FDB). SAFE names each by its place in its list; no other text of the two real files names one, but for the two materials of SAFE 22.7's Autodesk exchange settings, which follow. A load case's DesignName is left as it is | One slab property, one column section and one load case renamed in SAFE's own forms, saved |
 
+## Thick slabs and walls shown right after a Run
+
+Proven on 2026-12-24 on SAP2000 26.3's own numbers (`samples/solved-s5-thick.zip`, six square thick shells of concrete, a floor
+and two walls; dead, live, sideways and temperature): forces, stresses, strains and joint forces, 1e-12 of the largest.
+Not shown by any model yet: a skew or warped panel, stiffness modifiers, a Poisson's ratio other than 0.2 (whether the spin's
+stiffness goes with E or G), a bending thickness of its own, and ETABS's and SAFE's own numbers. The run sets each kind of
+load case against the program first, so a wrong guess there sends the call back to the program. Panels with three corners are
+always read from the program. `TS1.cs` makes the SAP2000 model that settles these (22 loose panels, one minute).
+
 ## SAFE's joint and member results shown right after a Run
 
 SAFE 20 and later run on ETABS's engine and write the same result files, but no analysed SAFE model has been there to
 set ours against (2026-12-23). What is known: the result index of a SAFE 23.1 run (`samples/safe231-result-index.zip`)
 reads as ETABS's, with the displacements where ETABS keeps them. What is not: SAFE's own element records (`.Y_`), and how
-its thick slabs bend. Those are worked out as the published element (`ThickPlate.cs`), in whichever of four ways gives SAFE's numbers.
+its thick slabs bend. Those are worked out as SAP2000 26.3's own thick shell (`ThickPlate.cs`, next section).
 
 So on SAFE each call is set against SAFE's own numbers, row by row, before any of it is shown, and then every load case is,
 not one of each kind. Until a load case is checked the view says "not proven yet". One that differs sends the whole call
