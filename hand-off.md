@@ -29,6 +29,10 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 **Fault in earlier versions, fixed here**
 - **Design ratios.** Any design field with "ratio" in its name could be shown as a member's demand/capacity ratio, such as SAP2000's `DCLimit` (0.95) and `LRatioMajor` or ETABS's `AspectRatio`. Design it again in this version, or read the ratio in the program, before relying on one shown by an earlier version.
 
+**Fault in this version (found 2026-12-24, the fix comes in 0.4.122)**
+- **SAP2000: the first concrete or steel design overwrite of a model.** When the .SDB has no overwrite of that design yet and the Engine writes the first one, SAP2000 says on opening that an indexing error in the design overwrites was detected and corrected. It then drops the concrete overwrites; whether steel ones are lost too is being checked. SAP2000 keeps a record for every frame of the design, and the Engine wrote only the changed one. Design preferences stay, a model that already has concrete overwrites is not affected, and 0.4.120 refuses to write a first one.
+- Until 0.4.122: set the first overwrite in SAP2000 itself and save, then go on in the Engine. If SAP2000 has already shown the message, set the overwrites again in SAP2000, check them and design again.
+
 **Not proven yet**
 - [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md) lists each item with the save that would confirm it; the save message names them too. New there: many design preferences and overwrites of codes no save of the program shows, above all SAP2000's (AISC 360-16, ACI 318-19, AISI-16 and EN 1999 are checked against its own saves) and SAFE's slab design. Check the design settings in the program before you rely on a design made with them.
 - SAFE's design results have not been compared with SAFE.
