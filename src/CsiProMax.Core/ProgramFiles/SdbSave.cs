@@ -544,7 +544,7 @@ public static partial class SdbSave
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var follow = writer.Followers();
-        foreach (var (what, step) in plan.Append(("what follows the moved joints", _ => follow())))
+        foreach (var (what, step) in plan.Append(("what follows the moved joints", _ => follow())).Append(("design overwrites of new frames", e => e.CompleteFrameOverwrites())))
         {
             try { step(writer); writer.PutCasesInPlace(); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException)
