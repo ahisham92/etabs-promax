@@ -875,14 +875,15 @@ public static class ModelOps
 
     /// <summary>
     /// Edit > Auto Relabel All: frames and areas get the program's labels again (B, C, D, F, W and the rest by kind, numbered
-    /// from the lowest plan point up, then left to right). An object something else names by its label (a group, a design
-    /// overwrite, a table row the Modeler keeps as read) keeps its label, so nothing loses its link; the count is returned.
+    /// from the lowest plan point up, then left to right). What names an object by its label (a group, a design overwrite, a table
+    /// row) takes the new one (StoryKeep.FollowLabels, 2026-12-24). Only on a SAP2000 model does an object that something but a
+    /// group names keep its label: SAP2000's rows name objects in ways of their own. The count is returned.
     /// </summary>
     public static (int Relabelled, List<string> Kept) Relabel(StructuralModel m)
     {
-        string Other() => JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Source, m.Extras,
+        string Other() => JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading && r.Heading != GroupDefs.Heading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Source, m.Extras,
             m.LineAssigns.Select(a => a.Tables), m.AreaAssigns.Select(a => a.Tables), m.PointAssigns, m.PointLoads }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        var other = Other();
+        var other = m.Target == ProgramOptions.Sap2000 ? Other() : "";
         bool Named(string label) => other.Contains("\\\"" + label + "\\\"", StringComparison.Ordinal) || other.Contains("\"" + label + "\"", StringComparison.Ordinal);
         var kept = new List<string>();
         (double, double) Key(string p) { var q = m.Point(p); return q is null ? (0, 0) : (q.Y, q.X); }
@@ -921,12 +922,13 @@ public static class ModelOps
     }
 
     /// <summary>
-    /// SAP2000's Edit > Change Labels: the frames and areas named get the names given. A name something else uses (a group,
-    /// an overwrite, a kept table row) or that another object has is refused, and nothing changes.
+    /// SAP2000's Edit > Change Labels: the frames and areas named get the names given, and so does everything that names
+    /// them (a group, an overwrite, a table row). A name another object has is refused, and nothing changes; so is, on a SAP2000
+    /// model, a new name for an object that something but a group names.
     /// </summary>
     public static int ChangeLabels(StructuralModel m, IReadOnlyDictionary<string, string> frames, IReadOnlyDictionary<string, string> areas)
     {
-        var other = JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Extras,
+        var other = m.Target != ProgramOptions.Sap2000 ? "" : JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading && r.Heading != GroupDefs.Heading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Extras,
             m.LineAssigns.Select(a => a.Tables), m.AreaAssigns.Select(a => a.Tables) }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         void Look(IReadOnlyDictionary<string, string> map, IReadOnlyCollection<string> have, string word)
         {
@@ -935,13 +937,14 @@ public static class ModelOps
                 if (!have.Contains(was)) throw new ArgumentException($"There is no {word} {was}.");
                 if (string.IsNullOrWhiteSpace(now)) throw new ArgumentException($"Give {word} {was} a name.");
                 if (other.Contains("\\\"" + was + "\\\"", StringComparison.Ordinal) || other.Contains("\"" + was + "\"", StringComparison.Ordinal))
-                    throw new ArgumentException($"{was} is named by something else in the model (a group, an overwrite or a table row), so it keeps its name. Nothing was changed.");
+                    throw new ArgumentException($"{was} is named by something else in the model (an overwrite or a table row), so it keeps its name. Nothing was changed.");
             }
             var after = have.Select(n => map.GetValueOrDefault(n) ?? n).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (after is not null) throw new ArgumentException($"Two {word}s would be named {after.Key}. Nothing was changed.");
         }
         Look(frames, m.Lines.Select(l => l.Label).Distinct().ToList(), "frame");
         Look(areas, m.Areas.Select(a => a.Label).Distinct().ToList(), "area");
+        if (areas.Values.Intersect(SlabDefs.OpeningLineLabels(m), StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } opening) throw new ArgumentException($"An opening is named {opening}. Nothing was changed.");
         RenameLabels(m, frames, areas);
         return frames.Count + areas.Count;
     }
@@ -955,11 +958,8 @@ public static class ModelOps
         foreach (var (l, st, _) in hinges) PropertyDefs.SetHinges(m, l, st, []);
         string L(string x) => lineMap.TryGetValue(x, out var v) ? v : x; string A(string x) => areaMap.TryGetValue(x, out var v) ? v : x;
         foreach (var l in m.Lines) l.Label = L(l.Label);
-        foreach (var a in m.LineAssigns) a.Label = L(a.Label);
-        foreach (var l in m.LineLoads) l.Object = L(l.Object);
         foreach (var a in m.Areas) a.Label = A(a.Label);
-        foreach (var a in m.AreaAssigns) a.Label = A(a.Label);
-        foreach (var l in m.AreaLoads) l.Object = A(l.Object);
+        StoryKeep.FollowLabels(m, lineMap, areaMap);
         foreach (var (l, st, h) in hinges) PropertyDefs.SetHinges(m, L(l), st, h);
     }
 }
