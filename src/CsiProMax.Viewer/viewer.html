@@ -18669,11 +18669,15 @@ async function hmDefineTable(spec) {
   // as ETABS's table has them; nothing picked is Program Determined (Ahmed 2026-12-23).
   const wallOver = program === "etabs" && /^Shear Wall (Pier|Spandrel) Design Overwrites/.exec(spec);
   const labels = wallOver ? ((((await hmRun("structure_definitions", {}, true)) || {}).result || {})[wallOver[1] === "Pier" ? "piers" : "spandrels"] || []).map(x => x.name) : [];
+  // A pier's section type, bars and Design or Check, and a ductility grade, are picked from the table's own lists.
+  const wallBars = wallOver ? ["", ...((dd.rebar_sizes || []).map(b => String(b.name)))] : [];
+  const wallPicks = {PierSecType: ["", "General Reinforcing Section", "Simplified C and T", "Uniform Reinforcing Section", "NEHRP Wall Section"], DesignCheck: ["Program Determined", "Design", "Check"],
+    SDGrade: ["Program Determined", "Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"], EndBar: wallBars, EdgeBar: wallBars};
   const names = [...new Set([...tables.flatMap(t => dd.tables[t].rows.map(r => r[key(t)])), ...labels])];
   let name = names[0] || "", rows = {};
   const load = n => { rows = Object.fromEntries(tables.map(t => [t, dd.tables[t].rows.filter(r => r[key(t)] === n).map(r => ({...r}))])); for (const t of tables) if (!rows[t].length) rows[t] = [{}]; };
   load(name);
-  const cell = (k, v) => wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
+  const cell = (k, v) => wallOver && wallPicks[k] ? `<select data-k="${k}">${opts(wallPicks[k].includes(v || wallPicks[k][0]) ? wallPicks[k] : [...wallPicks[k], v], v || wallPicks[k][0])}</select>` : wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
     : wallOver && k === "CheckCompBlock" ? `<select data-k="${k}">${opts(["No", "Yes"], v || "No")}</select>` : wallOver && k === "Story" ? `<select data-k="Story">${opts([["", ""], ...stories.slice(1).map(s => [s.name, s.name])], v || "")}</select>` : asgYesNo.test(k) || /\?$/.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const d = dialog(/^Hinges Def/.test(tables[0]) ? "Hinge Property Data" : tables[0].replace(/ Definitions?$/, ""), `<div class="g2"><span>Name</span><span><select id="dtN">${opts(names, name)}</select> <input id="dtNew" placeholder="new name" style="width:120px"> <button id="dtGo">New</button></span></div>
     <div id="dtB"></div><p class="kv">The fields are as the program's own table holds them, in the model's units. Leave a row empty to drop it.</p>`,
@@ -31181,8 +31185,11 @@ SAP_RS["EuroCode8 2004"] = {
     let beta = 0.2;
     if (EC8_COUNTRY(v)) [S, TB, TC, TD] = EC8_COUNTRY(v);
     if (EC8_OWN(v)) { [S, TB, TC, TD, beta] = ["SoilFact", "Tb", "Tc", "Td", "LBFact"].map(k => RS.n(v[k])); if (![S, TB, TC, TD, beta].every(isFinite)) return sapNoCurve; }
+    // ETABS's vertical one has the 3.0 of the elastic spectrum (3.2.2.3) over q where 3.2.2.5 has 2.5, 20% on the safe side, whatever S and
+    // ground its record has (F126, G100 and EF3's G003, 2026-12-23). SAP2000's own is not known and stays the code's.
+    const top = vert && v._etabs ? 3 : 2.5;
     // The lower bound is beta ag for the vertical spectrum too: the programs do not take avg there (ETABS's F126; TCVN's F376).
-    const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (2.5 / q - 2 / 3)) : T <= TC ? a * S * 2.5 / q : T <= TD ? Math.max(a * S * 2.5 / q * TC / T, beta * ag) : Math.max(a * S * 2.5 / q * TC * TD / (T * T), beta * ag);
+    const sa = T => T < TB ? a * S * (2 / 3 + T / TB * (top / q - 2 / 3)) : T <= TC ? a * S * top / q : T <= TD ? Math.max(a * S * top / q * TC / T, beta * ag) : Math.max(a * S * top / q * TC * TD / (T * T), beta * ag);
     const grid = [0, ...RS.range(0.05, TB, 0.05), TB, TC, ...RS.range(0.25, 10, 0.25).filter(t => t > TC + 1e-9)];
     return {set: {SoilFact: S, AvgOverAg: avg, Tb: TB, Tc: TC, Td: TD, LBFact: beta}, pts: RS.curve(sa, grid)};
   },
