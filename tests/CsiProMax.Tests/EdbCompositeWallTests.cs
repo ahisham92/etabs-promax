@@ -20,8 +20,8 @@ static class EdbCompositeWallTests
         yield return ("edb composite wall: what W01 does not place is refused by its field", () =>
         {
             Check(EdbEdits.CompositeWallRefusal(Defaults) is null, "the form's defaults");
-            Check(EdbEdits.CompositeWallRefusal(Defaults with { PlateThick = 10, FlangeThick = 8 }) is { } a && a.Contains("PLATETHICK 10 and FLANGEPLATETHICK 8"), "web and flange plates unequal");
-            Check(EdbEdits.CompositeWallRefusal(Defaults with { TieSpacing = 200 }) is { } b && b.Contains("TOTALTHICK 300 and TIEBARSPACING 200"), "total thickness and tie spacing unequal");
+            Check(EdbEdits.CompositeWallRefusal(Defaults with { PlateThick = 10, FlangeThick = 8 }) is null, "web and flange plates unequal are written, not proven (Ahmed 2026-12-24)");
+            Check(EdbEdits.CompositeWallRefusal(Defaults with { TieSpacing = 200 }) is null, "total thickness and tie spacing unequal are written, not proven");
             Check(EdbEdits.CompositeWallRefusal(Defaults with { InPlane = 0.7 }) is null, "modifiers unequal are written (Y01 of FINALSAVES4)");
             Check(EdbEdits.CompositeWallRefusal(Defaults with { Spandrel = true }) is null, "a spandrel is written (Y02 of FINALSAVES4)");
             Check(EdbEdits.CompositeWallRefusal(Defaults with { Length = null }) is { } e && e.Contains("WALLLENGTH"), "no length");

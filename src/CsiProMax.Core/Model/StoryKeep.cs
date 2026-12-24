@@ -144,6 +144,21 @@ public static class StoryKeep
         (string, string)? Point(string name, string story) => story == kept.Gone ? (kept.Points.GetValueOrDefault(name, name), kept.Above) : null;
         (string, string)? Line(string name, string story) => kept.Lines.TryGetValue((name, story), out var to) ? to : null;
         (string, string)? Area(string name, string story) => kept.Areas.TryGetValue((name, story), out var to) ? to : null;
+        Follow(m, kept.Gone, kept.Above, Point, Line, Area);
+    }
+
+    /// <summary>Everything that names a frame or an area by its label and story takes the new label: its assignments and loads, and
+    /// its line in a group, a design overwrite or a table row (Edit > Change Labels, asked for a column a group names, 2026-12-24).</summary>
+    public static void FollowLabels(StructuralModel m, IReadOnlyDictionary<string, string> frames, IReadOnlyDictionary<string, string> areas)
+    {
+        var stories = m.Stories.Select(s => s.Name).Concat(m.LineAssigns.Select(a => a.Story)).Concat(m.AreaAssigns.Select(a => a.Story)).ToHashSet(StringComparer.Ordinal);
+        Follow(m, null, "", (_, _) => null,
+            (name, story) => stories.Contains(story) && frames.TryGetValue(name, out var to) ? (to, story) : null,
+            (name, story) => stories.Contains(story) && areas.TryGetValue(name, out var to) ? (to, story) : null);
+    }
+
+    static void Follow(StructuralModel m, string? gone, string above, Func<string, string, (string, string)?> Point, Func<string, string, (string, string)?> Line, Func<string, string, (string, string)?> Area)
+    {
         foreach (var a in m.LineAssigns) if (Line(a.Label, a.Story) is var (l, s)) (a.Label, a.Story) = (l, s);
         foreach (var a in m.AreaAssigns) if (Area(a.Label, a.Story) is var (l, s)) (a.Label, a.Story) = (l, s);
         foreach (var a in m.PointAssigns) if (Point(a.Point, a.Story) is var (p, s)) (a.Point, a.Story) = (p, s);
@@ -170,11 +185,13 @@ public static class StoryKeep
                 if (k + 1 < t.Count && E2k.E2kText.IsQuoted(t[k + 1]) && E2k.E2kText.Unquote(t[k + 1]) is var story)
                 {
                     var word = k > 1 ? t[k - 1] : t[0];
+                    // A pier or a spandrel may have a frame's label (pier C11 of the run copy) and is named with its story too.
+                    if (word.StartsWith("PIER", StringComparison.Ordinal) || word.StartsWith("SPANDREL", StringComparison.Ordinal)) continue;
                     var to = word.StartsWith("POINT", StringComparison.Ordinal) || word.StartsWith("PUNCHING", StringComparison.Ordinal) || word == "JOINT" ? Point(name, story)
                         : word.StartsWith("AREA", StringComparison.Ordinal) ? Area(name, story) : Line(name, story) ?? Area(name, story);
                     if (to is var (l, s)) { (t[k], t[k + 1], changed) = (E2k.E2kText.Quote(l), E2k.E2kText.Quote(s), true); k++; continue; }
                 }
-                if (name == kept.Gone && (t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && (t[0].EndsWith("DATA", StringComparison.Ordinal) || t[0].EndsWith("OVERWRITES", StringComparison.Ordinal) || t[0].StartsWith("TENDON", StringComparison.Ordinal)))) (t[k], changed) = (E2k.E2kText.Quote(kept.Above), true);
+                if (name == gone && (t[k - 1] is "STORY" or "TOPSTORY" or "BOTTOMSTORY" || k == 2 && (t[0].EndsWith("DATA", StringComparison.Ordinal) || t[0].EndsWith("OVERWRITES", StringComparison.Ordinal) || t[0].StartsWith("TENDON", StringComparison.Ordinal)))) (t[k], changed) = (E2k.E2kText.Quote(above), true);
             }
             return changed;
         }
@@ -191,8 +208,11 @@ public static class StoryKeep
                 foreach (var row in rows)
                     if (row.TryGetValue("Story", out var on))
                     {
-                        if (row.TryGetValue("Label", out var label) && (Line(label, on) ?? Area(label, on)) is var (l, s)) (row["Label"], row["Story"]) = (l, s);
-                        else if (on == kept.Gone) row["Story"] = kept.Above;
+                        // The table's own name says which kind its labels are of: a joint or a floor may have a frame's label.
+                        var (joints, shells) = (table.Contains("Joint", StringComparison.Ordinal) || table.Contains("Point", StringComparison.Ordinal),
+                            table.Contains("Area", StringComparison.Ordinal) || table.Contains("Slab", StringComparison.Ordinal) || table.Contains("Floor Assign", StringComparison.Ordinal));
+                        if (row.TryGetValue("Label", out var label) && (joints ? Point(label, on) : shells ? Area(label, on) : Line(label, on) ?? Area(label, on)) is var (l, s)) (row["Label"], row["Story"]) = (l, s);
+                        else if (on == gone) row["Story"] = above;
                     }
     }
 }

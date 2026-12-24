@@ -32,6 +32,7 @@ public static partial class EdbModel
         writer.PutAssignRows(model);
         writer.PutDisplayColours(model);
         writer.PutSafeShapes(model);
+        writer.PutRigidZones(model);
         if (loneJoints) writer.PutLoneJoints(model);
         return model;
     }
@@ -623,7 +624,7 @@ public static partial class EdbModel
                 if (I(c, 3) == 1)
                 {
                     var circle = f.Field("Shape")!.Number == 9;
-                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
+                    words.AddRange(["TYPE", Q("Column"), "PATTERN", Q(circle || I(c, 10) == 2 && f.Field("Shape")!.Number == 8 ? $"C-{I(c, 13)}" : $"R-{I(c, 15)}-{I(c, 14)}"), "TRANSREINF", Q(I(c, 11) == 2 ? "SPIRAL" : "TIES"),
                         "DESIGNCHECK", Q(I(c, 16) == 1 ? "DESIGN" : "CHECK"), "COVER", N(D(c, 12)), "LONGBARAREA", N(D(c, 20)), "CONFINEBARAREA", N(D(c, 22)), "CONFINEBARSPACING", N(D(c, 23))]);
                     if (!circle) words.AddRange(["NUMCONFINEBARS3", I(c, 24).ToString(CultureInfo.InvariantCulture), "NUMCONFINEBARS2", I(c, 25).ToString(CultureInfo.InvariantCulture)]);
                 }
@@ -936,8 +937,8 @@ public static partial class EdbModel
                         else if (kind == 1) words.AddRange(["SLABTYPE", Q(Word(SlabTypes, I(deck, 19))), "SLABTHICKNESS", N(s.Field("SlabThickness")!.Double)]);
                         else words.AddRange(["WALLTHICKNESS", N(wallThickness)]);
                         if (s.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1) words.AddRange(["NOTIONALUSERVALUE", N(td.Items[1].Double)]);
-                        // A wall's automatic rigid zone (C RZN and C RZY of GP8, 2026-12-23). SAFE has no such field, though some of its walls hold a 1 there.
-                        if (kind == 3 && !program.StartsWith("SAFE", StringComparison.Ordinal) && s.Field("TimeDependent") is { Items: { Count: 5 } zone } && zone[4].Number == 1) words.AddRange(["AUTORIGIDZONEAREA", Q("Yes")]);
+                        // A wall's automatic rigid zone (C RZN and C RZY of GP8, 2026-12-23). SAFE's wall table has the field too, and its walls the same place.
+                        if (kind == 3 && s.Field("TimeDependent") is { Items: { Count: 5 } zone } && zone[4].Number == 1) words.AddRange(["AUTORIGIDZONEAREA", Q("Yes")]);
                     }
                     if (words.Count > 0) Line([.. words]);
                     var mods = s.Field("Modifiers")!.Items!;

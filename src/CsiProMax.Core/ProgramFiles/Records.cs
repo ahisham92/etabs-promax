@@ -361,8 +361,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (at + 4 > end) throw new InvalidDataException($"An overwrite at byte {at:N0} runs past the end of its section.");
                 var state = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at));
                 at += 4;
+                // Never given is 1 for a composite beam's decks in a record whose table was never applied, and -1 once it was (2026-12-24).
+                if (state == 1) { output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = 1 }); return at; }
                 if (state == -1) { output.Add(new Value { Kind = f.Kind, Name = f.Name }); return at; }
-                if (state != 0) throw new InvalidDataException($"An overwrite at byte {at - 4:N0} starts with {state}, not 0 or -1; its layout is not right.");
+                if (state != 0) throw new InvalidDataException($"An overwrite at byte {at - 4:N0} starts with {state}, not 0, 1 or -1; its layout is not right.");
                 if (f.Items!.Count == 0) throw new InvalidDataException($"The overwrite at byte {at - 4:N0} is one no save has shown filled yet; the file is not read in part.");
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
@@ -531,7 +533,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items) Write(v, output);
                 return;
             case Kind.Overwritten:
-                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Items is null ? -1 : 0);
+                BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Items is not null ? 0 : value.Number == 1 ? 1 : -1);
                 output.Write(buffer[..4]);
                 foreach (var v in value.Items ?? []) Write(v, output);
                 return;
