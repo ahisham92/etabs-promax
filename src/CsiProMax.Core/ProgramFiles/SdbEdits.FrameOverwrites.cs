@@ -182,6 +182,8 @@ public sealed partial class SdbEdits
                 var at = root.Items!.FindIndex(x => x.Name == own.Record);
                 var present = root.Items.Skip(at + 1).TakeWhile(x => x.Name is null or "").SelectMany(x => x.Items ?? []).FirstOrDefault(x => x.Kind == Kind.Present) ?? throw NoTemplate($"the {kind.ToLowerInvariant()} design overwrites");
                 present.Items = [holder = new Value { Kind = steel ? Kind.ListNoFlag : Kind.List, Name = own.Overwrites, Items = [] }];
+                // SAP2000 has opened 30 files with a first concrete overwrite, 7 with aluminum and cold formed ones, none with steel yet (2026-12-24).
+                if (steel) NotProven("the model's first steel design overwrite");
             }
             holder.Items ??= [];
             record = Add(place);
