@@ -14,14 +14,15 @@ namespace CsiProMax.ProgramFiles;
 /// So an item of another code goes where the learnt code keeps the item of that name. Factors are not so: the file keeps a run
 /// of its own for each code or family (ETABS's LRFD 93 and BS 8110 factors are proven to be), so a code's factors go only
 /// to the run whose values are that code's own defaults in the order of its table (<see cref="FactorRuns"/>).
-/// An item no save shows is refused by name.
+/// SAP2000's own saves of the same day, every item of the 58 codes it takes given a value of its own (PC script DS), then showed where each
+/// code keeps each item: Seeds/design-places-sap2000.txt, which goes before the rules above. An item no save shows is refused by name.
 /// </summary>
 public static class SapDesign
 {
     /// <summary>An item of a code: its table field, and its words in SAP2000's order (their numbers count from 1).</summary>
     public sealed record Item(string Name, string[] Words);
 
-    /// <summary>Where an item is: the raw block of its record, the byte, and D a number, I a whole number, W a word of the item's list, S a section.</summary>
+    /// <summary>Where an item is: the raw block of its record, the byte, and D a number, U a number whose sign says nothing (it can be below 0), I a whole number, W a word of the item's list, S a section.</summary>
     public readonly record struct Place(int Block, int At, char Type);
 
     /// <summary>The design kinds: SAP2000's word in the table names, the record of the preferences, its format and length, and the overwrites' list.</summary>
@@ -42,10 +43,72 @@ public static class SapDesign
         return all;
     });
 
+    static IEnumerable<string[]> Lines(string seed)
+    {
+        using var stream = typeof(SapDesign).Assembly.GetManifestResourceStream(seed) ?? throw new InvalidOperationException($"The design list {seed} is missing.");
+        using var reader = new StreamReader(stream);
+        while (reader.ReadLine() is { } line) if (line.Length > 0 && line[0] != '#') yield return line.Split('|');
+    }
+
+    /// <summary>What SAP2000's saves of each code show (Seeds/design-places-sap2000.txt says what a line is).</summary>
+    sealed class Seen
+    {
+        public readonly Dictionary<(string Kind, char Part, string Code, string Item), Place> Of = new(Folded);
+        public readonly Dictionary<(string Kind, char Part, string Code, string Item), Place> Everywhere = new(Folded);
+        public readonly HashSet<(string Kind, char Part, string Code, string Word)> Words = new(Folded);
+        public readonly Dictionary<(string Kind, char Part, string Code, string Item), string[]> Lists = new(Folded);
+        public readonly Dictionary<(string Kind, string Code), string> Names = [];
+        public readonly HashSet<(string Kind, string Code)> Gone = [];
+
+        static readonly IEqualityComparer<(string, char, string, string)> Folded = new Fold();
+        sealed class Fold : IEqualityComparer<(string A, char B, string C, string D)>
+        {
+            static readonly StringComparer Any = StringComparer.OrdinalIgnoreCase;
+            public bool Equals((string A, char B, string C, string D) x, (string A, char B, string C, string D) y) => x.B == y.B && Any.Equals(x.A, y.A) && Any.Equals(x.C, y.C) && Any.Equals(x.D, y.D);
+            public int GetHashCode((string A, char B, string C, string D) x) => HashCode.Combine(Any.GetHashCode(x.A), x.B, Any.GetHashCode(x.C), Any.GetHashCode(x.D));
+        }
+
+        public Seen()
+        {
+            foreach (var p in Lines("design-places-sap2000.txt"))
+                switch (p[0])
+                {
+                    case "place":
+                        var place = new Place(p[5][0] - '0', int.Parse(p[6], System.Globalization.CultureInfo.InvariantCulture), p[4][0]);
+                        foreach (var code in p[8].Split(';')) Of[(p[1], p[2][0], code, p[3])] = place;
+                        if (p[7] == "*") Everywhere[(p[1], p[2][0], "", p[3])] = place;
+                        break;
+                    case "words": foreach (var w in p[5].Split('~')) Words.Add((p[1], p[2][0], p[3], p[4] + "=" + w[(w.IndexOf('=') + 1)..])); break;
+                    case "list": Lists[(p[1], ' ', p[2], p[3])] = p[4].Length == 0 ? [] : p[4].Split('~'); break;
+                    case "name": Names[(p[1], p[2])] = p[3]; break;
+                    case "gone": foreach (var code in p[2].Split('~')) Gone.Add((p[1], code)); break;
+                }
+        }
+    }
+
+    static readonly Lazy<Seen> Saves = new(() => new Seen());
+
+    /// <summary>The code's name in the tables' names ("CSA-A233-19") for the one the program and its files use ("CSA A23.3-19"); any other as it is.</summary>
+    public static string TableCode(string kind, string code) =>
+        Saves.Value.Names.FirstOrDefault(n => n.Key.Kind == kind && n.Value.Equals(code, StringComparison.OrdinalIgnoreCase)).Key.Code ?? code;
+
+    /// <summary>The code's name as SAP2000 writes it in the file, for either name.</summary>
+    public static string FileCode(string kind, string code) =>
+        Saves.Value.Names.FirstOrDefault(n => n.Key.Kind == kind && n.Key.Code.Equals(code, StringComparison.OrdinalIgnoreCase)).Value ?? code;
+
+    /// <summary>SAP2000 26.3 has tables for the code and does not take it: an older edition, which only a file that has it keeps.</summary>
+    public static bool NoLonger(string kind, string code) => Saves.Value.Gone.Any(g => g.Kind == kind && g.Code.Equals(TableCode(kind, code), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A save of this code shows the item at its place and, for a choice, with this word.</summary>
+    public static bool Shown(string kind, char part, string code, string item, string text) =>
+        Saves.Value.Of.TryGetValue((kind, part, TableCode(kind, code), item), out var p)
+        && (p.Type != 'W' || new[] { 'P', 'O' }.Any(x => Saves.Value.Words.Contains((kind, x, TableCode(kind, code), item + "=" + text))));
+
     public static IEnumerable<string> Codes(string kind) => All.Value.Keys.Where(k => k.Kind == kind && k.Part == 'P').Select(k => k.Code);
 
     /// <summary>A code's items: 'P' its preferences, 'O' its overwrites; none for a code SAP2000 26.3 does not have.</summary>
-    public static Item[] Items(string kind, char part, string code) =>
+    public static Item[] Items(string kind, char part, string code) => ItemsOf(kind, part, TableCode(kind, code));
+    static Item[] ItemsOf(string kind, char part, string code) =>
         All.Value.GetValueOrDefault((kind, part, code)) ?? All.Value.FirstOrDefault(k => k.Key.Kind == kind && k.Key.Part == part && k.Key.Code.Equals(code, StringComparison.OrdinalIgnoreCase)).Value ?? [];
 
     /// <summary>The items that are No or Yes, whose field description gives no list (sap-vars v173, v174, v181, v191).</summary>
@@ -54,9 +117,13 @@ public static class SapDesign
     /// <summary>An item's words in SAP2000's order: its own list, the one the code's other table gives for the same item, or No and Yes; none when no list is known.</summary>
     public static string[] Words(string kind, char part, string code, string item)
     {
+        if (Saves.Value.Lists.TryGetValue((kind, ' ', TableCode(kind, code), item), out var known)) return known;
         string[] Of(char p) => Items(kind, p, code).FirstOrDefault(i => i.Name.Equals(item, StringComparison.OrdinalIgnoreCase))?.Words ?? [];
         return Of(part) is { Length: > 0 } own ? own : Of(part == 'P' ? 'O' : 'P') is { Length: > 0 } other ? other : Toggles.Contains(item) ? ["No", "Yes"] : [];
     }
+
+    /// <summary>The overwrites SAP2000 shows as the program's own word, not "Program Determined", while the user has not set them (the unset rows of DS03, DS08 and DS71).</summary>
+    public static readonly HashSet<string> ShowsOwn = new(StringComparer.OrdinalIgnoreCase) { "TransferObj", "CornerCol", "Rolled", "FastToDeck", "WithHole" };
 
     static Dictionary<string, Place> Places(int block, char type, params (string Name, int At)[] at) => at.ToDictionary(x => x.Name, x => new Place(block, x.At, type), StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, Place> Join(params Dictionary<string, Place>[] parts) => parts.SelectMany(p => p).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
@@ -85,8 +152,8 @@ public static class SapDesign
     /// <summary>The overwrites' places. Concrete: sap-vars w006 to w008. Steel: the record of D19011's sixteen steel frames, whose first
     /// block is ETABS's own steel record field for field (DLRat to NetRat 120, 120, 360, 240, 240) and whose second block goes on
     /// with its factors in the same order. SAP2000's own saves with every number set to a value of its own (DS00 AISC 360-16, DS01 ACI 318-19,
-    /// DS03 AISI-16, DS15 EN 1999, 2026-12-24) show every number of these four codes here. Of those codes FrameType, FastToDeck, WithHole,
-    /// C1C2C3Option, ZaProgDet, Za, and ACI 318-19's CTorsion, TanTheta and TorsCover were not taken from the table, and EN 1999's C3 is kept without its sign turned: refused by name.</summary>
+    /// DS03 AISI-16, DS15 EN 1999, 2026-12-24) show every number of these four codes here. Of those codes WithHole,
+    /// C1C2C3Option, ZaProgDet, Za, and ACI 318-19's CTorsion, TanTheta and TorsCover were not taken from the table.</summary>
     static readonly Dictionary<string, Dictionary<string, Place>> OverwritePlaces = new()
     {
         ["Concrete"] = Join(Places(0, 'S', ("DesignSect", 4)), Places(0, 'W', ("FrameType", 8), ("CTorsion", 120)), // CTorsion: ETABS's Torsion, the third after DsMinor
@@ -98,7 +165,7 @@ public static class SapDesign
                 ("Fy", 475), ("Ry", 483), ("Pnc", 523), ("Pnt", 531), ("Mn3", 539), ("Mn2", 547), ("Vn2", 563), ("Vn3", 571), ("DCLimit", 659))),
         ["Aluminum"] = Join(Places(0, 'S', ("DesignSect", 8)), Places(0, 'W', ("FlexCurve", 296), ("TorFlexCurve", 300), ("LTBCurve", 304), ("MaterialBucklingClass", 568), ("LTBFixedEnd", 572)),
             Places(0, 'D', ("NetAreaRatio", 24), ("LLRF", 176), ("Ky", 184), ("Kz", 192), ("Ly", 200), ("Lz", 208), ("C1", 232), ("C2", 280), ("LLTB", 388), ("KLTB", 396), ("DCLimit", 428), ("kw", 472), ("Mcr", 480), ("NcrT", 488), ("NcrTF", 496), ("NtRd", 504), ("NRk", 512), ("MyRk", 520), ("MzRk", 528), ("V2Rd", 536), ("V3Rd", 544), ("TRd", 552), ("TauwEd", 560))),
-        ["Cold Formed"] = Join(Places(0, 'S', ("DesignSect", 8)),
+        ["Cold Formed"] = Join(Places(0, 'S', ("DesignSect", 8)), Places(0, 'W', ("FrameType", 12), ("FastToDeck", 208)), // each beside its neighbour of the table, its number the word SAP2000 shows
             Places(0, 'D', ("RLLF", 112), ("XLMajor", 120), ("XLMinor", 128), ("XKMajor", 136), ("XKMinor", 144), ("CmMajor", 152), ("CmMinor", 160), ("CtfMajor", 168), ("CtfMinor", 176), ("AlphaMinor", 192), ("AlphaMajor", 200), ("FastEcc", 212), ("HoleDiaWeb", 236), ("Mn33LTB", 292), ("Mn22LTB", 300), ("SRLimit", 324), ("XLLTB", 332), ("XKLTB", 340), ("HoleLengthWeb", 364), ("HoleSpacing", 372), ("AsymIntRatioMajor", 380), ("AsymIntRatioMinor", 388), ("CbMajor", 408), ("CbMinor", 416), ("B1Major", 424), ("B1Minor", 432), ("B2Major", 440), ("B2Minor", 448), ("XLDIST", 496), ("XKDIST", 504), ("kPhiDistortional", 512))),
     };
 
@@ -148,6 +215,18 @@ public static class SapDesign
     /// <summary>Where a code keeps an item, or null when no save shows it.</summary>
     public static Place? PlaceOf(string kind, char part, string code, string item)
     {
+        code = TableCode(kind, code);
+        if (Saves.Value.Of.TryGetValue((kind, part, code, item), out var shown)) return shown;
+        // IRC 112's save shows its other items 104 bytes on from Eurocode 2's, and none for this one.
+        if (kind == "Concrete" && item == "Phief" && code.StartsWith("Indian IRC", StringComparison.OrdinalIgnoreCase)) return null;
+        if (ByRule(kind, part, code, item) is { } ruled) return ruled;
+        // Two items of other codes at one place: which of them this code keeps there is not known (AASHTO LRFD 2020's Cb and DbMajor).
+        return Elsewhere(item) is { } every && !ItemsOf(kind, part, code).Any(i => !i.Name.Equals(item, StringComparison.OrdinalIgnoreCase) && (ByRule(kind, part, code, i.Name) ?? Elsewhere(i.Name)) is { } other && (other.Block, other.At) == (every.Block, every.At)) ? every : null;
+        Place? Elsewhere(string name) => Saves.Value.Everywhere.TryGetValue((kind, part, "", name), out var at) ? at : null;
+    }
+
+    static Place? ByRule(string kind, char part, string code, string item)
+    {
         bool Of(string[] codes) => codes.Any(c => code.StartsWith(c, StringComparison.OrdinalIgnoreCase));
         if (part == 'O') return OverwritePlaces.GetValueOrDefault(kind)?.TryGetValue(item, out var o) == true ? o : null;
         foreach (var run in FactorRuns) if (run.Kind == kind && Of(run.Codes) && run.At.TryGetValue(item, out var own)) return own;
@@ -161,7 +240,7 @@ public static class SapDesign
         var listed = Words(kind, part, code, item);
         // The list is used only where every number a save has shown is the word's place in it.
         if (shown.Any(s => s.Code < 1 || s.Code > listed.Length || !listed[(int)s.Code - 1].Equals(s.Word, StringComparison.OrdinalIgnoreCase))) return shown;
-        return [.. shown, .. listed.Select((w, k) => ((long)k + 1, w)).Where(w => shown.All(s => s.Code != w.Item1))];
+        return [.. shown, .. listed.Select((w, k) => ((long)k + 1, w)).Where(w => w.w.Length > 0 && shown.All(s => s.Code != w.Item1))];
     }
 
     /// <summary>The words sap-vars showed for the preferences of the learnt codes; any other word of the same list is not proven.</summary>
@@ -175,7 +254,7 @@ public static class SapDesign
     {
         if (!table.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase) || Of(table) is not var (kind, code)) return false;
         return Words(kind, 'P', code, field).Contains(text, StringComparer.OrdinalIgnoreCase)
-            && !ShownWords.Contains(text) && !(field == "SRMethod" && text == (kind == "Steel" ? "Tau-b Variable" : "No Modification"));
+            && !Shown(kind, 'P', code, field, text) && !ShownWords.Contains(text) && !(field == "SRMethod" && text == (kind == "Steel" ? "Tau-b Variable" : "No Modification"));
     }
 
     /// <summary>The design kind and code of a table "PREFERENCES - STEEL DESIGN - AISC 360-16" or "OVERWRITES - ...", or null.</summary>
@@ -183,10 +262,10 @@ public static class SapDesign
     {
         var p = table.Split(" - ", 3);
         if (p.Length != 3 || Kinds.FirstOrDefault(k => p[1].Equals(k.Kind + " DESIGN", StringComparison.OrdinalIgnoreCase)).Kind is not { } kind) return null;
-        return Codes(kind).FirstOrDefault(c => c.Equals(p[2], StringComparison.OrdinalIgnoreCase)) is { } code ? (kind, code) : null;
+        return Codes(kind).FirstOrDefault(c => c.Equals(TableCode(kind, p[2]), StringComparison.OrdinalIgnoreCase)) is { } code ? (kind, code) : null;
     }
 
-    public static string Table(char part, string kind, string code) => (part == 'P' ? "PREFERENCES - " : "OVERWRITES - ") + kind.ToUpperInvariant() + " DESIGN - " + code.ToUpperInvariant();
+    public static string Table(char part, string kind, string code) => (part == 'P' ? "PREFERENCES - " : "OVERWRITES - ") + kind.ToUpperInvariant() + " DESIGN - " + TableCode(kind, code).ToUpperInvariant();
 
     /// <summary>A number a setting can be: a place read wrongly gives one outside this.</summary>
     public static bool Sane(double v) => v == 0 || double.IsFinite(v) && Math.Abs(v) is > 1e-7 and < 1e12;

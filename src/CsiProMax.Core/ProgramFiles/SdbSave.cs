@@ -4610,7 +4610,7 @@ public static partial class SdbSave
         {
             if (SapDesign.Of(overwrites) is not var (kind, code) || kind is "Concrete Shell") continue;
             // Only the table of the model's own code takes effect in the program; a row of another code's is named below.
-            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind switch { "Steel" => "SteelCode", "Concrete" => "ConcCode", "Aluminum" => "AlumCode", _ => "ColdCode" }) is { Length: > 0 } own && !own.Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
+            if (T(now, "PROGRAM CONTROL").FirstOrDefault() is { } control && S(control, kind switch { "Steel" => "SteelCode", "Concrete" => "ConcCode", "Aluminum" => "AlumCode", _ => "ColdCode" }) is { Length: > 0 } own && !SapDesign.TableCode(kind, own).Equals(code, StringComparison.OrdinalIgnoreCase)) continue;
             var had = ByKey(was, overwrites, "Frame");
             var designed = ByKey(was, "FRAME DESIGN PROCEDURES", "Frame");
             if (kind == "Concrete")

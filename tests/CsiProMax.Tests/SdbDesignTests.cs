@@ -12,13 +12,13 @@ static class SdbDesignTests
     static Dictionary<string, List<Dictionary<string, string>>> Rows(string file) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text);
 
     /// <summary>The item has a place in the file, and a choice its words.</summary>
-    static bool Known(string kind, char part, string code, string item) => SapDesign.PlaceOf(kind, part, code, item) is { } p && (p.Type != 'W' || SapDesign.Words(kind, part, code, item).Length > 1);
+    static bool Known(string kind, char part, string code, string item) => SapDesign.PlaceOf(kind, part, code, item) is { } p && (p.Type != 'W' || SapDesign.Words(kind, part, code, item).Count(w => w.Length > 0) > 1);
 
     static string Other(string[] words, SapDesign.Place p, string now, int seq) => p.Type switch
     {
-        'D' => (0.41 + 0.013 * (seq + 1)).ToString("0.####", CultureInfo.InvariantCulture),
+        'D' or 'U' => (0.41 + 0.013 * (seq + 1)).ToString("0.####", CultureInfo.InvariantCulture),
         'I' => (int.Parse(now, CultureInfo.InvariantCulture) + 4).ToString(CultureInfo.InvariantCulture),
-        _ => words.Last(w => !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
+        _ => words.Last(w => w.Length > 0 && !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
     };
 
     static void That(bool right, string what) { if (!right) throw new Exception(what); }
@@ -103,7 +103,7 @@ static class SdbDesignTests
                         prefs += known.Count; overs += knownOver.Count;
                         list.Add($"{kind}\t{code}\t{known.Count}\t{string.Join(",", SapDesign.Items(kind, 'P', code).Except(known).Select(i => i.Name))}\t{knownOver.Count}\t{string.Join(",", SapDesign.Items(kind, 'O', code).Except(knownOver).Select(i => i.Name))}");
                     }
-                if (codes != 96 || prefs < 1000 || overs < 1350) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
+                if (codes != 96 || prefs < 1400 || overs < 2400) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
                 if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is not { Length: > 0 } model) return;
                 var only = Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_ONLY") is { Length: > 0 } text ? new System.Text.RegularExpressions.Regex(text) : null;
                 var frame = Rows(model)["CONNECTIVITY - FRAME"][0]["Frame"];
@@ -117,10 +117,12 @@ static class SdbDesignTests
                         var now = Rows(model);
                         now["PROGRAM CONTROL"][0][field] = code;
                         var saved = SdbSave.Save(model, now, one);
+                        // An older edition SAP2000 26.3 has tables for and does not take: refused by name.
+                        if (SapDesign.NoLonger(kind, code)) { if (saved.Refused.Count == 0) faults.Add($"{kind} {code}: written, and SAP2000 does not take it"); return; }
                         if (saved.Refused.Count > 0) { faults.Add($"{kind} {code}: {saved.Refused[0]}"); return; }
                         if (!File.Exists(one)) File.Copy(model, one); // the model's own code: nothing to write
                         var back = Rows(one);
-                        if (back["PROGRAM CONTROL"][0][field] != code) { faults.Add($"{kind} {code}: the file says {back["PROGRAM CONTROL"][0][field]}"); return; }
+                        if (back["PROGRAM CONTROL"][0][field] != SapDesign.FileCode(kind, code)) { faults.Add($"{kind} {code}: the file says {back["PROGRAM CONTROL"][0][field]}"); return; }
                         // Every preference and overwrite with a place.
                         var sent = new List<(string Table, string Field, string Value)>();
                         var table = SapDesign.Table('P', kind, code);
