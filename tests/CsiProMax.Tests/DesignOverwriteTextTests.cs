@@ -60,7 +60,10 @@ static class DesignOverwriteTextTests
             var m = Small();
             m.LineAssigns[0].Tables = new() { [beams] = [new() { ["phiB"] = "0.9", ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "1.5" }] };
             m.DefinitionTables = new() { [piers] = [new() { ["Pier"] = "P1", ["Story"] = "Story1", ["LLRF"] = "0.8", ["EndDepth"] = "0.4" }] };
+            ProgramForms.SetCode(m, "shear_wall", "Chinese 2010");
             var rows = DesignKept.Rows(m);
+            Check(EtabsDesignAtRun.InUnits(rows[0].Values, "m", new() { ["DeckWidthLeft"] = "mm" }) is var mm && mm["DeckWidthLeft"] == "1500" && mm["DeckLeftWidthCond"] == "User Defined"
+                && EtabsDesignAtRun.InUnits(rows[0].Values, "m", [])["DeckWidthLeft"] == "1.5", "a length goes in the unit the program's table is in");
             Check(rows is [{ Table: beams, Kind: "Label", Name: "B1", Story: "Story1", Values.Count: 2 }, { Table: piers, Kind: "Pier", Name: "P1", Story: "Story1", Values.Count: 1 }], string.Join(" | ", rows));
             Check(EtabsDesignAtRun.KeyOf(rows[0], "7") is { Count: 1 } frame && frame["UniqueName"] == "7" && EtabsDesignAtRun.KeyOf(rows[0], null) is null, "a frame goes by its unique name, and not at all when the program has none");
             Check(EtabsDesignAtRun.KeyOf(rows[1], null) is { Count: 2 } wall && wall["Pier"] == "P1" && wall["Story"] == "Story1", "a pier goes by its name and story");
