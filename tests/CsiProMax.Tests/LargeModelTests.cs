@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.CsiTables;
@@ -159,5 +160,66 @@ static class LargeModelTests
             Equal(link.Points().Count, built.Content["model"]!["points"]!.AsArray().Count, "joints in the pack");
             Console.WriteLine($"      pack: {built.Zip.Length / 1048576.0:0.0} MB zipped, {link.Points().Count} joints");
         });
+
+        yield return ("the load assignment tables of a large run come from the model that ran, and the program is asked for one with a load not known here", () =>
+        {
+            var m = Templates.ConcreteFrame("Loads", [6.0], [5.0], 1, 3.2);
+            m.LineLoads.Clear(); m.AreaLoads.Clear(); m.PointLoads.Clear();
+            var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam);
+            var slab = m.AreaAssigns.First(a => m.Area(a.Label)!.Kind == AreaKind.Floor);
+            void Beam(params string[] tokens) => m.LineLoads.Add(new LineLoad { Object = beam.Label, Story = beam.Story, Tokens = [.. tokens] });
+            void Slab(params string[] tokens) => m.AreaLoads.Add(new AreaLoad { Object = slab.Label, Story = slab.Story, Tokens = [.. tokens] });
+            Beam("TYPE", "\"UNIFF\"", "DIR", "\"GRAV\"", "LC", "\"Dead\"", "FVAL", "4.5");
+            Beam("TYPE", "\"TRAPM\"", "DIR", "\"1\"", "LC", "\"Live\"", "MSTART", "2", "MEND", "3", "RDSTART", "0.25", "RDEND", "0.5");
+            Beam("TYPE", "\"TEMP\"", "LC", "\"Live\"", "T", "20");
+            Slab("TYPE", "\"TEMP\"", "LC", "\"Live\"", "T", "-15");
+            Slab("TYPE", "\"NONUNIF\"", "DIR", "\"3\"", "LC", "\"Live\"", "A", "0", "B", "0", "C", "-10", "D", "30", "RESTRICTION", "\"All\"");
+            m.PointLoads.Add(new PointLoad { Object = "1", Story = beam.Story, Tokens = ["TYPE", "\"FORCE\"", "LC", "\"Dead\"", "FX", "7", "MZ", "-2"] });
+            var link = new Listing(new OfflineEtabs(m), new()
+            {
+                ["Frame Assignments - Summary"] = new(["Story", "Label", "UniqueName"], [[beam.Story, beam.Label, "77"]]),
+                ["Area Assignments - Summary"] = new(["Story", "Label", "UniqueName"], [[slab.Story, slab.Label, "88"]]),
+                ["Joint Assignments - Summary"] = new(["Story", "Label", "UniqueName"], [[beam.Story, "1", "99"]]),
+            });
+            string Rows(JsonObject content, string table) => content["tables"]![table] is { } t ? string.Join(" / ", t["rows"]!.AsArray().Select(r => string.Join("|", r!.AsArray().Skip(2).Select(x => x!.ToString())))) : "none";
+            string[] all = ["Frame Loads Assignments - Distributed", "Frame Loads Assignments - Temperature", "Area Load Assignments - Temperature", "Area Load Assignments - Non-uniform", "Joint Loads Assignments - Force"];
+            JsonObject Built(StructuralModel? ran) { link.Asked.Clear(); return Pack.Build(link, [], [], [], null, null, zip: false, ran: ran).Content; }
+
+            var own = Built(m);
+            Equal("", string.Join(", ", link.Asked.Intersect(all)), "load tables asked of the program");
+            Equal("77|Dead|Force|Gravity|Relative|0|1|0|6|4.5|4.5|| / 77|Live|Moment|Local-1|Relative|0.25|0.5|1.5|3|||2|3", Rows(own, all[0]), all[0]);
+            Equal("77|Live|Temperature|20|No", Rows(own, all[1]), all[1]);
+            Equal("88|Live|Temperature|-15|No", Rows(own, all[2]), all[2]);
+            Equal("88|Live|Local-3|0|0|-10|30|Use All Values", Rows(own, all[3]), all[3]);
+            Equal("99|Dead|7|0|0|0|0|-2|0|0", Rows(own, all[4]), all[4]);
+
+            // A pack that is not of a large run asks the program for all of them.
+            Built(null);
+            Equal(all.Length, link.Asked.Intersect(all).Count(), "load tables asked without the model");
+            // A direction not seen in the program's own rows, and a joint the program does not name: those two tables are asked for.
+            Beam("TYPE", "\"UNIFF\"", "DIR", "\"XPROJ\"", "LC", "\"Dead\"", "FVAL", "1");
+            m.PointLoads.Add(new PointLoad { Object = "2", Story = beam.Story, Tokens = ["TYPE", "\"FORCE\"", "LC", "\"Dead\"", "FX", "7"] });
+            Built(m);
+            Equal(all[0] + ", " + all[4], string.Join(", ", all.Intersect(link.Asked)), "asked for what is not known");
+            // Tables in other units than the model's are the program's to give.
+            link.Force = "N";
+            Built(m);
+            Equal(all.Length, link.Asked.Intersect(all).Count(), "load tables asked in other units");
+        });
+    }
+
+    /// <summary>A link that lists the load assignment tables with one row each, and says which tables it was asked for.</summary>
+    sealed class Listing(ICsiLink inner, Dictionary<string, TableData> summaries) : TesterBugTests.Forward(inner)
+    {
+        internal readonly List<string> Asked = [];
+        internal string? Force;
+        private static readonly string[] Loads = ["Frame Loads Assignments - Distributed", "Frame Loads Assignments - Temperature", "Area Load Assignments - Temperature", "Area Load Assignments - Non-uniform", "Joint Loads Assignments - Force"];
+        public override ModelInfo Info() => Force is null ? base.Info() : base.Info() with { Force = Force };
+        public override IReadOnlyList<TableName> Tables() => [.. Loads.Concat(summaries.Keys).Select(n => new TableName(n, n, false, 2))];
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+        {
+            Asked.Add(key);
+            return summaries.GetValueOrDefault(key) ?? new TableData(["UniqueName", "LoadPattern"], [["1", "asked"]]);
+        }
     }
 }
