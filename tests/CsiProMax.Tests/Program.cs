@@ -568,11 +568,11 @@ Test("design: every kind of design table is sorted into its kind, and analysis t
         Check(DesignResults.FamilyOf(table) is null, "not a design result: " + table);
     foreach (var field in new[] { "Ratio", "TotalRatio", "PMMRatio", "D/C Ratio", "VMajRatio", "AspectRatioCheckRatio", "DCTensTop", "DCCompBot", "NRatio" })
         Check(DesignResults.IsRatioField(field), "a demand over capacity ratio: " + field);
-    foreach (var field in new[] { "DCLimit", "DCRatioLim", "DCEquation", "Dc", "LRatioMajor", "LhRatioMinor", "AsRatio", "AstRatio", "MaxAspectRatio", "SpacingRatio", "p0Ratio", "StudRatio", "RatioRebar", "RatioType", "RatioCombo", "Combo" })
+    foreach (var field in new[] { "CompRatio", "PcrRatio_y", "DCLimit", "DCRatioLim", "DCEquation", "Dc", "LRatioMajor", "LhRatioMinor", "AsRatio", "AstRatio", "MaxAspectRatio", "SpacingRatio", "p0Ratio", "StudRatio", "RatioRebar", "RatioType", "RatioCombo", "Combo" })
         Check(!DesignResults.IsRatioField(field), "not a demand over capacity ratio: " + field);
     // The Viewer sorts and picks with the same words: a word added on one side only would show other tables or ratios than the pack holds.
     var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
-    foreach (var part in new[] { "/^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\\d/", "/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$/", "\"targets\", \"objectgeometry\"" })
+    foreach (var part in new[] { "/^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\\d/", "/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/", "\"targets\", \"objectgeometry\"" })
         Check(page.Contains(part, StringComparison.Ordinal), "the Viewer's design rule differs from DesignResults: " + part);
     Check(DesignResults.RatioFields(["ShearRatio", "OverallRatio", "WidthCheckRatio"]).SequenceEqual([1]), "a composite beam's own overall ratio is used alone");
     Check(DesignResults.IsWallTable("Area Assignments - Pier Labels") && DesignResults.IsWallTable("Frame Assignments - Spandrel Labels") && DesignResults.IsWallTable("Pier Section Properties"), "the wall label tables");
