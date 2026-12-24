@@ -496,7 +496,7 @@ public static class ResultTools
     internal static JsonObject? DesignCheck(TableData data, string table, double limit, int list)
     {
         var f = data.Fields;
-        var ratios = Enumerable.Range(0, f.Count).Where(i => { var n = Norm(f[i]); return (n.Contains("ratio") || n.Contains("dc") && n.Length <= 8) && !n.Contains("combo") && !n.Contains("rebar") && !n.Contains("reinf") && !n.Contains("percent"); }).ToList();
+        var ratios = DesignResults.RatioFields(f);
         if (ratios.Count == 0) return null;
         int story = Col(f, "Story"), label = Col(f, "Label", "Pier", "Pier Label", "Spandrel", "Spandrel Label", "Beam", "Column"), unique = Col(f, "UniqueName", "Unique Name"), section = Col(f, "DesignSect", "Design Section", "Section", "DesignSection");
         var combos = Enumerable.Range(0, f.Count).Where(i => Norm(f[i]).Contains("combo")).ToList();
