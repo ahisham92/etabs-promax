@@ -39,6 +39,14 @@ public static partial class EdbSave
         {
             if (AutoSizes(s) is not { Count: > 0 } sizes) continue;
             var said = Named(target, s.Name);
+            if (said.Count == 0 && Named(before, s.Name).Count == 0)
+            {
+                // A new list, or a section made one: its lines, as the file read back has them (2026-12-24).
+                var lists = target.Passthrough.Find(p => p.Heading == "AUTO SELECT SECTION LISTS");
+                if (lists is null) target.Passthrough.Add(lists = new RawSection { Heading = "AUTO SELECT SECTION LISTS", After = "FRAME SECTIONS" });
+                lists.Lines.AddRange(sizes.Chunk(8).Select(some => $"  AUTOSECTION {E2kText.Quote(s.Name)} {string.Join(" ", some.Select(E2kText.Quote))}"));
+                continue;
+            }
             if (said.Count == 0 || said.SequenceEqual(sizes) || !said.SequenceEqual(Named(before, s.Name))) continue;
             var block = target.Passthrough.First(p => p.Lines.Exists(l => Its(l, s.Name)));
             var at = block.Lines.FindIndex(l => Its(l, s.Name));

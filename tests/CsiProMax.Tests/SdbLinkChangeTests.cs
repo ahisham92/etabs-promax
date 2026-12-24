@@ -17,6 +17,12 @@ static class SdbLinkChangeTests
         }
         if (Environment.GetEnvironmentVariable("CPM_SAP_SC2") is { Length: > 0 } sc2 && File.Exists(Path.Combine(sc2, "SC2a.sdb")))
             yield return ("sdb links: a tendon's end moved above, past or before its joint is SAP2000's record (CPM_SAP_SC2)", () => MovedEnds(sc2));
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SC3") is { Length: > 0 } sc3 && File.Exists(Path.Combine(sc3, "SC3a", "SC3a.sdb")))
+            yield return ("sdb links: T/C friction, triple pendulum, high damping rubber, every hysteresis and the linear exponential, bilinear, friction spring and Sumitomo dampers made from SAP2000's rows are its records byte for byte (CPM_SAP_SC3)",
+                () => { foreach (var save in new[] { "SC3a", "SC3b", "SC3c", "SC3d" }) FromRows(Path.Combine(sc3, save, save)); });
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SC4") is { Length: > 0 } sc4 && File.Exists(Path.Combine(sc4, "SC4a", "SC4a.sdb")))
+            yield return ("sdb links: hysteresis values of a link's own, compression apart from tension, a tension only friction spring are SAP2000's records byte for byte, and links in kip and inch are read as SAP2000 exports them (CPM_SAP_SC4)",
+                () => { FromRows(Path.Combine(sc4, "SC4a", "SC4a")); FromRows(Path.Combine(sc4, "SC4b", "SC4b"), compare: false); });
         if (Environment.GetEnvironmentVariable("CPM_SAP_SC1") is { Length: > 0 } sc1 && File.Exists(Path.Combine(sc1, "SC1a.sdb")))
         {
             yield return ("sdb links: gap, hook, Wen, friction, multilinear, rubber and linear links made from SAP2000's rows are its records byte for byte (CPM_SAP_SC1)", () => { foreach (var save in new[] { "SC1a", "SC1b", "SC1k" }) FromRows(Path.Combine(sc1, save)); });
@@ -106,7 +112,7 @@ static class SdbLinkChangeTests
     }
 
     // Each link of a save, made from the rows SAP2000 exported of it: the record SAP2000 saved, but for the GUID and the last digit of a number.
-    static void FromRows(string save)
+    static void FromRows(string save, bool compare = true)
     {
         var tables = CsiProMax.CsiTables.CsiTableText.Parse(File.ReadAllText(save + ".$2k"));
         var sap = ProgramModel.Open(ProgramFile.Read(save + ".sdb")).Section(1).Field("LinkProperties")!.Items!;
@@ -116,9 +122,10 @@ static class SdbLinkChangeTests
             var mine = read.First(t => t.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value.OrderBy(r => r["Link"], StringComparer.Ordinal).ToList(); // SAP2000 exports them by name
             Check(rows.Count == mine.Count, $"{Path.GetFileName(save)} {name}: {mine.Count} rows read, SAP2000 {rows.Count}");
             for (var i = 0; i < rows.Count; i++)
-                foreach (var (field, value) in rows[i])
+                foreach (var (field, value) in rows[i].Where(f => !(name.EndsWith("SUMITOMO DAMPER", StringComparison.OrdinalIgnoreCase) && f.Key == "CoStrain2"))) // SAP2000 exports DampFluctCoeff under this name
                     Check(mine[i].TryGetValue(field, out var v) && Same(v, value), $"{Path.GetFileName(save)} {name} {rows[i]["Link"]}: {field} read as {mine[i].GetValueOrDefault(field)}, SAP2000 {value}");
         }
+        if (!compare) return; // links made in kip and inch: what a direction not in use holds is in those units, so only the reading is compared
         foreach (var general in tables["LINK PROPERTY DEFINITIONS 01 - GENERAL"])
         {
             var name = general["Link"];

@@ -67,10 +67,13 @@ public sealed partial class EdbEdits
         if (areasOver.Find(a => a.Place.Number == at) is { Name: { } area }) throw Refused($"deleting material {name}, which area {area} is overwritten with");
         if (framesOver.Find(f => FrameMaterialOf(f) == at) is { } over) throw Refused($"deleting material {name}, which frame {over.Items![FName].Text} is overwritten with");
         later.AddRange(areasOver.Select(a => a.Place).Where(v => v.Number > at));
+        var wallsOver = OverwriteMaterials();
+        if (wallsOver.Exists(v => v.Number == -at)) throw Refused($"deleting material {name}, which a pier's or spandrel's design overwrites name");
         RemoveLast(list, at, name, "material", () =>
         {
             foreach (var f in framesOver) f.Items![FMaterialOverwrite].Bytes = [.. f.Items[FMaterialOverwrite].Bytes.Take(4), .. BitConverter.GetBytes(FrameMaterialOf(f) - 1)];
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
+            foreach (var v in wallsOver.Where(v => Math.Abs(v.Number) > at)) v.Number -= Math.Sign(v.Number);
             if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a deck, a composite wall, a tendon, a drawn section or an area's overwrite use");
         });
     }
@@ -131,6 +134,8 @@ public sealed partial class EdbEdits
         foreach (var a in ItemsAt(ObjectsSection, ShellList))
             if (a.Items is { Count: > SProperty2 } ai && (ai[SProperty].Number == at || ai[SProperty2].Number == at))
                 throw Refused($"deleting slab or wall property {name}, which area {ai[SName].Text} uses");
+        var decksOver = OverwriteDecks().Select(x => x.Place).ToList();
+        if (decksOver.Exists(v => v.Number == at)) throw Refused($"deleting slab or wall property {name}, which a composite beam's design overwrites name");
         // Wall auto select lists name walls by place (L13); deleting a list, or a wall at or before one a list names, is not
         // captured yet.
         if (IsWallAutoSelect(list[(int)at - 1])) throw Refused($"deleting wall auto select list {name}");
@@ -142,6 +147,7 @@ public sealed partial class EdbEdits
         // else in the file changed).
         RemoveLast(list, at, name, "slab or wall property", () =>
         {
+            foreach (var v in decksOver.Where(v => v.Number > at)) v.Number--;
             EdbSafeValues.SlabGone(Model, at); // SAFE's drop panels name their slab by its place too
             foreach (var a in ItemsAt(ObjectsSection, ShellList))
                 if (a.Items is { Count: > SProperty2 } ai)

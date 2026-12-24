@@ -77,6 +77,27 @@ public static class ModelOps
                 var l = m.Line(o.Label)!;
                 if (l.Kind != LineKind.Column && to[0] == to[1] && l.StoriesBelowI == 0) throw new ArgumentException($"{o} would have both its ends at one point.");
                 (l.PointI, l.PointJ) = (to[0], to[1]);
+                // SAFE makes a column whose top is moved in plan a brace under the next brace label (safe20-edits4/12), and its
+                // file has no leaning column: the label goes with it where the model names it (its groups).
+                if (m.Target == ProgramOptions.Safe && l.Kind == LineKind.Column && to[0] != to[1])
+                {
+                    var (was, now) = (l.Label, ModelEdit.NextName(m.Lines.Select(x => x.Label), "D"));
+                    RenameLabels(m, new Dictionary<string, string> { [was] = now }, new Dictionary<string, string>());
+                    foreach (var p in m.Passthrough)
+                        p.Lines = p.Lines.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @"(\bLINE\s+)""" + System.Text.RegularExpressions.Regex.Escape(was) + @"""", g => g.Groups[1].Value + "\"" + now + "\"")).ToList();
+                    l.Kind = LineKind.Brace;
+                    o = new Obj(true, now, o.Story);
+                    // Its top joint moves with what it has (support, loads, groups), unless something else ends there.
+                    var (top, dest) = (names[1], to[1]);
+                    if (!m.LineAssigns.Exists(a => a.Story == o.Story && a.Label != now && m.Line(a.Label) is { } x && (x.PointI == top && x.StoriesBelowI == 0 || x.PointJ == top))
+                        && !m.AreaAssigns.Exists(a => a.Story == o.Story && m.Area(a.Label) is { } x && x.PointNames.Contains(top)))
+                    {
+                        foreach (var g in m.PointAssigns.Where(a => a.Point == top && a.Story == o.Story)) g.Point = dest;
+                        foreach (var x in m.PointLoads.Where(x => x.Object == top && x.Story == o.Story)) x.Object = dest;
+                        foreach (var p in m.Passthrough)
+                            p.Lines = p.Lines.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @"(\bPOINT\s+)""" + System.Text.RegularExpressions.Regex.Escape(top) + @"""(\s+""" + System.Text.RegularExpressions.Regex.Escape(o.Story) + @""")", g => g.Groups[1].Value + "\"" + dest + "\"" + g.Groups[2].Value)).ToList();
+                    }
+                }
             }
             else
             {
@@ -249,9 +270,18 @@ public static class ModelOps
             var x = new LineAssign { Extra = s.Extra };
             var (i, j) = PropertyDefs.ReleasesOf(x);
             PropertyDefs.SetReleases(x, first ? i : [], last ? j : []);
-            if (!first) PropertyDefs.Remove(x.Extra, "LENGTHOFFI");
-            if (!last) PropertyDefs.Remove(x.Extra, "LENGTHOFFJ");
+            PartOffsets(x.Extra, first, last);
         }
+    }
+
+    /// <summary>A part of a cut frame keeps an end offset only at the frame's own end. The programs give both ends or neither, so
+    /// the new end of the first and last part is 0 where the frame had lengths of its own: B1 of P0155 cut in two read back
+    /// LENGTHOFFI 0 LENGTHOFFJ 0 where the Engine had one of them (2026-12-24).</summary>
+    private static void PartOffsets(List<List<string>> extra, bool first, bool last)
+    {
+        var both = PropertyDefs.Value(extra, "LENGTHOFFI") is not null && PropertyDefs.Value(extra, "LENGTHOFFJ") is not null;
+        foreach (var (word, own, other) in new[] { ("LENGTHOFFI", first, last), ("LENGTHOFFJ", last, first) })
+            if (!own) { if (both && other) PropertyDefs.Put(extra, word, "0"); else PropertyDefs.Remove(extra, word); }
     }
 
     /// <summary>
@@ -278,8 +308,7 @@ public static class ModelOps
         var line = m.Line(o.Label)!;
         if (line.Kind != LineKind.Beam) throw new ArgumentException($"{o} is a {line.Kind.ToString().ToLowerInvariant()}; the Modeler divides beams (a column or brace is divided at its stories).");
         var loads = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList();
-        if (loads.FirstOrDefault(l => !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("UNIFF", StringComparison.OrdinalIgnoreCase)
-                                    && !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase)) is { } placed)
+        if (loads.FirstOrDefault(l => !WholeLength(l)) is { } placed)
             throw new ArgumentException($"{o} has a {E2k.E2kText.Unquote(E2k.E2kText.Value(placed.Tokens, "TYPE") ?? "")} load at a place along it, which cannot be shared out between the parts: take it off first, or divide it in the program.");
         if (PropertyDefs.HingesOf(m, o.Label, o.Story).Count > 0) throw new ArgumentException($"{o} has hinges at places along it: take them off first.");
         var (i, j) = (m.Point(line.PointI)!, m.Point(line.PointJ)!);
@@ -300,8 +329,7 @@ public static class ModelOps
             var a = Clone(assign); a.Label = part.Label;
             // The end releases stay at the beam's own ends.
             PropertyDefs.SetReleases(a, k == 0 ? ri : [], k == parts - 1 ? rj : []);
-            if (k > 0) PropertyDefs.Remove(a.Extra, "LENGTHOFFI");
-            if (k < parts - 1) PropertyDefs.Remove(a.Extra, "LENGTHOFFJ");
+            PartOffsets(a.Extra, k == 0, k == parts - 1);
             SecondEnds(a, k == 0, k == parts - 1);
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; m.LineLoads.Add(c); }
@@ -311,6 +339,10 @@ public static class ModelOps
         Remove(m, o);
         return made;
     }
+
+    /// <summary>A load that lies on the whole length, so each part of a divided frame takes it as it is: a uniform one, or a
+    /// temperature, which the program's text calls TEMP (P0155's beam B1 could not be divided for it, 2026-12-24).</summary>
+    static bool WholeLength(ObjectLoad l) => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").ToUpperInvariant() is "UNIFF" or "TEMP" or "TEMPERATURE";
 
     /// <summary>
     /// Edit > Edit Frames > Divide Frames, Break at Intersections with Story Levels: a column or brace that spans more
@@ -325,8 +357,7 @@ public static class ModelOps
         var n = line.StoriesBelowI;
         if (n < 2) throw new ArgumentException($"{o} spans one story: no story level lies between its ends.");
         var loads = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList();
-        if (loads.FirstOrDefault(l => !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("UNIFF", StringComparison.OrdinalIgnoreCase)
-                                    && !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase)) is { } placed)
+        if (loads.FirstOrDefault(l => !WholeLength(l)) is { } placed)
             throw new ArgumentException($"{o} has a {E2k.E2kText.Unquote(E2k.E2kText.Value(placed.Tokens, "TYPE") ?? "")} load at a place along it, which cannot be shared out between the parts: take it off first, or divide it in the program.");
         if (PropertyDefs.HingesOf(m, o.Label, o.Story).Count > 0) throw new ArgumentException($"{o} has hinges at places along it: take them off first.");
         var top = m.StoryIndex(o.Story);
@@ -355,8 +386,7 @@ public static class ModelOps
             var a = Clone(assign); a.Label = part.Label; a.Story = story;
             // The end releases and offsets stay at the frame's own ends.
             PropertyDefs.SetReleases(a, k == 0 ? ri : [], k == n - 1 ? rj : []);
-            if (k > 0) PropertyDefs.Remove(a.Extra, "LENGTHOFFI");
-            if (k < n - 1) PropertyDefs.Remove(a.Extra, "LENGTHOFFJ");
+            PartOffsets(a.Extra, k == 0, k == n - 1);
             SecondEnds(a, k == 0, k == n - 1);
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; c.Story = story; m.LineLoads.Add(c); }
@@ -845,14 +875,15 @@ public static class ModelOps
 
     /// <summary>
     /// Edit > Auto Relabel All: frames and areas get the program's labels again (B, C, D, F, W and the rest by kind, numbered
-    /// from the lowest plan point up, then left to right). An object something else names by its label (a group, a design
-    /// overwrite, a table row the Modeler keeps as read) keeps its label, so nothing loses its link; the count is returned.
+    /// from the lowest plan point up, then left to right). What names an object by its label (a group, a design overwrite, a table
+    /// row) takes the new one (StoryKeep.FollowLabels, 2026-12-24). Only on a SAP2000 model does an object that something but a
+    /// group names keep its label: SAP2000's rows name objects in ways of their own. The count is returned.
     /// </summary>
     public static (int Relabelled, List<string> Kept) Relabel(StructuralModel m)
     {
-        string Other() => JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Source, m.Extras,
+        string Other() => JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading && r.Heading != GroupDefs.Heading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Source, m.Extras,
             m.LineAssigns.Select(a => a.Tables), m.AreaAssigns.Select(a => a.Tables), m.PointAssigns, m.PointLoads }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        var other = Other();
+        var other = m.Target == ProgramOptions.Sap2000 ? Other() : "";
         bool Named(string label) => other.Contains("\\\"" + label + "\\\"", StringComparison.Ordinal) || other.Contains("\"" + label + "\"", StringComparison.Ordinal);
         var kept = new List<string>();
         (double, double) Key(string p) { var q = m.Point(p); return q is null ? (0, 0) : (q.Y, q.X); }
@@ -891,12 +922,13 @@ public static class ModelOps
     }
 
     /// <summary>
-    /// SAP2000's Edit > Change Labels: the frames and areas named get the names given. A name something else uses (a group,
-    /// an overwrite, a kept table row) or that another object has is refused, and nothing changes.
+    /// SAP2000's Edit > Change Labels: the frames and areas named get the names given, and so does everything that names
+    /// them (a group, an overwrite, a table row). A name another object has is refused, and nothing changes; so is, on a SAP2000
+    /// model, a new name for an object that something but a group names.
     /// </summary>
     public static int ChangeLabels(StructuralModel m, IReadOnlyDictionary<string, string> frames, IReadOnlyDictionary<string, string> areas)
     {
-        var other = JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Extras,
+        var other = m.Target != ProgramOptions.Sap2000 ? "" : JsonSerializer.Serialize(new object?[] { m.Passthrough.Where(r => r.Heading != PropertyDefs.HingeHeading && r.Heading != GroupDefs.Heading).ToList(), m.DefinitionTables, m.Carried, m.Kept, m.Extras,
             m.LineAssigns.Select(a => a.Tables), m.AreaAssigns.Select(a => a.Tables) }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         void Look(IReadOnlyDictionary<string, string> map, IReadOnlyCollection<string> have, string word)
         {
@@ -905,13 +937,14 @@ public static class ModelOps
                 if (!have.Contains(was)) throw new ArgumentException($"There is no {word} {was}.");
                 if (string.IsNullOrWhiteSpace(now)) throw new ArgumentException($"Give {word} {was} a name.");
                 if (other.Contains("\\\"" + was + "\\\"", StringComparison.Ordinal) || other.Contains("\"" + was + "\"", StringComparison.Ordinal))
-                    throw new ArgumentException($"{was} is named by something else in the model (a group, an overwrite or a table row), so it keeps its name. Nothing was changed.");
+                    throw new ArgumentException($"{was} is named by something else in the model (an overwrite or a table row), so it keeps its name. Nothing was changed.");
             }
             var after = have.Select(n => map.GetValueOrDefault(n) ?? n).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (after is not null) throw new ArgumentException($"Two {word}s would be named {after.Key}. Nothing was changed.");
         }
         Look(frames, m.Lines.Select(l => l.Label).Distinct().ToList(), "frame");
         Look(areas, m.Areas.Select(a => a.Label).Distinct().ToList(), "area");
+        if (areas.Values.Intersect(SlabDefs.OpeningLineLabels(m), StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } opening) throw new ArgumentException($"An opening is named {opening}. Nothing was changed.");
         RenameLabels(m, frames, areas);
         return frames.Count + areas.Count;
     }
@@ -925,11 +958,8 @@ public static class ModelOps
         foreach (var (l, st, _) in hinges) PropertyDefs.SetHinges(m, l, st, []);
         string L(string x) => lineMap.TryGetValue(x, out var v) ? v : x; string A(string x) => areaMap.TryGetValue(x, out var v) ? v : x;
         foreach (var l in m.Lines) l.Label = L(l.Label);
-        foreach (var a in m.LineAssigns) a.Label = L(a.Label);
-        foreach (var l in m.LineLoads) l.Object = L(l.Object);
         foreach (var a in m.Areas) a.Label = A(a.Label);
-        foreach (var a in m.AreaAssigns) a.Label = A(a.Label);
-        foreach (var l in m.AreaLoads) l.Object = A(l.Object);
+        StoryKeep.FollowLabels(m, lineMap, areaMap);
         foreach (var (l, st, h) in hinges) PropertyDefs.SetHinges(m, L(l), st, h);
     }
 }

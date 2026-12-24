@@ -60,7 +60,17 @@ static class EdbSingleChangeTests
         }
         // Then what the longer list changes (EdbSingleChangeMore), each saved alone: one that is refused is named and left out.
         var refused = new List<string>();
-        foreach (var (name, tool, args) in ready is null ? EdbSingleChangeMore.Start(concrete, steel, dead, live) : [])
+        // Saved in one go where every one is written, which a large model needs (half a minute a save); each alone otherwise, to name the one that is not.
+        var atOnce = false;
+        if (ready is null)
+            try
+            {
+                engine = Engine(start);
+                foreach (var (_, tool, args) in EdbSingleChangeMore.Start(concrete, steel, dead, live)) Tool(engine, tool, EdbSingleChangeMore.InUnits(engine.Model, args(engine.Model)));
+                if (EdbSave.Save(start, engine.Model, output) is { Written: true, Refused.Count: 0 }) { File.Move(output, start, true); atOnce = true; }
+            }
+            catch (Exception) { }
+        foreach (var (name, tool, args) in ready is null && !atOnce ? EdbSingleChangeMore.Start(concrete, steel, dead, live) : [])
             try
             {
                 engine = Engine(start);
@@ -104,6 +114,8 @@ static class EdbSingleChangeTests
                 if (!few.All(Make)) continue;
                 var r = EdbSave.Save(start, engine.Model, output);
                 if (!r.Written || r.Refused.Count > 0 || r.Edits.Count < few.Count) continue;
+                // What no save of the program shows is named change by change: those alone say which of the n it is.
+                if (Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_PROVEN") == "1" && EdbSave.NotProven(r.Edits).Count + (r.Unproven?.Count ?? 0) > 0) continue;
                 foreach (var c in few) { Row(c.Part, c.Name, "WRITTEN", "together with " + string.Join("; ", few.Where(x => x != c).Select(x => x.Name))); list.Remove(c); }
             }
             catch (Exception) { } // each alone below, which says what is wrong with which
@@ -118,7 +130,7 @@ static class EdbSingleChangeTests
                 else
                 {
                     var r = EdbSave.Save(start, engine.Model, output);
-                    if (r.Written && r.Refused.Count == 0 && r.Edits.Count > 0) (state, words) = ("WRITTEN", string.Join(" ; ", r.Edits.Concat(r.Unproven ?? [])));
+                    if (r.Written && r.Refused.Count == 0 && r.Edits.Count > 0) (state, words) = ("WRITTEN", (EdbSave.NotProven(r.Edits).Concat(r.Unproven ?? []).ToList() is { Count: > 0 } open ? "NOT PROVEN: " + string.Join(" ; ", open) + " ; " : "") + string.Join(" ; ", r.Edits));
                     else words = r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written";
                 }
             }

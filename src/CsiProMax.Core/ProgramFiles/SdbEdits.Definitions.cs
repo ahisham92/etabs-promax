@@ -92,7 +92,7 @@ public sealed partial class SdbEdits
         // model, 3 on D19011; z001g, z004g).
         g.Items[1].Number = 0;
         g.Items[2].Number = 0;
-        g.Items[16].Number = 2;
+        g.Items[16].Number = a == 0 && g.Items[15].Number == 1 ? 1 : 2; // an X line's end is read from here (NP5, 2026-12-24)
         g.Items[17].Number = cs.Field("GeneralGrids")!.Items!.First().Items![17].Number;
         var place = lines.FindIndex(l => l.Class is not null && l.Field("Coordinate")!.Double > coordinate);
         if (place >= 0) lines.Insert(place, g); else lines.Add(g);
@@ -134,6 +134,7 @@ public sealed partial class SdbEdits
                 SetDouble(g.Field("Coordinate")!, l.At);
                 g.Field("Color")!.Number = l.Color;
                 foreach (var (k, v) in new[] { (11, l.Primary ? 1 : 2), (15, l.BubbleAtStart ? 1 : 0), (19, l.Visible ? 1 : 0) }) g.Items![k].Number = v;
+                if (axis == 0) g.Items![16].Number = l.BubbleAtStart ? 1 : 2; // an X line's end is read from here (NP5, 2026-12-24)
                 return g;
             })];
             Count(holder);
@@ -170,9 +171,11 @@ public sealed partial class SdbEdits
         g.Field("Color")!.Number = color;
         g.Items[19].Number = visible ? 1 : 0;
         g.Items[15].Number = bubbleAtStart ? 1 : 0;
+        // The end is kept twice, as the table leaves it (sap-vars v131). SAP2000 26.3 read an X line with 1 and 2 as End, a Y line as Start (NP5).
+        g.Items[16].Number = bubbleAtStart ? 1 : 2;
         if (a == 2) return;
         var label = (a == 0 ? "X=" : "Y=") + Label(coordinate);
-        foreach (var p in (cs.Field("GeneralGrids")?.Items ?? []).Where(p => p.Field("GridID")!.Text == label)) p.Items![15].Number = g.Items[15].Number;
+        foreach (var p in (cs.Field("GeneralGrids")?.Items ?? []).Where(p => p.Field("GridID")!.Text == label)) (p.Items![15].Number, p.Items[16].Number) = (g.Items[15].Number, g.Items[16].Number);
     }
 
     /// <summary>Sets a grid system's bubble size, the BubbleSize field of its record that the Grid Lines table gives on the
