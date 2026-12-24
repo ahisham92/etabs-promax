@@ -132,31 +132,34 @@ Proven since (2026-12-23, ETABS 23.2 on Ahmed's PC):
 Strain gauges are in the .EDB and the .e2k as ETABS 23.2 Plus saved them (GA1 and GA3 on Ahmed's PC, 2026-12-23): every direction
 and kind, record for record. Only a gauge with no property is not proven, and the layout of the two forms.
 
-Not in the .EDB itself: slab panels and support lines (Ahmed 2026-12-23). They are saved with the model in two places that can't stop ETABS opening it,
-and every save says so by name:
-- beside the file, in `<name>.EDB.panels.json` (Core `PanelsKept`), read back when the Engine opens the .EDB. It must stay with the file when that is moved.
-- in the .e2k, just before its end, as lines that start with `$ CSI ProMax`. ETABS takes a line starting with $ as a heading or a comment, so
+Slab panels and support lines (Ahmed 2026-12-23 and 2026-12-24: "i don't want anything to wait") are a GUESS in the .EDB and SAFE's .FDB:
+- a slab panel is SAFE 16's own record (S_PanelObject, format 2: 18 of them in three SAFE 16.02 files);
+- a support line is in no file of any version. Its record is made up after the slab panel's, name and all (SupportLine, format 1).
+
+**ETABS or SAFE may refuse to open a file with either**, the support line's most of all, because they find what to read by the record's name. So:
+- every save with one names them as not proven and keeps the same file without them beside it, `<name> (no slab panels).EDB`: open that one if the program refuses the other;
+- an Engine run's copy never has them;
+- they stay in `<name>.EDB.panels.json` beside the file (Core `PanelsKept`), which must stay with it when it is moved;
+- the .e2k has them just before its end, as lines that start with `$ CSI ProMax`. ETABS takes a line starting with $ as a heading or a comment, so
   it does not get the object from there; the Engine reads them back. No .e2k we have shows ETABS's own words for them.
+
+A model with neither is written exactly as before, with no file beside it.
 
 A slab panel is also offered to an open ETABS through its table Slab Panel Geometry when a file the Engine wrote is opened there
 with CSI ProMax. ETABS 23.2 Plus does not take it: the table has no fields to fill there, and setting and applying it both failed
 (GA4, 2026-12-23); the save names the panel then. Not tried in ETABS Ultimate. Support lines have no table. An Engine run sends neither.
 ETABS 23.2 opens our .e2k with these lines in it, with the same joints, frames and floor, and leaves the lines out of its own (GA5, 2026-12-23).
 
-Built and waiting for one save (Core `EdbEdits.Panels.cs`, `EdbSave.Panels.cs`, 2026-12-23): reading, drawing, changing and deleting a slab panel in the
-.EDB and .FDB themselves, in the record SAFE 16 kept it in (S_PanelObject, format 2: 18 of them in three SAFE 16.02 files). It is used,
-and said to be not proven, only in a file that already holds such a record. In every other file the record is not written, because these are not known:
+What is not known (Core `EdbEdits.Panels.cs`, `EdbSave.Panels.cs`):
 - the name and format of the slab panel's record in ETABS 20 or SAFE 20 and newer. SAFE 16 also wrote S_CurveData, which is CurveData now, and
-  S_PTStressCheck, which is still that, so its name may have changed or not. A name ETABS does not know could stop it opening the model;
-- which list it is in: the eighth or the ninth of the twelve lists of drawn objects, both empty in every file we have (the tenth and
-  eleventh hold the strain gauges, the twelfth the slab rebar);
-- anything at all of a support line's record: no file of any version shows one.
+  S_PTStressCheck, which is still that, so its name may have changed or not;
+- which list each is in. The slab panel goes into the eighth of the twelve lists of drawn objects and the support line into the ninth, both empty in
+  every file we have (the tenth and eleventh hold the strain gauges, the twelfth the slab rebar); it may be the other way round;
+- anything at all of a support line's record.
 
 The one save that settles all three: a model with one slab panel and one support line, from ETABS Ultimate, or from SAFE 20.1, which writes these lists as
 ETABS does (asked of Ehab as safe20-panels-1.FDB). An ETABS save is still needed after SAFE's to prove it in ETABS. When it comes, the
 layout goes into `layouts-etabs.txt` and the class, format and list into `EdbEdits.PanelRecords`.
-
-A test file of the SAFE 16 record in each of the two lists, GA6-list8.EDB and GA6-list9.EDB, is for a test copy of ETABS only: it may refuse the file or close.
 
 Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23). A
 modal history's and the additional modal damping use the same record, and the save says they are not proven.
