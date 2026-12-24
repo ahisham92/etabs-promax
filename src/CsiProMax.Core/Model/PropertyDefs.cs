@@ -434,7 +434,13 @@ public static class PropertyDefs
     public static void SetShellExtras(ShellSection s, IReadOnlyDictionary<string, string> extras)
     {
         if (s.IsDeck) SetExtras(s, DeckTable, DeckExtraFields, extras, "A deck section");
-        else SetExtras(s, ShellTable(s), ShellExtraFields(s.IsWall), extras, s.IsWall ? "A wall section" : "A slab section");
+        else
+        {
+            // The wall's own line says its rigid zone (AUTORIGIDZONEAREA) once a file has it on: the form's answer takes its place, off too.
+            if (s.IsWall && extras.Keys.Any(k => k.Equals("RigidZone", StringComparison.OrdinalIgnoreCase)))
+                foreach (var l in s.Lines) if (l.IndexOf("AUTORIGIDZONEAREA") is >= 0 and var at) l.RemoveRange(at, Math.Min(2, l.Count - at));
+            SetExtras(s, ShellTable(s), ShellExtraFields(s.IsWall), extras, s.IsWall ? "A wall section" : "A slab section");
+        }
     }
 
     // ---- deck sections (ETABS 23.2: Define > Section Properties > Deck Sections, its Deck Property Data form) ----
@@ -494,7 +500,9 @@ public static class PropertyDefs
         return sec;
     }
 
-    public static IReadOnlyDictionary<string, string> ShellExtras(ShellSection s) => Extras(s, ShellTable(s));
+    public static IReadOnlyDictionary<string, string> ShellExtras(ShellSection s) =>
+        s.IsWall && s.Get("AUTORIGIDZONEAREA") == "Yes" && !Extras(s, ShellTable(s)).ContainsKey("RigidZone")
+            ? new Dictionary<string, string>(Extras(s, ShellTable(s)), StringComparer.Ordinal) { ["RigidZone"] = "Yes" } : Extras(s, ShellTable(s));
 
     private static void SetExtras(Definition d, string table, string[] fields, IReadOnlyDictionary<string, string> extras, string what)
     {

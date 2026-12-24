@@ -27,6 +27,18 @@ public static partial class EdbModel
             SafeTee(f) || SafeEll(f) ? ["SHAPE", Q(SafeTee(f) ? "Concrete Tee" : "Concrete L"), "D", N(D(f, 12)), "B", N(D(f, 13)), "TF", N(D(f, 14)), "TW", N(D(f, 15)), .. SafeFile ? [] : EtabsFlangeWords(f)]
             : SafeFile && f.Field("Shape")!.Number == EdbEdits.GeneralShape ? ["SHAPE", Q("General")] : null;
 
+        /// <summary>A concrete section's automatic rigid zone, in the row its form keeps it in (EdbSave.RigidZone.cs).</summary>
+        internal void PutRigidZones(StructuralModel m)
+        {
+            foreach (var f in Records(s2, 2))
+            {
+                if (EdbEdits.RigidZoneTick(f) is not { Number: not 0 } || m.FrameSections.Find(x => x.Name == f.Field("Name")!.Text) is not { } section) continue;
+                if (!PropertyDefs.FrameExtraFields(section.Shape).Contains("RigidZone")) continue;
+                var rows = (section.Tables ??= new(StringComparer.OrdinalIgnoreCase)).TryGetValue(section.Shape, out var had) && had.Count > 0 ? had : section.Tables[section.Shape] = [[]];
+                rows[0]["RigidZone"] = "Yes";
+            }
+        }
+
         /// <summary>What the text of these sections has no words for, in the rows the Engine's forms keep it in: a General section's values, a tee's web at its tip and Ignore Flange.</summary>
         internal void PutSafeShapes(StructuralModel m)
         {

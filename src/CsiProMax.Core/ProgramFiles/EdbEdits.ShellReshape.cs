@@ -64,7 +64,8 @@ public sealed partial class EdbEdits
     public void SetShellLayers(string name, string? slabType, IReadOnlyList<ShellLayer> layers)
     {
         var p = SlabRecord(name);
-        if (IsSafe20 || !Is(p, "ShellProperty", 10)) throw Refused($"layers on {name}: no save of {(IsSafe20 ? "SAFE 20.1" : "this format")} shows how it keeps them");
+        // SAFE 20.1's record (format 8) has the same 50 bytes where ETABS 23.2's has the count and the layers: written there, not proven.
+        if (!Is(p, "ShellProperty", 10) && !(IsSafe20 && Is(p, "ShellProperty", 8))) throw Refused($"layers on {name}: no save of this format shows how it keeps them");
         if (p.Items![4].Number != (slabType is null ? 3 : 1)) throw Refused($"layers on {name}, which is another kind of property");
         if (layers.Count == 0) throw Refused($"layered property {name} without layers");
         var records = LayerRecords(layers);
@@ -76,7 +77,7 @@ public sealed partial class EdbEdits
         p.Items[6].Number = LayeredModel;
         p.Field("LayerCount")!.Number = layers.Count;
         p.Field("Layers")!.Items = records;
-        NotProvenIn227($"layers of {(slabType is null ? "wall" : "slab")} property {name} changed");
+        NotProven($"layers of {(slabType is null ? "wall" : "slab")} property {name} changed");
         Changed();
     }
 
@@ -108,6 +109,7 @@ public sealed partial class EdbEdits
         var p = SlabRecord(name);
         if (p.Items![4].Number != 3 || p.Field("TimeDependent")?.Items is not { Count: 5 } t) throw NoTemplate($"the automatic rigid zone of {name}");
         t[4].Number = on ? 1 : 0;
+        NotProven($"wall property {name}: automatic rigid zone {(on ? "Yes" : "No")}");
         Changed();
     }
 

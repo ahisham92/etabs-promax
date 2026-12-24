@@ -1196,6 +1196,7 @@ foreach (var (name, body) in CdtSdkTests.All()) Test(name, body);
 foreach (var (name, body) in EngineLookTests.All()) Test(name, body);
 foreach (var (name, body) in NoLockTests.All()) Test(name, body);
 foreach (var (name, body) in HandModelTests.All()) Test(name, body);
+foreach (var (name, body) in AlongWithTests.All()) Test(name, body);
 foreach (var (name, body) in AiModeTests.All()) Test(name, body);
 foreach (var (name, body) in WebWindowTests.All()) Test(name, body);
 foreach (var (name, body) in ModelTablesTests.All()) Test(name, body);
