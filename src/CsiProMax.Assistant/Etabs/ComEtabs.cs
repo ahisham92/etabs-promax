@@ -556,7 +556,11 @@ public sealed class ComEtabs : ICsiLink, IDisposable
     public IReadOnlyList<TableName> Tables()
     {
         if (_session is { Tables: { } kept }) return kept;
-        var list = On("list the tables", m => WithStories((IReadOnlyList<TableName>)ListTables(m.DatabaseTables, Program.Name), Program));
+        var list = On("list the tables", m =>
+        {
+            var given = WithStories((IReadOnlyList<TableName>)ListTables(m.DatabaseTables, Program.Name), Program);
+            return Program.Key == CsiProgram.Sap2000.Key ? WithDesigns(given, (IReadOnlyCollection<string>)DesignsDone(m)) : given;
+        });
         if (_session is { } s) s.Tables = list;
         return list;
     }
@@ -628,6 +632,47 @@ public sealed class ComEtabs : ICsiLink, IDisposable
     internal static IReadOnlyList<TableName> WithStories(IReadOnlyList<TableName> list, CsiProgram program) =>
         program.Key != CsiProgram.Etabs.Key || list.Count == 0 || list.Any(t => string.Equals(t.Key, StoryTable, StringComparison.OrdinalIgnoreCase))
             ? list : [.. list, new TableName(StoryTable, StoryTable, false, -1)];
+
+    /// <summary>
+    /// SAP2000's list with the design result tables of the designs that ran counted as having data. SAP2000 26.3 calls every
+    /// design result table empty, also when it gives 60 rows for it (PC capture of a model with all four designs,
+    /// 2026-12-24), so the Engine's Run took none of them. Only the tables of the code the model uses are taken: the code
+    /// is the one whose preferences have data. The same tables named "Steel Details 1..." came back blank in that
+    /// capture (all 23), so they keep SAP2000's word.
+    /// </summary>
+    internal static IReadOnlyList<TableName> WithDesigns(IReadOnlyList<TableName> list, IReadOnlyCollection<string> done)
+    {
+        if (done.Count == 0) return list;
+        const string preferences = "Preferences - ";
+        var inUse = new List<(string Kind, string Code)>();
+        foreach (var t in list.Where(t => !t.Empty && t.Name.StartsWith(preferences, StringComparison.OrdinalIgnoreCase)))
+        {
+            var rest = t.Name[preferences.Length..];
+            var at = rest.IndexOf(" - ", StringComparison.Ordinal);
+            if (at > 0 && done.Contains(rest[..at], StringComparer.OrdinalIgnoreCase)) inUse.Add((rest[..at] + " ", rest[at..]));
+        }
+        bool Has(string name) => inUse.Exists(u => name.Length > u.Kind.Length && name.StartsWith(u.Kind, StringComparison.OrdinalIgnoreCase)
+            && char.IsAsciiDigit(name[u.Kind.Length]) && name.EndsWith(u.Code, StringComparison.OrdinalIgnoreCase));
+        return list.Select(t => t.Empty && Has(t.Name) ? t with { Empty = false } : t).ToList();
+    }
+
+    /// <summary>The designs SAP2000 says it has results of now, by the words its tables start with. Its API has no such call
+    /// for the concrete shell design, so that one is counted once the model is analysed, and its tables say themselves whether they have rows.</summary>
+    internal static IReadOnlyCollection<string> DesignsDone(dynamic m)
+    {
+        var done = new List<string>();
+        void Ask(string name, Func<bool> has)
+        {
+            try { if (has()) done.Add(name); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { /* a version without the call */ }
+        }
+        Ask("Steel Design", () => Convert.ToBoolean(m.DesignSteel.GetResultsAvailable()));
+        Ask("Concrete Design", () => Convert.ToBoolean(m.DesignConcrete.GetResultsAvailable()));
+        Ask("Aluminum Design", () => Convert.ToBoolean(m.DesignAluminum.GetResultsAvailable()));
+        Ask("Cold Formed Design", () => Convert.ToBoolean(m.DesignColdFormed.GetResultsAvailable()));
+        Ask("Concrete Shell Design", () => Convert.ToBoolean(m.GetModelIsLocked()));
+        return done;
+    }
 
     /// <summary>
     /// The program's tables: GetAllTables, else GetAvailableTables (the tables with data). SAFE 23.1 refused
