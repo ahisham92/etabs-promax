@@ -14,6 +14,15 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public static partial class EdbSave
 {
+    /// <summary>The free P1, S1 or D1 the writer leaves when the Engine's model has no pier, spandrel or diaphragm (EdbEdits.LeftAsNew).</summary>
+    static bool LeftAsNew(string line, StructuralModel target) => E2kText.Tokenize(line) switch
+    {
+        ["PIERNAME", "\"P1\""] => LabelLists(target).Piers.Count == 0,
+        ["SPANDRELNAME", "\"S1\"", ..] => LabelLists(target).Spandrels.Count == 0,
+        ["DIAPHRAGM", "\"D1\"", "TYPE", "RIGID"] => target.Diaphragms.Count == 0,
+        _ => false,
+    };
+
     /// <summary>The label lists in the order the .e2k gives them: pier names, spandrel names.</summary>
     static (List<string> Piers, List<string> Spandrels) LabelLists(StructuralModel m)
     {
