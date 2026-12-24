@@ -188,7 +188,7 @@ internal static class F2kSafeTables
             Add("AREA ASSIGNMENTS - FLOOR AUTO MESH OPTIONS", Table("AREA ASSIGNMENTS - FLOOR AUTO MESH OPTIONS", floors.Select(f =>
             {
                 var size = AreaValue(f, "MAXMESHSIZE");
-                return Row(("UniqueName", f), ("Mesh Option", (AreaValue(f, "OBJMESHTYPE") ?? "AUTOMESH").ToUpperInvariant() switch { "NOMESH" or "NONE" => "No Mesh", _ => "Auto Cookie Cut" }),
+                return Row(("UniqueName", f), ("Mesh Option", (AreaValue(f, "OBJMESHTYPE") ?? "AUTOMESH").ToUpperInvariant() switch { _ when AreaAssignOf(f) is { } floor && ProgramFiles.EdbModel.IsRigidMesh(floor) => ProgramFiles.EdbModel.RigidMesh, "NOMESH" or "NONE" => "No Mesh", _ => "Auto Cookie Cut" }),
                     ("At Beams", AreaHas(f, "MESHAT", "BEAMS") || AreaAssignOf(f) is null ? "Yes" : "No"), ("At Walls", AreaHas(f, "MESHAT", "WALLS") || AreaAssignOf(f) is null ? "Yes" : "No"),
                     ("At Grids", AreaHas(f, "MESHAT", "GRIDS") ? "Yes" : "No"), ("Submesh", "Yes"), ("Submesh Size", size ?? N(MeshSize(m) ?? 36 * inch)), ("Add Restraints", YesNo(AreaValue(f, "ADDRESTRAINT"), "No")));
             })));

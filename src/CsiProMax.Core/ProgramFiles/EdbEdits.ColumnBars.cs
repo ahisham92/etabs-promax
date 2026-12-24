@@ -52,7 +52,14 @@ public sealed partial class EdbEdits
         var s = section.Items!;
         if (section.Field("Concrete")?.Items is not { Count: > 22 } c || c[3].Number != 1 || section.Field("Rebars")?.Items is not { Count: > 0 }) return;
         double d = s[12].Double, b = s[13].Double, inset = Safe20BarInset(c);
-        if (section.Field("Shape")!.Number is 8 or TrapezoidShape)
+        // A ring in a rectangle goes round its middle, inside its short side.
+        if (section.Field("Shape")!.Number == 8 && c[10].Number == 2)
+        {
+            if (c[13].Number < 3 || 2 * inset >= Math.Min(d, b)) { NotProven($"bars of column section {s[0].Text} that do not fit in it: drawn as before"); return; }
+            var round = Math.Min(d, b);
+            Safe20Bars(section, [.. RingBars(c, round).Select(p => (p.Item1 + (b - round) / 2, p.Item2 + (d - round) / 2))]);
+        }
+        else if (section.Field("Shape")!.Number is 8 or TrapezoidShape)
         {
             var bottom = section.Field("Shape")!.Number == 8 ? b : s[IsSafe20 ? 18 : 17].Double;
             if (c[14].Number < 2 || c[15].Number < 2 || 2 * inset >= Math.Min(d, Math.Min(b, bottom))) { NotProven($"bars of column section {s[0].Text} that do not fit in it: drawn as before"); return; }

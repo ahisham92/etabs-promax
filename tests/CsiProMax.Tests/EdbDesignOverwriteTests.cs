@@ -13,8 +13,8 @@ static class EdbDesignOverwriteTests
 
     /// <summary>A table's row as ETABS gave it back in a save's log.</summary>
     static Dictionary<string, string> Back(string log, string table) =>
-        File.ReadLines(log).Last(l => Regex.IsMatch(l, "BACK\\d? " + Regex.Escape(table))) is var line
-            ? line[(line.IndexOf(": ", line.IndexOf("BACK", StringComparison.Ordinal), StringComparison.Ordinal) + 2)..].Split("; ").Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => x[1]) : [];
+        File.ReadLines(log).Last(l => Regex.IsMatch(l, "(BACK\\d*|WAS) " + Regex.Escape(table))) is var line
+            ? line[(table.EndsWith('=') ? line.IndexOf(table, StringComparison.Ordinal) : line.IndexOf(": ", line.IndexOf("BACK", StringComparison.Ordinal), StringComparison.Ordinal) + 2)..].Split("; ").Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => x[1]) : [];
 
     static Dictionary<string, string> RowOf(Assign a, string start) => a.Tables?.FirstOrDefault(t => t.Key.StartsWith(start, StringComparison.Ordinal)).Value?[0] ?? [];
 
@@ -31,28 +31,34 @@ static class EdbDesignOverwriteTests
 
     /// <summary>Every row of the code's table ETABS gave back is the Engine's; the overwrites taken off are gone, and put back
     /// they are ETABS's own records.</summary>
-    static void AsSaved(string folder, string name, string design, int count)
+    static void AsSaved(string folder, string name, string design, int count, string? of = null)
     {
         var source = Path.Combine(folder, name + ".EDB");
         var model = EdbSave.Open(source);
         var names = EdbModel.E2kWithNames(ProgramFile.Read(source)).Names;
         var (m, k) = (ModelUnits.LengthM(model.Units.Length)!.Value, ModelUnits.ForceKn(model.Units.Force)!.Value);
-        var code = design == "Concrete" ? "ACI 318-19" : "AISC 360-16";
-        var rows = File.ReadLines(Path.Combine(folder, "log.txt")).Where(l => Regex.IsMatch(l, $"BACK\\d? {design}.* - {code}: "))
-            .Select(l => (Table: Regex.Match(l, "BACK\\d? (.*?): ").Groups[1].Value, Row: l[(l.IndexOf(": ", l.IndexOf("BACK", StringComparison.Ordinal), StringComparison.Ordinal) + 2)..].Split("; ").Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => x[1])))
+        var code = of ?? (design == "Concrete" ? "ACI 318-19" : "AISC 360-16");
+        var rows = File.ReadLines(Path.Combine(folder, "log.txt")).Where(l => Regex.IsMatch(l, $"BACK\\d? {design}.* - {Regex.Escape(code)}: "))
+            .Select(l => (Table: Regex.Match(l, "BACK\\d? (.*?): UniqueName=").Groups[1].Value, Row: l[l.IndexOf("UniqueName=", StringComparison.Ordinal)..].Split("; ").Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => x[1])))
             .GroupBy(x => (x.Table, x.Row["UniqueName"])).Select(g => g.Last()).ToList();
         Check(rows.Count > 0, "the log has rows");
         // The log is in kN and m, the file in its own units.
         double Scale(string key) => key is "Fy" or "BeamFy" or "BeamFu" ? m * m / k : key is "AddDLLoad" or "AddLLLoad" or "ColateralLoad" ? m * m / k : key is "Mn3" or "Mn2" ? 1 / (k * m)
+            // ETABS takes Italian NTC's overstrength for a stress (OW67): the file holds the number the Engine shows.
+            : of is not null && key == "GammaOV" && of.Contains("Italian", StringComparison.Ordinal) ? m * m / k
+            : of is not null ? ModelUnits.Factor(ModelUnits.FieldDim(key), new Units { Force = "kN", Length = "m" }, model.Units)
             : key is "Pnc" or "Pnt" or "Vn2" or "Vn3" ? 1 / k : key == "SpecCamber" || key.EndsWith("Abs", StringComparison.Ordinal) || key is "MaxDepth" or "MinDepth" or "MaxWidth" or "MinWidth" ? 1 / m : 1;
         LineAssign Frame(StructuralModel x, string unique) => x.LineAssigns.Single(a => names.Frames.GetValueOrDefault((a.Label, a.Story)) == unique);
         // What ETABS shows beside an item it took no value for, or that is 0 because it is left to the program.
         static bool Shown(KeyValuePair<string, string> x) => x.Value is not ("0" or "No") && x.Key is not ("LLRFCond" or "PlateFy" or "MaxStudsPerRow" or "StudCapacity" or "FreeEdge" or "Type" or "CompSteelGirder" or "CalculateCamber")
             && !x.Key.StartsWith("Deck", StringComparison.Ordinal) && !x.Key.EndsWith("Freq", StringComparison.Ordinal);
+        // ETABS's table names a composite column's frame type from a steel frame's list, and says the transfer type and place before the
+        // ones it was given: the file has those at their places in their own lists.
+        bool Misnamed(string key) => design == "Composite Column" && key is "FrameType" or "TrColType" or "ColLoc";
         void AsEtabs(StructuralModel x)
         {
             foreach (var (table, row) in rows)
-                Same(row.Where(y => Shown(y) && !(design == "Composite Beam" && y.Key == "LLRF")).ToDictionary(), RowOf(Frame(x, row["UniqueName"]), table), $"{table} {row["UniqueName"]}", Scale);
+                Same(row.Where(y => Shown(y) && !Misnamed(y.Key) && !(design == "Composite Beam" && y.Key == "LLRF")).ToDictionary(), RowOf(Frame(x, row["UniqueName"]), table), $"{table} {row["UniqueName"]}", Scale);
         }
         AsEtabs(model);
         var with = model.LineAssigns.Where(a => a.Tables?.Keys.Any(t => t.Contains("Overwrites", StringComparison.Ordinal)) == true).ToList();
@@ -71,37 +77,42 @@ static class EdbDesignOverwriteTests
         AsEtabs(EdbSave.Open(on));
         var differ = ProgramFileDiff.Of(ProgramModel.Open(on), ProgramModel.Open(source), new HashSet<int> { 9, 11 })
             .Where(d => d.Path.Contains("2463542F", StringComparison.OrdinalIgnoreCase) || d.Path.Contains("C7CA06FE", StringComparison.OrdinalIgnoreCase) || d.Path.Contains("CompositeOverwrite", StringComparison.Ordinal) || d.Path.Contains("CompositeColumnData", StringComparison.Ordinal))
-            .Where(d => !d.Path.Contains("CompositeEnvelope", StringComparison.Ordinal)).ToList();
+            .Where(d => !d.Path.Contains("CompositeEnvelope", StringComparison.Ordinal))
+            // ETABS took CSA S16's braced factors, which its own table and form of that code have no field for (OW49).
+            .Where(d => of != "CSA S16-19" || !d.Path.EndsWith("/K1Major", StringComparison.Ordinal) && !d.Path.EndsWith("/K1Minor", StringComparison.Ordinal)).ToList();
         Check(differ.Count == 0, $"ETABS's own records, {differ.Count}: " + string.Join("; ", differ.Take(8).Select(d => $"{d.Path}: {d.Ours} | {d.Theirs}")));
         File.Delete(off); File.Delete(on);
     }
 
     /// <summary>A pier's or spandrel's rows of a save are what ETABS's own table says; taken off they are gone, and put back they are
     /// ETABS's own record.</summary>
-    static void WallAsSaved(string folder, string name, bool pier)
+    static void WallAsSaved(string folder, string name, bool pier, string code = "ACI 318-19")
     {
         var source = Path.Combine(folder, name + ".EDB");
-        var table = $"Shear Wall {(pier ? "Pier" : "Spandrel")} Design Overwrites - ACI 318-19";
+        var table = $"Shear Wall {(pier ? "Pier" : "Spandrel")} Design Overwrites - {code}";
         var model = EdbSave.Open(source);
         var m = ModelUnits.LengthM(model.Units.Length)!.Value;
-        var etabs = Back(Path.Combine(folder, "log.txt"), table);
+        var etabs = Back(Path.Combine(folder, "log.txt"), name.StartsWith("OV", StringComparison.Ordinal) ? "Story=" : table);
+        // Its log has the row before the two limits were given, and TAKEN for each of them.
+        if (name == "OV01b") (etabs["PTMax"], etabs["PCMax"]) = ("0.05137", "0.03274");
         void AsEtabs(StructuralModel x)
         {
             var row = x.DefinitionTables?.GetValueOrDefault(table)?.Single(r => r[pier ? "Pier" : "Spandrel"] == etabs[pier ? "Pier" : "Spandrel"] && r["Story"] == etabs["Story"]) ?? throw new Exception("no row of " + table);
-            Same(etabs.Where(y => y.Value is not ("0" or "No") && !y.Key.StartsWith("PierSec", StringComparison.Ordinal) && y.Key is not ("Material" or "DesignCheck" or "PTMax" or "PCMax" or "SDGrade")).ToDictionary(), row, name, k => k is "LLRF" ? 1 : 1 / m);
+            Same(etabs.Where(y => y.Value is not ("0" or "No") && y.Key is not ("DesignCheck" or "SDGrade" or "UniqueName")).ToDictionary(), row, name, k => k is "LLRF" or "PTMax" or "PCMax" ? 1 : 1 / m);
             Check(row["DoDesign"] == "Yes" && row["Seismic"] == "Yes", "Design and Seismic at Yes");
-            Check(pier ? row.GetValueOrDefault("CheckCompBlock", "No") == etabs["CheckCompBlock"] : row.Count == 20, $"{row.Count} items read");
+            Check(pier ? etabs["CheckCompBlock"] is "" || row.GetValueOrDefault("CheckCompBlock", "No") == etabs["CheckCompBlock"] : row.Count == (etabs["Material"] == "Program Determined" ? 20 : 21), $"{row.Count} items read");
         }
         AsEtabs(model);
         var (off, on) = (Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-off.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-on.EDB"));
         var rows = model.DefinitionTables![table];
-        // These piers have a general section, which is theirs to keep: where its two pier sections are kept is not known.
-        if (pier) model.DefinitionTables[table] = [rows.Single().Where(x => x.Key is "Pier" or "Story" or "PierSecType").ToDictionary()];
+        // These piers have a section type of their own, which stays, with a general one's two pier sections.
+        static bool Stays(string key) => key is "Pier" or "Story" or "PierSecType" or "PierSecBot" or "PierSecTop";
+        if (pier) model.DefinitionTables[table] = [rows.Single().Where(x => Stays(x.Key)).ToDictionary()];
         else model.DefinitionTables.Remove(table);
         var r = EdbSave.Save(source, model, off);
         Check(r.Refused.Count == 0 && r.Edits.Count == 1, $"taken off: {string.Join("; ", r.Refused.Concat(r.Edits))}");
         var bare = EdbSave.Open(off);
-        Check(pier ? bare.DefinitionTables![table].Single() is { Count: 3 } left && left["PierSecType"] == "General Reinforcing Section" : bare.DefinitionTables?.ContainsKey(table) != true, "no overwrite is left");
+        Check(pier ? bare.DefinitionTables![table].Single() is var left && left.Keys.All(Stays) && left["PierSecType"] == etabs["PierSecType"] : bare.DefinitionTables?.ContainsKey(table) != true, "no overwrite is left");
         (bare.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
         r = EdbSave.Save(off, bare, on);
         Check(r.Refused.Count == 0, $"put back: {string.Join("; ", r.Refused)}");
@@ -113,6 +124,57 @@ static class EdbDesignOverwriteTests
         File.Delete(off); File.Delete(on);
     }
 
+    /// <summary>A composite beam's decks, bracing, studs, vibration items and floor size as ETABS saved them (OV03 to OV06, one for each
+    /// vibration criterion, 2026-12-24): read as its table says, taken off, and put back as its own record.</summary>
+    static void CompositeAsSaved(string folder, string name)
+    {
+        const string Table = "Composite Beam Design Overwrites - AISC 360-16";
+        var source = Path.Combine(folder, name + ".EDB");
+        var model = EdbSave.Open(source);
+        var m = ModelUnits.LengthM(model.Units.Length)!.Value;
+        var etabs = Back(Path.Combine(folder, "log.txt"), "UniqueName=");
+        // Not in the file: a slab's width (0 once the file is opened again) and a cover plate's strength, which is the beam's there.
+        // ETABS's table says 0 for the rhythmic limits it has put into the .e2k.
+        var shown = etabs.Where(x => x.Value is not ("0" or "" or "Program Determined") && !x.Key.Contains("Width", StringComparison.Ordinal) | x.Key.StartsWith("FloorWidth", StringComparison.Ordinal)
+            && x.Key is not ("PlateFy" or "Damp3" or "BeamFy" or "BeamFu" or "AddDLLoad" or "AddLLLoad" or "ColateralLoad") && !(x.Key is "ResWidth" or "CoverPlate" or "BottomTee" or "CompSteelGirder")
+            && !(x.Key is "FreeEdge" or "CalculateCamber" && x.Value == "Yes")).ToDictionary();
+        if (name == "OV04") foreach (var (k, v) in new[] { ("RhythmicAccelLimit", "0.55069"), ("UStepFreq", "0.55206"), ("LStepFreq", "0.55343"), ("NumFreqChecked", "7") }) shown[k] = v;
+        Dictionary<string, string> Row(StructuralModel x) => x.LineAssigns.Select(a => RowOf(a, "Composite Beam")).Single(r => r.Count > 0);
+        void AsEtabs(StructuralModel x) => Same(shown, Row(x), name, k => k is "ABSL22C" or "ABSL22" or "UnifSpacing" or "FixedCamber" or "Bj" or "Bg" or "FloorLength" or "FloorWidth" or "MaxDepth" ? 1 / m : 1);
+        AsEtabs(model);
+        Check(shown.Count >= 35, $"only {shown.Count} items");
+        var row = Row(model);
+        var beam = model.LineAssigns.Single(a => RowOf(a, "Composite Beam").Count > 0);
+        var (off, on) = (Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-off.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-on.EDB"));
+        beam.Tables = null;
+        var r = EdbSave.Save(source, model, off);
+        Check(r.Refused.Count == 0 && r.Edits.Count == 1, $"taken off: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+        var bare = EdbSave.Open(off);
+        Check(!bare.LineAssigns.Any(a => RowOf(a, "Composite Beam").Count > 0), "no overwrite is left");
+        bare.LineAssigns.Single(a => a.Label == beam.Label && a.Story == beam.Story).Tables = new() { [Table] = [row] };
+        r = EdbSave.Save(off, bare, on);
+        Check(r.Refused.Count == 0, $"put back: {string.Join("; ", r.Refused)}");
+        AsEtabs(EdbSave.Open(on));
+        var differ = ProgramFileDiff.Of(ProgramModel.Open(on), ProgramModel.Open(source), new HashSet<int> { 9, 11 })
+            .Where(d => d.Path.Contains("CompositeOverwrite", StringComparison.Ordinal) && !d.Path.Contains("CompositeEnvelope", StringComparison.Ordinal)).ToList();
+        Check(differ.Count == 0, $"ETABS's own record, {differ.Count}: " + string.Join("; ", differ.Take(8).Select(d => $"{d.Path}: {d.Ours} | {d.Theirs}")));
+        // What contradicts the rest is refused by its name, and nothing else of the row is; a field ETABS itself leaves blank is
+        // written in the note and stops nothing (Ahmed 2026-12-24).
+        bare.LineAssigns.Single(a => a.Label == beam.Label && a.Story == beam.Story).Tables = new() { [Table] = [new(row) { ["DeckWidthLeft"] = "2" }] };
+        r = EdbSave.Save(off, bare, on);
+        Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(x => x.Contains("DeckWidthLeft 2", StringComparison.Ordinal)), "DeckWidthLeft is in the note: " + string.Join("; ", r.Refused.Concat(r.Unproven ?? [])));
+        foreach (var (key, value) in new[] { ("DeckLeftCond", "Yes"), ("RELL22", "0.4"), ("FixedCamber", "1") })
+        {
+            var odd = new Dictionary<string, string>(row) { [key] = value };
+            if (key == "RELL22") { odd["IsL22Abs"] = "Yes"; odd["Bracing"] = "Bracing Specified"; odd.Remove("ABSL22"); }
+            if (key == "FixedCamber") odd["CalculateCamber"] = "Yes";
+            bare.LineAssigns.Single(a => a.Label == beam.Label && a.Story == beam.Story).Tables = new() { [Table] = [odd] };
+            r = EdbSave.Save(off, bare, on);
+            Check(r.Refused.Any(x => x.Contains(key, StringComparison.Ordinal)), $"{key} {value} is refused by its name: {string.Join("; ", r.Refused)}");
+        }
+        File.Delete(off); File.Delete(on);
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
@@ -120,7 +182,16 @@ static class EdbDesignOverwriteTests
         var saves = Path.Combine(Path.GetDirectoryName(folder)!, "tonight", "sapsaves26", "results", "PREFS");
         if (!Directory.Exists(saves)) yield break;
 
-        foreach (var name in Enumerable.Range(0, 8).Select(i => $"PR0{i}"))
+        var last = Path.Combine(Path.GetDirectoryName(saves)!, "PREFSOV");
+        if (Directory.Exists(last))
+        {
+            foreach (var name in new[] { "OV03", "OV04", "OV05", "OV06" })
+                yield return ($"edb save: a composite beam's design overwrites by vibration criterion as ETABS saved {name}: read, taken off and put back", () => CompositeAsSaved(Path.Combine(last, name), name));
+            foreach (var name in new[] { "OV00", "OV01", "OV01b", "OV02" })
+                yield return ($"edb save: design overwrites of a {(name == "OV02" ? "spandrel" : "pier")}'s sections, sizes and material as ETABS saved {name}: read, taken off and put back", () => WallAsSaved(Path.Combine(last, name), name, name != "OV02"));
+        }
+
+        foreach (var name in Enumerable.Range(0, 29).Select(i => $"PR{i:00}").Where(n => File.Exists(Path.Combine(saves, n, n + ".EDB"))))
             yield return ($"edb save: design overwrites of a beam, a column and a slab as ETABS saved {name}: read, taken off and put back", () =>
             {
                 var (source, log) = (Path.Combine(saves, name, name + ".EDB"), Path.Combine(saves, name, "log.txt"));
@@ -128,20 +199,25 @@ static class EdbDesignOverwriteTests
                 var names = EdbModel.E2kWithNames(ProgramFile.Read(source)).Names;
                 LineAssign Frame(StructuralModel m, string unique) => m.LineAssigns.Single(a => names.Frames.GetValueOrDefault((a.Label, a.Story)) == unique);
                 AreaAssign Slab(StructuralModel m) => m.AreaAssigns.Single(a => names.Areas.GetValueOrDefault((a.Label, a.Story)) == "1");
+                // What ETABS took: Eurocode 2-2023 and the Korean code gave no table for some frames, the Chinese one took nothing.
+                Dictionary<string, string> Taken(string table) => File.ReadLines(log).Any(l => l.Contains($"BACK {table}", StringComparison.Ordinal)) ? Back(log, table).Where(x => x.Value != "0").ToDictionary() : [];
+                var frames = new[] { "Concrete Beam Overwrites", "Concrete Column Overwrites" }.Count(t => Taken(t).Any(x => x.Key != "UniqueName" && x.Value is not ("" or "Program Determined")));
                 void AsEtabs(StructuralModel m)
                 {
-                    Same(Back(log, "Concrete Beam Overwrites"), RowOf(Frame(m, "31"), "Concrete Beam"), "beam", _ => 1);
-                    Same(Back(log, "Concrete Column Overwrites"), RowOf(Frame(m, "22"), "Concrete Column"), "column", _ => 1);
+                    // The log is in m, the file in mm; ETABS's tables gave 0 for what they did not take (Eurocode 2-2004's moment coefficients).
+                    static double Scale(string k) => k is "TRLeft" or "BRLeft" or "TRRight" or "BRRight" ? 1e6 : k is "AggSize" or "MaxAggSize" or "TorsCover" or "CrackWidthLimit" ? 1000 : 1;
+                    Same(Taken("Concrete Beam Overwrites"), RowOf(Frame(m, "31"), "Concrete Beam"), "beam", Scale);
+                    Same(Taken("Concrete Column Overwrites"), RowOf(Frame(m, "22"), "Concrete Column"), "column", Scale);
                     Same(Back(log, "Concrete Slab Design Overwrites - Finite"), RowOf(Slab(m), "Concrete Slab"), "slab", k => k.EndsWith("Cov", StringComparison.Ordinal) ? 1000 : 1); // the log is in m, the file in mm
                 }
                 AsEtabs(model);
-                Check(model.LineAssigns.Count(a => a.Tables?.Keys.Any(k => k.Contains("Overwrites", StringComparison.Ordinal)) == true) == 2, "only the two frames have overwrites");
+                Check(model.LineAssigns.Count(a => a.Tables?.Keys.Any(k => k.Contains("Overwrites", StringComparison.Ordinal)) == true) == frames, "only the frames ETABS took overwrites for have them");
 
                 var (off, on) = (Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-off.EDB"), Path.Combine(Path.GetTempPath(), $"cpm-overwrites-{name}-on.EDB"));
                 var had = new[] { (Assign)Frame(model, "31"), Frame(model, "22"), Slab(model) }.Select(a => a.Tables).ToList();
                 foreach (var a in new[] { (Assign)Frame(model, "31"), Frame(model, "22"), Slab(model) }) a.Tables = null;
                 var r = EdbSave.Save(source, model, off);
-                Check(r.Refused.Count == 0 && r.Edits.Count == 3, $"taken off: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                Check(r.Refused.Count == 0 && r.Edits.Count == frames + 1, $"taken off: {string.Join("; ", r.Refused.Concat(r.Edits))}");
                 var bare = EdbSave.Open(off);
                 Check(!bare.LineAssigns.Cast<Assign>().Concat(bare.AreaAssigns).Any(a => a.Tables?.Keys.Any(k => k.Contains("Overwrites", StringComparison.Ordinal)) == true), "no overwrite is left");
                 (Frame(bare, "31").Tables, Frame(bare, "22").Tables, Slab(bare).Tables) = (had[0], had[1], had[2]);
@@ -201,6 +277,19 @@ static class EdbDesignOverwriteTests
         foreach (var (name, pier) in new[] { ("OW03", true), ("OW10", true), ("OW17", true), ("OW04", false), ("OW11", false), ("OW18", false) })
             if (File.Exists(Path.Combine(more, name, name + ".EDB")))
                 yield return ($"edb save: {(pier ? "pier" : "spandrel")} design overwrites as ETABS saved {name}: read, taken off and put back", () => WallAsSaved(Path.Combine(more, name), name, pier));
+
+        // Every other steel, composite beam, composite column and wall code ETABS has an overwrite table of, one save each (2026-12-24).
+        // AISC 360-22's steel and composite beams are not here: ETABS's own table took none of what it was sent (OW21, OW22).
+        foreach (var (name, table, count, code) in new[]
+        {
+            ("OW33", "Steel Frame", 30, "AISC 360-05"), ("OW27", "Steel Frame", 30, "AISC 360-10"), ("OW62", "Steel Frame", 30, "KBC 2016"), ("OW39", "Steel Frame", 40, "EN 1993-1-1-2005"), ("OW44", "Steel Frame", 20, "BS 5950-2000"),
+            ("OW49", "Steel Frame", 28, "CSA S16-19"), ("OW54", "Steel Frame", 30, "AS 4100-2020"), ("OW58", "Steel Frame", 28, "IS 800-2007"), ("OW63", "Steel Frame", 30, "NZS 3404-1997"), ("OW64", "Steel Frame", 20, "SP 16-13330-2017"),
+            ("OW65", "Steel Frame", 16, "AISC ASD 89"), ("OW66", "Steel Frame", 18, "AISC LRFD 93"), ("OW67", "Steel Frame", 35, " Italian NTC 2018"), ("OW68", "Steel Frame", 40, "EN 1993-1-1-2022"), ("OW69", "Steel Frame", 30, "KDS 14 31 00 : 2022"),
+            ("OW40", "Composite Beam", 18, "BS 5950-1990"), ("OW28", "Composite Beam", 18, "AISC 360-10"), ("OW34", "Composite Beam", 18, "AISC 360-05"), ("OW45", "Composite Beam", 18, "CSA S16-19"), ("OW50", "Composite Beam", 18, "Eurocode 4-2004"),
+            ("OW23", "Composite Column", 20, "AISC 360-22"), ("OW29", "Composite Column", 20, "AISC 360-10"), ("OW35", "Composite Column", 25, "CSA S16-19"), ("OW41", "Composite Column", 14, "Eurocode 4-2004"), ("OW46", "Composite Column", 14, "Chinese 2010"), ("OW51", "Composite Column", 13, "IS 11384:2022"),
+        })
+            if (File.Exists(Path.Combine(more, name, name + ".EDB")))
+                yield return ($"edb save: {table} design overwrites of {code.Trim()} as ETABS saved {name}: read, taken off and put back", () => AsSaved(Path.Combine(more, name), name, table, count, code));
 
         // A36-Part4's piers: 34 with bars 20 and 14 left to be checked and 3 with bars 12 designed, as ETABS's own table and .e2k of them say.
         var samples = Path.GetFullPath(Path.Combine(folder, "..", "..", "edb-older-versions", "samples"));

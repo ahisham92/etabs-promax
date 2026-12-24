@@ -1191,7 +1191,7 @@ static partial class EdbEditsTests
             Check(added[2].Number == 2 && added[3].Number == 1 && Numbers(added[5]) == "10 11" && added[20].Double == 3000 && added[21].Number == 1, "bay 2, Story2, joints 10 and 11, 3 m, COL400");
             Check(added[6].Items![8].Items![0].Double == 1 && added[6].Items[9].Items![1].Double == 1 && added[127].Items![0].Number == 1, "the curve's end flags and field 127");
             var addedMesh = added[150].Items![11].Items![3].Items!;
-            Check(addedMesh[33].Double == 31.75 && addedMesh[74].Number == 1 && addedMesh[94].Number == 256, "the auto mesh values of a column made by coordinates");
+            Check(addedMesh[33].Double == 31.75 && addedMesh[74].Number == 1 && addedMesh[95].Number == 1 && addedMesh[94].Number == 0, "the auto mesh values of a column made by coordinates");
             Refused(() => new EdbEdits(again).AddColumn(18000, 6000, 3000, 6000, "COL400"), "which is there already", "a second column at the same point");
             Refused(() => new EdbEdits(again).AddColumn(24000, 0, 0, 6000, "COL400"), "more or less than one story", "a column over two stories");
         });

@@ -29,12 +29,16 @@ public sealed partial class EdbEdits
         return Is(m, "MaterialProperty", 3) ? m : throw NoTemplate($"material {name} of format 3");
     }
 
+    /// <summary>What a material was before this save gave it another type: its sections are given a copy of it as it was after that.</summary>
+    readonly Dictionary<Value, long> retyped = [];
+
     /// <summary>A material made another type: its type and its directional symmetry (a rebar and a tendon are uniaxial, the
     /// others isotropic). Its record has the new type's data already; the caller gives the values.</summary>
     public void SetMaterialType(string name, string type)
     {
         var m = MaterialNamed(name);
         if (MaterialTypeNumber(type) is var number && number < 0 || m.Field(type)?.Items is null) throw Refused($"material {name} made {type}");
+        retyped.TryAdd(m, m.Field("Type")!.Number);
         m.Field("Type")!.Number = number;
         m.Field("SymType")!.Number = type is "Rebar" or "Tendon" ? UniaxialSym : 0;
         Changed();

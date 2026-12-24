@@ -13,12 +13,17 @@
     <!-- A new model as ETABS 23 itself exports it (File > New Model, defaults): the settings every file needs. -->
     <EmbeddedResource Include="Seeds/etabs23.e2k" LogicalName="etabs23.e2k" />
     <EmbeddedResource Include="Seeds/forms-etabs.txt" LogicalName="forms-etabs.txt" />
+    <EmbeddedResource Include="Seeds/design-preferences-etabs.txt" LogicalName="design-preferences-etabs.txt" />
     <EmbeddedResource Include="Seeds/overwrites-etabs.txt" LogicalName="overwrites-etabs.txt" />
     <EmbeddedResource Include="Seeds/overwrites-sap2000.txt" LogicalName="overwrites-sap2000.txt" />
     <EmbeddedResource Include="Seeds/wall-overwrites-etabs.txt" LogicalName="wall-overwrites-etabs.txt" />
     <EmbeddedResource Include="Seeds/forms-sap2000.txt" LogicalName="forms-sap2000.txt" />
     <!-- SAFE's own tables and fields, from SAFE's own .f2k exports (SafeTables). -->
     <EmbeddedResource Include="Seeds/tables-safe.txt" LogicalName="tables-safe.txt" />
+    <!-- The section library's sizes and the program's own auto select lists (LibrarySizes). -->
+    <EmbeddedResource Include="Seeds/library-sizes.txt" LogicalName="library-sizes.txt" />
+    <!-- SAP2000 design codes with the items of their preferences and overwrites (SapDesign, 2026-12-24). -->
+    <EmbeddedResource Include="Seeds/design-sap2000.txt" LogicalName="design-sap2000.txt" />
     <!-- SAP2000's own tables and fields, from its XML file of table and field keys (SapTableKeys). -->
     <EmbeddedResource Include="Seeds/tables-sap2000.txt" LogicalName="tables-sap2000.txt" />
     <EmbeddedResource Include="Seeds/functions-sap2000.txt" LogicalName="functions-sap2000.txt" />

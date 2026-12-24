@@ -114,10 +114,32 @@ public sealed partial class EdbEdits
     {
         var (slab, frame) = Safe20DesignPreferences();
         if (EdbModel.Safe20CodeOf(code) is not { Aci: false } of || of.InFile != slab.Items![0].Text || of.Factors.FirstOrDefault(f => f.Key == key) is not { Key: { Length: > 0 } } factor) throw Refused($"the slab design preference {key} of {code}");
-        if (!double.IsFinite(value) || value <= 0 || key.StartsWith("Phi", StringComparison.Ordinal) && value > 1 || key.StartsWith("Gamma", StringComparison.Ordinal) && value < 1) throw Refused($"the slab design preference {key} {N(value)} of {code}");
+        // SP 63's gamma b are factors on the strength, so one below 1 is right (0.9).
+        if (!double.IsFinite(value) || value <= 0 || key.StartsWith("Phi", StringComparison.Ordinal) && value > 1 || key.StartsWith("Gamma", StringComparison.Ordinal) && !of.Code.StartsWith("SP 63", StringComparison.Ordinal) && value < 1) throw Refused($"the slab design preference {key} {N(value)} of {code}");
         SetDouble(slab.Items![EdbModel.SlabPreferencePlace(slab, factor.Field)], value);
         SetSafe20FrameAsPhis(slab, frame, of);
         NotProven($"slab design preference {key} of {of.Code}");
+        Changed();
+    }
+
+    /// <summary>Sets an item of the form that is no factor (EdbModel.Safe20Items), by its table's field and text.</summary>
+    public void SetSafe20CodeItem(string code, string key, string value)
+    {
+        var (slab, frame) = Safe20DesignPreferences();
+        var name = $"the slab design preference {key} {value} of {code}";
+        if (EdbModel.Safe20CodeOf(code) is not { } of || of.InFile != slab.Items![0].Text || EdbModel.Safe20Items.FirstOrDefault(i => i.Key == key && i.Codes?.Contains(of.Code) != false) is not { } item) throw Refused(name);
+        if (item.How == 'W')
+        {
+            var field = EdbModel.Safe20ItemField(slab, frame, item) ?? throw NoTemplate($"the slab design preference {key}");
+            field.Number = Array.FindIndex(item.Words!, w => w.Equals(value, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at ? at + item.First : throw Refused($"{name}; it is one of {string.Join(", ", item.Words!)}");
+        }
+        else
+        {
+            if (!E2k.E2kText.TryNumber(value, out var number) || number is < 0 or > 1000 || key == "PatLLF" && number > 1) throw Refused(name);
+            if (item.How == 'S') new RunFields(EdbModel.SlabStressItems(slab)).Put(1 + 8 * item.At, BitConverter.GetBytes(number));
+            else SetDouble(EdbModel.Safe20ItemField(slab, frame, item) ?? throw NoTemplate($"the slab design preference {key}"), number);
+        }
+        NotProven($"slab design preference {key}");
         Changed();
     }
 
