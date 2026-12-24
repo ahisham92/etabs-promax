@@ -1036,7 +1036,8 @@ public static partial class SdbSave
             foreach (var r in engine.GetValueOrDefault(table) ?? [])
             {
                 if (S(r, "Dir").ToUpperInvariant() is "GRAVITY PROJECTED" or "GRAVITY PROJ") r["Dir"] = "Grav Proj";
-                else if (table.StartsWith("FRAME", StringComparison.Ordinal) && S(r, "Dir") is [_, .. " Proj"] projected) r["Dir"] = projected[..1] + " Projected";
+                else if (table == "FRAME LOADS - DISTRIBUTED" && S(r, "Dir") is [_, .. " Projected"] whole) r["Dir"] = whole[..1] + " Proj";
+                else if (table == "FRAME LOADS - POINT" && S(r, "Dir") is [_, .. " Proj"] projected) r["Dir"] = projected[..1] + " Projected";
                 static string Bare(Dictionary<string, string> x) => string.Join(";", x.Where(kv => kv.Value.Length > 0 && kv.Key != "GUID" && !kv.Key.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key.ToUpperInvariant() + "=" + Value(kv.Value).ToUpperInvariant()));
                 // The distances a load by relative ones shows in length are worked out from those.
                 if (table.StartsWith("FRAME", StringComparison.Ordinal) && (S(r, "DistType").StartsWith("Rel", StringComparison.OrdinalIgnoreCase) || !r.Keys.Any(k => k.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase))) && file.GetValueOrDefault(table)?.Where(x => S(x, "Frame") == S(r, "Frame") && S(x, "LoadPat") == S(r, "LoadPat")).FirstOrDefault(x => Bare(x) == Bare(r)) is { } same)
