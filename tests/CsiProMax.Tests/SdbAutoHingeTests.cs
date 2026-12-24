@@ -126,6 +126,8 @@ static class SdbAutoHingeTests
                 }
             }
             Check(odd.Count == 0, string.Join("; ", odd.Take(4)));
+            // CPM_SAP_HA2_KEEP = a folder: the Engine's file is kept there, for SAP2000 to open and work its generated hinges out.
+            if (Environment.GetEnvironmentVariable("CPM_SAP_HA2_KEEP") is { Length: > 0 } keep) File.Copy(output, Path.Combine(keep, "ZA" + Path.GetFileName(save) + ".sdb"), true);
         }
         finally { File.Delete(output); }
     }
