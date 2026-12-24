@@ -14,7 +14,8 @@ public static partial class EdbSave
 {
     const string NotionalWord = "NOTIONALUSERVALUE";
 
-    /// <summary>A wall's automatic rigid zone in ETABS's own word (GP8, 2026-12-23): "Yes", or no word.</summary>
+    /// <summary>A wall's automatic rigid zone in ETABS's own word (GP8, 2026-12-23): "Yes", or no word. SAFE's walls keep it in the
+    /// same place: its own table has the field, and 23 walls of Ahmed's P0155 061520 have it on.</summary>
     const string RigidZoneWord = "AUTORIGIDZONEAREA";
 
     /// <summary>A rectangle of ETABS made a beam or a column: its record is made anew from a section of that kind (SAFE turns its own, SetSafeSectionType).</summary>
@@ -42,7 +43,7 @@ public static partial class EdbSave
             if (d.Lines.Count == 0 || d.Tables is null) continue;
             foreach (var row in d.Tables.Values.Where(rows => rows.Count == 1).Select(rows => rows[0]))
             {
-                if (d is ShellSection { IsWall: true } && m.Target != ProgramOptions.Safe && row.GetValueOrDefault("RigidZone") is ("Yes" or "No") and var zone)
+                if (d is ShellSection { IsWall: true } && row.GetValueOrDefault("RigidZone") is ("Yes" or "No") and var zone)
                 {
                     foreach (var l in d.Lines) if (l.IndexOf(RigidZoneWord) is >= 0 and var z) l.RemoveRange(z, 2);
                     if (zone == "Yes") d.Lines[0].AddRange([RigidZoneWord, E2kText.Quote("Yes")]);
@@ -91,7 +92,7 @@ public static partial class EdbSave
             now.FrameSections.Add(new FrameSection { Name = passing, Lines = [.. f.Lines.Select(l => l.ToList())], Tables = f.Tables });
             foreach (var block in now.Passthrough)
             {
-                bool Its(string l) => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] is "CONCRETESECTION" or "SDSECTION" && E2kText.Unquote(t[1]) == f.Name;
+                bool Its(string l) => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] is "CONCRETESECTION" or "SDSECTION" or "AUTOSECTION" && E2kText.Unquote(t[1]) == f.Name;
                 var own = block.Lines.Where(Its).ToList();
                 var theirs = was.Passthrough.Where(p => p.Heading == block.Heading).SelectMany(p => p.Lines).Where(Its).ToList();
                 block.Lines.RemoveAll(l => Its(l));
@@ -125,6 +126,27 @@ public static partial class EdbSave
             var what = $"frame section {name}: made {shape}{(shape is "Concrete Tee" or "Concrete L" ? "" : NotProvenMark)}";
             plan.Insert(last + 1, (what, e => e.PutSectionInPlace(name)));
             edits.Add(what);
+        }
+    }
+
+    /// <summary>
+    /// The text names a library once, on the first section taken from it: with that section made its own shape or deleted, the next one of the
+    /// library names it (W14X500 of RC-PN given W14X455's sizes, 2026-12-24).
+    /// </summary>
+    static void LibraryWords(StructuralModel before, StructuralModel target)
+    {
+        static bool Library(FrameSection f) => f.Shape is not ("SD Section" or "Auto Select" or "Nonprismatic") && PropertyDefs.Shape(f.Shape) is null && f.Get("D") is null;
+        var from = new Dictionary<string, (string Shape, string File)>(StringComparer.Ordinal);
+        var file = "";
+        foreach (var f in before.FrameSections.Where(Library)) { file = f.Get("FILE") ?? file; from[f.Name] = (f.Shape, file); }
+        if (before.FrameSections.Where(Library).All(f => target.FrameSections.Find(x => x.Name == f.Name) is { } x && x.Shape == f.Shape)) return;
+        file = "";
+        foreach (var f in target.FrameSections.Where(Library))
+        {
+            var own = from.TryGetValue(f.Name, out var had) && had.Shape == f.Shape ? had.File : f.Get("FILE") ?? file;
+            foreach (var l in f.Lines) if (l.IndexOf("FILE") is >= 0 and var at && at + 1 < l.Count) l.RemoveRange(at, 2);
+            if (own.Length > 0 && own != file && f.Lines.Find(l => l.Contains("SHAPE")) is { } line) line.InsertRange(line.IndexOf("SHAPE") + 2, ["FILE", E2kText.Quote(own)]);
+            file = own;
         }
     }
 

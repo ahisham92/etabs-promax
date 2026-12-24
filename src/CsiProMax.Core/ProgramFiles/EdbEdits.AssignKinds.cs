@@ -229,13 +229,14 @@ public sealed partial class EdbEdits
     internal static SortedDictionary<int, double> ThicknessesOf(Value shell)
     {
         var o = new SortedDictionary<int, double>();
-        if (ThicknessAt(shell) is not { } at || shell.Items![at].Items is not [{ Number: not 0 }]) return o;
-        var list = shell.Items[at + 1].Items ?? [];
+        if (ThicknessAt(shell) is not { } at || shell.Format != Safe20Shell && shell.Items![at].Items is not [{ Number: not 0 }]) return o;
+        var list = shell.Items![at + 1].Items ?? [];
         for (var k = 0; k < list.Count; k++) if (list[k].Double != 0) o[k + 1] = list[k].Double;
         return o;
     }
 
-    // The kind stands before the numbers in ETABS's areas and SAFE 22.7's. SAFE 20.1 keeps the numbers with no kind before them, so there it is refused.
+    // The kind stands before the numbers in ETABS's areas and SAFE 22.7's. SAFE 20.1's record has the numbers, one a corner and all 0
+    // in every area seen, with no kind before them: there the numbers alone are written (2026-12-24, not proven).
     static int? ThicknessAt(Value shell) => shell.Class == "Shell" && shell.Field("LegMaterialValues") is { } values ? shell.Items!.IndexOf(values) - 1 : null;
 
     /// <summary>Assign > Shell > Thickness Overwrites, by corner from 1; none takes them off (AS1c: the 0 and the zeros of an area with none).</summary>
@@ -244,8 +245,9 @@ public sealed partial class EdbEdits
         var shell = FindArea(area);
         var n = (int)shell.Items![SNumPoints].Number;
         if (thickness.Any(t => t.Key < 1 || t.Key > n || !(t.Value > 0))) throw Refused($"thickness overwrites {string.Join(" ", thickness)} on area {area}, which has {n} corners");
-        if (ThicknessAt(shell) is not { } at || shell.Items[at].Items is not [var kind] || shell.Items[at + 1].Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's thickness overwrites");
-        kind.Number = thickness.Count > 0 ? 2 : 0;
+        if (ThicknessAt(shell) is not { } at || shell.Items[at + 1].Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's thickness overwrites");
+        if (shell.Items[at].Items is [var kind]) kind.Number = thickness.Count > 0 ? 2 : 0;
+        else if (shell.Format != Safe20Shell || shell.Items[at + 1].Items is not { } held || held.Count != n) throw NoTemplate("an area's thickness overwrites");
         shell.Items[at + 1].Items = [.. Enumerable.Range(1, n).Select(k => Dbl(thickness.GetValueOrDefault(k)))];
         NotProven($"thickness overwrites of area {area}");
         Changed();

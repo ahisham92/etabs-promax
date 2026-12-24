@@ -74,8 +74,8 @@ static class EtabsFinalSaves4Tests
             // Apart from these the two files are the same, B412's moment too: the label (the Engine keeps B412 when the bay is
             // the beam's alone, ETABS's window gave it the free B172), the cached line of the curve record (the API's own
             // reverse leaves it, the window works it out again), and what the save clears and ETABS left of the last run
-            // (each frame's design flag 94, each shell's mesh).
-            static bool Known(string d) => System.Text.RegularExpressions.Regex.IsMatch(d, @"/LineBay@1/Name: ""B412"" / ""B172""|/1/1074/Frame@17/Curve/CurveData@1/[4589]/|Frame@17/AutoMesh/.*/94: 0 / 256$|Shell@30/(96|98|100|NumMeshPoints|NumMeshElements|64/0):");
+            // (each frame's design flag 95, each shell's mesh).
+            static bool Known(string d) => System.Text.RegularExpressions.Regex.IsMatch(d, @"/LineBay@1/Name: ""B412"" / ""B172""|/1/1074/Frame@17/Curve/CurveData@1/[4589]/|Frame@17/AutoMesh/.*/95: 0 / 1$|Shell@30/(96|98|100|NumMeshPoints|NumMeshElements|64/0):");
             var diffs = Diffs(Open(output), Open(At("Y03b")), 3, 4).Where(d => !Known(d)).ToList();
             File.Delete(output);
             None(diffs);

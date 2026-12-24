@@ -16,7 +16,7 @@ namespace CsiProMax.ProgramFiles;
 // An overwrite no save has shown is refused by its name, or written and said to be not proven (docs/NOT-PROVEN.md).
 
 /// <summary>How an overwrite is kept in its record.</summary>
-internal enum OverwriteType { Number, YesNo, FrameType, CoverType, Material, Choice, Section, Is, Bar, Whole }
+internal enum OverwriteType { Number, YesNo, FrameType, CoverType, Material, Choice, Section, Is, Bar, Whole, Deck, Direction, UserDefined, Shared, PierSection }
 
 /// <summary>How the record tells a user's value from the program's own: its sign turned; a value there only when it is the
 /// user's; or the value as it is, 0 when there is none.</summary>
@@ -30,8 +30,12 @@ internal sealed record DesignOverwrite(string Key, int At, OverwriteType Type = 
     public OverwriteForm Form { get; init; }
     /// <summary>The program's list of an item picked from one, in the order of its numbers from 1.</summary>
     public string[] List { get; init; } = [];
+    /// <summary>What the program has for a number left to it, where that is not 1; Millimetres for a length, whose number is then
+    /// in millimetres. ETABS works its own out again as it opens the file.</summary>
+    public double Own { get; init; } = 1;
+    public bool Millimetres { get; init; }
 
-    public Value? Of(Value record) => Field is { } name ? record.Field(name) : At >= 0 && record.Items is { } f && f.Count > At ? f[At] : null;
+    public Value? Of(Value record) => Field is { } name ? record.Field(name) ?? record.Field("Eurocode4")?.Field(name) : At >= 0 && record.Items is { } f && f.Count > At ? f[At] : null;
 }
 
 public static partial class EdbModel
@@ -45,6 +49,21 @@ public static partial class EdbModel
         new("DnsMajor", 21), new("DnsMinor", 22), new("DsMajor", 23), new("DsMinor", 24),
         // A user's Yes is -2 and No -1; the design section is its number turned (OW05, OW12 and OW19, 2026-12-23).
         new("MinEcc", 25, OverwriteType.YesNo), new("IgnorePu", 26, OverwriteType.YesNo), new("Torsion", 27, OverwriteType.YesNo), new("DesignSect", 8, OverwriteType.Section),
+        // Items only other countries' codes have (PR08 to PR28, 2026-12-23: each beam's and column's at a value of its own). The torsion
+        // and corner bar items of the Russian and Vietnamese codes, Canada's force modification factors, India's cover, bar areas,
+        // unbraced frame factors and Q, and the serviceability items of Eurocode 2 and Italian NTC.
+        new("TanTheta", 28), new("CBarFracT", 29) { Own = 0.5 }, new("CBarFracB", 30) { Own = 0.5 }, new("TorsCover", 33) { Own = 30, Millimetres = true },
+        new("TRLeft", 34) { Own = 0 }, new("BRLeft", 35) { Own = 0 }, new("TRRight", 36) { Own = 0 }, new("BRRight", 37) { Own = 0 }, new("QFactorX", 38) { Own = 0 }, new("QFactorY", 39) { Own = 0 },
+        new("KMajorB", 40), new("KMinorB", 41), new("Gammab3B", 47), new("CWLimitFull", 50) { Own = 0.4 }, new("CWLimitLong", 51) { Own = 0.3 },
+        new("Rd", 68) { Own = 0 }, new("Ro", 69) { Own = 0 }, new("AggSize", 70) { Own = 25, Millimetres = true },
+        new("KrMajor", 77) { Own = 0 }, new("KrMinor", 78) { Own = 0 }, new("KPhiMajor", 79) { Own = 0 }, new("KPhiMinor", 80) { Own = 0 }, new("c1rMajor", 81) { Own = 0 }, new("c1rMinor", 82) { Own = 0 }, new("Phief", 87) { Own = 0 },
+        new("ConcCompStressLimitRatio", 88) { Own = 0 }, new("SteelTensStressLimitRatio", 89) { Own = 0 }, new("CrackWidthLimit", 91) { Own = 0 }, new("AgeAtCracking", 92) { Own = 0 },
+        // The four numbers between the moment coefficients and the creep ratio, in the order of the form; the picks beside those numbers.
+        // ETABS's tables took none of them in the saves, so no save shows them.
+        new("KsMajor", 83, Proven: false) { Own = 0 }, new("KsMinor", 84, Proven: false) { Own = 0 }, new("KcMajor", 85, Proven: false) { Own = 0 }, new("KcMinor", 86, Proven: false) { Own = 0 },
+        new("CrackAnal", 49, OverwriteType.YesNo, false), new("LBarTop", 52, OverwriteType.Bar, false), new("LBarBot", 53, OverwriteType.Bar, false), new("LRebarRibbed", 54, OverwriteType.YesNo, false),
+        new("ExposureClass", 90, OverwriteType.Choice, false) { List = ["X0", "XC1", "XC2", "XC3", "XC4", "XD1", "XD2", "XD3", "XS1", "XS2", "XS3", "XF1", "XF2", "XF3", "XF4"] },
+        new("CementType", 93, OverwriteType.Choice, false) { List = ["Class R", "Class N", "Class S"] }, new("ShortOrLongTerm", 94, OverwriteType.Choice, false) { List = ["Short Term", "Long Term"] },
     ];
 
     internal const int SlabCoverPair = 111;
@@ -77,6 +96,7 @@ public static partial class EdbModel
         var prefix = OverwritePrefix(table);
         if (prefix.Length > 0 && OtherPlaces.Any(x => x.Prefix == prefix && x.Key == key && table[prefix.Length..].TrimStart().StartsWith(x.Code, StringComparison.OrdinalIgnoreCase))) return null;
         var items = OverwritesOf(table);
+        if (CodesOwnPlaces.FirstOrDefault(x => x.Prefix == prefix && x.Key == key && table[prefix.Length..].TrimStart().StartsWith(x.Code, StringComparison.OrdinalIgnoreCase)).Item is { } own) return Array.Find(items, x => x.Key == own);
         return Array.Find(items, x => x.Key == key) ?? (OverwriteNames.GetValueOrDefault(prefix)?.GetValueOrDefault(key) is { } name ? Array.Find(items, x => x.Key == name) : null);
     }
 
@@ -89,7 +109,16 @@ public static partial class EdbModel
         return FrameTypeLists.FirstOrDefault(x => x.Design == design && x.Codes.Contains(code, StringComparer.OrdinalIgnoreCase)).Types ?? [];
     }
 
-    static string[] ListOf(string table, DesignOverwrite x) => x.Type == OverwriteType.FrameType ? FrameTypesFor(table) : x.List;
+    /// <summary>A field of a frame's overwrite table that ETABS lists and no save shows a place for: it stays in the Engine, and the
+    /// save says the file does not hold it (Ahmed 2026-12-24: mark it not proven instead of refusing it).</summary>
+    internal static bool HasNoPlace(string table, string key) =>
+        OverwritePrefix(table).Length > 0 && OverwriteOf(table, key) is null && AssignTables.Tables.TryGetValue(table, out var known) && known.Fields.Any(f => f.Key == key);
+
+    internal static IEnumerable<string> NoPlaceOverwrites(Assign a, string prefix) =>
+        from t in a.Tables ?? [] where t.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && t.Value is [_, ..]
+        from f in t.Value[0] where f.Key is not ("Type" or "UniqueName" or "Story" or "Label") && !Unset((f.Value ?? "").Trim()) && HasNoPlace(t.Key, f.Key) select $"{f.Key} {f.Value}";
+
+    static string[] ListOf(string table, DesignOverwrite x) => x.Type == OverwriteType.FrameType ? FrameTypesFor(table) : x.Key == "SectClass" ? SectionClasses(table) : x.List;
 
     /// <summary>The overwrite table of a design's code, by ETABS's own name of the table.</summary>
     static string? OverwriteTable(string kind, string prefix, string code) => ProgramForms.OverwriteTables(ProgramOptions.Etabs, kind, code).FirstOrDefault(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
@@ -125,10 +154,12 @@ public static partial class EdbModel
     /// <summary>The lists of an overwrite table's fields that are picked, as the program has them, for the form.</summary>
     public static Dictionary<string, string[]> OverwriteChoices(string table) =>
         (AssignTables.Tables.TryGetValue(table, out var known) ? known.Fields.Select(f => f.Key) : []).Select(key => (Key: key, Item: OverwriteOf(table, key)))
-        .Where(x => x.Item is { Type: OverwriteType.YesNo or OverwriteType.CoverType or OverwriteType.FrameType or OverwriteType.Choice or OverwriteType.Is }).Select(x => (x.Key, List: x.Item!.Type switch
+        .Where(x => x.Item is { Type: OverwriteType.YesNo or OverwriteType.CoverType or OverwriteType.FrameType or OverwriteType.Choice or OverwriteType.Is or OverwriteType.UserDefined or OverwriteType.Direction }).Select(x => (x.Key, List: x.Item!.Type switch
         {
             OverwriteType.CoverType => ["From Preferences", "User Specified"],
-            OverwriteType.FrameType or OverwriteType.Choice => ListOf(table, x.Item).Prepend("Program Determined").ToArray(),
+            OverwriteType.UserDefined => ["Program Determined", "User Defined"],
+            OverwriteType.Direction => x.Item.List,
+            OverwriteType.FrameType or OverwriteType.Choice => ListOf(table, x.Item).Prepend("Program Determined").Distinct().ToArray(),
             _ => x.Key is "DoDesign" or "CompSteelGirder" ? ["Yes", "No"] : x.Key == "IgnorePT" || x.Item.Form == OverwriteForm.Plain ? ["No", "Yes"] : new[] { "Program Determined", "Yes", "No" },
         })).Where(x => x.List.Length > 1).ToDictionary(x => x.Key, x => x.List);
 
@@ -143,7 +174,7 @@ public static partial class EdbModel
         foreach (var (table, rows) in a?.Tables ?? [])
         {
             if (!table.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || rows is not [var row, ..]) continue;
-            foreach (var (key, value) in row)
+            foreach (var (key, value) in prefix == CompositeBeamOverwrites ? CompositeRow(table, row, unknown) : row)
             {
                 var text = (value ?? "").Trim();
                 if (Unset(text) || key is "Type" or "UniqueName") continue;
@@ -156,12 +187,20 @@ public static partial class EdbModel
                     OverwriteType.FrameType or OverwriteType.Choice when Array.IndexOf(ListOf(table, item), text) is >= 0 and var at => at + 1,
                     OverwriteType.CoverType when text is "From Preferences" or "User Specified" => text == "User Specified" ? 1 : 0,
                     OverwriteType.Material when names.Materials.IndexOf(text) is >= 0 and var m => m + 1,
+                    OverwriteType.Bar when names.Bars.IndexOf(text) is >= 0 and var b => b + 1,
+                    OverwriteType.Deck when names.Decks.IndexOf(text) is >= 0 and var k => k + 1,
+                    OverwriteType.Direction when Array.IndexOf(item.List, text) is >= 0 and var way => way,
                     OverwriteType.Section when names.Sections.IndexOf(text) is >= 0 and var s => s + 1,
                     _ => null,
                 };
+                // A field of the code's table that no save shows a place for does not stop the save: its note names it (NoPlaceOverwrites).
+                if (item is null && HasNoPlace(table, key)) continue;
                 if (number is not { } place) { unknown?.Add($"{key} {text}"); continue; }
                 if (!IsProgramsOwn(prefix, item!, place)) o[item!.Key] = place;
             }
+            // EN 1993's load and shear centre coordinates are the user's only beside a "ProgDet" at No (OW39).
+            foreach (var z in new[] { "za", "zs" })
+                if (o.GetValueOrDefault(z + "ProgDet") != 1 && o.Remove(z)) unknown?.Add($"{z} {row[z]} ({z}ProgDet is not No)");
             // A cover is the slab's own only with User Specified; the file keeps the numbers beside From Preferences too. The
             // same for a composite beam's depth and width limits beside No.
             if (prefix == ProgramForms.SlabOverwrites && !o.ContainsKey("CoverType")) foreach (var k in o.Keys.Where(k => k.EndsWith("Cov", StringComparison.Ordinal)).ToList()) o.Remove(k);
@@ -170,12 +209,54 @@ public static partial class EdbModel
         return o;
     }
 
-    /// <summary>The names an overwrite's material and section are picked from.</summary>
-    internal sealed record OverwriteNamesOf(List<string> Materials, List<string> Sections);
+    /// <summary>A composite beam's row under the names of its record's places: a value counts only where its "...Cond" is not left to
+    /// the program, the unbraced length is a length or a ratio as the row says, and the driving force is walking's or running's.
+    /// What the row says that ETABS leaves blank beside its other items is in <paramref name="unknown"/>.</summary>
+    static Dictionary<string, string> CompositeRow(string table, Dictionary<string, string> row, List<string>? unknown)
+    {
+        var o = new Dictionary<string, string>(row);
+        string Text(string key) => (row.GetValueOrDefault(key) ?? "").Trim();
+        void Out(string key, string why) { if (!Unset(Text(key))) unknown?.Add($"{key} {Text(key)} ({why})"); o.Remove(key); }
+        foreach (var x in OverwritesOf(table).Where(x => x.Type == OverwriteType.UserDefined))
+        {
+            o.Remove(x.Key);
+            var said = Text(x.Key);
+            if (said is not ("" or "Program Determined" or "User Defined")) unknown?.Add($"{x.Key} {said}");
+            else if (said == "Program Determined") o.Remove(x.Field!);
+            else if (said == "User Defined" && Unset(Text(x.Field!))) unknown?.Add($"{x.Key} User Defined with no {x.Field}");
+        }
+        foreach (var (bracing, absolute, length, ratio, to) in new[] { ("BracingC", "IsL22CAbs", "ABSL22C", "RELL22C", UnbracedC), ("Bracing", "IsL22Abs", "ABSL22", "RELL22", Unbraced) })
+        {
+            var (given, other) = Text(absolute) == "Yes" ? (length, ratio) : (ratio, length);
+            if (Text(bracing) != "Length Specified") { Out(length, $"{bracing} is not Length Specified"); Out(ratio, $"{bracing} is not Length Specified"); o.Remove(absolute); }
+            else
+            {
+                Out(other, $"{absolute} is {(Text(absolute) == "Yes" ? "Yes" : "No")}");
+                if (o.Remove(given, out var number)) o[to] = number;
+            }
+        }
+        if (!Unset(Text("DrivingForce")))
+        {
+            if (Text("VibCriterion") is "Walking" or "Running") o[Text("VibCriterion") == "Running" ? RunningForce : WalkingForce] = Text("DrivingForce");
+            else unknown?.Add($"DrivingForce {Text("DrivingForce")} (VibCriterion is not Walking or Running)");
+        }
+        o.Remove("DrivingForce");
+        // The effective beams are given, or worked out from the spacing: the one the condition is not for is left out by ETABS.
+        o.Remove("nEffCondition");
+        if (Text("nEffCondition") == "User Defined") Out("BeamSpacing", "nEffCondition is User Defined");
+        else if (!Unset(Text("BeamSpacing"))) Out("NumEffBeams", "nEffCondition is not User Defined");
+        if (Text("FixedCamber") != "0" && Text("CalculateCamber") != "No") Out("FixedCamber", "CalculateCamber is not No");
+        // One damping ratio under two names: the table's own of the criterion says it.
+        if (!Unset(Text("Damp3")) && !Unset(Text("DampingRatio"))) { if (Text("Damp3") != Text("DampingRatio")) Out("Damp3", "DampingRatio is " + Text("DampingRatio")); o.Remove("Damp3"); }
+        return o;
+    }
+
+    /// <summary>The names an overwrite's material, section and deck are picked from.</summary>
+    internal sealed record OverwriteNamesOf(List<string> Materials, List<string> Sections, List<string> Decks, List<string> Bars);
 
     /// <summary>What a slab and a frame have with no overwrite: a factor of 0 for a frame, 1 for a slab, designed, tendons counted.</summary>
     static bool IsProgramsOwn(string prefix, DesignOverwrite x, double n) => prefix != ProgramForms.SlabOverwrites
-        ? x.Form != OverwriteForm.Own && (x.Key == "CompSteelGirder" ? n == 1 : n == 0)
+        ? x.Form != OverwriteForm.Own && (x.Key == "CompSteelGirder" ? n == 1 : x.Key is not ("za" or "zs") && n == 0)
         : x.Key switch { "LLRF" => n is 1 or 0, "DoDesign" => n == 1, "IgnorePT" or "CoverType" => n == 0, _ => false };
 
     /// <summary>Whether the file's overwrites are the Engine's. A slab cover the Engine gives no value for stays as the file has it.</summary>
@@ -198,7 +279,13 @@ public static partial class EdbModel
             var row = new Dictionary<string, string>();
             foreach (var (key, _) in known.Fields)
             {
-                if (key == "Type" || OverwriteOf(table, key) is not { } x || x.Of(record) is not { } v) continue;
+                if (key is "Type" or "Damp3" || OverwriteOf(table, key) is not { } x || x.Of(record) is not { } v) continue;
+                if (x.Type == OverwriteType.UserDefined) { if (v.Items is { Count: > 0 }) row[key] = "User Defined"; continue; }
+                if (key == "nEffCondition") { if (record.Field("NumEffBeams")?.Double < 0) row[key] = "User Defined"; continue; }
+                if (x.Type == OverwriteType.Shared) { if (SharedValue(record, key) is { } shared) row[key] = N(shared); continue; }
+                if (key is "IsL22CAbs" or "IsL22Abs") { if (HasLength(record, key == "IsL22CAbs")) row[key] = v.Number == 1 ? "Yes" : "No"; continue; }
+                if (key == "FixedCamber" && record.Field("CalculateCamber")?.Items is not [{ Number: 0 }]) continue;
+                if (key is "za" or "zs" && record.Field(key + "ProgDet")?.Number != -1) continue;
                 if (x.Form == OverwriteForm.Own) { if (v.Items is not [{ } own, ..]) continue; v = own; }
                 var number = v.Kind == RecordLayouts.Kind.Double ? v.Double : v.Number;
                 if (x.Form == OverwriteForm.Turned) { if (number >= 0) continue; number = -number; }
@@ -207,14 +294,28 @@ public static partial class EdbModel
                     OverwriteType.YesNo => x.Form == OverwriteForm.Turned ? number == 2 ? "Yes" : "No" : number == 1 ? "Yes" : "No",
                     OverwriteType.Is => N(number) == x.List[0] ? "Yes" : "No",
                     OverwriteType.FrameType or OverwriteType.Choice => ListOf(table, x) is var list && number >= 1 && number <= list.Length ? list[(int)number - 1] : "",
+                    OverwriteType.Deck => number >= 1 && number <= shells.Count ? shells[(int)number - 1] : "",
+                    OverwriteType.Bar => number >= 1 && number <= rebars.Count ? rebars[(int)number - 1] : "",
+                    OverwriteType.Direction => number is 0 or 1 ? x.List[(int)number] : "",
                     OverwriteType.Section => number >= 1 && number <= frameSections.Count ? frameSections[(int)number - 1] : "",
                     _ => N(number),
                 };
-                if (text.Length == 0 || x.Form == OverwriteForm.Plain && (x.Key == "CompSteelGirder" ? text == "Yes" : text is "No" or "0")) continue;
+                if (text is "" or "Program Determined" || x.Form == OverwriteForm.Plain && (x.Key == "CompSteelGirder" ? text == "Yes" : text is "No" or "0" && key is not ("za" or "zs"))) continue;
                 row[key] = text;
             }
             foreach (var part in new[] { "Depth", "Width" }) if (!row.ContainsKey("Res" + part)) { row.Remove("Max" + part); row.Remove("Min" + part); }
             if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [row] });
+        }
+
+        /// <summary>Whether a composite beam's unbraced length is the user's: Length Specified, 3 for construction and turned for service.</summary>
+        static bool HasLength(Value beam, bool construction) => beam.Field(construction ? "BracingC" : "Bracing")?.Number == (construction ? 3 : -3);
+
+        /// <summary>The number of a table's field whose place it shares with another, when the record's says it is this one's.</summary>
+        static double? SharedValue(Value beam, string key)
+        {
+            var construction = key.EndsWith('C');
+            if (key == "DrivingForce") return beam.Field("VibCriterion")?.Items is [{ Number: 1 or 5 } criterion, ..] && beam.Field(criterion.Number == 5 ? RunningForce : WalkingForce)?.Items is [{ } force, ..] ? force.Double : null;
+            return HasLength(beam, construction) && beam.Field(construction ? "IsL22CAbs" : "IsL22Abs")!.Number == 1 == key.StartsWith("ABS", StringComparison.Ordinal) ? beam.Field(construction ? UnbracedC : Unbraced)!.Double : null;
         }
 
         /// <summary>A slab's design overwrites (Finite Element Based), when it has any.</summary>
@@ -254,11 +355,16 @@ public sealed partial class EdbEdits
             : FrameDesign(record) ?? NewFrameDesign(frame, record);
         long SectionNumber(double place) => (Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? []).FindIndex(s => s.Field("Name")?.Text == names.Sections[(int)place - 1]) is >= 0 and var at
             ? at + 1 : throw Refused($"the design section {names.Sections[(int)place - 1]}, which the file has not");
-        foreach (var x in EdbModel.OverwritesOf(kind))
+        long DeckNumber(double place) => (Model.Section(PropertiesSection).Field("Shells")?.Items ?? []).FindIndex(s => s.Field("Name")?.Text == names.Decks[(int)place - 1]) is >= 0 and var at
+            ? at + 1 : throw Refused($"the deck {names.Decks[(int)place - 1]}, which the file has not");
+        long BarNumber(double place) => EdbModel.PreferenceNames(Model, EdbModel.Pref.Bar).IndexOf(names.Bars[(int)place - 1]) is >= 0 and var at ? at + 1 : throw Refused($"the bar size {names.Bars[(int)place - 1]}, which the file has not");
+        foreach (var x in EdbModel.OverwritesOf(kind).Where(x => x.Type is not (OverwriteType.UserDefined or OverwriteType.Shared)))
         {
             var v = x.Of(d) ?? throw NoTemplate($"frame {frame}'s {x.Key} overwrite");
             var given = values.TryGetValue(x.Key, out var user);
             if (given && x.Type == OverwriteType.Section) user = SectionNumber(user);
+            if (given && x.Type == OverwriteType.Deck) user = DeckNumber(user);
+            if (given && x.Type == OverwriteType.Bar) user = BarNumber(user);
             var changed = false;
             if (x.Form == OverwriteForm.Own)
             {
@@ -278,14 +384,16 @@ public sealed partial class EdbEdits
                 var now = whole ? v.Number : v.Double;
                 double to;
                 if (x.Type == OverwriteType.Is) to = given && user == 1 ? E2kText.TryNumber(x.List[0], out var is_) ? is_ : now : E2kText.TryNumber(x.List[0], out var was) && now == was ? 1 : now;
-                else if (x.Form == OverwriteForm.Plain) to = given ? user : x.Key == "CompSteelGirder" ? 1 : x.Key[..3] is "Max" or "Min" ? now : 0;
+                else if (x.Form == OverwriteForm.Plain) to = given ? user : x.Key is "CompSteelGirder" or "BracingC" or "L22C" or "L22" ? 1 : x.Key is "za" or "zs" || x.Key[..3] is "Max" or "Min" ? now : 0;
                 // Left to the program: a design section is the frame's own; a choice of a concrete frame keeps the number it had; the rest
                 // are what ETABS gave a frame with no overwrite, until it works its own out.
-                else to = given ? -user : now >= 0 ? now : x.Type == OverwriteType.Section ? record.Items![FSection].Number
-                    : x.Field is not null ? DefaultOverwrite(kind, x, record) : whole && x.Type != OverwriteType.FrameType ? -now : 1;
+                else to = given ? -user : now >= 0 ? now : x.Key == "Bracing" ? -1 : x.Type == OverwriteType.Section ? record.Items![FSection].Number
+                    : x.Field is not null ? DefaultOverwrite(kind, x, record) : whole && x.Type != OverwriteType.FrameType ? -now : x.Millimetres ? x.Own / MillimetresPerUnit() : x.Own;
                 changed = to != now;
                 if (changed) { if (whole) v.Number = (long)to; else SetDouble(v, to); }
             }
+            if (kind == EdbModel.CompositeColumnOverwrites && Array.IndexOf(EdbModel.KeptTwice, x.Key) >= 0) SetDouble(d.Field(x.Key + "2")!, v.Double);
+            if (given && x.Key is ("NumEffBeams" or "BeamSpacing")) d.Field("NeffCondition")!.Number = x.Key == "NumEffBeams" ? 2 : 1;
             if (changed && !x.Proven) NoSaveShows($"frame {frame}'s design overwrite {x.Key}");
         }
         Changed();
@@ -304,6 +412,9 @@ public sealed partial class EdbEdits
         return v.Kind == Kind.Double ? v.Double : v.Number;
     }
 
+    /// <summary>An item the Engine keeps and the file cannot: the save's note says so.</summary>
+    internal void SayNotInFile(string what) => NoSaveShows($"{what}: no save shows where the program keeps it, so the file does not hold it and it has to be set in the program");
+
     /// <summary>The distance between a frame's ends, in the file's length unit.</summary>
     double LengthOf(Value frame)
     {
@@ -317,7 +428,7 @@ public sealed partial class EdbEdits
     /// or a number. From the record's own layout.</summary>
     static Value OwnValue(string field, string kind) => new()
     {
-        Kind = Array.Find(EdbModel.OverwritesOf(kind), x => x.Field == field)!.Type switch { OverwriteType.YesNo => Kind.Byte, OverwriteType.Number => Kind.Double, _ => Kind.Int32 },
+        Kind = Array.Find(EdbModel.OverwritesOf(kind), x => x.Field == field && x.Type is not (OverwriteType.UserDefined or OverwriteType.Shared))!.Type switch { OverwriteType.YesNo or OverwriteType.Direction => Kind.Byte, OverwriteType.Number => Kind.Double, _ => Kind.Int32 },
     };
 
     const string SteelDesignHolder = "62D90D52-DE5C-423A-A7B1-ED30A2599826", SteelDesignRecord = "C7CA06FE-8519-42D1-B95F-15CF00FFCF38";
@@ -355,6 +466,18 @@ public sealed partial class EdbEdits
                 if (o.Field("DesignSect") is { } s) yield return s;
                 if (o.Field("BottomTeeSection") is { } t) yield return t;
             }
+    }
+
+    /// <summary>The decks composite beams' overwrites name, by their place in the slab and wall properties (OV03, 2026-12-24).</summary>
+    IEnumerable<(Value Beam, Value Place)> OverwriteDecks() =>
+        from beam in CompositeList(Model.Section(DesignSection), false)?.Items ?? [] from side in new[] { "DeckLeft", "DeckRight" }
+        where beam.Field(side)?.Items is { Count: > 0 } select (beam, beam.Field(side)!.Items![0]);
+
+    /// <summary>The materials piers' and spandrels' overwrites name, a user's with the sign turned (OV01 and OV02, 2026-12-24).</summary>
+    List<Value> OverwriteMaterials()
+    {
+        var design = Model.Section(DesignSection);
+        return [.. PierOverwrites(design).Where(w => w.Items!.Count > 66).Select(w => w.Items![66]), .. SpandrelOverwrites(design).Select(w => w.Field("Material")).OfType<Value>()];
     }
 
     /// <summary>A new frame copied from another has none of its design overwrites.</summary>
@@ -429,7 +552,7 @@ public sealed partial class EdbEdits
 
 public static partial class EdbSave
 {
-    static EdbModel.OverwriteNamesOf MaterialNames(StructuralModel m) => new(m.Materials.Select(x => x.Name).ToList(), m.FrameSections.Select(x => x.Name).ToList());
+    static EdbModel.OverwriteNamesOf MaterialNames(StructuralModel m) => new(m.Materials.Select(x => x.Name).ToList(), m.FrameSections.Select(x => x.Name).ToList(), m.ShellSections.Select(x => x.Name).ToList(), DefineTables.RebarSizes(m).Select(x => x.Name).ToList());
 
     /// <summary>An object's overwrite rows without what the Engine writes into the record: the rest is refused by its name.</summary>
     static Dictionary<string, string>? OverwritesNotWritten(string table, List<Dictionary<string, string>> rows)
@@ -437,7 +560,7 @@ public static partial class EdbSave
         var items = EdbModel.OverwritesOf(table);
         if (items.Length == 0 || rows is not [var row]) return rows.FirstOrDefault();
         var left = row.Where(kv => kv.Key != "Type" && kv.Value is { Length: > 0 } v && !v.Equals("Program Determined", StringComparison.OrdinalIgnoreCase)
-            && !(EdbModel.OverwriteOf(table, kv.Key) is { } x && (x.Type != OverwriteType.FrameType || EdbModel.FrameTypesFor(table).Contains(v)))).ToDictionary(kv => kv.Key, kv => kv.Value);
+            && !EdbModel.HasNoPlace(table, kv.Key) && !(EdbModel.OverwriteOf(table, kv.Key) is { } x && (x.Type != OverwriteType.FrameType || EdbModel.FrameTypesFor(table).Contains(v)))).ToDictionary(kv => kv.Key, kv => kv.Value);
         return left.Count > 0 ? left : null;
     }
 
@@ -453,7 +576,10 @@ public static partial class EdbSave
                 var unknown = new List<string>();
                 var to = EdbModel.OverwriteValues(a, kind, materials, unknown);
                 if (unknown.Count > 0) No($"frame {a.Label} at {a.Story}: design overwrite {string.Join(", ", unknown)}");
-                if (EdbModel.SameOverwrites(EdbModel.OverwriteValues(wasLines.GetValueOrDefault((a.Label, a.Story)), kind, materials), to)) continue;
+                var (had, none) = (wasLines.GetValueOrDefault((a.Label, a.Story)), string.Join(", ", EdbModel.NoPlaceOverwrites(a, kind)));
+                if (none.Length > 0 && none != (had is null ? "" : string.Join(", ", EdbModel.NoPlaceOverwrites(had, kind))))
+                    Do($"frame {a.Label} at {a.Story}: {kind[..^3].ToLowerInvariant()} with no known place", e => e.SayNotInFile($"frame {a.Label} at {a.Story}: the {kind[..^3].ToLowerInvariant()} {none}"));
+                if (EdbModel.SameOverwrites(EdbModel.OverwriteValues(had, kind, materials), to)) continue;
                 var (label, story) = (a.Label, a.Story);
                 Do($"frame {label} at {story}: {kind[..^3].ToLowerInvariant()}, {Say(to)}", e => e.SetFrameOverwrites(frame(label, story) ?? throw new NotSupportedException($"frame {label} at {story}: its design overwrites (the frame was not made)"), kind, to, materials));
             }

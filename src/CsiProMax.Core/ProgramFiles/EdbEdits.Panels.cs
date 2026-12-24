@@ -9,17 +9,19 @@ namespace CsiProMax.ProgramFiles;
 /// record (18 of them in three SAFE 16.02 files): its name, its story, 1, the number of corners, their X and Y, the
 /// areas and the joints of the analysis mesh in it (none before a run), and two bytes 1. The story, the 1, the number of points and
 /// the X and Y stand in the same order in SAFE 20.1's and ETABS 23.2's own SlabRebar@3. No file shows a support line's record.
-/// ETABS and SAFE find what to read by the class's name, so a record they don't know could stop them opening the whole model. A
-/// kind is therefore written only where its place is known: in the list of section 4 that holds such records in the file itself,
-/// or the one given here in <see cref="PanelRecord.List"/> once a save of the program shows it. Until then it is kept beside
-/// the file (PanelsKept). When that save comes: its layout goes into layouts-etabs.txt with these field names, its class,
-/// format and list go here, and reading, writing, changing and deleting it all follow.
+/// Both are written all the same (Ahmed 2026-12-24: "i don't want anything to wait for anything, proceed and test accordingly when
+/// available"): the slab panel as SAFE 16's record, the support line as a guess made after it, in the eighth and ninth lists of section 4,
+/// which are empty in every file we have. ETABS and SAFE find what to read by the class's name, so a record they don't know could
+/// stop them opening the whole model. So a save with either also keeps a copy without them (OfflineEtabs, PanelsKept.CleanCopy),
+/// the Engine's own file beside the model stays (PanelsKept), and a run's copy goes without them (<see cref="TakePanelsOut"/>).
+/// A file with neither is not touched. When a real save comes: its layout goes into layouts-etabs.txt with these field names,
+/// its class, format and list go here, and reading, writing, changing and deleting it all follow.
 /// </summary>
 public sealed partial class EdbEdits
 {
-    internal sealed record PanelRecord(string Kind, string Class, int Format, int? List);
+    internal sealed record PanelRecord(string Kind, string Class, int Format, int List);
 
-    internal static readonly IReadOnlyList<PanelRecord> PanelRecords = [new("slab_panel", "S_PanelObject", 2, null)];
+    internal static readonly IReadOnlyList<PanelRecord> PanelRecords = [new("slab_panel", "S_PanelObject", 2, 7), new("support_line", "SupportLine", 1, 8)];
 
     /// <summary>The kinds (PanelObjects.Kind.Key) this file itself has a known place for.</summary>
     public static IReadOnlySet<string> PanelPlaces(ProgramModel file) =>
@@ -27,8 +29,11 @@ public sealed partial class EdbEdits
 
     static Value? PanelListOf(ProgramModel file, PanelRecord record)
     {
+        // SAFE takes new kinds of record from the Engine in 20.1's and 22.7's files only; in another they stay beside it, and the rest is saved.
+        if (file.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && !IsSafe20File(file) && !Safe227Records.Is(file.File.Program, file.Version)) return null;
         var lists = file.Section(ObjectsSection).Items ?? [];
-        return lists.Find(l => l.Items?.Exists(r => r.Class == record.Class) == true) ?? (record.List is { } at && at < lists.Count ? lists[at] : null);
+        // A list of something else is not this one's; an ETABS or SAFE older than the twelve lists has no place for it.
+        return lists.Find(l => l.Items?.Exists(r => r.Class == record.Class) == true) ?? (lists.Count > SlabRebarList && lists[record.List].Items is not { Count: > 0 } ? lists[record.List] : null);
     }
 
     static IEnumerable<(PanelRecord Record, Value Item)> PanelsOf(ProgramModel file) =>
@@ -50,13 +55,9 @@ public sealed partial class EdbEdits
     public void SetPanel(StructuralModel m, string kind, PanelObjects.Item item)
     {
         var record = PanelRecords.FirstOrDefault(r => r.Kind == kind);
-        if (record is null || PanelListOf(Model, record) is not { } list) throw Refused($"{PanelObjects.Of(kind).Word} {item.Name}, which this file shows no record of");
+        if (record is null || PanelListOf(Model, record) is not { } list) throw Refused($"{PanelObjects.Of(kind).Word} {item.Name}, which this file has no list for");
         SetPanel(m, record, list, item);
     }
-
-    /// <summary>The same into a list named by its place: only for a test file of a record not proven yet, never for a user's model.</summary>
-    public void TryPanel(StructuralModel m, string kind, int list, PanelObjects.Item item) =>
-        SetPanel(m, PanelRecords.First(r => r.Kind == kind), Model.Section(ObjectsSection).Items![list], item);
 
     void SetPanel(StructuralModel m, PanelRecord record, Value list, PanelObjects.Item item)
     {
@@ -77,8 +78,17 @@ public sealed partial class EdbEdits
         v.Field("X")!.Items = item.Points.Select(p => Dbl(p[0])).ToList();
         v.Field("Y")!.Items = item.Points.Select(p => Dbl(p[1])).ToList();
         // What of the old analysis mesh lay in it: the program works it out again, as a panel not analysed yet has none.
-        foreach (var name in new[] { "Areas", "Joints" }) { v.Field("Num" + name)!.Number = 0; v.Field(name)!.Items = null; }
+        foreach (var name in new[] { "Areas", "Joints" }) if (v.Field("Num" + name) is { } count) { count.Number = 0; v.Field(name)!.Items = null; }
         Changed();
+    }
+
+    /// <summary>Takes every slab panel and support line record out of the file: for a copy the program surely opens. Nothing else changes.</summary>
+    public static bool TakePanelsOut(ProgramModel file)
+    {
+        var found = false;
+        foreach (var record in PanelRecords)
+            if (PanelListOf(file, record) is { Items: { Count: > 0 } items } list && items.RemoveAll(r => r.Class == record.Class) > 0) { found = true; if (items.Count == 0) list.Items = null; }
+        return found;
     }
 
     /// <summary>Deletes one by name.</summary>

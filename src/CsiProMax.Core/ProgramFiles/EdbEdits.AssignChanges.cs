@@ -111,6 +111,31 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Field 40 of a floor that only makes the rigid diaphragm and has mass. No save shows it: the program's form lists
+    /// Default, Rigid Diaphragm and Mass Only, No Auto Meshing, Mesh Object Into and Auto Cookie Cut, saves have 0, -2, -3 and
+    /// -4 for the others in that order, and -1 is the number between (a wall's own option counts down its form the same way).</summary>
+    internal const int RigidFloorMesh = -1;
+
+    /// <summary>A floor's mesh option Rigid Diaphragm and Mass Only (<see cref="RigidFloorMesh"/>).</summary>
+    public void SetRigidFloorMesh(string area)
+    {
+        var f = FloorMeshOf(area);
+        if (f[SKind].Number != FloorKind) throw Refused($"a floor mesh on area {area}, which is not a floor");
+        f[SFloorMesh].Number = RigidFloorMesh;
+        NotProven($"Rigid Diaphragm and Mass Only mesh of area {area}");
+        Changed();
+    }
+
+    /// <summary>A floor's Add Restraints on Edge if Corners have Restraints: the byte after its wall mesh (tables-b b1 and b2 differ in it).</summary>
+    public void SetFloorEdgeRestraints(string area, bool on)
+    {
+        var shell = FindArea(area);
+        if (shell.Items![SEdgeRestraints].Kind != Kind.Byte) throw NoTemplate("a floor's added edge restraints");
+        shell.Items[SEdgeRestraints].Number = on ? 1 : 0;
+        Changed();
+    }
+    const int SEdgeRestraints = 52;
+
     /// <summary>A floor's fields for its mesh. A slab of SAFE's holds -2 in the wall mesh field whatever its own option is (RC-PN,
     /// P0155), and is read as automatic by it; given an option of its own the field goes to 0, as ETABS's floors have it, so the
     /// option is the one that is read.</summary>

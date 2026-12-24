@@ -219,7 +219,7 @@ public static class SdbModel
             ActiveDegrees();
             AnalysisOptions();
             DesignPreferences();
-            ConcreteOverwrites();
+            FrameOverwrites();
             AutoSelectLists();
             PlotFunctions();
             ColorOptions();
@@ -342,8 +342,12 @@ public static class SdbModel
         }
 
         /// <summary>A preference field: a whole-number code at a byte of the record's block, or a number there.</summary>
-        void Code(List<(string, string, string)> row, string record, byte[] b, string key, int at, params (long, string)[] words) =>
+        void Code(List<(string, string, string)> row, string record, byte[] b, string key, int at, params (long Code, string Word)[] words)
+        {
+            // The rest of SAP2000's own list for the item, after the words a save has shown (SapDesign).
+            if (SapDesign.Kinds.FirstOrDefault(k => k.Record == record).Kind is { } kind && model.Field(record)?.Field("Code")?.Text is { } code) words = SapDesign.WithListed(kind, 'P', code, key, words);
             Add(row, key, Word($"{record} {key}", BitConverter.ToInt32(b, at), words), $"{record}.{blocks[record]} bytes {at}-{at + 3}");
+        }
 
         void Number(List<(string, string, string)> row, string record, byte[] b, string key, int at, bool whole = false) =>
             Add(row, key, whole ? I32(b, at) : D64(b, at), $"{record}.{blocks[record]} bytes {at}-{at + (whole ? 3 : 7)}");
@@ -352,33 +356,64 @@ public static class SdbModel
         static readonly (long, string)[] NoYes = [(1, "No"), (2, "Yes")];
         static readonly (long, string)[] Provisions = [(1, "LRFD"), (2, "ASD")];
 
-        /// <summary>Concrete frame design overwrites, one 830-byte record per frame (ACI 318-19, format 12; sap-vars w006 to
-        /// w008, set through SAP2000's API). Each value is kept as minus itself when the user set it, and the program's
-        /// default (a positive number) when not, which the export shows as 0 or "Program Determined": RLLF to DsMinor are
-        /// numbers from byte 24 on, the design section is minus its 1-based place in the sections list, and the frame type
-        /// minus its API code (only Sway Special, 1, is learnt).</summary>
-        void ConcreteOverwrites()
+        /// <summary>Frame design overwrites, one record per frame. Concrete (830 bytes, format 12; sap-vars w006 to w008, set through
+        /// SAP2000's API) and steel (format 11, two blocks; D19011's sixteen frames). Each value is kept as minus itself when the user
+        /// set it, and the program's own (0 or a positive number) when not, which the export shows as 0 or "Program Determined"; the
+        /// design section is minus its 1-based place in the sections list, and a choice minus its number in the code's own list. Every
+        /// code keeps an item at the same place (SapDesign). Aluminum and cold formed overwrites are in no save yet.</summary>
+        void FrameOverwrites()
         {
-            const string table = "OVERWRITES - CONCRETE DESIGN - ACI 318-19";
-            if (model.Field("ConcretePreferences")?.Field("Code")?.Text != "ACI 318-19") return;
-            if (Nested(model, "ConcreteOverwrites") is not { Items: not null } list) return;
-            string[] numbers = ["RLLF", "XLMajor", "XLMinor", "XKMajor", "XKMinor", "CmMajor", "CmMinor", "DnsMajor", "DnsMinor", "DsMajor", "DsMinor"];
-            for (var i = 0; i < list.Items.Count; i++)
+            foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
             {
-                var o = list.Items[i];
-                if (o is not { Format: 12, Items: [{ Kind: Kind.Raw, Bytes.Length: 830 } raw] }) { notes.Add($"Concrete overwrite {i + 1} is not the 830-byte record learnt (format {o.Format}); its table is left out."); tables.Remove(table); return; }
-                var b = raw.Bytes;
-                var from = $"ConcreteOverwrites[{i}].0";
-                var row = Row(table);
-                Add(row, "Frame", Name(frames, BitConverter.ToInt32(b, 0), $"Concrete overwrite {i + 1}'s frame"), from + " bytes 0-3 -> Frames");
-                var section = BitConverter.ToInt32(b, 4);
-                Add(row, "DesignSect", section > 0 ? "Program Determined" : Name(sections, -section, $"Concrete overwrite {i + 1}'s design section"), from + " bytes 4-7 (minus the section's place when set)");
-                var type = BitConverter.ToInt32(b, 8);
-                Add(row, "FrameType", type > 0 ? "Program Determined" : Word($"Concrete overwrite {i + 1} frame type", -type, (1, "Sway Special")), from + " bytes 8-11 (minus the code when set)");
-                for (var k = 0; k < numbers.Length; k++)
+                if (model.Field(kind.Record)?.Field("Code")?.Text is not { } code || SapDesign.Items(kind.Kind, 'O', code) is not { Length: > 0 } items) continue;
+                if (Nested(model, kind.Overwrites) is not { Items: { Count: > 0 } list }) continue;
+                var table = SapDesign.Table('O', kind.Kind, code);
+                var placed = items.Select(i => (Item: i, At: SapDesign.PlaceOf(kind.Kind, 'O', code, i.Name))).Where(i => i.At is not null).Select(i => (i.Item, At: i.At!.Value)).ToList();
+                for (var i = 0; i < list.Count; i++)
                 {
-                    var v = BitConverter.ToDouble(b, 24 + 8 * k);
-                    Add(row, numbers[k], double.IsNegative(v) ? N(-v) : "0", $"{from} bytes {24 + 8 * k}-{31 + 8 * k} (minus the value when set)");
+                    if (SdbEdits.OverwriteBlocks(list[i]) is not var (frame, blocks, raws)) { notes.Add($"{kind.Kind} overwrite {i + 1} is not the record learnt (format {list[i].Format}); its table is left out."); tables.Remove(table); break; }
+                    var row = Row(table);
+                    string From(SapDesign.Place p) => $"{kind.Overwrites}[{i}].{raws[p.Block]} bytes {p.At}-{p.At + (p.Type == 'D' ? 7 : 3)}";
+                    Add(row, "Frame", Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame"), $"{kind.Overwrites}[{i}] -> Frames");
+                    foreach (var (item, p) in placed)
+                    {
+                        if (p.Type == 'D')
+                        {
+                            var v = BitConverter.ToDouble(blocks[p.Block], p.At);
+                            if (SapDesign.Sane(v)) Add(row, item.Name, double.IsNegative(v) && v != 0 ? N(-v) : "0", From(p) + " (minus the value when set)");
+                            continue;
+                        }
+                        var n = BitConverter.ToInt32(blocks[p.Block], p.At);
+                        // SAP2000's own table leaves torsion out until a user has set it (D19011's export).
+                        if (n >= 0 && item.Name == "CTorsion") continue;
+                        if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
+                        else if (p.Type == 'S') Add(row, item.Name, Name(sections, -(long)n, $"{kind.Kind} overwrite {i + 1}'s design section"), From(p) + " (minus the section's place when set)");
+                        else if (SapDesign.Words(kind.Kind, 'O', code, item.Name) is var words && -(long)n <= words.Length) Add(row, item.Name, words[-n - 1], From(p) + " (minus the number when set)");
+                        else notes.Add($"{kind.Kind} overwrite {i + 1} {item.Name} number {-(long)n} is not in {code}'s list; left out.");
+                    }
+                }
+            }
+        }
+
+        /// <summary>The preferences of a code other than the four learnt ones, where the learnt code keeps the items of the same name
+        /// (SapDesign says why). A value that cannot be one is left out with a note.</summary>
+        void OtherCodePreferences(string kind, string learnt)
+        {
+            var own = SapDesign.Kinds.First(k => k.Kind == kind);
+            if (model.Field(own.Record)?.Field("Code")?.Text is not { } code || code == learnt || SapDesign.Items(kind, 'P', code) is not { Length: > 0 } items || Settings(own.Record, own.Format, own.Length) is not { } b) return;
+            var row = Row(SapDesign.Table('P', kind, code));
+            // A code with both resistance and safety factors shows the ones of its provision only.
+            var both = items.Any(i => i.Name == "Provision") && SapDesign.PlaceOf(kind, 'P', code, "Provision") is { } at ? BitConverter.ToInt32(b, at.At) : 0;
+            foreach (var item in items)
+            {
+                if (SapDesign.PlaceOf(kind, 'P', code, item.Name) is not { } p) continue;
+                if (both == 1 && item.Name.StartsWith("Omega", StringComparison.Ordinal) && item.Name != "Omega0" || both == 2 && item.Name.StartsWith("Phi", StringComparison.Ordinal)) continue;
+                if (p.Type == 'D') { if (SapDesign.Sane(BitConverter.ToDouble(b, p.At))) Number(row, own.Record, b, item.Name, p.At); }
+                else if (p.Type == 'I') Number(row, own.Record, b, item.Name, p.At, whole: true);
+                else
+                {
+                    (long, string)[] words = SapDesign.Words(kind, 'P', code, item.Name).Select((w, k) => ((long)k + 1, w)).ToArray();
+                    if (BitConverter.ToInt32(b, p.At) is var n && n >= 1 && n <= words.Length) Code(row, own.Record, b, item.Name, p.At, words);
                 }
             }
         }
@@ -534,6 +569,7 @@ public static class SdbModel
                 Number(row, shell, e, "CotTheta", 44);
                 Code(row, shell, e, "AddTenForce", 52, NoYes);
             }
+            OtherCodePreferences("Steel", "AISC 360-16"); OtherCodePreferences("Concrete", "ACI 318-19"); OtherCodePreferences("Aluminum", "AA 2015"); OtherCodePreferences("Cold Formed", "AISI-16");
         }
 
         static readonly string[] Devices = ["Screen", "Printer", "Color Printer"];
@@ -1024,6 +1060,7 @@ public static class SdbModel
                 {
                     var r = Row(table);
                     foreach (var (field, value, at) in fields) Add(r, field, value, $"LinkProperties[{i}].{at}");
+                    if (table.EndsWith(" 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && l.Field("Guid")!.Text is { Length: > 0 } guid) Add(r, "GUID", guid, $"LinkProperties[{i}].Guid"); // SC3a
                     if (table.EndsWith(" 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && l.Field("Notes")?.Text is { Length: > 0 } note) Add(r, "Notes", note, $"LinkProperties[{i}].Notes");
                 }
             }

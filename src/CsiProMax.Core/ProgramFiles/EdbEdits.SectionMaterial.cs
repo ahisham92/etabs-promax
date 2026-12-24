@@ -31,6 +31,10 @@ public sealed partial class EdbEdits
         var record = list.FirstOrDefault(s => s.Field("Name")?.Text == section) ?? throw new InvalidDataException($"The model has no section {section}.");
         var field = record.Items![frame ? FrameSectionMaterial : ShellPropertyMaterial];
         var wasType = field.Number > 0 ? MaterialTypeAt((int)field.Number) : 0;
+        if (field.Number > 0 && Model.Section(PropertiesSection).Field("Materials")!.Items!.ElementAtOrDefault((int)field.Number - 1) is { } before && retyped.TryGetValue(before, out var first)) wasType = first;
+        // An auto select list's material is its sizes', which go on the copy with them.
+        if (frame && field.Number > 0 && wasType != MaterialTypeAt((int)field.Number))
+            foreach (var auto in list.Where(s => s.Field("Shape")?.Number == AutoSelectShape && s.Items![FrameSectionMaterial].Number == field.Number)) auto.Items![FrameSectionMaterial].Number = number;
         if (frame && wasType != type) throw Refused($"section {section}, whose material is not a {(type == SteelType ? "steel" : "concrete")}");
         if (!frame && type != ConcreteType && wasType != type) NotProvenInEtabs($"material {material} on {section}, which is not a concrete");
         field.Number = number;
