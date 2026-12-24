@@ -473,16 +473,44 @@ not one of each kind. Until a load case is checked the view says "not proven yet
 back to SAFE. Modes, spectra and nonlinear cases (uplift, cracking, long term) are read from SAFE. This applies to the
 larger models, as with ETABS and SAP2000: a small model's results are read as tables.
 
-What would prove it, from any PC with SAFE (20.1, and 22 or 23):
+A load case that gives nothing but zeros in a call proves nothing of the others, so another is taken; a call that has only zeros in the
+first three (the reactions of a mat on soil) is read from SAFE (2026-12-24). This holds in every view: nothing of a call is given
+before one load case with values in it was found the same. The modes' member forces, which are worked out for ETABS and SAP2000, are always read from SAFE.
 
-1. A small model: one slab 8 x 6 m of two spans, about 1 m mesh, one corner moved so that some elements are skew; two beams, two
-   columns and a wall under it; the slab a **Shell-Thick** property. Load cases Dead (self weight), Live (uniform) and one with a temperature load.
-2. The same model with the slab property **Shell-Thin**, and one with an area spring under the slab in place of the columns.
-3. For each: run the analysis, and with SAFE still open copy all of the model's files from its folder: `.FDB`, `.LOG`, `.Y`,
-   `.Y_`, `.Y$$` and every `.Y00` to `.Y0F` (`.K` and `.msh` files are not needed).
-4. The answers of SAFE's API for "All" objects and each load case, all digits: `JointDispl`, `JointReact`, `FrameForce`,
-   `FrameJointForce`, `AreaForceShell`, `AreaStressShell`, `AreaStrainShell`, `AreaJointForceShell`. `cpm-field-test` table files are not
-   enough: they are rounded.
+**The files that would prove it**, from any PC with SAFE (20.1 first, then 22 or 23), one folder for each of three models in kN, m, C:
+
+| Folder | Model |
+| --- | --- |
+| `thick` | One slab 8 x 6 m of two spans, about 1 m mesh, one corner moved so that some elements are skew; two beams, two columns and a wall under it; the slab a **Shell-Thick** property. Load cases Dead (self weight), Live (uniform load on the slab, a point load on it and a line load on a beam) and Temp (20 C on the slab and the beams); the default Modal case |
+| `thin` | The same with the slab property **Shell-Thin** |
+| `soil` | The same as `thick`, with an area spring under the slab in place of the columns and the wall |
+
+In each folder, all taken from one analysis, before the model is saved again (SAP2000 deletes its result files on a save):
+
+| File | What it is |
+| --- | --- |
+| `<name>.FDB` | The model |
+| `<name>.LOG` | Names the program and version that ran it |
+| `<name>.Y`, `<name>.Y$$`, `<name>.Y_` | The index of the results, the list of its files, and the analysis model: elements, sections, materials, loads |
+| Every other `<name>.Y..` file (`.Y00` to `.Y0F`, `.Y_1`) | The displacements, reactions and forces. Which letter holds what is in `.Y$$`, so all of them |
+| `numeric results.txt` | SAFE's own answers with every digit (17 figures), in the layout below |
+| `load tables` | SAFE's display tables with "Load Assignments" or "Loads Assignments" in their name, each as a CSV file |
+
+The `.K` and `.msh` files are not needed. Tables exported from SAFE and the field test's table files are not enough in place of `numeric results.txt`: they are rounded.
+
+`numeric results.txt` has a block for each of these calls of SAFE's API (`SapModel.Results`), for the group "All" with every load case and no
+combination selected for output: `JointDispl`, `JointReact`, `FrameForce`, `FrameJointForce`, `AreaForceShell`, `AreaStressShell`, `AreaStrainShell`,
+`AreaJointForceShell`. A block is a line `== <call> answer <n> rows <n>  (<the names of the call's arrays, a space between>)`, then a line for each row with
+a tab between the values, in the order the call gives them: what `Dump` in `scripts/capture-solver-files.ps1` writes for ETABS. One more block has the loads
+of each linear static case, from `LoadCases.StaticLinear.GetLoads`: `== CaseLoads (Case Pattern Factor)`, a line for each load.
+
+The check is ready for them: `CPM_SAFE_SOLVED=<the folder that holds the three> CPM_TESTS="SAFE's own analysed model"` with the tests sets every load case of
+every call against SAFE's, and names what differs and by which elements.
+
+A large Run's load assignment tables are taken from the model that ran for ETABS only (`OwnLoads.cs`); SAFE lists its own. What there is of
+SAFE's: the uniform slab loads of its RC-PN example, where the 34 loads read from the .FDB (SAFE 20.1) have the patterns, direction and values of
+SAFE's own export, and one joint load of a display table (SAFE 23.1), which has no Story or Label column as ETABS's has. The line, point, temperature and
+non-uniform load tables have not been seen, nor how long SAFE takes to list them, so nothing is taken until the `load tables` above are there.
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not. With a proof, `SolvedResults.EachCase` goes back to one check of each kind.
