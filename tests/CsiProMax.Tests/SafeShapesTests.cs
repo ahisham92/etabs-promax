@@ -44,6 +44,13 @@ static class SafeShapesTests
                 if (tee) Check(Near(at[32], 236.842105, 1e-3), $"its shear centre is at {at[32]}");
             }
         });
+        // The Mirror ticks are found by their place. A field put before them in the layout moved them in 0.4.121, and nothing here ran on a real file to say so.
+        yield return ("etabs shapes: the section record's layout has the Mirror ticks where they are looked for", () =>
+        {
+            using var text = new StreamReader(typeof(EdbSave).Assembly.GetManifestResourceStream("layouts-etabs.txt")!);
+            var line = text.ReadToEnd().Split('\n').First(l => l.StartsWith("FrameSection@19:", StringComparison.Ordinal));
+            Check(line.Contains(" b i b i d s i s d*7 b b i L(d):JoistSpans d d h i i i L(o):Polygons ", StringComparison.Ordinal), "the fields before a section's outline moved: move MirrorPlaces in EdbEdits.SafeShapes.cs with them, and run the TEEL tests (CPM_TEEL)");
+        });
         yield return ("etabs shapes: ETABS's own .e2k line of a tee and an L, with the tip, Ignore Flange and the Mirror ticks, is read and written word for word", () =>
         {
             // TEEL's TL3 and TL4 (2026-12-23).

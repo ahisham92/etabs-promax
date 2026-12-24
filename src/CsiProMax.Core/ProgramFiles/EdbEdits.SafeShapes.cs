@@ -7,8 +7,8 @@ namespace CsiProMax.ProgramFiles;
 /// Concrete Tee, L and General frame sections in SAFE's own file, 20.1 (FrameSection format 14) and 22.7 (format 19), and Concrete
 /// Tee and L in ETABS 23.2's, whose record is SAFE 22.7's format 19.
 /// - ETABS's own: a tee and an L made through its API and ones of the Engine's it opened and saved again, plain, resized, with a web that tapers,
-///   mirrored, as a beam and as a column of 3 x 3 bars (pc-captures' TEEL, TL1 to TL4, 2026-12-23). The Mirror ticks are the last byte of
-///   field 79 (about axis 2) and the first of field 80 (about axis 3). SAFE 22.7 has the same record and gets the same; no save of its own shows one.
+///   mirrored, as a beam and as a column of 3 x 3 bars (pc-captures' TEEL, TL1 to TL4, 2026-12-23). The Mirror ticks are the first
+///   two bytes of field 83, about axis 2 and axis 3 (0.4.121 read the bytes before it as a joist's spans, so the places moved there; put right 2026-12-24). SAFE 22.7 has the same record and gets the same; no save of its own shows one.
 /// - The tee: SAFE 20.1's own TEE1 and TEE2 (Ehab's last-values-1, 2026-12-23; the test "a concrete tee is the record SAFE 20.1
 ///   itself saved" gives the record field for field). Its shape number is 40, its flange is at the top, and with Ignore Flange for
 ///   Area, Weight and Mass its two areas are the web's below the flange. Not seen in a save, so said to be not proven: other sizes'
@@ -29,7 +29,7 @@ public sealed partial class EdbEdits
     public sealed record FlangedShape(string Shape, double D, double B, double Tf, double Tw, double Tip, bool IgnoreFlange, bool Mirror2, bool Mirror3);
 
     // The field and the byte in it of each Mirror tick, about axis 2 and axis 3: SAFE 20.1's record, and ETABS 23.2's and SAFE 22.7's.
-    static ((int At, int Byte) Two, (int At, int Byte) Three)? MirrorPlaces(Value section) => section.Format switch { 14 => ((78, 5), (78, 6)), 19 => ((79, 7), (80, 0)), _ => null };
+    static ((int At, int Byte) Two, (int At, int Byte) Three)? MirrorPlaces(Value section) => section.Format switch { 14 => ((78, 5), (78, 6)), 19 => ((83, 0), (83, 1)), _ => null };
 
     /// <summary>The Mirror ticks of a section, about its axis 2 and its axis 3.</summary>
     internal static (bool Two, bool Three) MirrorsOf(Value section)

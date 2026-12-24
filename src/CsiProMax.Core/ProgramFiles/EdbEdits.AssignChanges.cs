@@ -27,6 +27,28 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    // Two bytes of the frame's flags: whether its floor meshing option is given, and whether it is in the mesh, which is 1 in every frame.
+    static int FloorMeshAt(Value frame) => frame.Format <= 16 ? 115 : 123;
+
+    /// <summary>A frame's floor meshing option: in the floors' mesh, left out of it, or null when the program decides.</summary>
+    internal static bool? InFloorMesh(Value frame) => frame.Items is { } f && f.Count > FloorMeshAt(frame) + 1 && f[FloorMeshAt(frame)].Number == 1 ? f[FloorMeshAt(frame) + 1].Number == 1 : null;
+
+    /// <summary>
+    /// Assign > Frame > Frame Floor Meshing Option (Ahmed 2026-12-24: "find a way for it"). The first byte is 1 on exactly the frames ETABS 23.2's own .e2k
+    /// says FLOORMESH "Yes" of, in all 22 steel examples captured (PREFS2, OW00 to OW47), and 0 on every other frame of every save, SAFE's too. The second is 1 on all of them, and SAFE's own
+    /// table says Include in Mesh of frames with 0 and 1 (RC-PN), so it is the choice itself. No save shows a frame left out.
+    /// </summary>
+    public void SetFrameInFloorMesh(string frame, bool? include)
+    {
+        var record = FindFrame(frame);
+        var (f, at) = (record.Items!, FloorMeshAt(record));
+        if (f[at].Kind != Kind.Byte || f[at + 1].Kind != Kind.Byte) throw NoTemplate($"frame {frame}'s floor meshing option");
+        f[at].Number = include is null ? 0 : 1;
+        f[at + 1].Number = include == false ? 0 : 1;
+        if (include == true) NotProven($"frame {frame} included in the floor mesh"); else NoSaveShows($"frame {frame} {(include is null ? "back to the program's own choice of" : "left out of")} the floor mesh");
+        Changed();
+    }
+
     /// <summary>Where a frame's auto mesh cuts it: at joints on it (1), where it crosses others (2), and into pieces no longer than a
     /// length (4 the flag, 6 the length). AS1a (2026-12-23) shows each alone.</summary>
     public void SetFrameMeshAt(string frame, bool joints, bool crossings, double? longest)
