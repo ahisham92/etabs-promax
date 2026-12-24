@@ -462,6 +462,7 @@ public static class ScratchDialogs
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] private static extern IntPtr SendMessageTimeoutLength(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
@@ -582,14 +583,15 @@ public static class ScratchDialogs
         if (processId == 0 || !OperatingSystem.IsWindows()) return null;
         var main = MainWindow(processId);
         if (main == IntPtr.Zero || !IsIconic(main)) return null;
-        ShowWindow(main, 4 /* SW_SHOWNOACTIVATE */);
+        // Windows is only asked, never waited for: a half open ETABS that hangs held our own program too (design check, 2026-12-24). // ETABS itself
+        ShowWindowAsync(main, 4 /* SW_SHOWNOACTIVATE */);
         for (var i = 0; i < 20 && IsIconic(main); i++) Thread.Sleep(100);
         return new Down(main);
     }
 
     private sealed class Down(IntPtr main) : IDisposable
     {
-        public void Dispose() => ShowWindow(main, 7 /* SW_SHOWMINNOACTIVE */);
+        public void Dispose() => ShowWindowAsync(main, 7 /* SW_SHOWMINNOACTIVE */);
     }
 
     public static bool Bring(int processId)
