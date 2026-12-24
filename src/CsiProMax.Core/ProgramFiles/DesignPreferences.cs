@@ -256,7 +256,7 @@ public static partial class EdbModel
         foreach (var p in Preferences.GetValueOrDefault(kind) ?? [])
             if (p.Key.Length > 0 && p.Of(ProgramForms.CodeInFile(m.Target, code)))
             {
-                string[] list = (p.How is Pref.YesNo or Pref.Flag) ? ["Yes", "No"] : p.How == Pref.BarPlace ? [.. Bars(m)] : p.Choices?.Select(c => c[(c.IndexOf('=') + 1)..]).ToArray() ?? [];
+                string[] list = (p.How is Pref.YesNo or Pref.Flag) ? ["Yes", "No"] : (p.How is Pref.BarPlace or Pref.Bar) ? [.. Bars(m)] : p.Choices?.Select(c => c[(c.IndexOf('=') + 1)..]).ToArray() ?? [];
                 if (list.Length > 0) picks.TryAdd(p.Key, list);
             }
         return picks;
