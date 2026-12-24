@@ -1323,6 +1323,7 @@ function readRatios() {
   const fBy = new Map(frames.map(f => [f.name, f])), aBy = new Map(areas.map(a => [a.name, a]));
   const walls = {pier: new Map(), spandrel: new Map()};
   for (const o of frames.concat(areas)) for (const k of ["pier", "spandrel"]) if (o[k]) { const key = (o.story || "") + "|" + o[k]; if (!walls[k].has(key)) walls[k].set(key, []); walls[k].get(key).push(o); }
+  const elevOf = s => { const x = stories.find(q => q.name === s); return x ? x.elevation : null; }, inTable = new Set(Object.values(designFields).flatMap(x => Object.values(x).flat()));
   const fams = new Map();
   for (const t of Object.values(P.tables)) {
     const k = famOf(t.name); if (!k || !t.rows || !t.rows.length) continue;
@@ -1336,7 +1337,12 @@ function readRatios() {
     const isR = i => numeric[i] && /ratio|^dc/.test(norm(f[i])) && !/combo|rebar|reinf|percent|mass/.test(norm(f[i]));
     let fam = fams.get(k); if (!fam) fams.set(k, fam = {key: k, name: famInfo[k], items: new Map(), fields: [], tables: [], from: new Set()});
     fam.tables.push(t.name); fam.from.add(t.from ? (t.from === "api" ? "the API's summary" : t.from.replace(/^file: /, "exported file ")) : "design tables");
-    f.forEach((x, i) => { if (numeric[i] && !fam.fields.some(y => y.name === x)) fam.fields.push({name: x, ratio: isR(i)}); });
+    // A field a design is shown by is kept however few of its rows hold a number: the others say why in words.
+    const known = f.map(x => inTable.has(norm(x))), overall = f.findIndex(x => norm(x) === "overallratio");
+    // A slab strip has no object of its own and a punching check stands at a joint: both are placed by the table's own point.
+    const strip = k === "slab" ? col(f, "StripObject", "Strip Object", "Strip") : -1, joint = k === "punching" ? col(f, "Point", "PointLabel", "Joint", "Label") : -1;
+    const layer = col(f, "Layer"), gx = col(f, "GlobalX", "X"), gy = col(f, "GlobalY", "Y");
+    f.forEach((x, i) => { if ((numeric[i] || known[i]) && !fam.fields.some(y => y.name === x)) fam.fields.push({name: x, ratio: isR(i)}); });
     const combos = f.map((x, i) => /combo/.test(norm(x)) ? i : -1).filter(i => i >= 0);
     for (const r of t.rows) {
       const story = c.story >= 0 ? String(r[c.story]) : "";
@@ -1344,16 +1350,25 @@ function readRatios() {
       if (k === "pier" || k === "spandrel") {
         const li = k === "pier" ? (c.pier >= 0 ? c.pier : c.label) : (c.spandrel >= 0 ? c.spandrel : c.label); if (li < 0) continue;
         label = String(r[li]); key = story + "|" + label; objs = walls[k].get(key) || [];
+      } else if (strip >= 0 && r[strip]) {
+        label = String(r[strip]); key = "strip:" + story + "|" + label + "|" + (layer >= 0 ? r[layer] : ""); objs = [];
+      } else if (joint >= 0 && r[joint]) {
+        label = String(r[joint]); key = "point:" + story + "|" + label; objs = [];
       } else {
         const u = c.u >= 0 ? String(r[c.u]) : "", l = c.label >= 0 ? String(r[c.label]) : "";
-        const o = fBy.get(u) || (k === "slab" ? aBy.get(u) : null) || fBy.get(l + "@" + story) || (c.u < 0 && l ? fBy.get(l) || aBy.get(l) : null);
+        const o = (k === "slab" ? aBy.get(u) : fBy.get(u)) || fBy.get(l + "@" + story) || (c.u < 0 && l ? fBy.get(l) || aBy.get(l) : null);
         if (!o && !u && !l) continue;
         key = o ? o.type + ":" + o.name : u || l + "@" + story; objs = o ? [o] : []; label = l || (o ? o.name : u);
       }
       let it = fam.items.get(key); if (!it) fam.items.set(key, it = {key, label, story, objs, rows: [], ratio: undefined, ratioField: "", combo: "", status: "", fam: k});
-      const vals = {}; f.forEach((x, i) => { if (numeric[i] && isNum(r[i])) vals[x] = parseFloat(r[i]); });
-      it.rows.push({t: t.name, st: c.station >= 0 ? String(r[c.station]) : "", vals, raw: r, fields: f});
-      f.forEach((x, i) => { if (isR(i) && isNum(r[i])) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
+      const vals = {}; f.forEach((x, i) => { if ((numeric[i] || known[i]) && isNum(r[i])) vals[x] = parseFloat(r[i]); });
+      const row = {t: t.name, st: c.station >= 0 ? String(r[c.station]) : "", vals, raw: r, fields: f}; it.rows.push(row);
+      if (!objs.length && (strip >= 0 || joint >= 0)) {
+        if (gx >= 0 && gy >= 0 && isNum(r[gx]) && isNum(r[gy])) row.at = [+r[gx], +r[gy], elevOf(story) ?? slabLevel()];
+        else if (joint >= 0) row.at = pointXyz.get(label) || pointXyz.get(label + "@" + story);
+      }
+      // A composite beam's overall ratio is the one ETABS judges it by; the others in the row are its parts.
+      f.forEach((x, i) => { if (isR(i) && isNum(r[i]) && (overall < 0 || i === overall || !isNum(r[overall]))) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
       if (c.status >= 0 && r[c.status] && !/^(no message|no messages|ok|none|)$/i.test(String(r[c.status]).trim())) it.status = String(r[c.status]);
     }
   }
@@ -1365,21 +1380,45 @@ function readRatios() {
   $("colour").querySelector("[value=material]").disabled = sectionMat.size === 0;
   if (res.mode === "design" && !design.some(f => f.key === res.dfam)) res.mode = "model";
 }
-// What a design can be shown by: its ratio, and the reinforcing ETABS draws on members, then any number in its tables.
+// The fields each thing is shown from, first the ones ETABS 23.2's own design tables have (their field keys, from its list
+// of tables), then the names an exported file or the API's summary gives. Asked for by name, so that a minimum steel, a
+// moment or a limit is never shown as the reinforcing or the ratio (AsMinTop and MomentTop were, before 2026-12-24).
+const designFields = {
+  main: {steel: ["pmmratio", "ratio"], compcol: ["pmmratio", "dcratio", "totratio", "ratio"], composite: ["overallratio", "ratio"], concrete: ["pmmratio"], pier: ["dcratio", "pmmratio"], punching: ["ratio"]},
+  shearRatio: ["vratio", "vmajratio", "vminratio", "vyratio", "vxratio", "v2ratio", "v3ratio"], beamColumn: ["bcmajratio", "bcminratio"], jointShear: ["jsmajratio", "jsminratio"],
+  stress: ["dctenstop", "dccomptop", "dctensbot", "dccompbot"], deflection: ["defratio"],
+  top: ["astop", "ftoparea", "toprebar"], bottom: ["asbot", "asbottom", "fbotarea", "botrebar"], total: ["as", "ast"],
+  left: ["asleft"], right: ["asright"], required: ["reinfpcent"], current: ["currpcent"], pmmRebar: ["ratiorebar"],
+  shear: ["vrebar", "vmajrebar", "shearav", "varea", "avert"], shear2: ["vminrebar", "ahorz"], torsion: ["ttrnrebar"], torsionLong: ["tlngrebar"], torsionTop: ["tlngrebartop", "torsionasltop"], torsionBottom: ["tlngrebarbottom", "torsionaslbottom"], boundary: ["bzonelength"], boundaryLeft: ["bzonel"], boundaryRight: ["bzoner"],
+};
+const famFields = {...designFields}; delete famFields.main;
+// What a design can be shown by: its ratios, and the reinforcing ETABS draws on members. "a" and "b" (the line above and the
+// line below) list fields: a row gives the first of them it has, or with "max" the largest.
 function designShows(fam) {
-  const F = fam.fields, find = (re, not) => F.find(f => !f.ratio && re.test(norm(f.name)) && !(not || /ratio|percent|spacing|combo/).test(norm(f.name)));
-  const out = [];
-  if (F.some(f => f.ratio)) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true});
-  const top = find(/top/), bot = find(/bot/);
-  if (top && bot) out.push({id: "long", name: `Longitudinal reinforcing (${top.name} above, ${bot.name} below)`, a: top.name, b: bot.name, area: areaField(top.name)});
-  const pmm = find(/pmmarea|longreinf|asreq|requiredreinf|reqreinf|reqdreinf|rebararea|asrequired|reinfarea|^as$|edgereinf/);
-  if (pmm) out.push({id: "pmm", name: (fam.key === "pier" ? "Required reinforcing" : "Longitudinal reinforcing") + ` (${pmm.name})`, a: pmm.name, area: areaField(pmm.name)});
-  const pct = find(/percent|rho|reinfratio|rebarratio|reinfpct|ratioreinf/, /combo|current|curr/) || find(/percent|rho|reinfratio|rebarratio|reinfpct|ratioreinf/, /combo/);
-  if (pct) out.push({id: "pct", name: `Reinforcing ratio (${pct.name})`, a: pct.name});
-  const shear = find(/^av|vrebar|shearrebar|shearreinf|avmajor|avreq|vmajorarea|shear.*area|^ash|avert|ahoriz/);
-  if (shear) out.push({id: "shear", name: `Shear reinforcing (${shear.name})`, a: shear.name, area: areaField(shear.name)});
-  const be = find(/boundary|bzlength|edgelength|belength/);
-  if (be) out.push({id: "be", name: `Boundary elements (${be.name})`, a: be.name});
+  const F = fam.fields, D = famFields, own = names => (names || []).map(n => (F.find(f => norm(f.name) === n) || {}).name).filter(Boolean);
+  const find = (re, not) => { const f = F.find(f => !f.ratio && re.test(norm(f.name)) && !(not || /ratio|percent|spacing|combo/).test(norm(f.name))); return f ? [f.name] : []; };
+  const out = [], put = (id, name, a, more) => { if (a.length) out.push({id, name: `${name} (${a.join(", ")}${more && more.b && more.b.length ? "; " + more.b.join(", ") : ""})`, a, ...more, b: more && more.b && more.b.length ? more.b : null}); };
+  const main = own(designFields.main[fam.key]), ratio = {ratio: true, max: true};
+  if (main.length) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true, a: main});
+  if (fam.key !== "spandrel" && fam.key !== "pier") put("vr", "Shear ratio", own(D.shearRatio), ratio);
+  put("bc", "Beam/column capacity ratio", own(D.beamColumn), ratio); put("js", "Joint shear ratio", own(D.jointShear), ratio);
+  put("def", "Deflection ratio", own(D.deflection), ratio); put("st", "Flexural stress ratio", own(D.stress), ratio);
+  if (!out.length && F.some(f => f.ratio)) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true});
+  const notSteel = /ratio|rat$|percent|spacing|combo|cmb|min|moment|force|stress|cover|combo|depth|tee|flange|length|dir|^mu|^pu|^pa[ct]|^d[c1-9]|torsion|status/;
+  let top = own(D.top), bot = own(D.bottom); const as = own(D.total);
+  if (!top.length && !bot.length) { top = find(/top/, notSteel); bot = find(/bot/, notSteel); }
+  if (top.length || bot.length || as.length) put("long", "Longitudinal reinforcing", top.length ? [...top, ...as] : bot.length ? bot : as, {b: top.length ? bot : null, area: true});
+  else { const pmm = find(/pmmarea|longreinf|asreq|requiredreinf|reqreinf|reqdreinf|rebararea|asrequired|reinfarea|edgereinf|areaofsteel/); put("pmm", fam.key === "pier" ? "Required reinforcing" : "Longitudinal reinforcing", pmm, {area: areaField(pmm[0] || "")}); }
+  put("edge", "Edge reinforcing", own(D.left), {b: own(D.right), area: true});
+  put("rq", "Rebar or P-M-M ratio", own(D.pmmRebar));
+  const pct = own(D.required), pctRe = /percent|rho|reinfratio|rebarratio|reinfpct|ratioreinf/;
+  put("pct", "Reinforcing ratio", pct.length ? pct : fam.key === "slab" || fam.key === "punching" ? [] : [find(pctRe, /combo|current|curr|^rho/), find(pctRe, /combo|^rho/)].find(x => x.length) || []);
+  put("cur", "Current reinforcing ratio", own(D.current));
+  let shear = own(D.shear); if (!shear.length && fam.key !== "compcol") shear = find(/^av|vrebar|shearrebar|shearreinf|avreq|vmajorarea|shear.*area|^ash|avert|ahoriz/);
+  put("shear", "Shear reinforcing", shear, {b: own(D.shear2), area: true});
+  put("tor", "Torsion reinforcing", own(D.torsion), {b: own(D.torsionLong), area: true}); put("tol", "Torsion longitudinal reinforcing", own(D.torsionTop), {b: own(D.torsionBottom), area: true});
+  let be = own(D.boundary); if (!be.length) be = find(/boundary|bzlength|edgelength|belength/);
+  put("be", "Boundary elements", be); put("bs", "Boundary zones", own(D.boundaryLeft), {b: own(D.boundaryRight)});
   return out;
 }
 const areaField = name => /^a[sv]|area|rebar|reinf|ast|asc|^al$|^at$/.test(norm(name)) && !/ratio|percent|spacing/.test(norm(name));
@@ -1393,22 +1432,37 @@ function buildDesignView() {
   const shows = designShows(fam), show = shows.find(s => s.id === res.dshow) || (res.dshow && res.dshow.startsWith("field:") ? {id: res.dshow, name: res.dshow.slice(6), a: res.dshow.slice(6), ratio: (fam.fields.find(f => f.name === res.dshow.slice(6)) || {}).ratio, area: areaField(res.dshow.slice(6))} : shows[0]);
   if (!show) return;
   const rf = new Set(fam.fields.filter(f => f.ratio).map(f => f.name));
-  const valOf = (row, f) => { if (f) return row.vals[f]; let b; for (const k of rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
+  // A row's value: the first field asked for that it has, or the largest of them (or of every ratio when none is named).
+  const valOf = (row, f) => { if (f && !(show.max && f === fa)) { for (const k of [].concat(f)) if (row.vals[k] !== undefined) return row.vals[k]; return undefined; } let b; for (const k of f || rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
   const big = (rows, f) => { let b; for (const r of rows) { const v = valOf(r, f); if (v !== undefined && (b === undefined || Math.abs(v) > Math.abs(b))) b = v; } return b; };
   // Areas of steel in square metres read better in mm², as the programs show them.
   const k = show.area && unit === "m" ? 1e6 : 1, suffix = show.area && unit === "m" ? " (mm²)" : "";
-  const byObj = new Map(), labels = [], fa = show.ratio ? null : show.a, fb = show.b || null;
+  const byObj = new Map(), labels = [], fa = show.a || null, fb = show.b || null, has = r => valOf(r, fa) !== undefined || (fb && valOf(r, fb) !== undefined);
+  // What the table says in words where it has no number ("O/S", "Not Required"), shown as it is.
+  const said = rows => { for (const f of [].concat(fa || [])) for (const r of rows) { const i = r.fields.indexOf(f), x = i < 0 ? "" : String(r.raw[i] ?? "").trim(); if (x && !isNum(x) && !/^none$/i.test(x)) return x; } return ""; };
   for (const it of fam.list) {
-    if (!it.objs.length) continue;
-    const v = big(it.rows, fa); if (v === undefined && !fb) continue;
-    for (const o of it.objs) byObj.set(o.id, Math.max(v ?? -Infinity, byObj.get(o.id) ?? -Infinity));
+    if (!it.objs.length) {
+      // A slab strip's stations and a punching check, at the points their own table gives; the largest is drawn first, so it is never the one left out.
+      const text = x => show.ratio ? x.toFixed(2) : k !== 1 ? String(Math.round(x * k)) : fmt(x), at = it.rows.filter(r => r.at && has(r)), own = [];
+      if (res.dvalues) for (const r of at) { const a = valOf(r, fa), b = fb ? valOf(r, fb) : undefined;
+        if (a !== undefined) own.push({at: r.at, pt: true, text: text(a), dy: fb ? -1 : 0, objs: [], v: a, over: show.ratio && a > 1}); if (b !== undefined) own.push({at: r.at, pt: true, text: text(b), dy: 1, objs: [], v: b}); }
+      labels.push(...own.sort((x, y) => Math.abs(y.v) - Math.abs(x.v))); continue;
+    }
+    const v = big(it.rows, fa), words = v === undefined ? said(it.rows) : ""; if (v === undefined && !fb && !words) continue;
+    if (!words) for (const o of it.objs) byObj.set(o.id, Math.max(v ?? -Infinity, byObj.get(o.id) ?? -Infinity));
     if (!res.dvalues) continue;
+    if (words && !it.rows.some(has)) {
+      const pts = it.objs.flatMap(o => o.type === "f" ? [o.a, o.b] : o.pts);
+      labels.push({at: [0, 1, 2].map(i => pts.reduce((m, q) => m + q[i], 0) / pts.length), text: words, dy: 0, objs: it.objs, over: /^o\/s/i.test(words)}); continue;
+    }
     const text = x => x === undefined ? "" : show.ratio ? x.toFixed(2) : k !== 1 ? String(Math.round(x * k)) : fmt(x);
     const name = res.dnames && (fam.key === "pier" || fam.key === "spandrel") ? it.label + ": " : "";
     if (it.objs.length === 1 && it.objs[0].type === "f") {
       // Along the member at its stations: the first, the largest and the last, as the programs label them.
-      const o = it.objs[0], L = len(sub(o.b, o.a)) || 1, by = new Map();
-      for (const r of it.rows) { const s = isNum(r.st) ? parseFloat(r.st) : null; const key = s === null ? "" : s.toFixed(4); if (!by.has(key)) by.set(key, {s, rows: []}); by.get(key).rows.push(r); }
+      // An envelope table names its places (End-I, Middle, End-J): used only where no table gives the station itself.
+      const o = it.objs[0], L = len(sub(o.b, o.a)) || 1, by = new Map(), full = it.rows.filter(has), at0 = full.filter(r => isNum(r.st));
+      const place = s => { const n = norm(s); return /^endi|^iend|^left|^bot/.test(n) ? 0 : /^endj|^jend|^right|^top/.test(n) ? L : /^mid/.test(n) ? L / 2 : null; };
+      for (const r of at0.length ? at0 : full) { const s = isNum(r.st) ? parseFloat(r.st) : place(r.st); const key = s === null ? "" : s.toFixed(4); if (!by.has(key)) by.set(key, {s, rows: []}); by.get(key).rows.push(r); }
       let st = [...by.values()].sort((a, b) => (a.s ?? 0) - (b.s ?? 0));
       if (st.length > 3) { const m = st.reduce((bi, x, i) => Math.abs(big(x.rows, fa) ?? 0) > Math.abs(big(st[bi].rows, fa) ?? 0) ? i : bi, 0); st = [...new Set([0, m, st.length - 1])].map(i => st[i]); }
       for (const g of st) {
@@ -1432,7 +1486,7 @@ function buildDesignView() {
       }
     }
   }
-  const vs = [...byObj.values()].filter(v => isFinite(v));
+  const vs = [...byObj.values(), ...labels.filter(l => l.pt).map(l => l.v)].filter(v => isFinite(v));
   dview = {fam, show, byObj, labels, lo: vs.length ? Math.min(...vs) : 0, hi: vs.length ? Math.max(...vs) : 1, k, suffix,
     title: fam.name + " · " + (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
 }
@@ -6078,8 +6132,10 @@ const hmSayOr = t => typeof hmSay === "function" && window.cpmLive ? hmSay(t, tr
 // The program's own names for what a design is displayed by (its Display Design Info form).
 const frameFam = k => ["steel", "composite", "compcol", "joist", "otherframe", "connection"].includes(k);
 function designOutputName(fam, s) {
-  if (s.id === "dc") return frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? "Punching Shear Capacity Ratios" : "Demand/Capacity Ratios";
-  return ({long: "Longitudinal Reinforcing", pmm: fam.key === "pier" ? "Longitudinal Reinforcing" : "Longitudinal Reinforcing", pct: "Rebar Percentage", shear: "Shear Reinforcing", be: "Boundary Element Check"})[s.id] || s.name;
+  if (s.id === "dc" && !s.a) return "Demand/Capacity Ratios"; // no ratio of its own: the largest the table has
+  if (s.id === "dc") return fam.key === "composite" || fam.key === "joist" ? "Overall Ratio" : frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? "Punching Shear Capacity Ratios" : "Demand/Capacity Ratios";
+  return ({long: "Longitudinal Reinforcing", pmm: fam.key === "pier" ? "Longitudinal Reinforcing" : "Longitudinal Reinforcing", edge: "Edge Reinforcing", pct: fam.key === "pier" ? "Required Reinforcing Percentage" : "Rebar Percentage", cur: "Current Reinforcing Percentage", rq: "PMM Ratio or Rebar %", shear: "Shear Reinforcing", tor: "Torsion Reinforcing", tol: "Torsion Longitudinal Reinforcing",
+    be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios"})[s.id] || s.name;
 }
 // Its Design Output list: the named outputs, and for steel the ratio colours without values; the table fields when the design has no named output.
 function designOutputs(fam) {
@@ -6105,8 +6161,9 @@ function detailingItems() {
 function openSchedule(what) {
   const famKey = {beam: "concrete", column: "concrete", pier: "pier", slab: "slab", steel: "steel"}[what], fam = design.find(f => f.key === famKey); if (!fam) return;
   const items = fam.list.filter(i => what !== "beam" && what !== "column" || i.objs.some(o => o.kind === what));
-  const shows = designShows(fam).filter(x => x.a), k = unit === "m" ? 1e6 : 1;
-  const cols = shows.flatMap(x => x.b ? [[x.a, x], [x.b, x]] : [[x.a, x]]);
+  const shows = designShows(fam).filter(x => x.a && !x.ratio), k = unit === "m" ? 1e6 : 1;
+  // A column for each field the members listed have: a beam's top and bottom steel, a column's own.
+  const cols = shows.flatMap(x => [...x.a, ...(x.b || [])].map(f => [f, x])).filter(([f]) => items.some(it => it.rows.some(r => r.vals[f] !== undefined)));
   const big = (it, f) => { let b; for (const r of it.rows) { const v = r.vals[f]; if (v !== undefined && (b === undefined || Math.abs(v) > Math.abs(b))) b = v; } return b; };
   // The section the design used (its Design Section), else the member's own.
   const sec = it => { for (const r of it.rows) { const i = r.fields.findIndex(f => /^designsect|^designsection$/.test(norm(f))); if (i >= 0 && r.raw[i]) return String(r.raw[i]); } const o = it.objs[0]; return o ? o.section || "" : ""; };
