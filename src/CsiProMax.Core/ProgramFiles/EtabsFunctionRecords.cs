@@ -187,6 +187,9 @@ public static class EtabsFunctionRecords
         {
             var run = new byte[1542];
             Write(null, shape, given, run);
+            var row = InEtabsWords(shape.Table, given);
+            foreach (var (column, value) in Missing(shape, row).ToList()) row[column] = value;
+            if ((why = Otherwise(shape, row)) is not null) return null;
             return Read(run, shape);
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentException) { why = ex.Message.TrimEnd('.'); return null; }
@@ -194,10 +197,45 @@ public static class EtabsFunctionRecords
 
     static void Put(byte[] run, int at, double x) => BitConverter.GetBytes(x).CopyTo(run, at);
 
-    /// <summary>A column the seed has no place for that says what ETABS's function is anyway: the KDS form's long period of 5 s, and R, D and I
-    /// of TSC-2018 as nought, which is how ETABS's own table took them (FN3).</summary>
-    static bool NothingSaid(Shape shape, string column, string value) =>
-        column == "TL" && shape.Code is 48 or 54 && Num(value) == 5 || column is "R" or "D" or "I" && shape.Code == 46 && Num(value) == 0;
+    /// <summary>A column the seed has no place for that says what ETABS's function is anyway: R, D and I of TSC-2018 as nought, which is how
+    /// ETABS's own table took them (FN3).</summary>
+    static bool NothingSaid(Shape shape, string column, string value) => column is "R" or "D" or "I" && shape.Code == 46 && Num(value) == 0;
+
+    /// <summary>S, Tb, Tc and Td ETABS has for a country of its own and ground (type 1, F119, F120 and F122 of FN1), or null for one no save showed.
+    /// Portugal's S falls from 1.35 to 1 as ag goes from 1 to 4 m/s2 (its annex, NA.3.2.2.2; ETABS's curve at 0.4 g has 1.009, G108 of EF1).</summary>
+    static double[]? OfCountry(Dictionary<string, string> row)
+    {
+        if (row.GetValueOrDefault("SpecType") != "1" || row.GetValueOrDefault("Direction") == "Vertical") return null;
+        var ground = row.GetValueOrDefault("SGroundType") is { Length: > 0 } own ? own : row.GetValueOrDefault("GroundType");
+        return (row.GetValueOrDefault("Country"), ground) switch
+        {
+            ("Norway", "B") => [1.3, 0.1, 0.25, 1.5],
+            ("Portugal", "B") => [Num(row.GetValueOrDefault("Ag")) is { } ag ? 1.35 - 0.35 / 3 * (Math.Clamp(ag * 9.80665, 1, 4) - 1) : 1, 0.1, 0.6, 2],
+            ("Singapore", "D") => [2.5, 0.9, 1.6, 4.6],
+            _ => null,
+        };
+    }
+
+    /// <summary>Why ETABS would not give the curve these values say, or null. ETABS read these functions of the file EF1 on 2026-12-23 and gave
+    /// another one, so each is kept as the points of its curve.</summary>
+    static string? Otherwise(Shape shape, Dictionary<string, string> row)
+    {
+        string W(string c) => row.GetValueOrDefault(c) ?? "";
+        if (shape.Type != 1) return null;
+        switch (shape.Code)
+        {
+            case 15 when W("Country") is not "CEN Default":
+                var own = OfCountry(row);
+                return own is not null && new[] { "S", "Tb", "Tc", "Td" }.Zip(own).All(x => Num(W(x.First)) is { } y && Math.Abs(y - x.Second) < 0.0006) ? null
+                    : $"The program has values of its own for S, Tb, Tc and Td in {W("Country")} and does not take the ones given";
+            case 31 when W("Config") == "Irregular": return "The program takes a quarter off the R of an irregular structure again each time it opens the file"; // G349: 5.25 saved back as 3.9375
+            case 40: return "The program puts Sa(5.0) in the place of F(5.0) when it saves, and its curve is wrong from 5 s on when the file is opened again"; // F302 to F308, G327: 0.0012 g for 0.065
+            case 41 when W("Seismicity") == "9" && W("SoilCat") is "III" or "IV": return "The program gives no spectrum for soil III or IV at seismicity 9"; // G391, G392: all nought
+            case 46: return "The program works out no spectrum of TSC-2018 without R, D and I, and their place in its file is not known"; // G412, G413
+            case 51 when W("Direction") == "Vertical": return "The program's vertical spectrum of this code does not follow ag"; // G365, G368: 0.81 and 0.72 whatever ag is
+            default: return null;
+        }
+    }
 
     /// <summary>The values a row may leave to its code: site coefficients from the edition's own tables, and the soil factor and periods of
     /// Eurocode 8's recommended spectra (EN 1998-1 tables 3.2 and 3.3) and of TCVN 9386, which has the same Type 1.</summary>
@@ -212,9 +250,16 @@ public static class EtabsFunctionRecords
             if (!Has("Fa")) yield return ("Fa", N(SiteCoefficients.Fa(code, site, ss)));
             if (!Has("Fv")) yield return ("Fv", N(SiteCoefficients.Fv(code, site, s1)));
         }
+        if (shape.Code is 48 or 54 && !Has("TL")) yield return ("TL", "5"); // the form's; ETABS's own table has no TL and leaves 8 s there
+        if (shape.Code is 20 or 47 && !Has("Xi") && (row.GetValueOrDefault("SpecType") ?? "").StartsWith("Elastic", StringComparison.Ordinal)) yield return ("Xi", "5"); // left empty it was 0, and ETABS's curve 1.41 times the code's (G155)
         if (shape.Code is 15 or 42 && row.GetValueOrDefault("Direction") != "Vertical" && !(Has("S") && Has("Tb") && Has("Tc") && Has("Td")))
         {
-            if (shape.Code == 15 && row.GetValueOrDefault("Country") != "CEN Default") throw new InvalidDataException($"The function of {row.GetValueOrDefault("Country")} has no S, Tb, Tc and Td.");
+            if (shape.Code == 15 && row.GetValueOrDefault("Country") != "CEN Default")
+            {
+                var own = OfCountry(row) ?? throw new InvalidDataException($"The function of {row.GetValueOrDefault("Country")} has no S, Tb, Tc and Td.");
+                foreach (var (c, v) in new[] { "S", "Tb", "Tc", "Td" }.Zip(own)) if (!Has(c)) yield return (c, N(v));
+                yield break;
+            }
             var (s, tb, tc, td) = LateralLoads.Eurocode8Ground(row.GetValueOrDefault("GroundType") ?? "", row.GetValueOrDefault("SpecType") == "2");
             foreach (var (c, v) in new[] { ("S", s), ("Tb", tb), ("Tc", tc), ("Td", td) }) yield return (c, N(v));
         }
@@ -257,7 +302,7 @@ public static class EtabsFunctionRecords
                 Put(run, 948, tb); Put(run, 956, tc); Put(run, 964, td);
                 break;
             }
-            case 40 or 50 or 53: Put(run, 1526, V("Sa5")); break; // Sa(5.0) a second time, where F(5.0) would be
+            case 40 or 50 or 53: Put(run, 1526, V("Sa5")); break; // Sa(5.0) a second time, where ETABS reads F(5.0) of NBCC 2015 back from (Otherwise)
             case 21: Put(run, 1028, W("Zone") switch { "1" => 0.4, "2" => 0.3, "3" => 0.2, _ => 0.1 }); break; // TSC-2007 table 2.2
             case 31 when W("Config") == "Irregular": Put(run, 1326, V("R") * 0.75); break; // table 6 of E.030, note 1
             case 51: // SNiP KR 20-02: k and Tc by the soil, agv the user's; the vertical one has its own

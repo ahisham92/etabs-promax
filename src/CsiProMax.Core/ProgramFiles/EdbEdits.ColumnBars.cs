@@ -58,10 +58,31 @@ public sealed partial class EdbEdits
             if (c[14].Number < 2 || c[15].Number < 2 || 2 * inset >= Math.Min(d, Math.Min(b, bottom))) { NotProven($"bars of column section {s[0].Text} that do not fit in it: drawn as before"); return; }
             Safe20Bars(section, SideBars(c, d, b, bottom));
         }
+        else if (section.Field("Shape")!.Number is ConcreteTeeShape or ConcreteLShape)
+        {
+            double tf = s[SectionAt(section, 14)].Double, web = Math.Min(s[SectionAt(section, 15)].Double, s[SectionAt(section, 16)].Double);
+            if (c[14].Number < 2 || c[15].Number < 2 || 2 * inset >= Math.Min(Math.Min(d, b), Math.Min(tf, web))) { NoSaveShows($"bars of column section {s[0].Text} that do not fit in it: drawn as before"); return; }
+            Safe20Bars(section, FlangedBars(section, c, d, b, tf, web));
+            if ((c[14].Number, c[15].Number) != (3, 3)) NoSaveShows($"bars of column section {s[0].Text}: only 3 x 3 bars in a tee or L are in a save");
+        }
         else if (section.Field("Shape")!.Number == 9)
         {
             if (c[13].Number < 3 || 2 * inset >= d) { NotProven($"bars of column section {s[0].Text} that do not fit in it: drawn as before"); return; }
             Safe20Bars(section, RingBars(c, d));
         }
+    }
+
+    // The bars of a tee or L in ETABS's own order (TL4, 3 x 3 bars, 2026-12-23): the flange's four corners, the web's four, then those between them
+    // along the flange's top and bottom and along the web's sides. The web's go from end to end of the section and are as far apart as its tip lets them.
+    static List<(double X, double Y)> FlangedBars(Value section, List<Value> c, double d, double b, double tf, double web)
+    {
+        var tee = section.Field("Shape")!.Number == ConcreteTeeShape;
+        double inset = Safe20BarInset(c), left = (tee ? (b - web) / 2 : 0) + inset, right = (tee ? (b + web) / 2 : web) - inset, top = (tee ? d : tf) - inset, bottom = (tee ? d - tf : 0) + inset;
+        int across = (int)c[14].Number, along = (int)c[15].Number;
+        List<(double X, double Y)> bars = [(inset, top), (b - inset, top), (b - inset, bottom), (inset, bottom), (left, d - inset), (right, d - inset), (right, inset), (left, inset)];
+        for (var k = 1; k < across - 1; k++) { var x = inset + k * (b - 2 * inset) / (across - 1); bars.Add((x, top)); bars.Add((x, bottom)); }
+        for (var k = 1; k < along - 1; k++) { var y = inset + k * (d - 2 * inset) / (along - 1); bars.Add((left, y)); bars.Add((right, y)); }
+        var (two, three) = MirrorsOf(section);
+        return [.. bars.Select(p => (two ? b - p.X : p.X, three ? d - p.Y : p.Y))];
     }
 }

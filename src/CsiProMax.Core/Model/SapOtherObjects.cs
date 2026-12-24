@@ -94,8 +94,8 @@ public static class SapOtherObjects
     /// <summary>
     /// Sets a tendon's profile, as SAP2000's Tendon Data form and TendonObj.SetTendonData do: its points from I to J, the
     /// first "Start of Tendon", each after it Linear, a parabola (its intermediate point then its end point) or a circle (the
-    /// same). The ends stand at joints I and J or square to them across the line between them: SAP2000's Quick Start puts
-    /// both 0.3048 m above their joints (save S4a, 2026-12-22). Keeps MaxDiscLen and LoadGroup (SAP2000's defaults when
+    /// same). The ends may stand off joints I and J: SAP2000's Quick Start puts both 0.3048 m above them (save S4a, 2026-12-22),
+    /// and it took an end 1.6 m past its joint (SC2c and SC2d, 2026-12-23). Keeps MaxDiscLen and LoadGroup (SAP2000's defaults when
     /// the tendon has none: 1.524 m, ALL).
     /// </summary>
     public static void SetTendonProfile(StructuralModel m, string name, IReadOnlyList<(string SegType, double[] Point)> points, double? maxDiscLength = null, string? loadGroup = null)
@@ -116,10 +116,9 @@ public static class SapOtherObjects
                 throw new ArgumentException($"Point {i + 1}, a {w}, follows its {w.Replace("End", "Intermediate", StringComparison.Ordinal)}.");
         }
         double[] pi = tendon.Points[0], pj = tendon.Points[^1];
-        double Along(double[] p) => (p[0] - pi[0]) * (pj[0] - pi[0]) + (p[1] - pi[1]) * (pj[1] - pi[1]) + (p[2] - pi[2]) * (pj[2] - pi[2]);
-        var whole = Along(pj);
-        if (tendon.Points.Count == 2 && whole > 0 && (Math.Abs(Along(points[0].Point) / whole) > 1e-6 || Math.Abs(Along(points[^1].Point) / whole - 1) > 1e-6))
-            throw new ArgumentException($"The profile starts at the tendon's joint I ({string.Join(", ", tendon.Points[0])}) and ends at its joint J ({string.Join(", ", tendon.Points[1])}).");
+        double[] first = points[0].Point, last = points[^1].Point;
+        if (tendon.Points.Count == 2 && Enumerable.Range(0, 3).Sum(k => (last[k] - first[k]) * (pj[k] - pi[k])) <= 0)
+            throw new ArgumentException($"The profile runs from the tendon's joint I ({string.Join(", ", tendon.Points[0])}) toward its joint J ({string.Join(", ", tendon.Points[1])}).");
         var general = Rows(m, "tendon", name, "Tendon Layout Data 01 - General").FirstOrDefault() ?? [];
         var g = new Dictionary<string, string>(StringComparer.Ordinal)
         {
