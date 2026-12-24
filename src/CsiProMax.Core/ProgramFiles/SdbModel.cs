@@ -1661,22 +1661,40 @@ public static class SdbModel
             var assigns = (br?.Field("FrameHinges") ?? br?.Items?.Where(v => v.Kind == Kind.Present).Select(v => v.Field("FrameHinges")).FirstOrDefault(v => v is not null))?.Items ?? [];
             var frames = model.Field("Frames")?.Items ?? [];
             var props = br?.Field("HingeProperties")?.Items ?? [];
+            List<string>? caseNames = null;
             for (var i = 0; i < assigns.Count && i < frames.Count; i++)
             {
                 var a = assigns[i];
-                // SAP2000's default (DistType 1): Nonlinear Beam Column, not relative, 0.3 long; another length is a row (P19e).
-                if (SdbEdits.NonlinearBeamColumnLength(a) is { } len && len != SdbEdits.DefaultHingeLength)
-                {
-                    var rl = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
-                    Add(rl, "Frame", frames[i].Field("Name")!.Text, $"Frames[{i}].Name");
-                    Add(rl, "HgeDistrTyp", "Nonlinear Beam Column", $"BR.FrameHinges[{i}].DistType 1");
-                    Add(rl, "IsHgeLenRel", "No", "P19e");
-                    Add(rl, "HgeLenAbs", N(len), $"BR.FrameHinges[{i}] byte 0 of its last 38");
-                    continue;
-                }
-                if (a.Field("DistType") is not { } dt || dt.Number is 0 or 1) continue; // 1 none, 0 a new frame of an analysed model (B01)
+                // SAP2000's default is Nonlinear Beam Column, not relative, 0.3 long: a frame of no hinges with it has no row, any other spread is one
+                // (P19e, HA2d); 0 is a new frame of an analysed model (B01).
+                if (a.Field("DistType") is not { } dt || dt.Number == 0) continue;
                 var frame = frames[i].Field("Name")!.Text;
                 var held = a.Field("Hinges")?.Items ?? [];
+                var spread = SdbHingeSpread.Read(a);
+                if (spread is null) { notes.Add($"Frame {frame}'s hinge distribution is of a kind no save shows; left out."); continue; }
+                if (held.Count == 0 && (spread.IsDefault || spread.Placed)) continue;
+                void Spread()
+                {
+                    var r0 = Row(SdbHingeSpread.Table);
+                    Add(r0, "Frame", frame, $"Frames[{i}].Name");
+                    foreach (var (field, value) in spread.Row()) Add(r0, field, value, $"BR.FrameHinges[{i}].DistType {spread.Type} and its last 38 bytes (HA2d)");
+                }
+                if (held.Count == 0) { Spread(); continue; }
+                // Automatic hinges, which name no property (HA1, HA2 and P20e): a row each, or one for the frame where the program places them.
+                if (held.TrueForAll(SdbEdits.IsAutoHinge))
+                {
+                    caseNames ??= [.. (model.Field("LoadCases")?.Items ?? []).Select(c => c.Field("Name")!.Text)];
+                    var auto = held.Select(h => SdbAutoHinge.Read(h, caseNames)).ToList();
+                    if (auto.Contains(null)) { notes.Add($"Frame {frame}'s automatic hinge has a choice no save shows; left out."); continue; }
+                    Overwritten();
+                    foreach (var h in spread.Placed ? auto : auto.Take(1))
+                    {
+                        var r = Row(h!.Table);
+                        Add(r, "Frame", frame, $"Frames[{i}].Name");
+                        foreach (var (field, value) in h.Row(spread.Placed)) Add(r, field, value, $"BR.FrameHinges[{i}].Hinges (HA2)");
+                    }
+                    continue;
+                }
                 if (dt.Number != 5 || held.Count == 0 || held.Any(h => h.Items?[0].Bytes is not { Length: 56 } b || BitConverter.ToInt32(b, 8) is not (6 or 0)))
                 { notes.Add($"Frame {frame}'s hinges are not user-defined ones; they are not learnt yet, so they are left out."); continue; }
                 // The property of each hinge: a generated one names the property it was made from.
@@ -1688,21 +1706,7 @@ public static class SdbModel
                 }).ToList();
                 if (sources.Contains(null)) { notes.Add($"Frame {frame}'s hinge names no hinge property; left out."); continue; }
                 var from = $"BR.FrameHinges[{i}]";
-                // Its hinge overwrites as SAP2000 exports them (HO1 to HO5, 2026-12-23): the length only with the division, the stiffness ratio only
-                // where a hinge may drop load.
-                if (a.Field("Overwrites")?.Items is { Count: 5 } over)
-                {
-                    static string YesNo(Value v) => v.Number != 0 ? "Yes" : "No";
-                    var ro = Row("FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES");
-                    Add(ro, "Frame", frame, $"Frames[{i}].Name");
-                    Add(ro, "AutoDivide", YesNo(over[0]), from + ".Overwrites 0");
-                    if (over[0].Number != 0) { Add(ro, "RelLength", N(over[1].Double), from + ".Overwrites 1"); Add(ro, "UseHngLenOW", YesNo(over[2]), from + ".Overwrites 2"); }
-                    Add(ro, "NoLoadDrop", YesNo(over[3]), from + ".Overwrites 3");
-                    if (over[3].Number == 0) Add(ro, "LimNegStiff", N(over[4].Double), from + ".Overwrites 4");
-                }
-                var r0 = Row("FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE");
-                Add(r0, "Frame", frame, $"Frames[{i}].Name");
-                Add(r0, "HgeDistrTyp", "User Defined", from + ".DistType 5");
+                Overwritten();
                 for (var n = 0; n < held.Count; n++)
                 {
                     var r = Row("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES");
@@ -1716,6 +1720,23 @@ public static class SdbModel
                     Add(r, "LenOWType", Word("Hinge length overwrite", at.Over, (1, "None"), (2, "AbsLen"), (3, "RelLen")), from + $".Hinges[{n}] byte 36");
                     // SAP2000's own text says the kind of length but not the length.
                     if (at.Over is 2 or 3) Add(r, at.Over == 2 ? "LenOWAbs" : "LenOWRel", N(at.Length), from + $".Hinges[{n}] byte {(at.Over == 2 ? 48 : 40)}");
+                }
+                // Its hinge overwrites as SAP2000 exports them (HO1 to HO5, 2026-12-23): the length only with the division, the stiffness ratio only
+                // where a hinge may drop load; then the kind of distribution.
+                void Overwritten()
+                {
+                    var from = $"BR.FrameHinges[{i}]";
+                    if (a.Field("Overwrites")?.Items is { Count: 5 } over)
+                    {
+                        static string YesNo(Value v) => v.Number != 0 ? "Yes" : "No";
+                        var ro = Row("FRAME HINGE ASSIGNS 09 - HINGE OVERWRITES");
+                        Add(ro, "Frame", frame, $"Frames[{i}].Name");
+                        Add(ro, "AutoDivide", YesNo(over[0]), from + ".Overwrites 0");
+                        if (over[0].Number != 0) { Add(ro, "RelLength", N(over[1].Double), from + ".Overwrites 1"); Add(ro, "UseHngLenOW", YesNo(over[2]), from + ".Overwrites 2"); }
+                        Add(ro, "NoLoadDrop", YesNo(over[3]), from + ".Overwrites 3");
+                        if (over[3].Number == 0) Add(ro, "LimNegStiff", N(over[4].Double), from + ".Overwrites 4");
+                    }
+                    Spread();
                 }
             }
         }
