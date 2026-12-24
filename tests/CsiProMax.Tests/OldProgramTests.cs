@@ -78,6 +78,18 @@ static class OldProgramTests
                 && !CsiProMax.Assistant.ScratchDialogs.IsBridgeDataQuestion(["OK", "remove bridge-related data: your licence ... new name"]), "the question is told apart, never a licence message");
         });
 
+        yield return ("program menu: a menu that never answers is given up with the step it stood at, and a pressed command is waited for while the program is busy", () =>
+        {
+            TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+            var never = new ManualResetEventSlim();
+            var said = MenuCommand.Limited(step => { step("looking for \"Design\""); never.Wait(); return null; }, S(0.5), S(0.3), () => false);
+            Check(said is not null && said.Contains("looking for \"Design\""), "given up, and where: " + said);
+            var busyUntil = DateTime.UtcNow.AddSeconds(1.2);
+            Check(MenuCommand.Limited(step => { step(MenuCommand.Pressing); never.Wait(); return null; }, S(0.5), S(0.3), () => DateTime.UtcNow < busyUntil) is null && DateTime.UtcNow >= busyUntil, "pressed: picked, once the program is free");
+            Check(MenuCommand.Limited(_ => "greyed", S(5), S(1), () => false) == "greyed", "the pick's own answer");
+            Check(MenuCommand.Limited(_ => throw new FileNotFoundException("no such file"), S(5), S(1), () => false)!.Contains("no such file"), "a failure is told, never thrown");
+            never.Set();
+        });
         yield return ("ETABS 23 shear wall design: no StartDesign in its API, so its own menu Design > Shear Wall Design > Start Design/Check is picked", () =>
         {
             Check(MenuCommand.Matches("&Start Design/Check...", "Start Design/Check") && MenuCommand.Matches("Shear &Wall Design", "Shear Wall Design") && !MenuCommand.Matches("Steel Frame Design", "Shear Wall Design"), "menu words without access keys or dots");
