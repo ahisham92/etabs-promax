@@ -5766,6 +5766,7 @@ public sealed partial class SdbEdits
     /// <returns>What was changed.</returns>
     public IReadOnlyList<string> ClearResults()
     {
+        ClearDesign();
         if (!HasResults) return [];
         var cases = List("LoadCases");
         foreach (var c in cases)
@@ -5797,6 +5798,15 @@ public sealed partial class SdbEdits
             combo.Items![7].Number = 0;
         }
         return [$"{done} load cases marked not run", $"{combos.Count} combinations marked not run"];
+    }
+
+    /// <summary>The concrete design's results go with the analysis: their list, and the last byte of the concrete preferences
+    /// that says it is there (0 in every save made before a design, 1 in the DR save after one, 2026-12-24).</summary>
+    void ClearDesign()
+    {
+        if (root.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).FirstOrDefault(v => v.Name == "ConcreteDesignResults") is not { Items: not null } results) return;
+        results.Items = null;
+        root.Field("ConcretePreferences")!.Items![^1].Bytes[^1] = 0;
     }
 
     /// <summary>The solver's files beside a model that SAP2000 deletes when it unlocks it (the series: .K_0, .K_I, .K_J,
