@@ -221,6 +221,42 @@ static class EdbOwnDefinitionTests
                 new EdbEdits(model).SetWallOverwrites(true, name, "P1", new Dictionary<string, string?> { ["LLRF"] = "0.8" });
                 Check(Unlike(WallRecords(model, "WallOverwrite").Single(), theirs).Length == 0, "fields other than 205's: " + Unlike(WallRecords(model, "WallOverwrite").Single(), theirs));
             });
+            yield return ("own definitions: a pier's first overwrite on a wall that leans, has a sloped top or corner thicknesses is written (first-IU1)", () =>
+            {
+                foreach (var how in new[] { "leans", "sloped top", "corner thicknesses", "triangle" })
+                    foreach (var pier in new[] { true, false })
+                    {
+                        var model = ProgramModel.Open($"{inUse}/first-IU1/IU1.EDB");
+                        var section = WallRecords(model, "WallSection")[2]; // from 38000 to 41000 in x, 0 to 3000 in z, 200 thick
+                        var area = model.Section(4).Items![2].Items![(int)section.Items![10].Items![0].Number - 1];
+                        var e = new EdbEdits(model);
+                        static void To(Value list, double d) => BitConverter.GetBytes(d).CopyTo(list.Items![0].Bytes, 0);
+                        var curves = area.Items![7].Items!;
+                        foreach (var c in curves.Where(c => c.Items![6].Items![0].Double > 1))
+                        {
+                            if (how == "leans") To(c.Items![5], c.Items[5].Items![0].Double + 500);
+                            if (how == "sloped top" && c.Items![4].Items![0].Double > 40000) To(c.Items[6], 4000);
+                        }
+                        if (how == "triangle") curves.RemoveAt(curves.FindIndex(c => c.Items![6].Items![0].Double > 1));
+                        if (how == "corner thicknesses") e.SetAreaThicknesses(area.Items[1].Text, Enumerable.Range(1, 4).ToDictionary(k => k, k => curves[k - 1].Items![6].Items![0].Double > 1 ? 300.0 : 400.0));
+                        var label = model.Section(8).Items![pier ? 9 : 10].Items![0].Field("Name")!.Text;
+                        if (pier) e.SetAreaPier(area.Items[1].Text, label); else e.SetAreaSpandrel(area.Items[1].Text, label);
+                        var story = model.Section(1).All("Story").Select(x => x.Field("Name")!.Text).ElementAt((int)section.Items[7].Number - 1);
+                        e.SetWallOverwrites(pier, story, label, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
+                        double[] Of(int k) => [.. WallRecords(model, "WallSection")[^1].Items![k].Items!.Select(v => v.Double)];
+                        var made = string.Join(" ", new[] { 11, 13, 22, 23 }.Select(k => string.Join(",", Of(k).Select(v => Math.Round(v, 3)))));
+                        var wanted = (how, pier) switch
+                        {
+                            ("leans", true) => "0,3000 0,500 3000,3000 200,200", ("leans", false) => "1500,1500 250,250 3000,3000 200,200",
+                            ("sloped top", true) => "0,4000 0,0 3000,3000 200,200", ("sloped top", false) => "1500,2000 0,0 3000,4000 200,200",
+                            ("corner thicknesses", true) => "0,3000 0,0 3000,3000 400,300", ("corner thicknesses", false) => "1500,1500 0,0 3000,3000 350,350",
+                            (_, true) => "0,3000 0,0 3000,3000 200,200", _ => "",
+                        };
+                        Check(wanted.Length == 0 || made == wanted, $"{how}, {(pier ? "pier" : "spandrel")}: {made}, not {wanted}");
+                        Check(WallRecords(model, "WallSection")[^1].All("S_WallPierAcceptance").Count() == 1 && e.Unproven.Count > 0, "written whole and said");
+                        if (how is "leans" or "corner thicknesses") ProgramModel.Open(ProgramFile.Read(model.Write()));
+                    }
+            });
             yield return ("own definitions: a pier just given to a wall gets a section and an overwrite of its own (first-IU1)", () =>
             {
                 var file = $"{inUse}/first-IU1/IU1.EDB";
@@ -336,7 +372,7 @@ static class EdbOwnDefinitionTests
             {
                 var model = ProgramModel.Open($"{edits3}/../defs-J/J05-pier-llrf.EDB");
                 var (areas, shells) = (model.Section(4).Items![2].Items!, Enumerable.Range(1, 4).Select(n => model.Section(n).Field("Shells")?.Items).First(x => x is not null)!);
-                var same = 0;
+                var (same, leaning) = (0, 0);
                 foreach (var s in WallRecords(model, "WallSection").Where(s => s.Items![4].Number > 0 && s.Items[9].Items!.All(k => k.Number == 3)))
                 {
                     var walls = s.Items![10].Items!.Select(n => (Number: (int)n.Number, Area: areas[(int)n.Number - 1])).Select(w => (w.Number, Corners: EdbEdits.WallCorners(w.Area), Shell: shells[(int)w.Area.Items![27].Number - 1])).ToList();
@@ -346,8 +382,15 @@ static class EdbOwnDefinitionTests
                     var unlike = Unlike(ours, s).Split(", ").Where(k => k is not ("" or "3" or "26" or "27" or "28" or "29")).ToList();
                     Check(unlike.Count == 0, $"pier {s.Items[4].Number} at story {s.Items[7].Number}: fields {string.Join(", ", unlike)}");
                     same++;
+                    // Tighter than the compare above for the one wall that leans (0.06 mm): its bottom and top length are not the same.
+                    if (s.Items[22].Items![0].Double != s.Items[22].Items![1].Double && Math.Abs(s.Items[22].Items![0].Double - s.Items[22].Items![1].Double) > 1e-6)
+                    {
+                        leaning++;
+                        foreach (var k in new[] { 12, 13, 15, 17, 22, 23 }) for (var e = 0; e < 2; e++)
+                            Check(Math.Abs(ours.Items![k].Items![e].Double - s.Items[k].Items![e].Double) < 1e-9, $"the leaning pier's field {k}/{e}: {ours.Items![k].Items![e].Double:R}, not {s.Items[k].Items![e].Double:R}");
+                    }
                 }
-                Check(same > 100, $"{same} pier sections compared");
+                Check(same > 100 && leaning == 1, $"{same} pier sections compared, {leaning} leaning");
             });
         if (File.Exists($"{inUse}/../../sap-run/design-full.EDB"))
             yield return ("own definitions: a spandrel's first design overwrite in a file with none (design-full with its records taken out)", () =>
