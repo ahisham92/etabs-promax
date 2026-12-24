@@ -58,8 +58,8 @@ public static class EdbSafeValues
     // The shape number of each column section with a Drop Panel form, and of the concrete tee.
     static readonly Dictionary<long, string> ColumnShapes = new() { [8] = "Concrete Rectangular", [9] = "Concrete Circle", [62] = "Concrete Trapezoid" };
     internal const long TeeShape = 40, EllShape = 26;
-    // The tee or L a section is, a General section that stands for one with it (EdbEdits.SafeStandIn.cs).
-    static string? WithFlange(Value s) => s.Field("Shape")!.Number switch { TeeShape => "Concrete Tee", EllShape => "Concrete L", _ => EdbEdits.StandInOf(s)?.Shape };
+    // The tee or L a section is.
+    static string? WithFlange(Value s) => s.Field("Shape")!.Number switch { TeeShape => "Concrete Tee", EllShape => "Concrete L", _ => null };
     internal const int RunOffsets = 21, RunRigid = 46, FrameLlrf = 14, CoverAt = 7, PtAt = 10;
     static readonly bool[] PlateDof = [false, false, true, true, true, false];
 

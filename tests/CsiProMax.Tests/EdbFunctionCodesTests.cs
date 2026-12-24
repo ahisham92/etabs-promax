@@ -75,6 +75,7 @@ static class EdbFunctionCodesTests
                     try
                     {
                         if (shape.Type == 1 && row.GetValueOrDefault("DampRatio") is not { Length: > 0 }) row["DampRatio"] = "0.05";
+                        if (shape.Code is 48 or 54) row["TL"] = "8"; // its table has no TL; the Engine's form has 5 s
                         edits.SetCodedFunction(name, table, row);
                         var made = EdbEdits.FunctionsIn(copy).Last();
                         if (Differs(SapFunctionRecords.Run(made), SapFunctionRecords.Run(saved), shape) is { } where) Bad(where);

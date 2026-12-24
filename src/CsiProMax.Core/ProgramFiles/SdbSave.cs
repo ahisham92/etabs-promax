@@ -1234,17 +1234,20 @@ public static partial class SdbSave
         ("AREA SECTION PROPERTIES", "Section", "ShellSections", "area section"), ("LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link", "LinkProperties", "link property"),
         ("LOAD PATTERN DEFINITIONS", "LoadPat", "LoadPatterns", "load pattern"), ("LOAD CASE DEFINITIONS", "Case", "LoadCases", "load case"),
         ("TENDON SECTION DEFINITIONS", "TendonSect", "TendonSections", "tendon section"), ("CABLE SECTION DEFINITIONS", "CableSect", "CableSections", "cable section"),
+        ("SOLID PROPERTY DEFINITIONS", "SolidProp", "SolidProperties", "solid property"),
+        ("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", "Link", "FDLinkProperties", "frequency dependent link property"),
     ];
 
     /// <summary>The notes typed on what the file has. Rows are compared without their notes (<see cref="Row"/>), so a note changed alone was left
-    /// out with no word (single changes test, 2026-12-23). A row with no note keeps the file's.</summary>
+    /// out with no word (single changes test, 2026-12-23). The file's rows are the Engine's own as it opened the file, so a note they had that is
+    /// gone was cleared, and is cleared in the file too.</summary>
     static IEnumerable<(string, Action<SdbEdits>)> NotesTyped(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
         foreach (var (table, key, list, what) in WithNotes)
         {
             var had = (was.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key)).ToDictionary(g => g.Key, g => S(g.First(), "Notes"), StringComparer.Ordinal);
             foreach (var r in (now.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key)).Select(g => g.First()))
-                if (S(r, "Notes") is { Length: > 0 } note && (!had.TryGetValue(S(r, key), out var old) || old != note))
+                if (S(r, "Notes") is var note && note != (had.GetValueOrDefault(S(r, key)) ?? ""))
                     yield return ($"{what} {S(r, key)}'s notes", e => e.SetNotes(list, what, S(r, key), note));
         }
     }
@@ -1389,8 +1392,9 @@ public static partial class SdbSave
         foreach (var name in (o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Where(r => S(r, "Type").Equals("LinRespSpec", StringComparison.OrdinalIgnoreCase) && !wasCaseNames.Contains(S(r, "Case"))).Select(r => S(r, "Case")).ToList())
             if (!(o.GetValueOrDefault(userData) ?? []).Any(r => S(r, "LCName") == name) && (back.GetValueOrDefault(userData) ?? []).Where(r => S(r, "LCName") == name).ToList() is { Count: > 0 } entries)
                 (o.TryGetValue(userData, out var l) ? l : o[userData] = []).AddRange(entries);
-        // A new case's design type and action that the program determines are SAP2000's to work out: the file's word stands.
-        foreach (var r in (o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Where(r => !wasCaseNames.Contains(S(r, "Case"))))
+        // A case's design type and action that the program determines are SAP2000's to work out: the file's word stands. Also for a case the
+        // file has: one defined again whose pattern got another type was refused for the old word (P01's DEAD, 2026-12-23).
+        foreach (var r in o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? [])
             if ((back.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Find(x => S(x, "Case") == S(r, "Case")) is { } made2)
                 foreach (var (option, word) in new[] { ("DesTypeOpt", "DesignType"), ("DesActOpt", "DesignAct") })
                     if (S(r, option).Equals("Prog Det", StringComparison.OrdinalIgnoreCase) && S(made2, option).Equals("Prog Det", StringComparison.OrdinalIgnoreCase) && S(made2, word).Length > 0) r[word] = S(made2, word);
@@ -3151,11 +3155,10 @@ public static partial class SdbSave
             {
                 if (!ByKey(was, table, key).TryGetValue(name, out var old) || Row(old) == Row(r)) continue;
                 var what = $"{(tendon ? "tendon" : "cable")} section {name}";
-                var fields = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k is not ("GUID" or "TorsConst" or "I" or "AS") && Value(S(old, k)) != Value(S(r, k))).ToList();
+                var fields = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k is not ("GUID" or "Notes" or "TorsConst" or "I" or "AS") && Value(S(old, k)) != Value(S(r, k))).ToList(); // its notes: NotesTyped
                 var area = S(r, "Specify") == "Diameter" && D(r, "Area") <= 0 ? Math.PI * D(r, "Diameter") * D(r, "Diameter") / 4 : D(r, "Area");
                 Handled(table, old);
                 Handled(table, r);
-                if (fields.Contains("Notes")) { No($"{what}'s notes"); continue; }
                 if (S(r, "Specify") is not ("" or "Area" or "Diameter") || S(r, "ModelOpt") is not ("" or "Loads" or "Elements") || S(r, "PreType") is not ("" or "Prestress" or "Post Tension") || area <= 0) { No($"{what} ({Row(r)})"); continue; }
                 string Either(string k) => S(r, k).Length > 0 ? S(r, k) : S(old, k);
                 var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Concat(T(now, "MATERIAL PROPERTIES 01 - GENERAL")).Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");

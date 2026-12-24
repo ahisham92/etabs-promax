@@ -16,7 +16,7 @@ namespace CsiProMax.ProgramFiles;
 // An overwrite no save has shown is refused by its name, or written and said to be not proven (docs/NOT-PROVEN.md).
 
 /// <summary>How an overwrite is kept in its record.</summary>
-internal enum OverwriteType { Number, YesNo, FrameType, CoverType, Material, Choice, Section, Is }
+internal enum OverwriteType { Number, YesNo, FrameType, CoverType, Material, Choice, Section, Is, Bar, Whole }
 
 /// <summary>How the record tells a user's value from the program's own: its sign turned; a value there only when it is the
 /// user's; or the value as it is, 0 when there is none.</summary>
@@ -151,6 +151,7 @@ public static partial class EdbModel
                 double? number = item?.Type switch
                 {
                     OverwriteType.Number when E2kText.TryNumber(text, out var d) && d >= 0 => d,
+                    OverwriteType.Whole when E2kText.TryNumber(text, out var n) && n >= 1 && n == Math.Floor(n) => n,
                     OverwriteType.YesNo or OverwriteType.Is when text is "Yes" or "No" => prefix == ProgramForms.SlabOverwrites || item.Form != OverwriteForm.Turned ? text == "Yes" ? 1 : 0 : text == "Yes" ? 2 : 1,
                     OverwriteType.FrameType or OverwriteType.Choice when Array.IndexOf(ListOf(table, item), text) is >= 0 and var at => at + 1,
                     OverwriteType.CoverType when text is "From Preferences" or "User Specified" => text == "User Specified" ? 1 : 0,
@@ -158,8 +159,8 @@ public static partial class EdbModel
                     OverwriteType.Section when names.Sections.IndexOf(text) is >= 0 and var s => s + 1,
                     _ => null,
                 };
-                if (number is not { } n) { unknown?.Add($"{key} {text}"); continue; }
-                if (!IsProgramsOwn(prefix, item!, n)) o[item!.Key] = n;
+                if (number is not { } place) { unknown?.Add($"{key} {text}"); continue; }
+                if (!IsProgramsOwn(prefix, item!, place)) o[item!.Key] = place;
             }
             // A cover is the slab's own only with User Specified; the file keeps the numbers beside From Preferences too. The
             // same for a composite beam's depth and width limits beside No.
