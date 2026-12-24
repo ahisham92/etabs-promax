@@ -20,9 +20,10 @@ internal static class ResultsCheck
     /// <summary>
     /// The check. <paramref name="numericMissing"/>: the load cases the numeric reads did not bring ("call for case: why");
     /// <paramref name="numericFailed"/>: the calls that did not work at all (their tables were read as tables);
-    /// <paramref name="numericCalls"/>: the calls whose tables are in the results folder, not the pack.
+    /// <paramref name="numericCalls"/>: the calls whose tables are in the results folder, not the pack;
+    /// <paramref name="known"/>: the program's table list when it was read before (the program may not answer any more).
     /// </summary>
-    public static Result Run(ICsiLink e, JsonObject content, IReadOnlyList<string> numericMissing, IReadOnlyList<string> numericFailed, IReadOnlySet<string> numericCalls)
+    public static Result Run(ICsiLink e, JsonObject content, IReadOnlyList<string> numericMissing, IReadOnlyList<string> numericFailed, IReadOnlySet<string> numericCalls, IReadOnlyList<TableName>? known = null)
     {
         var tables = content["tables"] as JsonObject ?? [];
         var manifest = content["manifest"] as JsonObject ?? [];
@@ -33,7 +34,7 @@ internal static class ResultsCheck
         var deferred = Names(manifest["deferred"]);
         var gaps = new List<string>();
         var counted = 0;
-        foreach (var t in e.Tables().DistinctBy(t => t.Key))
+        foreach (var t in (known ?? e.Tables()).DistinctBy(t => t.Key))
         {
             if (t.Empty || PackTables.Kind(t) != "result" && !DesignResults.IsDesignTable(t.Name) && !DesignResults.IsWallTable(t.Name)) continue;
             counted++;
@@ -73,7 +74,8 @@ internal static class ResultsCheck
     /// model, 2026-11-29: "Diaphragm Forces" 2 h 27 min with its 497 combinations, under 5 s for one load case). Put into
     /// the pack's tables, named in its manifest ("cases_only") and notes; the names of those read.
     /// </summary>
-    public static List<string> ReadCutForCases(ICsiLink e, JsonObject content, Action<string>? say = null)
+    /// <param name="slow">Only the tables a large model's program may not come back from (<see cref="SlowTurn"/>), or only the others; null for all.</param>
+    public static List<string> ReadCutForCases(ICsiLink e, JsonObject content, Action<string>? say = null, bool? slow = null)
     {
         var manifest = content["manifest"] as JsonObject;
         if (manifest?["left_out_for_time"] is not JsonArray { Count: > 0 } cutList) return [];
@@ -83,12 +85,13 @@ internal static class ResultsCheck
         var notes = new List<string>();
         var done = new List<string>();
         foreach (var name in cutList.Select(n => n?.ToString() ?? "").Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)
-            .OrderBy(n => Pack.ModalTurn(new TableName(n, n, false), tables)).ToList())
+            .Where(n => slow is null || slow == SlowTurn(n) > 0)
+            .OrderBy(SlowTurn).ThenBy(n => Pack.ModalTurn(new TableName(n, n, false), tables)).ToList())
         {
             if (tables.ContainsKey(name)) continue;
             say?.Invoke($"Reading {name} for the load cases");
             JsonObject got;
-            try { got = Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes); }
+            try { got = Pack.ReadLater(e, [name], Pack.ModalOnly(new TableName(name, name, false), tables) ?? cases, [], notes, tables); }
             catch (EtabsException ex) { notes.Add($"'{name}' could not be read for the load cases ({ex.Message})."); continue; }
             if (got[name] is not JsonObject table) continue;
             got.Remove(name);
@@ -111,6 +114,17 @@ internal static class ResultsCheck
         }
         return done;
     }
+
+    /// <summary>
+    /// Where a table stands among those a large model's program is slow to give: 0 for one it gives fast. ETABS took
+    /// 9 minutes for "Joint Design Reactions" of a large model and over 2 for "Modal Direction Factors", and did not come
+    /// back in 3 from "Joint Displacements (Including Internal Mesh Joints)" for one load case; after that no call was
+    /// answered. These are read last, that one last of all (the large timed run of 2026-12-24).
+    /// </summary>
+    internal static int SlowTurn(string name) =>
+        name.Contains("Internal Mesh", StringComparison.OrdinalIgnoreCase) ? 3
+        : name.Equals("Modal Direction Factors", StringComparison.OrdinalIgnoreCase) ? 2
+        : name.Equals("Joint Design Reactions", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
 
     private static HashSet<string> Names(JsonNode? node) =>
         (node as JsonArray ?? []).Select(n => n?.ToString() ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
