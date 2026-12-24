@@ -30,8 +30,8 @@ public sealed partial class SdbEdits
         SetText(c.Field("Name")!, newName);
     }
 
-    /// <summary>A joint, frame, area or section renamed in its place: everything else names it by place. No save shows it
-    /// (single changes test, 2026-12-23).</summary>
+    /// <summary>A joint, frame, area or section renamed in its place: everything else names it by place, as SAP2000
+    /// kept every one it opened and saved (NP5, 2026-12-24); a solid is not in that proof.</summary>
     public void RenameInPlace(string kind, string list, string name, string newName)
     {
         Unlocked();
@@ -40,11 +40,25 @@ public sealed partial class SdbEdits
         var one = all.Find(v => NameOf(v)?.Text == name) ?? throw new InvalidDataException($"The model has no {kind} {name}.");
         if (all.Exists(v => NameOf(v)?.Text == newName)) throw new InvalidDataException($"The model already has a {kind} {newName}.");
         SetText(NameOf(one)!, newName);
-        NotProven($"{kind} {name} renamed to {newName}");
+        if (kind == "solid") NotProven($"{kind} {name} renamed to {newName}");
     }
 
-    /// <summary>The notes of a material, section, link property, load pattern or load case: a text of its own in the record. Only an area
-    /// section's and a combination's were changed alone in a save, so the others are named not proven.</summary>
+    /// <summary>Several of one kind given new names at once, as Auto Relabel does: two may swap names.</summary>
+    public void RenameAllInPlace(string kind, string list, IReadOnlyDictionary<string, string> names)
+    {
+        Unlocked();
+        static Value? NameOf(Value v) => v.Field("Name") ?? v.Items?[0];
+        var all = List(list).Select(NameOf).OfType<Value>().ToList();
+        var here = all.Where(v => names.ContainsKey(v.Text)).ToList();
+        if (here.Count != names.Count) throw new InvalidDataException($"The model does not have every {kind} to rename.");
+        if (all.Select(v => names.GetValueOrDefault(v.Text) ?? v.Text).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            throw new InvalidDataException($"The model would have two {kind}s named {twice.Key}.");
+        foreach (var (v, name) in here.Select(v => (v, names[v.Text])).ToList()) SetText(v, name);
+        if (kind == "solid") NotProven($"{names.Count} solids renamed");
+    }
+
+    /// <summary>The notes of a material, section, link property, load pattern or load case: a text of its own in the record, as
+    /// SAP2000 kept all 80 it opened and saved (NP5, 2026-12-24).</summary>
     public void SetNotes(string list, string what, string name, string note)
     {
         Unlocked();
@@ -54,7 +68,6 @@ public sealed partial class SdbEdits
         var at = one.Field("Notes") ?? throw Refused($"{what} {name}'s notes: their place in the file is not known");
         if (at.Text == note) return;
         SetText(at, note);
-        if (list != "ShellSections") NotProven($"{what} {name}'s notes");
     }
 
     /// <summary>A material renamed in its place: sections, objects and tendons name it by place, as SAP2000 renamed
