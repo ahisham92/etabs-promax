@@ -1263,7 +1263,16 @@ static class SdbEditsTests
             {
                 Same("C01", pile, e => e.AddGridLine("GLOBAL", "Z", "", 23, true, 8421504, true, false));
                 Same("C06", pile, e => e.DeleteGridLine("GLOBAL", "X", "A", 0));
-                Refused(() => new SdbEdits(ProgramModel.Open(pile)).AddGridLine("GLOBAL", "Z", "", 10, true, 8421504, true, false), "below another one", "a Z line between two");
+                // A Z line between two, put in order and said to be not proven; taken off again, the file is the one before it.
+                var between = ProgramModel.Open(pile);
+                var edits = new SdbEdits(between);
+                var was = Flatten(ProgramModel.Open(pile).Section(1));
+                edits.AddGridLine("GLOBAL", "Z", "CPM", 10, true, 8421504, true, false);
+                Check(edits.Unproven.Any(x => x.Contains("below another one", StringComparison.Ordinal)), "a Z line between two is not proven");
+                var zs = between.Section(1).Field("CoordSystems")!.Items![0].Field("ZGrids")!.Items!.Where(l => l.Class is not null).Select(l => l.Field("Coordinate")!.Double).ToList();
+                Check(zs.SequenceEqual(zs.Order()) && zs.Contains(10), "in order: " + string.Join(", ", zs));
+                edits.DeleteGridLine("GLOBAL", "Z", "CPM", 10);
+                Check(Differences(was, Flatten(between.Section(1))) is "", Differences(was, Flatten(between.Section(1))));
             }
             Same("C07b", Path.Combine(dir, "C07a.sdb"), e => e.DeleteMaterial("CPM-A"));
             Check(failures.Count == 0, string.Join("\n", failures));

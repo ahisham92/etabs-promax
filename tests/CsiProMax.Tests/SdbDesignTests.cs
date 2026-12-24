@@ -1,5 +1,6 @@
 using System.Globalization;
 using CsiProMax.CsiTables;
+using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>Every design code of SAP2000 26.3 in a .SDB: the code changed, its preferences and overwrites changed, the file saved and read
@@ -12,12 +13,13 @@ static class SdbDesignTests
     static Dictionary<string, List<Dictionary<string, string>>> Rows(string file) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text);
 
     /// <summary>The item has a place in the file, and a choice its words.</summary>
-    static bool Known(string kind, char part, string code, string item) => SapDesign.PlaceOf(kind, part, code, item) is { } p && (p.Type != 'W' || SapDesign.Words(kind, part, code, item).Count(w => w.Length > 0) > 1);
+    static bool Known(string kind, char part, string code, string item) => SapDesign.InFile(kind, part, code, item);
 
     static string Other(string[] words, SapDesign.Place p, string now, int seq) => p.Type switch
     {
         'D' or 'U' => (0.41 + 0.013 * (seq + 1)).ToString("0.####", CultureInfo.InvariantCulture),
         'I' => (int.Parse(now, CultureInfo.InvariantCulture) + 4).ToString(CultureInfo.InvariantCulture),
+        'B' => "#6",
         _ => words.Last(w => w.Length > 0 && !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
     };
 
@@ -91,6 +93,8 @@ static class SdbDesignTests
                         foreach (var pair in was[(was.IndexOf(" WAS ", StringComparison.Ordinal) + 5)..].Split(" | ").Select(p => p.Split('=', 2)).Where(p => p.Length == 2 && p[1].Trim().Length > 0))
                             if (first?.GetValueOrDefault(pair[0]) is not { } shown) { unread++; missing.Add(pair[0]); }
                             else if (Same(shown, pair[1].Trim())) right++;
+                            // SAP2000's own table says Yes for TS 500's seismic zone and takes no other word; the record holds 5, Zone 4, as AASHTO's does.
+                            else if (pair[0] == "Zone" && pair[1].Trim() == "Yes" && code.StartsWith("TS 500", StringComparison.Ordinal)) unread++;
                             else faults.Add($"{name} {kind} {code} file 0 {pair[0]}: SAP2000 {pair[1]}, read {shown}");
                     }
                     foreach (var line in log)
@@ -111,6 +115,37 @@ static class SdbDesignTests
                 Console.WriteLine($"      {right} settings read as SAP2000 said, {faults.Count} differ, {unread} not read");
                 if (faults.Count > 0) throw new Exception(string.Join("\n", faults.Take(40)));
             });
+        yield return ("sdb design: a setting SAP2000's file has no known place for is kept beside it and shown again (Ahmed 2026-12-24)", () =>
+        {
+            Dictionary<string, List<Dictionary<string, string>>> tables = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["PROGRAM CONTROL"] = [new() { ["SteelCode"] = "AISC-ASD89", ["ConcCode"] = "Eurocode 2-2004", ["ConcSCode"] = "ACI 350-20" }],
+                ["PREFERENCES - STEEL DESIGN - AISC-ASD89"] = [new() { ["PatLLF"] = "0.75", ["CmTol"] = "0.2" }],
+                ["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2004"] = [new() { ["Frame"] = "7", ["BracedMajor"] = "Yes", ["BracedMinor"] = "Program Determined", ["XLMajor"] = "0.9" }, new() { ["Frame"] = "8", ["BracedMajor"] = "Yes" }],
+                ["OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20"] = [new() { ["Area"] = "3", ["CoverTop1"] = "0.05" }],
+            };
+            var kept = SapKept.TakeOut(tables);
+            That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == " CmTol 0.2; 3 CoverTop1 0.05; 7 BracedMajor Yes; 8 BracedMajor Yes", "kept: " + SapKept.Names(kept));
+            That(tables["OVERWRITES - CONCRETE DESIGN - EUROCODE 2-2004"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - AISC-ASD89"][0].Count == 1, "the rest stays for the file");
+            var folder = Directory.CreateTempSubdirectory("cpm-kept").FullName;
+            try
+            {
+                var sdb = Path.Combine(folder, "a.sdb");
+                File.WriteAllText(sdb, "one");
+                SapKept.Write(kept, sdb);
+                That(!SapKept.Changed(kept, sdb) && SapKept.Changed([], sdb) && SapKept.Read(sdb) is { Items.Count: 4, Said: "" }, "read again");
+                File.WriteAllText(sdb, "saved in SAP2000 since");
+                That(SapKept.Read(sdb) is { Items.Count: 0, Said.Length: > 0 } && File.Exists(SapKept.AsideFor(sdb)), "not put into another file");
+                SapKept.Write([], sdb);
+                That(!File.Exists(SapKept.FileFor(sdb)), "nothing to keep, no file");
+            }
+            finally { Directory.Delete(folder, true); }
+            // At the Run: what SAP2000 shows after it was sent is taken, the rest is named; a code set again goes in with its own row.
+            var missing = CsiProMax.Assistant.Sap2000.SapDesignAtRun.Missing([new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = "7", ["BracedMajor"] = "Yes" }], kept.Where(k => k.Key == "Frame").ToList());
+            That(missing.Count == 1 && missing[0].Object == "8", "the one not taken is named");
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "CSA A23.3-19", "CSA-A233-19") && !CsiProMax.Assistant.Sap2000.SapDesignAtRun.SameCode("Concrete", "ACI 318-99", "Chinese 2010"), "a code by either name");
+            That(CsiProMax.Assistant.Sap2000.SapDesignAtRun.ToPut(tables, new HashSet<string> { "Steel" }).Single() is { Field: "PatLLF" }, "a code set again: its preferences");
+        });
         yield return ("sdb design: every code of SAP2000 is written, with every preference and overwrite whose place is known, and reads back", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-design").FullName;
@@ -129,7 +164,7 @@ static class SdbDesignTests
                         prefs += known.Count; overs += knownOver.Count;
                         list.Add($"{kind}\t{code}\t{known.Count}\t{string.Join(",", SapDesign.Items(kind, 'P', code).Except(known).Select(i => i.Name))}\t{knownOver.Count}\t{string.Join(",", SapDesign.Items(kind, 'O', code).Except(knownOver).Select(i => i.Name))}");
                     }
-                if (codes != 96 || prefs < 1400 || overs < 2400) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
+                if (codes != 96 || prefs < 1500 || overs < 2550) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
                 if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is not { Length: > 0 } model) return;
                 var only = Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_ONLY") is { Length: > 0 } text ? new System.Text.RegularExpressions.Regex(text) : null;
                 // The first frame, or the one of the kind's own material in the model SAP2000's saves were made from (DSS1 steel, DSC1 concrete, DSA1 aluminum, DSF1 cold formed).

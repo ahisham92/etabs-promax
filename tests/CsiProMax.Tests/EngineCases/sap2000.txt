@@ -115,7 +115,6 @@ define_grids grids[].bubble=Start	define_grids|{"grids":["{ALLGRIDS}",{"label":"
 define_grids bubble_size	define_grids|{"grids":["{ALLGRIDS}",{"label":"CPM-GZ","direction":"X","coordinate":{X+750}}],"bubble_size":1.5}
 define_group was	define_group|{"name":"CPM-GW1","color":"Blue"};;SAVE;;define_group|{"name":"CPM-GW2","color":"Blue","was":"CPM-GW1"}
 define_group uses	define_group|{"name":"CPM-G","color":"Blue","uses":{}}
-define_hyperstatic_case scale	add_load_pattern|{"name":"CPM-PT8","type":"Prestress-Final","self_weight":0};;define_load_case|{"name":"CPM-PT8","type":"Linear Static","loads":[{"pattern":"CPM-PT8","factor":1}]};;NOTIN|define_hyperstatic_case|{"name":"CPM-HYP7","base_case":"CPM-PT8","scale":1.1}|hyperstatic case has no scale factor|SAP2000's hyperstatic case has no scale factor (P17a's own save)
 define_hyperstatic_case delete	add_load_pattern|{"name":"CPM-PT8","type":"Prestress-Final","self_weight":0};;define_load_case|{"name":"CPM-PT8","type":"Linear Static","loads":[{"pattern":"CPM-PT8","factor":1}]};;define_hyperstatic_case|{"name":"CPM-HYP8","base_case":"CPM-PT8","scale":1};;SAVE;;define_hyperstatic_case|{"name":"CPM-HYP8","delete":true}
 define_lane delete	define_lane|{"name":"CPM-LANE","frames":["{BEAM}"],"offset":0,"width":3};;SAVE;;define_lane|{"name":"CPM-LANE","delete":true}
 define_link delete	define_link|{"name":"CPM-LKD","type":"Linear","dofs":{"U1":{"stiffness":1000}}};;SAVE;;define_link|{"name":"CPM-LKD","delete":true}
@@ -183,7 +182,7 @@ define_shell_type kind=wall	define_shell_type|{"name":"{ASEC}","kind":"wall","sl
 define_shell_type one_way	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"one_way":true}
 define_shell_type rib_spacing_2	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"rib_spacing_2":1}
 define_shell_type extras	define_shell_type|{"name":"{ASEC}","kind":"slab","slab_type":"Drop","modeling":"ShellThick","thickness":0.3,"material":"{MAT}","modifiers":{"M11MOD":0.25,"M22MOD":0.25},"extras":{}}
-define_stories base_elevation	NOTIN|define_stories|{"stories":["{ALLSTORIES}"],"base_elevation":-1}|SAP2000 has no base elevation|SAP2000 has no stories or base elevation (its base is the lowest Z grid line)
+define_stories base_elevation	define_stories|{"stories":["{ALLSTORIES}"],"base_elevation":-1}
 define_table_rows plate_thick	define_table_rows|{"table":"Area Section Properties","name":"CPM-PLATE","rows":[{"Material":"{CONC}","MatAngle":"0","AreaType":"Shell","Type":"Plate-Thick","Thickness":"0.25","BendThick":"0.25"}]}
 define_table_rows freq_link	define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[{"Color":"Magenta"}]}
 define_table_rows freq_link delete	define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[{"Color":"Magenta"}]};;SAVE;;define_table_rows|{"table":"Link Frequency Dependent Properties 01 - General","name":"CPM-FD1","rows":[]}
@@ -191,10 +190,6 @@ define_tendon_section delete	define_material_data|{"name":"CPM-TEND","type":"Ten
 define_vehicle scale	define_vehicle|{"name":"CPM-HL93","standard":"HL-93K","scale":1}
 define_vehicle uniform	define_vehicle|{"name":"CPM-HL93","standard":"HL-93K","uniform":1}
 define_vehicle delete	define_vehicle|{"name":"CPM-HL93","standard":"HL-93K"};;SAVE;;define_vehicle|{"name":"CPM-HL93","delete":true}
-define_work_plane frames	NOTIN|define_work_plane|{"name":"CPM-WP","frames":["{BEAM}","{BEAM2}"]}|SAP2000 has no work planes|SAP2000 has no work planes (Draw on its grids or a general reference line); a work plane is the Modeler's own
-define_work_plane frame	NOTIN|define_work_plane|{"name":"CPM-WP","frame":"{BEAM}","point":[0,0,0]}|SAP2000 has no work planes|SAP2000 has no work planes (Draw on its grids or a general reference line); a work plane is the Modeler's own
-define_work_plane point	NOTIN|define_work_plane|{"name":"CPM-WP","frame":"{BEAM}","point":[0,0,0]}|SAP2000 has no work planes|SAP2000 has no work planes (Draw on its grids or a general reference line); a work plane is the Modeler's own
-define_work_plane area	NOTIN|define_work_plane|{"name":"CPM-WP","area":"{FLOOR}"}|SAP2000 has no work planes|SAP2000 has no work planes (Draw on its grids or a general reference line); a work plane is the Modeler's own
 delete_definition kind=load_case	define_load_case|{"name":"CPM-DLC","type":"Linear Static","loads":[{"pattern":"{PATTERN}","factor":1}]};;SAVE;;delete_definition|{"kind":"load_case","name":"CPM-DLC"}
 delete_definition kind=function	define_function|{"name":"CPM-DFN","kind":"spectrum","from":"points","points":[[0,0.3],[1,0.5]]};;SAVE;;delete_definition|{"kind":"function","name":"CPM-DFN"}
 design_ratios limit	design_ratios|{"limit":1}
@@ -340,13 +335,6 @@ set_cable_tendon_shape load_group	define_material_data|{"name":"CPM-STL","type":
 set_curve type=Circular Arc - 3rd Point Coords	set_curve|{"object":"{BEAM}","type":"Circular Arc - 3rd Point Coords","through":[[{X+1},{Y+1},{Z}]],"segments":10}
 set_curve type=Circular Arc - Planar Point & Radius	set_curve|{"object":"{BEAM}","type":"Circular Arc - Planar Point & Radius","through":[[{X+1},{Y+1},{Z}]],"radius":50,"segments":10}
 set_curve type=Parabolic Arc - 3rd Point Coords	set_curve|{"object":"{BEAM}","type":"Parabolic Arc - 3rd Point Coords","through":["{BEAMMID}"]}
-set_curve type=Circular Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Circular Curve","through":[[{X+1},{Y+1},{Z}]]}|SAP2000 has no
-set_curve edge	REFUSED|set_curve|{"object":"{BEAM}","type":"Circular Arc - 3rd Point Coords","through":[[{X+1},{Y+1},{Z}]],"edge":1}|SAP2000 has no
-set_curve type=Straight Line	REFUSED|set_curve|{"object":"{BEAM}","type":"Straight Line"}|SAP2000 has no
-set_curve type=Multilinear Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Multilinear Curve"}|SAP2000 has no
-set_curve type=Spline Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Spline Curve"}|SAP2000 has no
-set_curve type=Bezier Curve	REFUSED|set_curve|{"object":"{BEAM}","type":"Bezier Curve"}|SAP2000 has no
-set_curve tension	REFUSED|set_curve|{"object":"{BEAM}","type":"Circular Arc - 3rd Point Coords","through":[[{X+1},{Y+1},{Z}]],"tension":1}|SAP2000 has no
 set_display_units temperature=F	set_display_units|{"force":"N","length":"mm","temperature":"F"}
 set_load_cases_to_run run	set_load_cases_to_run|{"not_run":["{CASE}"]};;SAVE;;set_load_cases_to_run|{"run":["{CASE}"]}
 switch_solid_faces move	draw_sap_object|{"kind":"solid","name":"CPM-S2","points":[[{X+530},{Y+0},{ZTOP}],[{X+531},{Y+0},{ZTOP}],[{X+530},{Y+1},{ZTOP}],[{X+531},{Y+1},{ZTOP}],[{X+530},{Y+0},{ZTOP+1}],[{X+531},{Y+0},{ZTOP+1}],[{X+530},{Y+1},{ZTOP+1}],[{X+531},{Y+1},{ZTOP+1}]]};;SAVE;;switch_solid_faces|{"objects":["CPM-S2"],"face":1,"with":2,"move":true}

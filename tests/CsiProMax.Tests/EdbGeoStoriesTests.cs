@@ -95,11 +95,13 @@ static class EdbGeoStoriesTests
             Check(!r.Written && Joined(r.Refused).Contains("pier label P1", StringComparison.Ordinal), "P1: " + Joined(r.Refused));
         });
 
-        yield return ("edb save: the only spandrel label deleted is refused by name; one made multistory is written as ETABS 23.2's E1 has it", () =>
+        yield return ("edb save: the only spandrel label deleted leaves the free S1 of a new model and is said; one made multistory is written as ETABS 23.2's E1 has it", () =>
         {
             var (r, output) = SaveTo(q00, Edited(EdbSave.Open(q00), t => string.Join("\n", t.Split('\n').Where(l => !l.Contains("SPANDRELNAME", StringComparison.Ordinal)))), "spandrel-delete");
+            // Refused until 2026-12-24, when Ahmed asked for every case closed: ETABS always keeps one label.
+            Check(r.Written && r.Refused.Count == 0, Joined(r.Refused));
+            Check(ProgramModel.Open(output).Section(8).Items![10].Items!.Select(x => x.Field("Name")!.Text).SequenceEqual(["S1"]), "S1 alone is left");
             File.Delete(output);
-            Check(!r.Written && Joined(r.Refused).Contains("deleting spandrel label S1, the model's only spandrel label", StringComparison.Ordinal), Joined(r.Refused));
             var m = EdbSave.Open(q00);
             StructureExtras.Set(m, StructureExtras.SpandrelTable, "S1", new Dictionary<string, string> { ["MultiStory"] = "Yes" });
             (r, output) = SaveTo(q00, m, "spandrel-multi");

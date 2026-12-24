@@ -5695,7 +5695,7 @@ const dialogs = {
     dialog("Mouse and Keys", `<table class="list">${[["Left click", "Select or unselect an object"], ["Left drag, left to right", "Select what lies inside the box"], ["Left drag, right to left", "Select what the box touches"], ["Right drag", "Turn the 3-D view (pans plan and elevation)"], ["Middle drag", "Pan"], ["Shift + middle drag", "Turn the 3-D view"], ["Wheel", "Zoom about the pointer"], ["Double middle click", "Restore full view"], ["Click a joint or support", "Select or unselect the joint"], ["Double click or right click an object or joint", "Its information: geometry, assignments, loads, results, design"], ["Shift + right click", "Menu for the object"], ["Right click on empty space", "Menu for the window"], ["Filter button", "Keep only some kinds of the selected objects"], ["F3", "Restore full view"], ["F4 / F6 / F8", "Undeformed / deformed shape / frame forces"], ["Page Up / Page Down", "Story up or down in plan"], ["Ctrl+T", "Tables"], ["Ctrl+A / Esc", "Select all / clear selection"], ...(window.cpmLive && program === "etabs" ? [["Ctrl+Alt+E", "Engine Commands: the Engine's own items, which the program's menus have not got"]] : [])].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`, [["Close"]], {width: 460});
   },
   designSummary() {
-    const man = (P && P.manifest) || {}, md = man.design || {}, notRun = md.not_run || [];
+    const man = (P && P.manifest) || {}, md = man.design || {}, notRun = md.not_run || [], unproven = md.not_proven || [];
     const fams = design.map(f => { const r = f.list.filter(i => i.ratio !== undefined), top = r.length ? Math.max(...r.map(i => i.ratio)) : undefined;
       return `<tr data-fam="${esc(f.key)}" style="cursor:default"><td>${esc(f.name)}</td><td class="r">${f.list.length}</td><td class="r">${r.length}</td><td class="r">${top === undefined ? "" : top.toFixed(3)}</td><td class="r">${r.length ? r.filter(i => i.ratio > 1).length : ""}</td><td>${esc([...f.from].join(", "))}</td></tr>`; }).join("");
     const worst = design.flatMap(f => f.list.filter(i => i.ratio !== undefined)).sort((a, b) => b.ratio - a.ratio).slice(0, 200);
@@ -5704,6 +5704,7 @@ const dialogs = {
       <p class="kv" style="margin:8px 0 3px">Largest demand/capacity ratios, worst first. Click one to select it and zoom to it.</p>
       <div class="scroll" style="max-height:300px"><table class="list"><tr><th>Design</th><th>Story</th><th>Member, pier or spandrel</th><th>D/C</th><th>Combination</th><th>Status</th></tr>${worst.map((i, n) => `<tr data-w="${n}" style="cursor:default${i.ratio > 1 ? ";color:var(--bad, #c62828)" : ""}"><td>${esc(famInfo[i.fam])}</td><td>${esc(i.story)}</td><td>${esc(i.label)}</td><td class="r">${i.ratio.toFixed(3)}</td><td>${esc(i.combo)}</td><td>${esc(i.status || (i.ratio > 1 ? "Overstressed" : ""))}</td></tr>`).join("")}</table></div>
       ${unplaced ? `<p class="kv">${unplaced} rows name members, piers or spandrels this pack's model does not have (or no pier and spandrel labels came with it), so they are in the tables but not drawn.</p>` : ""}` : `<p class="kv">This pack has no design results.</p>`}
+      ${unproven.length ? `<p class="kv"><b>Not proven yet:</b> ${esc(unproven.join(", "))}. The values are the program's own tables, not yet compared with the program one by one: check them there.</p>` : ""}
       ${notRun.length ? `<p class="kv">No results for: ${esc(notRun.join(", "))}. Run that design in the program (its Design menu), then make the pack again. If the program's tables stay empty, export the design tables to Excel into the model's folder, named after the model: the next pack takes them from that file.</p>` : ""}`,
       [["Close"]], {width: 720, float: true});
     const d = document.querySelector(".dlg:last-of-type");
@@ -6474,12 +6475,13 @@ function designHtml(o) {
 }
 function designCard() {
   // The side panel's summary of every design in the pack, beside the checks.
-  const man = (P && P.manifest) || {}, notRun = ((man.design || {}).not_run) || [];
+  const man = (P && P.manifest) || {}, notRun = ((man.design || {}).not_run) || [], unproven = ((man.design || {}).not_proven) || [];
   if (!design.length && !notRun.length) return "";
   const rows = design.map(f => { const r = f.list.filter(i => i.ratio !== undefined), top = r.length ? Math.max(...r.map(i => i.ratio)) : undefined, over = r.filter(i => i.ratio > 1).length;
     return `<tr data-fam="${esc(f.key)}" style="cursor:default" title="Show it on the model"><td>${esc(f.name.replace(/ Design$/, ""))}</td><td class="r">${f.list.length}</td><td class="r">${top === undefined ? "" : top.toFixed(2)}</td><td class="r">${r.length ? over : ""}</td></tr>`; }).join("");
   return `<div class="card"><h3><span>Design results</span>${design.length ? pill(design.some(f => f.list.some(i => i.ratio > 1)) ? "fail" : design.some(f => f.list.some(i => i.ratio !== undefined)) ? "pass" : "reported") : pill("not available")}</h3>
     ${design.length ? `<table class="list"><tr><th>Design</th><th>Items</th><th>Max D/C</th><th>&gt;1.0</th></tr>${rows}</table><div class="row" style="margin-top:6px"><button data-do-design="summary">Summary...</button><button data-do-design="show">Display...</button></div>` : ""}
+    ${unproven.length ? `<div class="kv"><b>Not proven yet:</b> ${esc(unproven.join(", "))}. Check them in the program.</div>` : ""}
     ${notRun.map(n => `<div class="kv">No results for ${esc(n)} in this pack: the design was not run, or was not kept, in the program.</div>`).join("")}</div>`;
 }
 function wireDesignCard(el) {
@@ -7969,7 +7971,7 @@ const firstConcrete = list => program !== "safe" && list.includes("4000Psi") ? "
 const etgSafeSlabCodes = ["ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97"];
 // The factors a code's preferences start with in SAFE, each code's and edition's own as SAFE's files hold them (EdbModel.Safe20DesignCodes.cs).
 const safeCodeFactors = {"ACI 318": {PhiTen: 0.9, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-2018": {PhiTen: 0.85, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-09": {PhiTen: 0.8, PhiComp: 0.6, PhiShear: 0.7},
-  "BS 8110-97": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "CSA A233-14": {PhiSteel: 0.85, PhiConc: 0.65}, "Eurocode 2-2004": {Theta: 0.005, GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85},
+  "BS 8110-97": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "CSA A233-14": {PhiSteel: 0.85, PhiConc: 0.65}, "CSA A233-19": {PhiSteel: 0.85, PhiConc: 0.65}, "Chinese 2010": {Gamma0: 1, NegMomMod: 1}, "Eurocode 2-2004": {Theta: 0.005, GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85},
   "Hong Kong CP 2013": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "IS 456-2000": {GammaSteel: 1.15, GammaConc: 1.5}, "NZS 3101-2006": {PhiBend: 0.85, PhiShear: 0.75}, "Singapore CP 65-99": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25},
   "Italian NTC 2008": {GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85}, "TS 500-2000": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25},
   "SP 63-13330-2012": {RelHumid: 60, MContent: 0.1, Gamma_b: 1.3, Gamma_bt: 1.5, Gamma_b1ST: 1, Gamma_b1LT: 0.9, Gamma_b2: 1, Gamma_b3Bm: 1, Gamma_b3Col: 0.85, Gamma_b4: 1, Gamma_b5: 1, Gamma_S: 1.15, GammaS1: 1, LLDF: 1, SLDF: 1}};
@@ -13209,7 +13211,7 @@ async function hmAssignTable(table, as, title0) {
     const decks = (pd.shell_sections || []).filter(s => s.deck).map(s => s.name), frames = (pd.frame_sections || []).map(s => s.name);
     for (const [k] of def.fields) if (!picks[k]) { if (/^Deck(Left|Right)$/.test(k)) picks[k] = ["", ...decks]; else if (/^(DesignSect|BottomTeeSection)$/.test(k)) picks[k] = ["", ...frames]; }
   }
-  const cell = (k, v) => picks[k] ? `<select data-k="${k}">${opts(v && !picks[k].includes(v) ? [v, ...picks[k]] : picks[k], v || picks[k][0])}</select>` : asgYesNo.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : asgChoices[k] ? `<select data-k="${k}">${opts(["", ...asgChoices[k]], v || "")}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
+  const cell = (k, v) => picks[k] ? `<select data-k="${k}">${opts(v && !picks[k].includes(v) ? [v, ...picks[k]] : picks[k], v || picks[k][0])}</select>` : asgYesNo.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : asgChoices[k] ? `<select data-k="${k}">${opts(["", ...asgChoices[k]], v || "")}</select>` : `<input data-k="${k}" value="${esc(v ?? "")}"${/^(nPtBracesC?|nUnifBracesC?|NumAddSections)$/.test(k) ? ` disabled title="Counted by the program from the beam's bracing points and stud sections"` : ""}>`;
   const title = title0 ? title0 : table.includes(" - ") ? "Assign " + ({Frame: "Frame", Area: "Shell", Joint: "Joint"})[kind] + " " + table.split(" - ").slice(1).join(" - ") : ({"Area Edge Release Assignments": "Assign Area Edge Releases", "Joint Panel Zone Assignments": "Assign Joint Panel Zone"})[table] || table;
   const d = dialog(title, `<div id="atB"></div>${def.many ? `<button id="atAdd" style="margin-top:6px">Add</button>` : ""}<p class="kv">${names.length} selected. The values are as the program's own table holds them, in the model's units; empty values take the table off.</p>`,
     [["OK", d => { read(); return submit(d, tool, {objects: names, tables: {[table]: rows.filter(r => Object.values(r).some(v => v !== ""))}}); }, true], ["Cancel"]], {width: def.many ? 760 : 460});
@@ -14952,7 +14954,7 @@ function hmEtabsAssignMenu() {
       it("Material Overwrite...", "fMaterial"), it("Column/Brace Rebar Ratio for Creep Analysis...", "fCreep"), it("Floor Cracking...", "fCracking")]],
     ["Shell", [it("Slab Section...", "aSlab"), it("Deck Section...", "aDeck"), it("Wall Section...", "aWall"), it("Openings...", "aOpenings"), 0,
       it("Stiffness Modifiers...", "aModifiers"), it("Thickness Overwrites...", "aThickness"), it("Insertion Point...", "aInsertion"), 0,
-      it("Diaphragms...", "aDiaphragms"), it("Edge Releases...", "aEdgeReleases"), it("Line Releases...", "aLineReleases", !any), 0, it("Rib Locations...", "aRibs"), 0, it("Local Axes...", "aAxes"), 0,
+      it("Diaphragms...", "aDiaphragms"), it("Edge Releases...", "aEdgeReleases"), it("Line Releases...", "aLineReleases", !any), 0, it("Rib Locations...", "aRibs", hmSelected("a").length > 0 && !etaFloors().length), 0, it("Local Axes...", "aAxes"), 0,
       it("Area Springs...", "aSprings"), it("Additional Mass...", "aMass"), 0, it("Pier Label...", "aPier"), it("Spandrel Label...", "aSpandrel"), 0, it("Wall Hinge...", "aWallHinge"), it("Reinforcement for Wall Hinge...", "aWallHingeRebar"), 0,
       it("Floor Auto Mesh Options...", "aFloorMesh"), it("Wall Auto Mesh Options...", "aWallMesh"), it("Auto Edge Constraint...", "aEdgeConstraint"), 0,
       it("Material Overwrite...", "aMaterial"), it("Wall Rebar Ratio for Creep Analysis...", "aCreep"), it("Floor Cracking...", "aCracking")]],
@@ -16335,7 +16337,9 @@ function etaShowNamed() {
 
 // ---- ETABS 23.2's Assign > Shell forms (pictures Assign/Shell). ----
 const etaShells = () => hmSelected("a");
-const etaShellTable = (T, rows) => sapOkCloseApply(async d => { const n = etaShells(); if (!etaNeed(n, "shells")) return false; const r = rows(d); if (r === false) return false; return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[T]: r}})); });
+// The selected shells that are not walls: what only a slab has goes to them alone, whatever else is selected (Ahmed 2026-12-24).
+const etaFloors = () => etaShells().filter(n => (areas.find(a => a.name === n) || {}).kind !== "wall");
+const etaShellTable = (T, rows, of = etaShells) => sapOkCloseApply(async d => { const n = of(); if (!etaNeed(n, "shells")) return false; const r = rows(d); if (r === false) return false; return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[T]: r}})); });
 // Shell Assignment - Slab Section, Deck Section, Wall Section: None and the sections of that kind.
 async function etaShellSection(kind) {
   const f = await etaFirst("a"), title = {slab: "Slab", deck: "Deck", wall: "Wall"}[kind];
@@ -16408,7 +16412,7 @@ async function etaShellRibs() {
   return dialog("Shell Assignment - Rib Locations", `${etaCss}<div class="etaF"><fieldset><legend>Point Location on Rib</legend><div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px 8px;align-items:center;margin:4px 20px">
     <span>Point X</span><input id="rbX" value="${esc(r.X || "0")}"><span>${u.l}</span><span>Point Y</span><input id="rbY" value="${esc(r.Y || "0")}"><span>${u.l}</span></div>
     <p style="margin:10px 20px 4px">Note:&nbsp; Assignment only applies to waffle and ribbed slabs</p></fieldset></div>`,
-    etaShellTable(T, d => { const x = q(d, "#rbX").value.trim(), y = q(d, "#rbY").value.trim(); if (x === "" || y === "" || !isFinite(+x) || !isFinite(+y)) { formError(d, "Point X and Y are numbers."); return false; } return [{X: String(+x), Y: String(+y)}]; }), {width: 390});
+    etaShellTable(T, d => { const x = q(d, "#rbX").value.trim(), y = q(d, "#rbY").value.trim(); if (x === "" || y === "" || !isFinite(+x) || !isFinite(+y)) { formError(d, "Point X and Y are numbers."); return false; } return [{X: String(+x), Y: String(+y)}]; }, etaFloors), {width: 390});
 }
 // Shell Assignment - Auto Edge Constraints: Do NOT Create, or Create around Walls and/or Floors; Apply to Full Structure.
 async function etaShellEdgeConstraint() {
@@ -18733,6 +18737,8 @@ async function hmEtabsLoadSets(all) {
 }
 async function hmDefineTable(spec) {
   const tables = spec.split("|"), dd = (await hmRun("definition_data", {}, true)).result; if (!dd) return;
+  // Composite walls have a pier table of their own beside the wall code's, given only for a model that has such walls.
+  if (program === "etabs" && /^Shear Wall Pier Design Overwrites/.test(spec) && tables.length === 1) for (const t of Object.keys(dd.tables)) if (/^Shear Wall Pier Design Overwrites.*Composite/.test(t) && t !== spec) tables.push(t);
   if (program === "sap2000" && spec === "Generalized Displacement Definitions" && dd.tables[spec]) return hmSapGenDispl(dd.tables[spec].rows);
   if (program === "etabs" && /^Panel Zone Property Definitions/.test(spec)) return hmEtabsPanelZones();
   if (program === "etabs" && spec === "Generalized Displacement Definitions") return hmEtabsGenDispl((dd.tables[spec] || {rows: []}).rows);
@@ -18760,8 +18766,8 @@ async function hmDefineTable(spec) {
   let name = names[0] || "", rows = {};
   const load = n => { rows = Object.fromEntries(tables.map(t => [t, dd.tables[t].rows.filter(r => r[key(t)] === n).map(r => ({...r}))])); for (const t of tables) if (!rows[t].length) rows[t] = [{}]; };
   load(name);
-  const cell = (k, v) => wallOver && wallPicks[k] ? `<select data-k="${k}">${opts(wallPicks[k].includes(v || wallPicks[k][0]) ? wallPicks[k] : [...wallPicks[k], v], v || wallPicks[k][0])}</select>` : wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
-    : wallOver && k === "CheckCompBlock" ? `<select data-k="${k}">${opts(["No", "Yes"], v || "No")}</select>` : wallOver && k === "Story" ? `<select data-k="Story">${opts([["", ""], ...stories.slice(1).map(s => [s.name, s.name])], v || "")}</select>` : asgYesNo.test(k) || /\?$/.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
+  const cell = (k, v) => wallOver && wallPicks[k] ? `<select data-k="${k}">${opts(wallPicks[k].includes(v || wallPicks[k][0]) ? wallPicks[k] : [...wallPicks[k], v], v || wallPicks[k][0])}</select>` : wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu|FrameSupportedWall|BotStrWall|ShortLimbWall|EnergyDisMem|ProtectedZone|NeglectConcTensStiff)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
+    : wallOver && /^(CheckCompBlock|NonPlanar)$/.test(k) ? `<select data-k="${k}">${opts(["No", "Yes"], v || "No")}</select>` : wallOver && k === "Story" ? `<select data-k="Story">${opts([["", ""], ...stories.slice(1).map(s => [s.name, s.name])], v || "")}</select>` : asgYesNo.test(k) || /\?$/.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const d = dialog(/^Hinges Def/.test(tables[0]) ? "Hinge Property Data" : tables[0].replace(/ Definitions?$/, ""), `<div class="g2"><span>Name</span><span><select id="dtN">${opts(names, name)}</select> <input id="dtNew" placeholder="new name" style="width:120px"> <button id="dtGo">New</button></span></div>
     <div id="dtB"></div><p class="kv">The fields are as the program's own table holds them, in the model's units. Leave a row empty to drop it.</p>`,
     [["OK", d => { read(); return dtSave(d, 0); }, true], ["Delete", async d => { if (!name) return; for (const t of tables.slice(0, -1)) { const j = await hmRun("define_table_rows", {table: t, name, rows: []}); if (!j.ok) return formError(d, j.error); } return submit(d, "define_table_rows", {table: tables[tables.length - 1], name, rows: []}); }], ["Cancel"]], {width: 820});
@@ -22120,7 +22126,8 @@ function sapPropsShow(name, p) {
 function hmSapReinforcement(shape, now, sizes, rebars, done) {
   const r = {...(now || {TYPE: "Column", PATTERN: shape === "Concrete Circle" ? "C-8" : "R-3-3", TRANSREINF: "TIES", DESIGNCHECK: "DESIGN", COVER: 0.04 * (uLen[hmU().l] || 1), CONFINEBARSPACING: 0.15 * (uLen[hmU().l] || 1), NUMCONFINEBARS3: 3, NUMCONFINEBARS2: 3})};
   const pat = /^R-(\d+)-(\d+)$/.exec(r.PATTERN || "") || /^C-(\d+)$/.exec(r.PATTERN || "") || [];
-  const circ = /^C-/.test(r.PATTERN || "") || (!r.PATTERN && shape === "Concrete Circle");
+  // SAP2000 gives a round column a circle of bars only.
+  const circ = shape === "Concrete Circle" || /^C-/.test(r.PATTERN || "");
   const sizeOf = a => { const x = sizes.find(b => Math.abs(b.area - parseFloat(a)) < 1e-9 * Math.max(1, b.area) || Math.abs(b.area - parseFloat(a)) / b.area < 1e-3); return x ? x.name : ""; };
   const sizeSel = (id, a, def) => `<button title="Define bar sizes" class="rbPlus" style="width:22px;padding:0">+</button><select id="${id}">${opts(sizes.map(b => b.name), sizeOf(a) || def || (sizes[0] || {}).name)}</select>`;
   const plus = (id, v) => `<span style="display:flex;gap:4px"><button class="rbMat" title="Define a material" style="width:22px;padding:0">+</button><select id="${id}" style="flex:1;min-width:150px">${opts(rebars, v || rebars[0])}</select></span>`;
@@ -22129,7 +22136,7 @@ function hmSapReinforcement(shape, now, sizes, rebars, done) {
   const d = dialog("Reinforcement Data", `<div class="sapRb"><style>.sapRb fieldset{margin:0 0 6px}.sapRb .g2{grid-template-columns:1fr auto}</style>
     <fieldset><legend>Rebar Material</legend><div class="g2"><span>Longitudinal Bars</span>${plus("rbL", r.LONGBARMATERIAL)}<span>Confinement Bars  (Ties)</span>${plus("rbC", r.CONFINEBARMATERIAL)}</div></fieldset>
     <fieldset><legend>Design Type</legend><label style="display:block"><input type="radio" name="rbT" value="Column" ${r.TYPE !== "Beam" ? "checked" : ""}> Column  (P-M2-M3 Design)</label><label style="display:block"><input type="radio" name="rbT" value="Beam" ${r.TYPE === "Beam" ? "checked" : ""}> Beam  (M3 Design Only)</label></fieldset>
-    <div id="rbCol"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Reinforcement Configuration</legend><label style="display:block"><input type="radio" name="rbG" value="R" ${circ ? "" : "checked"}> Rectangular</label><label style="display:block"><input type="radio" name="rbG" value="C" ${circ ? "checked" : ""}> Circular</label></fieldset>
+    <div id="rbCol"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Reinforcement Configuration</legend><label style="display:block"><input type="radio" name="rbG" value="R" ${circ ? "" : "checked"} ${shape === "Concrete Circle" ? "disabled" : ""}> Rectangular</label><label style="display:block"><input type="radio" name="rbG" value="C" ${circ ? "checked" : ""}> Circular</label></fieldset>
       <fieldset><legend>Confinement Bars</legend><label style="display:block"><input type="radio" name="rbS" value="TIES" ${r.TRANSREINF !== "SPIRAL" ? "checked" : ""}> Ties</label><label style="display:block"><input type="radio" name="rbS" value="SPIRAL" ${r.TRANSREINF === "SPIRAL" ? "checked" : ""}> Spiral</label></fieldset></div>
       <fieldset><legend id="rbLg">Longitudinal Bars - Rectangular Configuration</legend><div class="g2">${row("Clear Cover for Confinement Bars", inp("rbCv", r.COVER))}
         <span class="rbR">Number of Longit Bars Along 3-dir Face</span><span class="rbR" style="text-align:right">${inp("rb3", circ ? 3 : pat[1] || 3)}</span><span class="rbR">Number of Longit Bars Along 2-dir Face</span><span class="rbR" style="text-align:right">${inp("rb2", circ ? 3 : pat[2] || 3)}</span>
@@ -25539,8 +25546,8 @@ async function hmExtras(what, direct) {
     slabpanels: panelList("slab_panel", "Slab Panels", "Slab Panel"),
     supportlines: panelList("support_line", "Support Lines", "Support Line"),
     hyperstatic: {title: "Hyperstatic Load Cases", list: xd.hyperstatic_cases, tool: "define_hyperstatic_case", form: (c, after) =>
-      dialog("Hyperstatic Load Case Data", `<div class="g2"><span>Load Case Name</span><input id="xN" value="${esc(c ? c.name : (xd.prestress_cases[0] || "PT") + "-HP")}" ${c ? "disabled" : ""}><span>Linear static case (prestress)</span><select id="xBC">${opts(xd.prestress_cases, c ? c.base_case : xd.prestress_cases[0])}</select><span>Scale factor</span><input id="xSF" type="number" step="any" value="${c ? c.scale : 1}"></div>${xd.prestress_cases.length ? "" : '<p class="kv">Add a load pattern of type Prestress-Final first: its linear static case is the base case.</p>'}`,
-        [["OK", d => submit(d, "define_hyperstatic_case", {name: q(d, "#xN").value.trim(), base_case: q(d, "#xBC").value, scale: fnum(d, "#xSF")}, after), true], ["Cancel"]], {width: 420})},
+      dialog("Hyperstatic Load Case Data", `<div class="g2"><span>Load Case Name</span><input id="xN" value="${esc(c ? c.name : (xd.prestress_cases[0] || "PT") + "-HP")}" ${c ? "disabled" : ""}><span>Linear static case (prestress)</span><select id="xBC">${opts(xd.prestress_cases, c ? c.base_case : xd.prestress_cases[0])}</select>${program === "sap2000" ? "" : `<span>Scale factor</span><input id="xSF" type="number" step="any" value="${c ? c.scale : 1}">`}</div>${xd.prestress_cases.length ? "" : '<p class="kv">Add a load pattern of type Prestress-Final first: its linear static case is the base case.</p>'}`,
+        [["OK", d => submit(d, "define_hyperstatic_case", {name: q(d, "#xN").value.trim(), base_case: q(d, "#xBC").value, scale: q(d, "#xSF") ? fnum(d, "#xSF") : undefined}, after), true], ["Cancel"]], {width: 420})},
   };
   if (what === "jconstraint") {
     const names = hmJoints(); if (!names.length) return hmSay("Select the members whose joints go in the constraint first.", true);
@@ -26118,7 +26125,7 @@ async function hmSapGridSystems() {
           if (!j.ok) { formError(d, j.error); return false; }
           if (JSON.stringify(T.Z) !== JSON.stringify(JSON.parse(was).Z)) {
             const z = T.Z.slice().sort((a, b) => a.at - b.at); if (z.length < 2) { formError(d, "GLOBAL's Z grid lines are the model's levels: keep the base and at least one above it."); return false; }
-            const j2 = await hmRun("define_stories", {base_name: z[0].id, base_elevation: z[0].at, stories: z.slice(1).map((g, i) => ({name: g.id.trim(), height: +(g.at - z[i].at).toFixed(6), was: g.was && !g.base ? g.was : undefined}))}, true);
+            const j2 = await hmRun("define_stories", {base_name: z[0].id, base_elevation: z[0].at, ...(z[0].base ? {} : {base_was: z[0].was || ""}), stories: z.slice(1).map((g, i) => ({name: g.id.trim(), height: +(g.at - z[i].at).toFixed(6), was: g.was || undefined}))}, true);
             if (!j2.ok) { formError(d, j2.error); return false; }
           }
         } else {
@@ -35436,6 +35443,10 @@ const nmLists = {
   steel: ["AISC 360-22", "AISC 360-16", "AISC 360-10", "AISC 360-05", "AISC LRFD 93", "AISC ASD 89", "AS 4100-2020", "AS 4100-1998", "BS 5950-2000", "CSA S16-24", "CSA S16-19", "CSA S16-14", "EN 1993-1-1:2022", "EN 1993-1-1:2005/A1:2014", "IS 800:2007", "Italian NTC 2018", "Italian NTC 2008", "KDS 14 31 00 : 2022", "KBC 2016", "KBC 2009", "NZS 3404:1997", "SP 16.13330.2017"],
   conc: ["ACI 318-25", "ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08", "AS 3600-2018", "AS 3600-09", "BS 8110-97", "CSA A23.3-24", "CSA A23.3-19", "CSA A23.3-14", "EN 1992-1-1:2023", "Eurocode 2-2004", "Hong Kong CP 2013", "IS 456:2000", "Italian NTC 2018", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "NZS 3101:2006", "Singapore CP 65:99", "SP 63.13330.2012", "TS 500-2000(R2018)", "TS 500-2000", "TCVN 5574:2012", "TCVN 5574:2018"],
 };
+// SAFE: the codes a new model can take, those of the SAFE 20.1 file it is saved into (ProgramForms.CodesFor); a later one was
+// offered and then not set (Ahmed 2026-12-24).
+const nmSafeLate = ["ACI 318-25", "CSA A23.3-24", "CSA A23.3-19", "EN 1992-1-1:2023", "Italian NTC 2018", "KBC 2016", "KBC 2009", "KDS 14 20 00:2022", "Mexican RCDF 2017", "Mexican RCDF 2004", "TS 500-2000(R2018)", "TCVN 5574:2012", "TCVN 5574:2018"];
+const nmConc = () => program === "safe" ? nmLists.conc.filter(c => !nmSafeLate.includes(c)).flatMap(c => c === "BS 8110-97" ? [c, "Chinese 2010"] : c === "IS 456:2000" ? [c, "Italian NTC 2008"] : [c]) : nmLists.conc;
 // Lengths in plan (L), sizes (S) and area loads (Q) per unit system, and their factor to m or kN/m².
 const nmU = {
   us: {L: "ft", S: "in", Q: "lb/ft²", l: 0.3048, s: 0.0254, q: 0.04788026, force: "kip", length: "ft", temp: "F"},
@@ -35520,7 +35531,7 @@ function hmNew() {
     <div class="nmr"><label><input type="radio" name="mi" value="saved" checked>Use Saved User Default Settings</label>${i("Starts from the settings last saved as the defaults.")}</div>
     <div class="nmr"><label><input type="radio" name="mi" value="file">Use Settings from a Model File...</label>${i("Starts from the units and codes of a model file you choose.")}</div>
     <div class="nmr"><label><input type="radio" name="mi" value="builtin">Use Built-in Settings With:</label><span></span></div>
-    <div class="nmgrid">${row("miU", "Display Units", nmLists.units, sv.units, "The units the model is shown in.")}${row("miR", "Region for Default Materials", nmLists.region, sv.region, "The region whose materials the model starts with.")}${row("miD", "Steel Section Database", nmLists.db, sv.db)}${row("miS", "Steel Design Code", nmLists.steel, sv.steel, "The steel frame design code.")}${row("miC", "Concrete Design Code", nmLists.conc, sv.conc, "The concrete frame design code.")}</div></fieldset>`,
+    <div class="nmgrid">${row("miU", "Display Units", nmLists.units, sv.units, "The units the model is shown in.")}${row("miR", "Region for Default Materials", nmLists.region, sv.region, "The region whose materials the model starts with.")}${row("miD", "Steel Section Database", nmLists.db, sv.db)}${row("miS", "Steel Design Code", nmLists.steel, sv.steel, "The steel frame design code.")}${row("miC", "Concrete Design Code", nmConc(), nmConc().includes(sv.conc) ? sv.conc : "ACI 318-19", "The concrete frame design code.")}</div></fieldset>`,
     [["OK", d => { nmInitOk(d); return false; }, true], ["Cancel"]], {width: 470});
   d.querySelectorAll("[name=mi]").forEach(r => r.onchange = () => { const b = q(d, "[name=mi]:checked").value === "builtin"; d.querySelectorAll(".nmgrid select").forEach(x => x.disabled = !b); d.querySelectorAll(".nmgrid .nmind").forEach(x => x.classList.toggle("dis", !b)); });
   d.querySelectorAll(".nmgrid .nmind").forEach(x => x.classList.add("dis"));
@@ -35923,8 +35934,8 @@ async function nmBuild(d, plan, quick, form, use) {
   const rp = grids.refPts || [], rl = grids.refPlanes || [];
   if (rp.length || rl.length) { j = await hmRun("set_reference_geometry", {points: rp.map(r => ({x: +(r.x * u.l).toFixed(9), y: +(r.y * u.l).toFixed(9), visible: r.vis})), planes: rl.map(r => ({z: +(r.z * u.l).toFixed(9), label: r.label, visible: r.vis}))}, true); if (!j.ok) return err(j.error); }
   if (!u.start) j = await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); if (!j.ok) return err(j.error);
-  const notIn = [];
-  for (const [design, code] of [["steel", init.steel], program === "safe" ? ["slab", await safeSlabCode(init.conc)] : ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
+  const notIn = []; // SAFE's form asks for a steel code too, but SAFE has no steel design to set it on
+  for (const [design, code] of [["steel", program === "safe" ? "" : init.steel], program === "safe" ? ["slab", await safeSlabCode(init.conc)] : ["concrete", init.conc]]) { if (!code) continue; const r = await hmRun("set_program_form", {design, code}, true); if (!r.ok) notIn.push(code); }
   try { localStorage.setItem("cpm.newModel", JSON.stringify({units: init.units, region: init.region, db: init.db, steel: init.steel, conc: init.conc})); nmSaved = null; } catch (e) {}
   if (form) form.close(); d.close();
   hmSay(`New ${progLabel(program)} model: ${(nmTemplates.find(t => t[0] === kind) || nmSafeTemplates.find(t => t[0] === kind) || [kind, kind === "beam" ? "Beam" : kind])[1]}.` + (notIn.length ? ` The Engine has no design code ${notIn.join(" or ")}; the model keeps its own.` : ""), notIn.length > 0);

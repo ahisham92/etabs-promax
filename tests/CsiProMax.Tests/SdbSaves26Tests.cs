@@ -1125,8 +1125,8 @@ static partial class SdbSaves26Tests
                 Alike(name + "'s size", Shape(theirs), size);
             }
             for (var i = 0; i < 4; i++) e.AddJoint(300 + new[] { 0, 4, 0.3, 3.6 }[i], new[] { 0, 0.2, 3, 3.4 }[i], 10, "BOW" + i);
-            try { e.AddArea(["BOW0", "BOW1", "BOW2", "BOW3"], section, "BOW"); } catch (Exception x) when (x.Message.Contains("SAP2000 26.3 itself")) { return; }
-            throw new Exception("an area whose edges cross was written");
+            e.AddArea(["BOW0", "BOW1", "BOW2", "BOW3"], section, "BOW");
+            if (!e.Unproven.Any(x => x.Contains("BOW, whose edges cross", StringComparison.Ordinal))) throw new Exception("an area whose edges cross says nothing of what SAP2000 does with it");
         });
         if (File.Exists(Path.Combine(folder, "HO1.sdb"))) yield return ("sdb hinge overwrites: read as SAP2000 exports HO1 to HO5, and saved into Y1a as it has them (CPM_SAP_SAVES26)", () =>
         {

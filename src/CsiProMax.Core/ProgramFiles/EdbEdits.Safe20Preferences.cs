@@ -76,7 +76,7 @@ public sealed partial class EdbEdits
     public void SetSafe20DesignCode(string code)
     {
         var (slab, frame) = Safe20DesignPreferences();
-        if (EdbModel.Safe20CodeOf(code) is not { } to) { SetSafe20CodeName(slab, frame, code); return; }
+        if (EdbModel.Safe20CodeOf(code) is not { } to || to.Only227 && IsSafe20) { SetSafe20CodeName(slab, frame, code); return; }
         var editions = EdbModel.Safe20CodeOf(slab.Items![0].Text) is { } from && from.Aci && to.Aci;
         foreach (var (key, at, own) in editions ? [] : to.Factors)
         {
@@ -91,18 +91,13 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>The codes of the form's list these two versions have not got yet, by CSI's release notes (csiamerica.com, read
-    /// 2026-12-23): CSA A23.3-19 came in SAFE 20.3, ACI 318-25 in 23.0, KDS 14 20 00:2022 in 23.2. The 2023 Eurocode came in
-    /// ETABS 23.2, and SAFE's notes name none. // ETABS itself</summary>
-    static readonly string[] AfterSafe22Codes = ["ACI 318-25", "Eurocode 2-2023", "KDS 14 20 00:2022"], AfterSafe20Codes = [.. AfterSafe22Codes, "CSA A233-19"];
-
     /// <summary>Sets a design code whose own factors' places are not known (EdbModel.Safe20Codes has the others): its name alone, in both records. SAFE 20.1's own save
     /// of a changed code (slab-pref-code) changed the two names and no factor, as each code's own values stand beside each
     /// other in the record, so another code of the form's list is its name too: said to be not proven (Ahmed 2026-12-23).</summary>
     void SetSafe20CodeName(Value slab, Value frame, string code)
     {
         if (!CsiProMax.Model.ProgramForms.Codes(CsiProMax.Model.ProgramOptions.Safe, "slab").Contains(code)) throw Refused($"the design code {code}, which SAFE's slab design has not got");
-        if ((IsSafe20 ? AfterSafe20Codes : AfterSafe22Codes).Contains(code)) throw Refused($"the design code {code}, which is newer than SAFE {(IsSafe20 ? "20.1" : "22.7")}");
+        if (CsiProMax.Model.ProgramForms.SafeCodesSince.Any(c => c.Code == code && c.Since > (IsSafe20 ? 20.1 : 22.7))) throw Refused($"the design code {code}, which is newer than SAFE {(IsSafe20 ? "20.1" : "22.7")}");
         NotProven($"the design code {slab.Items![0].Text} changed to {code}");
         SetText(slab.Items![0], code);
         SetText(frame.Items![0], code);
@@ -114,8 +109,8 @@ public sealed partial class EdbEdits
     {
         var (slab, frame) = Safe20DesignPreferences();
         if (EdbModel.Safe20CodeOf(code) is not { Aci: false } of || of.InFile != slab.Items![0].Text || of.Factors.FirstOrDefault(f => f.Key == key) is not { Key: { Length: > 0 } } factor) throw Refused($"the slab design preference {key} of {code}");
-        // SP 63's gamma b are factors on the strength, so one below 1 is right (0.9).
-        if (!double.IsFinite(value) || value <= 0 || key.StartsWith("Phi", StringComparison.Ordinal) && value > 1 || key.StartsWith("Gamma", StringComparison.Ordinal) && !of.Code.StartsWith("SP 63", StringComparison.Ordinal) && value < 1) throw Refused($"the slab design preference {key} {N(value)} of {code}");
+        // SP 63's gamma b are factors on the strength, so one below 1 is right (0.9); so is China's importance factor of a minor building (GB 50010-2010 3.3.2).
+        if (!double.IsFinite(value) || value <= 0 || key.StartsWith("Phi", StringComparison.Ordinal) && value > 1 || key.StartsWith("Gamma", StringComparison.Ordinal) && !of.Code.StartsWith("SP 63", StringComparison.Ordinal) && key != "Gamma0" && value < 1) throw Refused($"the slab design preference {key} {N(value)} of {code}");
         SetDouble(slab.Items![EdbModel.SlabPreferencePlace(slab, factor.Field)], value);
         SetSafe20FrameAsPhis(slab, frame, of);
         NotProven($"slab design preference {key} of {of.Code}");

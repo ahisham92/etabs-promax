@@ -21,14 +21,17 @@ public static partial class SdbSave
     {
         /// <summary>The changes written as the nearest SAP2000 save has them, no save showing their own (SdbEdits.Unproven).</summary>
         public IReadOnlyList<string> NotProven { get; init; } = [];
+
+        /// <summary>Design settings SAP2000's file has no known place for: the caller keeps them beside it (SapKept).</summary>
+        public IReadOnlyList<SapKept.Item> Kept { get; init; } = [];
     }
 
     /// <summary>The file's model, read without the program, as the Engine opens it.</summary>
     public static StructuralModel Open(string path) => Open(ProgramFile.Read(path), Path.GetFileNameWithoutExtension(path));
 
-    static StructuralModel Open(ProgramFile file, string title)
+    static StructuralModel Open(ProgramFile file, string title, IReadOnlyList<SapKept.Item>? beside = null)
     {
-        var model = SdbModel.Read(file, title);
+        var model = SdbModel.Read(file, title, beside);
         model.Target = "sap2000";
         return model;
     }
@@ -489,6 +492,9 @@ public static partial class SdbSave
             var (right, other) = direction[0] == 'R' ? ("RotAccSF", "TransAccSF") : ("TransAccSF", "RotAccSF");
             if (S(r, right).Length == 0 && S(r, other).Length > 0) { r[right] = S(r, other); r.Remove(other); }
         }
+        // Design settings with no known place in the file are kept beside it, not refused (Ahmed 2026-12-24).
+        var kept = SapKept.TakeOut(now);
+        SapKept.TakeOut(was);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
@@ -531,7 +537,7 @@ public static partial class SdbSave
             else { plan.Add((what, step)); edits.Add(what); }
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
         if (refused.Count > 0) return new Result(false, edits, refused);
-        if (plan.Count == 0) return new Result(false, edits, []);
+        if (plan.Count == 0) return new Result(false, edits, []) { Kept = kept };
 
         ProgramModel model;
         SdbEdits writer;
@@ -584,7 +590,7 @@ public static partial class SdbSave
         // The solver's files of the old results go, as SAP2000 deletes them when it unlocks a model.
         if (edits.Any(e => e.StartsWith("results cleared", StringComparison.Ordinal)))
             try { SdbEdits.DeleteResultFiles(output); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new Result(true, edits, [], back) { NotProven = writer.Unproven };
+        return new Result(true, edits, [], kept.Count > 0 ? Open(ProgramFile.Read(bytes), title, kept) : back) { NotProven = writer.Unproven, Kept = kept };
     }
 
     /// <summary>The coupled Von Mises table shows a material's expected yield again (a tendon's own): it follows the strength the Engine set, each temperature's its own (DB-TD-ST).</summary>
@@ -3084,14 +3090,14 @@ public static partial class SdbSave
                 // and D19011, 8 checks of the 0.4.115 every-command test.
                 had.ForEach(x => Handled("MASS SOURCE", x)); rows.ForEach(x => Handled("MASS SOURCE", x));
                 var cr = rows[0];
-                var changedLoads = Yes(cr, "Loads") ? rows.Where(x => S(x, "LoadPat").Length > 0).Select(x => (S(x, "LoadPat"), D(x, "Multiplier"))).ToList() : [];
-                Do($"change mass source {name}", e => e.SetMassSource(name, Yes(cr, "Elements"), Yes(cr, "Masses"), changedLoads, Yes(cr, "IsDefault")));
+                var changedLoads = rows.Where(x => S(x, "LoadPat").Length > 0).Select(x => (S(x, "LoadPat"), D(x, "Multiplier"))).ToList();
+                Do($"change mass source {name}", e => e.SetMassSource(name, Yes(cr, "Elements"), Yes(cr, "Masses"), changedLoads, Yes(cr, "IsDefault"), Yes(cr, "Loads")));
                 continue;
             }
             rows.ForEach(x => Handled("MASS SOURCE", x));
             var r = rows[0];
-            var loads = Yes(r, "Loads") ? rows.Where(x => S(x, "LoadPat").Length > 0).Select(x => (S(x, "LoadPat"), D(x, "Multiplier"))).ToList() : [];
-            Do($"add mass source {name}", e => e.AddMassSource(name, Yes(r, "Elements"), Yes(r, "Masses"), loads, Yes(r, "IsDefault")));
+            var loads = rows.Where(x => S(x, "LoadPat").Length > 0).Select(x => (S(x, "LoadPat"), D(x, "Multiplier"))).ToList();
+            Do($"add mass source {name}", e => e.AddMassSource(name, Yes(r, "Elements"), Yes(r, "Masses"), loads, Yes(r, "IsDefault"), Yes(r, "Loads")));
         }
         // A mass source the Engine does not hold stays in the file as it is: the Engine keeps one at a time.
         foreach (var (name, rows) in wasMass) if (!nowMass.ContainsKey(name)) rows.ForEach(x => Handled("MASS SOURCE", x));
@@ -4073,14 +4079,19 @@ public static partial class SdbSave
             static string Moved(Dictionary<string, string> r) => Line(r.Where(kv => kv.Key != "XRYZCoord").ToDictionary(kv => kv.Key, kv => kv.Value));
             var goneZ = a.Where(kv => !b.ContainsKey(kv.Key) && S(kv.Value, "AxisDir").Equals("Z", StringComparison.OrdinalIgnoreCase)).ToList();
             var newZ = b.Where(kv => !a.ContainsKey(kv.Key) && S(kv.Value, "AxisDir").Equals("Z", StringComparison.OrdinalIgnoreCase)).ToList();
-            foreach (var (gk, g) in goneZ)
-                if (newZ.Where(n => Moved(n.Value) == Moved(g)).ToList() is [var only] && goneZ.Count(o => Moved(o.Value) == Moved(g)) == 1)
-                {
-                    a.Remove(gk); b.Remove(only.Key); newZ.Remove(only);
-                    Handled("GRID LINES", g); Handled("GRID LINES", only.Value);
-                    var (cs, id, from, to) = (S(g, "CoordSys"), S(g, "GridID"), D(g, "XRYZCoord"), D(only.Value, "XRYZCoord"));
-                    Do($"move grid line {id} Z {N(from)} to {N(to)} in {cs}", e => e.MoveZGridLine(cs, id, from, to));
-                }
+            foreach (var alike in goneZ.GroupBy(o => Moved(o.Value)).ToList())
+            {
+                // Lines that are the same but for their height (D19011's have no labels) go in order, when as many come as go.
+                var from = alike.OrderBy(o => D(o.Value, "XRYZCoord")).ToList();
+                var to = newZ.Where(n => Moved(n.Value) == alike.Key).OrderBy(n => D(n.Value, "XRYZCoord")).ToList();
+                if (from.Count != to.Count) continue;
+                var moves = from.Zip(to, (f, n) => (Cs: S(f.Value, "CoordSys"), Id: S(f.Value, "GridID"), From: D(f.Value, "XRYZCoord"), To: D(n.Value, "XRYZCoord"))).ToList();
+                foreach (var f in from) { a.Remove(f.Key); Handled("GRID LINES", f.Value); }
+                foreach (var n in to) { b.Remove(n.Key); newZ.Remove(n); Handled("GRID LINES", n.Value); }
+                // Down from the lowest and up from the highest, so none lands on one still to go.
+                foreach (var (cs, id, at, level) in moves.Where(x => x.To < x.From).Concat(moves.Where(x => x.To > x.From).Reverse()))
+                    Do($"move grid line {id} Z {N(at)} to {N(level)} in {cs}", e => e.MoveZGridLine(cs, id, at, level));
+            }
             // The first lines of the global system in a file made with none (SF1 and SF1-link, 2026-12-23).
             if (!a.Values.Any(r => S(r, "CoordSys") == "GLOBAL") && b.Values.Where(r => S(r, "CoordSys") == "GLOBAL").ToList() is { Count: > 0 } first && first.All(r => S(r, "AxisDir") is "X" or "Y" or "Z"))
             {

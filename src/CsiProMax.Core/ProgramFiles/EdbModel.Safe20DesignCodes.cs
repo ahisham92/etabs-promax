@@ -17,8 +17,9 @@ public static partial class EdbModel
 {
     /// <summary>One code. Code is the Engine's name (the table's), InFile the name in the program's Design Code list, which the
     /// record keeps: the table's name has no ":" or "." (CSA A23.3-14 in SAFE 20.1's pictured list, CSA A233-14 in the
-    /// table). A factor whose Key is empty is checked but has no item of its own that can be told apart.</summary>
-    public sealed record Safe20Code(string Code, string InFile, (string Key, int Field, double Default)[] Factors)
+    /// table). A factor whose Key is empty is checked but has no item of its own that can be told apart. Only227: SAFE 20.1 has not got the code,
+    /// and its factors are at the record's own places from <see cref="Own227"/> on.</summary>
+    public sealed record Safe20Code(string Code, string InFile, (string Key, int Field, double Default)[] Factors, bool Only227 = false)
     {
         public bool Aci => Code.StartsWith("ACI 318", StringComparison.Ordinal);
     }
@@ -33,6 +34,11 @@ public static partial class EdbModel
         new("BS 8110-97", "BS 8110-97", [("GammaSteel", 17, 1.15), ("GammaConc", 18, 1.5), ("GammaShear", 19, 1.25)]),
         // Bars, then tendons, which have no item of their own here, then concrete.
         new("CSA A233-14", "CSA A23.3-14", [("PhiSteel", 50, 0.85), ("", 51, 0.9), ("PhiConc", 52, 0.65)]),
+        // SAFE 22.7's record has a second set of the same three just before CSA A23.3-14's (places 52 to 54), which SAFE 20.1's has not: the newer edition
+        // stands first, as AS 3600-2018's before 3600-09's. CSA A23.3-19 8.4.2 (0.65) and 8.4.3 (0.85 bars, 0.90 tendons) have those values (Ahmed 2026-12-24).
+        new("CSA A233-19", "CSA A23.3-19", [("PhiSteel", Own227 + 52, 0.85), ("", Own227 + 53, 0.9), ("PhiConc", Own227 + 54, 0.65)], Only227: true),
+        // ETABS 23.2's places in the same record, both 1 in every file. Its reinforcement ratios and stress limits: Safe20Beside. // ETABS itself
+        new("Chinese 2010", "Chinese 2010", [("Gamma0", 20, 1), ("NegMomMod", 43, 1)]),
         // The two 1.15 are bars and tendons, bars first as in CSA's three.
         new("Eurocode 2-2004", "Eurocode 2-2004", [("Theta", 56, 0.005), ("GammaSteel", 57, 1.15), ("", 58, 1.15), ("GammaConc", 59, 1.5), ("AlphaCC", 60, 1), ("AlphaCT", 61, 1), ("AlphaCCLW", 62, 0.85), ("AlphaCTLW", 63, 0.85)]),
         new("Hong Kong CP 2013", "Hong Kong CP 2013", [("GammaSteel", 65, 1.15), ("GammaConc", 66, 1.5), ("GammaShear", 67, 1.25)]),
@@ -60,10 +66,23 @@ public static partial class EdbModel
     [
         new("InitTopTen", 'S', 0, "3", Label: "Top Fiber Tensile Stress / f'ci^(1/2)"), new("InitBotTen", 'S', 1, "3", Label: "Bottom Fiber Tensile Stress / f'ci^(1/2)"), new("InitExComp", 'S', 2, "0.6", Label: "Extreme Fiber Compressive Stress / f'ci"), new("FinTopTen", 'S', 3, "6", Label: "Top Fiber Tensile Stress / f'c^(1/2)"), new("FinBotTen", 'S', 4, "6", Label: "Bottom Fiber Tensile Stress / f'c^(1/2)"), new("FinExComp", 'S', 5, "0.6", Label: "Extreme Fiber Compressive Stress / f'c"), new("SusExComp", 'S', 6, "0.45", Label: "Sustained Extreme Fiber Compressive Stress / f'c"),
         new("PatLLF", 'N', 0, "0.75"), new("IgnorePu", 'W', 135, "Yes", null, ["No", "Yes"], Only227: true, Label: "Ignore Beneficial Pu In Slab Design?"),
-        new("OverwriteShearLambdas", 'W', 137, "Yes", ["ACI 318-19"], ["No", "Yes"], Only227: true), new("IncreaseFlexRebar", 'W', 138, "No", ["ACI 318-19"], ["No", "Yes"], Only227: true, Label: "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?"),
+        new("OverwriteShearLambdas", 'W', 137, "Yes", ["ACI 318-19"], ["No", "Yes"], Only227: true), new("IncreaseFlexRebar", 'W', 138, "No", ["ACI 318-19", "IS 456-2000"], ["No", "Yes"], Only227: true, Label: "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?"),
         new("Country", 'W', 53, "CEN Default", ["Eurocode 2-2004"], ["Other", "CEN Default", "United Kingdom", "Slovenia", "Bulgaria", "Norway", "Singapore", "Sweden", "Finland", "Denmark", "Portugal", "Germany", "Poland", "Ireland", "Italy", "Malaysia", "Kyrgyztan"], 0),
         new("ComboSet", 'W', 54, "Eq. 6.10", ["Eurocode 2-2004"], ["Eq. 6.10", "Max of Eq. 6.10a/6.10b"]), new("RelClass", 'W', 55, "Class 2", ["Eurocode 2-2004"], ["Class 1", "Class 2", "Class 3"]),
         new("ComboSet", 'W', 72, "Eq. 2.5.1", ["Italian NTC 2008"], ["Eq. 2.5.1", "Eq. 2.5.5"]),
+        // AS 3600's rebar class and least rebar rule stand around its three factors, at ETABS 23.2's own places (Ahmed 2026-12-24). // ETABS itself
+        new("DuctClass", 'W', 4, "Class N", ["AS 3600-2018"], ["Class N", "Class L"]), new("SlabAsMin", 'W', 8, "Eq. 9.1.1a", ["AS 3600-2018"], ["Eq. 9.1.1a", "Eq. 9.1.1b"]),
+        new("DuctClass", 'W', 9, "Class N", ["AS 3600-09"], ["Class N", "Class L"]), new("SlabAsMin", 'W', 13, "Eq. 9.1.1a", ["AS 3600-09"], ["Eq. 9.1.1a", "Eq. 9.1.1b"]),
+        // China's live load coefficient is where the other codes keep the live load fraction.
+        new("LLCoeff", 'S', 7, "0.5", ["Chinese 2010"]),
+    ];
+
+    /// <summary>The items of a code's form no file shows a place for, in ETABS's record either: they are kept beside the .FDB and put into SAFE
+    /// through its own table when the Engine runs the model (SafeKept, SapDesignAtRun). SAFE 20.1's record also ends before the last three choices. // ETABS itself</summary>
+    public static IReadOnlyList<string> Safe20Beside(string code, bool safe20) =>
+    [
+        .. code == "Chinese 2010" ? new[] { "MinNegRRatio", "MinPosRRatio", "InitExtTen", "InitExtComp", "FinExtTen", "SusExtTen" } : [],
+        .. safe20 ? Safe20Items.Where(i => i.Only227 && i.Codes?.Contains(code) != false).Select(i => i.Key) : [],
     ];
 
     /// <summary>The field an item is in, or null where the file has none of that kind there.</summary>
@@ -95,6 +114,6 @@ public static partial class EdbModel
 
     /// <summary>The factors a file keeps for a code, by the table's fields.</summary>
     internal static Dictionary<string, double> Safe20CodeFactors(ProgramModel file, Safe20Code code) =>
-        file.Section(8).Field("ConcreteSlab") is { } slab && SlabPreferenceShift(slab) is not null
+        file.Section(8).Field("ConcreteSlab") is { } slab && SlabPreferenceShift(slab) is not null && (!code.Only227 || slab.Format == 16)
             ? code.Factors.Where(f => f.Key.Length > 0).ToDictionary(f => f.Key, f => slab.Items![SlabPreferencePlace(slab, f.Field)].Double, StringComparer.Ordinal) : [];
 }
