@@ -845,6 +845,8 @@ public static class Pack
             "joist" => "Design > Steel Joist Design > Start Design/Check",
             "slab" or "punching" => "Design > Concrete Slab Design > Start Design/Check",
             "connection" => "Design > Steel Connection Design",
+            "aluminum" => "Design > Aluminum Frame Design > Start Design/Check",
+            "coldformed" => "Design > Cold-Formed Steel Frame Design > Start Design/Check",
             _ => "the Design menu",
         };
         return $"{f.Name} has no results in {program.Name} yet: run {menu} there, then make the pack again. If {program.Name} still gives none, " +

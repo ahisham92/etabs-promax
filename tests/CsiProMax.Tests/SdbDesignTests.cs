@@ -1,0 +1,97 @@
+using System.Globalization;
+using CsiProMax.CsiTables;
+using CsiProMax.ProgramFiles;
+
+/// <summary>Every design code of SAP2000 26.3 in a .SDB: the code changed, its preferences and overwrites changed, the file saved and read
+/// again (Ahmed 2026-12-24). CPM_SAP_DESIGN = the .sdb to try them on (D19011 has steel and concrete frames with overwrites); without it only the list of codes and items is checked.
+/// CPM_SAP_DESIGN_ONLY = a regular expression on the kind and code (a large model); CPM_SAP_DESIGN_LIST = a file for the count of what is written and what is refused.</summary>
+static class SdbDesignTests
+{
+    static readonly (string Kind, string Field)[] CodeFields = [("Steel", "SteelCode"), ("Concrete", "ConcCode"), ("Aluminum", "AlumCode"), ("Cold Formed", "ColdCode"), ("Concrete Shell", "ConcSCode")];
+
+    static Dictionary<string, List<Dictionary<string, string>>> Rows(string file) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text);
+
+    /// <summary>The item has a place in the file, and a choice its words.</summary>
+    static bool Known(string kind, char part, string code, string item) => SapDesign.PlaceOf(kind, part, code, item) is { } p && (p.Type != 'W' || SapDesign.Words(kind, part, code, item).Length > 1);
+
+    static string Other(string[] words, SapDesign.Place p, string now, int seq) => p.Type switch
+    {
+        'D' => (0.41 + 0.013 * (seq + 1)).ToString("0.####", CultureInfo.InvariantCulture),
+        'I' => (int.Parse(now, CultureInfo.InvariantCulture) + 4).ToString(CultureInfo.InvariantCulture),
+        _ => words.Last(w => !w.Equals(now, StringComparison.OrdinalIgnoreCase)),
+    };
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("sdb design: every code of SAP2000 is written, with every preference and overwrite whose place is known, and reads back", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-design").FullName;
+            try
+            {
+                int codes = 0, prefs = 0, noPrefs = 0, overs = 0, noOvers = 0;
+                var list = new List<string>();
+                var faults = new System.Collections.Concurrent.ConcurrentBag<string>();
+                foreach (var (kind, field) in CodeFields)
+                    foreach (var code in SapDesign.Codes(kind))
+                    {
+                        codes++;
+                        var known = SapDesign.Items(kind, 'P', code).Where(i => Known(kind, 'P', code, i.Name)).ToList();
+                        var knownOver = SapDesign.Items(kind, 'O', code).Where(i => Known(kind, 'O', code, i.Name)).ToList();
+                        noPrefs += SapDesign.Items(kind, 'P', code).Length - known.Count; noOvers += SapDesign.Items(kind, 'O', code).Length - knownOver.Count;
+                        prefs += known.Count; overs += knownOver.Count;
+                        list.Add($"{kind}\t{code}\t{known.Count}\t{string.Join(",", SapDesign.Items(kind, 'P', code).Except(known).Select(i => i.Name))}\t{knownOver.Count}\t{string.Join(",", SapDesign.Items(kind, 'O', code).Except(knownOver).Select(i => i.Name))}");
+                    }
+                if (codes != 96 || prefs < 1000 || overs < 1300) throw new Exception($"the design list has {codes} codes, {prefs} preferences and {overs} overwrites with a place");
+                if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN") is not { Length: > 0 } model) return;
+                var only = Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_ONLY") is { Length: > 0 } text ? new System.Text.RegularExpressions.Regex(text) : null;
+                var frame = Rows(model)["CONNECTIVITY - FRAME"][0]["Frame"];
+                Parallel.ForEach(CodeFields.SelectMany(k => SapDesign.Codes(k.Kind).Select(c => (k.Kind, k.Field, Code: c))).Where(c => only is null || only.IsMatch(c.Kind + " " + c.Code)), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, x =>
+                {
+                    var (kind, field, code) = x;
+                    string name = Path.Combine(folder, string.Concat((kind + code).Where(char.IsLetterOrDigit))), one = name + "-1.sdb", two = name + "-2.sdb";
+                    try
+                    {
+                        // The code alone.
+                        var now = Rows(model);
+                        now["PROGRAM CONTROL"][0][field] = code;
+                        var saved = SdbSave.Save(model, now, one);
+                        if (saved.Refused.Count > 0) { faults.Add($"{kind} {code}: {saved.Refused[0]}"); return; }
+                        if (!File.Exists(one)) File.Copy(model, one); // the model's own code: nothing to write
+                        var back = Rows(one);
+                        if (back["PROGRAM CONTROL"][0][field] != code) { faults.Add($"{kind} {code}: the file says {back["PROGRAM CONTROL"][0][field]}"); return; }
+                        // Every preference and overwrite with a place.
+                        var sent = new List<(string Table, string Field, string Value)>();
+                        var table = SapDesign.Table('P', kind, code);
+                        var seq = 0;
+                        if (back.GetValueOrDefault(table)?.FirstOrDefault() is { } row)
+                            foreach (var item in SapDesign.Items(kind, 'P', code))
+                                // The provision (LRFD or ASD) changes which factors the table shows: it stays here.
+                                if (item.Name != "Provision" && SapDesign.PlaceOf(kind, 'P', code, item.Name) is { } p && row.TryGetValue(item.Name, out var v)) { row[item.Name] = Other(SapDesign.Words(kind, 'P', code, item.Name), p, v, seq++); sent.Add((table, item.Name, row[item.Name])); }
+                        var over = SapDesign.Table('O', kind, code);
+                        var placed = SapDesign.Items(kind, 'O', code).Where(i => Known(kind, 'O', code, i.Name) && i.Name != "DesignSect").ToList();
+                        if (placed.Count > 0)
+                        {
+                            var rows = back.TryGetValue(over, out var had) ? had : back[over] = [];
+                            // A frame's overwrites are of the design it has: one of the kind, or the first frame of a model with none.
+                            var own = rows.FirstOrDefault();
+                            if (own is null) rows.Add(own = new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = frame });
+                            foreach (var item in placed) { own[item.Name] = Other(SapDesign.Words(kind, 'O', code, item.Name), SapDesign.PlaceOf(kind, 'O', code, item.Name)!.Value, "", seq++); sent.Add((over, item.Name, own[item.Name])); }
+                        }
+                        if (sent.Count == 0) return;
+                        saved = SdbSave.Save(one, back, two);
+                        if (saved.Refused.Count > 0) { faults.Add($"{kind} {code}: {string.Join(" / ", saved.Refused.Take(2))}"); return; }
+                        var read = Rows(two);
+                        foreach (var (t, f, v) in sent)
+                            if ((read.GetValueOrDefault(t) ?? []).All(r => r.GetValueOrDefault(f) != v)) faults.Add($"{t} {f}: {v} reads back as {read.GetValueOrDefault(t)?.FirstOrDefault()?.GetValueOrDefault(f)}");
+                    }
+                    catch (Exception e) { faults.Add($"{kind} {code}: {e.GetType().Name} {e.Message}"); }
+                });
+                var line = $"{codes} codes, {prefs} preferences and {overs} overwrites written; no place yet: {noPrefs} preferences, {noOvers} overwrites";
+                Console.WriteLine("      " + line);
+                if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_LIST") is { Length: > 0 } to) File.WriteAllLines(to, new[] { line, "kind\tcode\tpreferences written\tpreferences refused\toverwrites written\toverwrites refused" }.Concat(list).Concat(faults.Select(f => "FAULT\t" + f)));
+                if (!faults.IsEmpty) throw new Exception($"{faults.Count} faults: " + string.Join("; ", faults.Order().Select(f => f.Length > 260 ? f[..260] : f).Take(12)));
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+    }
+}
