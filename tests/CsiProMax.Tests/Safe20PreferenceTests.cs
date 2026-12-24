@@ -14,10 +14,33 @@ static class Safe20PreferenceTests
     const string Slab = "Concrete Slab Design Preferences - ACI 318-19", Cracking = "Analysis Options - Cracking Analysis Options";
 
     // What the form's OK sets in the frame preferences beside what was typed (Ehab's README): left as they are.
-    static readonly string[] FormsOwn = [.. new[] { 9, 22, 26, 30, 31, 32, 40 }.Select(k => "/Concrete/ConcretePreferences@12/" + k), "/13/5", "SelectedStories"];
+    static readonly string[] FormsOwn = [.. new[] { 9, 22, 26, 30, 31, 32, 40 }.Select(k => "/Concrete/ConcretePreferences@12/" + k), "/12/5", "SelectedStories"];
 
     public static IEnumerable<(string, Action)> All()
     {
+        // One of Ehab's three (branch ehab/safe20-own-saves, solved/soil): SAFE had kept two concrete frame overwrites in it.
+        yield return ("safe 20.1: a new model that SAFE has analysed opens with SAFE's own loads, and a change to it is saved (Ehab 2026-12-24)", () =>
+        {
+            var sample = Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB");
+            var output = Path.Combine(Path.GetTempPath(), $"cpm-safe201-{Guid.NewGuid():N}.FDB");
+            try
+            {
+                static int Overwrites(string file) => ProgramFileDiff.Dump(ProgramModel.Open(file), 8, null).Count(l => l.Contains("/ConcreteOverwrite@10/Guid", StringComparison.Ordinal));
+                Check(Overwrites(sample) == 2, "its two overwrites are read");
+                var m = EdbSave.Open(sample);
+                m.Target = ProgramOptions.Safe;
+                // SAFE's tables of it: 3 kN/m2 on the slab, 10 kN/m on beam 2, 25 kN down on a joint, 20 C on the slab and both beams
+                Check(m.AreaLoads.Count == 2 && m.LineLoads.Count == 3 && m.PointLoads.Count == 1, $"the loads: {m.AreaLoads.Count} area, {m.LineLoads.Count} line, {m.PointLoads.Count} joint");
+                ProgramForms.Set(m, Slab, new Dictionary<string, string> { ["PhiShear"] = "0.7" });
+                var r = EdbSave.Save(sample, m, output);
+                Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
+                Check(Overwrites(output) == 2, "the overwrites are still there");
+                var changed = ProgramFileDiff.Of(ProgramModel.Open(sample), ProgramModel.Open(output), new HashSet<int>()).Where(d => d.Section == 8).ToList();
+                Check(changed.Count == 2 && changed.All(d => d.Path is "/Concrete/ConcretePreferences@12/27" or "/ConcreteSlab/ConcreteSlabPreferences@12/3"), "only the shear factor changed, which SAFE keeps in both preferences (slab-pref.FDB): " + string.Join(" | ", changed.Select(d => d.Path)));
+            }
+            finally { File.Delete(output); }
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder) yield break;
         var start = Path.Combine(folder, "safe20-RC-PN-asis.FDB");
         if (!File.Exists(start)) yield break;
