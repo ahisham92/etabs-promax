@@ -1281,12 +1281,21 @@ function guessGrids() {
 const allLines = () => grids.Y.concat(grids.X);
 // ---- design results: every kind the programs give (steel, concrete, composite, shear wall pier and spandrel, slab),
 // read from their design tables as they are. Nothing is designed here. ----
-const famInfo = {steel: "Steel Frame Design", concrete: "Concrete Frame Design", composite: "Composite Beam Design", compcol: "Composite Column Design", joist: "Steel Joist Design", connection: "Steel Connection Design", pier: "Shear Wall Pier Design", spandrel: "Shear Wall Spandrel Design", slab: "Concrete Slab Design", punching: "Punching Shear", otherframe: "Other Frame Design"};
+const famInfo = {steel: "Steel Frame Design", concrete: "Concrete Frame Design", composite: "Composite Beam Design", compcol: "Composite Column Design", joist: "Steel Joist Design", connection: "Steel Connection Design", pier: "Shear Wall Pier Design", spandrel: "Shear Wall Spandrel Design", slab: "Concrete Slab Design", punching: "Punching Shear", aluminum: "Aluminum Frame Design", coldformed: "Cold-Formed Steel Frame Design", shell: "Concrete Shell Design", otherframe: "Other Frame Design"};
+// SAP2000 numbers its design tables ("Steel Design 7 - Beam Shear Forces - AISC 360-16"): the number alone says it is a design.
+const numberedDesign = /^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\d/;
+// A numbered table beside the summary (details, capacity ratios of a joint's beams and columns, deflections): its rows are
+// shown, and the member's ratio stays the one the summary gives, as SAP2000 colours it.
+const designDetail = name => { const n = norm(name); return numberedDesign.test(n) && !/summary|envelope/.test(n); };
+// A field that holds a demand over capacity ratio: the same rule as the pack's (DesignResults.IsRatioField).
+const isRatioField = f => { const n = norm(f); return (n.includes("ratio") || n.includes("dc") && n.length > 2 && n.length <= 10) && !/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$/.test(n) && (!n.includes("aspect") || n.includes("check")); };
 function famOf(name) {
   // The same sorting as the pack's (DesignResults.FamilyOf).
+  const own = numberedDesign.exec(norm(name)); if (own) return own[1] === "concreteshell" ? "shell" : own[1];
   const n = norm(name), has = (...w) => w.some(x => n.includes(x)), dw = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
-  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist")) return null;
+  if (has("preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry")) return null;
   if (has("punch")) return "punching";
+  if (has("composite") && has("column") && has("detail")) return "compcol";
   if (!has(...dw) && !has("strip", "reinforc", "rebar")) return null;
   if (has("pier")) return "pier";
   if (has("spandrel")) return "spandrel";
@@ -1294,10 +1303,11 @@ function famOf(name) {
   if (has("composite") && has("column")) return "compcol";
   if (has("composite", "compbeam")) return "composite";
   if (has("connection", "baseplate")) return "connection";
-  if (has("slab", "strip")) return "slab";
+  if (has("slab", "strip", "concreteshell")) return "slab";
   if (has("steel") && has(...dw)) return "steel";
   if (has("concrete") && (has("beam", "column", "joint", "frame") || has(...dw))) return "concrete";
-  if (has("aluminum", "coldformed", "coldform")) return "otherframe";
+  if (has("aluminum")) return "aluminum";
+  if (has("coldform")) return "coldformed";
   if (has("beam", "column") && has("design")) return "concrete";
   if (has("design") && has("summary")) return "otherframe";
   return null;
@@ -1333,7 +1343,7 @@ function readRatios() {
       status: col(f, "Status", "Error Summary", "Errors", "ErrMsg", "Error", "Warnings", "WarnMsg", "Messages", "Warning")};
     const skip = new Set([c.u, c.label, c.story, c.pier, c.spandrel, c.station]);
     const numeric = f.map((x, i) => { if (skip.has(i) || /combo|elev/.test(norm(x))) return false; let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; } return m > 0 && n >= m * 0.6; });
-    const isR = i => numeric[i] && /ratio|^dc/.test(norm(f[i])) && !/combo|rebar|reinf|percent|mass/.test(norm(f[i]));
+    const overall = f.findIndex(x => norm(x) === "overallratio"), isR = i => numeric[i] && (overall >= 0 ? i === overall : isRatioField(f[i])), detail = designDetail(t.name);
     let fam = fams.get(k); if (!fam) fams.set(k, fam = {key: k, name: famInfo[k], items: new Map(), fields: [], tables: [], from: new Set()});
     fam.tables.push(t.name); fam.from.add(t.from ? (t.from === "api" ? "the API's summary" : t.from.replace(/^file: /, "exported file ")) : "design tables");
     f.forEach((x, i) => { if (numeric[i] && !fam.fields.some(y => y.name === x)) fam.fields.push({name: x, ratio: isR(i)}); });
@@ -1346,14 +1356,14 @@ function readRatios() {
         label = String(r[li]); key = story + "|" + label; objs = walls[k].get(key) || [];
       } else {
         const u = c.u >= 0 ? String(r[c.u]) : "", l = c.label >= 0 ? String(r[c.label]) : "";
-        const o = fBy.get(u) || (k === "slab" ? aBy.get(u) : null) || fBy.get(l + "@" + story) || (c.u < 0 && l ? fBy.get(l) || aBy.get(l) : null);
+        const o = fBy.get(u) || (k === "slab" || k === "shell" ? aBy.get(u) : null) || fBy.get(l + "@" + story) || (c.u < 0 && l ? fBy.get(l) || aBy.get(l) : null);
         if (!o && !u && !l) continue;
         key = o ? o.type + ":" + o.name : u || l + "@" + story; objs = o ? [o] : []; label = l || (o ? o.name : u);
       }
       let it = fam.items.get(key); if (!it) fam.items.set(key, it = {key, label, story, objs, rows: [], ratio: undefined, ratioField: "", combo: "", status: "", fam: k});
       const vals = {}; f.forEach((x, i) => { if (numeric[i] && isNum(r[i])) vals[x] = parseFloat(r[i]); });
-      it.rows.push({t: t.name, st: c.station >= 0 ? String(r[c.station]) : "", vals, raw: r, fields: f});
-      f.forEach((x, i) => { if (isR(i) && isNum(r[i])) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
+      it.rows.push({t: t.name, st: c.station >= 0 ? String(r[c.station]) : "", vals, raw: r, fields: f, detail});
+      if (!detail) f.forEach((x, i) => { if (isR(i) && isNum(r[i])) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
       if (c.status >= 0 && r[c.status] && !/^(no message|no messages|ok|none|)$/i.test(String(r[c.status]).trim())) it.status = String(r[c.status]);
     }
   }
@@ -1393,7 +1403,7 @@ function buildDesignView() {
   const shows = designShows(fam), show = shows.find(s => s.id === res.dshow) || (res.dshow && res.dshow.startsWith("field:") ? {id: res.dshow, name: res.dshow.slice(6), a: res.dshow.slice(6), ratio: (fam.fields.find(f => f.name === res.dshow.slice(6)) || {}).ratio, area: areaField(res.dshow.slice(6))} : shows[0]);
   if (!show) return;
   const rf = new Set(fam.fields.filter(f => f.ratio).map(f => f.name));
-  const valOf = (row, f) => { if (f) return row.vals[f]; let b; for (const k of rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
+  const valOf = (row, f) => { if (f) return row.vals[f]; if (row.detail) return undefined; let b; for (const k of rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
   const big = (rows, f) => { let b; for (const r of rows) { const v = valOf(r, f); if (v !== undefined && (b === undefined || Math.abs(v) > Math.abs(b))) b = v; } return b; };
   // Areas of steel in square metres read better in mm², as the programs show them.
   const k = show.area && unit === "m" ? 1e6 : 1, suffix = show.area && unit === "m" ? " (mm²)" : "";
@@ -1408,7 +1418,7 @@ function buildDesignView() {
     if (it.objs.length === 1 && it.objs[0].type === "f") {
       // Along the member at its stations: the first, the largest and the last, as the programs label them.
       const o = it.objs[0], L = len(sub(o.b, o.a)) || 1, by = new Map();
-      for (const r of it.rows) { const s = isNum(r.st) ? parseFloat(r.st) : null; const key = s === null ? "" : s.toFixed(4); if (!by.has(key)) by.set(key, {s, rows: []}); by.get(key).rows.push(r); }
+      for (const r of it.rows) { if (!fa && r.detail) continue; const s = isNum(r.st) ? parseFloat(r.st) : null; const key = s === null ? "" : s.toFixed(4); if (!by.has(key)) by.set(key, {s, rows: []}); by.get(key).rows.push(r); }
       let st = [...by.values()].sort((a, b) => (a.s ?? 0) - (b.s ?? 0));
       if (st.length > 3) { const m = st.reduce((bi, x, i) => Math.abs(big(x.rows, fa) ?? 0) > Math.abs(big(st[bi].rows, fa) ?? 0) ? i : bi, 0); st = [...new Set([0, m, st.length - 1])].map(i => st[i]); }
       for (const g of st) {
@@ -6076,7 +6086,7 @@ const hmSayOr = t => typeof hmSay === "function" && window.cpmLive ? hmSay(t, tr
 
 // ---- the design windows: Display Design Info, the summary of every design, and a member's design ----
 // The program's own names for what a design is displayed by (its Display Design Info form).
-const frameFam = k => ["steel", "composite", "compcol", "joist", "otherframe", "connection"].includes(k);
+const frameFam = k => ["steel", "composite", "compcol", "joist", "aluminum", "coldformed", "otherframe", "connection"].includes(k);
 function designOutputName(fam, s) {
   if (s.id === "dc") return frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? "Punching Shear Capacity Ratios" : "Demand/Capacity Ratios";
   return ({long: "Longitudinal Reinforcing", pmm: fam.key === "pier" ? "Longitudinal Reinforcing" : "Longitudinal Reinforcing", pct: "Rebar Percentage", shear: "Shear Reinforcing", be: "Boundary Element Check"})[s.id] || s.name;

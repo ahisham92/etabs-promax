@@ -46,6 +46,20 @@ public static partial class SdbSave
                 foreach (var (key, value) in now.GetValueOrDefault(table)?.FirstOrDefault() ?? []) if (value.Length > 0) row[key] = value;
                 now[table] = [row];
             }
+            // The overwrites are the same records under the new code's table, so the old code's table goes from both sides.
+            if (SapDesign.Of(prefix + to) is { } design)
+            {
+                string over = SapDesign.Table('O', design.Kind, design.Code), head = over[..(over.Length - design.Code.Length)];
+                var oldNow = now.Where(kv => kv.Key.StartsWith(head, StringComparison.OrdinalIgnoreCase) && !kv.Key.Equals(over, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
+                var moved = now.GetValueOrDefault(over) ?? oldNow.SelectMany(k => now[k]).ToList();
+                foreach (var side in new[] { was, now })
+                    foreach (var old in side.Keys.Where(k => k.StartsWith(head, StringComparison.OrdinalIgnoreCase)).ToList()) side.Remove(old);
+                if (changed.GetValueOrDefault(over) is { Count: > 0 } had) was[over] = had;
+                // Only the items the new code has: the others have no field in its table.
+                var fields = SapDesign.Items(design.Kind, 'O', design.Code).Select(i => i.Name).Append("Frame").Append("GUID").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var rows = moved.Select(r => r.Where(kv => fields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+                if (rows.Count > 0) now[over] = rows;
+            }
             steps.Add((what, step));
         }
         return steps;

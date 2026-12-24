@@ -1,0 +1,185 @@
+using CsiProMax.CsiTables;
+
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// SAP2000's design codes with the items of their preferences and overwrites, and where each item is in the model file
+/// (Ahmed 2026-12-24: design settings of every code; build from the nearest evidence, said not proven).
+///
+/// What each code has is SAP2000 26.3's own table field list (Seeds/design-sap2000.txt). Where an item is comes from three saves:
+/// - sap-vars v150 to v204 and w006 to w012: one code of each design (AISC 360-16, ACI 318-19, AA 2015, AISI-16);
+/// - D19011, a real model under AISC 360-10, ACI 318-14 and AISI-ASD96: its export gives the same values at the same places;
+/// - ETABS 23.2's saves OW00 to OW19: every code keeps an item at the same place, a code change writes the code's name alone,
+///   and a user's overwrite is kept with its sign turned (a choice as minus its number in the code's own list).
+/// So an item of another code goes where the learnt code keeps the item of that name. Factors are not so: the file keeps a run
+/// of its own for each code or family (ETABS's LRFD 93 and BS 8110 factors are proven to be), so a code's factors go only
+/// to the run whose values are that code's own defaults in the order of its table (<see cref="FactorRuns"/>).
+/// An item no save shows is refused by name.
+/// </summary>
+public static class SapDesign
+{
+    /// <summary>An item of a code: its table field, and its words in SAP2000's order (their numbers count from 1).</summary>
+    public sealed record Item(string Name, string[] Words);
+
+    /// <summary>Where an item is: the raw block of its record, the byte, and D a number, I a whole number, W a word of the item's list, S a section.</summary>
+    public readonly record struct Place(int Block, int At, char Type);
+
+    /// <summary>The design kinds: SAP2000's word in the table names, the record of the preferences, its format and length, and the overwrites' list.</summary>
+    public static readonly (string Kind, string Record, int Format, int Length, string Overwrites)[] Kinds =
+        [("Steel", "SteelPreferences", 10, 1206, "SteelOverwrites"), ("Concrete", "ConcretePreferences", 17, 1093, "ConcreteOverwrites"), ("Aluminum", "AluminumPreferences", 5, 462, ""), ("Cold Formed", "ColdFormedPreferences", 4, 487, ""), ("Concrete Shell", "ConcreteShellPreferences", 0, 0, "")];
+
+    static readonly Lazy<Dictionary<(string Kind, char Part, string Code), Item[]>> All = new(() =>
+    {
+        using var stream = typeof(SapDesign).Assembly.GetManifestResourceStream("design-sap2000.txt") ?? throw new InvalidOperationException("The design list design-sap2000.txt is missing.");
+        using var reader = new StreamReader(stream);
+        var all = new Dictionary<(string, char, string), Item[]>();
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length == 0 || line[0] == '#') continue;
+            var p = line.Split('|');
+            all[(p[0], p[1][0], p[2])] = p.Skip(3).Select(x => x.IndexOf('=') is > 0 and var e ? new Item(x[..e], x[(e + 1)..].Split(';')) : new Item(x, [])).ToArray();
+        }
+        return all;
+    });
+
+    public static IEnumerable<string> Codes(string kind) => All.Value.Keys.Where(k => k.Kind == kind && k.Part == 'P').Select(k => k.Code);
+
+    /// <summary>A code's items: 'P' its preferences, 'O' its overwrites; none for a code SAP2000 26.3 does not have.</summary>
+    public static Item[] Items(string kind, char part, string code) =>
+        All.Value.GetValueOrDefault((kind, part, code)) ?? All.Value.FirstOrDefault(k => k.Key.Kind == kind && k.Key.Part == part && k.Key.Code.Equals(code, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+
+    /// <summary>The items that are No or Yes, whose field description gives no list (sap-vars v173, v174, v181, v191).</summary>
+    static readonly HashSet<string> Toggles = new(StringComparer.OrdinalIgnoreCase) { "MinEccen", "BCCDesign", "CTorsion", "UseLatFact", "Bridge" };
+
+    /// <summary>An item's words in SAP2000's order: its own list, the one the code's other table gives for the same item, or No and Yes; none when no list is known.</summary>
+    public static string[] Words(string kind, char part, string code, string item)
+    {
+        string[] Of(char p) => Items(kind, p, code).FirstOrDefault(i => i.Name.Equals(item, StringComparison.OrdinalIgnoreCase))?.Words ?? [];
+        return Of(part) is { Length: > 0 } own ? own : Of(part == 'P' ? 'O' : 'P') is { Length: > 0 } other ? other : Toggles.Contains(item) ? ["No", "Yes"] : [];
+    }
+
+    static Dictionary<string, Place> Places(int block, char type, params (string Name, int At)[] at) => at.ToDictionary(x => x.Name, x => new Place(block, x.At, type), StringComparer.OrdinalIgnoreCase);
+    static Dictionary<string, Place> Join(params Dictionary<string, Place>[] parts) => parts.SelectMany(p => p).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The preferences' places (block 0, the record's one raw block). The safety factors (Omega) are where the learnt code keeps
+    /// them beside its resistance factors (Phi).</summary>
+    static readonly Dictionary<string, Dictionary<string, Place>> PreferencePlaces = new()
+    {
+        ["Steel"] = Join(
+            Places(0, 'W', ("THDesign", 0), ("FrameType", 12), ("SDC", 20), ("SeisCode", 190), ("SeisLoad", 194), ("PlugWeld", 198), ("Provision", 202), ("AMethod", 206), ("SOMethod", 210), ("SRMethod", 214), ("HSSWelding", 338), ("HSSReduceT", 342), ("CheckDefl", 874)),
+            Places(0, 'I', ("MaxIter", 1018)),
+            Places(0, 'D', ("PatLLF", 1010), ("SRatioLimit", 1022), ("ImpFactor", 24), ("SystemRho", 32), ("SystemSds", 40), ("SystemR", 48), ("Omega0", 56), ("SystemCd", 64), ("NLCoeff", 218),
+                ("PhiB", 226), ("PhiC", 234), ("PhiTY", 242), ("PhiTF", 250), ("PhiV", 258), ("PhiVRolledI", 266), ("PhiVT", 274), ("OmegaB", 282), ("OmegaC", 290), ("OmegaTY", 298), ("OmegaTF", 306), ("OmegaV", 314), ("OmegaVRolledI", 322), ("OmegaVT", 330),
+                ("DLRat", 882), ("SDLAndLLRat", 890), ("LLRat", 898), ("TotalRat", 906), ("NetRat", 914))),
+        ["Concrete"] = Join(
+            Places(0, 'W', ("THDesign", 0), ("SeisCat", 112), ("MinEccen", 36), ("BCCDesign", 40), ("CTorsion", 52)), Places(0, 'I', ("NumCurves", 12), ("NumPoints", 16)),
+            Places(0, 'D', ("PatLLF", 857), ("UFLimit", 865), ("Rho", 120), ("Sds", 128), ("PhiT", 136), ("PhiCTied", 144), ("PhiCSpiral", 152), ("PhiV", 160), ("PhiVSeismic", 168), ("PhiVJoint", 176), ("TanTheta", 56))),
+        ["Aluminum"] = Join(
+            Places(0, 'I', ("MaxIter", 428)), Places(0, 'W', ("THDesign", 0), ("FrameType", 12), ("UseLatFact", 24), ("Bridge", 28), ("Provision", 56), ("AMethod", 448), ("SOMethod", 452), ("SRMethod", 456)),
+            Places(0, 'D', ("PatLLF", 420), ("SRatioLimit", 432), ("DCLimit", 432), ("LatFact", 16), ("PhiTy", 60), ("PhiTr", 68), ("PhiC", 76), ("PhiBo", 84), ("PhiBr", 92), ("PhiVo", 100), ("PhiVr", 108), ("OmegaTy", 116), ("OmegaTr", 124), ("OmegaC", 132), ("OmegaBo", 140), ("OmegaBr", 148), ("OmegaVo", 156), ("OmegaVr", 164))),
+        ["Cold Formed"] = Join(
+            Places(0, 'W', ("THDesign", 0), ("FrameType", 12), ("Provision", 284), ("UseLatFact", 296), ("SOMethod", 396)),
+            Places(0, 'I', ("MaxIter", 272)), Places(0, 'D', ("PatLLF", 264), ("SRatioLimit", 276), ("DCLimit", 276), ("LatFact", 288))),
+    };
+
+    /// <summary>The overwrites' places. Concrete: sap-vars w006 to w008. Steel: the record of D19011's sixteen steel frames, whose first
+    /// block is ETABS's own steel record field for field (DLRat to NetRat 120, 120, 360, 240, 240) and whose second block goes on
+    /// with its factors in the same order; only the program's own values were seen there.</summary>
+    static readonly Dictionary<string, Dictionary<string, Place>> OverwritePlaces = new()
+    {
+        ["Concrete"] = Join(Places(0, 'S', ("DesignSect", 4)), Places(0, 'W', ("FrameType", 8), ("CTorsion", 120)), // CTorsion: ETABS's Torsion, the third after DsMinor
+            Places(0, 'D', ("RLLF", 24), ("XLMajor", 32), ("XLMinor", 40), ("XKMajor", 48), ("XKMinor", 56), ("CmMajor", 64), ("CmMinor", 72), ("DnsMajor", 80), ("DnsMinor", 88), ("DsMajor", 96), ("DsMinor", 104))),
+        ["Steel"] = Join(Places(0, 'S', ("DesignSect", 56)), Places(0, 'W', ("FrameType", 60), ("CheckDefl", 140), ("DeflType", 144)), Places(1, 'W', ("HSSReduceT", 467), ("HSSWelding", 471)),
+            Places(0, 'D', ("Omega0", 68), ("DLRat", 148), ("SDLAndLLRat", 156), ("LLRat", 164), ("TotalRat", 172), ("NetRat", 180), ("DLAbs", 188), ("SDLAndLLAbs", 196), ("LLAbs", 204), ("TotalAbs", 212), ("NetAbs", 220), ("SpecCamber", 232), ("AreaRatio", 240), ("RLLF", 256)),
+            Places(1, 'D', ("XLMajor", 27), ("XLMinor", 35), ("XLLTB", 43), ("K2Major", 51), ("K2Minor", 59), ("K1Major", 67), ("K1Minor", 75), ("KLTB", 83), ("CmMajor", 91), ("CmMinor", 99), ("Cb", 107), ("B1Minor", 115), ("B1Major", 123), ("B2Minor", 131), ("B2Major", 139),
+                ("Fy", 475), ("Ry", 483), ("Pnc", 523), ("Pnt", 531), ("Mn3", 539), ("Mn2", 547), ("Vn2", 563), ("Vn3", 571), ("DCLimit", 659))),
+    };
+
+    static readonly string[] Aisc360 = ["AISC 360", "AISC360", "API 4F", "KBC"], Aci = ["ACI ", "KBC"];
+
+    /// <summary>The preferences only one family keeps where the learnt code of that family has them.</summary>
+    static readonly Dictionary<string, (string[] Codes, string[] Items)> FamilyItems = new()
+    {
+        ["Steel"] = (Aisc360, ["Provision", "AMethod", "SOMethod", "SRMethod", "NLCoeff", "SDC", "ImpFactor", "SystemRho", "SystemSds", "SystemR", "Omega0", "SystemCd",
+            "PhiB", "PhiC", "PhiTY", "PhiTF", "PhiV", "PhiVRolledI", "PhiVT", "OmegaB", "OmegaC", "OmegaTY", "OmegaTF", "OmegaV", "OmegaVRolledI", "OmegaVT"]),
+        ["Concrete"] = (Aci, ["SeisCat", "Rho", "Sds", "PhiT", "PhiCTied", "PhiCSpiral", "PhiV", "PhiVSeismic", "PhiVJoint", "TanTheta"]),
+        ["Aluminum"] = (["AA 20"], ["LatFact", "UseLatFact", "Bridge", "Provision", "AMethod", "SOMethod", "SRMethod", "PhiTy", "PhiTr", "PhiC", "PhiBo", "PhiBr", "PhiVo", "PhiVr", "OmegaTy", "OmegaTr", "OmegaC", "OmegaBo", "OmegaBr", "OmegaVo", "OmegaVr"]),
+        ["Cold Formed"] = (["AISI-16"], ["Provision", "UseLatFact", "SOMethod", "LatFact"]),
+    };
+
+    static Dictionary<string, Place> Run(int from, params string[] items) => items.Select((n, k) => (n, from + 8 * k)).ToArray() is var at ? Places(0, 'D', at) : [];
+
+    /// <summary>The factors and choices a code keeps in a run of its own, seen as that code's default values one after another in
+    /// SAP2000's saves (sap-vars and D19011, 2026-12-24). LRFD 93's and BS 8110's runs are where ETABS has them.</summary>
+    static readonly (string Kind, string[] Codes, Dictionary<string, Place> At)[] FactorRuns =
+    [
+        ("Steel", ["AISC-LRFD99"], Run(346, "PhiB", "PhiC", "PhiTY", "PhiTF", "PhiV", "PhiVT", "PhiCA")), // 0.9 0.85 0.9 0.75 0.9 0.75 0.9
+        ("Steel", ["AISC-LRFD93"], Run(402, "PhiB", "PhiC", "PhiT", "PhiV", "PhiCA")), // 0.9 0.85 0.9 0.9 0.9
+        ("Steel", ["AASHTO-LRFD"], Places(0, 'D', ("PhiF", 442), ("PhiV", 450), ("PhiU", 466))), // 1 1 0.8; PhiC and PhiY are both 0.95, so which is which is not known
+        ("Steel", ["EUROCODE 3-1993"], Run(738, "GammaM0", "GammaM1")), // 1.1 1.1
+        ("Steel", ["EN 1993", "Italian NTC"], Join(Places(0, 'W', ("Country", 754), ("CombosEq", 758), ("RelClass", 762), ("KFactorMethod", 790)), Run(766, "GammaM0", "GammaM1", "GammaM2"))), // 1 1 1.25
+        ("Steel", ["SP 16"], Run(802, "GammaM", "GammaC", "GammaU", "GammaC1")), // 1.025 1 1.3 1
+        ("Concrete", ["ACI 318-99", "UBC97"], Run(80, "PhiB", "PhiCTied", "PhiCSpiral", "PhiV")), // 0.9 0.7 0.75 0.85
+        ("Concrete", ["AS 3600-01", "AS 3600-09"], Run(189, "PhiT", "PhiC", "PhiV", "PhiVSeismic", "PhiVJoint")), // 0.8 0.6 0.7 0.6 0.7
+        ("Concrete", ["CSA-A233-94"], Run(261, "PhiS", "PhiC")), // 0.85 0.6
+        ("Concrete", ["BS8110 97"], Run(277, "GammaS", "GammaC", "GammaM")), // 1.15 1.5 1.25
+        ("Concrete", ["EUROCODE 2-1992"], Run(349, "Nu", "GammaS", "GammaC")), // 0.01 1.15 1.5
+        ("Concrete", ["Eurocode 2-2004"], Join(Places(0, 'W', ("Country", 373), ("CombosEq", 377), ("RelClass", 381), ("SOM", 385)), Run(389, "Theta0", "GammaS", "GammaC", "AlphaCC", "AlphaCT", "AlphaLCC", "AlphaLCT", "GammacE", "Alphae"))), // 0.005 1.15 1.5 1 1 0.85 0.85 1.2 15
+        ("Concrete", ["Mexican RCDF"], Run(513, "PhiB", "PhiT", "PhiCTied", "PhiCSpiral", "PhiV")), // 0.9 0.8 0.7 0.8 0.8
+        ("Concrete", ["NZS 3101"], Run(553, "PhiB", "PhiT", "PhiC", "PhiV", "Omega", "PhiZero", "Rm", "Rv")), // 0.85 0.85 0.85 0.75 1 1.47 1 1
+        ("Concrete", ["SP 63"], Places(0, 'D', ("Gammab", 633), ("Gammabt", 641), ("Gammab2", 665), ("Gammab3B", 673), ("Gammab3C", 681), ("Gammab4", 689), ("Gammab5", 697), ("GammaS", 705), ("GammaS1", 713), ("LLDuration", 721), ("SLDuration", 729))),
+        ("Aluminum", ["AA-LRFD"], Run(172, "PhiY", "PhiB", "PhiC", "PhiU", "PhiCC", "PhiCP", "PhiV", "PhiVP", "PhiW")), // 0.95 0.85 0.85 0.85 1 0.8 0.8 0.9 0.9
+        ("Aluminum", ["AA-ASD"], Join(Places(0, 'D', ("LatFact", 16)), Places(0, 'W', ("UseLatFact", 24), ("Bridge", 28)))),
+        ("Aluminum", ["EN 1999"], Join(Places(0, 'W', ("Country", 244), ("CombosEq", 248), ("RelClass", 252)), Run(264, "GammaM1", "GammaM2"))), // 1.1 1.25
+        ("Cold Formed", ["AISI-ASD96"], Run(16, "OmegaBS", "OmegaBUS", "OmegaBLTB", "OmegaVS", "OmegaVNS", "OmegaT", "OmegaC")), // D19011: 1.67 1.67 1.67 1.67 1.5 1.67 1.8, as SAP2000 exported them
+        ("Cold Formed", ["AISI-LRFD96"], Run(72, "PhiBS", "PhiBUS", "PhiBLTB", "PhiVS", "PhiVNS", "PhiT", "PhiC")), // 0.95 0.9 0.9 0.9 1 0.95 0.85
+        ("Cold Formed", ["AISI-16"], Run(300, "PhiTy", "PhiTr", "PhiC", "PhiB", "PhiBPipe", "PhiV", "OmegaTy", "OmegaTr", "OmegaC", "OmegaB", "OmegaBPipe", "OmegaV")), // 0.9 0.75 0.85 0.9 0.95 0.95, 1.67 2 1.8 1.67 1.67 1.6
+        ("Cold Formed", ["Eurocode 3"], Join(Places(0, 'W', ("Country", 424), ("CombosEq", 428), ("RelClass", 432), ("KFactorMethod", 460)), Run(436, "GammaM0", "GammaM1", "GammaM2"))), // 1 1 1.25
+    ];
+
+    /// <summary>Where a code keeps an item, or null when no save shows it.</summary>
+    public static Place? PlaceOf(string kind, char part, string code, string item)
+    {
+        bool Of(string[] codes) => codes.Any(c => code.StartsWith(c, StringComparison.OrdinalIgnoreCase));
+        if (part == 'O') return OverwritePlaces.GetValueOrDefault(kind)?.TryGetValue(item, out var o) == true ? o : null;
+        foreach (var run in FactorRuns) if (run.Kind == kind && Of(run.Codes) && run.At.TryGetValue(item, out var own)) return own;
+        if (FamilyItems.TryGetValue(kind, out var family) && family.Items.Contains(item, StringComparer.OrdinalIgnoreCase) && !Of(family.Codes)) return null;
+        return PreferencePlaces.GetValueOrDefault(kind)?.TryGetValue(item, out var place) == true ? place : null;
+    }
+
+    /// <summary>The words SAP2000 lists for an item with their numbers, after those a save has shown (<paramref name="shown"/>), whose numbers stand.</summary>
+    public static (long Code, string Word)[] WithListed(string kind, char part, string code, string item, (long Code, string Word)[] shown)
+    {
+        var listed = Words(kind, part, code, item);
+        // The list is used only where every number a save has shown is the word's place in it.
+        if (shown.Any(s => s.Code < 1 || s.Code > listed.Length || !listed[(int)s.Code - 1].Equals(s.Word, StringComparison.OrdinalIgnoreCase))) return shown;
+        return [.. shown, .. listed.Select((w, k) => ((long)k + 1, w)).Where(w => shown.All(s => s.Code != w.Item1))];
+    }
+
+    /// <summary>The words sap-vars showed for the preferences of the learnt codes; any other word of the same list is not proven.</summary>
+    static readonly HashSet<string> ShownWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Envelopes", "Step-by-Step", "SMF", "IMF", "D", "E", "No", "Yes", "LRFD", "ASD", "Direct Analysis", "Effective Length", "General 2nd Order", "Amplified 1st Order", "Tau-b Fixed",
+        "ERW", "SAW", "Braced Frame", "Moment Frame",
+    };
+
+    public static bool NotShown(string table, string field, string text)
+    {
+        if (!table.StartsWith("PREFERENCES - ", StringComparison.OrdinalIgnoreCase) || Of(table) is not var (kind, code)) return false;
+        return Words(kind, 'P', code, field).Contains(text, StringComparer.OrdinalIgnoreCase)
+            && !ShownWords.Contains(text) && !(field == "SRMethod" && text == (kind == "Steel" ? "Tau-b Variable" : "No Modification"));
+    }
+
+    /// <summary>The design kind and code of a table "PREFERENCES - STEEL DESIGN - AISC 360-16" or "OVERWRITES - ...", or null.</summary>
+    public static (string Kind, string Code)? Of(string table)
+    {
+        var p = table.Split(" - ", 3);
+        if (p.Length != 3 || Kinds.FirstOrDefault(k => p[1].Equals(k.Kind + " DESIGN", StringComparison.OrdinalIgnoreCase)).Kind is not { } kind) return null;
+        return Codes(kind).FirstOrDefault(c => c.Equals(p[2], StringComparison.OrdinalIgnoreCase)) is { } code ? (kind, code) : null;
+    }
+
+    public static string Table(char part, string kind, string code) => (part == 'P' ? "PREFERENCES - " : "OVERWRITES - ") + kind.ToUpperInvariant() + " DESIGN - " + code.ToUpperInvariant();
+
+    /// <summary>A number a setting can be: a place read wrongly gives one outside this.</summary>
+    public static bool Sane(double v) => v == 0 || double.IsFinite(v) && Math.Abs(v) is > 1e-7 and < 1e12;
+}
