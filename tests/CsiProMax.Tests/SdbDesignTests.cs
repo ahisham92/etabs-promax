@@ -164,6 +164,9 @@ static class SdbDesignTests
                             File.Copy(two, Path.Combine(keep, Path.GetFileName(name) + ".sdb"), true);
                             File.WriteAllLines(Path.Combine(keep, Path.GetFileName(name) + ".txt"), sent.Select(x => $"{x.Table}|{x.Field}|{x.Value}").Prepend($"PROGRAM CONTROL|{field}|{SapDesign.FileCode(kind, code)}"));
                         }
+                        // A record for every frame of the design, or SAP2000 drops them all on opening (its own message, 2026-12-24): field 52 is the design, 53 the record.
+                        if (placed.Count > 0 && ProgramModel.Open(ProgramFile.Read(two)).Section(1).Field("Frames")!.Items!.Count(x => x.Items![52].Number == (kind switch { "Steel" => 1, "Concrete" => 2, "Aluminum" => 7, _ => 8 }) && x.Items[53].Number == 0) is > 0 and var bare)
+                            faults.Add($"{kind} {code}: {bare} frames with no design record");
                         var read = Rows(two);
                         foreach (var (t, f, v) in sent)
                             if ((read.GetValueOrDefault(t) ?? []).All(r => r.GetValueOrDefault(f) != v)) faults.Add($"{t} {f}: {v} reads back as {read.GetValueOrDefault(t)?.FirstOrDefault()?.GetValueOrDefault(f)}");
