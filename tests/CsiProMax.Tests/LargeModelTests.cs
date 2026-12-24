@@ -207,6 +207,28 @@ static class LargeModelTests
             Equal(all.Length, link.Asked.Intersect(all).Count(), "load tables asked in other units");
         });
 
+        yield return ("a large run asks for a table of the modes with only the modal cases, and reads a table the time limit ended once, with no combination (2026-12-24)", () =>
+        {
+            var link = new ModalTables(new OfflineEtabs(Templates.ConcreteFrame("Modes", [6.0], [5.0], 1, 3.2)));
+            var content = Pack.Build(link, [], [], [], null, null, zip: false).Content;
+            string Asked(string table) => string.Join("; ", link.Asked.Where(a => a.StartsWith(table + "|", StringComparison.Ordinal)).Select(a => a.Split('|')[1]));
+            Equal("MODAL", Asked("Modal Participation Factors"), "the factors, for the modal case");
+            Equal("MODAL", Asked("Modal Direction Factors"), "the directions, for the modal case");
+            Equal("DEAD+LIVE+MODAL+ULT", Asked("Diaphragm Forces"), "any other table, for everything");
+            Equal("Modal Direction Factors", link.Asked[^1].Split('|')[0], "the slow one last");
+
+            // The time limit ended four of them.
+            string[] cut = ["Modal Direction Factors", "Analysis Messages", "Modal Participation Factors", "Joint Displacements"];
+            foreach (var name in cut) ((JsonObject)content["tables"]!).Remove(name);
+            content["manifest"]!["left_out_for_time"] = new JsonArray(cut.Select(n => (JsonNode)n).ToArray());
+            link.Asked.Clear();
+            Equal(4, ResultsCheck.ReadCutForCases(link, content).Count, "read again");
+            Equal("MODAL", Asked("Modal Participation Factors"), "the factors again");
+            Equal("DEAD+LIVE+MODAL", Asked("Analysis Messages"), "one read, no combination");
+            Equal("DEAD; LIVE; MODAL", Asked("Joint Displacements"), "a joint table, a load case at a time, no combination");
+            Equal("Modal Direction Factors", link.Asked[^1].Split('|')[0], "the slow one last again");
+        });
+
         yield return ("a large SAP2000 run reads no joint or member table it has already, and the frame stresses a load case at a time without the modes that would not come back (P01, 2026-12-24)", () =>
         {
             var link = new SapResults(new OfflineEtabs(Templates.ConcreteFrame("Sap", [6.0], [5.0], 1, 3.2)));
@@ -244,6 +266,21 @@ static class LargeModelTests
             PackSession.Keep(link, "frames", Read);
             Equal(3, read, "after the run");
         });
+    }
+
+    /// <summary>Tables of the modes beside others, and which load cases and combinations each was asked for.</summary>
+    sealed class ModalTables(ICsiLink inner) : TesterBugTests.Forward(inner)
+    {
+        internal readonly List<string> Asked = [];
+        public override IReadOnlyList<string> LoadCases() => ["DEAD", "LIVE", "MODAL"];
+        public override IReadOnlyList<string> Combos() => ["ULT"];
+        public override IReadOnlyList<TableName> Tables() => [.. new[] { "Modal Direction Factors", "Diaphragm Forces", "Analysis Messages", "Modal Participation Factors", "Joint Displacements",
+            "Modal Periods And Frequencies" }.Select(n => new TableName(n, n, false, 0))];
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+        {
+            Asked.Add($"{key}|{string.Join("+", (cases ?? []).Concat(combos ?? []))}");
+            return new(["Case", "Mode"], [[key.StartsWith("Modal", StringComparison.Ordinal) ? "MODAL" : "DEAD", "1"]]);
+        }
     }
 
     /// <summary>SAP2000's joint and member tables of a large model: one load case does not come back.</summary>
