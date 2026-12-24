@@ -30,6 +30,15 @@ static class SafeDesignCodeTests
     static string CodeOf(string file) => ProgramForms.E2kPreferences(EdbSave.Open(file), "slab").GetValueOrDefault("CODE") ?? "";
     static Value Record(string file, string name) => ProgramModel.Open(file).Section(8).Field(name)!;
 
+    // An item SAFE's table has no field for is kept by the form's name, as the page keeps it.
+    static void Fill(StructuralModel m, string code, Dictionary<string, string> row)
+    {
+        var fields = ProgramForms.Fields(m.Target, Table + code);
+        string? Label(string key) => EdbModel.Safe20Items.FirstOrDefault(i => i.Key == key)?.Label;
+        ProgramForms.Set(m, Table + code, row.Where(x => fields.Exists(f => f.Key == x.Key)).ToDictionary());
+        ProgramForms.SetPreferenceItems(m, "slab", row.Where(x => !fields.Exists(f => f.Key == x.Key) && Label(x.Key) is not null).ToDictionary(x => "kept:" + Label(x.Key), x => x.Value));
+    }
+
     // SAFE 22.7's record keeps the factors after place 50 five places later.
     static int EdbModelPlace(string file, int at) => at + (Record(file, "ConcreteSlab").Format == 16 ? 5 : 0);
 
@@ -100,15 +109,45 @@ static class SafeDesignCodeTests
                     Check(!no.Written && no.Refused.Any(x => x.Contains(code, StringComparison.Ordinal)), code + " is not refused by name: " + string.Join(" | ", no.Refused));
                 }
                 // A code of the form's list whose factors' places are not known: its name alone, said to be not proven.
-                foreach (var code in new[] { "TS 500-2000", "Italian NTC 2008" })
+                foreach (var code in new[] { "Chinese 2010" })
                 {
                     var named = Save(start, two, m => ProgramForms.SetCode(m, "slab", code));
                     Check(named.Written && Record(two, "ConcreteSlab").Items![0].Text == code && (named.Unproven ?? []).Any(x => x.Contains(code, StringComparison.Ordinal)), code + " by name: " + string.Join(" | ", named.Refused));
                     File.Delete(two);
                 }
-                // Two places hold Eurocode's 1.15, bars and tendons: which is which is not known.
+                // Two places hold Eurocode's 1.15, bars and tendons, in CSA's order: written, said to be not proven (Ahmed 2026-12-24).
                 var kept = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Eurocode 2-2004"); ProgramForms.Set(m, Table + "Eurocode 2-2004", new Dictionary<string, string> { ["GammaSteel"] = "1.1" }); });
-                Check(!kept.Written && kept.Refused.Any(x => x.Contains("GammaSteel", StringComparison.Ordinal)), "Eurocode's GammaSteel has no known place of its own");
+                Check(kept.Written && Record(two, "ConcreteSlab").Items![EdbModelPlace(start, 57)].Double == 1.1 && (kept.Unproven ?? []).Any(x => x.Contains("GammaSteel", StringComparison.Ordinal)), "Eurocode's GammaSteel: " + string.Join(" | ", kept.Refused));
+                File.Delete(two);
+            }));
+            yield return ($"safe design code: {which}, every item of every code's form is written and reads back", () => InFolder(dir =>
+            {
+                var big = !which.StartsWith("safe20", StringComparison.Ordinal) && new FileInfo(start).Length > 5_000_000;
+                var (n, left) = (0, new List<string>());
+                var codes = Environment.GetEnvironmentVariable("CPM_SAFE_CODES"); // a part of the codes, to split the run
+                Parallel.ForEach(EdbModel.Safe20Codes.Where(c => codes is null || System.Text.RegularExpressions.Regex.IsMatch(c.Code, codes)).Where(c => !big || c.Code is "ACI 318-19" or "Eurocode 2-2004" or "SP 63-13330-2012"), new ParallelOptions { MaxDegreeOfParallelism = big ? 2 : 4 }, code =>
+                {
+                    var file = Path.Combine(dir, code.Code.Replace(' ', '_') + ".FDB");
+                    var fields = ProgramForms.Fields(ProgramOptions.Safe, Table + code.Code);
+                    var items = EdbModel.Safe20CodeItems(ProgramModel.Open(start), code).Where(x => fields.Exists(f => f.Key == x.Key) || EdbModel.Safe20Items.First(i => i.Key == x.Key).Label is not null);
+                    var row = new Dictionary<string, string>();
+                    foreach (var (key, value) in items)
+                    {
+                        var item = EdbModel.Safe20Items.FirstOrDefault(i => i.Key == key && i.Codes?.Contains(code.Code) != false);
+                        row[key] = item?.Words is { } words ? words.Last(w => w != value) : E2kText.Number(Math.Round(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture) * (key.StartsWith("Phi", StringComparison.Ordinal) || key == "PatLLF" ? 0.9 : 1.07), 4));
+                    }
+                    var r = Save(start, file, m => { ProgramForms.SetCode(m, "slab", code.Code); Fill(m, code.Code, row); });
+                    var got = r.Written ? EdbModel.Safe20CodeItems(ProgramModel.Open(file), code) : [];
+                    lock (left)
+                    {
+                        n += row.Count;
+                        if (!r.Written) left.Add(code.Code + ": " + string.Join(" | ", r.Refused));
+                        else foreach (var (key, value) in row) if (got[key] != value || !(r.Unproven ?? []).Any(x => x.Contains(key, StringComparison.Ordinal))) left.Add($"{code.Code} {key} is {got[key]}, not {value}, or not said to be not proven");
+                    }
+                    File.Delete(file);
+                });
+                Console.WriteLine($"      {n} items written");
+                Check(left.Count == 0, string.Join(Environment.NewLine + "      ", left));
             }));
         }
         yield return ("safe design code: the form shows each code's own factors, and a new slab, wall or deck starts with the model's first concrete", () =>
