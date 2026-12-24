@@ -2,139 +2,198 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// The bending of a thick shell element, with its shear deformation: SAFE's slabs are thick shells unless the engineer
-/// says otherwise, so without it none of a SAFE model's slab forces could be shown at once (Ahmed 2026-12-23).
+/// says otherwise, and many SAP2000 and ETABS slabs are too (Ahmed 2026-12-23).
 ///
-/// NOT PROVEN: no analysed model with a thick shell was there to set it against. It is the published element of the CSI
-/// programs' author (E. L. Wilson, "Three-Dimensional Static and Dynamic Analysis of Structures", chapter 8, plate bending
-/// with shear deformations): the thin element of <see cref="SolvedShells"/>, which is proven, with the turn at the middle
-/// of each side left free instead of being fixed by no shear, and a constant shear along each side. Made very stiff in shear it gives
-/// the thin element (a test holds it to that). What the book leaves open is a <see cref="Way"/>; the run takes the
-/// one that gives SAFE's own numbers, and when none does it reads the forces from SAFE (SolvedResults.Prove).
+/// Four corners: learnt from SAP2000 26.3's own numbers on a model of thick slabs and walls (s5-thick, 2026-12-24), whose
+/// stiffness it gives to every digit the program prints. It starts from the published element of the CSI programs' author
+/// (E. L. Wilson, "Three-Dimensional Static and Dynamic Analysis of Structures", chapter 8), with more in it than the book has:
+/// - both turns of the middle of each side are free, and two more inside the element that are zero on its edges; all ten are
+///   the ones that leave no force on them, and the curvature they add is nothing on average;
+/// - the shear along a side is its slope less its mean turn, with 2/3 of the free turn along it; the four sides give the
+///   shear inside as a constant and one part that changes across the element (what turns round and round is left out);
+/// - the spin of the turns is held by a stiffness of 10,000 times the plate's E t3/12;
+/// - eight inner points: 4 at 0.88 of the way to the corners and 4 at 0.68 of the way to the sides' middles.
+/// Not told apart yet: how a skew element shares its shears, and what a stiffness modifier or another Poisson's ratio
+/// does to the spin. Each run checks the first load cases against the program's own numbers and reads the rest from the
+/// program when one differs (SolvedResults.Prove). Three corners are left to the program.
 /// </summary>
 public static class ThickPlate
 {
-    /// <summary>The ways the element can be made that the evidence we have does not tell apart.</summary>
+    /// <summary>The ways the element can be made that the evidence we have does not tell apart: one now, SAP2000's own (2026-12-24).</summary>
     [Flags]
     public enum Way
     {
         Plain = 0,
-        /// <summary>The curvature of the free turns adds nothing on average over the element, as the drilling part in the plane (the book's; without it a skew element does not hold a plain curve).</summary>
-        MeanOut = 1,
-        /// <summary>The shears given are the slope of the moments, as for a thin shell, not the shear strain's own.</summary>
-        SlopeShears = 2,
     }
 
-    /// <summary>Every way, the book's own first.</summary>
-    public static readonly IReadOnlyList<Way> Ways = [Way.MeanOut, Way.Plain, Way.MeanOut | Way.SlopeShears, Way.SlopeShears];
+    /// <summary>Every way, the likeliest first.</summary>
+    public static readonly IReadOnlyList<Way> Ways = [Way.Plain];
 
-    /// <summary>Three curvatures and two shear strains at each inner point, from the corners' (w and two slopes each) and the sides' free turns.</summary>
-    private static bool Strains(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, ReadOnlySpan<double> turns, Way way, Span<double> e, Span<double> w)
+    private const int Corner = 12, Inner = 10, All = Corner + Inner, Points = 8, Parts = 6;
+    private const double Spin = 1e4;
+    private static readonly double Far = Math.Sqrt(7.0 / 9), Mid = Math.Sqrt(7.0 / 15);
+    private static readonly double[] PointX = [-Far, Far, Far, -Far, 0, Mid, 0, -Mid], PointY = [-Far, -Far, Far, Far, -Mid, 0, Mid, 0];
+
+    /// <summary>
+    /// What each corner's movement and two slopes, then the free turns, give at each inner point: three curvatures, two
+    /// shear strains and the spin. <paramref name="b"/> is [point, part, movement].
+    /// </summary>
+    private static bool Strains(ReadOnlySpan<double> xy, Span<double> b, Span<double> w)
     {
-        Span<double> q = stackalloc double[16], own = stackalloc double[16], gx = stackalloc double[4], gy = stackalloc double[4], side = stackalloc double[4], sx = stackalloc double[4], sy = stackalloc double[4];
-        for (var k = 0; k < n; k++) { q[2 * k] = d[3 * k + 1]; q[2 * k + 1] = d[3 * k + 2]; }
-        for (var k = 0; k < n; k++)
+        b.Clear();
+        Span<double> side = stackalloc double[4 * All], sx = stackalloc double[4], sy = stackalloc double[4], node = stackalloc double[8 * All];
+        side.Clear();
+        for (var k = 0; k < 4; k++)
         {
-            int j = (k + 1) % n, m = 2 * (n + k);
+            var j = (k + 1) % 4;
             double x = xy[2 * j] - xy[2 * k], y = xy[2 * j + 1] - xy[2 * k + 1], l = Math.Sqrt(x * x + y * y);
             if (!(l > 0)) return false;
             sx[k] = x / l; sy[k] = y / l;
-            q[m] = (q[2 * k] + q[2 * j]) / 2; q[m + 1] = (q[2 * k + 1] + q[2 * j + 1]) / 2;
-            own[m] = sx[k] * turns[k]; own[m + 1] = sy[k] * turns[k];
-            // the slope of the side less its mean turn: the shear along it
-            side[k] = (d[3 * j] - d[3 * k]) / l - (sx[k] * q[m] + sy[k] * q[m + 1]) - 2.0 / 3 * turns[k];
+            var o = side.Slice(k * All, All);
+            o[3 * j] = 1 / l; o[3 * k] = -1 / l;
+            o[3 * j + 1] = o[3 * k + 1] = -sx[k] / 2; o[3 * j + 2] = o[3 * k + 2] = -sy[k] / 2;
+            o[Corner + 2 * k] = -2.0 / 3 * sx[k]; o[Corner + 2 * k + 1] = -2.0 / 3 * sy[k];
         }
         // each corner's shear is the one that gives those of its two sides
-        for (var k = 0; k < n; k++)
+        for (var k = 0; k < 4; k++)
         {
-            var p = (k + n - 1) % n;
+            var p = (k + 3) % 4;
             var det = sx[k] * sy[p] - sy[k] * sx[p];
             if (Math.Abs(det) < 1e-9) return false;
-            gx[k] = (side[k] * sy[p] - side[p] * sy[k]) / det; gy[k] = (side[p] * sx[k] - side[k] * sx[p]) / det;
+            for (var i = 0; i < All; i++)
+            {
+                double one = side[k * All + i], two = side[p * All + i];
+                node[2 * k * All + i] = (one * sy[p] - two * sy[k]) / det; node[(2 * k + 1) * All + i] = (two * sx[k] - one * sx[p]) / det;
+            }
         }
-        Span<double> lx = stackalloc double[4], ly = stackalloc double[4], cx = stackalloc double[8], cy = stackalloc double[8], jac = stackalloc double[5], mean = stackalloc double[3];
+        Span<double> lx = stackalloc double[4], ly = stackalloc double[4], cx = stackalloc double[8], cy = stackalloc double[8], jac = stackalloc double[5];
+        Span<double> mean = stackalloc double[5 * All], across = stackalloc double[All], ax = stackalloc double[Points], ay = stackalloc double[Points];
+        mean.Clear(); across.Clear();
         double area = 0;
-        for (var g = 0; g < n; g++)
+        for (var g = 0; g < Points; g++)
         {
-            double x = n == 4 ? SolvedShells.QuadX[g] : SolvedShells.TriX[g], y = n == 4 ? SolvedShells.QuadY[g] : SolvedShells.TriY[g];
-            SolvedShells.Slopes(n, x, y, lx, ly, cx, cy);
-            SolvedShells.Jacobian(n, xy, lx, ly, jac);
+            double x = PointX[g], y = PointY[g];
+            SolvedShells.Slopes(4, x, y, lx, ly, cx, cy);
+            SolvedShells.Jacobian(4, xy, lx, ly, jac);
             if (!(jac[4] > 0)) return false;
-            w[g] = jac[4] * (n == 4 ? 1 : 1.0 / 6);
+            w[g] = jac[4] * (g < 4 ? 9.0 / 49 : 40.0 / 49);
             area += w[g];
-            var o = e.Slice(5 * g, 5);
-            o.Clear();
-            for (var k = 0; k < 2 * n; k++)
+            var o = b.Slice(g * Parts * All, Parts * All);
+            void Turn(Span<double> to, int first, int second, double fx, double fy, ReadOnlySpan<double> j)
             {
-                var (a, b) = SolvedShells.ToPlane(jac, cx[k], cy[k]);
-                double q1 = q[2 * k] + own[2 * k], q2 = q[2 * k + 1] + own[2 * k + 1];
-                o[0] += a * q1; o[1] += b * q2; o[2] += b * q1 + a * q2;
-                mean[0] += w[g] * a * own[2 * k]; mean[1] += w[g] * b * own[2 * k + 1]; mean[2] += w[g] * (b * own[2 * k] + a * own[2 * k + 1]);
+                var (dx, dy) = SolvedShells.ToPlane(j, fx, fy);
+                to[first] = dx; to[2 * All + first] = dy; to[5 * All + first] = dy / 2;
+                to[All + second] = dy; to[2 * All + second] = dx; to[5 * All + second] = -dx / 2;
             }
-            for (var k = 0; k < n; k++)
+            for (var k = 0; k < 4; k++)
             {
-                var v = n == 4 ? 0.25 * (1 + SolvedShells.CornerX[k] * x) * (1 + SolvedShells.CornerY[k] * y) : k == 0 ? 1 - x - y : k == 1 ? x : y;
-                o[3] += v * gx[k]; o[4] += v * gy[k];
+                Turn(o, 3 * k + 1, 3 * k + 2, lx[k], ly[k], jac);
+                Turn(o, Corner + 2 * k, Corner + 2 * k + 1, cx[4 + k], cy[4 + k], jac);
+            }
+            Turn(o, Corner + 8, Corner + 9, -2 * x * (1 - y * y), -2 * y * (1 - x * x), jac);
+            for (var k = 0; k < 4; k++)
+            {
+                var v = 0.25 * (1 + SolvedShells.CornerX[k] * x) * (1 + SolvedShells.CornerY[k] * y);
+                for (var i = 0; i < All; i++) { o[3 * All + i] += v * node[2 * k * All + i]; o[4 * All + i] += v * node[(2 * k + 1) * All + i]; }
+            }
+            for (var i = 0; i < All; i++) for (var a = i < Corner ? 3 : 0; a < 5; a++) mean[a * All + i] += w[g] * o[a * All + i];
+            (ax[g], ay[g]) = SolvedShells.ToPlane(jac, y, x);
+        }
+        // the shear: its mean, and the one part that changes across the element
+        double mx = 0, my = 0, size = 0;
+        for (var g = 0; g < Points; g++) { mx += w[g] * ax[g] / area; my += w[g] * ay[g] / area; }
+        for (var g = 0; g < Points; g++)
+        {
+            ax[g] -= mx; ay[g] -= my;
+            size += w[g] * (ax[g] * ax[g] + ay[g] * ay[g]);
+            for (var i = 0; i < All; i++) across[i] += w[g] * (ax[g] * b[(g * Parts + 3) * All + i] + ay[g] * b[(g * Parts + 4) * All + i]);
+        }
+        for (var g = 0; g < Points; g++)
+        {
+            var o = b.Slice(g * Parts * All, Parts * All);
+            for (var i = Corner; i < All; i++) for (var a = 0; a < 3; a++) o[a * All + i] -= mean[a * All + i] / area;
+            for (var i = 0; i < All; i++)
+            {
+                o[3 * All + i] = mean[3 * All + i] / area + ax[g] * across[i] / size;
+                o[4 * All + i] = mean[4 * All + i] / area + ay[g] * across[i] / size;
             }
         }
-        if (way.HasFlag(Way.MeanOut)) for (var g = 0; g < n; g++) for (var a = 0; a < 3; a++) e[5 * g + a] -= mean[a] / area;
         return true;
     }
 
-    /// <summary>M11, M22, M12, V13 and V23 (in the element's own plane) at each inner point.</summary>
-    /// <param name="n">3 or 4 corners.</param>
+    /// <summary>Six forces at each inner point, with the free turns at rest; <paramref name="s"/> is [point, part].</summary>
+    private static bool Rest(ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> s)
+    {
+        Span<double> e = stackalloc double[Points * Parts], one = stackalloc double[Points * Parts], held = stackalloc double[Inner * Points * Parts], k = stackalloc double[Inner * Inner], f = stackalloc double[Inner];
+        for (var a = 0; a < Points * Parts; a++) { double v = 0; for (var i = 0; i < Corner; i++) v += b[a * All + i] * d[i]; e[a] = v; }
+        Stresses(e, sec, mat, s);
+        for (var i = 0; i < Inner; i++)
+        {
+            for (var a = 0; a < Points * Parts; a++) one[a] = b[a * All + Corner + i];
+            Stresses(one, sec, mat, held.Slice(i * Points * Parts, Points * Parts));
+        }
+        for (var i = 0; i < Inner; i++)
+        {
+            f[i] = -Work(b, w, s, Corner + i);
+            for (var j = 0; j < Inner; j++) k[Inner * i + j] = j < i ? k[Inner * j + i] : Work(b, w, held.Slice(j * Points * Parts, Points * Parts), Corner + i);
+        }
+        if (!Solve(Inner, k, f)) return false;
+        for (var i = 0; i < Inner; i++) for (var a = 0; a < Points * Parts; a++) s[a] += f[i] * held[i * Points * Parts + a];
+        return true;
+    }
+
+    /// <summary>
+    /// M11, M22, M12, V13 and V23 (in the element's own plane) at each of the thin element's inner points
+    /// (<see cref="SolvedShells.QuadX"/>), so they are taken to the corners the same way: the moments go straight from the four points
+    /// by the corners, the shears are the same over the whole element.
+    /// </summary>
+    /// <param name="n">3 or 4 corners; three are not worked out.</param>
     /// <param name="xy">The corners in the element's plane.</param>
     /// <param name="d">Each corner's movement across the plane and its two slopes.</param>
     public static bool Forces(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> five)
     {
-        Span<double> e = stackalloc double[20], w = stackalloc double[4], one = stackalloc double[80], s = stackalloc double[80], turns = stackalloc double[4], none = stackalloc double[12];
-        Span<double> k = stackalloc double[16], f = stackalloc double[4];
-        if (!Strains(n, xy, d, turns, way, e, w)) return false;
-        Stresses(n, e, sec, mat, five);
-        // the free turns are the ones that leave no force on them
-        for (var i = 0; i < n; i++)
+        Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts];
+        if (n != 4 || !Strains(xy, b, w) || !Rest(b, w, d, sec, mat, s)) return false;
+        double area = 0, v1 = 0, v2 = 0;
+        for (var g = 0; g < Points; g++) { area += w[g]; v1 += w[g] * s[g * Parts + 3]; v2 += w[g] * s[g * Parts + 4]; }
+        for (var g = 0; g < 4; g++)
         {
-            turns.Clear(); turns[i] = 1;
-            if (!Strains(n, xy, none, turns, way, one.Slice(20 * i, 20), w)) return false;
-            Stresses(n, one.Slice(20 * i, 20), sec, mat, s.Slice(20 * i, 20));
+            for (var a = 0; a < 3; a++)
+            {
+                double v = 0;
+                for (var p = 0; p < 4; p++) v += 0.25 * (1 + SolvedShells.QuadX[g] / PointX[p]) * (1 + SolvedShells.QuadY[g] / PointY[p]) * s[p * Parts + a];
+                five[5 * g + a] = v;
+            }
+            five[5 * g + 3] = v1 / area; five[5 * g + 4] = v2 / area;
         }
-        for (var i = 0; i < n; i++)
-        {
-            f[i] = -Work(n, one.Slice(20 * i, 20), five, w);
-            for (var j = 0; j < n; j++) k[4 * i + j] = Work(n, one.Slice(20 * i, 20), s.Slice(20 * j, 20), w);
-        }
-        if (!Solve(n, k, f)) return false;
-        for (var i = 0; i < n; i++) for (var a = 0; a < 5 * n; a++) five[a] += f[i] * s[20 * i + a];
         return true;
     }
 
     /// <summary>The force and two moments each corner takes, against <paramref name="d"/>'s movement and slopes.</summary>
     public static bool Joints(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> rows)
     {
-        Span<double> five = stackalloc double[20], e = stackalloc double[20], w = stackalloc double[4], one = stackalloc double[12], turns = stackalloc double[4];
-        if (!Forces(n, xy, d, sec, mat, way, five)) return false;
-        for (var i = 0; i < 3 * n; i++)
-        {
-            one.Clear(); one[i] = 1;
-            if (!Strains(n, xy, one, turns, way, e, w)) return false;
-            rows[i] = Work(n, e, five, w);
-        }
+        Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts];
+        if (n != 4 || !Strains(xy, b, w) || !Rest(b, w, d, sec, mat, s)) return false;
+        for (var i = 0; i < Corner; i++) rows[i] = Work(b, w, s, i);
         return true;
     }
 
-    private static void Stresses(int n, ReadOnlySpan<double> e, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> o)
+    private static void Stresses(ReadOnlySpan<double> e, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> o)
     {
-        double t = sec.BendingThickness, bend = mat.E / (1 - mat.Nu * mat.Nu) * t * t * t / 12, shear = 5.0 / 6 * mat.G * sec.Thickness;
-        for (var g = 0; g < n; g++)
+        double t = sec.BendingThickness, plate = mat.E * t * t * t / 12, bend = plate / (1 - mat.Nu * mat.Nu), shear = 5.0 / 6 * mat.G * sec.Thickness;
+        for (var g = 0; g < Points; g++)
         {
-            SolvedShells.Stiff(bend, mat.Nu, sec.Modifiers, 3, e[5 * g], e[5 * g + 1], e[5 * g + 2], o.Slice(5 * g, 3));
-            o[5 * g + 3] = shear * sec.Shear13 * e[5 * g + 3]; o[5 * g + 4] = shear * sec.Shear23 * e[5 * g + 4];
+            SolvedShells.Stiff(bend, mat.Nu, sec.Modifiers, 3, e[Parts * g], e[Parts * g + 1], e[Parts * g + 2], o.Slice(Parts * g, 3));
+            o[Parts * g + 3] = shear * sec.Shear13 * e[Parts * g + 3]; o[Parts * g + 4] = shear * sec.Shear23 * e[Parts * g + 4];
+            o[Parts * g + 5] = Spin * plate * e[Parts * g + 5];
         }
     }
 
-    private static double Work(int n, ReadOnlySpan<double> e, ReadOnlySpan<double> s, ReadOnlySpan<double> w)
+    /// <summary>The force on one movement.</summary>
+    private static double Work(ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> s, int at)
     {
         double sum = 0;
-        for (var g = 0; g < n; g++) for (var a = 0; a < 5; a++) sum += w[g] * e[5 * g + a] * s[5 * g + a];
+        for (var g = 0; g < Points; g++) for (var a = 0; a < Parts; a++) sum += w[g] * b[(g * Parts + a) * All + at] * s[g * Parts + a];
         return sum;
     }
 
@@ -144,20 +203,20 @@ public static class ThickPlate
         for (var c = 0; c < n; c++)
         {
             var p = c;
-            for (var r = c + 1; r < n; r++) if (Math.Abs(k[4 * r + c]) > Math.Abs(k[4 * p + c])) p = r;
-            if (!(Math.Abs(k[4 * p + c]) > 0)) return false;
-            if (p != c) { for (var j = 0; j < n; j++) (k[4 * c + j], k[4 * p + j]) = (k[4 * p + j], k[4 * c + j]); (f[c], f[p]) = (f[p], f[c]); }
+            for (var r = c + 1; r < n; r++) if (Math.Abs(k[Inner * r + c]) > Math.Abs(k[Inner * p + c])) p = r;
+            if (!(Math.Abs(k[Inner * p + c]) > 0)) return false;
+            if (p != c) { for (var j = 0; j < n; j++) (k[Inner * c + j], k[Inner * p + j]) = (k[Inner * p + j], k[Inner * c + j]); (f[c], f[p]) = (f[p], f[c]); }
             for (var r = c + 1; r < n; r++)
             {
-                var by = k[4 * r + c] / k[4 * c + c];
-                for (var j = c; j < n; j++) k[4 * r + j] -= by * k[4 * c + j];
+                var by = k[Inner * r + c] / k[Inner * c + c];
+                for (var j = c; j < n; j++) k[Inner * r + j] -= by * k[Inner * c + j];
                 f[r] -= by * f[c];
             }
         }
         for (var r = n - 1; r >= 0; r--)
         {
-            for (var j = r + 1; j < n; j++) f[r] -= k[4 * r + j] * f[j];
-            f[r] /= k[4 * r + r];
+            for (var j = r + 1; j < n; j++) f[r] -= k[Inner * r + j] * f[j];
+            f[r] /= k[Inner * r + r];
         }
         return true;
     }

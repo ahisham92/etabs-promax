@@ -435,7 +435,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             }
             f[8 * g + 6] = q1; f[8 * g + 7] = q2;
         }
-        if (sec.Thick && !thick.HasFlag(ThickPlate.Way.SlopeShears)) for (var g = 0; g < n; g++) five.Slice(5 * g + 3, 2).CopyTo(f.Slice(8 * g + 6, 2));
+        if (sec.Thick) for (var g = 0; g < n; g++) five.Slice(5 * g + 3, 2).CopyTo(f.Slice(8 * g + 6, 2));
 
         // to the corners, then into the element's own axes
         ReadOnlySpan<double> ax = el.Axes ?? Global;

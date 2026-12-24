@@ -19,7 +19,7 @@ namespace CsiProMax.Assistant.Tools;
 /// class it has (a plain one, one with temperature, one with steps, the modes). Until that is done the values are said to be not
 /// proven yet; a call or class that differs is taken out and read from the program as before; up to
 /// <see cref="MostRest"/> elements that differ are read from the program for every load case instead.
-/// What cannot be worked out (spectra, modes, histories, nonlinear cases, thick or layered shells, releases) stays with
+/// What cannot be worked out (spectra, modes, histories, nonlinear cases, layered shells, releases) stays with
 /// the program, load case by load case.
 ///
 /// Kept in the results folder as <see cref="FileName"/>, so the results show after the program is closed.
@@ -166,7 +166,7 @@ internal sealed class SolvedResults
         {
             if (Size(y.Units.Force, Forces) is not { } f || Size(force, Forces) is not { } pf || Size(y.Units.Length, Lengths) is not { } l || Size(length, Lengths) is not { } pl)
             { why = $"units {y.Units.Force}, {y.Units.Length} and {force}, {length} are not known"; return null; }
-            var m = SolvedMembers.Open(y.BasePath + ".Y_", thick: IsSafe(edb));
+            var m = SolvedMembers.Open(y.BasePath + ".Y_");
             if (m.JointNames.Count != y.Joints.Count || y.Joints.Any(j => j.Name != m.JointNames[j.Index])) { why = "the joints of the analysis model are not in the order expected"; return null; }
             var made = new SolvedResults(y, m, folder, cases, loads, f == pf ? 1 : f / pf, l == pl ? 1 : l / pl) { _edb = edb };
             return made;
@@ -671,6 +671,7 @@ internal sealed class SolvedResults
                     case "AreaJointForceShell": ok = shells.Joints(at, u, start, factors, into); break;
                     default:
                         ok = shells.Work(at, u, factors, into);
+                        if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);
                         if (ok && call != "AreaForceShell") for (var i = 0; i < count; i++) Face(call, at, into.Slice(8 * i, 8));
                         break;
                 }
@@ -705,6 +706,23 @@ internal sealed class SolvedResults
         o[0] = e1 - h * k1; o[1] = e2 - h * k2; o[2] = e3 - h * k3;
         o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
         o[6] *= 1.2 / (mat.G * t * sec.Shear13); o[7] *= 1.2 / (mat.G * t * sec.Shear23);
+    }
+
+    /// <summary>
+    /// The strains in the plane of a thick shell, as SAP2000 26.3 gives them (s5-thick, 2026-12-24, every digit): the membrane forces
+    /// it lists are taken to the corners from the points at 0.58, but the strains from the same points as if they lay at 0.88,
+    /// where a thick shell's bending is worked out. So what changes across the element is 0.65 of the forces' own.
+    /// </summary>
+    private void ThickStrain(int at, Span<double> o, int corners)
+    {
+        if (corners != 4 || !_m.ShellSections[_m.Shells[at].Section].Thick) return;
+        var near = Math.Sqrt(3.0 / 7);
+        for (var a = 0; a < 3; a++)
+        {
+            double p = o[a], q = o[8 + a], r = o[16 + a], s = o[24 + a];
+            double mean = (p + q + r + s) / 4, x = near * (q + r - p - s) / 4, y = near * (r + s - p - q) / 4, xy = near * near * (p + r - q - s) / 4;
+            o[a] = mean - x - y + xy; o[8 + a] = mean + x - y - xy; o[16 + a] = mean + x + y + xy; o[24 + a] = mean - x + y - xy;
+        }
     }
 
     private static (double, double, double) Strain(SolvedMembers.Material mat, double[] mods, int from, double size, double a, double b, double c)
