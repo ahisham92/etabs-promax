@@ -798,6 +798,11 @@ static class RunMonitorTests
                 var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, served)!;
                 Check(served.SequenceEqual(["DEAD"]) && notes.Any(n => n.Contains("LIVE") && n.Contains("still being read")), "LIVE is still being read: " + string.Join(" / ", notes));
                 Check(t["Joint Displacements"]!["rows"]!.AsArray().Count == 1, "what is in is shown");
+                // The table with the joints of the analysis mesh is the same rows (m5's, every value the same as ETABS's own table, 2026-12-24).
+                const string mesh = "Joint Displacements (Including Internal Mesh Joints)";
+                var both = NumericResults.Tables(folder, "S", ["Joint Displacements", mesh], ["DEAD"], [], [])!;
+                Check(both.Count == 2 && both[mesh]!["name"]!.GetValue<string>() == mesh && JsonNode.DeepEquals(both[mesh]!["rows"], t["Joint Displacements"]!["rows"]), "both names: " + both.ToJsonString());
+                Check(Pack.Later(new TableName(mesh, mesh, false)) && NumericResults.Tables(folder, "S", [mesh], ["DEAD"], [], [])![mesh] is not null, "the mesh joints' table alone");
                 notes.Clear();
                 NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, [], reading: false);
                 Check(notes.Count == 1 && !notes[0].Contains("still being read"), "once the run has ended nothing is still being read: " + string.Join(" / ", notes));

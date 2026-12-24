@@ -234,13 +234,28 @@ static class LargeModelTests
             foreach (var name in both) ((JsonObject)content["tables"]!).Remove(name);
             content["manifest"]!["left_out_for_time"] = new JsonArray(both.Select(n => (JsonNode)n).ToArray());
             link.Asked.Clear();
-            Equal("Analysis Messages, Joint Displacements", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, slow: false)), "before the checks");
+            Equal("Analysis Messages", string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, slow: false)), "before the checks");
             Check(!link.Asked.Any(a => slow.Contains(a.Split('|')[0])), "a slow table asked before the checks");
-            Equal(3, content["manifest"]!["left_out_for_time"]!.AsArray().Count, "still named as not read");
+            Equal(4, content["manifest"]!["left_out_for_time"]!.AsArray().Count, "still named as not read");
             link.Asked.Clear();
             link.Silent = slow[0] + "|LIVE";
-            Equal("Joint Design Reactions, Modal Direction Factors, " + slow[0], string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, slow: true)), "after the checks, the one that did not come back last");
+            Equal("Joint Design Reactions, Joint Displacements, Modal Direction Factors, " + slow[0], string.Join(", ", ResultsCheck.ReadCutForCases(link, content, null, slow: true)), "after the checks, the one that did not come back last");
             Equal(2, content["tables"]![slow[0]]!["rows"]!.AsArray().Count, "the load cases that came back are kept");
+            // One that takes too long keeps the load cases it had time for, and names the others.
+            ((JsonObject)content["tables"]!).Remove("Joint Design Reactions");
+            content["manifest"]!["left_out_for_time"] = new JsonArray("Joint Design Reactions");
+            var most = ResultsCheck.SlowMost;
+            try
+            {
+                ResultsCheck.SlowMost = TimeSpan.FromMilliseconds(150);
+                link.Wait = 200;
+                ResultsCheck.ReadCutForCases(link, content, null, slow: true);
+            }
+            finally { ResultsCheck.SlowMost = most; link.Wait = 0; }
+            Equal(1, content["tables"]!["Joint Design Reactions"]!["rows"]!.AsArray().Count, "the load case there was time for");
+            Check(content["manifest"]!["notes"]!.AsArray().Any(n => n!.ToString().Contains("'Joint Design Reactions' is without LIVE (no time left), MODAL (no time left)", StringComparison.Ordinal)), "the others are named");
+            Check(!Pack.PastBudget(), "no limit is left behind");
+            Check(ResultsCheck.Run(link, content, [], [], new HashSet<string>()).Lines.Any(l => l.StartsWith("'Joint Design Reactions'", StringComparison.Ordinal) && l.Contains("without LIVE", StringComparison.Ordinal)), "the check says the table is not whole");
             // Every table is named once by the check, from the list read before the program stopped answering.
             var known = link.Tables();
             link.Silent = "";
@@ -292,7 +307,7 @@ static class LargeModelTests
         internal readonly List<string> Asked = [];
         /// <summary>The table and load case that does not come back; empty: the program answers nothing any more.</summary>
         internal string? Silent;
-        internal int ListsAfter;
+        internal int ListsAfter, Wait;
         public override IReadOnlyList<string> LoadCases() => ["DEAD", "LIVE", "MODAL"];
         public override IReadOnlyList<string> Combos() => ["ULT"];
         public override IReadOnlyList<TableName> Tables()
@@ -304,6 +319,7 @@ static class LargeModelTests
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             Asked.Add($"{key}|{string.Join("+", (cases ?? []).Concat(combos ?? []))}");
+            Thread.Sleep(Wait);
             if (Asked[^1] == Silent) throw new EtabsException("it did not come back");
             return new(["Case", "Mode"], [[key.StartsWith("Modal", StringComparison.Ordinal) ? "MODAL" : "DEAD", "1"]]);
         }
