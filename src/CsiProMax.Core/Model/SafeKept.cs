@@ -86,8 +86,24 @@ public static class SafeKept
                 if (row.GetValueOrDefault("Name") is { } name && springs.Exists(s => s.Name == name && StructureExtras.SpringTable(s.Kind) == t)) yield return (t, name, row);
     }
 
+    const string SlabPreferences = "Concrete Slab Design Preferences - ";
+    static bool IsPreference(string table) => table.StartsWith(SlabPreferences, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The items of a slab design preferences form that SAFE's own file has no known place for (EdbModel.Safe20Beside; Ahmed 2026-12-24: nothing left
+    /// open). They stay in the form's row, are kept beside the .FDB, and the Engine's Run puts them into SAFE through its own table.</summary>
+    public static IReadOnlyList<string> NoPlace(StructuralModel m, string table) => m.Target != ProgramOptions.Safe || !IsPreference(table) ? []
+        : ProgramFiles.EdbModel.Safe20Beside(table[SlabPreferences.Length..], int.TryParse(m.ProgramVersion.Split('.')[0], out var v) && v < 22);
+
+    /// <summary>Those items as they are set, a row for each code's form.</summary>
+    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> PreferenceRows(StructuralModel m)
+    {
+        if (m.Target != ProgramOptions.Safe) yield break;
+        foreach (var (table, rows) in m.DefinitionTables ?? [])
+            if (NoPlace(m, table) is { Count: > 0 } keys && rows is [var all, ..] && all.Where(kv => keys.Contains(kv.Key) && kv.Value.Length > 0).ToDictionary(kv => kv.Key, kv => kv.Value) is { Count: > 0 } row) yield return (table, "", row);
+    }
+
     /// <summary>Every row under its whole table name, the springs' own tables with them.</summary>
-    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> All(StructuralModel m) => Of(m).Select(x => (Prefix + x.Table, x.Name, x.Row)).Concat(OwnRows(m)).Concat(ObjectRows(m));
+    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> All(StructuralModel m) => Of(m).Select(x => (Prefix + x.Table, x.Name, x.Row)).Concat(OwnRows(m)).Concat(ObjectRows(m)).Concat(PreferenceRows(m));
 
     /// <summary>The rows as the .FDB itself holds them, in its own units; none when there is nothing to compare.</summary>
     static List<ProgramFiles.EdbSafeValues.Row> InFile(StructuralModel m, string fdb)
@@ -253,12 +269,13 @@ public static class SafeKept
     {
         var rows = Beside(m, fdb);
         // A beam section's bar materials and covers are written into the .FDB with the section; they stay here for the .f2k, unsaid.
-        var all = rows.Where(x => !Own(x.Table) && !OnObjects(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
+        var all = rows.Where(x => !Own(x.Table) && !OnObjects(x.Table) && !IsPreference(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
         {
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
             BeamOverwrites => $"{x.Name}'s beam design overwrites",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
-        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + (x.Table.Equals(RibTable, StringComparison.OrdinalIgnoreCase) ? "'s rib locations" : "'s floor meshing option"))).Where(s => s.Length > 0).ToList();
+        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + (x.Table.Equals(RibTable, StringComparison.OrdinalIgnoreCase) ? "'s rib locations" : "'s floor meshing option")))
+            .Concat(rows.Where(x => IsPreference(x.Table)).Select(x => $"{x.Table[SlabPreferences.Length..]}'s slab design preferences {string.Join(", ", x.Row.Select(kv => kv.Key + " " + kv.Value))}")).Where(s => s.Length > 0).ToList();
         return all.Count == 0 ? "" : $". Not in SAFE's own file: {string.Join("; ", all.Take(6))}{(all.Count > 6 ? $" and {all.Count - 6} more" : "")}. No save of SAFE shows where it keeps {(all.Count == 1 ? "this" : "these")}: the Engine keeps {(all.Count == 1 ? "it" : "them")} beside the file and writes {(all.Count == 1 ? "it" : "them")} into the .f2k (not proven), so set {(all.Count == 1 ? "it" : "them")} in SAFE before you rely on {(all.Count == 1 ? "it" : "them")}";
     }
 
@@ -281,7 +298,7 @@ public static class SafeKept
         return file with { Rows = (file.Rows ?? []).Select(k => Full(k.Table) is null && Full(Prefix + k.Table) is { } full && (!Own(k.Table) || k.Row.ContainsKey("Nonlinear Option for U2")) ? k with { Table = full } : k).ToList() };
     }
 
-    static string FdbStamp(string fdb)
+    internal static string FdbStamp(string fdb)
     {
         if (!File.Exists(fdb)) return "";
         using var s = File.OpenRead(fdb);
@@ -293,7 +310,8 @@ public static class SafeKept
     {
         if (m.Target != ProgramOptions.Safe) return "";
         var was = m.DefinitionTables;
-        m.DefinitionTables = was?.Where(t => !Has(t.Key) && !Own(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
+        List<Dictionary<string, string>> Rest(string table, List<Dictionary<string, string>> rows) => NoPlace(m, table) is { Count: > 0 } keys ? rows.Select(r => r.Where(kv => !keys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)).Where(r => r.Count > 0).ToList() : rows;
+        m.DefinitionTables = was?.Where(t => !Has(t.Key) && !Own(t.Key)).Select(t => (t.Key, Value: Rest(t.Key, t.Value))).Where(t => t.Value.Count > 0 || !IsPreference(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
         var held = m.LineAssigns.Cast<Assign>().Concat(m.AreaAssigns).Where(a => a.Tables?.Keys.Any(OnObjects) == true).Select(a => (a, a.Tables)).ToList();
         foreach (var (a, tables) in held) a.Tables = WithoutKept(m, tables);
         try { return ModelFile.Stamp(m); } finally { m.DefinitionTables = was; foreach (var (a, tables) in held) a.Tables = tables; }
@@ -338,6 +356,13 @@ public static class SafeKept
                 if (k.Part)
                 {
                     if (m.DefinitionTables?.GetValueOrDefault(k.Table)?.Find(r => ProgramFiles.EdbSafeValues.NameOf(r) == k.Name) is { } had) foreach (var (f, v) in k.Row) had.TryAdd(f, v);
+                    continue;
+                }
+                if (IsPreference(k.Table))
+                {
+                    var tables = m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                    var list = tables.TryGetValue(k.Table, out var own) && own.Count > 0 ? own : tables[k.Table] = [new(StringComparer.Ordinal)];
+                    foreach (var (f, v) in k.Row) list[0].TryAdd(f, v);
                     continue;
                 }
                 if (OnObjects(k.Table))

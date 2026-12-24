@@ -76,7 +76,7 @@ public sealed partial class EdbEdits
     public void SetSafe20DesignCode(string code)
     {
         var (slab, frame) = Safe20DesignPreferences();
-        if (EdbModel.Safe20CodeOf(code) is not { } to) { SetSafe20CodeName(slab, frame, code); return; }
+        if (EdbModel.Safe20CodeOf(code) is not { } to || to.Only227 && IsSafe20) { SetSafe20CodeName(slab, frame, code); return; }
         var editions = EdbModel.Safe20CodeOf(slab.Items![0].Text) is { } from && from.Aci && to.Aci;
         foreach (var (key, at, own) in editions ? [] : to.Factors)
         {
@@ -109,8 +109,8 @@ public sealed partial class EdbEdits
     {
         var (slab, frame) = Safe20DesignPreferences();
         if (EdbModel.Safe20CodeOf(code) is not { Aci: false } of || of.InFile != slab.Items![0].Text || of.Factors.FirstOrDefault(f => f.Key == key) is not { Key: { Length: > 0 } } factor) throw Refused($"the slab design preference {key} of {code}");
-        // SP 63's gamma b are factors on the strength, so one below 1 is right (0.9).
-        if (!double.IsFinite(value) || value <= 0 || key.StartsWith("Phi", StringComparison.Ordinal) && value > 1 || key.StartsWith("Gamma", StringComparison.Ordinal) && !of.Code.StartsWith("SP 63", StringComparison.Ordinal) && value < 1) throw Refused($"the slab design preference {key} {N(value)} of {code}");
+        // SP 63's gamma b are factors on the strength, so one below 1 is right (0.9); so is China's importance factor of a minor building (GB 50010-2010 3.3.2).
+        if (!double.IsFinite(value) || value <= 0 || key.StartsWith("Phi", StringComparison.Ordinal) && value > 1 || key.StartsWith("Gamma", StringComparison.Ordinal) && !of.Code.StartsWith("SP 63", StringComparison.Ordinal) && key != "Gamma0" && value < 1) throw Refused($"the slab design preference {key} {N(value)} of {code}");
         SetDouble(slab.Items![EdbModel.SlabPreferencePlace(slab, factor.Field)], value);
         SetSafe20FrameAsPhis(slab, frame, of);
         NotProven($"slab design preference {key} of {of.Code}");
