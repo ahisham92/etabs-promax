@@ -79,6 +79,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
 {
     readonly Stack<string> owners = new();
     const int MaxCount = 50_000_000;
+    /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
+    bool designed;
 
     /// <summary>Section n (1-based, as the layouts number them) from start to end, by its Section line. The whole
     /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
@@ -303,6 +305,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 owners.Push(cls);
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
+                if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - 1] == 1;
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields });
                 return at;
             }
@@ -335,14 +338,23 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // Read only when the Z(...) just before it held 0 (edits2/28 and A36 saved by ETABS 23.2: a spring
                 // property keeps either a list of links or one spring's numbers inline). After a whole number, read only
                 // when that number is not 0: a beam's web openings, whose list is there only when it has some (OW01,
-                // ETABS 23.2, 2026-12-23).
-                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 }))
+                // ETABS 23.2, 2026-12-23). After a list, read only when the byte just before that list is 1: the design envelopes
+                // of composite beams, which follow all of their overwrites (OW01, and design-small of 2026-12-24 with 12 beams and none).
+                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 })
+                    && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }]))
                 {
                     output.Add(new Value { Kind = f.Kind, Name = f.Name });
                     return at;
                 }
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
+                return at;
+            }
+            case Kind.WhenDesigned:
+            {
+                var fields = designed ? new List<Value>() : null;
+                if (fields is not null) foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = fields });
                 return at;
             }
@@ -523,7 +535,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 else { BinaryPrimitives.WriteInt32LittleEndian(buffer, value.Items.Count); output.Write(buffer[..4]); }
                 foreach (var v in value.Items) Write(v, output);
                 return;
-            case Kind.Otherwise:
+            case Kind.Otherwise or Kind.WhenDesigned:
                 if (value.Items is null) return;
                 foreach (var v in value.Items) Write(v, output);
                 return;

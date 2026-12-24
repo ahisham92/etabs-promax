@@ -37,7 +37,7 @@ public static class DesignResults
 
     public static IReadOnlyList<Family> All { get; } = [Steel, Concrete, Composite, CompositeColumn, Joist, Connection, Pier, Spandrel, Slab, Punching, Aluminum, ColdFormed, Shell, OtherFrame];
 
-    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity"];
+    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity", "hingesdef"];
     private static readonly string[] DesignWords = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
 
     /// <summary>SAP2000 numbers its design tables ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "Concrete Shell Design 1 -
@@ -135,7 +135,7 @@ public static class DesignResults
             var type = n.Contains("area", StringComparison.Ordinal) || n.Contains("wall", StringComparison.Ordinal) || n.Contains("shell", StringComparison.Ordinal) ? "a" : "f";
             var unique = Col(data.Fields, "UniqueName", "Unique Name", "Area", "Frame");
             var pier = Col(data.Fields, "Pier Name", "PierName", "Pier", "Pier Label", "PierLabel");
-            var spandrel = Col(data.Fields, "Spandrel Name", "SpandrelName", "Spandrel", "Spandrel Label", "SpandrelLabel");
+            var spandrel = Col(data.Fields, "Spandrel Name", "SpandrelName", "Spandrel", "Spandrel Label", "SpandrelLabel", "SpandName", "SpandLabel"); // the last two are ETABS 23.2's own keys // ETABS itself
             if (unique < 0 || pier < 0 && spandrel < 0) continue;
             foreach (var r in data.Rows) Put(type, r[unique], pier >= 0 ? r[pier] : null, spandrel >= 0 ? r[spandrel] : null);
         }

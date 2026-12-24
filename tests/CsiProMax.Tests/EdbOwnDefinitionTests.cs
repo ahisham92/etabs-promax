@@ -147,6 +147,16 @@ static class EdbOwnDefinitionTests
                      ("RN7", "RN10", "a steel's and a concrete's weight, U and A changed") })
             if (File.Exists($"{renames}/{before}/{before}.EDB") && File.Exists($"{renames}/{after}/{after}.EDB"))
                 yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs($"{renames}/{before}/{before}.EDB", $"{renames}/{after}/{after}.EDB", _ => true));
+        // Script IU (2026-12-24): what ETABS 23.2 leaves when a definition in use is deleted, straight away (IU1, IU2) and freed first
+        // (IU4). Left out: what ETABS works out again as it opens or saves (IU3, whose delete it refused, has the same): a frame's
+        // field 127, the list of pier sections by story and each wall's number in it (after the delete ETABS's own table still had the old pier's column), the joints of each story's diaphragm, which the Engine empties for it. In IU1
+        // ETABS saved an empty place where the group's section cut was; the Engine takes the place out too, as IU4 has it.
+        const string inUse = "/mnt/project-files/pc-captures/tonight/sapsaves26/results/INUSE";
+        static bool Kept(string d) => !new[] { "/StoryDiaphragm/", "/ProjectInformation/14", "/Frame/127/0", "/WallSection", "/Piers", "section 1/44/", "/Shell/38", "section 7/SectionCuts: 1 and 2 items" }.Any(x => d.Contains(x, StringComparison.Ordinal));
+        foreach (var (after, what) in new[] { ("IU1", "a group a section cut takes deleted"), ("IU2", "a diaphragm a floor is on deleted"),
+                     ("IU4", "a group, a diaphragm and a pier with overwrites deleted after their cut, floor and wall were freed") })
+            if (File.Exists($"{inUse}/IU0/IU0.EDB") && File.Exists($"{inUse}/{after}/{after}.EDB"))
+                yield return ($"own definitions: {what}, written as ETABS 23.2 saved it ({after})", () => AsEtabs($"{inUse}/IU0/IU0.EDB", $"{inUse}/{after}/{after}.EDB", Kept));
         if (File.Exists($"{renames}/RN3/RN3.EDB"))
             yield return ("own definitions: a diaphragm is added to and taken off a file ETABS deleted one from (RN3)", () =>
             {

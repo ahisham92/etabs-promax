@@ -380,7 +380,7 @@ static class SdbModelTests
             var model = Model();
             model.Items!.Add(new Value { Kind = Kind.Record, Name = "SteelPreferences", Class = "S_SteelPreferences", Format = 10, Items = [Txt("AISC 360-16", "Code"), Raw(steel)] });
             model.Items.Add(new Value { Kind = Kind.Record, Name = "ConcretePreferences", Class = "S_ConcretePreferences", Format = 15, Items = [Txt("ACI 318-19", "Code"), Raw(new byte[1062])] });
-            var aluminum = new byte[462];
+            var aluminum = new byte[461];
             BitConverter.GetBytes(1).CopyTo(aluminum, 0);
             BitConverter.GetBytes(1).CopyTo(aluminum, 56);
             BitConverter.GetBytes(2).CopyTo(aluminum, 448); // Effective Length (sap-vars w010)

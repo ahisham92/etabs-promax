@@ -46,9 +46,10 @@ public static class Pack
     /// <summary>
     /// The usual tables of a quick first pack: a row for each story, mode or load case, never one for each joint or
     /// member ("Joint ..." and "Element ..." tables are millions of rows on a large model: Ahmed's real model,
-    /// 2026-11-28, 762,926 degrees of freedom and 109 load cases).
+    /// 2026-11-28, 762,926 degrees of freedom and 109 load cases). "Story Stiffness" comes with the other tables: it took ETABS
+    /// 153 of the 311 s these tables took on the large model, for 48 rows (2026-12-24).
     /// </summary>
-    internal static bool Quick(string usualTable) =>
+    internal static bool Quick(string usualTable) => !usualTable.Equals("Story Stiffness", StringComparison.OrdinalIgnoreCase) &&
         !usualTable.StartsWith("Joint ", StringComparison.OrdinalIgnoreCase) && !usualTable.StartsWith("Element ", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -85,9 +86,10 @@ public static class Pack
 
     /// <summary>
     /// Tables read later (<see cref="Later"/>), for the load cases and combinations asked, one at a time: the tables as a
-    /// pack holds them, by name (a table with no rows for those cases is there with its fields and no rows).
+    /// pack holds them, by name (a table with no rows for those cases is there with its fields and no rows). With the
+    /// pack's tables given, the load cases read are kept when a later one does not come back.
     /// </summary>
-    public static JsonObject ReadLater(ICsiLink e, IReadOnlyList<string> names, IReadOnlyList<string> cases, IReadOnlyList<string> combos, List<string> notes)
+    public static JsonObject ReadLater(ICsiLink e, IReadOnlyList<string> names, IReadOnlyList<string> cases, IReadOnlyList<string> combos, List<string> notes, JsonObject? packTables = null)
     {
         using var session = PackSession.Start(e);
         var known = e.Tables();
@@ -100,7 +102,7 @@ public static class Pack
             TableData data;
             // Only a joint or member table is long enough to be read a load case at a time. A table of the modes or the messages
             // was read once for each of a large model's 109 load cases and 497 combinations: 3 minutes for 3 rows (2026-12-24).
-            try { data = cases.Count + combos.Count == 1 || cases.Count + combos.Count > 0 && !Later(t) ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes); }
+            try { data = cases.Count + combos.Count == 1 || cases.Count + combos.Count > 0 && !Later(t) ? timing.Read(e, t, cases, combos) : ByCase(e, t, cases, combos, timing, notes, packTables); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             tables[t.Name] = TableJson(t.Name, data, int.MaxValue, notes, null);
         }
@@ -471,14 +473,18 @@ public static class Pack
     /// Flexural Stress Check - Long Term / Normal / Transfer" as empty and gave 708 rows each (0.4.73 full test), so the
     /// pack left real design results out. Read: every such table of a design family that has data, unless it is of a
     /// design code other than the ones that family's tables with data are of (ETABS lists a table per code, all codes).
+    /// A code's second table is of the same code: "AISC 360-16 Castellatd/Cellular" had 16 rows and was left out (2026-12-24).
     /// </summary>
     internal static IReadOnlyList<TableName> DesignListedEmpty(IReadOnlyList<TableName> known)
     {
         var with = known.Where(t => !t.Empty && DesignResults.IsDesignTable(t.Name)).ToList();
         var codes = with.GroupBy(t => DesignResults.FamilyOf(t.Name)!.Key)
             .ToDictionary(g => g.Key, g => g.Select(t => CodeOf(t.Name)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
-        return known.Where(t => t.Empty && !SapDetails(t.Name) && DesignResults.FamilyOf(t.Name) is { } f && codes.TryGetValue(f.Key, out var used)
-                && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code)))
+        // The punching table is the only one of its kind and names no code: ETABS 23.2 listed it as empty after a slab design
+        // and gave its 40 rows (Ahmed's PC, 2026-12-24), so once any design has data it is asked for.
+        return known.Where(t => t.Empty && !SapDetails(t.Name) && DesignResults.FamilyOf(t.Name) is { } f
+                && (f == DesignResults.Punching && with.Count > 0 && CodeOf(t.Name) is null || codes.TryGetValue(f.Key, out var used)
+                && (CodeOf(t.Name) is not { } code || used.Count == 0 || used.Contains(code) || used.Any(u => code.StartsWith(u + " ", StringComparison.OrdinalIgnoreCase)))))
             .DistinctBy(t => t.Key).ToList();
     }
 
@@ -699,6 +705,15 @@ public static class Pack
 
     /// <summary>Whether the results read of this pack is past <see cref="ResultsBudget"/>.</summary>
     internal static bool PastBudget() => Interlocked.Read(ref _resultsUntil) is var until && until > 0 && DateTime.UtcNow.Ticks > until;
+
+    /// <summary>A time limit for a table read a load case at a time outside a pack, until disposed.</summary>
+    internal static IDisposable Within(TimeSpan most)
+    {
+        Interlocked.Exchange(ref _resultsUntil, DateTime.UtcNow.Add(most).Ticks);
+        return new NoLimit();
+    }
+
+    private sealed class NoLimit : IDisposable { public void Dispose() => Interlocked.Exchange(ref _resultsUntil, 0); }
 
     /// <summary>
     /// How long the pack of a large model may take (Ahmed 2026-11-27: more than 3 minutes "is fine but not much"); the

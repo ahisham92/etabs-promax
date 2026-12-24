@@ -329,6 +329,7 @@ public static class LateralTools
             }
             catch (EtabsException ex)
             {
+                using var up = CsiTools.WindowUp(e);
                 var reopened = e.OpenForm() is null && (bool)e.Raw("open the model again as it was saved", m => { try { return Convert.ToInt32(m.File.OpenFile(saved)) == 0; } catch (Exception) { return false; } })!;
                 try { e.Refresh(); } catch (Exception rex) when (rex is EtabsException or InvalidOperationException) { /* the next call reads it */ }
                 // A SAP2000 session that opened an .s2k takes no table import: the same import, in a second SAP2000 (SapFreshProcess).

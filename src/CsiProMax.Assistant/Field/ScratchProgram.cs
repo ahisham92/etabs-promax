@@ -462,7 +462,9 @@ public static class ScratchDialogs
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] private static extern IntPtr SendMessageTimeoutLength(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
@@ -569,6 +571,27 @@ public static class ScratchDialogs
         if (main == IntPtr.Zero) return false;
         ShowWindow(main, 7 /* SW_SHOWMINNOACTIVE */);
         return true;
+    }
+
+    /// <summary>
+    /// Keeps the program's main window up from the taskbar, without the focus, until disposed; it is then minimised again.
+    /// Does nothing for a window that is not minimised. ETABS 23.2 answered "Error in performing miOpen" to a file it was
+    /// given while minimised, held the model half open and did not come back from later calls (large timed run, 2026-12-24).
+    /// </summary>
+    public static IDisposable? WhileUp(int processId)
+    {
+        if (processId == 0 || !OperatingSystem.IsWindows()) return null;
+        var main = MainWindow(processId);
+        if (main == IntPtr.Zero || !IsIconic(main)) return null;
+        // Windows is only asked, never waited for: a half open ETABS that hangs held our own program too (design check, 2026-12-24). // ETABS itself
+        ShowWindowAsync(main, 4 /* SW_SHOWNOACTIVATE */);
+        for (var i = 0; i < 20 && IsIconic(main); i++) Thread.Sleep(100);
+        return new Down(main);
+    }
+
+    private sealed class Down(IntPtr main) : IDisposable
+    {
+        public void Dispose() => ShowWindowAsync(main, 7 /* SW_SHOWMINNOACTIVE */);
     }
 
     public static bool Bring(int processId)

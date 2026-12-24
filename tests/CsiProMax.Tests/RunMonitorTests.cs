@@ -190,6 +190,7 @@ static class RunMonitorTests
                 {
                     ["fields"] = new JsonArray("Story", "Label", "Status", "Ratio", "ErrMsg", "WarnMsg"),
                     ["rows"] = new JsonArray(new JsonArray("Story1", "B1", "No Messages", "0.5", "No Messages", "No Messages"),
+                        new JsonArray("Story1", "B3", "No Message", "0.4", "No Message", "No Message"), // ETABS 23.2's own words (2026-12-24)
                         new JsonArray("Story1", "B2", "Overstressed", "1.3", "No Messages", "No Messages"),
                         new JsonArray("Story1", "C1", "No Messages", "0.7", "Section is slender", "No Messages")),
                 },
@@ -417,6 +418,7 @@ static class RunMonitorTests
         {
             Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
             Check(!Pack.Quick("Joint Displacements") && !Pack.Quick("Element Forces - Columns"), "a row a joint or member: after");
+            Check(!Pack.Quick("Story Stiffness") && Pack.UsualTables.Contains("Story Stiffness"), "the slow one of the story tables: after, but still read");
             var pack = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/Pack.cs"));
             Check(pack.Contains("if (withTables && !quick) AddEverything(") && pack.Contains("if (quick) manifest[\"partial\"] = true;"), "the first pack reads only the quick tables and says it is partial");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
@@ -796,6 +798,11 @@ static class RunMonitorTests
                 var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, served)!;
                 Check(served.SequenceEqual(["DEAD"]) && notes.Any(n => n.Contains("LIVE") && n.Contains("still being read")), "LIVE is still being read: " + string.Join(" / ", notes));
                 Check(t["Joint Displacements"]!["rows"]!.AsArray().Count == 1, "what is in is shown");
+                // The table with the joints of the analysis mesh is the same rows (m5's, every value the same as ETABS's own table, 2026-12-24).
+                const string mesh = "Joint Displacements (Including Internal Mesh Joints)";
+                var both = NumericResults.Tables(folder, "S", ["Joint Displacements", mesh], ["DEAD"], [], [])!;
+                Check(both.Count == 2 && both[mesh]!["name"]!.GetValue<string>() == mesh && JsonNode.DeepEquals(both[mesh]!["rows"], t["Joint Displacements"]!["rows"]), "both names: " + both.ToJsonString());
+                Check(Pack.Later(new TableName(mesh, mesh, false)) && NumericResults.Tables(folder, "S", [mesh], ["DEAD"], [], [])![mesh] is not null, "the mesh joints' table alone");
                 notes.Clear();
                 NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, [], reading: false);
                 Check(notes.Count == 1 && !notes[0].Contains("still being read"), "once the run has ended nothing is still being read: " + string.Join(" / ", notes));
@@ -826,6 +833,22 @@ static class RunMonitorTests
                 CsiTools.OpenFile(link, "open the copy", "/models/other.EDB");
             }
             finally { CsiTools.InFile = was; }
+        });
+        yield return ("a file is never opened in a minimised program window: ETABS 23.2 opened the model by half and later calls hung (the large timed run of 2026-12-24)", () =>
+        {
+            var model = new StuckModel();
+            var link = new WrappedApi(new MemoryEtabs(), model);
+            var (was, inFile) = (CsiTools.WindowUp, CsiTools.InFile);
+            var seen = new List<string>();
+            try
+            {
+                CsiTools.InFile = _ => null;
+                CsiTools.WindowUp = _ => { seen.Add("up"); return new AtEnd(() => seen.Add("down")); };
+                model.File.Opens = () => seen.Add("open");
+                CsiTools.OpenFile(link, "open the copy", "/models/other.EDB");
+                Check(string.Join(", ", seen) == "up, open, down", "the window while a file is opened: " + string.Join(", ", seen));
+            }
+            finally { (CsiTools.WindowUp, CsiTools.InFile) = (was, inFile); }
         });
         yield return ("numeric results: the program's own hidden load cases are not read, and a program that stops answering near the end leaves the results already shown (the large timed run of 2026-12-23)", () =>
         {
@@ -1049,7 +1072,9 @@ static class RunMonitorTests
             var one = EngineRun.ResultsMissing(Enumerable.Range(1, 8).Select(i => $"Not read: AreaForceShell for Case {i}").ToList(), "ETABS")!;
             Check(one["level"]!.GetValue<string>() == "warning" && one["said"]!.AsArray().Count == 7 && one["said"]![6]!.GetValue<string>().Contains("2 more"), one.ToJsonString());
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
-            Check(run.IndexOf("numeric.ProveModes(", StringComparison.Ordinal) > run.IndexOf("ResultsCheck.Run(", StringComparison.Ordinal), "the modes are asked after the results check");
+            int At(string words) => run.IndexOf(words, StringComparison.Ordinal);
+            Check(At("CutTables(slow: false)") > 0 && At("Combos.CheckTables(") > At("CutTables(slow: false)") && At("numeric.ProveModes(") > At("Combos.CheckTables(")
+                && At("CutTables(slow: true)") > At("numeric.ProveModes(") && At("ResultsCheck.Run(") > At("CutTables(slow: true)"), "the tables the program may not come back from are read after the combinations and the modes are checked");
             Check(run.Contains("ResultsMissing(missing, program.Name) is { } few) trouble.Add(few);") && run.Contains("Lines.Clear(); _short.Clear();"), "the report has them, and each run starts anew");
         });
 
@@ -1119,6 +1144,8 @@ public sealed class StuckModel
     public Counted PointObj { get; } = new();
     public Files File { get; } = new();
 }
+
+sealed class AtEnd(Action end) : IDisposable { public void Dispose() => end(); }
 
 sealed class WrappedApi(ICsiLink inner, object api) : TesterBugTests.Forward(inner)
 {
