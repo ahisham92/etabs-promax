@@ -18,6 +18,7 @@ namespace CsiProMax.ProgramFiles;
 /// only when a byte before them is 1. <c>Y(...)</c> right after a <c>Z(...)</c>: fields that are there only when
 /// that byte is 0, with no byte of their own (a record that holds either a list or one item written inline); right after
 /// an <c>i</c>: fields that are there only when that number is not 0 (a beam's web openings after their count).
+/// Right after a <c>b L(...)</c>: fields that are there only when that byte is 1 (composite beams' design envelopes).
 /// <c>Q(...)</c> a value the user may have overwritten: the 4-byte number -1 when not, 0 and then the fields when so
 /// (a composite beam's design overwrites). <c>Q()</c> is one no save has shown filled: a file that has it is refused.</item>
 /// <item><c>xN</c> N bytes kept exactly as read, for settings whose meaning is not needed yet. <c>r</c> the bytes up

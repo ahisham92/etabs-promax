@@ -190,6 +190,7 @@ static class RunMonitorTests
                 {
                     ["fields"] = new JsonArray("Story", "Label", "Status", "Ratio", "ErrMsg", "WarnMsg"),
                     ["rows"] = new JsonArray(new JsonArray("Story1", "B1", "No Messages", "0.5", "No Messages", "No Messages"),
+                        new JsonArray("Story1", "B3", "No Message", "0.4", "No Message", "No Message"), // ETABS 23.2's own words (2026-12-24)
                         new JsonArray("Story1", "B2", "Overstressed", "1.3", "No Messages", "No Messages"),
                         new JsonArray("Story1", "C1", "No Messages", "0.7", "Section is slender", "No Messages")),
                 },
