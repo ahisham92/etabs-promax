@@ -59,7 +59,11 @@ public static partial class SdbSave
     {
         var now = Tables(target);
         if (HingeDefaults(was, now, target)) now = Tables(target);
+        RenamedMaterial(was, now);
         NoStoryGroups(was, now, target);
+        // A joint with every restraint taken off has no row in SAP2000's table (P01's joint 92, 2026-12-23).
+        if (now.TryGetValue("JOINT RESTRAINT ASSIGNMENTS", out var restraints))
+            restraints.RemoveAll(r => new[] { "U1", "U2", "U3", "R1", "R2", "R3" }.All(k => S(r, k).Equals("No", StringComparison.OrdinalIgnoreCase)));
         RowsPerTemperature(was, now);
         KeepObjectJoints(was, now);
         OneRowPerJoint(now);
@@ -637,7 +641,7 @@ public static partial class SdbSave
 
     /// <summary>Whether a field of a row names a function (kind "function") or a load case: never a load pattern's own
     /// field, which may hold the same name as a case.</summary>
-    static bool NamesIt(string table, Dictionary<string, string> r, string key, string kind)
+    internal static bool NamesIt(string table, Dictionary<string, string> r, string key, string kind)
     {
         if (kind == "function")
             return table.StartsWith("FUNCTION - ", StringComparison.OrdinalIgnoreCase) ? key.Equals("Name", StringComparison.OrdinalIgnoreCase) : key.Equals("Function", StringComparison.OrdinalIgnoreCase);
@@ -683,8 +687,10 @@ public static partial class SdbSave
         var added = b.Where(kv => !a.ContainsKey(kv.Key)).ToList();
         var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
         if (added.Count == 0) return pairs;
+        foreach (var (old, name) in SameGuid(was, now, table, key)) pairs[old] = name;
+        added.RemoveAll(kv => pairs.ContainsValue(kv.Key));
         var by = added.GroupBy(kv => But(kv.Value)).ToDictionary(g => g.Key, g => new Queue<string>(g.Select(kv => kv.Key)));
-        foreach (var (old, row) in a.Where(kv => !b.ContainsKey(kv.Key)))
+        foreach (var (old, row) in a.Where(kv => !b.ContainsKey(kv.Key) && !pairs.ContainsKey(kv.Key)))
             if (by.TryGetValue(But(row), out var names) && names.Count > 0) pairs[old] = names.Dequeue();
         return pairs;
     }
@@ -702,11 +708,52 @@ public static partial class SdbSave
         return o;
     }
 
+    /// <summary>A material given another name and other values in its form is made anew in the Engine, without what only SAP2000 keeps of it (its
+    /// GUID, note and damping). The only one gone and the only new one, of one type, are one material: what the Engine's rows leave out is the
+    /// file's. Deleted and made again it was refused when a solid property used it (D19011's 4000Psi, 2026-12-24).</summary>
+    static void RenamedMaterial(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        const string general = "MATERIAL PROPERTIES 01 - GENERAL";
+        var (gone, made) = (RenameNames(was, "material").Except(RenameNames(now, "material")).ToList(), RenameNames(now, "material").Except(RenameNames(was, "material")).ToList());
+        if (gone.Count != 1 || made.Count != 1) return;
+        var (old, mine) = (was[general].First(r => S(r, "Material") == gone[0]), now[general].First(r => S(r, "Material") == made[0]));
+        if (S(old, "Type") != S(mine, "Type") || S(old, "SymType") != S(mine, "SymType") || S(mine, "GUID").Length > 0) return;
+        foreach (var (table, rows) in was.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES ", StringComparison.OrdinalIgnoreCase)))
+        {
+            var its = rows.Where(r => S(r, "Material") == gone[0]).ToList();
+            var have = (now.GetValueOrDefault(table) ?? []).Where(r => S(r, "Material") == made[0]).ToList();
+            if (its.Count == 0) continue;
+            if (have.Count == 0)
+            {
+                if (!now.TryGetValue(table, out var all)) now[table] = all = [];
+                all.AddRange(its.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["Material"] = made[0] }));
+            }
+            else if (its.Count == 1 && have.Count == 1)
+                foreach (var (k, v) in its[0]) have[0].TryAdd(k, v);
+        }
+    }
+
+    /// <summary>The names of a table the file has and the Engine has not, each with the new one whose row has the same GUID.</summary>
+    static List<(string Old, string New)> SameGuid(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, string table, string key)
+    {
+        List<Dictionary<string, string>> Of(Dictionary<string, List<Dictionary<string, string>>> t, Dictionary<string, List<Dictionary<string, string>>> other)
+        {
+            var others = (other.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
+            return [.. (t.GetValueOrDefault(table) ?? []).Where(r => S(r, key).Length > 0 && S(r, "GUID").Length > 0 && !others.Contains(S(r, key))).GroupBy(r => S(r, "GUID"), StringComparer.OrdinalIgnoreCase).Where(g => g.Select(r => S(r, key)).Distinct().Count() == 1).Select(g => g.First())];
+        }
+        var added = Of(now, was).ToDictionary(r => S(r, "GUID"), r => S(r, key), StringComparer.OrdinalIgnoreCase);
+        return added.Count == 0 ? [] : [.. Of(was, now).Where(r => added.ContainsKey(S(r, "GUID"))).Select(r => (S(r, key), added[S(r, "GUID")]))];
+    }
+
     /// <summary>The functions and load cases the file has and the Engine has not, each paired with a new one of the
     /// Engine's whose rows, in every table, are the old one's with the name changed.</summary>
     static List<(string Kind, string Old, string New)> Renames(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
         var found = new List<(string, string, string)>();
+        // First those whose own row still has SAP2000's GUID: two renamed in one session name each other (a pattern and its case, a material
+        // and a section of it), so neither had the old one's rows but for its own name, and the save was refused (D19011, 2026-12-23).
+        foreach (var (kind, table, key) in new[] { ("material", "MATERIAL PROPERTIES 01 - GENERAL", "Material"), ("pattern", "LOAD PATTERN DEFINITIONS", "LoadPat"), ("case", "LOAD CASE DEFINITIONS", "Case") })
+            foreach (var (old, name) in SameGuid(was, now, table, key)) { found.Add((kind, old, name)); was = WithName(was, kind, old, name); }
         foreach (var kind in new[] { "function", "case", "pattern", "material" })
         {
             var a = RenameNames(was, kind).ToHashSet(StringComparer.Ordinal);
@@ -1234,6 +1281,8 @@ public static partial class SdbSave
         ("AREA SECTION PROPERTIES", "Section", "ShellSections", "area section"), ("LINK PROPERTY DEFINITIONS 01 - GENERAL", "Link", "LinkProperties", "link property"),
         ("LOAD PATTERN DEFINITIONS", "LoadPat", "LoadPatterns", "load pattern"), ("LOAD CASE DEFINITIONS", "Case", "LoadCases", "load case"),
         ("TENDON SECTION DEFINITIONS", "TendonSect", "TendonSections", "tendon section"), ("CABLE SECTION DEFINITIONS", "CableSect", "CableSections", "cable section"),
+        ("SOLID PROPERTY DEFINITIONS", "SolidProp", "SolidProperties", "solid property"),
+        ("LINK FREQUENCY DEPENDENT PROPERTIES 01 - GENERAL", "Link", "FDLinkProperties", "frequency dependent link property"),
     ];
 
     /// <summary>The notes typed on what the file has. Rows are compared without their notes (<see cref="Row"/>), so a note changed alone was left
@@ -1244,6 +1293,8 @@ public static partial class SdbSave
         foreach (var (table, key, list, what) in WithNotes)
         {
             var had = (was.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key)).ToDictionary(g => g.Key, g => S(g.First(), "Notes"), StringComparer.Ordinal);
+            // One renamed in the same save had its note under the old name.
+            foreach (var (old, name) in SameGuid(was, now, table, key)) had[name] = had[old];
             foreach (var r in (now.GetValueOrDefault(table) ?? []).GroupBy(r => S(r, key)).Select(g => g.First()))
                 if (S(r, "Notes") is var note && note != (had.GetValueOrDefault(S(r, key)) ?? ""))
                     yield return ($"{what} {S(r, key)}'s notes", e => e.SetNotes(list, what, S(r, key), note));
@@ -1702,13 +1753,16 @@ public static partial class SdbSave
         // A function or load case the Engine renamed: SAP2000's ChangeName changes only its name, as everything else
         // names it by place (P16b: Func.ChangeName CPM-RSW1 to CPM-RSW2, used by RS case CPM-RSX; LoadCases.ChangeName
         // CPM-RSY to CPM-RSZ). The file's tables are read with the new name from here on, so only the rename is planned.
+        // Before everything else: the later steps know each by its new name.
+        var renames = new List<(string, Action<SdbEdits>)>();
+        void Rename(string what, Action<SdbEdits> step) { renames.Add((what, step)); edits.Add(what); }
         foreach (var (kind, old, name) in Renames(was, now))
         {
             was = WithName(was, kind, old, name);
-            if (kind == "function") Do($"rename function {old} to {name}", e => e.RenameFunction(old, name));
-            else if (kind == "pattern") Do($"rename load pattern {old} to {name}", e => e.RenameLoadPattern(old, name));
-            else if (kind == "material") Do($"rename material {old} to {name}", e => e.RenameMaterial(old, name));
-            else Do($"rename load case {old} to {name}", e => e.RenameLoadCase(old, name));
+            if (kind == "function") Rename($"rename function {old} to {name}", e => e.RenameFunction(old, name));
+            else if (kind == "pattern") Rename($"rename load pattern {old} to {name}", e => e.RenameLoadPattern(old, name));
+            else if (kind == "material") Rename($"rename material {old} to {name}", e => e.RenameMaterial(old, name));
+            else Rename($"rename load case {old} to {name}", e => e.RenameLoadCase(old, name));
         }
 
         foreach (var (kind, table, key, list) in NamedInPlace)
@@ -1720,7 +1774,7 @@ public static partial class SdbSave
                     if (was.Any(t => t.Key.Contains(" SECTION PROPERT", StringComparison.OrdinalIgnoreCase) && t.Value.Exists(r => S(r, key) == old) && now.GetValueOrDefault(t.Key)?.Exists(r => S(r, key) == name) != true)) names.Remove(old);
             if (names.Count == 0) continue;
             was = WithNames(was, kind, names);
-            foreach (var (old, name) in names) Do($"rename {kind} {old} to {name}", e => e.RenameInPlace(kind, list, old, name));
+            foreach (var (old, name) in names) Rename($"rename {kind} {old} to {name}", e => e.RenameInPlace(kind, list, old, name));
         }
 
         // Load patterns: new ones, like a pattern of the same design type the file has.
@@ -2878,7 +2932,14 @@ public static partial class SdbSave
             var shape = S(r, "Shape");
             void InPlace()
             {
-                if (!changed) return;
+                if (!changed)
+                {
+                    // A new rectangle, circle or trapezoid with modifiers (one renamed in the Engine keeps its 0.7, D19011's C500X1200, 2026-12-24):
+                    // it is made with 1, as the steel shapes are.
+                    if (shape is "Rectangular" or "Circle" or "Trapezoidal" && r.Any(x => x.Key.EndsWith("Mod", StringComparison.Ordinal) && x.Value.Length > 0 && D(r, x.Key) != 1))
+                        DoSection($"frame section {name}'s modifiers", e => FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal)));
+                    return;
+                }
                 foreach (var (t, rows) in was.Concat(now).Where(kv => kv.Key.StartsWith("FRAME SECTION PROPERTIES", StringComparison.OrdinalIgnoreCase)).ToList())
                     foreach (var x in rows.Where(x => S(x, "SectionName") == name)) Handled(t, x);
                 var mods = new[] { "AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod" }.Select(k => S(r, k).Length > 0 ? D(r, k) : 1).ToArray();
@@ -3153,11 +3214,10 @@ public static partial class SdbSave
             {
                 if (!ByKey(was, table, key).TryGetValue(name, out var old) || Row(old) == Row(r)) continue;
                 var what = $"{(tendon ? "tendon" : "cable")} section {name}";
-                var fields = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k is not ("GUID" or "TorsConst" or "I" or "AS") && Value(S(old, k)) != Value(S(r, k))).ToList();
+                var fields = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k is not ("GUID" or "Notes" or "TorsConst" or "I" or "AS") && Value(S(old, k)) != Value(S(r, k))).ToList(); // its notes: NotesTyped
                 var area = S(r, "Specify") == "Diameter" && D(r, "Area") <= 0 ? Math.PI * D(r, "Diameter") * D(r, "Diameter") / 4 : D(r, "Area");
                 Handled(table, old);
                 Handled(table, r);
-                if (fields.Contains("Notes")) { No($"{what}'s notes"); continue; }
                 if (S(r, "Specify") is not ("" or "Area" or "Diameter") || S(r, "ModelOpt") is not ("" or "Loads" or "Elements") || S(r, "PreType") is not ("" or "Prestress" or "Post Tension") || area <= 0) { No($"{what} ({Row(r)})"); continue; }
                 string Either(string k) => S(r, k).Length > 0 ? S(r, k) : S(old, k);
                 var material = T(was, "MATERIAL PROPERTIES 01 - GENERAL").Concat(T(now, "MATERIAL PROPERTIES 01 - GENERAL")).Select(m => S(m, "Material")).FirstOrDefault(m => m.Equals(S(r, "Material"), StringComparison.OrdinalIgnoreCase)) ?? S(r, "Material");
@@ -4281,7 +4341,7 @@ public static partial class SdbSave
             var links = plan.Skip(staged).Where(x => Link(x.Item1)).ToList();
             plan = [.. plan.Take(staged), .. links, .. plan.Skip(staged).Where(x => !Link(x.Item1))];
         }
-        plan.InsertRange(0, materials.Concat(sections));
+        plan.InsertRange(0, renames.Concat(materials).Concat(sections));
         plan.AddRange(deletes);
         plan.AddRange(goneSystems);
         return plan;
