@@ -447,10 +447,10 @@ public static class RunLog
             if (node is not JsonObject t || !DesignResults.IsDesignTable(name)) continue;
             var fields = (t["fields"] as JsonArray ?? []).Select(f => f?.GetValue<string>() ?? "").ToList();
             int Col(params string[] names) => fields.FindIndex(f => names.Any(n => f.Equals(n, StringComparison.OrdinalIgnoreCase)));
-            var status = Col("Status", "DesignStatus", "PMMStatus", "Result");
+            var status = Col("Status", "DesignStatus", "PMMStatus", "Result", "PassFail", "Pass/Fail"); // composite beams and joists say Pass or Fail
             var err = Col("ErrMsg", "ErrorMsg", "Errors", "ErrorMessage");
             var warn = Col("WarnMsg", "WarningMsg", "Warnings", "WarningMessage");
-            var obj = Col("Label", "Frame", "Pier", "Spandrel", "Strip", "Point", "Area", "Name", "UniqueName");
+            var obj = Col("Label", "Frame", "Pier", "Spandrel", "Strip", "StripObject", "Point", "Area", "Name", "UniqueName");
             if (status < 0 && err < 0 && warn < 0) continue;
             int fail = 0, errors = 0, warnings = 0;
             var examples = new JsonArray();
