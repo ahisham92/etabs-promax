@@ -220,6 +220,17 @@ static class TesterBugTests
             Equal(1, RealModelField.Compare(ra, rb, model: false).Count, "any other added row is still a difference");
         });
 
+        yield return ("SAFE 20.1 (Ehab 2026-12-24): a floor it answers 0 for and does not make is said as refused, not counted", () =>
+        {
+            var link = new NoAreaByCoord(new MemoryEtabs(), new PointsAndAreas());
+            (double, double, double)[] corners = [(0, 0, 3), (8, 0, 3), (8, 6, 3), (0, 6, 3)];
+            Equal("F7", CsiProMax.Assistant.Safe.F2kRebuild.AddArea(link, corners, "S1"), "a floor the program lists is given by its name");
+            link.Api.Makes = false;
+            var said = "";
+            try { CsiProMax.Assistant.Safe.F2kRebuild.AddArea(link, corners, "S1"); } catch (EtabsException ex) { said = ex.Message; }
+            Check(said.Contains("the model does not have it", StringComparison.Ordinal), "the floor that was not made is said: " + said);
+        });
+
         yield return ("SAFE 20.1 colleague 2026-12-05: floors by their points, modal max/min at either sign, the file's units after the strips", () =>
         {
             // A floor refused by its corners is tried by its points (as frames are); the first refusal stands otherwise.
@@ -2428,6 +2439,14 @@ static class TesterBugTests
         }
     }
 
+    /// <summary>SAFE 20.1 on Ehab's new model: AreaObj.AddByCoord refused, AddByPoint answers 0 with a name and may make nothing.</summary>
+    sealed class NoAreaByCoord(ICsiLink inner, PointsAndAreas api) : Forward(inner)
+    {
+        public PointsAndAreas Api => api;
+        public override string AddArea(IReadOnlyList<(double X, double Y, double Z)> corners, string section) => throw new EtabsException($"SAFE refused to add an area with section {section}.");
+        public override object? Raw(string what, Func<dynamic, object?> work) => work(api);
+    }
+
     /// <summary>SAFE 20.1's story as the tester's run suggests: SetElevation keeps the height (the base moves), SetHeight keeps the base.</summary>
     public sealed class BaseStoryApi(double elevation, double height)
     {
@@ -2600,5 +2619,22 @@ public sealed class SampleApi
             System.IO.File.WriteAllText(path, "TABLE: \"PROGRAM CONTROL\" type " + type);
             return 0;
         }
+    }
+}
+
+/// <summary>SAFE's API with points and areas; public and on its own, as the build calls it by name (dynamic).</summary>
+public sealed class PointsAndAreas
+{
+    public bool Makes = true;
+    public PointApi PointObj => new();
+    public AreaApi AreaObj => new(this);
+    public sealed class PointApi
+    {
+        public int AddCartesian(double x, double y, double z, ref string Name, string UserName = "", string CSys = "Global", bool MergeOff = false, int MergeNumber = 0) { Name = $"P{x},{y}"; return 0; }
+    }
+    public sealed class AreaApi(PointsAndAreas o)
+    {
+        public int AddByPoint(int NumberPoints, ref string[] Point, ref string Name, string PropName = "Default", string UserName = "") { Name = "F7"; return 0; }
+        public int GetNameList(ref int NumberNames, ref string[] MyName) { MyName = o.Makes ? ["F7"] : []; NumberNames = MyName.Length; return 0; }
     }
 }
