@@ -3108,7 +3108,8 @@ public static class SdbModel
                 Add(row, "CoordSys", LoadSystem(At(l, 1).Number, "A frame load's coordinate system"), from + ".1 -> CoordSystems");
                 var force = At(l, 5).Number;
                 Add(row, "Type", Word("Frame load type", force, (1, "Force"), (2, "Moment")), from + ".5");
-                Add(row, "Dir", Word("Frame load direction", l.Field("Direction")!.Number, Directions), from + ".Direction");
+                // As SAP2000 26.3 exports it: X Proj here, X Projected in Area Loads - Uniform (its own text, 2026-12-24).
+                Add(row, "Dir", Word("Frame load direction", l.Field("Direction")!.Number, Directions)?.Replace(" Projected", " Proj", StringComparison.Ordinal), from + ".Direction");
                 // Given as absolute distances, the load is still exported as relative ones (sap-vars v049).
                 Add(row, "DistType", "RelDist", "fixed (sap-vars v049)");
                 double a = l.Field("RelDistA")!.Double, b = l.Field("RelDistB")!.Double;

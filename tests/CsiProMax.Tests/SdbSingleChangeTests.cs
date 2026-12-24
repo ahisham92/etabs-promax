@@ -170,6 +170,12 @@ static class SdbSingleChangeTests
             yield return ($"sdb single changes: {Path.GetFileName(seed)} is made with every option case's items in it", () => Seed(Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS")!, seed));
             yield break;
         }
+        // CPM_SAP_SINGLE_KINDS = a folder: every "kind changed" case put together in one file for SAP2000 to open, beside the file before them.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SINGLE_KINDS") is { Length: > 0 } kinds)
+        {
+            yield return ("sdb single changes: every kind changed is put together in one file", () => PackKinds(Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS")!, kinds));
+            yield break;
+        }
         foreach (var file in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             yield return ($"sdb single changes: notes in {Path.GetFileName(file)} stay when something else of their item is changed", () => NotesStay(file));
         foreach (var file in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
@@ -336,6 +342,74 @@ static class SdbSingleChangeTests
         for (var n = 0; n < steps.Count; n += 24) Several(n, Math.Min(n + 24, steps.Count));
         Directory.Delete(folder, true);
         Console.WriteLine($"      {kept} cases in {into}, {dropped} left out");
+    }
+
+    /// <summary>KINDS-00 = the model with an item for every "kind changed" case, KINDS-01 = the same with each of them changed. Every value that
+    /// differs goes in KINDS.changes.tsv, so CPM_SAP_PROOF looks each up in what SAP2000 saved.</summary>
+    static void PackKinds(string file, string into)
+    {
+        Directory.CreateDirectory(into);
+        string At(string name) => Path.Combine(into, name);
+        var work = Path.Combine(Path.GetTempPath(), "cpm-kinds-" + Guid.NewGuid().ToString("N") + ".sdb");
+        File.Copy(file, work, true);
+        var engine = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+        engine.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself")).Model, "");
+        var folder = Path.Combine(Path.GetTempPath(), "cpm-kinds-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var ctx = new CsiProMax.Assistant.FieldContext(CsiProgram.Sap2000, folder, engine);
+        ctx.Offer(HandModel.Tools.Values);
+        var log = new List<string>();
+        // A case that changes the model's own section gets a section of its own, of another shape or type than the one it is changed to.
+        string Before(string name) => name.Contains("frame section", StringComparison.Ordinal)
+            ? name.EndsWith("Steel I/Wide Flange", StringComparison.Ordinal)
+                ? "define_frame_shape|{\"name\": \"CPM-KF\", \"shape\": \"Concrete Rectangular\", \"material\": \"{CONC}\", \"dims\": {\"D\": 0.7, \"B\": 0.35}}"
+                : "define_frame_shape|{\"name\": \"CPM-KF\", \"shape\": \"Steel I/Wide Flange\", \"material\": \"{MAT}\", \"dims\": {\"D\": 0.45, \"B\": 0.19, \"TF\": 0.015, \"TW\": 0.009}}"
+            : $"define_shell_type|{{\"name\": \"CPM-KA\", \"kind\": \"slab\", \"modeling\": \"{(name.EndsWith("Membrane", StringComparison.Ordinal) ? "ShellThin" : "Membrane")}\", \"thickness\": 0.27, \"material\": \"{{CONC}}\"}}";
+        var cases = EngineCases.Read("sap2000").Where(c => c.Name.StartsWith("kind changed", StringComparison.Ordinal)).Select((c, n) =>
+        {
+            var steps = c.Steps.Contains(";;SAVE;;", StringComparison.Ordinal) ? c.Steps
+                : Before(c.Name) + ";;SAVE;;" + c.Steps.Replace("{FSEC}", "CPM-KF").Replace("{ASEC}", "CPM-KA");
+            var cut = steps.IndexOf(";;SAVE;;", StringComparison.Ordinal);
+            return (c.Name, First: steps[..cut].Replace("CPM-", $"K{n}-"), Then: steps[(cut + 8)..].Replace("CPM-", $"K{n}-"));
+        }).ToList();
+        // Several cases a save; a save that is refused is tried again in halves, so only the case that is refused is left out and named.
+        List<int> Do(List<int> which, Func<int, string> steps)
+        {
+            var was = CsiProMax.Model.ModelFile.ToJson(engine.Model);
+            try
+            {
+                foreach (var n in which)
+                    foreach (var step in EngineCases.Fill(steps(n), engine.Model).Split(";;").Select(x => x.Trim()).Where(x => x is not ("" or "SAVE")))
+                        ctx.Call(step[..step.IndexOf('|')], EngineCases.MergeSame(step[(step.IndexOf('|') + 1)..]));
+                engine.SaveIntoOpenedFile();
+                return which;
+            }
+            catch (Exception e)
+            {
+                engine.Rollback(CsiProMax.Model.ModelFile.FromJson(was), true);
+                Console.WriteLine($"      {which.Count} at once: {e.Message.Split('\n')[0]}");
+                if (which.Count == 1) { log.Add($"left out {cases[which[0]].Name}: {e.Message.Split('\n')[0]}"); return []; }
+            }
+            return [.. Do(which[..(which.Count / 2)], steps), .. Do(which[(which.Count / 2)..], steps)];
+        }
+        var made = Do(Enumerable.Range(0, cases.Count).ToList(), n => cases[n].First);
+        File.Copy(work, At("KINDS-00.sdb"), true);
+        var changed = Do(made, n => cases[n].Then);
+        File.Copy(work, At("KINDS-01.sdb"), true);
+        var (old, now) = (Rows(Lines(TextOf(At("KINDS-00.sdb")))), Rows(Lines(TextOf(At("KINDS-01.sdb")))));
+        static string Key(Row r) => r.Table + "\u0001" + r.Fields[0].Value + "\u0001" + (r["DOF"] + r["LoadName"] + r["Temp"]);
+        var before = old.Where(r => r.Fields.Count > 0).ToLookup(Key);
+        var changes = new List<string>();
+        foreach (var r in now.Where(r => r.Fields.Count > 0 && Regex.IsMatch(r.Fields[0].Value, "^\"?K\\d+-")))
+            foreach (var f in r.Fields.Skip(1).Where(f => f.Key != "GUID" && !before[Key(r)].Any(o => o[f.Key] == f.Value)))
+                changes.Add($"KINDS-01\tCHANGE\t{r.Table}|{r.Kind}|{f.Key}\t{before[Key(r)].FirstOrDefault()?[f.Key]}\t{f.Value}\t{r.Fields[0].Key}={r.Fields[0].Value}");
+        File.WriteAllLines(At("KINDS.changes.tsv"), changes.Distinct());
+        File.WriteAllLines(At("KINDS.cases.txt"), changed.Select(n => $"K{n}-\t{cases[n].Name}").Concat(log));
+        Directory.Delete(folder, true);
+        File.Delete(work);
+        Console.WriteLine($"      {changed.Count} of {cases.Count} kinds changed, {changes.Count} values");
+        foreach (var l in log) Console.WriteLine("      " + l);
+        if (log.Count > 0) throw new Exception($"{log.Count} left out");
     }
 
     static string TextOf(string file) => S2kWriter.Write(SdbSave.Open(file)).Text;
