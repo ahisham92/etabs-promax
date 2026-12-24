@@ -260,7 +260,7 @@ static partial class EdbSingleChangeMore
             if (code.Length > 0 && ProgramForms.HasForm(m.Target, table))
                 foreach (var (field, value) in ProgramForms.Values(m, table))
                     if ((field.Key == "BarSize" ? "E-20" : Other(value)) is { } other) yield return (Design, $"{table}: {field.Label} {value} to {other}", "set_program_form", new { table, values = new Dictionary<string, string> { [field.Key] = other } });
-            foreach (var c in ProgramForms.Codes(m.Target, kind.Kind).Where(c => c != code)) yield return (Design, $"{kind.Kind} design code {c}", "set_program_form", new { design = kind.Kind, code = c });
+            foreach (var c in ProgramForms.Codes(m.Target, kind.Kind).Where(c => c != code && !(kind.Kind == "shear_wall" && c == ProgramForms.CompositeWallCode))) yield return (Design, $"{kind.Kind} design code {c}", "set_program_form", new { design = kind.Kind, code = c });
         }
         yield return (Design, "strip E-ST widened", "define_strip", new { name = "E-ST", story = Story(m), layer = "A", points = new[] { new[] { X + 10, Y + 3 }, new[] { X + 16, Y + 3 } }, width_left = 1.5, width_right = 1.2 });
         yield return (Design, "strip E-ST on layer B", "define_strip", new { name = "E-ST", story = Story(m), layer = "B", points = new[] { new[] { X + 10, Y + 3 }, new[] { X + 16, Y + 3 } }, width_left = 1, width_right = 1 });

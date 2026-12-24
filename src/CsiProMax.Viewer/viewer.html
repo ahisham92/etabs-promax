@@ -25476,8 +25476,10 @@ async function hmExtras(what, direct) {
 async function hmStructure(kind) {
   const sd = (await hmRun("structure_definitions", {}, true)).result; if (!sd) return;
   const u = hmU(), sapX = program === "sap2000";
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmStructure(kind); };
-  const del = (tool, args) => hmRun(tool, Object.assign(args, {delete: true}), true).then(j => j.ok ? again() : hmSay(j.error, true));
+  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); return hmStructure(kind); };
+  // A definition in use is taken off what holds it: the line at the foot says what else changed.
+  const alsoSaid = j => { const also = (j.result || {}).also_changed; if (also && also.length) hmSay(`Deleted ${j.result.deleted}: ${also.join("; ")}.`); };
+  const del = (tool, args) => hmRun(tool, Object.assign(args, {delete: true}), true).then(async j => { if (!j.ok) return hmSay(j.error, true); await again(); alsoSaid(j); });
   if (kind === "diaphragm") {
     const one = d0 => dialog("Diaphragm Data", `<div class="g2"><span>Diaphragm</span><input id="zN" value="${esc(d0 ? d0.name : "D" + (sd.diaphragms.length + 1))}" ${d0 ? "disabled" : ""}></div>
       <fieldset><legend>Rigidity</legend><label style="display:block"><input type="radio" name="zR" value="rigid" ${d0 && d0.semi_rigid ? "" : "checked"}> Rigid</label><label style="display:block"><input type="radio" name="zR" value="semi" ${d0 && d0.semi_rigid ? "checked" : ""}> Semi Rigid</label></fieldset>`,
@@ -25499,7 +25501,7 @@ async function hmStructure(kind) {
     const go = args => hmRun("define_pier_spandrel", Object.assign({kind}, args, ms()), true).then(j => j.ok ? again() : formError(d, j.error));
     q(d, "#zAdd").onclick = () => go({name: q(d, "#zN").value.trim()});
     q(d, "#zRen").onclick = () => L.value && go({name: q(d, "#zN").value.trim(), was: L.value});
-    q(d, "#zDel").onclick = () => L.value && hmRun("define_pier_spandrel", {kind, name: L.value, delete: true}, true).then(j => j.ok ? again() : formError(d, j.error));
+    q(d, "#zDel").onclick = () => L.value && hmRun("define_pier_spandrel", {kind, name: L.value, delete: true}, true).then(async j => { if (!j.ok) return formError(d, j.error); await again(); alsoSaid(j); });
     if (q(d, "#zM")) q(d, "#zM").onchange = () => L.value && hmRun("define_pier_spandrel", {kind, name: L.value, multistory: q(d, "#zM").checked}, true).then(j => j.ok || formError(d, j.error));
     return d;
   }
@@ -25542,10 +25544,11 @@ async function hmStructure(kind) {
           const names = rows.map(r => r.name.trim());
           if (names.some(n => !n)) { formError(d, "Each group needs a name."); return false; }
           if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { formError(d, "Two groups have the same name."); return false; }
-          for (const g of sd.groups) if (!rows.some(r => r.was === g.name)) { const j = await hmRun("define_group", {name: g.name, delete: true}, true); if (!j.ok) { formError(d, j.error); return false; } }
+          const gone = [];
+          for (const g of sd.groups) if (!rows.some(r => r.was === g.name)) { const j = await hmRun("define_group", {name: g.name, delete: true}, true); if (!j.ok) { formError(d, j.error); return false; } gone.push(...((j.result || {}).also_changed || [])); }
           for (const r of rows) { const g = sd.groups.find(x => x.name === r.was); if (g && g.name === r.name.trim() && g.color === r.color) continue; if (!g && r.fixed) continue;
             const j = await hmRun("define_group", Object.assign({name: r.name.trim(), color: r.color}, g && g.name !== r.name.trim() ? {was: g.name} : {}), true); if (!j.ok) { formError(d, j.error); return false; } }
-          if (hm.defs) hm.defs = null; return true;
+          if (hm.defs) hm.defs = null; if (gone.length) hmSay(`Deleted: ${gone.join("; ")}.`); return true;
         }, true], ["Cancel"]], {width: 330});
       const body = q(d, "#gG tbody");
       const paint = () => {

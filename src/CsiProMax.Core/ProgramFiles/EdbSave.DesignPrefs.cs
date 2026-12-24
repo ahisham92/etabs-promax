@@ -63,6 +63,7 @@ public static partial class EdbSave
             foreach (var at in a.Keys.Union(b.Keys).OrderBy(x => x.Item1, StringComparer.Ordinal).ThenBy(x => x.Item2, StringComparer.Ordinal))
             {
                 if (!b.ContainsKey(at) && !has.Contains(at.Item2)) continue; // its story is gone, or has another name now
+                if (!b.ContainsKey(at) && !(pier ? LabelLists(now).Piers : LabelLists(now).Spandrels).Contains(at.Item1)) continue; // deleted with its label
                 var (x, y) = (a.GetValueOrDefault(at) ?? [], b.GetValueOrDefault(at) ?? []);
                 var values = x.Keys.Union(y.Keys).Where(k => !Same(x.GetValueOrDefault(k), y.GetValueOrDefault(k))).ToDictionary(k => k, k => y.GetValueOrDefault(k));
                 // Design Yes alone is not shown of a pier (EdbModel.WallOverwriteValues), so it does not go when the others do.

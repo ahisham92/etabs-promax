@@ -1292,7 +1292,8 @@ public static partial class EdbSave
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
         // A code load names stories (its top and bottom, a user load's story and diaphragm): on a story this save adds it is
         // written after the story is there (every command of the run copy in one save, 2026-12-23: "The model has no story").
-        var newStories = now.Stories.Any(st => was.Stories.All(x => x.Name != st.Name));
+        // The same for a diaphragm made in this save, which user loads name (Ahmed 2026-12-24).
+        var newStories = now.Stories.Any(st => was.Stories.All(x => x.Name != st.Name)) || now.Diaphragms.Any(d => was.Diaphragms.All(x => x.Name != d.Name));
         void CodeLoad(string what, Action<EdbEdits> step) { if (newStories) Late(what, step); else Do(what, step); }
         // On SAFE 20.1 a new object's corners are found by where they are, never by name: SAFE renames a plan point it
         // moves and gives the old name to the next point drawn (safe20-edits5/01 to 04, Ehab 2026-12-06).
@@ -3384,7 +3385,7 @@ public static partial class EdbSave
             foreach (var x in grp) takenLines.Add(x.Text);
         }
 
-        CutPlan(was, now, Do, No);
+        CutPlan(was, now, Do, (what, step) => Delete(-1, what, step), No);
         TendonPlan(was, now, Joint, Do, No, names.Safe20 || names.Safe227);
         FloorVibrationPlan(was, now, Joint, Do, No);
         PerformanceCheckPlan(was, now, (what, step) => Delete(-1, what, step), Do);

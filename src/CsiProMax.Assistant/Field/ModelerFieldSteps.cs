@@ -928,7 +928,9 @@ public static class ModelerFieldSteps
         var beams = m.LineAssigns.Where(x => m.Line(x.Label)?.Kind == CsiProMax.Model.LineKind.Beam).Select(x => x.Label + "@" + x.Story).ToList();
         ctx.Tool("define_diaphragm", """{"name":"CPM-D2","semi_rigid":true}""", null, "tool define_diaphragm, a semi-rigid diaphragm");
         if (floors.Count > 0) ctx.Tool("assign_diaphragm_data", """{"objects":[""" + Q(floors[0]) + """],"diaphragm":"CPM-D2"}""", null, "tool assign_diaphragm_data, on a floor");
-        ctx.Refused("define_diaphragm", """{"name":"CPM-D2","delete":true}""", floors.Count > 0 ? "take it off" : "", "tool define_diaphragm says no to deleting one in use");
+        ctx.Tool("define_diaphragm", """{"name":"CPM-D3"}""", null, "tool define_diaphragm, one to delete");
+        if (floors.Count > 1) ctx.Tool("assign_diaphragm_data", """{"objects":[""" + Q(floors[1]) + """],"diaphragm":"CPM-D3"}""", null, "tool assign_diaphragm_data, the one to delete on a floor");
+        ctx.Tool("define_diaphragm", """{"name":"CPM-D3","delete":true}""", a => FieldContext.Expect(floors.Count < 2 || a["also_changed"] is not null, "it does not say what it was taken off"), "tool define_diaphragm deletes one in use and says what it was on");
         ctx.Tool("define_pier_spandrel", """{"kind":"pier","name":"CPM-P1"}""", null, "tool define_pier_spandrel, a pier label");
         // The pier on a wall: ETABS lists a pier's design overwrite rows only for the stories where walls carry it
         // (0.4.68 full test: "Shear Wall Pier Design Overwrites - ACI 318-19 ... the table is as it was (0 rows)").
@@ -938,7 +940,10 @@ public static class ModelerFieldSteps
         ctx.Tool("define_group", """{"name":"CPM-G","color":"Blue"}""", null, "tool define_group");
         ctx.Tool("assign_group_data", """{"group":"CPM-G","objects":""" + List(beams.Take(3)) + "}", a => FieldContext.Expect(Int(a["members"]) == Math.Min(3, beams.Count), "the group has " + a["members"]), "tool assign_group_data, three beams");
         ctx.Tool("define_section_cut", """{"name":"CPM-SC","group":"CPM-G"}""", null, "tool define_section_cut, from the group");
-        ctx.Refused("define_group", """{"name":"CPM-G","delete":true}""", "CPM-SC", "tool define_group says no to deleting a group a section cut uses");
+        ctx.Tool("define_group", """{"name":"CPM-G9"}""", null, "tool define_group, one to delete");
+        ctx.Tool("assign_group_data", """{"group":"CPM-G9","objects":""" + List(beams.Take(1)) + "}", null, "tool assign_group_data, the group to delete");
+        ctx.Tool("define_section_cut", """{"name":"CPM-SC9","group":"CPM-G9"}""", null, "tool define_section_cut, from the group to delete");
+        ctx.Tool("define_group", """{"name":"CPM-G9","delete":true}""", a => FieldContext.Expect(a["also_changed"]?.ToJsonString().Contains("CPM-SC9") == true, "it does not say that CPM-SC9 went"), "tool define_group deletes a group a section cut uses, with the cut");
         ctx.Tool("structure_definitions", "{}", a => FieldContext.Expect(a["groups"]!.AsArray().Any(g => g!["name"]!.GetValue<string>() == "CPM-G"), "CPM-G is not listed"));
     }
 
