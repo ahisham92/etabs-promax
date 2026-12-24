@@ -685,7 +685,8 @@ internal sealed class SolvedResults
 
     /// <summary>
     /// A shell corner's eight forces as stresses or strains at its two faces, and on average through it for the shears:
-    /// stresses on the whole thickness, strains from the stiffness with its modifiers (ETABS 23.2, capture model m5, 2026-12-23).
+    /// stresses on the whole thickness, strains from the stiffness with its modifiers (ETABS 23.2, capture model m5, 2026-12-23). The
+    /// moments and the shears go with the section's bending thickness when it has one of its own (SAP2000 26.3, TS2, 2026-12-24).
     /// </summary>
     private void Face(string call, int at, Span<double> o)
     {
@@ -693,10 +694,10 @@ internal sealed class SolvedResults
         double t = sec.Thickness, tb = sec.BendingThickness, f1 = o[0], f2 = o[1], f3 = o[2], m1 = o[3], m2 = o[4], m3 = o[5];
         if (call == "AreaStressShell")
         {
-            double b = 6 / (t * t);
+            double b = 6 / (tb * tb);
             o[0] = f1 / t - b * m1; o[1] = f2 / t - b * m2; o[2] = f3 / t - b * m3;
             o[3] = f1 / t + b * m1; o[4] = f2 / t + b * m2; o[5] = f3 / t + b * m3;
-            o[6] /= t; o[7] /= t;
+            o[6] /= tb; o[7] /= tb;
             return;
         }
         var mat = _m.Materials[sec.Material];
@@ -705,13 +706,14 @@ internal sealed class SolvedResults
         var h = tb / 2;
         o[0] = e1 - h * k1; o[1] = e2 - h * k2; o[2] = e3 - h * k3;
         o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
-        o[6] *= 1.2 / (mat.G * t * sec.Shear13); o[7] *= 1.2 / (mat.G * t * sec.Shear23);
+        o[6] *= 1.2 / (mat.G * tb * sec.Shear13); o[7] *= 1.2 / (mat.G * tb * sec.Shear23);
     }
 
     /// <summary>
     /// The strains in the plane of a thick shell, as SAP2000 26.3 gives them (s5-thick, 2026-12-24, every digit): the membrane forces
     /// it lists are taken to the corners from the points at 0.58, but the strains from the same points as if they lay at 0.88,
-    /// where a thick shell's bending is worked out. So what changes across the element is 0.65 of the forces' own.
+    /// where a thick shell's bending is worked out. So what changes across the element is 0.65 of the forces' own. With three
+    /// corners the strains are simply those of the forces (TS2).
     /// </summary>
     private void ThickStrain(int at, Span<double> o, int corners)
     {

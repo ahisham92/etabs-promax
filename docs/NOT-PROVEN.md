@@ -463,17 +463,18 @@ it makes in such a file as not proven, except those SAFE 22.7 was seen to make. 
 
 ## Thick slabs and walls shown right after a Run
 
-Proven on 2026-12-24 on SAP2000 26.3's own numbers, 1e-12 of the largest:
+Proven on 2026-12-24, 1e-12 of the largest, on SAP2000 26.3's own numbers:
 
 - `samples/solved-s5-thick.zip`, six square thick shells, a floor and two walls (dead, live, sideways, temperature): forces,
   stresses, strains and joint forces.
 - `samples/solved-ts1.zip`, 22 loose thick shells whose corners are moved one at a time: square, long, skew, warped and with three
-  corners, other concretes, thin and thick, a bending thickness of its own, every stiffness modifier and turned axes: forces and
-  joint forces.
+  corners, other concretes, thin and thick, a bending thickness of its own, every stiffness modifier and turned axes: forces,
+  joint forces, stresses and strains.
 
-Not shown by any model yet: the strains in the plane of a panel with three corners (`TS2.cs` asks SAP2000 for them), and ETABS's
-and SAFE's own numbers. The run sets each kind of load case against the program first, so a wrong guess there sends the call back
-to the program.
+And in ETABS 23.2 itself: a Run of a small model with thick slabs, every call the same as ETABS's, modes too.
+
+Not shown by any model yet: SAFE's own numbers. The run sets each kind of load case against the program first, so a wrong guess
+there sends the call back to the program.
 
 ## SAFE's joint and member results shown right after a Run
 
