@@ -171,11 +171,14 @@ public sealed partial class EdbEdits
         if (diaphragm.Length > 0) SetJointDiaphragm(joint, diaphragm); else Changed();
     }
 
-    /// <summary>A pier label taken off an area: 0, as an area with none holds.</summary>
+    /// <summary>A pier label taken off an area: 0, and 0 for the number of its pier section three after it, as ETABS 23.2 did when a
+    /// wall was set to None (IU4, 2026-12-24).</summary>
     public void NoAreaPier(string area)
     {
-        FindArea(area).Field("Pier")!.Number = 0;
-        NoSaveShows($"pier label taken off area {area}");
+        var record = FindArea(area);
+        var pier = record.Field("Pier")!;
+        pier.Number = 0;
+        record.Items![record.Items.IndexOf(pier) + 3].Number = 0;
         Changed();
     }
 
