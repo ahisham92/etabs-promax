@@ -732,6 +732,7 @@ public static partial class EdbSave
             differ.RemoveAll(d => userOnly.Contains(d) && E2kText.Tokenize(d[engineOnly.Length..]) is var t && written.ContainsKey((t[1].Trim('"'), t[2].Trim('"'))));
         }
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && (TendonUserJoint(d[fileOnly.Length..], target) || TendonDefaultLoad(d[fileOnly.Length..], target)));
+        differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && LeftAsNew(d[fileOnly.Length..], target)); // EdbSave.Labels.cs
         if (settled is not null) differ.RemoveAll(settled.Contains);
         // Nothing to write and nothing differs: the definition-table rows that changed say what the file holds (EdbSave.HeldRows.cs).
         if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union(preferenceRows).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : []).Union(RunTables.Where(t => RunItems(target, t).Count > 0))]);
