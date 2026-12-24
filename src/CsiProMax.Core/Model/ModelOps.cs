@@ -77,6 +77,27 @@ public static class ModelOps
                 var l = m.Line(o.Label)!;
                 if (l.Kind != LineKind.Column && to[0] == to[1] && l.StoriesBelowI == 0) throw new ArgumentException($"{o} would have both its ends at one point.");
                 (l.PointI, l.PointJ) = (to[0], to[1]);
+                // SAFE makes a column whose top is moved in plan a brace under the next brace label (safe20-edits4/12), and its
+                // file has no leaning column: the label goes with it where the model names it (its groups).
+                if (m.Target == ProgramOptions.Safe && l.Kind == LineKind.Column && to[0] != to[1])
+                {
+                    var (was, now) = (l.Label, ModelEdit.NextName(m.Lines.Select(x => x.Label), "D"));
+                    RenameLabels(m, new Dictionary<string, string> { [was] = now }, new Dictionary<string, string>());
+                    foreach (var p in m.Passthrough)
+                        p.Lines = p.Lines.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @"(\bLINE\s+)""" + System.Text.RegularExpressions.Regex.Escape(was) + @"""", g => g.Groups[1].Value + "\"" + now + "\"")).ToList();
+                    l.Kind = LineKind.Brace;
+                    o = new Obj(true, now, o.Story);
+                    // Its top joint moves with what it has (support, loads, groups), unless something else ends there.
+                    var (top, dest) = (names[1], to[1]);
+                    if (!m.LineAssigns.Exists(a => a.Story == o.Story && a.Label != now && m.Line(a.Label) is { } x && (x.PointI == top && x.StoriesBelowI == 0 || x.PointJ == top))
+                        && !m.AreaAssigns.Exists(a => a.Story == o.Story && m.Area(a.Label) is { } x && x.PointNames.Contains(top)))
+                    {
+                        foreach (var g in m.PointAssigns.Where(a => a.Point == top && a.Story == o.Story)) g.Point = dest;
+                        foreach (var x in m.PointLoads.Where(x => x.Object == top && x.Story == o.Story)) x.Object = dest;
+                        foreach (var p in m.Passthrough)
+                            p.Lines = p.Lines.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @"(\bPOINT\s+)""" + System.Text.RegularExpressions.Regex.Escape(top) + @"""(\s+""" + System.Text.RegularExpressions.Regex.Escape(o.Story) + @""")", g => g.Groups[1].Value + "\"" + dest + "\"" + g.Groups[2].Value)).ToList();
+                    }
+                }
             }
             else
             {
@@ -249,9 +270,18 @@ public static class ModelOps
             var x = new LineAssign { Extra = s.Extra };
             var (i, j) = PropertyDefs.ReleasesOf(x);
             PropertyDefs.SetReleases(x, first ? i : [], last ? j : []);
-            if (!first) PropertyDefs.Remove(x.Extra, "LENGTHOFFI");
-            if (!last) PropertyDefs.Remove(x.Extra, "LENGTHOFFJ");
+            PartOffsets(x.Extra, first, last);
         }
+    }
+
+    /// <summary>A part of a cut frame keeps an end offset only at the frame's own end. The programs give both ends or neither, so
+    /// the new end of the first and last part is 0 where the frame had lengths of its own: B1 of P0155 cut in two read back
+    /// LENGTHOFFI 0 LENGTHOFFJ 0 where the Engine had one of them (2026-12-24).</summary>
+    private static void PartOffsets(List<List<string>> extra, bool first, bool last)
+    {
+        var both = PropertyDefs.Value(extra, "LENGTHOFFI") is not null && PropertyDefs.Value(extra, "LENGTHOFFJ") is not null;
+        foreach (var (word, own, other) in new[] { ("LENGTHOFFI", first, last), ("LENGTHOFFJ", last, first) })
+            if (!own) { if (both && other) PropertyDefs.Put(extra, word, "0"); else PropertyDefs.Remove(extra, word); }
     }
 
     /// <summary>
@@ -278,8 +308,7 @@ public static class ModelOps
         var line = m.Line(o.Label)!;
         if (line.Kind != LineKind.Beam) throw new ArgumentException($"{o} is a {line.Kind.ToString().ToLowerInvariant()}; the Modeler divides beams (a column or brace is divided at its stories).");
         var loads = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList();
-        if (loads.FirstOrDefault(l => !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("UNIFF", StringComparison.OrdinalIgnoreCase)
-                                    && !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase)) is { } placed)
+        if (loads.FirstOrDefault(l => !WholeLength(l)) is { } placed)
             throw new ArgumentException($"{o} has a {E2k.E2kText.Unquote(E2k.E2kText.Value(placed.Tokens, "TYPE") ?? "")} load at a place along it, which cannot be shared out between the parts: take it off first, or divide it in the program.");
         if (PropertyDefs.HingesOf(m, o.Label, o.Story).Count > 0) throw new ArgumentException($"{o} has hinges at places along it: take them off first.");
         var (i, j) = (m.Point(line.PointI)!, m.Point(line.PointJ)!);
@@ -300,8 +329,7 @@ public static class ModelOps
             var a = Clone(assign); a.Label = part.Label;
             // The end releases stay at the beam's own ends.
             PropertyDefs.SetReleases(a, k == 0 ? ri : [], k == parts - 1 ? rj : []);
-            if (k > 0) PropertyDefs.Remove(a.Extra, "LENGTHOFFI");
-            if (k < parts - 1) PropertyDefs.Remove(a.Extra, "LENGTHOFFJ");
+            PartOffsets(a.Extra, k == 0, k == parts - 1);
             SecondEnds(a, k == 0, k == parts - 1);
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; m.LineLoads.Add(c); }
@@ -311,6 +339,10 @@ public static class ModelOps
         Remove(m, o);
         return made;
     }
+
+    /// <summary>A load that lies on the whole length, so each part of a divided frame takes it as it is: a uniform one, or a
+    /// temperature, which the program's text calls TEMP (P0155's beam B1 could not be divided for it, 2026-12-24).</summary>
+    static bool WholeLength(ObjectLoad l) => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").ToUpperInvariant() is "UNIFF" or "TEMP" or "TEMPERATURE";
 
     /// <summary>
     /// Edit > Edit Frames > Divide Frames, Break at Intersections with Story Levels: a column or brace that spans more
@@ -325,8 +357,7 @@ public static class ModelOps
         var n = line.StoriesBelowI;
         if (n < 2) throw new ArgumentException($"{o} spans one story: no story level lies between its ends.");
         var loads = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList();
-        if (loads.FirstOrDefault(l => !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("UNIFF", StringComparison.OrdinalIgnoreCase)
-                                    && !E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase)) is { } placed)
+        if (loads.FirstOrDefault(l => !WholeLength(l)) is { } placed)
             throw new ArgumentException($"{o} has a {E2k.E2kText.Unquote(E2k.E2kText.Value(placed.Tokens, "TYPE") ?? "")} load at a place along it, which cannot be shared out between the parts: take it off first, or divide it in the program.");
         if (PropertyDefs.HingesOf(m, o.Label, o.Story).Count > 0) throw new ArgumentException($"{o} has hinges at places along it: take them off first.");
         var top = m.StoryIndex(o.Story);
@@ -355,8 +386,7 @@ public static class ModelOps
             var a = Clone(assign); a.Label = part.Label; a.Story = story;
             // The end releases and offsets stay at the frame's own ends.
             PropertyDefs.SetReleases(a, k == 0 ? ri : [], k == n - 1 ? rj : []);
-            if (k > 0) PropertyDefs.Remove(a.Extra, "LENGTHOFFI");
-            if (k < n - 1) PropertyDefs.Remove(a.Extra, "LENGTHOFFJ");
+            PartOffsets(a.Extra, k == 0, k == n - 1);
             SecondEnds(a, k == 0, k == n - 1);
             m.LineAssigns.Add(a);
             foreach (var l in loads) { var c = Clone(l); c.Object = part.Label; c.Story = story; m.LineLoads.Add(c); }

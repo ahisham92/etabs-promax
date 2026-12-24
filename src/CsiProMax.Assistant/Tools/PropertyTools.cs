@@ -428,6 +428,10 @@ public static class PropertyTools
                 if (m0.LineAssigns.Count(y => y.Label == label) > 1) throw new ToolInputException($"{label} is on more than one story: reversing it would reverse every one of them. Select it on every story, or give it its own label first.");
             }
         if (tables is not null) Core(() => { AssignTables.Set(new LineAssign(), tables); return 0; });
+        // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (P0155's B1, 2026-12-24).
+        if (m0.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Key.Equals("Frame Assignments - Rebar Ratio For Creep Analysis", StringComparison.OrdinalIgnoreCase)).Value is [var creep]
+            && (creep.GetValueOrDefault("RebarOpt") ?? "").StartsWith("User", StringComparison.OrdinalIgnoreCase) && objects.FirstOrDefault(o => m0.Line(o.Item1)?.Kind != LineKind.Column) is { Item1: { } other })
+            throw new ToolInputException($"{other} is not a column: the rebar ratio for creep analysis is a column's only.");
         Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.FrameModifiers, mods); if (hinges is not null) PropertyDefs.CheckHinges(hinges); if (hingeLines is not null) PropertyDefs.CheckHingeLines(hingeLines); return 0; });
         foreach (var (label, story) in objects)
         {
@@ -518,6 +522,9 @@ public static class PropertyTools
         bool? opening = Has(a, "opening") ? a.Flag("opening") : null;
         if (mods.Count == 0 && spring is null && tables is null && opening is null) throw new ToolInputException("Give what to assign: modifiers, spring, opening or tables.");
         if (tables is not null) Core(() => { AssignTables.Set(new AreaAssign(), tables); return 0; });
+        if (m0.Target == ProgramOptions.Safe && tables?.Keys.Any(t => t.Equals(SafeKept.RibTable, StringComparison.OrdinalIgnoreCase)) == true
+            && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Floor) is { Item1: { } wall })
+            throw new ToolInputException($"{wall} is not a slab: rib locations are a slab's only.");
         Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.ShellModifiers, mods); return 0; });
         return Core(() => link.Edit(m =>
         {

@@ -193,6 +193,12 @@ public static partial class EdbSave
                     var on = !row.ContainsKey("Constraint");
                     Do($"{label}: auto edge constraint {(on ? "Yes" : "No")}", e => e.SetAreaEdgeConstraint(U(), on));
                 }
+                else if (table == EdbModel.FloorMeshTable)
+                {
+                    if (!row.ContainsKey("MeshOption")) continue; // another option now: its words say it (AreaWordSteps)
+                    if (row.Count != 1 || row["MeshOption"] != EdbModel.RigidMesh) { No($"{label}: floor mesh {string.Join(" ", row)}"); continue; }
+                    Do($"{label}: floor mesh {EdbModel.RigidMesh}", e => e.SetRigidFloorMesh(U()));
+                }
                 else if (table == EdbModel.AreaCrackingTable)
                 {
                     var on = row.ContainsKey("Consider");

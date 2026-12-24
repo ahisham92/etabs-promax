@@ -953,7 +953,7 @@ public static class F2kWriter
                 lineRows.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => (g.First().Source.Label, g.First().Source.Story ?? "", g.First().Type), StringComparer.OrdinalIgnoreCase));
         // What the Engine's SAFE forms set (SAFE's own definition and option tables, SafeTables): their fields over the written ones.
         SafeTables.WriteInto(m, tables);
-        SafeKept.WriteInto(m, tables, name => lineRows.Find(l => l.Source.Label + "@" + l.Source.Story == name).Label);
+        SafeKept.WriteInto(m, tables, name => lineRows.Find(l => l.Source.Label + "@" + l.Source.Story == name).Label, name => areaRows.Find(a => a.Source is { } s && s.Label + "@" + s.Story == name).Label);
         // A model read from SAFE's own file: what did not change goes back exactly as SAFE wrote it, field for field.
         tables = F2kSource.Merge(m, story, tables);
 

@@ -16,7 +16,7 @@ public static partial class EdbSave
 {
     const string FrameMeshTable = "Frame Assignments - Frame Auto Mesh Options", FrameSpliceTable = "Frame Assignments - Column Splice Overwrites",
         FrameCreepTable = "Frame Assignments - Rebar Ratio For Creep Analysis", AreaInsertionTable = EdbModel.AreaInsertionTable,
-        WallMeshTable = "Area Assignments - Wall Auto Mesh Options", FloorMeshTable = "Area Assignments - Floor Auto Mesh Options",
+        WallMeshTable = "Area Assignments - Wall Auto Mesh Options", FloorMeshTable = EdbModel.FloorMeshTable,
         WallCreepTable = "Area Assignments - Wall Rebar Ratio for Creep Analysis", JointMeshTable = "Joint Assignments - Floor Meshing Option";
 
     static readonly string[] FrameMeshWords = ["AUTOMESH", "MESHATINTERSECTIONS", "MESHMINSEGMENTS", "MINMESHSEGMENTS"];
@@ -35,6 +35,22 @@ public static partial class EdbSave
     }
 
     static bool SaysYes(string? v) => (v ?? "").Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The model's assignments as a save compares them: the forms' rows as the .e2k's words, and no row that says only what an
+    /// object with none has (Auto Edge Constraint Yes, no stiffness transform). An assignment set to the value the file has
+    /// already is then the same model, with nothing to save; it was refused as a change with no place (RC-PN, 2026-12-24).
+    /// </summary>
+    public static void PlainAssigns(StructuralModel m)
+    {
+        AssignRowsToText(m);
+        foreach (var a in m.LineAssigns.Cast<Assign>().Concat(m.AreaAssigns))
+        {
+            a.Tables = SafeKept.WithoutKept(m, a.Tables);
+            foreach (var t in EdbModel.RecordTables) if (a.Tables?.ContainsKey(t) == true && EdbModel.MeaningOf(a, t).Count == 0) a.Tables.Remove(t);
+            if (a.Tables is { Count: 0 }) a.Tables = null;
+        }
+    }
 
     /// <summary>The rows the .e2k has words for, as those words, and the default words left out (see the class).</summary>
     static void AssignRowsToText(StructuralModel m)
@@ -152,6 +168,10 @@ public static partial class EdbSave
         static bool FloorMeshRow(AreaAssign a, Dictionary<string, string> row)
         {
             var option = row.GetValueOrDefault("MeshOption") ?? "";
+            // The form's Add Restraints on Edge tick: with the row turned into words it was lost without a word (2026-12-24).
+            if (row.GetValueOrDefault("Restraints") is { Length: > 0 } edge) PutWords(a.Extra, ["ADDRESTRAINT"], "ADDRESTRAINT", SaysYes(edge) ? "\"Yes\"" : "\"No\"");
+            // No word of the .e2k is known for this one: the row stays (EdbModel.IsRigidMesh).
+            if (option.StartsWith("Rigid", StringComparison.OrdinalIgnoreCase)) { PutWords(a.Extra, AreaMeshWords); return false; }
             if (option.StartsWith("Default", StringComparison.OrdinalIgnoreCase)) PutWords(a.Extra, AreaMeshWords, "OBJMESHTYPE", "\"DEFAULT\"");
             else if (option.StartsWith("No", StringComparison.OrdinalIgnoreCase)) PutWords(a.Extra, AreaMeshWords, "OBJMESHTYPE", "\"NOAUTOMESH\"");
             else if (option.StartsWith("Auto", StringComparison.OrdinalIgnoreCase))
@@ -211,12 +231,15 @@ public static partial class EdbSave
         }
     }
 
-    static readonly string[] AreaWordsWritten = [.. AreaMeshWords, "CARDINALPOINT", "TRANSFORMSTIFFNESSFOROFFSETS", "REBARRATIOUSER", "SPANDREL"];
+    static readonly string[] AreaWordsWritten = [.. AreaMeshWords, "CARDINALPOINT", "TRANSFORMSTIFFNESSFOROFFSETS", "REBARRATIOUSER", "SPANDREL", "ADDRESTRAINT"];
 
     /// <summary>An area's mesh, insertion point, creep ratio and spandrel label, where its words differ from the file's.</summary>
-    static void AreaWordSteps(string label, string unique, bool wall, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do, Action<string, Action<EdbEdits>> Late, Action<string> No)
+    static void AreaWordSteps(string label, string unique, bool wall, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do, Action<string, Action<EdbEdits>> Late, Action<string> No, bool rigidMesh = false)
     {
-        if (Words(was, AreaMeshWords) != Words(now, AreaMeshWords))
+        // A wall's is always Yes in the file. A floor of ours that does not say is as the file has it.
+        if (!wall && Text(now, "ADDRESTRAINT") is { } edge && SaysYes(edge) != SaysYes(Text(was, "ADDRESTRAINT")))
+            Do($"{label}: restraints added on its edges {(SaysYes(edge) ? "Yes" : "No")}", e => e.SetFloorEdgeRestraints(unique, SaysYes(edge)));
+        if (!rigidMesh && Words(was, AreaMeshWords) != Words(now, AreaMeshWords))
         {
             var type = Text(now, "OBJMESHTYPE");
             var (v, h, n1, n2) = (Number(now, "MESHVERT"), Number(now, "MESHHORIZ"), Number(now, "MESHFLOORN1"), Number(now, "MESHFLOORN2"));

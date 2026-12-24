@@ -16,13 +16,13 @@ public sealed partial class EdbEdits
     {
         var (record, bay, bays) = ReconnectTarget(frame);
         var frames = List(ObjectsSection, FrameList, "frames");
-        var shared = frames.Any(o => o != record && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay);
+        var shared = frames.Any(o => o != record && OnBeamBays(o) && o.Items![FBay].Number == bay);
         var old = bays[bay - 1];
         var point = SwapEnd(record, end, joint);
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
-            foreach (var o in frames) if (o.Items![FKind].Number == BeamKind && o.Items[FBay].Number > bay) o.Items[FBay].Number--;
+            foreach (var o in frames) if (OnBeamBays(o) && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
         }
         var fresh = Fresh(old);
         SetText(fresh.Items![1], BayLabel(bays, "B"));
@@ -43,7 +43,7 @@ public sealed partial class EdbEdits
         var (first, bay, bays) = ReconnectTarget(beams[0].Frame);
         var frames = List(ObjectsSection, FrameList, "frames");
         var moving = beams.Select(b => FindFrame(b.Frame)).ToList();
-        if (frames.Any(o => !moving.Contains(o) && o.Items![FKind].Number == BeamKind && o.Items[FBay].Number == bay))
+        if (frames.Any(o => !moving.Contains(o) && OnBeamBays(o) && o.Items![FBay].Number == bay))
             throw Refused($"moving the end of plan line {bays[bay - 1].Items![1].Text} for some of its beams only");
         var point = 0L;
         foreach (var (f, j) in beams)
@@ -61,7 +61,7 @@ public sealed partial class EdbEdits
         NotProvenIn227($"the end of beam {frame} moved to another joint");
         var record = FindFrame(frame);
         var f = record.Items!;
-        if (f[FKind].Number != BeamKind) throw Refused($"moving an end of frame {frame}, which is not a beam; ETABS's own save (M03) moved a level beam's end");
+        if (!OnBeamBays(record)) throw Refused($"moving an end of frame {frame}, which is not a beam; ETABS's own save (M03) moved a level beam's end");
         if (f[FJoints].Items is not { Count: 2 }) throw NoTemplate("a frame's two joints");
         var bays = Bays();
         var bay = (int)f[FBay].Number;
