@@ -563,21 +563,25 @@ there sends the call back to the program.
 
 ## SAFE's joint and member results shown right after a Run
 
-SAFE 20 and later run on ETABS's engine and write the same result files, but no analysed SAFE model has been there to
-set ours against (2026-12-23). What is known: the result index of a SAFE 23.1 run (`samples/safe231-result-index.zip`)
-reads as ETABS's, with the displacements where ETABS keeps them. What is not: SAFE's own element records (`.Y_`), and how
-its thick slabs bend. Those are worked out as SAP2000 26.3's own thick shell (`ThickPlate.cs`, next section).
+**SAFE 20.1 is proven** on three small models Ehab made and analysed for it (2026-12-24, branch `ehab/safe20-own-saves`, `safe/saves/safe20/solved`):
+a thick slab with skew elements on beams, columns and a wall, the same slab thin, and the slab on an area spring. Every row of all eight
+calls is SAFE's own, for Dead, Live, Temp and the first mode. Two of them are tests now (`samples/solved-safe-thick.zip`, `solved-safe-soil.zip`).
+So a SAFE 20.1 Run checks one load case of each kind, as ETABS and SAP2000 do. Learnt from them: SAFE 20.1 writes no end or edge fixities in its element
+records; its `.Y$$` names the files in other words; a joint on an area spring has its reaction at a joint made under it (`~9~Link`); a slab free
+to grow has only rounding left as its force under a temperature.
 
-So on SAFE each call is set against SAFE's own numbers, row by row, before any of it is shown, and then every load case is,
-not one of each kind. Until a load case is checked the view says "not proven yet". One that differs sends the whole call
-back to SAFE. Modes, spectra and nonlinear cases (uplift, cracking, long term) are read from SAFE. This applies to the
-larger models, as with ETABS and SAP2000: a small model's results are read as tables.
+Not seen in them: end releases, line springs, drop panels and ribbed or waffle slabs, prestress, a large model, and how long a Run of one takes. An element
+whose record is not laid out as expected is named and its call read from SAFE.
 
-A load case that gives nothing but zeros in a call proves nothing of the others, so another is taken; a call that has only zeros in the
-first three (the reactions of a mat on soil) is read from SAFE (2026-12-24). This holds in every view: nothing of a call is given
-before one load case with values in it was found the same. The modes' member forces, which are worked out for ETABS and SAP2000, are always read from SAFE.
+**SAFE 21, 22 and 23 are not proven.** The result index of a SAFE 23.1 run (`samples/safe231-result-index.zip`) reads as ETABS's; their element records have
+not been seen. So there each call is set against SAFE's own numbers, row by row, before any of it is shown, and then every load case is, not one of each kind
+(`SolvedResults.EachCase`). Until a load case is checked the view says "not proven yet". One that differs sends the whole call back to SAFE. The modes' member
+forces, spectra and nonlinear cases (uplift, cracking, long term) are read from SAFE. A load case that gives nothing but zeros in a call proves
+nothing of the others, so another is taken; a call that has only zeros in the first three is read from SAFE.
 
-**The files that would prove it**, from any PC with SAFE (20.1 first, then 22 or 23), one folder for each of three models in kN, m, C:
+This applies to the larger models, as with ETABS and SAP2000: a small model's results are read as tables.
+
+**The files that would prove another version**, from any PC with SAFE 21, 22 or 23, one folder for each of three models in kN, m, C:
 
 | Folder | Model |
 | --- | --- |
@@ -607,13 +611,13 @@ of each linear static case, from `LoadCases.StaticLinear.GetLoads`: `== CaseLoad
 The check is ready for them: `CPM_SAFE_SOLVED=<the folder that holds the three> CPM_TESTS="SAFE's own analysed model"` with the tests sets every load case of
 every call against SAFE's, and names what differs and by which elements.
 
-A large Run's load assignment tables are taken from the model that ran for ETABS only (`OwnLoads.cs`); SAFE lists its own. What there is of
-SAFE's: the uniform slab loads of its RC-PN example, where the 34 loads read from the .FDB (SAFE 20.1) have the patterns, direction and values of
-SAFE's own export, and one joint load of a display table (SAFE 23.1), which has no Story or Label column as ETABS's has. The line, point, temperature and
-non-uniform load tables have not been seen, nor how long SAFE takes to list them, so nothing is taken until the `load tables` above are there.
+A large Run's load assignment tables are taken from the model that ran for ETABS only (`OwnLoads.cs`); SAFE lists its own. The loads read from the three
+models' .FDB files are the ones in SAFE's five tables (uniform and temperature on the slab, distributed and temperature on the beams, a joint force). But SAFE's
+columns are others than ETABS's (no Story or Label, a top and a bottom temperature), the tables sent have SAFE's headings and not the names its API gives
+the columns, and how long SAFE takes to list them is not known, so nothing is taken.
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
-whether it was the same, and by which element it was not. With a proof, `SolvedResults.EachCase` goes back to one check of each kind.
+whether it was the same, and by which element it was not.
 
 ## A large ETABS model's results shown right after a Run
 
