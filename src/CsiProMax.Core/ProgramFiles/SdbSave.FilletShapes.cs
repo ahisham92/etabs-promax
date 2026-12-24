@@ -24,12 +24,28 @@ public static partial class SdbSave
                 return [[(0, d), (b, d), (b, d - tf), .. Chords(m + w + r, d - tf - r, r, 90, 90, n), (m + w, 0), (m - w, 0), .. Chords(m - w - r, d - tf - r, r, 0, 90, n), (0, d - tf)]];
             case 4 when d - tf >= r && b - tw >= r:
                 return [[(0, 0), (0, d), (tw, d), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0)]];
-            case 6 when tf == tw && r > tw && Math.Min(d, b) >= 2 * r:
+            case 6 when tf == tw && Math.Min(d, b) >= 2 * r:
                 (double X, double Y)[] Box(double t, double c) => [.. Chords(t + c, d - t - c, c, 180, -90, 5), .. Chords(b - t - c, d - t - c, c, 90, -90, 5), .. Chords(b - t - c, t + c, c, 0, -90, 5), .. Chords(t + c, t + c, c, 270, -90, 5)];
-                return [Box(0, r), [.. Enumerable.Reverse(Box(tw, r - tw))]];
+                return [Box(0, r), [.. Enumerable.Reverse(Box(tw, Math.Max(0, r - tw)))]];
             default:
                 return null;
         }
+    }
+
+    /// <summary>Why a shape of the Engine's cannot have this fillet or corner radius, told as the section is given and not at the save; null when it
+    /// can (Ahmed 2026-12-24: nothing left open). The sizes are by the .e2k's keywords.</summary>
+    public static string? FilletProblem(string shape, Func<string, double> size, double r)
+    {
+        if (r <= 0) return null;
+        double d = size("D"), b = size("B"), tf = size("TF"), tw = size("TW"), bb = size("BBOTTOM") is > 0 and var x ? x : b, tfb = size("TFBOTTOM") is > 0 and var y ? y : tf;
+        var code = shape switch { "Steel I/Wide Flange" => 1, "Steel Channel" => 2, "Steel Tee" => 3, "Steel Angle" => 4, "Steel Tube" => 6, _ => 0 };
+        if (code == 0 || d <= 0 || b <= 0 || (code == 1 ? SapFilletI(d, b, tf, tw, bb, tfb, r) is not null : FilletOutlines(code, d, b, tf, tw, r) is not null)) return null;
+        if (code == 6 && tf != tw) return "A tube with a corner radius has flanges and webs of one thickness. Give both the same, or a corner radius of 0.";
+        var most = code switch
+        {
+            1 => Math.Min((d - tf - tfb) / 2, (Math.Min(b, bb) - tw) / 2), 2 => Math.Min((d - 2 * tf) / 2, b - tw), 3 => Math.Min(d - tf, (b - tw) / 2), 4 => Math.Min(d - tf, b - tw), _ => Math.Min(d, b) / 2,
+        };
+        return $"{(code == 6 ? "A corner" : "A fillet")} radius of {N(r)} does not fit this section: {N(Math.Round(most, 6))} is the largest its flanges and web leave room for.";
     }
 
     /// <summary>The record fields of the shape with its fillets, or null when they do not fit.</summary>

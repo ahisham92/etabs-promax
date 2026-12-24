@@ -1,3 +1,5 @@
+using CsiProMax.S2k;
+using CsiProMax.CsiTables;
 using System.Text.Json;
 using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
@@ -62,28 +64,27 @@ static class SdbSilentDropTests
             }
         });
 
-        yield return ("sdb silent drops: define_stories on a SAP2000 model refuses a new base name by name and keeps its own", () =>
+        // Refused until 2026-12-24 ("find a way so that everything is closed clearly", Ahmed): SAP2000's base is its lowest Z grid line,
+        // which its Grids form renames and moves.
+        yield return ("sdb silent drops: define_stories on a SAP2000 model renames its lowest level", () =>
         {
             var link = Sap();
-            var before = ModelFile.ToJson(link.Model);
-            var baseName = link.Model.Stories[0].Name;
-            try { Run(link, "define_stories", """{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_name":"CPM-BASE"}"""); throw new Exception("went through"); }
-            catch (ToolInputException ex) { Check(ex.Message.StartsWith("SAP2000 has no base story name", StringComparison.Ordinal), ex.Message); }
-            Check(ModelFile.ToJson(link.Model) == before, "the model changed");
-            Run(link, "define_stories", $$"""{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_name":"{{baseName}}"}""");
+            Run(link, "define_stories", """{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_name":"CPM-BASE"}""");
+            Check(link.Model.Stories[0].Name == "CPM-BASE", link.Model.Stories[0].Name);
         });
 
-        // SAP2000 has no base elevation either (cloud .SDB option run on P01, 2026-12-17: a base of -1 left the save
-        // refusing restraints it could not copy). The base's own elevation sent back passes.
-        yield return ("sdb silent drops: define_stories on a SAP2000 model refuses a new base elevation by name and keeps its own", () =>
+        yield return ("sdb silent drops: define_stories on a SAP2000 model moves its levels with their joints, and every name, load and support stays", () =>
         {
             var link = Sap();
-            var before = ModelFile.ToJson(link.Model);
+            static Dictionary<string, List<string>> Of(OfflineEtabs l) => CsiTableText.Parse(S2kWriter.Write(l.Model).Text).ToDictionary(t => t.Key, t => t.Value.Select(r => string.Join(" ", r.Where(f => f.Key is not ("Z" or "XRYZCoord")).Select(f => f.Key + "=" + f.Value).Order(StringComparer.Ordinal))).Order(StringComparer.Ordinal).ToList());
+            Run(link, "define_stories", """{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}]}""");
+            var before = Of(link);
             var at = link.Model.Stories[0].Elevation;
-            try { Run(link, "define_stories", $$"""{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_elevation":{{(at - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"""); throw new Exception("went through"); }
-            catch (ToolInputException ex) { Check(ex.Message.StartsWith("SAP2000 has no base elevation", StringComparison.Ordinal), ex.Message); }
-            Check(ModelFile.ToJson(link.Model) == before, "the model changed");
-            Run(link, "define_stories", $$"""{"stories":[{"name":"Story1","height":3,"was":"Story1"},{"name":"Story2","height":3,"was":"Story2"}],"base_elevation":{{at.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}""");
+            Run(link, "define_stories", $$"""{"stories":[{"name":"Story1","height":4,"was":"Story1"},{"name":"Story2","height":3.5,"was":"Story2"}],"base_elevation":{{(at - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}}}""");
+            var m = link.Model;
+            Check(Math.Abs(m.Elevation(0) - at + 1) < 1e-9 && Math.Abs(m.Elevation(1) - at - 3) < 1e-9 && Math.Abs(m.Elevation(2) - at - 6.5) < 1e-9, "levels: " + string.Join(", ", m.Stories.Select((s, i) => s.Name + " " + m.Elevation(i))));
+            var after = Of(link);
+            foreach (var (table, rows) in before) Check(rows.SequenceEqual(after.GetValueOrDefault(table) ?? []), $"{table}: {rows.Except(after.GetValueOrDefault(table) ?? []).FirstOrDefault()}");
         });
 
         yield return ("sdb silent drops: define_stories on a SAP2000 model takes the story values model_definitions gives back, and a height change", () =>
