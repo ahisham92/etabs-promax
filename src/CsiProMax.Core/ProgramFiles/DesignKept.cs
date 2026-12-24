@@ -15,6 +15,13 @@ public static class DesignKept
     /// <summary>One table's values of a frame ("B1@Story2"), a pier or spandrel ("P1@Story2") or the model ("").</summary>
     sealed record Kept(string Table, string Name, Dictionary<string, string> Values);
 
+    /// <summary>One table's row for the program itself: of the model (no name), a frame ("Label") or a pier or spandrel, by story.</summary>
+    public sealed record Row(string Table, string Kind, string Name, string Story, Dictionary<string, string> Values);
+
+    /// <summary>The kept values as rows for the program's own tables, which the Engine's Run puts in (Ahmed 2026-12-24).</summary>
+    public static List<Row> Rows(StructuralModel m) => [.. Of(m).Select(k => k.Name.LastIndexOf('@') is var at && at < 0 ? new Row(k.Table, "", "", "", k.Values)
+        : new Row(k.Table, Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)).Field ?? "Label", k.Name[..at], k.Name[(at + 1)..], k.Values))];
+
     /// <summary>The Engine's own file beside the program's.</summary>
     public static string FileFor(string path) => path + ".design.json";
 
@@ -64,6 +71,15 @@ public static class DesignKept
         List<Kept> all;
         try { all = JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? []; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return $"{Path.GetFileName(FileFor(path))}, the Engine's design values beside the file, could not be read ({ex.Message})."; }
+        var back = PutBack(m, all);
+        return back.Count == 0 ? "" : $"Design values the program's own file does not hold, put back from {Path.GetFileName(FileFor(path))}: {string.Join(", ", back.Take(6))}{(back.Count > 6 ? $" and {back.Count - 6} more" : "")}.";
+    }
+
+    /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>
+    public static void Carry(StructuralModel from, StructuralModel to) => PutBack(to, Of(from));
+
+    static List<string> PutBack(StructuralModel m, IEnumerable<Kept> all)
+    {
         var codes = ProgramForms.Designs(m.Target).Select(d => ProgramForms.Code(m, d.Kind)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var back = new List<string>();
         foreach (var k in all)
@@ -87,6 +103,6 @@ public static class DesignKept
             else continue;
             back.AddRange(k.Values.Select(v => (k.Name.Length > 0 ? k.Name + " " : "") + $"{v.Key} {v.Value}"));
         }
-        return back.Count == 0 ? "" : $"Design values the program's own file does not hold, put back from {Path.GetFileName(FileFor(path))}: {string.Join(", ", back.Take(6))}{(back.Count > 6 ? $" and {back.Count - 6} more" : "")}.";
+        return back;
     }
 }
