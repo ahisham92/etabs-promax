@@ -109,6 +109,9 @@ public static partial class EdbSave
             }
             if (row.Count == 0) target.DefinitionTables?.Remove(table);
             else (target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = [row];
+            // China's live load coefficient is the line's LLFRACTION in the file: the row writes it, so the line says the same before and after.
+            if (code.Code == now && row.GetValueOrDefault("LLCoeff") is { } live && E2kText.TryNumber(live, out var share))
+                foreach (var model in new[] { before, target }) ProgramForms.SetPreferenceItems(model, "slab", new Dictionary<string, string> { ["e2k:LLFRACTION"] = E2kText.Number(share) });
             if (kept.Count > 0 && code.Code == now) (before.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = [kept];
         }
     }

@@ -618,9 +618,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         if (OpenIn(from.Path, own) is { } window)
             throw new EtabsException($"{name} is open in {window}, so the Engine does not write the file. Make the change in that window (CSI ProMax's tools there put it in through {program}'s own tables), or close the model there and save again.");
         bool written; IReadOnlyList<string> edits, refused; StructuralModel? saved; IReadOnlyList<string>? dropped = null, held = null, unproven = null, sapUnproven = null;
+        IReadOnlyList<SapKept.Item> sapKept = [];
         try
         {
-            if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); sapUnproven = r.NotProven; }
+            if (sap) { var r = CsiProMax.ProgramFiles.SdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); (sapUnproven, sapKept) = (r.NotProven, r.Kept); }
             else { var r = CsiProMax.ProgramFiles.EdbSave.Save(from.Path, ForSave, from.Path, blankShapes); (written, edits, refused, saved) = (r.Written, r.Edits, r.Refused, r.Saved); dropped = r.Dropped; held = r.Held; unproven = r.Unproven; }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or KeyNotFoundException)
@@ -640,7 +641,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // What SAFE's forms set that its .FDB has no known place for goes into the Engine's file beside it, and is said.
         var kept = own == CsiProgram.Safe ? ForSave : null;
         var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
-        if (!written && refused.Count == 0 && !panelsChanged && SavedUnits is null
+        // The same for the design settings SAP2000's .SDB has no known place for.
+        var sapKeptChanged = sap && SapKept.Changed(sapKept, from.Path);
+        if (!written && refused.Count == 0 && !panelsChanged && !sapKeptChanged && SavedUnits is null
             && (keptChanged ? UnwrittenChange(from.Rest, SafeKept.RestStamp(Model)) : UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))) // a change of the kept rows alone is written below
             if (held is { Count: > 0 }) rowsHeld = true; else if (sap || !SaysTheSame(from.Path)) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
@@ -652,6 +655,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         if (written && own == CsiProgram.Safe) engineOnly += KeepWithoutLayers(from.Path);
         // Written too when only the .FDB changed: the file beside it says which .FDB it is for.
         var keptLost = kept is not null && (keptChanged || written && File.Exists(SafeKept.FileFor(from.Path))) ? KeepBeside(kept, from.Path) : "";
+        if (sap && (sapKeptChanged || written && sapKept.Count > 0)) keptLost = KeepBeside(sapKept, from.Path);
         // What the program adds of itself with a change is the model's from now on (the load case of a new load pattern, a
         // gravity pattern in the P-Delta set: the read-back differs from the model only by those, so the file's cases
         // and its text kept word for word are taken as they are).
@@ -760,8 +764,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         Unsaved = keptLost.Length > 0; Revision++;
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
-        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept, from.Path))}{keptLost}{engineOnly}"
+        return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept, from.Path))}{SapKept.Said(sapKept)}{keptLost}{engineOnly}"
             : keptLost.Length > 0 ? $"{name} holds the rest of the model already{keptLost}{engineOnly}"
+            : sapKeptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SapKept.Said(sapKept)}"
             : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!, from.Path)}{engineOnly}"
             : panelsChanged ? $"{name} holds the rest of the model already; the slab panels and support lines are saved beside it{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
@@ -795,9 +800,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     }
 
     /// <summary>Writes the Engine's file beside a .FDB. The .FDB itself is saved by then, so a failure is said, not thrown: "" when it went well.</summary>
-    static string KeepBeside(StructuralModel kept, string path)
+    static string KeepBeside(StructuralModel kept, string path) => KeepBeside(() => SafeKept.Write(kept, path), path);
+    static string KeepBeside(IReadOnlyList<SapKept.Item> kept, string path) => KeepBeside(() => SapKept.Write(kept, path), path);
+    static string KeepBeside(Action write, string path)
     {
-        try { SafeKept.Write(kept, path); return ""; }
+        try { write(); return ""; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return $". The Engine's file beside it, {System.IO.Path.GetFileName(SafeKept.FileFor(path))}, was not written ({ex.Message.TrimEnd('.')}), so those values are only in the open model: save again"; }
     }
@@ -880,6 +887,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             var keptLost = own == CsiProgram.Safe ? KeepBeside(ForSave, path) : "";
             if (own == CsiProgram.Safe)
                 try { File.Delete(SafeKept.FileFor(work)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            // SAP2000's design settings kept beside the file go with it: the file is the same one, so what they say it is for stands.
+            if (own == CsiProgram.Sap2000)
+                try { if (File.Exists(SapKept.FileFor(work))) File.Move(SapKept.FileFor(work), SapKept.FileFor(path), true); else File.Delete(SapKept.FileFor(path)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { keptLost = $". The Engine's file beside it, {System.IO.Path.GetFileName(SapKept.FileFor(path))}, was not written ({ex.Message.TrimEnd('.')}): save again"; }
             if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
             // The copy without slab panels and support lines goes with it under the new name.
             if (own != CsiProgram.Sap2000 && File.Exists(PanelsKept.CleanCopy(work))) File.Move(PanelsKept.CleanCopy(work), PanelsKept.CleanCopy(path), true);

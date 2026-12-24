@@ -493,6 +493,12 @@ public static class EngineRun
                         lock (Gate) Lines.Add($"{program.Name} would not take the cases set not to run, so every case runs. {Failed(ctx)}");
                 MeshedDelta.Remove(meshBase);
             }
+            // SAP2000's design settings its file has no known place for, and a code it opened as another one, before the analysis locks
+            // the model; before the design when nothing is analysed (Ahmed 2026-12-24).
+            // SAFE's slab design preferences of that kind go in the same way.
+            if (program != CsiProgram.Etabs && (mustAnalyse || kinds.Count > 0))
+                foreach (var line in program == CsiProgram.Sap2000 ? Sap2000.SapDesignAtRun.PutInto(window.Link, _model!.Model) : Sap2000.SapDesignAtRun.PutIntoSafe(window.Link, _model!.Model))
+                    lock (Gate) { Lines.Add(line); if (line.Contains(" did not ", StringComparison.Ordinal)) _short.Add(line); }
             if (mustAnalyse)
             {
                 mon.Begin("analysis", mon.CaseCount > 0 ? $"{mon.CaseCount} load cases" : "");
@@ -1569,6 +1575,8 @@ public static class EngineRun
             var r = sap is not null
                 ? Same(sap)
                 : Same(CsiProMax.ProgramFiles.EdbSave.Save(source, model, copy));
+            // Nothing for the file itself, only design settings kept beside it (SapKept): the file goes as it is, and the run puts them in.
+            if (sap is { Written: false, Refused.Count: 0, Kept.Count: > 0 }) { File.Copy(source, copy, true); return (copy, [$"{Path.GetFileName(source)} holds the rest of the model; {SapKept.Names(sap.Kept)} go{(sap.Kept.Count == 1 ? "es" : "")} into {program.Name} through its own tables."]); }
             if (r.Written && !NoPanels(program, copy)) return (null, ["The slab panels could not be taken out of the run's copy, so the model goes in as its text file."]);
             if (r.Written) return (copy, [$"The Engine wrote {r.Edits.Count} change(s) into a copy of {Path.GetFileName(source)} itself: {string.Join("; ", r.Edits.Take(8))}{(r.Edits.Count > 8 ? " ..." : "")}{OfflineEtabs.UnprovenSaid(sap?.NotProven, program.Name)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(r.Edits, program.Name, r.Unproven)}"]);
             return (null, r.Refused.Count == 0 ? [] : [$"The Engine could not write every change into {Path.GetFileName(source)} itself ({string.Join("; ", r.Refused.Take(4))}{(r.Refused.Count > 4 ? " ..." : "")}), so the model goes in as its text file."]);

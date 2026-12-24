@@ -192,6 +192,13 @@ public sealed partial class SdbEdits
                 if (!free && (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || v < 0 && p.Type == 'D')) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {field} {text}");
                 BinaryPrimitives.WriteDoubleLittleEndian(b, p.Type == 'U' ? v : v > 0 ? -v : Math.Abs(BinaryPrimitives.ReadDoubleLittleEndian(fresh[p.Block].AsSpan(p.At))));
             }
+            else if (p.Type == 'B')
+            {
+                // A bar: minus its place in the model's list of rebar sizes; left to the program, what the record starts with.
+                var bar = free ? 0 : List("RebarSizes").FindIndex(s => string.Equals(s.Field("Name")?.Text, text, StringComparison.OrdinalIgnoreCase)) + 1;
+                if (!free && bar == 0) throw new InvalidDataException($"The model has no rebar size {text}.");
+                BinaryPrimitives.WriteInt32LittleEndian(b, free ? BinaryPrimitives.ReadInt32LittleEndian(fresh[p.Block].AsSpan(p.At)) : -bar);
+            }
             else
             {
                 var words = SapDesign.Words(kind, 'O', code, item.Name);
@@ -201,6 +208,8 @@ public sealed partial class SdbEdits
                 BinaryPrimitives.WriteInt32LittleEndian(b, n);
             }
             changes.Add((p, b));
+            // SAP2000 keeps IRC 112's minor curvature factor at two places and reads the second (DS81, 2026-12-24).
+            if (kind == "Concrete" && item.Name == "KcMinor" && p.At == 718) changes.Add((p with { At = 710 }, b));
         }
         var record = holder?.Items?.Find(o => OverwriteBlocks(o) is { } x && x.Frame == place);
         if (record is null)

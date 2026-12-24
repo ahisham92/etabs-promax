@@ -46,7 +46,7 @@ static class SafeDesignCodeTests
     {
         yield return ("safe design code: a new SAFE model of each code saves as .FDB with that code", () => InFolder(dir =>
         {
-            foreach (var code in EdbModel.Safe20Codes)
+            foreach (var code in EdbModel.Safe20Codes.Where(c => !c.Only227)) // the start file is SAFE 20.1's
             {
                 var link = new OfflineEtabs();
                 CsiProMax.Assistant.Tools.ModelerTools.All.Single(x => x.Name == "new_model").Run(System.Text.Json.JsonDocument.Parse("""{"title":"S","program":"safe","template":"single_footing","x_grids":[{"label":"A","at":0}],"y_grids":[{"label":"1","at":0}],"story_data":[{"name":"Story1","height":3}],"quick":{"left_edge":1,"right_edge":1,"top_edge":1,"bottom_edge":1,"footing_thickness":0.5,"subgrade":40000,"load_size":0.5,"dead_p":200,"diaphragm":"none"}}""").RootElement, link);
@@ -67,7 +67,7 @@ static class SafeDesignCodeTests
             yield return ($"safe design code: {which} takes every code and no code's factors change but the frame's one AS 3600 set", () => InFolder(dir =>
             {
                 var slab = Record(start, "ConcreteSlab").Items!;
-                foreach (var code in EdbModel.Safe20Codes.Where(c => c.InFile != slab[0].Text && (which.StartsWith("safe20", StringComparison.Ordinal) || c.Code is "AS 3600-2018" or "Singapore CP 65-99"))) // a large file: two are enough
+                foreach (var code in EdbModel.Safe20Codes.Where(c => c.InFile != slab[0].Text && (which.StartsWith("safe20", StringComparison.Ordinal) ? !c.Only227 : c.Only227 || c.Code is "AS 3600-2018" or "Singapore CP 65-99"))) // a large file: two are enough
                 {
                     var file = Path.Combine(dir, "code.FDB");
                     var r = Save(start, file, m => ProgramForms.SetCode(m, "slab", code.Code));
@@ -115,6 +115,10 @@ static class SafeDesignCodeTests
                     Check(named.Written && Record(two, "ConcreteSlab").Items![0].Text == code && (named.Unproven ?? []).Any(x => x.Contains(code, StringComparison.Ordinal)), code + " by name: " + string.Join(" | ", named.Refused));
                     File.Delete(two);
                 }
+                // What no file shows a place for is said and kept beside the file, and read back with it; the rest of the row goes in (Ahmed 2026-12-24).
+                var beside = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Chinese 2010"); ProgramForms.Set(m, Table + "Chinese 2010", new Dictionary<string, string> { ["MinNegRRatio"] = "0.3", ["Gamma0"] = "1.1" }); });
+                Check(beside.Written && Record(two, "ConcreteSlab").Items![20].Double == 1.1, "Chinese 2010's MinNegRRatio stops the save: " + string.Join(" | ", beside.Refused));
+                File.Delete(two);
                 // Two places hold Eurocode's 1.15, bars and tendons, in CSA's order: written, said to be not proven (Ahmed 2026-12-24).
                 var kept = Save(start, two, m => { ProgramForms.SetCode(m, "slab", "Eurocode 2-2004"); ProgramForms.Set(m, Table + "Eurocode 2-2004", new Dictionary<string, string> { ["GammaSteel"] = "1.1" }); });
                 Check(kept.Written && Record(two, "ConcreteSlab").Items![EdbModelPlace(start, 57)].Double == 1.1 && (kept.Unproven ?? []).Any(x => x.Contains("GammaSteel", StringComparison.Ordinal)), "Eurocode's GammaSteel: " + string.Join(" | ", kept.Refused));
@@ -125,7 +129,7 @@ static class SafeDesignCodeTests
                 var big = !which.StartsWith("safe20", StringComparison.Ordinal) && new FileInfo(start).Length > 5_000_000;
                 var (n, left) = (0, new List<string>());
                 var codes = Environment.GetEnvironmentVariable("CPM_SAFE_CODES"); // a part of the codes, to split the run
-                Parallel.ForEach(EdbModel.Safe20Codes.Where(c => codes is null || System.Text.RegularExpressions.Regex.IsMatch(c.Code, codes)).Where(c => !big || c.Code is "ACI 318-19" or "Eurocode 2-2004" or "SP 63-13330-2012"), new ParallelOptions { MaxDegreeOfParallelism = big ? 2 : 4 }, code =>
+                Parallel.ForEach(EdbModel.Safe20Codes.Where(c => codes is null || System.Text.RegularExpressions.Regex.IsMatch(c.Code, codes)).Where(c => !c.Only227 || Record(start, "ConcreteSlab").Format == 16).Where(c => !big || c.Code is "ACI 318-19" or "Eurocode 2-2004" or "SP 63-13330-2012"), new ParallelOptions { MaxDegreeOfParallelism = big ? 2 : 4 }, code =>
                 {
                     var file = Path.Combine(dir, code.Code.Replace(' ', '_') + ".FDB");
                     var fields = ProgramForms.Fields(ProgramOptions.Safe, Table + code.Code);
@@ -150,6 +154,21 @@ static class SafeDesignCodeTests
                 Check(left.Count == 0, string.Join(Environment.NewLine + "      ", left));
             }));
         }
+        yield return ("safe design code: a preference SAFE's file has no place for is kept beside it and goes into SAFE's own table at the Run", () => InFolder(dir =>
+        {
+            StructuralModel Model() { var m = new StructuralModel { Target = ProgramOptions.Safe, ProgramVersion = "22.7.0" }; ProgramForms.SetCode(m, "slab", "Chinese 2010"); return m; }
+            var (file, m) = (Path.Combine(dir, "a.FDB"), Model());
+            File.WriteAllText(file, "x");
+            ProgramForms.Set(m, Table + "Chinese 2010", new Dictionary<string, string> { ["MinNegRRatio"] = "0.3", ["Gamma0"] = "1.1" });
+            SafeKept.Write(m, file);
+            Check(SafeKept.Said(m, file).Contains("MinNegRRatio 0.3", StringComparison.Ordinal), "not named: " + SafeKept.Said(m, file));
+            var opened = Model();
+            SafeKept.Read(opened, file);
+            var row = opened.DefinitionTables?.GetValueOrDefault(Table + "Chinese 2010")?.Single() ?? [];
+            Check(row.GetValueOrDefault("MinNegRRatio") == "0.3" && !row.ContainsKey("Gamma0"), "read back as " + string.Join(", ", row));
+            var put = CsiProMax.Assistant.Sap2000.SapDesignAtRun.SafeItems(opened).Single();
+            Check(put is { Field: "MinNegRRatio", Value: "0.3", Key: "" } && put.Table == Table + "Chinese 2010", "goes into the table as " + put);
+        }));
         yield return ("safe design code: the form shows each code's own factors, and a new slab, wall or deck starts with the model's first concrete", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
