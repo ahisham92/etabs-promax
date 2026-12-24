@@ -37,7 +37,7 @@ public static class DesignResults
 
     public static IReadOnlyList<Family> All { get; } = [Steel, Concrete, Composite, CompositeColumn, Joist, Connection, Pier, Spandrel, Slab, Punching, Aluminum, ColdFormed, Shell, OtherFrame];
 
-    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry"];
+    private static readonly string[] NotDesign = ["preference", "overwrite", "assign", "definition", "propert", "forces", "sectiondesigner", "rebarpref", "rebarsize", "checklist", "targets", "objectgeometry", "objectconnectivity"];
     private static readonly string[] DesignWords = ["design", "summary", "envelope", "pmm", "ratio", "capacity"];
 
     /// <summary>SAP2000 numbers its design tables ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "Concrete Shell Design 1 -
@@ -228,7 +228,8 @@ public static class DesignResults
     }
 
     private static T? At<T>(T[]? list, int i) => list is not null && i < list.Length ? list[i] : default;
-    private static string N(double v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
+    // Seven figures, not five decimals: a bar area of 0.000314 m² must not come out as 0.00031.
+    private static string N(double v) => v.ToString("G7", CultureInfo.InvariantCulture);
 
     private static string RatioType(int type) => type switch
     {
@@ -248,6 +249,9 @@ public static class DesignResults
         ("steel", "DesignSteel", "Design > Steel Frame Design > Start Design/Check"),
         ("concrete", "DesignConcrete", "Design > Concrete Frame Design > Start Design/Check"),
         ("composite", "DesignCompositeBeam", "Design > Composite Beam Design > Start Design/Check"),
+        // The two below were left out of every run (found 2026-12-24). Where the API has no such object or call, their menu is picked.
+        ("composite_column", "DesignCompositeColumn", "Design > Composite Column Design > Start Design/Check"),
+        ("joist", "", "Design > Steel Joist Design > Start Design/Check"),
         ("shear_wall", "DesignShearWall", "Design > Shear Wall Design > Start Design/Check"),
         ("slab", "DesignConcreteSlab", "Design > Concrete Slab Design > Start Design/Check"),
     ];
@@ -267,10 +271,10 @@ public static class DesignResults
             string outcome;
             try
             {
-                outcome = (string)e.Raw("start the " + kind.Replace('_', ' ') + " design", m =>
+                outcome = api.Length == 0 ? "no api" : (string)e.Raw("start the " + kind.Replace('_', ' ') + " design", m =>
                 {
                     dynamic design;
-                    try { design = api switch { "DesignSteel" => m.DesignSteel, "DesignConcrete" => m.DesignConcrete, "DesignCompositeBeam" => m.DesignCompositeBeam, "DesignShearWall" => m.DesignShearWall, _ => m.DesignConcreteSlab }; }
+                    try { design = api switch { "DesignSteel" => m.DesignSteel, "DesignConcrete" => m.DesignConcrete, "DesignCompositeBeam" => m.DesignCompositeBeam, "DesignCompositeColumn" => m.DesignCompositeColumn, "DesignShearWall" => m.DesignShearWall, _ => m.DesignConcreteSlab }; }
                     catch (Exception ex) when (ex is not System.Runtime.InteropServices.COMException) { return "no api"; }
                     int ret;
                     try { ret = api == "DesignConcreteSlab" ? StartSlab(design) : design.StartDesign(); }
@@ -281,6 +285,8 @@ public static class DesignResults
             catch (EtabsException ex) { outcome = "failed: " + ex.Message; }
             // No API call for it (ETABS 23's shear walls): the program's own menu, picked as a person would.
             if (outcome == "no api" && ProcessOf(e) is int pid) outcome = ByMenu(e, pid, menu);
+            // A greyed Start Design/Check is the program saying the model has nothing of this kind to design.
+            if (outcome.StartsWith("no api; ", StringComparison.Ordinal) && outcome.EndsWith("is greyed out", StringComparison.Ordinal)) outcome = "nothing";
             if (outcome == "ran") ran.Add(kind);
             else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = $"{e.Program.Name} did not design (no members of this kind, or no design code set). If there are, run {menu} there." });
             else manual.Add(new JsonObject { ["kind"] = kind, ["menu"] = menu, ["why"] = outcome == "no api" ? $"{e.Program.Name}'s API has no call to start this design" : outcome.StartsWith("no api; ", StringComparison.Ordinal) ? $"{e.Program.Name}'s API has no call to start this design, and " + outcome["no api; ".Length..] : outcome });
@@ -292,6 +298,18 @@ public static class DesignResults
             result["note"] = "Ask the engineer to run these from the menu given, then export_pack takes their results from the design tables. If the tables stay empty, the engineer can export them (File > Export > tables to Excel) into the model's folder with the model's name, and the pack takes them from that file.";
         }
         return result;
+    }
+
+    /// <summary>
+    /// What run_design answered, in words for the run's window and report: the kinds the program found nothing to design
+    /// for, and the kinds that did not run and why. Until 2026-12-24 a run said "design done" for both.
+    /// </summary>
+    public static (List<string> Nothing, List<string> NotRun) Outcome(JsonNode? answer, Func<string, string> nameOf)
+    {
+        static string S(JsonNode? n) => n?.ToString() ?? "";
+        var nothing = (answer?["not_designed"] as JsonArray ?? []).Select(n => nameOf(S(n?["kind"]))).ToList();
+        var notRun = (answer?["run_in_program"] as JsonArray ?? []).Select(n => $"{nameOf(S(n?["kind"]))}: {S(n?["why"])}. To have it, run {S(n?["menu"])} in the program").ToList();
+        return (nothing, notRun);
     }
 
     /// <summary>The process of the program behind the link, when it is a running program (never a stand-in).</summary>
