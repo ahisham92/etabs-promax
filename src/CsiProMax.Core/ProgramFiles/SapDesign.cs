@@ -127,7 +127,8 @@ public static class SapDesign
         ("Concrete", ["Eurocode 2-2004"], Join(Places(0, 'W', ("Country", 373), ("CombosEq", 377), ("RelClass", 381), ("SOM", 385)), Run(389, "Theta0", "GammaS", "GammaC", "AlphaCC", "AlphaCT", "AlphaLCC", "AlphaLCT", "GammacE", "Alphae"))), // 0.005 1.15 1.5 1 1 0.85 0.85 1.2 15
         ("Concrete", ["Mexican RCDF"], Run(513, "PhiB", "PhiT", "PhiCTied", "PhiCSpiral", "PhiV")), // 0.9 0.8 0.7 0.8 0.8
         ("Concrete", ["NZS 3101"], Run(553, "PhiB", "PhiT", "PhiC", "PhiV", "Omega", "PhiZero", "Rm", "Rv")), // 0.85 0.85 0.85 0.75 1 1.47 1 1
-        ("Concrete", ["SP 63"], Places(0, 'D', ("Gammab", 633), ("Gammabt", 641), ("Gammab2", 665), ("Gammab3B", 673), ("Gammab3C", 681), ("Gammab4", 689), ("Gammab5", 697), ("GammaS", 705), ("GammaS1", 713), ("LLDuration", 721), ("SLDuration", 729))),
+        ("Concrete", ["SP 63"], Places(0, 'D', ("Moisture", 625), ("Gammab", 633), ("Gammabt", 641), ("Gammab1S", 649), ("Gammab1L", 657), ("Gammab2", 665), ("Gammab3B", 673), ("Gammab3C", 681), ("Gammab4", 689), ("Gammab5", 697), ("GammaS", 705), ("GammaS1", 713), ("LLDuration", 721), ("SLDuration", 729))),
+        ("Concrete", ["TS 500"], Run(797, "GammaS", "GammaC", "GammaM")), // 1.15 1.5 1.25, after SP 63's and the Chinese items, as in ETABS's and SAFE's records
         ("Aluminum", ["AA-LRFD"], Run(172, "PhiY", "PhiB", "PhiC", "PhiU", "PhiCC", "PhiCP", "PhiV", "PhiVP", "PhiW")), // 0.95 0.85 0.85 0.85 1 0.8 0.8 0.9 0.9
         ("Aluminum", ["AA-ASD"], Join(Places(0, 'D', ("LatFact", 16)), Places(0, 'W', ("UseLatFact", 24), ("Bridge", 28)))),
         ("Aluminum", ["EN 1999"], Join(Places(0, 'W', ("Country", 244), ("CombosEq", 248), ("RelClass", 252)), Run(264, "GammaM1", "GammaM2"))), // 1.1 1.25
