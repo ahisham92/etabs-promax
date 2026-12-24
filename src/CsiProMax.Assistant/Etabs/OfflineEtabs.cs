@@ -640,23 +640,22 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var places = sap ? null : CsiProMax.ProgramFiles.EdbSave.PanelPlaces(Model, from.Path);
         var engineOnly = sap ? "" : PanelsKept.Said(Model, from.Path, places);
         var panelsChanged = !sap && PanelsKept.Changed(ForSave, from.Path);
-        // Design values its own file has no place for go beside it too (2026-12-24).
-        var designChanged = own == CsiProgram.Etabs && CsiProMax.ProgramFiles.DesignKept.Changed(ForSave, from.Path);
         // What SAFE's forms set that its .FDB has no known place for goes into the Engine's file beside it, and is said.
         var kept = own == CsiProgram.Safe ? ForSave : null;
         var keptChanged = kept is not null && SafeKept.Changed(kept, from.Path);
         // The same for the design settings SAP2000's .SDB has no known place for.
         var sapKeptChanged = sap && SapKept.Changed(sapKept, from.Path);
-        if (!written && refused.Count == 0 && !panelsChanged && !designChanged && !sapKeptChanged && SavedUnits is null
+        if (!written && refused.Count == 0 && !panelsChanged && !sapKeptChanged && SavedUnits is null
             && (keptChanged ? UnwrittenChange(from.Rest, SafeKept.RestStamp(Model)) : UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))) // a change of the kept rows alone is written below
             if (held is { Count: > 0 }) rowsHeld = true; else if (sap || !SaysTheSame(from.Path)) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
         if (panelsChanged)
             try { PanelsKept.Write(ForSave, from.Path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(PanelsKept.FileFor(from.Path))} could not be written ({ex.Message}), so the slab panels and support lines are not saved"; }
-        if (designChanged)
-            try { CsiProMax.ProgramFiles.DesignKept.Write(ForSave, from.Path); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(CsiProMax.ProgramFiles.DesignKept.FileFor(from.Path))} could not be written ({ex.Message}), so the design values beside the file are not saved"; }
+        // The design values its own file has no place for are in its Comments and Log by now: the file beside it that an earlier version kept them in goes.
+        if (own == CsiProgram.Etabs)
+            try { CsiProMax.ProgramFiles.DesignKept.DropBeside(from.Path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { engineOnly += $". {System.IO.Path.GetFileName(CsiProMax.ProgramFiles.DesignKept.FileFor(from.Path))} could not be taken away ({ex.Message}); its design values are in the model's own file now"; }
         if (!sap && (written || panelsChanged)) engineOnly += KeepOpenable(from.Path, places!.Count > 0,
             panelsChanged || edits.Any(e => e.EndsWith(" deleted", StringComparison.Ordinal) && PanelObjects.Kinds.Any(k => k.Plan && e.StartsWith(k.Word + " ", StringComparison.Ordinal))));
         if (written && own == CsiProgram.Safe) engineOnly += KeepWithoutLayers(from.Path);
@@ -776,7 +775,6 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             : sapKeptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SapKept.Said(sapKept)}"
             : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!, from.Path)}{engineOnly}"
             : panelsChanged ? $"{name} holds the rest of the model already; the slab panels and support lines are saved beside it{engineOnly}"
-            : designChanged ? $"{name} holds the rest of the model already; the design values it has no place for are saved beside it{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
             : $"{name} already holds the model; nothing to save{engineOnly}";
     }
@@ -900,7 +898,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 try { if (File.Exists(SapKept.FileFor(work))) File.Move(SapKept.FileFor(work), SapKept.FileFor(path), true); else File.Delete(SapKept.FileFor(path)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { keptLost = $". The Engine's file beside it, {System.IO.Path.GetFileName(SapKept.FileFor(path))}, was not written ({ex.Message.TrimEnd('.')}): save again"; }
             if (own != CsiProgram.Sap2000) { PanelsKept.Write(ForSave, path); if (File.Exists(PanelsKept.FileFor(work))) File.Delete(PanelsKept.FileFor(work)); }
-            if (own == CsiProgram.Etabs) { CsiProMax.ProgramFiles.DesignKept.Write(ForSave, path); if (CsiProMax.ProgramFiles.DesignKept.FileFor(work) is var aside && File.Exists(aside)) File.Delete(aside); }
+            if (own == CsiProgram.Etabs) CsiProMax.ProgramFiles.DesignKept.DropBeside(path);
             // The copy without slab panels and support lines goes with it under the new name.
             if (own != CsiProgram.Sap2000 && File.Exists(PanelsKept.CleanCopy(work))) File.Move(PanelsKept.CleanCopy(work), PanelsKept.CleanCopy(path), true);
             if (own == CsiProgram.Safe && CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(work) is var single && File.Exists(single)) File.Move(single, CsiProMax.ProgramFiles.EdbSave.NoLayersCopy(path), true);

@@ -6,8 +6,8 @@ using CsiProMax.ProgramFiles;
 namespace CsiProMax.Assistant.Etabs;
 
 /// <summary>
-/// The few design values an .EDB has no place for (DesignKept: CSA A23.3-19's slab factors, a composite beam's slab widths, a Chinese pier's end
-/// column...), put into ETABS through its own tables when the Engine's Run has the model open there, as SapDesignAtRun does for SAP2000 and
+/// The few design values an .EDB has no place for (DesignKept: CSA A23.3-19's slab factors, a composite beam's slab widths...),
+/// put into ETABS through its own tables when the Engine's Run has the model open there, as SapDesignAtRun does for SAP2000 and
 /// SAFE (Ahmed 2026-12-24, "find a way so that everything is closed clearly"). ETABS loses some of them as it saves, so they go in at every
 /// run. Each value is read back; one ETABS did not take is named in the Run Report. Not proven on ETABS yet.
 /// </summary>

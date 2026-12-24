@@ -34,6 +34,9 @@ public static partial class EdbModel
         new("dBarFy", 74, Proven: false), new("FrameSupportedWall", 20, OverwriteType.YesNo, false), new("BotStrWall", 21, OverwriteType.YesNo, false), new("ShortLimbWall", 22, OverwriteType.YesNo, false),
         new("DualSystemMMF", 82, Proven: false), new("MMF", 83, Proven: false) { Own = 0 }, new("SMF", 84, Proven: false) { Own = 0 },
         new("ProtectedZone", 90, OverwriteType.YesNo, false), new("NonPlanar", 91, OverwriteType.YesNo, false), new("PNAIter", 93, OverwriteType.Whole, false) { Own = 200 }, new("PNAStep", 94, OverwriteType.Whole, false) { Own = 30 },
+        // The Chinese code's end column depth and thickness and middle zone ratio: every other number of the pier tables has its place, and
+        // what is left of the record is three numbers side by side at its end, 0 in every save, as the table shows them.
+        new("EndDepth", 98, Proven: false), new("EndThick", 99, Proven: false), new("MidZoneRebarRatio", 100, Proven: false),
         new("NeglectConcTensStiff", 95, OverwriteType.YesNo, false), new("ConcModifier2", 96, Proven: false) { Own = 0.35 }, new("ConcModifier1", 97, Proven: false) { Own = 0.45 },
     ];
 
