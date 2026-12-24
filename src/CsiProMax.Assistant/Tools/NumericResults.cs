@@ -380,6 +380,16 @@ internal static class NumericResults
                 foreach (var (_, kind, at) in Solved.Checks(c).Where(k => Solved.MemberModes(c, cases[k.Case])).ToList())
                 {
                     var why = silent;
+                    if (why is null && !InFolder(folder, c, at) && Solved.Sample(c) is { Count: > 0 } sample)
+                    {
+                        var (rows, asked) = Few(main, c, cases[at], sample, out silent);
+                        if (asked.Count < Math.Min(LeastFew, sample.Count)) { said.Add($"{c} for {cases[at]} is worked out from the modes' displacements and not proven: {main.Program.Name} did not give it ({silent ?? "no answer"})."); continue; }
+                        var off = Solved.Prove(c, kind, cases[at], rows, asked);
+                        TraceLine($"{c} ({kind}, {cases[at]}) worked out against {main.Program.Name} for {asked.Count} elements: {off ?? "the same"}");
+                        said.Add(off is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row for {asked.Count} elements spread over the model."
+                            : $"{c} for {cases[at]} is not {main.Program.Name}'s and is not shown: what was worked out differs ({off}).");
+                        continue;
+                    }
                     if (why is null && !InFolder(folder, c, at) && !Read(main, c, [at], out why, out _)) silent = why;
                     if (why is not null || !InFolder(folder, c, at)) { said.Add($"{c} for {cases[at]} is worked out from the modes' displacements and not proven: {main.Program.Name} did not give it ({why ?? _diskFull ?? "no answer"})."); continue; }
                     var differs = Solved.Prove(c, kind, cases[at], Load(folder, c, at));
@@ -390,6 +400,36 @@ internal static class NumericResults
                 }
             if (said.Count > 0) { Solved.Save(); WriteIndex(complete: true); }
             return said;
+        }
+
+        /// <summary>The fewest elements of <see cref="SolvedResults.Sample"/> that say anything of a whole model, and how long one call's are asked for.</summary>
+        private const int LeastFew = 10;
+        internal static TimeSpan FewTime { get; set; } = TimeSpan.FromSeconds(60);
+
+        /// <summary>
+        /// One load case of a call for a few elements, asked one at a time: the modes of a large model's every frame or shell
+        /// did not come back in 3 minutes (large timed run, 2026-12-24). The rows one after the other, and the elements they are of.
+        /// </summary>
+        private (Read Rows, List<string> Asked) Few(ICsiLink main, string call, string loadCase, IReadOnlyList<string> elements, out string? why)
+        {
+            why = null;
+            var all = new List<Read>();
+            var asked = new List<string>();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var e in elements)
+            {
+                if (watch.Elapsed > FewTime) break;
+                try { all.Add(Call(main, call, [loadCase], [], e, 1)); asked.Add(e); }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException)
+                { why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message; break; }
+            }
+            TraceLine($"{call} for {loadCase}: {asked.Count} of {elements.Count} elements, {watch.ElapsedMilliseconds} ms{(why is null ? "" : "; " + why)}");
+            var rows = new Read { Rows = all.Sum(r => r.Rows) };
+            if (all.Count == 0) return (rows, asked);
+            T[] One<T>(IEnumerable<(T[] Values, int Rows)> of) => of.SelectMany(p => p.Values.Take(p.Rows)).ToArray();
+            for (var i = 0; i < all[0].Texts.Count; i++) rows.Texts.Add((all[0].Texts[i].Name, One(all.Select(r => (r.Texts[i].Values, r.Rows)))));
+            for (var i = 0; i < all[0].Numbers.Count; i++) rows.Numbers.Add((all[0].Numbers[i].Name, One(all.Select(r => (r.Numbers[i].Values, r.Rows)))));
+            return (rows, asked);
         }
 
         private void Check(ICsiLink main, string call, string? only)
