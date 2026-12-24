@@ -152,6 +152,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
+        if (source.Length > 0) DesignKept.Read(before, source); // kept beside the file already: no change, and nothing to say again
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);

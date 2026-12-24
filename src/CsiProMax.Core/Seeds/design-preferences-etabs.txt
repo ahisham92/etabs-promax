@@ -3,7 +3,9 @@
 # design | word of the text file | field of ETABS's own table | place in the design's record | how it is kept | proven |
 # codes (none: every one) | choices as WORD=table text | number of the first choice | text or beside | when the text has it | form's name
 # A place from 1000 is in the record's last group, from 2000 in that group's own group at 19, 3000 the slabs' pattern live load
-# factor beside the record; -1 is an item no save of ETABS's shows a place for, which ETABS 23.2 itself did not keep or offered no way to set.
+# factor beside the record; -1 is an item no save of ETABS's shows a place for; as "text" ETABS's text file has it and its own .EDB lost it (CSA A23.3-19's
+# slab factors: PHISTEELCSA 0.75684 in PR09.e2k, nowhere in PR09.EDB). The Chinese steel items, SP 16's plastic strain, CSA's SC
+# and CSA A23.3-24's frame type stand where the other codes and SAP2000's own record have them (2026-12-24), so they are not proven.
 # "beside" is an item the text file has no word for. The places come from 34 saves of 2026-12-23 (PR00 to PR28), each with
 # every value of a code changed on ETABS's own tables, laid beside the text ETABS wrote of the same model: 5,578 values.
 steel|FRAMETYPE|FrameType|6|Choice|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KBC 2009;KBC 2016;KDS 14 31 00 : 2022|SMF=SMF~IMF=IMF~OMF=OMF~SCBF=SCBF~OCBF=OCBF~OCBFI=OCBFI~EBF=EBF~BRBF=BRBF~STMF=STMF~SPSW=SPSW|1|text||
@@ -14,7 +16,7 @@ steel|FRAMETYPE|FrameType|6|Choice|yes|IS 800:2007|SMF=SMF~OMF=OMF~SCBF=SCBF~OCB
 steel|FRAMETYPE|FrameType|6|Choice|yes|Italian NTC 2008;Italian NTC 2018|DCHMRF=DCH-MRF~DCLMRF=DCL-MRF~DCHCBF=DCH-CBF~DCLCBF=DCL-CBF~DCHEBF=DCH-EBF~DCLEBF=DCL-EBF~INVPENDULUM=InvPendulum~NONDISSIPATIVE=Non Dissipative|1|text||
 steel|FRAMETYPE|FrameType|6|Choice|no|Chinese 2010;Chinese 2018|SMF=Sway Moment Frame, SMF~CBF=Concentrically Braced Frame, CBF~EBF=Eccentrically Braced Frame, EBF~NMF=Non Sway Moment Frame, NMF~OTHER=Other|1|text||
 steel|SDC|SDC|9|Choice|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KBC 2009;KBC 2016;KDS 14 31 00 : 2022|A=A~B=B~C=C~D=D~E=E~F=F|1|text||
-steel|SDC|SDC|9|Choice|no|Chinese 2010;Chinese 2018|GRADE I=Grade I~GRADE II=Grade II~GRADE III=Grade III~GRADE IV=Grade IV~NON SEISMIC=Non Seismic|1|text||
+steel|SDC|SDC|131|Choice|no|Chinese 2010;Chinese 2018|GRADE I=Grade I~GRADE II=Grade II~GRADE III=Grade III~GRADE IV=Grade IV~NON SEISMIC=Non Seismic|1|text||
 steel|IMPORTANCEFACTOR|ImpFactor|10|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;IS 800:2007;KBC 2009;KBC 2016;KDS 14 31 00 : 2022||1|text||
 steel|SYSTEMRHO|Rho|11|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KBC 2009;KBC 2016;KDS 14 31 00 : 2022||1|text||
 steel|SYSTEMSDS|Sds|12|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KBC 2009;KBC 2016;KDS 14 31 00 : 2022||1|text||
@@ -118,7 +120,7 @@ steel|PHICNZS3404|PhiComp|78|Number|yes|NZS 3404:1997||1|text||
 steel|PHITYNZS3404|PhiTY|79|Number|yes|NZS 3404:1997||1|text||
 steel|PHITFNZS3404|PhiTF|80|Number|yes|NZS 3404:1997||1|text||
 steel|PHIVNZS3404|PhiShear|81|Number|yes|NZS 3404:1997||1|text||
-steel|ALLOWPLASTICSTRAIN|AllowPlastic|124|YesNo|no|SP 16.13330.2011;SP 16.13330.2017||1|text||
+steel|ALLOWPLASTICSTRAIN|AllowPlastic|119|YesNo|no|SP 16.13330.2011;SP 16.13330.2017||1|text||
 steel|RELIABILITYFACTOR||128|Number|no|SP 16.13330.2011;SP 16.13330.2017||1|text||
 steel|GAMMAM|GammaM|120|Number|yes|SP 16.13330.2011;SP 16.13330.2017||1|text||
 steel|GAMMAC|GammaC|121|Number|yes|SP 16.13330.2011;SP 16.13330.2017||1|text||
@@ -126,10 +128,10 @@ steel|GAMMAU|GammaU|122|Number|yes|SP 16.13330.2011;SP 16.13330.2017||1|text||
 steel|GAMMAC1|GammaC1|123|Number|yes|SP 16.13330.2011;SP 16.13330.2017||1|text||
 steel|Beta|Beta|50|Number|yes|KDS 14 31 00 : 2022||1|beside||
 steel|BetaOmega|BetaOmega|51|Number|yes|KDS 14 31 00 : 2022||1|beside||
-steel|IgnoreBT|IgnoreBT|-1|YesNo|no|Chinese 2010;Chinese 2018||1|beside||
-steel|BmFlexComp|BmFlexComp|-1|YesNo|no|Chinese 2010;Chinese 2018||1|beside||
-steel|BeamPhiB|BeamPhiB|-1|Number|no|Chinese 2010;Chinese 2018||1|beside||
-steel|SC|SC|-1|Whole|no|CSA S16-19;CSA S16-24||1|beside||
+steel|IgnoreBT|IgnoreBT|129|YesNo|no|Chinese 2010;Chinese 2018||1|beside||
+steel|BmFlexComp|BmFlexComp|130|YesNo|no|Chinese 2010;Chinese 2018||1|beside||
+steel|BeamPhiB|BeamPhiB|132|YesNo|no|Chinese 2010;Chinese 2018||1|beside||
+steel|SC|SC|9|Choice|no|CSA S16-19;CSA S16-24|SC1=SC1~SC2=SC2~SC3=SC3~SC4=SC4|2|beside||
 concrete|CONSIDERMINECCENTRICITY|MinEcc|8|YesNo|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;CSA A23.3-24;EN 1992-1-1:2023;Eurocode 2-2004;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KBC 2009;KBC 2016;KDS 14 20 00:2022;Mexican RCDF 2004;Mexican RCDF 2017;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018;TS 500-2000;TS 500-2000(R2018)||1|text||
 concrete|DESIGNFORBCCR|Design4BCCR|9|YesNo|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;CSA A23.3-14;CSA A23.3-19;CSA A23.3-24;IS 456:2000;Italian NTC 2008;KBC 2009;KBC 2016;KDS 14 20 00:2022;Mexican RCDF 2004;Mexican RCDF 2017;TS 500-2000;TS 500-2000(R2018)||1|text||
 concrete|IGNOREBENEFICIALPUINBEAMDESIGN|IgnorePu|10|YesNo|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;CSA A23.3-24;EN 1992-1-1:2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KBC 2009;KBC 2016;KDS 14 20 00:2022;Mexican RCDF 2004;Mexican RCDF 2017;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018;TS 500-2000;TS 500-2000(R2018)||1|text||
@@ -230,7 +232,7 @@ concrete|GAMMAB3COLUMNS|Gammab3C|94|Number|yes|SP 63.13330.2012;TCVN 5574:2012;T
 concrete|GAMMAB4|Gammab4|95|Number|yes|SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018||1|text||
 concrete|GAMMAB5|Gammab5|96|Number|yes|SP 63.13330.2012;TCVN 5574:2012||1|text||
 concrete|GAMMAB5||96|Number|yes|TCVN 5574:2018||1|text||
-concrete|GAMMAS||97|Number|yes|SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018||1|text||
+concrete|GAMMAS|GammaS|97|Number|no|SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018||1|text||
 concrete|GAMMAS1|GammaS1|98|Number|yes|SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018||1|text||
 concrete|LLDURATIONFACTOR|LLDF|99|Number|yes|SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018||1|text||
 concrete|SLDURATIONFACTOR|SLDF|100|Number|yes|SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018||1|text||
@@ -265,9 +267,8 @@ concrete|SDG|SDG|118|Choice|no|Chinese 2010|SUPER I=Super I~GRADE I=Grade I~II=I
 concrete|BmRedFactor|BmRedFactor|122|Number|no|Chinese 2010||1|beside||
 concrete|Design4BCCR|Design4BCCR|9|YesNo|no|Eurocode 2-2004||1|beside||
 concrete|IgnorePu|IgnorePu|10|YesNo|no|Eurocode 2-2004||1|beside||
-concrete|SC|SC|-1|Whole|no|CSA A23.3-24||1|beside||
-concrete|FrameType|FrameType|-1|Whole|no|CSA A23.3-24||1|beside||
-concrete|GammaS|GammaS|-1|Number|no|SP 63.13330.2012;TCVN 5574:2012;TCVN 5574:2018||1|beside||
+concrete|SC|SC|22|Choice|no|CSA A23.3-24|SC1=SC1~SC2=SC2~SC3=SC3~SC4=SC4|2|text||
+concrete|FRAMETYPE|FrameType|142|Choice|no|CSA A23.3-24|DUCTILE=Ductile~MODERATE=Moderate~CONVENTIONAL=Conventional|1|text||
 composite|PHI-B|phib|1|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22;KDS 14 31 80 : 2022||1|text||
 composite|PHI-BCNE||2|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22||1|text||
 composite|PHI-BCNP||3|Number|yes|AISC 360-05;AISC 360-10;AISC 360-16;AISC 360-22||1|text||
@@ -565,19 +566,19 @@ slab|USERSTRESS|UserStress|126|Flag|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318
 slab|INITCONCRAT|InitConcRat|135|Number|yes|||1|text||
 slab|LLFRACTION|LLFraction|134|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text||
 slab|INITTOPTEN|InitTopTen|127|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text|USERSTRESS=YES|
-slab|INITTOPTEN||127|Number|no|Chinese 2010||1|text|USERSTRESS=YES|
+slab|INITTOPTEN|InitExtTen|127|Number|no|Chinese 2010||1|text|USERSTRESS=YES|
 slab|INITBOTTEN|InitBotTen|128|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text|USERSTRESS=YES|
 slab|INITBOTTEN||128|Number|no|Chinese 2010||1|text|USERSTRESS=YES|
 slab|INITEXCOMP|InitExComp|129|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text|USERSTRESS=YES|
-slab|INITEXCOMP||129|Number|yes|Chinese 2010||1|text|USERSTRESS=YES|
+slab|INITEXCOMP|InitExtComp|129|Number|yes|Chinese 2010||1|text|USERSTRESS=YES|
 slab|FINTOPTEN|FinTopTen|130|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text|USERSTRESS=YES|
-slab|FINTOPTEN||130|Number|no|Chinese 2010||1|text|USERSTRESS=YES|
+slab|FINTOPTEN|FinExtTen|130|Number|no|Chinese 2010||1|text|USERSTRESS=YES|
 slab|FINBOTTEN|FinBotTen|131|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text|USERSTRESS=YES|
 slab|FINBOTTEN||131|Number|no|Chinese 2010||1|text|USERSTRESS=YES|
 slab|FINEXCOMP|FinExComp|132|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text|USERSTRESS=YES|
 slab|FINEXCOMP||132|Number|yes|Chinese 2010||1|text|USERSTRESS=YES|
 slab|SUSEXCOMP|SusExComp|133|Number|yes|ACI 318-08;ACI 318-11;ACI 318-14;ACI 318-19;ACI 318-25;AS 3600-09;AS 3600-2018;BS 8110-97;CSA A23.3-14;CSA A23.3-19;Eurocode 2-2004;Eurocode 2-2023;Hong Kong CP 2013;IS 456:2000;Italian NTC 2008;KDS 14 20 00:2022;NZS 3101:2006;Singapore CP 65:99;SP 63.13330.2012;TS 500-2000||1|text|USERSTRESS=YES|
-slab|SUSEXCOMP||133|Number|yes|Chinese 2010||1|text|USERSTRESS=YES|
+slab|SUSEXCOMP|SusExtTen|133|Number|yes|Chinese 2010||1|text|USERSTRESS=YES|
 slab|PHITENAS09|PhiTen|10|Number|yes|AS 3600-09||1|text||
 slab|PHITENAS09||10|Number|yes|AS 3600-2018||1|text||
 slab|PhiTen|PhiTen|5|Number|yes|AS 3600-2018||1|beside||
@@ -649,11 +650,7 @@ slab|LLCoeff|LLCoeff|134|Number|no|Chinese 2010||1|beside||
 slab|GammaShear|GammaShear|111|Number|yes|TS 500-2000||1|beside||
 slab|GammaSteel|GammaSteel|78|Number|yes|Italian NTC 2008||1|beside||
 slab|GammaConc|GammaConc|80|Number|yes|Italian NTC 2008||1|beside||
-slab|PhiSteel|PhiSteel|-1|Number|no|CSA A23.3-19||1|beside||
-slab|PhiConc|PhiConc|-1|Number|no|CSA A23.3-19||1|beside||
+slab|PHISTEELCSA|PhiSteel|-1|Number|yes|CSA A23.3-19||1|text||
+slab|PHICONCCSA|PhiConc|-1|Number|yes|CSA A23.3-19||1|text||
 slab|MinNegRRatio|MinNegRRatio|-1|Number|no|Chinese 2010||1|beside||
 slab|MinPosRRatio|MinPosRRatio|-1|Number|no|Chinese 2010||1|beside||
-slab|InitExtTen|InitExtTen|-1|Number|no|Chinese 2010||1|beside||
-slab|InitExtComp|InitExtComp|-1|Number|no|Chinese 2010||1|beside||
-slab|FinExtTen|FinExtTen|-1|Number|no|Chinese 2010||1|beside||
-slab|SusExtTen|SusExtTen|-1|Number|no|Chinese 2010||1|beside||
