@@ -3934,7 +3934,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    const int SFloorMesh = 40;
+    internal const int SFloorMesh = 40;
 
     /// <summary>Gives an area a pier label (127 of series 3: wall 2 to P1), the label's place in the pier list. A wall
     /// that has a label already gets the new one in the same field (R08 of the big test on Ahmed's run copy,

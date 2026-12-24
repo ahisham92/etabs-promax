@@ -35,7 +35,7 @@ static class StructureTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
-        yield return ("structure: a semi-rigid diaphragm goes on floors and joints, comes back from the .e2k, and cannot be deleted while used", () =>
+        yield return ("structure: a semi-rigid diaphragm goes on floors and joints, comes back from the .e2k, and deleted while used is taken off them", () =>
         {
             var link = Frame();
             Run(link, "define_diaphragm", new { name = "D2", semi_rigid = true });
@@ -47,13 +47,17 @@ static class StructureTests
             var back = ViaE2k(link.Model);
             Check(back.Diaphragms.Single(d => d.Name == "D2").Type == "SEMIRIGID", "D2 is semi-rigid in the .e2k");
             Check(back.AreaAssigns.Count(x => x.Diaphragm == "D2") == 1 && back.PointAssigns.Count(x => x.Diaphragm == "D2") == 1, "the floor and the joint have D2");
-            Refused(link, "define_diaphragm", new { name = "D2", delete = true }, "take it off");
             Refused(link, "assign_diaphragm_data", new { objects = new[] { floor }, diaphragm = "D9" }, "no diaphragm");
             Refused(link, "assign_diaphragm_data", new { objects = new[] { Beams(link.Model)[0] }, diaphragm = "D2" }, "no floor");
-            Run(link, "assign_diaphragm_data", new { objects = new[] { floor }, diaphragm = "" });
-            Run(link, "assign_diaphragm_data", new { objects = new[] { joint }, joints = true, diaphragm = "" });
-            Run(link, "define_diaphragm", new { name = "D2", delete = true });
-            Check(!link.Model.Diaphragms.Exists(d => d.Name == "D2"), "deleted once unused");
+            // User loads on it and on another: only its own row goes, and the answer says all of it (Ahmed 2026-12-24).
+            link.Model.UnparsedLines["LOAD PATTERNS"] = ["  SEISMIC \"EQU\"  \"User Loads\"", "  SEISMIC \"EQU\"  USERLOAD  SET 1  \"Story1\"  \"D2\"  FX 10  ECC 0.05", "  SEISMIC \"EQU\"  USERLOAD  SET 1  \"Story1\"  \"D1\"  FX 20  ECC 0.05",
+                "  WIND \"WU\"  \"User Loads\"  REVERSIBLE \"No\"", "  WIND \"WU\"  \"USERLOAD\"  SET \"1\"  \"Story1\"  \"D2\"  FX 5  XLOC 0  YLOC 0"];
+            var gone = Run(link, "define_diaphragm", new { name = "D2", delete = true })["also_changed"]!.ToJsonString();
+            Check(gone.Contains(floor) && gone.Contains(joint) && gone.Contains("the user loads of EQU") && gone.Contains("WU left with no automatic load"), gone);
+            Check(!link.Model.Diaphragms.Exists(d => d.Name == "D2") && !link.Model.AreaAssigns.Exists(x => x.Diaphragm == "D2") && !link.Model.PointAssigns.Exists(x => x.Diaphragm == "D2"), "D2 is still somewhere");
+            Check(link.Model.UnparsedLines["LOAD PATTERNS"].Count == 2, string.Join("\n", link.Model.UnparsedLines["LOAD PATTERNS"]));
+            Run(link, "define_diaphragm", new { name = "D3" });
+            Check(!Run(link, "define_diaphragm", new { name = "D3", delete = true }).ContainsKey("also_changed"), "nothing was on D3");
         });
 
         yield return ("structure: pier and spandrel labels are written as ETABS writes them and read by the Modeler's wall labels", () =>
@@ -65,14 +69,31 @@ static class StructureTests
             var text = E2kWriter.Write(link.Model);
             Check(text.Contains("$ PIER/SPANDREL NAMES") && text.Contains("PIERNAME  \"P1\"") && text.Contains("SPANDRELNAME  \"S1\"") && text.Contains("SPANDREL  \"S1\""), "the labels in the .e2k");
             Check(link.WallLabels().Any(w => w.Spandrel == "S1"), "the Modeler's own wall labels see it");
-            Refused(link, "define_pier_spandrel", new { kind = "spandrel", name = "S1", delete = true }, "take it off");
             Refused(link, "assign_pier_spandrel_data", new { objects = new[] { beam } }, "Give pier");
             Run(link, "define_pier_spandrel", new { kind = "pier", name = "P1", delete = true });
             var defs = Run(link, "structure_definitions", new { });
             Check(defs["piers"]!.AsArray().Count == 0 && defs["spandrels"]![0]!["used_by"]!.GetValue<int>() == 1, "structure_definitions: " + defs.ToJsonString());
+            var gone = Run(link, "define_pier_spandrel", new { kind = "spandrel", name = "S1", delete = true });
+            Check(gone["also_changed"]!.ToJsonString().Contains(beam) && !E2kWriter.Write(link.Model).Contains("\"S1\""), "S1 deleted off its beam: " + gone.ToJsonString());
         });
 
-        yield return ("structure: groups and a section cut go into the .e2k, the group into the .s2k, and a used group cannot be deleted", () =>
+        yield return ("structure: a group in use deleted takes its section cuts, performance checks and stage operations with it, and renamed they follow (Ahmed 2026-12-24)", () =>
+        {
+            var link = Frame();
+            foreach (var g in new[] { "G1", "G2" }) { Run(link, "assign_group_data", new { group = g, objects = Beams(link.Model).Take(2).ToArray() }); Run(link, "define_section_cut", new { name = "C-" + g, group = g }); }
+            link.Model.Passthrough.Add(new RawSection { Heading = CsiProMax.ProgramFiles.EdbPerformanceChecks.Heading, After = "LOAD CASES", Lines = ["  PERFORMANCECHECKNEW  \"PC1\"  GROUP \"G1\"  DEMANDCOMBOMETHOD \"Maximum\"", "  PERFORMANCECHECKNEW  \"PC2\"  GROUP \"G2\"  DEMANDCOMBOMETHOD \"Maximum\""] });
+            static Dictionary<string, string> Stage(string n, string group) => new() { ["Stage"] = n, ["Operation"] = "Add Structure", ["ObjectType"] = "Group", ["ObjectName"] = group };
+            StagedCases.Set(link.Model, "SC", [Stage("1", "G1"), Stage("2", "G1"), Stage("2", "G2")]);
+            StagedCases.Set(link.Model, "ONLY", [Stage("1", "G2")]);
+            Run(link, "define_group", new { name = "G1N", was = "G1" });
+            Check(CsiProMax.ProgramFiles.EdbPerformanceChecks.Of(link.Model)[0].Group == "G1N" && StagedCases.Rows(link.Model).Count(r => r.GetValueOrDefault("ObjectName") == "G1N") == 2, "the check or the stages kept the old name");
+            Refused(link, "define_group", new { name = "G2", delete = true }, "ONLY");
+            var gone = Run(link, "define_group", new { name = "G1N", delete = true })["also_changed"]!.ToJsonString();
+            Check(gone.Contains("C-G1") && gone.Contains("PC1") && gone.Contains("2 stage operations") && gone.Contains("Stage1"), gone);
+            Check(StructureTools.Cuts(link.Model).Single().Name == "C-G2" && CsiProMax.ProgramFiles.EdbPerformanceChecks.Of(link.Model).Single().Name == "PC2" && !System.Text.Json.JsonSerializer.Serialize(link.Model).Contains("G1N"), "something of the group is left, or something else went");
+        });
+
+        yield return ("structure: groups and a section cut go into the .e2k, and the group into the .s2k", () =>
         {
             var link = Frame();
             Run(link, "define_group", new { name = "G-CORE", color = "Blue" });
@@ -89,7 +110,6 @@ static class StructureTests
             Check(E2kWriter.Write(back).Contains("SECTIONCUT  \"SC1\""), "the section cut back");
             var s2k = S2kWriter.Write(link.Model, "a.s2k").Text;
             Check(s2k.Contains("GroupName=G-CORE"), "the .s2k has the group");
-            Refused(link, "define_group", new { name = "G-CORE", delete = true }, "SC1");
             Refused(link, "define_section_cut", new { name = "SC2", group = "nope" }, "no group");
             Run(link, "define_group", new { name = "G-EMPTY" });
             Refused(link, "define_section_cut", new { name = "SC2", group = "G-EMPTY" }, "empty");

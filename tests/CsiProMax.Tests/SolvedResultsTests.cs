@@ -87,9 +87,9 @@ static class SolvedResultsTests
     static NumericResults.Writer Writer(string folder) => new(Path.Combine(folder, "results"), "S", Cases, _ => { }) { YModel = Path.Combine(folder, "m5.EDB") };
 
     /// <summary>The same for a model said to be SAFE's.</summary>
-    static NumericResults.Writer Safe(string folder, string[] cases, string name = "m5")
+    static NumericResults.Writer Safe(string folder, string[] cases, string name = "m5", bool write = true)
     {
-        File.WriteAllBytes(Path.Combine(folder, name + ".FDB"), new byte[16]);
+        if (write) File.WriteAllBytes(Path.Combine(folder, name + ".FDB"), new byte[16]);
         return new(Path.Combine(folder, "results"), "S", cases, _ => { }) { YModel = Path.Combine(folder, name + ".FDB") };
     }
 
@@ -121,12 +121,35 @@ static class SolvedResultsTests
         return worst;
     }
 
+    /// <summary>What SAFE's API gave for a sent model, as the solver captures of ETABS and SAP2000 have it.</summary>
+    const string ProgramRows = "numeric results.txt";
+
+    /// <summary>
+    /// A sent SAFE model's results worked out from its files and set against SAFE's own, every load case of every call;
+    /// what is not the same, or stays with SAFE, is named with why.
+    /// </summary>
+    static void Sent(string folder, bool say = false)
+    {
+        var name = Path.GetFileNameWithoutExtension(Directory.GetFiles(folder, "*.Y").Single());
+        var fake = new ETABSv1.SolvedFake(File.ReadLines(Path.Combine(folder, ProgramRows)));
+        var copy = Path.Combine(folder, name + ".FDB");
+        if (!File.Exists(copy)) File.WriteAllBytes(copy, new byte[16]); // only its name is used
+        var w = Safe(folder, fake.CasesOf("JointDispl"), name, write: false);
+        var link = new KiloNewtons(new WrappedApi(new MemoryEtabs(), new EtabsApi(fake.Model, typeof(ETABSv1.cSolvedSapModel))));
+        var calls = Calls.Where(fake.Has).ToArray();
+        w.Fast(link, calls); w.Prove(link, true); w.Prove(link, false);
+        if (say) foreach (var n in w.SolvedNotes) Console.WriteLine("      " + n);
+        Check(w.Solved is not null, string.Join("; ", w.SolvedNotes));
+        var left = calls.Where(c => !w.Solved!.Calls.Contains(c) && !w.SolvedNotes.Any(n => n.StartsWith(c + " is read from") && n.Contains("nothing but zeros"))).ToList();
+        Check(calls.Length > 0 && left.Count == 0, $"{left.Count} of {calls.Length} calls are not SAFE's: " + string.Join("; ", w.SolvedNotes.Where(n => n.Contains("is read from"))));
+    }
+
     /// <summary>A load case's joint movements and reactions set to nothing in the program's own files.</summary>
-    static void Quiet(string folder, string loadCase)
+    static void Quiet(string folder, string loadCase, bool reactions = false)
     {
         List<(string File, long From, long Length)> blocks;
         using (var y = EtabsY.EtabsResults.Open(Path.Combine(folder, "m5.EDB")))
-            blocks = y.Case(loadCase).Segments.SelectMany(s => s.Value.Select(x => (y.BasePath + "." + s.Key.TrimStart('.'), x.Start, x.Length))).Where(x => File.Exists(x.Item1)).ToList();
+            blocks = y.Case(loadCase).Segments.Where(s => !reactions || s.Key == y.Manifest.React).SelectMany(s => s.Value.Select(x => (y.BasePath + "." + s.Key.TrimStart('.'), x.Start, x.Length))).Where(x => File.Exists(x.Item1)).ToList();
         Check(blocks.Count > 0, "the load case has results in the files");
         foreach (var (file, from, length) in blocks)
         {
@@ -452,11 +475,41 @@ static class SolvedResultsTests
                     Check(w.Solved.Has(call, c) && w.Solved.Unproven(call, c) is null, $"{call} {c} is found the same");
                     Check(Worst(folder, fake, call, c, out _) < 1e-9, $"{call} {c} is the program's");
                 }
-            Check(!w.Solved.Has("JointDispl", "Modal"), "the modes are read from SAFE: its API may give one only to check");
+            foreach (var call in Calls) Check(!w.Solved.Has(call, "Modal"), $"the modes of {call} are read from SAFE: its API may give one only to check");
             fake.Asked.Clear();
             Check(w.Probe(link, Calls).SetEquals(Calls), "every call is by numbers");
             w.Finish(link, []);
             Check(fake.Asked.All(a => a.Cases.All(c => c is "Modal" or "P-DELTA")), "what was checked is not read twice: " + string.Join(", ", fake.Asked.Select(a => a.Call + " " + string.Join("/", a.Cases))));
+        }));
+
+        yield return ("results worked out at once: on a SAFE model a load case with nothing in it does not have the others shown", () => With((folder, fake, link) =>
+        {
+            // Dead comes first and gives nothing; every other load case of the shell and frame forces is not what is worked out.
+            Quiet(folder, "Dead");
+            fake.Factor = (c, _) => c == "Dead" ? 0 : 1;
+            fake.ChangedCase = (call, c) => c == "Dead" ? 0 : call is "FrameForce" or "AreaForceShell" ? 1.001 : 1;
+            var w = Safe(folder, Cases);
+            var results = Path.Combine(folder, "results");
+            var served = w.Fast(link, Calls);
+            Check(served.Order().SequenceEqual(Calls.Except(["FrameForce", "AreaForceShell"]).Order()), "what is not SAFE's own is not shown: " + string.Join(", ", served) + "; " + string.Join("; ", w.SolvedNotes));
+            Check(fake.Asked.All(a => !a.Cases.Contains("Dead")), "Dead proves nothing, so another was asked for first");
+            Check(!NumericResults.Have(results, "AreaForceShell", Array.IndexOf(Cases, "PX")), "nor given when asked for");
+            w.Prove(link, true); w.Prove(link, false); w.Probe(link, Calls); w.Finish(link, []);
+            foreach (var call in Calls)
+                foreach (var c in Worked.Where(c => c != "Dead")) Check(Worst(folder, fake, call, c, out _) < 1e-9, $"{call} {c} is the program's");
+        }));
+
+        yield return ("results worked out at once: on a SAFE model a call that gives nothing but zeros is not shown as proven by them", () => With((folder, fake, link) =>
+        {
+            // as the reactions of a mat on soil: the model moves, and three load cases have no reaction
+            var w = Safe(folder, Cases);
+            fake.ChangedCase = (call, _) => call == "JointReact" ? 0 : 1;
+            foreach (var c in Cases.Where(c => c != "Modal")) Quiet(folder, c, reactions: true);
+            Check(!w.Fast(link, Calls).Contains("JointReact") && w.SolvedNotes.Any(n => n.StartsWith("JointReact") && n.Contains("nothing but zeros")), string.Join("; ", w.SolvedNotes));
+            w.Prove(link, true); w.Prove(link, false);
+            Check(w.Probe(link, Calls).Contains("JointReact"), "SAFE's own reactions are read");
+            w.Finish(link, []);
+            foreach (var c in Worked) Check(NumericResults.InFolder(Path.Combine(folder, "results"), "JointReact", Array.IndexOf(Cases, c)), c + " is SAFE's own");
         }));
 
         yield return ("results worked out at once: on a SAFE model one load case that differs sends the whole call back to SAFE", () => With((folder, fake, link) =>
@@ -485,6 +538,28 @@ static class SolvedResultsTests
             w.Prove(link, true); w.Prove(link, false);
             foreach (var c in cases.Take(4)) Check(w.Solved!.Has("AreaJointForceShell", c) && w.Solved.Unproven("AreaJointForceShell", c) is null, "the joint forces are found the same: " + c + "; " + string.Join("; ", w.SolvedNotes));
         }, "s5"));
+
+        // An analysed SAFE model, when somebody has sent one: a folder a model, with the files docs/NOT-PROVEN.md lists.
+        if (Environment.GetEnvironmentVariable("CPM_SAFE_SOLVED") is { Length: > 0 } sent)
+            foreach (var model in Directory.GetDirectories(sent).Append(sent).Where(d => Directory.GetFiles(d, "*.Y").Length == 1 && File.Exists(Path.Combine(d, ProgramRows))).Order())
+                yield return ($"SAFE's own analysed model {Path.GetFileName(model)}: every joint, frame and shell result worked out from its files is SAFE's", () => Sent(model, say: true));
+
+        yield return ("results worked out at once: SAFE's sent files are set against SAFE's own rows, with the loads of each case as the file says (CPM_SAFE_SOLVED)", () => With((folder, fake, _) =>
+        {
+            // ETABS's small model in the layout asked of SAFE: a case loaded otherwise than its name says is only right by its loads
+            File.Delete(Path.Combine(folder, "m5.EDB"));
+            var rows = Path.Combine(folder, "program.txt");
+            File.Move(rows, Path.Combine(folder, ProgramRows));
+            string[] loads = ["", "== CaseLoads (Case Pattern Factor)", "Dead\tDead\t1", "Live\tLive\t1", "PX\tPX\t1"];
+            File.AppendAllLines(Path.Combine(folder, ProgramRows), loads);
+            Sent(folder);
+            var text = File.ReadAllText(Path.Combine(folder, ProgramRows));
+            File.WriteAllText(Path.Combine(folder, ProgramRows), text.Replace("Live\tLive\t1", "Live\tLive\t2"));
+            Directory.Delete(Path.Combine(folder, "results"), true);
+            try { Sent(folder); }
+            catch (Exception ex) when (ex.Message.Contains("is read from")) { return; }
+            throw new Exception("a load case with twice its load is found the same");
+        }));
 
         yield return ("SAFE 23.1's own result index reads as ETABS's: its load cases, their steps and where the displacements are", () =>
         {
@@ -761,6 +836,12 @@ namespace ETABSv1
         /// <summary>A load case the program does not come back from.</summary>
         public string? Silent;
 
+        /// <summary>The load cases a call has rows for, in the file's order.</summary>
+        public string[] CasesOf(string call) => _tables[call] is var (fields, rows) ? rows.Select(r => r[Array.IndexOf(fields, "LoadCase")]).Distinct().ToArray() : [];
+
+        /// <summary>Whether the file has a call's rows.</summary>
+        public bool Has(string call) => _tables.TryGetValue(call, out var t) && t.Rows.Count > 0;
+
         /// <summary>The factor of a load case's pattern.</summary>
         public Func<string, string, double> Factor = (_, _) => 1;
         /// <summary>Gives a load case the rows another has.</summary>
@@ -791,6 +872,13 @@ namespace ETABSv1
 
         public int GetLoads(string Name, ref int NumberLoads, ref string[] LoadType, ref string[] LoadName, ref double[] SF)
         {
+            if (_tables.TryGetValue("CaseLoads", out var loads))
+            {
+                var mine = loads.Rows.Where(r => r[0] == Name).ToList();
+                if (mine.Count == 0) return 1;
+                NumberLoads = mine.Count; LoadType = mine.Select(_ => "Load").ToArray(); LoadName = mine.Select(r => r[1]).ToArray(); SF = mine.Select(r => Number(r[2])).ToArray();
+                return 0;
+            }
             if (Name is "Modal" or "MODAL" or "P-DELTA") return 1;
             NumberLoads = 1; LoadType = ["Load"]; LoadName = [Name]; SF = [Factor(Name, "")];
             return 0;
