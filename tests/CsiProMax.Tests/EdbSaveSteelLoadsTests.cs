@@ -80,7 +80,7 @@ static class EdbSaveSteelLoadsTests
         // Steel angles as define_frame_shape makes them (every-button test 2026-12-06: CPM-ANGLE refused on the run copy), each
         // record against ETABS 23.2's own save of the same angle: V01 equal legs, V04 unequal legs, V05 unequal thicknesses,
         // V06 both, either leg the longer (README-20-V.txt, README-21-V2.txt).
-        yield return ("edb save steel: new steel angles (CPM-ANGLE, CPM-ANG2 to 5) are ETABS's own records (V01, V04 to V06); a size ETABS was not seen to make in metres is refused by name", () =>
+        yield return ("edb save steel: new steel angles (CPM-ANGLE, CPM-ANG2 to 5) are ETABS's own records (V01, V04 to V06); a size ETABS was not seen to make in metres is written and said not proven", () =>
         {
             var output = Path.Combine(Path.GetTempPath(), "cpm-steel-loads-angle.EDB");
             var model = EdbSave.Open(copy);
@@ -112,7 +112,8 @@ static class EdbSaveSteelLoadsTests
             model.Materials.Add(new Material { Name = "CPM-S355", Lines = lines });
             PropertyDefs.SetShape(model, "CPM-ANGLE", null, "Steel Angle", "CPM-S355", new Dictionary<string, double> { ["D"] = 0.1013, ["B"] = 0.1013, ["TF"] = 0.0107, ["TW"] = 0.0107 });
             r = EdbSave.Save(copy, model, output);
-            Check(!r.Written && r.Refused.Any(x => x.StartsWith($"frame section CPM-ANGLE: {EdbEdits.SteelSizeRefusal} this size in a model that is not in millimetres", StringComparison.Ordinal)), "a size ETABS was not seen to make: " + string.Join(" | ", r.Refused));
+            // Refused by name until 2026-12-23; since then it is written by the rules and said not proven (Ahmed: "No way for things you can't do").
+            Check(r.Written && EdbSave.NotProven(r.Edits).Any(x => x.Contains("CPM-ANGLE", StringComparison.Ordinal)), "a size ETABS was not seen to make: " + string.Join(" | ", r.Refused) + " / " + string.Join(" | ", r.Edits));
             File.Delete(output);
         });
 
