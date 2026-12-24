@@ -58,7 +58,7 @@ public static class DesignResults
         var n = ResultTools.Norm(field);
         if (!n.Contains("ratio", StringComparison.Ordinal) && !(n.Contains("dc", StringComparison.Ordinal) && n.Length is > 2 and <= 10)) return false;
         if (NotRatio.Any(w => n.Contains(w, StringComparison.Ordinal))) return false;
-        if (n.StartsWith("lratio", StringComparison.Ordinal) || n.StartsWith("lhratio", StringComparison.Ordinal) || n.StartsWith("p0", StringComparison.Ordinal) || n is "asratio" or "astratio") return false;
+        if (n.StartsWith("lratio", StringComparison.Ordinal) || n.StartsWith("lhratio", StringComparison.Ordinal) || n.StartsWith("p0", StringComparison.Ordinal) || n is "asratio" or "astratio" or "compratio" || n.StartsWith("pcrratio", StringComparison.Ordinal)) return false; // the last two: a Chinese column's compression ratio and the buckling load over the load
         return !n.Contains("aspect", StringComparison.Ordinal) || n.Contains("check", StringComparison.Ordinal);
     }
 

@@ -152,7 +152,8 @@ public static partial class EdbSave
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
-        if (source.Length > 0) DesignKept.Read(before, source); // kept beside the file already: no change, and nothing to say again
+        if (source.Length > 0) DesignKept.Read(before, source, placelessOnly: true); // the file has them already: no change, and nothing to say again
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) DesignKept.IntoLog(target); // ETABS itself
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
@@ -1988,12 +1989,10 @@ public static partial class EdbSave
                 changedInfo.Remove(key);
             }
             if (changedInfo.Count > 0) Do("project information " + string.Join(", ", changedInfo.Keys), e => e.SetProjectInformation(changedInfo));
-            var logNow = ProjectInformation.Log(now);
-            if (logNow != ProjectInformation.Log(was))
-            {
-                var lines = logNow.Replace("\r\n", "\n").Split('\n').Where(l => l.Trim().Length > 0).ToList();
-                Do("comments and log", e => e.SetLog(lines));
-            }
+            // With the lines of the design values the program does not keep itself (DesignKept).
+            var logNow = ProjectInformation.LogLines(now);
+            if (!logNow.SequenceEqual(ProjectInformation.LogLines(was)))
+                Do("comments and log", e => e.SetLog(logNow.Where(l => l.Trim().Length > 0).ToList()));
         }
 
         // New objects: beams and columns, floors and walls, each with the Engine's own label and the section it has.
@@ -3033,7 +3032,7 @@ public static partial class EdbSave
         var takenLines = new HashSet<string>(StringComparer.Ordinal);
         // Project Information and the log are written above (SetProjectInformation, SetLog); the read-back checks them.
         {
-            var logLines = ProjectInformation.Log(was).Split('\n').Concat(ProjectInformation.Log(now).Split('\n')).Select(l => Normal(l.Trim())).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var logLines = ProjectInformation.LogLines(was).Concat(ProjectInformation.LogLines(now)).Select(l => Normal(l.Trim())).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal);
             foreach (var d in lineDiffs)
                 if (d.Split(": ", 2)[1] is var line && (line.StartsWith("PROJECTINFO ", StringComparison.Ordinal) || line.StartsWith("TITLE1 ", StringComparison.Ordinal) || logLines.Contains(line))) takenLines.Add(d);
         }

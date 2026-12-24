@@ -189,11 +189,18 @@ public static class ProjectInformation
         foreach (var (k, v) in rest) row[k] = v;
     }
 
+    /// <summary>How a line of the comments and log starts that holds a design value the program's own file has no place for
+    /// (DesignKept, Ahmed 2026-12-24). The Engine's own form does not show these lines, and keeps them.</summary>
+    public const string KeptLine = "CSI ProMax design value ";
+
     /// <summary>The model's comments and log (Comments and Log), one line per line.</summary>
-    public static string Log(StructuralModel m)
+    public static string Log(StructuralModel m) => string.Join("\r\n", LogLines(m).Where(l => !l.StartsWith(KeptLine, StringComparison.Ordinal)));
+
+    /// <summary>The same lines with the design values among them, as the file has them.</summary>
+    public static List<string> LogLines(StructuralModel m)
     {
         var section = m.Passthrough.Find(s => s.Heading == LogHeading);
-        if (section is null) return "";
+        if (section is null) return [];
         var lines = new List<string>();
         var inside = false;
         foreach (var l in section.Lines)
@@ -203,7 +210,14 @@ public static class ProjectInformation
             if (t.Equals("ENDCOMMENTS", StringComparison.OrdinalIgnoreCase)) break;
             lines.Add(l);
         }
-        return string.Join("\r\n", lines);
+        return lines;
+    }
+
+    /// <summary>Puts the design values' lines in, in place of those there; the same ones are left where they stand.</summary>
+    internal static void SetKeptLines(StructuralModel m, List<string> kept)
+    {
+        if (LogLines(m).Where(l => l.StartsWith(KeptLine, StringComparison.Ordinal)).SequenceEqual(kept)) return;
+        PutLog(m, [.. LogLines(m).Where(l => !l.StartsWith(KeptLine, StringComparison.Ordinal)), .. kept]);
     }
 
     /// <summary>
@@ -220,6 +234,11 @@ public static class ProjectInformation
             if (t.Equals("ENDCOMMENTS", StringComparison.OrdinalIgnoreCase) || t.Equals("END", StringComparison.OrdinalIgnoreCase) || t.Equals("STARTCOMMENTS", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException($"The line '{l}' alone is a word of the model's text file. Add another word to it.");
         }
+        PutLog(m, [.. lines, .. LogLines(m).Where(l => l.StartsWith(KeptLine, StringComparison.Ordinal) && !lines.Contains(l))]);
+    }
+
+    private static void PutLog(StructuralModel m, List<string> lines)
+    {
         var section = m.Passthrough.Find(s => s.Heading == LogHeading);
         if (section is null)
         {

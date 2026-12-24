@@ -64,9 +64,9 @@ static class DesignOverwriteTextTests
             var rows = DesignKept.Rows(m);
             Check(EtabsDesignAtRun.InUnits(beams, rows[0].Values, "m", new() { ["DeckWidthLeft"] = "mm" }) is var mm && mm["DeckWidthLeft"] == "1500" && mm["DeckLeftWidthCond"] == "User Defined"
                 && EtabsDesignAtRun.InUnits(beams, rows[0].Values, "m", [])["DeckWidthLeft"] == "1.5", "a length goes in the unit the program's table is in");
-            Check(rows is [{ Table: beams, Kind: "Label", Name: "B1", Story: "Story1", Values.Count: 2 }, { Table: piers, Kind: "Pier", Name: "P1", Story: "Story1", Values.Count: 1 }], string.Join(" | ", rows));
+            Check(rows is [{ Table: beams, Kind: "Label", Name: "B1", Story: "Story1", Values.Count: 2 }], "the pier's end column has its place in the .EDB: " + string.Join(" | ", rows));
             Check(EtabsDesignAtRun.KeyOf(rows[0], "7") is { Count: 1 } frame && frame["UniqueName"] == "7" && EtabsDesignAtRun.KeyOf(rows[0], null) is null, "a frame goes by its unique name, and not at all when the program has none");
-            Check(EtabsDesignAtRun.KeyOf(rows[1], null) is { Count: 2 } wall && wall["Pier"] == "P1" && wall["Story"] == "Story1", "a pier goes by its name and story");
+            Check(EtabsDesignAtRun.KeyOf(new DesignKept.Row(piers, "Pier", "P1", "Story1", []), null) is { Count: 2 } wall && wall["Pier"] == "P1" && wall["Story"] == "Story1", "a pier goes by its name and story");
             List<Dictionary<string, string>> read = [new() { ["UniqueName"] = "6", ["DeckWidthLeft"] = "1.5" }, new() { ["UniqueName"] = "7", ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "0" }];
             Check(EtabsDesignAtRun.Missing(read, new() { ["UniqueName"] = "7" }, rows[0].Values) is { Count: 1 } gone && gone.ContainsKey("DeckWidthLeft"), "only the value the program did not take is named");
         });
@@ -122,6 +122,34 @@ static class DesignOverwriteTextTests
                 Check(text.Skip(1).SequenceEqual(File.ReadAllLines(Path.Combine(dir, "B.e2k")).Skip(1)), "Save As and Export are not the same text");
             }
             finally { Directory.Delete(dir, true); }
+        });
+
+        yield return ("design values with no place in the .EDB: carried as lines of the Comments and Log, read back in the file's units, and not mixed with the engineer's own", () =>
+        {
+            const string table = "Composite Beam Design Overwrites - AISC 360-16";
+            StructuralModel Model(string length)
+            {
+                var m = new StructuralModel { Target = "etabs", Units = new Units { Force = "kN", Length = length, Temperature = "C" } };
+                m.Passthrough.Add(new RawSection { Heading = "STEEL DESIGN PREFERENCES", Lines = [] });
+                m.LineAssigns.Add(new LineAssign { Label = "B1", Story = "Roof | upper" });
+                ProgramForms.SetCode(m, "composite", "AISC 360-16");
+                return m;
+            }
+            var m = Model("m");
+            ProjectInformation.SetLog(m, "Checked by the office");
+            AssignTables.Set(m.LineAssigns[0], new Dictionary<string, List<Dictionary<string, string>>> { [table] = [new() { ["DeckLeftWidthCond"] = "User Defined", ["DeckWidthLeft"] = "0.5" }] });
+            DesignKept.IntoLog(m);
+            DesignKept.IntoLog(m);
+            var line = ProjectInformation.KeptLine + "[m]: " + table + " | B1@Roof | upper | DeckLeftWidthCond = User Defined; DeckWidthLeft = 0.5";
+            Check(ProjectInformation.LogLines(m).SequenceEqual(["Checked by the office", line]), string.Join("\n", ProjectInformation.LogLines(m)));
+            Check(ProjectInformation.Log(m) == "Checked by the office", "the form shows: " + ProjectInformation.Log(m));
+            // The engineer's own comments change: the line stays.
+            ProjectInformation.SetLog(m, "Checked twice");
+            Check(ProjectInformation.LogLines(m).SequenceEqual(["Checked twice", line]), string.Join("\n", ProjectInformation.LogLines(m)));
+            // The same file saved in millimetres by the program since, with a line someone broke by hand.
+            var back = Model("mm");
+            back.Passthrough.Add(new RawSection { Heading = ProjectInformation.LogHeading, Lines = ["  STARTCOMMENTS", line, ProjectInformation.KeptLine + "of last week", "  ENDCOMMENTS", "  END"] });
+            Check(DesignKept.Read(back, "none.EDB").Contains("DeckWidthLeft 500") && back.LineAssigns[0].Tables![table][0]["DeckLeftWidthCond"] == "User Defined", DesignKept.Read(back, "none.EDB"));
         });
 
         if (Environment.GetEnvironmentVariable("CPM_BIG_TEST") is not { Length: > 0 } folder) yield break;

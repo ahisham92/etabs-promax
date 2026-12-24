@@ -1288,7 +1288,7 @@ const numberedDesign = /^(steel|concreteshell|concrete|aluminum|coldformed)(?:de
 // shown, and the member's ratio stays the one the summary gives, as SAP2000 colours it.
 const designDetail = name => { const n = norm(name); return numberedDesign.test(n) && !/summary|envelope/.test(n); };
 // A field that holds a demand over capacity ratio: the same rule as the pack's (DesignResults.IsRatioField).
-const isRatioField = f => { const n = norm(f); return (n.includes("ratio") || n.includes("dc") && n.length > 2 && n.length <= 10) && !/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$/.test(n) && (!n.includes("aspect") || n.includes("check")); };
+const isRatioField = f => { const n = norm(f); return (n.includes("ratio") || n.includes("dc") && n.length > 2 && n.length <= 10) && !/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/.test(n) && (!n.includes("aspect") || n.includes("check")); };
 function famOf(name) {
   // The same sorting as the pack's (DesignResults.FamilyOf).
   const own = numberedDesign.exec(norm(name)); if (own) return own[1] === "concreteshell" ? "shell" : own[1];
@@ -1347,7 +1347,7 @@ function readRatios() {
     const by = f.map(x => /^dc(tens|comp)(top|bot)$/.test(norm(x)) ? col(f, "Cmb" + x.slice(2)) : -1), made = (r, i) => by[i] < 0 || String(r[by[i]] ?? "").trim() !== "";
     const unmade = f.map((x, i) => by[i] >= 0 && !t.rows.some(r => made(r, i)));
     const numeric = f.map((x, i) => { if (skip.has(i) || /combo|elev/.test(norm(x))) return false; let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; } return m > 0 && n >= m * 0.6; });
-    const overall = f.findIndex(x => norm(x) === "overallratio"), isR = i => numeric[i] && (overall >= 0 ? i === overall : isRatioField(f[i])), detail = designDetail(t.name);
+    const overall = f.findIndex(x => norm(x) === "overallratio"), isR = i => (numeric[i] || known[i]) && (overall >= 0 ? i === overall : isRatioField(f[i])), detail = designDetail(t.name);
     let fam = fams.get(k); if (!fam) fams.set(k, fam = {key: k, name: famInfo[k], items: new Map(), fields: [], tables: [], from: new Set()});
     fam.tables.push(t.name); fam.from.add(t.from ? (t.from === "api" ? "the API's summary" : t.from.replace(/^file: /, "exported file ")) : "design tables");
     // A field a design is shown by is kept however few of its rows hold a number: the others say why in words.
@@ -1397,10 +1397,10 @@ function readRatios() {
 // moment or a limit is never shown as the reinforcing or the ratio (AsMinTop and MomentTop were, before 2026-12-24).
 const designFields = {
   main: {steel: ["pmmratio", "ratio"], compcol: ["pmmratio", "dcratio", "totratio", "ratio"], composite: ["overallratio", "ratio"], concrete: ["pmmratio"], pier: ["dcratio", "pmmratio"], punching: ["ratio"]},
-  shearRatio: ["vratio", "vmajratio", "vminratio", "vyratio", "vxratio", "v2ratio", "v3ratio"], beamColumn: ["bcmajratio", "bcminratio"], jointShear: ["jsmajratio", "jsminratio"],
+  axialRatio: ["pratio"], flexureRatio: ["mratio"], shearRatio: ["vratio", "vmajratio", "vminratio", "vyratio", "vxratio", "v2ratio", "v3ratio"], beamColumn: ["bcmajratio", "bcminratio"], jointShear: ["jsmajratio", "jsminratio"],
   stress: ["dctenstop", "dccomptop", "dctensbot", "dccompbot"], deflection: ["defratio"],
   top: ["astop", "ftoparea", "toprebar"], bottom: ["asbot", "asbottom", "fbotarea", "botrebar"], total: ["as", "ast"],
-  left: ["asleft"], right: ["asright"], required: ["reinfpcent"], current: ["currpcent"], pmmRebar: ["ratiorebar"],
+  diagonal: ["adiag"], steelArea: ["areaofsteel"], left: ["asleft"], right: ["asright"], required: ["reinfpcent"], current: ["currpcent"], pmmRebar: ["ratiorebar"],
   shear: ["vrebar", "vmajrebar", "shearav", "varea", "avert"], shear2: ["vminrebar", "ahorz"], torsion: ["ttrnrebar"], torsionLong: ["tlngrebar"], torsionTop: ["tlngrebartop", "torsionasltop"], torsionBottom: ["tlngrebarbottom", "torsionaslbottom"], boundary: ["bzonelength"], boundaryLeft: ["bzonel"], boundaryRight: ["bzoner"],
 };
 const famFields = {...designFields}; delete famFields.main;
@@ -1412,7 +1412,11 @@ function designShows(fam) {
   const out = [], put = (id, name, a, more) => { if (a.length) out.push({id, name: `${name} (${a.join(", ")}${more && more.b && more.b.length ? "; " + more.b.join(", ") : ""})`, a, ...more, b: more && more.b && more.b.length ? more.b : null}); };
   const main = own(designFields.main[fam.key]), ratio = {ratio: true, max: true};
   if (main.length) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true, a: main});
-  if (fam.key !== "spandrel" && fam.key !== "pier") put("vr", "Shear ratio", own(D.shearRatio), ratio);
+  // A composite wall (AISC 360-22) has a ratio for each check; a concrete one has none for shear, so nothing is offered there.
+  if (fam.key === "spandrel" && F.some(f => f.ratio)) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true});
+  if (fam.key === "pier") put("pr", "Axial ratio", own(D.axialRatio), ratio);
+  if (fam.key === "spandrel") put("mr", "Flexure ratio", own(D.flexureRatio), ratio);
+  if (fam.key !== "spandrel" && fam.key !== "pier" || own(["vratio"]).length) put("vr", "Shear ratio", own(D.shearRatio), ratio);
   put("bc", "Beam/column capacity ratio", own(D.beamColumn), ratio); put("js", "Joint shear ratio", own(D.jointShear), ratio);
   put("def", "Deflection ratio", own(D.deflection), ratio); put("st", "Flexural stress ratio", own(D.stress), ratio);
   if (!out.length && F.some(f => f.ratio)) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true});
@@ -1420,7 +1424,8 @@ function designShows(fam) {
   let top = own(D.top), bot = own(D.bottom); const as = own(D.total);
   if (!top.length && !bot.length) { top = find(/top/, notSteel); bot = find(/bot/, notSteel); }
   if (top.length || bot.length || as.length) put("long", "Longitudinal reinforcing", top.length ? [...top, ...as] : bot.length ? bot : as, {b: top.length ? bot : null, area: true});
-  else { const pmm = find(/pmmarea|longreinf|asreq|requiredreinf|reqreinf|reqdreinf|rebararea|asrequired|reinfarea|edgereinf|areaofsteel/); put("pmm", fam.key === "pier" ? "Required reinforcing" : "Longitudinal reinforcing", pmm, {area: areaField(pmm[0] || "")}); }
+  else { const pmm = find(/pmmarea|longreinf|asreq|requiredreinf|reqreinf|reqdreinf|rebararea|asrequired|reinfarea|edgereinf/); put("pmm", fam.key === "pier" ? "Required reinforcing" : "Longitudinal reinforcing", pmm, {area: areaField(pmm[0] || "")}); }
+  put("ws", "Steel area", own(D.steelArea), {area: true}); put("dg", "Diagonal reinforcing", own(D.diagonal), {area: true});
   put("edge", "Edge reinforcing", own(D.left), {b: own(D.right), area: true});
   put("rq", "Rebar or P-M-M ratio", own(D.pmmRebar));
   const pct = own(D.required), pctRe = /percent|rho|reinfratio|rebarratio|reinfpct|ratioreinf/;
@@ -1458,6 +1463,8 @@ function buildDesignView() {
       const text = x => show.ratio ? String(+x.toFixed(3)) : k !== 1 ? String(Math.round(x * k)) : fmt(x), at = it.rows.filter(r => r.at && has(r)), own = [];
       if (res.dvalues) for (const r of at) { const a = valOf(r, fa), b = fb ? valOf(r, fb) : undefined;
         if (a !== undefined) own.push({at: r.at, pt: true, text: text(a), dy: fb ? -1 : 0, objs: [], v: a, over: show.ratio && a > 1}); if (b !== undefined) own.push({at: r.at, pt: true, text: text(b), dy: 1, objs: [], v: b}); }
+      // A check with no number says why in the table's own words, once, where it stands.
+      const why = res.dvalues && !own.length ? said(it.rows) : "", place = it.rows.find(r => r.at); if (why && place) own.push({at: place.at, pt: true, text: why, dy: 0, objs: [], v: 0, words: true, over: /^o\/s/i.test(why)});
       labels.push(...own.sort((x, y) => Math.abs(y.v) - Math.abs(x.v))); continue;
     }
     const v = big(it.rows, fa), words = v === undefined ? said(it.rows) : ""; if (v === undefined && !fb && !words) continue;
@@ -1498,7 +1505,7 @@ function buildDesignView() {
       }
     }
   }
-  const vs = [...byObj.values(), ...labels.filter(l => l.pt).map(l => l.v)].filter(v => isFinite(v));
+  const vs = [...byObj.values(), ...labels.filter(l => l.pt && !l.words).map(l => l.v)].filter(v => isFinite(v));
   dview = {fam, show, byObj, labels, lo: vs.length ? Math.min(...vs) : 0, hi: vs.length ? Math.max(...vs) : 1, k, suffix,
     title: fam.name + " · " + (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
 }
@@ -6158,7 +6165,7 @@ function designOutputName(fam, s) {
   if (s.id === "dc" && !s.a) return "Demand/Capacity Ratios"; // no ratio of its own: the largest the table has
   if (s.id === "dc") return fam.key === "composite" || fam.key === "joist" ? "Overall Ratio" : frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? "Punching Shear Capacity Ratios" : "Demand/Capacity Ratios";
   return ({long: "Longitudinal Reinforcing", pmm: fam.key === "pier" ? "Longitudinal Reinforcing" : "Longitudinal Reinforcing", edge: "Edge Reinforcing", pct: fam.key === "pier" ? "Required Reinforcing Percentage" : "Rebar Percentage", cur: "Current Reinforcing Percentage", rq: "PMM Ratio or Rebar %", shear: "Shear Reinforcing", tor: "Torsion Reinforcing", tol: "Torsion Longitudinal Reinforcing",
-    be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios"})[s.id] || s.name;
+    be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios", pr: "Axial Ratios", mr: "Flexure Ratios", ws: "Steel Area", dg: "Diagonal Reinforcing"})[s.id] || s.name;
 }
 // Its Design Output list: the named outputs, and for steel the ratio colours without values; the table fields when the design has no named output.
 function designOutputs(fam) {

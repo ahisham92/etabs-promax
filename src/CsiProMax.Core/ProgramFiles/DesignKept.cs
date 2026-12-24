@@ -1,16 +1,21 @@
+using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CsiProMax.Model;
 
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
-/// The few design overwrites and preferences an ETABS file has no known place for (Ahmed 2026-12-24, "No need of anything open
+/// The few design overwrites and preferences an ETABS file has no place for (Ahmed 2026-12-24, "No need of anything open
 /// find a way so that everything is closed clearly"): the crack width factor kw of EN 1992-1-1:2023, a composite beam's own slab
-/// widths, a Chinese pier's end column and middle zone, and four slab preferences. ETABS 23.2 itself loses the first two as it
-/// saves (PR12, OV03 to OV06). So that a value given in the Engine's form is not lost there, it is kept in a small file beside the
-/// .EDB and put back when the Engine opens it. The save says so by name; docs/NOT-PROVEN.md lists them.
+/// widths, and four slab preferences. ETABS 23.2 itself drops them as it saves: the values it was given are nowhere in its files (PR09,
+/// PR12, OV03 to OV06), and its Chinese slab record (PR10) has no number at the 0 its table shows for the two ratios. So they go into
+/// the .EDB as lines of the model's Comments and Log, one for each frame or table, which ETABS shows, keeps from save to save and does
+/// not read as design input. They travel with the file under any name. The Engine reads them back when it opens it, and its Run puts
+/// them into ETABS through its tables. A file beside the .EDB, which 0.4.121 to 0.4.125 kept them in, is still read, and goes at the
+/// next save. The save names them; docs/NOT-PROVEN.md lists them.
 /// </summary>
-public static class DesignKept
+public static partial class DesignKept
 {
     /// <summary>One table's values of a frame ("B1@Story2"), a pier or spandrel ("P1@Story2") or the model ("").</summary>
     sealed record Kept(string Table, string Name, Dictionary<string, string> Values);
@@ -22,7 +27,7 @@ public static class DesignKept
     public static List<Row> Rows(StructuralModel m) => [.. Of(m).Select(k => k.Name.LastIndexOf('@') is var at && at < 0 ? new Row(k.Table, "", "", "", k.Values)
         : new Row(k.Table, Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)).Field ?? "Label", k.Name[..at], k.Name[(at + 1)..], k.Values))];
 
-    /// <summary>The Engine's own file beside the program's.</summary>
+    /// <summary>The file beside the program's that 0.4.121 to 0.4.125 kept the values in.</summary>
     public static string FileFor(string path) => path + ".design.json";
 
     static readonly (string Table, string Field)[] Walls = [(EdbEdits.PierOverwriteTable, "Pier"), (EdbEdits.SpandrelOverwriteTable, "Spandrel")];
@@ -50,30 +55,66 @@ public static class DesignKept
         }
     }
 
-    static string Json(StructuralModel m) => JsonSerializer.Serialize(Of(m));
-
-    /// <summary>True when the file beside the program's says something else than the model, both in the same units.</summary>
-    public static bool Changed(StructuralModel m, string path) => Json(m) != (File.Exists(FileFor(path)) ? File.ReadAllText(FileFor(path)) : "[]");
-
-    /// <summary>Writes the file beside the program's, or takes it away when the model has no such value. The values are in the units of <paramref name="m"/>, the file's own.</summary>
-    public static void Write(StructuralModel m, string path)
+    /// <summary>Puts the values as lines into the model's comments and log, before it is written. The length unit goes with them, as the
+    /// file may be in other units when it is read again.</summary>
+    public static void IntoLog(StructuralModel m)
     {
-        var text = Json(m);
-        if (text != "[]") File.WriteAllText(FileFor(path), text);
-        else if (File.Exists(FileFor(path))) File.Delete(FileFor(path));
+        if (m.Target == ProgramOptions.Etabs)
+            ProjectInformation.SetKeptLines(m, [.. Of(m).Select(k => $"{ProjectInformation.KeptLine}[{m.Units.Length}]: {k.Table} | {k.Name} | {string.Join("; ", k.Values.Select(v => $"{v.Key} = {v.Value}"))}")]);
     }
+
+    // A story's or a frame's name may hold a bar itself, so the name is all between the first and the last one.
+    [GeneratedRegex(@"^\[(?<unit>[^\]]*)\]: (?<table>.+?) \| (?<name>.*) \| (?<values>.+)$")]
+    private static partial Regex Line();
+
+    /// <summary>The values the model's comments and log hold, in the model's own units.</summary>
+    static List<Kept> InLog(StructuralModel m)
+    {
+        var all = new List<Kept>();
+        foreach (var line in ProjectInformation.LogLines(m).Where(l => l.StartsWith(ProjectInformation.KeptLine, StringComparison.Ordinal)))
+        {
+            // A line someone changed by hand in the program is read as far as it still says a value.
+            if (Line().Match(line[ProjectInformation.KeptLine.Length..].TrimEnd()) is not { Success: true } said) continue;
+            var (table, values) = (said.Groups["table"].Value, new Dictionary<string, string>());
+            foreach (var pair in said.Groups["values"].Value.Split("; "))
+                if (pair.Split(" = ", 2) is [var key, var value] && value.Trim().Length > 0) values[key.Trim()] = InUnits(table, key.Trim(), value.Trim(), said.Groups["unit"].Value, m.Units.Length);
+            if (values.Count > 0) all.Add(new(table, said.Groups["name"].Value.Trim(), values));
+        }
+        return all;
+    }
+
+    static string InUnits(string table, string field, string value, string from, string to) =>
+        DesignUnits.FieldDim(table, field) == ModelUnits.Dim.Len && ModelUnits.LengthM(from) is { } theirs && ModelUnits.LengthM(to) is { } ours && theirs != ours
+        && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            ? ModelUnits.Round(number * theirs / ours).ToString(CultureInfo.InvariantCulture) : value;
+
+    /// <summary>Takes away the file an earlier version kept beside the program's, once the values are in the program's own.</summary>
+    public static void DropBeside(string path) { if (File.Exists(FileFor(path))) File.Delete(FileFor(path)); }
 
     /// <summary>Puts them back into a model just read from its file. A frame or wall that is not there any more, or a design by
     /// another code now, keeps its values out. Returns what was put back, in words, or "".</summary>
-    public static string Read(StructuralModel m, string path)
+    /// <param name="placelessOnly">For the model a save compares with: a value the file beside it holds and the program's own file has a
+    /// place for since (a Chinese pier's end column) is left out, so that the save writes it there.</param>
+    public static string Read(StructuralModel m, string path, bool placelessOnly = false)
     {
-        if (m.Target != ProgramOptions.Etabs || !File.Exists(FileFor(path))) return "";
+        if (m.Target != ProgramOptions.Etabs) return "";
+        if (InLog(m) is { Count: > 0 } held)
+        {
+            var put = PutBack(m, held);
+            return put.Count == 0 ? "" : $"Design values the program itself does not keep, read from the file's Comments and Log: {string.Join(", ", put.Take(6))}{(put.Count > 6 ? $" and {put.Count - 6} more" : "")}.";
+        }
+        if (!File.Exists(FileFor(path))) return "";
         List<Kept> all;
         try { all = JsonSerializer.Deserialize<List<Kept>>(File.ReadAllText(FileFor(path))) ?? []; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return $"{Path.GetFileName(FileFor(path))}, the Engine's design values beside the file, could not be read ({ex.Message})."; }
+        if (placelessOnly)
+            all = [.. all.Select(k => k with { Values = k.Values.Where(v => !HasPlace(m, k, v.Key)).ToDictionary() }).Where(k => k.Values.Count > 0)];
         var back = PutBack(m, all);
         return back.Count == 0 ? "" : $"Design values the program's own file does not hold, put back from {Path.GetFileName(FileFor(path))}: {string.Join(", ", back.Take(6))}{(back.Count > 6 ? $" and {back.Count - 6} more" : "")}.";
     }
+
+    static bool HasPlace(StructuralModel m, Kept k, string field) => k.Name.Length > 0
+        && (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } wall } ? !EdbSave.HasNoWallPlace(m, wall == "Pier", field) : !EdbModel.HasNoPlace(k.Table, field));
 
     /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>
     public static void Carry(StructuralModel from, StructuralModel to) => PutBack(to, Of(from));

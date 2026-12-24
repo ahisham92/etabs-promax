@@ -95,10 +95,16 @@ static class EdbPreferenceTests
             Check(ProgramForms.Values(EdbSave.Open(output), table).First(v => v.Field.Key == "CoverTop").Value == "31", "the cover is written");
             // It goes to ETABS with the text file, by the word ETABS's own text of this save has, and is kept beside the .EDB (2026-12-24).
             Check(ProgramForms.E2kPreferences(model, "slab").GetValueOrDefault("PHISTEELCSA") == "0.8", "PHISTEELCSA is on the text's line");
-            DesignKept.Write(model, output);
             var kept = EdbSave.Open(output);
-            Check(DesignKept.Read(kept, output).Contains("PhiSteel 0.8") && ProgramForms.Values(kept, table).First(v => v.Field.Key == "PhiSteel").Value == "0.8" && !DesignKept.Changed(kept, output), "put back from the file beside it");
-            File.Delete(DesignKept.FileFor(output));
+            Check(DesignKept.Read(kept, output).Contains("PhiSteel 0.8") && ProgramForms.Values(kept, table).First(v => v.Field.Key == "PhiSteel").Value == "0.8" && !File.Exists(DesignKept.FileFor(output)), "put back from the file's own Comments and Log");
+            // Not shown among the engineer's own comments, kept when those change, and nothing to write when nothing changed.
+            Check(!ProjectInformation.Log(kept).Contains("PhiSteel") && ProjectInformation.LogLines(kept).Count(l => l.StartsWith(ProjectInformation.KeptLine, StringComparison.Ordinal)) == 1, "the log as the form shows it: " + ProjectInformation.Log(kept));
+            r = EdbSave.Save(output, kept, output);
+            Check(!r.Written && r.Refused.Count == 0, "saved again: " + string.Join(" | ", r.Edits.Concat(r.Refused)));
+            ProjectInformation.SetLog(kept, ProjectInformation.Log(kept) + "\r\nChecked by the office");
+            r = EdbSave.Save(output, kept, output);
+            kept = EdbSave.Open(output);
+            Check(r.Written && ProjectInformation.Log(kept).EndsWith("Checked by the office", StringComparison.Ordinal) && DesignKept.Read(kept, output).Contains("PhiSteel 0.8"), "after a comment: " + string.Join(" | ", r.Refused));
             File.Delete(output);
         });
 
@@ -114,10 +120,9 @@ static class EdbPreferenceTests
             var r = EdbSave.Save(file, model, output);
             Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("CrackKw 1.3")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
             Check(EdbSave.Open(output).LineAssigns.First(a => a.Label == column.Label && a.Story == column.Story).Tables!.Any(t => t.Value[0].GetValueOrDefault("LLRF") == "0.8"), "the reduction factor beside it is written");
-            DesignKept.Write(model, output);
             var kept = EdbSave.Open(output);
-            Check(DesignKept.Read(kept, output).Contains("CrackKw 1.3") && kept.LineAssigns.First(a => a.Label == column.Label && a.Story == column.Story).Tables![table][0] is var back && back["CrackKw"] == "1.3" && back["LLRF"] == "0.8", "put back from the file beside it");
-            File.Delete(output); File.Delete(DesignKept.FileFor(output));
+            Check(DesignKept.Read(kept, output).Contains("CrackKw 1.3") && kept.LineAssigns.First(a => a.Label == column.Label && a.Story == column.Story).Tables![table][0] is var back && back["CrackKw"] == "1.3" && back["LLRF"] == "0.8", "put back from the file's own Comments and Log");
+            File.Delete(output);
         });
 
         // As the engineer does it in the Engine: set, saved, opened again, saved again and taken off (Ahmed 2026-12-24).
@@ -150,34 +155,44 @@ static class EdbPreferenceTests
                     var engine = Opened();
                     Set(engine, "37.5");
                     var said = engine.SaveIntoOpenedFile() ?? "";
-                    Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("DeckWidthLeft 37.5") && File.Exists(DesignKept.FileFor(work)), said);
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("DeckWidthLeft 37.5") && !File.Exists(DesignKept.FileFor(work)), said);
                     engine = Opened();
                     Check(Of(engine).Row.GetValueOrDefault("DeckWidthLeft") == "37.5", "not there after opening: " + string.Join(" ", Of(engine).Row.Select(x => x.Key + "=" + x.Value)));
                     said = engine.SaveIntoOpenedFile() ?? "";
                     Check(said.Contains("already holds the model"), "saved again: " + said);
                     Set(engine, null);
                     said = engine.SaveIntoOpenedFile() ?? "";
-                    Check(!File.Exists(DesignKept.FileFor(work)) && !Of(Opened()).Row.ContainsKey("DeckWidthLeft"), "taken off: " + said);
+                    Check(!Of(Opened()).Row.ContainsKey("DeckWidthLeft"), "taken off: " + said);
+                    // The file 0.4.121 to 0.4.125 kept beside the .EDB is read, and goes once its values are in the .EDB (its length unit is the file's own).
+                    var frame = Of(engine).Beam.Label + "@" + Of(engine).Beam.Story;
+                    File.WriteAllText(DesignKept.FileFor(work), $$$"""[{"Table":"{{{Of(engine).Table}}}","Name":"{{{frame}}}","Values":{"DeckWidthLeft":"41.5"}}]""");
+                    engine = Opened();
+                    Check(Of(engine).Row.GetValueOrDefault("DeckWidthLeft") == "41.5", "not read from the file beside it");
+                    said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(!File.Exists(DesignKept.FileFor(work)) && Of(Opened()).Row.GetValueOrDefault("DeckWidthLeft") == "41.5", "moved into the .EDB: " + said);
                 }
                 finally { File.Delete(work); File.Delete(DesignKept.FileFor(work)); }
             });
 
         var piers = Path.Combine(saves, "..", "PREFSOV", "OV00", "OV00.EDB");
         if (File.Exists(piers))
-            yield return ("edb save: the Chinese code's pier overwrites no save shows a place for do not stop the save, and its note names them", () =>
+            yield return ("edb save: a Chinese pier's end column and middle zone go into the .EDB, not proven, and also from the file an earlier version kept beside it", () =>
             {
                 const string table = "Shear Wall Pier Design Overwrites - Chinese 2010";
                 var model = EdbSave.Open(piers);
                 var row = model.DefinitionTables!.First(t => t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.Ordinal)).Value[0];
                 ProgramForms.SetCode(model, "shear_wall", "Chinese 2010");
-                model.DefinitionTables![table] = [new() { ["Pier"] = row["Pier"], ["Story"] = row["Story"], ["EndDepth"] = "300", ["LLRF"] = "0.8" }];
-                var output = Path.Combine(Path.GetTempPath(), "cpm-pier-noplace.EDB");
+                model.DefinitionTables![table] = [new() { ["Pier"] = row["Pier"], ["Story"] = row["Story"], ["EndDepth"] = "300", ["EndThick"] = "250", ["MidZoneRebarRatio"] = "0.012", ["LLRF"] = "0.8" }];
+                var output = Path.Combine(Path.GetTempPath(), "cpm-pier-endcolumn.EDB");
                 var r = EdbSave.Save(piers, model, output);
-                Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("EndDepth 300")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
-                Check(EdbSave.Open(output).DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault("LLRF") == "0.8"), "the reduction factor beside it is written");
-                DesignKept.Write(model, output);
+                Check(r.Written && r.Refused.Count == 0 && r.Unproven!.Any(u => u.Contains("EndDepth")), string.Join(" | ", r.Refused.Concat(r.Unproven ?? [])));
+                bool Has(string key, string value) => EdbSave.Open(output).DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault(key) == value);
+                Check(Has("EndDepth", "300") && Has("EndThick", "250") && Has("MidZoneRebarRatio", "0.012") && Has("LLRF", "0.8"), "read back: " + string.Join(" ", EdbSave.Open(output).DefinitionTables![table][0].Select(x => x.Key + "=" + x.Value)));
+                File.WriteAllText(DesignKept.FileFor(output), $$$"""[{"Table":"{{{table}}}","Name":"{{{row["Pier"]}}}@{{{row["Story"]}}}","Values":{"EndDepth":"320"}}]""");
                 var kept = EdbSave.Open(output);
-                Check(DesignKept.Read(kept, output).Contains("EndDepth 300") && kept.DefinitionTables![table].Any(x => x["Pier"] == row["Pier"] && x["Story"] == row["Story"] && x.GetValueOrDefault("EndDepth") == "300" && x.GetValueOrDefault("LLRF") == "0.8"), "put back from the file beside it");
+                Check(DesignKept.Read(kept, output).Contains("EndDepth 320"), "read from the file beside it");
+                r = EdbSave.Save(output, kept, output);
+                Check(r.Written && Has("EndDepth", "320"), string.Join(" | ", r.Edits.Concat(r.Refused)));
                 File.Delete(output); File.Delete(DesignKept.FileFor(output));
             });
     }
