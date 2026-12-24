@@ -15,6 +15,13 @@ public static class DesignKept
     /// <summary>One table's values of a frame ("B1@Story2"), a pier or spandrel ("P1@Story2") or the model ("").</summary>
     sealed record Kept(string Table, string Name, Dictionary<string, string> Values);
 
+    /// <summary>One table's row for the program itself: of the model (no name), a frame ("Label") or a pier or spandrel, by story.</summary>
+    public sealed record Row(string Table, string Kind, string Name, string Story, Dictionary<string, string> Values);
+
+    /// <summary>The kept values as rows for the program's own tables, which the Engine's Run puts in (Ahmed 2026-12-24).</summary>
+    public static List<Row> Rows(StructuralModel m) => [.. Of(m).Select(k => k.Name.LastIndexOf('@') is var at && at < 0 ? new Row(k.Table, "", "", "", k.Values)
+        : new Row(k.Table, Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)).Field ?? "Label", k.Name[..at], k.Name[(at + 1)..], k.Values))];
+
     /// <summary>The Engine's own file beside the program's.</summary>
     public static string FileFor(string path) => path + ".design.json";
 
