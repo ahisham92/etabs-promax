@@ -18,10 +18,13 @@ Section.19.16@1: o*5 N(o):MassSources o*26 L(o) L(o) i L(o) M(i)*11 i   # SAFE 2
 Section.19.16@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 GridSystem.19.16@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i L(o) i L(o) L(b) x22 L(o) i i b   # SAFE 20.1: each guide list after the axes has its count before it, and no five bytes there (the real SAFE 20.1 model on Ehab's PC, 20140721_KT_Level B1M Zone A4, 2026-12-14)
 # SAFE 20.1's concrete frame design preferences (ACI 318-19): format 11 with an eighth number after the i*4 (1.2, as
-# format 14 has it) and two bytes at the end, not three. The second byte, when 1, is followed by one more byte: a real
-# SAFE 20.1 model with concrete frame overwrites has 1 1 1 there, the field test's models 0 0 (0.4.114 report gap F2,
-# Ehab 2026-12-13).
-ConcretePreferences@12: s:Code i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d i*2 d*11 i*2 b Z(b)
+# format 14 has it), then the overwrites as ETABS 20.0 keeps them (ConcretePreferences.19.14@12): a byte that is 1 when
+# the envelopes follow the overwrites. A real SAFE 20.1 model has 1 1 1 there, the field test's models 0 0 0 (0.4.114
+# report gap F2, Ehab 2026-12-13), and a new model that SAFE analysed 0 0 1 and two overwrites with nothing after them
+# (Ehab's three analysed models, 2026-12-24: they did not open until this was read).
+ConcretePreferences@12: s:Code i*5 d*2 i*5 d*9 i d*30 i*4 d*8 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d i*2 d*11 i*2 Z(b b L(o:ConcreteOverwrite) L(o:ConcreteEnvelope)) Y(b b L(o:ConcreteOverwrite))
+# Section 8 of SAFE 20.1: as ETABS's, with the concrete frame overwrites inside the preferences above.
+Section.19.16@8: o:Steel o:SteelJoist o:Concrete o:RebarRules o:Composite o:CompositeColumn b b L(o:CompositeColumnData):CompositeColumnOverwrites L(o:WallPier) L(o:WallSpandrel) o:WallPreferences (b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories
 # SAFE 20.1's wall design preferences end after the d*5 (no i b*2 as ETABS writes in format 7).
 WallPreferences.19.16@7: s*2 i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5
 # SAFE 20.1's slab design preferences: format 13's numbers up to the d*2 after i*2, then one i, three bytes, nine
