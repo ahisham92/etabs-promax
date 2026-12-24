@@ -264,6 +264,26 @@ static class SolvedResultsTests
                         for (var i = 0; i < own.Count; i++) Check(Math.Abs(v[first[i]] - own[i]) <= 1e-6 * big, $"{call} of mode 1, row {i + 1}: {field} {v[first[i]]} for {own[i]}");
                     }
                 }
+                // a large model's are set against the program for a few elements, asked one at a time (large timed run, 2026-12-24)
+                var from = SolvedResults.SampleFrom;
+                try
+                {
+                    SolvedResults.SampleFrom = 1;
+                    foreach (var wrong in new[] { false, true })
+                    {
+                        results = Path.Combine(folder, wrong ? "few wrong" : "few");
+                        fake.Changed = (_, _) => 1;
+                        w = Start();
+                        fake.Asked.Clear();
+                        if (wrong) fake.Changed = (call, _) => call == "FrameForce" ? 1.001 : 1;
+                        var few = w.ProveModes(link);
+                        Check(fake.Asked.Count > 10 && fake.Asked.All(a => a.Name != "All"), "one element at a time: " + string.Join(", ", fake.Asked.Select(a => a.Name).Distinct()));
+                        foreach (var call in given)
+                            Check(few.Single(l => l.StartsWith(call + " ", StringComparison.Ordinal)) is var l && (wrong && call == "FrameForce" ? l.Contains("is not shown") : l.Contains("elements spread over the model"))
+                                && SolvedResults.Of(results)!.Has(call, modal) == !(wrong && call == "FrameForce"), string.Join("; ", few));
+                    }
+                }
+                finally { SolvedResults.SampleFrom = from; fake.Changed = (_, _) => 1; results = Path.Combine(folder, "results"); }
                 // a large model's shells: as many of the first modes as fit, said beside them
                 var most = SolvedResults.MostModeRows;
                 try
