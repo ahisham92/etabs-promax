@@ -32,7 +32,9 @@ internal static class NumericResults
         var n = ResultTools.Norm(table);
         return n switch
         {
-            "jointdisplacements" => "JointDispl",
+            // The numbers hold the joints of the analysis mesh too, so they are this second table as well. ETABS did not come
+            // back from it in 3 minutes for one load case of a large model (large timed run, 2026-12-24).
+            "jointdisplacements" or "jointdisplacementsincludinginternalmeshjoints" => "JointDispl",
             "jointreactions" => "JointReact",
             "elementforcesbeams" or "elementforcescolumns" or "elementforcesbraces" or "elementforcesframes" => "FrameForce",
             "elementjointforcesframe" or "elementjointforcesframes" => "FrameJointForce",
@@ -1153,6 +1155,9 @@ internal static class NumericResults
             }
             // A row read before a later field was added is as long as the fields it had: the Viewer reads it by index.
             tables[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray((fields ?? []).Select(f => (JsonNode)f).ToArray()), [text ? "text" : "rows"] = text ? string.Join("\n", written.Where(w => w.Length > 0)) : rows };
+            // The joint displacements asked for under both their names: the same rows, under each.
+            if (g.Key == "JointDispl")
+                foreach (var other in g.Skip(1)) { var same = (JsonObject)tables[name]!.DeepClone(); same["name"] = other; tables[other] = same; }
         }
         // A load case or combination counts as given only when every table asked has it.
         served?.AddRange(cases.Where(c => given.GetValueOrDefault(c) == byCall.Count));
