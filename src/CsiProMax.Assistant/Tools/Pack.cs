@@ -703,6 +703,15 @@ public static class Pack
     /// <summary>Whether the results read of this pack is past <see cref="ResultsBudget"/>.</summary>
     internal static bool PastBudget() => Interlocked.Read(ref _resultsUntil) is var until && until > 0 && DateTime.UtcNow.Ticks > until;
 
+    /// <summary>A time limit for a table read a load case at a time outside a pack, until disposed.</summary>
+    internal static IDisposable Within(TimeSpan most)
+    {
+        Interlocked.Exchange(ref _resultsUntil, DateTime.UtcNow.Add(most).Ticks);
+        return new NoLimit();
+    }
+
+    private sealed class NoLimit : IDisposable { public void Dispose() => Interlocked.Exchange(ref _resultsUntil, 0); }
+
     /// <summary>
     /// How long the pack of a large model may take (Ahmed 2026-11-27: more than 3 minutes "is fine but not much"); the
     /// large-model field step holds it to this.
