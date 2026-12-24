@@ -36700,7 +36700,7 @@ async function workspaceLoad() {
 async function hmSave(as) {
   await workspaceSend(); // the windows as they are now go into the model's own file with the save
   const file = (hm.state && hm.state.file) || "";
-  if (!as && file) return hmRun("save_model", {}).then(j => { if (j.ok) { etfRemember(file); hmSay("Saved " + file); } });
+  if (!as && file) return hmRun("save_model", {}).then(j => { if (j.ok) { etfRemember(file); hmSay("Saved " + file + (j.result && j.result.note && /\.e2k$/i.test(j.result.saved || "") ? ". " + j.result.note : "")); } });
   // The program's own model file first (.EDB, .SDB, .FDB, written with no program, Ahmed 2026-12-07), then its text
   // file (.e2k, .s2k, .f2k, with the Engine's own .cpme/.cpms/.cpmf beside it).
   const k = progExt[program] ? program : "etabs", own = progFile[k], text = progText[k][0];

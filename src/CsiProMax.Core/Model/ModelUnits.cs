@@ -233,7 +233,8 @@ public static partial class ModelUnits
         foreach (var p in m.LoadPatterns)
             if (p.Auto is { } auto)
                 auto.Forces = auto.Forces.Select(f => new Lateral.StoryForce(f.Story, S(f.Elevation, Dim.Len), S(f.Weight, Dim.Force), S(f.Fx, Dim.Force), S(f.Fy, Dim.Force), S(f.Mz, Dim.Moment))).ToList();
-        foreach (var r in m.Passthrough) r.Lines = r.Lines.Select(l => RawLine(l, r.Heading, K)).ToList();
+        var steel = m.Passthrough.Exists(r => r.Heading == "STEEL DESIGN OVERWRITES") ? ProgramForms.Code(m, "steel") : "";
+        foreach (var r in m.Passthrough) r.Lines = r.Lines.Select(l => RawLine(l, r.Heading, K, steel)).ToList();
         foreach (var (heading, lines) in m.UnparsedLines.ToList()) m.UnparsedLines[heading] = lines.Select(l => RawLine(l, heading, K)).ToList();
         m.Controls = m.Controls.Select(l => RawLine(l, "CONTROLS", K)).ToList();
         Tables(m.DefinitionTables, K);
@@ -316,12 +317,15 @@ public static partial class ModelUnits
     }
 
     // A line of a section kept word for word: the numbers after the keywords this file knows, in place.
-    private static string RawLine(string line, string heading, Func<Dim, double> k)
+    private static string RawLine(string line, string heading, Func<Dim, double> k, string steelCode = "")
     {
         // An area's connectivity line holds no value with units: AREA "x" AREA 4 ... is an opening's corner count, not an
         // area (draw_opening on 00-base in mm, shown in m: the count became 4000000 and the save refused the opening,
         // every-option test 2026-12-16).
         if (heading == "AREA CONNECTIVITIES") return line;
+        // The design overwrites of an opened .e2k: their words are not the ones the rest of the file uses (STUDSTRENGTH, CPLATEWIDTH, za).
+        if (E2k.DesignOverwriteText.UnitsOf(heading, steelCode) is { } words)
+            return WordNumber().Replace(line, mt => words(mt.Groups[2].Value) is { IsNone: false } dim && double.TryParse(mt.Groups[4].Value, NumberStyles.Float, Inv, out var n) ? mt.Groups[1].Value + mt.Groups[2].Value + mt.Groups[3].Value + Text(n * k(dim)) : mt.Value);
         // The rebar sizes' names are numbers too ("REBARDEFINITION "12" AREA ..."): only a keyword's own number changes.
         return KeyNumber().Replace(line, mt =>
         {
@@ -350,6 +354,9 @@ public static partial class ModelUnits
     [GeneratedRegex(@"(^|\s)([A-Z][A-Z0-9%]*)(\s+)(-?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)(?=\s|$)")]
     private static partial Regex KeyNumber();
 
+    [GeneratedRegex(@"(^|\s)([A-Za-z%][A-Za-z0-9%_.\-]*)(\s+)(-?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)(?=\s|$)")]
+    private static partial Regex WordNumber();
+
     private static void Tables(Dictionary<string, List<Dictionary<string, string>>>? tables, Func<Dim, double> k)
     {
         if (tables is null) return;
@@ -364,7 +371,7 @@ public static partial class ModelUnits
                             double.TryParse(x, NumberStyles.Float, Inv, out var n) ? Text(n * k(Dim.Len)) : x))))));
                         continue;
                     }
-                    var d = SafeKept.Has(table) ? SafeKept.DimOf(key) : EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+                    var d = SafeKept.Has(table) ? SafeKept.DimOf(key) : DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
                     if (d.IsNone || !double.TryParse(row[key], NumberStyles.Float, Inv, out var v)) continue;
                     row[key] = Text(v * k(d));
                 }

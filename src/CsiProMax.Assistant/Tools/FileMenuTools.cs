@@ -335,7 +335,7 @@ public static class FileMenuTools
         Write(path, p => left = E2kWriter.ExportFile(model, p));
         var said = new JsonObject { ["saved"] = path, ["units"] = $"{model.Units.Force}, {model.Units.Length}, {model.Units.Temperature}" };
         // Design overwrites with no word in the text file are named, never dropped in silence (Ahmed 2026-12-24).
-        if (left.Count > 0) (said["left_out"], said["note"]) = (left.Count, $"{left.Count} object{(left.Count == 1 ? " has" : "s have")} design overwrites the .e2k has no known word for, left out of it: {string.Join("; ", left.Take(10))}{(left.Count > 10 ? $"; and {left.Count - 10} more" : "")}.");
+        if (left.Count > 0) (said["left_out"], said["note"]) = (left.Count, E2k.DesignOverwriteText.Note(left));
         return said;
     }
 

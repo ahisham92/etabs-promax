@@ -37,7 +37,7 @@ public static class EtabsDesignAtRun
             if (table is null) why.Add($"{program} has no table {group.Key.Table}");
             var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
             var units = table is null ? [] : UnitsOf(link, table.Key);
-            foreach (var row in group.Select(g => g with { Values = InUnits(g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind != "Label" ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind != "Label" ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
             if (table is not null && sent.Count > 0)
             {
                 // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
@@ -82,8 +82,8 @@ public static class EtabsDesignAtRun
     })!;
 
     /// <summary>The model's lengths in the unit the program's table is in; every other kept value has no unit.</summary>
-    internal static Dictionary<string, string> InUnits(Dictionary<string, string> values, string length, Dictionary<string, string> units) => values.ToDictionary(v => v.Key, v =>
-        ModelUnits.FieldDim(v.Key) == ModelUnits.Dim.Len && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
+    internal static Dictionary<string, string> InUnits(string table, Dictionary<string, string> values, string length, Dictionary<string, string> units) => values.ToDictionary(v => v.Key, v =>
+        DesignUnits.FieldDim(table, v.Key) == ModelUnits.Dim.Len && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
             && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? ModelUnits.Round(number * ours / theirs).ToString(CultureInfo.InvariantCulture) : v.Value);
 
