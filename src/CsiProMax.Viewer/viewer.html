@@ -7967,7 +7967,9 @@ const etgSafeSlabCodes = ["ACI 318-19", "ACI 318-14", "ACI 318-11", "ACI 318-08"
 // The factors a code's preferences start with in SAFE, each code's and edition's own as SAFE's files hold them (EdbModel.Safe20DesignCodes.cs).
 const safeCodeFactors = {"ACI 318": {PhiTen: 0.9, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-2018": {PhiTen: 0.85, PhiComp: 0.65, PhiShear: 0.75}, "AS 3600-09": {PhiTen: 0.8, PhiComp: 0.6, PhiShear: 0.7},
   "BS 8110-97": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "CSA A233-14": {PhiSteel: 0.85, PhiConc: 0.65}, "Eurocode 2-2004": {Theta: 0.005, GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85},
-  "Hong Kong CP 2013": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "IS 456-2000": {GammaSteel: 1.15, GammaConc: 1.5}, "NZS 3101-2006": {PhiBend: 0.85, PhiShear: 0.75}, "Singapore CP 65-99": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}};
+  "Hong Kong CP 2013": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25}, "IS 456-2000": {GammaSteel: 1.15, GammaConc: 1.5}, "NZS 3101-2006": {PhiBend: 0.85, PhiShear: 0.75}, "Singapore CP 65-99": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25},
+  "Italian NTC 2008": {GammaSteel: 1.15, GammaConc: 1.5, AlphaCC: 1, AlphaCT: 1, AlphaCCLW: 0.85, AlphaCTLW: 0.85}, "TS 500-2000": {GammaSteel: 1.15, GammaConc: 1.5, GammaShear: 1.25},
+  "SP 63-13330-2012": {RelHumid: 60, MContent: 0.1, Gamma_b: 1.3, Gamma_bt: 1.5, Gamma_b1ST: 1, Gamma_b1LT: 0.9, Gamma_b2: 1, Gamma_b3Bm: 1, Gamma_b3Col: 0.85, Gamma_b4: 1, Gamma_b5: 1, Gamma_S: 1.15, GammaS1: 1, LLDF: 1, SLDF: 1}};
 const safeFactorsOf = code => { const k = Object.keys(safeCodeFactors).find(c => etgNorm(c) === etgNorm(code)); return safeCodeFactors[k || /^ACI 318-(08|11|14)$/.test(code) && "ACI 318"] || {}; };
 // The Design Code lists, in ETABS 23.2's order (13, 22, 37, 42, 51, 62, 64, 67).
 const etgCodes = {
