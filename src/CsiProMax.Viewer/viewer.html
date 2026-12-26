@@ -501,7 +501,7 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg:where(:not(.tight)) .db :where(.g2,.gu,.ex,.ex3,.tdc,.etrN,.etr2,.etr3){row-gap:7px}
 .dlg:where(:not(.tight)) .db :where(.etr label){min-height:24px}
 .dlg:where(:not(.tight)) .db :where(fieldset>label){margin-top:3px;margin-bottom:3px}
-.dlg:where(:not(.tight)) .db :where(label:has(>input[type=radio],>input[type=checkbox])){line-height:20px}.dlg.wpf:where(:not(.tight)) .db :where(label:has(>input[type=radio],>input[type=checkbox])){line-height:24px}
+.dlg:where(:not(.tight)) .db :where(label:has(>input[type=radio],>input[type=checkbox])){line-height:20px}.dlg.wpf:where(:not(.tight)) .db :where(label:has(>input[type=radio],>input[type=checkbox])){line-height:25px}
 .dlg .un{white-space:nowrap}
 .dlg.tight .db{padding-top:8px}.dlg.tight .df{padding:4px 12px 9px}
 .dlg label.kv,.dlg span.kv,.dlg .gu .un{color:var(--ink);font-size:inherit}
@@ -528,6 +528,19 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .dlg .scSteps{display:grid;grid-template-columns:60px 1fr;gap:1px 0;padding:14px 0 10px}.dlg .scSteps span{position:relative;top:9px;padding-left:26px;white-space:nowrap}.dlg .scSteps span:not(:empty)::before{content:"";position:absolute;left:2px;top:50%;width:20px;border-top:1px solid #555}
 .dlg #scReset{width:100%;margin-top:8px}.dlg .scNote{margin:10px 0 0 auto;width:290px;color:var(--mute);line-height:13px}
 .dlg .scD label,.dlg .scO label{display:block;white-space:nowrap}
+/* What a greyed choice says is greyed with it; in the forms that stay open so are the caption, the unit and the frame's
+   name of a greyed box (side by side with the real forms, 2026-12-26: Frame Local Axes, End Length Offsets, Align Joints,
+   Wall Hinge Reinforcement Selection, Floor Auto Mesh Options). SAP2000's own Assign forms keep theirs black. */
+.dlg:not(.wpf) .db label:has(>:is(input[type=radio],input[type=checkbox]):disabled){color:var(--w-dis)}
+.dlg.tool .db :is(span,label):not(:has(input,select,button)):has(+:is(input,select):disabled),.dlg.tool .db :is(input,select):disabled+span:not(:has(input,select,button,svg),[title]){color:var(--w-dis)}
+.dlg.tool .db fieldset:has(:is(input,select):disabled):not(:has(:is(input,select,button):enabled))>legend{color:var(--w-dis)}
+.dlg.tool .db fieldset.dis span{color:var(--w-dis)}
+.dlg .db :is(input,select):disabled+.hu{visibility:hidden}
+.dlg .dt b{white-space:nowrap}.etaF .g3>span{white-space:nowrap}
+.dlg .mslists{display:grid;grid-template-columns:1fr 1fr;text-align:center}.dlg .mslists .msl{height:84px;overflow:auto;border:1px solid var(--w-list);background:var(--field);text-align:left}.dlg .mslists .msl>div{padding:0 4px;cursor:default}.dlg .mslists .msl>.on{background:#0078d7;color:#fff}
+.dlg .db fieldset.dis>legend,.dlg .db fieldset.dis .mslists>span{color:var(--w-dis)}
+.dlg .tp3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 14px;justify-items:center;padding:4px 14px}.dlg .tp3>div{display:flex;flex-direction:column;align-items:center;width:84px;gap:5px;text-align:center;line-height:13px}
+.dlg .tp3 button{width:62px;height:60px;padding:0;display:flex;align-items:center;justify-content:center}.dlg .tp3 button.on{border-color:var(--w-acc);background:var(--hot)}
 /* The forms that stay open while objects are picked. */
 .dlg.tool{border-radius:0}
 .dlg.tool .dt{border-radius:0}.dlg.tool .dt::before{display:none}
@@ -551,6 +564,15 @@ select:focus{outline:0}
 .dlg :where(button:not(.x,.pgx)){background:var(--fbtn);border:1px solid var(--fbtnline);border-bottom-color:var(--w-low);border-radius:4px;color:var(--ink)}
 .dlg .df button{border-radius:4px;border-bottom-color:var(--w-low);background:var(--fbtn)}
 .dlg .df button.primary{border-color:var(--w-acc);box-shadow:none;background:var(--fbtn);color:var(--ink)}
+.dlg:not(.wpf) .df button:disabled{border-color:var(--fbtnline);color:var(--w-dis);background:var(--form)}
+.dlg .led{position:relative;top:-9px;padding-left:28px;white-space:nowrap}.dlg .led::before{content:"";position:absolute;left:0;width:24px;top:50%;border-top:1px solid var(--ink)}.dlg .led:has(>input){padding-left:60px}.dlg .led:has(>input)::before{width:58px}
+/* A greyed list the program leaves empty; every OK as pictured; the load case form's lists on grey. */
+.dlg select.bl:disabled{color:transparent}
+.dlg :where(button).primary,.dlg button.primary:not(.wpf *){border-color:var(--w-acc);background:var(--fbtn);color:var(--ink)}
+.dlg button.primary:disabled{border-color:var(--fbtnline);color:var(--w-dis);background:var(--form)}
+.dlg .db .ecg .scroll:has(>table.list){background:#a0a0a0!important;border-color:#333!important}
+/* Colour boxes: the colour to the edge, as the programs paint them (Set Display Colors, Set Output Colors). */
+.dlg input[type=color]{border-radius:0;box-sizing:border-box;background:none}.dlg input[type=color]::-webkit-color-swatch-wrapper{padding:0}.dlg input[type=color]::-webkit-color-swatch{border:0;border-radius:0}
 .dlg button:hover:not(:disabled,.x,.pgx){background:var(--hot);border-color:var(--w-acc)}
 .dlg button:focus-visible{outline:0;border-color:var(--w-acc)}
 .dlg :where(button):disabled{opacity:1;color:var(--w-dis);background:var(--form)}
@@ -590,6 +612,44 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 .dlg.wpf input[type=checkbox]{border-radius:0;border-color:#707070}.dlg.wpf input[type=radio]{border-color:#707070}
 .dlg.wpf input[type=checkbox]:checked{background-color:var(--field);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Cpath d='M2 5.4l2.5 2.6L9 2.6' fill='none' stroke='%23212121' stroke-width='1.6'/%3E%3C/svg%3E")}
 .dlg.wpf input[type=radio]:checked{border:1px solid #707070;background:radial-gradient(circle,#212121 0 2.6px,#fff 3.2px)}
+/* Their measures are those of the pictures, taken on a screen at 125%: widths, rows and room between them are written as
+   measured and drawn at 4/5, so a form has SAP2000's own proportions (until 2026-12-26 the widths alone were the
+   pictures', a quarter too wide for the rows). Captions at the frame's edge, units close to their box, greyed boxes flat. */
+.dlg.wpf{min-width:0}
+.dlg.wpf>:is(.db,.df){zoom:.8;font-size:15px}
+.dlg.wpf .db{padding:12px 15px 0}
+.dlg.wpf .df{gap:25px;padding:12px 15px 17px}.dlg.wpf .df button{min-width:82px;height:31px}
+.dlg.wpf .db fieldset{padding:7px 20px 9px 18px;margin-bottom:8px!important}
+.dlg.wpf .db legend{margin-left:-12px;padding:0 3px}
+.dlg.wpf .db fieldset>label:has(>:is(input[type=radio],input[type=checkbox])){padding-left:8px}
+.dlg.wpf .db :where(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])){height:27px;box-sizing:border-box}
+.dlg.wpf .db select:where(:not([multiple])):where(:not([size]),[size="1"]){height:31px;box-sizing:border-box;background-size:9px 5px,auto;padding-left:7px}
+.dlg.wpf .db button:not(.x,.pgx){min-height:31px}
+.dlg.wpf .db input:is([type=checkbox],[type=radio]){width:16px;height:16px;vertical-align:-3px;margin-right:5px}
+.dlg.wpf input[type=radio]:checked{background:radial-gradient(circle,#212121 0 3.4px,#fff 4px)}
+.dlg.wpf .db .reset{margin-top:15px}
+.dlg.wpf .db .u:not(:empty){margin-left:-6px;align-self:end;white-space:nowrap}
+.dlg.wpf .db input:not([type=checkbox],[type=radio]):disabled,.dlg.wpf .db select:not(.arr):disabled{background:none;background-color:#f0f0f0;border-color:#d9d9d9;border-radius:0}
+.dlg.wpf .db :is(button,fieldset span,.g3 span,.sapx-l b){white-space:nowrap}
+.dlg.wpf .db>select[size],.dlg.wpf .sapF>select[size]{height:345px!important}.dlg.wpf .db fieldset>select[size]{font-size:15px}.dlg.wpf .db #esL{height:368px}
+.dlg.wpf .db select.ctr{display:block;width:265px;margin:2px auto}
+.dlg.wpf .db .g2{gap:8px;font-size:15px}.dlg.wpf .db .g2>span{color:var(--ink)}.dlg.wpf .db .kv{font-size:15px;color:var(--ink)}
+.dlg.wpf .db .sdS:has(select:disabled) .kv,.dlg.wpf .db div:has(>:is(input,select):disabled)>span:first-child:not(.g3 *,.sapx-l *,.pzr *,.sapF *){color:var(--w-dis)}
+.dlg.wpf .db [data-sp]{min-height:0!important;height:14px;width:20px;padding:0!important;line-height:11px!important}.dlg.wpf .db span:has(>span>[data-sp])>input{width:106px!important}
+.dlg.wpf:has(.mesh2){width:fit-content!important;min-width:1048px}
+.dlg .db select.onGrey option{background-color:var(--field);border-bottom:1px solid #666}.dlg .db select.onGrey option:checked{background-color:#0078d7}
+.dlg.wpf .db [data-fv]{width:51px;height:51px;padding:0}.dlg.wpf .itabs button{min-height:0;height:26px}
+.dlg.wpf .db .reset{width:fit-content!important;min-width:250px}.dlg.wpf .db :is(#dDefaults,#dCurrent,#s3D,#s3C,#s2D,#s2W){width:fit-content!important;min-width:275px!important}.dlg.wpf .db .pzr>span:has(select){width:236px;justify-self:end}
+.dlg.wpf .db [style*="width:1"]+.u:not(.g3 *){margin-left:0}
+.dlg.wpf .db input:is([type=checkbox],[type=radio]):disabled{border-color:#bcbcbc;background-color:#f4f4f4}
+.dlg.wpf .db input[type=checkbox]:checked:disabled{background-color:#f4f4f4;border-color:#bcbcbc;filter:opacity(.6)}
+/* A greyed row keeps its caption black; its box is flat and empty and its unit gone (Area Thickness Overwrites, Area
+   Springs, Automatic Area Mesh in the pictures). */
+.dlg.wpf .db .sapx-off{opacity:1}.dlg.wpf .db .sapx-off>legend{color:var(--w-dis)}
+.dlg.wpf .db .sapx-off :is(input,select):disabled{color:transparent}.dlg.wpf .db .sapx-off .sapx-u{visibility:hidden}
+.dlg.wpf .db .sapx-u{font-size:15px;align-self:end;white-space:nowrap}.dlg.wpf .db .sapx-l{margin:6px 0}.dlg.wpf .db .sapx-r{margin:3px 0}.dlg.wpf .db .sapx-r:not(.sapx-in){padding-left:8px}.dlg.wpf .db .sapx-in{padding-left:38px}.dlg.wpf .db:has(#sxAS) .sapx-off .sapx-u{visibility:visible}.dlg.wpf .db .sapx-l:has(#sxT) .sapx-u{min-width:0}.dlg.wpf .db .sapx-b{gap:2px}
+.dlg.wpf .db .sapx-plus,.dlg.wpf .db button[id$=Plus],.dlg.wpf .db #moP,.dlg.wpf .db #mtP{width:31px!important;flex:none}
+.dlg.wpf.tight .db fieldset{padding:3px 20px 5px 18px;margin-bottom:5px!important}.dlg.wpf.tight .db .reset{margin-top:8px}.dlg.wpf.tight .df{padding:8px 15px 12px}
 /* Menus: white, a light column of pictures at the left, the picture of a thing that is on framed in blue. */
 .menu.open{background:var(--menu);box-shadow:inset 1px 1px var(--w-menuline),inset -1px 0 var(--w-menuline)}
 .drop,.ctx,.ddm{border-color:var(--w-menuline);box-shadow:3px 3px 4px rgba(0,0,0,.28)}
@@ -3290,12 +3350,20 @@ function shellAxes(a, ang) {
   return [add(mul(e1, c), mul(e2, sn)), add(mul(e2, c), mul(e1, -sn)), n3];
 }
 const modText = m => m ? Object.entries(m).map(([k, v]) => k.replace(/MOD$/, "") + "=" + num(v)).join(" ") : "";
+// Set Display Options > Unique Names: the program's own names, asked of the model once and drawn when they come (until
+// 2026-12-26 the tick wrote nothing).
+let uidAsked = null, uidMap = new Map();
+function uidOf(name) {
+  if (program !== "etabs") return "";
+  if (uidAsked !== assign) { uidAsked = assign; const mine = assign; etsInfo().then(m => { if (mine !== assign) return; uidMap = m; panes.forEach(p => { p.sig = ""; }); draw(); }).catch(() => {}); return ""; }
+  return etsUnique(uidMap, uidMap.has(name) ? name : etsLabel(name) + "@" + etsJointStory(name));
+}
 function asgText(item, o, s) {
   const [k, , what] = item, x = s.x || {};
   if (what instanceof RegExp) return Object.entries(x).filter(([w]) => what.test(w)).map(([w, v]) => w + "=" + v).join(" ");
   switch (what) {
     case "label": return shortName(o.name);
-    case "uid": return s.uid ? String(s.uid) : "";
+    case "uid": return s.uid ? String(s.uid) : uidOf(o.name);
     case "section": return o.section || "";
     case "mod": return modText(s.mod);
     case "rel": return s.rel_i || s.rel_j ? (s.rel_i || "-") + " / " + (s.rel_j || "-") : "";
@@ -4609,8 +4677,45 @@ let dlgTop = 0;
 // SAFE show the forms that stay open while objects are picked (Assign, Show Loads, Replicate, Select by...) as small
 // windows with square corners, no picture and a red close button; SAP2000's Assign forms have grey square buttons and
 // boxes and black captions. Every other form is the common one.
-const toolForm = /^(joint|frame|shell|link|tendon)( load)? assign(ment)?s? *-|^assign objects to group|^show (joint|frame|shell) loads|^energy\/virtual work|^divide selected|^extrude |^replicate$|^select by |^select plan view|^set view options|^set elevation view/i;
-const formLook = title => program === "sap2000" ? (/^assign (?!(display|output) colors)/i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
+const toolForm = /^(joint|frame|shell|link|tendon)( load)? assign(ment)?s? *-|^assign objects to group|^show (joint|frame|shell) loads|^energy\/virtual work|^divide selected|^merge selected joints|^align joints|^move joints|^expand\/shrink shells|^chamfer slab|^add to model - [23]d structure|^wall hinge reinforcement selection|^assign (column splice|floor cracking)|^extrude |^replicate$|^select by |^select plan view|^set view options|^set elevation view/i;
+// SAP2000 26.3's grey forms (Assign, and Move, Divide Frames, Set 2D/3D View, Select by, Display Options, Display Assigns): each one's width in its picture, at 125% (project files field/reference-forms/sap2000/Assign).
+const sapFormWidth = {
+  "Joint Restraints": 490, "Joint Constraints": 348, "Joint Springs": 503, "Joint Masses": 503, "Joint Local Axes": 503,
+  "Joint Panel Zones": 1059, "Merge Numbers": 430, "Frame Sections": 373, "Frame Property Modifiers": 440,
+  "Frame Material Overwrites": 534, "Frame Releases and Partial Fixity": 815, "Frame Local Axes": 503,
+  "Frame Reverse Connectivity": 357, "Frame End Length Offsets": 553, "Frame Insertion Point": 515,
+  "Frame Output Stations": 560, "Frame Initial P-Delta Forces": 488, "Frame Tension and Compression Limits": 501,
+  "Frame Hinges": 1158, "Frame Hinge Overwrites": 578, "Springs Along Frame Object": 715, "Frame Mass": 501,
+  "Frame Material Temperature": 510, "Automatic Frame Mesh": 603, "Frame Rebar Ratio for Creep Analysis": 501,
+  "Frame Load Transfer Options": 357, "Cable Properties": 348, "Cable Property Modifiers": 414,
+  "Cable Material Overwrites": 534, "Cable Reverse Connectivity": 357, "Cable Output Stations": 501, "Cable Mass": 501,
+  "Cable Material Temperature": 510, "Tendon Properties": 348, "Tendon Local Axes": 501,
+  "Tendon Tension/Compression Limits": 501, "Tendon Material Temperature": 510, "Area Sections": 348,
+  "Area Stiffness Modifiers": 415, "Area Material Overwrites": 534, "Area Thickness and Joint Offset Overwrites": 559,
+  "Area Local Axes": 503, "Area Reverse Local 3 Axis": 357, "Springs to Area Object Face": 715,
+  "Springs to Solid Object Face": 715, "Area Mass": 501, "Area Material Temperature": 510, "Area Edge Releases": 753,
+  "Area Edge Constraints": 413, "Area Rebar Ratio for Creep Analysis": 501, "Solid Properties": 348,
+  "Solid Local Axes": 503, "Solid Material Temperature": 510, "Solid Edge Constraints": 413, "Link Properties": 348,
+  "Link Frequency Dependent Properties": 373, "Link Property Modifier": 440, "Link Local Axes": 503, "Joint Forces": 565,
+  "Joint Ground Displacements": 565, "Frame Gravity Loads": 484, "Frame Point Loads": 778, "Frame Distributed Loads": 778,
+  "Frame Temperature Loads": 490, "Frame Strain Loads": 553, "Frame Deformation Loads": 490,
+  "Frame Target Force Loads": 578, "Frame Auto Wave Load Overwrites": 528,
+  "Frame Auto Wind Load (Open Structure) Overwrites": 526, "Cable Gravity Loads": 484, "Cable Distributed Loads": 760,
+  "Cable Temperature Loads": 490, "Cable Strain Loads": 526, "Cable Deformation Loads": 490,
+  "Cable Target Force Loads": 578, "Tendon Gravity Loads": 484, "Tendon Load": 502, "Tendon Temperature Loads": 490,
+  "Tendon Strain Loads": 526, "Tendon Deformation Loads": 490, "Area Gravity Loads": 484, "Area Uniform Loads": 540,
+  "Area Uniform Loads to Frames": 540, "Area Surface Pressure Loads": 526, "Area Pore Pressure Loads": 526,
+  "Area Temperature Loads": 490, "Area Strain Loads": 526, "Area Rotate Loads": 515,
+  "Area Wind Pressure Coefficient Loads": 475, "Solid Gravity Loads": 484, "Solid Surface Pressure Loads": 526,
+  "Solid Pore Pressure Loads": 526, "Solid Temperature Loads": 490, "Solid Strain Loads": 526,
+  "Link/Support Gravity Loads": 484, "Joint Pattern Data": 571, "to Groups": 348, "Automatic Area Mesh": 1310,
+  "Automatic Solid Mesh": 572, "Modify Solid Faces": 424, "Frame Fireproofing": 590,
+  "Move Selected Objects": 414, "Divide Selected Frames": 940, "Set 3D View": 530, "Set 2D View": 506, "Display Options": 588,
+  "Select by Specified Coordinate Range": 770, "Select by Groups": 452, "Select by Frame Section Properties": 452, "Select Supported Joints": 371,
+  "Select by Labels": 478, "Display Load Assigns - Joint Objects": 416, "Display Load Assigns - Frame Objects": 987,
+  "Display Load Assigns - Area Objects": 987
+};
+const formLook = title => program === "sap2000" ? (/^(assign (?!(display|output) colors)|modify solid faces|move selected objects|divide selected frames|set [23]d view|select (by |supported joints)|display (options|load assigns|miscellaneous assigns))/i.test(title) ? " wpf" : "") : toolForm.test(title) ? " tool" : "";
 function dialog(title, body, buttons, opts) {
   // A window of its own: title bar to drag, a body, and buttons. Modal unless it floats.
   opts = opts || {};
@@ -4619,12 +4724,16 @@ function dialog(title, body, buttons, opts) {
   const was = opts.info ? [...document.querySelectorAll(".dlg.info")] : [], at = was.length ? {left: was[0].style.left, top: was[0].style.top} : null;
   was.forEach(w => w.close ? w.close() : w.remove());
   const d = document.createElement("div"); d.className = "dlg" + (opts.float ? " float" : "") + (opts.info ? " info" : "") + formLook(title);
-  d.innerHTML = `<div class="dt"><b>${esc(title)}</b><button class="x" title="Close">&#10005;</button></div><div class="db">${body}</div>` + (buttons && buttons.length ? `<div class="df">${buttons.map((b, i) => `<button data-b="${i}" class="${i === 0 ? "primary" : ""}">${esc(b[0])}</button>`).join("")}</div>` : "");
+  d.innerHTML = `<div class="dt"><b>${esc(title)}</b><button class="x" title="Close">&#10005;</button></div><div class="db">${body}</div>` + (buttons && buttons.length ? `<div class="df">${buttons.map((b, i) => `<button data-b="${i}" class="${i === 0 ? "primary" : ""}" ${b[3] ? "disabled" : ""}>${esc(b[0])}</button>`).join("")}</div>` : "");
   document.body.appendChild(d);
   if (opts.width) {
-    d.style.width = opts.width + "px";
+    // SAP2000's Assign forms are drawn at 4/5 of the pictures they were measured on (.dlg.wpf).
+    const wz = d.classList.contains("wpf") ? 0.8 : 1; if (wz < 1) opts = {...opts, width: sapFormWidth[title.replace(/^Assign /, "")] || (/^(Assign|Modify) /.test(title) ? opts.width : opts.width * 1.25)};
+    d.style.width = opts.width * wz + "px";
     // A form a little too narrow for its own words grows to them; a long table keeps its scroll bar.
-    const db = d.querySelector(".db"), more = db.scrollWidth - db.clientWidth; if (more > 0 && more < 80) d.style.width = opts.width + more + "px";
+    const db = d.querySelector(".db"), more = db.scrollWidth - db.clientWidth; if (more > 0 && more < 80) d.style.width = (opts.width + more + 12) * wz + "px";
+    // The title stays on one line, as in the programs (Frame Assignment - Tension/Compression Limits went onto two).
+    const t = d.querySelector(".dt b"), long = t.scrollWidth - t.clientWidth; if (long > 0 && long < 120) d.style.width = d.offsetWidth + long + 4 + "px";
   }
   // Too tall for this screen with the programs' own room between the rows: closer rows, before a scroll bar.
   const tall = () => { const db = d.querySelector(".db"); if (db.scrollHeight > db.clientHeight + 1) d.classList.add("tight"); };
@@ -8028,6 +8137,10 @@ function modelerMenus(m) {
   if (program === "safe") m.Edit = safeEditMenu();
   // ETABS 23.2's own Assign menu, item for item (hmEtabsAssignMenu); SAP2000's and SAFE's below.
   if (program === "etabs") m.Assign = hmEtabsAssignMenu(); else
+  // SAP2000 26.3's whole Assign menu, its loads too (Ahmed 2026-12-26: "the forms are still not the same"). Until then the load
+  // items were the Engine's old general ones, so SAP2000's own load forms were built but no menu opened them, and
+  // Cable, Tendon, Solid and Link/Support Loads were missing.
+  if (program === "sap2000") m.Assign = hmSapAssignMenu(); else
   // SAP2000's Assign menu has no top-level section or restraint items: they are in its Joint, Frame and Area submenus.
   m.Assign = [...(program === "sap2000" ? [] : [["Frame Section...", "m:asgFrame", "", !fr], ["Slab or Wall Section...", "m:asgShell", "", !ar], 0, ["Joint Restraints (Supports)...", "m:asgSupport"], 0]),
     program === "sap2000" ? hmSapAssignMenu()[0] : ["Joint", [["Springs...", "m:ad:joint", "", !any], only(["etabs", "sap2000"], ["Diaphragms...", "m:sa:jdiaph", "", !any]), only(["sap2000"], ["Constraints...", "m:ex:jconstraint", "", !any]), 0, ...hmTableItems("Joint", !any)]],
@@ -9153,7 +9266,7 @@ function hmStoryGrid() {
   // 2026-12-15); its stories are not in this form.
   const safe = program === "safe";
   const d = dialog("Edit Story and Grid System Data", `<fieldset ${safe ? "hidden" : ""}><legend>Story Data</legend><div style="display:flex;gap:30px"><select id="sgSL" size="8" style="width:130px;height:110px"></select>
-      <div style="display:flex;flex-direction:column;gap:6px;width:140px;margin-top:6px"><button id="sgS">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN">Set Story Names to Default</button></div></div></fieldset>
+      <div style="display:flex;flex-direction:column;gap:6px;width:160px;margin-top:6px"><button id="sgS" style="white-space:nowrap;padding:0 4px">Modify/Show Story Data...</button><span style="height:36px"></span><button id="sgQA">Quick Add Story</button><button id="sgSN" style="white-space:nowrap;padding:0 4px">Set Story Names to Default</button></div></div></fieldset>
     <fieldset><legend>Grid Systems</legend><div style="display:flex;gap:30px"><select id="sgL" size="8" style="width:130px;height:110px"></select>
       <div style="display:flex;flex-direction:column;gap:6px;width:${safe ? 200 : 160}px"><button id="sgGA">Add New Grid System...</button><button id="sgG">Modify/Show Grid System...</button><button id="sgGD">Delete Grid System</button><span style="height:8px"></span>
         <button id="sgGC">Copy Existing Grid System...</button><span style="height:8px"></span><button id="sgDA">Add from .dxf File...</button><button id="sgDN">Add New from .dxf File...</button></div></div></fieldset>
@@ -11536,7 +11649,9 @@ async function etoColors(output) {
   const table = output ? "Options - Colors - Output" : "Options - Colors - Display", v = await etoItems(table), defs = output ? etoOut : etoDisp, store = etoLocal[output ? "outColors" : "dispColors"] || {};
   const now = {}; for (const k of Object.keys(defs)) now[k] = k.startsWith("~") ? store[k] || etoRgb(...defs[k]) : v[k] !== undefined && v[k] !== "" ? v[k] : etoRgb(...defs[k]);
   const sw = (k, w) => `<input type="color" data-k="${k}" value="${hmColorHex(now[k])}" style="width:${w || 76}px;height:22px;padding:0;border:1px solid #888">`;
-  const row = (label, k) => `<label class="kv" style="text-align:right">${label}</label>${sw(k)}`;
+  const row = (label, k) => `<label class="kv">${label}</label>${sw(k)}`;
+  // A caption at the end of a line from the top edge of its colour, as Set Output Colors draws them.
+  const led = t => `<span class="kv led">${t}</span>`;
   const tr = (label, k, list, d) => `<label class="kv">${label}</label><select data-t="${k}">${opts(list, v[k] !== undefined && v[k] !== "" ? String(+v[k]) : d)}</select>`;
   const tenth = Array.from({length: 11}, (_, i) => String(i / 10)), bgs = output ? ["White background", "Black Background", "Blue Scale", "Gray Scale"] : ["White background", "Black Background", "Blue Scale", "Gray Scale", "Ocean", "Forest", "Desert"];
   const dev = `<fieldset><legend>For Device Type:</legend><div class="gu" style="grid-template-columns:auto 1fr;gap:4px 8px;align-items:center">
@@ -11547,19 +11662,19 @@ async function etoColors(output) {
   const body = output
     ? `<div style="display:flex;gap:10px"><fieldset style="margin:0"><legend>Contours</legend><div style="display:flex;gap:8px"><div style="display:flex;flex-direction:column;justify-content:space-between"><span>Min</span><span>Max</span></div><div style="display:flex;flex-direction:column">${Array.from({length: 15}, (_, i) => sw("Contour" + (i + 1), 76)).join("")}</div></div></fieldset>
         <div style="display:flex;flex-direction:column;gap:6px"><fieldset style="margin:0"><legend>Diagram Fill</legend><div class="gu" style="grid-template-columns:auto auto;gap:4px 10px">${row("Positive Region", "DFillPos")}${row("Negative Region", "DFillNeg")}${row("Range Pos", "DFillRange")}${row("Range Neg", "~RangeNeg")}</div></fieldset>
-          <fieldset style="margin:0"><legend>D/C Ratios</legend><div class="gu" style="grid-template-columns:auto auto;gap:2px 10px"><b class="kv">Colors</b><b class="kv">Values</b>${[1, 2, 3, 4, 5].map(i => `${sw("Ratio" + i)}${i === 1 ? `<input value="0" disabled style="width:70px">` : `<input data-r="RatioVal${i - 1}" value="${esc(v["RatioVal" + (i - 1)] || ["0.5", "0.7", "0.9", "1"][i - 2])}" style="width:70px">`}`).join("")}</div></fieldset>
+          <fieldset style="margin:0"><legend>D/C Ratios</legend><div class="gu" style="padding-top:8px;grid-template-columns:auto auto;gap:3px 0;align-items:start"><span class="kv" style="text-align:center">Colors</span><span class="kv" style="text-align:center;padding-left:60px;position:relative;top:-9px">Values</span>${[1, 2, 3, 4, 5].map(i => `${sw("Ratio" + i)}<span class="kv led">${i === 1 ? `<input value="0" disabled style="width:70px">` : `<input data-r="RatioVal${i - 1}" value="${esc(v["RatioVal" + (i - 1)] || ["0.5", "0.7", "0.9", "1"][i - 2])}" style="width:70px">`}</span>`).join("")}</div></fieldset>
           <fieldset style="margin:0"><legend>Design Status</legend><div class="gu" style="grid-template-columns:auto auto;gap:4px 10px">${sw("RatioNotD")}<span class="kv">Not Yet Designed</span>${sw("~NotCalculated")}<span class="kv">Not Calculated</span></div></fieldset></div>
-        <div style="display:flex;flex-direction:column;gap:6px"><fieldset style="margin:0"><legend>Hinge States</legend><div class="gu" style="grid-template-columns:auto auto;gap:2px 10px">${["Point A", "Point B", "Point BC/U", "Point C", "Point CD", "Point D", "Point E"].map((n, i) => `${sw(i < 5 ? "HState" + (i + 1) : "~HState" + (i + 1))}<span class="kv">${n}</span>`).join("")}</div></fieldset>
-          <fieldset style="margin:0"><legend>Hinge Status</legend><div class="gu" style="grid-template-columns:auto auto;gap:2px 10px">${sw("HStatus1")}<span class="kv">Immediate Occupancy</span>${sw("HStatus2")}<span class="kv">Life Safety</span>${sw("HStatus3")}<span class="kv">Collapse Prevention</span>${sw("HStatus4")}<span></span></div></fieldset></div>
-        <div style="display:flex;flex-direction:column;gap:6px;width:240px"><fieldset style="margin:0"><legend>Transparency</legend><div class="gu" style="grid-template-columns:auto 1fr;gap:4px 8px">${tr("Contours", "TransContours", tenth, "0")}${tr("Diagram Fill", "TransDiag", tenth, "0.2")}</div></fieldset>${dev}${cp}<button id="ecReset">Reset Defaults</button></div></div>`
+        <div style="display:flex;flex-direction:column;gap:6px"><fieldset style="margin:0"><legend>Hinge States</legend><div class="gu" style="grid-template-columns:auto 1fr;gap:5px 0;align-items:start;padding:14px 0 20px">${["Point A", "Point B", "Point BC/U", "Point C", "Point CD", "Point D", "Point E"].map((n, i) => `${sw(i < 5 ? "HState" + (i + 1) : "~HState" + (i + 1))}${led(n)}`).join("")}</div></fieldset>
+          <fieldset style="margin:0"><legend>Hinge Status</legend><div class="gu" style="grid-template-columns:auto auto;gap:3px 0;align-items:start">${sw("HStatus1")}<span></span>${sw("HStatus2")}${led("Immediate Occupancy")}${sw("HStatus3")}${led("Life Safety")}${sw("HStatus4")}${led("Collapse Prevention")}</div></fieldset></div>
+        <div style="display:flex;flex-direction:column;gap:6px;width:240px"><fieldset style="margin:0"><legend>Transparency</legend><div class="gu" style="grid-template-columns:auto 1fr;gap:4px 8px">${tr("Contours", "TransContours", tenth, "0")}${tr("Diagram Fill", "TransDiag", tenth, "0.2")}</div></fieldset>${dev}<div style="padding:6px 0 22px 40px">${cp}</div><button id="ecReset" style="width:110px;align-self:center">Reset Defaults</button><div id="ecOk"></div></div></div>`
     : `<fieldset><legend>Click to Change Color</legend><div style="display:flex;gap:14px;flex-wrap:wrap">
-        <div><div class="gu" style="grid-template-columns:auto 34px 34px;gap:0 6px;align-items:center"><span></span><b class="kv">Fill</b><b class="kv">Edge</b>${[["Columns", "ColorColumns", "~EdgeColumns"], ["Beams", "ColorBeams", "~EdgeBeams"], ["Braces", "ColorBraces", "~EdgeBraces"], ["Tendons", "ColorTendons", "~EdgeTendons"]].map(([n, a, b]) => `<label class="kv">${n}</label>${sw(a, 30)}${sw(b, 30)}`).join("")}</div>
-          <div class="gu" style="grid-template-columns:auto 34px 34px 34px;gap:0 6px;align-items:center;margin-top:14px"><span></span><b class="kv">Fill(+)</b><b class="kv">Fill(-)</b><b class="kv">Edge</b><label class="kv">Walls</label>${sw("ColorWalls", 30)}${sw("~WallsNeg", 30)}${sw("~WallsEdge", 30)}<label class="kv">Floors</label>${sw("ColorFloors", 30)}${sw("~FloorsNeg", 30)}${sw("~FloorsEdge", 30)}</div></div>
+        <div><div class="gu" style="grid-template-columns:auto 34px 34px;gap:0 6px;align-items:center"><span></span><span class="kv">Fill</span><span class="kv">Edge</span>${[["Columns", "ColorColumns", "~EdgeColumns"], ["Beams", "ColorBeams", "~EdgeBeams"], ["Braces", "ColorBraces", "~EdgeBraces"], ["Tendons", "ColorTendons", "~EdgeTendons"]].map(([n, a, b]) => `<label class="kv">${n}</label>${sw(a, 30)}${sw(b, 30)}`).join("")}</div>
+          <div class="gu" style="grid-template-columns:auto 34px 34px 34px;gap:0 6px;align-items:center;margin-top:14px"><span></span><span class="kv">Fill(+)</span><span class="kv">Fill(-)</span><span class="kv">Edge</span><label class="kv">Walls</label>${sw("ColorWalls", 30)}${sw("~WallsNeg", 30)}${sw("~WallsEdge", 30)}<label class="kv">Floors</label>${sw("ColorFloors", 30)}${sw("~FloorsNeg", 30)}${sw("~FloorsEdge", 30)}</div></div>
         <div class="gu" style="grid-template-columns:auto auto;gap:3px 8px;align-content:start">${[["Links", "ColorLinks"], ["Springs", "ColorSprings"], ["Null Objects", "ColorNullObjects"], ["Openings", "ColorOpenings"], ["Design Strip Edge", "ColorStripEdge"], ["Other Strip Fill", "ColorOtherStripFill"], ["Quad Strain Gage", "~QuadGage"], ["Line Strain Gage", "~LineGage"]].map(([n, k]) => row(n, k)).join("")}</div>
         <div class="gu" style="grid-template-columns:auto auto;gap:3px 8px;align-content:start">${[["Dimensions", "ColorDimLines"], ["Text", "ColorText"], ["Grid Lines", "ColorGridLines"], ["Background", "ColorBackground"], ["Column Strip Layer A", "ColorColStripA"], ["Column Strip Layer B", "ColorColStripB"], ["User Mesh Edge", "ColorUserMeshEdge"]].map(([n, k]) => row(n, k)).join("")}</div>
         <div class="gu" style="grid-template-columns:auto auto;gap:3px 8px;align-content:start">${[["Steel Design", "ColorStlDesign"], ["Composite Design", "ColorCompDesign"], ["Concrete Design", "ColorConcDesign"], ["No Design", "ColorNoDesign"], ["Middle Strip Layer A", "ColorMidStripA"], ["Middle Strip Layer B", "ColorMidStripB"], ["Rebars", "~Rebars"], ["Top Rebars", "~TopRebars"], ["BottomRebars", "~BottomRebars"]].map(([n, k]) => row(n, k)).join("")}</div></div></fieldset>
       <div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Set Transparency</legend><div class="gu" style="grid-template-columns:auto 90px auto 90px;gap:4px 10px">${tr("Columns", "TransColumns", tenth, "0.5")}${tr("Floors", "TransFloors", tenth, "0.5")}${tr("Beams", "TransBeams", tenth, "0.5")}${tr("Walls", "TransWalls", tenth, "0.4")}${tr("Braces", "TransBraces", tenth, "0.5")}${tr("Links", "TransLinks", tenth, "0.5")}</div></fieldset><div style="width:250px">${dev}</div></div>
-      <div style="display:flex;gap:16px;align-items:center;margin-top:6px"><fieldset style="margin:0"><legend>Darkness</legend><select data-t="Darkness">${opts(tenth, v.Darkness !== undefined && v.Darkness !== "" ? String(+v.Darkness) : "0.3")}</select></fieldset><div style="display:flex;flex-direction:column;gap:4px"><button id="ecReset">Reset Defaults</button>${cp}</div></div>`;
+      <div style="display:flex;gap:16px;align-items:center;margin-top:6px"><fieldset style="margin:0"><legend>Darkness</legend><select data-t="Darkness">${opts(tenth, v.Darkness !== undefined && v.Darkness !== "" ? String(+v.Darkness) : "0.3")}</select></fieldset><div style="display:flex;flex-direction:column;gap:4px"><button id="ecReset" style="width:140px">Reset Defaults</button>${cp}</div><div id="ecOk" style="flex:1"></div></div>`;
   const d = dialog(output ? "Set Output Colors" : "Set Display Colors", body, [["OK", x => {
     const out = {}, loc = {...store};
     for (const b of x.querySelectorAll("[data-k]")) { const n = String(hmColorNumber(b.value)); if (b.dataset.k.startsWith("~")) loc[b.dataset.k] = n; else if (n !== String(hmColorNumber(hmColorHex(now[b.dataset.k])))) out[b.dataset.k] = n; }
@@ -11570,6 +11685,8 @@ async function etoColors(output) {
     etoLocal[output ? "outColors" : "dispColors"] = loc; etoSave();
     etoSet(table, out).then(r => { if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); });
   }], ["Cancel"]], {width: output ? 1000 : 900});
+  // OK and Cancel beside Reset Defaults (Set Display Colors) or under it (Set Output Colors), as pictured.
+  dfInto(d, "#ecOk", true);
   q(d, "#ecReset").onclick = () => { d.querySelectorAll("[data-k]").forEach(b => { b.value = hmColorHex(etoRgb(...defs[b.dataset.k])); }); };
   // A swatch opens the Windows "Color" box, as in ETABS (picture Options/Color picker.jpg), not the browser's own.
   d.querySelectorAll("input[type=color][data-k]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); winColorBox(b.value, h => { b.value = h; }); }));
@@ -11648,6 +11765,14 @@ function etsList(title, legend, names, pick, o) {
   const l = q(d, "#esL"); if (l.options.length) l.options[0].selected = true;
   return d;
 }
+// The program's own unique name of an object, "" when its file is not known (the lists then show label@story).
+const etsUnique = (info, name) => String((info.get(name) || {}).unique_name || "");
+// The unique name lists, by number: what each shows and the object it stands for.
+async function etsByUnique(title, legend, names, keyOf, answer, o) {
+  const info = program === "etabs" ? await etsInfo() : new Map(), of = new Map();
+  for (const n of names) of.set(etsUnique(info, keyOf(n)) || n, n);
+  return etsList(title, legend, etaByName([...of.keys()]), chosen => answer(chosen.map(c => of.get(c))), o);
+}
 const etsOnStory = (o, st) => st === "All" || o.story === st;
 // What an object's assignments say (pier, spandrel, groups, springs, panel zone), asked of the model once per form.
 async function etsInfo() {
@@ -11659,7 +11784,7 @@ const etsJointsOf = info => (pred) => points.filter(p => { const s = etsJointSto
 async function etsForm(what) {
   // ETABS 23.2's own words and boxes (pictured 2026-12-22, B2-select-*): "Materials", "Slabs", "Walls"... with no Filter
   // box, None among them, sorted by name; only frame sections and unique names have the Filter. SAFE keeps its own.
-  const et = program === "etabs", byName = l => [...new Set(l)].sort((a, b) => String(a).localeCompare(String(b)));
+  const et = program === "etabs", byName = l => [...new Set(l)].sort((a, b) => String(a).localeCompare(String(b), undefined, {numeric: true}));
   const defs = await hmDefs(), objs = etsObjs(), byKind = k => objs.filter(o => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k);
   const ids = list => list.map(o => o.id);
   switch (what) {
@@ -11668,7 +11793,7 @@ async function etsForm(what) {
       return {ids: ids(objs.filter(o => ks.some(k => k === "floor" ? o.kind === "floor" || o.kind === "ramp" : o.kind === k))), joints: ks.includes("joint") ? points.map(p => String(p[0])) : []};
     }, {rows: program === "safe" ? kinds.length : 16}); }
     case "material": { const mats = (defs.materials || []).map(m => m.name || m); return etsList("Select by Material Property", et ? "Materials" : "Material Properties", et ? byName(mats) : mats, chosen => ({ids: ids(objs.filter(o => chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))}), {filter: !et}); }
-    case "frame": return etsList("Select by Frame Property", "Frame Properties", ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((a, b) => a.localeCompare(b)), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.section || "None")))}), {filter: true});
+    case "frame": return etsList("Select by Frame Property", "Frame Properties", et ? etaByName(["None", ...(defs.frame_sections || []).map(s => s.name)]) : ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((a, b) => a.localeCompare(b)), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.section || "None")))}), {filter: true});
     case "slab": case "deck": case "wall": { const word = {slab: "Slab", deck: "Deck", wall: "Wall"}[what], list = (defs.shell_sections || []).filter(s => s.kind === what).map(s => s.name);
       // SAFE 20.1's Select by Slab Property (picture Select/Select by Slab Property): "Slabs", None first, no filter.
       if (program === "safe" && what === "slab") return etsList("Select by Slab Property", "Slabs", ["None", ...list], chosen => ({ids: ids(areas.filter(o => o.kind !== "wall" && chosen.includes(o.section || "None")))}));
@@ -11695,10 +11820,10 @@ async function etsForm(what) {
     case "jlabel": return etsList("Select by Joint Label", "Joint Labels", [...new Set(points.map(p => etsLabel(p[0])))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({joints: points.filter(p => chosen.includes(etsLabel(p[0])) && (st === "All" || etsJointStory(p[0]) === st)).map(p => String(p[0]))}), {story: true});
     case "flabel": return etsList("Select by Frame Label", "Frame Labels", [...new Set(frames.map(o => etsLabel(o.name)))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({ids: ids(frames.filter(o => etsOnStory(o, st) && chosen.includes(etsLabel(o.name))))}), {story: true});
     case "slabel": return etsList("Select by Shell Label", "Shell Labels", [...new Set(areas.map(o => etsLabel(o.name)))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), (chosen, st) => ({ids: ids(areas.filter(o => etsOnStory(o, st) && chosen.includes(etsLabel(o.name))))}), {story: true});
-    case "jname": return etsList("Select by Joint Unique Names", "Joint Unique Names", points.map(p => String(p[0])), chosen => ({joints: chosen}), {filter: true});
-    case "fname": return etsList("Select by Frame Unique Names", "Frame Unique Names", frames.filter(o => o.kind !== "link").map(o => o.name), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
-    case "sname": return etsList("Select by Shell Unique Names", "Shell Unique Names", areas.map(o => o.name), chosen => ({ids: ids(areas.filter(o => chosen.includes(o.name)))}), {filter: true});
-    case "lname": return etsList(et ? "Select by Link Unique Name" : "Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
+    case "jname": return etsByUnique("Select by Joint Unique Names", "Joint Unique Names", points.map(p => String(p[0])), n => etsLabel(n) + "@" + etsJointStory(n), chosen => ({joints: chosen}), {filter: true});
+    case "fname": return etsByUnique("Select by Frame Unique Names", "Frame Unique Names", frames.filter(o => o.kind !== "link").map(o => o.name), n => n, chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
+    case "sname": return etsByUnique("Select by Shell Unique Names", "Shell Unique Names", areas.map(o => o.name), n => n, chosen => ({ids: ids(areas.filter(o => chosen.includes(o.name)))}), {filter: true});
+    case "lname": return etsByUnique(et ? "Select by Link Unique Name" : "Select by Link Unique Names", "Link Unique Names", frames.filter(o => o.kind === "link").map(o => o.name), n => n, chosen => ({ids: ids(frames.filter(o => chosen.includes(o.name)))}), {filter: true});
     case "groups": {
       const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, all = program === "safe" ? "ALL" : "All", list = [all, ...(sd.groups || []).map(g => g.name).filter(n => !/^all$/i.test(n))];
       // SAFE 20.1 spells its own group ALL (picture Select/Select by Groups); ETABS, All.
@@ -11750,12 +11875,14 @@ function sapSelectMenu() {
 // A SAP2000 list form (Select by Frame Section Properties, Select by Groups...): Filter with Clear Filter above the list,
 // then Select, Deselect and Close; the form stays open until Close.
 function sapSelList(title, legend, names, pick) {
+  names = [...names].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
   const d = dialog(title, `<fieldset><legend>Filter</legend><div style="display:flex;gap:6px"><input id="esF" style="flex:1"><button id="esC">Clear Filter</button></div></fieldset>
     <fieldset><legend>${esc(legend)}</legend><select id="esL" multiple size="14" style="width:100%;min-width:240px">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}</select></fieldset>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 360, float: true});
   const go = (x, on) => { const chosen = [...q(x, "#esL").selectedOptions].map(op => op.value); if (!chosen.length) return hmSay("Pick at least one in the list.", true); Promise.resolve(pick(chosen)).then(r => etsApply(on, r.ids, r.joints)); };
-  const fl = q(d, "#esF"), paint = () => { const t = fl.value.toLowerCase(); q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); };
+  const fl = q(d, "#esF"), paint = () => { const t = fl.value.toLowerCase(); q(d, "#esC").disabled = !t; q(d, "#esL").innerHTML = names.filter(n => n.toLowerCase().includes(t)).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join(""); };
   fl.oninput = paint; q(d, "#esC").onclick = () => { fl.value = ""; paint(); };
+  q(d, "#esC").disabled = true;
   return d;
 }
 // The property each cable, tendon, solid or link has (SAP2000's own assignment rows).
@@ -11816,10 +11943,10 @@ function sapSelLabels() {
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 440, float: true});
   const mode = () => q(d, "input[name=slO]:checked").value;
   const paint = () => {
-    const l = labels(q(d, "#slT").value), m = mode(), o = opts(l, l[0] || "");
+    const l = labels(q(d, "#slT").value), m = mode(), two = l.map(n => [n, etsLabel(n)]), o = opts(two, l[0] || "");
     q(d, "#slLg").textContent = m === "one" ? "Select This Object" : "Select These Objects";
     q(d, "#slB").innerHTML = m === "one" ? `<div class="g2"><span>Object Label</span><select id="slL">${o}</select></div>`
-      : m === "inc" ? `<div class="g2"><span>First Label</span><select id="slA">${o}</select><span>Last Label</span><select id="slZ">${opts(l, l[l.length - 1] || "")}</select><span>Increment</span><input id="slI" type="number" min="1" step="1" value="1"></div>`
+      : m === "inc" ? `<div class="g2"><span>First Label</span><select id="slA">${o}</select><span>Last Label</span><select id="slZ">${opts(two, l[l.length - 1] || "")}</select><span>Increment</span><input id="slI" type="number" min="1" step="1" value="1"></div>`
       : `<select id="slM" multiple size="10" style="width:100%">${o}</select>`;
   };
   const go = (x, on) => {
@@ -11841,7 +11968,7 @@ function sapSelLabels() {
 function sapSelRange() {
   const types = ["Point", "Frame", "Cable", "Tendon", "Area", "Solid", "Link"], lims = [["none", "Not Limited"], ["between", "Between Two Values"], ["outside", "Outside of Two Values"], ["at", "At a Single Value"]], U = esc(lu() || hmU().l);
   const axis = a => `<fieldset><legend>${a} Coordinate Limits</legend>${lims.map(([v, n]) => `<label style="display:block"><input type="radio" name="sr${a}" value="${v}" ${v === "none" ? "checked" : ""}> ${n}</label>`).join("")}<div class="g2" id="srV${a}" hidden><span>Value 1, ${U}</span><input id="sr${a}1" type="number" step="any" value="0"><span class="sr2">Value 2, ${U}</span><input class="sr2" id="sr${a}2" type="number" step="any" value="0"></div></fieldset>`;
-  const d = dialog("Select by Specified Coordinate Range", `<fieldset><legend>Coordinate System</legend><select id="srCS">${opts(["GLOBAL"], "GLOBAL")}</select></fieldset>
+  const d = dialog("Select by Specified Coordinate Range", `<fieldset><legend>Coordinate System</legend><select id="srCS" class="ctr">${opts(["GLOBAL"], "GLOBAL")}</select></fieldset>
     <fieldset><legend>Select All Objects That Are</legend><label style="display:block"><input type="radio" name="srIn" value="all" checked> Entirely Inside the Specified Selection Volume</label><label style="display:block"><input type="radio" name="srIn" value="part"> Entirely or Partially Inside the Specified Selection Volume</label></fieldset>
     <fieldset><legend>Select These Types of Objects</legend>${types.map(t => `<label style="margin-right:10px"><input type="checkbox" data-t="${t}" checked> ${t}</label>`).join("")}</fieldset>
     ${["X", "Y", "Z"].map(axis).join("")}<div style="text-align:center"><button id="srR">Reset Form to Default Values</button></div>`,
@@ -11868,7 +11995,7 @@ function sapSelRange() {
 // Selection (Restraints, Joint Springs, Line/Area/Solid Spring Support Joints, One-Joint Links), all ticked by default.
 async function sapSelSupports() {
   const dofs = ["U1", "R1", "U2", "R2", "U3", "R3"], inc = [["rest", "Restraints"], ["jspr", "Joint Springs"], ["lspr", "Line Spring Support Joints"], ["aspr", "Area Spring Support Joints"], ["sspr", "Solid Spring Support Joints"], ["link1", "One-Joint Links"]];
-  const d = dialog("Select Supported Joints", `<fieldset><legend>Coordinate System</legend><select id="ssCS">${opts(["Joint Local"], "Joint Local")}</select></fieldset>
+  const d = dialog("Select Supported Joints", `<fieldset><legend>Coordinate System</legend><select id="ssCS" class="ctr" style="width:250px">${opts(["Joint Local"], "Joint Local")}</select></fieldset>
     <fieldset><legend>Supported DOFs</legend><div class="gu" style="grid-template-columns:auto auto;gap:2px 40px">${dofs.map(x => `<label><input type="checkbox" data-d="${x}" checked> ${x}</label>`).join("")}</div></fieldset>
     <fieldset><legend>Include in Selection</legend>${inc.map(([k, n]) => `<label style="display:block"><input type="checkbox" data-i="${k}" checked> ${n}</label>`).join("")}</fieldset><div style="text-align:center"><button id="ssR">Reset Form to Default Values</button></div>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 340, float: true});
@@ -11973,8 +12100,8 @@ function sapView3d() {
   const p = panes[active]; if (!p) return;
   const deg = r => Math.round(r * 1800 / Math.PI) / 10, cur = () => p.mode === "3d" ? [((deg(p.cam.yaw) + 180) % 360 + 360) % 360, Math.round(deg(p.cam.pitch)), p.cam.ap ?? 60] : sapView3dDefault.slice();
   const [pl0, el0, ap0] = cur();
-  const d = dialog("Set 3D View", `<div style="display:flex;gap:16px;align-items:center;margin-bottom:8px"><canvas id="s3Box" width="140" height="140" style="border:1px solid var(--line);background:#fff"></canvas><canvas id="s3Ax" width="56" height="56" style="border:1px solid var(--line);background:#fff"></canvas></div>
-    <div style="display:flex;gap:8px"><fieldset style="flex:1"><legend>View Direction Angle</legend><div style="display:grid;grid-template-columns:70px auto 30px;gap:6px;align-items:center"><span>Plan</span>${etvSpin("s3P", pl0, 5)}<span>deg</span><span>Elevation</span>${etvSpin("s3E", el0, 5)}<span>deg</span><span>Aperture</span>${etvSpin("s3A", ap0, 5)}<span>deg</span></div></fieldset>
+  const d = dialog("Set 3D View", `<div style="display:flex;gap:16px;align-items:center;margin-bottom:8px"><canvas id="s3Box" width="314" height="314" style="border:1px solid #333;background:#fff;margin-left:16px"></canvas><canvas id="s3Ax" width="125" height="125" style="border:1px solid #333;background:#fff;margin-left:16px"></canvas></div>
+    <div style="display:flex;gap:8px"><fieldset style="flex:1"><legend>View Direction Angle</legend><div style="display:grid;grid-template-columns:auto max-content 1fr;gap:6px;align-items:center"><span style="min-width:92px">Plan</span>${etvSpin("s3P", pl0, 5)}<span>deg</span><span>Elevation</span>${etvSpin("s3E", el0, 5)}<span>deg</span><span>Aperture</span>${etvSpin("s3A", ap0, 5)}<span>deg</span></div></fieldset>
     <fieldset><legend>Fast View</legend><div style="display:grid;grid-template-columns:auto auto;gap:4px"><button type="button" data-fv="3d">3-d</button><button type="button" data-fv="xy">xy</button><button type="button" data-fv="xz">xz</button><button type="button" data-fv="yz">yz</button></div></fieldset></div>
     <div style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px"><button type="button" id="s3D" style="min-width:220px">Reset Form to Default Values</button><button type="button" id="s3C" style="min-width:220px">Reset Form to Current Window Settings</button></div>`,
     [["OK", d => apply(d)], ["Close"], ["Apply", d => { apply(d); return false; }, true]], {width: 330});
@@ -11982,16 +12109,22 @@ function sapView3d() {
   const paint = () => {
     const c = q(d, "#s3Ax"), g = c.getContext("2d"), pl = (+q(d, "#s3P").value || 0) * Math.PI / 180, el = (+q(d, "#s3E").value || 0) * Math.PI / 180;
     const {right, up} = camAxes({yaw: pl - Math.PI, pitch: Math.min(el, Math.PI / 2 - 1e-4)});
-    g.clearRect(0, 0, c.width, c.height); g.font = "9px Segoe UI"; g.lineWidth = 1; g.strokeStyle = g.fillStyle = "#3040d0";
-    for (const [n, v] of [["X", [1, 0, 0]], ["Y", [0, 1, 0]], ["Z", [0, 0, 1]]]) { const x = dot(v, right), y = dot(v, up); if (Math.hypot(x, y) < 0.05) continue; g.beginPath(); g.moveTo(28, 32); g.lineTo(28 + x * 16, 32 - y * 16); g.stroke(); g.fillText(n, 29 + x * 21, 35 - y * 21); }
-    // The box: its top grey, its two faces in yellow and cyan, turned with the plan and elevation angles.
-    const b = q(d, "#s3Box").getContext("2d"), P3 = v => [70 + dot(v, right) * 40, 70 - dot(v, up) * 40];
-    b.clearRect(0, 0, 140, 140);
-    const faces = [[[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1], "#00e0f0", [1, 0, 0]], [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1], "#f0f000", [0, 1, 0]], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], "#f0f000", [0, -1, 0]], [[-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1], "#00e0f0", [-1, 0, 0]], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], "#c8c8c8", [0, 0, 1]]];
-    const eye = cross(right, up);
-    for (const f of faces) { if (dot(f[5], eye) <= 0) continue; b.fillStyle = f[4]; b.strokeStyle = "#333"; b.beginPath(); f.slice(0, 4).forEach((v, i) => { const [x, y] = P3([v[0] * 0.9, v[1] * 0.9, v[2] * 1.2]); i ? b.lineTo(x, y) : b.moveTo(x, y); }); b.closePath(); b.fill(); b.stroke(); }
+    g.clearRect(0, 0, c.width, c.height); g.font = "15px Segoe UI"; g.textAlign = "center"; g.lineWidth = 1.3; g.strokeStyle = g.fillStyle = "#3040f0";
+    for (const [n, v] of [["X", [1, 0, 0]], ["Y", [0, 1, 0]], ["Z", [0, 0, 1]]]) {
+      const x = dot(v, right), y = -dot(v, up), l = Math.hypot(x, y); if (l < 0.05) continue;
+      const ex = 62 + x * 40, ey = 62 + y * 40, ux = x / l, uy = y / l;
+      g.beginPath(); g.moveTo(62, 62); g.lineTo(ex, ey); g.moveTo(ex - ux * 8 - uy * 4, ey - uy * 8 + ux * 4); g.lineTo(ex, ey); g.lineTo(ex - ux * 8 + uy * 4, ey - uy * 8 - ux * 4); g.stroke(); g.fillText(n, ex + ux * 10, ey + uy * 10 + 5);
+    }
+    // The box: its top grey, the faces across X yellow and across Y cyan, turned with the plan and elevation angles and
+    // drawn with the aperture's own perspective (measured on SAP2000 26.3's form: 225, 35, 60).
+    const eye = cross(right, up), ap = Math.min(150, +q(d, "#s3A").value || 0) * Math.PI / 180, far = ap > 0 ? 1.85 / Math.sin(ap / 2) : 0, b = q(d, "#s3Box").getContext("2d");
+    const P3 = v => { const k = ap > 0 ? 157 / Math.tan(ap / 2) / (far - dot(v, eye)) : 85; return [157 + dot(v, right) * k, 157 - dot(v, up) * k]; };
+    b.clearRect(0, 0, 314, 314);
+    const faces = [[[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1], "#ffff00", [1, 0, 0]], [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1], "#00ffff", [0, 1, 0]], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], "#00ffff", [0, -1, 0]], [[-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1], "#ffff00", [-1, 0, 0]], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], "#d3d3d3", [0, 0, 1]]];
+    const seen = f => { const at = f[5].map((x, i) => x * (i === 2 ? 1.35 : 1)); return ap > 0 ? dot(f[5], eye) * far > dot(f[5], at) : dot(f[5], eye) > 0; };
+    for (const f of faces) { if (!seen(f)) continue; b.fillStyle = f[4]; b.strokeStyle = "#333"; b.beginPath(); f.slice(0, 4).forEach((v, i) => { const [x, y] = P3([v[0], v[1], v[2] * 1.35]); i ? b.lineTo(x, y) : b.moveTo(x, y); }); b.closePath(); b.fill(); b.stroke(); }
   };
-  etvSpinWire(d, paint); d.querySelectorAll("#s3P,#s3E").forEach(i => i.oninput = paint);
+  etvSpinWire(d, paint); d.querySelectorAll("#s3P,#s3E,#s3A").forEach(i => i.oninput = paint);
   const fast = {"3d": sapView3dDefault.slice(0, 2), xy: [270, 90], xz: [270, 0], yz: [0, 0]};
   d.querySelectorAll("[data-fv]").forEach(b => b.onclick = () => set(...fast[b.dataset.fv]));
   q(d, "#s3D").onclick = () => set(...sapView3dDefault); q(d, "#s3C").onclick = () => set(...cur());
@@ -12019,7 +12152,7 @@ function sapView2d() {
   const c0 = now(), rb = (v, t) => `<label style="display:block;margin:3px 0"><input type="radio" name="s2P" value="${v}" ${c0.pl === v ? "checked" : ""}> ${t}</label>`;
   const box = (k, t) => `<div style="display:grid;grid-template-columns:24px 110px 20px;gap:4px;align-items:center;margin:3px 0"><span>${t} =</span><input id="s2${k}" value="${c0.pl === {X: "yz", Y: "xz", Z: "xy"}[k] ? num(c0.v) : ""}"><span>${U}</span></div>`;
   const d = dialog("Set 2D View", `<div style="text-align:center;color:var(--muted,#888);font-size:11px">Single click on point to set value; window area to zoom</div>
-    <canvas id="s2C" width="230" height="230" style="display:block;margin:2px auto 8px;border:1px solid #333;background:#fff;cursor:crosshair"></canvas>
+    <canvas id="s2C" width="230" height="230" style="width:374px;height:374px;display:block;margin:2px auto 8px;border:1px solid #333;background:#fff;cursor:crosshair"></canvas>
     <fieldset><legend>Plane</legend><div style="display:grid;grid-template-columns:1fr 160px">${`<div>${rb("yz", "Y-Z plane")}${rb("xz", "X-Z plane")}${rb("xy", "X-Y plane")}</div>`}<div>${box("X", "X")}${box("Y", "Y")}${box("Z", "Z")}</div></div></fieldset>
     <fieldset><legend>View Direction</legend><label style="margin-right:60px"><input type="radio" name="s2F" value="front" checked> Front Face</label><label><input type="radio" name="s2F" value="back"> Back Face</label></fieldset>
     <fieldset><legend>Large Model Plotted Points Control for this Form</legend><div class="row" style="margin:0"><span style="width:140px">Plotted Points Ratio</span><select id="s2R"><option>0 (Minimum:  Recommended)</option></select></div></fieldset>
@@ -12046,7 +12179,7 @@ function sapView2d() {
     g.fillText("XYZ"[ax[0]], ox + 28, oy + 4); g.fillText("XYZ"[ax[1]], ox + 3, oy - 28); g.lineWidth = 1;
   };
   q(d, "#s2C").onclick = e => {
-    if (!map) return; const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, {ax, u0, v0, k, pts} = map;
+    if (!map) return; const r = e.target.getBoundingClientRect(), sc = 230 / r.width, x = (e.clientX - r.left) * sc, y = (e.clientY - r.top) * sc, {ax, u0, v0, k, pts} = map;
     let best = null, bd = 64; for (const t of pts) { const dd = Math.hypot(15 + (t[ax[0]] - u0) * k - x, 215 - (t[ax[1]] - v0) * k - y); if (dd * dd < bd) { bd = dd * dd; best = t; } }
     if (best) { q(d, "#s2" + key()).value = num(L(best[{X: 0, Y: 1, Z: 2}[key()]])); paint(); }
   };
@@ -12192,7 +12325,7 @@ function etvLimits() {
     <fieldset><legend>Set Y Axis Limits</legend><div class="g2"><span>Min</span><span><input id="blY0" value="${num(L(l.y0))}" style="width:80px"> ${U}</span><span>Max</span><span><input id="blY1" value="${num(L(l.y1))}" style="width:80px"> ${U}</span></div><button type="button" data-all="y" style="margin-left:60px">Show All</button></fieldset></div>
     <div><canvas id="blC" width="160" height="160" style="border:1px solid var(--line);background:#fff"></canvas><label style="display:block;margin-top:8px"><input type="checkbox" id="blI" ${l.ignore ? "checked" : ""}> Ignore Limits</label></div></div></fieldset></div>
     <div style="display:${safe ? "none" : "flex"};gap:12px;align-items:flex-start"><fieldset style="flex:1"><legend>Set Story Range</legend><div class="g2"><span>Top Story</span><select id="blT">${opts(names, l.top)}</select><span>Bottom Story</span><select id="blB">${opts(names, l.bot)}</select></div><button type="button" data-all="s" style="margin-left:150px">Show All</button></fieldset>
-    <div style="display:flex;flex-direction:column;gap:8px;padding-top:14px"></div></div>`,
+    <div id="blOk" style="width:90px;padding-top:14px"></div></div>`,
     [["OK", d => {
       const v = ["#blX0", "#blX1", "#blY0", "#blY1"].map(s => fnum(d, s)); if (!v.every(isFinite)) { formError(d, "Enter numbers for the limits."); return false; }
       if (v[0] > v[1] || v[2] > v[3]) { formError(d, "Min must not be more than Max."); return false; }
@@ -12201,6 +12334,7 @@ function etvLimits() {
       etv.limits = {x0: etvM(v[0]), x1: etvM(v[1]), y0: etvM(v[2]), y1: etvM(v[3]), top, bot, ignore: q(d, "#blI").checked};
       hiddenVersion++; panes.forEach(p => { p.sig = ""; p.vis = null; }); draw();
     }], ["Cancel"]], {width: 470});
+  if (!safe) dfInto(d, "#blOk");
   d.querySelectorAll("[data-all]").forEach(b => b.onclick = () => { const k = b.dataset.all; if (k === "x") { q(d, "#blX0").value = num(L(lo[0])); q(d, "#blX1").value = num(L(hi[0])); } else if (k === "y") { q(d, "#blY0").value = num(L(lo[1])); q(d, "#blY1").value = num(L(hi[1])); } else { q(d, "#blT").value = names[0] || ""; q(d, "#blB").value = names[names.length - 1] || ""; } paint(); });
   d.querySelectorAll("#blX0,#blX1,#blY0,#blY1").forEach(i => i.oninput = paint);
   function paint() {
@@ -12412,7 +12546,7 @@ function eteRepAssigns(after) {
 }
 function eteMove() {
   const U = esc(hmU().l);
-  const d = dialog("Move Joints/Frames/Shells", `<fieldset><legend>Change Coordinates By</legend><div class="g2"><span>Delta X</span><span><input id="mvX" value="0" style="width:110px"> ${U}</span><span>Delta Y</span><span><input id="mvY" value="0" style="width:110px"> ${U}</span><span>Delta Z</span><span><input id="mvZ" value="0" style="width:110px"> ${U}</span></div><div style="text-align:center;margin-top:8px"><button type="button" id="mvP">Pick Two Points on Model</button></div></fieldset>`,
+  const d = dialog("Move Joints/Frames/Shells", `<fieldset><legend>Change Coordinates By</legend><div class="g2"><span>Delta X</span><span><input id="mvX" value="0" style="width:110px"> ${U}</span><span>Delta Y</span><span><input id="mvY" value="0" style="width:110px"> ${U}</span><span>Delta Z</span><span><input id="mvZ" value="0" style="width:110px"> ${U}</span></div><div style="text-align:center;margin-top:8px"><button type="button" id="mvP" style="width:170px">Pick Two Points on Model</button></div></fieldset>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 320});
   q(d, "#mvP").onclick = () => etePick(d, 2, pts => { q(d, "#mvX").value = num(pts[1][0] - pts[0][0]); q(d, "#mvY").value = num(pts[1][1] - pts[0][1]); q(d, "#mvZ").value = num(pts[1][2] - pts[0][2]); });
   async function go(d, close) {
@@ -12840,8 +12974,8 @@ async function eteShellEdit(a) {
 // ETABS 23.2 Edit > Add to Model from Template, read from the pictures in reference-forms/etabs/Edit/Template: the 2D and
 // 3D chooser windows stay open (modeless) while a type's form is open; each form adds through the add_template tool.
 function eteTplChooser(title, legend, kinds, open, extra) {
-  const d = dialog(title, `<fieldset><legend>${esc(legend)}</legend><div class="nmobj">${kinds.map(([k, l, ic]) => `<button type="button" data-tk="${esc(k)}">${ic}<span>${esc(l)}</span></button>`).join("")}</div></fieldset>${extra ? extra.html : ""}`,
-    extra ? extra.buttons : [["Close"]], {width: kinds.length > 3 ? 470 : 380, float: true});
+  const d = dialog(title, `<fieldset><legend>${esc(legend)}</legend><div class="tp3">${kinds.map(([k, l, ic]) => `<div><button type="button" data-tk="${esc(k)}">${ic}</button><span>${esc(l)}</span></div>`).join("")}</div></fieldset>${extra ? extra.html : ""}`,
+    extra ? extra.buttons : [["Close"]], {width: 360, float: true});
   d.querySelectorAll("[data-tk]").forEach(b => b.onclick = () => open(b.dataset.tk, d, b));
   return d;
 }
@@ -12961,7 +13095,7 @@ async function eteTpl3d() {
   const d = eteTplChooser("Add to Model - 3D Structure", "Click to Choose Structural Floor Types:", kinds, (k, d, b) => {
     chosen = k; d.querySelectorAll("[data-tk]").forEach(x => x.classList.toggle("on", x === b));
     d.querySelectorAll(".df button").forEach(x => { if (x.textContent === "OK" || x.textContent === "Apply") x.disabled = false; });
-  }, {html: `<fieldset><legend>Tower and Grid System</legend>${eteRows([["Grid System", eteSel("tpG", t.systems, t.systems[0]) + ` <span title="The template's members go on this grid system's lines, from the bottom story up to the top story." style="cursor:default">&#9432;</span>`], ["Top Story", eteSel("tpT", t.stories, t.top)], ["Bottom Story", eteSel("tpB", t.stories, t.bottom)]])}</fieldset>`,
+  }, {html: `<fieldset><legend>Tower and Grid System</legend>${eteRows([["Grid System", eteSel("tpG", t.systems, t.systems[0]) + ` <span title="The template's members go on this grid system's lines, from the bottom story up to the top story." style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#2a6ebb;color:#fff;text-align:center;font:bold 12px serif;cursor:default">i</span>`], ["Top Story", eteSel("tpT", t.stories, t.top)], ["Bottom Story", eteSel("tpB", t.stories, t.bottom)]])}</fieldset>`,
     buttons: [["OK", d => { if (chosen) eteTpl3dForm(d, t, chosen, true); return false; }], ["Cancel"], ["Apply", d => { if (chosen) eteTpl3dForm(d, t, chosen, false); return false; }, true]]});
   d.querySelectorAll(".df button").forEach(x => { if (x.textContent === "OK" || x.textContent === "Apply") x.disabled = true; });
   if (!t.stories.length) formError(d, "The model has no story above the base: add one with Edit > Edit Stories and Grid Systems.");
@@ -13555,9 +13689,11 @@ async function sapCsys() { const dd = (await hmRun("definition_data", {}, true))
 const sapDirs = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
 const sapPlanes = ["12", "13", "21", "23", "31", "32"];
 // OK, Close and Apply as SAP2000's Assign forms have them: go(d) does the work and says whether it worked.
-const sapOkCloseApply = go => [["OK", d => { go(d).then(ok => ok && d.close()); return false; }, true], ["Close"], ["Apply", d => { go(d); return false; }]];
+// Apply is greyed while nothing the form works on is selected (Cable Gravity, Tendon Strain, Solid Gravity in the pictures).
+let sapNoneSelected = false;
+const sapOkCloseApply = go => { const off = sapNoneSelected; sapNoneSelected = false; return [["OK", d => { go(d).then(ok => ok && d.close()); return false; }, true], ["Close"], ["Apply", d => { go(d); return false; }, false, off]]; };
 const sapRow = (label, id, v, unit, dis) => `<span>${label}</span><input id="${id}" value="${esc(String(v ?? 0))}" ${dis ? "disabled" : ""}><span class="u">${esc(unit || "")}</span>`;
-const sapFormCss = `<style>.sapF fieldset{margin:0 0 8px}.sapF .g3{display:grid;grid-template-columns:1fr 110px 80px;gap:4px 8px;align-items:center}.sapF .g3 input{width:110px}.sapF label{display:block;margin:3px 0}.sapF .reset{display:block;margin:6px auto 0;width:250px}</style>`;
+const sapFormCss = `<style>.sapF fieldset{margin:0 0 8px}.sapF .g3{display:grid;grid-template-columns:1fr 112px minmax(0,auto);gap:6px 8px;align-items:center}.sapF .g3 input{width:112px}.sapF .g3 .u:not(:empty){min-width:52px}.sapF label{display:block;margin:3px 0}.sapF .reset{display:block;margin:6px auto 0;width:250px}</style>`;
 // Sets SAP2000's own tables of each joint (several calls when Add to Existing meets joints that differ), one undo step.
 async function sapSetEach(tool, names, tablesOf, extra) {
   const groups = new Map();
@@ -13578,9 +13714,9 @@ async function sapObjRows(names) {
 const sapLdTemp = () => ((hm.defs && hm.defs.units) || {}).temperature || (/^(ft|in)$/.test(hmU().l) ? "F" : "C");
 const sapLdOpts = (id, del, what) => `<fieldset><legend>Options</legend>${del ? "" : `<label><input type="radio" name="${id}" value="add"> Add to Existing ${what || "Loads"}</label>`}<label><input type="radio" name="${id}" value="replace" checked> Replace Existing ${what || "Loads"}</label><label><input type="radio" name="${id}" value="delete"> Delete Existing ${what || "Loads"}</label></fieldset>`;
 const sapLdPat = (defs, id) => `<select id="${id}" style="width:225px">${opts(defs.load_patterns.map(p => p.name), hm.pattern && defs.load_patterns.some(p => p.name === hm.pattern) ? hm.pattern : (defs.load_patterns[0] || {}).name)}</select>`;
-const sapLdGrid = rows => `<div style="display:grid;grid-template-columns:190px 230px;gap:6px 8px;align-items:center">${rows.map(([l, c]) => `<span>${l}</span>${c}`).join("")}</div>`;
+const sapLdGrid = rows => `<div style="display:grid;grid-template-columns:1fr 225px;gap:6px 8px;align-items:center">${rows.map(([l, c]) => `<span>${l}</span>${c}`).join("")}</div>`;
 async function sapLdStart(t) {
-  const names = t === "joint" ? hmJoints() : t === "frame" ? hmSelected("f") : t === "area" ? hmSelected("a") : sapXSelected(t);
+  const names = t === "joint" ? hmJoints() : t === "frame" ? hmSelected("f") : t === "area" ? hmSelected("a") : sapXSelected(t); sapNoneSelected = !names.length;
   // SAP2000 26.3 keeps the Cable, Tendon, Solid and Link/Support Loads items enabled with none selected: the form opens and OK applies to nothing.
   if (!names.length && ["joint", "frame", "area"].includes(t)) { hmSay({joint: "Select the joints first.", frame: "Select the frames first.", area: "Select the areas first.", cable: "Select the cable objects first.", tendon: "Select the tendon objects first.", solid: "Select the solid objects first.", link: "Select the link/support objects first."}[t], true); return null; }
   const defs = await hmDefs();
@@ -13726,7 +13862,7 @@ async function hmSapFrameDeformation() {
   const s = await sapLdStart("frame"); if (!s) return; const {names, defs, u} = s;
   const d = dialog("Assign Frame Deformation Loads", `${sapFormCss}<div class="sapF">
     <fieldset><legend>Load Pattern</legend>${sapLdGrid([["Load Pattern", sapLdPat(defs, "fdfP")]])}</fieldset>
-    <fieldset><legend>Deformation Loads</legend><div style="display:grid;grid-template-columns:190px 110px 40px;gap:6px 8px;align-items:center"><label><input type="checkbox" checked disabled> Axial Deformation, U1</label><input id="fdfV" value="0"><span class="u">${u.l}</span></div></fieldset>
+    <fieldset><legend>Deformation Loads</legend><div style="display:grid;grid-template-columns:1fr 112px 74px;gap:6px 8px;align-items:center"><label><input type="checkbox" checked disabled> Axial Deformation, U1</label><input id="fdfV" value="0"><span class="u">${u.l}</span></div></fieldset>
     ${sapLdOpts("fdfO", true)}<button id="fdfR" class="reset">Reset Form to Default Values</button></div>`,
     sapOkCloseApply(async d => sapLdSet(d, "Frame Loads - Deformation", names, q(d, "#fdfP").value, q(d, "[name=fdfO]:checked").value, [{IncludeU1: "Yes", U1: sapLdNum(d, "#fdfV")}])), {width: 400});
   q(d, "#fdfR").onclick = () => { q(d, "#fdfV").value = "0"; q(d, "[name=fdfO][value=replace]").checked = true; };
@@ -13736,7 +13872,7 @@ async function hmSapFrameTargetForce() {
   const s = await sapLdStart("frame"); if (!s) return; const {names, defs, u} = s;
   const d = dialog("Assign Frame Target Force Loads", `${sapFormCss}<div class="sapF">
     <fieldset><legend>Load Pattern</legend>${sapLdGrid([["Load Pattern", sapLdPat(defs, "ftfP")]])}</fieldset>
-    <fieldset><legend>Target Force</legend><div style="display:grid;grid-template-columns:130px 100px 40px 100px;gap:4px 8px;align-items:center"><span></span><span style="text-align:center">Target Force</span><span></span><span style="text-align:center">Relative Distance</span>
+    <fieldset><legend>Target Force</legend><div style="display:grid;grid-template-columns:1fr 112px 78px 124px;gap:4px 8px;align-items:center"><span></span><span style="text-align:center">Target Force</span><span></span><span style="text-align:center">Relative Distance</span>
       <label><input type="checkbox" checked disabled> Axial Force, P</label><input id="ftfV" value="0"><span class="u">${u.f}</span><input id="ftfD" value="0.5"></div></fieldset>
     ${sapLdOpts("ftfO", true)}<button id="ftfR" class="reset">Reset Form to Default Values</button></div>`,
     sapOkCloseApply(async d => {
@@ -13774,6 +13910,7 @@ async function sapFrameOverwrites(wave) {
       return sapLdSet(d, table, names, null, q(d, "[name=owO]:checked").value, [r]);
     }), {width: wave ? 520 : 460});
   const tick = (k, on, v) => { const x = d.querySelector(`[data-k="${k}"]`); d.querySelector(`[data-pd="${k}"]`).checked = on; x.disabled = on; x.value = on ? "Program Default" : (v ?? x.dataset.def); };
+  d.querySelectorAll("[data-k]+.u").forEach(x => x.classList.add("hu"));
   d.querySelectorAll("[data-pd]").forEach(c => c.onchange = () => tick(c.dataset.pd, c.checked));
   const reset = () => { for (const it of items) if (it[2] === "yn") d.querySelector(`[data-k="${it[1]}"]`).value = it[3]; else tick(it[1], true); q(d, "[name=owO][value=replace]").checked = true; };
   q(d, "#owR").onclick = reset;
@@ -14015,10 +14152,10 @@ async function sapGravityForm(kind) {
 async function hmSapCableDistributed() {
   const s = await sapLdStart("cable"); if (!s) return; const {names, defs, u} = s, cs = [...await sapCsys(), "Local"];
   const unitOf = t => t === "Moment" ? `${u.fl}/${u.l}` : u.kl;
-  const d = dialog("Assign Cable Distributed Loads", `${sapFormCss}<div class="sapF"><div style="display:grid;grid-template-columns:1fr 190px;gap:0 12px">
-      <fieldset><legend>General</legend>${sapLdGrid([["Load Pattern", sapLdPat(defs, "cdP")], ["Coordinate System", `<select id="cdC" style="width:165px">${opts(cs, "GLOBAL")}</select>`],
-        ["Load Direction", `<select id="cdD" style="width:165px"></select>`], ["Load Type", `<select id="cdT" style="width:165px">${opts(["Force", "Moment"], "Force")}</select>`]])}</fieldset>
-      <div>${sapLdOpts("cdO")}<fieldset><legend>Uniform Load</legend><input id="cdV" value="0" style="width:90px"> <span class="u" id="cdU">${unitOf("Force")}</span></fieldset></div></div>
+  const d = dialog("Assign Cable Distributed Loads", `${sapFormCss}<div class="sapF"><div style="display:grid;grid-template-columns:1fr 262px;gap:0 12px">
+      <fieldset><legend>General</legend>${sapLdGrid([["Load Pattern", sapLdPat(defs, "cdP")], ["Coordinate System", `<select id="cdC" style="width:225px">${opts(cs, "GLOBAL")}</select>`],
+        ["Load Direction", `<select id="cdD" style="width:225px"></select>`], ["Load Type", `<select id="cdT" style="width:225px">${opts(["Force", "Moment"], "Force")}</select>`]])}</fieldset>
+      <div>${sapLdOpts("cdO")}<fieldset><legend>Uniform Load</legend><input id="cdV" value="0" style="width:112px"> <span class="u" id="cdU">${unitOf("Force")}</span></fieldset></div></div>
     <button id="cdR" class="reset">Reset Form to Default Values</button></div>`,
     sapOkCloseApply(async d => { const t = q(d, "#cdT").value;
       return sapLdSet(d, "Cable Loads - Distributed", names, q(d, "#cdP").value, q(d, "[name=cdO]:checked").value, [{CoordSys: q(d, "#cdC").value, Type: t, Dir: q(d, "#cdD").value, [t === "Moment" ? "MOverL" : "FOverL"]: sapLdNum(d, "#cdV")}]); }), {width: 690});
@@ -14067,7 +14204,7 @@ async function sapDeformForm(kind) {
   const s = await sapLdStart(kind); if (!s) return; const {names, defs, u} = s, p = "df" + kind[0];
   const d = dialog(`Assign ${sapKindWord[kind]} Deformation Loads`, `${sapFormCss}<div class="sapF">
     <fieldset><legend>Load Pattern</legend>${sapLdGrid([["Load Pattern", sapLdPat(defs, p + "P")]])}</fieldset>
-    <fieldset><legend>Deformation Loads</legend><div style="display:grid;grid-template-columns:190px 110px 40px;gap:6px 8px;align-items:center"><span>Axial Deformation, U1</span><input id="${p}V" value="0"><span class="u">${u.l}</span></div></fieldset>
+    <fieldset><legend>Deformation Loads</legend><div style="display:grid;grid-template-columns:1fr 112px 74px;gap:6px 8px;align-items:center"><span>Axial Deformation, U1</span><input id="${p}V" value="0"><span class="u">${u.l}</span></div></fieldset>
     ${sapLdOpts(p + "O", true)}<button id="${p}R" class="reset">Reset Form to Default Values</button></div>`,
     sapOkCloseApply(async d => sapLdSet(d, sapLdTable(kind, "Deformation"), names, q(d, `#${p}P`).value, q(d, `[name=${p}O]:checked`).value, [{IncludeU1: "Yes", U1: sapLdNum(d, `#${p}V`)}])), {width: 400});
   q(d, `#${p}R`).onclick = () => { q(d, `#${p}V`).value = "0"; q(d, `[name=${p}O][value=replace]`).checked = true; };
@@ -14078,7 +14215,7 @@ async function hmSapCableTargetForce() {
   const s = await sapLdStart("cable"); if (!s) return; const {names, defs, u} = s;
   const d = dialog("Assign Cable Target Force Loads", `${sapFormCss}<div class="sapF">
     <fieldset><legend>Load Pattern</legend>${sapLdGrid([["Load Pattern", sapLdPat(defs, "ctP")]])}</fieldset>
-    <fieldset><legend>Target Force</legend><div style="display:grid;grid-template-columns:130px 100px 40px 100px;gap:4px 8px;align-items:center"><span></span><span style="text-align:center">Target Force</span><span></span><span style="text-align:center">Relative Distance</span>
+    <fieldset><legend>Target Force</legend><div style="display:grid;grid-template-columns:1fr 112px 78px 124px;gap:4px 8px;align-items:center"><span></span><span style="text-align:center">Target Force</span><span></span><span style="text-align:center">Relative Distance</span>
       <span>Axial Force, P</span><input id="ctV" value="0"><span class="u">${u.f}</span><input id="ctD" value="0.5"></div></fieldset>
     ${sapLdOpts("ctO", true)}<button id="ctR" class="reset">Reset Form to Default Values</button></div>`,
     sapOkCloseApply(async d => {
@@ -14129,10 +14266,10 @@ function hmSapRestraints() {
   const names = hmJoints(); if (!names.length) return hmSay("Select the joints first.", true);
   const dofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"], lab = ["Translation 1", "Translation 2", "Translation 3", "Rotation about 1", "Rotation about 2", "Rotation about 3"];
   const fast = [["fixed", dofs], ["pinned", ["UX", "UY", "UZ"]], ["roller", ["UZ"]], ["free", []]];
-  const icons = {fixed: '<path d="M12 3v13" stroke="#222" stroke-width="1.6"/><path d="M3 16h18M5 16l-2 4M9 16l-2 4M13 16l-2 4M17 16l-2 4M21 16l-2 4" stroke="#222"/>', pinned: '<path d="M12 4L5 15h14z" fill="none" stroke="#222" stroke-width="1.4"/><path d="M3 17h18M5 17l-2 4M9 17l-2 4M13 17l-2 4M17 17l-2 4M21 17l-2 4" stroke="#222"/>',
+  const icons = {fixed: '<path d="M12 3v13" stroke="#222" stroke-width="1.6"/><path d="M3 16h18M5 16l-2 4M9 16l-2 4M13 16l-2 4M17 16l-2 4M21 16l-2 4" stroke="#222"/>', pinned: '<path d="M12 2v7M12 9l-5.5 7M12 9l5.5 7" fill="none" stroke="#222" stroke-width="1.3"/><path d="M3 16h18M5 16l-2 4M9 16l-2 4M13 16l-2 4M17 16l-2 4M21 16l-2 4" stroke="#222"/>',
     roller: '<path d="M12 2L7 9h10z" fill="none" stroke="#222" stroke-width="1.4"/><circle cx="12" cy="12.5" r="3" fill="none" stroke="#222" stroke-width="1.4"/><path d="M3 17h18M5 17l-2 4M9 17l-2 4M13 17l-2 4M17 17l-2 4M21 17l-2 4" stroke="#222"/>', free: '<circle cx="12" cy="12" r="4" fill="#111"/>'};
   const d = dialog("Assign Joint Restraints", `${sapFormCss}<div class="sapF"><fieldset><legend>Restraints in Joint Local Directions</legend><div style="display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);gap:6px 60px">${dofs.map((k, i) => `<label><input type="checkbox" data-r="${k}" ${i < 3 ? "checked" : ""}> ${lab[i]}</label>`).join("")}</div></fieldset>
-    <fieldset><legend>Fast Restraints</legend><div style="display:flex;justify-content:space-around">${fast.map(([k]) => `<button data-f="${k}" style="width:40px;height:40px;padding:2px"><svg width="30" height="28" viewBox="0 0 24 22">${icons[k]}</svg></button>`).join("")}</div></fieldset></div>`,
+    <fieldset><legend>Fast Restraints</legend><div style="display:flex;justify-content:space-around;padding:12px 0 6px">${fast.map(([k]) => `<button data-f="${k}" style="width:45px;height:45px;padding:2px;background:#f0f0f0"><svg width="38" height="35" viewBox="0 0 24 22">${icons[k]}</svg></button>`).join("")}</div></fieldset></div>`,
     sapOkCloseApply(async d => { const j = await hmRun("assign_joint_data", {objects: names, restraint: [...d.querySelectorAll("[data-r]:checked")].map(x => x.dataset.r)}); if (!j.ok) hmSay(j.error, true); else hmSay("Done. Edit > Undo steps back."); return j.ok; }), {width: 480});
   d.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { const on = fast.find(f => f[0] === b.dataset.f)[1]; d.querySelectorAll("[data-r]").forEach(x => x.checked = on.includes(x.dataset.r)); });
   return d;
@@ -14332,8 +14469,8 @@ async function hmSapPanelZones() {
       <label><input type="radio" name="pP" value="spr"> Specified Spring Stiffnesses</label>
       <div class="pzr"><span>Major Stiffness</span><input id="pMa"><span class="u">${u.kr}</span></div><div class="pzr"><span>Minor Stiffness</span><input id="pMi"><span class="u">${u.kr}</span></div>
       <label><input type="radio" name="pP" value="link" ${links.length ? "" : "disabled"}> Specified Link Property</label>
-      <div class="pzr"><span>Link Property</span><span style="display:flex;gap:4px"><button id="pPlus" style="width:28px;padding:0">+</button><select id="pL" style="width:200px">${opts(links, links[0] || "")}</select></span><span></span></div>
-      <style>.pzr{display:grid;grid-template-columns:1fr 112px 80px;gap:6px;align-items:center;margin:4px 0 4px 46px}.pzr input{width:110px}</style></fieldset>
+      <div class="pzr"><span>Link Property</span><span style="display:flex;gap:4px;justify-content:flex-end"><button id="pPlus" style="width:28px;padding:0">+</button><select id="pL" class="bl arr" style="width:200px">${opts(links, links[0] || "")}</select></span><span></span></div>
+      <style>.pzr{display:grid;grid-template-columns:1fr 112px 80px;gap:6px;align-items:center;margin:4px 0 4px 46px}.pzr input{width:112px}.pzr :disabled+.u{visibility:hidden}</style></fieldset>
     <div><fieldset><legend>Panel Zone Connects</legend><label><input type="radio" name="pC" value="Beams to Other Objects" checked> Beams to Other Objects</label><label><input type="radio" name="pC" value="Braces to Other Objects"> Braces to Other Objects</label></fieldset>
       <fieldset><legend>Local Axes</legend><label><input type="radio" name="pA" value="Column" checked> From Column</label><div style="display:flex;justify-content:space-between;align-items:center"><label><input type="radio" name="pA" value="User"> Specified Angle</label><input id="pAng" style="width:110px"></div></fieldset>
       <fieldset><legend>Options</legend><label><input type="radio" name="pO" value="replace" checked> Replace Existing Panel Zones</label><label><input type="radio" name="pO" value="delete"> Delete Existing Panel Zones</label></fieldset></div>
@@ -14405,7 +14542,7 @@ async function hmSapFrameMaterial() {
   const d = dialog("Assign Frame Material Overwrites", `<fieldset><legend>Options</legend><label style="display:block;margin:4px 0"><input type="radio" name="mo" value="sec" checked> Use Material Specified in Section Property</label>
     <div style="display:flex;align-items:center;gap:8px"><label style="width:170px"><input type="radio" name="mo" value="ow"> Overwrite Material</label><button id="moP" style="width:28px;padding:0">+</button><select id="moM" style="width:180px">${opts(mats, mats[0])}</select></div></fieldset>`,
     sapOkCloseApply(async d => sapDone(await hmRun("assign_frame_data", {objects: names, tables: {"Frame Assignments - Material Overwrites": q(d, "[name=mo]:checked").value === "ow" ? [{Material: q(d, "#moM").value}] : []}}))), {width: 420});
-  const sync = () => { const ow = q(d, "[name=mo]:checked").value === "ow"; q(d, "#moM").disabled = q(d, "#moP").disabled = !ow; if (!ow) q(d, "#moM").style.visibility = "hidden"; else q(d, "#moM").style.visibility = ""; };
+  const sync = () => { const ow = q(d, "[name=mo]:checked").value === "ow"; q(d, "#moM").disabled = q(d, "#moP").disabled = !ow; q(d, "#moM").classList.toggle("bl", !ow); };
   d.querySelectorAll("[name=mo]").forEach(r => r.onchange = sync); q(d, "#moP").onclick = () => modelAct("materials"); sync();
   return d;
 }
@@ -14478,7 +14615,7 @@ async function hmSapFrameInsertion() {
   const csys = await sapCsys(), u = sapUnits();
   const cp = ["Bottom Left", "Bottom Center", "Bottom Right", "Middle Left", "Middle Center", "Middle Right", "Top Left", "Top Center", "Top Right", "Centroid", "Shear Center"];
   const axis = cs => cs === "Local" ? ["Local 1", "Local 2", "Local 3"] : ["Global X", "Global Y", "Global Z"];
-  const d = dialog("Assign Frame Insertion Point", `${sapFormCss}<div class="sapF"><fieldset><legend>Cardinal Point</legend><div style="display:flex;justify-content:space-between;align-items:center"><span>Cardinal Point</span><select id="iC" style="width:225px">${opts(cp.map((t, i) => [String(i + 1), `${i + 1}&nbsp; (${t})`]), "10")}</select></div>
+  const d = dialog("Assign Frame Insertion Point", `${sapFormCss}<div class="sapF"><fieldset><legend>Cardinal Point</legend><div style="display:flex;justify-content:space-between;align-items:center"><span>Cardinal Point</span><select id="iC" style="width:225px">${opts(cp.map((t, i) => [String(i + 1), `${i + 1}\u00a0 (${t})`]), "10")}</select></div>
       <label><input type="checkbox" id="iM2"> Mirror about Local 2 Axis</label><label><input type="checkbox" id="iM3"> Mirror about Local 3 Axis</label></fieldset>
     <fieldset><legend>Frame Joint Offsets to Cardinal Point</legend><div style="display:flex;justify-content:space-between;align-items:center"><span>Coordinate System</span><select id="iCS" style="width:225px">${opts(["Local", ...csys], "Local")}</select></div>
       <div style="display:grid;grid-template-columns:90px 1fr 1fr;gap:6px;align-items:center;margin-top:8px"><span></span><span style="text-align:center">End-I</span><span style="text-align:center">End-J</span>
@@ -14532,7 +14669,7 @@ async function hmSapFramePDelta() {
       const row = {CoordSys: t === "Force" ? "" : q(d, "#pC").value, Direction: t === "Force" ? "Axial" : t, Force: q(d, "#pF").value.trim() || "0"};
       return sapSetEach("assign_frame_data", names, n => ({[T]: how === "delete" ? [] : how === "add" ? [...((got.by[n] || {})[T] || []), row] : [row]}));
     }), {width: 500});
-  const sync = () => { const f = q(d, "[name=pT]:checked").value === "Force", c = q(d, "#pC"); c.disabled = f; c.style.visibility = f ? "hidden" : ""; };
+  const sync = () => { const f = q(d, "[name=pT]:checked").value === "Force", c = q(d, "#pC"); c.disabled = f; c.classList.add("bl"); };
   d.querySelectorAll("[name=pT]").forEach(r => r.onchange = sync);
   q(d, "#pR").onclick = () => { q(d, "[name=pT][value=Force]").checked = true; q(d, "#pC").value = "GLOBAL"; q(d, "#pF").value = "0"; q(d, "[name=pO][value=replace]").checked = true; sync(); };
   sync();
@@ -14585,7 +14722,7 @@ async function hmSapFrameSprings() {
   const sync = () => {
     const link = q(d, "[name=lT]:checked").value === "Link", dir = q(d, "[name=lD]:checked").value;
     on("#lK", !link, "0"); on("#lR", !link); on("#lL", link); q(d, "#lP").disabled = false; on("#lA", link, "0");
-    on("#lAx", dir === "Local"); q(d, "#lAx").style.visibility = dir === "Local" ? "" : "hidden"; on("#lAng", dir === "Plane", "0"); on("#lCS", dir === "Vector"); q(d, "#lCS").style.visibility = dir === "Vector" ? "" : "hidden";
+    on("#lAx", dir === "Local"); q(d, "#lAx").classList.add("bl"); on("#lAng", dir === "Plane", "0"); on("#lCS", dir === "Vector"); q(d, "#lCS").classList.add("bl");
     [0, 1, 2].forEach(i => on("#lV" + i, dir === "Vector", i ? "0" : "1"));
     const loc = q(d, "#lCS").value === "Line Local Axes"; d.querySelectorAll("[data-vc]").forEach(x => x.textContent = (loc ? "Local " + (1 + +x.dataset.vc) : "Global " + "XYZ"[+x.dataset.vc]) + " Component");
   };
@@ -14611,7 +14748,7 @@ function hmSapFrameMass() {
 async function hmSapFrameMatTemp() {
   const names = sapFrames(); if (!names.length) return;
   const dd = (await hmRun("definition_data", {}, true)).result || {tables: {}}, pats = ["None", ...new Set((((dd.tables || {})["Joint Pattern Definitions"] || {}).rows || []).map(r => r.Pattern || r.Name).filter(Boolean))];
-  const d = dialog("Assign Frame Material Temperature", `<fieldset><legend>Temperature Data</legend><div style="display:grid;grid-template-columns:1fr auto 30px;gap:6px;align-items:center"><span>Temperature</span><input id="mtT" value="0" style="width:110px"><span>${/^(kip|lb)/.test(hmU().f) ? "F" : "C"}</span>
+  const d = dialog("Assign Frame Material Temperature", `<fieldset><legend>Temperature Data</legend><div style="display:grid;grid-template-columns:1fr auto 30px;gap:6px;align-items:center"><span>Temperature</span><input id="mtT" value="0" style="width:112px;justify-self:end"><span class="u">${/^(kip|lb)/.test(hmU().f) ? "F" : "C"}</span>
     <span>Joint Pattern</span><span style="display:flex;gap:4px"><button id="mtP" style="width:28px;padding:0">+</button><select id="mtJ" style="width:180px">${opts(pats, "None")}</select></span><span></span></div></fieldset>`,
     sapOkCloseApply(async d => { const t = q(d, "#mtT").value.trim() || "0", jp = q(d, "#mtJ").value; return sapDone(await hmRun("assign_frame_data", {objects: names, tables: {"Frame Material Temperatures": +t === 0 && jp === "None" ? [] : [{Temp: t, JtPattern: jp === "None" ? "" : jp}]}})); }), {width: 430});
   q(d, "#mtP").onclick = () => modelAct("dt:Joint Pattern Definitions");
@@ -15304,6 +15441,9 @@ const etaCss = `<style>.etaF fieldset{margin:0 0 8px}.etaF legend{color:#1f3fbf}
 // ETABS greys OK and Apply (and the form's other buttons it names) while nothing the form assigns to is selected; Close
 // stays (Assign/Shell/Shell Thickness Overwrites (nothing selected).jpg, Shell Insertion Point 1, Shell Edge Releases; Ahmed 2026-12-15).
 const etaGreyOkApply = (d, off) => [0, 2].forEach(i => { const b = q(d, `.df [data-b="${i}"]`); if (b) b.disabled = off; });
+// ETABS's lists of names: by letters, with the numbers in them by size (W8X31 before W10X12; pictures Frame Sections 1,
+// Select by Frame Property, Frame Material Overwrite). SAFE and SAP2000 keep the order they had.
+const etaByName = l => program === "etabs" ? [...new Set(l)].sort((a, b) => String(a).localeCompare(String(b), undefined, {numeric: true})) : l;
 const etaRow = (label, id, v, unit, dis) => `<span>${label}</span><input id="${id}" value="${esc(String(v ?? 0))}" ${dis ? "disabled" : ""}><span class="u">${esc(unit || "")}</span>`;
 // Opens a definitions form (Modify/Show Definitions...) and calls back once it is closed, to list what it now holds.
 function etaThen(open, after) {
@@ -15862,7 +16002,7 @@ async function etaFrameReleases() {
   const du = r => etDU(/^[PV]/.test(r) ? "transStiff" : "rotStiff"), unit = r => du(r).label;
   const d = dialog("Frame Assignment - Releases/Partial Fixity", `${etaCss}<div class="etaF"><fieldset><legend>Frame Releases</legend>
     <div style="display:grid;grid-template-columns:150px 34px 34px 110px 110px 1fr;gap:6px 6px;align-items:center;text-align:center"><span></span><span style="grid-column:span 2">Release<br>Start&nbsp;&nbsp; End</span><span style="grid-column:span 2">Frame Partial Fixity Springs<br>Start&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; End</span><span></span>
-    ${rel.map(([k, l]) => `<span style="text-align:left">${l}</span><input type="checkbox" data-i="${k}" ${ri.includes(k) ? "checked" : ""}><input type="checkbox" data-j="${k}" ${rj.includes(k) ? "checked" : ""}><input data-si="${k}" value="${du(k).show(pf[k + "I"] || 0)}"><input data-sj="${k}" value="${du(k).show(pf[k + "J"] || 0)}"><span style="text-align:left;white-space:nowrap">${unit(k)}</span>`).join("")}</div>
+    ${rel.map(([k, l]) => `<span style="text-align:left">${l}</span><input type="checkbox" data-i="${k}" ${ri.includes(k) ? "checked" : ""}><input type="checkbox" data-j="${k}" ${rj.includes(k) ? "checked" : ""}><input data-si="${k}" value="${du(k).show(pf[k + "I"] || 0)}"><input data-sj="${k}" value="${du(k).show(pf[k + "J"] || 0)}"><span style="text-align:left;white-space:nowrap;color:var(--ink)">${unit(k)}</span>`).join("")}</div>
     <label style="margin-top:10px"><input type="checkbox" id="rN" ${ri.length || rj.length ? "" : "checked"}> No Releases</label></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = etaFrames(); if (!etaNeed(n, "frames")) return false;
@@ -15874,8 +16014,8 @@ async function etaFrameReleases() {
     }), {width: 560});
   const sync = () => {
     const none = q(d, "#rN").checked;
-    // SAFE 20.1 keeps the release boxes live while No Releases is ticked (Ehab's picture 2026-12-15); ticking one clears it.
-    d.querySelectorAll("[data-i],[data-j]").forEach(x => { if (none) x.checked = false; x.disabled = none && program !== "safe"; });
+    // ETABS and SAFE keep the release boxes live while No Releases is ticked (Frame Releases Partial Fixity 1 none); ticking one clears it.
+    d.querySelectorAll("[data-i],[data-j]").forEach(x => { if (none) x.checked = false; });
     for (const [k] of rel) for (const e of ["i", "j"]) { const on = q(d, `[data-${e}="${k}"]`).checked, b = q(d, `[data-s${e}="${k}"]`); b.disabled = !on; if (!on) b.value = ""; else if (b.value === "") b.value = "0"; }
   };
   d.querySelectorAll("[data-i],[data-j],#rN").forEach(x => x.onchange = () => { if (x.checked && x.id !== "rN") q(d, "#rN").checked = false; sync(); }); sync();
@@ -16038,7 +16178,7 @@ async function etaFrameAutoMesh() {
   const d = dialog("Frame Assignment - Frame Auto Mesh Options", `${etaCss}<div class="etaF"><fieldset><legend>Mesh Options</legend><label><input type="radio" name="aM" value="no"> No Auto Meshing</label><label><input type="radio" name="aM" value="yes"> Auto Mesh Frame Objects</label></fieldset>
     <fieldset><legend>Auto Meshing Parameters</legend><div style="display:grid;grid-template-columns:1fr 95px 24px;gap:6px;align-items:center">
       <label style="grid-column:span 3"><input type="checkbox" id="aJ"> Mesh at Intermediate Joints</label><label style="grid-column:span 3"><input type="checkbox" id="aI"> Mesh at Intersections with Other Frames and Area Edges</label>
-      <label><input type="checkbox" id="aN"> Minimum Number of Segments</label><input id="aNV"><span></span><label><input type="checkbox" id="aL"> Maximum Segment Length</label><input id="aLV"><span>${u.l}</span></div></fieldset>
+      <label><input type="checkbox" id="aN"> Minimum Number of Segments</label><input id="aNV"><span></span><label><input type="checkbox" id="aL"> Maximum Segment Length</label><input id="aLV"><span class="hu">${u.l}</span></div></fieldset>
     <button id="aR" class="mid" style="width:190px">Reset Form to Default Values</button></div>`,
     etaTableApply("assign_frame_data", etaFrames, T, d => {
       const on = q(d, "[name=aM]:checked").value === "yes", nn = q(d, "#aN").checked, ll = q(d, "#aL").checked, nv = q(d, "#aNV").value.trim(), lv = q(d, "#aLV").value.trim();
@@ -16071,11 +16211,15 @@ async function etaBeamConnection() {
   const f = await etaFirst("f"), T = "Frame Assignments - Moment Frame Beam Connection Type", r = (f.t[T] || [])[0] || {};
   const type = /reduced|rbs/i.test(r.Type || "") ? "rbs" : /side/i.test(r.Type || "") ? "sp" : "std", loc = /^i/i.test(r.ConnLoc || "") ? "i" : /^j/i.test(r.ConnLoc || "") ? "j" : "both";
   const rbs = /absolute/i.test(r.RBSOption || "") ? "abs" : /user/i.test(r.RBSOption || "") ? "ratio" : "def", sideOpts = ["PLUS SMF (R=8)", "MF (R=3)", "PLUS OMF (R=3.5)", "PLUS IMF (R=4.5)", "Welded SMF (R=8)"];
-  const pic = `<svg width="270" height="120" viewBox="0 0 270 120"><g fill="none" stroke="#333"><rect x="8" y="10" width="16" height="100" fill="url(#hh)"/><rect x="58" y="10" width="12" height="100"/><path d="M24 58h34M24 64h34"/><path d="M70 22h40l14 12h34l14-12h120M70 98h40l14-12h34l14 12h120M70 58h196" stroke-dasharray="4 3"/><path d="M262 10l-6 8 6 8"/></g>
-    <defs><pattern id="hh" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 6L6 0" stroke="#333"/></pattern></defs><text x="78" y="12" font-size="12">a</text><text x="132" y="12" font-size="12">b</text><path d="M70 16h40M110 16h48" stroke="#333" marker-end=""/><text x="136" y="110" font-size="12">c</text></svg>`;
+  // Drawn as the form's own picture (Frame Moment Frame Beam Connection 1): the column cut through, the beam's cut flange,
+  // a and b over it and c under it.
+  const pic = `<svg width="272" height="132" viewBox="0 0 272 132"><defs><pattern id="hh" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-30)"><path d="M0 3h7" stroke="#333"/></pattern></defs><rect x=".5" y=".5" width="271" height="130" fill="#fff" stroke="#333"/>
+    <g fill="none" stroke="#333"><path d="M6 38h12v74H6zM71 38h12v74H71zM18 72h53v6H18z" fill="url(#hh)"/><path d="M83 42h22l20 11h22l21-11h87M83 109h22l20-12h22l21 12h87"/><path d="M83 72h172M83 78h172" stroke-dasharray="4 2"/><path d="M255 23v33l-10 4 21 6-11 6v55"/></g>
+    <g fill="none" stroke="#4a7be0"><path d="M79 23h93M83 11v21M105 11v21M168 11v21M79 27l8-8M101 27l8-8M164 27l8-8M135 94v33M114 109h27M131 101l8-8M131 113l8-8"/></g>
+    <g font-size="14" font-weight="600" fill="#222" text-anchor="middle"><text x="94" y="19">a</text><text x="136" y="19">b</text><text transform="translate(132 121) rotate(-90)">c</text></g></svg>`;
   const d = dialog("Frame Assignment - Moment Frame Beam Connection Type", `${etaCss}<div class="etaF"><div style="display:grid;grid-template-columns:1fr 290px;gap:0 12px">
     <fieldset><legend>Moment Frame Beam Connection Type</legend><div style="display:grid;grid-template-columns:1fr 1fr;align-items:center"><label><input type="radio" name="cT" value="std"> Standard Moment Connection</label><label><input type="radio" name="cT" value="rbs"> Reduced Beam Section</label>
-      <label><input type="radio" name="cT" value="sp"> SidePlate® Option</label><span style="display:flex;gap:6px;align-items:center"><select id="cS" style="width:200px">${opts(sideOpts, r.SidePlOpt || sideOpts[0])}</select><span title="SidePlate Systems, Inc. www.sideplate.com" style="color:#1f5fbf">&#9432;</span></span></div></fieldset>
+      <label><input type="radio" name="cT" value="sp"> SidePlate® Option</label><span style="display:flex;gap:6px;align-items:center"><select id="cS" style="width:200px">${opts(sideOpts, r.SidePlOpt || sideOpts[0])}</select><span title="SidePlate Systems, Inc. www.sideplate.com" style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#2a6ebb;color:#fff;text-align:center;font:bold 12px serif;cursor:default">i</span></span></div></fieldset>
     <fieldset id="cLF"><legend>Connection Location</legend><div style="display:grid;grid-template-columns:1fr 1fr"><label><input type="radio" name="cL" value="both"> Both Ends</label><label><input type="radio" name="cL" value="i"> I-End Only</label><label><input type="radio" name="cL" value="j"> J-End Only</label></div></fieldset>
     <fieldset id="cRF"><legend>Reduced Beam Section Options</legend><div style="display:grid;grid-template-columns:1.6fr 0.8fr 0.8fr 0.8fr;gap:6px;align-items:center">
       <label><input type="radio" name="cR" value="def"> Program Defaults:</label><span>a = 0.625 bf</span><span>b = 0.75 db</span><span>c = 0.20 bf</span>
@@ -16116,14 +16260,14 @@ async function etaColumnSplice() {
   const f = await etaFirst("f"), T = "Frame Assignments - Column Splice Overwrites", r = (f.t[T] || [])[0] || {}, u = hmU();
   const now = /no splice/i.test(r.SpliceOpt || "") ? "no" : /height/i.test(r.SpliceOpt || "") ? "h" : "story";
   const d = dialog("Assign Column Splice Overwrites to Column Objects", `${etaCss}<div class="etaF"><fieldset><legend>Options</legend><label><input type="radio" name="pO" value="story" ${now === "story" ? "checked" : ""}> From Story Data (Default)</label><label><input type="radio" name="pO" value="no" ${now === "no" ? "checked" : ""}> No Splice</label>
-    <div style="display:grid;grid-template-columns:1fr 100px 24px;gap:6px;align-items:center"><label><input type="radio" name="pO" value="h" ${now === "h" ? "checked" : ""}> Splice at this Height Above Story at Bottom of Column Object</label><input id="pH" value="${esc(r.SpliceHt || "")}"><span>${u.l}</span></div></fieldset></div>`,
+    <div style="display:grid;grid-template-columns:1fr 100px 24px;gap:6px;align-items:center"><label><input type="radio" name="pO" value="h" ${now === "h" ? "checked" : ""}> Splice at this Height Above Story at Bottom of Column Object</label><input id="pH" value="${esc(r.SpliceHt || "")}"><span class="hu">${u.l}</span></div></fieldset></div>`,
     etaTableApply("assign_frame_data", () => etaFrames(), T, d => {
       const o = q(d, "[name=pO]:checked").value; if (o === "story") return [];
       if (o === "no") return [{SpliceOpt: "No Splice", SpliceHt: ""}];
       const h = q(d, "#pH").value.trim(); if (!(+h >= 0) || h === "") { formError(d, "The height is a length, 0 or more."); return false; }
       return [{SpliceOpt: "Splice at Height", SpliceHt: String(+h)}];
     }), {width: 570});
-  const sync = () => { const h = q(d, "[name=pO]:checked").value === "h"; q(d, "#pH").disabled = !h; if (!h) q(d, "#pH").value = ""; else if (!q(d, "#pH").value) q(d, "#pH").value = String(hmU().l === "ft" ? 4 : 1.2); };
+  const sync = () => { const h = q(d, "[name=pO]:checked").value === "h"; q(d, "#pH").disabled = !h; if (!h) q(d, "#pH").value = ""; else if (!q(d, "#pH").value) q(d, "#pH").value = String(+sapConv(4, {f: "kip", l: "ft"}, hmU(), 0, 1, 0).toPrecision(6)); };
   d.querySelectorAll("[name=pO]").forEach(x => x.onchange = sync); sync();
   return d;
 }
@@ -16131,7 +16275,7 @@ async function etaColumnSplice() {
 async function etaNonprismatic() {
   const f = await etaFirst("f"), T = "Frame Assignments - Advanced Nonprismatic Section Parameters", r = (f.t[T] || [])[0], u = hmU();
   const d = dialog("Frame Assignment - Nonprismatic Property Parameters", `${etaCss}<div class="etaF"><fieldset><legend>Parameters</legend><label><input type="radio" name="nP" value="d" ${r ? "" : "checked"}> Default Parameters</label><label><input type="radio" name="nP" value="a" ${r ? "checked" : ""}> Advanced User Specified Parameters</label>
-    <div style="display:grid;grid-template-columns:1fr 95px 24px;gap:4px 6px;align-items:center;margin-left:30px"><span>Total Nonprismatic Section Clear Length</span><input id="nL" value="${esc((r || {}).ClearLength || "")}"><span>${u.l}</span><span>Relative Distance along the Nonprismatic Section to the</span><input id="nR" value="${esc((r || {}).RelDist || "")}"><span></span></div></fieldset></div>`,
+    <div style="display:grid;grid-template-columns:1fr 95px 24px;gap:4px 6px;align-items:center;margin-left:30px"><span>Total Nonprismatic Section Clear Length</span><input id="nL" value="${esc((r || {}).ClearLength || "")}"><span class="hu">${u.l}</span><span>Relative Distance along the Nonprismatic Section to the</span><input id="nR" value="${esc((r || {}).RelDist || "")}"><span></span></div></fieldset></div>`,
     etaTableApply("assign_frame_data", etaFrames, T, d => {
       if (q(d, "[name=nP]:checked").value === "d") return [];
       const l = q(d, "#nL").value.trim(), x = q(d, "#nR").value.trim();
@@ -16145,7 +16289,7 @@ async function etaNonprismatic() {
 // Frame and Shell Assignment - Material Overwrite: the materials and None.
 async function etaMaterialOverwrite(shell) {
   const f = await etaFirst(shell ? "a" : "f"), T = (shell ? "Area" : "Frame") + " Assignments - Material Overwrites", now = ((f.t[T] || [])[0] || {}).Material || "None";
-  const list = async () => { hm.defs = null; return [...(await hmDefs()).materials.map(m => m.name), "None"]; };
+  const list = async () => { hm.defs = null; return etaByName([...(await hmDefs()).materials.map(m => m.name), "None"]); };
   return etaListForm(`${shell ? "Shell" : "Frame"} Assignment - Material Overwrite`, "Materials", list, now, () => modelAct("materials"),
     async v => { const n = hmSelected(shell ? "a" : "f"); if (!etaNeed(n, shell ? "shells" : "frames")) return false; return etaDone(await hmRun(shell ? "assign_shell_data" : "assign_frame_data", {objects: n, tables: {[T]: v === "None" ? [] : [{Material: v}]}})); });
 }
@@ -16243,7 +16387,7 @@ async function etaWallHingeRebar() {
     <div style="display:grid;grid-template-columns:150px 95px 115px;gap:6px 8px;align-items:center">
       <label style="grid-column:span 3"><input type="radio" name="wrO" value="d" ${opt0 === "d" ? "checked" : ""}> From Current Design</label>
       <label style="grid-column:span 3"><input type="radio" name="wrO" value="u" ${opt0 === "u" ? "checked" : ""}> Uniform Rebar Ratio:</label>
-      <span></span><span style="text-align:center">Rebar Ratio</span><span style="text-align:center">Rebar Material</span>
+      <span></span><span id="wrH1" style="text-align:center">Rebar Ratio</span><span id="wrH2" style="text-align:center">Rebar Material</span>
       <span style="padding-left:30px">Vertical Rebar</span><input id="wrV" value="${esc(r0.VertRebar || "2.500E-03")}"><select id="wrVM">${opts(mats, r0.VertRebarMat || m0)}</select>
       <span style="padding-left:30px">Horizontal Rebar</span><input id="wrH" value="${esc(r0.HorizRebar || "2.500E-03")}"><select id="wrHM">${opts(mats, r0.HorizRebarMat || m0)}</select>
       <label><input type="radio" name="wrO" value="s" ${opt0 === "s" ? "checked" : ""}> Specified Rebar Layout</label><button id="wrM">More...</button><span></span></div></fieldset></div>`,
@@ -16259,7 +16403,10 @@ async function etaWallHingeRebar() {
       if (!lay) { formError(d, "Click More... to give the rebar layout."); return false; }
       return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[etaWH.R]: [{...lay, ReinfOption: "Specified Rebar Layout"}]}}));
     }), {width: 470});
-  const sync = () => { const o = q(d, "[name=wrO]:checked").value; ["#wrV", "#wrVM", "#wrH", "#wrHM"].forEach(s => q(d, s).disabled = o !== "u"); q(d, "#wrM").disabled = o !== "s"; };
+  const kept = {}, sync = () => { const o = q(d, "[name=wrO]:checked").value, u = o === "u";
+    // Greyed and empty until Uniform Rebar Ratio is chosen (Reinforcement for Wall Hinge 4 selected).
+    for (const s of ["#wrV", "#wrVM", "#wrH", "#wrHM"]) { const b = q(d, s); if (!u && !b.disabled) kept[s] = b.value; b.disabled = !u; if (!u) b.tagName === "SELECT" ? b.selectedIndex = -1 : b.value = ""; else if (s in kept) { b.value = kept[s]; delete kept[s]; } }
+    ["#wrH1", "#wrH2"].forEach(s => q(d, s).style.color = u ? "" : "var(--w-dis)"); q(d, "#wrM").disabled = o !== "s"; };
   d.querySelectorAll("[name=wrO]").forEach(x => x.onchange = sync); sync();
   // ETABS greys OK and Apply until shells are selected.
   if (!n0.length) d.querySelectorAll("button").forEach(b => { if (/^(OK|Apply)$/.test(b.textContent.trim())) b.disabled = true; });
@@ -16466,11 +16613,11 @@ function sapShowLoads(kind) {
   const word = (t, r, key) => { const s = t.fields.map((f, i) => norm(f) + "=" + norm(r[i])).join("|"); return key === "spanm" ? /moment/.test(s) : key === "span" ? !/moment/.test(s) : /g22/.test(key) ? /gradient22/.test(s) : /g33/.test(key) && kind === "frame" ? /gradient33/.test(s) : true; };
   const tablesFor = (ty, pat) => list.filter(t => ty[2].test(norm(t.name)) && rowsOf(t, pat).some(r => word(t, r, ty[0])));
   const title = "Display Load Assigns - " + {joint: "Joint", frame: "Frame", shell: "Area"}[kind] + " Objects";
-  const boxes = ty => ty[3].map(([n, o]) => `<div style="display:grid;grid-template-columns:110px 150px;margin-left:24px;align-items:center"><span class="kv">${n}</span><select data-b="${ty[0]}">${opts(o, o[0])}</select></div>`).join("");
+  const boxes = ty => ty[3].map(([n, o]) => `<div style="display:grid;grid-template-columns:1fr 225px;margin:2px 20px 2px 40px;align-items:center" class="sdS"><span class="kv">${n}</span><select data-b="${ty[0]}" class="bl">${opts(o, o[0])}</select></div>`).join("");
   const colHtml = c => c.map(ty => `<label style="display:block"><input type="radio" name="sdT" value="${ty[0]}"> ${esc(ty[1])}</label>${boxes(ty)}`).join("");
-  const patBox = `<fieldset><legend>Load Pattern Name</legend><select id="sdP">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></fieldset>`;
+  const patBox = `<fieldset><legend>Load Pattern Name</legend><select id="sdP" class="ctr">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></fieldset>`;
   const body = kind === "joint"
-    ? `${patBox}<fieldset><legend>Resolve Forces in this Coordinate System</legend><select id="sdR">${opts(["None (display as defined)", "GLOBAL"], "None (display as defined)")}</select></fieldset>
+    ? `${patBox}<fieldset><legend>Resolve Forces in this Coordinate System</legend><select id="sdR" class="ctr">${opts(["None (display as defined)", "GLOBAL"], "None (display as defined)")}</select></fieldset>
       <fieldset><legend>Load Type</legend>${colHtml(types[0])}</fieldset><label><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Loading Values</label>`
     : `${patBox}<fieldset><legend>Load Type</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:0 18px"><div>${colHtml(types[0])}</div><div>${colHtml(types[1])}</div></div></fieldset>
       ${kind === "frame" ? `<label style="display:block"><input type="checkbox" id="sdJ" checked> Show Joint Loads with Span Loads</label><label style="display:block"><input type="checkbox" id="sdV" ${res.dvalues !== false ? "checked" : ""}> Show Span Loading Values</label>` : ""}`;
@@ -16483,10 +16630,10 @@ function sapShowLoads(kind) {
   }), {width: kind === "joint" ? 340 : 640});
   const sync = () => {
     const pat = q(d, "#sdP").value; let first = null;
-    for (const ty of flat) { const r = q(d, `[name=sdT][value="${ty[0]}"]`), ok = tablesFor(ty, pat).length > 0; r.disabled = !ok; r.parentElement.style.color = ok ? "" : "#999"; if (!ok && r.checked) r.checked = false; if (ok && !first) first = r; }
+    for (const ty of flat) { const r = q(d, `[name=sdT][value="${ty[0]}"]`), ok = tablesFor(ty, pat).length > 0; r.disabled = !ok; if (!ok && r.checked) r.checked = false; if (ok && !first) first = r; }
     if (!q(d, "[name=sdT]:checked") && first) first.checked = true;
     const now = (q(d, "[name=sdT]:checked") || {}).value;
-    d.querySelectorAll("[data-b]").forEach(s => s.disabled = s.dataset.b !== now);
+    d.querySelectorAll("select[data-b]").forEach(s => { s.disabled = s.dataset.b !== now; s.selectedIndex = s.disabled ? -1 : Math.max(0, s.selectedIndex); });
     d.querySelectorAll(".df button").forEach(b => { if (/^(OK|Apply)$/.test(b.textContent.trim())) b.disabled = !now; });
   };
   q(d, "#sdP").onchange = sync; d.querySelectorAll("[name=sdT]").forEach(x => x.onchange = sync); sync();
@@ -17434,9 +17581,10 @@ async function hmSapHingeProps() {
   const again = () => { document.querySelectorAll(".dlg").forEach(x => x.close && x.close()); hmSapHingeProps(); };
   let showGen = false, details = false;
   const shown = () => over.filter(r => showGen || !/^y/i.test(r.AssignHinge || "")).map(r => r.HingeName);
-  const d = dialog("Define Hinge Properties", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Defined Hinge Props</legend><select id="hmList" size="14" style="width:100%;height:auto;min-width:150px"></select><div id="hD" class="kv" style="max-width:220px"></div></fieldset>
-    <fieldset style="width:190px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="hA">Add New Property...</button><button id="hC">Add Copy of Property...</button><button id="hM">Modify/Show Property...</button><button id="hX">Delete Property</button></div>
+  const d = dialog("Define Hinge Properties", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Defined Hinge Props</legend><div style="border:1px solid #666;background:#a0a0a0;min-width:150px"><div style="background:var(--field);border-bottom:1px solid #666;text-align:center;font-weight:700;padding:3px">Name</div><select id="hmList" size="14" class="onGrey" style="width:100%;height:240px;border:0;background:#a0a0a0"></select></div><div id="hD" class="kv" style="max-width:220px"></div></fieldset>
+    <fieldset id="hR" style="width:190px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="hA">Add New Property...</button><button id="hC">Add Copy of Property...</button><button id="hM">Modify/Show Property...</button><button id="hX">Delete Property</button></div>
     <label style="display:block;margin-top:14px"><input type="checkbox" id="hDet"> Show Hinge Details</label><label style="display:block"><input type="checkbox" id="hGen"> Show Generated Props</label></fieldset></div>`, [["OK"], ["Cancel"]], {width: 480});
+  dfInto(d, "#hR"); q(d, "#hR .df").style.paddingTop = "46px";
   const list = q(d, "#hmList");
   const paint = () => { const ns = shown(), v = list.value; list.innerHTML = ns.map(n => `<option>${esc(n)}</option>`).join(""); if (ns.includes(v)) list.value = v; else if (ns.length) list.selectedIndex = 0;
     ["#hC", "#hM", "#hX"].forEach(x => q(d, x).disabled = !list.value);
@@ -19166,6 +19314,9 @@ function listForm(title, what, names, actions, onPick, extra) {
   // Joint Constraints 1, Section Cuts 1).
   dfInto(d, "#lfR");
   const list = q(d, "#hmList"); if (names.length) list.selectedIndex = 0;
+  // Copy, Modify and Delete are greyed with nothing picked (Section Cuts 1), and a Delete whose own test says so (x[2]).
+  const grey = () => d.querySelectorAll("[data-a]").forEach(b => { const x = actions[+b.dataset.a]; b.disabled = (/^(Add Copy|Modify|Delete|Change)/.test(x[0]) && !list.value) || !!(x[2] && list.value && !x[2](list.value)); });
+  list.onchange = grey; grey();
   d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { const x = actions[+b.dataset.a]; x[1](list.value, d); });
   list.ondblclick = () => { if (onPick && list.value) onPick(list.value, d); };
   return d;
@@ -19183,14 +19334,16 @@ async function hmMaterials() {
     ["Add New Material...", () => hmMaterialNew(again)],
     ["Add Copy of Material...", n => n && hmMaterial(defs.materials.find(m => m.name === n), again, true)],
     ["Modify/Show Material...", n => n && hmMaterial(defs.materials.find(m => m.name === n), again)],
-    ["Delete Material", n => n && hmRun("delete_definition", {kind: "material", name: n}).then(j => j.ok && again())],
+    // ETABS greys it for a material a section is made of (Materials 1: A992Fy50).
+    ["Delete Material", n => n && hmRun("delete_definition", {kind: "material", name: n}).then(j => j.ok && again()), n => program !== "etabs" || !(defs.frame_sections || []).concat(defs.shell_sections || []).some(s => s.material === n)],
   ], n => hmMaterial(defs.materials.find(m => m.name === n), again));
 }
 // Material Property Data, as ETABS shows it: General Data, Weight and Mass, Mechanical Property Data, and the Design,
 // Nonlinear, Damping and Time Dependent forms behind their buttons, with the Modulus of Rupture. What the .e2k has no
 // keyword for is held as rows of the program's own material tables (property_definitions lists them with their fields).
 const matColors = ["Black", "Blue", "Cyan", "Green", "Magenta", "Red", "White", "Yellow", "Gray8Dark", "Gray4", "Gray2Light", "Orange", "Brown"];
-const matColorCss = c => ({Gray8Dark: "#5a5a5a", Gray4: "#9a9a9a", Gray2Light: "#d6d6d6"}[c] || (/^#|^[a-z]+$/i.test(c || "") ? c : "#c0c0c0"));
+// ETABS's Green is the bright one and its Gray8Dark the middle grey (Wall 2, Slab 2 and Area Springs 1 pictures).
+const matColorCss = c => ({Gray8Dark: "#808080", Green: "#00ff00", Gray4: "#9a9a9a", Gray2Light: "#d6d6d6"}[c] || (/^#|^[a-z]+$/i.test(c || "") ? c : "#c0c0c0"));
 const matCurves = {Concrete: ["Simple", "Mander", "User"], Steel: ["Simple", "User"], Rebar: ["Simple", "Park", "User"], Tendon: ["250ksi", "270ksi", "User"], Masonry: ["Simple", "User"]};
 // In ETABS's order (Define/Materials 18 time dependent type list.jpg: ACI 209R-92 down to NZS 3101-2006; User, below the
 // picture's fold, stays last).
@@ -19316,7 +19469,7 @@ async function hmMaterial(m, after, copy, preset) {
     <fieldset><legend>Mechanical Property Data</legend><div class="ex" id="mIso">
       <span>Modulus of Elasticity, E</span><input id="mE" type="number" step="any" value="${DS.show(V.E)}">${un(DS.label)}
       <span data-r="U">Poisson's Ratio, U</span><input data-r="U" id="mU" type="number" step="any" value="${V.U ?? ""}"><span data-r="U"></span>
-      <span>Coefficient of Thermal Expansion, A</span><input id="mA" type="number" step="any" value="${V.A ?? ""}">${un("1/" + tempUnit(u))}
+      <span>Coefficient of Thermal Expansion, A</span><input id="mA" type="number" step="any" value="${V.A == null || V.A === "" ? "" : +(+V.A).toPrecision(9)}">${un("1/" + tempUnit(u))}
       <span data-r="U">Shear Modulus, G</span><input data-r="U" id="mGm" class="grey" readonly><span data-r="U" class="un">${DS.label}</span></div>
       <div class="cbtn" id="mOrtho" hidden><button id="mMech">Modify/Show Mechanical Property Data...</button></div></fieldset>
     <fieldset><legend>Design Property Data</legend><div class="cbtn"><button id="mDes">Modify/Show Material Property Design Data...</button></div></fieldset>
@@ -19949,7 +20102,7 @@ async function hmFrameSections() {
   const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmFrameSections(); };
   const find = n => defs.frame_sections.find(s => s.name === n);
   const shapeOf = n => { const s = (pd.frame_sections || []).find(x => x.name === n) || find(n) || {}; return s.shape || ""; };
-  const all = defs.frame_sections.map(s => s.name);
+  const all = etaByName(defs.frame_sections.map(s => s.name));
   const acts = [["Import New Properties...", () => hmFrameImport(again)], ["Add New Property...", () => hmFrameShapeType(again)],
     ["Add Copy of Property...", n => n && hmFrameSection(find(n), again, true)], ["Modify/Show Property...", n => n && hmFrameSection(find(n), again)], 0,
     ["Delete Property", n => n && hmRun("delete_definition", {kind: "frame_section", name: n}).then(j => j.ok ? again() : hmSay(j.error, true))],
@@ -22590,7 +22743,7 @@ async function hmSapAreaMaterial() {
   const d = sapXForm("Assign Area Material Overwrites", `<fieldset style="margin:0"><legend>Options</legend>${sapXRadio("sxMo", "section", "Use Material Specified in Section Property", !now)}
     <div class="sapx-l"><span>${sapXRadio("sxMo", "over", "Overwrite Material", !!now)}</span><span class="sapx-b">${sapXPlus("sxMat", mats, now)}</span></div></fieldset>`,
     d => sapXRun("assign_shell_data", {objects: names, tables: {"Area Assignments - Material Overwrites": sapXRadioVal(d, "sxMo") === "over" ? [{Material: q(d, "#sxMat").value}] : []}}),
-    {width: 440, sync: d => sapXEnable(d, ["sxMat"], sapXRadioVal(d, "sxMo") === "over")});
+    {width: 440, sync: d => { const on = sapXRadioVal(d, "sxMo") === "over"; sapXEnable(d, ["sxMat"], on); d.querySelector('[data-plus="sxMat"]').disabled = !on; }});
   sapXWirePlus(d, () => hmMaterials());
   return d;
 }
@@ -22819,12 +22972,12 @@ async function hmSapAreaMesh() {
   const u = sapXUnits(), T = "Area Auto Mesh Assignments", {obj} = await sapXNow(names), r = sapXRow(obj, T);
   const sd = (await hmRun("structure_definitions", {}, true)).result || {groups: []}, groups = ["ALL", ...(sd.groups || []).map(g => g.name).filter(g => g !== "ALL")];
   const type = (sapMeshTypes.find(t => [t[0], sapMeshWord[t[0]] || t[0]].some(w => w.replace(/ /g, "").toLowerCase() === String(r.MeshType || "None").replace(/ /g, "").toLowerCase())) || sapMeshTypes[0])[0];
-  const yes = k => r[k] === "Yes", chk = (id, k, l) => `<label class="sapx-r sapx-in"><input type="checkbox" id="${id}" ${yes(k) ? "checked" : ""}> ${l}</label>`;
+  const yes = k => r[k] === "Yes", chk = (id, k, l) => `<label class="sapx-r sapx-in" style="padding-left:52px"><input type="checkbox" id="${id}" ${yes(k) ? "checked" : ""}> ${l}</label>`;
   const left = `<fieldset style="margin:0;height:100%;box-sizing:border-box"><legend>Mesh Option</legend>
     ${sapXRadio("sxMt", "None", "None", type === "None")}
     ${sapXRadio("sxMt", "Number", sapMeshTypes[1][1], type === "Number")}${sapXLine("Along Edge from Point 1 to 2", sapXIn("sxN1", r.Number1 ?? 2, 110), "", "sapx-in")}${sapXLine("Along Edge from Point 1 to 3", sapXIn("sxN2", r.Number2 ?? 2, 110), "", "sapx-in")}
     ${sapXRadio("sxMt", "Maximum Size", sapMeshTypes[2][1], type === "Maximum Size")}${sapXLine("Along Edge from Point 1 to 2", sapXIn("sxM1", r.Max1 ?? 1.2, 110), u.l, "sapx-in")}${sapXLine("Along Edge from Point 1 to 3", sapXIn("sxM2", r.Max2 ?? 1.2, 110), u.l, "sapx-in")}
-    ${sapXRadio("sxMt", "Points On Edges", sapMeshTypes[3][1], type === "Points On Edges")}<div class="sapx-in kv">Points Determined from:</div>
+    ${sapXRadio("sxMt", "Points On Edges", sapMeshTypes[3][1], type === "Points On Edges")}<div class="kv" style="padding-left:30px">Points Determined from:</div>
     ${chk("sxPL", "PtsFromLine", "Intersections of Straight Line Objects in Meshing Group with Area Edges")}${chk("sxPP", "PtsFromPt", "Point Objects in Meshing Group that are on Area Edges")}
     ${sapXRadio("sxMt", "Cookie Cut Lines", sapMeshTypes[4][1], type === "Cookie Cut Lines")}${chk("sxExt", "ExtendLines", "Extend All Lines to Intersect Area Edges")}
     ${sapXRadio("sxMt", "Cookie Cut Points", sapMeshTypes[5][1], type === "Cookie Cut Points")}${sapXLine("Rotation of Cut Lines from Area Local Axes", sapXIn("sxRot", r.RotAngle ?? 0, 110), "deg", "sapx-in")}
@@ -22835,7 +22988,7 @@ async function hmSapAreaMesh() {
       <label class="sapx-r"><input type="checkbox" id="sxSF" ${yes("SuppFace") ? "checked" : ""}> Add on FACE when restraints/constraints exist at all corner points<br><span class="kv">(Applies when added face point and all corner points have same local axes definition)</span></label></fieldset>
     <fieldset style="margin:0"><legend>Submesh Option</legend><label class="sapx-r"><input type="checkbox" id="sxSub" ${yes("SubMesh") ? "checked" : ""}> Submesh as required to obtain elements no larger than the specified maximum size</label>${sapXLine("Maximum Submeshed Size", sapXIn("sxSubS", r.SubMeshSize ?? "", 110), u.l, "sapx-in")}</fieldset>`;
   const num = (d, id, l, int) => { const v = int ? parseInt(q(d, "#" + id).value) : sapXNum(q(d, "#" + id).value); if (v === null || isNaN(v) || v <= 0 && id !== "sxRot") throw l + " needs a " + (int ? "whole number of 1 or more." : "number above 0."); return String(v); };
-  const d = sapXForm("Assign Automatic Area Mesh", `<div style="display:grid;grid-template-columns:1.1fr 1fr;gap:10px">${left}<div>${right}</div></div>`, d => {
+  const d = sapXForm("Assign Automatic Area Mesh", `<div class="mesh2" style="display:grid;grid-template-columns:auto auto;gap:10px">${left}<div>${right}</div></div>`, d => {
     try {
       const t = sapXRadioVal(d, "sxMt");
       if (t === "None") return sapXRun("assign_shell_data", {objects: names, tables: {[T]: []}});
@@ -22966,7 +23119,7 @@ async function hmSapCableMaterial() {
   const d = sapXForm("Assign Cable Material Overwrites", `<fieldset style="margin:0"><legend>Options</legend>${sapXRadio("sxMo", "section", "Use Material Specified in Section Property", !now)}
     <div class="sapx-l"><span>${sapXRadio("sxMo", "over", "Overwrite Material", !!now)}</span><span class="sapx-b">${sapXPlus("sxMat", defs.materials.map(m => m.name), now)}</span></div></fieldset>`,
     d => sapXRun("assign_sap_object_data", {kind: "cable", objects: names, tables: {[T]: [{MatProp: sapXRadioVal(d, "sxMo") === "over" ? q(d, "#sxMat").value : "Default"}]}}),
-    {width: 440, sync: d => sapXEnable(d, ["sxMat"], sapXRadioVal(d, "sxMo") === "over")});
+    {width: 440, sync: d => { const on = sapXRadioVal(d, "sxMo") === "over"; sapXEnable(d, ["sxMat"], on); d.querySelector('[data-plus="sxMat"]').disabled = !on; }});
   sapXWirePlus(d, () => hmMaterials());
   return d;
 }
@@ -25118,11 +25271,11 @@ function hmEtabsPanelZone(all, nlRows, pd, n, copy, after) {
       ${fs("Properties", `<div style="padding:0 8px">${rad("zS", "Column", "Auto Elastic Properties (Steel Only)", src)}${rad("zS", "Spring", "Specified Spring Properties", src)}${sub("Major Moment/Rotation", "zKa", DK.show(r0.SpringMajor), DK.label)}${sub("Minor Moment/Rotation", "zKi", DK.show(r0.SpringMinor), DK.label)}
         ${rad("zS", "ASCE 41-17", "Auto Nonlinear Properties based on ASCE 41-17 Table 9-7.2 (Steel Only)", src)}<div style="display:flex;justify-content:space-between;align-items:center">${rad("zS", "User", "User-defined Nonlinear Properties", src)}<button id="zUM" style="width:96px">Modify/Show...</button></div>
         <input id="zUs" class="grey" readonly style="margin:0 0 4px 22px;width:calc(100% - 30px)">${rad("zS", "Link", "Specified Link Property", src)}
-        <div style="display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;margin:3px 0 6px 22px"><span data-sl="zL">Link Property</span><select id="zL">${opts(links, r0.LinkProp || links[0])}</select></div></div>`)}
+        <div style="display:grid;grid-template-columns:110px 1fr;gap:6px;align-items:center;margin:3px 0 6px 22px"><span data-sl="zL">Link Property</span><select id="zL" class="bl">${opts(links, r0.LinkProp || links[0])}</select></div></div>`)}
       ${fs("Auto Properties", `<div style="padding:0 8px">${sub("Doubler Plate Thickness, Major Direction", "zDp", DT.show(r0.DblPlThick ?? 0), DT.label).replace("margin:3px 0 3px 22px", "margin:3px 0").replace("186px", "270px")}${sub("Axial Load Ratio, P / Py for Column", "zAx", r0.AxLoadRatio ?? 0.2, "").replace("margin:3px 0 3px 22px", "margin:3px 0").replace("186px", "270px")}</div>`)}</div>
     <div>${fs("Connectivity", `<div style="padding:0 8px">${rad("zC", "Beam-Column", "Beam - Column", r0.Connect || "Beam-Column")}${rad("zC", "Beam-Brace", "Beam - Brace", r0.Connect)}${rad("zC", "Brace-Column", "Brace - Column", r0.Connect)}<label style="display:block;margin:5px 0"><input type="checkbox" id="zOff" ${/^n/i.test(r0.OffsetRigid || "") ? "" : "checked"}> Set Adjacent End Offsets to Rigid</label></div>`)}
       ${fs("Local Axis", `<div style="padding:0 8px">${rad("zA", "Column", "From Column", /^User/i.test(r0.AxisSource || "") ? "" : "Column")}${rad("zA", "User", "User Defined", /^User/i.test(r0.AxisSource || "") ? "User" : "")}
-        <div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px;align-items:center;margin-left:22px"><span data-sl="zA2">Axis 2 Angle</span><input id="zA2" type="number" step="any" value="${esc(r0.Axis2Angle ?? "")}"><span data-sl="zA2">deg</span><span data-sl="zAd">Axial Direction</span><select id="zAd">${opts(["-X", "-Y", "-Z", "+X", "+Y", "+Z"], r0.AxialDir || "+Z")}</select><span></span></div></div>`)}
+        <div style="display:grid;grid-template-columns:1fr 90px 30px;gap:6px;align-items:center;margin-left:22px"><span data-sl="zA2">Axis 2 Angle</span><input id="zA2" type="number" step="any" value="${esc(r0.Axis2Angle ?? "")}"><span data-sl="zA2">deg</span><span data-sl="zAd">Axial Direction</span><select id="zAd" class="bl">${opts(["-X", "-Y", "-Z", "+X", "+Y", "+Z"], r0.AxialDir || "+Z")}</select><span></span></div></div>`)}
       ${fs("Active Directions", `<div style="padding:0 8px">${rad("zD", "Major", "Major Moment / Rotation Only", r0.ActiveDir || "Major")}${rad("zD", "Minor", "Minor Moment / Rotation Only", r0.ActiveDir)}${rad("zD", "Both", "Both Major and Minor Moment / Rotation", r0.ActiveDir)}</div>`)}
       ${fs("Acceptance Criteria", `<div id="zAcc" style="padding:0 8px"></div>`)}</div></div>`,
     [["OK", async d => {
@@ -25407,7 +25560,8 @@ function sapNamedList(title, legend, names, unit, acts, opt) {
   const b = d.querySelectorAll("[data-a]");
   if (!opt.allOn) b[1].disabled = b[2].disabled = b[3].disabled = !names.length;
   if (opt.addOff) b[0].disabled = true;
-  if (opt.addLabel) b[0].textContent = opt.addLabel;
+  if (opt.addLabel) { b[0].textContent = opt.addLabel; b[0].style.whiteSpace = "nowrap"; b[0].closest("fieldset").style.width = "auto"; }
+  if (opt.width) d.style.width = opt.width + "px";
   return d;
 }
 // The next free name: SAP2000 offers FMOD1, AMOD1, FREL1, PATH1, VEH1 ... (pictured).
@@ -25520,7 +25674,7 @@ function hmSapPaths(xd, again) {
     return d;
   };
   return sapNamedList("Define Paths", "Paths", names, "Path", {add: () => one(null), copy: n => one(find(n), true), modify: n => one(find(n)),
-    del: n => hmRun("define_lane", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))}, {addLabel: "Add New Path Defined From Frames..."});
+    del: n => hmRun("define_lane", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))}, {addLabel: "Add New Path Defined From Frames...", width: 540});
 }
 // Define > Moving Loads > Vehicles... (SAP2000 26.3 Plus: Define Vehicles with Add Vehicle..., and Vehicle Data, a general
 // vehicle by its loads). Load Length Type is one of SAP2000's four (Vehicles 3 - General Vehicles 2 - Loads, LoadType); each
@@ -25843,10 +25997,10 @@ async function hmStructure(kind) {
   const alsoSaid = j => { const also = (j.result || {}).also_changed; if (also && also.length) hmSay(`Deleted ${j.result.deleted}: ${also.join("; ")}.`); };
   const del = (tool, args) => hmRun(tool, Object.assign(args, {delete: true}), true).then(async j => { if (!j.ok) return hmSay(j.error, true); await again(); alsoSaid(j); });
   if (kind === "diaphragm") {
-    const one = d0 => dialog("Diaphragm Data", `<div class="g2"><span>Diaphragm</span><input id="zN" value="${esc(d0 ? d0.name : "D" + (sd.diaphragms.length + 1))}" ${d0 ? "disabled" : ""}></div>
-      <fieldset><legend>Rigidity</legend><label style="display:block"><input type="radio" name="zR" value="rigid" ${d0 && d0.semi_rigid ? "" : "checked"}> Rigid</label><label style="display:block"><input type="radio" name="zR" value="semi" ${d0 && d0.semi_rigid ? "checked" : ""}> Semi Rigid</label></fieldset>`,
+    const one = d0 => dialog("Diaphragm Data", `<div class="g2" style="padding:8px 14px 14px"><span>Diaphragm</span><input id="zN" value="${esc(d0 ? d0.name : "D" + (sd.diaphragms.length + 1))}" ${d0 ? "disabled" : ""}></div>
+      <fieldset style="display:grid;grid-template-columns:1fr 1fr"><legend>Rigidity</legend><label style="display:block"><input type="radio" name="zR" value="rigid" ${d0 && d0.semi_rigid ? "" : "checked"}> Rigid</label><label style="display:block"><input type="radio" name="zR" value="semi" ${d0 && d0.semi_rigid ? "checked" : ""}> Semi Rigid</label></fieldset>`,
       [["OK", d => submit(d, "define_diaphragm", {name: q(d, "#zN").value.trim(), semi_rigid: q(d, "[name=zR]:checked").value === "semi"}, again)], ["Cancel"]], {width: 340});
-    return listForm("Define Diaphragm", "Diaphragms", sd.diaphragms.map(x => x.name), [[program === "etabs" ? "Add New Diaphragm" : "Add New Diaphragm...", () => one(null)], [program === "etabs" ? "Modify/Show Diaphragm" : "Modify/Show Diaphragm...", n => n && one(sd.diaphragms.find(x => x.name === n))], ["Delete Diaphragm", n => n && del("define_diaphragm", {name: n})]], n => one(sd.diaphragms.find(x => x.name === n)));
+    return listForm("Define Diaphragm", "Diaphragms", sd.diaphragms.map(x => x.name), [[program === "etabs" ? "Add New Diaphragm" : "Add New Diaphragm...", () => one(null)], [program === "etabs" ? "Modify/Show Diaphragm" : "Modify/Show Diaphragm...", n => n && one(sd.diaphragms.find(x => x.name === n))], ["Delete Diaphragm", n => n && del("define_diaphragm", {name: n}), () => program !== "etabs" || sd.diaphragms.length > 1]], n => one(sd.diaphragms.find(x => x.name === n)));
   }
   if (kind === "pier" || kind === "spandrel") {
     const list = kind === "pier" ? sd.piers : sd.spandrels, T = kind === "pier" ? "Pier" : "Spandrel";
@@ -25854,11 +26008,15 @@ async function hmStructure(kind) {
         <input id="zN" style="width:100%;margin-bottom:6px" value="${esc((list[0] || {}).name || (kind === "pier" ? "P1" : "S1"))}">
         <select id="zL" size="12" style="width:100%;height:auto">${list.map(x => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("")}</select>
         ${kind === "spandrel" ? `<label style="display:block;margin-top:6px"><input type="checkbox" id="zM"> ${program === "etabs" ? "Multistory" : "Multi-Story Spandrel"}</label>` : ""}</fieldset>
-      <fieldset style="width:170px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="zAdd">Add New Name</button><button id="zRen">Change Name</button><button id="zDel">Delete Name</button></div></fieldset></div>`,
-      [["OK"], ["Cancel"]], {width: 440});
+      <div id="zR"><fieldset style="width:120px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="zAdd">Add New Name</button><button id="zRen">Change Name</button><button id="zDel">Delete Name</button></div></fieldset></div></div>`,
+      [["OK"], ["Cancel"]], {width: 320});
+    // OK and Cancel under Click to:, as pictured (Pier Labels, Spandrel Labels).
+    dfInto(d, "#zR");
     const L = q(d, "#zL"); if (list.length) L.selectedIndex = 0;
     const show = () => { const x = list.find(y => y.name === L.value); if (x) q(d, "#zN").value = x.name; if (q(d, "#zM")) q(d, "#zM").checked = !!(x && x.multistory); };
     L.onchange = show; show();
+    // ETABS keeps one label: its Delete Name is greyed with P1 or S1 alone in the list (Pier Labels, Spandrel Labels).
+    if (program === "etabs") q(d, "#zDel").disabled = list.length < 2;
     const ms = () => q(d, "#zM") ? {multistory: q(d, "#zM").checked} : {};
     const go = args => hmRun("define_pier_spandrel", Object.assign({kind}, args, ms()), true).then(j => j.ok ? again() : formError(d, j.error));
     q(d, "#zAdd").onclick = () => go({name: q(d, "#zN").value.trim()});
@@ -25886,7 +26044,10 @@ async function hmStructure(kind) {
         q(d, "#zC").onclick = () => hmColor(color, c => { color = c; q(d, "#zC").style.background = matColorCss(c); });
         return d;
       };
-      const d = listForm("Define Group Names", "Groups", sd.groups.map(x => x.name), [["Add New Group...", () => sap(null)], ["Modify/Show Group...", n => n && sap(find(n))], ["Modify Multiple...", () => {}], ["Delete Group", n => n && n !== "ALL" && del("define_group", {name: n})]], n => sap(find(n)));
+      // ALL is SAP2000's own group, first in its list (pictured Define/Groups 1); the file's writer leaves it as SAP2000 keeps it.
+      const show = n => find(n) ? sap(find(n)) : hmSay("ALL holds every object and is the program's own group: the Engine leaves it as it is.");
+      const d = listForm("Define Group Names", "Groups", ["ALL", ...sd.groups.map(x => x.name).filter(n => n !== "ALL")], [["Add New Group...", () => sap(null)], ["Modify/Show Group...", n => n && show(n)], ["Modify Multiple", () => {}, () => false], ["Delete Group", n => n && n !== "ALL" && del("define_group", {name: n}), n => n !== "ALL"]], n => show(n));
+      dfInto(d, "#lfR", true); // OK and Cancel side by side (pictured Define/Groups 1); Modify Multiple is grey with one group picked
       d.querySelectorAll("[data-a]")[2].disabled = true;
       const L = q(d, "#hmList"), delB = d.querySelectorAll("[data-a]")[3];
       const st = () => { delB.disabled = !L.value || L.value === "ALL"; }; L.addEventListener("change", st); st();
@@ -29205,7 +29366,7 @@ function etabsItem(it, ctx) {
   if (it.chk) return wide(`<label><input type="checkbox" data-k="${esc(k)}"${on}> ${esc(it.l || "")}</label>`);
   if (it.rad) return wide(`<label><input type="radio" name="ea-${esc(k)}" data-k="${esc(k)}" value="${esc(it.v)}"${on}> ${esc(it.l || "")}</label>`);
   if (it.txt) return wide(`<span class="ea-t"${on}>${esc(it.txt)}</span>`);
-  if (it.info) return `<span title="${esc(it.info)}" style="color:#2b6cb0;cursor:default">&#9432;</span>`;
+  if (it.info) return `<span title="${esc(it.info)}" style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#2a6ebb;color:#fff;text-align:center;font:bold 12px serif;cursor:default">i</span>`;
   if (it.btn) return `${lab(it.l)}<span${it.l ? "" : ' style="grid-column:1/-1"'}${sh}><button data-act="${esc(it.act || it.sub || "")}"${on}>${esc(it.btn)}</button></span>`;
   if (it.row) return wide(`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${it.row.map(x => etabsInline(x, ctx)).join("")}</div>`);
   if (it.cols) return wide(`<div style="display:grid;grid-template-columns:repeat(${it.cols},auto);gap:4px 18px;justify-content:start">${it.items.map(x => etabsInline(x, ctx)).join("")}</div>`);
@@ -29434,7 +29595,7 @@ async function hmCombos() {
   // SAP2000 26.3's Define Load Combinations (pictured Define/Load Combinations, 2026-12-17): Click to: the four combo
   // buttons; under them Add Default Design Combos... and Convert Combos to Nonlinear Cases...; then OK and Cancel.
   const d = listForm("Define Load Combinations", "Load Combinations", defs.combinations.map(c => c.name), acts, n => hmCombo(find(n), again));
-  q(d, "#lfR").insertAdjacentHTML("beforeend", `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px"><button id="cbDef">Add Default Design Combos...</button><button id="cbNL">Convert Combos to Nonlinear Cases...</button></div>`);
+  q(d, "#lfR").insertAdjacentHTML("beforeend", `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px"><button id="cbDef" style="white-space:nowrap">Add Default Design Combos...</button><button id="cbNL" style="white-space:nowrap">Convert Combos to Nonlinear Cases...</button></div>`);
   dfInto(d, "#lfR");
   q(d, "#cbDef").onclick = () => hmDefaultCombos(defs, again);
   q(d, "#cbNL").onclick = () => hmSapConvertCombos(defs, again);
@@ -29730,7 +29891,9 @@ async function hmEtabsCombo(c, after, copy) {
   const auto = !!(c && c.auto && !copy);
   // The Load Name list: the combinations first, then the load cases (pictured Load Combination Data 7).
   const names = () => combos.map(x => x.name).filter(n => n !== was).concat((defs.load_cases || []).map(x => x.name));
-  const rows = c ? c.cases.map(x => ({case: x.case, factor: x.factor})) : [];
+  // A new one starts with the first load case at 1 (Load Combination Data 1 new).
+  const first = ((defs.load_cases || []).find(x => !/^Modal/i.test(x.type)) || {}).name;
+  const rows = c ? c.cases.map(x => ({case: x.case, factor: x.factor})) : program === "etabs" && first ? [{case: first, factor: 1}] : [];
   let notes = c ? c.notes || "" : "";
   const name0 = c ? (copy ? etdNext(combos.map(x => x.name), c.name + "-") : c.name) : etdNext(combos.map(x => x.name), "Comb");
   const dis = auto ? "disabled" : "";
@@ -29738,7 +29901,7 @@ async function hmEtabsCombo(c, after, copy) {
       <span>Load Combination Name</span><input id="ecN" value="${esc(name0)}" ${dis}>
       <span>Combination Type</span><select id="ecT" ${dis}>${opts(["Linear Add", "Envelope", "Absolute Add", "SRSS", "Range Add"], c ? c.type : "Linear Add")}</select>
       <span>Notes</span><button id="ecNo" ${dis}>Modify/Show Notes...</button>
-      <span>Auto Combination</span><input class="grey" readonly value="${auto ? "Yes (Not Editable)" : "No"}"></div></fieldset>
+      <span>Auto Combination</span><input readonly value="${auto ? "Yes (Not Editable)" : "No"}"></div></fieldset>
     <fieldset><legend>Define Combination of Load Case/Combo Results</legend><div style="display:flex;gap:10px"><div id="ecG" class="scroll" style="flex:1;max-height:40vh;min-height:150px;border:1px solid #888"></div>
       <div style="display:flex;flex-direction:column;gap:6px;width:80px"><button id="ecAdd" ${dis}>Add</button><button id="ecDel" ${dis}>Delete</button></div></div></fieldset>`,
     [["OK", d => {
@@ -29909,7 +30072,7 @@ async function hmEtabsWalk(name, names, it, after, copy) {
         <span>Display Color</span>${etColorRow("wvC", w.color)}<span>Notes</span><button id="wvNo">Modify/Show Notes...</button></div></fieldset>
       <fieldset><legend>Modal Case and Modal Damping</legend><div class="g2" style="grid-template-columns:130px 1fr"><label><input type="radio" name="wvM" value="Program" ${w.modalOpt === "Program" ? "checked" : ""}> Program Default</label><span></span>
         <span style="padding-left:30px">Ritz Modes per Step</span><input id="wvR" type="number" min="1" step="1" value="${esc(w.ritz)}">
-        <label><input type="radio" name="wvM" value="User" ${w.modalOpt === "User" ? "checked" : ""}> User Specified</label><select id="wvMC">${opts(modal, w.modalCase)}</select>
+        <label><input type="radio" name="wvM" value="User" ${w.modalOpt === "User" ? "checked" : ""}> User Specified</label><select id="wvMC" class="bl">${opts(modal, w.modalCase)}</select>
         <span>Modal Damping Ratio</span><input id="wvD" type="number" step="any" value="${esc(w.damp)}"></div></fieldset>
       <fieldset><legend>Walking Path</legend><div style="display:flex;gap:10px"><div id="wvP" class="scroll" style="flex:1;max-height:24vh;min-height:110px;border:1px solid #888"></div>
         <div style="display:flex;flex-direction:column;gap:6px;width:80px;justify-content:center"><button id="wvAdd">Add</button><button id="wvDel">Delete</button></div></div></fieldset></div>
@@ -33327,13 +33490,13 @@ Object.assign(etabsCaseForms, (function () {
     {row: [{rad: "StiffType", v: "Preset P-Delta", l: "Use Preset P-Delta Settings"}, // UNVERIFIED value words
            {out: "AutoMethod", tb: "P-Delta Option Definition", v: "None"}, {btn: "Modify/Show...", sub: "pdelta"}]},
     {rad: "StiffType", v: "Nonlinear Case", l: "Use Nonlinear Case  (Loads at End of Case NOT Included)"}, // UNVERIFIED value words
-    {sel: "NonlinCase", l: "Nonlinear Case", o: "@nonlinear-cases", pre: ["None"], indent: true, on: "StiffType=Nonlinear Case"}
+    {sel: "NonlinCase", l: "Nonlinear Case", o: "@nonlinear-cases", pre: ["None"], indent: true, on: "StiffType=Nonlinear Case", blankOff: "StiffType=Nonlinear Case"}
   ]};
   // Initial Conditions (nonlinear cases)
   var initCond = {g: "Initial Conditions", items: [
     {rad: "InitialCond", v: "Zero", l: "Zero Initial Conditions - Start from Unstressed State"}, // UNVERIFIED value words
     {rad: "InitialCond", v: "Continue from State", l: "Continue from State at End of Nonlinear Case  (Loads at End of Case ARE Included)"}, // UNVERIFIED value words
-    {sel: "NonlinCase", l: "Nonlinear Case", o: "@nonlinear-cases", pre: ["None"], indent: true, on: "InitialCond=Continue from State"}
+    {sel: "NonlinCase", l: "Nonlinear Case", o: "@nonlinear-cases", pre: ["None"], indent: true, on: "InitialCond=Continue from State", blankOff: "InitialCond=Continue from State"}
   ]};
   var loadTypeCol = {k: "LoadType", l: "Load Type", o: ["Load Pattern", "Acceleration"]};
   var loadNameStatic = {k: "LoadName", l: "Load Name", o: "@patterns", oBy: {"Acceleration": ACC_GLOBAL}};
@@ -34060,7 +34223,7 @@ function etabsCaseBody(spec, st, ctx, sub) {
   const reg = (it, html) => { items.push(it); return html.replace("@@", `data-ci="${items.length - 1}"`); };
   const ctl = it => {
     if (it.type) return reg(it, `<select @@ style="min-width:170px">${opts(program === "safe" ? etabsCaseForms.types.filter(t => safeCaseTypes.includes(t)) : etabsCaseForms.types, "")}</select>`);
-    if (it.sel) return reg(it, `<select @@ style="min-width:130px"></select>`);
+    if (it.sel) return reg(it, `<select @@ style="min-width:170px"></select>`);
     if (it.text) return reg(it, it.multiline ? `<textarea @@ rows="12" style="width:520px"></textarea>` : `<input @@ style="width:${it.text === "Name" ? 170 : 130}px">`);
     if (it.out !== undefined) return reg(it, `<input @@ readonly style="width:${it.lines ? 260 : 170}px;background:var(--form)">`);
     return reg(it, `<input @@ style="width:110px">`);
@@ -34071,14 +34234,14 @@ function etabsCaseBody(spec, st, ctx, sub) {
     if (it.chk) return wrap(reg(it, `<label><input type="checkbox" @@> ${esc(it.l || "")}</label>`));
     if (it.rad) return wrap(reg(it, `<label><input type="radio" name="ec-${esc(it.rad)}-${sub ? "s" : "m"}" value="${esc(it.v)}" @@> ${esc(it.l || "")}</label>`));
     if (it.txt !== undefined) return wrap(`<span${it.txt.includes("{#") ? ` data-tx="${esc(it.txt)}"` : ""}>${esc(it.txt.replace(/\{#stages\}/, (st.lists.stages || []).length))}</span>`);
-    if (it.info) return `<span title="${esc(it.info)}" style="color:#2b6cb0;cursor:default">&#9432;</span>`;
+    if (it.info) return `<span title="${esc(it.info)}" style="display:inline-block;width:16px;height:16px;border-radius:8px;background:#2a6ebb;color:#fff;text-align:center;font:bold 12px serif;cursor:default">i</span>`;
     if (it.btn !== undefined) return wrap(`${it.l ? `<span>${esc(it.l)}</span>` : ""}${reg(it, `<button @@>${esc(it.btn)}</button>`)}`);
-    if (it.row) return wrap(`<div style="display:flex;gap:10px;align-items:${it.row.some(x => x.grid) ? "flex-start" : "center"};flex-wrap:${it.row.some(x => x.grid) ? "nowrap" : "wrap"}">${it.row.map(x => one(x, true)).join("")}</div>`);
+    if (it.row) return wrap(`<div style="display:flex;gap:10px;align-items:${it.row.some(x => x.grid) ? "flex-start" : "center"};flex-wrap:${it.row.some(x => x.grid) ? "nowrap" : "wrap"}">${it.row.map((x, i) => one(!inline && !i && x.l && (x.text || x.sel || x.type || x.out !== undefined) ? {...x, lead: true} : x, true)).join("")}</div>`);
     if (it.items) return wrap(`<div style="display:flex;flex-direction:column;gap:6px">${it.items.map(x => one(x, true)).join("")}</div>`);
     if (it.grid) return wrap(etabsGridHtml(it, reg));
     if (it.cols) return wrap(`<div style="display:grid;grid-template-columns:repeat(${it.cols},auto);gap:4px 14px;justify-content:start;align-items:center">${it.items.map(x => one(x, true)).join("")}</div>`);
     const c = `${ctl(it)}${unit(it.u)}`;
-    return inline ? wrap(`${it.l ? `<span>${esc(it.l)}</span>` : ""}${c}`) : it.l ? wrap(`<span style="display:grid;grid-template-columns:minmax(190px,auto) auto;gap:8px;align-items:center"><span>${esc(it.l)}</span><span style="display:inline-flex;gap:6px;align-items:center">${c}</span></span>`) : wrap(c);
+    return inline ? wrap(`${it.l ? `<span${it.lead ? ` style="width:192px;flex:none"` : ""}>${esc(it.l)}</span>` : ""}${c}`) : it.l ? wrap(`<span style="display:grid;grid-template-columns:minmax(${it.indent ? 172 : 194}px,max-content) max-content;gap:8px;align-items:center"><span>${esc(it.l)}</span><span style="display:inline-flex;gap:6px;align-items:center">${c}</span></span>`) : wrap(c);
   };
   const group = g => {
     if (!g.g && g.g !== "") return one(g, false);
@@ -35527,12 +35690,16 @@ async function hmMassData(after, pick, how) {
     L.append(box, src); R.append(mul, opt); g.append(L, R); db.prepend(g);
     q(d, "#mLump").closest("label").style.display = "none";
   }
+  if (program === "etabs") q(d, "#mT").outerHTML = `<div id="mT" class="mslists"></div>`;
   const sync = () => {
-    const on = q(d, "#mL").checked; q(d, "#mMul").disabled = !on;
+    const on = q(d, "#mL").checked; q(d, "#mMul").disabled = !on; q(d, "#mMul").classList.toggle("dis", !on);
     if (q(d, "#mM")) ["#mX", "#mY"].forEach(s => q(d, s).disabled = !q(d, "#mM").checked);
   };
   const paint = () => {
-    q(d, "#mT").innerHTML = `<tr><th>Load Pattern</th><th>Multiplier</th></tr>
+    // ETABS: the edit line over two lists side by side; the two lines of a row are picked together.
+    if (program === "etabs") q(d, "#mT").innerHTML = `<span>Load Pattern</span><span>Multiplier</span><select id="mP">${opts(pats, at >= 0 ? loads[at].pattern : (pats[0] || [])[0])}</select><input id="mF" type="number" step="any" value="${at >= 0 ? loads[at].factor : 1}">`
+      + ["pattern", "factor"].map(k => `<div class="msl">${loads.map((l, i) => `<div data-i="${i}" class="${i === at ? "on" : ""}">${esc(String(l[k]))}</div>`).join("")}</div>`).join("");
+    else q(d, "#mT").innerHTML = `<tr><th>Load Pattern</th><th>Multiplier</th></tr>
       <tr><td><select id="mP">${opts(pats, at >= 0 ? loads[at].pattern : (pats[0] || [])[0])}</select></td><td><input id="mF" type="number" step="any" value="${at >= 0 ? loads[at].factor : 1}"></td></tr>`
       + loads.map((l, i) => `<tr data-i="${i}" class="${i === at ? "sel" : ""}" style="cursor:default${i === at ? ";background:var(--sel,#cde)" : ""}"><td>${esc(l.pattern)}</td><td>${esc(String(l.factor))}</td></tr>`).join("");
     d.querySelectorAll("#mT [data-i]").forEach(r => r.onclick = () => { at = +r.dataset.i; paint(); });
@@ -35550,7 +35717,7 @@ async function hmMassData(after, pick, how) {
     const L = document.createElement("div"), R = document.createElement("div"), box = document.createElement("fieldset");
     db.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:12px"; box.style.margin = "0 0 8px"; box.appendChild(nm); nm.style.padding = "8px 4px";
     L.append(box, src); R.append(mul, opt); db.append(L, R); d.style.width = "920px";
-    q(d, "#mT").style.width = "100%"; q(d, "#mT").parentElement.style.cssText = "flex:1;min-height:120px;border:1px solid #888;background:#fff";
+    q(d, "#mT").style.width = "100%"; q(d, "#mT").parentElement.style.cssText = "flex:1";
     d.querySelectorAll(".db label").forEach(l => l.style.margin = "6px 0");
     if (!ms.move && !(ms.move_x || ms.move_y)) { q(d, "#mX").value = 0.05; q(d, "#mY").value = 0.05; }
   }
@@ -37648,7 +37815,7 @@ function sapRepOptions(after) {
 // length unit, Pick Two Points on Model, Reset Form to Default Values; OK, Close, Apply.
 function sapMove() {
   const U = esc(hmU().l), row = (t, id) => `<span>${t}</span><span><input id="${id}" value="0" style="width:110px"> ${U}</span>`;
-  const d = dialog("Move Selected Objects", `<div style="margin:2px 0 6px">Change Coordinates by:</div><div class="g2" style="padding-left:10px">${row("Delta X", "smX")}${row("Delta Y", "smY")}${row("Delta Z", "smZ")}</div>
+  const d = dialog("Move Selected Objects", `<fieldset style="border-bottom:0;border-left:0;border-right:0"><legend>Change Coordinates by:</legend><div class="g2" style="grid-template-columns:1fr auto">${row("Delta X", "smX")}${row("Delta Y", "smY")}${row("Delta Z", "smZ")}</div></fieldset>
     <div style="text-align:center;margin:8px 0"><button type="button" id="smP" style="min-width:200px">Pick Two Points on Model</button></div><div style="text-align:center;margin:12px 0 4px"><button type="button" id="smR" style="min-width:200px">Reset Form to Default Values</button></div>`,
     [["OK", d => { go(d, true); return false; }], ["Close"], ["Apply", d => { go(d, false); return false; }, true]], {width: 330});
   q(d, "#smP").onclick = () => etePick(d, 2, pts => { q(d, "#smX").value = num(pts[1][0] - pts[0][0]); q(d, "#smY").value = num(pts[1][1] - pts[0][1]); q(d, "#smZ").value = num(pts[1][2] - pts[0][2]); });
@@ -38114,7 +38281,7 @@ async function sapOtherLoads(kind, el) {
     ${kind === "cable" ? `<label style="display:block"><input type="checkbox" checked> Show Joint Loads with Span Loads</label><label style="display:block"><input type="checkbox" id="olV" checked> Show Span Loading Values</label>` : kind === "tendon" && !el ? `<label style="display:block"><input type="checkbox" id="olV" checked> Show Calculated Loading Values</label>` : ""}`,
     [["OK", d => go(d)], ["Close"], ["Apply", d => { go(d); return false; }, true]], {width: 370});
   const go = d => { const o = q(d, "[name=olO]:checked"), t = o && !o.disabled && tabOf(o.value); if (!t) return false; (t.own ? showOwn : sapLoadsShow)(t, q(d, "#olP").value, !q(d, "#olV") || q(d, "#olV").checked); return true; };
-  const sync = () => { d.querySelectorAll("[name=olO]").forEach(x => { x.disabled = !tabOf(x.value); x.parentElement.style.color = x.disabled ? "#999" : ""; }); let c = q(d, "[name=olO]:checked"); const first = el && d.querySelector('[name=olO][value="Temperature Values"]:not(:disabled)') || d.querySelector("[name=olO]:not(:disabled)"); if (first && c.disabled) { first.checked = true; c = first; }
+  const sync = () => { d.querySelectorAll("[name=olO]").forEach(x => { x.disabled = !tabOf(x.value); }); let c = q(d, "[name=olO]:checked"); const first = el && d.querySelector('[name=olO][value="Temperature Values"]:not(:disabled)') || d.querySelector("[name=olO]:not(:disabled)"); if (first && c.disabled) { first.checked = true; c = first; }
     d.querySelectorAll("[data-cs]").forEach(x => { x.disabled = kind !== "link" && (c.disabled || x.dataset.cs !== c.value); x.selectedIndex = x.disabled ? -1 : Math.max(0, x.selectedIndex); }); [...d.querySelectorAll("button")].filter(b => /^(OK|Apply)$/.test(b.textContent)).forEach(b => b.disabled = !first); };
   q(d, "#olP").onchange = sync; d.querySelectorAll("[name=olO]").forEach(x => x.onchange = sync); sync(); return d;
 }
@@ -43610,7 +43777,7 @@ async function edxCurveForm(o, kind) {
   const types = ["Straight", "Circular Curve", "Multilinear Curve", "Bezier Curve", "Spline Curve"];
   const j = await hmPost({tool: "etabs_objects", args: {}}).catch(() => null), have = ((j && j.ok && j.result) || {}).curves || [];
   const curveOf = edge => have.find(c => c.object === o.name && (slab ? c.kind === "floor edge " + edge : wall ? c.kind === "floor edge 1" : c.kind === "beam"));
-  const P = q0 => [q0[0], q0[1]], jn = q0 => String(pointAt.get(key(q0[0], q0[1], q0[2])) ?? "");
+  const P = q0 => [q0[0], q0[1]];
   const ends = edge => { if (o.type === "f") return [o.a, o.b]; const n = o.pts.length; return [o.pts[(edge - 1) % n], o.pts[edge % n]]; };
   const st = {edge: 1, type: "Straight", circ: "radius", radius: 0, cSide: "Left", aSide: "Right", third: [0, 0], rows: [], tension: 0};
   const load = () => {
@@ -43631,8 +43798,12 @@ async function edxCurveForm(o, kind) {
       ${slab ? `<span>Edge</span><select id="ctE">${opts(o.pts.map((_, i) => String(i + 1)), "1")}</select>` : ""}<span>${slab ? "Edge Type" : wall ? "Line Type" : "Frame Type"}</span><select id="ctT">${opts(types, st.type)}</select></div></fieldset>
       <fieldset><legend>Start Joint Object${wall ? "&nbsp; (Bottom of Wall)" : ""}</legend><div class="g2" id="ctS"></div></fieldset><fieldset><legend>End Joint Object${wall ? "&nbsp; (Bottom of Wall)" : ""}</legend><div class="g2" id="ctJ"></div></fieldset></div>
       <div><fieldset id="ctPF" style="min-height:230px"><legend id="ctL"></legend><div id="ctP"></div></fieldset><fieldset id="ctMF"><legend id="ctML"></legend><div class="g2" id="ctM" style="grid-template-columns:auto 1fr auto 1fr"></div></fieldset>
-      <div style="text-align:center;margin-top:6px"><button type="button" id="ctR">Refresh Window</button></div></div></div>`,
+      <div id="ctB" style="display:flex;gap:16px;align-items:center;justify-content:center;margin-top:10px"><button type="button" id="ctR" style="width:110px">Refresh Window</button></div></div></div>`,
     [["OK", d => { go(d); return false; }, true], ["Cancel"]], {width: 820});
+  // One row under the right column, as pictured: Refresh Window, OK, Cancel.
+  dfInto(d, "#ctB", true); q(d, "#ctB .df").style.padding = "0";
+  // The joints by their unique names, as the form shows them (4 and 3 for B1, not a label with its story).
+  const info = program === "etabs" ? await etsInfo() : new Map(), jn = q0 => { const n = String(pointAt.get(key(q0[0], q0[1], q0[2])) ?? ""); return etsUnique(info, etsLabel(n) + "@" + etsJointStory(n)) || n; };
   const endRows = () => { const [a, b] = ends(st.edge); q(d, "#ctS").innerHTML = `<span>Name</span><input value="${esc(jn(a))}" readonly>` + ro("Global X", a[0]) + ro("Global Y", a[1]); q(d, "#ctJ").innerHTML = `<span>Name</span><input value="${esc(jn(b))}" readonly>` + ro("Global X", b[0]) + ro("Global Y", b[1]); };
   const centre = () => {
     // The circle through the ends and the third point (Specify Third Point), or by the radius and its sides.
