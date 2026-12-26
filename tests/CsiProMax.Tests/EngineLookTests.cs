@@ -31,6 +31,26 @@ static class EngineLookTests
             Check(page.Contains(".dlg.wpf"), "SAP2000's Assign forms have no look of their own");
         });
 
+        // Ahmed 2026-12-26, on 0.4.127: "the forms are still not the same". SAP2000's own load forms were built, but the menu
+        // still opened the general ones; and its grey forms were drawn with the pictures' widths but not their rows.
+        yield return ("engine look: a SAP2000 model gets SAP2000's own Assign menu", () =>
+            Check(page.Contains("if (program === \"sap2000\") m.Assign = hmSapAssignMenu();"), "the Assign menu opens the general load forms, not SAP2000's"));
+
+        yield return ("engine look: SAP2000's grey forms are drawn in the pictures' own proportions", () =>
+        {
+            var grey = new Regex(Regex.Match(page, @"program === ""sap2000"" \? \(/(.+?)/i\.test\(title\) \? "" wpf""").Groups[1].Value, RegexOptions.IgnoreCase);
+            foreach (var title in new[] { "Assign Frame Distributed Loads", "Move Selected Objects", "Divide Selected Frames", "Set 3D View", "Set 2D View", "Select by Groups", "Select Supported Joints", "Display Options", "Display Load Assigns - Joint Objects" })
+                Check(grey.IsMatch(title), title + " is pictured with grey square buttons");
+            foreach (var title in new[] { "Replicate", "Define Group Names", "Assign Display Colors", "Choose Tables for Display" })
+                Check(!grey.IsMatch(title), title + " is pictured with white round buttons");
+            Check(page.Contains(".dlg.wpf>:is(.db,.df){zoom:.8"), "the pictures were taken at 125%, so their measures are drawn at 4/5");
+            Check(page.Contains("const sapFormWidth = {"), "the widths measured on the pictures are gone");
+        });
+
+        yield return ("engine look: Close is never greyed with OK and Apply in Display Load Assigns", () =>
+            // The buttons of a form carry data-b as the boxes did, so greying every [data-b] greyed Close too.
+            Check(!Regex.IsMatch(page, @"querySelectorAll\(""\[data-b\]""\)\.forEach\(\w+ => \{? ?\w+\.disabled"), "greying [data-b] greys the form's own buttons"));
+
         yield return ("engine look: each program's own colours in the model windows", () =>
         {
             Check(Regex.IsMatch(page, "column: \"#4254a0\""), "ETABS draws its frames in #4254a0");
