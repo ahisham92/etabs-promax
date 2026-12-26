@@ -20,7 +20,8 @@ static class SafeAssignMenuTests
             Check(html.Contains("if (program === \"safe\") return safeTemperature(shell, defs, u);", StringComparison.Ordinal) && html.Contains("<legend>Object Temperature Change</legend>", StringComparison.Ordinal), "SAFE's temperature forms are not SAFE's");
             Check(html.Contains("<label${program === \"safe\" ? \" hidden\" : \"\"}><input type=\"checkbox\" id=\"iT\"", StringComparison.Ordinal) && html.Contains("<label${program === \"safe\" ? \" hidden\" : \"\"}><input type=\"checkbox\" id=\"ipT\"", StringComparison.Ordinal), "SAFE's insertion point forms show the stiffness transform box");
             Check(html.Contains("${program === \"safe\" ? \"None\" : \"Default\"}: No Meshing for Straight Walls", StringComparison.Ordinal), "SAFE's wall mesh form is not SAFE's");
-            Check(html.Contains("x.disabled = none && program !== \"safe\";", StringComparison.Ordinal), "SAFE's release boxes are not live");
+            // ETABS's own picture shows them live too (Frame Releases Partial Fixity 1 none), so the form greys them in neither (2026-12-26).
+            Check(html.Contains("d.querySelectorAll(\"[data-i],[data-j]\").forEach(x => { if (none) x.checked = false; });", StringComparison.Ordinal) && !html.Contains("x.disabled = none", StringComparison.Ordinal), "SAFE's release boxes are not live");
         });
     }
 }
