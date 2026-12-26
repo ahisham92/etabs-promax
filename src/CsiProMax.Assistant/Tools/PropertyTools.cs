@@ -1,3 +1,4 @@
+using CsiProMax.ProgramFiles;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
@@ -237,12 +238,12 @@ public static class PropertyTools
             }, a => a.Flag("delete") ? $"Delete the link {a.Text("name")}" : $"Define the link {a.Text("name")}"),
         new("assign_frame_data",
             "Assigns to frames (label@story) what Assign > Frame offers: release_i and release_j (any of P V2 V3 T M2 M3; [] takes them off), partial_fixity (Frame Partial Fixity Springs on released ends, e.g. {\"M3I\": 5000, \"M3J\": 5000}, stiffness in the model's units; 0 takes one off), angle (local axis 2 rotation, degrees), cardinal (insertion point 1 to 11: 10 centroid, 8 top center), offset_i, offset_j and rigid_zone (end length offsets, rigid zone factor 0 to 1), modifiers (AMOD A2MOD A3MOD JMOD I2MOD I3MOD MMOD WMOD), spring (a line spring property; \"\" takes it off) hinges (Assign > Frame > Hinges: auto hinges from the code's tables, each {at: relative distance 0 to 1, dof: M3 M2 P V2 V3 T P-M2-M3 P-M3 M3-V2}; [] takes them off; for a pushover), hinge_lines (the frame's hinges in the program's own .e2k words after HINGEASSIGN label story, e.g. [\"HINGEDISTRTYPE \\\"User Defined\\\"\", \"AUTOHINGETYPE \\\"ASCE41-17\\\"  TABLEITEM \\\"Steel Beams\\\"  DOF \\\"M3\\\"  LOCATIONTYPE \\\"RelDist\\\"  RDISTANCE 0.05\"]; [] takes them off) and reverse (Assign > Frame > Reverse Connectivity: global keeps the assigns in the same global orientation, local in the same local orientation)." +
-            " tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Frame Assignments - Output Stations\": [{\"StationOpt\": \"Min Stations\", \"MinStations\": \"5\"}]} (property_definitions lists them under assign_tables; [] takes a table off). Only what is given changes.",
-            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"release_i":{"type":"array","items":{"type":"string"}},"release_j":{"type":"array","items":{"type":"string"}},"partial_fixity":{"type":"object","additionalProperties":{"type":"number"}},"angle":{"type":"number"},"cardinal":{"type":"integer"},"offset_i":{"type":"number"},"offset_j":{"type":"number"},"rigid_zone":{"type":"number"},"modifiers":""" + Numbers + ""","spring":{"type":"string"},"hinges":{"type":"array","items":{"type":"object","required":["at","dof"],"properties":{"at":{"type":"number"},"dof":{"type":"string"}}}},"hinge_lines":{"type":"array","items":{"type":"string"}},"tables":{"type":"object"},"reverse":{"type":"string","enum":["global","local"]}}}""",
+            " tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Frame Assignments - Output Stations\": [{\"StationOpt\": \"Min Stations\", \"MinStations\": \"5\"}]} (property_definitions lists them under assign_tables; [] takes a table off). unique_name: a new unique name for one object, as typed over in its Information form. Only what is given changes.",
+            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"release_i":{"type":"array","items":{"type":"string"}},"release_j":{"type":"array","items":{"type":"string"}},"partial_fixity":{"type":"object","additionalProperties":{"type":"number"}},"angle":{"type":"number"},"cardinal":{"type":"integer"},"offset_i":{"type":"number"},"offset_j":{"type":"number"},"rigid_zone":{"type":"number"},"modifiers":""" + Numbers + ""","spring":{"type":"string"},"hinges":{"type":"array","items":{"type":"object","required":["at","dof"],"properties":{"at":{"type":"number"},"dof":{"type":"string"}}}},"hinge_lines":{"type":"array","items":{"type":"string"}},"tables":{"type":"object"},"unique_name":{"type":"string"},"reverse":{"type":"string","enum":["global","local"]}}}""",
             Ask.Changes, AssignFrames, a => "Assign frame data"),
         new("assign_shell_data",
-            "Assigns to slabs and walls (label@story) what Assign > Shell offers: modifiers (F11MOD F22MOD F12MOD M11MOD M22MOD M12MOD V13MOD V23MOD MMOD WMOD) and spring (an area spring property, e.g. soil under a mat; \"\" takes it off); opening (Assign > Shell > Opening: true makes the area an opening, false a slab or wall again); tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Area Assignments - Additional Mass\": [{\"AddedMass\": \"0.1\"}]} (property_definitions lists them under assign_tables; [] takes a table off).",
-            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"modifiers":""" + Numbers + ""","spring":{"type":"string"},"opening":{"type":"boolean"},"tables":{"type":"object"}}}""",
+            "Assigns to slabs and walls (label@story) what Assign > Shell offers: modifiers (F11MOD F22MOD F12MOD M11MOD M22MOD M12MOD V13MOD V23MOD MMOD WMOD) and spring (an area spring property, e.g. soil under a mat; \"\" takes it off); opening (Assign > Shell > Opening: true makes the area an opening, false a slab or wall again); tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Area Assignments - Additional Mass\": [{\"AddedMass\": \"0.1\"}]} (property_definitions lists them under assign_tables; [] takes a table off). unique_name: a new unique name for one object, as typed over in its Information form.",
+            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"modifiers":""" + Numbers + ""","spring":{"type":"string"},"opening":{"type":"boolean"},"tables":{"type":"object"},"unique_name":{"type":"string"}}}""",
             Ask.Changes, AssignShells, a => "Assign shell data"),
         new("reverse_objects",
             "SAP2000's Assign > Area > Reverse Local 3 and Assign > Cable/Link > Reverse Connectivity: reverses the corner order of areas (label@story; kind area, the default), so the local 3 axis points the other way, or the I and J ends of cables and links (kind cable or link, objects by SAP2000 name). keep: \"global\" (default) keeps the assignments in the same global orientation (an area load along local 3 changes sign), \"local\" keeps them in the same local orientation.",
@@ -302,8 +303,8 @@ public static class PropertyTools
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
             Ask.Changes, SwitchSolidFaces, a => "Switch solid faces"),
         new("assign_joint_data",
-            "Assigns to joints (point@story) what Assign > Joint offers: restraint (any of UX UY UZ RX RY RZ; [] frees the joint) and spring (a point spring property; \"\" takes it off); tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Joint Assignments - Additional Mass\": [{\"MassXY\": \"2\"}]} (property_definitions lists them under assign_tables; [] takes a table off).",
-            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"restraint":{"type":"array","items":{"type":"string"}},"spring":{"type":"string"},"tables":{"type":"object"}}}""",
+            "Assigns to joints (point@story) what Assign > Joint offers: restraint (any of UX UY UZ RX RY RZ; [] frees the joint) and spring (a point spring property; \"\" takes it off); tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Joint Assignments - Additional Mass\": [{\"MassXY\": \"2\"}]} (property_definitions lists them under assign_tables; [] takes a table off). unique_name: a new unique name for one object, as typed over in its Information form. special true keeps a joint nothing stands on (the Information form's Special Joint).",
+            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"restraint":{"type":"array","items":{"type":"string"}},"spring":{"type":"string"},"tables":{"type":"object"},"unique_name":{"type":"string"},"special":{"type":"boolean"}}}""",
             Ask.Changes, AssignJoints, a => "Assign joint data"),
         new("property_definitions",
             "What the property forms show: material types and each material's values, every section shape with its dimensions, the frame and shell sections with their modifiers, slab and modeling types, the spring properties with where they are used; with objects (label@story), what is assigned to each.",
@@ -438,10 +439,11 @@ public static class PropertyTools
         if (hingeLines is not null && m0.Target == "sap2000" && hingeLines.Any(x => x.TrimStart().StartsWith("AUTOHINGETYPE", StringComparison.OrdinalIgnoreCase)))
             throw new ToolInputException("SAP2000 26.3 has no FEMA 356 auto hinge (Assign > Frame > Hinges offers ASCE 41-17, ASCE 41-13 and Idealized Flexural), so these lines are not its own: give 'hinges' (M3 on a concrete beam is saved as ASCE 41-17's), its own hinge table in 'tables', or a user defined hinge (HINGEPROP).");
         var tables = AssignRows(a);
+        var unique = UniqueName(a, m0, objects, EdbObjectIds.Kind.Frame);
         Dictionary<string, double>? fixity = Has(a, "partial_fixity") ? Values(a, "partial_fixity", true).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value, StringComparer.Ordinal) : null;
         var reverse = a.Text("reverse", "").Trim().ToLowerInvariant();
         if (reverse is not ("" or "global" or "local")) throw new ToolInputException("reverse is global (keep assigns in the same global orientation) or local (keep them in the same local orientation).");
-        if (ri is null && rj is null && fixity is null && angle is null && cardinal is null && oi is null && oj is null && rz is null && mods.Count == 0 && spring is null && hinges is null && hingeLines is null && tables is null && reverse.Length == 0)
+        if (ri is null && rj is null && fixity is null && angle is null && cardinal is null && oi is null && oj is null && rz is null && mods.Count == 0 && spring is null && hinges is null && hingeLines is null && unique is null && tables is null && reverse.Length == 0)
             throw new ToolInputException("Give what to assign: release_i, release_j, partial_fixity, angle, cardinal, offset_i, offset_j, rigid_zone, modifiers, spring, hinges, tables or reverse.");
         if (reverse.Length > 0)
             foreach (var (label, story) in objects)
@@ -499,6 +501,7 @@ public static class PropertyTools
                 if (hinges is not null) PropertyDefs.SetHinges(m, label, story, hinges);
                 if (hingeLines is not null) PropertyDefs.SetHingeLines(m, label, story, hingeLines);
                 if (tables is not null) AssignTables.Set(x, tables);
+                if (unique is not null) x.UniqueName = unique;
                 if (reverse.Length > 0 && m.Line(label) is { } ln)
                 {
                     // Assign > Frame > Reverse Connectivity: end I becomes end J. Keeping the assigns in the same global
@@ -543,8 +546,9 @@ public static class PropertyTools
         var mods = Values(a, "modifiers", true);
         var spring = Spring(a, m0, "area");
         var tables = AssignRows(a);
+        var unique = UniqueName(a, m0, objects, EdbObjectIds.Kind.Shell);
         bool? opening = Has(a, "opening") ? a.Flag("opening") : null;
-        if (mods.Count == 0 && spring is null && tables is null && opening is null) throw new ToolInputException("Give what to assign: modifiers, spring, opening or tables.");
+        if (mods.Count == 0 && spring is null && tables is null && opening is null && unique is null) throw new ToolInputException("Give what to assign: modifiers, spring, opening or tables.");
         if (tables is not null) Core(() => { AssignTables.Set(new AreaAssign(), tables); return 0; });
         if (m0.Target == ProgramOptions.Safe && tables?.Keys.Any(t => t.Equals(SafeKept.RibTable, StringComparison.OrdinalIgnoreCase)) == true
             && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Floor) is { Item1: { } wall })
@@ -559,6 +563,7 @@ public static class PropertyTools
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
                 if (opening is { } op) PropertyDefs.Put(x.Extra, "OPENING", op ? "\"Yes\"" : null);
                 if (tables is not null) AssignTables.Set(x, tables);
+                if (unique is not null) x.UniqueName = unique;
             }
             return (JsonNode)new JsonObject { ["assigned"] = objects.Count };
         }));
@@ -1118,11 +1123,13 @@ public static class PropertyTools
         if (restraint?.FirstOrDefault(r => !Dofs.Contains(r)) is { } bad) throw new ToolInputException($"'{bad}' is not one of {string.Join(", ", Dofs)}.");
         var spring = Spring(a, m0, "point");
         var tables = AssignRows(a);
+        var unique = UniqueName(a, m0, objects, EdbObjectIds.Kind.Joint);
+        bool? special = Has(a, "special") ? a.Flag("special") : null;
         // SAFE has no panel zones: SAFE 20.1's Assign > Joint offers restraints, springs, additional mass and floor meshing
         // only (Ehab's pictures, issue 784, 2026-12-15), so a panel zone row is hidden on a SAFE model (Ahmed 2026-12-21).
         if (m0.Target == ProgramOptions.Safe && tables?.Keys.FirstOrDefault(t => t.Contains("Panel Zone", StringComparison.OrdinalIgnoreCase)) is { } pz)
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no panel zones: table '{pz}' is another program's, so it is hidden on a {StructuralModel.TargetName(ProgramOptions.Safe)} model.");
-        if (restraint is null && spring is null && tables is null) throw new ToolInputException("Give what to assign: restraint, spring or tables.");
+        if (restraint is null && spring is null && tables is null && unique is null && special is null) throw new ToolInputException("Give what to assign: restraint, spring or tables.");
         if (tables is not null) Core(() => { AssignTables.Set(new PointAssign(), tables); return 0; });
         return Core(() => link.Edit(m =>
         {
@@ -1133,9 +1140,48 @@ public static class PropertyTools
                 if (restraint is not null) x.Restraint = restraint.Count == 0 ? null : string.Join(" ", Dofs.Where(restraint.Contains));
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
                 if (tables is not null) AssignTables.Set(x, tables);
+                if (unique is not null) x.UniqueName = unique;
+                if (special is { } own) { x.Special = own; PropertyDefs.Put(x.Extra, "USERJOINT", own ? "\"Yes\"" : null); }
             }
             return (JsonNode)new JsonObject { ["assigned"] = objects.Count };
         }));
+    }
+
+    /// <summary>What the model's objects are called in the program's own file: ETABS's and SAFE's (.EDB, .FDB) unique name and GUID
+    /// (SAP2000's label is its name). A file that is gone or cannot be read gives the numbers a new file would have.</summary>
+    private static Dictionary<EdbObjectIds.Key, EdbObjectIds.Id> ObjectIds(StructuralModel m)
+    {
+        var path = m.OpenedFrom?.Path ?? "";
+        IReadOnlyDictionary<EdbObjectIds.Key, EdbObjectIds.Id> known = new Dictionary<EdbObjectIds.Key, EdbObjectIds.Id>();
+        if (System.IO.Path.GetExtension(path).ToLowerInvariant() is ".edb" or ".fdb" && File.Exists(path))
+            try { known = EdbObjectIds.OfFile(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException) { return []; }
+        return EdbObjectIds.Of(m, known);
+    }
+
+    /// <summary>The unique name asked for, checked: one object only, and no other of its kind has it.</summary>
+    private static string? UniqueName(JsonElement a, StructuralModel m, List<(string, string)> objects, EdbObjectIds.Kind kind)
+    {
+        if (!Has(a, "unique_name")) return null;
+        var name = a.Text("unique_name", "").Trim();
+        if (name.Length == 0) throw new ToolInputException("A unique name cannot be empty.");
+        if (m.Target == ProgramOptions.Sap2000) throw new ToolInputException($"{StructuralModel.TargetName(m.Target)} has no unique names: an object's label is its name.");
+        if (objects is not [var (label, story)]) throw new ToolInputException("A unique name is one object's: give one object.");
+        var mine = new EdbObjectIds.Key(kind, label, story);
+        if (ObjectIds(m).FirstOrDefault(x => x.Key.Kind == kind && x.Key != mine && x.Value.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Value: not null } other)
+            throw new ToolInputException($"{other.Key.Label} at {other.Key.Story} has the unique name {name} already.");
+        return name;
+    }
+
+    /// <summary>The words of an object's own lines with their values (CARDINALPOINT TOP, OBJMESHTYPE DEFAULT): what its Information
+    /// form shows is read from them, never assumed. A word said more than once (MESHAT) has its values with a comma between.</summary>
+    private static JsonObject WordsOf(Assign a)
+    {
+        var words = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in a.Extra)
+            for (var i = 0; i + 1 < line.Count; i += 2)
+                words[line[i]] = (words.TryGetValue(line[i], out var had) ? had + "," : "") + E2k.E2kText.Unquote(line[i + 1]);
+        return new(words.Select(w => KeyValuePair.Create(w.Key, (JsonNode?)w.Value)));
     }
 
     private static JsonNode TablesOf(Assign a) => JsonSerializer.SerializeToNode(AssignTables.Shown(a)) ?? new JsonObject();
@@ -1230,6 +1276,19 @@ public static class PropertyTools
         if (objects.Count > 0)
         {
             var list = new JsonArray();
+            var ids = m.Target == ProgramOptions.Sap2000 ? [] : ObjectIds(m);
+            // The object's own name and GUID, its words, and the names of the joints it stands on, for its Information form.
+            JsonObject With(JsonObject o, EdbObjectIds.Kind kind, string label, string story, Assign? own)
+            {
+                var id = ids.GetValueOrDefault(new(kind, label, story));
+                o["unique_name"] = id?.Name ?? "";
+                o["guid"] = id?.Guid ?? "";
+                if (kind == EdbObjectIds.Kind.Joint) o["special"] = (own as PointAssign)?.Special ?? (id?.Special == true || own is not null && PropertyDefs.Value(own.Extra, "USERJOINT") is not null);
+                o["words"] = own is null ? new JsonObject() : WordsOf(own);
+                if (own is not null && kind != EdbObjectIds.Kind.Joint)
+                    o["joints"] = new JsonObject(EdbObjectIds.JointsOf(m, own).Distinct().Select(j => KeyValuePair.Create(j.Point + "@" + j.Story, (JsonNode?)(ids.GetValueOrDefault(new(EdbObjectIds.Kind.Joint, j.Point, j.Story))?.Name ?? ""))));
+                return o;
+            }
             foreach (var x in objects)
             {
                 var at = x.LastIndexOf('@'); if (at <= 0) continue;
@@ -1237,7 +1296,7 @@ public static class PropertyTools
                 if (m.LineAssigns.Find(y => y.Label == label && y.Story == story) is { } l)
                 {
                     var (i, j) = PropertyDefs.ReleasesOf(l);
-                    list.Add(new JsonObject
+                    list.Add(With(new JsonObject
                     {
                         ["object"] = x, ["kind"] = "frame", ["section"] = l.Section, ["loads"] = m.LineLoads.Count(q => q.Object == label && q.Story == story),
                         ["release_i"] = new JsonArray(i.Select(r => (JsonNode)r).ToArray()), ["release_j"] = new JsonArray(j.Select(r => (JsonNode)r).ToArray()),
@@ -1250,21 +1309,21 @@ public static class PropertyTools
                         ["hinge_lines"] = new JsonArray(PropertyDefs.HingeLinesOf(m, label, story).Select(x => (JsonNode)x).ToArray()),
                         ["pier"] = PropertyDefs.Value(l.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(l.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "LINE", label, story),
                         ["tables"] = TablesOf(l),
-                    });
+                    }, EdbObjectIds.Kind.Frame, label, story, l));
                 }
                 else if (m.AreaAssigns.Find(y => y.Label == label && y.Story == story) is { } ar)
-                    list.Add(new JsonObject
+                    list.Add(With(new JsonObject
                     {
                         ["object"] = x, ["kind"] = "shell", ["section"] = ar.Section, ["modifiers"] = Numbers_(PropertyDefs.Modifiers(ar.Extra, PropertyDefs.ShellModifiers)), ["spring"] = PropertyDefs.Value(ar.Extra, "SPRINGPROP") ?? "",
                         ["diaphragm"] = ar.Diaphragm ?? "", ["opening"] = PropertyDefs.Value(ar.Extra, "OPENING") is { } op && op.Trim('"').Equals("Yes", StringComparison.OrdinalIgnoreCase),
                         ["angle"] = Num(PropertyDefs.Value(ar.Extra, "ANG")), ["mesh"] = PropertyDefs.Value(ar.Extra, "OBJMESHTYPE")?.Trim('"') ?? "",
                         ["pier"] = PropertyDefs.Value(ar.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(ar.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "AREA", label, story),
                         ["tables"] = TablesOf(ar),
-                    });
+                    }, EdbObjectIds.Kind.Shell, label, story, ar));
                 else if (m.PointAssigns.Find(y => y.Point == label && y.Story == story) is { } p)
-                    list.Add(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) });
+                    list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) }, EdbObjectIds.Kind.Joint, label, story, p));
                 else if (m.Point(label) is not null)
-                    list.Add(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = "", ["spring"] = "", ["diaphragm"] = "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = new JsonObject() });
+                    list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = "", ["spring"] = "", ["diaphragm"] = "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = new JsonObject() }, EdbObjectIds.Kind.Joint, label, story, null));
             }
             o["objects"] = list;
         }

@@ -69,6 +69,7 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakePanels(model, records); // slab panels the file itself holds
             CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakeJoistCode(model, records);
+            CsiProMax.ProgramFiles.EdbObjectIds.Keep(path, records); // unique names and GUIDs, for the Information forms
             var keptAside = "";
             if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
             var panels = PanelsKept.Read(model, path, CsiProMax.ProgramFiles.EdbEdits.PanelPlaces(records)); // slab panels and support lines, kept beside the file

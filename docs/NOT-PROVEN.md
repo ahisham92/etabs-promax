@@ -667,3 +667,17 @@ III or IV (it gives nought, and the form gives no spectrum), and TSC-2018, which
 
 ETABS leaves 18 of these tables out of its own .e2k (NBCC, the Italian codes, KBC, KDS, Mexico, NEHRP 97, NZS 1170). One of those made in the
 Engine goes into an exported .e2k as User Defined points. One read from an .EDB has no points there, and an .e2k does not carry it, as with ETABS's own export.
+
+## The right-click Information forms (2026-12-26)
+
+ETABS's Slab Information is built from pictures of its three tabs. What no picture or save shows:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
+| Beam, Column, Brace, Wall, Deck and Joint Information, and SAFE's: the order and words of their rows | ETABS 23.2's help pages of the same forms, and the look of Slab Information | A picture of each form's three tabs |
+| Slab Information: the rows under Property Modifiers, Joint Offsets, Thickness Overwrites, Floor Meshing Options, Edge Releases and Groups, and the words of a value other than the default | The items of the Assign forms | Pictures with each one open, and with a value given |
+| The "..." button that opens an item's own Assign form | The program's property lists elsewhere | A picture of such a row picked |
+| ETABS Link Properties on a frame: left out, as the Engine does not hold a link property on a frame | | A save with one |
+| SAP2000's Frame, Area and Joint Information: the layout is the Engine's own | | A picture of each |
+| A unique name typed over, in the .EDB | The "Name" of the object's own record | A save with one typed over |
+| A joint made special, or no longer, in the .EDB | Field 15 of the joint's record, as ETABS writes it for a joint drawn on its own | A save with it changed |

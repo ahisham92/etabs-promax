@@ -109,6 +109,7 @@ public static partial class EdbSave
         // What SAFE's own forms set and its text has no line for: without it, saving a file opened here took an area spring's
         // nonlinear option and a slab's orthotropic thicknesses out of it (P0155 061520, 2026-12-23).
         EdbSafeValues.Take(model, records);
+        EdbObjectIds.Keep(path, records);
         return model;
     }
 
@@ -474,6 +475,7 @@ public static partial class EdbSave
         // The renames go last: every other step names the stories as the file still does (a story renamed and given
         // another height, a new model saved into the program's own generic file: Story1 3 m to L1 3.5 m, Ehab 2026-12-07).
         foreach (var (from, to) in renamed) { plan.Add(($"rename story {from} to {to}", e => e.RenameStory(from, to))); edits.Add($"rename story {from} to {to}"); }
+        UniqueNameSteps(target, names, (what, step) => { plan.Add((what, step)); edits.Add(what); }); // EdbSave.ObjectNames.cs
         // The beams' overwrites after them: a beam is found by the label and story it has in the end.
         if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: true)) { plan.Add(step); edits.Add(step.What); }
         foreach (var step in LabelRenameSteps(labelRenames).Reverse()) { plan.Insert(0, step); edits.Insert(0, step.What); }
