@@ -6707,27 +6707,27 @@ async function etlSheetSetupForm() {
   for (const k of Object.keys(v)) if (row[k] !== undefined && row[k] !== "") v[k] = row[k];
   const metric = !/^(ft|in|inch|feet)$/i.test(hmU().l), un = metric ? "mm" : "in", k = metric ? 25.4 : 1;
   const show = x => String(+(+x * k).toPrecision(10));
-  const num = (id, label) => `<span>${label}</span><input id="es${id}" value="${esc(show(v[id]))}" style="width:130px"><span class="un">${un}</span>`;
-  const sel = (id, label) => `<span>${label}</span><select id="es${id}" style="width:150px">${opts(etlSheetLists[id].map(x => Array.isArray(x) ? [x[0], x[1]] : x), v[id])}</select><span></span>`;
+  const num = (id, label) => `<span>${label}</span><input id="es${id}" value="${esc(show(v[id]))}" style="width:100%;box-sizing:border-box"><span class="un">${un}</span>`;
+  const sel = (id, label) => `<span>${label}</span><select id="es${id}" style="width:100%">${opts(etlSheetLists[id].map(x => Array.isArray(x) ? [x[0], x[1]] : x), v[id])}</select><span></span>`;
   const d = dialog("Drawing Sheet Setup", `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px">
-      <fieldset><legend>Drawing Units and Size</legend><div class="g3" style="display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center">
+      <fieldset><legend>Drawing Units and Size</legend><div class="g3" style="display:grid;grid-template-columns:110px 1fr auto;gap:5px 10px;align-items:center">
         ${sel("SheetType", "Sheet Type")}${sel("SheetSize", "Sheet Size")}${num("SheetWidth", "Sheet Width")}${num("SheetHeight", "Sheet Height")}</div></fieldset>
-      <fieldset><legend>Margin</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center">
+      <fieldset><legend>Margin</legend><div style="display:grid;grid-template-columns:110px 1fr auto;gap:5px 10px;align-items:center">
         ${num("MarginTop", "Top")}${num("MarginLeft", "Left")}${num("MarginRight", "Right")}${num("MarginBottom", "Bottom")}</div></fieldset>
-      <fieldset><legend>View Placement Options</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center">
+      <fieldset><legend>View Placement Options</legend><div style="display:grid;grid-template-columns:110px 1fr auto;gap:5px 10px;align-items:center">
         ${sel("Plans", "Plans")}${sel("Tables", "Tables")}${sel("Elevations", "Elevations")}</div>
         <label style="display:block;margin-top:6px"><input type="checkbox" id="esBeamElevNewLine" ${v.BeamElevNewLine === "Yes" ? "checked" : ""}>Beam Elevation on New Line</label></fieldset>
-      <fieldset><legend>Border and Title Block</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center">
+      <fieldset><legend>Border and Title Block</legend><div style="display:grid;grid-template-columns:110px 1fr auto;gap:5px 10px;align-items:center">
         <label style="grid-column:1/4"><input type="radio" name="esB" value="None" ${v.Border === "None" ? "checked" : ""}>None</label>
-        <label><input type="radio" name="esB" value="Predefined" ${v.Border === "Predefined" ? "checked" : ""}>Predefined</label><select id="esPosition" style="width:130px">${opts(etlSheetLists.Position, v.Position)}</select><span></span>
+        <label><input type="radio" name="esB" value="Predefined" ${v.Border === "Predefined" ? "checked" : ""}>Predefined</label><select id="esPosition" style="width:100%;box-sizing:border-box">${opts(etlSheetLists.Position, v.Position)}</select><span></span>
         ${num("TitleBlockSize", "&nbsp;&nbsp;&nbsp;&nbsp;Title Block Size")}
         <label><input type="radio" name="esB" value="User Defined" disabled>User Defined</label><button id="esImport" disabled>Click to Import...</button><span></span>
-        <span>Sheet No. Prefix</span><input id="esSheetNoPrefix" value="${esc(v.SheetNoPrefix)}" style="width:130px"><span></span>
-        <span>Sheet Title Prefix</span><input id="esSheetTitlePrefix" value="${esc(v.SheetTitlePrefix)}" style="width:130px"><span></span></div></fieldset>
-      <fieldset><legend>Text, Symbol, and Gap Sizes</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center">
+        <span>Sheet No. Prefix</span><input id="esSheetNoPrefix" value="${esc(v.SheetNoPrefix)}" style="width:100%;box-sizing:border-box"><span></span>
+        <span>Sheet Title Prefix</span><input id="esSheetTitlePrefix" value="${esc(v.SheetTitlePrefix)}" style="width:100%;box-sizing:border-box"><span></span></div></fieldset>
+      <fieldset><legend>Text, Symbol, and Gap Sizes</legend><div style="display:grid;grid-template-columns:110px 1fr auto;gap:5px 10px;align-items:center">
         ${num("TextHeight", "Basic Text Height")}${num("SymbolSize", "Basic Symbol Size")}${num("LineThickness", "Line Thickness")}${num("ViewGapDx", "View Gap - Dx")}${num("ViewGapDy", "View Gap - Dy")}
-        <span></span><button id="esRestore" style="width:130px">Restore Defaults</button><span></span></div></fieldset>
+        <span></span><button id="esRestore" style="width:100%;box-sizing:border-box">Restore Defaults</button><span></span></div></fieldset>
       <div id="esPic" style="border:1px solid var(--line);margin:0 0 9px;background:#fff;display:flex;align-items:center;justify-content:center;min-height:190px"></div>
     </div>`,
     [["OK", d => { etlSheetSave(d, un, k); return false; }, true], ["Cancel"]], {width: 690});
@@ -8411,7 +8411,7 @@ async function etgPrefs(kind, code, tab) {
   let cur = 0, picked = new Set([0]), activeTab = wall ? Math.max(0, etgWallTabs.findIndex(t => t[1] && t[1].includes(code))) : 0;
   const wallCodes = t => etgWallTabs[t][1] || etgCodes.shear_wall;
   const css = `<style>.etgG{border-collapse:collapse;width:100%;font-size:12px;background:#fff}.etgG th{background:#f0f0f0;border:1px solid #a0a0a0;font-weight:normal;padding:3px}.etgG td{border:1px solid #a0a0a0;padding:0 4px;height:24px}
-    .etgG td.n{background:#f0f0f0;width:34px;text-align:center}.etgG td.v{text-align:center;width:34%}.etgG tr.sel td.l{background:#0a64c8;color:#fff}.etgG tr.off td{background:#d4d4d4;color:#808080}
+    .etgG td.n{background:#fff;width:40px;text-align:center;white-space:nowrap}.etgG td.l{background:#f0f0f0;white-space:nowrap}.etgComp .etgG td.l{color:var(--group)}.etgG td.v{text-align:center;width:34%}.etgG tr.sel td.l{background:#0a64c8;color:#fff!important}.etgG tr.off td.v{background:#d4d4d4;color:#000}.dlg .etgG tr.off td.v :is(input,select):disabled{background:none;color:#000;border:0;opacity:1}.etgComp .etgDesc{background:var(--field)}.etgBox>button{min-width:82px}.etgBox>button+button{margin-left:9px;min-width:100px}
     .etgG td.v select,.etgG td.v input{width:100%;border:0;background:transparent;text-align:center;text-align-last:center;font:inherit;color:inherit}.etgG .b{color:#1515ff}.etgG .k{color:#000}.etgG .r{color:#e00000}
     .etgWrap{height:410px;overflow:auto;border:1px solid #808080;background:#a0a0a0}.etgBox{border:1px solid #c8c8c8;padding:6px 8px;margin:0}.etgBox legend{color:#1a3a9a}.etgDesc{height:360px;background:#e8e8e8;border:1px solid #c8c8c8;padding:4px;white-space:pre-wrap;font-size:12px;overflow:auto}
     .etgKey{display:grid;grid-template-columns:50px 1fr;gap:10px 4px;font-size:12px}.etgTabs{display:flex;gap:0;margin-bottom:-1px}.etgTabs button{border:1px solid #c8c8c8;border-bottom:0;background:#f4f4f4;padding:2px 8px;font-size:12px;min-width:0}.etgTabs button.on{background:#fff;position:relative;top:1px}</style>`;
@@ -8433,16 +8433,18 @@ async function etgPrefs(kind, code, tab) {
   const tabBar = composite ? `<div class="etgTabs">${tabs.map((t, i) => `<button type="button" data-t="${i}" class="${i === activeTab ? "on" : ""}">${esc(t[0])}</button>`).join("")}</div>`
     : wall ? `<div class="etgTabs">${etgWallTabs.map((t, i) => `<button type="button" data-w="${i}" class="${i === activeTab ? "on" : ""}">${esc(t[0])}</button>`).join("")}</div>` : "";
   const scope = composite ? "Current Tab" : "Selected Items";
-  const body = `${css}<div style="display:grid;grid-template-columns:${safeSlab ? "470px" : composite ? "470px 34px" : "460px"} 1fr;gap:10px">
+  const body = `${css}<div class="${composite && !safeSlab ? "etgComp" : ""}" style="display:grid;grid-template-columns:${safeSlab ? "470px" : composite ? "470px 34px" : "480px"} 1fr;gap:10px">
     <div><fieldset class="etgBox" style="padding:8px">${tabBar}<div class="etgWrap" id="etgWrap">${grid()}</div>
       ${composite ? `<div style="display:flex;justify-content:center;gap:40px;align-items:center;margin-top:10px"><span>Design Code</span><select id="etgCode" style="width:160px">${opts(codeList, code)}</select></div>` : ""}</fieldset>
       <div style="display:flex;gap:10px;margin-top:6px"><fieldset class="etgBox"><legend>Set To Default Values</legend><button type="button" id="etgDA">All Items</button> <button type="button" id="etgDS">${scope}</button></fieldset>
       <fieldset class="etgBox"><legend>Reset To Previous Values</legend><button type="button" id="etgRA">All Items</button> <button type="button" id="etgRS">${scope}</button></fieldset></div></div>
     ${composite && !safeSlab ? `<div style="align-self:center"><button type="button" id="etgMore" title="Edit the selected item's value">...</button></div>` : ""}
     <div><fieldset class="etgBox"><legend>Item Description</legend><div class="etgDesc" id="etgDesc">${safeSlab ? "" : esc(descOf(composite ? all.indexOf(shownIn(activeTab)[0]) : "code"))}</div></fieldset>
-      <fieldset class="etgBox" style="margin-top:8px"><legend>Explanation of Color Coding for Values</legend><div class="etgKey"><b style="color:#1515ff">Blue:</b><span>Default Value</span><b>Black:</b><span>Not a Default Value</span><b style="color:#e00000">Red:</b><span>Value that has changed during the current session</span></div></fieldset></div></div>`;
+      <fieldset class="etgBox" style="margin-top:8px"><legend>Explanation of Color Coding for Values</legend><div class="etgKey"><b style="color:#1515ff">Blue:</b><span>Default Value</span><b>Black:</b><span>Not a Default Value</span><b style="color:#e00000">Red:</b><span>Value that has changed during the current session</span></div></fieldset>${composite && !safeSlab ? `<div id="etgOK"></div>` : ""}</div></div>`;
   const dlg = dialog(title(), body, [["OK", () => { etgSave(); }], ["Cancel"]], {width: composite ? 800 : 740});
-  if (composite) cur = all.indexOf(shownIn(activeTab)[0]); else cur = "code"; picked = new Set(safeSlab ? [] : [cur]); // SAFE opens with no item picked and the description blank
+  if (composite) cur = all.indexOf(shownIn(activeTab)[0]); else cur = "code"; picked = new Set(); // no item is picked as it opens (pictured Design/10, 20, 30, 60; SAFE with the description blank)
+  if (!composite) cur = null;
+  if (composite && !safeSlab) { dfInto(dlg, "#etgOK", true); q(dlg, ".df").style.paddingTop = "28px"; } // OK and Cancel at the right, under the colours (picture 30)
   const redraw = () => { q(dlg, "#etgWrap").innerHTML = grid(); wire(); q(dlg, ".dt b").textContent = title(); };
   function wire() {
     dlg.querySelectorAll(".etgG tbody tr").forEach(tr => tr.onclick = e => {
@@ -8454,7 +8456,7 @@ async function etgPrefs(kind, code, tab) {
     dlg.querySelectorAll("[data-v]").forEach(b => b.onchange = () => { const x = all[+b.dataset.v]; x.v = b.value.trim(); if (!etgSame(x.v, x.was) || x.v !== x.was) etg.changed.add(key(x)); redraw(); });
     const c = q(dlg, "#etgCode"); if (c) c.onchange = () => { const v = c.value; dlg.close(); etgPrefs(kind, v, activeTab); };
   }
-  wire();
+  redraw();
   const set = (to, which) => { all.filter(which).forEach(x => { const v = to(x); if (v === null || v === undefined) return; if (v !== x.v) { x.v = v; etg.changed.add(key(x)); } }); redraw(); };
   const inScope = x => composite ? x.tab === activeTab : picked.has(all.indexOf(x));
   q(dlg, "#etgDA").onclick = () => set(x => x.def, () => true);
@@ -8491,7 +8493,7 @@ async function safeDesignCombos() {
   const now = (t.rows && t.rows.length ? t.rows : t.file_rows || []), other = now.filter(r => r["Combo Type"] !== "Strength"), chosen = new Set(now.filter(r => r["Combo Type"] === "Strength").map(r => r["Combo Name"]));
   const combos = ((await hmDefs()).combinations || []).map(c => c.name || c);
   const list = (id, xs) => `<select id="${id}" multiple size="13" style="width:100%">${xs.map(x => `<option>${esc(x)}</option>`).join("")}</select>`;
-  const d = dialog("Design Load Combinations Selection - Concrete Slab/Beam Design", `<div class="etdTabs" style="display:flex;gap:2px;margin-bottom:-1px"><button type="button" class="on">Strength</button></div>
+  const d = dialog("Design Load Combinations Selection - Concrete Slab/Beam Design", `<div class="etdTabs itabs" style="margin:0 0 6px"><button type="button" class="on">Strength</button></div>
     <fieldset><legend>Choose Combinations</legend><div style="display:grid;grid-template-columns:1fr 90px 1fr;gap:8px;align-items:center;padding:4px 14px">
       <div><div>List of Combinations</div>${list("scL", combos.filter(c => !chosen.has(c)))}</div>
       <div style="display:grid;gap:8px"><button type="button" id="scAdd">&raquo;</button><button type="button" id="scRem">&laquo;</button><button type="button" id="scShow" disabled>Show...</button></div>
@@ -8659,7 +8661,7 @@ async function etgAct(s) {
         <div><div>${what === "groups" ? "List of Groups" : "List of Combinations"}</div>${list("eL" + i, all.filter(x => !chosen[i].has(x)))}</div>
         <div style="display:grid;gap:8px">${what === "groups" ? `<button type="button" data-add="${i}">Add -&gt;</button><button type="button" data-rem="${i}">&lt;- Remove</button>` : `<button type="button" data-add="${i}">&raquo;</button><button type="button" data-rem="${i}">&laquo;</button><button type="button" data-show="${i}" disabled>Show...</button>`}</div>
         <div><div>${what === "groups" ? "Design Groups" : "Design Combinations"}</div>${list("eR" + i, all.filter(x => chosen[i].has(x)))}</div></div></fieldset></div>`;
-      const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}`, `${tabs.length > 1 ? `<div class="etdTabs" style="display:flex;gap:2px;margin-bottom:4px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
+      const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}`, `${tabs.length > 1 ? `<div class="etdTabs itabs" style="margin:0 0 6px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
         [["OK", x => { const items = Object.fromEntries(tabs.map(([label], i) => ["kept:" + label, [...q(x, "#eR" + i).options].map(o => o.value).join(";")])); hmRun("set_program_form", {design: kind, items}).then(r => { if (r.ok) hmSay(`${name}: ${tabs.map(t => t[0]).join(" and ")} set.`); }); }], ["Cancel"]], {width: 620});
       dl.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { dl.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); dl.querySelectorAll(".etdPg").forEach(p => p.hidden = p.dataset.pg !== b.dataset.tab); });
       const mv = (a, b) => [...q(dl, a).selectedOptions].forEach(o => q(dl, b).appendChild(o));
@@ -9413,27 +9415,75 @@ const etcIsLen = label => / \(in\)$/.test(label) && !/\[1\/16\]/.test(label);
 const etcShowLabel = label => etcIsLen(label) && !etcUS() ? label.replace(/ \(in\)$/, " (mm)") : label;
 const etcGroup = (tab, type) => type ? tab + "|" + type : tab;
 const etcSchedDef = {"Default Mode": "Auto", Horizontal: "10", Partial: "30"};
-// The preview: a sketch of each type, labelled as ETABS's preview labels it.
+// The preview of each type, redrawn to the measures of ETABS 23.2's own (pictures Design/70 to 83; Ahmed 2026-12-26, every
+// form as the program's): the girder or column, the coped beam, plate, bolts, weld and each dimension by its letter.
 function etcPreview(tab, type) {
-  const ink = "#222", plate = "#d9d9e6", t = (x, y, s, a) => `<text x="${x}" y="${y}" font-family="Times New Roman,serif" font-size="14" ${a ? `text-anchor="${a}"` : ""}>${s}</text>`;
-  const bolts = (x, y0, n, dy, cols) => Array.from({length: n * (cols || 1)}, (_, i) => `<circle cx="${x + Math.floor(i / n) * 22}" cy="${y0 + (i % n) * dy}" r="6" fill="#fff" stroke="${ink}"/>`).join("");
-  const beam = y => `<path d="M150 ${y}h220M150 ${y + 8}h220M150 ${y + 112}h220M150 ${y + 120}h220M370 ${y}v120" stroke="${ink}" fill="none"/>`;
-  let body = "";
-  if (tab === "Column-Footing") body = `<rect x="40" y="40" width="300" height="250" fill="#ccc" stroke="${ink}"/><rect x="80" y="80" width="220" height="170" fill="#fff" stroke="${ink}"/>${bolts(100, 100, 2, 130, 1)}${bolts(280, 100, 2, 130, 1)}
-    <path d="M150 150h80M150 180h80M186 150v30M150 140v50M230 140v50" stroke="${ink}" fill="#ddd"/>${t(190, 30, "N", "middle")}${t(55, 30, "b")}${t(320, 30, "b")}${t(20, 170, "B")}${t(20, 62, "a")}${t(20, 275, "a")}${t(100, 300, "L<tspan font-size='10'>eh</tspan>")}${t(190, 300, "S<tspan font-size='10'>1</tspan>", "middle")}${t(350, 170, "S<tspan font-size='10'>2</tspan>")}${t(350, 95, "L<tspan font-size='10'>ev</tspan>")}`;
-  else if (tab === "Beam-Beam") {
-    const hz = type === "Horizontal";
-    body = `<path d="M40 60h110M40 68h110M40 300h110M40 308h110M90 68v232" stroke="${ink}" fill="none"/>${beam(hz ? 60 : 60)}
-      ${hz ? `<rect x="100" y="76" width="110" height="34" fill="${plate}" stroke="${ink}"/>${bolts(150, 93, 1, 0, 2)}${t(130, 50, "a")}${t(160, 138, "s")}${t(190, 138, "L<tspan font-size='10'>eh</tspan>")}${t(220, 92, "L<tspan font-size='10'>ev</tspan>")}`
-        : `<rect x="96" y="${type === "Partial Depth" ? 92 : 76}" width="46" height="${type === "Partial Depth" ? 120 : 160}" fill="${plate}" stroke="${ink}"/>${bolts(124, type === "Partial Depth" ? 108 : 100, 4, 26)}${t(110, 50, "a")}${t(155, 120, "L<tspan font-size='10'>ev</tspan>")}${t(160, 160, "s")}${t(130, 240, "L<tspan font-size='10'>eh</tspan>")}${type === "Partial Depth" ? t(60, 250, "d/2") + t(70, 170, "b") : t(380, 192, "d<tspan font-size='10'>cb</tspan>")}`}
-      ${t(150, 50, "G<tspan font-size='10'>t</tspan>")}${t(380, 82, "d<tspan font-size='10'>ct</tspan>")}${t(390, 130, "d")}${t(96, 330, "G")}`;
+  const ink = "#333", steel = "#d3d3e0", plate = "#ebebf7", out = [], add = x => out.push(x);
+  const line = (d, o) => add(`<path d="${d}" fill="none" stroke="${ink}" ${o || ""}/>`), dash = d => line(d, 'stroke-dasharray="7 5" stroke="#888"');
+  const box = (x0, y0, x1, y1, f) => add(`<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${f}" stroke="${ink}"/>`);
+  const word = (x, y, w) => { const [a, b] = w.split("_"); add(`<text x="${x}" y="${y}" font-family="Courier New,monospace" font-size="20" fill="#555" text-anchor="middle">${a}${b ? `<tspan font-size="16">${b}</tspan>` : ""}</text>`); };
+  // An arrowhead at x, y pointing to dx, dy.
+  const tip = (x, y, dx, dy) => add(`<path d="M${x} ${y}l${-8 * dx - 3 * dy} ${-8 * dy - 3 * dx}l${6 * dy} ${6 * dx}z" fill="#222"/>`);
+  // A dimension across (y given) or down (x given); a small one has its arrows outside, pointing in.
+  const across = (a, b, y, w, lx, ly, small) => { line(small ? `M${a - 14} ${y}H${a}M${b} ${y}H${b + 14}M${a} ${y - 5}v10M${b} ${y - 5}v10` : `M${a} ${y}H${b}M${a} ${y - 6}v12M${b} ${y - 6}v12`); tip(a, y, small ? 1 : -1, 0); tip(b, y, small ? -1 : 1, 0); word(lx ?? (a + b) / 2, ly ?? y - 7, w); };
+  const down = (a, b, x, w, lx, ly, small) => { line(small ? `M${x} ${a - 20}V${a}M${x} ${b}V${b + 20}M${x - 8} ${a}h16M${x - 8} ${b}h16` : `M${x} ${a}V${b}M${x - 7} ${a}h14M${x - 7} ${b}h14`); tip(x, a, 0, small ? 1 : -1); tip(x, b, 0, small ? -1 : 1); word(lx ?? x + 22, ly ?? (a + b) / 2 + 6, w); };
+  const bolt = (x, y) => add(`<path d="M${x - 12} ${y}l6 -10h12l6 10l-6 10h-12z" fill="#fff" stroke="#777"/><circle cx="${x}" cy="${y}" r="8" fill="#fff" stroke="#777"/>`);
+  const weld = (x, y0, y1) => line(`M${x} ${y0}V${y1}`, 'stroke-width="3.5"');
+  // The weld's leader: from its arrow at the weld to the fillet sign on its shelf.
+  const leader = (x, y, a, b) => { const l = Math.hypot(a - x, b - y), ux = (x - a) / l, uy = (y - b) / l; line(`M${x} ${y}L${a} ${b}h63M${a + 32} ${b - 11}v22l16 -11z`); add(`<path d="M${x} ${y}L${x - ux * 11 - uy * 4} ${y - uy * 11 + ux * 4}L${x - ux * 11 + uy * 4} ${y - uy * 11 - ux * 4}z" fill="#222"/>`); };
+  // An I section seen from its end: flanges x 95 to 225, web 155 to 165.
+  const girder = (y0, y1, t) => add(`<path d="M95 ${y0}H225V${y0 + t - 5}q0 5 -5 5H173q-8 0 -8 8V${y1 - t - 8}q0 8 8 8H220q5 0 5 5V${y1}H95V${y1 - t + 5}q0 -5 5 -5H147q8 0 8 -8V${y0 + t + 8}q0 -8 -8 -8H100q-5 0 -5 -5z" fill="${steel}" stroke="#777"/>`);
+  const flange = (x, x1, y) => box(x, y, x1, y + 7, steel), cut = (x, y0, y1, m) => line(`M${x} ${y0}V${m - 11}l-15 8l29 8l-14 8V${y1}`);
+  const column = (solid) => { line("M34 67H136l5 -15l8 30l5 -15H258M34 429H136l5 -15l8 30l5 -15H258"); if (solid) { box(48, 67, 58, 429, steel); box(235, 67, 245, 429, steel); } else { line("M48 67V429"); dash("M144 55V443M150 55V443"); } };
+  if (tab === "Column-Footing") {
+    box(105, 103, 459, 400, "#dcdce0"); box(148, 147, 416, 357, "#fff");
+    add(`<path d="M199 197h6q6 0 6 6v35q0 8 8 8h126q8 0 8 -8v-35q0 -6 6 -6h7v109h-7q-6 0 -6 -6v-35q0 -8 -8 -8h-126q-8 0 -8 8v35q0 6 -6 6h-6z" fill="${plate}" stroke="#777"/>`);
+    for (const x of [178, 387]) for (const y of [176, 328]) bolt(x, y);
+    across(105, 148, 85, "b"); across(148, 416, 85, "N"); across(416, 459, 85, "b");
+    down(103, 147, 86, "a", 72); down(147, 357, 86, "B", 73); down(357, 400, 86, "a", 72);
+    across(178, 199, 135, "c", 188, 131, true); down(176, 197, 137, "c", 126, 191, true);
+    line("M178 141v22M199 141v54M143 197h54"); line("M178 340v74M387 340v74M148 359v55M416 359v55M401 176h74M401 328h74M418 147h57M418 357h57");
+    down(147, 176, 479, "L_ev", 502); down(176, 328, 479, "S2", 500); down(328, 357, 479, "L_ev", 502);
+    across(148, 178, 419, "L_eh", 162, 441); across(178, 387, 419, "S1", 278, 441); across(387, 416, 419, "L_eh", 402, 441);
+  } else if (tab === "Beam-Beam") {
+    const hz = type === "Horizontal", low = hz || type === "Partial Depth", full = type === "Full Depth";
+    const top = low ? 133 : 118, bot = hz ? 284 : low ? 378 : 364, bx = low ? 203 : 197, px = hz ? 293 : low ? 232 : 219;
+    girder(top, low ? 436 : 364, low ? 14 : 12); flange(235, 464, top); flange(low ? 174 : 235, 464, bot - 7); cut(464, top - 7, bot + 7, (top + bot) / 2);
+    const [p0, p1] = hz ? [147, 209] : low ? [169, 321] : [130, full ? 352 : 294], web = low ? 174 : 172, cope = top + 24;
+    if (low && !hz) line(`M235 140q0 17 -12 17H174V371`); else line(`M235 ${top + 7}v5q0 12 -12 12h-4`);
+    if (hz) line("M174 209V277"); if (!low) line(full ? "M235 357v-5q0 -13 -13 -13h-3" : "M235 357v-5q0 -13 -13 -13H172V294");
+    box(165, p0, px, p1, plate); weld(167, p0 + (low && !hz ? 0 : 6), p1);
+    dash(low && !hz ? "M174 169V321M203 169V321M165 244H232" : `M${hz ? 223 : 219} ${cope}H${web}V${full ? 339 : p1}${full ? "H219" : ""}`);
+    if (hz) { bolt(203, 183); bolt(253, 183); } else for (let k = 0; k < 4; k++) bolt(bx, (low ? 190 : 164) + k * 36.4);
+    line(`M165 ${low ? 90 : 76}V${top - 2}M${bx} ${low ? 90 : 76}V${(low ? 190 : 164) - 14}`); across(165, bx, low ? 96 : 82, "a"); across(225, 235, low ? 118 : 103, "G_t", 235, low ? 111 : 96, true);
+    line(`M240 ${cope}h${hz ? 102 : 58}`); down(top, cope, hz ? 336 : 293, "d_ct", hz ? 358 : 314, cope + 3); down(top, bot, 488, "d", 502);
+    if (hz) { down(157, 183, 305, "L_ev", 330); down(183, 209, 305, "L_ev", 330, 205); line("M267 183h44M203 197v34M253 197v34M293 211v20"); across(203, 253, 225, "s", 228, 242); across(253, 293, 225, "L_eh", 277, 244); }
+    else {
+      const f = low ? 190 : 164; down(p0 > cope ? p0 : cope, f, 250, "L_ev", 273); down(f + 36.4, f + 73, 248, "s", 258); line(`M${bx + 14} ${f}h42M${bx + 14} ${f + 36.4}h40M${bx + 14} ${f + 73}h40`);
+      if (!low && !full) { down(273, 294, 245, "L_ev", 266); line("M211 273h40M221 294h30"); }
+      line(low ? "M203 313v24M232 323v14" : full ? "M197 287v22" : "M197 287v22M219 296v13"); across(bx, px, low ? 331 : 303, "L_eh", low ? 223 : 219, low ? 350 : 322);
+      if (low) { down(244, 256, 134, "b", 112, 253, true); down(256, 378, 134, "d/2", 107, 326); line("M126 378h46M140 244h25"); } else { down(339, 364, 293, "d_cb", 314, 351); line("M240 339h58"); }
+    }
+    across(165, web, hz ? 294 : low ? 390 : 379, "G", 174, hz ? 315 : low ? 411 : 398, true);
+    if (hz) leader(166, 197, 239, 305); else if (low) leader(166, 308, 239, 416); else if (full) leader(166, 288, 209, 415); else leader(166, 280, 207, 406);
   } else {
-    const minor = /Minor/.test(type), moment = /Moment/.test(type), two = /Shear Minor/.test(type);
-    body = `<path d="M40 20v300M58 20v300M${minor ? "120 20v300" : "130 20v300M148 20v300"}" stroke="${ink}" fill="none" ${minor ? 'stroke-dasharray="6 4"' : ""}/>${beam(80)}
-      <rect x="${minor ? 58 : 150}" y="${moment ? 96 : 104}" width="${minor ? (two ? 150 : 110) : 46}" height="${moment ? 104 : 96}" fill="${plate}" stroke="${ink}"/>${bolts(minor ? (two ? 172 : 170) : 172, 116, 4, 24, two ? 2 : 1)}
-      ${t(minor ? 130 : 160, 50, "a")}${two ? t(170, 50, "g") : ""}${t(200, 50, "L<tspan font-size='10'>eh</tspan>")}${t(225, 112, "L<tspan font-size='10'>ev</tspan>")}${t(230, 160, "s")}${t(225, 206, "L<tspan font-size='10'>ev</tspan>")}${moment ? "" : t(160, 230, "G")}`;
+    const minor = /Minor/.test(type), moment = /Moment/.test(type), two = minor && !moment;
+    const bx = moment ? (minor ? 287 : 278) : 284, px = two ? 349 : moment ? (minor ? 312 : 303) : 310, web = minor ? 254 : 253, dx = two ? 371 : moment ? (minor ? 322 : 314) : 330;
+    column(!minor);
+    if (minor) { const [a, b] = moment ? [132, 353] : [157, 330]; line(`M150 ${a}l12 -15l25 -3l17 -6l12 1l29 -10V67M150 ${b}l12 17l25 2l20 6l14 -2l24 7V429`); }
+    flange(moment ? (minor ? 160 : 246) : web, 517, 132); flange(moment ? (minor ? 160 : 246) : web, 517, 350); cut(517, 125, 364, 246);
+    if (moment) for (const m of [1, -1]) { const y = v => 244.5 - m * (244.5 - v), x = minor ? 254 : 246; add(`<path d="M${x} ${y(132)}h9l-9 7z" fill="#222"/>`); line(`M${web} ${y(169)}V${y(157)}h9L${web + 21} ${y(150)}q4 ${m * -4} -1 ${m * -6}L${web + 9} ${y(139)}`); }
+    else line(`M${web} 139V169M${web} 320V350`);
+    if (minor && moment) { add(`<path d="M151 140H242V157q0 12 12 12H312V320H254q-12 0 -12 12V348H151Z" fill="${plate}" stroke="${ink}"/>`); weld(152, 132, 357); line("M162 140.500H239M162 348.500H239", 'stroke-width="3.5"'); dash("M246 169V320M254 169V320"); }
+    else { box(minor ? 150 : 246, 169, px, 320, plate); weld(minor ? 152 : 247, 169, 320); dash(`M${web} 169V320`); }
+    for (let k = 0; k < 4; k++) { const y = 190 + k * 36.2; bolt(bx, y); if (two) bolt(323, y); line(`M${(two ? 323 : bx) + 14} ${y}H${dx + 6}`); }
+    line(`M245 90V${minor ? 125 : 66}M${bx} 90V176M${px} 90V167${two ? "M323 90V176" : ""}M${px + 2} 169H${dx + 6}M${px + 2} 320H${dx + 6}`);
+    across(245, bx, 97, "a", null, 91); if (two) across(284, 323, 97, "g", null, 88); across(two ? 323 : bx, px, 97, "L_eh", two ? 347 : bx + 24, 90);
+    down(169, 190, dx, "L_ev", dx + 25); down(226, 262, dx, "s", dx + 11); down(299, 320, dx, "L_ev", dx + 25);
+    if (!moment) across(245, web, two ? 332 : 370, "G", two ? 284 : 255, two ? 339 : 391, true);
+    if (two) leader(152, 272, 263, 391); else if (minor) leader(153, 206, 262, 392); else if (moment) leader(248, 280, 317, 398); else leader(247, 296, 328, 392);
   }
-  return `<svg viewBox="0 0 420 340" style="width:100%;height:100%;background:#fff">${body}<path d="M${tab === "Column-Footing" ? "0 0" : "190 260l30 20h40"}" stroke="${ink}" fill="none"/></svg>`;
+  return `<svg viewBox="18 24 526 452" style="width:100%;height:100%;background:#fff">${out.join("")}</svg>`;
 }
 // Design > Steel Connection Design: ETABS 23.2's submenu (picture 07). The design items stay greyed until there are
 // analysis results, as ETABS greys them; Interactive Design, Display Design Info and Verify need connection results.
@@ -9470,7 +9520,7 @@ async function etcPrefs() {
   const cur = {...was}, start = {...was}, picked = new Set();
   let tab = "Beam-Beam", type = "Partial Depth", code = was["|Design Code"] || "AISC 360-22", at = 0;
   const val = (g, r) => { const k = g + "|" + etcItem(r.label); return k in cur ? cur[k] : etcDef(r); };
-  const d = dialog("Steel Connection Design Preferences for " + code, `<style>.etcG td{height:26px;border:1px solid #c8c8c8;padding:0 4px}.etcG td:first-child{width:60px;background:#f3f3f3}.etcG td:last-child{width:62px;text-align:center}.etcG .b{color:#1d2fd6}.etcG .k{color:#000}.etcG .r{color:#e00000}.etcG .gy{color:#9a9a9a}.etcG tr.on td:nth-child(2){background:#0078d7;color:#fff}.etcG input,.etcG select{width:100%;border:0;background:transparent;text-align:center;color:inherit;font:inherit}</style>
+  const d = dialog("Steel Connection Design Preferences for " + code, `<style>.etcBt button{min-width:82px}.etcG td{height:26px;border:1px solid #c8c8c8;padding:0 4px}.etcG td:first-child{width:60px;background:#f3f3f3}.etcG td:last-child{width:74px;text-align:center}.etcG .b{color:#1d2fd6}.etcG .k{color:#000}.etcG .r{color:#e00000}.etcG .gy{color:#9a9a9a}.etcG tr.on td:nth-child(2){background:#0078d7;color:#fff}.etcG input,.etcG select{width:100%;border:0;background:transparent;text-align:center;color:inherit;font:inherit}</style>
     <div style="display:grid;grid-template-columns:390px 400px;gap:10px">
       <div><fieldset style="margin:0"><div class="itabs" id="etcT">${Object.keys(etcTabs).map(t => `<button data-t="${esc(t)}" class="${t === tab ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
         <div style="display:flex;gap:8px;margin:6px 0" id="etcTyRow"><select id="etcTy" style="flex:1"></select><button id="etcSch">Plate Depth Sched...</button></div>
@@ -9478,11 +9528,11 @@ async function etcPrefs() {
         <fieldset><legend>Explanation of Color Coding for Values</legend><div style="display:grid;grid-template-columns:80px 1fr;gap:4px"><span style="color:#1d2fd6">Blue:</span><span>All selected objects are program determined</span><span>Black:</span><span>Some selected objects are user defined</span><span style="color:#e00000">Red:</span><span>Value that has changed during the current session</span></div></fieldset></div>
       <div><fieldset style="margin:0"><legend>Description</legend><textarea id="etcD" readonly rows="5" style="width:100%;box-sizing:border-box;resize:none"></textarea></fieldset>
         <fieldset><legend id="etcPL"></legend><div id="etcP" style="height:330px;border:1px solid #888"></div></fieldset></div></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;margin-top:6px">
+    <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;margin-top:6px" class="etcBt">
       <fieldset style="margin:0"><legend>Set to Default Values</legend><div style="display:flex;gap:8px"><button id="etcDA">All Items</button><button id="etcDS">Selected Items</button></div></fieldset>
       <fieldset style="margin:0"><legend>Reset to Previous Values</legend><div style="display:flex;gap:8px"><button id="etcRA">All Items</button><button id="etcRS">Selected Items</button></div></fieldset>
       <fieldset style="margin:0"><legend>Connection Type</legend><button id="etcCT">Set Default...</button></fieldset>
-      <fieldset style="margin:0"><legend>Design Code</legend><select id="etcC">${opts(etcConnCodes, code)}</select></fieldset></div>`,
+      <fieldset style="margin:0"><legend>Design Code</legend><select id="etcC" style="width:168px">${opts(etcConnCodes, code)}</select></fieldset></div>`,
     [["OK", () => {
       const go = async () => { const items = Object.keys(cur).concat(Object.keys(start)).filter((k, i, a) => a.indexOf(k) === i && !k.startsWith("|") && !k.startsWith("Schedule|") && !k.startsWith("Combinations|") && (cur[k] ?? "") !== (start[k] ?? ""))
         .map(k => { const i = k.lastIndexOf("|"); return {group: k.slice(0, i), item: k.slice(i + 1), value: cur[k] ?? ""}; });
@@ -9496,7 +9546,7 @@ async function etcPrefs() {
       if (same(cur, start) && code === (start["|Design Code"] || "AISC 360-22")) return;
       dialog("ETABS", `<p style="max-width:300px">Changes in the overall Preferences will reset all Overwrites and delete the current connection design results. Would you like to continue?</p>`, [["OK", () => { design = design.filter(f => f.key !== "connection"); d.close(); go(); }], ["Cancel"]], {width: 340}); // ETABS itself
       return false;
-    }], ["Cancel"]], {width: 830});
+    }], ["Cancel"]], {width: 863});
   const rowsNow = () => etcTabs[tab].types[type][1], g = () => etcGroup(tab, type);
   const desc = r => (etcDesc[etcItem(r.label)] || etcItem(r.label).replace(/,.*$/, "")) + (tab === "Beam-Column" && r.label === "Consider Eccentricity" ? " This option applies only when the number of vertical bolt lines is 1." : "");
   const paint = () => {
@@ -9545,7 +9595,7 @@ async function etcCombos() {
   const defs = await hmDefs(), st = await etcRead(), all = (defs.combinations || []).map(c => c.name);
   let chosen = (st.connection || []).filter(r => r.Group === "Combinations" && r.Value === "Yes").map(r => r.Item).filter(n => all.includes(n));
   const was = [...chosen];
-  const d = dialog("Design Load Combinations Selection - Steel Connection Design", `<div class="etdTabs" style="display:flex;gap:2px;margin-bottom:-1px"><button type="button" class="on">Strength</button></div>
+  const d = dialog("Design Load Combinations Selection - Steel Connection Design", `<div class="etdTabs itabs" style="margin:0 0 6px"><button type="button" class="on">Strength</button></div>
     <fieldset><legend>Choose Combinations</legend><div style="display:grid;grid-template-columns:1fr 80px 1fr;gap:8px;align-items:center;padding:4px 14px">
       <div><div>List of Combinations</div><select id="ecL" multiple size="11" style="width:100%"></select></div>
       <div style="display:grid;gap:8px"><button type="button" id="ecAdd">&raquo;</button><button type="button" id="ecRem">&laquo;</button><button type="button" id="ecShow">Show...</button></div>
@@ -16667,7 +16717,7 @@ function etaShowLoads(kind) {
   const tablesFor = (ty, pat) => list.filter(t => ty[2].test(norm(t.name)) && rowsOf(t, pat).some(r => word(t, r, ty[3])));
   const title = "Show " + {joint: "Joint", frame: "Frame", shell: "Shell"}[kind] + " Loads";
   const d = dialog(title, `${etaCss}<div class="etaF"><fieldset style="padding:10px 18px"><div style="display:grid;grid-template-columns:90px 1fr;align-items:center"><span>Load Pattern</span><select id="slP">${opts(pats.length ? pats : [""], pats.includes(res.lpat) ? res.lpat : pats[0])}</select></div></fieldset>
-    <fieldset><legend>Load Type</legend>${types.map(ty => `<label><input type="radio" name="slT" value="${ty[0]}"> ${esc(ty[1])}</label>${kind === "shell" && (ty[0] === "unif" || ty[0] === "nonu" || ty[0] === "cont") ? `<div style="display:grid;grid-template-columns:110px 130px;margin-left:24px;align-items:center"><span>Direction</span><select data-dir="${ty[0]}">${opts(ty[0] === "nonu" ? ["", ...dirs] : dirs, ty[0] === "nonu" ? "" : "Gravity")}</select></div>` : ""}${ty[0] === "cont" ? `<label style="margin-left:24px"><input type="checkbox" id="slCU"> Include Uniform Load Assignment</label><label style="margin-left:24px"><input type="checkbox" id="slCN"> Include Non-Uniform Load Assignment</label>` : ""}`).join("")}</fieldset>
+    <fieldset><legend style="color:var(--group)">Load Type</legend>${types.map(ty => `<label><input type="radio" name="slT" value="${ty[0]}"> ${esc(ty[1])}</label>${kind === "shell" && (ty[0] === "unif" || ty[0] === "nonu" || ty[0] === "cont") ? `<div style="display:grid;grid-template-columns:110px 130px;margin-left:24px;align-items:center"><span>Direction</span><select data-dir="${ty[0]}">${opts(ty[0] === "nonu" ? ["", ...dirs] : dirs, ty[0] === "nonu" ? "" : "Gravity")}</select></div>` : ""}${ty[0] === "cont" ? `<label style="margin-left:24px"><input type="checkbox" id="slCU"> Include Uniform Load Assignment</label><label style="margin-left:24px"><input type="checkbox" id="slCN"> Include Non-Uniform Load Assignment</label>` : ""}`).join("")}</fieldset>
     ${kind === "frame" ? `<label><input type="checkbox" id="slJ" checked> Include Joint Loads</label>` : ""}${kind === "shell" ? "" : `<label><input type="checkbox" id="slV" ${res.dvalues !== false ? "checked" : ""}> Show Loading Values</label>`}</div>`,
     sapOkCloseApply(async d => {
       const pat = q(d, "#slP").value, on = q(d, "[name=slT]:checked"); if (!on) return false;
