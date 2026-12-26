@@ -262,6 +262,9 @@ public abstract class Assign
     public List<List<string>> Extra { get; set; } = [];
     /// <summary>Rows of the program's assignment tables that the .e2k has no keyword for (<see cref="AssignTables"/>).</summary>
     public Dictionary<string, List<Dictionary<string, string>>>? Tables { get; set; }
+    /// <summary>The unique name the engineer typed in the object's Information form; null keeps the program's own number
+    /// (<see cref="ProgramFiles.EdbObjectIds"/>).</summary>
+    public string? UniqueName { get; set; }
 }
 
 public sealed class PointAssign : Assign
@@ -270,6 +273,8 @@ public sealed class PointAssign : Assign
     /// <summary>Restrained directions, e.g. "UX UY UZ RX RY RZ" (fixed) or "UX UY UZ" (pinned). Null: free.</summary>
     public string? Restraint { get; set; }
     public string? Diaphragm { get; set; }
+    /// <summary>"Special Joint" as chosen in the joint's Information form; null leaves the file's own mark.</summary>
+    public bool? Special { get; set; }
 }
 
 public sealed class LineAssign : Assign

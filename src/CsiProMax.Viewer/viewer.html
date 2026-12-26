@@ -400,6 +400,18 @@ footer #fbFilter{display:flex;align-items:center;gap:4px;border:0;border-left:1p
 .dlg .nmdots{padding:0 6px}
 .dlg .nmcol{display:inline-block;width:40px;height:16px;background:#7f7f7f;border:1px solid var(--line)}
 .dlg .nmt td.nmrs{width:14px;text-align:center;background:var(--form)}
+/* ETABS 23.2's own Slab Information, measured from Ahmed's three pictures of 2026-11-26 (field/reference-forms/etabs/Information, 2026-12-26). */
+.dlg.objinfo .oid3{display:grid;grid-template-columns:156px 78px 156px;gap:0 2px;justify-content:center}.dlg.objinfo .oid3 span{text-align:center;padding:4px 0 5px}
+.dlg.objinfo .oid3 input{width:100%;height:24px;border-radius:0;color:var(--ink)}.dlg.objinfo .oid3 input[readonly]{color:var(--ink);border:1px solid;border-color:#a0a0a0 #fff #fff #a0a0a0}
+.dlg.objinfo .guid{color:#a8a8a8;padding:5px 0 4px 2px;width:394px;margin:0 auto;user-select:text}
+.dlg.objinfo .odata .pgwrap{height:min(446px,max(240px,calc(100vh - 440px)));border-radius:0;border-color:#a0a0a0}.dlg.objinfo .odata .pgdesc{margin-top:4px;min-height:72px;border-radius:0;background:var(--form);border-color:#a0a0a0}
+.dlg.objinfo table.pg td{height:18px;padding:0 4px;border-color:var(--pgline,#f0f3f8)}.dlg.objinfo table.pg td.pgm{width:26px;padding:0;text-align:center;background:var(--pgmar,#f4f7fc);border:0}
+.dlg.objinfo table.pg td.pgn{width:50%}.dlg.objinfo table.pg tr.pgh td{background:var(--pgmar,#f4f7fc)}.dlg.objinfo table.pg tr.on td{background:none}.dlg.objinfo table.pg tr.on td.pgm,.dlg.objinfo table.pg tr.pgh.on td{background:var(--pgmar,#f4f7fc)}
+.dlg.objinfo table.pg tr.on td.pgn{background:#0078d7;color:#fff}.dlg.objinfo table.pg tr.pgro td{color:#6d6d6d}.dlg.objinfo table.pg tr.pgro.on td.pgn{color:#fff}
+.dlg.objinfo table.pg select{appearance:none;-webkit-appearance:none;border:0;padding:0}.dlg.objinfo table.pg tr.on select{appearance:auto;-webkit-appearance:auto}.dlg.objinfo table.pg input{border:0;padding:0;border-radius:0}
+.dlg.objinfo .pgu{color:inherit}.dlg.objinfo table.pg tr.on select{margin-left:-4px;width:calc(100% + 4px)}
+.dlg.objinfo .pgf{display:none;float:right;width:20px;height:16px;padding:0;min-width:0;line-height:10px}.dlg.objinfo tr.on .pgf{display:block}
+.dlg.objinfo .pgx{font-size:0;width:22px;height:16px}.dlg.objinfo .pgx::before{content:"";display:inline-block;width:6px;height:6px;border:solid #444;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}.dlg.objinfo .pgx.shut::before{transform:translateX(-2px) rotate(-45deg)}
 .dlg.objinfo fieldset{margin:0 0 6px}.dlg.objinfo .oid .g2{grid-template-columns:90px 1fr}.dlg.objinfo .oid input{width:100%}.dlg.objinfo input.pgg,.dlg.objinfo input[readonly]{background:var(--form);color:var(--mute)}
 .dlg .pgwrap{height:300px;overflow:auto;border:1px solid var(--line);background:var(--field)}
 .rmon .rmHead{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}.rmon .rmBar{height:14px;border:1px solid var(--line);background:var(--field);overflow:hidden}
@@ -5781,7 +5793,7 @@ function applyDisplay(d) {
 // grids, a description of the picked property underneath, and OK / Cancel. SAP2000's Frame / Area / Joint Information
 // keeps its own tab names. In the Modeler the values a form of the Assign menu sets are edited in place, as in ETABS. ----
 const infoDesc = {
-  "Number of Joints/Edges": "The number of joints, and of edges, round the shell object.",
+  "Number of Joints/Edges": "Number of joints/edges constituting the shell object.",
   "Edge Type": "The type of each edge of the shell object: straight or curved.",
   "Joints": "The joints the object connects, in order, with their global coordinates.",
   "Total Area": "The area of the shell object, in its own plane.",
@@ -5797,6 +5809,7 @@ const infoDesc = {
   "Local Axis 2 Angle": "The angle, in degrees, the object's local 2 axis is turned from its default orientation.",
   "Cardinal Point": "The point of the section that lies on the object's line (insertion point).",
   "Joint Offsets": "The offsets of the object's ends from its joints.",
+  "Transform Frame Stiffness": "Indicates if the frame's stiffness is transformed for its offsets from the centroid.", "TC Limits": "The tension and compression limits of the frame object.", "End Releases": "The end releases and partial fixity springs of the frame object.", "Material Overwrites": "A material that overwrites the section's for this object.",
   "Transform Stiffness for Offsets": "Indicates if the stiffness is transformed for the joint offsets.",
   "Thickness Overwrites": "A thickness that overwrites the section's for this object.",
   "Springs": "The spring property assigned to the object.",
@@ -5815,6 +5828,12 @@ const infoDesc = {
   "Pier Label": "The pier label of the object, for pier forces and design.", "Spandrel Label": "The spandrel label of the object, for spandrel forces and design.",
   "Restraints": "The joint's restrained degrees of freedom (a support).",
   "Panel Zone": "The panel zone assigned to the joint.", "Additional Mass": "Additional mass assigned to the joint.",
+  "Moment Frame Beam Type": "Indicates if the beam is a standard moment connection, a reduced beam section or a SidePlate connection.", "Partial Fixity Springs": "The springs of the released ends.",
+  "Output Stations": "The stations along the frame object where forces are given.", "Tension/Compression Limits": "The tension and compression limits of the frame object.",
+  "Nonlinear Hinges": "The nonlinear hinges assigned along the frame object.", "Auto Mesh Type": "Indicates how the frame object is meshed for the analysis.", "Include in Analysis Mesh": "Indicates if the object is included in the analysis mesh.",
+  "Mirror about 2": "Indicates if the section is mirrored about its local 2 axis.", "Mirror about 3": "Indicates if the section is mirrored about its local 3 axis.", "Hinge Reinforcement": "The reinforcement used in the wall's hinge.",
+  "Global X": "The global X coordinate of the joint.", "Global Y": "The global Y coordinate of the joint.", "Global Z": "The global Z coordinate of the joint.", "Special Joint": "Indicates if the joint is kept when nothing is connected to it.",
+  "Connectivity": "The frame and shell objects connected to the joint.", "Restraint": "The restraints of the joint.", "Diaphragms": "The diaphragm the joint is assigned to.", "Mass": "Additional mass assigned to the joint.", "Pier": "The pier the object is part of.", "Spandrel": "The spandrel the object is part of.",
   "Uniform": "Shell uniform load.", "Distributed": "Frame distributed load.", "Point": "Frame point load.", "Temperature": "Temperature load.", "Force": "Joint force load.",
   "Story": "The story the object is on.", "Label": "The object's label.", "Unique Name": "The object's unique name.", "GUID": "The object's globally unique identifier.",
 };
@@ -5839,28 +5858,31 @@ function shellGeometry(pts) {
 }
 const jointName = q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? "(" + q.map(num).join(", ") + ")" : String(n); };
 const xyzText = (q, u) => q.map(num).join("; ") + (u ? " " + u : "");
-function infoTitle(o) {
+function infoTitle(o, deck) {
   // The programs' own window titles: ETABS and SAFE by kind of object, SAP2000 by Frame, Area and Joint.
   if (!o) return program === "safe" ? "Point Information" : "Joint Information";
   if (program === "sap2000") return o.type === "f" ? "Frame Information" : "Area Information";
   if (o.type === "f") return ({column: "Column", beam: "Beam", brace: "Brace"}[o.kind] || "Frame") + " Information";
+  if (deck) return "Deck Information";
   return ({floor: "Slab", wall: "Wall", ramp: "Ramp"}[o.kind] || "Shell") + " Information";
 }
 // One property row: n name, v value, kids (rows under its expander), edit {key, type: "num" | "text" | "select", options}.
 const pr = (n, v, kids, edit, more) => Object.assign({n, v: v ?? "", kids: kids && kids.length ? kids : null, edit}, more || {});
 function gridHtml(rows, live) {
+  // ETABS's property grid: a margin with the open and shut marks, the name, the value. A row that cannot be changed here is grey.
   let html = "", id = 0;
   const put = (r, depth, parent) => {
-    const me = "r" + (id++), ed = live && r.edit, u = r.unit ? ` <span class="pgu">(${esc(r.unit)})</span>` : "";
+    const me = "r" + (id++), ed = live && r.edit, u = r.unit ? ` <span class="pgu">(${esc(r.unit)})</span>` : "", shut = r.kids && (r.head ? r.open === false : !r.open);
     const val = ed ? (r.edit.type === "select"
       ? `<select data-ed="${esc(r.edit.key)}">${opts(r.edit.options, String(r.v))}</select>`
-      : `<input data-ed="${esc(r.edit.key)}" value="${esc(r.v)}" ${r.edit.type === "num" ? 'inputmode="decimal"' : ""}>`) : `<span class="${r.grey ? "pgg" : ""}">${esc(r.v)}</span>`;
-    if (r.head) html += `<tr class="pgh" data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}"><td colspan="2" style="padding-left:${4 + depth * 14}px">${r.kids ? `<button class="pgx" data-x="${me}">${r.open === false ? "▸" : "▾"}</button>` : ""}${esc(r.n)}</td></tr>`;
-    else html += `<tr data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}"${r.grey ? ' class="pgoff"' : ""}><td style="padding-left:${4 + depth * 14}px">${r.kids ? `<button class="pgx" data-x="${me}">${r.open ? "▾" : "▸"}</button>` : '<span class="pgs"></span>'}${esc(r.n)}${u}</td><td>${val}</td></tr>`;
+      : `<input data-ed="${esc(r.edit.key)}" value="${esc(r.v)}" ${r.edit.type === "num" ? 'inputmode="decimal"' : ""}>`) : live && r.form ? `<span class="pgv">${esc(r.v)}</span><button class="pgf" data-form="${esc(r.form)}" aria-label="${esc(r.n)}...">...</button>` : `<span class="${r.grey ? "pgg" : ""}">${esc(r.v)}</span>`;
+    const mark = `<td class="pgm">${r.kids ? `<button class="pgx${shut ? " shut" : ""}" data-x="${me}" aria-label="${shut ? "Open" : "Close"}">${shut ? "▸" : "▾"}</button>` : ""}</td>`, pad = 4 + Math.max(0, depth - 1) * 22;
+    if (r.head) html += `<tr class="pgh" data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}">${mark}<td colspan="2">${esc(r.n)}</td></tr>`;
+    else html += `<tr data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}" class="${r.grey ? "pgoff " : ""}${r.ro ? "pgro" : ""}">${mark}<td class="pgn" style="padding-left:${pad}px" title="${esc(r.n)}">${esc(r.n)}${u}</td><td>${val}</td></tr>`;
     for (const k of r.kids || []) put(k, depth + 1, me);
   };
-  for (const r of rows) put(r, 0, "");
-  return `<table class="pg">${html || `<tr class="pgoff"><td colspan="2">None</td></tr>`}</table>`;
+  for (const r of rows) put(r, r.head ? 0 : 1, "");
+  return `<table class="pg"><colgroup><col style="width:28px"><col style="width:41%"><col></colgroup>${html}</table>`;
 }
 function wireGrid(d, rowsByTab, desc) {
   // Expanders open and close their rows; a click on a row shows its description underneath, as ETABS does.
@@ -5868,22 +5890,29 @@ function wireGrid(d, rowsByTab, desc) {
   Object.values(rowsByTab).forEach(walk);
   const hideUnder = (tbl, rid, hide) => tbl.querySelectorAll(`tr[data-p="${rid}"]`).forEach(tr => { tr.hidden = hide; const x = tr.querySelector(".pgx"); if (x) hideUnder(tbl, tr.dataset.r, hide || x.textContent === "▸"); });
   d.querySelectorAll("table.pg").forEach(tbl => {
-    tbl.querySelectorAll(".pgx").forEach(x => { hideUnder(tbl, x.dataset.x, x.textContent === "▸"); x.onclick = e => { e.stopPropagation(); x.textContent = x.textContent === "▸" ? "▾" : "▸"; hideUnder(tbl, x.dataset.x, x.textContent === "▸"); }; });
-    tbl.querySelectorAll("tr[data-n]").forEach(tr => tr.onclick = () => {
+    tbl.querySelectorAll(".pgx").forEach(x => { hideUnder(tbl, x.dataset.x, x.textContent === "▸"); x.onclick = e => { e.stopPropagation(); x.textContent = x.textContent === "▸" ? "▾" : "▸"; x.classList.toggle("shut", x.textContent === "▸"); hideUnder(tbl, x.dataset.x, x.textContent === "▸"); }; });
+    tbl.querySelectorAll("tr[data-n]").forEach(tr => tr.onfocus = tr.onclick = () => {
       d.querySelectorAll("table.pg tr.on").forEach(x => x.classList.remove("on")); tr.classList.add("on");
       const n = tr.dataset.n, base = n.replace(/^Load Pattern: .*/, "Load Pattern").replace(/^(Joint|Edge) \d+.*/, "$1");
       q(d, ".pgdesc").innerHTML = `<b>${esc(n)}</b><br>${esc(desc[n] || desc[base] || (base === "Load Pattern" ? "The loads of this load pattern on the object." : base === "Joint" ? "A joint of the object and its global coordinates." : base === "Edge" ? "The type of this edge." : ""))}`;
     });
+    tbl.querySelectorAll("[data-ed]").forEach(x => x.addEventListener("focus", () => x.closest("tr").onclick()));
   });
+  // The first property is picked as the form opens and with each tab, its words underneath, as ETABS opens it.
+  const first = () => { const tr = d.querySelector(".ipage.on table.pg tr[data-n]:not(.pgh):not([hidden])"); if (tr) tr.onclick(); else q(d, ".pgdesc").innerHTML = "<b></b>"; };
+  d.querySelectorAll(".odata .itabs button").forEach(b => b.addEventListener("click", first)); first();
 }
 function infoDialog(spec) {
   // spec: {title, id: [[label, value, editable]], tabs: [[name, rows | html]], extra: [[name, html]], apply(changes) -> Promise<error|null>}
   const live = !!window.cpmLive && !!spec.apply;
-  const idBox = `<fieldset class="oid"><legend>Object ID</legend><div class="g2">${spec.id.map(([l, v, ed]) => `<span>${esc(l)}</span><input value="${esc(v)}" ${ed && live ? `data-ed="${esc(ed)}"` : "readonly"} class="${l === "GUID" ? "pgg" : ""}">`).join("")}</div></fieldset>`;
+  // ETABS and SAFE: Story, Label and Unique Name side by side under their names, the GUID a grey line below; SAP2000: a row each.
+  const row3 = spec.id.length === 4, idCell = ([l, v, ed]) => `<input value="${esc(v)}" aria-label="${esc(l)}" ${ed && live ? `data-ed="${esc(ed)}"` : "readonly"} class="${l === "GUID" ? "pgg" : ""}">`;
+  const idBox = `<fieldset class="oid"><legend>Object ID</legend>${row3 ? `<div class="oid3">${spec.id.slice(0, 3).map(c => `<span>${esc(c[0])}</span>`).join("")}${spec.id.slice(0, 3).map(idCell).join("")}</div><div class="guid">GUID:&nbsp; ${esc(spec.id[3][1])}</div>`
+    : `<div class="g2">${spec.id.map(c => `<span>${esc(c[0])}</span>${idCell(c)}`).join("")}</div>`}</fieldset>`;
   const tabs = spec.tabs.concat(spec.extra || []);
   const body = idBox + `<fieldset class="odata"><legend>Object Data</legend><div class="itabs">${tabs.map((t, i) => `<button data-page="t${i}" class="${i ? "" : "on"}">${esc(t[0])}</button>`).join("")}</div>
-    ${tabs.map((t, i) => `<div class="ipage${i ? "" : " on"}" data-page="t${i}"><div class="pgwrap">${typeof t[1] === "string" ? t[1] : gridHtml(t[1], live)}</div></div>`).join("")}</fieldset>
-    <div class="pgdesc"><b></b></div>`;
+    ${tabs.map((t, i) => `<div class="ipage${i ? "" : " on"}" data-page="t${i}"><div class="pgwrap">${typeof t[1] === "string" ? t[1] : gridHtml(t[1], live)}</div></div>`).join("")}
+    <div class="pgdesc"><b></b></div></fieldset>`;
   const before = {};
   const w = dialog(spec.title, body, [["OK", w => {
     if (!live) return w.close();
@@ -5892,12 +5921,23 @@ function infoDialog(spec) {
     formError(w, "");
     spec.apply(changes).then(err => { if (err) formError(w, err); else { w.close(); hmSay("Done. Edit > Undo steps back."); } });
     return false;
-  }, true], ["Cancel"]], {float: true, info: true, width: spec.width || 400});
+  }, true], ["Cancel"]], {float: true, info: true, width: spec.width || 470});
   w.querySelectorAll("[data-ed]").forEach(x => before[x.dataset.ed] = x.value);
   const byTab = {}; spec.tabs.forEach((t, i) => { if (typeof t[1] !== "string") byTab[i] = t[1]; });
   wireGrid(w, byTab, infoDesc);
   w.classList.add("objinfo");
+  // A property with more than one value to it opens its own Assign form on this object, then this form again, with what was typed.
+  w.querySelectorAll("[data-form]").forEach(b => b.onclick = e => {
+    e.stopPropagation(); const typed = {}, page = (w.querySelector(".odata .itabs button.on") || {}).dataset?.page;
+    w.querySelectorAll("[data-ed]").forEach(x => { if (String(x.value) !== String(before[x.dataset.ed])) typed[x.dataset.ed] = x.value; });
+    w.close();
+    spec.form(b.dataset.form, again => { if (!again) return; const tab = again.querySelector(`.odata .itabs button[data-page="${page}"]`); if (tab) tab.click(); again.querySelectorAll("[data-ed]").forEach(x => { if (x.dataset.ed in typed) x.value = typed[x.dataset.ed]; }); });
+  });
   return w;
+}
+function infoForm(key, then, pick, open) {
+  sel.clear(); selJ.clear(); pick(); selChanged();
+  etaThen(() => etaAssignForms[key](), () => Promise.resolve(open()).then(then));
 }
 // The loads on the object, as ETABS lists them: a group for each load pattern, a row for each load, its values under it.
 function loadGrid(loads) {
@@ -5907,7 +5947,7 @@ function loadGrid(loads) {
     for (const r of x.rows) {
       const pat = pc >= 0 ? String(r[pc]) : "(no pattern)", vals = loadValueCols(x.t).filter(c => isNum(r[c.i]) && +r[c.i] !== 0);
       const unitOf = name => /temp/i.test(name) ? "°" + (((P.manifest || {}).units || {}).temperature || "C") : joint ? (/^m[xyz]/i.test(name) ? `${U.f}-${U.l}` : U.f) : shell ? `${U.f}/${U.l}²` : /^(force|f)$/i.test(name) && /point/i.test(type) ? U.f : /moment/i.test(name) ? `${U.f}-${U.l}` : `${U.f}/${U.l}`;
-      const main = vals.length === 1 ? fmt(+r[vals[0].i]) + " " + unitOf(vals[0].name) : vals.map(c => c.name + " " + fmt(+r[c.i])).join(", ");
+      const show = program === "sap2000" ? fmt : infoNum, main = vals.length === 1 ? show(+r[vals[0].i]) + " " + unitOf(vals[0].name) : vals.map(c => c.name + " " + show(+r[c.i])).join(", ");
       const kids = f.map((name, i) => [name, r[i]]).filter(([name, v], i) => i !== pc && v !== "" && v !== undefined && !/^(story|label|uniquename|unique name|guid|frame|area|shell|joint|point|line)$/i.test(name)).map(([name, v]) => pr(name, isNum(v) ? fmt(+v) : String(v)));
       if (!byPat.has(pat)) byPat.set(pat, []);
       byPat.get(pat).push(pr(type, main.trim(), kids));
@@ -5939,14 +5979,15 @@ async function liveData(name) {
   return {now: (pd.result.objects || [])[0] || null, pd: pd.result, defs, sd: sd && sd.ok ? sd.result : null};
 }
 async function applyInfo(name, kind, c, L) {
-  // Each changed value through the tool its Assign form uses, one undo step each.
+  // Each changed value through the tool its Assign form uses, one undo step each. ETABS's and SAFE's lists say "None".
+  if (program !== "sap2000") for (const k of ["spring", "pier", "spandrel", "diaphragm"]) if (c[k] === "None" || c[k] === "From Shell Object") c[k] = "";
   const run = async (tool, args) => { const j = await hmRun(tool, args, true); return j.ok ? null : j.error || "That did not work."; };
   const take = (re) => Object.keys(c).filter(k => re.test(k));
   let err = null;
   if ("section" in c) err = err || await run("set_section", {[kind === "f" ? "frames" : "areas"]: [name], section: c.section});
   const mods = take(/^mod:/); if (mods.length) { const m = {}; for (const k of mods) { const v = parseFloat(c[k]); if (!isFinite(v)) return k.slice(4) + " needs a number."; m[k.slice(4)] = v; } err = err || await run(kind === "f" ? "assign_frame_data" : "assign_shell_data", {objects: [name], modifiers: Object.assign({}, (L.now || {}).modifiers || {}, m)}); }
   if (kind === "f") {
-    const a = {}; for (const k of ["angle", "offset_i", "offset_j", "rigid_zone"]) if (k in c) { const v = parseFloat(c[k]); if (!isFinite(v)) return "That needs a number."; a[k] = v; }
+    const own = program === "sap2000", a = {}; for (const k of ["angle", "offset_i", "offset_j", "rigid_zone"]) if (k in c && (own || k !== "angle")) { const v = parseFloat(c[k]); if (!isFinite(v)) return "That needs a number."; a[k] = !own && /^offset/.test(k) ? etDU("secLen").back(v) : v; }
     if ("cardinal" in c) a.cardinal = parseInt(c.cardinal);
     if ("spring" in c) a.spring = c.spring;
     const rel = take(/^rel[ij]:/); if (rel.length) { a.release_i = ["P", "V2", "V3", "T", "M2", "M3"].filter(r => (("reli:" + r) in c ? c["reli:" + r] : ((L.now.release_i || []).includes(r) ? "Yes" : "No")) === "Yes"); a.release_j = ["P", "V2", "V3", "T", "M2", "M3"].filter(r => (("relj:" + r) in c ? c["relj:" + r] : ((L.now.release_j || []).includes(r) ? "Yes" : "No")) === "Yes"); }
@@ -5959,10 +6000,185 @@ async function applyInfo(name, kind, c, L) {
   }
   if ("diaphragm" in c) err = err || await run("assign_diaphragm_data", {objects: [name], joints: kind === "j", diaphragm: c.diaphragm});
   if ("pier" in c || "spandrel" in c) err = err || await run("assign_pier_spandrel_data", Object.assign({objects: [name]}, "pier" in c ? {pier: c.pier.trim()} : {}, "spandrel" in c ? {spandrel: c.spandrel.trim()} : {}));
+  if (program !== "sap2000") err = err || await applyInfoRows(name, kind, c, L, run);
+  // A joint moved in plan takes the ends and corners on it along, as Edit > Align does. Last: the joint can have another label then.
+  if (kind === "j" && !err && ("X" in c || "Y" in c)) {
+    const D = infoLen(), at = L.at.slice();
+    for (const [k, i] of [["X", 0], ["Y", 1]]) if (k in c && !err) { const v = D.back(parseFloat(c[k])); if (!isFinite(v)) return "Global " + k + " needs a number."; err = await run("align_joints", {mode: k.toLowerCase(), joints: [[at[0], at[1], L.story]], value: v}); at[i] = v; }
+  }
   return err;
+}
+// ---- The rows of ETABS's and SAFE's Information forms. The slab's are ETABS 23.2's own (Ahmed's pictures of 2026-11-26);
+// the beam's, column's, brace's, wall's and joint's items, names and order are from the program's help pages of the same
+// forms, not checked against a picture (docs/NOT-PROVEN.md). Every value is the model's: its table rows, else its own words. ----
+const infoHead = (n, rows) => [pr(n, "", rows.filter(Boolean), null, {head: true})];
+const infoNum = v => { const n = +v; return isFinite(n) ? String(+n.toPrecision(6)) : String(v ?? ""); };
+const infoLen = () => { const l = infoUnits().l; return window.cpmLive ? etDU("absLen") : {label: l, show: v => v, back: v => v}; };
+// Added mass in kg, as the program shows it in metric units (the slab's "Area Mass (kg/m²)"); pounds and Options > Display Units by etDU.
+function infoMass(kind) {
+  const U = infoUnits(), f = {n: 1, kn: 1000, kgf: 9.80665, tonf: 9806.65, ton: 9806.65}[U.f.toLowerCase()], m = {m: 1, mm: 0.001, cm: 0.01}[U.l.toLowerCase()];
+  if (!f || !m || (etDuKept() || {}).items) return etDU(kind);
+  const k = f / Math.pow(m, {mass: 1, massLen: 2, massArea: 3}[kind]);
+  return {label: {mass: "kg", massLen: "kg/m", massArea: "kg/m²"}[kind], show: v => +((+v || 0) * k).toPrecision(8), back: v => +(+v / k).toPrecision(12)};
+}
+// The polar inertia in cm⁴ or in⁴, 6.104E+12 as the program writes a large number.
+function infoPolar(v) {
+  const l = infoUnits().l, k = {m: 100, mm: 0.1, cm: 1, ft: 12, in: 1}[l.toLowerCase()], x = v * Math.pow(k || 1, 4);
+  return {v: Math.abs(x) >= 1e6 ? x.toExponential(3).toUpperCase().replace(/E\+(\d)$/, "E+0$1") : infoNum(x), unit: (k ? /^(ft|in)$/i.test(l) ? "in" : "cm" : l) + "⁴"};
+}
+const infoRo = {ro: true}, infoPick = (key, options) => ({key, type: "select", options}), infoYesNo = key => infoPick(key, ["No", "Yes"]);
+function infoJointRows(o, now, ends, labels) {
+  const D = infoLen(), names = ends.map((q, i) => { const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
+  const at = q => q.map(v => infoLenText(D.show(v))).join("; ") + (D.label ? " " + D.label : "");
+  return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + n, at(ends[i]), null, null, infoRo)), null, {open: true});
+}
+const infoLenText = v => num(+v);
+function infoGeometry(o, now, ends, labels) {
+  const D = infoLen(), U = {unit: D.label, ro: true}, joints = infoJointRows(o, now, ends, labels);
+  if (o.type === "f") return infoHead("Geometry", [joints, pr("Length", infoLenText(D.show(o.curve ? o.curve.slice(1).reduce((t, q, i) => t + len(sub(q, o.curve[i])), 0) : len(sub(o.b, o.a)))), null, null, U)]);
+  const g = shellGeometry(o.pts), wall = o.kind === "wall", p = infoPolar(g.polar), t = o.edgeTypes || {}, c = g.centroid.map(v => infoLenText(D.show(v)));
+  return infoHead("Geometry", [pr("Number of Joints/Edges", o.pts.length, null, null, infoRo),
+    pr("Edge Type", "", o.pts.map((_, i) => pr("Edge " + (i + 1), t[i + 1] || "Straight", null, null, infoRo)), null, {open: true}), joints,
+    pr("Total Area", infoNum(D.show(D.show(g.area))), null, null, {unit: D.label + "²", ro: true}), pr("Centroid X", c[0], null, null, U), pr("Centroid Y", c[1], null, null, U), wall ? pr("Centroid Z", c[2], null, null, U) : null,
+    pr("Perimeter", infoLenText(D.show(g.perimeter)), null, null, U), pr("Polar Inertia (Ix + Iy)", p.v, null, null, {unit: p.unit, ro: true})]);
+}
+const infoYes = v => /^(yes|true|1)$/i.test(v || "");
+// "1 Group": the program counts its own group of everything too.
+const infoGroups = groups => { const all = ["All"].concat(groups.filter(g => !/^all$/i.test(g))); return pr("Groups", all.length + (all.length === 1 ? " Group" : " Groups"), all.map((g, i) => pr("Group " + (i + 1), g, null, null, infoRo)), null, {form: "group"}); };
+const infoAngle = a => Math.abs(+a || 0) < 1e-6 ? "Default" : infoNum(a);
+function infoModifiers(now, keys) {
+  const m = now.modifiers || {};
+  return pr("Property Modifiers", keys.every(k => (m[k] ?? 1) === 1) ? "None" : "Modified", keys.map(k => pr(modTitle[k] || k, m[k] ?? 1, null, {key: "mod:" + k, type: "num"})));
+}
+const infoTable = (now, t) => ((now.tables || {})[t] || []);
+const infoOffsets = {Mirror2: "No", Mirror3: "No", OffsetCSys: "Local", NoTransform: "Yes"};
+// A frame's insertion point row: the table's, else what the file's words say.
+const infoInsertion = now => { const w = now.words || {}, r = infoTable(now, "Frame Assignments - Insertion Point")[0]; return {...infoOffsets, ...(infoYes(w.TRANSFORMSTIFF) ? {NoTransform: "No"} : {}), ...(/global/i.test(w.OFFSETSYS || "") ? {OffsetCSys: "Global"} : {}), ...(r || {})}; };
+function infoFrameRows(o, L, now) {
+  const w = now.words || {}, T = "Frame Assignments - ", tb = t => infoTable(now, T + t)[0] || {}, etabs = program === "etabs", DS = etDU("secLen"), DM = infoMass("massLen"), F = infoUnits().f;
+  const sections = L.defs.frame_sections.map(s => s.name), ends = ["P", "V2", "V3", "T", "M2", "M3"], ri = now.release_i || [], rj = now.release_j || [], fix = Object.entries(now.partial_fixity || {});
+  const list = (r, e) => pr("End " + e, r.length ? r.join(", ") : "None", ends.map(k => pr(k, r.includes(k) ? "Yes" : "No", null, infoYesNo(`rel${e.toLowerCase()}:${k}`))));
+  const ins = infoInsertion(now), off = e => ["X", "Y", "Z"].map(a => infoNum(DS.show(+ins[a + e] || 0))).join("; ") + " " + DS.label, moved = ["XI", "YI", "ZI", "XJ", "YJ", "ZJ"].some(k => +ins[k]);
+  const st = tb("Output Stations"), spaced = st.StationOpt ? /spac/i.test(st.StationOpt) : w.MAXSTASPC !== undefined, sta = st.StationOpt ? st.MinStations : w.MINNUMSTA, gap = st.StationOpt ? st.MaxSpacing : w.MAXSTASPC;
+  const mesh = tb("Frame Auto Mesh Options"), auto = mesh.AutoMesh ? infoYes(mesh.AutoMesh) : infoYes(w.AUTOMESH), least = mesh.AutoMesh ? infoYes(mesh.MinNumber) && mesh.NumSegments : infoYes(w.MESHMINSEGMENTS) && w.MINMESHSEGMENTS;
+  const tc = tb("Tension and Compression Limits"), tcs = [infoYes(tc.IncludeTens) ? `Tension ${infoNum(tc.TensLimit)} ${F}` : "", infoYes(tc.IncludeComp) ? `Compression ${infoNum(tc.CompLimit)} ${F}` : ""].filter(Boolean);
+  const conn = tb("Moment Frame Beam Connection Type").Type || (/rbs/i.test(w.SPECMOMENTBEAM || "") ? "Reduced Beam Section" : w.SPECMOMENTBEAM ? "SidePlate" : "Standard Moment Connection"), inm = tb("Frame Floor Meshing Option").MeshOption || (w.FLOORMESH === undefined ? "" : infoYes(w.FLOORMESH) ? "Include" : "Exclude");
+  const hinges = now.hinges || [], sp = L.pd.springs.filter(x => x.kind === "line").map(x => x.name), mats = (L.defs.materials || []).map(m => m.name), mat = tb("Material Overwrites").Material || "None";
+  const labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name)));
+  return infoHead("Assignments", [
+    pr("Section Property", o.section || "None", null, infoPick("section", sections.includes(o.section) ? sections : ["None"].concat(sections))),
+    o.kind === "beam" && etabs ? pr("Moment Frame Beam Type", conn, null, null, {form: "fBeamConn"}) : null,
+    infoModifiers(now, L.pd.frame_modifiers),
+    pr("End Releases", ri.length || rj.length ? "Yes" : "None", [pr("Releases", ri.length || rj.length ? "Yes" : "None", [list(ri, "I"), list(rj, "J")]),
+      pr("Partial Fixity Springs", fix.length ? "Yes" : "None", fix.map(([k, v]) => pr(k, infoNum(v), null, null, infoRo)), null, {form: "fReleases"})]),
+    pr("End Length Offsets", now.offset_i || now.offset_j ? "User" : "Automatic", [pr("End I", infoNum(DS.show(now.offset_i || 0)), null, {key: "offset_i", type: "num"}, {unit: DS.label}), pr("End J", infoNum(DS.show(now.offset_j || 0)), null, {key: "offset_j", type: "num"}, {unit: DS.label}), pr("Rigid Zone Factor", infoNum(now.rigid_zone || 0), null, {key: "rigid_zone", type: "num"})], null, {form: "fOffsets"}),
+    pr("Insertion Point", "", [pr("Cardinal Point", String(now.cardinal || 10), null, infoPick("cardinal", cardinals.map((t, i) => [String(i + 1), t.replace(/^(\d+) (.*)$/, "$1 ($2)")]))),
+      pr("Joint Offsets", moved ? "Yes" : "None", ["I", "J"].map(e => pr("End " + e, off(e), null, null, infoRo)), null, {form: "fInsertion"}),
+      pr("Mirror about 2", infoYes(ins.Mirror2) ? "Yes" : "No", null, infoYesNo("mirror2")), etabs ? pr("Transform Frame Stiffness", infoYes(ins.NoTransform) ? "No" : "Yes", null, infoYesNo("trf")) : null].filter(Boolean), null, {open: true}),
+    pr("Output Stations", spaced ? `Max Spacing ${infoNum(DS.show(+gap || 0))} ${DS.label}` : sta ? `Min Stations ${sta}` : "Default", null, null, {form: "fStations"}),
+    pr("Local Axis 2 Angle", infoAngle(now.angle), null, {key: "angle", type: "num"}, {unit: "deg"}),
+    pr("Springs", now.spring || "None", null, infoPick("spring", ["None"].concat(sp))),
+    pr("Line Mass", infoNum(DM.show(+tb("Additional Mass").AddedMass || 0)), null, {key: "mass", type: "num"}, {unit: DM.label}),
+    pr("TC Limits", tcs.join(", ") || "None", null, null, {form: "fTCLimits"}),
+    etabs ? pr("Nonlinear Hinges", hinges.length ? hinges.length + (hinges.length === 1 ? " Hinge" : " Hinges") : "None", hinges.map((h, i) => pr("Hinge " + (i + 1), `${h.dof} at ${infoNum(h.at)}`, null, null, infoRo)), null, {form: "fHinges"}) : null,
+    etabs ? pr("Pier", now.pier || "None", null, labels("pier")) : null, etabs ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
+    pr("Material Overwrites", mat, null, infoPick("material", ["None"].concat(mats))),
+    pr("Auto Mesh Type", auto ? "Auto Mesh" : "No Auto Meshing", null, null, {form: "fAutoMesh"}),
+    pr("Include in Analysis Mesh", /^not|exclude|do not/i.test(inm) ? "No" : /include/i.test(inm) ? "Yes" : "Program Determined", null, infoPick("inmesh", ["Program Determined", "Yes", "No"])),
+    infoGroups(now.groups || [])]);
+}
+function infoShellRows(o, L, now) {
+  const w = now.words || {}, T = "Area Assignments - ", rows = t => infoTable(now, T + t), one = t => rows(t)[0] || {}, etabs = program === "etabs", wall = o.kind === "wall", DS = etDU("secLen"), DM = infoMass("massArea");
+  const sections = L.defs.shell_sections.map(s => s.name), diaphs = L.sd ? L.sd.diaphragms.map(x => x.name) : [], sp = L.pd.springs.filter(x => x.kind === "area").map(x => x.name), mats = (L.defs.materials || []).map(m => m.name);
+  const ins = one("Insertion Point"), cp = String(ins.CardinalPt || w.CARDINALPOINT || "Middle"), tr = ins.Transform ?? w.TRANSFORMSTIFFNESSFOROFFSETS;
+  const offs = rows("Insertion Point").filter(r => r.PointNumber && [1, 2, 3].some(k => +r["Offset" + k])), thick = rows("Thickness Overwrites").filter(r => +r.Thickness > 0);
+  const edge = rows("Edge Releases"), freed = r => ["InShear", "DirForce", "OutShear", "Bending", "Twisting"].filter(k => infoYes(r["R" + k]));
+  const m = one(wall ? "Wall Auto Mesh Options" : "Floor Auto Mesh Options"), said = {DEFAULT: "Default", AUTOMESH: wall ? w.MESHVERT ? "Mesh Object" : "Auto Rectangular" : "Auto Cookie Cut", NOAUTOMESH: "No Auto Meshing", MESHN1XN2: "Mesh Object Into"}, mesh = m.MeshOption || said[String(w.OBJMESHTYPE || "DEFAULT").toUpperCase()] || "Default";
+  const at = String(w.MESHAT || "").split(","), meshKids = [["Mesh Object Into", m.N1 || w.MESHFLOORN1 ? `${m.N1 || w.MESHFLOORN1} by ${m.N2 || w.MESHFLOORN2}` : ""], ["Mesh Object", m.Nv || w.MESHVERT ? `${m.Nv || w.MESHVERT} Vertical and ${m.Nh || w.MESHHORIZ} Horizontal` : ""]].filter(x => x[0] === mesh).map(x => pr(x[0], x[1], null, null, infoRo));
+  if (mesh === "Auto Cookie Cut") for (const [n, k, word] of [["Mesh at Beams and Other Meshing Lines", "AtBeams", "BEAMS"], ["Mesh at Vertical/Inclined Wall Edges", "AtWalls", "WALLS"], ["Mesh at Visible Grids", "AtGrids", "GRIDS"]]) meshKids.push(pr(n, (m.MeshOption ? infoYes(m[k]) : at.includes(word)) ? "Yes" : "No", null, null, infoRo));
+  if (mesh === "Auto Cookie Cut") { const z = m.MeshOption ? infoYes(m.Submesh) && m.SubmeshSize : w.MAXMESHSIZE; meshKids.push(pr("Maximum Element Size", z ? infoNum(DS.show(+z)) : "None", null, null, {unit: DS.label, ro: true})); }
+  meshKids.push(pr("Add Restraints on Edge", infoYes(m.Restraints ?? w.ADDRESTRAINT) ? "Yes" : "No", null, null, infoRo));
+  const con = one("Auto Edge Constraints").Constraint, labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), steel = one("Wall Hinge Reinforcement");
+  return infoHead("Assignments", [
+    pr("Opening", now.opening ? "Yes" : "No", null, infoYesNo("opening")),
+    pr("Section Property", o.section || "None", null, infoPick("section", sections.includes(o.section) ? sections : ["None"].concat(sections))),
+    pr("Diaphragm", now.diaphragm || "None", null, infoPick("diaphragm", ["None"].concat(diaphs))),
+    infoModifiers(now, L.pd.shell_modifiers),
+    pr("Local Axis 2 Angle", infoAngle(now.angle || one("Local Axes").Angle), null, {key: "angle", type: "num"}, {unit: "deg"}),
+    pr("Cardinal Point", cp[0].toUpperCase() + cp.slice(1).toLowerCase(), null, infoPick("cp", ["Top", "Middle", "Bottom"])),
+    pr("Joint Offsets", offs.length ? "Yes" : "None", o.pts.map((_, i) => { const r = offs.find(x => +x.PointNumber === i + 1) || {}; return pr("Joint " + (i + 1), [1, 2, 3].map(k => infoNum(DS.show(+r["Offset" + k] || 0))).join("; ") + " " + DS.label, null, null, infoRo); }), null, {form: "aInsertion"}),
+    etabs ? pr("Transform Stiffness for Offsets", infoYes(tr) ? "Yes" : "No", null, infoYesNo("tr")) : null,
+    pr("Thickness Overwrites", thick.length ? "Yes" : "None", o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1); return pr("Joint " + (i + 1), r ? infoNum(DS.show(+r.Thickness)) + " " + DS.label : "None", null, null, infoRo); }), null, {form: "aThickness"}),
+    pr("Springs", now.spring || "None", null, infoPick("spring", ["None"].concat(sp))),
+    pr("Area Mass", infoNum(DM.show(+one("Additional Mass").AddedMass || 0)), null, {key: "mass", type: "num"}, {unit: DM.label}),
+    wall && etabs ? pr("Pier", now.pier || "None", null, labels("pier")) : null, wall && etabs ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
+    pr(wall ? "Wall Meshing Options" : "Floor Meshing Options", mesh, meshKids, null, {form: wall ? "aWallMesh" : "aFloorMesh"}),
+    pr("Create Auto Edge Constraints", con === undefined || infoYes(con) ? "Yes" : "No", null, infoYesNo("edgec")),
+    pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
+    pr("Material Overwrite", one("Material Overwrites").Material || "None", null, infoPick("material", ["None"].concat(mats))),
+    infoGroups(now.groups || []),
+    wall && etabs ? pr("Hinge Reinforcement", Object.keys(steel).length ? "Yes" : "None", null, null, {form: "aWallHingeRebar"}) : null,
+    !wall && etabs ? pr("Consider for Floor Cracking", infoYes(one("Floor Cracking").Consider) ? "Yes" : "No", null, null, {grey: true, ro: true}) : null]);
+}
+function infoJointGeometry(xyz, now, on) {
+  const D = infoLen(), U = {unit: D.label}, at = i => infoLenText(D.show(xyz[i])), live = !!now;
+  return infoHead("Geometry", [pr("Global X", at(0), null, live ? {key: "X", type: "num"} : null, U), pr("Global Y", at(1), null, live ? {key: "Y", type: "num"} : null, U), pr("Global Z", at(2), null, null, {unit: D.label, ro: true}),
+    pr("Special Joint", live ? now.special ? "Yes" : "No" : "", null, live ? infoYesNo("special") : null),
+    pr("Connectivity", on.length + (on.length === 1 ? " Object" : " Objects"), on.slice(0, 40).map(o => pr(kindWord(o) + " " + o.name.replace(/@.*$/, ""), o.section || "", null, null, infoRo)))]);
+}
+function infoJointAssigns(L, now) {
+  const w = now.words || {}, T = "Joint Assignments - ", one = t => infoTable(now, T + t)[0] || {}, dofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"], held = (now.restraint || "").split(/\s+/).filter(Boolean), m = one("Additional Mass");
+  const DM = infoMass("mass"), DI = etDU("rotInertia"), masses = [["MassXY", "Mass X, Y", DM], ["MassZ", "Mass Z", DM], ["MMIX", "MMI about X", DI], ["MMIY", "MMI about Y", DI], ["MMIZ", "MMI about Z", DI]], d = now.diaphragm || "";
+  const sp = L.pd.springs.filter(x => x.kind === "point").map(x => x.name), diaphs = L.sd ? L.sd.diaphragms.map(x => x.name) : [];
+  return infoHead("Assignments", [
+    pr("Restraint", held.length === 6 ? "Fixed" : held.length === 3 && !held.some(x => x[0] === "R") ? "Pinned" : held.length ? held.join(", ") : "None", dofs.map(x => pr(x, held.includes(x) ? "Yes" : "No", null, infoYesNo("res:" + x)))),
+    pr("Springs", now.spring || "None", null, infoPick("spring", ["None"].concat(sp))),
+    pr("Diaphragms", !d ? "From Shell Object" : /^disconnect/i.test(d) ? "Disconnect" : d, null, infoPick("diaphragm", ["From Shell Object", "Disconnect"].concat(diaphs))),
+    program === "etabs" ? pr("Panel Zone", one("Panel Zone").PanelZone || w.PANELZONE || "None", null, null, {form: "jPanelZone"}) : null,
+    pr("Mass", masses.some(([k]) => +m[k]) ? "Yes" : "None", masses.map(([k, n, D]) => pr(n, infoNum(D.show(+m[k] || 0)), null, {key: "jm:" + k, type: "num"}, {unit: D.label}))),
+    pr("Include in Analysis Mesh", infoYes(one("Floor Meshing Option").IncludeInMesh || w.INCLUDEINANALYSISMESH) ? "Yes" : "No", null, infoYesNo("jmesh")),
+    infoGroups(now.groups || [])]);
+}
+// SAP2000's form has no picture and no help page here. Its rows that said a fixed value (Cardinal Point "Middle", Area Mass 0)
+// whatever the model held are gone; what the object's own table rows say takes their place (Ahmed: no made-up values).
+function infoSaid(rows, now) {
+  const fixed = ["Cardinal Point", "Joint Offsets", "Transform Stiffness for Offsets", "Thickness Overwrites", "Area Mass", "Line Mass", "Create Auto Edge Constraints", "Edge Releases", "Material Overwrite", "Panel Zone", "Additional Mass"];
+  const own = rows.filter(r => !fixed.includes(r.n)); for (const r of own) if (r.n === "Insertion Point" && r.kids) r.kids = r.kids.slice(0, 1);
+  return foldTables(own, Object.entries(now.tables || {}).filter(([, t]) => t.length).map(([name, t]) => { const fields = [...new Set(t.flatMap(Object.keys))]; return {t: {name, fields}, rows: t.map(x => fields.map(f => x[f] ?? ""))}; }));
+}
+// ETABS's and SAFE's typed values, in one step with what the rows of the program's own tables take. Null, or what was wrong.
+async function applyInfoRows(name, kind, c, L, run) {
+  const now = L.now, w = now.words || {}, a = {}, t = {}, T = {f: "Frame Assignments - ", a: "Area Assignments - ", j: "Joint Assignments - "}[kind], n = (v, what) => { if (String(v).trim() === "" || !isFinite(+v)) throw what + " needs a number."; return +v; };
+  try {
+    if ("unique" in c) { a.unique_name = c.unique.trim(); if (!a.unique_name) return "Give the unique name."; }
+    if ("angle" in c) { const v = /^\s*(default)?\s*$/i.test(c.angle) ? 0 : n(c.angle, "The angle"); if (kind === "f") a.angle = v; else t[T + "Local Axes"] = v ? [{Angle: String(v)}] : []; }
+    if ("mass" in c) { const v = infoMass(kind === "f" ? "massLen" : "massArea").back(n(c.mass, "The mass")); if (v < 0) return "The mass is 0 or more."; t[T + "Additional Mass"] = v ? [{AddedMass: String(v)}] : []; }
+    if ("material" in c) t[T + "Material Overwrites"] = c.material === "None" ? [] : [{Material: c.material}];
+    if ("opening" in c) a.opening = c.opening === "Yes";
+    if ("edgec" in c) t[T + "Auto Edge Constraints"] = [{Constraint: c.edgec}];
+    if ("cp" in c || "tr" in c) {
+      const had = infoTable(now, T + "Insertion Point"), cp = c.cp || (had[0] || {}).CardinalPt || w.CARDINALPOINT || "Middle", base = {CardinalPt: cp[0].toUpperCase() + cp.slice(1).toLowerCase(), Transform: c.tr || (infoYes((had[0] || {}).Transform ?? w.TRANSFORMSTIFFNESSFOROFFSETS) ? "Yes" : "No")};
+      t[T + "Insertion Point"] = had.some(r => r.PointNumber) ? had.map(r => ({...r, ...base})) : [base];
+    }
+    if ("mirror2" in c || "trf" in c) t[T + "Insertion Point"] = [{...infoInsertion(now), ...("mirror2" in c ? {Mirror2: c.mirror2} : {}), ...("trf" in c ? {NoTransform: c.trf === "Yes" ? "No" : "Yes"} : {})}];
+    if ("inmesh" in c) t[T + "Frame Floor Meshing Option"] = c.inmesh === "Program Determined" ? [] : [{MeshOption: c.inmesh === "Yes" ? "Include in Mesh" : "Exclude from Mesh"}];
+    if ("jmesh" in c) t[T + "Floor Meshing Option"] = c.jmesh === "Yes" ? [{IncludeInMesh: "Yes"}] : [];
+    if ("special" in c) a.special = c.special === "Yes";
+    const jm = Object.keys(c).filter(k => k.startsWith("jm:"));
+    if (jm.length) { const row = {...(infoTable(now, T + "Additional Mass")[0] || {})}; for (const k of jm) row[k.slice(3)] = String((k.startsWith("jm:Mass") ? infoMass("mass") : etDU("rotInertia")).back(n(c[k], "The mass"))); t[T + "Additional Mass"] = Object.values(row).some(v => +v) ? [row] : []; }
+  } catch (e) { return String(e.message || e); }
+  if (Object.keys(t).length) a.tables = t;
+  return Object.keys(a).length ? run({f: "assign_frame_data", a: "assign_shell_data", j: "assign_joint_data"}[kind], {objects: [name], ...a}) : null;
 }
 async function infoWindow(id) {
   const o = objOf(id); if (!o) return;
+  // A right click on a tendon in SAP2000 opens "Tendon Data For Line Object", not an Information form (SAP2000 26.3's TQ1,
+  // pictured 2026-12-23); the selection is put back after it.
+  if (window.cpmLive && program === "sap2000" && o.other === "tendon") {
+    const was = [...sel], wasJ = [...selJ], back = () => { sel.clear(); selJ.clear(); was.forEach(x => sel.add(x)); wasJ.forEach(x => selJ.add(x)); selChanged(); };
+    sel.clear(); selJ.clear(); sel.add(id); selChanged();
+    return etaThen(() => sapTendonForm(), back);
+  }
   const U = infoUnits(), l = U.l, L = await liveData(o.name), now = (L && L.now) || null, sap = program === "sap2000";
   const ends = o.type === "f" ? [o.a, o.b] : o.pts, names = ends.map(jointName);
   const at = o.name.lastIndexOf("@"), label = at > 0 ? o.name.slice(0, at) : o.name, story = at > 0 ? o.name.slice(at + 1) : o.story || "";
@@ -6022,7 +6238,13 @@ async function infoWindow(id) {
       wall && program === "etabs" ? pr("Spandrel Label", live ? now.spandrel || "None" : o.spandrel || "", null, live ? {key: "spandrel", type: "text"} : null) : null,
       pr("Material Overwrite", none), groupRow, !wall && program === "etabs" ? pr("Consider for Floor Cracking", live ? "No" : "", null, null, {grey: true}) : null].filter(Boolean);
   }
-  foldTables(asg, asgIn);
+  if (!sap) {
+    const labels = ends.map(q => { const n = pointAt.get(key(q[0], q[1], q[2])); return n === undefined ? "" : String(n); });
+    geo = infoGeometry(o, now, ends, labels);
+    if (live) asg = o.type === "f" ? infoFrameRows(o, L, now) : infoShellRows(o, L, now);
+  }
+  if (sap && live) asg = infoSaid(asg, now);
+  if (!live) foldTables(asg, asgIn);
   // The Viewer of results keeps its Results, Design and Comments beside the three tabs the programs have.
   const extra = [];
   if (!window.cpmLive) {
@@ -6041,9 +6263,11 @@ async function infoWindow(id) {
     if (des) extra.push(["Design", des]);
     extra.push(["Comments", notes.map(c => `<div class="card comment"><div class="who">${esc(c.by || "Reviewer")} · ${esc(String(c.at || "").replace("T", " ").slice(0, 16))}</div>${esc(c.text)}</div>`).join("") + `<div class="row"><textarea class="iText" placeholder="Write a review comment on ${esc(o.name)}"></textarea></div><button class="iAdd">Add comment</button>`]);
   }
-  const w = infoDialog({title: infoTitle(o), width: extra.length > 1 ? 520 : 400,
-    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", story], ["Label", label], ["Unique Name", o.name], ["GUID", guid]],
+  const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
+  const w = infoDialog({title: infoTitle(o, deck), width: sap ? extra.length > 1 ? 520 : 400 : 500,
+    id: sap ? [["Label", label], ["GUID", guid]] : [["Story", story], ["Label", label], ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ["Loads", loadGrid(loads)]], extra,
+    form: (key, then) => infoForm(key, then, () => { sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
     apply: live ? c => applyInfo(o.name, o.type, c, L) : null});
   const box = w.querySelector(".iRes");
   if (box) { const fill = () => { const c = w.querySelector(".iCase").value, rs = forces.get(c).get(o.name) || []; box.innerHTML = `<div class="scroll" style="max-height:260px"><table class="list"><tr><th>Station</th>${forceComps.map(k => `<th>${k[0]}</th>`).join("")}</tr>${rs.map(r => `<tr><td class="r">${num(r.s)}</td>${forceComps.map(k => `<td class="r">${fmt(r[k[0]])}</td>`).join("")}</tr>`).join("")}</table></div>`; }; w.querySelector(".iCase").onchange = fill; fill(); }
@@ -6069,7 +6293,9 @@ async function jointInfo(name) {
     !sap ? pr("Diaphragm", live ? now.diaphragm || "From Story" : "", null, live && diaphs.length ? {key: "diaphragm", type: "select", options: [["", "From Story"]].concat(diaphs)} : null) : null,
     pr("Panel Zone", live ? "None" : ""), pr("Additional Mass", live ? "None" : ""),
     pr("Groups", live ? groups.length + (groups.length === 1 ? " Group" : " Groups") : "", groups.map(g => pr(g, "")))].filter(Boolean);
-  foldTables(asg, asgIn);
+  if (sap && live) infoSaid(asg, now).forEach((r, i, all) => { asg[i] = r; asg.length = all.length; });
+  if (!live) foldTables(asg, asgIn);
+  if (L) Object.assign(L, {at: xyz, story});
   const extra = [];
   if (!window.cpmLive) {
     const isDes = t => famOf(t.name) !== null || /design|punch/.test(norm(t.name));
@@ -6080,9 +6306,10 @@ async function jointInfo(name) {
     extra.push(["Comments", notes.map(c => `<div class="card comment"><div class="who">${esc(c.by || "Reviewer")} · ${esc(String(c.at || "").replace("T", " ").slice(0, 16))}</div>${esc(c.text)}</div>`).join("") + `<div class="row"><textarea class="iText" placeholder="Write a review comment on ${esc(name)}"></textarea></div><button class="iAdd">Add comment</button>`]);
   }
   const label = /@/.test(name) ? name.slice(0, name.lastIndexOf("@")) : name;
-  const w = infoDialog({title: infoTitle(null), width: extra.length > 1 ? 520 : 400,
-    id: sap ? [["Label", label], ["GUID", ""]] : [["Story", story], ["Label", label], ["Unique Name", name], ["GUID", ""]],
-    tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ["Loads", loadGrid(loads)]], extra,
+  const w = infoDialog({title: infoTitle(null), width: sap ? extra.length > 1 ? 520 : 400 : 500,
+    id: sap ? [["Label", label], ["GUID", ""]] : [["Story", story], ["Label", label], ["Unique Name", live ? now.unique_name : name, "unique"], ["GUID", live ? now.guid || "" : ""]],
+    tabs: [[sap ? "Location" : "Geometry", sap ? geo : infoJointGeometry(xyz, now, on)], ["Assignments", sap || !live ? asg : infoJointAssigns(L, now)], ["Loads", loadGrid(loads)]], extra,
+    form: (key, then) => infoForm(key, then, () => { selJ.add(name); }, () => jointInfo(name)),
     apply: live ? c => applyInfo(full, "j", c, L) : null});
   const ad = w.querySelector(".iAdd"); if (ad) ad.onclick = () => { const t = w.querySelector(".iText").value.trim(); if (!t) return; addComment(t, {type: "j", kind: "joint", name, story}); w.close(); jointInfo(name); };
   return w;

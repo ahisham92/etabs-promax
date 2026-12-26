@@ -457,6 +457,18 @@ static class ExtrasTests
                 "async function applyInfo(name, kind, c, L)", "document.addEventListener(\"contextmenu\", e => {", "pickAt(p, x, y, 8)", "if (n === undefined) { n = \"(\"" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             Check(!html.Contains("[[\"Show in Tables\", () => showInTable(o)], [\"Close\"]]"), "the old information window's buttons are back");
+            // Slab Information is ETABS 23.2's own, row by row, from its pictures; every value is read (Ahmed 2026-12-26: "still for version 127 the forms are still not the same").
+            var slab = html[html.IndexOf("function infoShellRows(", StringComparison.Ordinal)..html.IndexOf("function infoJointGeometry(", StringComparison.Ordinal)];
+            var at = 0;
+            foreach (var row in new[] { "\"Opening\"", "\"Section Property\"", "\"Diaphragm\"", "infoModifiers(now", "\"Local Axis 2 Angle\"", "\"Cardinal Point\"", "\"Joint Offsets\"", "\"Transform Stiffness for Offsets\"", "\"Thickness Overwrites\"", "\"Springs\"", "\"Area Mass\"",
+                "\"Floor Meshing Options\"", "\"Create Auto Edge Constraints\"", "\"Edge Releases\"", "\"Material Overwrite\"", "infoGroups(", "\"Consider for Floor Cracking\"" })
+            {
+                var next = slab.IndexOf(row, slab.IndexOf("return infoHead(\"Assignments\"", StringComparison.Ordinal) + at, StringComparison.Ordinal);
+                Check(next >= 0, "Slab Information has not " + row + " in ETABS's order");
+                at = next - slab.IndexOf("return infoHead(\"Assignments\"", StringComparison.Ordinal);
+            }
+            foreach (var part in new[] { "class=\"oid3\"", "GUID:&nbsp;", "now.unique_name : o.name, \"unique\"", "Number of joints/edges constituting the shell object.", "return etaThen(() => sapTendonForm(), back);" })
+                Check(html.Contains(part), "viewer.html lost " + part);
             Check(ViewerCheck.Script.Contains("const objInfoProblem = d =>"), "the field test no longer checks the window's layout");
             var tools = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "PropertyTools.cs"));
             Check(tools.Contains("[\"groups\"] = GroupsOf(m, \"AREA\", label, story)") && tools.Contains("[\"opening\"] ="), "property_definitions no longer answers a shell's groups and opening");

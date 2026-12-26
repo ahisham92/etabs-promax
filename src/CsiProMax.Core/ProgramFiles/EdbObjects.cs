@@ -85,6 +85,13 @@ public static partial class EdbModel
         "DIMLINE of a DimensionLine record of another shape than the small sample's four (fields 0 to 7: 0, GUID, 1, 0, ten 1, ten 1, 1, 1)",
     ];
 
+    /// <summary>Each joint, frame and shell record of an open file by its label and story (<see cref="EdbObjectIds"/>).</summary>
+    internal static List<(EdbObjectIds.Key Key, Value Record)> ObjectRecords(ProgramModel model)
+    {
+        Value S(int n) => model.Section(n);
+        return [.. new Writer(model.File.Program, model.File.Version2, S(1), S(2), S(5), S(6), S(7), S(8), S(3), S(4)).ObjectRecords()];
+    }
+
     sealed partial class Writer
     {
         readonly Value? s3, s4;
@@ -135,6 +142,16 @@ public static partial class EdbModel
             // The combinations ETABS's .e2k leaves out: its default design ones (request 13, K06).
             var auto = Records(s6, 5).Where(c => c.Items is { Count: > 53 } ci && ci[ComboAuto(c)].Number == 1).Select(c => c.Field("Name")!.Text).ToHashSet(StringComparer.Ordinal);
             return new ObjectNames(j, f, a) { AutoCombos = auto, Seconds = seconds, ColumnBars = EdbSave.ColumnBarNames(s2) };
+        }
+
+        /// <summary>Each joint, frame and shell record by the .e2k's own names, with no text written first.</summary>
+        public IEnumerable<(EdbObjectIds.Key Key, Value Record)> ObjectRecords()
+        {
+            Objects();
+            stories = StoryRecords().Select(s => s.Field("Name")!.Text).ToList();
+            return joints.Select(x => (new EdbObjectIds.Key(EdbObjectIds.Kind.Joint, Where(x).Point, Where(x).Story), x))
+                .Concat(frames.Select(x => (new EdbObjectIds.Key(EdbObjectIds.Kind.Frame, LineName(x), Story(x.Field("Story")!.Number)), x)))
+                .Concat(shells4.Select(x => (new EdbObjectIds.Key(EdbObjectIds.Kind.Shell, AreaName(x), Story(x.Field("Story")!.Number)), x)));
         }
 
         /// <summary>Puts on their story the user's joints nothing is connected to. The program's text has no line for one, so a
