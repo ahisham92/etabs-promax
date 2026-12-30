@@ -35,6 +35,19 @@ on new models and copies only, so no project model is opened or sent. One PC is 
 For each: the model, the solver's result files, `numeric results.txt` (SAFE's own answers with every digit), every table of SAFE as CSV with the
 names of its columns, and for the two examples `design results.txt`, the tables after design and the designed model.
 
+## By hand, in SAFE 20.1 only (about 15 minutes, after the script)
+
+The script cannot see menus. For these, on a copy of any small model of ours (`RC-PN` from the script's folder is enough):
+
+1. A picture of each with the menu open: File; Edit > Add/Edit Tendons; Assign > Tendon, Tendon Loads and Frame (are Column Section and Beam Section two
+   items?); Design > Concrete Slab Design and each menu inside it; and of a result table's Modify/Show Options in Choose Tables.
+2. A new model: is "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?" Yes in its slab design preferences?
+3. One save, `by hand.FDB`, with: a design strip with User Specified covers; a slab with finite element based overwrites (its own covers, a live load
+   reduction factor, PT ignored); a tendon section with a note, another colour and a changed name; a hyperstatic case on Statically Determinant Restraints
+   and one with user points; a concrete L, a concrete tee and a steel channel section; a Modal Ritz case.
+
+Send the pictures and the save with the zip.
+
 ## How it is checked here
 
 - Results: `CPM_SAFE_SOLVED=<the unzipped folder> CPM_TESTS="SAFE's own analysed model"` with the tests sets every load case of every call and the load

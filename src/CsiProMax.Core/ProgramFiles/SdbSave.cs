@@ -1495,6 +1495,11 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // A design overwrite SAP2000 leaves out of its rows until it is set (concrete torsion): set on a frame that has a record already, it was dropped
+            // here without a word (DR.sdb, 2026-12-30).
+            if (fields is not null && table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is { } own)
+                foreach (var item in SapDesign.Items(own.Kind, 'O', own.Code))
+                    if (rows.Exists(r => Value(S(r, item.Name)) is { Length: > 0 } v && v != "0" && !v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase))) fields.Add(item.Name);
             // A file whose items have no note has no Notes column: the first one typed was dropped here (single changes test on D19011, 2026-12-23).
             if (fields is not null && WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
