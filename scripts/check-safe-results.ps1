@@ -14,12 +14,74 @@
 # through its API can empty its Tools menu list when it closes, so that part of its settings file is kept and put back.
 # Result: Downloads\CSI ProMax SAFE check.zip.
 #
-# Windows PowerShell 5.1 (SAFEv1.dll is a .NET Framework library), no administrator rights:
-#   irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/check-safe-results.ps1 | iex
+# Started from CSI ProMax: Help > "Run the results check for SAFE" (Ahmed 2026-12-30: "why should they paste this, not update as we do
+# always"). Field/SafeCheck.cs puts this script and its files in one folder and says in CPM_SAFE_FOLDER which SAFE to use.
+#
+# It starts in Windows PowerShell 5.1. SAFE 21 and older can only be reached from there (their API is a .NET Framework library).
+# SAFE 22 and newer run on .NET 8: for those it goes on in PowerShell 7 by itself, see "which PowerShell" below. No administrator rights.
 #
 # This file is plain ASCII on purpose. The API calls are those SAFE 23.1 lists (field test of 2026-11-27); it has not been run in SAFE yet.
 $ErrorActionPreference = "Stop"
-if ($PSVersionTable.PSEdition -eq "Core") { Write-Host "Please run this in Windows PowerShell 5.1 (powershell.exe), not PowerShell 7."; return }
+
+# ---- which SAFE: the one CSI ProMax names, else the newest of the PC (for another one: $safeVersion = "SAFE 21" first) ----
+$want = if ($safeVersion) { "$safeVersion" } else { "SAFE 2*" }
+if ($env:CPM_SAFE_FOLDER) { $want = $env:CPM_SAFE_FOLDER; $safeDir = Get-Item $env:CPM_SAFE_FOLDER -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName "SAFEv1.dll") } }
+else {
+  $safeDir = Get-ChildItem "C:\Program Files\Computers and Structures" -Directory -Filter $want -ErrorAction SilentlyContinue |
+    Where-Object { Test-Path (Join-Path $_.FullName "SAFEv1.dll") } | Sort-Object Name -Descending | Select-Object -First 1
+}
+if (-not $safeDir) { Write-Host "No SAFE with its API file SAFEv1.dll was found ($want). Nothing was started."; return }
+$apiFile = Join-Path $safeDir.FullName "SAFEv1.dll"
+
+# ---- which PowerShell: the one whose .NET this SAFE's API file was made for ----
+$core = $PSVersionTable.PSEdition -eq "Core"
+$needs = @(if ($core) { [Reflection.Assembly]::LoadFrom($apiFile).GetReferencedAssemblies() } else { [Reflection.Assembly]::ReflectionOnlyLoadFrom($apiFile).GetReferencedAssemblies() }) | ForEach-Object { $_.Name }
+# The same rule as CSI ProMax's own (EtabsApi.RunsOnFramework): SAFE 21 and older.
+$framework = ($needs -contains "mscorlib") -and ($needs -notcontains "System.Runtime") -and ($needs -notcontains "netstandard")
+if ($core -and $framework) { Write-Host "$($safeDir.Name) can only be reached from Windows PowerShell 5.1 (powershell.exe), not from PowerShell 7. Nothing was started."; return }
+function PowerShell7 {
+  $own = Join-Path $env:LOCALAPPDATA "CsiProMax\PowerShell 7\pwsh.exe"
+  $places = @(Get-Command pwsh.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }) + (Join-Path $env:ProgramFiles "PowerShell\7\pwsh.exe") + $own
+  foreach ($p in $places) {
+    if (-not $p -or -not (Test-Path $p)) { continue }
+    # 7.4 is the first on .NET 8
+    try { $is = (& $p -NoProfile -Command '$PSVersionTable.PSVersion.ToString()') -replace "-.*$", ""; if ([version]$is -ge [version]"7.4") { return $p } } catch {}
+  }
+  return $null
+}
+# Microsoft's own zip of PowerShell 7, unpacked in CSI ProMax's folder: nothing is installed. Its SHA-256 is the one Microsoft lists with it.
+function GetPowerShell7 {
+  $url = "https://github.com/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.zip"; $sum = "ED49CE5ADB2162CC4A835D740486BE729BA904627CCA71FCB6C2B95BE11B993D"
+  $to = Join-Path $env:LOCALAPPDATA "CsiProMax\PowerShell 7"; $pack = "$to.zip"
+  Write-Host "$($safeDir.Name) runs on .NET 8, which needs PowerShell 7, and this PC does not have it." -ForegroundColor Yellow
+  Write-Host "It can be downloaded now from Microsoft's page on GitHub (about 105 MB) into $to. Nothing is installed, and you can delete the folder afterwards." -ForegroundColor Yellow
+  if ((Read-Host "Type yes to download it, or press Enter to stop") -ne "yes") { return $null }
+  try {
+    New-Item -ItemType Directory (Split-Path $to -Parent) -Force | Out-Null
+    [Net.ServicePointManager]::SecurityProtocol = "Tls12"; $ProgressPreference = "SilentlyContinue"
+    Invoke-WebRequest $url -OutFile $pack -UseBasicParsing
+    if ((Get-FileHash $pack -Algorithm SHA256).Hash -ne $sum) { Write-Host "The download is not the file Microsoft lists, so it is not used."; return $null }
+    Expand-Archive $pack $to -Force
+    return (PowerShell7)
+  } catch { Write-Host "PowerShell 7 was not downloaded: $($_.Exception.Message)"; return $null }
+  finally { if (Test-Path $pack) { Remove-Item $pack } }
+}
+if (-not $core -and -not $framework) {
+  $seven = PowerShell7
+  # An API file for .NET Standard can be used from here too; one for .NET 8 alone cannot.
+  if (-not $seven -and ($needs -contains "System.Runtime")) {
+    $seven = GetPowerShell7
+    if (-not $seven) { Write-Host "$($safeDir.Name) cannot be checked without PowerShell 7. Nothing was started."; return }
+  }
+  if ($seven) {
+    if (-not $PSCommandPath) { Write-Host "Please start this check from CSI ProMax: Help > Run the results check for SAFE. Nothing was started."; return }
+    Write-Host "$($safeDir.Name) runs on .NET 8: going on in PowerShell 7 ($seven)"
+    $env:CPM_SAFE_FOLDER = $safeDir.FullName
+    & $seven -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath
+    return
+  }
+}
+
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $root = Join-Path (Join-Path $env:USERPROFILE "Downloads") "CSI ProMax SAFE check"
 # An earlier check is kept under its own time, never deleted.
@@ -35,13 +97,8 @@ function Api($apiLabel, [scriptblock]$apiCall) {
   catch { Say "  $apiLabel FAILED: $($_.Exception.Message)"; return -1 }
 }
 
-# The newest SAFE of the PC. For another one: $safeVersion = "SAFE 21" on a line of its own first.
-$want = if ($safeVersion) { "$safeVersion" } else { "SAFE 2*" }
-$safeDir = Get-ChildItem "C:\Program Files\Computers and Structures" -Directory -Filter $want -ErrorAction SilentlyContinue |
-  Where-Object { Test-Path (Join-Path $_.FullName "SAFEv1.dll") } | Sort-Object Name -Descending | Select-Object -First 1
-if (-not $safeDir) { Say "No $want with SAFEv1.dll is installed under C:\Program Files\Computers and Structures"; return }
-Add-Type -Path (Join-Path $safeDir.FullName "SAFEv1.dll")
-Say "SAFE folder: $($safeDir.FullName)"
+Add-Type -Path $apiFile
+Say "SAFE folder: $($safeDir.FullName), its API file needs $($needs -join ', '); PowerShell $($PSVersionTable.PSVersion)"
 
 # Keep each SAFE settings file's [PlugIn] section, to put back after SAFE closes.
 $settingsRoot = Join-Path $env:LOCALAPPDATA "Computers and Structures"
@@ -70,9 +127,18 @@ function PutBackPlugIns {
 
 $helper = New-Object SAFEv1.Helper
 Say "starting a SAFE of its own (answer its licence box if one appears)"
-$app = $helper.CreateObject((Join-Path $safeDir.FullName "SAFE.exe"))
-$app.ApplicationStart() | Out-Null
-$m = $app.SapModel
+try {
+  $app = $helper.CreateObject((Join-Path $safeDir.FullName "SAFE.exe"))
+  if (-not $app) { throw "it gave no application object" }
+  $started = $app.ApplicationStart(); if ($started -ne 0) { throw "it answered $started" }
+  $m = $app.SapModel
+  if (-not $m) { throw "it gave no model" }
+} catch {
+  Say "SAFE could not be started: $($_.Exception.Message)"
+  Say "If a new empty SAFE is open, close it yourself. Please send this file: $logFile"
+  if ($app) { try { $app.ApplicationExit($false) | Out-Null } catch {} }
+  Start-Sleep -Seconds 5; PutBackPlugIns; return
+}
 $version = try { $v = ""; $d = 0.0; $m.GetVersion([ref]$v, [ref]$d) | Out-Null; $v } catch { "?" }
 Say "SAFE version: $version"
 $item = [SAFEv1.eItemType]::Objects
@@ -316,9 +382,7 @@ function SetPreference([string]$table, $values) {
 function DesignSettings {
   $folder = Join-Path $root "design-settings"; $files = Join-Path $folder "tables"; New-Item -ItemType Directory $files | Out-Null
   Say "design-settings : a small model for each slab design code, with every setting changed by CSI ProMax"
-  $pack = Join-Path $folder "safe-design-files.zip"
-  try { [Net.ServicePointManager]::SecurityProtocol = "Tls12"; Invoke-WebRequest "https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/safe-design-files.zip" -OutFile $pack -UseBasicParsing; Expand-Archive $pack $files -Force }
-  catch { Say "  not downloaded: $($_.Exception.Message)"; return }
+  if (-not (Files "safe-design-files.zip" $files)) { return }
   foreach ($one in Get-ChildItem $files -Filter "*.FDB" | Sort-Object Name) {
     Say "  $($one.BaseName)"
     if ((Api "open $($one.Name)" { $m.File.OpenFile($one.FullName) }) -ne 0) { continue }
@@ -380,12 +444,15 @@ function ImportText([string]$file) {
   $leaf = Split-Path $file -Leaf
   function NewModel { Api "new model" { $m.InitializeNewModel([SAFEv1.eUnits]::kN_m_C) } | Out-Null; Api "blank model" { $m.File.NewBlank() } | Out-Null }
   NewModel
+  # SAFE 20 and 21 have no import call, and given a .f2k to open, SAFE 20 shows a box ("Error decompressing file") and waits for a person.
+  if (-not $framework) {
   if ((Api "open $leaf" { $m.File.OpenFile($file) }) -eq 0 -and (Held) -gt 0) { Say "  opened by File.OpenFile"; return $true }
   foreach ($type in TextTypes) { foreach ($kind in 1, 2, 3) {
     NewModel
     if ((Api "import as $type, kind $kind" { $m.File.ImportFile($file, $type, $kind) }) -eq 0 -and (Held) -gt 0) { Say "  imported by File.ImportFile, $type, kind $kind"; return $true }
   } }
   NewModel
+  }
   Say "  SAFE's API does not take $leaf, so please import it by hand"
   Write-Host ""
   Write-Host "  In the SAFE window this check opened: File > Import > SAFE .F2K file, and take this file:" -ForegroundColor Yellow
@@ -401,7 +468,7 @@ function ImportTexts {
   Say "text files : SAFE's File > Import of the .f2k files CSI ProMax writes"
   foreach ($set in @{ Pack = "safe-run-files.zip"; To = "run-by-text" }, @{ Pack = "safe-forms-files.zip"; To = "forms" }) {
     $files = Join-Path (Join-Path $root $set.To) "tables"; New-Item -ItemType Directory $files | Out-Null
-    if (-not (Download $set.Pack $files)) { continue }
+    if (-not (Files $set.Pack $files)) { continue }
     foreach ($one in Get-ChildItem $files -Filter "*.f2k" | Sort-Object Name) {
       Say "  $($one.Name)"
       if (ImportText $one.FullName) { Api "save" { $m.File.Save((Join-Path $files "$($one.BaseName) from f2k, saved by SAFE.FDB")) } | Out-Null }
@@ -519,10 +586,15 @@ function OpenOurs([string]$folder) {
     if ($one.BaseName -notlike "*saved by SAFE") { Api "save" { $m.File.Save((Join-Path $folder "$($one.BaseName), saved by SAFE.FDB")) } | Out-Null }
   }
 }
-function Download([string]$name, [string]$into) {
+# One of the check's own zips, unpacked: the one beside this script (CSI ProMax puts them there), else from the repository.
+function Files([string]$name, [string]$into) {
+  $beside = if ($PSScriptRoot) { Join-Path $PSScriptRoot $name } else { "" }
   $pack = Join-Path $root $name
-  try { [Net.ServicePointManager]::SecurityProtocol = "Tls12"; Invoke-WebRequest "https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/$name" -OutFile $pack -UseBasicParsing; Expand-Archive $pack $into -Force; return $true }
-  catch { Say "  $name was not downloaded: $($_.Exception.Message)"; return $false }
+  try {
+    if ($beside -and (Test-Path $beside)) { Copy-Item $beside $pack }
+    else { [Net.ServicePointManager]::SecurityProtocol = "Tls12"; Invoke-WebRequest "https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/$name" -OutFile $pack -UseBasicParsing }
+    Expand-Archive $pack $into -Force; return $true
+  } catch { Say "  $name is not here: $($_.Exception.Message)"; return $false }
 }
 function Forms {
   $files = Join-Path (Join-Path $root "forms") "tables"
@@ -558,11 +630,10 @@ function Forms {
 }
 
 # ---- the check ----
-$ours = "https://raw.githubusercontent.com/ahisham92/etabs-promax/ehab/safe20-own-saves/safe/saves/safe20/solved"
 $jobs = @(
-  @{ Name = "thick"; Note = "our thick slab, made in SAFE 20.1"; Url = "$ours/thick/thick.FDB" },
-  @{ Name = "thin"; Note = "the same slab, thin"; Url = "$ours/thin/thin.FDB" },
-  @{ Name = "soil"; Note = "the same slab on an area spring"; Url = "$ours/soil/soil.FDB" },
+  @{ Name = "thick"; Note = "our thick slab, made in SAFE 20.1"; Ours = $true },
+  @{ Name = "thin"; Note = "the same slab, thin"; Ours = $true },
+  @{ Name = "soil"; Note = "the same slab on an area spring"; Ours = $true },
   @{ Name = "ends"; Note = "beams with every kind of end release, offset and load" },
   @{ Name = "line-springs"; Note = "a mat on line springs" },
   @{ Name = "slab-kinds"; Note = "flat, drop, stiff, ribbed and waffle slabs" },
@@ -572,13 +643,15 @@ $jobs = @(
 )
 try {
   ImportTexts
+  $models = Join-Path $root "our models"; New-Item -ItemType Directory $models | Out-Null
+  Files "safe-solved-models.zip" $models | Out-Null
   foreach ($job in $jobs) {
     $name = $job.Name
     $folder = Join-Path $root $name; New-Item -ItemType Directory $folder | Out-Null
     Say "$name : $($job.Note)"
     $fdb = Join-Path $folder "$name.FDB"
-    if ($job.Url -or $job.Example) {
-      if ($job.Url) { try { [Net.ServicePointManager]::SecurityProtocol = "Tls12"; Invoke-WebRequest $job.Url -OutFile $fdb -UseBasicParsing } catch { Say "  not downloaded: $($_.Exception.Message)"; continue } }
+    if ($job.Ours -or $job.Example) {
+      if ($job.Ours) { try { Copy-Item (Join-Path $models "$name.FDB") $fdb } catch { Say "  not here: $($_.Exception.Message)"; continue } }
       else {
         $from = $null
         foreach ($e in $job.Example) { if (-not $from) { $from = Get-ChildItem $safeDir.FullName -Recurse -Filter $e -ErrorAction SilentlyContinue | Select-Object -First 1 } }
@@ -629,7 +702,7 @@ try {
 $zip = "$root.zip"
 if (Test-Path $zip) { Rename-Item $zip ((Get-Item $zip).BaseName + (Get-Item $zip).LastWriteTime.ToString(" yyyy-MM-dd HHmmss", $inv) + ".zip") }
 $send = Join-Path $root "to send"; New-Item -ItemType Directory $send | Out-Null
-foreach ($d in Get-ChildItem $root -Directory | Where-Object { $_.Name -ne "to send" }) {
+foreach ($d in Get-ChildItem $root -Directory | Where-Object { $_.Name -notin @("to send", "our models") }) {
   $to = Join-Path $send $d.Name; New-Item -ItemType Directory $to | Out-Null
   $copies = Join-Path $d.FullName "analysed"; if (Test-Path $copies) { Copy-Item (Join-Path $copies "*") $to }
   Get-ChildItem $d.FullName -File | Where-Object { $_.Extension -eq ".txt" } | Copy-Item -Destination $to
@@ -638,3 +711,4 @@ foreach ($d in Get-ChildItem $root -Directory | Where-Object { $_.Name -ne "to s
 Say "done: send $zip"
 Copy-Item $logFile $send
 try { Compress-Archive -Path (Join-Path $send "*") -DestinationPath $zip } catch { Say "The zip was not made ($($_.Exception.Message)); send the folder $send" }
+if (Test-Path $zip) { Say "The zip is ready: $zip"; Say "You can close this window."; if ($env:CPM_SAFE_FOLDER) { try { Start-Process explorer.exe "/select,`"$zip`"" } catch {} } }

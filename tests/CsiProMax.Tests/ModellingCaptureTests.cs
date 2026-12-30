@@ -51,6 +51,32 @@ static class ModellingCaptureTests
             Check(runs.Contains("Modelling = modelling", StringComparison.Ordinal), "StartFull does not start a modelling-only test");
         });
 
+        yield return ("SAFE results check: Help starts it, with its script and every file it asks for inside the program (Ahmed 2026-12-30)", () =>
+        {
+            var root = SourceText.Root();
+            var window = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Panel/Host/MainWindow.cs"));
+            Check(window.Contains("if (modellingPrograms.Contains(CsiProMax.Assistant.Etabs.CsiProgram.Safe)) Add(help, SafeCheckTitle, RunSafeCheck);", StringComparison.Ordinal), "no Help item for SAFE's results check");
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-safe-check-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var script = SafeCheck.Write(folder);
+                SafeCheck.Write(folder); // a later start writes over them
+                foreach (var file in SafeCheck.Files)
+                    Check(File.ReadAllBytes(Path.Combine(folder, file)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(root, "scripts", file))), file + " is not the repository's");
+                var text = File.ReadAllText(script);
+                // Every zip the script opens is one of the files put beside it, so it downloads nothing for them.
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "\"(safe-[a-z-]+\\.zip)\""))
+                    Check(SafeCheck.Files.Contains(m.Groups[1].Value), m.Groups[1].Value + " is not in the program");
+                Check(text.Contains("\"" + Path.GetFileNameWithoutExtension(SafeCheck.Answer) + "\"", StringComparison.Ordinal), "the zip to send has another name in the script");
+                Check(text.All(c => c < 128), "the script is not plain ASCII, which Windows PowerShell reads wrongly");
+                using var models = System.IO.Compression.ZipFile.OpenRead(Path.Combine(folder, "safe-solved-models.zip"));
+                Check(string.Join(",", models.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal)) == "soil.FDB,thick.FDB,thin.FDB", "the three models are not in their zip");
+                var start = SafeCheck.Command(script, "C:\\SAFE 20");
+                Check(start.ArgumentList.Contains(script) && start.ArgumentList.Contains("-NoExit") && start.Environment["CPM_SAFE_FOLDER"] == "C:\\SAFE 20" && text.Contains("$env:CPM_SAFE_FOLDER", StringComparison.Ordinal), "the script is not told which SAFE");
+            }
+            finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        });
+
         yield return ("modelling captures: fields that name something are never changed, and every value is used once", () =>
         {
             foreach (var f in new[] { "Name", "Material", "UniqueName", "UniquePtI", "PointBay", "Story", "GUID", "ID", "Label", "Joint", "LoadPat", "Notes", "Color" })

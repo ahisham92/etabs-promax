@@ -360,6 +360,8 @@ internal sealed class MainWindow : Window
         if (modellingPrograms.Count > 1) Add(help, ModellingAllTitle, () => RunFieldTest(full: true, modelling: true));
         foreach (var program in modellingPrograms)
             Add(help, ModellingTestTitle(program), () => RunFieldTest(full: true, only: program, modelling: true));
+        // SAFE's results and design after a Run, beside its modelling test (Ahmed 2026-12-30: by the normal update, never a line to paste).
+        if (modellingPrograms.Contains(CsiProMax.Assistant.Etabs.CsiProgram.Safe)) Add(help, SafeCheckTitle, RunSafeCheck);
         Add(help, "Field test, _quick: this PC and the open model", () => RunFieldTest(full: false));
         return menu;
     }
@@ -453,6 +455,26 @@ internal sealed class MainWindow : Window
     /// <summary>The programs the Help menu offers a modelling field test for: the one this window is in first, then the others installed.</summary>
     internal static List<CsiProMax.Assistant.Etabs.CsiProgram> ModellingTestPrograms(CsiProMax.Assistant.Etabs.CsiProgram here, IEnumerable<CsiProMax.Assistant.Etabs.CsiProgram> installed) =>
         new[] { here }.Concat(installed).GroupBy(p => p.Key).Select(g => g.First()).ToList();
+
+    internal const string SafeCheckTitle = "Run the r_esults check for SAFE…";
+
+    /// <summary>The one check of SAFE's results and design after a Run (SafeCheck): it says what it asks of the person first.</summary>
+    private void RunSafeCheck()
+    {
+        if (CsiProMax.Assistant.SelfTest.IsRunning || CsiProMax.Assistant.FieldTest.RunningOnThisPc())
+        {
+            TaskDialog.Show("CSI ProMax", "A field test is running on this PC. Start the results check when it is done: both open a SAFE of their own.");
+            return;
+        }
+        if (TaskDialog.Show("CSI ProMax",
+                "This check compares the results and design CSI ProMax shows after a Run with SAFE's own. It opens a second SAFE, which takes one more licence while it runs, " +
+                "on small models of its own, and closes it at the end. Your open model is not touched.\n\n" +
+                "Stay for about the first 10 minutes: a PowerShell window opens and may ask you to import four text files in that SAFE, one by one. If SAFE asks for a licence, answer it yourself. " +
+                "After that it works alone, we expect for one to one and a half hours. Leave its two windows alone until it says done.\n\n" +
+                $"The file to send back is then in your Downloads folder: {CsiProMax.Assistant.SafeCheck.Answer}\n\nStart it now?",
+                TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, TaskDialogResult.No) != TaskDialogResult.Yes) return;
+        if (CsiProMax.Assistant.SafeCheck.Start() is { } why) TaskDialog.Show("CSI ProMax", why);
+    }
 
     private async void RunFieldTest(bool full, bool retest = false, CsiProMax.Assistant.Etabs.CsiProgram? only = null, bool modelling = false)
     {
