@@ -36,11 +36,13 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         static Value? NameOf(Value v) => v.Field("Name") ?? v.Items?[0];
-        var all = List(list);
+        // Tendon and cable sections are kept a level down, as in SetNotes.
+        var all = list is "TendonSections" or "CableSections" ? Nested(root, list)?.Items ?? [] : List(list);
         var one = all.Find(v => NameOf(v)?.Text == name) ?? throw new InvalidDataException($"The model has no {kind} {name}.");
         if (all.Exists(v => NameOf(v)?.Text == newName)) throw new InvalidDataException($"The model already has a {kind} {newName}.");
         SetText(NameOf(one)!, newName);
-        if (kind == "solid") NotProven($"{kind} {name} renamed to {newName}");
+        // No save of SAP2000's shows these renamed; each is named by its place, as the ones above.
+        if (kind is "solid" or "solid property" or "combination" or "tendon section" or "cable section") NotProven($"{kind} {name} renamed to {newName}");
     }
 
     /// <summary>Several of one kind given new names at once, as Auto Relabel does: two may swap names.</summary>

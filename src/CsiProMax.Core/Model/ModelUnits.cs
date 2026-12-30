@@ -374,6 +374,32 @@ public static partial class ModelUnits
     [GeneratedRegex(@"(^|\s)([A-Za-z%][A-Za-z0-9%_.\-]*)(\s+)(-?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)(?=\s|$)")]
     private static partial Regex WordNumber();
 
+    /// <summary>The kind of value a field of a table's row holds, or none.</summary>
+    internal static Dim RowDim(string table, Dictionary<string, string> row, string key) =>
+        // SAP2000's tables of areas name the area in their Area field: area 9671 came back from ft as 9671.000000000025 (2026-12-30).
+        key == "Area" && table[(table.IndexOf('|') + 1)..] is var t && (t.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase) || t.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) && !t.Contains("PROPERT", StringComparison.OrdinalIgnoreCase) ? Dim.None
+        : SafeKept.Has(table) ? SafeKept.DimOf(key) : SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+
+    /// <summary>The kind of value after a keyword of a definition, an assignment or a load, as <see cref="Convert"/> takes it.</summary>
+    internal static Dim DefinitionDim(string key) => NotInDefinitions.Contains(key) ? Dim.None : KeywordDim(key);
+    internal static Dim AssignDim(string key) => key is "LENGTHOFFI" or "LENGTHOFFJ" or "MAXSTASPC" ? Dim.Len : Dim.None;
+    internal static Dim LoadDim(ObjectLoad load, string key) => load switch { PointLoad => PointLoadDim(load.Tokens, key), LineLoad => LineLoadDim(load.Tokens, key), _ => AreaLoadDim(load.Tokens, key) };
+    internal static Dim LineDim(string heading, string key) => heading.StartsWith("TENDON ", StringComparison.Ordinal) && TendonLengths.Contains(key) || heading.StartsWith("CONCRETE SLAB DESIGN PUNCHING OVERWRITES", StringComparison.Ordinal) && PunchingLengths.Contains(key)
+        || heading == SectionDesigner.Heading && key is "D" or "B" or "T" or "XC" or "YC" && heading == SectionDesigner.Heading ? Dim.Len : key.Length < 2 ? Dim.None : KeywordDim(key);
+
+    /// <summary>The unit of a kind of value in the model's units, as it is read ("kN/m²"); "" for a number with none.</summary>
+    public static string UnitText(Dim d, Units u)
+    {
+        if (d.IsNone) return "";
+        var force = u.Force.ToUpperInvariant() switch { "KN" => "kN", "N" => "N", "KGF" => "kgf", "TONF" => "tonf", "KIP" => "kip", "LB" => "lb", _ => u.Force };
+        var length = u.Length.ToLowerInvariant();
+        static string Power(string unit, int n) => n switch { 1 => unit, 2 => unit + "²", 3 => unit + "³", _ => unit + "^" + n };
+        var over = new List<string>(); var under = new List<string>();
+        void Add(string unit, int n) { if (n > 0) over.Add(Power(unit, n)); else if (n < 0) under.Add(Power(unit, -n)); }
+        Add(force, d.F); Add(length, d.L); Add("°" + (TempC(u.Temperature) == 1 ? "C" : "F"), d.T);
+        return (over.Count == 0 ? "1" : string.Join("-", over)) + (under.Count == 0 ? "" : "/" + string.Join("/", under));
+    }
+
     private static void Tables(Dictionary<string, List<Dictionary<string, string>>>? tables, Func<Dim, double> k)
     {
         if (tables is null) return;
@@ -388,7 +414,7 @@ public static partial class ModelUnits
                             double.TryParse(x, NumberStyles.Float, Inv, out var n) ? Text(n * k(Dim.Len)) : x))))));
                         continue;
                     }
-                    var d = SafeKept.Has(table) ? SafeKept.DimOf(key) : SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+                    var d = RowDim(table, row, key);
                     if (d.IsNone || !double.TryParse(row[key], NumberStyles.Float, Inv, out var v)) continue;
                     row[key] = Text(v * k(d));
                 }

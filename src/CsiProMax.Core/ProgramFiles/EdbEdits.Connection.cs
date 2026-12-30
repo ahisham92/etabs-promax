@@ -222,6 +222,13 @@ public sealed partial class EdbEdits
         return rows;
     }
 
+    /// <summary>The materials the connection design starts with, in a new model.</summary>
+    internal static readonly (string Item, string Value)[] ConnectionDefaults = [("Plate Material", "A992Fy50"), ("Pedestal Material", "4000Psi")];
+
+    /// <summary>The connection preferences of the file that still name their default material.</summary>
+    internal static List<(string Group, string Item, string Value)> ConnectionDefaultMaterials(ProgramModel model) =>
+        [.. from g in ConnectionBlocks.Keys from d in ConnectionDefaults where ConnectionPlace(g, d.Item) is not null && ConnectionField(model, g, d.Item)?.Text == d.Value select (g, d.Item, d.Value)];
+
     /// <summary>Sets one row of the connection preferences; lengths come in inches, as the Engine's form keeps them, and
     /// <paramref name="lengthM"/> is the model's length unit in metres.</summary>
     public void SetConnectionPreference(string group, string item, string value, double lengthM)

@@ -65,6 +65,7 @@ public static class HandTools
             "Everything the Define forms show: stories, grids, materials, frame and slab/wall sections, load patterns, load cases and combinations with their cases and factors.",
             """{"type":"object","properties":{}}""",
             Ask.Never, (_, e) => Definitions(Offline(e).Model)),
+        .. CleanUpTools.All, // compare two models, unused definitions, renaming many at once (Engine Commands)
     ];
 
     private static string Text(JsonElement a, string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
@@ -859,26 +860,6 @@ public static class HandTools
         });
     }
 
-    /// <summary>A deleted definition's rows in the program's own tables that the model keeps (its time-dependent, design
-    /// and rebar rows: DefinitionTables, Kept, Carried) go with it; left behind, the save into the program's file finds
-    /// rows for a definition it no longer has (SAP2000 every-command test, 2026-12-06: delete_definition of a shell and
-    /// a frame section).</summary>
-    private static void DropCarried(StructuralModel m, string tablePrefix, string field, string name)
-    {
-        static void Drop(Dictionary<string, List<Dictionary<string, string>>>? tables, string prefix, string field, string name)
-        {
-            if (tables is null) return;
-            foreach (var table in tables.Keys.Where(t => t[(t.IndexOf('|') + 1)..].StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
-            {
-                var rows = tables[table];
-                if (rows.RemoveAll(r => r.TryGetValue(field, out var v) && v == name) > 0 && rows.Count == 0) tables.Remove(table);
-            }
-        }
-        Drop(m.DefinitionTables, tablePrefix, field, name);
-        Drop(m.Kept, tablePrefix, field, name);
-        Drop(m.Carried?.Rows, tablePrefix, field, name);
-    }
-
     private static JsonNode DeleteDefinition(JsonElement a, ICsiLink e)
     {
         var (kind, name) = (Need(a, "kind"), Need(a, "name"));
@@ -899,28 +880,19 @@ public static class HandTools
                     InUse(m.Passthrough.SelectMany(r => r.Lines).Select(E2kText.Tokenize).Concat(m.FrameSections.SelectMany(x => x.Lines)).Concat(m.ShellSections.SelectMany(x => x.Lines))
                         .Count(l => Enumerable.Range(1, Math.Max(0, l.Count - 1)).Any(i => l[i - 1].EndsWith("MATERIAL", StringComparison.Ordinal) && E2kText.Unquote(l[i]) == name)), "sections, as their bars or shapes");
                     if (CsiProMax.ProgramFiles.EdbSave.ConnectionUsesMaterial(m, name)) throw new ToolInputException($"'{name}' is used by the steel connection design, so it was not deleted.");
-                    if (m.Materials.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no material named '{name}'.");
-                    DropCarried(m, "MATERIAL PROPERTIES", "Material", name);
+                    if (!UnusedDefinitions.Remove(m, NameKind.Material, name)) throw new ToolInputException($"There is no material named '{name}'.");
                     break;
                 case "frame_section":
                     InUse(m.LineAssigns.Count(x => x.Section == name) + m.LineAssigns.Sum(x => x.Seconds?.Count(s => s.Section == name) ?? 0), "members");
                     // An auto select list takes sections by name (W14X500 in A-LatCol of 00-base, 2026-12-23).
                     InUse(m.Passthrough.Where(r => r.Heading == "AUTO SELECT SECTION LISTS").SelectMany(r => r.Lines).Select(E2kText.Tokenize)
                         .Where(l => l.Count > 2 && E2kText.Unquote(l[1]) != name && l.Skip(2).Any(t => E2kText.Unquote(t) == name)).Select(l => l[1]).Distinct().Count(), "auto select lists");
-                    if (m.FrameSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no frame section named '{name}'.");
-                    SectionDesigner.Set(m, name, []);
-                    SafeKept.SectionNow(m, name, name);
-                    DropCarried(m, "FRAME SECTION", "SectionName", name);
-                    // An auto select list is a frame section with lines of its own: they go with it (A-LatCol of 00-base, 2026-12-23).
-                    foreach (var r in m.Passthrough.Where(r => r.Heading == "AUTO SELECT SECTION LISTS")) r.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 1 } t && E2kText.Unquote(t[1]) == name);
-                    if (m.Passthrough.Find(s => s.Heading == "CONCRETE SECTIONS") is { } raw) raw.Lines.RemoveAll(l => l.Contains("CONCRETESECTION \"" + name + "\"", StringComparison.Ordinal) || l.Contains("CONCRETESECTION  \"" + name + "\"", StringComparison.Ordinal));
+                    if (!UnusedDefinitions.Remove(m, NameKind.Frame, name)) throw new ToolInputException($"There is no frame section named '{name}'.");
                     break;
                 case "shell_section":
                     InUse(m.AreaAssigns.Count(x => x.Section == name), "floors and walls");
                     InUse(SafeKept.DropPanelsOf(m, name), "drop panels of column sections");
-                    if (m.ShellSections.RemoveAll(x => x.Name == name) == 0) throw new ToolInputException($"There is no slab or wall section named '{name}'.");
-                    DropCarried(m, "AREA SECTION", "Section", name);
-                    SafeKept.SlabNow(m, name, name);
+                    if (!UnusedDefinitions.Remove(m, NameKind.Shell, name)) throw new ToolInputException($"There is no slab or wall section named '{name}'.");
                     break;
                 case "load_pattern":
                     if (!m.LoadPatterns.Exists(p => p.Name == name)) throw new ToolInputException($"There is no load pattern named '{name}'.");

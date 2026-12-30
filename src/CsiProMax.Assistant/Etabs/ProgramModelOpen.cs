@@ -54,7 +54,7 @@ public static class ProgramModelOpen
     }
 
     /// <param name="why">What stopped the reading, with the record's name, when the answer is null (Ahmed 2026-12-30: the refusal said only that a record is not known).</param>
-    static Result? ReadItself(string path, out string why, Action<string>? say)
+    internal static Result? ReadItself(string path, out string why, Action<string>? say = null)
     {
         why = "";
         try

@@ -42,7 +42,7 @@ static class SapMenusTests
                 Check(i > last, "Draw menu: " + o + (i < 0 ? " is missing" : " is out of SAP2000's order"));
                 last = i;
             }
-            Check(html.Contains("const ecOn = () => etnOn() || program === \"sap2000\";", StringComparison.Ordinal) && Fn(html, "function etnCommands()").Contains("!ecOn()", StringComparison.Ordinal), "Engine Commands (Ctrl+Alt+E) does not open on a SAP2000 model");
+            Check(html.Contains("const ecOn = () => etnOn() || program === \"sap2000\" || program === \"safe\";", StringComparison.Ordinal) && Fn(html, "function etnCommands()").Contains("!ecOn()", StringComparison.Ordinal), "Engine Commands (Ctrl+Alt+E) does not open on a SAP2000 model");
         });
         yield return ("sap menus: Draw Frame/Cable/Tendon's Properties of Object has SAP2000 26.3's rows for each Line Object Type (Straight Frame, Cable, Tendon pictures) and they act on what is drawn", () =>
         {

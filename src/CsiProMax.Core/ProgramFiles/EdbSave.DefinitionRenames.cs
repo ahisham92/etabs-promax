@@ -26,6 +26,16 @@ public static partial class EdbSave
     {
         var found = new List<(DefinitionRename Rename, bool Same)>();
         static string Words(IEnumerable<List<string>> lines) => string.Join("\n", lines.Select(l => string.Join(" ", l)));
+        // Word by word: the same, or the old name and the new. A library section's SHAPE is its old name and stays (W14X500 of 00-base), and
+        // a case renamed alone still loads the pattern of its old name (2026-12-30).
+        static bool SameBut(string a, string b, string from, string to)
+        {
+            if (a.Replace(from, to) == b) return true;
+            var (p, q) = (E2kText.Tokenize(a.Replace('\n', ' ')), E2kText.Tokenize(b.Replace('\n', ' ')));
+            // A number that went through other units and back is the same number (1.1699999999999998E-05 and 1.17E-05).
+            static bool Number(string x, string y) => E2kText.TryNumber(x, out var u) && E2kText.TryNumber(y, out var v) && Math.Abs(u - v) <= 1e-12 * Math.Max(Math.Abs(u), Math.Abs(v));
+            return p.Count == q.Count && !p.Where((w, i) => w != q[i] && !(w == from && q[i] == to) && !Number(w, q[i])).Any();
+        }
         void Kind(string kind, List<(string Name, string Words)> a, List<(string Name, string Words)> b)
         {
             var (had, has) = (a.Select(x => x.Name).ToHashSet(StringComparer.Ordinal), b.Select(x => x.Name).ToHashSet(StringComparer.Ordinal));
@@ -35,7 +45,7 @@ public static partial class EdbSave
                 if (gone && come)
                 {
                     var (from, to) = (E2kText.Quote(a[i].Name), E2kText.Quote(b[j].Name));
-                    found.Add((new(kind, a[i].Name, b[j].Name, kind == "material" && now.Materials.Find(x => x.Name == b[j].Name)?.Get("GRADE") == b[j].Name), a[i].Words.Replace(from, to) == b[j].Words));
+                    found.Add((new(kind, a[i].Name, b[j].Name, kind == "material" && now.Materials.Find(x => x.Name == b[j].Name)?.Get("GRADE") == b[j].Name), SameBut(a[i].Words, b[j].Words, from, to)));
                     i++; j++;
                 }
                 else if (gone) i++;
@@ -50,6 +60,7 @@ public static partial class EdbSave
         Kind("load pattern", was.LoadPatterns.Select(x => (x.Name, x.Type + x.SelfWeight)).ToList(), now.LoadPatterns.Select(x => (x.Name, x.Type + x.SelfWeight)).ToList());
         Kind("load case", was.LoadCases.Select(x => (x.Name, Words(x.Lines))).ToList(), now.LoadCases.Select(x => (x.Name, Words(x.Lines))).ToList());
         Kind("combination", was.Combos.Select(x => (x.Name, Words(x.Lines))).ToList(), now.Combos.Select(x => (x.Name, Words(x.Lines))).ToList());
+        Kind("tendon section", SlabDefs.TendonSectionList(was).Select(t => (t.Name, t.Material + t.StrandArea)).ToList(), SlabDefs.TendonSectionList(now).Select(t => (t.Name, t.Material + t.StrandArea)).ToList());
         static List<(string, string)> Groups(StructuralModel m) => GroupDefs.Groups(m).Select(g => (g.Name, string.Join(" ", g.Members))).ToList();
         Kind("group", Groups(was), Groups(now));
         Kind("diaphragm", was.Diaphragms.Select(d => (d.Name, d.Type + string.Join(" ", d.Extra))).ToList(), now.Diaphragms.Select(d => (d.Name, d.Type + string.Join(" ", d.Extra))).ToList());
@@ -84,7 +95,7 @@ public static partial class EdbSave
     }
 
     /// <summary>The file with those names written, and nothing else changed but its analysis results cleared; or the reason not to.</summary>
-    static (byte[]? Bytes, List<string> Edits, string? Refused) WithDefinitionNames(ProgramFile file, List<DefinitionRename> renames)
+    static (byte[]? Bytes, List<string> Edits, string? Refused, IReadOnlyList<string> Unproven) WithDefinitionNames(ProgramFile file, List<DefinitionRename> renames)
     {
         var edits = new List<string>();
         try
@@ -93,14 +104,15 @@ public static partial class EdbSave
             edits.AddRange(AnalysisResults.Clear(model).Select(line => "results cleared: " + line));
             edits.AddRange(AnalysisResults.ModelChanged(model).Select(line => "results cleared: " + line));
             var writer = new EdbEdits(model);
+            writer.AboutToRename(renames.Select(r => r.From));
             foreach (var r in renames)
             {
                 writer.RenameDefinition(r.Kind, r.From, r.To, r.Grade);
                 edits.Add($"rename {r.Kind} {r.From} to {r.To}");
             }
-            return (model.Write(), edits, null);
+            return (model.Write(), edits, null, writer.Unproven);
         }
-        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or NotSupportedException) { return (null, edits, e.Message); }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or NotSupportedException) { return (null, edits, e.Message, []); }
     }
 
     /// <summary>A save whose change holds such renames: the names first, then the rest into the file with them. Null when
@@ -110,7 +122,7 @@ public static partial class EdbSave
         if (!file.Program.StartsWith("ETABS", StringComparison.Ordinal)) return null; // ETABS itself
         var renames = DefinitionRenames(before, target);
         if (renames.Count == 0) return null;
-        var (bytes, edits, no) = WithDefinitionNames(file, renames);
+        var (bytes, edits, no, unproven) = WithDefinitionNames(file, renames);
         if (bytes is null) return new Result(false, edits, [no!]);
         var named = Path.Combine(Path.GetTempPath(), "cpm-names-" + Guid.NewGuid().ToString("N") + Path.GetExtension(source));
         try
@@ -127,7 +139,7 @@ public static partial class EdbSave
                 rest = rest with { Written = true, Saved = EdbModel.Read(ProgramFile.Read(bytes)) };
                 TakeColumnBars(rest.Saved, ColumnBarNames(ProgramModel.Open(ProgramFile.Read(bytes)).Section(2)));
             }
-            return rest with { Edits = [.. edits, .. rest.Edits.Where(e => !edits.Contains(e))] };
+            return rest with { Edits = [.. edits, .. rest.Edits.Where(e => !edits.Contains(e))], Unproven = [.. unproven, .. (rest.Unproven ?? []).Except(unproven)] };
         }
         finally { File.Delete(named); }
     }
