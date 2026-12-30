@@ -76,17 +76,20 @@ public sealed partial class EdbEdits
         foreach (var (record, places) in new[] { ("WallPreferences", new[] { 2, 3 }), ("S_ConcreteShellPreferences", [1]) })
             foreach (var v in Model.Section(DesignSection).All(record).Where(r => r.Class == record).Take(1).SelectMany(r => places.Where(i => i < r.Items!.Count).Select(i => r.Items![i])))
                 if (v.Number == at && record == "WallPreferences") throw Refused($"deleting material {name}, which the shear wall design preferences take for the bars"); else if (v.Number > at) later.Add(v);
-        // A slab's own rebar material for design, held with its cover type in one place.
-        var slabsOver = ItemsAt(ObjectsSection, ShellList).Where(a => a is { Class: "Shell", Format: 30, Items: { Count: > 119 } f } && f[EdbModel.SlabCoverPair].Kind == Kind.Double)
-            .Select(a => (Name: a.Items![SName].Text, Place: a.Items[EdbModel.SlabCoverPair], Pair: BitConverter.DoubleToInt64Bits(a.Items[EdbModel.SlabCoverPair].Double))).Where(a => (int)a.Pair >= at).ToList();
-        if (slabsOver.Find(a => (int)a.Pair == at) is { Name: { } slab }) throw Refused($"deleting material {name}, which area {slab}'s design overwrites take for the bars");
         var wallsOver = OverwriteMaterials();
         if (wallsOver.Exists(v => v.Number == -at)) throw Refused($"deleting material {name}, which a pier's or spandrel's design overwrites name");
+        // The rebar material a slab and a design strip are designed with, by place too: every slab and strip of RC-PN names one (Ahmed 2026-12-30).
+        var slabBars = ItemsAt(ObjectsSection, ShellList).Select(a => (Name: a.Items![SName].Text, F: EdbModel.SlabOverwritesShift(a) is { } by ? a.Items[EdbModel.SlabCoverPair + by] : null)).Where(x => x.F is not null).ToList();
+        static int BarMaterial(Value v) => (int)(BitConverter.DoubleToInt64Bits(v.Double) & 0xFFFFFFFF);
+        if (slabBars.Find(x => BarMaterial(x.F!) == at) is { Name: { } slab }) throw Refused($"deleting material {name}, which slab {slab} is designed with");
+        var stripBars = ItemsAt(ObjectsSection, StripList).Where(x => x.Items is { Count: > 14 } && x.Items[14].Kind != Kind.Double).ToList();
+        if (stripBars.Find(x => x.Items![14].Number == at) is { } strip) throw Refused($"deleting material {name}, which design strip {strip.Field("Name")?.Text} is designed with");
+        later.AddRange(stripBars.Select(x => x.Items![14]).Where(v => v.Number > at));
         RemoveLast(list, at, name, "material", () =>
         {
+            foreach (var (_, v) in slabBars) if (BarMaterial(v!) > at) SetDouble(v!, BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(v!.Double) - 1));
             foreach (var f in framesOver) f.Items![FMaterialOverwrite].Bytes = [.. f.Items[FMaterialOverwrite].Bytes.Take(4), .. BitConverter.GetBytes(FrameMaterialOf(f) - 1)];
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
-            foreach (var a in slabsOver) SetDouble(a.Place, BitConverter.Int64BitsToDouble(a.Pair - 1));
             foreach (var v in wallsOver.Where(v => Math.Abs(v.Number) > at)) v.Number -= Math.Sign(v.Number);
             if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a deck, a composite wall, a tendon, a drawn section or an area's overwrite use");
         });

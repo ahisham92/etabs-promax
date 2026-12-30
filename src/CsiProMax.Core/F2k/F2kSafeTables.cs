@@ -16,6 +16,9 @@ namespace CsiProMax.F2k;
 /// </summary>
 internal static class F2kSafeTables
 {
+    /// <summary>A slab's own design covers, by the Engine's key and the program's words for it.</summary>
+    internal static readonly (string Key, string Label)[] SlabCovers = [("Dir1TopCov", "Dir 1 Top Cover"), ("Dir1BotCov", "Dir 1 Bottom Cover"), ("Dir2TopCov", "Dir 2 Top Cover"), ("Dir2BotCov", "Dir 2 Bottom Cover")];
+
     private static List<(string, string)> Row(params (string Key, string Value)[] pairs) => [.. pairs];
     private static string N(double v) => CsiTableText.Number(v);
     private static string I(int v) => v.ToString(CultureInfo.InvariantCulture);
@@ -66,6 +69,23 @@ internal static class F2kSafeTables
         CsiTableText.Table(name, rows.Select(r => (IReadOnlyList<(string, string)>)r.ToList()));
 
     private static string Table(string name, IEnumerable<Dictionary<string, string>> rows) => Table(name, rows.Select(r => r.Select(kv => (kv.Key, kv.Value))));
+
+    /// <summary>The slabs' own design overwrites as the Engine holds them (SAFE's field words), one row for each floor that has
+    /// some, or null. Written for a model read from SAFE's file too, so a change made in the Engine reaches it (2026-12-30).</summary>
+    internal static string? SlabOverwriteTable(IEnumerable<(string Floor, AreaAssign Area)> floors)
+    {
+        var rows = floors.Select(f => (f.Floor, Own: f.Area.Tables?.GetValueOrDefault(ProgramForms.SlabOverwrites)?.FirstOrDefault())).Where(x => x.Own is not null).Select(x =>
+        {
+            string? V(string k) => x.Own!.GetValueOrDefault(k) is { Length: > 0 } v ? v : null;
+            var user = V("CoverType") == "User Specified";
+            var row = Row(("Unique Name", x.Floor), ("Rebar Material", V("RebarMat") ?? ""), ("Cover Specification Type", user ? "User Specified" : "From Preferences"));
+            if (user) foreach (var (k, label) in SlabCovers) if (V(k) is { } c) row.Add((label, c));
+            row.Add(("LLRF", V("LLRF") ?? "1")); row.Add(("Design?", V("DoDesign") ?? "Yes"));
+            if (V("IgnorePT") == "Yes") row.Add(("Ignote PT?", "Yes"));
+            return row;
+        }).ToList();
+        return rows.Count > 0 ? Table("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", rows) : null;
+    }
 
     /// <summary>
     /// Adds what SAFE writes that the tables have not got yet, then puts every table in SAFE's order.
@@ -232,7 +252,7 @@ internal static class F2kSafeTables
         var fem = Lines(m, "CONCRETE SLAB DESIGN OVERWRITES - FEM BASED").Where(t => t[0] == "SLABFEMDESIGNOVERWRITES" && t.Count >= 3)
             .Select(t => (Label: Unquote(t[1]), Story: Unquote(t[2]), P: Pairs(t, 3))).ToList();
         var femRows = floors.Select(f => (f, o: fem.Find(x => areaOf.TryGetValue(f, out var a) && a.Label == x.Label && string.Equals(a.Story, x.Story, StringComparison.OrdinalIgnoreCase)))).Where(x => x.o.Label is not null).ToList();
-        if (femRows.Count > 0)
+        if (femRows.Count > 0 && !have.ContainsKey("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED"))
             Add("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", Table("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", femRows.Select(x => Row(("Unique Name", x.f),
                 ("Rebar Material", x.o.P.GetValueOrDefault("REBARMAT") ?? ""), ("Cover Specification Type", (x.o.P.GetValueOrDefault("COVERTYPE") ?? "Preferences").StartsWith("Pref", StringComparison.OrdinalIgnoreCase) ? "From Preferences" : x.o.P["COVERTYPE"]),
                 ("LLRF", x.o.P.GetValueOrDefault("RLLF") ?? "1"), ("Design?", YesNo(x.o.P.GetValueOrDefault("DESIGN"), "Yes"))))));

@@ -466,7 +466,12 @@ public static class F2kWriter
             if (tees.Count > 0) tables.Add(CsiTableText.Table("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE TEE", tees));
         }
         if (tendonSections.Count > 0)
-            tables.Add(CsiTableText.Table("TENDON SECTION PROPERTIES", tendonSections.Select(s => (IReadOnlyList<(string, string)>)Row(("Name", s.Name), ("Material", s.Material), ("StrandArea", N(s.StrandArea))))));
+            tables.Add(CsiTableText.Table("TENDON SECTION PROPERTIES", tendonSections.Select(s =>
+            {
+                var row = Row(("Name", s.Name), ("Material", s.Material), ("StrandArea", N(s.StrandArea)));
+                if (s.Notes.Length > 0) row.Add(("Notes", s.Notes));
+                return (IReadOnlyList<(string, string)>)row;
+            })));
 
         // Slab and wall properties: slabs, drops, mats and footings by the slab type ETABS gives them.
         static bool IsDeck(ShellSection s) => string.Equals(s.Get("PROPTYPE"), "Deck", StringComparison.OrdinalIgnoreCase);
@@ -570,8 +575,9 @@ public static class F2kWriter
                 hyper.Add((c.Name, c.Lines.Select(l => E2kText.Value(l, "HYPERSTATICCASE")).FirstOrDefault(v => v is not null) ?? "",
                     c.Lines.Select(l => E2kText.Value(l, "HYPERSTATICSUPPORT")).FirstOrDefault(v => v is not null) ?? "Springs", c.Lines.Select(l => Num(E2kText.Value(l, "HYPERSTATICSF"))).FirstOrDefault(v => v is not null) ?? 1));
         }
-        // A pattern with no case of its own (an older model) still gets its linear static case, as SAFE makes one.
-        foreach (var p in m.LoadPatterns.Where(p => !m.LoadCases.Exists(c => c.Name == p.Name))) statics.Add((p.Name, [(p.Name, 1)]));
+        // A model with no static case at all (an older one) gets one for each pattern, as SAFE makes them. A pattern whose case the
+        // engineer deleted stays without: the case came back in the file (random edits, 2026-12-30).
+        if (!F2kSource.Has(m) && statics.Count == 0) foreach (var p in m.LoadPatterns.Where(p => !m.LoadCases.Exists(c => c.Name == p.Name))) statics.Add((p.Name, [(p.Name, 1)]));
         // Nonlinear static cases (SAFE's cracked and long-term analyses run in them; Convert Combos to Nonlinear Cases makes
         // them), in the fields of ETABS 23.2's "Load Case Definitions - Nonlinear Static" table, which SAFE shares. Before,
         // they were left out of the file (ETABS objects thread, 2026-12-04). The SAFE field test brings back SAFE's own rows.
@@ -883,7 +889,9 @@ public static class F2kWriter
             {
                 var row = Row(("Strip Name", st.Name), ("Strip Layer", st.Layer), ("Strip Design Type", StripType(st.DesignType)), ("Design?", st.Design ? "Yes" : "No"), ("Ignote PT?", st.IgnorePT ? "Yes" : "No"));
                 if (st.RebarMaterial.Length > 0) row.Add(("Rebar Material", st.RebarMaterial));
-                row.Add(("Cover Specification Type", "From Preferences"));
+                // The covers' names are ETABS 23.2's for the same table (field/table-keys), as the rest of the table's are.
+                row.Add(("Cover Specification Type", st.Covers is null ? "From Preferences" : "User Specified"));
+                if (st.Covers is var (coverTop, coverBottom)) { row.Add(("Top Cover", N(coverTop))); row.Add(("Bottom Cover", N(coverBottom))); }
                 row.Add(("LLRF", N(st.Llrf)));
                 return (IReadOnlyList<(string, string)>)row;
             })));
@@ -959,6 +967,11 @@ public static class F2kWriter
 
         // The tables of a SAFE file the Modeler opened that it has no form for, as the file had them.
         KeptTables.WriteInto(m, "safe", tables);
+        if (F2kSafeTables.SlabOverwriteTable(areaRows.Where(a => a.Source is not null).Select(a => (a.Label, m.AreaAssigns.Find(x => x.Label == a.Source.Label && string.Equals(x.Story, a.Source.Story, StringComparison.OrdinalIgnoreCase)))).Where(x => x.Item2 is not null)!) is { } slabOwn)
+        {
+            tables.RemoveAll(t => t.StartsWith("TABLE:  \"CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED\"", StringComparison.Ordinal));
+            tables.Add(slabOwn);
+        }
         // A model that did not come from SAFE: the tables SAFE itself would write (defaults, display, summaries), the way SAFE writes them.
         if (!F2kSource.Has(m))
             tables = F2kSafeTables.Complete(m, story, z, tables,

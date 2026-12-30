@@ -88,7 +88,7 @@ public static class SlabDefs
 
     // ---- tendon sections ----
 
-    public sealed record TendonSection(string Name, string Material, double StrandArea);
+    public sealed record TendonSection(string Name, string Material, double StrandArea, string Notes = "");
 
     /// <summary>SAP2000's own table of tendon sections (Define > Section Properties > Tendon Sections), where a SAP2000
     /// model read from its .SDB or .s2k keeps the ones the file has.</summary>
@@ -112,7 +112,7 @@ public static class SlabDefs
     /// <summary>The tendon sections the Engine itself holds (its TENDON SECTIONS lines), which the .s2k writer writes;
     /// SAP2000's own rows go back as the file had them.</summary>
     public static List<TendonSection> OwnTendonSections(StructuralModel m) =>
-        Rows(m, TendonSections, "TENDONSECTION").Select(t => new TendonSection(Unquote(t[1]), Value(t, "MATERIAL") ?? "", D(t, "STRANDAREA"))).ToList();
+        Rows(m, TendonSections, "TENDONSECTION").Select(t => new TendonSection(Unquote(t[1]), Value(t, "MATERIAL") ?? "", D(t, "STRANDAREA"), Value(t, "NOTES") ?? "")).ToList();
 
     /// <summary>Takes a tendon section's row out of SAP2000's own table (it is redefined by the Engine, or deleted).</summary>
     private static void RemoveSapTendonRow(StructuralModel m, string name)
@@ -122,16 +122,31 @@ public static class SlabDefs
         if (rows.Count == 0) m.DefinitionTables!.Remove(SapTendonTable);
     }
 
-    public static TendonSection SetTendonSection(StructuralModel m, string name, string material, double strandArea)
+    /// <summary>Adds or changes a tendon section. notes: null keeps the ones it has. was: the name it had, when the form gives it
+    /// another one; it keeps its place in the list and the tendons that use it follow its name.</summary>
+    public static TendonSection SetTendonSection(StructuralModel m, string name, string material, double strandArea, string? notes = null, string? was = null)
     {
         Named(name, "tendon section");
         var mat = m.Materials.Find(x => x.Name == material) ?? throw new ArgumentException($"There is no material '{material}'. Define a Tendon material first (Define > Material Properties).");
         if (!mat.Type.Equals("Tendon", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException($"'{material}' is a {mat.Type} material; a tendon section takes a Tendon material.");
         if (!(strandArea > 0) || !double.IsFinite(strandArea)) throw new ArgumentException("The strand area is more than 0.");
-        RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == name);
-        RemoveSapTendonRow(m, name);
-        Section(m, TendonSections).Lines.Add(Line(["TENDONSECTION", Quote(name), "MATERIAL", Quote(material), "STRANDAREA", N(strandArea)]));
-        return new TendonSection(name, material, strandArea);
+        if (notes?.Contains('"') == true) throw new ArgumentException("The notes cannot have a double quote in them.");
+        var old = was is { Length: > 0 } ? was : name;
+        if (old != name)
+        {
+            if (!OwnTendonSections(m).Exists(s => s.Name == old)) throw new ArgumentException($"There is no tendon section '{old}'.");
+            if (TendonSectionList(m).Exists(s => s.Name == name)) throw new ArgumentException($"There is already a tendon section '{name}'.");
+        }
+        notes = (notes ?? OwnTendonSections(m).Find(s => s.Name == old)?.Notes ?? "").ReplaceLineEndings(" ").Trim();
+        var at = Find(m, TendonSections)?.Lines.FindIndex(l => Tokenize(l) is { Count: > 1 } t && t[0] == "TENDONSECTION" && Unquote(t[1]) == old) ?? -1;
+        RemoveRows(m, TendonSections, t => t[0] == "TENDONSECTION" && Unquote(t[1]) == old);
+        RemoveSapTendonRow(m, old);
+        var lines = Section(m, TendonSections).Lines;
+        lines.Insert(at >= 0 && at <= lines.Count ? at : lines.Count, Line([.. new[] { "TENDONSECTION", Quote(name), "MATERIAL", Quote(material), "STRANDAREA", N(strandArea) }, .. notes.Length > 0 ? new[] { "NOTES", Quote(notes) } : []]));
+        if (old != name && Find(m, TendonAssigns) is { } assigns)
+            for (var i = 0; i < assigns.Lines.Count; i++)
+                if (Tokenize(assigns.Lines[i]) is { Count: > 2 } t && t[0] == "TENDONASSIGN" && t.IndexOf("PROPERTY") is > 0 and var p && p + 1 < t.Count && Unquote(t[p + 1]) == old) { t[p + 1] = Quote(name); assigns.Lines[i] = Line(t); }
+        return new TendonSection(name, material, strandArea, notes);
     }
 
     public static void DeleteTendonSection(StructuralModel m, string name)
@@ -480,6 +495,39 @@ public static class SlabDefs
             var label = spans.Count == 1 ? "Span 1" : $"Span {i + 1}";
             made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label));
         }
+        (jack, loss) = CheckedLoads(m, jack, loss);
+
+        DeleteTendonRows(m, name, story);
+        var points = draft.Plan.Select(p => m.PointAt(p[0], p[1]).Name).ToList();
+        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote(onLayer == "Other" ? "OTHER" : onLayer)]));
+        var hl = Section(m, TendonLayout).Lines;
+        hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "NUMSEGS", (points.Count - 1).ToString(CultureInfo.InvariantCulture)]));
+        for (var i = 1; i < draft.Plan.Count; i++)
+        {
+            hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "SEGMENTNUM", i.ToString(CultureInfo.InvariantCulture), "CURVETYPE", Quote("Straight"), "NUMCURVEPTS", "2"]));
+            for (var k = 0; k < 2; k++)
+            {
+                var p = draft.Plan[i - 1 + k];
+                hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "SEGMENTNUM", i.ToString(CultureInfo.InvariantCulture), "POINT", (k + 1).ToString(CultureInfo.InvariantCulture), "GLOBALX", N(p[0]), "GLOBALY", N(p[1]), "GLOBALZ", N(datum)]));
+            }
+        }
+        var vp = Section(m, TendonProfile).Lines;
+        for (var i = 0; i < made.Count; i++)
+        {
+            var s = made[i];
+            vp.Add(Line(["TENDONVP", Quote(name), Quote(story), "SPANNUM", (i + 1).ToString(CultureInfo.InvariantCulture), "SPANLABEL", Quote(s.Label), "SPANTYPE", Quote(s.Type),
+                "L", N(s.Length), "A", N(s.A), "B", N(s.B), "C", N(s.C), "ZL", N(s.ZL), "ZC", N(s.ZC), "ZR", N(s.ZR)]));
+        }
+        Section(m, TendonAssigns).Lines.Add(AssignLine(name, story, section, strands, bonded));
+        if (jack is not null) Section(m, TendonLoads).Lines.Add(JackLine(name, story, jack));
+        if (loss is not null)
+            Section(m, TendonLoads).Lines.Add(Line(LossLine(name, story, loss)));
+        return Tendons(m).First(t => t.Name == name && t.Story == story);
+    }
+
+    /// <summary>A tendon's jacking and losses as the program takes them, or a refusal that says why not.</summary>
+    private static (TendonJack?, TendonLoss?) CheckedLoads(StructuralModel m, TendonJack? jack, TendonLoss? loss)
+    {
         if (jack is not null)
         {
             foreach (var (p, what) in new[] { (jack.TransferPattern, "transfer"), (jack.FinalPattern, "final") })
@@ -506,36 +554,50 @@ public static class SlabDefs
                 throw new ArgumentException("The long-term losses add up to the jacking stress or more.");
             if (method == "Fixed" && jack is not null && loss.Stressing + loss.LongTerm >= jack.Stress) throw new ArgumentException("The losses add up to the jacking stress or more.");
         }
-
-        DeleteTendonRows(m, name, story);
-        var points = draft.Plan.Select(p => m.PointAt(p[0], p[1]).Name).ToList();
-        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote(onLayer == "Other" ? "OTHER" : onLayer)]));
-        var hl = Section(m, TendonLayout).Lines;
-        hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "NUMSEGS", (points.Count - 1).ToString(CultureInfo.InvariantCulture)]));
-        for (var i = 1; i < draft.Plan.Count; i++)
-        {
-            hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "SEGMENTNUM", i.ToString(CultureInfo.InvariantCulture), "CURVETYPE", Quote("Straight"), "NUMCURVEPTS", "2"]));
-            for (var k = 0; k < 2; k++)
-            {
-                var p = draft.Plan[i - 1 + k];
-                hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "SEGMENTNUM", i.ToString(CultureInfo.InvariantCulture), "POINT", (k + 1).ToString(CultureInfo.InvariantCulture), "GLOBALX", N(p[0]), "GLOBALY", N(p[1]), "GLOBALZ", N(datum)]));
-            }
-        }
-        var vp = Section(m, TendonProfile).Lines;
-        for (var i = 0; i < made.Count; i++)
-        {
-            var s = made[i];
-            vp.Add(Line(["TENDONVP", Quote(name), Quote(story), "SPANNUM", (i + 1).ToString(CultureInfo.InvariantCulture), "SPANLABEL", Quote(s.Label), "SPANTYPE", Quote(s.Type),
-                "L", N(s.Length), "A", N(s.A), "B", N(s.B), "C", N(s.C), "ZL", N(s.ZL), "ZC", N(s.ZC), "ZR", N(s.ZR)]));
-        }
-        Section(m, TendonAssigns).Lines.Add(Line(["TENDONASSIGN", Quote(name), Quote(story), "PROPERTY", Quote(section), "NUMSTRANDS", strands.ToString(CultureInfo.InvariantCulture), "BONDED", Quote(bonded ? "YES" : "NO")]));
-        if (jack is not null)
-            Section(m, TendonLoads).Lines.Add(Line(["TENDONLOAD", Quote(name), Quote(story), "TYPE", Quote("Loads"), "TRANSFERLOADPAT", Quote(jack.TransferPattern), "FINALLOADPAT", Quote(jack.FinalPattern),
-                "JACKLOC", Quote(JackEnds.First(j => j.Key == jack.End).E2k), "JACKSTRESS", N(jack.Stress)]));
-        if (loss is not null)
-            Section(m, TendonLoads).Lines.Add(Line(LossLine(name, story, loss)));
-        return Tendons(m).First(t => t.Name == name && t.Story == story);
+        return (jack, loss);
     }
+
+    /// <summary>A tendon's section, strands, bonding, layer, jacking and losses given anew where it is, its plan and profile left as they are
+    /// (SAFE's Assign > Tendon and Tendon Loads; Ahmed 2026-12-30).</summary>
+    public static Tendon SetTendonAssigns(StructuralModel m, string name, string story, string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss, string layer)
+    {
+        var t = Tendons(m).Find(x => x.Name == name && (story.Length == 0 || x.Story.Equals(story, StringComparison.OrdinalIgnoreCase))) ?? throw new ArgumentException($"There is no tendon '{name}'.");
+        story = t.Story;
+        layer = TendonLayers.FirstOrDefault(x => x.Equals(layer, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("A tendon's layer is Other, A or B.");
+        if (!TendonSectionList(m).Exists(s => s.Name == section)) throw new ArgumentException($"There is no tendon section '{section}'. Define it first (Define > Tendon Sections).");
+        if (strands < 1) throw new ArgumentException("A tendon has 1 strand at least.");
+        (jack, loss) = CheckedLoads(m, jack, loss);
+        // Each line takes the old one's place, so the other tendons' stay where they are.
+        void Put(string heading, string word, IEnumerable<string> rows)
+        {
+            var at = Find(m, heading)?.Lines.FindIndex(l => Tokenize(l) is { Count: > 2 } w && w[0] == word && Is(w, name, story)) ?? -1;
+            RemoveRows(m, heading, w => w[0] == word && Is(w, name, story));
+            var add = rows.ToList(); if (add.Count == 0) return;
+            var lines = Section(m, heading).Lines;
+            lines.InsertRange(at >= 0 && at <= lines.Count ? at : lines.Count, add);
+        }
+        Put(TendonAssigns, "TENDONASSIGN", [AssignLine(name, story, section, strands, bonded)]);
+        Put(TendonLoads, "TENDONLOAD", [.. jack is null ? [] : new[] { JackLine(name, story, jack) }, .. loss is null ? [] : new[] { Line(LossLine(name, story, loss)) }]);
+        if (layer != t.Layer)
+        {
+            var lines = Section(m, TendonConnect).Lines;
+            for (var i = 0; i < lines.Count; i++)
+                if (Tokenize(lines[i]) is { Count: > 2 } w && w[0] == "TENDON" && Is(w, name, story))
+                {
+                    var (at, said) = (w.IndexOf("LAYER"), Quote(layer == "Other" ? "OTHER" : layer));
+                    if (at > 0 && at + 1 < w.Count) w[at + 1] = said; else w.AddRange(["LAYER", said]);
+                    lines[i] = Line(w);
+                }
+        }
+        return Tendons(m).First(x => x.Name == name && x.Story == story);
+    }
+
+    private static string AssignLine(string name, string story, string section, int strands, bool bonded) =>
+        Line(["TENDONASSIGN", Quote(name), Quote(story), "PROPERTY", Quote(section), "NUMSTRANDS", strands.ToString(CultureInfo.InvariantCulture), "BONDED", Quote(bonded ? "YES" : "NO")]);
+
+    private static string JackLine(string name, string story, TendonJack jack) =>
+        Line(["TENDONLOAD", Quote(name), Quote(story), "TYPE", Quote("Loads"), "TRANSFERLOADPAT", Quote(jack.TransferPattern), "FINALLOADPAT", Quote(jack.FinalPattern),
+            "JACKLOC", Quote(JackEnds.First(j => j.Key == jack.End).E2k), "JACKSTRESS", N(jack.Stress)]);
 
     private static void DeleteTendonRows(StructuralModel m, string name, string story)
     {
@@ -594,20 +656,32 @@ public static class SlabDefs
 
     /// <summary>A hyperstatic load case (Define > Load Cases > Hyperstatic) of a linear static prestress case: the secondary
     /// forces of post-tensioning that slab design uses. Written as ETABS 20 writes it.</summary>
-    public static LoadCase SetHyperstatic(StructuralModel m, string name, string baseCase, double factor = 1)
+    /// support: Springs (Distributed Springs) or Restraints (Statically Determinant Restraints), null to keep the case's own.
+    /// was: the case's name before a rename. SAFE takes any linear static case as the base (Load Case Data - 12, 2026-12-15:
+    /// "Ultimate"); ETABS's is of a prestress case.
+    public static LoadCase SetHyperstatic(StructuralModel m, string name, string baseCase, double factor = 1, string? support = null, string? was = null)
     {
         Named(name, "load case");
         var b = m.LoadCases.Find(c => c.Name == baseCase) ?? throw new ArgumentException($"There is no load case '{baseCase}'.");
         if (AnalysisDefs.CaseType(b) != "Linear Static") throw new ArgumentException($"A hyperstatic case is made from a linear static case; '{baseCase}' is {AnalysisDefs.CaseType(b)}.");
-        if (!b.Lines.Any(l => l.Count >= 2 && l[0] == "LOADPAT" && m.LoadPatterns.Find(p => p.Name == Unquote(l[1]))?.Type.StartsWith("Prestress", StringComparison.OrdinalIgnoreCase) == true))
+        if (m.Target != ProgramOptions.Safe && !b.Lines.Any(l => l.Count >= 2 && l[0] == "LOADPAT" && m.LoadPatterns.Find(p => p.Name == Unquote(l[1]))?.Type.StartsWith("Prestress", StringComparison.OrdinalIgnoreCase) == true))
             throw new ArgumentException($"'{baseCase}' has no prestress load pattern in it; a hyperstatic case is of a prestress case.");
         if (!(factor > 0) || !double.IsFinite(factor)) throw new ArgumentException("The scale factor is more than 0.");
+        if (support is not (null or "Springs" or "Restraints")) throw new ArgumentException($"A hyperstatic case's support is Springs or Restraints, not '{support}'.");
         var existing = m.LoadCases.Find(c => c.Name == name);
+        var renamed = was is not null && was != name ? m.LoadCases.Find(c => c.Name == was && AnalysisDefs.CaseType(c) == "Hyperstatic") ?? throw new ArgumentException($"There is no hyperstatic case '{was}'.") : null;
+        if (renamed is not null && existing is not null) throw new ArgumentException($"The name '{name}' is taken.");
         if (existing is not null && AnalysisDefs.CaseType(existing) != "Hyperstatic") throw new ArgumentException($"There is already a {AnalysisDefs.CaseType(existing)} load case '{name}'.");
         if (m.Combos.Exists(c => c.Name == name) || m.LoadPatterns.Exists(p => p.Name == name)) throw new ArgumentException($"The name '{name}' is taken.");
-        var c = existing ?? new LoadCase { Name = name };
-        c.Lines = [["TYPE", Quote("Hyperstatic"), "HYPERSTATICCASE", Quote(baseCase), "HYPERSTATICSUPPORT", Quote("Springs"), "HYPERSTATICSF", N(factor)]];
-        if (existing is null) m.LoadCases.Add(c);
+        var c = existing ?? renamed ?? new LoadCase { Name = name };
+        if (renamed is not null)
+        {
+            c.Name = name;
+            foreach (var l in m.Combos.SelectMany(x => x.Lines).Where(l => l.Count >= 2 && l[0] == "LOADCASE" && Unquote(l[1]) == was)) l[1] = Quote(name);
+        }
+        support ??= c.Lines.Select(l => E2kText.Value(l, "HYPERSTATICSUPPORT")).FirstOrDefault(v => v is not null) is { } kept ? Unquote(kept) : "Springs";
+        c.Lines = [["TYPE", Quote("Hyperstatic"), "HYPERSTATICCASE", Quote(baseCase), "HYPERSTATICSUPPORT", Quote(support), "HYPERSTATICSF", N(factor)]];
+        if (existing is null && renamed is null) m.LoadCases.Add(c);
         return c;
     }
 
