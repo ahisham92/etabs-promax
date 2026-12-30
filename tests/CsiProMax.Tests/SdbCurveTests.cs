@@ -30,13 +30,17 @@ static class SdbCurveTests
         [26.45189538066499, 28.77284970281272], [26.5, 28.755000000000003],
     ];
 
-    /// <summary>The records of the two files, apart from the display flags and record 79 SAP2000 rewrites on opening (as
+    /// <summary>The records of the two files, apart from the display flags and the concrete design overwrites SAP2000 rewrites (as
     /// SdbKindCaptureTests compares them); a double that differs is compared to 1e-12 of its size, since SAP2000's own arc
     /// points carry its rounding (V01's middle point is 28.80499999999963 for 28.805).</summary>
     static string Compare(byte[] sap, byte[] engine)
     {
-        static List<string> Lines(byte[] b) => SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(b)).Section(1))
-            .Where(l => !SdbEditsTests.FlagLine(l) && !l.StartsWith("#79", StringComparison.Ordinal)).ToList();
+        static List<string> Lines(byte[] b)
+        {
+            var section = ProgramModel.Open(ProgramFile.Read(b)).Section(1);
+            var overwrites = SdbKindCaptureTests.Overwrites(section);
+            return SdbEditsTests.Flatten(section).Where(l => !SdbEditsTests.FlagLine(l) && !l.StartsWith(overwrites, StringComparison.Ordinal)).ToList();
+        }
         var (a, e) = (Lines(sap), Lines(engine));
         if (a.Count != e.Count) return SdbEditsTests.Differences(a, e);
         var off = new List<string>();

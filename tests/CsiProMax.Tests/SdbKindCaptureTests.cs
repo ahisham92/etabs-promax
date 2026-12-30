@@ -13,11 +13,20 @@ static class SdbKindCaptureTests
     static Dictionary<string, List<Dictionary<string, string>>> Of(string path) => CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(path)).Text);
     /// <summary>The file's records as lines, without the display flags SAP2000 rewrites on opening: those of the objects
     /// the file had, and a reference line's points' ten (0 in R01, the first 1 in S00-C1, saved in another session); and
-    /// without record 79, which SAP2000 rewrote on opening the base with or without the line (R01 and R02 have the same,
-    /// the pile base another).</summary>
-    static List<string> Records(byte[] bytes) =>
-        SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1))
-            .Where(l => !SdbEditsTests.FlagLine(l) && !l.StartsWith("#79", StringComparison.Ordinal) && !System.Text.RegularExpressions.Regex.IsMatch(l, @"^GeneralReferenceLines\[\d+\]\.\w+\[\d+\]\.Shown\[\d+\] = ")).ToList();
+    /// without the concrete design overwrites, whose hidden bytes SAP2000 rewrote in some sessions with or without the change (R01 and
+    /// R02 have the same, the pile base another; its exports of them are the same, 2026-12-30). They are found by their name: they
+    /// were record 79 of the layout of 2026-12-06 and are another in each since.</summary>
+    static List<string> Records(byte[] bytes)
+    {
+        var section = ProgramModel.Open(ProgramFile.Read(bytes)).Section(1);
+        var overwrites = Overwrites(section);
+        return SdbEditsTests.Flatten(section)
+            .Where(l => !SdbEditsTests.FlagLine(l) && !l.StartsWith(overwrites, StringComparison.Ordinal) && !System.Text.RegularExpressions.Regex.IsMatch(l, @"^GeneralReferenceLines\[\d+\]\.\w+\[\d+\]\.Shown\[\d+\] = ")).ToList();
+    }
+
+    /// <summary>How the lines of the concrete design overwrites start: they have no name of their own, only their number.</summary>
+    internal static string Overwrites(Value section) =>
+        $"#{section.Items!.FindIndex(v => v.Name is null or "" && v.Items?.Any(x => x.Name == "ConcreteOverwrites") == true)}[";
 
     /// <summary>Writes SAP2000's save's tables into the file before it and compares the result with the save, record for record.</summary>
     static void Same(List<string> failures, string step, string from, string sap, params string[] edits)
@@ -152,7 +161,9 @@ static class SdbKindCaptureTests
             });
         // sap-kinds-am T01 (D19011: joint 26 at (12.8, 10.8, 18.4), then TX1 from 8240 to it, 6T22(BEAM), Start of Tendon and
         // Linear) and sap-kind-abcm P01-B2 (pile model after P01-B1's TEN1: joint 7293 at (42, 30, 20), TX1 from 2 to it).
-        // T02 (T01's TX1 made a parabola through a third point) is a change no save shows how to cut, so it stays refused.
+        // T02 (T01's TX1 made a parabola through a third point) is a change no save shows how to cut, so it stayed
+        // refused until S4a (2026-12-22) showed it; the points of T02 are Tendon Data's own cut (each half in two), the Engine's are the
+        // tables' (SdbEdits.SetTendonShape), so its four tables are compared and not its records.
         yield return ("SDB kinds: a straight tendon drawn gives SAP2000's own records (CPM_SAP_KINDS, CPM_SAP_KIND_ABCM)", () =>
         {
             var kinds = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
@@ -163,16 +174,18 @@ static class SdbKindCaptureTests
             if (!string.IsNullOrEmpty(kinds) && Directory.Exists(kinds) && File.Exists(d19011))
             {
                 Same(failures, "T01 tendon", d19011!, Path.Combine(kinds, "T01.sdb"), "add joint 26 at (12.8, 10.8, 18.4)", "add tendon TX1 from 8240 to 26 (6T22(BEAM))");
-                var t02 = SdbSave.Save(Path.Combine(kinds, "T01.sdb"), Of(Path.Combine(kinds, "T02.sdb")), Path.Combine(Path.GetTempPath(), "cpm-sapkind-T02.sdb"));
-                if (t02.Written) failures.Add("T02 (a parabola) was written: " + string.Join("; ", t02.Edits));
+                var t02 = Path.Combine(Path.GetTempPath(), "cpm-sapkind-T02.sdb");
+                var parabola = SdbSave.Save(Path.Combine(kinds, "T01.sdb"), Of(Path.Combine(kinds, "T02.sdb")), t02);
+                if (!parabola.Written || !parabola.Edits.Contains("tendon TX1: a new shape of 2 segments")) failures.Add("T02 parabola: " + string.Join("; ", parabola.Refused.Concat(parabola.Edits)));
                 // The read-back gives SAP2000's own export of TX1.
+                foreach (var (step, file) in new[] { ("T01", Path.Combine(kinds, "T01.sdb")), ("T02", t02) })
                 foreach (var table in new[] { "CONNECTIVITY - TENDON", "TENDON SECTION ASSIGNMENTS", "TENDON LAYOUT DATA 01 - GENERAL", "TENDON LAYOUT DATA 02 - SEGMENTS" })
                 {
                     static IEnumerable<string> Tx1(Dictionary<string, List<Dictionary<string, string>>> t, string table) =>
                         (t.GetValueOrDefault(table) ?? []).Where(r => r.GetValueOrDefault("Tendon") == "TX1").Select(r => string.Join("  ", r.Where(kv => kv.Key is not ("GUID" or "LoadGroup")).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)));
-                    var want = Tx1(CsiTableText.Parse(File.ReadAllText(Path.Combine(kinds, "T01.$2k"))), table).ToList();
-                    var got = Tx1(Of(Path.Combine(kinds, "T01.sdb")), table).ToList();
-                    if (want.Count == 0 || !want.SequenceEqual(got)) failures.Add($"T01 read-back {table}: {string.Join(" | ", got)} (SAP2000: {string.Join(" | ", want)})");
+                    var want = Tx1(CsiTableText.Parse(File.ReadAllText(Path.Combine(kinds, step + ".$2k"))), table).ToList();
+                    var got = Tx1(Of(file), table).ToList();
+                    if (want.Count == 0 || !want.SequenceEqual(got)) failures.Add($"{step} read-back {table}: {string.Join(" | ", got)} (SAP2000: {string.Join(" | ", want)})");
                 }
             }
             if (!string.IsNullOrEmpty(abcm) && Directory.Exists(abcm))
@@ -195,9 +208,9 @@ static class SdbKindCaptureTests
                 var r01 = Path.Combine(kinds, "R01.sdb");
                 Same(failures, "R01 add", p01!, r01, add);
                 Same(failures, "R02 delete", r01, Path.Combine(kinds, "R02.sdb"), "delete general reference line BTN REF");
-                // Record 79 is left out above: SAP2000's two saves of the session, with the line and without, have the same.
-                var all = (string f) => SdbEditsTests.Flatten(ProgramModel.Open(ProgramFile.Read(Path.Combine(kinds, f))).Section(1)).Where(l => l.StartsWith("#79", StringComparison.Ordinal));
-                if (!all("R01.sdb").SequenceEqual(all("R02.sdb"))) failures.Add("record 79 differs between R01 and R02");
+                // The overwrites are left out above: SAP2000's two saves of the session, with the line and without, have the same.
+                var all = (string f) => { var section = ProgramModel.Open(ProgramFile.Read(Path.Combine(kinds, f))).Section(1); return SdbEditsTests.Flatten(section).Where(l => l.StartsWith(Overwrites(section), StringComparison.Ordinal)).ToList(); };
+                if (all("R01.sdb").Count == 0 || !all("R01.sdb").SequenceEqual(all("R02.sdb"))) failures.Add("the concrete design overwrites differ between R01 and R02");
                 // The read-back gives SAP2000's own export of the line.
                 var want = Rows(CsiTableText.Parse(File.ReadAllText(Path.Combine(kinds, "R01.$2k"))), "GENERAL REFERENCE LINE 0");
                 var got = Rows(Of(r01), "GENERAL REFERENCE LINE 0");
