@@ -8849,7 +8849,7 @@ async function etgAct(s) {
   if (program === "sap2000" && ["null", "change", "reset"].includes(what)) return dmSection(what, name, fam);
   switch (what) {
     case "pref": return etgPrefs(kind);
-    case "requests": return box("ETABS starts Concrete Shell Design only for a model with a design request: a name, a group and its strength combinations. No file ETABS saved shows yet where it keeps one, so the Engine leaves what the model's file holds as it is. Add it in ETABS: Design > Concrete Shell Design > Define Design Requests.");
+    case "requests": return box("ETABS starts Concrete Shell Design only for a model with a design request: a name, a group and its strength combinations. The Engine keeps the ones the model's file holds, and does not make new ones yet. Add it in ETABS: Design > Concrete Shell Design > Define Design Requests.");
     case "stories": return box("ETABS designs the slabs of the stories picked in its own form. It gives this choice in no table and no text file, so the Engine leaves what the model's file holds as it is. Pick the stories in ETABS: Design > Concrete Slab Design > Select Stories for Design.");
     case "stripOver": return act("m:ex:strips"); // each strip's design type, covers, material, factor and PT choice are in its own form
     case "crack": { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }

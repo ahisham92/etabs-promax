@@ -627,7 +627,7 @@ Test("design: shear wall piers and spandrels, concrete beams and columns all go 
 Test("design: results ETABS has not confirmed yet say \"not proven\", the others do not", () =>
 {
     string Not(int objects, params string[] tables) => string.Join("; ", DesignResults.NotProven(CsiProgram.Etabs, tables, objects));
-    string[] proven = ["Steel Frame Design Summary - AISC 360-16", "Composite Column Filled Summary - AISC 360-16", "Composite Beam Design Summary - AISC 360-16", "Shear Wall Pier Design Summary - ACI 318-19", "Uniform Load Steel Joist Design Summary - SJI 2010", "Concrete Slab Design - Punching Shear Data"];
+    string[] proven = ["Steel Frame Design Summary - AISC 360-16", "Composite Column Filled Summary - AISC 360-16", "Composite Beam Design Summary - AISC 360-16", "Shear Wall Pier Design Summary - ACI 318-19", "Uniform Load Steel Joist Design Summary - SJI 2010", "Concrete Slab Design - Punching Shear Data", "Concrete Slab Design Summary - Flexure and Shear Data"];
     Equal("", Not(76, proven), "a small model's proven designs");
     Equal("every design of a model this large", Not(5000, proven), "a large model");
     Equal("", Not(5000, "Story Drifts"), "a large model with no design");

@@ -586,16 +586,16 @@ Every design value the Engine shows is read from ETABS's own design tables; none
 value by value on 2026-12-24, on a small model (64 frames, 12 walls and floors): 25 design tables, 0 different. They are steel
 frames (AISC 360-16), concrete beams, columns and joints (ACI 318-19), composite beams and filled composite columns (AISC
 360-16), steel joists (SJI 2010), piers and spandrels (ACI 318-19). Again on 2026-12-30, with the slab design: 29 tables, 34,898
-values, 0 different, punching shear (40 rows) among them.
+values, 0 different, punching shear (40 rows) among them. And with design strips: 34 tables, 45,353 values, 0
+different, the strips' flexure and shear among them.
 
 Not proven, and said so beside the design results and in the run's notes:
 
 | What | What is known | What would show it |
 | --- | --- | --- |
-| Slab strips | The small model gave no strip rows. Shown by the table's own fields, tried on made-up rows only | A Run of a model with design strips |
 | Masonry and composite walls | ETABS gave rows for the ACI 530-11 and AISC 360-22 tables of concrete walls too, and lists them as empty. The Engine shows only what ETABS lists as filled or of the code in use. A composite wall is shown by its axial, shear and P-M-M ratios and its steel area, a masonry one by its reinforcing, tried on made-up rows only | Those rows, and a Run of a model with each kind of wall |
 | Encased composite columns | The table was empty on the small model. Shown by the table's own fields, tried on made-up rows only | A Run of a model with one ETABS designs |
-| Concrete shells (Eurocode 2-2004) | Shown by the fields of ETABS's own summary table since 2026-12-30, tried on made-up rows only. ETABS starts it only for a model with a design request (Design > Concrete Shell Design > Define Design Requests); no save shows where a request is kept, so it is added in ETABS | A save with a request, and a Run of it |
+| Concrete shells (Eurocode 2-2004) | Shown by the fields of ETABS's own summary table since 2026-12-30, tried on made-up rows only. ETABS starts it only for a model with a design request (Design > Concrete Shell Design > Define Design Requests). A file with one is read and saved as ETABS keeps it since 2026-12-30; a new one is added in ETABS | A Run of a model with a request |
 | Steel connections | ETABS 23.2's own list of 1,466 tables has none for a connection design, so there is nothing to read; a table brought in from an export is shown | A version of ETABS that lists one |
 | Any design of a large model (over 1,000 frames and areas) | The same reading as the small model's | The large copy with its designs, compared the same way |
 

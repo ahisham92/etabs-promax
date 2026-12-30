@@ -322,7 +322,7 @@ static class PanelObjectTests
         {
             yield return ("panel objects: ETABS Ultimate's own files are read whole and written back byte for byte", () =>
             {
-                foreach (var f in new[] { "ULT", "DSL/DL1", "DSL/DL2" }.Select(d => Path.Combine(ultimate, d)).Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.EDB")))
+                foreach (var f in new[] { "ULT", "DSL/DL1", "DSL/DL2", "SCREEN" }.Select(d => Path.Combine(ultimate, d)).Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.EDB")))
                 {
                     var whole = RecordCoverage.Check(ProgramFile.Read(f), RecordLayouts.Shipped("ETABS")).Where(r => !r.Same).ToList();
                     Check(whole.Count == 0, $"{Path.GetFileName(f)} does not read back whole");
@@ -331,6 +331,21 @@ static class PanelObjectTests
                     Check(r is { Edits.Count: 0, Refused.Count: 0 }, $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
                 }
             });
+            if (File.Exists(Path.Combine(ultimate, "SCREEN", "design-engine-8.EDB")))
+                yield return ("panel objects: a combination deleted goes out of ETABS's own concrete shell design request, and the later one follows", () =>
+                {
+                    var (source, output) = (Path.Combine(ultimate, "SCREEN", "design-engine-8.EDB"), Temp());
+                    try
+                    {
+                        List<long> Places(string f) => ProgramModel.Open(f).Section(8).All("ConcreteShellDesignRequestData").SelectMany(d => d.Field("Combos")!.Items!).Select(c => c.Field("Combo")!.Number).ToList();
+                        Check(Places(source).SequenceEqual([1L, 2L]), "ETABS's own");
+                        var m = EdbSave.Open(source);
+                        m.Combos.RemoveAll(c => c.Name == "CPM-U1");
+                        var r = EdbSave.Save(source, m, output);
+                        Check(r.Written && Places(output).SequenceEqual([1L]), string.Join("; ", r.Refused.Concat(r.Edits)) + " places " + string.Join(",", Places(output)));
+                    }
+                    finally { File.Delete(output); }
+                });
             yield return ("panel objects: a slab panel and a support line drawn in the Engine are ETABS's own records", () =>
             {
                 var output = Temp();

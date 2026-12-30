@@ -41,6 +41,21 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>The concrete shell design requests name their groups and combinations by place (DR1 of ETABS's own form, 2026-12-30): a deleted
+    /// one goes out of them, and the later ones move down one.</summary>
+    void LeaveShellRequests(int at, string what, bool group)
+    {
+        if (!IsEtabsFile) return;
+        foreach (var data in Model.Section(DesignSection).All("ConcreteShellDesignRequestData"))
+        {
+            if (data.Field(group ? "Groups" : "Combos") is not { Items: { } list } field) continue;
+            Value Place(Value v) => group ? v : v.Field("Combo")!;
+            if (list.RemoveAll(v => Place(v).Number == at) > 0 | list.Exists(v => Place(v).Number > at)) NotProvenInEtabs($"{what} deleted from a model with a concrete shell design request");
+            foreach (var v in list) if (Place(v).Number > at) Place(v).Number--;
+            if (list.Count == 0) field.Items = null;
+        }
+    }
+
     /// <summary>Takes a general pier section out: its record, and one off the places after it that piers name.</summary>
     public void DeletePierSection(string name)
     {
