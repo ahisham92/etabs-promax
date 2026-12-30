@@ -52,6 +52,7 @@ public static class EtabsDesignTools
             "Design > Steel Connection Design > View/Revise Preferences, as ETABS 23.2's form: code (AISC 360-10, -16, -22), items [{group, item, value}] where group is the tab and type (\"Beam-Beam|Partial Depth\", \"Beam-Column|Beam Column Moment Major Axis\", \"Column-Footing\"), item the row's name as the form shows it and value its value (lengths in inches); value \"\" puts the item back to the program's default. Group \"Combinations\": Select Design Combinations, item a load combination, value Yes. schedule: the Plate Depth Schedule {mode, horizontal, partial} (inches). Only what is given changes.", // ETABS itself
             """{"type":"object","properties":{"code":{"type":"string"},"items":{"type":"array","items":{"type":"object"}},"schedule":{"type":"object"}}}""",
             Ask.Changes, SetConnection, a => $"Steel connection preferences {a.Text("code")}"),
+        .. DesignMenuTools.All,
     ];
 
     private static JsonObject Obj(IReadOnlyDictionary<string, string> d) => new(d.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)));

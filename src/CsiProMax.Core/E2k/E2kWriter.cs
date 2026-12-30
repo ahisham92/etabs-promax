@@ -70,7 +70,7 @@ public static class E2kWriter
                 anchors.Clear();
             }
             anchors.Add(heading);
-            var lines = SectionLines(model, heading).ToList();
+            var lines = SectionLines(model, heading, leftOut).ToList();
             if (model.UnparsedLines.TryGetValue(heading, out var unparsed)) lines.AddRange(unparsed);
             if (lines.Count > 0 || AlwaysWritten.Contains(heading)) Section(text, heading, lines);
         }
@@ -109,7 +109,7 @@ public static class E2kWriter
         foreach (var line in lines) text.Append(line).Append("\r\n");
     }
 
-    private static IEnumerable<string> SectionLines(StructuralModel m, string heading)
+    private static IEnumerable<string> SectionLines(StructuralModel m, string heading, List<string>? leftOut = null)
     {
         switch (heading)
         {
@@ -232,7 +232,7 @@ public static class E2kWriter
             case S.LineAssigns:
                 foreach (var a in m.LineAssigns)
                 {
-                    foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", a.Section)], EtabsModifiers.ToEtabs(a.Extra, EtabsModifiers.Frame)))
+                    foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", a.Section)], EtabsModifiers.ToEtabs(DesignChoices.ForText(a, leftOut), EtabsModifiers.Frame)))
                         yield return line;
                     foreach (var b in a.Seconds ?? [])
                         foreach (var line in AssignLines(["LINEASSIGN", Quote(a.Label), Quote(a.Story)], [.. Pair("SECTION", b.Section)], EtabsModifiers.ToEtabs(b.Extra, EtabsModifiers.Frame)))
@@ -275,7 +275,7 @@ public static class E2kWriter
                 // ETABS 23.2 writes its user combinations only: a default design combination (Auto) is not a COMBO line
                 // (field/reference-forms/etabs/Define/Combos/notes.md); it goes in through ETABS's table instead.
                 foreach (var c in m.Combos.Where(c => !c.Auto))
-                    foreach (var line in c.Lines) yield return Line(["COMBO", Quote(c.Name)], line);
+                    foreach (var line in DesignChoices.ForText(c, leftOut)) yield return Line(["COMBO", Quote(c.Name)], line);
                 break;
         }
     }

@@ -36,7 +36,7 @@ public static partial class EdbSave
         return colours;
     }
 
-    static bool Safe20File(ProgramFile file) => file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
+    static bool Safe20File(ProgramFile file) => SafeVersions.Is20(file);
 
     static int? ColourNumber(string name) => EdbEdits.ColourNumber(name);
 

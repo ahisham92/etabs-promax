@@ -1106,6 +1106,13 @@ public static class ModelerFieldSteps
             var cCode = modeler.Model.Target == CsiProMax.Model.ProgramOptions.Safe ? "" : CsiProMax.Model.ProgramForms.Code(modeler.Model, "concrete") is { Length: > 0 } cc ? cc : CsiProMax.Model.ProgramForms.Codes(modeler.Model.Target, "concrete").FirstOrDefault() ?? "";
             if (modeler.Model.Target != CsiProMax.Model.ProgramOptions.Safe && CsiProMax.Model.ProgramForms.OverwriteTables(modeler.Model.Target, "concrete", cCode).FirstOrDefault(t => !t.Contains("Column", StringComparison.Ordinal)) is { } owTable)
                 ctx.Tool("assign_frame_data", """{"objects":[""" + obj + """],"tables":{""" + Q(owTable) + """:[{""" + Q(sapX ? "RLLF" : "LLRF") + """:"0.8"}]}}""", null, "tool assign_frame_data, a concrete beam's design overwrite (View/Revise Overwrites)");
+            // Design > Overwrite Frame Design Procedure and Select Design Combinations (2026-12-30); SAFE has neither (ToolPrograms).
+            ctx.Tool("set_design_menu", """{"procedure":"No Design","frames":[""" + obj + """]}""", null, "tool set_design_menu, a beam's design procedure");
+            if (modeler.Model.Combos.FirstOrDefault()?.Name is { } designCombo)
+                ctx.Tool("set_design_menu", """{"design":"concrete","combinations":{"Strength":[""" + Q(designCombo) + """]}}""", null, "tool set_design_menu, a concrete strength combination");
+            ctx.Tool("design_menu", "{}", a => FieldContext.Expect(a["procedure_of"]?[beam.Label + "@" + beam.Story]?.ToString() == "No Design", "the beam's design procedure is not read back"), "tool design_menu, what the Design menu picked");
+            ctx.Tool("set_design_menu", """{"procedure":"Program Determined","frames":[""" + obj + """]}""", null, "tool set_design_menu, the procedure back to Program Determined");
+            ctx.Refused("set_design_menu", """{"design":"concrete","combinations":{"Strength":["CPM-NONE"]}}""", "CPM-NONE", "tool set_design_menu says no to a combination the model does not have");
             // Design > Shear Wall Design > View/Revise Pier Overwrites: a pier label's row for a story (ETABS only).
             // Only on a pier label the model has: ETABS takes an overwrite for its own piers only (SAP2000 has no shear wall
             // design, so its code is not asked for there: the every-command test on SAP2000's .SDB, 2026-12-06).

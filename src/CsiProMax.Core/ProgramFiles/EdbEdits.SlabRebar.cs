@@ -125,5 +125,5 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>True for SAFE 20.1's own file (format 19.16).</summary>
-    public static bool IsSafe20File(ProgramModel file) => file.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version == Safe20Format;
+    public static bool IsSafe20File(ProgramModel file) => SafeVersions.Is20(file.File.Program, file.Version);
 }

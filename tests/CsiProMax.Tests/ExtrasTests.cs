@@ -533,7 +533,7 @@ static class ExtrasTests
         });
         yield return ("extras: CSI ProMax Engine's Run form asks each program for its own designs, and finds the selected objects in the program by where they are", () =>
         {
-            Check(EngineRun.Kinds["etabs"].Select(k => k.Kind).SequenceEqual(["steel", "concrete", "composite", "composite_column", "joist", "shear_wall", "slab"]) && EngineRun.Kinds["sap2000"].Select(k => k.Kind).SequenceEqual(["steel", "concrete", "aluminum", "cold_formed"]) && EngineRun.Kinds["safe"].Single().Kind == "slab", "the design kinds per program are not ETABS's, SAP2000's and SAFE's");
+            Check(EngineRun.Kinds["etabs"].Select(k => k.Kind).SequenceEqual(["steel", "concrete", "composite", "composite_column", "joist", "shear_wall", "slab", "shell"]) && EngineRun.Kinds["sap2000"].Select(k => k.Kind).SequenceEqual(["steel", "concrete", "aluminum", "cold_formed"]) && EngineRun.Kinds["safe"].Single().Kind == "slab", "the design kinds per program are not ETABS's, SAP2000's and SAFE's");
             Check(EngineRun.DesignArgs(CsiProgram.Sap2000, ["steel"]) == """{"steel":true,"concrete":false,"aluminum":false,"cold_formed":false}""", "SAP2000's design arguments: " + EngineRun.DesignArgs(CsiProgram.Sap2000, ["steel"]));
             Check(EngineRun.DesignArgs(CsiProgram.Etabs, ["concrete", "slab"]) == """{"kinds":["concrete","slab"]}""", "ETABS's design arguments: " + EngineRun.DesignArgs(CsiProgram.Etabs, ["concrete", "slab"]));
             var link = Frame();
@@ -1049,7 +1049,7 @@ static class ExtrasTests
         yield return ("extras: ETABS Design Select Design Groups and Design Load Combinations Selection as pictured (Design 14-16)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "const groupsAll = [\"All\",", "dialog(what === \"groups\" ? name.replace(/ Design$/, \"\") : `Design Load Combinations Selection - ${name}`", "[[\"Design Combinations\", \"Strength\"], [\"Deflection Combinations\", \"Deflection\"]]",
+            foreach (var part in new[] { "const groupsAll = [\"All\",", "dialog(what === \"groups\" ? name.replace(/ Design$/, \"\") : `Design Load Combinations Selection - ${name}`", "Object.keys(sap.combinations).map(t => [\"Design Combinations\", t])",
                 "\"Choose Groups\" : \"Choose Combinations\"", "\"List of Groups\" : \"List of Combinations\"", "<button type=\"button\" data-show=\"${i}\" disabled>Show...</button>" })
                 Check(html.Contains(part, StringComparison.Ordinal), "the design selection forms lack " + part);
         });

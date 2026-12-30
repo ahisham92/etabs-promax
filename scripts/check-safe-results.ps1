@@ -5,7 +5,9 @@
 # end zones, point loads, line springs, drop, ribbed and waffle slabs), opens three small models we have from SAFE 20.1
 # and two of the examples SAFE comes with (a flat slab and a post-tensioned one), analyses each, designs the two
 # examples, and keeps beside each: the solver's files, SAFE's own answers with every digit, and every table as CSV.
-# A last model of about 28,000 elements is only timed.
+# A model of about 28,000 elements is only timed. Then the rest that only SAFE can show: the .f2k and .FDB files CSI ProMax writes
+# imported and opened, slab design settings, the options of SAFE's forms, changes one at a time (SAFE 20.3 or newer) and a
+# response spectrum case. The .f2k files come first: a person may have to import them by hand, and can leave after that.
 #
 # It starts its OWN SAFE through the API (it takes one licence while it runs) and closes it through the API. It never
 # touches a SAFE that is open, never ends a process, and answers no box: a licence box is yours to answer. SAFE started
@@ -71,7 +73,8 @@ Say "starting a SAFE of its own (answer its licence box if one appears)"
 $app = $helper.CreateObject((Join-Path $safeDir.FullName "SAFE.exe"))
 $app.ApplicationStart() | Out-Null
 $m = $app.SapModel
-Say ("SAFE version: " + $(try { $v = ""; $d = 0.0; $m.GetVersion([ref]$v, [ref]$d) | Out-Null; $v } catch { "?" }))
+$version = try { $v = ""; $d = 0.0; $m.GetVersion([ref]$v, [ref]$d) | Out-Null; $v } catch { "?" }
+Say "SAFE version: $version"
 $item = [SAFEv1.eItemType]::Objects
 
 function Point([double]$x, [double]$y, [double]$z) {
@@ -332,6 +335,228 @@ function DesignSettings {
   }
 }
 
+# ---- SAFE's forms and options (pull request 1253): our own files opened by SAFE, and the same options made by SAFE ----
+# A table of the open model as SAFE lets it be edited, with the field names of its API; its name is looked up in SAFE's own list.
+function EditTable([string]$like) {
+  $c = 0; [string[]]$keys = $null; [string[]]$names = $null; [int[]]$imp = $null; [bool[]]$none = $null
+  Api "every table" { $m.DatabaseTables.GetAllTables([ref]$c, [ref]$keys, [ref]$names, [ref]$imp, [ref]$none) } | Out-Null
+  $key = $keys | Where-Object { $_ -like $like } | Select-Object -First 1
+  if (-not $key) { Say "  SAFE lists no table like $like"; return $null }
+  $v = 0; $n = 0; [string[]]$fields = $null; [string[]]$data = $null
+  if ((Api "read $key" { $m.DatabaseTables.GetTableForEditingArray($key, "", [ref]$v, [ref]$fields, [ref]$n, [ref]$data) }) -ne 0 -or -not $fields) { return $null }
+  Say "  ${key}: $n rows of $($fields -join ', ')"
+  return @{ Key = $key; Version = $v; Fields = $fields; Rows = $n; Data = $data }
+}
+# Some fields of the first row a test finds, by patterns of their names without spaces and signs; refused alone, so the others still go in.
+function EditRow([string]$like, [scriptblock]$which, $values) {
+  $t = EditTable $like
+  if (-not $t -or -not $t.Data -or $t.Data.Length -eq 0) { Say "  nothing to change in $like"; return }
+  $wide = $t.Fields.Length; $row = -1
+  for ($r = 0; $r -lt $t.Data.Length / $wide -and $row -lt 0; $r++) { $cells = $t.Data[($r * $wide)..($r * $wide + $wide - 1)]; if (& $which $cells) { $row = $r } }
+  if ($row -lt 0) { Say "  no row to change in $like"; return }
+  foreach ($pattern in $values.Keys) {
+    $hit = $false
+    for ($i = 0; $i -lt $wide; $i++) {
+      if (($t.Fields[$i] -replace "[^A-Za-z0-9]", "") -like $pattern) { $hit = $true; $at = $row * $wide + $i; Say "  $($t.Fields[$i]) was '$($t.Data[$at])', sent '$($values[$pattern])'"; $t.Data[$at] = $values[$pattern] }
+    }
+    if (-not $hit) { Say "  no field like $pattern" }
+  }
+  $v = $t.Version; [string[]]$fields = $t.Fields; [string[]]$data = $t.Data
+  Api "set $($t.Key)" { $m.DatabaseTables.SetTableForEditingArray($t.Key, [ref]$v, [ref]$fields, $t.Rows, [ref]$data) } | Out-Null
+  $fatal = 0; $errors = 0; $warnings = 0; $infos = 0; $log = ""
+  Api "apply $($t.Key)" { $m.DatabaseTables.ApplyEditedTables($true, [ref]$fatal, [ref]$errors, [ref]$warnings, [ref]$infos, [ref]$log) } | Out-Null
+  Say "  applied: $fatal fatal, $errors errors, $warnings warnings. $log"
+}
+# How many beams, columns, walls and floors the open model holds.
+function Held {
+  $n = 0; [string[]]$l = $null; $all = 0
+  foreach ($of in $m.FrameObj, $m.AreaObj) { try { if ($of.GetNameList([ref]$n, [ref]$l) -eq 0) { $all += $n } } catch {} }
+  return $all
+}
+function TextTypes { return @([Enum]::GetValues([SAFEv1.eFileTypeIO]) | Where-Object { "$_" -like "*Text*" }) }
+# A .f2k put into the SAFE of this check. SAFE 20.1 and 23.1 answer that they opened one and hold an empty model (our field tests), so
+# the objects are counted; then SAFE's import call is tried, and last a person imports it, as File > Import is the way SAFE has.
+function ImportText([string]$file) {
+  $leaf = Split-Path $file -Leaf
+  function NewModel { Api "new model" { $m.InitializeNewModel([SAFEv1.eUnits]::kN_m_C) } | Out-Null; Api "blank model" { $m.File.NewBlank() } | Out-Null }
+  NewModel
+  if ((Api "open $leaf" { $m.File.OpenFile($file) }) -eq 0 -and (Held) -gt 0) { Say "  opened by File.OpenFile"; return $true }
+  foreach ($type in TextTypes) { foreach ($kind in 1, 2, 3) {
+    NewModel
+    if ((Api "import as $type, kind $kind" { $m.File.ImportFile($file, $type, $kind) }) -eq 0 -and (Held) -gt 0) { Say "  imported by File.ImportFile, $type, kind $kind"; return $true }
+  } }
+  NewModel
+  Say "  SAFE's API does not take $leaf, so please import it by hand"
+  Write-Host ""
+  Write-Host "  In the SAFE window this check opened: File > Import > SAFE .F2K file, and take this file:" -ForegroundColor Yellow
+  Write-Host "    $file" -ForegroundColor Yellow
+  Write-Host "  Import it as a new model. If SAFE shows an import log, close it. Then come back to this window." -ForegroundColor Yellow
+  $said = Read-Host "  Press Enter when it is in, or type skip"
+  if ($said -eq "skip") { Say "  skipped"; return $false }
+  $held = Held; Say "  imported by hand: $held beams, columns, walls and floors"
+  return ($held -gt 0)
+}
+# Every .f2k of the check, first of all, so that a person who has to import them by hand does it once and can then leave.
+function ImportTexts {
+  Say "text files : SAFE's File > Import of the .f2k files CSI ProMax writes"
+  foreach ($set in @{ Pack = "safe-run-files.zip"; To = "run-by-text" }, @{ Pack = "safe-forms-files.zip"; To = "forms" }) {
+    $files = Join-Path (Join-Path $root $set.To) "tables"; New-Item -ItemType Directory $files | Out-Null
+    if (-not (Download $set.Pack $files)) { continue }
+    foreach ($one in Get-ChildItem $files -Filter "*.f2k" | Sort-Object Name) {
+      Say "  $($one.Name)"
+      if (ImportText $one.FullName) { Api "save" { $m.File.Save((Join-Path $files "$($one.BaseName) from f2k, saved by SAFE.FDB")) } | Out-Null }
+    }
+  }
+}
+# The models that came in as text, analysed: their results must be those of thick, thin and soil.
+function RunTexts {
+  $files = Join-Path (Join-Path $root "run-by-text") "tables"
+  foreach ($one in Get-ChildItem $files -Filter "*from f2k, saved by SAFE.FDB" -ErrorAction SilentlyContinue | Sort-Object Name) {
+    $name = $one.BaseName -replace " from f2k, saved by SAFE$", ""
+    Say "run-by-text : $name"
+    if ((Api "open" { $m.File.OpenFile($one.FullName) }) -ne 0) { continue }
+    Api "units" { $m.SetPresentUnits([SAFEv1.eUnits]::kN_m_C) } | Out-Null
+    Api "run all cases" { $m.Analyze.SetRunCaseFlag("", $true, $true) } | Out-Null
+    if ((Api "analysis" { $m.Analyze.RunAnalysis() }) -ne 0) { continue }
+    $to = Join-Path $files "$name results"; New-Item -ItemType Directory $to | Out-Null
+    Numeric $to $false
+    Tables $files "tables of $name"
+    Api "save" { $m.File.Save((Join-Path $files "$name, analysed by SAFE.FDB")) } | Out-Null
+  }
+}
+# Changes one at a time, each made by SAFE from the same base and saved alone: what CSI ProMax writes into a file of SAFE 20.3 is set beside them.
+function OneChange([string]$files, [string]$base, [string]$what, [scriptblock]$change) {
+  if ((Api "open the base" { $m.File.OpenFile($base) }) -ne 0) { return }
+  Api "units" { $m.SetPresentUnits([SAFEv1.eUnits]::kN_m_C) } | Out-Null
+  Say "  $what"
+  try { & $change } catch { Say "  $what FAILED: $($_.Exception.Message)"; return }
+  Api "save $what" { $m.File.Save(($base -replace "base\.FDB$", "$what.FDB")) } | Out-Null
+}
+function SingleChanges {
+  $parts = "$version".Split("."); $major = 0; $minor = 0
+  if ($parts.Length -lt 2 -or -not [int]::TryParse($parts[0], [ref]$major) -or -not [int]::TryParse($parts[1], [ref]$minor)) { Say "single changes : left out, the version '$version' was not understood"; return }
+  if ($major -lt 20 -or ($major -eq 20 -and $minor -lt 3)) { Say "single changes : left out, they are for SAFE 20.3 or newer and this is $version"; return }
+  Say "single changes : one change a file, made by SAFE $version"
+  $files = Join-Path (Join-Path $root "single-changes") "tables"; New-Item -ItemType Directory $files | Out-Null
+  $from = Join-Path (Join-Path $root "thin") "thin.FDB"
+  if (-not (Test-Path $from)) { Say "  thin.FDB is not here: left out"; return }
+  if ((Api "open thin" { $m.File.OpenFile($from) }) -ne 0) { return }
+  Api "unlock" { $m.SetModelIsLocked($false) } | Out-Null
+  $base = Join-Path $files "$major$minor base.FDB"
+  if ((Api "save the base" { $m.File.Save($base) }) -ne 0) { return }
+  Api "units" { $m.SetPresentUnits([SAFEv1.eUnits]::kN_m_C) } | Out-Null
+
+  # what the changes work on: a floor and its property, a beam and a section another frame has
+  $n = 0; [string[]]$areas = $null; [string[]]$frames = $null
+  Api "floors" { $m.AreaObj.GetNameList([ref]$n, [ref]$areas) } | Out-Null
+  Api "frames" { $m.FrameObj.GetNameList([ref]$n, [ref]$frames) } | Out-Null
+  $floor = $null; $prop = ""; $kind = [SAFEv1.eSlabType]::Slab; $shell = [SAFEv1.eShellType]::ShellThin; $mat = ""; $thick = 0.0; $color = 0; $notes = ""; $guid = ""
+  foreach ($a in $areas) {
+    $q = ""; $m.AreaObj.GetProperty($a, [ref]$q) | Out-Null
+    if ($q -and $m.PropArea.GetSlab($q, [ref]$kind, [ref]$shell, [ref]$mat, [ref]$thick, [ref]$color, [ref]$notes, [ref]$guid) -eq 0) { $floor = $a; $prop = $q; break }
+  }
+  $beam = $null; $section = ""; $other = ""
+  foreach ($f in $frames) {
+    $q = ""; $auto = ""; $m.FrameObj.GetSection($f, [ref]$q, [ref]$auto) | Out-Null
+    if (-not $beam) { $beam = $f; $section = $q } elseif ($q -and $q -ne $section) { $other = $q }
+  }
+  if (-not $floor -or -not $beam) { Say "  no floor or no beam found in it: left out"; return }
+  Say "  floor $floor of $prop ($thick m, $mat), frame $beam of $section, other section '$other'"
+
+  OneChange $files $base "load pattern" { Api "pattern" { $m.LoadPatterns.Add("CPM P", [SAFEv1.eLoadPatternType]::Live, 0, $true) } | Out-Null }
+  OneChange $files $base "combination" {
+    Api "combination" { $m.RespCombo.Add("CPM C", 0) } | Out-Null; $of = [SAFEv1.eCNameType]::LoadCase
+    Api "its cases" { $m.RespCombo.SetCaseList("CPM C", [ref]$of, "Dead", 1.2) } | Out-Null; Api "its cases" { $m.RespCombo.SetCaseList("CPM C", [ref]$of, "Live", 1.6) } | Out-Null
+  }
+  OneChange $files $base "slab thickness" { Api "thickness" { $m.PropArea.SetSlab($prop, $kind, $shell, $mat, ($thick + 0.02), $color, $notes, $guid) } | Out-Null }
+  OneChange $files $base "material E" {
+    $e = 0.0; $u = 0.0; $a1 = 0.0; $g = 0.0
+    Api "read E" { $m.PropMaterial.GetMPIsotropic($mat, [ref]$e, [ref]$u, [ref]$a1, [ref]$g, 0) } | Out-Null; Say "  E of $mat was $(N $e)"
+    Api "set E" { $m.PropMaterial.SetMPIsotropic($mat, (1.1 * $e), $u, $a1, 0) } | Out-Null
+  }
+  OneChange $files $base "new beam" { Frame @(1, 1, 3) @(3, 1, 3) $section | Out-Null }
+  OneChange $files $base "new floor" { Slab 9 0 2 2 $prop | Out-Null }
+  if ($other) { OneChange $files $base "beam section" { Api "section" { $m.FrameObj.SetSection($beam, $other, $item, 0, 0) } | Out-Null } }
+  OneChange $files $base "floor load" { Api "load" { $m.AreaObj.SetLoadUniform($floor, "Live", 2, 10, $true, "Global", $item) } | Out-Null }
+  OneChange $files $base "joint support" {
+    $c = 0; [string[]]$pts = $null; Api "joints of the floor" { $m.AreaObj.GetPoints($floor, [ref]$c, [ref]$pts) } | Out-Null
+    $p = $pts[0]; [bool[]]$held = @($false, $false, $true, $false, $false, $false); Say "  joint $p"
+    Api "support" { $m.PointObj.SetRestraint($p, [ref]$held, $item) } | Out-Null
+  }
+  OneChange $files $base "floor deleted" { Api "delete" { $m.AreaObj.Delete($floor, $item) } | Out-Null }
+  OneChange $files $base "analysed" { Api "run all cases" { $m.Analyze.SetRunCaseFlag("", $true, $true) } | Out-Null; Api "analysis" { $m.Analyze.RunAnalysis() } | Out-Null }
+  Api "unlock" { $m.SetModelIsLocked($false) } | Out-Null
+  Api "save unlocked" { $m.File.Save(($base -replace "base\.FDB$", "analysed then unlocked.FDB")) } | Out-Null
+}
+# A response spectrum case, if this SAFE lets one be made, as SAFE's own .f2k has it: no file we have shows that table.
+function Spectrum {
+  Say "spectrum : a response spectrum case in SAFE's own text file"
+  $files = Join-Path (Join-Path $root "spectrum") "tables"; New-Item -ItemType Directory $files | Out-Null
+  $from = Join-Path (Join-Path $root "thin") "thin.FDB"; $copy = Join-Path $files "spectrum.FDB"
+  if (-not (Test-Path $from)) { Say "  thin.FDB is not here: left out"; return }
+  Copy-Item $from $copy
+  if ((Api "open the copy" { $m.File.OpenFile($copy) }) -ne 0) { return }
+  Api "unlock" { $m.SetModelIsLocked($false) } | Out-Null
+  Api "units" { $m.SetPresentUnits([SAFEv1.eUnits]::kN_m_C) } | Out-Null
+  $n = 0; [string[]]$functions = $null
+  try { $m.Func.GetNameList([ref]$n, [ref]$functions, 1) | Out-Null } catch { Say "  no list of functions: $($_.Exception.Message)" }
+  $function = $functions | Select-Object -First 1
+  if (-not $function) { $function = "CPM-F"; Api "spectrum function" { $m.Func.FuncRS.SetNTC2008($function, 3, 0, 0, 1, 3, 2, 50, 0.2, 2.4, 0.3, 1, 2, 1, 1, 5, 1) } | Out-Null }
+  Say "  function $function"
+  Api "spectrum case" { $m.LoadCases.ResponseSpectrum.SetCase("CPM-SPEC") } | Out-Null
+  [string[]]$dirs = @("U1"); [string[]]$fs = @($function); [double[]]$sf = @(9.81); [string[]]$axes = @("Global"); [double[]]$ang = @(0)
+  Api "its loads" { $m.LoadCases.ResponseSpectrum.SetLoads("CPM-SPEC", 1, [ref]$dirs, [ref]$fs, [ref]$sf, [ref]$axes, [ref]$ang) } | Out-Null
+  foreach ($type in TextTypes) { if ((Api "export as $type" { $m.File.ExportFile((Join-Path $files "spectrum.f2k"), $type) }) -eq 0) { break } }
+  Tables $files "tables of spectrum"
+  Api "save" { $m.File.Save($copy) } | Out-Null
+}
+# Our .FDB files of a folder, and what SAFE made of our .f2k: each opened, every table kept, saved by SAFE under another name.
+function OpenOurs([string]$folder) {
+  foreach ($one in Get-ChildItem $folder -Filter "*.FDB" | Sort-Object Name) {
+    Say "  $($one.Name)"
+    if ((Api "open" { $m.File.OpenFile($one.FullName) }) -ne 0) { continue }
+    Tables $folder "tables of $($one.BaseName)"
+    if ($one.BaseName -notlike "*saved by SAFE") { Api "save" { $m.File.Save((Join-Path $folder "$($one.BaseName), saved by SAFE.FDB")) } | Out-Null }
+  }
+}
+function Download([string]$name, [string]$into) {
+  $pack = Join-Path $root $name
+  try { [Net.ServicePointManager]::SecurityProtocol = "Tls12"; Invoke-WebRequest "https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/$name" -OutFile $pack -UseBasicParsing; Expand-Archive $pack $into -Force; return $true }
+  catch { Say "  $name was not downloaded: $($_.Exception.Message)"; return $false }
+}
+function Forms {
+  $files = Join-Path (Join-Path $root "forms") "tables"
+  Say "forms : SAFE's options as CSI ProMax writes them, opened by SAFE"
+  OpenOurs $files
+
+  Say "forms : what a new model of SAFE has in its slab design preferences"
+  Api "new model" { $m.InitializeNewModel([SAFEv1.eUnits]::lb_in_F) } | Out-Null
+  Api "blank model" { $m.File.NewBlank() } | Out-Null
+  Preferences (Join-Path $files "a new model's slab design preferences.txt")
+
+  Say "forms : the same options made by SAFE itself, on its post-tensioned example"
+  $from = Join-Path (Join-Path $root "PT-SL") "PT-SL.FDB"
+  if (-not (Test-Path $from)) { Say "  that example is not here: left out"; return }
+  $copy = Join-Path $files "made by SAFE.FDB"; Copy-Item $from $copy
+  if ((Api "open the copy" { $m.File.OpenFile($copy) }) -ne 0) { return }
+  Api "unlock" { $m.SetModelIsLocked($false) } | Out-Null
+  Api "units" { $m.SetPresentUnits([SAFEv1.eUnits]::lb_in_F) } | Out-Null
+  Api "concrete" { $m.PropMaterial.SetMaterial("CPM-C", [SAFEv1.eMatType]::Concrete, -1, "", "") } | Out-Null
+  Api "steel" { $m.PropMaterial.SetMaterial("CPM-S", [SAFEv1.eMatType]::Steel, -1, "", "") } | Out-Null
+  Api "concrete tee" { $m.PropFrame.SetConcreteTee("CPM-TEE", "CPM-C", 24, 30, 6, 12, 10, $false, -1, "", "") } | Out-Null
+  Api "concrete L" { $m.PropFrame.SetConcreteL("CPM-L", "CPM-C", 24, 20, 6, 12, 10, $false, $false, -1, "", "") } | Out-Null
+  Api "steel channel" { $m.PropFrame.SetChannel("CPM-CH", "CPM-S", 12, 4, 0.5, 0.375, -1, "", "") } | Out-Null
+  Api "Ritz case" { $m.LoadCases.ModalRitz.SetCase("CPM-RZ") } | Out-Null
+  Api "modes of the Ritz case" { $m.LoadCases.ModalRitz.SetNumberModes("CPM-RZ", 6, 1) } | Out-Null
+  $any = { $true }
+  EditRow "*Slab Design Overwrites - Strip Based*" $any ([ordered]@{ "*CoverType*" = "User Specified"; "*CoverSpecification*" = "User Specified"; "*TopCover*" = "1.25"; "CoverTop*" = "1.25"; "*BotCover*" = "1.5"; "*BottomCover*" = "1.5"; "CoverBot*" = "1.5" })
+  EditRow "*Slab Design Overwrites - Finite Element Based*" $any ([ordered]@{ "*CoverType*" = "User Specified"; "*CoverSpecification*" = "User Specified"; "*1*Top*" = "1"; "*Top*1*" = "1"; "*1*Bot*" = "1.1"; "*Bot*1*" = "1.1"; "*2*Top*" = "1.2"; "*Top*2*" = "1.2"; "*2*Bot*" = "1.3"; "*Bot*2*" = "1.3"; "LLRF" = "0.9"; "Ig*PT" = "Yes" })
+  EditRow "*Tendon Section Properties*" $any ([ordered]@{ "Notes" = "CPM note"; "Color" = "Red" })
+  EditRow "*Load Case Definitions - Hyperstatic*" $any ([ordered]@{ "*SupportType*" = "Restraints" })
+  Tables $files "tables of made by SAFE"
+  Api "save what SAFE made" { $m.File.Save($copy) } | Out-Null
+}
+
 # ---- the check ----
 $ours = "https://raw.githubusercontent.com/ahisham92/etabs-promax/ehab/safe20-own-saves/safe/saves/safe20/solved"
 $jobs = @(
@@ -346,6 +571,7 @@ $jobs = @(
   @{ Name = "large"; Note = "about 28,000 elements, timed only"; TimeOnly = $true }
 )
 try {
+  ImportTexts
   foreach ($job in $jobs) {
     $name = $job.Name
     $folder = Join-Path $root $name; New-Item -ItemType Directory $folder | Out-Null
@@ -386,6 +612,10 @@ try {
     }
   }
   DesignSettings
+  RunTexts
+  Forms
+  SingleChanges
+  Spectrum
 } catch {
   Say "STOPPED: $($_.Exception.Message)"
 } finally {
