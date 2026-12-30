@@ -288,7 +288,7 @@ public static class EdbSafeValues
     internal const int FirstThickness = 34;
     /// <summary>Where a slab property says it is orthotropic: format 8 (SAFE 20.1) and format 10 (SAFE 22.7).</summary>
     internal static int? Flag(Value s) => (s.Format switch { 8 => 37, 10 => 39, _ => 0 }) is > 0 and var at && s.Items?.Count > at && Enumerable.Range(FirstThickness, 3).All(i => s.Items[i].Kind == Kind.Double) ? at : null;
-    internal static Value? CrackOf(Value loadCase) => loadCase.All("CrackSec").FirstOrDefault(k => k.Format == 4 && k.Items is { Count: > 9 });
+    internal static Value? CrackOf(Value loadCase) => loadCase.All("CrackSec").FirstOrDefault(k => k.Format is 4 or 5 && k.Items is { Count: > 9 }); // SAFE 20.3's 5 is 4 with one more number after the aging
     internal static List<Value>? Dof(ProgramModel file) => file.Section(1).All("RunArray").ToList() is [var run] && run.Field("ActiveDOF")?.Items is { Count: 6 } d ? d : null;
     internal static List<Value>? Run(ProgramModel file) => file.Section(1).All("RunArray").ToList() is [{ Format: 11, Items: { Count: > RunRigid } run }] && run[RunRigid].Kind == Kind.Int32 && run[RunOffsets].Kind == Kind.Byte ? run : null;
 

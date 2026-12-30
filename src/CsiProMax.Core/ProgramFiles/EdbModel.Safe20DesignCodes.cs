@@ -92,7 +92,7 @@ public static partial class EdbModel
     /// <summary>The field an item is in, or null where the file has none of that kind there.</summary>
     internal static Value? Safe20ItemField(Value slab, Value? frame, Safe20Item item) => item.How switch
     {
-        'N' => frame is { Class: "ConcretePreferences" } f && f.Items!.ElementAtOrDefault(f.Format switch { 12 => 129, 15 => 136, _ => -1 }) is { Kind: Kind.Double } v ? v : null,
+        'N' => frame is { Class: "ConcretePreferences" } f && f.Items!.ElementAtOrDefault(f.Format switch { 12 => 129, 14 => 132, 15 => 136, _ => -1 }) is { Kind: Kind.Double } v ? v : null,
         'W' => (!item.Only227 || slab.Format == 16) && slab.Items!.ElementAtOrDefault(SlabPreferencePlace(slab, item.At)) is { Kind: Kind.Int32 } w && w.Number >= item.First && w.Number < item.First + item.Words!.Length ? w : null,
         _ => null,
     };
