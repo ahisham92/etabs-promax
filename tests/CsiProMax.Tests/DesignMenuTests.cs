@@ -66,6 +66,17 @@ static class DesignMenuTests
                 Check(!Do(link, "set_design_menu", new { design = "concrete", combinations = new { Strength = new[] { "nope" } } })["ok"]!.GetValue<bool>(), "a combination that is not there");
             });
 
+        yield return ("every button: one degree of freedom unticked alone is saved into the .EDB (real file)", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is not { Length: > 0 } file) return;
+            On(file, (link, again) =>
+            {
+                Ok(link, "set_program_form", new { table = "Analysis Options - Active Degrees of Freedom", values = new { RZ = "No" } });
+                link = again();
+                Check(string.Join(",", ProgramForms.Values(link.Model, "Analysis Options - Active Degrees of Freedom").Select(v => v.Value)) == "Yes,Yes,Yes,Yes,Yes,No", "UX to RY on, RZ off");
+            });
+        });
+
         yield return ("design menu: displacement targets and bracing distances follow the units", () =>
         {
             var m = Templates.ConcreteFrame("Design", [6], [4], 1, 3); m.Target = "etabs";
