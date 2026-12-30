@@ -186,7 +186,7 @@ public static class SapKept
     /// <summary>A whole row is named once by its table and its name ("named sets - virtual work VW1"), the rest each.</summary>
     static List<string> All(IReadOnlyList<Item> items) =>
     [
-        .. items.Where(i => !i.WholeRow).Select(i => (i.Object.Length > 0 ? $"{i.Key.ToLowerInvariant()} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")),
+        .. items.Where(i => !i.WholeRow).Select(i => (i.Object.Length > 0 ? $"{(i.Key == "AreaName" ? "area" : i.Key.ToLowerInvariant())} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")),
         .. items.Where(i => i.WholeRow).GroupBy(i => (i.Table, i.Object)).Select(g => g.FirstOrDefault(i => i.Field == i.Key[1..]) is { } named ? $"{named.Table.ToLowerInvariant()} {named.Value}"
             : $"{g.Key.Table.ToLowerInvariant()} row {g.Key.Object}: {string.Join(", ", g.Select(i => $"{i.Field} {i.Value}"))}").Distinct(),
     ];

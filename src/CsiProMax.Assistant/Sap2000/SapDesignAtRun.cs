@@ -47,6 +47,8 @@ public static class SapDesignAtRun
             if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
             // Bracing chosen in the Engine's form until 2026-12-30 has ETABS's words; SAP2000's are RelDist and AbsDist.
             if (k.Field == "DistType" && DesignSelections.SapDistance(k.Value) is var word && word != k.Value) { items.Add(k with { Value = word }); continue; }
+            // The one overwrite table SAP2000 names its object otherwise in: AreaName for the concrete shells (K1, SAP2000 26.3, 2026-12-30: two covers not taken).
+            if (k is { Key: "Area", WholeRow: false } && k.Table.StartsWith("OVERWRITES - CONCRETE SHELL DESIGN", StringComparison.OrdinalIgnoreCase)) { items.Add(k with { Key = "AreaName" }); continue; }
             // SAP2000 works these two out itself (its field list has them as not importable): a concrete's code from the code's own table, a soil's
             // option from its points. A code given with no values of its own still needs its row there.
             if (k.Field == "StrainOpt") continue;

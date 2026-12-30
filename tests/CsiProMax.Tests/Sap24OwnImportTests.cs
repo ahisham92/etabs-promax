@@ -113,6 +113,29 @@ static class Sap24OwnImportTests
             Check(said["errors"]!.GetValue<int>() == 3 && said["examples"]!.AsArray().Count == 2, "every row counted, an area's message shown once");
             Check(ReferenceEquals(CsiProMax.Assistant.Etabs.ComEtabs.WithDesigns(list, []), list), "no design ran: the program's word stands");
         });
+        yield return ("SAP2000's concrete shell design is read for the design's combinations, not for each load case (model O4, 2026-12-30)", () =>
+        {
+            const string shell = "Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", steel = "Steel Design 1 - Summary Data - AISC 360-16";
+            var m = new MemoryEtabs { ModelFile = @"C:\Jobs\T\T.sdb" };
+            m.AddFrame(0, 0, 0, 0, 0, 3, "C1");
+            m.Locked = true;
+            string Read(CsiProgram program, string[] requests, string[] cases, string[] combos)
+            {
+                var link = new ShellTables(m, program, requests, [shell, steel]);
+                var content = Pack.Build(link, [], cases, combos, null, null).Content;
+                var lost = Pack.Missing(link, content, cases, combos).Where(l => l.Contains(shell, StringComparison.Ordinal)).ToList();
+                Check(lost.Count == 0, "counted as lost: " + string.Join("; ", lost));
+                var got = string.Join(" ", content["tables"]![shell]!["rows"]!.AsArray().Select(r => r![0]!.ToString()));
+                Check(content["tables"]![steel]!["rows"]!.AsArray().Count == cases.Length + combos.Length, "another design is read as before");
+                Check((got != string.Join(" ", cases.Concat(combos))) == content["manifest"]!["notes"]!.ToJsonString().Contains("not for the load cases one by one", StringComparison.Ordinal), "it is said when load cases are left out");
+                return got;
+            }
+            Check(Read(CsiProgram.Sap2000, [], ["DEAD", "LIVE"], ["ULT", "SERV"]) == "ULT SERV", "the combinations");
+            Check(Read(CsiProgram.Sap2000, ["ULT"], ["DEAD", "LIVE"], ["ULT", "SERV"]) == "ULT", "the combinations of the design requests");
+            Check(Read(CsiProgram.Sap2000, ["GONE"], ["DEAD"], ["ULT"]) == "ULT", "a request for a combination the run has not");
+            Check(Read(CsiProgram.Sap2000, [], ["DEAD", "LIVE"], []) == "DEAD LIVE", "no combination: every load case");
+            Check(Read(CsiProgram.Etabs, [], ["DEAD"], ["ULT"]) == "DEAD ULT", "ETABS is read as before");
+        });
         // SAP2000's own design tables as its capture wrote them (a .tsv each, with its table list), not in the repo: every table and cell in the pack.
         if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGN_TABLES") is { Length: > 0 } captured)
             yield return ("SAP2000's own design tables, every row and cell, are in the pack of a Run", () =>
@@ -243,4 +266,14 @@ namespace CpmFakes
         }
         public Design DesignAluminum { get; } = new();
     }
+}
+
+/// <summary>Design tables with one row for each load case and combination they are asked for, as SAP2000 gives its shell design.</summary>
+sealed class ShellTables(ICsiLink inner, CsiProgram program, string[] requests, string[] tables) : TesterBugTests.Forward(inner)
+{
+    public override CsiProgram Program => program;
+    public override IReadOnlyList<TableName> Tables() => [.. tables.Select(t => new TableName(t, t, false, -1)), new("Area Design Requests", "Area Design Requests", requests.Length == 0, -1)];
+    public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) => key == "Area Design Requests"
+        ? new(["Request", "Group", "LoadCombo"], requests.Select((c, i) => new[] { "R" + i, "ALL", c }).ToList())
+        : new(["OutputCase"], (cases ?? []).Concat(combos ?? []).Select(c => new[] { c }).ToList());
 }
