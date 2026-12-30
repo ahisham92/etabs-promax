@@ -69,9 +69,11 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakePanels(model, records); // slab panels the file itself holds
             CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakeJoistCode(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakeOptions(model, records); // the Analyze and Options forms' values
             CsiProMax.ProgramFiles.EdbObjectIds.Keep(path, records); // unique names and GUIDs, for the Information forms
             var keptAside = "";
-            if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
+            CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); // the springs' options, colours and notes of ETABS too
+            if (program == CsiProgram.Safe) { CsiProMax.ProgramFiles.EdbSave.TakeSafeCodeFactors(model, records); keptAside = SafeKept.Read(model, path); }
             var panels = PanelsKept.Read(model, path, CsiProMax.ProgramFiles.EdbEdits.PanelPlaces(records)); // slab panels and support lines, kept beside the file
             var design = CsiProMax.ProgramFiles.DesignKept.Read(model, path); // design values ETABS's own file does not hold
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model), Rest = SafeKept.RestStamp(model) };

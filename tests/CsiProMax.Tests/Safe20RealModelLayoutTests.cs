@@ -20,7 +20,7 @@ static class Safe20RealModelLayoutTests
             var s11 = etabs.OfSection(11)!;
             Check(s11.Count == 4 && s11.Skip(2).All(f => f.Kind == RecordLayouts.Kind.Text), "section 11: the log, the footer, the messages and their time (two bytes when empty, as the h before)");
             var grid = safe.Of("GridSystem", 2, 1916)!;
-            Check(grid != etabs.Of("GridSystem", 2) && grid.Count(f => f.Kind == RecordLayouts.Kind.Table) == 1 && grid.Count(f => f.Kind == RecordLayouts.Kind.List) == 7, "SAFE 20.1's grid system: a count before each guide list");
+            Check(grid != etabs.Of("GridSystem", 2) && grid.Count(f => f.Kind == RecordLayouts.Kind.Table) == 1 && grid.Count(f => f.Kind == RecordLayouts.Kind.List) == 9, "SAFE 20.1's grid system: a count before each guide list, the reference planes and the points");
             // SAFE 20.1 keeps its mass sources after their count, as ETABS does since #804 (Ehab's mass-source.FDB with MsSrc1
             // and MsSrc2, issue 784): ETABS's analysis model info, and the count list in section 1.
             Check(safe.Of("S_AnalysisModelInfo", 4, 1916)!.Count == 16 && safe.OfSection(1, 1916)!.Count(f => f.Kind == RecordLayouts.Kind.ListNoFlag) == 1, "SAFE 20.1's mass sources are not read after their count");

@@ -153,7 +153,7 @@ public sealed partial class EdbEdits
     public void AddLinearLinkFromRows(string name, string? like, LinearLink s)
     {
         if (s.Status.Length != 6 || s.Status.Any(x => x is < 0 or > 2) || s.Stiff.Length != 21 || s.Damp.Length != 21) throw Refused("a linear link without its six directions and its matrices");
-        if (s.Status.All(x => x == 0)) throw Refused("a linear link with no active direction");
+        if (s.Status.All(x => x == 0)) NotProvenInEtabs($"linear link {name} with no direction active");
         if (s.Accept.Any(a => a.Dof != 0 || a.Values.Length != 6)) throw Refused("force acceptance criteria other than F1's six values; ETABS's save (I01) showed F1 alone");
         if (s.Stiff.Concat(s.Damp).Any(x => !double.IsFinite(x)) || s.DJ2 < 0) throw Refused("a linear link value that is not a number");
         var list = like is null && Model.Section(PropertiesSection).Field("Links") is { Kind: Kind.List } none ? none.Items ??= [] : PropertyList("Links", "the link property list");

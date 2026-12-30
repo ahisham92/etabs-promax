@@ -168,6 +168,27 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Where a frame's self weight option starts: the four bytes after the rigid zone factor, just before the
+    /// insertion point. 0 in every file we have, all of them Auto (the number is one Auto, Full Length, Clear Length would
+    /// have in the order of the form), so another value is not proven.</summary>
+    static int SelfWeightAt(Value frame) => frame.Field("AutoOffset") is { } auto ? frame.Items!.IndexOf(auto) + (frame.Format == 17 ? 25 : 18) : -1;
+
+    /// <summary>The option as the record holds it: 0 Auto, 1 Full Length, 2 Clear Length; 0 when it is not as known.</summary>
+    internal static int SelfWeightOf(Value frame) =>
+        SelfWeightAt(frame) is var at and > 0 && frame.Items!.Skip(at).Take(4).ToList() is var b && b.TrueForAll(v => v.Kind == Kind.Byte) && b[0].Number is 1 or 2 && b.Skip(1).All(v => v.Number == 0) ? (int)b[0].Number : 0;
+
+    /// <summary>Assign > Frame > End Length Offsets' Frame Self Weight Option.</summary>
+    public void SetSelfWeightOption(string frame, int option)
+    {
+        if (option is < 0 or > 2) throw Refused($"self weight option {option}");
+        var record = FindFrame(frame);
+        var at = SelfWeightAt(record);
+        if (at < 0 || record.Items!.Skip(at).Take(4).Any(v => v.Kind != Kind.Byte)) throw NoTemplate("a frame's self weight option");
+        for (var k = 0; k < 4; k++) record.Items![at + k].Number = k == 0 ? option : 0;
+        NotProvenInEtabs($"self weight option of frame {frame}");
+        Changed();
+    }
+
     /// <summary>The unbraced length ratios of a frame's composite beam design record (LMajor, LMinor and LTB, kept inside its auto mesh record): the
     /// clear part of its length, as ETABS wrote them with the end offsets (AS1a's B29: 0.8925 of 4 m with 0.21 and 0.22; 1 when automatic).
     /// Nothing for a frame with no such record.</summary>

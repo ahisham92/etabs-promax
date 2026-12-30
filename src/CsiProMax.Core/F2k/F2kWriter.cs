@@ -323,11 +323,15 @@ public static class F2kWriter
         var belowName = level > 0 ? m.Stories[level - 1].Name : "Base";
         // The grid system's own name and bubble size, as SAFE's own .f2k has them ("Bubble Size"=60; Ahmed 2026-12-04:
         // nothing lost going in or out).
-        tables.Add(CsiTableText.Table("GRID DEFINITIONS - GENERAL", [Row(("Name", m.GridSystem), ("Type", "Cartesian"), ("Ux", "0"), ("Uy", "0"), ("Rz", "0"),
-            ("Datum Name", story), ("Story Name Below", belowName), ("Model Datum", N(z)), ("Story Height Below", N(StoryHeight(m, level))), ("Bubble Size", N(F2kSafeTables.BubbleSize(m))))]));
+        string SystemOf(GridLine g) => g.System is { Length: > 0 } s && m.MoreGridSystems.Exists(x => x.Name == s) ? s : "";
+        tables.Add(CsiTableText.Table("GRID DEFINITIONS - GENERAL", [Row(("Name", m.GridSystem), ("Type", GridType(m.GridSystemExtra)), ("Ux", GridNumber(m.GridSystemExtra, "UX")), ("Uy", GridNumber(m.GridSystemExtra, "UY")), ("Rz", GridNumber(m.GridSystemExtra, "RZ")),
+            ("Datum Name", story), ("Story Name Below", belowName), ("Model Datum", N(z)), ("Story Height Below", N(StoryHeight(m, level))), ("Bubble Size", N(F2kSafeTables.BubbleSize(m)))),
+            // The other grid systems, each a row of its own (their lines were written as the first system's until 2026-12-30).
+            .. m.MoreGridSystems.Select(s => Row(("Name", s.Name), ("Type", GridType(s.Extra)), ("Ux", GridNumber(s.Extra, "UX")), ("Uy", GridNumber(s.Extra, "UY")), ("Rz", GridNumber(s.Extra, "RZ")),
+                ("Datum Name", story), ("Story Name Below", belowName), ("Model Datum", N(z)), ("Story Height Below", N(StoryHeight(m, level))), ("Bubble Size", GridNumber(s.Extra, "BUBBLESIZE"))))]));
         if (m.Grids.Count > 0)
-            tables.Add(CsiTableText.Table("GRID DEFINITIONS - GRID LINES", m.Grids.OrderBy(g => g.Direction).ThenBy(g => g.Coordinate).Select(g => (IReadOnlyList<(string, string)>)Row(
-                ("Name", m.GridSystem), ("Grid Line Type", g.Direction == "Y" ? "Y (Cartesian)" : "X (Cartesian)"), ("ID", g.Label), ("Ordinate", N(g.Coordinate)),
+            tables.Add(CsiTableText.Table("GRID DEFINITIONS - GRID LINES", m.Grids.OrderBy(g => SystemOf(g).Length > 0).ThenBy(SystemOf, StringComparer.Ordinal).ThenBy(g => g.Direction).ThenBy(g => g.Coordinate).Select(g => (IReadOnlyList<(string, string)>)Row(
+                ("Name", SystemOf(g) is { Length: > 0 } other ? other : m.GridSystem), ("Grid Line Type", g.Direction + (g.Direction is "R" or "T" ? " (Cylindrical)" : " (Cartesian)")), ("ID", g.Label), ("Ordinate", N(g.Coordinate)),
                 ("Bubble Location", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End")), ("Visible", GridWord(g, "VISIBLE", "Yes"))))));
 
         // Materials: the ones the used sections name, plus every concrete and rebar (SAFE designs with them) and tendon steel.
@@ -802,6 +806,15 @@ public static class F2kWriter
         if (surface.Count > 0)
             tables.Add(CsiTableText.Table("AREA LOAD ASSIGNMENTS - UNIFORM", surface.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Area), ("Load Pattern", l.Pattern), ("Direction", "Gravity"), ("Load", N(l.Value!.Value))))));
         loads += surface.Count;
+        // Shell uniform load sets defined in SAFE's own form, and the slabs that have one, in the tables of the same name as ETABS's.
+        if (m.DefinitionTables?.GetValueOrDefault("Shell Uniform Load Sets") is { Count: > 0 } sets)
+        {
+            tables.Add(CsiTableText.Table("SHELL UNIFORM LOAD SETS", sets.Select(r => (IReadOnlyList<(string, string)>)Row(("Name", r.GetValueOrDefault("Name") ?? ""), ("Load Pattern", r.GetValueOrDefault("LoadPattern") ?? ""), ("Load Value", r.GetValueOrDefault("LoadValue") ?? "0")))));
+            var given = m.AreaAssigns.Where(a => string.Equals(a.Story, story, StringComparison.OrdinalIgnoreCase) && areaOf.ContainsKey(a.Label) && AssignTables.Row(a, AssignTables.AreaLoadSet).GetValueOrDefault("LoadSet") is { Length: > 0 } and not "None")
+                .Select(a => (IReadOnlyList<(string, string)>)Row(("UniqueName", areaOf[a.Label]), ("Load Set", AssignTables.Row(a, AssignTables.AreaLoadSet)["LoadSet"]))).ToList();
+            if (given.Count > 0) tables.Add(CsiTableText.Table("AREA LOAD ASSIGNMENTS - UNIFORM LOAD SETS", given));
+            loads += given.Count;
+        }
         var beamOf = lineRows.Where(l => l.Type == "Beam").ToDictionary(l => l.Source.Label, l => l.Label, StringComparer.Ordinal);
         var lineLoads = m.LineLoads.Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && beamOf.ContainsKey(l.Object))
             .Select(l => (Beam: beamOf[l.Object], l.Pattern, Value: Gravity(l.Tokens), Type: E2kText.Value(l.Tokens, "TYPE") ?? "")).Where(l => l.Value is not null && l.Type.Equals("UNIFF", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -1036,6 +1049,9 @@ public static class F2kWriter
     }
 
     private static string Yes(HashSet<string> dofs, string dof) => dofs.Contains(dof) ? "Yes" : "No";
+
+    private static string GridType(List<string> system) => StoryGridOptions.Get(system, "TYPE")?.Equals("CYLINDRICAL", StringComparison.OrdinalIgnoreCase) == true ? "Cylindrical" : "Cartesian";
+    private static string GridNumber(List<string> system, string key) => N(E2kText.TryNumber(StoryGridOptions.Get(system, key), out var v) ? v : 0);
 
     /// <summary>A grid line's visibility or bubble place as Define > Grids set it (the audit of 2026-12-04).</summary>
     private static string GridWord(GridLine g, string key, string fallback) =>
