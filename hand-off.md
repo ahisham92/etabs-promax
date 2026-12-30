@@ -51,7 +51,10 @@ ETABS and SAP2000 files of every version from 20 up open in the Engine, changes 
 - Every SAFE design result, and the results after a Run named in 0.4.128 below. Compare with the program's own tables before you use one.
 - The results check for SAFE has never run in a real SAFE.
 
-**Known fault, still in this version (0.4.128 has it too):** in ETABS 20.1 and 20.2 files, a uniform load set assigned to a floor is not shown in the Engine, and nothing says so. Saving a model of ETABS 20.2 from the Engine could put such a load in the wrong place. Until it is corrected, check the uniform load sets of floors in ETABS itself before you use an export, a save or a Run of such a model. Models of other versions are not affected.
+**Known fault, still in this version:** in ETABS 20.1 and 20.2 files, a uniform load set assigned to a floor is not shown on the floor in the Engine.
+- **What it does.** The .EDB is not damaged and keeps the load set, also after other changes are saved. An .e2k saved from the Engine lacks it, with no message; a Run that goes through the .e2k probably does too (not tested). Giving a floor of a 20.2 file a load set in the Engine is refused.
+- **Versions.** ETABS 20.2 files: seen in 0.4.128 and 0.4.129; the wrong line dates from 0.4.105. ETABS 20.1 files: 0.4.129 only.
+- **What to do.** Use the .EDB, not an .e2k from the Engine, or assign the load set to the floors again in ETABS.
 
 **Known limits:** SAFE 21.1 and 21.2 .FDB files are still refused; there is no sample to work from.
 SAP2000's functions are not in Rename Many; their own form renames them one at a time. Composite beam and slab design preferences of ETABS 20 to 23.1 files are named as not shown.
