@@ -4,8 +4,8 @@ using CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Frame ends that are let go, held by a spring or stiff over the support, and point loads, worked out from the joints'
-/// movements (Ahmed 2026-12-30: "build literally everything so that we check once"). No analysed file with one has been
-/// seen, so these hold the element to statics, to its closed forms and to what ETABS 23.2 lists for a pinned beam.
+/// movements (Ahmed 2026-12-30: "build literally everything so that we check once"). They hold the element to
+/// statics, to its closed forms, to what ETABS 23.2 lists for a pinned beam, and to its analysed model with every kind of end.
 /// </summary>
 static class SolvedEndsTests
 {

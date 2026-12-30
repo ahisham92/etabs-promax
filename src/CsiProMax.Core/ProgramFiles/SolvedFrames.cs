@@ -14,7 +14,8 @@ namespace CsiProMax.ProgramFiles;
 /// once") are worked out as CSI's Analysis Reference describes them: a rigid end zone does not bend or shear but
 /// stretches and twists with the rest; a release lies at the face of the support, so its end offset is all rigid in
 /// that plane. That a release is at the face, and what it leaves on the joint, is what ETABS 23.2 lists for the pinned
-/// beams of the small design model (captured 2026-12-06). The rest of it is not proven: the Run's check decides.
+/// beams of the small design model (captured 2026-12-06). All of it, with point loads and point moments, was then every row
+/// ETABS 23.2's and SAP2000 26.3's own on a model with each kind of end (PC check of 2026-12-30, samples/solved-ends.zip).
 /// </summary>
 public sealed class SolvedFrames
 {

@@ -650,14 +650,12 @@ not been seen. So there each call is set against SAFE's own numbers, row by row,
 One that differs sends the whole call back to SAFE. Spectra and nonlinear cases (uplift, cracking, long term) are read from SAFE. A load case that gives
 nothing but zeros in a call proves nothing of the others, so another is taken; a call that has only zeros in the first three is read from SAFE.
 
-**Built from the nearest evidence, not seen in any SAFE, ETABS or SAP2000 file with these kinds in it** (Ahmed 2026-12-30: "build literally everything so that we
-check once"). The first three are shared by the three programs:
+**Built from the nearest evidence, not seen in any SAFE file with these kinds in it** (Ahmed 2026-12-30: "build literally everything so that we
+check once"):
 
 | Kind | What it is built on | Until it is shown |
 | --- | --- | --- |
-| End releases and partial fixity of a beam or column | The model's own releases (`FrameObj.GetReleases`) put on the same element. ETABS 23.2's beams pinned at both ends (`design-small`, by its result tables) agree: no moment at the support face, and at the joint the shear times the end offset | Its load cases are set against the program first; an element that differs is read from the program |
-| Rigid end zones | A factor of 0 to 1 at the place the frame record holds it; no saved file has one that is not 0 | The same |
-| Point loads on a frame | A load record laid out as the distributed one, under a number not known yet. Point moments are not read | Load cases with them are checked apart from the others |
+| SAFE: end releases, partial fixity and rigid end zones of a beam or column, point loads and point moments on one | Proven in ETABS 23.2 and SAP2000 26.3 (PC check of 2026-12-30: ten portals, each beam with another kind of end, a load case for each kind of load, every row the program's own). SAFE writes the same kind of record | SAFE's request: its load cases are set against the program first; an element that differs is read from the program |
 | Line springs | Expected as the area springs of `soil`: made joints under the slab with springs, so nothing new in the frame's or shell's record | A record not known has every load case checked, SAFE 20.1 too |
 | Drop panels, stiff areas | Plain plates of another thickness | The same |
 | Ribbed and waffle slabs, nonprismatic and layered sections, stiffness offsets | Not worked out | Read from SAFE, and named |
