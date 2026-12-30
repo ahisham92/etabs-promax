@@ -3713,7 +3713,7 @@ public static partial class SdbSave
                     if (isNew && !wasVehicles.Contains(vn)) newVehicles.Add(vn);
                     var loads = hasL.Select(r => new SdbEdits.VehicleLoad(S(r, "LoadType"), Or0(r, "InterUnif"), Or0(r, "InterAxle"), Or0(r, "InterMinD"), Or0(r, "InterMaxD"))).ToList();
                     var stay = S(g, "StayInLane") == "Yes";
-                    if (ConvertedFrom(g) is { } own) Do($"{(wasVehicles.Contains(vn) ? "change" : "add")} vehicle {vn} ({own.Type} x {N(own.Scale)}) as a general vehicle", e => e.SetConvertedVehicle(vn, own.Type, own.Scale, loads));
+                    if (ConvertedFrom(g) is { } own) Do($"{(wasVehicles.Contains(vn) ? "change" : "add")} vehicle {vn} ({own.Type} x {N(own.Scale)}{(own.Allowance == 0 ? "" : $", dynamic allowance {N(own.Allowance)}%")}) as a general vehicle", e => e.SetConvertedVehicle(vn, own.Type, own.Scale, loads, own.Allowance));
                     else Do($"{(wasVehicles.Contains(vn) ? "change" : "add")} general vehicle {vn} ({loads.Count} loads)", e => e.SetGeneralVehicle(vn, loads, stay));
                 }
             }

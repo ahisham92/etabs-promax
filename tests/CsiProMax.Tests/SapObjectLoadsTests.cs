@@ -78,7 +78,7 @@ static class SapObjectLoadsTests
             Run(link, "assign_sap_loads", new { table = "Frame Loads - Gravity", objects = new[] { b }, pattern = pat, rows = new[] { new { CoordSys = "GLOBAL", MultiplierX = "0", MultiplierY = "0", MultiplierZ = "-1" } } });
             Run(link, "assign_sap_loads", new { table = "Frame Loads - Target Force", objects = new[] { b }, pattern = pat, rows = new[] { new { IncludeP = "Yes", P = "100", RelLocP = "0.5" } } });
             Run(link, "assign_sap_loads", new { table = "Overwrites - Auto Wind Loads - Frame", objects = new[] { b }, rows = new[] { new { LoadByWind = "No", Cf = "1.4" } } });
-            Run(link, "assign_sap_loads", new { table = "Frame Fireproofing Assignments", objects = new[] { b }, rows = new[] { new { Type = "Sprayed Auto", Density = "2.3563", Thickness = "0.05", TopFlange = "No", SelfWt = "Yes", GravLoad = "Yes" } } });
+            Run(link, "assign_sap_loads", new { table = "Frame Fireproofing Assignments", objects = new[] { b }, rows = new[] { new { Type = "Sprayed (Auto Perimeter)", Density = "2.3563", Thickness = "0.05", TopFlange = "No", SelfWt = "Yes", GravLoad = "Yes" } } });
             Check(link.Model.LineLoads.Count == count, "none of them is a Modeler load");
             var s2k = S2kWriter.Write(link.Model, "a.s2k").Text;
             Check(Rows(s2k, "FRAME LOADS - DISTRIBUTED").Any(r => r["Type"] == "Moment" && r["MOverLA"] == "2"), "the moment is in FRAME LOADS - DISTRIBUTED");

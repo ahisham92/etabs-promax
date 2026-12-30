@@ -474,6 +474,25 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | A new steel's strain hardening and acceptance strains | The steel record of a changed material | A new steel with values other than SAP2000's defaults |
 | The number of modes of the model's own modal case changed | The modal case's own record | MODAL saved with another Max Number of Modes |
 
+### Definitions SAP2000 has and no save uses (2026-12-30)
+
+No .SDB or export we have (1,339 and 668 files) uses any of these. Their fields and words are those of SAP2000 26.3's own field list. The .s2k from
+the Engine has them all. The .SDB does not: but for the vehicle, the Engine keeps them beside the file, and its Run puts them in through SAP2000's own
+tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does not show them.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Named Sets: Database Tables, Virtual Work, Plot Function Traces, Response Spectrum | The nine tables of the field list; the submenu's words and the forms are not pictured | One set of each kind |
+| A Soil material and its strain-dependent shear points | Kept in the file as an Other material with its hysteresis and angles | One soil material with two points |
+| Time dependence JTG D62-2004 and Eurocode 2-2023 | The field list; starting values from P01's own records | One concrete of each |
+| Tendon relaxation: type, factor, integration, terms, and the CEB-FIP 90 class | The field list; the form is not pictured | One tendon of class 2 with a Dirichlet series |
+| CEB-FIP 90 notional size of a concrete | The field list | One concrete with a size of its own |
+| Parabolic, Bezier and B-spline reference line curves, a Highway Curve in plan and a Circular Curve in elevation | The field list; the file has a straight line in its place. A Circular Curve in plan and a Highway Curve in elevation SAP2000 took before | One line of each curve |
+| Nonprismatic parameters of a frame | The field list; SAP2000's form for them is not found | One frame with Advanced |
+| Fireproofing assigned to a frame | SAP2000's own form and the field list's words | One frame of each of the three types |
+| Target position of a joint | The field list, which says it is not to be set in the tables: the Run does not put it in either, and it has a command but no form | One joint with a target |
+| An HL-93K, HL-93M or HL-93S with a dynamic allowance | A general vehicle: axle loads up by the allowance, the lane load as it is, as the field list says | One HL-93K at 33% |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
