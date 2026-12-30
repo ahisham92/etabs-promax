@@ -332,6 +332,100 @@ function DesignSettings {
   }
 }
 
+# ---- SAFE's forms and options (pull request 1253): our own files opened by SAFE, and the same options made by SAFE ----
+# A table of the open model as SAFE lets it be edited, with the field names of its API; its name is looked up in SAFE's own list.
+function EditTable([string]$like) {
+  $c = 0; [string[]]$keys = $null; [string[]]$names = $null; [int[]]$imp = $null; [bool[]]$none = $null
+  Api "every table" { $m.DatabaseTables.GetAllTables([ref]$c, [ref]$keys, [ref]$names, [ref]$imp, [ref]$none) } | Out-Null
+  $key = $keys | Where-Object { $_ -like $like } | Select-Object -First 1
+  if (-not $key) { Say "  SAFE lists no table like $like"; return $null }
+  $v = 0; $n = 0; [string[]]$fields = $null; [string[]]$data = $null
+  if ((Api "read $key" { $m.DatabaseTables.GetTableForEditingArray($key, "", [ref]$v, [ref]$fields, [ref]$n, [ref]$data) }) -ne 0 -or -not $fields) { return $null }
+  Say "  ${key}: $n rows of $($fields -join ', ')"
+  return @{ Key = $key; Version = $v; Fields = $fields; Rows = $n; Data = $data }
+}
+# Some fields of the first row a test finds, by patterns of their names without spaces and signs; refused alone, so the others still go in.
+function EditRow([string]$like, [scriptblock]$which, $values) {
+  $t = EditTable $like
+  if (-not $t -or -not $t.Data -or $t.Data.Length -eq 0) { Say "  nothing to change in $like"; return }
+  $wide = $t.Fields.Length; $row = -1
+  for ($r = 0; $r -lt $t.Data.Length / $wide -and $row -lt 0; $r++) { $cells = $t.Data[($r * $wide)..($r * $wide + $wide - 1)]; if (& $which $cells) { $row = $r } }
+  if ($row -lt 0) { Say "  no row to change in $like"; return }
+  foreach ($pattern in $values.Keys) {
+    $hit = $false
+    for ($i = 0; $i -lt $wide; $i++) {
+      if (($t.Fields[$i] -replace "[^A-Za-z0-9]", "") -like $pattern) { $hit = $true; $at = $row * $wide + $i; Say "  $($t.Fields[$i]) was '$($t.Data[$at])', sent '$($values[$pattern])'"; $t.Data[$at] = $values[$pattern] }
+    }
+    if (-not $hit) { Say "  no field like $pattern" }
+  }
+  $v = $t.Version; [string[]]$fields = $t.Fields; [string[]]$data = $t.Data
+  Api "set $($t.Key)" { $m.DatabaseTables.SetTableForEditingArray($t.Key, [ref]$v, [ref]$fields, $t.Rows, [ref]$data) } | Out-Null
+  $fatal = 0; $errors = 0; $warnings = 0; $infos = 0; $log = ""
+  Api "apply $($t.Key)" { $m.DatabaseTables.ApplyEditedTables($true, [ref]$fatal, [ref]$errors, [ref]$warnings, [ref]$infos, [ref]$log) } | Out-Null
+  Say "  applied: $fatal fatal, $errors errors, $warnings warnings. $log"
+}
+# A .FDB is opened; a .f2k by File > Open, and if SAFE does not take it so, by its import into a new model.
+function OpenAny([string]$file) {
+  $said = Api "open $(Split-Path $file -Leaf)" { $m.File.OpenFile($file) }
+  if ($said -eq 0 -or $file -like "*.FDB") { return $said }
+  foreach ($type in [Enum]::GetValues([SAFEv1.eFileTypeIO]) | Where-Object { "$_" -like "*Text*" }) {
+    foreach ($kind in 1, 2, 3) {
+      Api "new model" { $m.InitializeNewModel([SAFEv1.eUnits]::kN_m_C) } | Out-Null
+      Api "blank model" { $m.File.NewBlank() } | Out-Null
+      $said = Api "import as $type, kind $kind" { $m.File.ImportFile($file, $type, $kind) }
+      if ($said -eq 0) { Say "  imported as $type, kind $kind"; return 0 }
+    }
+  }
+  return $said
+}
+# Our files of a folder: each opened, every table kept, saved by SAFE under another name. What SAFE writes beside them is kept too.
+function OpenOurs([string]$folder) {
+  foreach ($one in Get-ChildItem $folder -File | Where-Object { $_.Extension -in ".FDB", ".f2k" } | Sort-Object Name) {
+    Say "  $($one.Name)"
+    if ((OpenAny $one.FullName) -ne 0) { continue }
+    $as = "$($one.BaseName) from $($one.Extension.TrimStart('.'))"
+    Tables $folder "tables of $as"
+    Api "save" { $m.File.Save((Join-Path $folder "$as, saved by SAFE.FDB")) } | Out-Null
+  }
+}
+function Download([string]$name, [string]$into) {
+  $pack = Join-Path $root $name
+  try { [Net.ServicePointManager]::SecurityProtocol = "Tls12"; Invoke-WebRequest "https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/$name" -OutFile $pack -UseBasicParsing; Expand-Archive $pack $into -Force; return $true }
+  catch { Say "  $name was not downloaded: $($_.Exception.Message)"; return $false }
+}
+function Forms {
+  $folder = Join-Path $root "forms"; $files = Join-Path $folder "tables"; New-Item -ItemType Directory $files | Out-Null
+  Say "forms : SAFE's options as CSI ProMax writes them, opened by SAFE"
+  if (Download "safe-forms-files.zip" $files) { OpenOurs $files }
+
+  Say "forms : what a new model of SAFE has in its slab design preferences"
+  Api "new model" { $m.InitializeNewModel([SAFEv1.eUnits]::lb_in_F) } | Out-Null
+  Api "blank model" { $m.File.NewBlank() } | Out-Null
+  Preferences (Join-Path $files "a new model's slab design preferences.txt")
+
+  Say "forms : the same options made by SAFE itself, on its post-tensioned example"
+  $from = Join-Path (Join-Path $root "PT-SL") "PT-SL.FDB"
+  if (-not (Test-Path $from)) { Say "  that example is not here: left out"; return }
+  $copy = Join-Path $files "made by SAFE.FDB"; Copy-Item $from $copy
+  if ((Api "open the copy" { $m.File.OpenFile($copy) }) -ne 0) { return }
+  Api "unlock" { $m.SetModelIsLocked($false) } | Out-Null
+  Api "units" { $m.SetPresentUnits([SAFEv1.eUnits]::lb_in_F) } | Out-Null
+  Api "concrete" { $m.PropMaterial.SetMaterial("CPM-C", [SAFEv1.eMatType]::Concrete, -1, "", "") } | Out-Null
+  Api "steel" { $m.PropMaterial.SetMaterial("CPM-S", [SAFEv1.eMatType]::Steel, -1, "", "") } | Out-Null
+  Api "concrete tee" { $m.PropFrame.SetConcreteTee("CPM-TEE", "CPM-C", 24, 30, 6, 12, 10, $false, -1, "", "") } | Out-Null
+  Api "concrete L" { $m.PropFrame.SetConcreteL("CPM-L", "CPM-C", 24, 20, 6, 12, 10, $false, $false, -1, "", "") } | Out-Null
+  Api "steel channel" { $m.PropFrame.SetChannel("CPM-CH", "CPM-S", 12, 4, 0.5, 0.375, -1, "", "") } | Out-Null
+  Api "Ritz case" { $m.LoadCases.ModalRitz.SetCase("CPM-RZ") } | Out-Null
+  Api "modes of the Ritz case" { $m.LoadCases.ModalRitz.SetNumberModes("CPM-RZ", 6, 1) } | Out-Null
+  $any = { $true }
+  EditRow "*Slab Design Overwrites - Strip Based*" $any ([ordered]@{ "*CoverType*" = "User Specified"; "*CoverSpecification*" = "User Specified"; "*TopCover*" = "1.25"; "CoverTop*" = "1.25"; "*BotCover*" = "1.5"; "*BottomCover*" = "1.5"; "CoverBot*" = "1.5" })
+  EditRow "*Slab Design Overwrites - Finite Element Based*" $any ([ordered]@{ "*CoverType*" = "User Specified"; "*CoverSpecification*" = "User Specified"; "*1*Top*" = "1"; "*Top*1*" = "1"; "*1*Bot*" = "1.1"; "*Bot*1*" = "1.1"; "*2*Top*" = "1.2"; "*Top*2*" = "1.2"; "*2*Bot*" = "1.3"; "*Bot*2*" = "1.3"; "LLRF" = "0.9"; "Ig*PT" = "Yes" })
+  EditRow "*Tendon Section Properties*" $any ([ordered]@{ "Notes" = "CPM note"; "Color" = "Red" })
+  EditRow "*Load Case Definitions - Hyperstatic*" $any ([ordered]@{ "*SupportType*" = "Restraints" })
+  Tables $files "tables of made by SAFE"
+  Api "save what SAFE made" { $m.File.Save($copy) } | Out-Null
+}
+
 # ---- the check ----
 $ours = "https://raw.githubusercontent.com/ahisham92/etabs-promax/ehab/safe20-own-saves/safe/saves/safe20/solved"
 $jobs = @(
@@ -386,6 +480,7 @@ try {
     }
   }
   DesignSettings
+  Forms
 } catch {
   Say "STOPPED: $($_.Exception.Message)"
 } finally {
