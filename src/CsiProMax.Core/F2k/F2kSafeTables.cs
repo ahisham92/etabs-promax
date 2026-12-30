@@ -70,6 +70,23 @@ internal static class F2kSafeTables
 
     private static string Table(string name, IEnumerable<Dictionary<string, string>> rows) => Table(name, rows.Select(r => r.Select(kv => (kv.Key, kv.Value))));
 
+    /// <summary>The slabs' own design overwrites as the Engine holds them (SAFE's field words), one row for each floor that has
+    /// some, or null. Written for a model read from SAFE's file too, so a change made in the Engine reaches it (2026-12-30).</summary>
+    internal static string? SlabOverwriteTable(IEnumerable<(string Floor, AreaAssign Area)> floors)
+    {
+        var rows = floors.Select(f => (f.Floor, Own: f.Area.Tables?.GetValueOrDefault(ProgramForms.SlabOverwrites)?.FirstOrDefault())).Where(x => x.Own is not null).Select(x =>
+        {
+            string? V(string k) => x.Own!.GetValueOrDefault(k) is { Length: > 0 } v ? v : null;
+            var user = V("CoverType") == "User Specified";
+            var row = Row(("Unique Name", x.Floor), ("Rebar Material", V("RebarMat") ?? ""), ("Cover Specification Type", user ? "User Specified" : "From Preferences"));
+            if (user) foreach (var (k, label) in SlabCovers) if (V(k) is { } c) row.Add((label, c));
+            row.Add(("LLRF", V("LLRF") ?? "1")); row.Add(("Design?", V("DoDesign") ?? "Yes"));
+            if (V("IgnorePT") == "Yes") row.Add(("Ignote PT?", "Yes"));
+            return row;
+        }).ToList();
+        return rows.Count > 0 ? Table("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", rows) : null;
+    }
+
     /// <summary>
     /// Adds what SAFE writes that the tables have not got yet, then puts every table in SAFE's order.
     /// <paramref name="areaOf"/> and <paramref name="frameOf"/> name the model's object behind each SAFE floor and frame.
@@ -235,21 +252,7 @@ internal static class F2kSafeTables
         var fem = Lines(m, "CONCRETE SLAB DESIGN OVERWRITES - FEM BASED").Where(t => t[0] == "SLABFEMDESIGNOVERWRITES" && t.Count >= 3)
             .Select(t => (Label: Unquote(t[1]), Story: Unquote(t[2]), P: Pairs(t, 3))).ToList();
         var femRows = floors.Select(f => (f, o: fem.Find(x => areaOf.TryGetValue(f, out var a) && a.Label == x.Label && string.Equals(a.Story, x.Story, StringComparison.OrdinalIgnoreCase)))).Where(x => x.o.Label is not null).ToList();
-        // The slab's own overwrites as the Engine holds them, SAFE's field words; the model's text lines where it holds none.
-        AreaAssign? OwnerOf(string f) => areaOf.TryGetValue(f, out var a) ? m.AreaAssigns.Find(x => x.Label == a.Label && string.Equals(x.Story, a.Story, StringComparison.OrdinalIgnoreCase)) : null;
-        var ownRows = floors.Select(f => (f, o: OwnerOf(f)?.Tables?.GetValueOrDefault(ProgramForms.SlabOverwrites)?.FirstOrDefault())).Where(x => x.o is not null).ToList();
-        if (ownRows.Count > 0)
-            Add("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", Table("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", ownRows.Select(x =>
-            {
-                string? V(string k) => x.o!.GetValueOrDefault(k) is { Length: > 0 } v ? v : null;
-                var user = V("CoverType") == "User Specified";
-                var row = Row(("Unique Name", x.f), ("Rebar Material", V("RebarMat") ?? ""), ("Cover Specification Type", user ? "User Specified" : "From Preferences"));
-                if (user) foreach (var (k, label) in SlabCovers) if (V(k) is { } c) row.Add((label, c));
-                row.Add(("LLRF", V("LLRF") ?? "1")); row.Add(("Design?", V("DoDesign") ?? "Yes"));
-                if (V("IgnorePT") == "Yes") row.Add(("Ignote PT?", "Yes"));
-                return row;
-            })));
-        else if (femRows.Count > 0)
+        if (femRows.Count > 0 && !have.ContainsKey("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED"))
             Add("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", Table("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", femRows.Select(x => Row(("Unique Name", x.f),
                 ("Rebar Material", x.o.P.GetValueOrDefault("REBARMAT") ?? ""), ("Cover Specification Type", (x.o.P.GetValueOrDefault("COVERTYPE") ?? "Preferences").StartsWith("Pref", StringComparison.OrdinalIgnoreCase) ? "From Preferences" : x.o.P["COVERTYPE"]),
                 ("LLRF", x.o.P.GetValueOrDefault("RLLF") ?? "1"), ("Design?", YesNo(x.o.P.GetValueOrDefault("DESIGN"), "Yes"))))));

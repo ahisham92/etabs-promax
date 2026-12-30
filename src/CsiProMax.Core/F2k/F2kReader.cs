@@ -270,9 +270,12 @@ public static class F2kReader
                 "DECKRIBWIDTHBOTTOM", Num("Rib Width Bottom"), "DECKRIBSPACING", Num("Rib Spacing"), "DECKSHEARTHICKNESS", Num("Deck Shear Thickness"), "DECKUNITWEIGHT", Num("Deck Unit Weight"),
                 "SHEARSTUDDIAM", Num("Shear Stud Diameter"), "SHEARSTUDHEIGHT", Num("Shear Stud Height"), "SHEARSTUDFU", Num("Shear Stud Tensile Strength")]] });
         }
+        // Read by SAFE's own rule: its base is any linear static case (the model is not marked as SAFE's before it is read whole).
+        var target = m.Target; m.Target = ProgramOptions.Safe;
         foreach (var r in T("LOAD CASE DEFINITIONS - HYPERSTATIC"))
             try { SlabDefs.SetHyperstatic(m, S(r, "Name"), S(r, "Base Case"), D(r, "Relative SF", 1), S(r, "Support Type") is var sup && sup.Contains("Restraint", StringComparison.OrdinalIgnoreCase) ? "Restraints" : "Springs"); }
             catch (ArgumentException ex) { notes.Add($"Hyperstatic case {S(r, "Name")}: {ex.Message}"); }
+        m.Target = target;
         // SAFE keeps the combinations' order with the cases they name; one naming a hyperstatic case read now is fine.
 
         // Soil under the slabs: area springs.

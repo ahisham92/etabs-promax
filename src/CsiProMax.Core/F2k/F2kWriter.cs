@@ -962,6 +962,11 @@ public static class F2kWriter
 
         // The tables of a SAFE file the Modeler opened that it has no form for, as the file had them.
         KeptTables.WriteInto(m, "safe", tables);
+        if (F2kSafeTables.SlabOverwriteTable(areaRows.Where(a => a.Source is not null).Select(a => (a.Label, m.AreaAssigns.Find(x => x.Label == a.Source.Label && string.Equals(x.Story, a.Source.Story, StringComparison.OrdinalIgnoreCase)))).Where(x => x.Item2 is not null)!) is { } slabOwn)
+        {
+            tables.RemoveAll(t => t.StartsWith("TABLE:  \"CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED\"", StringComparison.Ordinal));
+            tables.Add(slabOwn);
+        }
         // A model that did not come from SAFE: the tables SAFE itself would write (defaults, display, summaries), the way SAFE writes them.
         if (!F2kSource.Has(m))
             tables = F2kSafeTables.Complete(m, story, z, tables,

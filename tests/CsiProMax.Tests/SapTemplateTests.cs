@@ -410,7 +410,7 @@ static class SapTemplateTests
             foreach (var w in new[] { "case \"i:xls\": return etiTabular(\"xlsx\");", "case \"x:s2k\": return etfChooseTables(\"s2k\");", "case \"x:xls\": return etfChooseTables(\"excel\");",
                 "\"New model\"", "\"Add to existing model\"", "\"Tabular Database Import Options - New Model\"", "\"Joint, Frame, Area, Solid and Link Elements\"", "\"Frames, Areas and Solids\"",
                 "Ignore new one except merge frame/cable span loads and frame", "\"Save Named Set...\", \"Show Named Set...\", \"Delete Named Set...\"", "\"Options/Preferences Data\"",
-                "submit(d, \"export_tables_file\", {...args, path, format: \"s2k\"}, said)", "s2k: \"Choose Tables for Export to Text File\"", "\"cpm.recent.\" + (program === \"sap2000\" ? \"sap2000\" : \"etabs\")" })
+                "submit(d, \"export_tables_file\", {...args, path, format: \"s2k\"}, said)", "s2k: \"Choose Tables for Export to Text File\"", "\"cpm.recent.\" + (program === \"etabs\" ? \"etabs\" : program)" })
                 Check(html.Contains(w, StringComparison.Ordinal), "SAP2000's Import/Export forms lack " + w);
         });
 
