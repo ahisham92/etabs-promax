@@ -35,7 +35,7 @@ on new models and copies only, so no project model is opened or sent. One PC is 
 For each: the model, the solver's result files, `numeric results.txt` (SAFE's own answers with every digit), every table of SAFE as CSV with the
 names of its columns, and for the two examples `design results.txt`, the tables after design and the designed model.
 
-## By hand, in SAFE 20.1 only (about 15 minutes, after the script)
+## By hand, in SAFE 20.1 only (about 20 minutes, after the script)
 
 The script cannot see menus. For these, on a copy of any small model of ours (`RC-PN` from the script's folder is enough):
 
@@ -46,7 +46,11 @@ The script cannot see menus. For these, on a copy of any small model of ours (`R
    reduction factor, PT ignored); a tendon section with a note, another colour and a changed name; a hyperstatic case on Statically Determinant Restraints
    and one with user points; a concrete L, a concrete tee and a steel channel section; a Modal Ritz case.
 
-Send the pictures and the save with the zip.
+4. A second save, `by hand 2.FDB`, with: two grid systems; a reference point; a uniform load set; a dimension line; two load cases put in another order;
+   and three frames whose End Length Offsets have Self Weight at Auto, Full Length and Clear Length, one each. Then File > Export > its .f2k text file,
+   as `by hand 2.f2k`, before anything else is changed.
+
+Send the pictures and the saves with the zip.
 
 ## How it is checked here
 
@@ -55,4 +59,5 @@ Send the pictures and the save with the zip.
 - Design: the design tables the Engine shows for the designed models against the CSV files beside them (`tables after design`) and `design results.txt`.
 - Design settings: each `<code> read by SAFE.txt` against `<code>.txt`, which has what CSI ProMax wrote; `Chinese 2010 ratios set.FDB` beside
   `Chinese 2010 saved by SAFE.FDB` for the place of the two ratios. The files are made again by the test "the files of the one SAFE check".
+- `by hand 2.FDB`: the Engine opens it and reads the same values as `by hand 2.f2k`.
 - What agrees is then taken off [NOT-PROVEN.md](NOT-PROVEN.md) for that version of SAFE.
