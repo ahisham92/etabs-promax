@@ -153,7 +153,7 @@ public static class MenuCommand
                     try { ((InvokePattern)click).Invoke(); } catch (InvalidOperationException) { }
                     item = Find(under, path[i], processId, most);
                 }
-                if (item is null) { var shows = Shows(under, processId); Close(opened); return $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + shows; }
+                if (item is null) { var said = $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + Shows(under, processId); Close(opened); return said; }
                 if (!item.Current.IsEnabled) { Close(opened); return $"\"{string.Join(" > ", path.Take(i + 1))}\" is greyed out"; }
                 if (i == path.Count - 1)
                 {

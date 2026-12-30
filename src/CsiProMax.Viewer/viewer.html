@@ -8837,6 +8837,32 @@ async function etgRows(d, list, change) {
   }
   return n;
 }
+// Design > Concrete Shell Design > Define Design Requests: each a name, notes, groups and strength combinations, which the program's own file
+// keeps (ETABS Ultimate 23.2's saves of 2026-12-30). No picture of its form is among the captures, so the layout is not proven.
+async function etgRequests() {
+  await hmDefs();
+  const groups = ["All", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))], combos = ((hm.defs || {}).combinations || []).map(c => c.name || c);
+  const text = String((((await hmRun("program_forms", {design: "shell"}, true)).result || {}).kept || {})["Design Requests"] || "");
+  const list = text.split("||").filter(t => t.trim()).map(t => t.split("|").map(x => x.trim())).map(([name, notes, g, c]) => ({name, notes: notes || "", groups: (g || "").split(";").filter(Boolean), combos: (c || "").split(";").filter(Boolean)}));
+  const d = dialog("Concrete Shell Design Requests", `<div style="display:grid;grid-template-columns:1fr 150px;gap:8px"><fieldset><legend>Design Requests</legend><select id="crL" size="9" style="width:100%"></select></fieldset>
+    <div style="display:grid;gap:6px;align-content:start;padding-top:8px"><button type="button" id="crA">Add New Request...</button><button type="button" id="crM">Modify/Show Request...</button><button type="button" id="crD">Delete Request</button></div></div>`,
+    [["OK", x => { hmRun("set_program_form", {design: "shell", items: {"kept:Design Requests": list.map(r => `${r.name} | ${r.notes} | ${r.groups.join(";")} | ${r.combos.join(";")}`).join(" || ")}}).then(r => { if (r.ok) hmSay(`Concrete Shell Design: ${list.length} design request(s).`); }); }], ["Cancel"]], {width: 460});
+  const paint = at => { q(d, "#crL").innerHTML = list.map(r => `<option>${esc(r.name)}</option>`).join(""); q(d, "#crL").selectedIndex = Math.min(at, list.length - 1); q(d, "#crM").disabled = q(d, "#crD").disabled = !list.length; };
+  const edit = at => {
+    let n = 1; while (list.some(r => r.name === "DR" + n)) n++;
+    const r = at < 0 ? {name: "DR" + n, notes: "", groups: ["All"], combos: []} : list[at], many = (id, all, on) => `<select id="${id}" multiple size="9" style="width:100%">${all.map(x => `<option${on.includes(x) ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+    dialog("Concrete Shell Design Request", `<div class="g2"><span>Name</span><input id="crN" value="${esc(r.name)}"><span>Notes</span><input id="crT" value="${esc(r.notes)}"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Groups</legend>${many("crG", groups, r.groups)}</fieldset><fieldset><legend>Strength Combinations</legend>${many("crC", combos, r.combos)}</fieldset></div>`,
+      [["OK", x => { const pick = id => [...q(x, id).selectedOptions].map(o => o.value), made = {name: q(x, "#crN").value.trim(), notes: q(x, "#crT").value.trim(), groups: pick("#crG"), combos: pick("#crC")};
+        const why = !made.name ? "Give the request a name." : /["|]/.test(made.name + made.notes) ? "A name and notes cannot hold a quote or a bar." : list.some((o, i) => i !== at && o.name.toLowerCase() === made.name.toLowerCase()) ? `There is already a request named ${made.name}.` : !made.groups.length ? "Pick a group." : !made.combos.length ? "Pick a combination." : "";
+        if (why) return formError(x, why), false;
+        if (at < 0) list.push(made); else list[at] = made; paint(at < 0 ? list.length - 1 : at); }], ["Cancel"]], {width: 480});
+  };
+  q(d, "#crA").onclick = () => edit(-1); q(d, "#crM").onclick = () => edit(q(d, "#crL").selectedIndex);
+  q(d, "#crD").onclick = () => { const at = q(d, "#crL").selectedIndex; if (at >= 0) { list.splice(at, 1); paint(at); } };
+  paint(0);
+  return d;
+}
 async function etgAct(s) {
   const [what, kind] = s.split(":"), d = ((hm.forms || {}).designs || []).find(x => x.design === kind), name = d ? d.name : "Frame Design", fam = etgFam[kind] || "";
   const box = (text, buttons) => dialog(progLabel(program), `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>`, buttons || [["OK"]], {width: 420});
@@ -8849,8 +8875,14 @@ async function etgAct(s) {
   if (program === "sap2000" && ["null", "change", "reset"].includes(what)) return dmSection(what, name, fam);
   switch (what) {
     case "pref": return etgPrefs(kind);
-    case "requests": return box("ETABS starts Concrete Shell Design only for a model with a design request: a name, a group and its strength combinations. The Engine keeps the ones the model's file holds, and does not make new ones yet. Add it in ETABS: Design > Concrete Shell Design > Define Design Requests.");
-    case "stories": return box("ETABS designs the slabs of the stories picked in its own form. It gives this choice in no table and no text file, so the Engine leaves what the model's file holds as it is. Pick the stories in ETABS: Design > Concrete Slab Design > Select Stories for Design.");
+    case "requests": return etgRequests();
+    case "stories": {
+      // Kept in the model's own file (ETABS Ultimate 23.2's saves of 2026-12-30). The words are the menu's and the box's own title; its layout is in no picture.
+      const kept = String((((await hmRun("program_forms", {design: kind}, true)).result || {}).kept || {})["Design Stories"] || "").split(";"), names = stories.slice().reverse().map(s => s.name);
+      return dialog("Select Stories for Slab Design", `<fieldset><legend>Stories</legend><select id="dsL" multiple size="12" style="width:100%;min-width:220px">${names.map(n => `<option${kept.includes(n) ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></fieldset><p class="muted">With none picked, a run designs the slabs of every story.</p>`,
+        [["Select All", x => { [...q(x, "#dsL").options].forEach(o => { o.selected = true; }); return false; }], ["OK", x => { const picked = [...q(x, "#dsL").selectedOptions].map(o => o.value);
+          hmRun("set_program_form", {design: kind, items: {"kept:Design Stories": picked.join(";")}}).then(r => { if (r.ok) hmSay(picked.length ? `Slab design: ${picked.length} stories picked.` : "Slab design: every story."); }); }], ["Cancel"]], {width: 320});
+    }
     case "stripOver": return act("m:ex:strips"); // each strip's design type, covers, material, factor and PT choice are in its own form
     case "crack": { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
     case "resetStrips": return box("Reset all strip based flexural design overwrites to their default values?", [["OK", async () => {

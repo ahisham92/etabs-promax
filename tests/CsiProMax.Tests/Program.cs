@@ -632,15 +632,15 @@ Test("design: results ETABS has not confirmed yet say \"not proven\", the others
     Equal("every design of a model this large", Not(5000, proven), "a large model");
     Equal("", Not(5000, "Story Drifts"), "a large model with no design");
     Equal("Punching Shear", string.Join("; ", DesignResults.NotProven(CsiProgram.Safe, ["Concrete Slab Design - Punching Shear Data", "Joint Reactions"], 76)), "SAFE's design results are all still to be compared");
-    Equal("Shear Wall Pier Design of masonry walls; Shear Wall Spandrel Design of composite walls", Not(76, "Concrete Slab Design - Punching Shear Data", "Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp"), "the walls not compared yet");
+    Equal("", Not(76, "Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp", "Composite Column Encased Summary - AISC 360-16", "Concrete Shell Summary - Eurocode 2-2004"), "compared on 2026-12-30");
     // SAP2000's columns and frames were compared with its own rows; its beams, joints, shells and the like had no row in any model of ours.
     string Sap(params string[] tables) => string.Join("; ", DesignResults.NotProven(CsiProgram.Sap2000, tables, 76));
     Equal("", Sap("Concrete Design 1 - Column Summary Data - ACI 318-19", "Steel Design 1 - Summary Data - AISC 360-16", "Aluminum Design 1 - Summary Data - AA 2015"), "SAP2000's compared designs");
     Equal("Concrete Frame Design of beams; Concrete Shell Design", Sap("Concrete Design 2 - Beam Summary Data - ACI 318-19", "Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004"), "SAP2000's not seen yet");
     var e = new MemoryEtabs();
-    e.ResultTables["Composite Column Encased Summary - AISC 360-16"] = new(["Story", "Label", "PMMRatio"], [["S1", "C1", "0.5"]]);
+    e.ResultTables["Steel Connection Design Summary - AISC 360-16"] = new(["Story", "Label", "PMMRatio"], [["S1", "C1", "0.5"]]);
     var built = Pack.Build(e, [], [], [], null, null);
-    Check((string?)built.Content["manifest"]!["design"]!["not_proven"]?[0] == "Composite Column Design of encased columns" && built.Notes.Any(n => n.StartsWith("Not proven yet: Composite Column Design of encased columns.")), "the pack and its notes say so: " + string.Join(" | ", built.Notes));
+    Check((string?)built.Content["manifest"]!["design"]!["not_proven"]?[0] == "Steel Connection Design" && built.Notes.Any(n => n.StartsWith("Not proven yet: Steel Connection Design.")), "the pack and its notes say so: " + string.Join(" | ", built.Notes));
 });
 
 Test("design: a kind with empty tables says what to run in the program, and run_design asks first and needs the analysis", () =>

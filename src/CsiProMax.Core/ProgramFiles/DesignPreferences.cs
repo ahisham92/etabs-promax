@@ -111,12 +111,16 @@ public static partial class EdbModel
         return other.Count == 0 ? "" : $"In the file but not shown by the Engine, and not in a text file it saves: the design preferences other than the code of {string.Join(", ", other)}.";
     }
 
+    /// <summary>The last record held in a design's record. Not its last item: a composite column's is followed by numbers only
+    /// newer versions have, so its phi factors, pattern live load factor and D/C limit were not shown (2026-12-30).</summary>
+    static Value? LastRecord(Value record) => record.Items!.LastOrDefault(v => v is { Items: not null, Class.Length: > 0 }) ?? record.Items!.LastOrDefault();
+
     static Value? PlaceOf(Value section8, Value record, Preference p) => p.At switch
     {
         < 0 => null,
         < InGroup => record.Items!.ElementAtOrDefault(p.At),
-        < InInnerGroup => record.Items!.LastOrDefault()?.Items?.ElementAtOrDefault(p.At - InGroup),
-        < SlabPattern => record.Items!.LastOrDefault()?.Items?.ElementAtOrDefault(19)?.Items?.ElementAtOrDefault(p.At - InInnerGroup),
+        < InInnerGroup => LastRecord(record)?.Items?.ElementAtOrDefault(p.At - InGroup),
+        < SlabPattern => LastRecord(record)?.Items?.ElementAtOrDefault(19)?.Items?.ElementAtOrDefault(p.At - InInnerGroup),
         // The slabs' pattern live load factor is kept with the stories picked for design (PR00 to PR28), from ETABS 21.2 on.
         _ => section8.All("SelectedStoryList").FirstOrDefault()?.Items?.SelectMany(v => v.Kind == Kind.Group ? v.Items ?? [] : [v]).FirstOrDefault(v => v.Kind == Kind.Double),
     };

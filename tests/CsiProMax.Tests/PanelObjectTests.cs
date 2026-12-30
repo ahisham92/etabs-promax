@@ -328,7 +328,9 @@ static class PanelObjectTests
                     Check(whole.Count == 0, $"{Path.GetFileName(f)} does not read back whole");
                     var own = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model;
                     var r = EdbSave.Save(f, own, Temp());
-                    Check(r is { Edits.Count: 0, Refused.Count: 0 }, $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                    // A concrete shell overwrite an earlier version kept in the log goes into its own place at the next save.
+                    var moved = r.Edits.Any(e => e.Contains("concrete shell design overwrites", StringComparison.Ordinal));
+                    Check(r.Refused.Count == 0 && r.Edits.All(e => moved && (e.Contains("concrete shell design overwrites", StringComparison.Ordinal) || e.StartsWith("comments and log", StringComparison.Ordinal) || e.StartsWith("results cleared", StringComparison.Ordinal))), $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
                 }
             });
             if (File.Exists(Path.Combine(ultimate, "SCREEN", "design-engine-8.EDB")))
@@ -345,6 +347,48 @@ static class PanelObjectTests
                         Check(r.Written && Places(output).SequenceEqual([1L]), string.Join("; ", r.Refused.Concat(r.Edits)) + " places " + string.Join(",", Places(output)));
                     }
                     finally { File.Delete(output); }
+                });
+            var screen = Path.Combine(ultimate, "SCREEN");
+            if (File.Exists(Path.Combine(screen, "S5-two-requests.EDB")))
+                yield return ("panel objects: concrete shell overwrites, multi-response design, design requests and slab design stories written by the Engine are ETABS's own records", () =>
+                {
+                    // Every value but the GUIDs each file has of its own.
+                    static string Said(Value v) => v.Name == "Guid" ? "" : v.Class + v.Text + (v.Items is null ? v.Double.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "/" + v.Number : "[" + string.Join(" ", v.Items.Select(Said)) + "]");
+                    static string Shells(string f) => string.Join("\n", ProgramModel.Open(f).Section(4).Items![2].Items!.Select(s => Said(s.Items![^1])));
+                    static string Section8(string f, string record) => string.Join("\n", ProgramModel.Open(f).Section(8).All(record).Select(Said));
+                    static string Kept(StructuralModel m, string kind, string item) => ProgramForms.PreferenceExtras(m, kind).GetValueOrDefault(item) ?? "";
+                    static void Give(StructuralModel m, string kind, string item, string value) => ProgramForms.SetPreferenceItems(m, kind, new Dictionary<string, string> { ["kept:" + item] = value });
+                    string File_(string name) => Path.Combine(screen, name + ".EDB");
+                    void Same(string from, string to, Action<StructuralModel, StructuralModel> give, Func<string, string> said)
+                    {
+                        var output = Temp();
+                        try
+                        {
+                            var (m, theirs) = (EdbSave.Open(File_(from)), EdbSave.Open(File_(to)));
+                            give(m, theirs);
+                            var r = EdbSave.Save(File_(from), m, output);
+                            Check(r is { Written: true, Refused.Count: 0 }, $"{to}: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                            Check(said(output) == said(File_(to)), $"{to}: {said(output)}\n/\n{said(File_(to))}");
+                            Check(DesignKept.Rows(EdbSave.Open(output)).Count == 0, $"{to}: nothing is left for the log");
+                        }
+                        finally { File.Delete(output); }
+                    }
+                    var table = AssignTables.ShellOverwrites + "Eurocode 2-2004";
+                    var own = EdbSave.Open(File_("S3-shell-overwrites"));
+                    var row = own.AreaAssigns.Where(a => a.Tables?.ContainsKey(table) == true).Select(a => a.Label + "@" + a.Story + " " + string.Join(" ", a.Tables![table][0].Select(v => v.Key + " " + v.Value))).ToList();
+                    Check(row.SequenceEqual(["F1@L1 CoverTop1 41 CoverTop2 42 CoverBot1 43 CoverBot2 44 CShrDes No", "W1@L1 CoverTop1 41 CoverTop2 42 CoverBot1 43 CoverBot2 44 CShrDes No"]), string.Join("; ", row));
+                    void Overwrites(StructuralModel m, StructuralModel theirs) { foreach (var a in theirs.AreaAssigns) AssignTables.Set(m.AreaAssigns.First(b => b.Label == a.Label && b.Story == a.Story), new Dictionary<string, List<Dictionary<string, string>>> { [table] = a.Tables?.GetValueOrDefault(table) ?? [] }); }
+                    Same("S2-multi-last-step", "S3-shell-overwrites", Overwrites, Shells);
+                    Same("S3-shell-overwrites", "S2-multi-last-step", Overwrites, f => Shells(f).Replace("CShrDes2/2", ""));
+                    foreach (var (file, method) in new[] { ("S1-multi-step-by-step", "Step-by-Step"), ("S2-multi-last-step", "Last Step"), ("S0", "Envelopes") })
+                        Same(file == "S0" ? "S1-multi-step-by-step" : "S0", file, (m, _) => ProgramForms.Set(m, "Concrete Shell Preferences - Eurocode 2-2004", new Dictionary<string, string> { ["MultiMethod"] = method }), f => Section8(f, "S_ConcreteShellPreferences"));
+                    Check(Kept(EdbSave.Open(File_("S5-two-requests")), "shell", DesignChoices.RequestsItem).Split(" || ") is [var one, var two] && one.StartsWith("DR1 | Added 12/30/2026 11:36:48 PM | All | ", StringComparison.Ordinal) && two.StartsWith("DR2 | note | All | ", StringComparison.Ordinal), "the requests");
+                    void Requests(StructuralModel m, StructuralModel theirs) => Give(m, "shell", DesignChoices.RequestsItem, Kept(theirs, "shell", DesignChoices.RequestsItem));
+                    Same("S4-shell-request", "S5-two-requests", (m, t) => { m.Combos.Clear(); m.Combos.AddRange(t.Combos); Requests(m, t); }, f => Section8(f, "S_ConcreteShellPreferences"));
+                    void Stories(StructuralModel m, StructuralModel theirs) => Give(m, "slab", DesignChoices.StoriesItem, Kept(theirs, "slab", DesignChoices.StoriesItem));
+                    Check(Kept(EdbSave.Open(File_("SL2-overwrites-story-L1")), "slab", DesignChoices.StoriesItem) == "L1" && Kept(EdbSave.Open(File_("SL3-story-L2")), "slab", DesignChoices.StoriesItem) == "L2", "the stories");
+                    Same("SL3-story-L2", "SL4-stories-all", Stories, f => Section8(f, "SelectedStoryList"));
+                    Same("SL4-stories-all", "SL3-story-L2", Stories, f => Section8(f, "SelectedStoryList"));
                 });
             yield return ("panel objects: a slab panel and a support line drawn in the Engine are ETABS's own records", () =>
             {
