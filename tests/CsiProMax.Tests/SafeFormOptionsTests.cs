@@ -91,6 +91,13 @@ static class SafeFormOptionsTests
             Check(before == after, $"was {before}, is {after}");
         });
 
+        yield return ("safe form options: OK in a property form leaves one list open, not the old one under the new", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(html.Contains("while (i >= 0 && all[i].pressing) i--;", StringComparison.Ordinal) && html.Contains("again = () => { closeList(); hmShellSections(kind); }", StringComparison.Ordinal), "the list is not closed by closeList");
+            Check(!html.Contains("again = () => { const x = document.querySelector(\".dlg:last-of-type\")", StringComparison.Ordinal), "a list closes whichever form is on top");
+        });
+
         yield return ("safe form options: the page has SAFE's File menu, tendon assignments, overwrite resets and the Automatic Tabular Output after a run", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

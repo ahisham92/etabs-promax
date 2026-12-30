@@ -4753,8 +4753,8 @@ function dialog(title, body, buttons, opts) {
   // A button whose work takes a moment (it answers with a promise) keeps the form open until it is done: closing at once lost
   // the reason a refused OK gives (found on SAP2000's hinge form, 2026-12-23).
   let busy = false;
-  const press = i => { const [, f, stays] = buttons[i]; if (busy) return; const r = f ? f(d) : true;
-    if (r && typeof r.then === "function") { busy = true; r.then(v => { if (v !== false && !stays) close(); }).finally(() => { busy = false; }); } else if (r !== false && !stays) close(); };
+  const press = i => { const [, f, stays] = buttons[i]; if (busy) return; d.pressing = true; let r; try { r = f ? f(d) : true; } finally { d.pressing = false; }
+    if (r && typeof r.then === "function") { busy = d.pressing = true; r.then(v => { if (v !== false && !stays) close(); }).finally(() => { busy = d.pressing = false; }); } else if (r !== false && !stays) close(); };
   const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !opts.float && e.target.tagName !== "TEXTAREA" && buttons && buttons[0]) { e.preventDefault(); press(0); } };
   if (!opts.float) document.addEventListener("keydown", key);
   d.querySelector(".dt .x").onclick = close;
@@ -4765,6 +4765,13 @@ function dialog(title, body, buttons, opts) {
   const first = d.querySelector("select:not(:disabled), input:not([readonly]):not(:disabled):not([type=hidden])"); if (first && !opts.float) first.focus();
   d.close = close;
   return d;
+}
+// Closes a list form before it is shown again with its new rows. A form whose OK is still at work is open over it, so the
+// top one is not the list: closing that one left the old list under the new one after every OK (2026-12-30).
+function closeList() {
+  const all = [...document.querySelectorAll(".dlg")]; let i = all.length - 1;
+  while (i >= 0 && all[i].pressing) i--;
+  if (i >= 0) all.slice(i).forEach(x => x.close && x.close());
 }
 const opts = (list, v) => (typeof v === "string" && v && !list.some(c => (Array.isArray(c) ? c[0] : c) === v) ? [...list, v] : list).map(c => { const [val, label] = Array.isArray(c) ? c : [c, c]; return `<option value="${esc(val)}" ${val === v ? "selected" : ""}>${esc(label)}</option>`; }).join("");
 const caseGroups = list => {
@@ -10605,7 +10612,7 @@ async function sapFoundProps(fresh) {
 const sapFoundHas = type => (hm.sapFound || []).some(r => r.Type === type);
 const sapKs = v => +sapConv(v, {f: "kN", l: "m"}, hmU(), 1, -3, 0);
 async function sapFoundListForm() {
-  const rows = await sapFoundProps(true), again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); sapFoundListForm(); };
+  const rows = await sapFoundProps(true), again = () => { closeList(); sapFoundListForm(); };
   const save = (row, was) => hmRun("sap_foundation_properties", {set: row, ...(was ? {was} : {})}, true).then(j => { if (j.ok) again(); return j; });
   const d = listForm("Define Foundation Properties", "Foundations", rows.map(r => r.Name), [
     ["Add New Foundation...", () => sapFoundTypeForm(type => sapFoundForm(null, type, save))],
@@ -19247,7 +19254,7 @@ function hmDefineTableItems() {
 function hmSapGenDispl(all) {
   const T = "Generalized Displacement Definitions", dofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
   const names = [...new Set(all.map(r => r.Name))];
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmDefineTable(T); };
+  const again = () => { closeList(); hmDefineTable(T); };
   const one = (n) => {
     const mine = all.filter(r => r.Name === n), rot = mine.length && /^rot/i.test(mine[0].Type || "");
     const pre = rot ? "Rot" : "Trans";
@@ -19290,7 +19297,7 @@ function hmSapGenDispl(all) {
 // Delete Pattern; "Default" is SAP2000's own. Kept as Joint Pattern Definitions rows.
 function hmSapJointPatterns(rows) {
   const T = "Joint Pattern Definitions", names = ["Default", ...rows.map(r => r.Pattern).filter(n => n && n !== "Default")];
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmDefineTable(T); };
+  const again = () => { closeList(); hmDefineTable(T); };
   const d = dialog("Define Pattern Names", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Patterns</legend><input id="jpN" style="width:100%;box-sizing:border-box" value="Default">
       <select id="jpL" size="10" style="width:100%;height:auto">${names.map(n => `<option>${esc(n)}</option>`).join("")}</select></fieldset>
     <fieldset style="width:170px;margin:0"><legend>Click to:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="jpAdd">Add New Pattern Name</button><button id="jpRen">Change Pattern Name</button><button id="jpDel">Delete Pattern</button></div></fieldset></div>`,
@@ -19311,7 +19318,7 @@ function hmSapJointPatterns(rows) {
 function hmEtabsGenDispl(all) {
   const T = "Generalized Displacement Definitions", dofs = ["U1", "U2", "U3", "R1", "R2", "R3"], u = hmU();
   const names = [...new Set(all.map(r => r.Name))];
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmDefineTable(T); };
+  const again = () => { closeList(); hmDefineTable(T); };
   const one = n => {
     const mine = all.filter(r => r.Name === n), rot = mine.length && /^rot/i.test(mine[0].Type || ""), pre = rot ? "Rot" : "Trans";
     // The R columns of a translational one in in/rad and the U columns of a rotational one in rad/in, ETABS's display units
@@ -19358,7 +19365,7 @@ function hmEtabsGenDispl(all) {
 async function hmEtabsLoadSets(all) {
   const T = "Shell Uniform Load Sets", u = hmU(), defs = await hmDefs(), pats = defs.load_patterns.map(p => p.name);
   const names = [...new Set(all.map(r => r.Name))];
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmDefineTable(T); };
+  const again = () => { closeList(); hmDefineTable(T); };
   const one = (n, copy) => {
     // Load Value in lb/ft², ETABS's display unit (picture ShellLoadSets 3, Ahmed's PC 2026-11-27), stored in the model's units.
     const DP = etDU("forceArea");
@@ -19592,7 +19599,7 @@ async function hmMaterials() {
   if (program === "sap2000") return hmSapMaterials();
   if (program === "safe" && safeVia !== "materials") return hmSafe("materials", hmMaterials);
   const defs = await hmDefs();
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmMaterials(); };
+  const again = () => { closeList(); hmMaterials(); };
   return listForm("Define Materials", "Materials", defs.materials.map(m => m.name), [
     ["Add New Material...", () => hmMaterialNew(again)],
     ["Add Copy of Material...", n => n && hmMaterial(defs.materials.find(m => m.name === n), again, true)],
@@ -20419,7 +20426,7 @@ async function hmFrameSections() {
   if (program === "sap2000") return hmSapFrameSections();
   if (program === "safe" && safeVia !== "beamProperties") return hmSafe("beamProperties", hmFrameSections);
   const defs = await hmDefs(), pd = (await hmRun("property_definitions", {}, true)).result || {frame_sections: []};
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmFrameSections(); };
+  const again = () => { closeList(); hmFrameSections(); };
   const find = n => defs.frame_sections.find(s => s.name === n);
   const shapeOf = n => { const s = (pd.frame_sections || []).find(x => x.name === n) || find(n) || {}; return s.shape || ""; };
   const all = etaByName(defs.frame_sections.map(s => s.name));
@@ -23853,7 +23860,7 @@ async function hmSapShellSection(s, after, copy) {
 async function hmDecks() {
   const pd = (await hmRun("property_definitions", {}, true)).result; if (!pd) return;
   const decks = pd.shell_sections.filter(s => s.deck), find = n => decks.find(s => s.name === n);
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmDecks(); };
+  const again = () => { closeList(); hmDecks(); };
   listForm("Deck Properties", "Deck Property", decks.map(s => s.name), [
     ["Add New Property...", () => hmDeck(null, pd, again)],
     ["Add Copy of Property...", n => n && hmDeck(find(n), pd, again, true)],
@@ -23934,7 +23941,7 @@ async function hmShellSections(kind) {
   if (program === "safe" && !["slabProperties", "wallProperties"].includes(safeVia)) return hmSafe(kind === "wall" ? "wallProperties" : "slabProperties", () => hmShellSections(kind));
   const defs = await hmDefs(), sap = program === "sap2000";
   if (!sap && !kind) kind = "slab";
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmShellSections(kind); };
+  const again = () => { closeList(); hmShellSections(kind); };
   const autoW = !sap && kind === "wall" && program === "etabs" ? [...new Set(((((await hmRun("definition_data", {}, true)).result || {}).tables || {})[shAutoT] || {rows: []}).rows.map(r => r.Name))] : [];
   const names = [...defs.shell_sections.filter(s => sap ? s.kind !== "deck" : s.kind === kind).map(s => s.name), ...autoW];
   const find = n => defs.shell_sections.find(s => s.name === n) || (autoW.includes(n) ? {name: n, kind: "wall"} : null);
@@ -25270,7 +25277,7 @@ async function hmLinks() {
   if (program === "sap2000") return hmSapLinks();
   if (program === "etabs") return etaLinks();
   const pd = (await hmRun("property_definitions", {}, true)).result; if (!pd) return;
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmLinks(); };
+  const again = () => { closeList(); hmLinks(); };
   const find = n => pd.links.find(x => x.name === n);
   listForm("Define Link/Support Properties", "Properties", pd.links.map(x => x.name), [
     ["Add New Property...", () => hmLink(pd, null, again)],
@@ -25306,7 +25313,7 @@ async function hmSprings(kind) {
   if (program === "etabs" || kind === "soil" || kind === "footing") return hmEtabsSprings(kind);
   const pd = (await hmRun("property_definitions", {}, true)).result; if (!pd) return;
   const list = pd.springs.filter(x => x.kind === kind);
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmSprings(kind); };
+  const again = () => { closeList(); hmSprings(kind); };
   const title = {point: "Point", line: "Line", area: "Area"}[kind];
   listForm(`Define ${title} Springs`, "Springs", list.map(x => x.name), [
     ["Add New Property...", () => hmSpring(kind, null, again)],
@@ -26243,7 +26250,7 @@ async function safeTendonProps(xd, again) {
 // Moving Load case in SAP2000.
 async function hmExtras(what, direct) {
   const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmExtras(what); };
+  const again = () => { closeList(); hmExtras(what); };
   if (what === "constraints" && program === "sap2000") return hmSapConstraints(xd, again);
   if (what === "tendonsections" && program === "sap2000") return hmSapRodSections("tendon", xd);
   if (what === "tendonsections" && program === "safe") return safeTendonProps(xd, again);
@@ -26395,7 +26402,7 @@ async function hmExtras(what, direct) {
 async function hmStructure(kind) {
   const sd = (await hmRun("structure_definitions", {}, true)).result; if (!sd) return;
   const u = hmU(), sapX = program === "sap2000";
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); return hmStructure(kind); };
+  const again = () => { closeList(); return hmStructure(kind); };
   // A definition in use is taken off what holds it: the line at the foot says what else changed.
   const alsoSaid = j => { const also = (j.result || {}).also_changed; if (also && also.length) hmSay(`Deleted ${j.result.deleted}: ${also.join("; ")}.`); };
   const del = (tool, args) => hmRun(tool, Object.assign(args, {delete: true}), true).then(async j => { if (!j.ok) return hmSay(j.error, true); await again(); alsoSaid(j); });
@@ -29986,7 +29993,7 @@ async function hmCombos() {
   if (program === "safe") return hmEtabsCombos();
   if (program === "etabs") return hmEtabsCombos();
   const defs = await hmDefs();
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmCombos(); };
+  const again = () => { closeList(); hmCombos(); };
   const find = n => defs.combinations.find(c => c.name === n);
   const acts = [
     ["Add New Combo...", () => hmCombo(null, again)],
@@ -30980,7 +30987,7 @@ async function hmFunctions(kind) {
   if (program === "sap2000") return hmSapFunctions(kind);
   if (program === "etabs") return hmEtabsFunctions(kind);
   const spectrum = kind === "spectrum", a = await hmAnalysis(), list = a.functions.filter(f => f.kind === kind), codes = spectrum ? await fnCodes() : [];
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmFunctions(kind); };
+  const again = () => { closeList(); hmFunctions(kind); };
   const types = fnTypes(spectrum, codes.map(c => c.code));
   const d = dialog(spectrum ? "Define Response Spectrum Functions" : "Define Time History Functions", `<div style="display:flex;gap:10px">
       <fieldset style="flex:1;margin:0"><legend>${spectrum ? "Response Spectrum Functions" : "Functions"}</legend>
@@ -31148,7 +31155,7 @@ const sapFolder = () => { try { return localStorage.getItem("cpm.sapFnFolder") |
 async function hmSapFunctions(kind) {
   // ETABS's model file names the kinds powerspecdensity and steadystate.
   const K = sapFnKinds[kind], a = await hmAnalysis(), list = a.functions.filter(f => f.kind === kind || f.kind === {psd: "powerspecdensity", steady: "steadystate"}[kind]), types = sapFnTypes(kind);
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmSapFunctions(kind); };
+  const again = () => { closeList(); hmSapFunctions(kind); };
   const d = dialog(K.title, `<div style="display:flex;gap:12px">
       <fieldset style="flex:1;margin:0"><legend>${K.legend}</legend>
       <select id="sfL" size="12" style="width:100%;height:auto;min-width:150px">${list.map(f => `<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("")}</select></fieldset>
@@ -33520,7 +33527,7 @@ async function etNewName() { const a = await hmAnalysis(), used = new Set(a.func
 // Define Response Spectrum Functions / Define Time History Functions.
 async function hmEtabsFunctions(kind) {
   const rs = kind === "spectrum", a = await hmAnalysis(), list = a.functions.filter(f => f.kind === kind);
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmEtabsFunctions(kind); };
+  const again = () => { closeList(); hmEtabsFunctions(kind); };
   const types = rs ? etRsOrder : etThOrder;
   const d = dialog(rs ? "Define Response Spectrum Functions" : "Define Time History Functions", `<div style="display:flex;gap:12px">
       <fieldset style="flex:1;margin:0"><legend>${rs ? "Response Spectra" : "Functions"}</legend>
@@ -35039,7 +35046,7 @@ const sapCaseFams = ["Static", "Staged Construction", "Multi-step Static", "Moda
 const sapCaseShown = t => /^Modal - /.test(t) ? "Modal" : t;
 async function hmSapCases() {
   const a = await hmAnalysis(), xd = (await hmRun("extra_definitions", {}, true)).result || {}, tables = await sapRows();
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmSapCases(); };
+  const again = () => { closeList(); hmSapCases(); };
   const all = a.load_cases.map(c => ({name: c.name, type: c.type, c})).concat((xd.moving_cases || []).map(m => ({name: m.name, type: "Moving Load", moving: true})))
     .concat(sapRowsAll(tables, "Load Case Definitions").filter(r => sapRowCases[r.Type] && !a.load_cases.some(c => c.name === r.Case)).map(r => ({name: r.Case, type: sapRowCases[r.Type], c: {name: r.Case, type: sapRowCases[r.Type], sapType: r.Type}})));
   let pick = all.length ? 0 : -1;
@@ -35951,7 +35958,7 @@ async function hmCases() {
   if (program === "safe") return hmEtabsCases();
   if (program === "etabs") return hmEtabsCases();
   const a = await hmAnalysis();
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmCases(); };
+  const again = () => { closeList(); hmCases(); };
   const find = n => a.load_cases.find(c => c.name === n);
   let pick = a.load_cases.length ? 0 : -1;
   const d = dialog(program === "sap2000" ? "Define Load Cases" : "Load Cases", `<div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Load Cases</legend>
@@ -36079,7 +36086,7 @@ async function hmCase(c, a, after, copy) {
 async function hmMass() {
   if (program === "safe" && safeVia !== "massSource") return hmSafe("massSource", hmMass);
   const a = await hmAnalysis(), ms = a.mass_source;
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmMass(); };
+  const again = () => { closeList(); hmMass(); };
   // ETABS 23.2 keeps several mass sources as SAP2000 does (its .EDB list, PR 809), so both use the list as pictured
   // (MassSource 1: Add New, Add Copy, Modify/Show, Delete greyed on the default, and the Default Mass Source box).
   if (program === "sap2000" || program === "etabs") return hmSapMass(a, again);
@@ -44405,7 +44412,7 @@ function wpRowPicked(q3) {
 }
 async function hmWorkPlanes() {
   const defs = await hmDefs(), names = (defs.work_planes || []).map(w => w.name);
-  const again = () => { const x = document.querySelector(".dlg:last-of-type"); if (x) x.close(); hmWorkPlanes(); };
+  const again = () => { closeList(); hmWorkPlanes(); };
   const use = (n, d) => { if (d) d.close(); wpSet(n); hmSay(n ? `Drawing in the 3-D view is on the work plane ${n}.` : "Drawing in the 3-D view is in World (any story level)."); };
   const pick = (kind, d) => { d.close(); act("wp:" + kind); };
   listForm("Work Planes", "Work Planes", names, [
