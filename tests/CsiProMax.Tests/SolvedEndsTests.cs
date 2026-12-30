@@ -268,6 +268,20 @@ static class SolvedEndsTests
             var built = Combos.WithCombos(new TableData(["OutputCase", "CaseType", "StepType", "GlobalFZ"], [["DEAD", "LinStatic", "", "10"]]), ran, ["DCON3"], [], "Base Reactions");
             Check(built.Rows.Count == 3 && built.Rows[1][3] == "14", "built: " + string.Join(" / ", built.Rows.Select(r => string.Join(",", r))));
         });
+
+        // The PC check of 2026-12-30: RM run again in the SAP2000 window that had run it brought no result table
+        yield return ("frame ends: an analysed model whose result tables are all listed empty has its load cases selected, and is listed again", () =>
+        {
+            foreach (var (locked, wakes) in new[] { (true, true), (true, false), (false, false) })
+            {
+                var model = new StaleSelection(locked, wakes);
+                using var link = new ComEtabs(CsiProgram.Sap2000, () => model);
+                var t = link.Tables().ToDictionary(x => x.Name, x => x.Empty);
+                Check(t["Base Reactions"] == !locked && t["Joint Displacements"] == !locked && t["Steel Design 1 - Summary Data - AISC 360-16"], $"locked {locked}, wakes {wakes}");
+                Check(t["Element Forces - Frames"] == (!locked || wakes), "the list is taken again, and only not believed when it still says so");
+                Check(string.Join(",", model.DatabaseTables.Selected) == (locked ? "DEAD,LIVE,LIN" : ""), "every load case and combination: " + string.Join(",", model.DatabaseTables.Selected));
+            }
+        });
     }
 }
 
@@ -283,4 +297,27 @@ public sealed class MadeAgain
             return 0;
         }
     }
+}
+
+public sealed class StaleSelection(bool locked, bool wakes)
+{
+    public sealed class Names(string[] names) { public int GetNameList(ref int n, ref string[] a) { a = names; n = names.Length; return 0; } }
+    public sealed class TablesApi(bool wakes)
+    {
+        public List<string> Selected { get; } = [];
+        public int GetAllTables(ref int n, ref string[] keys, ref string[] names, ref int[] import, ref bool[] empty)
+        {
+            var on = wakes && Selected.Count > 0;
+            keys = ["Load Case Definitions", "Base Reactions", "Joint Displacements", "Element Forces - Frames", "Steel Design 1 - Summary Data - AISC 360-16"];
+            names = [.. keys]; import = [2, 0, 0, 0, 0]; empty = [false, !on, !on, true, true]; n = keys.Length;
+            return 0;
+        }
+        public int GetAvailableTables(ref int n, ref string[] keys, ref string[] names, ref int[] import) => 1;
+        public int SetLoadCasesSelectedForDisplay(ref string[] a) { Selected.AddRange(a); return 0; }
+        public int SetLoadCombinationsSelectedForDisplay(ref string[] a) { Selected.AddRange(a); return 0; }
+    }
+    public Names LoadCases { get; } = new(["DEAD", "LIVE"]);
+    public Names RespCombo { get; } = new(["LIN"]);
+    public TablesApi DatabaseTables { get; } = new(wakes);
+    public bool GetModelIsLocked() => locked;
 }
