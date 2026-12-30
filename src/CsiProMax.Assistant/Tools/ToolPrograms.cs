@@ -298,6 +298,7 @@ public static class ToolPrograms
         new("set_curve", "segments", null, [Sap]),
         // SAP2000's hyperstatic case has no scale factor (P17a's own save).
         new("define_hyperstatic_case", "scale", null, [Etabs, Safe]),
+        new("define_hyperstatic_case", "support", null, [Safe]), // no ETABS save shows one on restraints
     ];
 
     /// <summary>True when the option at <paramref name="path"/> (or that one value of it) of <paramref name="tool"/> is in

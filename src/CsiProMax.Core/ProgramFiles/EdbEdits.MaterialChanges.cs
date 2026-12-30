@@ -166,7 +166,8 @@ public sealed partial class EdbEdits
     /// <summary>The value a form's field stands for (a colour by its name, Yes as 1), or null when it is none.</summary>
     internal static double? MaterialValueOf(MaterialPlace place, string text) => place.Kind switch
     {
-        MaterialValueKind.Colour => EdbModel.ColourNames.Where(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)).Select(kv => (double?)kv.Key).FirstOrDefault(),
+        MaterialValueKind.Colour => EdbModel.ColourNames.Where(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)).Select(kv => (double?)kv.Key).FirstOrDefault()
+            ?? (int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var rgb) ? rgb : null),
         MaterialValueKind.YesNo => text is "Yes" ? 1 : text is "No" ? 0 : null,
         _ => CsiProMax.E2k.E2kText.TryNumber(text, out var v) ? v : null,
     };

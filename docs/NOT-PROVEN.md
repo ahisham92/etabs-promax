@@ -723,3 +723,18 @@ Not in the program's own file:
 | Draw > Working Planes (ETABS) | Beside the .EDB (`.EDB.panels.json`), said at the save |
 | ETABS isolated column footings and soil profiles | No place known: the save says so by name |
 | SAP2000 frame fireproofing | No place known: the save says so by name |
+
+## SAFE's forms beside its pictures (2026-12-30)
+
+Every SAFE menu and form was laid beside Ehab's pictures of SAFE 20.1. These were added, or changed, with no picture or save that
+shows them:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
+| The words of SAFE's File menu, Edit > Add/Edit Tendons, Assign > Tendon and Tendon Loads, and the submenus of Design > Concrete Slab Design | The forms' own titles and ETABS's menus | A picture of each menu open |
+| A strip's user covers, and a slab's finite element based overwrites (covers, reduction factor, ignore PT) | ETABS's records and table fields | A save with one of each |
+| A tendon section's notes, colour and new name | The other sections' records | A save with one changed |
+| A hyperstatic case on Statically Determinant Restraints, and its user points | The Springs case; the points are beside the .FDB | A save with each Restraint Type |
+| A concrete L or tee, a channel, a Ritz case drawn new | ETABS's records | A save with one of each |
+| "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?" is Yes in a new model | The picture of ACI 318-19 | A new model's preferences |
+| Modify/Show Options of the result tables in Choose Tables | Not built: the button says so | A picture of the form |

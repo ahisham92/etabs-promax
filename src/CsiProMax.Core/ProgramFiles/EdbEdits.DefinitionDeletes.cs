@@ -69,8 +69,16 @@ public sealed partial class EdbEdits
         later.AddRange(areasOver.Select(a => a.Place).Where(v => v.Number > at));
         var wallsOver = OverwriteMaterials();
         if (wallsOver.Exists(v => v.Number == -at)) throw Refused($"deleting material {name}, which a pier's or spandrel's design overwrites name");
+        // The rebar material a slab and a design strip are designed with, by place too: every slab and strip of RC-PN names one (Ahmed 2026-12-30).
+        var slabBars = ItemsAt(ObjectsSection, ShellList).Select(a => (Name: a.Items![SName].Text, F: EdbModel.SlabOverwritesShift(a) is { } by ? a.Items[EdbModel.SlabCoverPair + by] : null)).Where(x => x.F is not null).ToList();
+        static int BarMaterial(Value v) => (int)(BitConverter.DoubleToInt64Bits(v.Double) & 0xFFFFFFFF);
+        if (slabBars.Find(x => BarMaterial(x.F!) == at) is { Name: { } slab }) throw Refused($"deleting material {name}, which slab {slab} is designed with");
+        var stripBars = ItemsAt(ObjectsSection, StripList).Where(x => x.Items is { Count: > 14 } && x.Items[14].Kind != Kind.Double).ToList();
+        if (stripBars.Find(x => x.Items![14].Number == at) is { } strip) throw Refused($"deleting material {name}, which design strip {strip.Field("Name")?.Text} is designed with");
+        later.AddRange(stripBars.Select(x => x.Items![14]).Where(v => v.Number > at));
         RemoveLast(list, at, name, "material", () =>
         {
+            foreach (var (_, v) in slabBars) if (BarMaterial(v!) > at) SetDouble(v!, BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(v!.Double) - 1));
             foreach (var f in framesOver) f.Items![FMaterialOverwrite].Bytes = [.. f.Items[FMaterialOverwrite].Bytes.Take(4), .. BitConverter.GetBytes(FrameMaterialOf(f) - 1)];
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
             foreach (var v in wallsOver.Where(v => Math.Abs(v.Number) > at)) v.Number -= Math.Sign(v.Number);
