@@ -451,8 +451,8 @@ public static partial class EdbModel
                         var length = f.Field("Length")!.Double;
                         var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
                         words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
-                        // SAFE 20.1's Frame@14: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets).
-                        if (SafeFile && f.Format == 14 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
+                        // SAFE 20.1's Frame@14, and SAFE 20.3's 15, field for field the same: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets).
+                        if (SafeFile && f.Format is (14 or 15) && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
                     }
                     else if (auto.Number == 0)
                     {
@@ -501,7 +501,7 @@ public static partial class EdbModel
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
-                if (f.Format is var fof && (fof == 17 || SafeFile && fof == 14) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
+                if (f.Format is var fof && (fof == 17 || SafeFile && fof is (14 or 15)) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
                 // Local with offsets of 0 (system -1, as SetInsertionPoint leaves it); joint offsets that are not 0, Global (A02 of request 18) or
                 // Local (AS1a), are the Insertion Point row.

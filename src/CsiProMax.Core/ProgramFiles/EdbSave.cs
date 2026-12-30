@@ -570,6 +570,7 @@ public static partial class EdbSave
         // (0.4.113 every-command test, silent drops; Ehab 2026-12-07). The file as it is goes through the same read-back
         // proof below, and any difference left is named instead of dropped.
         var nothingPlanned = plan.Count == 0 && inPlace.Count == 0;
+        if (!nothingPlanned && SafeVersions.NotWritten(file) is { } notWritten) return new Result(false, edits, [notWritten]);
 
         ProgramModel model;
         var resultsCleared = false;
