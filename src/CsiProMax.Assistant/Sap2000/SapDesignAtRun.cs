@@ -190,11 +190,11 @@ public static class SapDesignAtRun
         {
             // A material given at several temperatures has a row for each, and the values go in every one: only the first would stay.
             var there = items[0] is { WholeRow: false, Key: "Material" } ? Rows(link, key).GroupBy(r => r.GetValueOrDefault("Material") ?? "").Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.ToList()) : [];
-            var rows = items.GroupBy(i => (i.Object, i.Row)).SelectMany(g =>
+            var rows = items.GroupBy(i => i.Object).SelectMany(g =>
             {
                 var row = g.GroupBy(i => i.Field, StringComparer.OrdinalIgnoreCase).ToDictionary(f => f.Key, f => f.Last().Value, StringComparer.OrdinalIgnoreCase);
-                if (g.First() is { WholeRow: false, Key.Length: > 0 }) row[g.First().Key] = g.Key.Object;
-                return there.TryGetValue(g.Key.Object, out var each) ? each.Select(r => (IReadOnlyDictionary<string, string>)r.Where(kv => !row.ContainsKey(kv.Key)).Concat(row).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)) : [row];
+                if (g.First() is { WholeRow: false, Key.Length: > 0 }) row[g.First().Key] = g.Key;
+                return there.TryGetValue(g.Key, out var each) ? each.Select(r => (IReadOnlyDictionary<string, string>)r.Where(kv => !row.ContainsKey(kv.Key)).Concat(row).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)) : [row];
             }).ToList();
             EditableTables.Put(link, key, items[0].Key.TrimStart('#'), rows, "put the Engine's settings in");
             return null;

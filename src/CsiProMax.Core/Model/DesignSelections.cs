@@ -127,12 +127,30 @@ public static class DesignSelections
         }
     }
 
-    /// <summary>SAP2000's tables kept whole, each with the field that names its row's object.</summary>
-    public static readonly IReadOnlyDictionary<string, string> SapWhole = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        { [SapBracingPoint] = "Frame", [SapBracingUniform] = "Frame", [SapDisplacementTargets] = "StaticCase", [SapPeriodTargets] = "ModalCase" };
+    /// <summary>A frame's rows of a bracing or stud table: on the frame in ETABS, in SAP2000's own table of all frames there (its file has
+    /// no known place for it, so SapKept keeps the table beside the .SDB and the Run puts it in).</summary>
+    public static IReadOnlyList<IReadOnlyDictionary<string, string>> Along(StructuralModel m, LineAssign a, string table) => !Sap(m) ? AssignTables.Rows(a, table)
+        : [.. (m.DefinitionTables?.GetValueOrDefault(table) ?? []).Where(r => r.GetValueOrDefault("Frame") == a.Label).Select(r => r.Where(f => f.Key != "Frame" && f.Value.Length > 0).ToDictionary())];
+
+    /// <summary>The fields of such a table, without the frame's.</summary>
+    public static string[] AlongFields(StructuralModel m, string table) => Sap(m) ? [.. DefineTables.SapHinges[table].Where(f => f != "Frame")] : [.. AssignTables.Tables[table].Fields.Select(f => f.Key)];
+
+    public static void SetAlong(StructuralModel m, LineAssign a, string table, IEnumerable<Dictionary<string, string>> rows)
+    {
+        if (!Sap(m)) { AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [.. rows.Select(r => new Dictionary<string, string>(r))] }); return; }
+        SetTable(m, table, r => r.GetValueOrDefault("Frame") == a.Label, rows.Select(r => new Dictionary<string, string>(r.Prepend(KeyValuePair.Create("Frame", a.Label)), StringComparer.OrdinalIgnoreCase)));
+    }
+
+    static void SetTable(StructuralModel m, string table, Predicate<Dictionary<string, string>> old, IEnumerable<Dictionary<string, string>> rows)
+    {
+        m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+        var all = m.DefinitionTables.GetValueOrDefault(table) ?? [];
+        all.RemoveAll(old); all.AddRange(rows);
+        if (all.Count == 0) m.DefinitionTables.Remove(table); else m.DefinitionTables[table] = all;
+    }
 
     /// <summary>SAP2000's Set Displacement Targets and Set Time Period Targets: the rows as SAP2000's own table has them.</summary>
-    public static List<Dictionary<string, string>> SapTargets(StructuralModel m, bool period) => m.Kept?.GetValueOrDefault("sap2000|" + (period ? SapPeriodTargets : SapDisplacementTargets).ToUpperInvariant()) ?? [];
+    public static List<Dictionary<string, string>> SapTargets(StructuralModel m, bool period) => m.DefinitionTables?.GetValueOrDefault(period ? SapPeriodTargets : SapDisplacementTargets) ?? [];
 
     public static void SetSapTargets(StructuralModel m, bool period, List<Dictionary<string, string>> rows)
     {
@@ -144,9 +162,7 @@ public static class DesignSelections
             foreach (var f in period ? new[] { "ModeNum", "Period" } : ["MaxDispl"])
                 if (!E2kText.TryNumber(r.GetValueOrDefault(f) ?? "", out var n) || n <= 0) throw new ArgumentException($"A target's {(f == "ModeNum" ? "mode number" : f == "Period" ? "period" : "displacement")} is a number more than 0.");
         }
-        m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
-        var key = "sap2000|" + (period ? SapPeriodTargets : SapDisplacementTargets).ToUpperInvariant();
-        if (rows.Count == 0) m.Kept.Remove(key); else m.Kept[key] = rows;
+        SetTable(m, period ? SapPeriodTargets : SapDisplacementTargets, _ => true, rows);
     }
 
     public static string[] Procedures(StructuralModel m) => Sap(m) ? ["Program Determined", "No Design"] : ["Program Determined", .. DesignChoices.Procedures.Select(p => p.Name)];

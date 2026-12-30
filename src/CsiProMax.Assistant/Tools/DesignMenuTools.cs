@@ -59,10 +59,10 @@ public static class DesignMenuTools
         {
             var name = a.Label + "@" + a.Story;
             if (DesignSelections.ProcedureOf(m, a) is var p && p != "Program Determined") procedures[name] = p;
-            var given = Bracing(m).Where(b => AssignTables.Rows(a, b.Point).Count + AssignTables.Rows(a, b.Uniform).Count > 0)
-                .Select(b => KeyValuePair.Create(b.Title, (JsonNode?)new JsonObject { ["point"] = Rows(AssignTables.Rows(a, b.Point)), ["uniform"] = Rows(AssignTables.Rows(a, b.Uniform)) })).ToList();
+            var given = Bracing(m).Where(b => DesignSelections.Along(m, a, b.Point).Count + DesignSelections.Along(m, a, b.Uniform).Count > 0)
+                .Select(b => KeyValuePair.Create(b.Title, (JsonNode?)new JsonObject { ["point"] = Rows(DesignSelections.Along(m, a, b.Point)), ["uniform"] = Rows(DesignSelections.Along(m, a, b.Uniform)) })).ToList();
             if (given.Count > 0) bracing[name] = new JsonObject(given);
-            if (!sap && AssignTables.Rows(a, DesignSelections.AddedStuds) is { Count: > 0 } s) studs[name] = Rows(s);
+            if (!sap && DesignSelections.Along(m, a, DesignSelections.AddedStuds) is { Count: > 0 } s) studs[name] = Rows(s);
         }
         return new JsonObject
         {
@@ -131,9 +131,9 @@ public static class DesignMenuTools
 
             void Put(string table, JsonElement given, string what)
             {
-                var rows = given.ValueKind == JsonValueKind.Undefined ? [] : RowsOf(given, [.. AssignTables.Tables[table].Fields.Select(f => f.Key)], what);
+                var rows = given.ValueKind == JsonValueKind.Undefined ? [] : RowsOf(given, DesignSelections.AlongFields(m, table), what);
                 DesignSelections.CheckAlong(rows, what);
-                foreach (var f in frames) AssignTables.Set(f, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [.. rows.Select(r => new Dictionary<string, string>(r))] });
+                foreach (var f in frames) DesignSelections.SetAlong(m, f, table, rows);
             }
         }
         catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }

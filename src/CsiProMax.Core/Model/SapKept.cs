@@ -14,9 +14,9 @@ namespace CsiProMax.Model;
 /// </summary>
 public static class SapKept
 {
-    /// <summary>One setting: its table, the field that names the row's object ("Frame", "Area", or "" for a preference), the object, the field and the value; <c>Row</c> counts an object's rows in a table that has several (bracing points).
+    /// <summary>One setting: its table, the field that names the row's object ("Frame", "Area", or "" for a preference), the object, the field and the value.
     /// A whole row kept is one of these for each of its fields, its first field after "#" as the Key and the row's number as the Object.</summary>
-    public sealed record Item(string Table, string Key, string Object, string Field, string Value, int Row = 0)
+    public sealed record Item(string Table, string Key, string Object, string Field, string Value)
     {
         [System.Text.Json.Serialization.JsonIgnore] public bool WholeRow => Key.StartsWith('#');
     }
@@ -117,14 +117,6 @@ public static class SapKept
     public static List<Item> TakeOut(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
         var kept = new List<Item>();
-        // Bracing and the targets of a steel design: the whole table, for no save shows a place for any of it.
-        foreach (var (whole, key) in DesignSelections.SapWhole)
-        {
-            if (tables.Keys.FirstOrDefault(t => t.Equals(whole, StringComparison.OrdinalIgnoreCase)) is not { } table) continue;
-            foreach (var of in tables[table].GroupBy(r => r.GetValueOrDefault(key) ?? ""))
-                kept.AddRange(of.SelectMany((r, i) => r.Where(f => f.Key != key && f.Key != "GUID" && f.Value.Length > 0).Select(f => new Item(whole, key, of.Key, f.Key, f.Value, i))));
-            tables.Remove(table);
-        }
         foreach (var (kind, code) in CodesOf(tables).ToList())
             foreach (var part in new[] { 'P', 'O' })
             {
@@ -185,7 +177,7 @@ public static class SapKept
     /// <summary>A whole row is named once by its table and its name ("named sets - virtual work VW1"), the rest each.</summary>
     static List<string> All(IReadOnlyList<Item> items) =>
     [
-        .. items.Where(i => !i.WholeRow).Select(i => (i.Object.Length > 0 ? $"{(i.Key.EndsWith("Case", StringComparison.Ordinal) ? "case" : i.Key.ToLowerInvariant())} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")),
+        .. items.Where(i => !i.WholeRow).Select(i => (i.Object.Length > 0 ? $"{i.Key.ToLowerInvariant()} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")),
         .. items.Where(i => i.WholeRow).GroupBy(i => (i.Table, i.Object)).Select(g => g.FirstOrDefault(i => i.Field == i.Key[1..]) is { } named ? $"{named.Table.ToLowerInvariant()} {named.Value}"
             : $"{g.Key.Table.ToLowerInvariant()} row {g.Key.Object}: {string.Join(", ", g.Select(i => $"{i.Field} {i.Value}"))}").Distinct(),
     ];

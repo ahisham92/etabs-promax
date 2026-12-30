@@ -8216,10 +8216,6 @@ function modelerMenus(m) {
     m.Tools = etgToolsMenu((m.Tools || []).filter(Boolean)); }
   else if (program === "sap2000" && fm.designs.length) m.Design = [...sapDesignMenu(fm), ...etnStash("Design", (m.Design || []).filter(x => x && x[1] !== "eng:design"))];
   else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(program === "safe" && d.design === "slab" ? [["Select Design Combinations...", "m:safeCombos"]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
-  // SAP2000's design inputs that have a table of their own, by the tables' names: no picture of SAP2000's Design menu shows its words for
-  // them. Kept beside the .SDB and put into SAP2000 at the Run (SapKept, 2026-12-30).
-  if (program === "sap2000") m.Design = [...(m.Design || []), 0, ["Design Tables", [["Frame Design Bracing - Point...", "m:dt:Frame Design Bracing - Point"], ["Frame Design Bracing - Uniform...", "m:dt:Frame Design Bracing - Uniform"],
-    ["Area Design Requests...", "m:dt:Area Design Requests"], ["Steel Frame Design Lateral Displacement Targets...", "m:dt:Steel Frame Design Lateral Displacement Targets"], ["Steel Frame Design Time Period Targets...", "m:dt:Steel Frame Design Time Period Targets"]]]];
   // SAFE 20.1: a selected beam opens Beam Design Overwrites too (Design/Beam Design Overwrites).
   if (program === "safe") (m.Design || []).forEach(x => x && Array.isArray(x[1]) && x[1].forEach(y => { if (y && y[1] === "m:over:slab") y[3] = !hmSelected("a").length && !hmSelected("f").length; }));
   return m;
@@ -8793,7 +8789,9 @@ function sapDesignMenu(fm) {
       ["Verify Analysis vs Design Section...", a("verify"), "", !has], ["Verify all Members Passed...", a("passed"), "", !has], 0,
       [`Reset All ${short} Overwrites...`, a("resetOver")], [`Delete ${short} Design Results...`, a("delete"), "", !has]]];
   };
-  return [...fm.designs.map(sub), 0, ["Lateral Bracing...", "m:etg:bracing:", "", !fr], ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr]];
+  return [...fm.designs.map(sub), 0, ["Lateral Bracing...", "m:etg:bracing:", "", !fr], ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr],
+    // The areas and combinations of concrete shell design, by the table's own name: no picture shows SAP2000's words for it.
+    ["Area Design Requests...", "m:dt:Area Design Requests"]];
 }
 // The frames a Design menu item works on: the selected ones, or all of them where none is, as [name, kind].
 const etgFramesOf = () => { const s = hmSelected("f"), of = new Map((typeof frames !== "undefined" ? frames : []).map(f => [f.name, f.kind])); return (s.length ? s : [...of.keys()]).map(n => [n, of.get(n)]); };
