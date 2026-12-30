@@ -135,6 +135,45 @@ static class OlderVersionTests
             });
         }
 
+        // Ahmed 2026-12-30: "fix that please before publishing the e2k one losing the load". A file with no loaded floor gets a set on its
+        // first floor here, in a copy, where the layout has it.
+        foreach (var path in Directory.EnumerateFiles(folder, "*.EDB").Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(path);
+            var file = ProgramFile.Read(path);
+            if (RecordCoverage.FormatVersion(file) is not (1914 or 1916 or 2001)) continue;
+            yield return ($"older versions: {name}, a floor's uniform load set stands in the .e2k saved from the Engine", () =>
+            {
+                var model = ProgramModel.Open(file);
+                var (own, floors) = Loaded(model);
+                // Known without the layout: CSI's composite example has ULoadSet1 on its floor F1 (its ETABS 22.5 save shows it too).
+                if (model.Section(6).Items![1].Items is { } sets && sets.Any(x => x.Field("Name")?.Text == "ULoadSet1")) Check(own == 1, $"CSI's composite example has one loaded floor, {own} read");
+                if (floors.Count == 0 || own == 0 && SafeVersions.NotWritten(file) is not null) return; // nothing to keep, and none can be put on in a version only read
+                var copy = path;
+                if (own == 0)
+                {
+                    var edits = new EdbEdits(model);
+                    edits.AddUniformLoadSet("CPM-SET", [(model.Section(6).All("LoadPattern").First().Field("Name")!.Text!, 0.002)]);
+                    floors[0].Field("LoadSet")!.Number = model.Section(6).Items![1].Items!.Count;
+                    own = 1;
+                    copy = Path.Combine(Directory.CreateTempSubdirectory("cpm-older-").FullName, name);
+                    model.Write(copy);
+                }
+                var opened = ProgramModelOpen.ReadItself(copy) ?? throw new Exception("not opened: " + Why(copy));
+                var text = CsiProMax.E2k.E2kWriter.Write(opened.Model, "x.e2k").Split('\n');
+                var given = text.Where(l => l.TrimStart().StartsWith("AREALOAD ", StringComparison.Ordinal) && l.Contains("\"UNIFLOADSET\"", StringComparison.Ordinal)).ToList();
+                Check(given.Count == own, $"{own} floors have a load set, {given.Count} in the .e2k");
+                Check(given.All(l => text.Any(t => CsiProMax.E2k.E2kText.Tokenize(t) is [var word, var set, _, _, _, _] && word == "SHELLUNIFORMLOADSET" && set == CsiProMax.E2k.E2kText.Tokenize(l)[^1])), "a floor's set has no loads in the .e2k: " + given[0]);
+                Console.WriteLine($"      {name}: {own} floors with a load set{(copy == path ? "" : " (put on in a copy)")}");
+            });
+        }
+
+        static (int With, List<Value> Floors) Loaded(ProgramModel model)
+        {
+            var floors = model.Section(4).All("Shell").ToList();
+            return (floors.Count(s => s.Field("LoadSet") is { } first && s.Items!.GetRange(s.Items.IndexOf(first), 4).Any(b => b.Number != 0)), floors);
+        }
+
         static string Why(string path)
         {
             try { ProgramModelOpen.Open(path); return ""; } catch (Exception ex) { return ex.Message; }
