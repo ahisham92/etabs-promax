@@ -1328,11 +1328,13 @@ public static partial class EdbSave
         // Definition deletes run before every other step, users before what they use (combinations, cases, patterns,
         // slab/wall properties, frame sections, materials), each list from its end: a definition is taken from the end of
         // its list (EdbEdits.DeleteMaterial and the rest), so nothing added in the same save may come after it first.
+        // A section or material still in use in the file goes last instead (InUse, 2026-12-30).
         var deletes = new List<(int Order, string What, Action<EdbEdits> Step)>();
         var storyDeletes = new List<(string What, Action<EdbEdits> Step)>();
         var goneJoints = JointsThatGo(was, now);
         var afterLabels = new List<(string What, Action<EdbEdits> Step)>(); // assignments of labels defined in the same save
         void Delete(int order, string what, Action<EdbEdits> step) { deletes.Add((order, what, step)); edits.Add(what); }
+        const int InUse = 10; // added to the order of a section or material the file's own objects or sections still use
         void Late(string what, Action<EdbEdits> step) => afterLabels.Add((what, step));
         // A code load names stories (its top and bottom, a user load's story and diaphragm): on a story this save adds it is
         // written after the story is there (every command of the run copy in one save, 2026-12-23: "The model has no story").
@@ -1592,7 +1594,7 @@ public static partial class EdbSave
                 e.SetSafe20ConcreteCurve(m.Name, chys, csst, cfc, cult, cslope); // SAFE 20.1 only (Ehab 2026-12-06)
             });
         }
-        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
+        foreach (var m in Enumerable.Reverse(was.Materials).Where(m => now.Materials.All(w => w.Name != m.Name))) Delete(was.FrameSections.Exists(f => f.Material == m.Name) || was.ShellSections.Exists(x => x.Get("MATERIAL") == m.Name) ? InUse + 6 : 6, $"delete material {m.Name}", e => e.DeleteMaterial(m.Name));
         // A material the file has, changed anywhere in its form (EdbSave.MaterialChanges.cs).
         MaterialChangePlan(was, now, names.Safe20 || names.Safe227, Do, No);
 
@@ -1836,7 +1838,7 @@ public static partial class EdbSave
             Do($"convert frame section {sdConvert} to a section designer section", e => e.ConvertConcreteToSdSection(sdConvert));
             sdWritten.Add(E2kText.Quote(sdConvert));
         }
-        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
+        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(was.LineAssigns.Exists(a => a.Section == f.Name) ? InUse + 4 : 4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name) && !IsWallAutoSelect(x)))
@@ -1931,7 +1933,7 @@ public static partial class EdbSave
         }
         // A slab property the file has, changed in place (thickness, modelling type, material, one-way load, modifiers).
         SlabPropertyChanges(was, now, Do, No, names.Safe20);
-        foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
+        foreach (var x in Enumerable.Reverse(was.ShellSections).Where(x => now.ShellSections.All(w => w.Name != x.Name))) Delete(was.AreaAssigns.Exists(a => a.Section == x.Name) ? InUse + 5 : 5, $"delete shell property {x.Name}", e => e.DeleteShellProperty(x.Name));
 
         // Story heights. A tendon goes with its story (EdbEdits.TendonAndRebarHeights), which no ETABS save shows; the writer says so in SAFE's files.
         var withTendons = names.Safe20 || names.Safe227 || SlabDefs.Tendons(was).Count == 0 ? "" : $" (the tendons on and above it with it){NotProvenMark}";
@@ -3533,10 +3535,13 @@ public static partial class EdbSave
             if (refused.Count > 20) break;
         }
         FreedLabelSteps(was, now, plan, edits);
-        plan.InsertRange(0, deletes.OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
+        // One the file still uses goes last: the objects given another section, or deleted, in this same save name the old one
+        // until their own steps have run ("deleting frame section C, which frame 14 uses", every-button sweep 2026-12-30).
+        plan.InsertRange(0, deletes.Where(d => d.Order < InUse).OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         foreach (var d in afterLabels) { plan.Add(d); edits.Add(d.What); }
         foreach (var d in storyDeletes) { plan.Add(d); edits.Add(d.What); }
         if (storyDeletes.Count > 0) UnderDeletedStories(was, now, plan, edits);
+        plan.AddRange(deletes.Where(d => d.Order >= InUse).OrderBy(d => d.Order).Select(d => (d.What, d.Step)));
         return plan;
     }
 
