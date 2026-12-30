@@ -10,7 +10,7 @@ using CsiProMax.Assistant.Tools;
 /// one floor, a wall and frames, 76 joints, with a P-delta start case (samples/solved-m5.zip: the analysis files and
 /// what ETABS's API gave for them, to 12 digits).
 /// </summary>
-static class SolvedResultsTests
+static partial class SolvedResultsTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
@@ -460,7 +460,7 @@ static class SolvedResultsTests
             }
             said.Clear(); given.Clear();
             NumericResults.Tables(results, "S", ["Joint Drifts"], ["ABS", "STEPS"], said, given, defs);
-            Check(given.Count == 0 && said.Count == 2 && said.All(s => s.Contains("is not made")), string.Join(" / ", said));
+            Check(given.SequenceEqual(["ABS"]) && said.Count == 2 && said[0].Contains("ABS") && said[0].Contains(NumericResults.ComboNotProven) && said[1].Contains("is not made"), string.Join(" / ", said));
             // a kind that differs is not given
             File.Delete(Path.Combine(results, "joint tables.json"));
             JointTables.Make(new JointTablesLink(plain) { Changed = (_, f, c, v) => c == "ENV" && f is "DriftX" or "FX" && c == "ENV" ? "7" : v }, Cut(), results, Calls.ToHashSet(), null, defs);
@@ -1066,6 +1066,8 @@ namespace ETABSv1
         public Func<string, string, double> ChangedCase = (_, _) => 1;
         /// <summary>A load case the program does not come back from.</summary>
         public string? Silent;
+        /// <summary>The objects selected in the program, whose rows are given when no name is asked for (SelectionElm).</summary>
+        public HashSet<string> Picked = [];
 
         /// <summary>The load cases a call has rows for, in the file's order.</summary>
         public string[] CasesOf(string call) => _tables[call] is var (fields, rows) ? rows.Select(r => r[Array.IndexOf(fields, "LoadCase")]).Distinct().ToArray() : [];
@@ -1129,7 +1131,7 @@ namespace ETABSv1
             var (fields, rows) = _tables[call];
             int Of(string name) => Array.FindIndex(fields, f => f.Equals(name, StringComparison.OrdinalIgnoreCase)); // SAFE's API writes the strains' names small
             int lc = Of("LoadCase"), elm = Of("Elm"), values = Of("StepNum") + 1;
-            return (fields, rows.Where(r => cases.Contains(r[lc]) && (element == "All" || r[elm] == element || r[0] == element)).Select(r =>
+            return (fields, rows.Where(r => cases.Contains(r[lc]) && (element == "All" || element == "" && Picked.Contains(r[0]) || r[elm] == element || r[0] == element)).Select(r =>
             {
                 var by = Changed(call, r[elm]) * ChangedCase(call, r[lc]);
                 return by == 1 ? r : r.Select((x, i) => i < values ? x : (Number(x) * by).ToString("R", System.Globalization.CultureInfo.InvariantCulture)).ToArray();

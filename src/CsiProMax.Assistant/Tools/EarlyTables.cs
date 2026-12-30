@@ -1,0 +1,169 @@
+using System.Globalization;
+using CsiProMax.Assistant.Etabs;
+
+namespace CsiProMax.Assistant.Tools;
+
+/// <summary>
+/// The whole building's first tables made from the result files alone, for the results shown before the program answers
+/// (<see cref="EarlyResults"/>): the base reactions (every joint's reaction, and its moment about the origin), the modes'
+/// periods and participating masses (the program's own numbers, which it keeps in those files) and each story's
+/// largest drift. Every one is said to be not proven yet, and the program's own table takes its place when it is read.
+///
+/// Checked against ETABS 23.2's own tables of the small models m1 to m5 (Ahmed 2026-12-30, "check things for remaining
+/// results without PC"): the base reactions, periods and masses are the same to the last digit written, and so is each
+/// drift ETABS lists, in the direction it lists it. A drift of nothing but rounding, which ETABS lists now and then as 0, is left out.
+/// Spectra, several steps and nonlinear cases are left to the program.
+/// </summary>
+internal static class EarlyTables
+{
+    /// <summary>The tables, with the program's names for them and their fields.</summary>
+    /// <param name="edb">The model file beside which the result files are.</param>
+    /// <param name="force">What one unit of the files' force is in the units shown.</param>
+    /// <param name="length">The same for a length.</param>
+    /// <param name="stories">Each story's name and level, from the top down, in the units shown, with the base last; empty when the program has none.</param>
+    /// <param name="label">A joint's label from where it stands in plan, in the units shown.</param>
+    /// <param name="combos">The model's combinations, for the story drifts of those that only add load cases.</param>
+    internal static List<(string Name, TableData Data)> Make(string edb, CsiProgram program, IReadOnlyList<string> cases, double force, double length, IReadOnlyList<(string Name, double Z)> stories, Func<double, double, string?>? label = null, IReadOnlyDictionary<string, Combos.Def>? combos = null)
+    {
+        var tables = new List<(string, TableData)>();
+        using var y = YJointResults.Open(edb, out _);
+        if (y is null) return tables;
+        var sap = program.Key == CsiProgram.Sap2000.Key;
+        // the files write a case's name in capitals: the rows carry the model's own
+        var called = new Dictionary<EtabsY.YCase, string>();
+        foreach (var name in cases) if (y.Case(name) is { HasResults: true } c) called.TryAdd(c, name);
+        var known = called.Keys.ToList();
+        var linear = known.Where(c => c.Kind is EtabsY.CaseKind.LinearStatic or EtabsY.CaseKind.LinearMultiStep or EtabsY.CaseKind.Modal).ToList();
+        string F(double v) => (Math.Abs(v) < 5e-5 ? 0 : Math.Round(v, 4)).ToString("G10", CultureInfo.InvariantCulture);
+        string Type(EtabsY.YCase c) => c.Kind switch { EtabsY.CaseKind.Modal => sap ? "LinModal" : "LinModEigen", EtabsY.CaseKind.LinearMultiStep => "LinMSStat", _ => "LinStatic" };
+
+        var reactions = new List<string[]>();
+        foreach (var c in linear)
+        {
+            double[]? max = null, min = null;
+            for (var s = 0; s < c.Steps; s++)
+            {
+                if (y.GetBaseReaction(c, s) is not { } r) { max = null; break; }
+                for (var k = 0; k < 6; k++) r[k] *= k < 3 ? force : force * length;
+                if (c.Kind == EtabsY.CaseKind.LinearMultiStep)
+                {
+                    max = max is null ? r : max.Zip(r, Math.Max).ToArray();
+                    min = min is null ? r : min.Zip(r, Math.Min).ToArray();
+                }
+                else reactions.Add([called[c], Type(c), c.Kind == EtabsY.CaseKind.Modal ? "Mode" : "", c.Kind == EtabsY.CaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", "0"]);
+            }
+            if (max is not null && min is not null) foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([called[c], Type(c), step, "", .. r.Select(F), "0", "0", "0"]);
+        }
+        if (reactions.Count > 0)
+            tables.Add(("Base Reactions", new(sap ? ["OutputCase", "CaseType", "StepType", "StepNum", "GlobalFX", "GlobalFY", "GlobalFZ", "GlobalMX", "GlobalMY", "GlobalMZ", "GlobalX", "GlobalY", "GlobalZ"]
+                : ["OutputCase", "CaseType", "StepType", "StepNumber", "FX", "FY", "FZ", "MX", "MY", "MZ", "X", "Y", "Z"], reactions)));
+
+        List<string[]> periods = [], masses = [];
+        foreach (var c in linear.Where(c => c.Kind == EtabsY.CaseKind.Modal))
+        {
+            if (y.GetModal(c) is not { } modal || modal.Modes.Any(m => !double.IsFinite(m.Period))) continue;
+            foreach (var m in modal.Modes)
+            {
+                var n = m.Mode.ToString(CultureInfo.InvariantCulture);
+                string[] name = sap ? [called[c], "Mode", n] : [called[c], n];
+                string N(double v, int digits) => Math.Round(v, digits).ToString("G12", CultureInfo.InvariantCulture);
+                periods.Add([.. name, N(m.Period, 3), N(m.Frequency, 3), N(m.CircularFrequency, 4), N(m.Eigenvalue, 4)]);
+                if (modal.FromEtabs) masses.Add([.. name, N(m.Period, 3), .. m.Ratio.Take(3).Concat(m.Sum.Take(3)).Concat(m.Ratio.Skip(3)).Concat(m.Sum.Skip(3)).Select(v => N(v, 4))]);
+            }
+        }
+        string[] mode = sap ? ["OutputCase", "StepType", "StepNum"] : ["Case", "Mode"];
+        if (masses.Count > 0) tables.Add(("Modal Participating Mass Ratios", new([.. mode, "Period", "UX", "UY", "UZ", "SumUX", "SumUY", "SumUZ", "RX", "RY", "RZ", "SumRX", "SumRY", "SumRZ"], masses)));
+        if (periods.Count > 0) tables.Add(("Modal Periods And Frequencies", new([.. mode, "Period", "Frequency", "CircFreq", "Eigenvalue"], periods)));
+        if (stories.Count > 1 && Drifts() is { Drifts.Count: > 0 } made)
+        {
+            string[] head = ["Story", "OutputCase", "CaseType", "StepType", "StepNumber", "Direction"];
+            tables.Add(("Story Drifts", new([.. head, "Drift", "Label", "X", "Y", "Z"], made.Drifts)));
+            tables.Add(("Story Max Over Avg Drifts", new([.. head, "Max Drift", "Avg Drift", "Ratio"], made.Averages)));
+        }
+        return tables;
+
+        (List<string[]> Drifts, List<string[]> Averages) Drifts()
+        {
+            // The model's own joints at each story's level, each with the one straight below at the next: joints one above the other have one label.
+            const double near = 1e-3;
+            var at = new Dictionary<(long, long, int), EtabsY.YJoint>();
+            int Level(double z) { for (var i = 0; i < stories.Count; i++) if (Math.Abs(stories[i].Z / length - z) <= near * Math.Max(1, 1 / length)) return i; return -1; }
+            var step = near * Math.Max(1, 1 / length);
+            (long, long, int) Key(EtabsY.YJoint j, int level) => ((long)Math.Round(j.X / step), (long)Math.Round(j.Y / step), level);
+            var own = y.Joints.Where(j => !j.Name.StartsWith('~')).Select(j => (Joint: j, Level: Level(j.Z))).Where(j => j.Level >= 0).ToList();
+            foreach (var (j, level) in own) at.TryAdd(Key(j, level), j);
+            var pairs = own.Where(j => j.Level + 1 < stories.Count && at.ContainsKey(Key(j.Joint, j.Level + 1)))
+                .Select(j => (j.Joint, j.Level, Below: at[Key(j.Joint, j.Level + 1)])).GroupBy(j => j.Level).OrderBy(g => g.Key).Select(g => (Story: g.Key, Joints: g.ToList())).ToList();
+            var of = new List<(int Story, int Case, int Step, int Direction, string[] Drift, string[] Average)>();
+            string[] both = ["X", "Y"];
+            // One step's rows (Ahmed 2026-12-30, the rule read from ETABS 23.2's own tables of five models): at each story the largest drift each way
+            // and half of the largest and smallest movement together, the "average". Of the two directions one whose average is under a tenth of the
+            // other's is not listed; both are when neither has one (a floor that only turns or spreads).
+            void Rows(int order, int s, string name, string type, string stepType, string stepNumber, Func<int, int, double> moved)
+            {
+                var n = 0;
+                foreach (var (story, joints) in pairs)
+                {
+                    var max = new[] { double.MinValue, double.MinValue }; var min = new[] { double.MaxValue, double.MaxValue }; var where = new int[2];
+                    for (var j = 0; j < joints.Count; j++, n++)
+                        for (var d = 0; d < 2; d++)
+                        {
+                            var v = moved(n, d);
+                            if (Math.Abs(v) > Math.Max(Math.Abs(max[d] == double.MinValue ? 0 : max[d]), Math.Abs(min[d] == double.MaxValue ? 0 : min[d]))) where[d] = j;
+                            max[d] = Math.Max(max[d], v); min[d] = Math.Min(min[d], v);
+                        }
+                    double Most(int d) => Math.Max(Math.Abs(max[d]), Math.Abs(min[d]));
+                    // what is left of adding numbers that are each other's opposite is no average
+                    var noise = 1e-6 * Math.Max(Most(0), Most(1));
+                    double Average(int d) => Math.Abs(max[d] + min[d]) / 2 is var a && a > noise ? a : 0;
+                    for (var d = 0; d < 2; d++)
+                    {
+                        if (Most(d) <= noise * 1e-3 || Average(d) < Average(1 - d) / 10) continue;
+                        var joint = joints[where[d]].Joint; var drift = Most(d) / (joint.Z - joints[where[d]].Below.Z);
+                        string[] head = [stories[story].Name, name, type, stepType, stepNumber, both[d]];
+                        of.Add((story, order, s, d, [.. head, (drift < 1e-6 ? drift : Math.Round(drift, 6)).ToString("G4", CultureInfo.InvariantCulture),
+                                label?.Invoke(joint.X * length, joint.Y * length) ?? joint.Name, .. new[] { joint.X, joint.Y, joint.Z }.Select(v => Math.Round(v * length, 4).ToString("G10", CultureInfo.InvariantCulture))],
+                            [.. head, .. new[] { Most(d) * length, Average(d) * length }.Select(v => Math.Round(v, 6).ToString("G7", CultureInfo.InvariantCulture)), Average(d) > 0 ? Math.Round(Most(d) / Average(d), 3).ToString("G7", CultureInfo.InvariantCulture) : ""]));
+                    }
+                }
+            }
+            var flat = pairs.SelectMany(p => p.Joints).ToList();
+            var kept = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase); // of each linear static case, for the combinations
+            for (var c = 0; c < linear.Count; c++)
+            {
+                if (linear[c].Kind == EtabsY.CaseKind.LinearMultiStep) continue; // ETABS lists the largest and smallest of each direction by a rule of its own not seen yet
+                for (var s = 0; s < linear[c].Steps; s++)
+                {
+                    if (y.GetDisplacements(linear[c], s) is not { } u) break;
+                    var moved = new double[flat.Count * 2];
+                    for (var n = 0; n < flat.Count; n++) for (var d = 0; d < 2; d++) moved[n * 2 + d] = u[flat[n].Joint.Index][d] - u[flat[n].Below.Index][d];
+                    var isMode = linear[c].Kind == EtabsY.CaseKind.Modal;
+                    if (!isMode) kept[called[linear[c]]] = moved;
+                    Rows(c, s, called[linear[c]], Type(linear[c]), isMode ? "Mode" : "", isMode ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", (n, d) => moved[n * 2 + d]);
+                }
+            }
+            // A combination that only adds load cases with one answer each is listed by the same rule, from their sum.
+            var at2 = linear.Count;
+            foreach (var combo in combos?.Values ?? Enumerable.Empty<Combos.Def>())
+            {
+                var parts = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                if (!Adds(combo, 1, 0, parts)) continue;
+                var sum = new double[flat.Count * 2];
+                foreach (var (name, factor) in parts) { var of1 = kept[name]; for (var n = 0; n < sum.Length; n++) sum[n] += factor * of1[n]; }
+                Rows(at2++, 0, combo.Name, "Combination", "", "", (n, d) => sum[n * 2 + d]);
+            }
+            var sorted = of.OrderBy(r => r.Story).ThenBy(r => r.Case).ThenBy(r => r.Step).ThenBy(r => r.Direction).ToList();
+            return (sorted.Select(r => r.Drift).ToList(), sorted.Select(r => r.Average).ToList());
+
+            bool Adds(Combos.Def combo, double by, int deep, Dictionary<string, double> parts)
+            {
+                if (deep > 20 || combo.Type != "Linear Add" || combo.Parts.Count == 0) return false;
+                foreach (var (name, isCombo, factor) in combo.Parts)
+                    if (isCombo) { if (!combos!.TryGetValue(name, out var inner) || !Adds(inner, by * factor, deep + 1, parts)) return false; }
+                    else if (kept.ContainsKey(name)) parts[name] = parts.GetValueOrDefault(name) + by * factor;
+                    else return false;
+                return true;
+            }
+        }
+    }
+}

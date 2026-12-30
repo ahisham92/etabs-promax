@@ -1,0 +1,216 @@
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.E2k;
+using CsiProMax.Model;
+
+namespace CsiProMax.Assistant.Tools;
+
+/// <summary>
+/// The joint and member results of a large model shown while the program is still busy after its analysis.
+///
+/// Why (Ahmed 2026-12-30: "check things for remaining results"): on the large timed run of 2026-12-23 ETABS had every
+/// result file whole at 21:57:58 and wrote "ANALYSIS COMPLETE" in its .LOG, then saved its model for three and a half
+/// minutes more before it answered (22:01:30), and a design ticked in the Run comes after that. The results are worked
+/// out from those files anyway (<see cref="SolvedResults"/>), so they are shown from that moment. Nothing is asked of
+/// the program: the load cases, their loads and the units are the model's own, and every value says it is not proven
+/// yet. When the program answers, the Run proves the results as before and shows those instead.
+///
+/// The program is never in the way of this, nor this in the way of the program: the small files are copied with the
+/// program free to write them, and the large ones are given a second name in a folder of their own (a hard link, which takes
+/// no room and no time), so the program can replace or delete its own.
+/// </summary>
+internal sealed class EarlyResults : IDisposable
+{
+    /// <summary>The tables shown this way, by the program's own names for them (ETABS 23.2's and SAP2000 26.3's lists).</summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> Names = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        [CsiProgram.Etabs.Key] = ["Joint Displacements", "Joint Reactions", "Element Forces - Beams", "Element Forces - Columns", "Element Forces - Braces", "Element Joint Forces - Frame",
+            "Element Forces - Area Shells", "Element Stresses - Area Shells", "Element Strains - Area Shells", "Element Joint Forces - Shells"],
+        [CsiProgram.Sap2000.Key] = ["Joint Displacements", "Joint Reactions", "Element Forces - Frames", "Element Joint Forces - Frames",
+            "Element Forces - Area Shells", "Element Stresses - Area Shells", "Element Strains - Area Shells", "Element Joint Forces - Areas"],
+    };
+
+    /// <summary>How often the result files are looked at once the .LOG says the analysis is complete.</summary>
+    internal static TimeSpan Every { get; set; } = TimeSpan.FromSeconds(1);
+
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Thread _thread;
+    private readonly string _at;
+
+    /// <summary>The folder a run copy's early results are in, beside its results folder.</summary>
+    internal static string Folder(string runFolder, string copyName) => Path.Combine(runFolder, copyName + " first results");
+
+    /// <summary>Its results, as <see cref="NumericResults.Tables"/> reads them.</summary>
+    internal static string Results(string early) => Path.Combine(early, "results");
+
+    /// <summary>
+    /// Waits for the analysis to be complete (<paramref name="complete"/>: its .LOG says so) and its files to be whole,
+    /// makes the results ready and gives <paramref name="ready"/> the pack the Engine shows and what was found. Any
+    /// trouble only means the results come when the program answers, as they did before; it is said in <paramref name="say"/>.
+    /// </summary>
+    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say)
+    {
+        _at = Folder(runFolder, copyName);
+        _thread = new Thread(() =>
+        {
+            string? why = null;
+            var said = false;
+            try
+            {
+                var edb = Path.Combine(runFolder, copyName + CsiProMax.Assistant.ScratchProgram.ModelExtension(program));
+                Dictionary<string, (long, DateTime)>? before = null;
+                while (!_stop.IsCancellationRequested)
+                {
+                    if (complete())
+                    {
+                        var now = Seen(edb);
+                        // whole: written by this analysis, and the same as at the last look
+                        if (now.ContainsKey(".Y") && now.ContainsKey(".Y_") && now.Values.All(f => f.Item2 >= startedUtc) && before is not null && now.Count == before.Count && now.All(f => before.TryGetValue(f.Key, out var b) && b == f.Value))
+                        {
+                            if (Make(edb, Folder(runFolder, copyName), program, model.Model, stamp, out why) is { } made)
+                            {
+                                var pack = Pack(model, program, made, comments, modelStamp, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)));
+                                if (!_stop.IsCancellationRequested) { ready(pack); said = true; }
+                                return;
+                            }
+                        }
+                        before = now;
+                    }
+                    if (_stop.Token.WaitHandle.WaitOne(Every)) break;
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { why = ex.Message; }
+            catch (OutOfMemoryException) { CsiProMax.Assistant.OutOfMemory.Free(); why = "not enough memory"; }
+            finally { if (!said && why is not null) say($"The results could not be shown before {program.Name} answered ({why}), so they come after it."); }
+        }) { IsBackground = true, Name = "CSI ProMax early results" };
+        _thread.Start();
+    }
+
+    /// <summary>No more is shown: the program has answered. Waits for what is being made.</summary>
+    public void Dispose()
+    {
+        _stop.Cancel();
+        if (Thread.CurrentThread != _thread) _thread.Join(TimeSpan.FromMinutes(2));
+    }
+
+    /// <summary>Takes its folder away, once the Run's own results are shown.</summary>
+    public void Remove() => Remove(_at);
+
+    /// <summary>The result files of the model, each with its size and time.</summary>
+    private static Dictionary<string, (long, DateTime)> Seen(string edb)
+    {
+        var stem = Path.GetFileNameWithoutExtension(edb);
+        var seen = new Dictionary<string, (long, DateTime)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in new DirectoryInfo(Path.GetDirectoryName(edb)!).EnumerateFiles(stem + ".Y*"))
+            if (Path.GetFileNameWithoutExtension(f.Name).Equals(stem, StringComparison.OrdinalIgnoreCase)) seen[f.Extension] = (f.Length, f.LastWriteTimeUtc);
+        return seen;
+    }
+
+    /// <summary>
+    /// The files' second names, and the results folder that works from them; the calls that can be shown. Null, with why,
+    /// when nothing can.
+    /// </summary>
+    internal static IReadOnlyList<string>? Make(string edb, string early, CsiProgram program, StructuralModel model, string stamp, out string? why)
+    {
+        Remove(early);
+        Directory.CreateDirectory(Results(early));
+        var stem = Path.GetFileNameWithoutExtension(edb);
+        foreach (var ext in Seen(edb).Keys.Append(".LOG"))
+        {
+            string from = Path.ChangeExtension(edb, null) + ext, to = Path.Combine(early, stem + ext);
+            if (!File.Exists(from)) continue;
+            // those read whole are copied: a reader of the program's own file would keep the program from writing it
+            if (ext.ToUpperInvariant() is ".Y" or ".Y_" or ".Y$$" or ".LOG") Copy(from, to);
+            else if (OperatingSystem.IsWindows()) { if (!CreateHardLink(to, from, IntPtr.Zero)) { why = $"{Path.GetFileName(from)} could not be used beside the program"; return null; } }
+            else Copy(from, to);
+        }
+        var cases = model.LoadCases.Select(c => c.Name).Where(n => n.Length > 0).ToList();
+        var loads = model.LoadCases.Where(c => c.Name.Length > 0).DistinctBy(c => c.Name).ToDictionary(c => c.Name, LoadsOf, StringComparer.Ordinal);
+        var units = new OfflineEtabs(model).Info();
+        var solved = SolvedResults.Early(Path.Combine(early, Path.GetFileName(edb)), Results(early), cases, loads, units.Force, units.Length, out why);
+        if (solved is null) return null;
+        foreach (var call in Names[program.Key].Select(NumericResults.CallFor).OfType<string>().Distinct()) if (solved.Take(call) is { } not) why = $"{call}: {not}";
+        if (solved.Calls.Count == 0) return null;
+        File.WriteAllText(Path.Combine(Results(early), "index.json"), new JsonObject
+        {
+            ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()), ["calls"] = new JsonArray(solved.Calls.Select(c => (JsonNode)c).ToArray()), ["complete"] = false,
+        }.ToJsonString());
+        solved.Save();
+        why = null;
+        return solved.Calls;
+    }
+
+    private static void Copy(string from, string to)
+    {
+        using var r = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var w = File.Create(to);
+        r.CopyTo(w);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateHardLinkW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string name, string existing, IntPtr security);
+
+    /// <summary>A linear static load case's patterns and factors from the model's own lines; null for another kind, or one with an acceleration.</summary>
+    internal static List<(string, double)>? LoadsOf(LoadCase c)
+    {
+        if (!AnalysisDefs.CaseType(c).Equals("Linear Static", StringComparison.OrdinalIgnoreCase)) return null;
+        var loads = new List<(string, double)>();
+        foreach (var l in c.Lines)
+        {
+            if (l.Contains("ACCEL")) return null;
+            var at = l.IndexOf("LOADPAT");
+            if (at < 0 || at + 1 >= l.Count) continue;
+            var sf = l.IndexOf("SF");
+            if (sf < 0 || sf + 1 >= l.Count) loads.Add((E2kText.Unquote(l[at + 1]), 1));
+            else if (E2kText.TryNumber(l[sf + 1], out var f)) loads.Add((E2kText.Unquote(l[at + 1]), f));
+            else return null;
+        }
+        return loads.Count > 0 ? loads : null;
+    }
+
+    /// <summary>The model with the tables of these results named in it, as a large model's first pack has them.</summary>
+    internal static JsonObject Pack(OfflineEtabs model, CsiProgram program, IReadOnlyList<string> calls, JsonArray? comments, string modelStamp, string? files = null)
+    {
+        var pack = Tools.Pack.Build(model, [], [], [], null, (JsonArray?)comments?.DeepClone(), by: "CSI ProMax Engine", withTables: false, modelStamp: modelStamp, quick: true, zip: false).Content;
+        var manifest = (JsonObject)pack["manifest"]!;
+        manifest["program"] = program.Name;
+        manifest["analysis_run"] = true;
+        manifest["deferred"] = new JsonArray(Names[program.Key].Where(n => NumericResults.CallFor(n) is { } c && calls.Contains(c)).Select(n => (JsonNode)n).ToArray());
+        // The building's own first tables; without them the joint and member results are still shown.
+        if (files is not null)
+            try { foreach (var (name, data) in Tables(model, program, files)) pack["tables"]![name] = new JsonObject
+            {
+                ["name"] = name, ["said"] = $"not proven yet (made from {program.Name}'s result files; its own table comes next)",
+                ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(data.Rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+            }; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or IndexOutOfRangeException) { }
+        return pack;
+    }
+
+    /// <summary>The base reactions, modes and story drifts from the files (<see cref="EarlyTables"/>), with the model's stories and labels; the combinations of the base reactions built from its load cases.</summary>
+    private static List<(string Name, TableData Data)> Tables(OfflineEtabs model, CsiProgram program, string files)
+    {
+        var info = model.Info();
+        using var y = YJointResults.Open(files, out _);
+        if (y is null || SolvedResults.Times(y.Units.Force, info.Force, y.Units.Length, info.Length) is not { } times) return [];
+        var stories = program.Key == CsiProgram.Etabs.Key ? model.Stories().OrderByDescending(s => s.Elevation).ToList() : [];
+        var levels = stories.Select(s => (s.Name, Z: s.Elevation)).ToList();
+        // the base is a level too: a model whose list of stories leaves it out has it below its lowest story
+        if (stories.Count > 0 && stories[^1].Height > 0) levels.Add(("Base", stories[^1].Elevation - stories[^1].Height));
+        var plan = new Dictionary<(long, long), string>();
+        static (long, long) At(double x, double y) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000));
+        foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
+        var defs = Combos.Of(model.Model.Combos);
+        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs);
+        return made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t).ToList();
+    }
+
+    /// <summary>Takes a run copy's folder away (a file still open goes with the next run's).</summary>
+    internal static void Remove(string early)
+    {
+        try { if (Directory.Exists(early)) Directory.Delete(early, true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}

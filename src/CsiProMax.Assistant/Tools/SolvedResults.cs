@@ -85,6 +85,8 @@ internal sealed class SolvedResults
     private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private string _edb = "";
+    /// <summary>Shown before the program has answered (<see cref="EarlyResults"/>): the rows are laid out from the model's own records, not from the program's.</summary>
+    private bool _early;
 
     private SolvedResults(EtabsY.EtabsResults y, SolvedMembers m, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, double force, double length)
     {
@@ -170,6 +172,17 @@ internal sealed class SolvedResults
         return Open(edb, folder, cases, loads, info.Force, info.Length, out why);
     }
 
+    /// <summary>
+    /// The same while the program is still busy after its analysis, so nothing is asked of it: the load cases, their loads
+    /// and the units are the model's own (<see cref="EarlyResults"/>).
+    /// </summary>
+    internal static SolvedResults? Early(string edb, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, string force, string length, out string? why)
+    {
+        var made = Open(edb, folder, cases, loads, force, length, out why);
+        if (made is not null) made._early = true;
+        return made;
+    }
+
     internal static SolvedResults? Open(string edb, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, string force, string length, out string? why)
     {
         var y = YJointResults.Open(edb, out why);
@@ -189,6 +202,10 @@ internal sealed class SolvedResults
 
     private static readonly Dictionary<string, double> Forces = new(StringComparer.OrdinalIgnoreCase) { ["N"] = 1, ["kN"] = 1000, ["kgf"] = 9.80665, ["tonf"] = 9806.65, ["lb"] = 4.4482216152605, ["kip"] = 4448.2216152605 };
     private static readonly Dictionary<string, double> Lengths = new(StringComparer.OrdinalIgnoreCase) { ["m"] = 1, ["mm"] = 0.001, ["cm"] = 0.01, ["micron"] = 1e-6, ["in"] = 0.0254, ["inch"] = 0.0254, ["ft"] = 0.3048 };
+    /// <summary>What one unit of the files' force and length is in the units shown; null for units not known.</summary>
+    internal static (double Force, double Length)? Times(string force, string shownForce, string length, string shownLength) =>
+        Size(force, Forces) is { } f && Size(shownForce, Forces) is { } sf && Size(length, Lengths) is { } l && Size(shownLength, Lengths) is { } sl ? (f == sf ? 1 : f / sf, l == sl ? 1 : l / sl) : null;
+
     private static double? Size(string unit, Dictionary<string, double> of) => of.TryGetValue(unit.Trim(), out var v) ? v : null;
 
     /// <summary>A linear static case's load patterns and factors; null when it is another kind or loads something else (an acceleration).</summary>
@@ -217,7 +234,7 @@ internal sealed class SolvedResults
                     ["classes"] = new JsonObject(s.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
                     ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1), ["shown"] = _shown.Contains(c),
                 };
-            var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick };
+            var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick, ["early"] = _early };
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
             NumericResults.MoveIn(file + ".part", file);
@@ -248,7 +265,7 @@ internal sealed class SolvedResults
                 // beside the results folder, where the run left the analysed copy
                 var edb = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(folder))!, o["model"]!.GetValue<string>());
                 if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
-                made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at };
+                made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
                 foreach (var (call, v) in o["calls"] as JsonObject ?? [])
                 {
@@ -274,6 +291,37 @@ internal sealed class SolvedResults
     /// <summary>A linear static load case of one step; and the modes.</summary>
     internal bool OneStep(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.LinearStatic, Steps: 1 };
     internal bool IsModes(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.Modal };
+
+    /// <summary>A linear static load case of several steps (a wind of 12 directions), whose steps are each in the files.</summary>
+    internal bool IsSteps(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: EtabsY.CaseKind.LinearMultiStep };
+
+    private Dictionary<string, int>? _jointAt;
+
+    /// <summary>A joint's place in what <see cref="EachStep"/> gives; -1 for none of that name.</summary>
+    internal int JointAt(string name)
+    {
+        lock (_lock)
+        {
+            if (_jointAt is null) { _jointAt = new(StringComparer.Ordinal); for (var i = 0; i < _m.JointNames.Count; i++) _jointAt.TryAdd(_m.JointNames[i].Trim(), i); }
+            return _jointAt.GetValueOrDefault(name, -1);
+        }
+    }
+
+    /// <summary>Gives the joint displacements of each step of a load case in turn, by the joints' places, in the results' units.</summary>
+    internal void EachStep(string loadCase, Action<double[][]> use)
+    {
+        var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
+        try
+        {
+            for (var s = 0; s < c.Steps; s++)
+            {
+                var u = Joints("JointDispl", c, s);
+                if (_length != 1) foreach (var j in u) for (var k = 0; k < 3; k++) j[k] *= _length;
+                use(u);
+            }
+        }
+        finally { lock (_lock) _y.Dispose(); }
+    }
 
     internal string? KindOf(string call, string loadCase)
     {
@@ -319,7 +367,7 @@ internal sealed class SolvedResults
         if (elm.Length < SampleFrom) return [];
         List<string> rest;
         lock (_lock) rest = _rest.GetValueOrDefault(call, []);
-        var all = elm.Distinct(StringComparer.Ordinal).Except(rest).ToList();
+        var all = elm.Distinct(StringComparer.Ordinal).Except(rest).Except(Odd(call)).ToList();
         return all.Count <= SampleSize ? all : Enumerable.Range(0, SampleSize).Select(i => all[(int)((long)i * all.Count / SampleSize)]).ToList();
     }
 
@@ -339,6 +387,11 @@ internal sealed class SolvedResults
     internal string? Unproven(string call, string loadCase, bool oneMode = false)
     {
         if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase, oneMode);
+        return UnprovenOf(call, loadCase) is var said && OddLeft(call, loadCase) is { } left ? said is null ? left : said + "; " + left : said;
+    }
+
+    private string? UnprovenOf(string call, string loadCase)
+    {
         lock (_lock)
         {
             if (_calls.TryGetValue(call, out var classes) && ClassOf(call, loadCase) is { } k && classes.GetValueOrDefault(k) == Waiting)
@@ -360,6 +413,7 @@ internal sealed class SolvedResults
             var c = _y.Case(loadCase)!;
             if (!oneMode && ModesShown(call, c) is var shown && shown < c.Steps) said.Add($"the first {shown} of {c.Steps} modes, as the model is large; a later one is given when it is picked");
         }
+        if (OddLeft(call, loadCase) is { } left) said.Add(left);
         return said.Count > 0 ? string.Join("; ", said) : null;
     }
 
@@ -371,7 +425,7 @@ internal sealed class SolvedResults
     {
         if (!Fields.ContainsKey(call)) return "not a call worked out here";
         lock (_lock) if (_calls.TryGetValue(call, out var had) && had.Values.Any(v => v is Waiting or Proven)) return null; // proven by an earlier run of this same analysis
-        if (!IsJoint(call))
+        if (!IsJoint(call) && Odd(call) is var odd && (odd.Count > MostOdd * (IsShell(call) ? _m.Shells.Count : _m.Frames.Count) || IsShell(call) && _m.Shells.Any(s => s.Why is not null && s.Joints.Length == 0)))
         {
             var why = IsShell(call) ? _m.Shells.Where(s => s.Why is not null).GroupBy(s => s.Why!).OrderByDescending(g => g.Count()).FirstOrDefault() is { } a ? $"{a.Count():N0} shell elements: {a.Key}" : null
                 : _m.Frames.Where(f => f.Frame.Why is not null).GroupBy(f => f.Frame.Why!).OrderByDescending(g => g.Count()).FirstOrDefault() is { } b ? $"{b.Count():N0} frame elements: {b.Key}" : null;
@@ -385,6 +439,73 @@ internal sealed class SolvedResults
             if (IsShell(call) && _flat.Count > 0) _rest[call] = [.. _flat];
         }
         return null;
+    }
+
+    // ---- the elements that are not worked out here ----
+
+    /// <summary>The share of a call's elements that may be read from the program while the others are worked out; more, and the whole call is.</summary>
+    internal const double MostOdd = 0.5;
+    private const string OddOf = " of the other elements";
+    private readonly Dictionary<bool, HashSet<string>> _odd = [];
+
+    /// <summary>
+    /// The elements of a frame or shell call that are not worked out here (end releases, springs, layered shells): only
+    /// they are read from the program, selected, in one call for many load cases, and every other element is worked
+    /// out. Before 2026-12-30 one such element sent the whole call to the program (Ahmed: "check things for remaining results").
+    /// </summary>
+    internal IReadOnlySet<string> Odd(string call)
+    {
+        if (IsJoint(call)) return new HashSet<string>();
+        lock (_lock)
+        {
+            if (!_odd.TryGetValue(IsShell(call), out var odd))
+                _odd[IsShell(call)] = odd = (IsShell(call) ? _m.Shells.Where(s => s.Why is not null).Select(s => s.Name) : _m.Frames.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name)).ToHashSet(StringComparer.Ordinal);
+            return odd;
+        }
+    }
+
+    /// <summary>What most of those elements have that is not worked out here, in words.</summary>
+    internal string OddWhy(string call) =>
+        (IsShell(call) ? _m.Shells.Select(s => s.Why) : _m.Frames.Select(f => f.Frame.Why)).OfType<string>().GroupBy(w => w).OrderByDescending(g => g.Count()).First().Key;
+
+    /// <summary>The objects those elements are parts of, which are selected in the program.</summary>
+    internal IReadOnlyList<string> OddObjects(string call)
+    {
+        var odd = Odd(call);
+        var l = LayoutOf(call);
+        return l.Parts.Where(p => odd.Contains(l.Elm[p.From])).Select(p => l.Obj[p.From]).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Whether the program's rows of those elements are in the folder for a load case, or there are none.</summary>
+    internal bool HasOdd(string call, int at) => Odd(call).Count == 0 || at >= 0 && NumericResults.InFolder(_folder, call + OddOf, at);
+
+    /// <summary>Keeps the program's rows of those elements for one load case; false when it did not give them all by name.</summary>
+    internal bool KeepOdd(string call, int at, NumericResults.Read read)
+    {
+        var odd = Odd(call);
+        if (read.Texts.FirstOrDefault(t => t.Name == "Elm").Values is not { } elm || Fields[call].Names.Any(n => read.Numbers.All(x => x.Name != n))) return false;
+        var rows = Enumerable.Range(0, Math.Min(read.Rows, elm.Length)).Where(i => odd.Contains(elm[i].Trim())).ToList();
+        if (rows.Select(i => elm[i].Trim()).Distinct(StringComparer.Ordinal).Count() != odd.Count) return false;
+        var part = NumericResults.Pick(read, rows);
+        var times = Times(call);
+        var kept = new NumericResults.Read { Rows = part.Rows };
+        kept.Texts.Add(("Elm", part.Texts.First(t => t.Name == "Elm").Values.Select(e => e.Trim()).ToArray()));
+        foreach (var name in Fields[call].Names)
+            kept.Numbers.Add((name, part.Numbers.First(n => n.Name == name).Values.Take(part.Rows).Select(v => times == 1 || name.Contains("Angle", StringComparison.Ordinal) ? v : v / times).ToArray()));
+        NumericResults.Keep(_folder, call + OddOf, at, kept);
+        return true;
+    }
+
+    /// <summary>What is said while those elements are left out of a load case's rows; null when they are in it.</summary>
+    private string? OddLeft(string call, string loadCase) => IsJoint(call) || HasOdd(call, _cases.IndexOf(loadCase)) ? null
+        : $"{Odd(call).Count:N0} elements are not in it ({OddWhy(call)}){(MemberModes(call, loadCase) ? "" : "; the run reads them from the program next")}";
+
+    /// <summary>Rows without those elements'. Strains the program gives without names are held to the worked out rows, which are as many.</summary>
+    private static NumericResults.Read Without(NumericResults.Read read, NumericResults.Read named, IReadOnlySet<string> odd)
+    {
+        if (odd.Count == 0) return read;
+        var elm = read.Texts.FirstOrDefault(t => t.Name == "Elm").Values is { } own && own.Any(e => !string.IsNullOrEmpty(e)) ? own : named.Rows == read.Rows ? named.Texts.First(t => t.Name == "Elm").Values : null;
+        return elm is null ? read : NumericResults.Pick(read, Enumerable.Range(0, read.Rows).Where(i => !odd.Contains(elm[i].Trim())).ToList());
     }
 
     private readonly Dictionary<string, bool> _moves = new(StringComparer.Ordinal);
@@ -503,6 +624,7 @@ internal sealed class SolvedResults
                     foreach (var j in s.Joints) { l.Obj[r] = obj; l.Elm[r] = s.Name; l.Point[r++] = _m.JointNames[j]; }
                 }
             }
+            else if (_early && !Enumerable.Range(0, _cases.Count).Any(i => NumericResults.InFolder(_folder, call, i))) OwnLayout(call, l);
             else
             {
                 var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => KindOf(call, _cases[i]) == Plain && NumericResults.InFolder(_folder, call, i), -1);
@@ -528,6 +650,50 @@ internal sealed class SolvedResults
             }
             return _layouts[call] = l;
         }
+    }
+
+    /// <summary>
+    /// The joints' or frames' rows from the model's own records, as the program lays them out when nothing special is
+    /// asked of it: the model's joints, then the mesh's; each frame element at its output segments, evenly between its
+    /// end offsets (ETABS 23.2's own rows of m5 and SAP2000 26.3's of s5, every station: SolvedResultsTests). The stations
+    /// ETABS adds under a point load are not in it; the program's own rows, which come next, have them.
+    /// </summary>
+    private void OwnLayout(string call, Layout l)
+    {
+        if (IsJoint(call))
+        {
+            static long Number(string n) => n.Length > 1 && n[0] == '~' && long.TryParse(n.AsSpan(1), out var v) ? v : long.MaxValue;
+            var all = Enumerable.Range(0, _m.JointNames.Count).Select(i => (i, Name: _m.JointNames[i].Trim())).ToList();
+            var order = all.Where(j => !j.Name.StartsWith('~')).Concat(all.Where(j => j.Name.StartsWith('~')).OrderBy(j => Number(j.Name)).ThenBy(j => j.i)).ToList();
+            l.Obj = order.Select(j => j.Name.StartsWith('~') ? "" : j.Name).ToArray();
+            l.Elm = order.Select(j => j.Name).ToArray();
+            for (var r = 0; r < order.Count; r++) l.Parts.Add((order[r].i, r, 1));
+            return;
+        }
+        var ends = call == "FrameJointForce";
+        List<string> obj = [], elm = [], point = [];
+        List<double> objSta = [], elmSta = [];
+        var along = new Dictionary<string, double>(StringComparer.Ordinal);
+        for (var k = 0; k < _m.Frames.Count; k++)
+        {
+            var f = _m.Frames[k].Frame;
+            var dash = f.Name.LastIndexOf('-');
+            var o = dash > 0 ? f.Name[..dash] : f.Name;
+            double Side(int a) => _m.Xyz[3 * f.J + a] - _m.Xyz[3 * f.I + a];
+            var length = Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2));
+            var before = along.GetValueOrDefault(o);
+            along[o] = before + length;
+            var rows = ends ? 2 : f.Segments + 1;
+            l.Parts.Add((k, elm.Count, rows));
+            for (var s = 0; s < rows; s++)
+            {
+                obj.Add(o); elm.Add(f.Name);
+                if (ends) { point.Add(_m.JointNames[s == 0 ? f.I : f.J]); continue; }
+                var x = f.OffsetI + (length - f.OffsetI - f.OffsetJ) * s / f.Segments;
+                objSta.Add((before + x) * _length); elmSta.Add(x * _length);
+            }
+        }
+        l.Obj = [.. obj]; l.Elm = [.. elm]; l.Point = [.. point]; l.ObjSta = [.. objSta]; l.ElmSta = [.. elmSta];
     }
 
     /// <summary>One load case's rows of one call, laid out as the program's API gives them. Throws when they cannot be worked out.</summary>
@@ -575,7 +741,14 @@ internal sealed class SolvedResults
         }
         finally { lock (_lock) _y.Dispose(); } // never while another load case is being read from the same files
         read.Texts.Insert(read.Texts.FindIndex(t => t.Name == "StepType"), ("LoadCase", Enumerable.Repeat(loadCase, read.Rows).ToArray()));
-        if (withRest && Rest(call).Count > 0 && _cases.IndexOf(loadCase) is var at && at >= 0 && NumericResults.InFolder(_folder, call + RestOf, at)) Put(read, NumericResults.Load(_folder, call + RestOf, at));
+        var at = _cases.IndexOf(loadCase);
+        if (withRest && Rest(call).Count > 0 && at >= 0 && NumericResults.InFolder(_folder, call + RestOf, at)) Put(read, NumericResults.Load(_folder, call + RestOf, at));
+        // the elements that are not worked out: the program's own rows of them, or none while they are not read
+        if ((withRest || mode > 0) && Odd(call) is { Count: > 0 } odd)
+        {
+            if (mode == 0 && HasOdd(call, at)) Put(read, NumericResults.Load(_folder, call + OddOf, at));
+            else read = Without(read, read, odd);
+        }
         return read;
     }
 
@@ -699,6 +872,7 @@ internal sealed class SolvedResults
         var rows = l.Elm.Length;
         var v = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
         var scale = Enumerable.Range(0, worked).Select(k => Scale(call, k)).ToArray();
+        var odd = Odd(call);
         var u = Joints(call, c, step);
         if (IsJoint(call))
         {
@@ -716,6 +890,7 @@ internal sealed class SolvedResults
             for (var p = range.Item1; p < range.Item2; p++)
             {
                 var (at, from, count) = l.Parts[p];
+                if (odd.Count > 0 && odd.Contains(l.Elm[from])) continue; // read from the program
                 bool ok;
                 var into = o;
                 switch (call)
@@ -807,7 +982,9 @@ internal sealed class SolvedResults
         if (EachCase && IsShell(call)) Choose(call, loadCase, api);
         try
         {
+            var odd = Odd(call);
             var mine = Rows(call, loadCase, _byObject.Contains(call), withRest: false);
+            (api, mine) = (Without(api, mine, odd), Without(mine, mine, odd));
             // ETABS 23.2's API gives only the first mode unless its output options are changed: the modes it gave are compared
             if (only is not null)
             {
@@ -834,7 +1011,8 @@ internal sealed class SolvedResults
             if (why is not null && kind == Steps && !IsJoint(call))
             {
                 off.Clear();
-                if (Compare(api, Rows(call, loadCase, !_byObject.Contains(call), withRest: false), off, out times, rounding) is null)
+                var other = Rows(call, loadCase, !_byObject.Contains(call), withRest: false);
+                if (Compare(api, Without(other, other, odd), off, out times, rounding) is null)
                 {
                     why = null;
                     lock (_lock) if (!_byObject.Remove(call)) _byObject.Add(call);
@@ -886,7 +1064,8 @@ internal sealed class SolvedResults
         {
             _way = way;
             List<string> off = [];
-            try { if (Compare(api, Rows(call, loadCase, _byObject.Contains(call), withRest: false), off, out _, HeldBack(call, loadCase)) is null && off.Count < least) (best, least) = (way, off.Count); }
+            var odd = Odd(call);
+            try { if (Rows(call, loadCase, _byObject.Contains(call), withRest: false) is var mine && Compare(Without(api, mine, odd), Without(mine, mine, odd), off, out _, HeldBack(call, loadCase)) is null && off.Count < least) (best, least) = (way, off.Count); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or IndexOutOfRangeException or AggregateException) { }
             if (least == 0) break;
         }
