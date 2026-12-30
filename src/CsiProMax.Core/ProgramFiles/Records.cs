@@ -27,6 +27,13 @@ public sealed class Value
     public int Columns { get; set; }
     /// <summary>The third size of a K(...) table.</summary>
     public int Depth { get; set; }
+    /// <summary>A place an older version's record does not have ("-d"): 0 or empty here, so every later field keeps the
+    /// place it has in the newest version, and never written into the file.</summary>
+    public bool Absent { get; init; }
+    /// <summary>How many of the last <see cref="Bytes"/> an older version's block does not have ("x42/63").</summary>
+    public int Pad { get; init; }
+    /// <summary>Fields only an older version writes, right after this one ("A(...)"): kept, but in no place of their own.</summary>
+    public List<Value>? After { get; set; }
 
     public double Double => Kind == Kind.Double ? BinaryPrimitives.ReadDoubleLittleEndian(Bytes)
         : Kind == Kind.Single ? BinaryPrimitives.ReadSingleLittleEndian(Bytes) : Number;
@@ -49,6 +56,7 @@ public sealed class Value
     {
         Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format,
         Items = Items?.Select(v => v.Clone()).ToList(), Rows = Rows, Columns = Columns, Depth = Depth,
+        Absent = Absent, Pad = Pad, After = After?.Select(v => v.Clone()).ToList(),
     };
 
     /// <summary>Every record of a class anywhere under this value (lists and records included).</summary>
@@ -151,6 +159,13 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         return same;
     }
 
+    /// <summary>The empty value kept in the place of a field this version's record does not have.</summary>
+    static Value NotThere(Field f) => new()
+    {
+        Kind = f.Kind, Name = f.Name, Absent = true,
+        Bytes = new byte[f.Kind switch { Kind.Double => 8, Kind.Single => 4, Kind.Raw => f.Size, _ => 0 }],
+    };
+
     int Read(Field f, int at, List<Value> output, int end)
     {
         switch (f.Kind)
@@ -161,6 +176,30 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Int64: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(at)) }); return at + 8;
             case Kind.Single: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 4)] }); return at + 4;
             case Kind.Double: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 8)] }); return at + 8;
+            case Kind.Absent: output.Add(NotThere(f.Items![0])); return at;
+            case Kind.Block:
+            {
+                var stop = at;
+                var parts = new List<Value>();
+                foreach (var inner in f.Items!) stop = Read(inner, stop, parts, end);
+                output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = data[at..stop] });
+                return stop;
+            }
+            case Kind.Aside:
+            {
+                var aside = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, aside, end);
+                (output[^1].After ??= []).AddRange(aside);
+                return at;
+            }
+            case Kind.Raw when f.Pad > 0:
+            {
+                Need(at, f.Size, end);
+                var padded = new byte[f.Size + f.Pad];
+                data.AsSpan(at, f.Size).CopyTo(padded);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = padded, Pad = f.Pad });
+                return at + f.Size;
+            }
             case Kind.Raw: Need(at, f.Size, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + f.Size)] }); return at + f.Size;
             case Kind.RawWithLists:
             {
@@ -474,6 +513,18 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// <summary>The bytes of values read by <see cref="ReadSection"/>, written as the program writes them.</summary>
     public static void Write(Value value, Stream output)
     {
+        if (value.Absent)
+        {
+            // Nothing is dropped silently: a value put where this version has no place for one is refused.
+            if (value.Number != 0 || value.Class is not null || value.Items is { Count: > 0 } || value.Bytes.Any(b => b != 0))
+                throw new InvalidDataException($"This version's file has no place for {value.Name ?? "a value"}; it was not written.");
+        }
+        else WriteHere(value, output);
+        foreach (var v in value.After ?? []) Write(v, output);
+    }
+
+    static void WriteHere(Value value, Stream output)
+    {
         Span<byte> buffer = stackalloc byte[8];
         switch (value.Kind)
         {
@@ -494,6 +545,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Write(value.Bytes.AsSpan(from));
                 return;
             }
+            case Kind.Raw when value.Pad > 0:
+                if (value.Bytes.AsSpan(value.Bytes.Length - value.Pad).ContainsAnyExcept((byte)0)) throw new InvalidDataException($"This version's file has no place for the last part of {value.Name ?? "a block of settings"}; it was not written.");
+                output.Write(value.Bytes.AsSpan(0, value.Bytes.Length - value.Pad));
+                return;
             case Kind.Single or Kind.Double or Kind.Raw: output.Write(value.Bytes); return;
             case Kind.Text: WriteLength(value.Bytes.Length, output); output.Write(value.Bytes); return;
             case Kind.GuidRecord:

@@ -882,7 +882,7 @@ public static partial class EdbModel
                         continue;
                     }
                     // Format 8 keeps it at 39 (ETABS 20.2's Default: 12 in; SAFE 20.1's own save of CPM-W8, 8 thick, Ehab 2026-12-06).
-                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format == 8 ? D(s, 39) : D(s, 40);
+                    var wallThickness = s.Format >= 10 ? D(s, 41) : s.Format is 8 or 9 ? D(s, 39) : D(s, 40);
                     if (kind == 2)
                     {
                         // The deck's own record: its type in field 1 (1 filled, 2 unfilled, 3 solid slab: ETABS 23.2's saves
@@ -1239,7 +1239,7 @@ public static partial class EdbModel
             // Found at any depth, as the writer finds it (EdbEdits.SteelPreference): Ahmed's run copy keeps it elsewhere than
             // 00-base does, and its STEELPREFERENCE line was missing from the text (every-button test, Ahmed 2026-12-06).
             var p = s8.All("SteelPreferences").ToList();
-            if (p.Count != 1 || p[0].Format != 15) return;
+            if (p.Count != 1 || p[0].Format is < 12 or > 15) return; // 12 to 14 (ETABS 20 to 23.1) are laid out in 15's places
             Heading("STEEL DESIGN PREFERENCES");
             if (!program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
             {
@@ -1581,7 +1581,7 @@ public static partial class EdbModel
 
         void Seismic(Value a)
         {
-            if (a.Format != 10) return;
+            if (a.Format is < 8 or > 10) return; // 8 and 9 (ETABS 20 to 22) are laid out in 10's places
             if (I(a, 1) == 10) { UserLoads(a, false); return; }
             var spec = SeismicSpecs.TryGetValue(I(a, 1), out var other) ? other.Words : null;
             if (!SeismicCodes.TryGetValue(I(a, 1), out var code) && spec is null) return;
@@ -1626,7 +1626,7 @@ public static partial class EdbModel
 
         void Wind(Value a)
         {
-            if (a.Format != 11) return;
+            if (a.Format is < 9 or > 11) return; // 9 and 10 (ETABS 20 to 22) are laid out in 11's places
             if (I(a, 1) == 11) { UserLoads(a, true); return; }
             var name = Q(Name(patterns, I(a, 4)));
             if (WindSpecs.TryGetValue(I(a, 1), out var other))
@@ -1689,13 +1689,21 @@ public static partial class EdbModel
                     Line("SHELLUNIFORMLOADSET", Q(set.Field("Name")!.Text), "LOADPAT", Q(Name(patterns, load.Field("LoadPattern")!.Number)), "VALUE", N(load.Field("Value")!.Double));
         }
 
+        /// <summary>The mass sources: the sixth thing of section 1, except in ETABS 20.0, which keeps them inside its analysis
+        /// model info (S_AnalysisModelInfo.19.14@4).</summary>
+        List<Value> MassSources()
+        {
+            var item = s1.Items![5];
+            if (item.Absent) return [.. s1.Items[4].Field("MassSources")?.Items ?? []];
+            return item.Kind is Kind.List or Kind.ListNoFlag ? Records(s1, 5) : item.Class is not null ? [item] : [];
+        }
+
         /// <summary>The mass source: elements, added mass and loads (fields 2 to 4), lateral, vertical and lumped at
         /// stories (8 to 10), default (11), move (12, not set in any file seen), then the patterns and their factors.</summary>
         void MassSource()
         {
             Heading("MASS SOURCE");
-            var item = s1.Items![5];
-            var sources = item.Kind is Kind.List or Kind.ListNoFlag ? Records(s1, 5) : item.Class is not null ? [item] : [];
+            var sources = MassSources();
             static string YesNo(long v) => Q(v != 0 ? "Yes" : "No");
             foreach (var m in sources)
             {
@@ -1935,8 +1943,7 @@ public static partial class EdbModel
         string? MassSourceName(string? guid)
         {
             if (guid is null) return null;
-            var item = s1.Items![5];
-            var sources = item.Kind is Kind.List or Kind.ListNoFlag ? Records(s1, 5) : item.Class is not null ? [item] : [];
+            var sources = MassSources();
             return sources.FirstOrDefault(m => string.Equals(Text(m.Field("Guid")), guid, StringComparison.OrdinalIgnoreCase))?.Field("Name")!.Text;
         }
 

@@ -92,11 +92,26 @@ public static partial class EdbModel
         return section8.All("WallPreferences").Skip(1).FirstOrDefault(w => Whole(w) && w.Items![1].Text == (kind == CompositeWalls ? ProgramForms.CompositeWallCode : "ACI 530-11 Masonry"));
     }
 
-    /// <summary>The places are those of ETABS 23.2's records; an older file's record has others.</summary>
-    static bool Whole(Value r) => (r.Class, r.Format) is ("SteelPreferences", 15) or ("ConcretePreferences", 18) or ("CompositePreferences", 26) or ("CompositeColumnPreferences", 4)
-        or ("SteelJoistPreferences", 4) or ("WallPreferences", 11) or ("ConcreteSlabPreferences", 16);
+    /// <summary>The places are those of ETABS 23.2's records; an older file's record has others, except the steel and concrete frames' and the walls',
+    /// which are laid out in 23.2's places from ETABS 20 on (a value the older one does not have is absent, 2026-12-30). A composite
+    /// column's is the same up to its 42nd value.</summary>
+    static bool Whole(Value r) => (r.Class, r.Format) is ("SteelPreferences", >= 12 and <= 15) or ("ConcretePreferences", 13 or 14 or 15 or 16 or 18) or ("CompositePreferences", 26) or (CompositeColumn, >= 1 and <= 4)
+        or ("SteelJoistPreferences", 4) or ("WallPreferences", >= 7 and <= 11) or ("ConcreteSlabPreferences", 16);
 
-    internal static Value? PreferenceField(Value section8, Value record, Preference p) => p.At switch
+    internal static Value? PreferenceField(Value section8, Value record, Preference p) => record is { Class: CompositeColumn, Format: < 4 } && p.At is >= 42 and < InGroup ? null : PlaceOf(section8, record, p) is { Absent: false } v ? v : null;
+    const string CompositeColumn = "CompositeColumnPreferences";
+
+    /// <summary>What the text does not give of an older version's file, said when it is opened so nothing is left out in silence
+    /// (2026-12-30): design preferences whose record has other places than ETABS 23.2's. The file keeps them.</summary>
+    public static string NotShown(ProgramModel model)
+    {
+        if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) return ""; // ETABS itself
+        var other = DesignRecords.Select(d => (d.Name, Record: DesignRecord(model.Section(8), d.Record))).Where(d => d.Record is { } r && !Whole(r))
+            .Select(d => $"{d.Name} ({d.Record!.Class} format {d.Record.Format})").ToList();
+        return other.Count == 0 ? "" : $"In the file but not shown by the Engine, and not in a text file it saves: the design preferences other than the code of {string.Join(", ", other)}.";
+    }
+
+    static Value? PlaceOf(Value section8, Value record, Preference p) => p.At switch
     {
         < 0 => null,
         < InGroup => record.Items!.ElementAtOrDefault(p.At),

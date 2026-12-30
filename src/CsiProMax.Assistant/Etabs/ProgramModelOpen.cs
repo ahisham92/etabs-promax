@@ -23,11 +23,20 @@ public static class ProgramModelOpen
         if (ReadItself(path, out var why, say) is { } own) return own;
         // A SAP2000 .SDB is read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine works on the .SDB directly).
         if (Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
-            throw new EtabsException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (a {CsiProgram.Sap2000.Name} file older than version 20, or a record it does not know yet). Open it in {CsiProgram.Sap2000.Name} and export its .s2k to open it in the Engine.");
+            throw new EtabsException($"{Path.GetFileName(path)}{VersionSaid(path)} could not be read by CSI ProMax itself{(why.Length > 0 ? "" : $" (a {CsiProgram.Sap2000.Name} file older than version 20)")}, so it was not opened with parts missing. {StoppedBy(why)}Open it in {CsiProgram.Sap2000.Name} and export its .s2k to open it in the Engine.");
         // SAFE's file has no hidden-window route: only CSI ProMax's own reader opens it (SAFE 20 or newer, every record known).
-        if (IsSafe(path)) throw new EtabsException($"{Path.GetFileName(path)}{SafeSaid(path)} could not be read whole by CSI ProMax, so it was not opened with parts missing. {(why.Length > 0 ? $"What stopped it: {why.TrimEnd('.')}. " : "")}Open its .f2k, exported from {CsiProgram.Safe.Name}, instead.");
-        return OpenInProgram(path, say);
+        if (IsSafe(path)) throw new EtabsException($"{Path.GetFileName(path)}{VersionSaid(path)} could not be read whole by CSI ProMax, so it was not opened with parts missing. {StoppedBy(why)}Open its .f2k, exported from {CsiProgram.Safe.Name}, instead.");
+        // An .EDB CSI ProMax does not read whole goes through ETABS itself, as before; the answer then says which record stopped it (2026-12-30).
+        var stopped = why.Length == 0 ? "" : $"{Path.GetFileName(path)}{VersionSaid(path)} was not read by CSI ProMax itself. {StoppedBy(why)}";
+        try
+        {
+            var through = OpenInProgram(path, say);
+            return stopped.Length == 0 ? through : through with { Notes = [stopped + $"It was opened through {CsiProgram.Etabs.Name} instead.", .. through.Notes] };
+        }
+        catch (EtabsException ex) when (stopped.Length > 0) { throw new EtabsException($"{stopped}{ex.Message}"); }
     }
+
+    static string StoppedBy(string why) => why.Length > 0 ? $"What stopped it: {why.TrimEnd('.')}. " : "";
 
     /// <summary>
     /// The file read by CSI ProMax itself, with no program and no licence (Ahmed 2026-12-05 "proceed accordingly": the
@@ -36,10 +45,10 @@ public static class ProgramModelOpen
     /// </summary>
     internal static Result? ReadItself(string path, Action<string>? say = null) => ReadItself(path, out _, say);
 
-    /// <summary>The SAFE version a file's header names, for a refusal: " (SAFE 20.3.0)", or nothing when it cannot be read.</summary>
-    static string SafeSaid(string path)
+    /// <summary>The program and version a file's header names, for a refusal: " (SAFE 20.3.0)", or nothing when it cannot be read.</summary>
+    static string VersionSaid(string path)
     {
-        try { return $" ({CsiProgram.Safe.Name} {CsiProMax.ProgramFiles.SafeVersions.Name(CsiProMax.ProgramFiles.ProgramFile.Read(path))})"; }
+        try { return CsiProMax.ProgramFiles.ProgramFile.Read(path) is var file ? $" ({file.Program.Trim()} {CsiProMax.ProgramFiles.SafeVersions.Name(file)})" : ""; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException or IndexOutOfRangeException) { return ""; }
     }
 
@@ -50,7 +59,6 @@ public static class ProgramModelOpen
         try
         {
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
-            var nearest = CsiProMax.ProgramFiles.SafeVersions.Nearest(file);
             var records = CsiProMax.ProgramFiles.ProgramModel.Open(file);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
             // The joints on their own too, which the program's text has no line for (SAFE 2026-12-23, then ETABS the same day).
@@ -91,11 +99,11 @@ public static class ProgramModelOpen
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model), Rest = SafeKept.RestStamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
             var saved = CsiProMax.ProgramFiles.SafeVersions.NotWritten(file) is not null
-                ? $"the file is only read, never changed: a changed model is saved as its text file{(nearest is null ? "" : $". CSI ProMax has no file of this version to compare with, so it was read as {program.Name} file format {nearest}, which fits it byte for byte: check the model against {program.Name}")}"
+                ? $"the file is only read, never changed: a changed model is saved as its text file{CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)}"
                 : CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
-            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels, design }.Where(x => x.Length > 0)]);
+            return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels, design, CsiProMax.ProgramFiles.EdbModel.NotShown(records) }.Where(x => x.Length > 0)]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { why = ex.Message.Replace("This file cannot be changed without the program yet: ", "", StringComparison.Ordinal); return null; }
     }
@@ -121,7 +129,11 @@ public static class ProgramModelOpen
         model.ProgramVersion = file.Version;
         model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
         say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Sap2000.Name} window");
-        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; saving writes the changes into it, and a run in that version takes them straight into a copy of it.", .. new[] { aside }.Where(x => x.Length > 0)]);
+        var readOnly = CsiProMax.ProgramFiles.SafeVersions.NotWritten(file) is not null;
+        // An older version's file: what its tables leave out is said, as its text file will not have it (2026-12-30).
+        var leftOut = readOnly ? CsiProMax.ProgramFiles.SdbModel.S2k(file).Notes.Select(n => n.TrimEnd('.')).Distinct().ToList() : [];
+        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; {(readOnly ? $"the file is only read, never changed: a changed model is saved as its text file{CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)}" : "saving writes the changes into it, and a run in that version takes them straight into a copy of it")}.",
+            .. new[] { aside, leftOut.Count == 0 ? "" : $"In {Path.GetFileName(path)} but not shown by the Engine, and not in a text file it saves: {string.Join("; ", leftOut)}." }.Where(x => x.Length > 0)]);
     }
 
     /// <summary>The file opened in the program, hidden, as before: for files CSI ProMax cannot read itself.</summary>
