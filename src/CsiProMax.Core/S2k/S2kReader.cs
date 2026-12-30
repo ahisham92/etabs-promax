@@ -345,6 +345,19 @@ public static partial class S2kReader
         SapLoadTables.Read(m, t, known);
         // SAP2000's own per-object assignment and load tables (SapObjectTables) onto each object's Assign.Tables, every
         // field as the file has it, so they follow the object; a table naming an object the Modeler has not got stays kept.
+        foreach (var folded in new[] { SapObjectTables.Nonprismatic, SapObjectTables.TargetPosition })
+        {
+            var (kind, _, fields) = SapObjectTables.Tables[folded];
+            foreach (var r in T(t, SapObjectTables.InRowOf(folded)!))
+            {
+                var mine = fields.Where(f => S(r, f).Length > 0).ToDictionary(f => f, f => S(r, f), StringComparer.Ordinal);
+                if (mine.Count == 0 || mine.GetValueOrDefault("NPSectType") == "Default") continue; // Default is what no row says
+                Assign? a = kind == "frame" ? frameAt.TryGetValue(S(r, "Frame"), out var fa) ? m.LineAssigns.Find(x => x.Label == fa.Label && x.Story == fa.Story) : null
+                    : joints.ContainsKey(S(r, "Joint")) ? PointOf(S(r, "Joint")) : null;
+                if (a is null) { notes.Add($"{folded}: {S(r, SapObjectTables.KeyField(kind))} is not one object here; left out."); continue; }
+                (a.Tables ??= new(StringComparer.OrdinalIgnoreCase))[folded] = [mine];
+            }
+        }
         foreach (var name in t.Keys.Where(k => SapObjectTables.Has(k) && (!known.Contains(k) || SapObjectTables.AlsoNative.Contains(k, StringComparer.OrdinalIgnoreCase))).ToList())
         {
             var full = SapObjectTables.Name(name);
@@ -366,7 +379,7 @@ public static partial class S2kReader
                 var a = Owner(r)!;
                 a.Tables ??= new(StringComparer.OrdinalIgnoreCase);
                 var list = a.Tables.TryGetValue(full, out var have) ? have : a.Tables[full] = [];
-                list.Add(r.Where(kv => !kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal));
+                list.Add(r.Where(kv => !kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).ToDictionary(kv => kv.Key, kv => full == "Frame Fireproofing Assignments" && kv.Key == "Type" ? SapObjectTables.FireproofingType(kv.Value) : kv.Value, StringComparer.Ordinal));
             }
         }
 
@@ -487,7 +500,7 @@ public static partial class S2kReader
             var name = S(r, "Material");
             var type = S(r, "Type") switch
             {
-                "Concrete" => "Concrete", "Steel" => "Steel", "Rebar" => "Rebar", "Tendon" => "Tendon", "Aluminum" => "Aluminum", "ColdFormed" => "ColdFormed", "Masonry" => "Masonry", _ => "Other",
+                "Concrete" => "Concrete", "Steel" => "Steel", "Rebar" => "Rebar", "Tendon" => "Tendon", "Aluminum" => "Aluminum", "ColdFormed" => "ColdFormed", "Masonry" => "Masonry", "Soil" => "Soil", _ => "Other",
             };
             var values = new Dictionary<string, double>();
             if (basic.TryGetValue(name, out var b))

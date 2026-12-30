@@ -439,6 +439,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             "frame" => m.FrameObj.SetSelected(name, true, 0),
             "area" => m.AreaObj.SetSelected(name, true, 0),
             "point" => m.PointObj.SetSelected(name, true, 0),
+            "tendon" => m.TendonObj.SetSelected(name, true, 0), // its pieces are frame elements in the results (Others in NumericResults)
             _ => throw new EtabsException($"'{kind}' can't be selected: use frame, area or point."),
         }, $"select {kind} {name}");
     });

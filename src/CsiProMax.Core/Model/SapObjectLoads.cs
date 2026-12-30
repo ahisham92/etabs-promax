@@ -51,6 +51,7 @@ public static class SapObjectLoads
         store = SapObjectTables.Name(store);
         var (kind, _, fields) = SapObjectTables.Tables[store];
         var byPattern = fields.Contains("LoadPat") && !PerObject.Contains(store);
+        if (option != "delete") rows = CheckOwn(m, store, rows);
         if (byPattern && string.IsNullOrWhiteSpace(pattern)) throw new ArgumentException("Name the load pattern.");
         foreach (var p in rows.Select(r => r.FirstOrDefault(kv => kv.Key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)).Value).Append(byPattern ? pattern : null).Where(p => !string.IsNullOrEmpty(p)))
             if (!m.LoadPatterns.Exists(x => x.Name == p)) throw new ArgumentException($"There is no load pattern '{p}'.");
@@ -133,6 +134,37 @@ public static class SapObjectLoads
             SapOtherObjects.Set(m, kind, [n], new Dictionary<string, List<Dictionary<string, string>>> { [table] = full });
         }
         return objects.Distinct().Count();
+    }
+
+    /// <summary>What SAP2000's own forms ask of these rows: a fireproofing type of its list, a nonprismatic length and place that can be, a target of a load case.</summary>
+    private static IReadOnlyList<Dictionary<string, string>> CheckOwn(StructuralModel m, string store, IReadOnlyList<Dictionary<string, string>> rows)
+    {
+        if (store != SapObjectTables.Nonprismatic && store != SapObjectTables.TargetPosition && store != "Frame Fireproofing Assignments") return rows;
+        var made = rows.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)).ToList();
+        foreach (var r in made)
+        {
+            string At(string k) => (r.GetValueOrDefault(k) ?? "").Trim();
+            double Number(string k, string what, Func<double, bool> fits) => double.TryParse(At(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) && fits(v) ? v : throw new ArgumentException($"{k}: {what}.");
+            if (store == SapObjectTables.Nonprismatic)
+            {
+                r["NPSectType"] = At("NPSectType").Equals("Advanced", StringComparison.OrdinalIgnoreCase) ? "Advanced" : At("NPSectType") is "" || At("NPSectType").Equals("Default", StringComparison.OrdinalIgnoreCase) ? "Default" : throw new ArgumentException("NPSectType is Default or Advanced.");
+                if (r["NPSectType"] == "Default") { r.Remove("NPSectLen"); r.Remove("NPSectRD"); continue; }
+                Number("NPSectLen", "the total nonprismatic section length is a number above 0", v => v > 0);
+                Number("NPSectRD", "the relative distance along the nonprismatic section to the frame's I end is from 0 to 1", v => v is >= 0 and <= 1);
+            }
+            else if (store == SapObjectTables.TargetPosition)
+            {
+                foreach (var k in new[] { "TargetGX", "TargetGY", "TargetGZ" }) Number(k, "the target position is given in X, Y and Z, each a number", _ => true);
+                if (At("TargetCase").Length > 0 && !RunCases.List(m).Any(c => c.Name == At("TargetCase"))) throw new ArgumentException($"There is no load case '{At("TargetCase")}'.");
+                if (At("TargetSF").Length > 0) Number("TargetSF", "the target scale factor is a number", _ => true);
+            }
+            else
+            {
+                if (At("Type").Length > 0) r["Type"] = SapObjectTables.FireproofingType(At("Type")) is var type && SapObjectTables.FireproofingTypes.Contains(type) ? type : throw new ArgumentException($"A fireproofing Type is one of {string.Join(", ", SapObjectTables.FireproofingTypes)}, not '{At("Type")}'.");
+                r.Remove("WtPerLen"); // SAP2000 works it out
+            }
+        }
+        return made;
     }
 
     private static (Assign A, string Label) Find(StructuralModel m, string kind, string o)
