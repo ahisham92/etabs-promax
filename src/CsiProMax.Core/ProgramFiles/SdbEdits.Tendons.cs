@@ -24,11 +24,8 @@ public sealed partial class SdbEdits
     static double Dist((double X, double Y, double Z) a, (double X, double Y, double Z) b) => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y) + (b.Z - a.Z) * (b.Z - a.Z));
 
     /// <summary>The tendon sections' list, where the model keeps it, or null when it has none.</summary>
-    List<Value>? TendonSectionList()
-    {
-        var block = root.Items!.FirstOrDefault(v => v.Kind == Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true);
-        return block?.Items!.Where(x => x.Kind == Kind.Present).SelectMany(p => p.Items ?? []).FirstOrDefault(x => x.Name == "TendonSections")?.Items;
-    }
+    List<Value>? TendonSectionList() =>
+        PlacesAfter("LinkProperties").SelectMany(p => p.Items ?? []).FirstOrDefault(x => x.Name == "TendonSections")?.Items;
 
     /// <summary>Adds a tendon from joint I to joint J along its segments, as the four tendon tables imported saved it (T01,
     /// P01-B2 straight and level; sap-tendon-shapes P1/S1 a parabola, P2/S2 sloping, P3 three linear segments; Ahmed's PC

@@ -480,7 +480,7 @@ static class SdbModelTests
             // A combination SAP2000 made from Add Default Design Combos keeps its name a second time after the notes
             // (sap-vars y001: UDCON1); an ordinary one has an empty text there, the byte read as a flag before.
             var combo = layouts.Of("COMBOARRAY", 4)!;
-            Check(combo[3] is { Kind: RecordLayouts.Kind.Text, Name: null } && combo[4].Name == "Type" && combo[5].Name == "NumCases" && combo.Count == layouts.Of("COMBOARRAY", 3)!.Count + 1, "a combination's second name");
+            Check(combo[3] is { Kind: RecordLayouts.Kind.Text, Name: null } && combo[4].Name == "Type" && combo[5].Name == "NumCases" && layouts.Of("COMBOARRAY", 3) is { } older && older.Count == combo.Count && older[^1].Kind == RecordLayouts.Kind.Absent && combo[^1].Kind == RecordLayouts.Kind.Raw, "a combination's second name");
             // Ahmed's real model D19011 (big test, 2026-12-05) has tendon sections, tendon objects and steel overwrites:
             // each list is a present byte and a count, with no flag of its own, and a bridge code name sits inside the
             // bridge design record ("None" there, "AASHTO LRFD" on the pile model).

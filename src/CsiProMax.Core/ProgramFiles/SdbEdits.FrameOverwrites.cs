@@ -218,9 +218,8 @@ public sealed partial class SdbEdits
             if (f[FMesh].Number > 0 && f[FOverwrite].Number != shape.Procedure) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrites: the frame has overwrites of another design");
             if (holder is null)
             {
-                // The list sits, present or not, in the version block after the design's preferences (D19011 has the steel one, P01 has none).
-                var at = root.Items!.FindIndex(x => x.Name == own.Record);
-                var present = root.Items.Skip(at + 1).TakeWhile(x => x.Name is null or "").SelectMany(x => x.Items ?? []).FirstOrDefault(x => x.Kind == Kind.Present) ?? throw NoTemplate($"the {kind.ToLowerInvariant()} design overwrites");
+                // The list sits, present or not, after the design's preferences (D19011 has the steel one, P01 has none).
+                var present = PlacesAfter(own.Record).FirstOrDefault() ?? throw NoTemplate($"the {kind.ToLowerInvariant()} design overwrites");
                 present.Items = [holder = new Value { Kind = steel ? Kind.ListNoFlag : Kind.List, Name = own.Overwrites, Items = [] }];
                 // SAP2000 has opened 30 files with a first concrete overwrite, 7 with aluminum and cold formed ones, none with steel yet (2026-12-24).
                 if (steel) NotProven("the model's first steel design overwrite");

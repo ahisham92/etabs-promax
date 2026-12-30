@@ -45,7 +45,7 @@ static class Etabs21LayoutTests
             Check(layouts.Of("FrameSection", 15)!.Count == layouts.Of("FrameSection", 14)!.Count + 2, "frame section 15 is 14 and two numbers");
             Check(layouts.Of("HingeProperty", 9)!.Count(f => f.Kind == RecordLayouts.Kind.Record) == layouts.Of("HingeProperty", 10)!.Count(f => f.Kind == RecordLayouts.Kind.Record) - 1, "hinge 9 has no ASCE 41-23 part");
             Check(layouts.Of("CompositeColumnPreferences", 2)![^1].Kind == RecordLayouts.Kind.Record, "the column preferences end in their Eurocode 4 part");
-            Check(layouts.Of("SteelPreferences", 13)![^1].Kind == RecordLayouts.Kind.Before, "the steel preferences' last byte only before 21.3");
+            Check(layouts.Of("SteelPreferences", 13)!.Any(f => f.Kind == RecordLayouts.Kind.Aside && f.Items![0].Kind == RecordLayouts.Kind.Before), "the steel preferences' last byte only before 21.3");
             Check(layouts.OfSection(3)!.Count == 9 && layouts.OfSection(3, 2305)!.Count == 9, "section 3: nine lists in 22.4 and 23.x");
             Check(new[] { 2001, 2103, 2120 }.All(v => layouts.OfSection(3, v)!.Count == 8 && layouts.OfSection(3, v)!.All(f => f.Kind == RecordLayouts.Kind.List)), "eight in 20.1, 21.0 and 21.2");
         });

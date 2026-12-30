@@ -18,7 +18,8 @@ namespace CsiProMax.ProgramFiles;
 /// only when a byte before them is 1. <c>Y(...)</c> right after a <c>Z(...)</c>: fields that are there only when
 /// that byte is 0, with no byte of their own (a record that holds either a list or one item written inline); right after
 /// an <c>i</c>: fields that are there only when that number is not 0 (a beam's web openings after their count).
-/// <c>I(...)</c> fields that are there only when the last byte named <c>If</c> before them was 1, also from inside a <c>Z(...)</c>.
+/// <c>I(...)</c> fields that are there only when the last byte named <c>If</c> before them was 1, also from inside a <c>Z(...)</c>;
+/// <c>J(...)</c> the same by the last byte named <c>Results</c> (a designed wall keeps its results after its overwrites).
 /// Right after a <c>b L(...)</c>: fields that are there only when that byte is 1 (composite beams' design envelopes).
 /// <c>Q(...)</c> a value the user may have overwritten: the 4-byte number -1 when not, 0 and then the fields when so
 /// (a composite beam's design overwrites). <c>Q()</c> is one no save has shown filled: a file that has it is refused.</item>
@@ -30,7 +31,8 @@ namespace CsiProMax.ProgramFiles;
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
 /// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
 /// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section). <c>Class&lt;Owner@2</c> is a line for a record
-/// read inside a record of class Owner; it wins over <c>Class@2</c> there.</item>
+/// read inside a record of class Owner; it wins over <c>Class@2</c> there. <c>Class&lt;Owner.3@2</c> is the same for
+/// owners of format 3 only (a composite column's Eurocode items before its format 4).</item>
 /// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
 /// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
 /// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
@@ -45,6 +47,11 @@ namespace CsiProMax.ProgramFiles;
 /// place in the bytes stays true with and without the lists.</item>
 /// <item><c>D(...)</c> fields that are there only when the last byte of the design preferences record read before it is 1:
 /// SAP2000 saves the results of a concrete design after the overwrites, and says so there (DR save, 2026-12-24).</item>
+/// <item><c>-d:Name</c> (and <c>-L:Name</c> for a list) a field the newest version's record has and this older one has not, <c>x42/63</c> a block of 42
+/// bytes whose newest form has 63, and <c>A(...)</c> fields only the older record has, kept with the field before them:
+/// so every field of an older version's record is at the place the Engine looks for it at in the newest (2026-12-30).</item>
+/// <item><c>P(...)</c> fields read to know how long they are, and kept together as one block of bytes: a block of settings
+/// with a text in it (a zip code), whose places the Engine knows by the byte (2026-12-30).</item>
 /// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
 /// <item><c>x@S_HingeCurveData+432</c> is one block of bytes that ends that many bytes past the name of the next record of
 /// that class in it: a record made of others whose lists change its length.</item>
@@ -54,9 +61,9 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten, Absent, Aside, Block }
 
-    public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0);
+    public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0, int Pad = 0);
 
     /// <summary>The bytes a field of an R(...) block takes with its lists empty.</summary>
     static int BlockSize(Field f) => f.Kind switch
@@ -161,7 +168,7 @@ public sealed class RecordLayouts
                 tokens.Add(")"); tokens.Add(spec[(i + 1)..stop]); i = stop; continue;
             }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
-            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' or 'Q' or 'D' or 'I' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' or 'Q' or 'D' or 'I' or 'J' or 'A' or 'P' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
             if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
             {
                 var open = spec.IndexOf('(', i);
@@ -206,7 +213,7 @@ public sealed class RecordLayouts
                 fields.Add(new Field(Kind.Named, t[1..]));
                 continue;
             }
-            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(" or "Q(" or "D(" or "I(")
+            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(" or "Q(" or "D(" or "I(" or "J(" or "A(" or "P(")
             {
                 var inner = Sequence(tokens, ref at, ")");
                 if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
@@ -215,13 +222,28 @@ public sealed class RecordLayouts
                 if (at < tokens.Count && tokens[at].StartsWith(':')) groupName = tokens[at++][1..];
                 fields.Add(new Field(t switch
                 {
-                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "D(" => Kind.WhenDesigned, "I(" => Kind.When, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "Q(" => Kind.Overwritten, "E(" => Kind.RestOfList, _ => Kind.Group,
-                }, groupName, Items: inner, Size: t == "R(" ? inner.Sum(BlockSize) : 0));
+                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "D(" => Kind.WhenDesigned, "I(" or "J(" => Kind.When, "A(" => Kind.Aside, "P(" => Kind.Block, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "Q(" => Kind.Overwritten, "E(" => Kind.RestOfList, _ => Kind.Group,
+                }, groupName, Items: inner, Size: t == "R(" ? inner.Sum(BlockSize) : t == "J(" ? 1 : 0));
                 continue;
             }
             if (t.Length > 1 && t[0] == 'x' && int.TryParse(t.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var size))
             {
                 fields.Add(new Field(Kind.Raw, Size: size));
+                continue;
+            }
+            // x42/63: 42 bytes in the file, kept with the 21 zeros that bring them to the newest version's 63.
+            if (t.Length > 3 && t[0] == 'x' && t.IndexOf('/') is > 1 and var slash
+                && int.TryParse(t.AsSpan(1, slash - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var here) && int.TryParse(t.AsSpan(slash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var whole))
+            {
+                fields.Add(new Field(Kind.Raw, Size: here, Pad: whole - here));
+                continue;
+            }
+            // -d:Name: a field the newest version has and this one has not.
+            if (t.Length > 1 && t[0] == '-')
+            {
+                var first = 0;
+                fields.Add(new Field(Kind.Absent, Items: t.StartsWith("-L", StringComparison.Ordinal) ? [new Field(Kind.List, t.Length > 3 ? t[3..] : null, Items: [])]
+                    : Sequence([t[1..]], ref first, null)));
                 continue;
             }
             // x@S_HingeCurveData+432: bytes up to that many past the name of the next record of that class.

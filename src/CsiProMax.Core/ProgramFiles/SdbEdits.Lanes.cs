@@ -33,13 +33,25 @@ public sealed partial class SdbEdits
         || f.Items is { } items && items.Count == n && c.Field("NumLaneFactors")?.Number == n
             && items.Select((r, k) => r.Items![0].Number == 0 && (r.Items[1].Number == LaneFactor(k + 1, IsMovingCase(c)) || r.Items[1].Number == k + 1) && (r.Items[2].Double == 1 || IsMovingCase(c))).All(x => x));
 
-    /// <summary>The cable and tendon section lists sit, present or not, in the version block that holds the link
-    /// properties: the cables' first, the tendons' second (C01 and D19011).</summary>
+    /// <summary>The places for lists the model may not have (a "present or not" each) after the record or list <paramref name="name"/>
+    /// of the model and before the next one that is always there. They stand among the model's own items or in a version block,
+    /// as the layout has them (the older versions' layout of 2026-12-30 took the blocks away).</summary>
+    public static List<Value> PlacesAfter(Value model, string name)
+    {
+        var items = model.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items ?? [] : [v]).ToList();
+        var at = items.FindIndex(v => v.Name == name);
+        if (at < 0) return [];
+        // The bridges' links come between the links and the cables.
+        return [.. items.Skip(at + 1).SkipWhile(v => name == "LinkProperties" && v.Name == "FDLinkProperties").TakeWhile(v => v.Name is null or "").Where(v => v.Kind == Kind.Present)];
+    }
+
+    List<Value> PlacesAfter(string name) => PlacesAfter(root, name);
+
+    /// <summary>The cable and tendon section lists sit, present or not, right after the link properties: the cables' first,
+    /// the tendons' second (C01 and D19011).</summary>
     Value SectionPlace(int which)
     {
-        var block = root.Items!.FirstOrDefault(v => v.Kind == Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
-            ?? throw NoTemplate("the block that holds cable and tendon sections");
-        var present = block.Items!.Where(x => x.Kind == Kind.Present).ToList();
+        var present = PlacesAfter("LinkProperties");
         if (present.Count != 2) throw NoTemplate("the cable and tendon sections' places");
         return present[which];
     }

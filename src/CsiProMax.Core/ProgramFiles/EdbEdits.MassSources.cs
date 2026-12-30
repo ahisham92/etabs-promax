@@ -17,6 +17,7 @@ public sealed partial class EdbEdits
         // SAFE 20.1 (file format 19.16) keeps its mass sources after their count as ETABS does: Ehab's mass-source.FDB, SAFE
         // 20.1's own Define > Mass Source > Add New, holds MsSrc1 and MsSrc2 there (issue 784, 2026-12-17).
         var item = Model.Section(1).Items is { Count: > 5 } s1 ? s1[5] : null;
+        if (item?.Absent == true) item = Model.Section(1).Items![4].Field("MassSources"); // ETABS 20.0 keeps them inside its analysis model info
         if (item is not { Kind: Kind.List or Kind.ListNoFlag }) throw NoTemplate("section 1's list of mass sources");
         return item.Items ??= [];
     }

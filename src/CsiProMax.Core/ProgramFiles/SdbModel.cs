@@ -117,7 +117,14 @@ public static class SdbModel
     };
 
     /// <summary>The units a file's values are in (ProjectStartUp's first number), as PROGRAM CONTROL writes them.</summary>
-    internal static readonly Dictionary<long, string> Units = new() { [12] = "Tonf, m, C" };
+    /// <remarks>The numbers of the program's API list of units (eUnits): the examples of SAP2000 20.1 to 26.3 are in
+    /// eight of them, each with the sizes and strengths its unit gives (2026-12-30). With 12 alone a model in kip and inch
+    /// opened as if it were in kN and m.</remarks>
+    public static readonly Dictionary<long, string> Units = new()
+    {
+        [1] = "Lb, in, F", [2] = "Lb, ft, F", [3] = "Kip, in, F", [4] = "Kip, ft, F", [5] = "KN, mm, C", [6] = "KN, m, C", [7] = "Kgf, mm, C", [8] = "Kgf, m, C",
+        [9] = "N, mm, C", [10] = "N, m, C", [11] = "Tonf, mm, C", [12] = "Tonf, m, C", [13] = "KN, cm, C", [14] = "Kgf, cm, C", [15] = "N, cm, C", [16] = "Tonf, cm, C",
+    };
 
     sealed class Writer(Value model, string program, string version)
     {
@@ -821,7 +828,8 @@ public static class SdbModel
                         // Field 15 decides it: a line added in SAP2000's Grids form has 16 = 2 whatever its end, and 15 = 1 is exported
                         // Start (sap-writer-z z003g); on every older sample 16 went with 15.
                         // An X line with 15 = 1 and 16 = 2, as the Engine once wrote it, is exported End: its end is field 16 (NP5, 2026-12-24).
-                        Add(r, "BubbleLoc", axis == "X" ? Word("Grid bubble place", At(guide, 16).Number, (1, "Start"), (2, "End")) : Word("Grid bubble place", At(guide, 15).Number, (1, "Start"), (0, "End")), at + (axis == "X" ? ".16" : ".15"));
+                        // SAP2000 20 has no field 16: 15 decides there for every line (2026-12-30).
+                        Add(r, "BubbleLoc", axis == "X" && !At(guide, 16).Absent ? Word("Grid bubble place", At(guide, 16).Number, (1, "Start"), (2, "End")) : Word("Grid bubble place", At(guide, 15).Number, (1, "Start"), (0, "End")), at + (axis == "X" ? ".16" : ".15"));
                         // The system's bubble size is given on its first grid line (sap-vars v131: 3.25).
                         // Whether all lines are shown is a flag of the system, given on its first line (sap-vars w003: No is 0).
                         if (first) Add(r, "AllVisible", Yes(At(cs, 34).Number), from + ".34");
@@ -872,7 +880,8 @@ public static class SdbModel
                 foreach (var (h, off, hf, t, at) in blocks)
                 {
                 // The coupled model, for the type's table: 1 none, 2 von Mises, 3 modified Darwin-Pecknold (sap-vars v110 to v112).
-                var coupled = Word($"Material {name} coupled model", At(h, 22 - off).Number, (1, "None"), (2, "Von Mises"), (3, "Modified Darwin-Pecknold"));
+                // A file older than SAP2000 22 has none.
+                var coupled = At(h, 22 - off).Absent ? null : Word($"Material {name} coupled model", At(h, 22 - off).Number, (1, "None"), (2, "Von Mises"), (3, "Modified Darwin-Pecknold"));
                 void Temp(List<(string, string, string)> r) { if (byTemp) Add(r, "Temp", N(t.Field("Temperature")!.Double), at + ".Temperature"); }
                 var mech = Row("MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES");
                 Add(mech, "Material", name, from + ".Name");
@@ -1189,7 +1198,8 @@ public static class SdbModel
                 if (shape is 1 or 2 or 3 or 4 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on D19011; channel, tee, angle: P4)");
                 foreach (var (k, f) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                     ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") })
-                    Add(row, k, N(s.Field(f)!.Double), $"{from}.{f}");
+                    // SAP2000 20 kept one modulus an axis, before the plastic ones, and 0 in today's four (W18X50 of its own examples: 88.9 and 10.7).
+                    Add(row, k, N(s.Field("As3")!.After is { Count: 2 } one && f.StartsWith("S", StringComparison.Ordinal) && s.Field(f)!.Double == 0 ? one[f.StartsWith("S33", StringComparison.Ordinal) ? 0 : 1].Double : s.Field(f)!.Double), $"{from}.{f}");
                 // The product of inertia, centre of gravity offsets and shear centre eccentricities (sap-vars x008: a General
                 // section with I23 0.001 and the four 0.01 to 0.04, set by table).
                 foreach (var (k, at) in new[] { ("I23", 47), ("CGOffset3", 22), ("CGOffset2", 23), ("EccV2", 24), ("EccV3", 25) })
@@ -2186,6 +2196,7 @@ public static class SdbModel
 
         void Areas()
         {
+            var unset = 0;
             for (var i = 0; i < areas.Count; i++)
             {
                 var a = areas[i];
@@ -2241,10 +2252,12 @@ public static class SdbModel
                 // An area whose section is a plane has no design procedure (sap-vars v023).
                 var section = a.Field("Section")!.Number;
                 if (section >= 1 && section <= shells.Count && BitConverter.ToInt32(At(shells[(int)section - 1], 12).Bytes, 0) != 0) continue;
+                if (At(a, 1).Bytes[11] == 0) { unset++; continue; } // SAP2000 20 to 25 write 0 in most areas: no export shows its word
                 var p = Row("AREA DESIGN PROCEDURES");
                 Add(p, "Area", name, from + ".Name");
                 Add(p, "DesignProc", Word($"Area {name} design procedure", At(a, 1).Bytes[11], (11, "Concrete Shell Design"), (9, "No Design")), from + ".1 byte 11");
             }
+            if (unset > 0) notes.Add($"{unset} area(s) have design procedure code 0, which is not learnt yet; left out.");
         }
 
         /// <summary>Solids: their joints, property and edge constraint (sap-kinds-am S02 to S06, SAP2000 26.3, 2026-12-06:
