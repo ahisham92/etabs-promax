@@ -100,7 +100,7 @@ public static class F2kReader
             if (!named.Add(n)) n = n + " " + i.ToString(CultureInfo.InvariantCulture);
             return R(("AxisDir", "Z"), ("GridID", n), ("XRYZCoord", N(z)));
         }));
-        Put("GRID LINES", T("GRID DEFINITIONS - GRID LINES").Select(g => R(("AxisDir", S(g, "Grid Line Type").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X"), ("GridID", S(g, "ID")), ("XRYZCoord", S(g, "Ordinate")),
+        Put("GRID LINES", T("GRID DEFINITIONS - GRID LINES").Where(g => !OtherSystem(T, g)).Select(g => R(("AxisDir", S(g, "Grid Line Type").StartsWith("Y", StringComparison.OrdinalIgnoreCase) ? "Y" : "X"), ("GridID", S(g, "ID")), ("XRYZCoord", S(g, "Ordinate")),
             ("Visible", S(g, "Visible", "Yes")), ("BubbleLoc", S(g, "Bubble Location")))));
 
         // Materials: the same fields as SAP2000's, in tables of other names.
@@ -421,6 +421,26 @@ public static class F2kReader
         {
             if (S(grid, "Name") is { Length: > 0 } gridName) m.GridSystem = gridName;
             if (grid.ContainsKey("Bubble Size") && D(grid, "Bubble Size") > 0) StoryGridOptions.Set(m.GridSystemExtra, "BUBBLESIZE", E2kText.Number(D(grid, "Bubble Size")), quoted: false);
+            Place(grid, m.GridSystemExtra);
+            foreach (var more in T("GRID DEFINITIONS - GENERAL").Skip(1).Where(r => S(r, "Name").Length > 0 && OtherSystem(T, r)))
+            {
+                var system = new GridSystemDef { Name = S(more, "Name"), Extra = ["TYPE", E2kText.Quote(S(more, "Type", "Cartesian").ToUpperInvariant())] };
+                Place(more, system.Extra);
+                if (D(more, "Bubble Size") > 0) StoryGridOptions.Set(system.Extra, "BUBBLESIZE", E2kText.Number(D(more, "Bubble Size")), quoted: false);
+                m.MoreGridSystems.Add(system);
+            }
+            foreach (var g in T("GRID DEFINITIONS - GRID LINES").Where(g => OtherSystem(T, g)))
+            {
+                var line = new GridLine { Label = S(g, "ID"), Direction = S(g, "Grid Line Type", "X")[..1].ToUpperInvariant(), Coordinate = D(g, "Ordinate"), System = S(g, "Name") };
+                StoryGridOptions.SetGrid(line, S(g, "Visible", "Yes") != "No", S(g, "Bubble Location", line.Direction == "Y" ? "Start" : "End"));
+                m.Grids.Add(line);
+            }
+
+            void Place(Dictionary<string, string> r, List<string> extra)
+            {
+                if (D(r, "Ux") == 0 && D(r, "Uy") == 0 && D(r, "Rz") == 0) return;
+                foreach (var (k, f) in new[] { ("UX", "Ux"), ("UY", "Uy"), ("RZ", "Rz") }) StoryGridOptions.Set(extra, k, E2kText.Number(D(r, f)), quoted: false);
+            }
         }
 
         // Wall sections and one-way slabs: SAP2000's area sections, which the file is read through, have no wall kind and
@@ -439,6 +459,10 @@ public static class F2kReader
                 line.InsertRange(at >= 0 && at + 2 <= line.Count ? at + 2 : line.Count, ["ONEWAYLOADDIST", E2kText.Quote("Yes")]);
             }
     }
+
+    /// <summary>True for a grid system, or a grid line of one, after the file's first: read as systems of their own (2026-12-30).</summary>
+    private static bool OtherSystem(Func<string, List<Dictionary<string, string>>> T, Dictionary<string, string> row) =>
+        T("GRID DEFINITIONS - GENERAL").FirstOrDefault() is { } first && S(first, "Name") is { Length: > 0 } name && S(row, "Name") is { Length: > 0 } own && own != name;
 
     /// <summary>
     /// SAFE's own slab objects and definitions, read into the model as the Engine's tools make them, so the Engine shows

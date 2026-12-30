@@ -232,6 +232,8 @@ static class EditCarryTests
         ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}],"system_name":"CPM-GS","bubble_size":1.7}"""),
         ("define_grids", """{"grids":[{"label":"CPM1","direction":"X","coordinate":{xm}}],"bubble_size":1.7}"""),
         ("define_grids", """{"grids":[],"bubble_size":0.5}"""),
+        // A second grid system with its own place, turn and line (SAFE's .f2k gave its lines to the first until 2026-12-30).
+        ("define_grid_system", """{"name":"CPM-G2","origin_x":5,"origin_y":3,"rotation":30,"bubble_size":1.5,"grids":[{"label":"Q1","direction":"X","coordinate":2},{"label":"Q2","direction":"Y","coordinate":1}]}"""),
         ("define_group", """{"name":"Story1"}"""),
         ("define_grids", """{"grids":[{"label":"\u0022","direction":"Y","coordinate":1}]}"""),
         // A support joint at the base in a group: SAFE's file left it out, as only the slab level's points were looked at.
@@ -443,6 +445,7 @@ static class EditCarryTests
         ["safe define_diaphragm"] = "SAFE has no diaphragms",
         ["safe define_diaphragm>assign_diaphragm_data"] = "SAFE has no diaphragms",
         ["safe define_function"] = "SAFE has no time history or spectrum functions",
+        ["safe set_reference_geometry"] = "reference points and planes are in SAFE's own .FDB; no SAFE text file with one shows its table yet",
         ["safe define_link"] = "SAFE has no link properties",
         ["safe define_pier_spandrel"] = "pier and spandrel labels are ETABS's own; SAFE has none",
         ["safe define_shell_type"] = "SAFE reads a wall section back as a slab of its thickness",
@@ -482,6 +485,10 @@ static class EditCarryTests
         // written fixed again, as F2kWriter gives a far end with no restraint ("as SAFE makes it"). What SAFE writes for a
         // free far end is not captured yet, so it is not written from memory.
         ("safe set_supports", "\"type\":\"free\"", "pointassign", "GAP: SAFE's own file for a column whose far end is free is still to be captured"),
+        // SAFE's text file is one story: a grid system's own story range, general lines and reference points have no table seen in one.
+        ("safe define_grid_system", "", "_story=", "a SAFE text file has one story, so no story range"),
+        ("safe define_grid_system", "", ".general_grids", "GAP: no SAFE text file with a general grid line shows its table yet"),
+        ("safe define_grid_system", "", ".reference_p", "GAP: no SAFE text file with a reference point or plane shows its table yet"),
         // Found by the random edits once the slab tools were hidden on SAP2000 (PR 763, 2026-12-14), which moved the random
         // picks: the model's only bar material deleted comes back from the .s2k as the Engine's own default bar, which the
         // concrete sections' and preferences' rows still name (S2kReader keeps a material that is named). A gap of the
