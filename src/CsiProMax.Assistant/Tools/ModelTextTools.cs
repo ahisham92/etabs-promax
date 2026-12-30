@@ -176,10 +176,10 @@ public static class ModelTextTools
             result["kept_as_written"] = "The Modeler keeps this section word for word; it goes into the file for the program to read.";
         if (a.Flag("check_only")) { result["note"] = "Only checked: nothing was changed."; return result; }
         // On a model read from the program's own file, only what the text changed is taken from the text: the .e2k has no place
-        // for SAP2000's colours, notes and other table values of a definition, and a combination written by hand on D19011
+        // for SAP2000's colours, notes and other table values of a definition, and a combination written by hand on Model-B
         // lost them for every section and material (every-command run, 2026-12-23).
         if (old.OpenedFrom is not null) next = OnlyChanged(old, oldText, next);
-        // CSI's names are the same in any capitals: "Dead" typed in a combination is the model's own DEAD (D19011).
+        // CSI's names are the same in any capitals: "Dead" typed in a combination is the model's own DEAD (Model-B).
         foreach (var line in next.Combos.SelectMany(c => c.Lines))
             for (var i = 0; i + 1 < line.Count; i++)
                 if (line[i] == "LOADCASE" && line[i + 1].Trim('"') is var typed && !next.LoadCases.Exists(c => c.Name == typed)

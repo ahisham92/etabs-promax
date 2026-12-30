@@ -57,7 +57,7 @@ static class EdbColumnBarsTests
                     var drawn = file.Section(2).Field("FrameSections")!.Items!.First(f => f.Field("Name")?.Text == "ConcCol").Field("Rebars")!.Items!;
                     var inset = 45 + Math.Sqrt(4 * c[22].Double / Math.PI) + Math.Sqrt(4 * 314 / Math.PI) / 2;
                     Check(drawn.All(b => b.Field("Area")!.Double == 314) && Math.Abs(drawn[0].Field("X")!.Double - inset) < 1e-9 * inset, $"the drawn bars: {drawn[0].Field("X")!.Double} and {drawn[0].Field("Area")!.Double}, not {inset} and 314");
-                    // Opened again, the names are on the column (SAFE 22.7's P0155 061520, 2026-12-23), and a second save has nothing to write.
+                    // Opened again, the names are on the column (SAFE 22.7's Model-A 061520, 2026-12-23), and a second save has nothing to write.
                     var again = EdbSave.Open(work);
                     var named = DefineTables.BarSizes(again.FrameSections.Find(f => f.Name == "ConcCol")!);
                     Check(named.GetValueOrDefault("BarSizeLong") == "CPM20" && named.GetValueOrDefault("BarSizeCorn") == "CPM20" && named.GetValueOrDefault("BarSizeConf") == "8", "opened again: " + string.Join(", ", named));

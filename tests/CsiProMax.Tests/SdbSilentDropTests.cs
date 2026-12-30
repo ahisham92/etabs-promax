@@ -8,7 +8,7 @@ using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
-/// SAP2000 silent drops of the every-command test on the pile model P01 and D19011 (2026-12-14): a step that changed the
+/// SAP2000 silent drops of the every-command test on the pile model P01 and Model-B (2026-12-14): a step that changed the
 /// Engine's model while nothing reached the .SDB and nothing was said. Ahmed's rule: a change is written, or refused by
 /// name. A deck section is hidden on a SAP2000 model, Story Data's ETABS-only fields are refused on one, and a section's
 /// rebar the .SDB has no row for is named by the save.

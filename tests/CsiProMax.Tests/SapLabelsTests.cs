@@ -87,7 +87,7 @@ static class SapLabelsTests
             Check(Refused(link, new { joints = new Dictionary<string, string> { ["99"] = "5" } }).Contains("no joint 99", StringComparison.Ordinal), "a joint that is not there");
         });
 
-        // On the real files: CPM_SAP_BUTTONS=<model.sdb> (P01, D19011).
+        // On the real files: CPM_SAP_BUTTONS=<model.sdb> (P01, Model-B).
         if (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") is { Length: > 0 } file && File.Exists(file))
         {
             void Saved(string what, object args)

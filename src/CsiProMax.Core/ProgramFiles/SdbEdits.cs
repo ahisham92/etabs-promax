@@ -94,10 +94,10 @@ public sealed partial class SdbEdits
         // Not proven by a save (NewTypes): a live kind acts as Live does, the others as Other does.
         [4] = (4, 2), [7] = (7, 2), [11] = (11, 2), [10] = (10, 5), [12] = (12, 5) };
     /// <summary>Reduce Live 4, Snow 7, Temperature 10, Roof Live 11 and Notional 12: the API's eLoadPatternType numbers, which every
-    /// type a save did show keeps too (1 to 3, 5, 6, 8, 14, 34). No SAP2000 save of ours has a pattern of these (D19011 run, 2026-12-23).</summary>
+    /// type a save did show keeps too (1 to 3, 5, 6, 8, 14, 34). No SAP2000 save of ours has a pattern of these (Model-B run, 2026-12-23).</summary>
     static readonly long[] NewTypes = [4, 7, 10, 11, 12];
     // Prestress 34: P16a (SAP2000 26.3, LoadPatterns.Add with its case, pile model, 2026-12-16).
-    // Quake 5 and Wind 6: sap-cmd C02 to C05 (SAP2000 26.3, LoadPatterns.Add with no auto lateral load, pile and D19011).
+    // Quake 5 and Wind 6: sap-cmd C02 to C05 (SAP2000 26.3, LoadPatterns.Add with no auto lateral load, pile and Model-B).
     // A load pattern's own 0-based place.
     const int PatternPlace = 19;
     const long Gravity = 10;
@@ -167,7 +167,7 @@ public sealed partial class SdbEdits
         // The row with every field of the old one; else the only one of its first field, the name of what the row is for.
         var row = rows.FindIndex(r => keys.All(k => !r.TryGetValue(k.Key, out var v) || Same(v, k.Value)) && keys.Take(1).All(k => r.ContainsKey(k.Key)));
         // An earlier step of the same save may have changed the row: a pattern given another type changes its case's design type, and the
-        // case set not to run was then refused (D19011's SDL, 2026-12-23). The one row of that name is still the row.
+        // case set not to run was then refused (Model-B's SDL, 2026-12-23). The one row of that name is still the row.
         if (row < 0 && keys.Count > 0 && rows.Count(r => r.GetValueOrDefault(keys[0].Key) == keys[0].Value) == 1) row = rows.FindIndex(r => r.GetValueOrDefault(keys[0].Key) == keys[0].Value);
         if (row < 0) throw new InvalidDataException($"{table} has no row of {name} as it was.");
         foreach (var (field, text) in to)
@@ -529,7 +529,7 @@ public sealed partial class SdbEdits
         {
             if (restrained.Any(x => x))
             {
-                // big-test D03 (D19011 joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
+                // big-test D03 (Model-B joint 76, fixed to pinned): the joint's record keeps its place, with the new switches
                 // and code.
                 var had = list[(int)place - 1];
                 var code2 = RestraintCode(restrained) ?? throw Refused("a restraint that holds nothing");
@@ -867,7 +867,7 @@ public sealed partial class SdbEdits
         // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
         // (9.80665019960652, the gravity SetWeightAndMass uses), with G worked out again as E / (2 (1 + U)) and the
         // expected strengths as 1.1 times the converted Fy and Fu.
-        // Concrete, rebar and tendon in Tonf, m take the same division as steel (D19011 and the pile model's own Tonf
+        // Concrete, rebar and tendon in Tonf, m take the same division as steel (Model-B and the pile model's own Tonf
         // concretes are kept that way; Ahmed 2026-12-05: no refusals); only steel has the 1.1 expected strengths below.
         var f = units switch { 6 => 1.0, 12 => MaterialGravity, _ => throw Refused($"a new material of type {type} in a model whose units are {units}; kN, m (6) and Tonf, m (12) were in the saves") };
         var materials = List("Materials");
@@ -1231,7 +1231,7 @@ public sealed partial class SdbEdits
     // ---------------------------------------------------------------- frame and area assignments
 
     /// <summary>Releases a frame's end actions, as FrameObj.SetReleases does with no springs: each of the six actions (P V2 V3 T
-    /// M2 M3) keeps 1 when released at I, 2 at J, 3 at both (sap-writer x045: M3 at both ends of frame 31) and 0 when held. D19011
+    /// M2 M3) keeps 1 when released at I, 2 at J, 3 at both (sap-writer x045: M3 at both ends of frame 31) and 0 when held. Model-B
     /// as SAP2000 saved it has 64 frames released at I alone (T, M2 and M3, or M2 and M3), and 2 is J in SAP2000's named release
     /// sets, whose six numbers are the same (S01).</summary>
     public void SetFrameReleases(string frame, bool[] iEnd, bool[] jEnd)
@@ -1341,7 +1341,7 @@ public sealed partial class SdbEdits
         block.Bytes = b;
         double c = Math.Cos(degrees * Math.PI / 180), s = Math.Sin(degrees * Math.PI / 180);
         // Axes 1 and 2 turn about axis 3 (rows X, Y, Z; columns axis 1, 2, 3): axis 1 to c a1 + s a2, axis 2 to c a2 - s a1
-        // with one rounding (a fused multiply-add), as SAP2000's bits show on sloping area 10 of D19011 at 30 and 45 degrees
+        // with one rounding (a fused multiply-add), as SAP2000's bits show on sloping area 10 of Model-B at 30 and 45 degrees
         // (D04, D12, 2026-12-05) and on level area 1 at 45 (x051).
         foreach (var at in new[] { AAxes, AAxes2 })
         {
@@ -1486,7 +1486,7 @@ public sealed partial class SdbEdits
         }
         if (drill is { } on && copy.Field("Type")!.Number is 4 or 1 or 2) copy.Field("DrillDOF")!.Number = on ? 1 : 0;
         SetMaterialOf(copy, material);
-        SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (D19011 Q11)
+        SetText(copy.Items![1], ""); // PropArea.SetShell_1 gives no GUID (Model-B Q11)
         SetText(copy.Field("Notes")!, ""); // nor notes (P15a)
         if (color is { } c) copy.Field("Color")!.Number = c;
         shells.Add(copy);
@@ -1634,9 +1634,9 @@ public sealed partial class SdbEdits
         ? HasSpectrum(List("Combinations")[(int)e.Field("Case")!.Number - 1]) : List("LoadCases")[(int)e.Field("Case")!.Number - 1].Field("Type")?.Number == 4);
 
     /// <summary>Gives a combination its load cases and combinations, in any type of combination, as SAP2000 26.3 keeps them in all 225
-    /// of D19011's and in V2's CB-ABS, CB-SRSS and CB-RNG (2026-12-22): an entry's third number is 4 in a combination that is not
+    /// of Model-B's and in V2's CB-ABS, CB-SRSS and CB-RNG (2026-12-22): an entry's third number is 4 in a combination that is not
     /// Linear Add, and in a linear one 0 for a case, 1 for a Linear Add combination and 4 for one of another type (a Linear Add one that takes in an
-    /// Envelope is 1: SAP2000 put NP4 A07's 4 back to 1, 2026-12-23, and D19011 has none); its fifth is
+    /// Envelope is 1: SAP2000 put NP4 A07's 4 back to 1, 2026-12-23, and Model-B has none); its fifth is
     /// -1 for a combination. Field 22 is the largest design type among them, field 23's middle byte whether it envelopes, field
     /// 24 is 1 for a linear combination of load cases only. A response spectrum case counts as enveloping (its entry's third
     /// number is 4 in any combination, and fields 24 and 28 are 0 even where it comes in through another combination), field
@@ -1698,7 +1698,7 @@ public sealed partial class SdbEdits
         if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
         if (CollapseObjects(CollapsePoint).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } removed) throw Refused($"deleting joint {name}, which load case {removed.Case} removes");
         if (place == points.Count) { points.RemoveAt(points.Count - 1); Recount("Points"); return; }
-        // A joint before others (sap-kind-fg G02, D19011 2026-12-06: free joint 212 deleted with DeleteSpecialPoint; G01 the
+        // A joint before others (sap-kind-fg G02, Model-B 2026-12-06: free joint 212 deleted with DeleteSpecialPoint; G01 the
         // joint Merge Joints takes away): the joints after it move down one place, and so does every reference to them in
         // the frames, areas, restraints, joint loads and groups (RemoveJoint, as a corner left alone goes with its area).
         // Any other field naming a joint at or after it was not in the saves and is refused.
@@ -1726,7 +1726,7 @@ public sealed partial class SdbEdits
         var a = Find(areas, AName, name, "area", "S_AREAOBJECTS", 8);
         var place = areas.IndexOf(a) + 1;
         var joints = (a.Items![AJoints].Items ?? throw NoTemplate("an area's joints")).Select(j => j.Number).Distinct().ToList();
-        // A corner left with nothing connected goes with the area as a frame's end does (pile P02, D19011 D11): one made
+        // A corner left with nothing connected goes with the area as a frame's end does (pile P02, Model-B D11): one made
         // with its objects (field 16 0) is deleted, one added on its own (-1) stays, and so does one with a joint load.
         var orphans = joints.Where(j => !keepJoints && Item(points, (int)j, "joint").Items![JTypes].Items?.Count == 1
             && Item(points, (int)j, "joint").Items![JFree].Number == 0
@@ -1755,7 +1755,7 @@ public sealed partial class SdbEdits
         }
         FoundationsAfter(kind, place);
         // An area's springs name it by place as a solid's do (sap2000-objects part 3 02: 30 springs under a footing), and so do its loads.
-        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (D19011 D07)
+        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (Model-B D07)
         else if (kind == AreaObject) AreaGone(place);
         foreach (var g in root.Field("Groups")?.Items ?? [])
             if (g.Items?[GroupObjects(kind)].Items is [var n, { Items: { } l } holder])
@@ -1993,7 +1993,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Deletes a frame section no frame uses, as PropFrame.Delete does (x021: BM300x600, the last; sap-cmd3 E01 pile
-    /// and E03 D19011, Ahmed 2026-12-06: CPM-DEL1, not the last): the sections after it move up one place, and every frame
+    /// and E03 Model-B, Ahmed 2026-12-06: CPM-DEL1, not the last): the sections after it move up one place, and every frame
     /// and every other record that names a section after it by place points one lower. One a frame or another record uses
     /// is refused.</summary>
     public void DeleteFrameSection(string name)
@@ -2032,7 +2032,7 @@ public sealed partial class SdbEdits
         foreach (var v in others) Lower(v, place, "Section", "AutoSection", "AnalSect", "DesignSect");
     }
 
-    /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02 pile and E04 D19011, Ahmed
+    /// <summary>Deletes an area section no area uses, as PropArea.Delete does (sap-cmd3 E02 pile and E04 Model-B, Ahmed
     /// 2026-12-06: CPM-SDEL1, not the last): the sections after it move up one place and every area's section place after
     /// it points one lower. One an area uses is refused.</summary>
     public void DeleteShellSection(string name)
@@ -2086,7 +2086,7 @@ public sealed partial class SdbEdits
                 && new[] { 0, 4, 8 }.Any(at => BinaryPrimitives.ReadInt32LittleEndian(six.Bytes.AsSpan(at)) == place)) is { } user)
             throw Refused($"deleting case {name}, which case {user.Field("Name")?.Text} starts from or takes as its modal or base case");
         // The case's entry in each design limit state that lists every case goes too (sap-cmd4 F01: the pile model's
-        // two limit states; D19011's lists are empty, F02). A list of another length is not one a save has shown.
+        // two limit states; Model-B's lists are empty, F02). A list of another length is not one a save has shown.
         var states = new List<(Value State, Value Count, List<Value> List)>();
         foreach (var options in root.Field("ComboOptions")?.Items ?? [])
             foreach (var state in options.Field("LimitStates")?.Items ?? [])
@@ -2196,7 +2196,7 @@ public sealed partial class SdbEdits
     /// <summary>A new linear static case of its own (Define > Load Cases > Add New, not the case a new pattern brings):
     /// <see cref="AddStaticCase"/>, plus an entry of 0 and 0 in each design limit state's case list that lists every case
     /// (S12a, SAP2000 26.3, Ahmed's PC 2026-12-22: LS-NEW with Bollard 1 on the pile P01, both limit states). A model
-    /// whose lists are empty (D19011) keeps them empty. Field 5 is 0 for a case of its own and 1 for the one a pattern brought
+    /// whose lists are empty (Model-B) keeps them empty. Field 5 is 0 for a case of its own and 1 for the one a pattern brought
     /// (S12a, and sap-vars v063 LS2 through the API). The load entry's last 49 bytes and the run state stay empty, as the
     /// API leaves them in v063; the window writes four ones and "not run" there.</summary>
     public void AddOwnStaticCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads)
@@ -2342,7 +2342,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Each design limit state's case list that lists every case (sap-kinds-am N01: the pile's two limit states;
-    /// D19011's are empty and stay so), checked before a new case goes in.</summary>
+    /// Model-B's are empty and stay so), checked before a new case goes in.</summary>
     List<(Value State, Value Count, List<Value> List)> NewCaseLimitStates()
     {
         var before = List("LoadCases").Count;
@@ -2746,7 +2746,7 @@ public sealed partial class SdbEdits
             if (combo.Items![22].Kind != Kind.Int32 && combo.Items[22].Kind != Kind.Int16 && combo.Items[22].Kind != Kind.Byte)
                 throw Refused($"changing case {loadCase}, which combination {combo.Field("Name")?.Text} uses, a combination of a shape not seen");
         // Field 22 of a combination is the highest case type of its cases (P18). One that also uses combinations kept its
-        // value in D19011 D06 (DStlS1, the case's type unchanged); a case type change there is refused, unseen.
+        // value in Model-B D06 (DStlS1, the case's type unchanged); a case type change there is refused, unseen.
         var kept = new List<(Value Combo, long Max)>();
         var typeChanges = BinaryPrimitives.ReadInt32LittleEndian(CaseBytes(c).AsSpan(CaseType)) != CaseCodes[caseType].Type;
         foreach (var combo in combos)
@@ -2769,7 +2769,7 @@ public sealed partial class SdbEdits
         list.Rows = 1;
         list.Columns = entries.Count;
         c.Field("NumLoads")!.Number = entries.Count;
-        // With the case's type unchanged SAP2000 leaves its combinations as they were (D19011 D06: 1 kept where the highest
+        // With the case's type unchanged SAP2000 leaves its combinations as they were (Model-B D06: 1 kept where the highest
         // type of the cases is 2).
         if (!typeChanges) return;
         foreach (var (combo, max) in kept) combo.Items![22].Number = max;
@@ -2857,7 +2857,7 @@ public sealed partial class SdbEdits
         var place = combos.IndexOf(c) + 1;
         var comboEntries = combos.SelectMany(x => x.Field("Cases")?.Items ?? []).Where(e => e.Items?[0].Number == 1).ToList();
         // A combination that another uses is taken out of that one's list, and later combination places move down
-        // (Ahmed 2026-12-05: no refusals; D19011 Total Dead).
+        // (Ahmed 2026-12-05: no refusals; Model-B Total Dead).
         foreach (var other in combos)
         {
             if (other == c || other.Field("Cases") is not { Items: { } entries } caseList) continue;
@@ -3241,7 +3241,7 @@ public sealed partial class SdbEdits
         r.Items[6].Number = LoadSystem(4, system);
         if (!IsGlobal(system)) NotProven($"the force on joint {joint} in {pattern}: in {system}");
         SetText(r.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        // big-test D02 (D19011 joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
+        // big-test D02 (Model-B joint 76, before joints that have forces): SAP2000 adds it at the end of the list.
         Append("JointForceLoads", r, "Point", place, "a joint force", atEnd: true);
     }
 
@@ -3310,7 +3310,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Changes the six values of a joint force already in the file, in its own record (its place, pattern, system
-    /// and GUID stay): a code's story forces given again (set_lateral_load called twice on D19011, every-command test
+    /// and GUID stay): a code's story forces given again (set_lateral_load called twice on Model-B, every-command test
     /// 2026-12-06) change each joint's force in the pattern. The read-back proves the table.</summary>
     public void ChangeJointForce(string joint, string pattern, double[] was, double[] values)
     {
@@ -3409,7 +3409,7 @@ public sealed partial class SdbEdits
     /// <remarks>A point moment, and a force or moment along global X, Y or Z, are the same record with field 6 a moment (2)
     /// and field 7 the direction: derived from the frame line load record, whose force/moment field and direction numbers
     /// sap-vars v049/v050 show (moment 2; X 4, Y 5), and read back by SdbModel as Type=Moment (0.4.113 SAP2000 report bug 3,
-    /// Ehab 2026-12-07; proved by the save's read-back on P01 and D19011).</remarks>
+    /// Ehab 2026-12-07; proved by the save's read-back on P01 and Model-B).</remarks>
     public void AddFramePointForce(string frame, string pattern, double relativeDistance, double value, long direction = Gravity, bool moment = false, string system = "GLOBAL")
     {
         if (direction is < 1 or > 11) throw Refused($"a frame point load in direction {direction}");
@@ -3508,7 +3508,7 @@ public sealed partial class SdbEdits
             fr.Items[FCardinal].Number = cardinal;
             return;
         }
-        // big-test D05 (D19011 frame 41, which has an offsets record already): SAP2000 moves the frame's record to the end
+        // big-test D05 (Model-B frame 41, which has an offsets record already): SAP2000 moves the frame's record to the end
         // of the list and sets field 39 (transform stiffness for offsets, True in the call) with the cardinal point.
         if (own is not null)
         {
@@ -3975,7 +3975,7 @@ public sealed partial class SdbEdits
         (f[JSystem].Number, f[JRound].Number) = (1, 1); // GLOBAL, X Y Z, whatever the joint copied was in
         SetPlace(f, x, y, z);
         f[JConnected].Number = 0;
-        // -1 for a joint added on its own; 0 for one made with a frame or area (FrameObj/AreaObj.AddByCoord, D19011 N02-N07).
+        // -1 for a joint added on its own; 0 for one made with a frame or area (FrameObj/AreaObj.AddByCoord, Model-B N02-N07).
         f[JFree].Number = forObject ? 0 : -1;
         f[JRestraint].Number = 0;
         f[JTypes].Items = null;
@@ -3990,7 +3990,7 @@ public sealed partial class SdbEdits
 
     /// <summary>A frame's local axes from its I to J vector, by rows X, Y, Z and columns axis 1, 2, 3, as SAP2000 26.3 keeps
     /// them for a frame not turned: axis 1 along the frame, axis 3 = 1 x Z (1 x X for a vertical frame) and axis 2 = 3 x 1, each
-    /// scaled by the reciprocal of its length. Every frame of the pile model and D19011 matches to the bit (2026-12-05;
+    /// scaled by the reciprocal of its length. Every frame of the pile model and Model-B matches to the bit (2026-12-05;
     /// dividing instead came out 1 ulp off on pile P04).</summary>
     public static double[] FrameAxes(double dx, double dy, double dz)
     {
@@ -4029,7 +4029,7 @@ public sealed partial class SdbEdits
         if (points.Any(p => p != joint && p.Items![JX].Double == x && p.Items[JY].Double == y && p.Items[JZ].Double == z))
             throw Refused($"joint {name} moved onto another joint");
         // big-test pile P04 (2026-12-05): moving joint 7292 between two columns rewrote only each frame's two lengths and
-        // two axes tables (FrameAxes); D19011 D10 the same for a level beam with end offsets. Anything else connected, a
+        // two axes tables (FrameAxes); Model-B D10 the same for a level beam with end offsets. Anything else connected, a
         // turned frame, or a frame whose orientation code might change is refused: none was in the saves.
         var frames = new List<Value>();
         var shells = new List<Value>();
@@ -4044,7 +4044,7 @@ public sealed partial class SdbEdits
             else if (types[k].Number == SolidObject) solids.Add(Item(List("Solids"), at, "solid"));
             else throw Refused($"moving joint {name}, which has an object other than a frame, an area, a link or a solid connected");
         }
-        // Areas (D19011 D09): each flat area's centre, perimeter, area and axes are worked out again (AreaGeometry). A
+        // Areas (Model-B D09): each flat area's centre, perimeter, area and axes are worked out again (AreaGeometry). A
         // warped area (its corners off one plane) or a turned one is refused: SAP2000's working for those is not matched.
         var reshaped = new List<(Value Area, AreaShape Shape)>();
         foreach (var a in shells)
@@ -4088,7 +4088,7 @@ public sealed partial class SdbEdits
             var g = fr.Items!;
             var frameName = g[FName].Text;
             if (!Is(fr, "S_LINEOBJECTS", 4) || g[FAxes].Items?.Count != 9 || g[FAxes2].Items?.Count != 9) throw NoTemplate("a frame's local axes");
-            // Field 17 (end offsets) stays as it was (D19011 D10: frame 41 with offsets).
+            // Field 17 (end offsets) stays as it was (Model-B D10: frame 41 with offsets).
             Value Other(int at) => Item(points, (int)g[at].Number, "joint");
             (double X, double Y, double Z) End(int at) => Other(at) == joint ? (x, y, z) : (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
             (double X, double Y, double Z) Was(int at) => (Other(at).Items![JX].Double, Other(at).Items![JY].Double, Other(at).Items![JZ].Double);
@@ -4109,7 +4109,7 @@ public sealed partial class SdbEdits
             if (g[FAngle].Bytes.Any(b => b != 0))
             {
                 // A turned frame that keeps its direction (a column whose top joint goes up) changes only its two lengths
-                // (sap-kind-fg F02, D19011 2026-12-06: column 60 at angle 180, joint 21 up 0.5 m). A turned frame that
+                // (sap-kind-fg F02, Model-B 2026-12-06: column 60 at angle 180, joint 21 up 0.5 m). A turned frame that
                 // changes direction was not in the saves and is refused.
                 var (wi, wj) = (Was(FJointI), Was(FJointJ));
                 double wx = wj.X - wi.X, wy = wj.Y - wi.Y, wz = wj.Z - wi.Z; var wl = Math.Sqrt(wx * wx + wy * wy + wz * wz);
@@ -4127,7 +4127,7 @@ public sealed partial class SdbEdits
                 continue;
             }
             var sine = Math.Sqrt(ex * ex + ey * ey) / length;
-            // Its stations stay as they were, by spacing too (D19011 D09: frame 85).
+            // Its stations stay as they were, by spacing too (Model-B D09: frame 85).
             moved.Add((fr, length, FrameAxes(ex, ey, ez)));
         }
         SetPlace(f, x, y, z);
@@ -4251,7 +4251,7 @@ public sealed partial class SdbEdits
     /// <summary>Works out a flat area's shape from its corners: the area and centre from the triangles fanned from the
     /// first corner, the perimeter from its sides, and axis 3 along (P1 - P0) x (P2 - P0) (see below for an inward corner), axis 1 = Z x 3 and axis 2 = 3 x 1
     /// (both scaled by the reciprocal of their length). A warped area's size and centre are taken on its least-squares plane.
-    /// On every area of D19011 and the pile model these agree with SAP2000's to the 15th-16th significant digit
+    /// On every area of Model-B and the pile model these agree with SAP2000's to the 15th-16th significant digit
     /// (2026-12-05; Ahmed 2026-12-04: a 16th or 17th digit difference counts as written). Null for a nearly-but-not-exactly
     /// level area, whose axes are not matched.</summary>
     public static AreaShape? AreaGeometry(double[][] q)
@@ -4275,7 +4275,7 @@ public sealed partial class SdbEdits
             if (Math.Abs(normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / nl > 1e-9) warped = true;
         }
         // A warped area's size and centre are those of its corners projected onto their least-squares plane, and so is
-        // its perimeter (D19011's 24 warped areas, to the 16th digit, 2026-12-05); its axes come from the corners as they are.
+        // its perimeter (Model-B's 24 warped areas, to the 16th digit, 2026-12-05); its axes come from the corners as they are.
         var flatCorners = warped ? OntoBestPlane(q) : q;
         double area = 0, cx = 0, cy = 0, cz = 0, perimeter = 0;
         for (var k = 1; k < n - 1; k++)
@@ -4363,7 +4363,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>A joint's plan radius and its angle from X in degrees, 0 to 360, as SAP2000 keeps them (every joint of the
-    /// series matches to the bit; D19011 keeps 270 for a joint on -Y, 2026-12-05). The angle can be 1 ulp off SAP2000's on a
+    /// series matches to the bit; Model-B keeps 270 for a joint on -Y, 2026-12-05). The angle can be 1 ulp off SAP2000's on a
     /// machine whose atan2 rounds differently: Linux's differs on about 1 joint in 8 of the pile model.</summary>
     public static (double R, double Theta) Polar(double x, double y)
     {
@@ -4386,7 +4386,7 @@ public sealed partial class SdbEdits
         var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
         var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
         if (i == j) throw Refused("a frame from a joint to itself");
-        // A joint with nothing connected yet (added on its own, field 16 -1) takes the frame too: D19011 keeps 6,992
+        // A joint with nothing connected yet (added on its own, field 16 -1) takes the frame too: Model-B keeps 6,992
         // connected joints with -1 there, so the field stays as it is, and its connected lists start (2026-12-05).
         var sectionPlace = SectionPlace(section);
         name ??= NextNumber(frames, FName);
@@ -4394,18 +4394,18 @@ public sealed partial class SdbEdits
         var (fi, fj) = (i.Items!, j.Items!);
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
-        // Field 51 on SAP2000's own frames (pile model and D19011, 2026-12-05): 1 for every column, drawn up or down and
+        // Field 51 on SAP2000's own frames (pile model and Model-B, 2026-12-05): 1 for every column, drawn up or down and
         // the 463 pile columns less than 1e-3 off plumb, 2 for level beams and the 66 sloping pile frames. A brace is
         // kept as the pile model keeps its sloping frames; its axes come from FrameAxes, exact on all 3,253 frames.
         var lengthFirst = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-        // SAP2000's own brace (D19011 N03, 2026-12-05: 4 across, 3 up) is type 3 with 3 output stations, none by spacing.
+        // SAP2000's own brace (Model-B N03, 2026-12-05: 4 across, 3 up) is type 3 with 3 output stations, none by spacing.
         var brace = Math.Sqrt(dx * dx + dy * dy) / lengthFirst >= 1e-3 && Math.Abs(dz) / lengthFirst >= 1e-3;
         var kind = Math.Sqrt(dx * dx + dy * dy) / lengthFirst < 1e-3 ? Vertical : Level;
         // A frame with none of the three references after its lengths set, as a new frame has them (the real pile model's
         // last beam has a 1 there, its new beam 0).
         bool Fits(Value f) => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
                 && f.Items[FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0;
-        // A new frame has no end offsets, no releases and field 39 1 (D19011 N02, N04: the last column there had offsets,
+        // A new frame has no end offsets, no releases and field 39 1 (Model-B N02, N04: the last column there had offsets,
         // releases and 0), so a frame without them is taken when the model has one.
         bool Plain(Value f) => f.Items![FOptions] is { Kind: Kind.Raw } o && o.Bytes.All(b => b == 0) && f.Items[39].Number == 1
             && (f.Items[FReleases].Items ?? []).All(r => r.Items is not null || r.Number == 0);
@@ -4432,12 +4432,12 @@ public sealed partial class SdbEdits
         // adds none for a new frame and puts 1 in the design procedure field 52 (the real pile model, B01), where a frame
         // with its overwrite, or any frame of a model with none, has 2 (From Material). A 2 there sends SAP2000 to an overwrite that is not there ("an indexing error in the Concrete Design
         // Overwrites was detected and corrected", on opening the Engine's pile file, 2026-12-04).
-        // But in D19011 (N01-N04, 2026-12-05) a new frame of a section that other frames design as concrete (52 = 2) gets
+        // But in Model-B (N01-N04, 2026-12-05) a new frame of a section that other frames design as concrete (52 = 2) gets
         // its own overwrite at the end of the list: its frame place, its section place, then SAP2000 26.3's own defaults
         // (NewConcreteOverwrite, the same in all four saves; the 20.0 records there keep other values).
         var concreteList = Nested(root, "ConcreteOverwrites");
         Value? newOverwrite = null;
-        // The pile model, where every frame has an overwrite, got none for its new beam (B01); D19011, where 166 of 418
+        // The pile model, where every frame has an overwrite, got none for its new beam (B01); Model-B, where 166 of 418
         // have one, got one in each of N01-N04. That count is the line taken between them.
         if (concreteList is { Items: { Count: > 0 } overwrites } && overwrites.Count < frames.Count
             && frames.Any(x => x.Items![FSection].Number == sectionPlace && x.Items[FOverwrite].Number == 2 && x.Items[FMesh].Number > 0)
@@ -4455,11 +4455,11 @@ public sealed partial class SdbEdits
         NewObject(frame, FFlags, FFlags2);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
-        // FrameAxes is exact on every frame of the pile model and D19011; LevelAxes came out 1 ulp off on N01's diagonal.
+        // FrameAxes is exact on every frame of the pile model and Model-B; LevelAxes came out 1 ulp off on N01's diagonal.
         var axes = FrameAxes(dx, dy, dz);
         SetAxes(f[FAxes], axes);
         SetAxes(f[FAxes2], axes);
-        // No end offsets, no releases, field 39 1, whatever the template had (D19011 N02, N04).
+        // No end offsets, no releases, field 39 1, whatever the template had (Model-B N02, N04).
         if (f[FOptions] is { Kind: Kind.Raw } options) options.Bytes = new byte[options.Bytes.Length];
         foreach (var r in f[FReleases].Items ?? []) if (r.Items is null && r.Kind is Kind.Int32 or Kind.Int16 or Kind.Byte or Kind.Int64) r.Number = 0;
         f[39].Number = 1;
@@ -4477,7 +4477,7 @@ public sealed partial class SdbEdits
         else
         {
             // The series: 6 m beams 14 stations, the 8.49 m beam 19, at 0.5 m.
-            // Rounded, not raised (D19011 N01: 126.15 m at 0.5 m has 254).
+            // Rounded, not raised (Model-B N01: 126.15 m at 0.5 m has 254).
             var stations = (long)Math.Round(length / f[FMaxSpacing].Double) + 2;
             f[FStations].Number = Math.Max(stations, f[FMinStations].Number);
         }
@@ -4492,13 +4492,13 @@ public sealed partial class SdbEdits
         Count(Hinges());
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
-        // Both ends' display flags come on with it (D19011 N01: joint 76 had them off).
+        // Both ends' display flags come on with it (Model-B N01: joint 76 had them off).
         NewObject(i, JFlags, JFlags2);
         NewObject(j, JFlags, JFlags2);
         return name;
     }
 
-    /// <summary>Reverses a frame's direction, as EditFrame.ChangeConnectivity(frame, J, I) does (D19011 N08, frame 41,
+    /// <summary>Reverses a frame's direction, as EditFrame.ChangeConnectivity(frame, J, I) does (Model-B N08, frame 41,
     /// 2026-12-05): its two joints swap and both axes tables are worked again from J to I; nothing else changes.</summary>
     public void ReverseFrame(string frame)
     {
@@ -4538,7 +4538,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Reverses an area's joints, as SAP2000 does it by AreaObj.Delete then AddByPoint with the joints in reverse
-    /// order (D19011 N09, 2026-12-05): the area goes to the end of the list under the same name and section, and its
+    /// order (Model-B N09, 2026-12-05): the area goes to the end of the list under the same name and section, and its
     /// corners stay even when it was all they had.</summary>
     /// <param name="corners">The new corner order, when the Engine gives one (its own start corner); else the old order reversed.</param>
     public void ReverseArea(string name, IReadOnlyList<string>? corners = null)
@@ -4574,7 +4574,7 @@ public sealed partial class SdbEdits
         kept(areas[^1], areas.Count);
     }
 
-    /// <summary>The concrete design overwrite SAP2000 26.3 adds for a new frame (D19011 N01-N04, 2026-12-05), after its
+    /// <summary>The concrete design overwrite SAP2000 26.3 adds for a new frame (Model-B N01-N04, 2026-12-05), after its
     /// frame place and section place (bytes 0-7, set by <see cref="AddFrame"/>).</summary>
     static readonly byte[] NewConcreteOverwrite = Convert.FromHexString("A30100000100000001000000010000000100000001000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F020000000200000002000000000000000000F03F000000000000E03F000000000000E03F000000000000F03F000000000000F03FA8C64B378941A03F0000000000000000000000000000000000000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F333333333333EB3F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03FCDCCCCCCCCCCEC3F010000009A9999999999D93F333333333333D33F040000000400000002000000010F000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010A0000000100000002000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000A60A462575029A3F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F000000000000F03F00000000000020400000000000002040000000000000F03F000000000000F03F333333333333D33F333333333333D33F5C8FC2F5285CF33F00000000000000000000000000000000000000000000F03F000000000000F03F000000000000F03F000000000000F03F00000000000020400000000000002040000000000000F03F000000000000F03F333333333333D33F333333333333D33F333333333333D33F00000000000000000000000000000000000000000000000000000000333333333333E33F9A9999999999E93F010000001FA2D11DC4CE843F0000000000003C400100000002000000000000000000000000000000A60A462575029A3F010000000000000000000000");
 
@@ -4697,7 +4697,7 @@ public sealed partial class SdbEdits
         // A joint left with nothing connected is deleted with the frame, and every later joint moves down (pile P02). One
         // with a load is refused: the saves showed none. Its restraint goes with it (P02: joint 153).
         // Field 16 is -1 on a joint added on its own (PointObj.AddCartesian), which SAP2000 keeps with nothing connected
-        // (D19011 D11: joint 98 stayed); 0 on one made with its objects, which goes (pile P02: joint 153).
+        // (Model-B D11: joint 98 stayed); 0 on one made with its objects, which goes (pile P02: joint 153).
         var orphans = ends.Distinct().Where(end => Item(points, (int)end, "joint").Items![JTypes].Items?.Count == 1
             && Item(points, (int)end, "joint").Items![JFree].Number == 0).ToList();
         foreach (var end in orphans)
@@ -4710,7 +4710,7 @@ public sealed partial class SdbEdits
         // Its concrete design overwrite goes too, and the later frames' overwrite places move down (pile P03).
         // Design overwrites: field 52 is the frame's design procedure (2 concrete, 1 steel, 9 none) and field 53 its place in
         // that procedure's overwrite list. The frame's own overwrite goes, the later places of the same procedure move down,
-        // and every overwrite's frame place after this frame moves down (pile P03 concrete; D19011 D07 with steel).
+        // and every overwrite's frame place after this frame moves down (pile P03 concrete; Model-B D07 with steel).
         var (procedure, overwrite) = (frame.Items[FOverwrite].Number, frame.Items[FMesh].Number);
         if (overwrite > 0 && procedure is not (1 or 2 or 7 or 8)) throw Refused($"deleting frame {name}, whose design overwrite is of procedure {procedure}");
         if (Nested(root, "ConcreteOverwrites") is { Items: { } concrete } concreteList)
@@ -4856,7 +4856,7 @@ public sealed partial class SdbEdits
         var corners = joints.Select(n => Find(points, JName, n, "joint", "S_POINTOBJECTS", 3)).ToList();
         if (corners.Distinct().Count() != corners.Count) throw new ArgumentException("An area names a joint twice.");
         // Any shape on any joints, walls and slopes included (Ahmed 2026-12-05: no refusals): its centre, perimeter, area
-        // and axes come from AreaGeometry, which agrees with SAP2000's own on every area of D19011 and the pile model; a
+        // and axes come from AreaGeometry, which agrees with SAP2000's own on every area of Model-B and the pile model; a
         // joint with nothing connected yet starts its lists as a frame's does.
         var q = corners.Select(c => new[] { c.Items![JX].Double, c.Items[JY].Double, c.Items[JZ].Double }).ToArray();
         if (EdgesCross(q)) Crossed(name ?? $"on joints {string.Join(", ", joints)}");
@@ -4950,7 +4950,7 @@ public sealed partial class SdbEdits
         Recount("FrameSections");
     }
 
-    /// <summary>What PropFrame.SetRectangle and SetCircle give a new concrete section whatever it is copied from (D19011
+    /// <summary>What PropFrame.SetRectangle and SetCircle give a new concrete section whatever it is copied from (Model-B
     /// Q09, Q10, 2026-12-05, beside sections made in 20.0): no GUID, field 10 blank, fields 48-52 0, modifiers 1, bridge
     /// flag 6 and field 74 1, and SAP2000's default tendon layout (in metres) where the copied section has none.</summary>
     void NewSectionDefaults(Value section)
@@ -5041,7 +5041,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Gives a section copied from another its own material by name, when one is given: the "Material" field holds
-    /// the material's place, as the reader takes it (a model with no section of that material to copy, D19011 buttons,
+    /// the material's place, as the reader takes it (a model with no section of that material to copy, Model-B buttons,
     /// 2026-12-05).</summary>
     void SetMaterialOf(Value section, string? material)
     {
@@ -5136,7 +5136,7 @@ public sealed partial class SdbEdits
     /// <summary>Adds an I/Wide Flange (1), Box/Tube (6), Pipe (7) or General (10) section like one of the same shape in the
     /// file (its record copied, as the rectangles are): the sizes and properties given go in, the library link, GUID and
     /// note go. The properties are the caller's (S2kWriter.PropsOf for the steel shapes, the row's own for a General); on
-    /// the real files they are SAP2000's own: TUBE 500x500x30 (D19011) to the last bit, STEEL PIPE (pile) but the shear
+    /// the real files they are SAP2000's own: TUBE 500x500x30 (Model-B) to the last bit, STEEL PIPE (pile) but the shear
     /// areas (0.03% under), FSEC1 (pile) with <see cref="SapITorsion"/>. A section with a fillet radius is refused: its
     /// properties are not learnt.</summary>
     public void AddShapedSection(string name, string? like, long shape, IReadOnlyDictionary<string, double> fields, long? color = null, string? material = null)
@@ -5511,7 +5511,7 @@ public sealed partial class SdbEdits
 
     // ---------------------------------------------------------------- loads
 
-    /// <summary>Deletes a load pattern, as LoadPatterns.Delete does once nothing uses it (sap-cmd4 F01 pile, F02 D19011,
+    /// <summary>Deletes a load pattern, as LoadPatterns.Delete does once nothing uses it (sap-cmd4 F01 pile, F02 Model-B,
     /// Ahmed 2026-12-06: Wind pattern CPM-W added second, its case deleted, then the pattern): the patterns after it move up
     /// one place, each keeping its own 0-based place, and every load list that names a pattern by place points one lower,
     /// the same lists <see cref="AddLoadPattern"/> renumbers. A pattern a load case, a load or a mass source still uses is
@@ -5586,7 +5586,7 @@ public sealed partial class SdbEdits
         var cases = List("LoadCases");
         if (patterns.Any(p => p.Field("Name")?.Text == name)) throw Refused($"a second load pattern named {name}");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load pattern named {name}, which a load case is named already");
-        // big-test D19011 E01 (2026-12-05): in a model with automatic multi-step wind, SAP2000 lists the generated step
+        // big-test Model-B E01 (2026-12-05): in a model with automatic multi-step wind, SAP2000 lists the generated step
         // patterns ("W0+ve(1/12)") after the engineer's own, and joint loads name them by place. The first try left the
         // joint loads' places as they were, so SAP2000 showed them under the next step's name; every load list that names
         // a pattern by place is renumbered below, joint forces, frame point and temperature loads included (Ahmed
@@ -5640,7 +5640,7 @@ public sealed partial class SdbEdits
         if (pattern.Items!.Count <= 5 || pattern.Items[5].Kind != Kind.Double || pattern.Items[5].Bytes.Length != 8) throw NoTemplate($"load pattern {like}'s auto load field");
         pattern.Items[5].Bytes = new byte[8];
         // SAP2000 gives every new pattern 0 in its fields 14 and 15, where the pile model's older patterns keep -1 (sap-cmd
-        // C02, C03 Wind and Quake; sap-cmd2 D01 to D03 Live, Other and Super Dead; D19011's patterns all have 0 there).
+        // C02, C03 Wind and Quake; sap-cmd2 D01 to D03 Live, Other and Super Dead; Model-B's patterns all have 0 there).
         if (pattern.Items!.Count <= 15 || pattern.Items[14].Kind != Kind.Int32 || pattern.Items[15].Kind != Kind.Int32 || pattern.Items[14].Number is not (0 or -1) || pattern.Items[15].Number is not (0 or -1))
             throw NoTemplate($"load pattern {like}'s fields after its auto load ones");
         pattern.Items[14].Number = 0;
@@ -5704,7 +5704,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>What SAP2000 26.3 writes for the new case of a Quake or Wind pattern beyond the copy (sap-cmd C02 to C05):
-    /// field 5 is 1 and byte 238 of its solution control 0 (D19011's cases have 0 and 1 there, the pile's already 1 and 0).</summary>
+    /// field 5 is 1 and byte 238 of its solution control 0 (Model-B's cases have 0 and 1 there, the pile's already 1 and 0).</summary>
     static void NewLateralCase(Value loadCase)
     {
         if (loadCase.Items is not { Count: > 5 } f || f[5].Kind != Kind.Int32 || f[5].Number is not (0 or 1)) throw NoTemplate("the new case's field 5");
@@ -5721,7 +5721,7 @@ public sealed partial class SdbEdits
         [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // NewTypes, not proven
 
     /// <summary>Adds the new case's entry to each design limit state that lists every case (an empty list is left as it
-    /// is, as on D19011). Anything else there is refused.</summary>
+    /// is, as on Model-B). Anything else there is refused.</summary>
     void NewLimitStateEntries(long designType, int casesBefore, long? given = null)
     {
         var states = new List<(Value State, Value Count, List<Value> List, long Choice)>();
@@ -5778,7 +5778,7 @@ public sealed partial class SdbEdits
     /// model's X loads).</summary>
     public void AddFrameLoad(string frame, string pattern, double valueA, double? valueB = null, double relA = 0, double relB = 1, long direction = Gravity, bool moment = false, string system = "GLOBAL")
     {
-        // Forces in global X (4), Y (5), Z (6, big test D19011) and gravity (10) and a moment about local 2 were in the files. The other
+        // Forces in global X (4), Y (5), Z (6, big test Model-B) and gravity (10) and a moment about local 2 were in the files. The other
         // directions have the numbers the area loads have (sap-cmd2 D07 to D12), and another system its place in the model's list.
         if (direction is < 1 or > 11) throw Refused($"a line {(moment ? "moment" : "load")} in direction {direction}");
         if (!IsGlobal(system)) NotProven($"the line {(moment ? "moment" : "load")} on frame {frame} in {pattern}: {LoadWay(direction, system)}");
@@ -5798,7 +5798,7 @@ public sealed partial class SdbEdits
         if (template is not null) load = Fresh(template);
         else
         {
-            // big-test D01 (D19011, which has no line load): the record built from its layout, as SAP2000 saved it.
+            // big-test D01 (Model-B, which has no line load): the record built from its layout, as SAP2000 saved it.
             load = Blank("TYFDLoad", 1);
             load.Items![0].Number = 1;
             SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
@@ -5953,7 +5953,7 @@ public sealed partial class SdbEdits
         types.Items!.RemoveAt(at);
         numbers.Items!.RemoveAt(at);
         f[JConnected].Number = types.Items.Count;
-        // A joint left with nothing keeps both lists empty, as a joint added on its own has them (D19011 D07).
+        // A joint left with nothing keeps both lists empty, as a joint added on its own has them (Model-B D07).
         if (types.Items.Count == 0) { types.Items = null; numbers.Items = null; return; }
         Count(types);
         Count(numbers);
@@ -6023,7 +6023,7 @@ public sealed partial class SdbEdits
         {
             var listLike = item.Kind is Kind.List or Kind.ListNoFlag or Kind.Table;
             if (listLike && item.Items is [{ } first, ..] && first.Field(field) is not null) yield return item;
-            // Into groups and records, and into a list of one record (SteelOverwrites sits in one, D19011 D07); not into
+            // Into groups and records, and into a list of one record (SteelOverwrites sits in one, Model-B D07); not into
             // the long object lists.
             else if (item.Items is { Count: > 0 } && (!listLike || item.Items.Count == 1))
                 foreach (var inner in ListsWithField(item, field)) yield return inner;

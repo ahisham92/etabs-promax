@@ -269,9 +269,9 @@ public static class SapOtherObjects
         var (_, _, defined, key) = Property(kind);
         // A tendon section made by define_tendon_section is the model's own (the .s2k writes it as SAP2000's Tendon Section
         // Definitions row), not a kept table row: a tendon drawn with one was refused as having no tendon section
-        // (every-command test on P01 and D19011, 2026-12-06).
+        // (every-command test on P01 and Model-B, 2026-12-06).
         // A link property made by define_link is the model's own too (the .s2k writes it as SAP2000's Link Property
-        // Definitions rows): draw_sap_object said "no link/support property yet" right after define_link on P01 and D19011
+        // Definitions rows): draw_sap_object said "no link/support property yet" right after define_link on P01 and Model-B
         // (0.4.113 SAP2000 report bug 12, Ehab 2026-12-07).
         var own = kind switch
         {

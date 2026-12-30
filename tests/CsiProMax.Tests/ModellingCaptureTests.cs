@@ -180,14 +180,14 @@ static class ModellingCaptureTests
                 Check(File.Exists(Path.Combine(work, "program-files", "SAFE-22.0.0", "writer", "cpm-field-test diff A-W.md")), "no diff of A and W");
 
                 Check(ModellingCaptures.Samples(g).StartsWith("none of SAFE's", StringComparison.Ordinal), "an empty samples folder");
-                var sample = Path.Combine(samples, "P0155 raft.FDB");
+                var sample = Path.Combine(samples, "Model-A raft.FDB");
                 File.Copy(model, sample);
                 File.WriteAllText(Path.Combine(samples, "notes.txt"), "not a model");
                 var stamp = File.GetLastWriteTimeUtc(sample);
                 api.Opened.Clear();
                 var said = ModellingCaptures.Samples(g);
-                var out1 = Path.Combine(work, "program-files", "SAFE-22.0.0", "samples", "P0155 raft");
-                Check(said.Contains("1 files") && File.Exists(Path.Combine(out1, "about.md")) && File.Exists(Path.Combine(out1, "P0155 raft tables.txt")) && File.Exists(Path.Combine(out1, "P0155 raft A (SAFE's own export).f2k")), "the sample: " + said);
+                var out1 = Path.Combine(work, "program-files", "SAFE-22.0.0", "samples", "Model-A raft");
+                Check(said.Contains("1 files") && File.Exists(Path.Combine(out1, "about.md")) && File.Exists(Path.Combine(out1, "Model-A raft tables.txt")) && File.Exists(Path.Combine(out1, "Model-A raft A (SAFE's own export).f2k")), "the sample: " + said);
                 Check(!api.Opened.Contains(sample) && api.Opened.Last() == model && File.GetLastWriteTimeUtc(sample) == stamp, "the engineer's own file was opened or changed: " + string.Join(", ", api.Opened));
 
                 var installed = ModellingCaptures.Installed(work, Path.Combine(root, "no programs"));

@@ -194,7 +194,7 @@ public sealed partial class EdbEdits
         {
             // SAFE 20.1's format 8: its own saves of each type (RespCombo.Add 0 to 3) differ from its linear add (CPM-C1,
             // 2026-12-06) in the type only. A combination in it is a load of kind 1 (1, place, -1, 1, -1) as both SAFE
-            // 23.01's own files (TEMP, an envelope of 4 combinations, P0155 OF00-B1 061530) and ETABS 23.2's K03/K04 keep it;
+            // 23.01's own files (TEMP, an envelope of 4 combinations, Model-A 061530) and ETABS 23.2's K03/K04 keep it;
             // no SAFE 20.1 save shows one, so it is derived (Ehab 2026-12-07) and the save reads the file back whole.
             // Range add is the next type, as ETABS keeps it (GP RANGE); no SAFE save shows one.
             if (type is < LinearAddCombo or > RangeAddCombo) throw Refused($"a combination of type {type}");
@@ -232,7 +232,7 @@ public sealed partial class EdbEdits
         var made = combos[^1];
         combos.RemoveAt(combos.Count - 1);
         // The flags after the loads follow the type and whether other combinations are among them; the same kind of combination with
-        // other factors or cases keeps its own (P0155's strength and service combinations differ in 36, 2026-12-23).
+        // other factors or cases keeps its own (Model-A's strength and service combinations differ in 36, 2026-12-23).
         bool Takes(Value c) => c.Items![6].Items?.Any(l => l.Items![0].Number == 1) == true;
         var flags = old.Format != 8 && (old.Items![4].Number != type || Takes(old) != Takes(made));
         foreach (var k in flags ? new[] { 4, 5, 6, 36, 40, 42 } : [4, 5, 6]) old.Items![k] = made.Items![k];

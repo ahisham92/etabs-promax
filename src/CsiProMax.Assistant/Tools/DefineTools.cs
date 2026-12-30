@@ -202,7 +202,7 @@ public static class DefineTools
         if (DefineTables.FullName(table) is { } own && link.Model.Target is ProgramOptions.Etabs or "" && !ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, own))
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Etabs)} has no table '{own}': it is another program's. Make the model for that program first (set_model_program).");
         // And a SAP2000 model only SAP2000's: an ETABS table (an ETABS hinge definition, "Hinge Definitions - Moment M3")
-        // was kept only in the Engine and never reached the .SDB (every-command test on P01 and D19011, 2026-12-06).
+        // was kept only in the Engine and never reached the .SDB (every-command test on P01 and Model-B, 2026-12-06).
         if (DefineTables.FullName(table) is { } sapOwn && link.Model.Target == ProgramOptions.Sap2000 && !ProgramOptions.HasDefinitionTable(ProgramOptions.Sap2000, sapOwn))
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)} has no table '{sapOwn}': it is another program's. Make the model for that program first (set_model_program).");
         // SAFE's linear static case starts unstressed or from a nonlinear case ("Initial Condition" in its own Load Case
@@ -213,7 +213,7 @@ public static class DefineTools
             throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Safe)} has no Preset P-Delta stiffness: its linear static case starts unstressed or from a nonlinear case. Leave StiffType out on a {StructuralModel.TargetName(ProgramOptions.Safe)} model.");
         // A SAP2000 link's direction rows (02 - Linear, 04 - Damper ...) belong to a link its 01 - General row names, as the
         // Link/Support Property Data form gives the type first: rows for a link with no such row were kept in the Engine
-        // and never written (define_table_rows CPM-SLLIN on P01 and D19011, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
+        // and never written (define_table_rows CPM-SLLIN on P01 and Model-B, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
         var sapLinkType = link.Model.Target == ProgramOptions.Sap2000 && DefineTables.FullName(table) is { } lt && DefineTables.SapLinkTypeTables.Values.Contains(lt, StringComparer.OrdinalIgnoreCase);
         if (sapLinkType && rows.Count > 0 && !DefineTables.HasRow(link.Model, DefineTables.SapLinkGeneral, name))
             throw new ToolInputException($"Link property {name} has no '{DefineTables.SapLinkGeneral}' row: give that row first (its Link Type, mass and weight), as {StructuralModel.TargetName(ProgramOptions.Sap2000)}'s Link/Support Property Data form does, then its directions.");

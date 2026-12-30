@@ -5,7 +5,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>An ASCE 7-16 auto seismic load on a Quake pattern, as SAP2000 26.3 saves it (sap-cmd2 D04 on the big-test pile
-/// model, D06 on D19011, Ahmed 2026-12-06). The values are those of SAP2000's own table "AUTO SEISMIC - ASCE 7-16".</summary>
+/// model, D06 on Model-B, Ahmed 2026-12-06). The values are those of SAP2000's own table "AUTO SEISMIC - ASCE 7-16".</summary>
 public sealed record SdbAsce716(string Dir, double PercentEcc, string PeriodCalc, string CtAndX, bool UserZ, double R, double Omega,
     double Cd, double I, double Ss, double S1, double TL, string SiteClass, double Fa, double Fv)
 {
@@ -50,7 +50,7 @@ public sealed partial class SdbEdits
     /// Load Patterns form; D06: AutoSeismic.SetASCE716, the same bytes). SAP2000 adds one auto seismic record (code 27,
     /// "ASCE 7-16") and puts 1 in the pattern's field 5, where a pattern with none has 0. In field 2 of the record it keeps
     /// the model's top and bottom, the highest and lowest joint Z (20.000000000000004 and -25 on the pile, 18.4 and 0 on
-    /// D19011, each the joints' own value). A second load, beside other auto seismic and wind
+    /// Model-B, each the joints' own value). A second load, beside other auto seismic and wind
     /// loads or in place of the pattern's own, goes where P1 shows (PutAutoLoad). Any value the saves did not have is refused, named.</summary>
     public void SetAutoSeismicAsce716(string pattern, SdbAsce716 values)
     {

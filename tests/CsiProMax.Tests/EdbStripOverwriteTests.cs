@@ -1,7 +1,7 @@
 using CsiProMax.ProgramFiles;
 
 /// <summary>A strip's design overwrites and taking a strip off, written into the .EDB as ETABS 23.2 saved them (edits3
-/// 198 -> 199: CSA1's LLRF 1 -> 0.8; 121 with CSA1 taken off is 120 again; layer B as A36's 114 layer B strips). The
+/// 198 -> 199: CSA1's LLRF 1 -> 0.8; 121 with CSA1 taken off is 120 again; layer B as Model-C's 114 layer B strips). The
 /// 0.4.115 every-option test refused define_strip layer=B, rebar_material, llrf and delete. Needs CPM_EDB_SAMPLES.</summary>
 static class EdbStripOverwriteTests
 {
@@ -36,7 +36,7 @@ static class EdbStripOverwriteTests
             if (diffs.Count != 0) throw new Exception(diffs.Count + ": " + string.Join(" | ", diffs.Take(6)));
         });
 
-        yield return ("edb edits: a layer B strip sits one bar below layer A and reads back as layer B (A36)", () =>
+        yield return ("edb edits: a layer B strip sits one bar below layer A and reads back as layer B (Model-C)", () =>
         {
             var model = ProgramModel.Open(Path.Combine(edits3, "121-strip-CSA1.EDB"));
             var before = model.Section(4).Items![5].Items!.Single(s => s.Field("Name")?.Text == "CSA1").Items!;

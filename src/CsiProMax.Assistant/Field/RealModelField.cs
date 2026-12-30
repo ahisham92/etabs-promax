@@ -190,7 +190,7 @@ public static class RealModelField
         ctx.Step(title + $"{program.Name} opens it as it is, analyses and designs it, and every table is read", () =>
         {
             // A model saved by a newer version than the program on this PC is not opened by it (ETABS 20.0.0 answered 1 for
-            // WSP-0070, saved by 21.2: main 8db3a65 field test on Ehab's PC, 2026-12-14): that is the version, not a failure.
+            // Model-D, saved by 21.2: main 8db3a65 field test on Ehab's PC, 2026-12-14): that is the version, not a failure.
             var here = FieldTest.IsLive(ctx.Link) ? ProgramVersionHere(program, ctx.Link) : "";
             if (NewerThanProgram(SavedBy(copy), here) is { } saved)
                 throw new FieldSkipException($"opening a model saved by {program.Name} {saved}: {OlderProgram.Marker} {program.Name} ({here}); a program opens the files of its own and older versions only");

@@ -2,7 +2,7 @@ using System.Text;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
-/// ETABS 21.2 (file format 21.20) on real Laheq models (WSP-0070, L04-A05 CHP-0014, Boutique WSP-0003; Ehab's PC,
+/// ETABS 21.2 (file format 21.20) on real models (Model-D, Model-E, Model-G; Ehab's PC,
 /// 2026-12-14): the records these files write differently from 22.4 and 23.2, each line checked against the bytes there.
 /// </summary>
 static class Etabs21LayoutTests
@@ -28,7 +28,7 @@ static class Etabs21LayoutTests
             var layouts = RecordLayouts.Shipped("ETABS");
             var v21 = Record("S_CompositeColumnPreferencesEurocode4", 1, Body(Kinds("i*4 d*2 i d*8 i d i d")));
             var v22 = Record("S_CompositeColumnPreferencesEurocode4", 1, Body(Kinds("i*4 d*2 i d*8 i d i d*7")));
-            Check(v21.Length - 2 == 165, "165 bytes from the name to the end, as in WSP-0070: " + (v21.Length - 2));
+            Check(v21.Length - 2 == 165, "165 bytes from the name to the end, as in Model-D: " + (v21.Length - 2));
             Check(layouts.ReadRecord(v21, 2120).Items!.Count == 19, "21.2 reads its 19 numbers");
             Check(layouts.ReadRecord(v22, 2240).Items!.Count > 19, "22.4 reads six numbers more");
             Check(layouts.ReadRecord(v22, 2305).Items!.Count > 19, "and so does 23.5");

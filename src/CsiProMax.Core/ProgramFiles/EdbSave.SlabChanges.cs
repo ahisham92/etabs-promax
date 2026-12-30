@@ -48,7 +48,7 @@ public static partial class EdbSave
                 if (!smods.SequenceEqual(AreaModifiers(wall.Lines))) Do($"slab property {sn} modifiers", e => e.SetShellPropertyModifiers(sn, smods));
                 continue;
             }
-            // A wall that stays a wall: its thickness, modelling type, material and modifiers (Wall1 of Ahmed's P0155 061520,
+            // A wall that stays a wall: its thickness, modelling type, material and modifiers (Wall1 of Ahmed's Model-A 061520,
             // SAFE every-option rerun 2026-12-23: refused as "a change the Engine has no step for").
             if (was.ShellSections.Find(w => w.Name == sp.Name) is { } from && from.Get("PROPTYPE") == "Wall" && sp.Get("PROPTYPE") == "Wall"
                 && from.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" or "Membrane"

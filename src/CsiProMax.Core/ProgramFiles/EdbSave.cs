@@ -109,7 +109,7 @@ public static partial class EdbSave
         TakeConnection(model, records);
         TakeJoistCode(model, records); // DesignCodes.cs
         // What SAFE's own forms set and its text has no line for: without it, saving a file opened here took an area spring's
-        // nonlinear option and a slab's orthotropic thicknesses out of it (P0155 061520, 2026-12-23).
+        // nonlinear option and a slab's orthotropic thicknesses out of it (Model-A 061520, 2026-12-23).
         EdbSafeValues.Take(model, records);
         EdbObjectIds.Keep(path, records);
         return model;
@@ -240,7 +240,7 @@ public static partial class EdbSave
         refused.AddRange(KeptExtraRefusals(before, target)); // slab rebar, SAP2000's own objects (EdbSave.KeptExtras.cs)
         // ETABS keeps every wall with joints added where restraints are (a wall has no such switch in the file): a new
         // wall the Engine gave "No" reads back "Yes", as each of the 481 walls of Ahmed's run copy does.
-        // Also under a label the file's own wall has until a relabel in the same save (W19 of P0155 062530, SAFE 22.7, 2026-12-23).
+        // Also under a label the file's own wall has until a relabel in the same save (W19 of Model-A 062530, SAFE 22.7, 2026-12-23).
         foreach (var a in target.AreaAssigns.Where(a => target.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall))
             foreach (var l in a.Extra)
                 for (var i = 0; i + 1 < l.Count; i += 2)
@@ -976,7 +976,7 @@ public static partial class EdbSave
             { list.Remove(f); list.Remove(match); }
         // A joint with SAFE's user joint mark and nothing else has no line in the file's text, so the Engine never knew the
         // mark. The first restraint gives it a line, which then says USERJOINT "Yes" too: the mark was the file's before the
-        // save and stays (P0155 061520, joint 520 pinned, 2026-12-23).
+        // save and stays (Model-A 061520, joint 520 pinned, 2026-12-23).
         foreach (var f in list.Where(d => d.StartsWith("only in the file: ", StringComparison.Ordinal)).ToList())
             if (E2kText.Tokenize(f["only in the file: ".Length..]) is ["POINTASSIGN", _, _, _, .., "USERJOINT", "\"Yes\""] marked
                 && list.FirstOrDefault(d => d.StartsWith("only in the Engine: ", StringComparison.Ordinal) && E2kText.Tokenize(d["only in the Engine: ".Length..]).SequenceEqual(marked.Take(marked.Count - 2))) is { } plain)
@@ -1137,7 +1137,7 @@ public static partial class EdbSave
     public static bool SafeWrites(string what) => SafeProvenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex SafeProvenStep = new(
         @"^(add load pattern |add linear add combination |add envelope combination |add concrete |add frame section |add slab property |add linear static case |add point spring |add area spring )|^joint .+: (pinned|fixed)$|: force in "
-        // Definitions read back whole on SAFE 22.7's own files (s1, s2 of the P0155 project; SAFE every-command test, Ahmed
+        // Definitions read back whole on SAFE 22.7's own files (s1, s2 of the Model-A project; SAFE every-command test, Ahmed
         // 2026-12-17): each is ETABS 23.2's own record, of the same class and format these files hold.
         + @"|^add rebar size |^add (rebar|tendon|steel) |^add tendon section |^delete (load (pattern|case)|material|tendon section|rebar size) |^live load reduction |^load pattern .+: (type|self weight) ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -2454,7 +2454,7 @@ public static partial class EdbSave
                 if (cpWas is null && cpNow is { } cp && transformed) Do($"{label}: cardinal point {N(cp)}, stiffness transformed", e => e.SetCardinalPoint(unique, (int)cp));
                 else if (cpWas is null && cpNow is { } cp2) Do($"{label}: cardinal point {N(cp2)}", e => e.SetDrawnCardinalPoint(unique, (int)cp2));
                 // A frame that holds a point already takes the new one in the same field, its offset record and stiffness flag
-                // as they are (real SAFE 22.7 file, P0155 2026-12-23: beam B1 drawn at 8, assign_frame_data cardinal 5).
+                // as they are (real SAFE 22.7 file, Model-A 2026-12-23: beam B1 drawn at 8, assign_frame_data cardinal 5).
                 else Do($"{label}: cardinal point {N(cpNow ?? 10)}", e => e.ChangeCardinalPoint(unique, (int)(cpNow ?? 10)));
             }
             // End length offsets of the user's (assign_frame_data / assign_joint_data), where the frame had none.
@@ -2930,7 +2930,7 @@ public static partial class EdbSave
                 var kind = def?.Type.ToLowerInvariant();
                 // A linear link the Engine holds as its Linear row (coupled terms, fixed directions, shear distance,
                 // force acceptance criteria) is written from it, as ETABS saved CPM-LLIN (batch I, I01).
-                // A SAFE file with no linear link of its own takes the program's Link1 (P0155 062530, SAFE 22.7, 2026-12-23).
+                // A SAFE file with no linear link of its own takes the program's Link1 (Model-A 062530, SAFE 22.7, 2026-12-23).
                 if (rows && def?.Type == "LINEAR" && (linearLike is not null || now.Target == "safe") && LinearLinkFromRows(m, link, out _) is { } linear)
                     return ($"linear link {link} from its rows", (e, n) => e.AddLinearLinkFromRows(n, linearLike, linear), true);
                 // A nonlinear link the Engine holds as its form's rows is written from them (batch I, I01).
@@ -3409,7 +3409,7 @@ public static partial class EdbSave
         }
         // A strip's design overwrites (Concrete Slab Design Overwrites - Strip Based): its layer, live load reduction
         // factor and rebar material, the values the saves show (edits3 199: RLLF 1 -> 0.8 in field 37; the run copy's FY
-        // 550 and 00-base's A615Gr60 in field 14; the 23.2 save of A36's 114 layer B strips: field 2 = 2). Design type
+        // 550 and 00-base's A615Gr60 in field 14; the 23.2 save of Model-C's 114 layer B strips: field 2 = 2). Design type
         // Column, design Yes and PT not ignored were the only values any save held (more since: StripDesign, StripCovers), so
         // another one stays unwritten and the read back names it (0.4.115 every-option test: define_strip layer=B,
         // rebar_material, llrf).
@@ -3559,7 +3559,7 @@ public static partial class EdbSave
         if (copy.AreaAssigns.Count == from.AreaAssigns.Count) for (var i = 0; i < copy.AreaAssigns.Count; i++) copy.AreaAssigns[i].Tables = from.AreaAssigns[i].Tables;
         if (copy.PointAssigns.Count == from.PointAssigns.Count) for (var i = 0; i < copy.PointAssigns.Count; i++) copy.PointAssigns[i].Tables = from.PointAssigns[i].Tables;
         // Which program the model is for, which the text does not say: a SAFE floor put back after Auto Relabel had its
-        // temperature gradient refused as ETABS's own (F32 of Ahmed's P0155 061520, 2026-12-23).
+        // temperature gradient refused as ETABS's own (F32 of Ahmed's Model-A 061520, 2026-12-23).
         copy.Target = from.Target;
         // SAFE's display colours and cracking options are rows too, and name no story or label: without them a save that renamed
         // a story wrote SAFE's default colours over the file's own (2026-12-23).

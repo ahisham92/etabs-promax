@@ -162,7 +162,7 @@ public static class EtabsDesignTools
     private static JsonNode SetConnection(JsonElement a, ICsiLink e)
     {
         // SAP2000 has no Steel Connection Design (its Design menu and SAP2000 26.3's table list have none): set on a SAP2000
-        // model the preferences were kept only in the Engine and the .SDB save found nothing to write (P01 and D19011,
+        // model the preferences were kept only in the Engine and the .SDB save found nothing to write (P01 and Model-B,
         // every-command test 2026-12-06), as set_live_load_reduction says for its form.
         if (e is OfflineEtabs { Model.Target: "sap2000" })
             throw new ToolInputException("SAP2000 has no Steel Connection Design or its preferences: they are ETABS's. Connections in SAP2000 are modelled (end releases, links), not designed."); // ETABS itself

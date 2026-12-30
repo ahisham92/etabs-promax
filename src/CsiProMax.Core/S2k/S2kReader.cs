@@ -55,7 +55,7 @@ public static partial class S2kReader
     }
     /// <summary>The diaphragms that are no floor's: about X or Y, or in a coordinate system of their own. Read as floors, they came back about
     /// the global Z (Ahmed 2026-12-23). One with no joint in it is no floor's either: it did not show in the Engine and could not be deleted
-    /// after a save (option row on P01 and D19011, 2026-12-23). Nor is one whose joints stand at more than one level, or not at the level its
+    /// after a save (option row on P01 and Model-B, 2026-12-23). Nor is one whose joints stand at more than one level, or not at the level its
     /// name says: read as floors it became one for each level, which cut it in two (Modify Undeformed Geometry, 2026-12-30).</summary>
     private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use)
     {
@@ -815,7 +815,7 @@ public static partial class S2kReader
         {
             if (Of(r) is not { } a) continue;
             // SAP2000 26's own tables (and the .SDB reader) say LengthI, LengthJ and RigidFactor; the older .s2k Offset1,
-            // Offset2 and RZ. Read as 0, D19011 frame 41's 0.8 m end offset was lost in the Engine, and an end offset assigned
+            // Offset2 and RZ. Read as 0, Model-B frame 41's 0.8 m end offset was lost in the Engine, and an end offset assigned
             // there afterwards was never written (every-command test 2026-12-06).
             string F(string newer, string older) => r.ContainsKey(newer) ? newer : older;
             PropertyDefs.Put(a.Extra, "LENGTHOFFI", Number(D(r, F("LengthI", "Offset1"))));

@@ -5,7 +5,7 @@ using CsiProMax.ProgramFiles;
 /// SAP2000 kinds the .SDB writer adds against SAP2000 26.3's own saves of them (Ahmed's PC, 2026-12-06): each change is
 /// written by <see cref="SdbSave"/> into the file before it, and the written file must be SAP2000's save record for
 /// record. CPM_SAP_KINDS is the sap-kinds-am folder, CPM_SAP_KIND_ABCM the sap-kind-abcm folder, CPM_SAP_P01 the pile
-/// base and CPM_SAP_BIG_D19011 the D19011 base (big-test sap-saves); the saves are not in the public repo.
+/// base and CPM_SAP_BIG_MODELB the Model-B base (big-test sap-saves); the saves are not in the public repo.
 /// </summary>
 static class SdbKindCaptureTests
 {
@@ -159,7 +159,7 @@ static class SdbKindCaptureTests
                 }
                 Check(failures.Count == 0, string.Join(" || ", failures));
             });
-        // sap-kinds-am T01 (D19011: joint 26 at (12.8, 10.8, 18.4), then TX1 from 8240 to it, 6T22(BEAM), Start of Tendon and
+        // sap-kinds-am T01 (Model-B: joint 26 at (12.8, 10.8, 18.4), then TX1 from 8240 to it, 6T22(BEAM), Start of Tendon and
         // Linear) and sap-kind-abcm P01-B2 (pile model after P01-B1's TEN1: joint 7293 at (42, 30, 20), TX1 from 2 to it).
         // T02 (T01's TX1 made a parabola through a third point) is a change no save shows how to cut, so it stayed
         // refused until S4a (2026-12-22) showed it; the points of T02 are Tendon Data's own cut (each half in two), the Engine's are the
@@ -169,11 +169,11 @@ static class SdbKindCaptureTests
             var kinds = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
             var abcm = Environment.GetEnvironmentVariable("CPM_SAP_KIND_ABCM");
             var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
-            var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
+            var modelB = Environment.GetEnvironmentVariable("CPM_SAP_BIG_MODELB");
             var failures = new List<string>();
-            if (!string.IsNullOrEmpty(kinds) && Directory.Exists(kinds) && File.Exists(d19011))
+            if (!string.IsNullOrEmpty(kinds) && Directory.Exists(kinds) && File.Exists(modelB))
             {
-                Same(failures, "T01 tendon", d19011!, Path.Combine(kinds, "T01.sdb"), "add joint 26 at (12.8, 10.8, 18.4)", "add tendon TX1 from 8240 to 26 (6T22(BEAM))");
+                Same(failures, "T01 tendon", modelB!, Path.Combine(kinds, "T01.sdb"), "add joint 26 at (12.8, 10.8, 18.4)", "add tendon TX1 from 8240 to 26 (6T22(BEAM))");
                 var t02 = Path.Combine(Path.GetTempPath(), "cpm-sapkind-T02.sdb");
                 var parabola = SdbSave.Save(Path.Combine(kinds, "T01.sdb"), Of(Path.Combine(kinds, "T02.sdb")), t02);
                 if (!parabola.Written || !parabola.Edits.Contains("tendon TX1: a new shape of 2 segments")) failures.Add("T02 parabola: " + string.Join("; ", parabola.Refused.Concat(parabola.Edits)));
@@ -194,13 +194,13 @@ static class SdbKindCaptureTests
         });
 
         // sap-kinds-am R01 (pile model, the General Reference Line tables imported: BTN REF from (1, 28.755) to (6, 28.755))
-        // and R02 (from R01, the three tables emptied); sap-kind-abcm S00-C1 (the same line on D19011).
+        // and R02 (from R01, the three tables emptied); sap-kind-abcm S00-C1 (the same line on Model-B).
         yield return ("SDB kinds: a general reference line added and deleted gives SAP2000's own records (CPM_SAP_KINDS, CPM_SAP_KIND_ABCM)", () =>
         {
             var kinds = Environment.GetEnvironmentVariable("CPM_SAP_KINDS");
             var abcm = Environment.GetEnvironmentVariable("CPM_SAP_KIND_ABCM");
             var p01 = Environment.GetEnvironmentVariable("CPM_SAP_P01");
-            var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
+            var modelB = Environment.GetEnvironmentVariable("CPM_SAP_BIG_MODELB");
             var failures = new List<string>();
             const string add = "add general reference line BTN REF from (1, 28.755) to (6, 28.755)";
             if (!string.IsNullOrEmpty(kinds) && Directory.Exists(kinds) && File.Exists(p01))
@@ -216,8 +216,8 @@ static class SdbKindCaptureTests
                 var got = Rows(Of(r01), "GENERAL REFERENCE LINE 0");
                 if (!want.SequenceEqual(got)) failures.Add("R01 read-back: " + string.Join(" | ", got.Except(want).Take(4)) + " (SAP2000: " + string.Join(" | ", want.Except(got).Take(4)) + ")");
             }
-            if (!string.IsNullOrEmpty(abcm) && Directory.Exists(abcm) && File.Exists(d19011))
-                Same(failures, "S00-C1 add", d19011!, Path.Combine(abcm, "S00-C1-refline.sdb"), add);
+            if (!string.IsNullOrEmpty(abcm) && Directory.Exists(abcm) && File.Exists(modelB))
+                Same(failures, "S00-C1 add", modelB!, Path.Combine(abcm, "S00-C1-refline.sdb"), add);
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
 

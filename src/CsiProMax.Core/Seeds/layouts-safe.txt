@@ -3,7 +3,7 @@
 SelectedStoryList@1: i L(o:SelectedStory) d b*6   # as ETABS 23.2 writes it
 LineSpringProperty@3: s:Name s:Guid s:Notes i:Color b i b i d:U1 d:U2 d:U3 d:R1 i i d d i d d d d i   # SAFE's line springs: U1, U2, U3, R1 in fields 8 to 11 (SAFE 20.1's own CPM-LS2 with 1001, 2002, 5710, 3003, Ehab's line-spring2.FDB 2026-12-14; the same bytes were read before as d i d d d), the 1s the modifiers
 # A punching check holds three results. SAFE fills the second one's last 18 bytes with numbers (a 2.5, then 14, 7 and
-# 0.1 in OF00-B2 062520) where the first and third hold two lists and two records, so the lists and records are read
+# 0.1 in Model-A 062520) where the first and third hold two lists and two records, so the lists and records are read
 # here, beside each result, and the second result's tail is read as numbers (Ahmed's SAFE 23 models, 2026-12-04).
 PunchResult<PunchResults@3: o b*275
 PunchResults@2: b*4 i b*4 i:Index b*12 i d d d:Z d d d b*4 d o L(i) L(i) o o o b*2 i i d i o L(i) L(i) o o

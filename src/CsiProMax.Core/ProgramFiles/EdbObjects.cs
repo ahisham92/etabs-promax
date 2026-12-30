@@ -8,7 +8,7 @@ namespace CsiProMax.ProgramFiles;
 /// Sections 3 and 4 of an .edb: the plan objects (point names, line and area bays) and the objects at each story
 /// (joints, frames, shells) with their assignments and loads, written as the program's own text lines (Ahmed
 /// 2026-12-04: the Engine works on the .edb itself, with no loss). Every rule was learnt by comparing the records of
-/// P0155 (saved by 22.7), A36-Part4 (19.1) and 2222 (23.2) with the text file the program wrote from the same file, and
+/// Model-A (saved by 22.7), Model-C (19.1) and 2222 (23.2) with the text file the program wrote from the same file, and
 /// with the program's own table dumps of the first two; a value whose field was not proven stays out and is named in
 /// <see cref="Unread"/>.
 /// </summary>
@@ -594,8 +594,8 @@ public static partial class EdbModel
                 // default. A floor's is field 40: 0 default, -2 no auto mesh (edits3/123), -3 N1 x N2 with N1 and N2 in fields 46
                 // and 47 (tables-b b1), -4 auto at beams (field 41) and walls (field 42) with a largest size (field 45) when
                 // field 44 is 1 (ao-1, ETABS 20.2's default model); 5, a floor from before these options, writes none. Field 52
-                // is the floor's Add Restraints tick (b1 and b2 differ in that one byte); a wall is always "Yes" (P0155,
-                // FIXED05). Table-reading thread 2026-12-04, ETABS 23.2. Shell format 26 (A36, first made in ETABS 19.1) has one
+                // is the floor's Add Restraints tick (b1 and b2 differ in that one byte); a wall is always "Yes" (Model-A,
+                // FIXED05). Table-reading thread 2026-12-04, ETABS 23.2. Shell format 26 (Model-C, first made in ETABS 19.1) has one
                 // byte fewer after WallMesh: it has no Add Restraints byte, and ETABS reads all its floors as "Yes" (its
                 // tables and .e2k, and its 23.2 save sets the byte to 1 on every floor).
                 string Whole(int field) => I(s, field).ToString(CultureInfo.InvariantCulture);
@@ -710,7 +710,7 @@ public static partial class EdbModel
 
         /// <summary>The shell uniform load set assigned to a shell, 1-based (0 none): four bytes after the wall hinge from
         /// format 28; in format 26 (19.x) the last byte of the record the layouts read as the shell's hinge, with the
-        /// bytes after it 0 (learnt from A36-Part4, whose sets are 30 to 32).</summary>
+        /// bytes after it 0 (learnt from Model-C, whose sets are 30 to 32).</summary>
         static long LoadSet(Value shell)
         {
             if (shell.Field("LoadSet") is { } first)

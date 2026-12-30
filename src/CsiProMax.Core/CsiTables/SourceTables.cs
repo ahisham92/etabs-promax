@@ -568,7 +568,7 @@ public static class SourceTables
         }
 
         // The file's joint, not yet taken, within the rounding of At at the written joint's place: a written 19.524395
-        // rounds to 19.52439 and the file's 19.524395000000002 to 19.5244, the same place (D19011 in SAP2000, every
+        // rounds to 19.52439 and the file's 19.524395000000002 to 19.5244, the same place (Model-B in SAP2000, every
         // lateral joint load there was put on a new joint SAP2000 does not have, 2026-12-06).
         string? Near(Row r)
         {

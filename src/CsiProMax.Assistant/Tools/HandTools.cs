@@ -177,7 +177,7 @@ public static class HandTools
 
     /// <summary>Define Stories on a SAP2000 model, whose stories are its Z grid lines: the joints on a line go with it, all else keeps
     /// its name, loads and joints. Moving a level the way a story moves gave a frame another name and lost joint loads where a joint
-    /// lay a hair off the level (D19011's joints at 11.599999999999998; found on P01 and D19011, 2026-12-24). A line deleted goes
+    /// lay a hair off the level (Model-B's joints at 11.599999999999998; found on P01 and Model-B, 2026-12-24). A line deleted goes
     /// alone, as in SAP2000's Grids form; only one above all that are kept goes with what stands on it, for the joints up there would make a level again.</summary>
     private static (StructuralModel, JsonNode) SetSapLevels(StructuralModel m, List<(string Name, double Height, string? Was)> rows, (string Name, double At, string? Was) lowest)
     {
@@ -291,7 +291,7 @@ public static class HandTools
     /// <summary>
     /// SAP2000 has no stories: the Engine keeps a SAP2000 model's levels as stories (Z grid lines and groups in the file),
     /// and its .SDB has no place for Story Data's master story, similar to, splice story, splice height or story colour.
-    /// define_stories with one of them changed the Engine's model on P01 and D19011 and nothing reached the .SDB (silent
+    /// define_stories with one of them changed the Engine's model on P01 and Model-B and nothing reached the .SDB (silent
     /// drops, every-command test 2026-12-14; Ahmed: a change is written or refused by name). A changed field is refused;
     /// the values the story has now (as model_definitions gives them) sent back pass, so a form sends what it shows.
     /// </summary>
@@ -353,9 +353,9 @@ public static class HandTools
             // The model's first grid system only: the lines of its other systems stay as they are (define_grid_system's).
             var others = m.Grids.Where(g => !IsFirstSystem(m, g)).ToList();
             var mine = m.Grids.Where(g => IsFirstSystem(m, g)).ToList();
-            // A grid line with no label (SAP2000 allows one: D19011's GLOBAL has a Y line at 0 with a blank GridID) cannot be
+            // A grid line with no label (SAP2000 allows one: Model-B's GLOBAL has a Y line at 0 with a blank GridID) cannot be
             // named in the list, so it is kept as it is, in its place; dropped, the save planned deleting it (every-option
-            // test on D19011, 2026-12-16).
+            // test on Model-B, 2026-12-16).
             var unnamed = mine.Where(g => string.IsNullOrEmpty(g.Label)).ToList();
             var old = mine.Where(g => !string.IsNullOrEmpty(g.Label)).ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
             var place = mine.Select((g, i) => (g, i)).Where(x => !string.IsNullOrEmpty(x.g.Label)).ToDictionary(x => x.g.Label + "|" + x.g.Direction, x => x.i, StringComparer.Ordinal);
@@ -574,7 +574,7 @@ public static class HandTools
         var link = Offline(e);
         // A model opened from SAP2000's own .SDB is saved back into it, and the .SDB keeps no work planes (SAP2000 26.3 has
         // none: its Draw and Define menus, pc-captures/sap-kinds-am): the plane was kept in the Engine and lost at the save
-        // (define_work_plane on P01 and D19011, 0.4.113 SAP2000 report bug 4, Ehab 2026-12-07). Refused by name there.
+        // (define_work_plane on P01 and Model-B, 0.4.113 SAP2000 report bug 4, Ehab 2026-12-07). Refused by name there.
         if (WorkPlaneRefusal(link.Model) is { } why) throw new ToolInputException(why);
         bool Has(string k) => a.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null;
         if (new[] { Has("points"), Has("frames"), Has("frame") || Has("point"), Has("area") }.Count(x => x) > 1)
@@ -918,7 +918,7 @@ public static class HandTools
                 case "combination":
                     // SAP2000 deletes a combination other combinations use and takes it out of them (its writer does the
                     // same: SdbEdits.DeleteCombination, PR 542); a combination read from SAP2000 names another as LOADCASE
-                    // when no load case has that name (button test, D19011, 2026-12-05). ETABS refuses it while in use.
+                    // when no load case has that name (button test, Model-B, 2026-12-05). ETABS refuses it while in use.
                     if (m.Target == "sap2000")
                     {
                         var isCase = m.LoadCases.Exists(c => c.Name == name) || m.LoadPatterns.Exists(p => p.Name == name);

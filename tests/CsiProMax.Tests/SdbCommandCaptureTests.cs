@@ -63,7 +63,7 @@ static class SdbCommandCaptureTests
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
         // sap-cmd4 (SAP2000 26.3, Ahmed's PC, 2026-12-06): a Wind pattern added second and deleted with its case, on the
-        // pile model (F01) and D19011 (F02); group TRANSVERSE BEAMS of the pile model, not the last and holding 693 objects,
+        // pile model (F01) and Model-B (F02); group TRANSVERSE BEAMS of the pile model, not the last and holding 693 objects,
         // deleted (F04). CPM_SAP_CMD4 is the sap-cmd4 folder, CPM_SAP_P01 the pile base.
         yield return ("SDB command saves: a load pattern and a group deleted give SAP2000's own records (CPM_SAP_CMD4)", () =>
         {
@@ -87,13 +87,13 @@ static class SdbCommandCaptureTests
                 File.Delete(output);
             }
             Same("F01 pile: Wind pattern CPM-W and its case deleted", Sap("F01a"), "F01b", "delete load case CPM-W", "delete load pattern CPM-W");
-            Same("F02 D19011: Wind pattern CPM-W and its case deleted", Sap("F02a"), "F02b", "delete load case CPM-W", "delete load pattern CPM-W");
+            Same("F02 Model-B: Wind pattern CPM-W and its case deleted", Sap("F02a"), "F02b", "delete load case CPM-W", "delete load pattern CPM-W");
             Same("F04 pile: group TRANSVERSE BEAMS deleted", p01, "F04", "delete group TRANSVERSE BEAMS");
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
         // sap-kind-cd (SAP2000 26.3, Ahmed's PC, 2026-12-06): the window's Define > Load Combinations > Convert Combos to
-        // Nonlinear Cases on ULT of the pile model (N02) and Total Dead of D19011 (N03). CPM_SAP_KIND_CD is the folder,
-        // CPM_SAP_P01 and CPM_SAP_S00 the bases (big-test sap-saves pile/P01.sdb and D19011/S00-26.sdb).
+        // Nonlinear Cases on ULT of the pile model (N02) and Total Dead of Model-B (N03). CPM_SAP_KIND_CD is the folder,
+        // CPM_SAP_P01 and CPM_SAP_S00 the bases (big-test sap-saves pile/P01.sdb and Model-B/S00-26.sdb).
         yield return ("SDB command saves: a combination converted to a nonlinear static case gives SAP2000's own records (CPM_SAP_KIND_CD)", () =>
         {
             var dir = Environment.GetEnvironmentVariable("CPM_SAP_KIND_CD");
@@ -118,11 +118,11 @@ static class SdbCommandCaptureTests
             }
             Same("N02 pile: ULT converted", p01, "N02", "convert combination ULT to the nonlinear static case ULT-NL: 1.2 DEAD, 1.7 Live");
             if (!string.IsNullOrEmpty(s00) && File.Exists(s00) && File.Exists(Sap("N03")))
-                Same("N03 D19011: Total Dead converted", s00, "N03", "convert combination Total Dead to the nonlinear static case Total Dead-NL: 1 OW, 1 PARTITION, 1 SDL, 1 ST-D");
+                Same("N03 Model-B: Total Dead converted", s00, "N03", "convert combination Total Dead to the nonlinear static case Total Dead-NL: 1 OW, 1 PARTITION, 1 SDL, 1 ST-D");
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
         // sap-cmd3 (SAP2000 26.3, Ahmed's PC, 2026-12-06): two sections added, then the first (not the last) deleted: frame
-        // sections on the pile model (E01) and D19011 (E03), area sections on both (E02, E04). CPM_SAP_CMD3 is the folder.
+        // sections on the pile model (E01) and Model-B (E03), area sections on both (E02, E04). CPM_SAP_CMD3 is the folder.
         yield return ("SDB command saves: a frame or area section that is not the last, deleted, gives SAP2000's own records (CPM_SAP_CMD3)", () =>
         {
             var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD3");
@@ -145,8 +145,8 @@ static class SdbCommandCaptureTests
             }
             Same("E01 pile: frame section CPM-DEL1 deleted", Sap("E01b"), "E01c", "delete frame section CPM-DEL1");
             Same("E02 pile: area section CPM-SDEL1 deleted", Sap("E02b"), "E02c", "delete area section CPM-SDEL1");
-            Same("E03 D19011: frame section CPM-DEL1 deleted", Sap("E03b"), "E03c", "delete frame section CPM-DEL1");
-            Same("E04 D19011: area section CPM-SDEL1 deleted", Sap("E04b"), "E04c", "delete area section CPM-SDEL1");
+            Same("E03 Model-B: frame section CPM-DEL1 deleted", Sap("E03b"), "E03c", "delete frame section CPM-DEL1");
+            Same("E04 Model-B: area section CPM-SDEL1 deleted", Sap("E04b"), "E04c", "delete area section CPM-SDEL1");
             if (failures.Count > 0) throw new Exception(string.Join("\n", failures));
         });
         // sap-kinds-am N01 (SAP2000 26.3, Ahmed's PC, 2026-12-06): StaticNonlinear.SetCase ULT-NL on the pile model, its loads

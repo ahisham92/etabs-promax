@@ -369,7 +369,7 @@ public static partial class SdbSave
     }
 
     /// <summary>SAP2000 keeps a frame's end offsets as parts of its length, so a frame made longer by a joint moved keeps
-    /// the same parts and its offsets grow with it (sap-kind-fg F02, D19011 2026-12-06: column 60 from 6.8 to 7.3 m, its
+    /// the same parts and its offsets grow with it (sap-kind-fg F02, Model-B 2026-12-06: column 60 from 6.8 to 7.3 m, its
     /// LengthJ from 1.1333 to 1.2167). An offsets row the Engine left as the file has it follows the length the same way.</summary>
     internal static void OffsetsWithLength(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
@@ -415,7 +415,7 @@ public static partial class SdbSave
 
     /// <summary>SAP2000 has no stories: the group of a story's name the Engine writes for its new objects (as it does when
     /// it makes a SAP2000 model of an ETABS one) is not a group SAP2000 would make. Left in, the first save added group
-    /// Story3 to D19011 with a new brace, and the next save "deleted" it (every-command run, 2026-12-06). A group of a
+    /// Story3 to Model-B with a new brace, and the next save "deleted" it (every-command run, 2026-12-06). A group of a
     /// story's name the engineer made (Define > Groups) or the file has is kept.</summary>
     internal static void NoStoryGroups(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, StructuralModel target)
     {
@@ -431,7 +431,7 @@ public static partial class SdbSave
 
     /// <summary>A new Engine joint at a free joint the file has (within the rounding SourceTables matches by, 1e-5) takes
     /// that joint's name, and the file's row of it is kept as well: two rows of one joint, the second "not written"
-    /// (add_walls on D19011, wall corner 12942 at Y -2.7e-11 / 0, every-command test 2026-12-06). One joint is one row:
+    /// (add_walls on Model-B, wall corner 12942 at Y -2.7e-11 / 0, every-command test 2026-12-06). One joint is one row:
     /// the file's. Two rows of one name at different places stay, and are refused.</summary>
     public static void OneRowPerJoint(Dictionary<string, List<Dictionary<string, string>>> now)
     {
@@ -569,14 +569,14 @@ public static partial class SdbSave
         // The proof: the written file, read back, holds the Engine's tables.
         var back = Open(ProgramFile.Read(bytes), title);
         // Its tables are worked out once and copied, as each step may change the rows it is given (about a fifth of a save
-        // on D19011 went into working them out twice more, 2026-12-23).
+        // on Model-B went into working them out twice more, 2026-12-23).
         var read = Tables(back);
         SapKept.TakeOut(read);
         if ((now.GetValueOrDefault(FrameGeneral) ?? []).Exists(r => r.ContainsKey(DrawnColumn))) DrawnRows(back, read, null);
         var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
-        // were refused as different where an area of five corners brings a save here (D19011, 2026-12-23).
+        // were refused as different where an area of five corners brings a save here (Model-B, 2026-12-23).
         if (differ.Count > 0) { var own = CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(bytes)).Text); SapKept.TakeOut(own); var text = Differences(Plain(WithoutAuto(own, coded)), Plain(Copy(now)), addedPatterns); if (text.Count < differ.Count) differ = text; }
         differ = WithoutKeptNumbers(differ, edits);
         // The foundation properties, which the tables do not carry, read back as the Engine has them.
@@ -624,7 +624,7 @@ public static partial class SdbSave
         bool Same(Dictionary<string, string> a, Dictionary<string, string> b, string k) => Value(S(a, k)) == Value(S(b, k));
 
         // A response spectrum case has no start in SAP2000's table, only its modal case. The Engine writes Zero for one it changed and renamed
-        // (define_load_case with "was", options run on D19011 and P01, 2026-12-24).
+        // (define_load_case with "was", options run on Model-B and P01, 2026-12-24).
         foreach (var r in Now("LOAD CASE DEFINITIONS").Where(r => S(r, "Type") == "LinRespSpec" && S(r, "InitialCond").Equals("Zero", StringComparison.OrdinalIgnoreCase) && S(r, "ModalCase").Length > 0))
             r.Remove("InitialCond");
 
@@ -991,7 +991,7 @@ public static partial class SdbSave
 
     /// <summary>A material given another name and other values in its form is made anew in the Engine, without what only SAP2000 keeps of it (its
     /// GUID, note and damping). The only one gone and the only new one, of one type, are one material: what the Engine's rows leave out is the
-    /// file's. Deleted and made again it was refused when a solid property used it (D19011's 4000Psi, 2026-12-24).</summary>
+    /// file's. Deleted and made again it was refused when a solid property used it (Model-B's 4000Psi, 2026-12-24).</summary>
     static void RenamedMaterial(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
     {
         const string general = "MATERIAL PROPERTIES 01 - GENERAL";
@@ -1032,7 +1032,7 @@ public static partial class SdbSave
     {
         var found = new List<(string, string, string)>();
         // First those whose own row still has SAP2000's GUID: two renamed in one session name each other (a pattern and its case, a material
-        // and a section of it), so neither had the old one's rows but for its own name, and the save was refused (D19011, 2026-12-23).
+        // and a section of it), so neither had the old one's rows but for its own name, and the save was refused (Model-B, 2026-12-23).
         foreach (var (kind, table, key) in new[] { ("material", "MATERIAL PROPERTIES 01 - GENERAL", "Material"), ("pattern", "LOAD PATTERN DEFINITIONS", "LoadPat"), ("case", "LOAD CASE DEFINITIONS", "Case") })
             foreach (var (old, name) in SameGuid(was, now, table, key)) { found.Add((kind, old, name)); was = WithName(was, kind, old, name); }
         foreach (var kind in new[] { "function", "case", "pattern", "material" })
@@ -1391,7 +1391,7 @@ public static partial class SdbSave
                 return own;
             })];
         }
-        // A frame the file gives a centroid insertion row (D19011 frame 41: it has an offsets record) keeps that row beside
+        // A frame the file gives a centroid insertion row (Model-B frame 41: it has an offsets record) keeps that row beside
         // the Engine's new one when the Engine sets a cardinal point (the merge keeps the file's row the Engine never
         // wrote): one row per frame, the one that says something (button test, 2026-12-05).
         foreach (var table in new[] { "FRAME INSERTION POINT ASSIGNMENTS", "FRAME OFFSET ALONG LENGTH ASSIGNMENTS" })
@@ -1406,7 +1406,7 @@ public static partial class SdbSave
             var alive = objects.Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
             // SAP2000 keys some cable and tendon tables by Frame too (Cable/Tendon=Yes: local axes, limits, temperatures,
             // loads; SapOtherObjects.ByFrame): those rows are a live cable's or tendon's, not a deleted frame's. Taken as a
-            // frame's, a new tendon's Local Axis Rotation went unwritten while the save said Saved (Draw Tendon on D19011,
+            // frame's, a new tendon's Local Axis Rotation went unwritten while the save said Saved (Draw Tendon on Model-B,
             // cloud .SDB run 2026-12-17).
             if (key == "Frame")
                 foreach (var (other, otherKey) in new[] { ("CONNECTIVITY - CABLE", "Cable"), ("CONNECTIVITY - TENDON", "Tendon") })
@@ -1521,7 +1521,7 @@ public static partial class SdbSave
             if (fields is not null && table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is { } own)
                 foreach (var item in SapDesign.Items(own.Kind, 'O', own.Code))
                     if (rows.Exists(r => Value(S(r, item.Name)) is { Length: > 0 } v && v != "0" && !v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase))) fields.Add(item.Name);
-            // A file whose items have no note has no Notes column: the first one typed was dropped here (single changes test on D19011, 2026-12-23).
+            // A file whose items have no note has no Notes column: the first one typed was dropped here (single changes test on Model-B, 2026-12-23).
             if (fields is not null && WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase)) && rows.Exists(r => S(r, "Notes").Length > 0)) fields.Add("Notes");
             // A seismic code's row has a field only when its options use it (S04's S1 beside S03's row without one).
             if (fields is not null && (table.StartsWith("AUTO SEISMIC - ", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO WIND - ", StringComparison.OrdinalIgnoreCase))) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
@@ -1546,7 +1546,7 @@ public static partial class SdbSave
         var groupNames = (o.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Concat(file.GetValueOrDefault("GROUPS 1 - DEFINITIONS") ?? []).Select(r => S(r, "GroupName")).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (o.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var members)) members.RemoveAll(r => !groupNames.Contains(S(r, "GroupName")));
         // A combination the Engine deleted is taken out of the others too, as SAP2000 does; the header fields (type, design
-        // flags) then ride on the combination's next row (button test D19011, deleting Total Dead).
+        // flags) then ride on the combination's next row (button test Model-B, deleting Total Dead).
         if (readBack && o.TryGetValue("COMBINATION DEFINITIONS", out var combos))
         {
             var valid = combos.Select(r => S(r, "ComboName")).Concat((o.GetValueOrDefault("LOAD CASE DEFINITIONS") ?? []).Select(r => S(r, "Case"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1644,7 +1644,7 @@ public static partial class SdbSave
         // A new frame or area gets SAP2000's own default rows too (design procedure, auto mesh, load transfer: button test
         // add_beams, add_walls on the pile model): keyed by the object where no definition key comes first.
         // A solid property is keyed by its own name before its material: a new one of a material the file has gets
-        // SAP2000's colour Green (define_table_rows CPM-SOLID on P01 and D19011, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
+        // SAP2000's colour Green (define_table_rows CPM-SOLID on P01 and Model-B, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
         string[] keys = ["SectionName", "Section", "Case", "Name", "SolidProp", "CableSect", "TendonSect", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
@@ -1826,7 +1826,7 @@ public static partial class SdbSave
     }
 
     /// <summary>An area's corners from the smallest name on, in the same order: SAP2000 may start a reversed area from
-    /// another corner (button test D19011 area 10), and it is the same area.</summary>
+    /// another corner (button test Model-B area 10), and it is the same area.</summary>
     static Dictionary<string, string> Turned(Dictionary<string, string> r)
     {
         var keys = r.Keys.Where(k => k.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && int.TryParse(k.AsSpan(5), out _)).OrderBy(k => int.Parse(k.AsSpan(5), CultureInfo.InvariantCulture)).ToList();
@@ -1865,9 +1865,9 @@ public static partial class SdbSave
 
     /// <summary>A combination's options (type, design use) as on every one of its rows: SAP2000's export gives them on
     /// some rows only, and a combination the Engine rewrites (one naming a deleted combination) gives them on its first
-    /// (button test, D19011 delete_definition, 2026-12-05).</summary>
+    /// (button test, Model-B delete_definition, 2026-12-05).</summary>
     // heads: the file's rows, whose header a combination keeps when the Engine's copy lost its first row (an entry naming
-    // a deleted combination; SAP2000 moves the header to the next entry, D19011 button test 2026-12-05).
+    // a deleted combination; SAP2000 moves the header to the next entry, Model-B button test 2026-12-05).
     static List<Dictionary<string, string>> CombosFilled(List<Dictionary<string, string>> rows, List<Dictionary<string, string>>? heads = null)
     {
         var first = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
@@ -1964,9 +1964,9 @@ public static partial class SdbSave
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
     static bool TwoFlanges(Dictionary<string, string> r) => Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf");
 
-    /// <summary>The sizes of a section whose shape the file has none of, which SAP2000's export of it has no column for: D19011's
+    /// <summary>The sizes of a section whose shape the file has none of, which SAP2000's export of it has no column for: Model-B's
     /// general table has no t2b, and dropping it left a new trapezoid with none (every-command rerun 2026-12-15); an I's
-    /// fillet radius and its bottom flange of another size go the same way (D19011 got the bottom flange as the top one), and a
+    /// fillet radius and its bottom flange of another size go the same way (Model-B got the bottom flange as the top one), and a
     /// channel's shear centre tick, which wrote the channel ticked (2026-12-23).</summary>
     static bool SectionSize(string table, Dictionary<string, string> r, string key) =>
         table.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && S(r, "Shape") switch
@@ -1982,15 +1982,15 @@ public static partial class SdbSave
     /// <summary>A table's fields SAP2000 exports only on a row that uses them.</summary>
     // A response spectrum or modal history case names its modal case in "Load Case Definitions" (P17a CPM-RSM
     // ModalCase=CPM-MOD): a file with no such case has no ModalCase column, and dropping it lost the Engine's modal case
-    // (define_load_case Response Spectrum on P01 and D19011, every-option test 2026-12-16).
+    // (define_load_case Response Spectrum on P01 and Model-B, every-option test 2026-12-16).
     // A hyperstatic case names its base case there too (P17a BaseCase=CPM-PT8), and the Engine's scale other than 1 goes
     // in as Scale for the save to refuse by name: dropped, a file with no hyperstatic case lost both (every-option test,
-    // define_hyperstatic_case on P01 and D19011, 2026-12-16).
+    // define_hyperstatic_case on P01 and Model-B, 2026-12-16).
     // A lane's discretization factors and a vehicle load's axle and distances are on the rows that use them (S02, P2, 2026-12-22).
     // A section cut's design type and angle are on design cuts only: a file with analysis cuts alone lost a new design cut's (2026-12-22).
-    // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): D19011's lines have
+    // A grid line's label (GridID) is exported only when the line has one (SdbModel; SAP2000 26 sample): Model-B's lines have
     // none, so dropping it wrote the Engine's new levels CPM-UP1 and CPM-UP2 as unlabelled Z lines, read back as Story3 and
-    // Story4 (divide_frames levels on D19011, cloud .SDB option run 2026-12-17).
+    // Story4 (divide_frames levels on Model-B, cloud .SDB option run 2026-12-17).
     static readonly Dictionary<string, string[]> OnlyWhenUsed = new(StringComparer.OrdinalIgnoreCase) { ["FRAME LOADS - DISTRIBUTED"] = ["FOverLA", "FOverLB", "MOverLA", "MOverLB"], ["FRAME LOADS - POINT"] = ["Force", "Moment"], ["FRAME LOADS - STRAIN"] = ["Strain", "Curvature"], ["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = ["SemiRigid"], ["FRAME LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["FRAME LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["LINK PROPERTY DEFINITIONS 07 - RUBBER ISOLATOR"] = ["TransK", "TransYield", "Ratio"], ["LINK PROPERTY DEFINITIONS 04 - DAMPER"] = ["TransK", "TransC", "CExp"], ["LINK LOADS - DEFORMATION"] = SdbEdits.DeformationNames, ["LINK LOADS - TARGET FORCE"] = [.. SdbEdits.TargetForceNames, .. SdbEdits.TargetForceNames.Select(k => "RelLoc" + k)], ["MASS SOURCE"] = ["LoadPat", "Multiplier"], ["FRAME SECTION PROPERTIES 01 - GENERAL"] = ["StartSection", DrawnColumn], ["FRAME SECTION PROPERTIES 07 - BUILT UP I"] = ["FyTF", "FyW", "FyBF"], ["FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN"] = ["NumBarsCirc", "NumBars3Dir", "NumBars2Dir", "NumCBars2", "NumCBars3"], ["LOAD CASE DEFINITIONS"] = ["ModalCase", "BaseCase", "Scale"], ["BRIDGE RESPONSE"] = ["Correspond", .. SdbEdits.MovingResultCorrespondence.Select(p => p.Field)], ["LANE DEFINITION DATA"] = ["DiscSpanFac", "DiscLaneFac"], ["SECTION CUTS 1 - GENERAL"] = ["DesignType", "DesignAngle", "ElemSide", "AdvanceAxes", "GlobalX", "GlobalY", "GlobalZ", "AngleA", "AngleB", "AngleC"], ["VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL"] = ["Notes"], ["VEHICLES 1 - STANDARD VEHICLES"] = ["ScaleFactor"], ["FLOOR VIBRATION EXCITATION SETS"] = ["Function"], ["VEHICLES 3 - GENERAL VEHICLES 2 - LOADS"] = ["InterAxle", "InterMinD", "InterMaxD"], ["GRID LINES"] = ["GridID", "TAngle", "AllVisible", "BubbleSize"],
         // A plane or asolid section's own fields, and the temperature of a temperature dependent material's rows (DB, 2026-12-23).
         ["PROJECT INFORMATION"] = ["Data"], // no item of the file has a text yet (AR1, PI1)
@@ -2309,7 +2309,7 @@ public static partial class SdbSave
             if (!curveDone && Row(old) != Row(r))
             {
                 // Reverse (Edit > Reverse Frames): the same frame from its other end, as SAP2000's ChangeConnectivity(J, I)
-                // does it in place (SdbEdits.ReverseFrame, D19011 N08): its groups, insertion point and loads stay.
+                // does it in place (SdbEdits.ReverseFrame, Model-B N08): its groups, insertion point and loads stay.
                 var swapped = S(old, "JointI") == S(r, "JointJ") && S(old, "JointJ") == S(r, "JointI")
                     && Row(old.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary()) == Row(r.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary());
                 if (section.Length == 0 || Yes(r, "IsCurved") || Yes(old, "IsCurved") || S(r, "JointI").Length == 0 || S(r, "JointJ").Length == 0) { No($"a change to frame {name}'s joints"); continue; }
@@ -2377,7 +2377,7 @@ public static partial class SdbSave
             if (Row(old) != Row(r))
             {
                 // Reverse (Edit > Reverse Area Local 3 Axes): the same corners in the other order, as SAP2000 does it with a
-                // delete and an add of the same name (SdbEdits.ReverseArea, D19011 N09).
+                // delete and an add of the same name (SdbEdits.ReverseArea, Model-B N09).
                 List<string> Corners(Dictionary<string, string> x) => x.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).OrderBy(kv => int.TryParse(kv.Key[5..], out var k) ? k : 0).Select(kv => kv.Value).ToList();
                 var (co, cn) = (Corners(old), Corners(r));
                 var rest = Row(old.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary()) == Row(r.Where(kv => !kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).ToDictionary());
@@ -2933,7 +2933,7 @@ public static partial class SdbSave
         foreach (var table in new[] { "JOINT LOADS - FORCE", "FRAME LOADS - POINT", "FRAME LOADS - TEMPERATURE", "JOINT LOADS - GROUND DISPLACEMENT", "FRAME LOADS - GRAVITY", "FRAME LOADS - STRAIN", "FRAME LOADS - DEFORMATION", "FRAME LOADS - TARGET FORCE" })
         {
             var (gone, added) = Diff(T(was, table), T(now, table));
-            // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on D19011,
+            // A joint force of the file changed or taken away (a code's story forces given again, set_lateral_load on Model-B,
             // every-command test 2026-12-06): paired by joint and pattern, in the global system, changed in its own record.
             if (table == "JOINT LOADS - FORCE")
             {
@@ -2989,7 +2989,7 @@ public static partial class SdbSave
                         Do($"joint {j}: force {string.Join(" ", v.Select(N))} in {pattern}", e => e.AddJointForce(j, pattern, v, S(r, "CoordSys")));
                         break;
                     case "FRAME LOADS - POINT":
-                        // A point force or moment along a global direction (a point moment: assign_sap_loads on P01 and D19011,
+                        // A point force or moment along a global direction (a point moment: assign_sap_loads on P01 and Model-B,
                         // 0.4.113 SAP2000 report bug 3, Ehab 2026-12-07; SdbEdits.AddFramePointForce says where it comes from).
                         if (S(r, "Type") is not ("Force" or "Moment") || S(r, "DistType") != "RelDist" || !Directions.TryGetValue(S(r, "Dir"), out var dir) || (dir <= 3) != (S(r, "CoordSys") == "Local")) { No($"frame point load {Row(r)} (Assign > Frame Loads > Point: a force or moment at a relative distance)"); break; }
                         var f = S(r, "Frame"); var isMoment = S(r, "Type") == "Moment"; var (at, force) = (D(r, "RelDist"), D(r, isMoment && S(r, "Moment").Length > 0 ? "Moment" : "Force"));
@@ -3134,7 +3134,7 @@ public static partial class SdbSave
                 // A mass source the file has, changed (its elements, added mass or load patterns): changed in place as
                 // SourceMass.SetMassSource does with a name the model has, proven byte for byte against SAP2000's own save
                 // (sap-writer-z z007). Before, the change was left unwritten and the save refused: define_mass_source on P01
-                // and D19011, 8 checks of the 0.4.115 every-command test.
+                // and Model-B, 8 checks of the 0.4.115 every-command test.
                 had.ForEach(x => Handled("MASS SOURCE", x)); rows.ForEach(x => Handled("MASS SOURCE", x));
                 var cr = rows[0];
                 var changedLoads = rows.Where(x => S(x, "LoadPat").Length > 0).Select(x => (S(x, "LoadPat"), D(x, "Multiplier"))).ToList();
@@ -3305,7 +3305,7 @@ public static partial class SdbSave
             {
                 if (!changed)
                 {
-                    // A new rectangle, circle or trapezoid with modifiers (one renamed in the Engine keeps its 0.7, D19011's C500X1200, 2026-12-24):
+                    // A new rectangle, circle or trapezoid with modifiers (one renamed in the Engine keeps its 0.7, Model-B's C500X1200, 2026-12-24):
                     // it is made with 1, as the steel shapes are.
                     if (shape is "Rectangular" or "Circle" or "Trapezoidal" && r.Any(x => x.Key.EndsWith("Mod", StringComparison.Ordinal) && x.Value.Length > 0 && D(r, x.Key) != 1))
                         DoSection($"frame section {name}'s modifiers", e => FillNew(e, now, name, "SectionName", t => t.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase), k => k.EndsWith("Mod", StringComparison.Ordinal)));
@@ -3348,7 +3348,7 @@ public static partial class SdbSave
             }
             // The writer makes a circle from a rectangular concrete section of the same material (SdbEdits.AddCircleSection).
             // Like a section of the same material; else of the same shape in another material, which the writer then sets
-            // (D19011: a 4000Psi rectangle with no 4000Psi section to copy; SAP2000's saves sdb-buttons-2 Q09, Q10).
+            // (Model-B: a 4000Psi rectangle with no 4000Psi section to copy; SAP2000's saves sdb-buttons-2 Q09, Q10).
             Dictionary<string, string>? Like(bool sameMaterial) =>
                 (shape is "Circle" or "Trapezoidal" ? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == "Rectangular" && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "FromFile") != "Yes") : null)
                 ?? wasFrameSections.Values.FirstOrDefault(o => S(o, "Shape") == shape && (!sameMaterial || S(o, "Material") == S(r, "Material")) && S(o, "ConcCol") == S(r, "ConcCol") && S(o, "ConcBeam") == S(r, "ConcBeam") && S(o, "FromFile") != "Yes");
@@ -4132,7 +4132,7 @@ public static partial class SdbSave
             var newZ = b.Where(kv => !a.ContainsKey(kv.Key) && S(kv.Value, "AxisDir").Equals("Z", StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var alike in goneZ.GroupBy(o => Moved(o.Value)).ToList())
             {
-                // Lines that are the same but for their height (D19011's have no labels) go in order, when as many come as go.
+                // Lines that are the same but for their height (Model-B's have no labels) go in order, when as many come as go.
                 var from = alike.OrderBy(o => D(o.Value, "XRYZCoord")).ToList();
                 var to = newZ.Where(n => Moved(n.Value) == alike.Key).OrderBy(n => D(n.Value, "XRYZCoord")).ToList();
                 if (from.Count != to.Count) continue;
@@ -4447,7 +4447,7 @@ public static partial class SdbSave
         }
 
         // New tendons: a straight level one between two joints, as the four tendon tables import saves it (sap-kinds-am
-        // T01 on D19011, sap-kind-abcm P01-B2 on the pile model, 2026-12-06). Any other new tendon is refused by name with
+        // T01 on Model-B, sap-kind-abcm P01-B2 on the pile model, 2026-12-06). Any other new tendon is refused by name with
         // what the saves did not show; a change to a tendon the file has is left to the comparison below.
         var wasTendonObjects = ByKey(was, "CONNECTIVITY - TENDON", "Tendon");
         const string TendonAxes = "TENDON LOCAL AXES ASSIGNMENTS 1 - TYPICAL";
@@ -4467,7 +4467,7 @@ public static partial class SdbSave
             // Other tables of the tendon (its modifiers, output stations...) were not in the saves.
             // SAP2000 keys some tendon tables by Frame with Tendon=Yes (local axes, tension limits, temperatures, loads:
             // SapOtherObjects.ByFrame): a new tendon's Local Axis Rotation 30 in "Tendon Local Axes Assignments 1" was
-            // saved without it and said Saved (Draw Tendon on D19011, cloud .SDB run 2026-12-17), so those count too.
+            // saved without it and said Saved (Draw Tendon on Model-B, cloud .SDB run 2026-12-17), so those count too.
             static bool OfTendon(Dictionary<string, string> x, string n) => S(x, "Tendon") == n || S(x, "Frame") == n && S(x, "Tendon").Equals("Yes", StringComparison.OrdinalIgnoreCase);
             var others = now.Where(kv => kv.Key is not ("CONNECTIVITY - TENDON" or "TENDON SECTION ASSIGNMENTS" or "TENDON LAYOUT DATA 01 - GENERAL" or "TENDON LAYOUT DATA 02 - SEGMENTS" or TendonAxes or TendonForces or ForceLimits) && !FrameKinds.Any(end => kv.Key == "FRAME" + end || kv.Key == "TENDON" + end)
                 && kv.Value.Any(x => OfTendon(x, name))).Select(kv => kv.Key).ToList();
@@ -4476,7 +4476,7 @@ public static partial class SdbSave
             if (axes.Any(x => Yes(x, "AdvanceAxes")) || axes.Count > 1) others.Add(TendonAxes);
             var angle = axes.Count == 1 && S(axes[0], "Angle").Length > 0 ? D(axes[0], "Angle") : 0;
             // Segments after the start: Linear, or a Parabola Intermediate Point and its Parabola End Point (sap-tendon-shapes
-            // P1-P3, S1-S2 on the pile model and D19011, sloping and level, Ehab 2026-12-07); the last ends at joint J.
+            // P1-P3, S1-S2 on the pile model and Model-B, sloping and level, Ehab 2026-12-07); the last ends at joint J.
             // Its ends may stand off the joints, square to the line between them (S4a, 2026-12-22): AddTendon checks that.
             var path = TendonPath(segs);
             if (sect is null || path is null || ends.Contains(null) || others.Count > 0)
@@ -4508,7 +4508,7 @@ public static partial class SdbSave
             var path = TendonPath(b);
             if (path is null)
             {
-                // A curve cut short: SAP2000 opened such a file (D19011-01, P01plus-09 and -13, 2026-12-24) but answered that it was not right.
+                // A curve cut short: SAP2000 opened such a file (Model-B-01, P01plus-09 and -13, 2026-12-24) but answered that it was not right.
                 if (a.Select(x => S(x, "SegType")).SequenceEqual(b.Select(x => S(x, "SegType")))) continue;
                 foreach (var x in a.Concat(b)) Handled(Layout2, x);
                 Handled(Layout1, ga); Handled(Layout1, gb);
@@ -4762,12 +4762,12 @@ public static partial class SdbSave
 
     /// <summary>SAP2000's own objects the Engine makes but whose .SDB records no SAP2000 26.3 save has shown yet, with the
     /// menu that draws them: Define > Bridge Loads > Lanes (define_lane) wrote rows the .SDB writer has no records for, and the save named each row (every-command test on P01
-    /// and D19011, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
+    /// and Model-B, 2026-12-06). Until a save of SAP2000's own shows them, each is refused by its name and menu.</summary>
     /// Lanes were the first here; they are written since sap-kinds-am L01/L02 (PR 686, SdbEdits.AddLane), and left in this
-    /// list they were refused after being written (define_lane on P01 and D19011, 0.4.113 SAP2000 report bug 11, Ehab
+    /// list they were refused after being written (define_lane on P01 and Model-B, 0.4.113 SAP2000 report bug 11, Ehab
     /// 2026-12-07), so the list is empty until another such object comes.
     /// Frame hinge properties and frequency dependent link properties have no save yet (define_table_rows CPM-FH1 and
-    /// CPM-FD1 on P01 and D19011, 0.4.113 SAP2000 report bug 2): each is refused once by its name, not row by row. The
+    /// CPM-FD1 on P01 and Model-B, 0.4.113 SAP2000 report bug 2): each is refused once by its name, not row by row. The
     /// tables are given by the start of their names.
     public static readonly (string What, string Menu, string Key, string[] Tables)[] UncapturedObjects =
     [

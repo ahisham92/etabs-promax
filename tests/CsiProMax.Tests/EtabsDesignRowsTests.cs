@@ -6,7 +6,7 @@ using CsiProMax.Model;
 /// <summary>
 /// EtabsDesignRows: the Engine's design settings as rows of ETABS 23.2's own design tables (Ahmed 2026-12-04, step 1).
 ///
-/// The first tests always run, on .e2k lines copied from ETABS 23.2's own export of A36-Part4 and P0155, against the row
+/// The first tests always run, on .e2k lines copied from ETABS 23.2's own export of Model-C and Model-A, against the row
 /// ETABS 23.2's own table dump holds for the same file. The last runs where that dump is at hand (CPM_ETABS_TABLES, the
 /// folder with etabs23-editable-fields.txt, csv/etabs23/&lt;model&gt;/*.csv and the models' .e2k): every row given must
 /// match ETABS's own row field by field, and the report says per table how many of ETABS's rows were given. The
@@ -34,7 +34,7 @@ static class EtabsDesignRowsTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("etabs design rows: steel, concrete, wall, composite column and slab preferences of A36-Part4 as ETABS 23.2's own tables", () =>
+        yield return ("etabs design rows: steel, concrete, wall, composite column and slab preferences of Model-C as ETABS 23.2's own tables", () =>
         {
             var m = E2kReader.Read(string.Join("\n",
                 "$ STEEL DESIGN PREFERENCES",
@@ -81,7 +81,7 @@ static class EtabsDesignRowsTests
                 "  CONCRETESHELLPREFERENCE CRACKCONDITION \"PROGRAMDETERMINED\"   SHEARDESIGNMETHOD \"METHOD1\"    COTTHETA 1  ADDTENSILEFORCEDUETOSHEAR \"YES\"  ",
                 "  CONCRETESHELLPREFERENCE  CONSIDERSHEARDESIGN \"YES\"  ", ""));
             var t = EtabsDesignRows.Of(m);
-            // ETABS 23.2's own rows of A36-Part4 (GetTableForEditingCSVString), headers turned into field keys.
+            // ETABS 23.2's own rows of Model-C (GetTableForEditingCSVString), headers turned into field keys.
             var steel = Single(t, "Steel Frame Design Preferences - AISC 360-10");
             Same(steel, "MultiMethod,FrameType,SDC,ImpFactor,Rho,Sds,R,Omega0,Cd,DesProv,AnalMethod,SOM,SRedMethod,AddNotional,Beta,BetaOmega,PhiBend,PhiComp,PhiTY,PhiTF,PhiShear,PhiShSWRI,PhiTors,SeismicCode,SpSeisLoad,PlugWelded,WeldingType,RHSSSThick,CheckDefl,DLRat,SDLAndLLRat,LLRat,TotalRat,TotalCamber,PatLLF,DCLimit,MaxIter",
                 "Step-by-Step - All,SMF,D,1,1,1,8,3,5.5,LRFD,Direct Analysis,General 2nd Order,Tau-b Fixed,No,1.3,1.6,0.9,0.9,0.9,0.75,0.9,1,0.9,No,No,Yes,ERW,No,Yes,120,120,360,240,240,0.75,0.95,1", "steel");
@@ -104,7 +104,7 @@ static class EtabsDesignRowsTests
             Check(shell.Count == 12, "every shell field the .e2k carries: " + shell.Count);
         });
 
-        yield return ("etabs design rows: P0155's BS 8110-97 and AISC LRFD 93 preferences as ETABS 23.2's own tables", () =>
+        yield return ("etabs design rows: Model-A's BS 8110-97 and AISC LRFD 93 preferences as ETABS 23.2's own tables", () =>
         {
             var m = E2kReader.Read(string.Join("\n",
                 "$ STEEL DESIGN PREFERENCES",

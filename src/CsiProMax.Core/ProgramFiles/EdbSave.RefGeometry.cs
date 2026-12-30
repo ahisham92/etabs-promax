@@ -7,7 +7,7 @@ namespace CsiProMax.ProgramFiles;
 /// of the 0.4.113 every-command report, Ehab 2026-12-07). Every .EDB of Ahmed's saves (504 files: the run copy, the small
 /// sample and every one-change save) was searched for their records:
 /// <list type="bullet">
-/// <item>Developed elevations: DevelopedElevation@2 in A36 and its 23.2 saves (W2s, W2-run, edits4 a36). Added, moved and
+/// <item>Developed elevations: DevelopedElevation@2 in Model-C and its 23.2 saves (W2s, W2-run, edits4 a36). Added, moved and
 /// deleted (EdbEdits.RefGeometry).</item>
 /// <item>Dimension lines: DimensionLine@2, four in the small sample and its saves. Added and deleted
 /// (EdbEdits.DimensionLines); the reader gives them back as DIMLINE lines.</item>

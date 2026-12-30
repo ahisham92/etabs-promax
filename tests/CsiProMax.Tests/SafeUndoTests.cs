@@ -162,7 +162,7 @@ static class SafeUndoTests
                 }
             }));
         }
-        if (files.Find(f => f.Name == "safe227").Path is { } others && Path.Combine(Path.GetDirectoryName(others)!, "P0155-K03093-DAE-OF00-B1-M2-ST-060001_00.FDB") is var hash && File.Exists(hash))
+        if (files.Find(f => f.Name == "safe227").Path is { } others && RealFiles.Find(Path.GetDirectoryName(others)!, "*-060001_00.FDB") is { Length: > 0 } hash)
             yield return ("safe227 undo: a beam drawn in B1-060001 has its label and goes again", () => In(hash, t =>
             {
                 t.Do("add_beams", """{"lines":[[{X0},{Y0},{X2},{Y0}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}""", "NB");

@@ -2,7 +2,7 @@ using System.Text;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
-/// ETABS 21.2 real Laheq models (L04-A05 CHP-0014, L04-A08 CHP-0002, WSP-0070; Ehab's PC, 2026-12-14): the combinations'
+/// ETABS 21.2 real models (Model-E, Model-F, Model-D; Ehab's PC, 2026-12-14): the combinations'
 /// text after the notes, the wall pier acceptance record without its last number, the slab design's reaction and design
 /// tables, and the AutoDesk model settings with their drawing lists.
 /// </summary>

@@ -8,7 +8,7 @@ namespace CsiProMax.ProgramFiles;
 ///
 /// What each code has is SAP2000 26.3's own table field list (Seeds/design-sap2000.txt). Where an item is comes from three saves:
 /// - sap-vars v150 to v204 and w006 to w012: one code of each design (AISC 360-16, ACI 318-19, AA 2015, AISI-16);
-/// - D19011, a real model under AISC 360-10, ACI 318-14 and AISI-ASD96: its export gives the same values at the same places;
+/// - Model-B, a real model under AISC 360-10, ACI 318-14 and AISI-ASD96: its export gives the same values at the same places;
 /// - ETABS 23.2's saves OW00 to OW19: every code keeps an item at the same place, a code change writes the code's name alone,
 ///   and a user's overwrite is kept with its sign turned (a choice as minus its number in the code's own list).
 /// So an item of another code goes where the learnt code keeps the item of that name. Factors are not so: the file keeps a run
@@ -157,7 +157,7 @@ public static class SapDesign
             Places(0, 'I', ("MaxIter", 272)), Places(0, 'D', ("PatLLF", 264), ("SRatioLimit", 276), ("DCLimit", 276), ("LatFact", 288))),
     };
 
-    /// <summary>The overwrites' places. Concrete: sap-vars w006 to w008. Steel: the record of D19011's sixteen steel frames, whose first
+    /// <summary>The overwrites' places. Concrete: sap-vars w006 to w008. Steel: the record of Model-B's sixteen steel frames, whose first
     /// block is ETABS's own steel record field for field (DLRat to NetRat 120, 120, 360, 240, 240) and whose second block goes on
     /// with its factors in the same order. SAP2000's own saves with every number set to a value of its own (DS00 AISC 360-16, DS01 ACI 318-19,
     /// DS03 AISI-16, DS15 EN 1999, 2026-12-24) show every number of these four codes here. Of those codes WithHole,
@@ -192,7 +192,7 @@ public static class SapDesign
     static Dictionary<string, Place> Run(int from, params string[] items) => items.Select((n, k) => (n, from + 8 * k)).ToArray() is var at ? Places(0, 'D', at) : [];
 
     /// <summary>The factors and choices a code keeps in a run of its own, seen as that code's default values one after another in
-    /// SAP2000's saves (sap-vars and D19011, 2026-12-24). LRFD 93's and BS 8110's runs are where ETABS has them.</summary>
+    /// SAP2000's saves (sap-vars and Model-B, 2026-12-24). LRFD 93's and BS 8110's runs are where ETABS has them.</summary>
     static readonly (string Kind, string[] Codes, Dictionary<string, Place> At)[] FactorRuns =
     [
         ("Steel", ["AISC-LRFD99"], Run(346, "PhiB", "PhiC", "PhiTY", "PhiTF", "PhiV", "PhiVT", "PhiCA")), // 0.9 0.85 0.9 0.75 0.9 0.75 0.9
@@ -214,7 +214,7 @@ public static class SapDesign
         ("Aluminum", ["AA-LRFD"], Run(172, "PhiY", "PhiB", "PhiC", "PhiU", "PhiCC", "PhiCP", "PhiV", "PhiVP", "PhiW")), // 0.95 0.85 0.85 0.85 1 0.8 0.8 0.9 0.9
         ("Aluminum", ["AA-ASD"], Join(Places(0, 'D', ("LatFact", 16)), Places(0, 'W', ("UseLatFact", 24), ("Bridge", 28)))),
         ("Aluminum", ["EN 1999"], Join(Places(0, 'W', ("Country", 244), ("CombosEq", 248), ("RelClass", 252)), Run(264, "GammaM1", "GammaM2"))), // 1.1 1.25
-        ("Cold Formed", ["AISI-ASD96"], Run(16, "OmegaBS", "OmegaBUS", "OmegaBLTB", "OmegaVS", "OmegaVNS", "OmegaT", "OmegaC")), // D19011: 1.67 1.67 1.67 1.67 1.5 1.67 1.8, as SAP2000 exported them
+        ("Cold Formed", ["AISI-ASD96"], Run(16, "OmegaBS", "OmegaBUS", "OmegaBLTB", "OmegaVS", "OmegaVNS", "OmegaT", "OmegaC")), // Model-B: 1.67 1.67 1.67 1.67 1.5 1.67 1.8, as SAP2000 exported them
         ("Cold Formed", ["AISI-LRFD96"], Run(72, "PhiBS", "PhiBUS", "PhiBLTB", "PhiVS", "PhiVNS", "PhiT", "PhiC")), // 0.95 0.9 0.9 0.9 1 0.95 0.85
         ("Cold Formed", ["AISI-16"], Run(300, "PhiTy", "PhiTr", "PhiC", "PhiB", "PhiBPipe", "PhiV", "OmegaTy", "OmegaTr", "OmegaC", "OmegaB", "OmegaBPipe", "OmegaV")), // 0.9 0.75 0.85 0.9 0.95 0.95, 1.67 2 1.8 1.67 1.67 1.6
         ("Cold Formed", ["Eurocode 3"], Join(Places(0, 'W', ("Country", 424), ("CombosEq", 428), ("RelClass", 432), ("KFactorMethod", 460)), Run(436, "GammaM0", "GammaM1", "GammaM2"))), // 1 1 1.25

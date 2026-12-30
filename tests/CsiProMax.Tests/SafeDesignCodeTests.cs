@@ -119,7 +119,7 @@ static class SafeDesignCodeTests
                 File.Delete(two);
                 var other = Save(one, two, m => ProgramForms.SetCode(m, "slab", "BS 8110-97"));
                 Check(!other.Written && other.Refused.Count == 0, "the file's own code is a change: " + string.Join(" | ", other.Refused));
-                // The Engine saves its own model, then saves it again: what the file held other than the default (P0155's Ignore
+                // The Engine saves its own model, then saves it again: what the file held other than the default (Model-A's Ignore
                 // Beneficial Pu, No) went back to its default on that second save, unasked (Ahmed 2026-12-24).
                 var twice = EdbSave.Open(one);
                 ProgramForms.SetPreferenceItems(twice, "slab", new Dictionary<string, string> { ["e2k:COVERTOP"] = "1.25" });

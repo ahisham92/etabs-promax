@@ -85,7 +85,7 @@ static class EtabsTableRowsTests
             var open = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Point Object Connectivity"] = points,
-                // As A36-Part4's floor 117: the name again on the next row, with the next corners and no GUID.
+                // As Model-C's floor 117: the name again on the next row, with the next corners and no GUID.
                 ["Floor Object Connectivity"] =
                 [
                     new() { ["UniqueName"] = "9", ["UniquePt1"] = "1", ["UniquePt2"] = "2", ["UniquePt3"] = "3", ["UniquePt4"] = "4", ["GUID"] = "g" },
@@ -98,7 +98,7 @@ static class EtabsTableRowsTests
 
         yield return ("etabs table rows: an opening is found in the Null Area table, its section is None, and a floor with no diaphragm has a None row", () =>
         {
-            // As P0155's 51 openings: AREA "A1" AREA 4 ... and AREAASSIGN "A1" "B02" OPENING "Yes", which ETABS 23.2
+            // As Model-A's 51 openings: AREA "A1" AREA 4 ... and AREAASSIGN "A1" "B02" OPENING "Yes", which ETABS 23.2
             // lists as section "None" with the floors' temperature loads.
             var m = E2kReader.Read(string.Join("\n",
                 "$ STORIES - IN SEQUENCE FROM TOP", "  STORY \"S2\" HEIGHT 3", "  STORY \"S1\" HEIGHT 3", "  STORY \"Base\" ELEV 0",
@@ -129,7 +129,7 @@ static class EtabsTableRowsTests
             Check(diaphragms.Any(r => r["UniqueName"] == "7" && r["Diaphragm"] == "None"), "the floor with no diaphragm has a None row");
             Check(!diaphragms.Any(r => r["UniqueName"] == "8"), "the opening's diaphragm is not in the .e2k, so it has no row");
             // From an .edb (EdbModel.Facts) the opening's diaphragm is known, and a joint the file places off its label keeps
-            // the file's own place (P0155's opening rows and its joint 2206, 0.7 mm off label 825, 2026-12-04).
+            // the file's own place (Model-A's opening rows and its joint 2206, 0.7 mm off label 825, 2026-12-04).
             var pt = m.Points[0].Name;
             names.File = new EtabsTableRows.FileFacts(new Dictionary<(string, string), string> { [("A1", "S1")] = "D1" },
                 new Dictionary<(string, string), Xyz> { [(pt, "S1")] = new Xyz(0.0007, -0.0004, 3) });
@@ -188,7 +188,7 @@ static class EtabsTableRowsTests
                     Check(E2kText.TryNumber(v, out var d) && d == want, $"ETABS's {table} row: {field} {v}, not {want}");
         });
 
-        yield return ("etabs table rows: definitions, cases and analysis options as ETABS 23.2's own tables hold them (A36-Part4, P0155)", () =>
+        yield return ("etabs table rows: definitions, cases and analysis options as ETABS 23.2's own tables hold them (Model-C, Model-A)", () =>
         {
             // Lines as ETABS 23.2 wrote them in the two models' .e2k; the rows wanted are those models' own table rows.
             var m = E2kReader.Read(string.Join("\n",
@@ -505,7 +505,7 @@ static class EtabsTableRowsTests
                 given.Add(table);
                 if (!open.TryGetValue(table, out var theirs)) { report.Add($"DIFF {model} / {table}: ETABS has no rows in this table"); continue; }
                 // ETABS 23.2's editable load pattern table lists only the patterns selected for display: the dump of 2026-12-04
-                // did not select them all first and got 1 of P0155's 15. The live read selects every one first.
+                // did not select them all first and got 1 of Model-A's 15. The live read selects every one first.
                 var hidden = table.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase) && theirs.Count < m.LoadPatterns.Count(p => !p.Name.StartsWith('~'));
                 var idKey = rows[0].ContainsKey("UniqueName") ? "UniqueName" : rows[0].ContainsKey("Name") ? "Name" : "Material";
                 // Load rows are one per object and pattern.

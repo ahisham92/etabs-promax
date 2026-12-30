@@ -5,7 +5,7 @@ using CsiProMax.ProgramFiles;
 
 /// <summary>
 /// set_lateral_load on a SAP2000 model (SAP2000 bug 1 of the 0.4.113 every-command test, Ehab 2026-12-07: 54 code loads
-/// silently dropped on the pile model and D19011). Every seismic and wind code the tool offers on a SAP2000 model is set
+/// silently dropped on the pile model and Model-B). Every seismic and wind code the tool offers on a SAP2000 model is set
 /// on a fresh copy of the .SDB, as the panel runs the tool, and saved into the .SDB: the code is either written as
 /// SAP2000's own auto lateral record or refused by name, never dropped. One test per code and model, so a run can pick
 /// some (each save takes about 25 s). CPM_SAP_BUTTONS = the .SDB files ('|').

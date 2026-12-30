@@ -130,7 +130,7 @@ static partial class SdbSaves26Tests
                     if (code == 2) edit.SetShearCentreOffset(r["SectionName"], r["IncludeSCAn"] == "Yes");
                     Compare(r["SectionName"] + " (no steel to copy)", Section(seeded, r["SectionName"]), Section(sap, r["SectionName"]), "", wrong);
                 }
-                // DA's tubes from that I record too, and the pile's own STEEL PIPE made again beside it (a file with no tube or pipe, D19011).
+                // DA's tubes from that I record too, and the pile's own STEEL PIPE made again beside it (a file with no tube or pipe, Model-B).
                 foreach (var r in CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(Path.Combine(folder, "DA.sdb"))).Text)[table].Where(r => r["SectionName"].StartsWith("DA-BX", StringComparison.Ordinal)))
                 {
                     edit.AddShapedSection(r["SectionName"], null, 6, SdbSave.ShapedFields(6, r)!, Section(sap, r["SectionName"]).Field("Color")!.Number, r["Material"]);

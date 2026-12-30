@@ -231,7 +231,7 @@ static class SapOtherObjectsTests
             area.Label = frame.Label;
             Check(!ModelOps.Find(m, name, areasFirst: true).Line, "replace_floors found the frame, not the floor");
         });
-        // define_pier_spandrel and set_connection_preferences on P01 and D19011 were kept only in the Engine and the .SDB
+        // define_pier_spandrel and set_connection_preferences on P01 and Model-B were kept only in the Engine and the .SDB
         // save found nothing to write (every-command test 2026-12-06): SAP2000 has neither, so the tools say so there.
         yield return ("sap2000 has no pier or spandrel labels and no steel connection preferences: the tools say so and change nothing", () =>
         {
@@ -258,7 +258,7 @@ static class SapOtherObjectsTests
             StructureTools.All.Single(x => x.Name == "define_pier_spandrel").Invoke(JsonDocument.Parse("""{"kind":"spandrel","name":"S1"}""").RootElement, link);
             EtabsDesignTools.All.Single(x => x.Name == "set_connection_preferences").Invoke(JsonDocument.Parse("""{"code":"AISC 360-16"}""").RootElement, link);
         });
-        // define_lane on P01 and D19011: lanes are written as sap-kinds-am L01/L02 saved them (SdbEdits.AddLane), so a new lane
+        // define_lane on P01 and Model-B: lanes are written as sap-kinds-am L01/L02 saved them (SdbEdits.AddLane), so a new lane
         // is no longer refused by name after the writer has made it (0.4.113 SAP2000 report bug 11, Ehab 2026-12-07), and
         // nor is a general reference line (sap-kinds-am R01).
         yield return ("sap2000 .SDB save: a new lane or general reference line is not refused by name (both are written)", () =>
@@ -277,7 +277,7 @@ static class SapOtherObjectsTests
             Check(u.Count == 0, "refusals: " + string.Join("; ", u.Select(x => x.What)));
         });
         // A tendon section made by define_tendon_section is one draw_sap_object can use (every-command test 2026-12-06:
-        // "There is no tendon section 'BTN TENDON'" on D19011, "no tendon section yet" on P01).
+        // "There is no tendon section 'BTN TENDON'" on Model-B, "no tendon section yet" on P01).
         yield return ("sap2000 Draw > Tendon: a tendon section from define_tendon_section draws a tendon", () =>
         {
             var m = S2kReader.Read(WithOthers(), "Others").Model;
@@ -655,7 +655,7 @@ static class SapOtherObjectsTests
             Check(flipped.Zip(down).All(p => p.First.SequenceEqual(p.Second)), "a solid given with its faces the wrong way round is turned");
         });
 
-        // SAP2000 every-command test on P01 and D19011 (2026-12-14): define_tendon_section, save into the .SDB, then
+        // SAP2000 every-command test on P01 and Model-B (2026-12-14): define_tendon_section, save into the .SDB, then
         // draw_tendon or a delete of it said "There is no tendon section 'CPM-T15'". The model is the file read back after
         // a save, and the file's tendon sections are SAP2000's own table rows there, not the Engine's own lines.
         yield return ("sap2000 tendon section: one made by define_tendon_section is still there after the model is read back from its file, can be used and deleted, and is written once", () =>

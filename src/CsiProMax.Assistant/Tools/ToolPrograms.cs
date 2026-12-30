@@ -25,7 +25,7 @@ public static class ToolPrograms
     private static readonly Dictionary<string, string> NoHint = [];
 
     // Each entry comes from the program's own menus and the refusals the tools already gave (the every-command test on
-    // P01 and D19011 and the edit-carry test, 2026-12-03 to 2026-12-06). Tools SAP2000 26.3 may have in its own way
+    // P01 and Model-B and the edit-carry test, 2026-12-03 to 2026-12-06). Tools SAP2000 26.3 may have in its own way
     // (curved frames, Quick Draw Area, links) are left out until their SAP2000
     // files are captured: they stay offered and say no on their own.
     private static readonly Dictionary<string, Only> Table = new(StringComparer.Ordinal)
@@ -110,7 +110,7 @@ public static class ToolPrograms
         ["draw_sap_object"] = new([Sap], "SAP2000's own object kinds (cables, solids, links drawn as SAP2000 draws them)", new Dictionary<string, string> { [Etabs] = "draw its links with add_links and its tendons with draw_tendon; it has no cable or solid objects" }),
         // draw_tendon's slab tendon on a story with ETABS's span profile has no SAP2000 table: on a SAP2000 model the .SDB
         // save dropped it and the next draw_tendon said "There is no tendon 'CPM-TN6' on Z2" (option test draw_tendon
-        // delete on P01 and D19011, 2026-12-16). SAP2000 draws its tendons between two joints with their segments.
+        // delete on P01 and Model-B, 2026-12-16). SAP2000 draws its tendons between two joints with their segments.
         ["draw_tendon"] = new([Etabs, Safe], "slab tendons drawn on a story with a span profile", new Dictionary<string, string> { [Sap] = "draw its tendons with draw_sap_object (kind tendon, with a tendon section) and change them with set_cable_tendon_shape and assign_sap_object_data (kind tendon)" }),
         ["draw_sap_foundation"] = new([Sap], "SAP2000's foundation drawing forms", new Dictionary<string, string> { [Safe] = "draw the footing or mat as a slab with a footing or mat slab property (define_shell_type, add_slabs) and give it a soil support (add_soil_support)", [Etabs] = "draw the footing or mat as a floor with a slab property (add_slabs) and give it springs (define_spring, assign_shell_data)" }),
         ["sap_foundation_properties"] = new([Sap], "SAP2000's foundation properties"),
@@ -121,7 +121,7 @@ public static class ToolPrograms
         // links, braces (SAFE 20's frames are beams and columns, docs/SAFE-HANDOFF.md), Quick Draw Area and code lateral
         // loads (ProgramTools.Chat gives SAFE no lateral tools). Hidden on a SAFE model (SAFE every-command test, Ehab 2026-12-07).
         // SAP2000 draws its links with its own Draw 2 Joint / 1 Joint Link (draw_sap_object); these ETABS link tools only said so,
-        // and the every-command test counted each as a failure (0.4.115 rerun on P01 and D19011, Ahmed 2026-12-14).
+        // and the every-command test counted each as a failure (0.4.115 rerun on P01 and Model-B, Ahmed 2026-12-14).
         ["add_links"] = new([Etabs], "link objects", new Dictionary<string, string> { [Safe] = "support a slab or beam on springs instead (define_spring, assign_joint_data / assign_shell_data spring)", [Sap] = "draw SAP2000 links with draw_sap_object (kind link, with a link property from define_link) and change them with assign_sap_object_data or reverse_objects (kind link)" }),
         ["assign_links"] = new([Etabs], "link objects", new Dictionary<string, string> { [Sap] = "draw SAP2000 links with draw_sap_object (kind link, with a link property from define_link) and change them with assign_sap_object_data or reverse_objects (kind link)" }),
         ["edit_links"] = new([Etabs], "link objects", new Dictionary<string, string> { [Sap] = "draw SAP2000 links with draw_sap_object (kind link, with a link property from define_link) and change them with assign_sap_object_data or reverse_objects (kind link)" }),
@@ -133,7 +133,7 @@ public static class ToolPrograms
         // ETABS's and SAFE's own slab objects: design strips, punching overwrites, slab line releases, slab openings and
         // slab rebar. SAP2000 has none of them (its Design menu has no slab design; the edit-carry test's known list says
         // so), and the tools said yes on a SAP2000 model with nothing for its .SDB to take: 44 silent drops in the
-        // 0.4.115 every-command test on P01 and D19011 (Ahmed 2026-12-14 "Yes" to fixing them).
+        // 0.4.115 every-command test on P01 and Model-B (Ahmed 2026-12-14 "Yes" to fixing them).
         ["define_strip"] = new([Etabs, Safe], "design strips"),
         ["set_punching_overwrite"] = new([Etabs, Safe], "punching shear overwrites"),
         ["set_slab_line_release"] = new([Etabs, Safe], "slab line releases"),
@@ -151,7 +151,7 @@ public static class ToolPrograms
         // Deck sections (Define > Section Properties > Deck Sections) are ETABS's: SAP2000's area sections are Shell, Plane
         // and Asolid only ("Area Section Properties" AreaType in every SAP2000 table dump, dumps/sap2000-tables; no deck
         // table in any of them), and the .s2k writer already leaves decks out as having no SAP2000 equal. define_deck on
-        // P01 and D19011 changed the Engine's model and nothing reached the .SDB (4 silent drops, every-command test
+        // P01 and Model-B changed the Engine's model and nothing reached the .SDB (4 silent drops, every-command test
         // 2026-12-14). SAFE keeps the tool as before.
         // SAFE 20.1's Define > Load Cases has Linear Static, Nonlinear Static, Nonlinear Staged Construction, Modal (Eigen,
         // Ritz) and Hyperstatic only (Ehab's pictures of every load case type, issue 784, 2026-12-15): no response spectrum

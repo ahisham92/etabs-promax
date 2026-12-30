@@ -6,7 +6,7 @@ namespace CsiProMax.ProgramFiles;
 
 public sealed partial class SdbEdits
 {
-    /// <summary>A steel design overwrite's two blocks as SAP2000 26.3 kept them for D19011's frames with nothing of the user's
+    /// <summary>A steel design overwrite's two blocks as SAP2000 26.3 kept them for Model-B's frames with nothing of the user's
     /// (NP5, 2026-12-24): what a frame with no overwrite yet starts from.</summary>
     static readonly byte[][] NewSteelOverwrite =
     [
@@ -105,7 +105,7 @@ public sealed partial class SdbEdits
     };
 
     /// <summary>A model with steel (or concrete, aluminum, cold formed) design overwrites has a record for every frame of that design (every
-    /// real file of ours: 165 of 165 concrete and 16 of 16 steel frames of D19011, 2,837 of 2,837 of the pile model, each of DR's). With one
+    /// real file of ours: 165 of 165 concrete and 16 of 16 steel frames of Model-B, 2,837 of 2,837 of the pile model, each of DR's). With one
     /// left out SAP2000 says "an indexing error in the Concrete Design Overwrites was detected and corrected" on opening, the same for steel,
     /// and drops what is there; its own save DS65-1 does it too (the Engine's files DOPN, 2026-12-24).
     /// SAP2000 marks a frame added through its API as concrete whatever its material, and corrects that when it opens the file
@@ -161,7 +161,7 @@ public sealed partial class SdbEdits
 
     /// <summary>Sets some of a frame's steel, concrete, aluminum or cold formed design overwrites, of any code: each number, the design section's place and a
     /// choice is kept as minus itself when the user set it, and as the program's own when not (SdbModel.FrameOverwrites). A frame with
-    /// no record gets one, as a new frame of D19011 does (N01 to N04). The places are SapDesign's; an item none of them shows is refused by name.</summary>
+    /// no record gets one, as a new frame of Model-B does (N01 to N04). The places are SapDesign's; an item none of them shows is refused by name.</summary>
     /// <param name="kind">Steel, Concrete, Aluminum or Cold Formed.</param>
     public void SetFrameOverwrites(string kind, string frame, IReadOnlyDictionary<string, string> set)
     {
@@ -218,7 +218,7 @@ public sealed partial class SdbEdits
             if (f[FMesh].Number > 0 && f[FOverwrite].Number != shape.Procedure) throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrites: the frame has overwrites of another design");
             if (holder is null)
             {
-                // The list sits, present or not, after the design's preferences (D19011 has the steel one, P01 has none).
+                // The list sits, present or not, after the design's preferences (Model-B has the steel one, P01 has none).
                 var present = PlacesAfter(own.Record).FirstOrDefault() ?? throw NoTemplate($"the {kind.ToLowerInvariant()} design overwrites");
                 present.Items = [holder = new Value { Kind = steel ? Kind.ListNoFlag : Kind.List, Name = own.Overwrites, Items = [] }];
                 // SAP2000 has opened 30 files with a first concrete overwrite, 7 with aluminum and cold formed ones, none with steel yet (2026-12-24).

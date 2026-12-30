@@ -82,7 +82,7 @@ public sealed partial class EdbEdits
         if (pier) ApplyPierOverwrites(PierOverwrites(Model.Section(DesignSection))); else ApplySpandrelOverwrite(w);
         var type = pier ? Array.Find(EdbModel.WallOverwritesOf(true), x => x.Key == "PierSecType")!.Of(w)! : null;
         // The section type first: whether the bars and Design are the user's hangs on it. A bar given to a pier left to the program
-        // makes it the user's Uniform one, as A36-Part4's are.
+        // makes it the user's Uniform one, as Model-C's are.
         foreach (var (key, value) in values.OrderBy(x => x.Key == "PierSecType" ? 0 : 1))
         {
             var item = Array.Find(EdbModel.WallOverwritesOf(pier), x => x.Key == key) ?? throw Refused($"the {what} design overwrite {key} (no save of ETABS's own shows its place)");
@@ -138,7 +138,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>An overwrite picked from a list (a ductility grade, a pier's section type, a bar size, Design or Check), or one that goes
-    /// with a pier's section type: its place in the list with the sign turned, as every user's value (A36-Part4).</summary>
+    /// with a pier's section type: its place in the list with the sign turned, as every user's value (Model-C).</summary>
     void SetWallPick(string what, string label, string story, DesignOverwrite item, Value v, string? value, Value? type)
     {
         var key = item.Key;
@@ -182,7 +182,7 @@ public sealed partial class EdbEdits
         foreach (var w in list.Where(w => w.Items![PierOverwriteIsApplied] is var applied && (applied.Kind == Kind.Int32 ? applied.Number : applied.Double) is not (1 or < 0))) // the user's own factor of a dual system is there too
         {
             SetText(w.Field("Name")!, Guid.NewGuid().ToString("D"));
-            // A user's value in a file whose table was never applied stays (A36-Part4), and so does what a general section's pier has at 91 (OW03).
+            // A user's value in a file whose table was never applied stays (Model-C), and so does what a general section's pier has at 91 (OW03).
             foreach (var (at, value) in PierOverwriteApplied.Where(x => !(x.At == 91 && Math.Abs(w.Items![24].Number) == 1) && !EdbModel.IsUsersPierValue(w, x.At)))
                 if (w.Items![at].Kind == Kind.Int32) w.Items[at].Number = (long)value; else SetDouble(w.Items[at], value);
             // The lists of a section the program worked out, its bars and its spacing go with it for a general pier (OW42 before, OW36 after).

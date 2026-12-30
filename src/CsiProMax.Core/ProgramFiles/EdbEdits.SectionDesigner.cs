@@ -513,7 +513,7 @@ public sealed partial class EdbEdits
 
     /// <summary>A strip's design overwrites: layer A or B (field 2 = 1 or 2), its live load reduction factor (field 37;
     /// edits3 199 set 0.8) and its rebar material (field 14, its place in the material list from 1). A layer B strip's
-    /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of A36 as ETABS
+    /// two covers (fields 19 and 20) sit one bar below layer A's: every one of the 114 layer B strips of Model-C as ETABS
     /// 23.2 saved it (0.064 m) is its layer A twin's (0.048 m) plus the preferences' bar (16 mm). Covers the user gives are
     /// field 15 at 1 with fields 19 and 20 as given (OW04, OW11 and OW18, 2026-12-23: 45.07 and 46.44); 0 is From Preferences.</summary>
     public void SetStripOverwrites(string name, bool layerB, double llrf, string rebarMaterial) => SetStripOverwrites(name, layerB, llrf, rebarMaterial, "Column", true);

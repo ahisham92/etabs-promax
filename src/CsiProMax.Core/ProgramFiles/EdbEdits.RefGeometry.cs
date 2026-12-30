@@ -5,7 +5,7 @@ namespace CsiProMax.ProgramFiles;
 
 /// <summary>
 /// Developed elevations in the .EDB (ETABS bug 4 of the 0.4.113 every-command report, Ehab 2026-12-07). Section 9's
-/// fourth item is the list of DevelopedElevation@2 records. The only saves that hold any are A36 and the saves ETABS 23.2
+/// fourth item is the list of DevelopedElevation@2 records. The only saves that hold any are Model-C and the saves ETABS 23.2
 /// made from it (edits4 a36 420-424, edb-writer-last3 W2s and W2-run): three elevations, each of two points, and their
 /// .$et says ELEVATION "G1 @ X=4.4 m"  PTCOORDS  "4.4  8.25    4.4  124.5". Each record is its GUID, 1, the name, 0, 3,
 /// 0, the x list, the y list, 2, 1, 0, 0, 0.0, three 0.0 and ten 0 bytes; the three differ only in GUID, name and points.
@@ -21,7 +21,7 @@ public static class EdbDevelopedElevations
     /// <summary>The fewest points of an elevation (a line in plan).</summary>
     public const int Points = 2;
 
-    /// <summary>The record has the shape of A36's three: every field but GUID, name and points as ETABS 23.2 saved them.</summary>
+    /// <summary>The record has the shape of Model-C's three: every field but GUID, name and points as ETABS 23.2 saved them.</summary>
     public static bool Proven(Value e)
     {
         if (e is not { Class: "DevelopedElevation", Format: 2, Items: { Count: 15 } f }) return false;
@@ -42,7 +42,7 @@ public sealed partial class EdbEdits
         return s9[EdbDevelopedElevations.ListIndex];
     }
 
-    /// <summary>Adds a developed elevation, as ETABS 23.2 saved A36's three (W2s).</summary>
+    /// <summary>Adds a developed elevation, as ETABS 23.2 saved Model-C's three (W2s).</summary>
     public void AddDevelopedElevation(string name, IReadOnlyList<double[]> points)
     {
         var list = ElevationList();
@@ -85,6 +85,6 @@ public sealed partial class EdbEdits
         f[8].Number = points.Count;
         f[6].Items = points.Select(p => DoubleValue(p[0])).ToList();
         f[7].Items = points.Select(p => DoubleValue(p[1])).ToList();
-        if (!EdbDevelopedElevations.Proven(e)) throw NoTemplate("a developed elevation of A36's shape");
+        if (!EdbDevelopedElevations.Proven(e)) throw NoTemplate("a developed elevation of Model-C's shape");
     }
 }

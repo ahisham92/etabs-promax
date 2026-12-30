@@ -15,7 +15,7 @@ public static partial class EdbSave
     const string NotionalWord = "NOTIONALUSERVALUE";
 
     /// <summary>A wall's automatic rigid zone in ETABS's own word (GP8, 2026-12-23): "Yes", or no word. SAFE's walls keep it in the
-    /// same place: its own table has the field, and 23 walls of Ahmed's P0155 061520 have it on.</summary>
+    /// same place: its own table has the field, and 23 walls of Ahmed's Model-A 061520 have it on.</summary>
     const string RigidZoneWord = "AUTORIGIDZONEAREA";
 
     /// <summary>A rectangle of ETABS made a beam or a column: its record is made anew from a section of that kind (SAFE turns its own, SetSafeSectionType).</summary>

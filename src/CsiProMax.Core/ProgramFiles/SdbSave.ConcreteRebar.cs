@@ -142,7 +142,7 @@ public static partial class SdbSave
 
     /// <summary>A concrete section's rebar the Engine changed that SAP2000 keeps no concrete record for (a box, a pipe, a shape
     /// the Engine hands over as General: its own SetRebarColumn refuses them, DC-B1 and DC-P1), named instead of lost:
-    /// define_frame_rebar on D19011's B1200X800PT changed the Engine's model and the save said the file "already holds the
+    /// define_frame_rebar on Model-B's B1200X800PT changed the Engine's model and the save said the file "already holds the
     /// model" (silent drop, SAP2000 every-command rerun 2026-12-14; Ahmed: a change is written or refused by name).</summary>
     public static List<string> UnwrittenRebar(StructuralModel opened, StructuralModel target, Dictionary<string, List<Dictionary<string, string>>> now)
     {

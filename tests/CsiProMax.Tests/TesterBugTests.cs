@@ -954,8 +954,8 @@ static class TesterBugTests
         yield return ("engine: a model file the program rejects stops the run with the program's own words, never runs its blank default model (Ahmed's real model, 2026-11-27)", () =>
         {
             Check(ScratchDialogs.IsFileRefused("Error importing from file.  May not be a valid ETABS 23.2.0 text file"), "ETABS's import error is not taken as a refused file");
-            var words = ScratchProgram.ImportRejected("ETABS", "MOD Template.e2k", 2401, ["Error importing from file. May not be a valid ETABS 23.2.0 text file"]);
-            Check(words.StartsWith("ETABS rejected MOD Template.e2k: Error importing from file", StringComparison.Ordinal) && words.Contains("2401"), words);
+            var words = ScratchProgram.ImportRejected("ETABS", "Office Template.e2k", 2401, ["Error importing from file. May not be a valid ETABS 23.2.0 text file"]);
+            Check(words.StartsWith("ETABS rejected Office Template.e2k: Error importing from file", StringComparison.Ordinal) && words.Contains("2401"), words);
             var dir = Path.Combine(Path.GetTempPath(), "cpm-import-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
             try
             {
@@ -1455,7 +1455,7 @@ static class TesterBugTests
             Check(etabsChange.Values.SelectMany(c => c).All(c => c.Before is null && c.After!["Material"] == "C50"), "a new material in ETABS changes a row the engineer had");
 
             // All of an ETABS change goes in, or none of it: what ETABS's table rows do not carry is named and nothing goes in
-            // (on Ahmed's real A36-Part4 and P0155 .e2k, 2026-12-04: a new material is carried whole; a new load pattern's
+            // (on Ahmed's real Model-C and Model-A .e2k, 2026-12-04: a new material is carried whole; a new load pattern's
             // load case, a group, a release and a moved column are not yet, and are refused before anything is saved).
             var e0 = "$ MATERIAL PROPERTIES\n  MATERIAL \"C30\"  TYPE \"Concrete\"  WEIGHTPERVOLUME 25\n  MATERIAL \"C30\"  FC 30000\n$ LOAD PATTERNS\n  LOADPATTERN \"DL\"  TYPE  \"Dead\"  SELFWEIGHT  1\n";
             Equal(0, CsiProMax.CsiTables.EtabsTableCover.Uncarried(e0, e0.Replace("FC 30000", "FC 40000"), null).Count, "a changed concrete strength is not carried");
@@ -1673,7 +1673,7 @@ static class TesterBugTests
             // Tools > CSI ProMax in each of two SAP2000 windows: each start names its own process.
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Plugin/Launcher.cs")).Contains("me.Id, me.ProcessName"), "the plug-in does not start the window for its own process");
             // The titles tell them apart.
-            Equal("CSI ProMax 0.4.118 with SAP2000 - Sibline", CsiProMax.Host.WindowPlace.TitleFor("CSI ProMax", "0.4.118", "SAP2000", "Sibline"), "the title");
+            Equal("CSI ProMax 0.4.118 with SAP2000 - Harbour", CsiProMax.Host.WindowPlace.TitleFor("CSI ProMax", "0.4.118", "SAP2000", "Harbour"), "the title");
             Equal("CSI ProMax 0.4.118 with SAP2000", CsiProMax.Host.WindowPlace.TitleFor("CSI ProMax", "0.4.118", "SAP2000", null), "the title before the program answered");
             Equal("CSI ProMax Engine 0.4.118", CsiProMax.Host.WindowPlace.TitleFor("CSI ProMax Engine", "0.4.118", null, "x"), "the Engine's title");
             // The second does not open exactly over the first, and stays on the screen.
@@ -1683,7 +1683,7 @@ static class TesterBugTests
             Equal((40d, 40d, 1000d), CsiProMax.Host.WindowPlace.Beside(0, 0, 1040, 1, 0, 0, 1040), "at the left edge it steps right");
             // Blank models: both programs name them "(Untitled)", which is no file.
             foreach (var blank in new[] { null, "", "(Untitled)", @"C:\Models\(Untitled)", @"C:\Models\(Untitled).SDB" }) Equal("", CsiProMax.Host.ModelWatch.SavedFile(blank), "a blank model: " + blank);
-            Equal(@"C:\Models\Sibline.SDB", CsiProMax.Host.ModelWatch.SavedFile(@"C:\Models\Sibline.SDB"), "a saved model");
+            Equal(@"C:\Models\Harbour.SDB", CsiProMax.Host.ModelWatch.SavedFile(@"C:\Models\Harbour.SDB"), "a saved model");
             var t = new DateTime(2026, 12, 22, 8, 0, 0, DateTimeKind.Utc);
             string Key(int pid, DateTime started) => CsiProMax.Chat.ChatModelKeys.For("", "Untitled", null, false, CsiProMax.Chat.ChatModelKeys.WindowId(pid, started));
             Check(Key(10, t) != Key(11, t), "two blank windows share one chat");

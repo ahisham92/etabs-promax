@@ -2,7 +2,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
 
-/// <summary>Tendons drawn between two joints, as SAP2000 26.3 saved them (sap-kinds-am T01 on D19011 and sap-kind-abcm
+/// <summary>Tendons drawn between two joints, as SAP2000 26.3 saved them (sap-kinds-am T01 on Model-B and sap-kind-abcm
 /// P01-B2 on the pile model, Ahmed's PC, 2026-12-06: the four tendon tables imported with TX1, 2 m level along X,
 /// segments Start of Tendon and Linear, MaxDiscLen 1.524, load group ALL).</summary>
 public sealed partial class SdbEdits

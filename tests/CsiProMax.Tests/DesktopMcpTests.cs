@@ -148,10 +148,10 @@ static class DesktopMcpTests
 
                 // Another model is open there now: nothing runs on the wrong one, and the answer names the one that is open.
                 Call("use_etabs_model", new { model = "Untitled", window = sapA });
-                titleA = "Sibline";
+                titleA = "Harbour";
                 var before = calls.Count;
                 var wrong = Call("delete_objects", new { });
-                Check(wrong.IsError && wrong.Text.Contains("'Sibline' is") && calls.Count == before, "a call ran on another model than the chosen one: " + wrong.Text);
+                Check(wrong.IsError && wrong.Text.Contains("'Harbour' is") && calls.Count == before, "a call ran on another model than the chosen one: " + wrong.Text);
             }
             finally
             {

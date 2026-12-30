@@ -43,7 +43,7 @@ public sealed partial class EdbEdits
 
     /// <summary>A wall property's thickness changed in place: the same three thicknesses AddWallProperty gives a new wall (one
     /// saved from the program's tables keeps only the wall thickness, the other two 0). No save shows a wall changed, so it is
-    /// said as not proven (Wall1 of Ahmed's P0155 061520, SAFE every-option rerun 2026-12-23).</summary>
+    /// said as not proven (Wall1 of Ahmed's Model-A 061520, SAFE every-option rerun 2026-12-23).</summary>
     public void SetWallThickness(string name, double thickness)
     {
         var p = SlabRecord(name);

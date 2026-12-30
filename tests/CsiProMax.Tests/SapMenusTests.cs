@@ -8,7 +8,7 @@ using CsiProMax.ProgramFiles;
 /// SAP2000 26.3's Draw, Select, Assign (Paste/Copy Assigns), Display and Options menus and their forms in the Engine,
 /// as pictured on Ahmed's PC 2026-12-17 (field/reference-forms/sap2000/Draw, Select, Assign, Display, Options). The
 /// page checks run in CI; each button's save is run on copies of the real models named by CPM_SAP_BUTTONS (P01 and
-/// D19011, '|' between them), written into the .SDB and read back from it, and skipped without them.
+/// Model-B, '|' between them), written into the .SDB and read back from it, and skipped without them.
 /// </summary>
 static class SapMenusTests
 {
