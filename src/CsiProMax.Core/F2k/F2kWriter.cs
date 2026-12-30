@@ -577,14 +577,15 @@ public static class F2kWriter
         }
         // A model with no static case at all (an older one) gets one for each pattern, as SAFE makes them. A pattern whose case the
         // engineer deleted stays without: the case came back in the file (random edits, 2026-12-30).
-        if (!F2kSource.Has(m) && statics.Count == 0) foreach (var p in m.LoadPatterns.Where(p => !m.LoadCases.Exists(c => c.Name == p.Name))) statics.Add((p.Name, [(p.Name, 1)]));
+        // A model read from a program's own file has the cases it has: a SAFE 20.3 model of 271 patterns and 46 cases got 226 more to run (2026-12-30).
+        if (!F2kSource.Has(m) && statics.Count == 0 && (m.OpenedFrom is null || m.LoadCases.Count == 0)) foreach (var p in m.LoadPatterns.Where(p => !m.LoadCases.Exists(c => c.Name == p.Name))) statics.Add((p.Name, [(p.Name, 1)]));
         // Nonlinear static cases (SAFE's cracked and long-term analyses run in them; Convert Combos to Nonlinear Cases makes
         // them), in the fields of ETABS 23.2's "Load Case Definitions - Nonlinear Static" table, which SAFE shares. Before,
         // they were left out of the file (ETABS objects thread, 2026-12-04). The SAFE field test brings back SAFE's own rows.
         var nlCases = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Nonlinear Static").Select(AnalysisDefs.ReadCase).ToList();
         var other = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) is not ("Linear Static" or "Hyperstatic" or "Modal - Eigen" or "Nonlinear Static")).ToList();
         // Not yet in SAFE's own table and field names (no SAFE export with them to copy from): named, never dropped silently.
-        if (other.Count > 0) notes.Add($"{other.Count} load case(s) of a kind this .f2k does not write yet ({string.Join(", ", other.Select(c => $"{c.Name}: {AnalysisDefs.CaseType(c)}").Take(6))}{(other.Count > 6 ? ", ..." : "")}); they are in the .e2k and .cpm.");
+        if (other.Count > 0) notes.Add($"{other.Count} load case(s) of a kind this .f2k does not write yet ({string.Join(", ", other.Select(c => $"{c.Name}: {AnalysisDefs.CaseType(c)}"))}); they are in the .e2k and .cpm.");
         var caseNames = statics.Select(c => c.Name).Concat(hyper.Select(h => h.Name)).Concat(modal.Select(c => c.Name)).Concat(nlCases.Select(c => c.Name)).ToHashSet(StringComparer.Ordinal);
         // The model's mass source (Define > Mass Source), in the fields of ETABS 23.2's "Mass Source Definition" table, which
         // SAFE shares: a row for each load pattern it takes. Before, SAFE always got MsSrc1 of the elements and the added
@@ -631,17 +632,18 @@ public static class F2kWriter
         if (hyper.Count > 0)
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - HYPERSTATIC", hyper.Select(h => (IReadOnlyList<(string, string)>)Row(("Name", h.Name), ("Base Case", h.Base), ("Support Type", h.Support), ("Relative SF", N(h.Sf)), ("Design Type", "Program Determined")))));
 
-        var combos = m.Combos.Select(c => (c.Name, Type: c.Lines.Select(l => E2kText.Value(l, "TYPE")).FirstOrDefault(t => t is not null) ?? "Linear Add",
+        var combos = m.Combos.Select(c => (c.Name, c.Auto, Type: c.Lines.Select(l => E2kText.Value(l, "TYPE")).FirstOrDefault(t => t is not null) ?? "Linear Add",
             Slab: c.Lines.Select(l => E2kText.Value(l, "COMBOTYPE")).FirstOrDefault(t => t is not null),
             Items: c.Lines.Select(l => (Case: E2kText.Value(l, "LOADCASE") ?? E2kText.Value(l, "LOADCOMBO"), Sf: Num(E2kText.Value(l, "SF")))).Where(i => i.Case is not null && i.Sf is not null).ToList())).Where(c => c.Items.Count > 0).ToList();
         var comboNames = combos.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var c in combos)
-            foreach (var i in c.Items.Where(i => !caseNames.Contains(i.Case!) && !comboNames.Contains(i.Case!)))
-                notes.Add($"The combination {c.Name} names {i.Case}, a load case the SAFE file does not have; SAFE will leave it out or refuse the combination.");
+        // Every one by name, in one line for each case: 20 of a SAFE 20.3 model's design combinations use its response spectrum cases (2026-12-30).
+        foreach (var g in combos.SelectMany(c => c.Items.Select(i => (c.Name, Case: i.Case!))).Where(i => !caseNames.Contains(i.Case) && !comboNames.Contains(i.Case)).Distinct().GroupBy(i => i.Case, StringComparer.Ordinal))
+            notes.Add(g.Count() == 1 ? $"The combination {g.First().Name} names {g.Key}, a load case the SAFE file does not have; SAFE will leave it out or refuse the combination."
+                : $"The combinations {string.Join(", ", g.Select(i => i.Name))} name {g.Key}, a load case the SAFE file does not have; SAFE will leave it out or refuse the combinations.");
         if (combos.Count > 0)
         {
             tables.Add(CsiTableText.Table("LOAD COMBINATION DEFINITIONS", combos.SelectMany(c => c.Items.Select((i, n) => (IReadOnlyList<(string, string)>)(n == 0
-                ? Row(("Name", c.Name), ("Type", c.Type), ("Is Auto", "No"), ("Load Name", i.Case!), ("SF", N(i.Sf!.Value)))
+                ? Row(("Name", c.Name), ("Type", c.Type), ("Is Auto", c.Auto ? "Yes" : "No"), ("Load Name", i.Case!), ("SF", N(i.Sf!.Value)))
                 : Row(("Name", c.Name), ("Load Name", i.Case!), ("SF", N(i.Sf!.Value))))))));
             // Slab design takes the combinations ETABS marked for it with their kind; with none marked, every one as strength.
             var marked = combos.Where(c => c.Slab is not null).ToList();

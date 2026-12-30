@@ -139,7 +139,7 @@ public static partial class EdbSave
         if (!EdbEdits.Writes(file.Program))
             return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
         // A definition of SAFE's renamed while something uses it: in place, before the rest (EdbSave.SafeRenames.cs).
-        return file.Program.StartsWith("SAFE", StringComparison.Ordinal) && (file.Version.Trim() == "19.16" || Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file)))
+        return file.Program.StartsWith("SAFE", StringComparison.Ordinal) && (SafeVersions.Is20(file) || Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file)))
             ? SaveWithRenames(file, target, output, shapes) : Save(file, target, output, shapes, [], source: source);
     }
 
@@ -152,7 +152,7 @@ public static partial class EdbSave
         var before = E2kReader.Read(text);
         EdbModel.PutAssignRows(file, before);
         TakeColumnBars(before, names.ColumnBars);
-        var safe20 = file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() == "19.16";
+        var safe20 = SafeVersions.Is20(file);
         var safe227 = Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file));
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
@@ -247,7 +247,7 @@ public static partial class EdbSave
         // goes first. Only a point that one beam alone uses is moved so.
         var pointMoves = new List<(string From, string To, double X, double Y, string Beam, string NewBeam)>();
         var columnMoves = new List<(string Column, string Brace, string From, string To, double X, double Y, string Story, string Unique)>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is "19.16" or "23.01")
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is "19.16" or "20.01" or "23.01")
         {
             var usedNow = planned.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(planned.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
             var usedWas = before.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(before.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
@@ -590,6 +590,8 @@ public static partial class EdbSave
         var writer = new EdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
         // SAFE 22.7 has no save of one model before and after it was unlocked, and two of its unlocked files keep the ~LLRF
         // pattern and the run marks this takes off (real-file fault hunt, 2026-12-23).
+        var safe203 = SafeVersions.Is203(file);
+        if (safe203 && resultsCleared) writer.SayNotProven("the old analysis results cleared as SAFE 20.1 clears them");
         if (safe227 && resultsCleared) writer.SayNotProven("the old analysis results cleared as ETABS clears them (the cases marked not run, the run's own ~LLRF pattern and case taken off)");
         foreach (var r in inPlace) writer.SayNotProven(r.What); // no save of SAFE's own shows one
         foreach (var (what, step) in plan)
@@ -598,7 +600,7 @@ public static partial class EdbSave
             try
             {
                 step(writer);
-                if (safe20 && writer.Unproven.Count == known && Safe20Unproven(what)) writer.SayNotProven(what);
+                if (safe20 && writer.Unproven.Count == known && (safe203 || Safe20Unproven(what))) writer.SayNotProven(what);
                 // A derived step is one no SAFE save shows (SafeDerived), so it is named too: a first modal case, a used pattern's loads.
                 if (safe227 && !SafeWrites(what)) writer.SayNotProven(what);
             }
@@ -3541,7 +3543,7 @@ public static partial class EdbSave
     static List<(string From, string To, string Story, string PointI, string PointJ)> Reverses(ProgramFile file, StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, List<string> refused)
     {
         var found = new List<(string, string, string, string, string)>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is not ("19.16" or "23.01")) return found;
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is not ("19.16" or "20.01" or "23.01")) return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
         foreach (var l in now.Lines.Where(Level))
         {
