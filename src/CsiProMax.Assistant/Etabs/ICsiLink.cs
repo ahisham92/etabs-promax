@@ -113,6 +113,9 @@ public sealed class EtabsException(string message) : Exception(message)
 {
     /// <summary>What the program answered to Analyze > Run, when it was not 0; null for every other failure.</summary>
     public int? AnalysisAnswer { get; init; }
+
+    /// <summary>The program did not come back from the call: it is still at it, so nothing else can be asked of it.</summary>
+    public bool NoAnswer { get; init; }
 }
 
 public static class EtabsWords

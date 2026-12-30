@@ -518,8 +518,14 @@ public static class EngineRun
             // SAFE's slab design preferences of that kind go in the same way.
             // So do the few design values ETABS's own file loses or has no known place for (DesignKept). // ETABS itself
             if (mustAnalyse || kinds.Count > 0)
-                foreach (var line in program == CsiProgram.Etabs ? EtabsDesignAtRun.PutInto(window.Link, _model!.ForSave) : program == CsiProgram.Sap2000 ? Sap2000.SapDesignAtRun.PutInto(window.Link, _model!.Model) : Sap2000.SapDesignAtRun.PutIntoSafe(window.Link, _model!.Model))
+            {
+                List<string> put;
+                try { put = program != CsiProgram.Etabs ? [] : EtabsDesignAtRun.PutInto(window.Link, _model!.ForSave, Say); }
+                // The window is still at it and answers nothing more, so the Run ends here and says which table it was (PC check, 2026-12-30).
+                catch (EtabsException ex) when (ex.NoAnswer) { Fail(ex.Message); return; }
+                foreach (var line in program == CsiProgram.Etabs ? put : program == CsiProgram.Sap2000 ? Sap2000.SapDesignAtRun.PutInto(window.Link, _model!.Model) : Sap2000.SapDesignAtRun.PutIntoSafe(window.Link, _model!.Model))
                     lock (Gate) { Lines.Add(line); if (line.Contains(" did not ", StringComparison.Ordinal)) _short.Add(line); }
+            }
             if (mustAnalyse)
             {
                 mon.Begin("analysis", mon.CaseCount > 0 ? $"{mon.CaseCount} load cases" : "");
