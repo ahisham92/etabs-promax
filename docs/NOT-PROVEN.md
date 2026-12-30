@@ -478,22 +478,39 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 
 ### Definitions SAP2000 has and no save uses (2026-12-30)
 
-No .SDB or export we have (1,339 and 668 files) uses any of these. Their fields and words are those of SAP2000 26.3's own field list. The .s2k from
-the Engine has them all. The .SDB does not: but for the vehicle, the Engine keeps them beside the file, and its Run puts them in through SAP2000's own
-tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does not show them.
+No .SDB or export we have (about 850 saves read byte for byte, ETABS's with SAP2000's) uses any of these. Their fields and words are those of SAP2000
+26.3's own field list. The .s2k from the Engine has them all.
 
-| What | Built from | What a save would show |
+**In the .SDB itself since 2026-12-30** (Ahmed: the Engine works directly in the file, with nothing missing), not proven until SAP2000 opens one. The
+place of each is known by its default, its unit or the same record of ETABS (Core `SapPlaces`); no save has another value there:
+
+- Time dependence of a concrete: the values of CEB-FIP 90 (with the notional size), CEB-FIP 2010, ACI 209R-92, JTG D62-2004, Eurocode 2-2004,
+  AS 3600-2009 and 2018, GL2000 and NZS 3101; the elasticity, creep and shrinkage factors; the number of creep terms.
+- A tendon's relaxation: whether it is considered, its factor and its number of terms.
+- A soil: its hysteresis, cohesion, friction and dilatational angles, damping and strain-dependent shear points. The material's type stays Other in the file.
+
+**Still beside the file** (`<name>.sdb.not-proven.json`): its place, or the number SAP2000 gives to a word, is not known, and a wrong number once closed
+SAP2000. The Engine's Run puts these in through SAP2000's own tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does
+not show them.
+
+| What | What is not known | The save that shows it |
 | --- | --- | --- |
-| Named Sets: Database Tables, Virtual Work, Plot Function Traces, Response Spectrum | The nine tables of the field list; the submenu's words and the forms are not pictured | One set of each kind |
-| A Soil material and its strain-dependent shear points | Kept in the file as an Other material with its hysteresis and angles | One soil material with two points |
-| Time dependence JTG D62-2004 and Eurocode 2-2023 | The field list; starting values from P01's own records | One concrete of each |
-| Tendon relaxation: type, factor, integration, terms, and the CEB-FIP 90 class | The field list; the form is not pictured | One tendon of class 2 with a Dirichlet series |
-| CEB-FIP 90 notional size of a concrete | The field list | One concrete with a size of its own |
-| Parabolic, Bezier and B-spline reference line curves, a Highway Curve in plan and a Circular Curve in elevation | The field list; the file has a straight line in its place. A Circular Curve in plan and a Highway Curve in elevation SAP2000 took before | One line of each curve |
-| Nonprismatic parameters of a frame | The field list; SAP2000's form for them is not found | One frame with Advanced |
-| Fireproofing assigned to a frame | SAP2000's own form and the field list's words | One frame of each of the three types |
-| Target position of a joint | The field list, which says it is not to be set in the tables: the Run does not put it in either, and it has a command but no form | One joint with a target |
+| Named Sets: Database Tables, Virtual Work, Plot Function Traces, Response Spectrum | The whole record; the forms are not pictured | One set of each kind |
+| A soil's type, and Soil as the type of the material | The numbers | A soil of each type |
+| Which of elasticity, creep and shrinkage a concrete considers | Three of the record's six on/off bytes | One concrete with each on alone |
+| The time dependence code of a concrete other than CEB-FIP 90; cement type, curing, environment and the like | The numbers of the words | One concrete of each code, with other words |
+| All of Eurocode 2-2023's own values | Their places: the file has one Eurocode 2 record | One concrete with every value different |
+| How creep and relaxation are integrated, and a tendon's CEB-FIP 90 class | The numbers of the words | A Dirichlet series on a concrete and on a tendon of class 2 |
+| Parabolic, Bezier and B-spline reference line curves, a Highway Curve in plan and a Circular Curve in elevation | The curves' numbers and the order of their values. The file has a straight line in their place | One line of each curve |
+| A frame's nonprismatic parameters | Four numbers of the frame's record, 0 in every save, whose order is not known | One frame with Advanced, a length and a reduction of its own |
+| Fireproofing assigned to a frame | The whole record | One frame of each of the three types |
+| Target and original positions of a joint | The whole record: the file holds the joint where it stands | The geometry changed to a target, and to a mode shape |
 | An HL-93K, HL-93M or HL-93S with a dynamic allowance | A general vehicle: axle loads up by the allowance, the lane load as it is, as the field list says | One HL-93K at 33% |
+
+**Analyze > Modify Undeformed Geometry** (target displacement, scaled mode shape, back to the original) is built from CSI's help and API pages: the
+options and the rule xn = xc + sf (xo - (xc + dx)) are CSI's, the form is not pictured. It moves the joints in the .SDB itself, by the displacements the
+program worked out. The Run therefore analyses the moved joints and need not put the targets in; SAP2000 asks that its target fields not be set in its
+tables, so the Run does not, and says so.
 
 ## SAFE forms built without a picture or a save
 
