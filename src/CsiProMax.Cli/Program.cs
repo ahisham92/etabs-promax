@@ -130,7 +130,7 @@ try
         {
             var path = Positional(1, "the program's model file to check");
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
-            var layouts = CsiProMax.ProgramFiles.RecordLayouts.Shipped(file.Program);
+            var layouts = CsiProMax.ProgramFiles.RecordLayouts.For(file);
             var results = CsiProMax.ProgramFiles.RecordCoverage.Check(file, layouts);
             Console.WriteLine($"{file.Program} {file.Version} {file.Version2}: {layouts.Count} record layouts known.");
             foreach (var r in results)

@@ -346,7 +346,7 @@ ConcreteSlabPreferences@14: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i 
 ConcreteSlabPreferences@13: s d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*16 i d*36 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*3 b i b*2
 ConcreteSlabPreferences@8: s:Code d*3 i d*3 i*2 d*3 i d*7 i*22 d i*6 d*3 i*3 d*15 i d*35 i d*3 i d*2 i*2 d*2 i*2 b*2 i*2 b*3 d*7 i*11 b*3
 SelectedStoryList.23.05@1: i L(o:SelectedStory) d b*5   # ETABS 23.2: a count, then the stories when some are chosen (A36 saved by 23.2); the byte after it is section 8's floor vibration list (Q02)
-SelectedStoryList@1: i V2001(b) V2105(d) V2121(b) W2001(L(o:SelectedStory)) V1916(b*5)
+SelectedStoryList@1: i L(o:SelectedStory) V2105(d) V2121(b) V1916(b*5)   # the count, the stories, the slabs' pattern live load factor from 21.2 on (0.75 in every file), as 23.2 has them; its byte was read alone from 20.01 on until 2026-12-30
 SelectedStory@1: i:Story i i b
 SelectedStory@2: i:Story i b
 FloorVibrationExcitationData@2: s:Name s:ExcitationJoint s:ResponseJoint s:Function b i:LastFrequency d:Damping i s:ModalCase b s:Guid   # Q02 of batch Q: CPM-EX, Walking, joints by unique name (23, 19), UnifSS, 20, 0.05, Modal; the two unnamed 1s not known yet

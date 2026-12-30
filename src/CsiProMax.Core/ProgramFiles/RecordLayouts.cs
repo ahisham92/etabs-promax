@@ -59,7 +59,7 @@ namespace CsiProMax.ProgramFiles;
 /// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
 /// file is never read or written in part.
 /// </summary>
-public sealed class RecordLayouts
+public sealed partial class RecordLayouts
 {
     public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten, Absent, Aside, Block }
 
@@ -77,8 +77,11 @@ public sealed class RecordLayouts
 
     /// <summary>The layout of a class and format. A line written for one file version (<c>Class.19.04@2</c>) wins over the
     /// plain one in a file of exactly that version: some versions write a record differently with the same format number.</summary>
-    public IReadOnlyList<Field>? Of(string cls, int format, int version = int.MaxValue) =>
-        (version == int.MaxValue ? null : layouts.GetValueOrDefault((cls + "." + VersionText(version), format))) ?? layouts.GetValueOrDefault((cls, format));
+    public IReadOnlyList<Field>? Of(string cls, int format, int version = int.MaxValue)
+    {
+        Asked?.Add(cls);
+        return (version == int.MaxValue ? null : layouts.GetValueOrDefault((cls + "." + VersionText(version), format))) ?? layouts.GetValueOrDefault((cls, format));
+    }
 
     public IReadOnlyList<Field>? OfSection(int section, int version = int.MaxValue) =>
         (version == int.MaxValue ? null : layouts.GetValueOrDefault(("Section." + VersionText(version), section))) ?? sections.GetValueOrDefault(section);

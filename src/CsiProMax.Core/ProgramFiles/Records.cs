@@ -86,6 +86,8 @@ public static class UnknownRecord
 public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version = int.MaxValue)
 {
     readonly Stack<(string Class, int Format)> owners = new();
+    /// <summary>Where the furthest record starts whose class and format the layouts know: how far a reading that stopped had come.</summary>
+    internal int Reached { get; private set; }
     // The last byte named If, which an I(...) after it goes by.
     int lastIf;
     // The last byte named Results, which a J(...) after it goes by.
@@ -255,6 +257,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 Need(after, length + 4, end);
                 var format = Int(after + length);
                 var layout = layouts.Of(GuidLayout(guid), format, version) ?? throw UnknownRecord.At(GuidLayout(guid), format, start);
+                Reached = Math.Max(Reached, start);
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
@@ -343,6 +346,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // S_PTStressCheck; A36 and P0155 saved by 23.2, 2026-12-04).
                 var layout = (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
                     ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
+                Reached = Math.Max(Reached, start);
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 owners.Push((cls, format));
@@ -650,6 +654,15 @@ public static class RecordCoverage
                 return major * 100 + minor;
         }
         throw new InvalidDataException($"The file's header gives no format version ('{file.Version}', '{file.Version2}').");
+    }
+
+    /// <summary>One section of a file by some layouts: whether it is the same written back, and how far the reading came.</summary>
+    internal static (bool Same, int Reached) Try(ProgramFile file, RecordLayouts layouts, int section)
+    {
+        var starts = file.Sections ?? [51];
+        var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
+        try { return (reader.CheckSection(section, (int)starts[section - 1], section < starts.Length ? (int)starts[section] : file.Data.Length), reader.Reached); }
+        catch (InvalidDataException) { return (false, reader.Reached); }
     }
 
     public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)

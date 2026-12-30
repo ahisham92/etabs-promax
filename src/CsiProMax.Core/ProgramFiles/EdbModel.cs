@@ -53,7 +53,7 @@ public static partial class EdbModel
 
     static Writer MakeWriter(ProgramFile file)
     {
-        var layouts = RecordLayouts.Shipped(file.Program);
+        var layouts = RecordLayouts.For(file);
         var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
         Value Section(int n)
         {
@@ -68,7 +68,7 @@ public static partial class EdbModel
     /// <summary>The covered sections of the file as the lines of the program's text file.</summary>
     public static string E2k(ProgramFile file)
     {
-        var layouts = RecordLayouts.Shipped(file.Program);
+        var layouts = RecordLayouts.For(file);
         var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
         Value Section(int n)
         {
@@ -101,7 +101,7 @@ public static partial class EdbModel
     /// <summary>The text file of the file's model, with the unique names of its objects.</summary>
     public static (string Text, ObjectNames Names) E2kWithNames(ProgramFile file)
     {
-        var layouts = RecordLayouts.Shipped(file.Program);
+        var layouts = RecordLayouts.For(file);
         var reader = new RecordReader(file.Data, layouts, RecordCoverage.FormatVersion(file));
         Value Section(int n)
         {
