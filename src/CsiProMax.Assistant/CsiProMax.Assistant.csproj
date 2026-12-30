@@ -40,6 +40,12 @@
     <EmbeddedResource Include="Panel/Chat/chat-prompts.json" LogicalName="CsiProMax.chat-prompts.json" />
     <!-- Keeps CSI ProMax in the Tools menus when CSI ProMax is not open (MenuKeeper): the same file as the repository's. -->
     <EmbeddedResource Include="../../keep-plugins.ps1" LogicalName="CsiProMax.keep-plugins.ps1" />
+    <!-- Help > "Run the results check for SAFE" (Field/SafeCheck.cs): the script and its files, the same as the repository's. -->
+    <EmbeddedResource Include="../../scripts/check-safe-results.ps1" LogicalName="CsiProMax.safe-check.check-safe-results.ps1" />
+    <EmbeddedResource Include="../../scripts/safe-solved-models.zip" LogicalName="CsiProMax.safe-check.safe-solved-models.zip" />
+    <EmbeddedResource Include="../../scripts/safe-run-files.zip" LogicalName="CsiProMax.safe-check.safe-run-files.zip" />
+    <EmbeddedResource Include="../../scripts/safe-design-files.zip" LogicalName="CsiProMax.safe-check.safe-design-files.zip" />
+    <EmbeddedResource Include="../../scripts/safe-forms-files.zip" LogicalName="CsiProMax.safe-check.safe-forms-files.zip" />
     <!-- SAFE 23.1's own .f2k export, the control of the field test's .f2k probe (F2kProbe). -->
     <EmbeddedResource Include="../../tests/CsiProMax.Tests/samples/safe-RC-PN-v23.f2k" LogicalName="CsiProMax.safe-own-export.f2k" />
     <!-- PDFium (BSD-3/Apache 2.0, Chrome's PDF engine) draws PDF pages so the chat can read drawings. Only the 64-bit
