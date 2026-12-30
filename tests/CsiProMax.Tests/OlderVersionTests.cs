@@ -84,6 +84,53 @@ static class OlderVersionTests
             Check(said.Contains("(SAP2000 24.1.0)", StringComparison.Ordinal) && said.Contains("What stopped it: ", StringComparison.Ordinal) && said.Contains("S_NobodyKnows", StringComparison.Ordinal) && said.Contains(".s2k", StringComparison.Ordinal), said);
         });
 
+        // Ahmed 2026-12-30: "for other versions find a way for them definitely they will be close to each other". Three records, the
+        // third changed inside: 24.1's are as 24.0 has them, 24.4's as 24.4 does, and the made-up 24.03 has some of each.
+        const string beside = "Section@1: o:One o:Two o:Three\nOne@1: i:A d:B\nOne.24.01@1: i:A\nTwo@1: s:Name i:C\nTwo.24.01@1: s:Name d:D i:C\nThree@1: i:E V2404(d:New) i:F";
+        static ProgramFile Made(params byte[][] records)
+        {
+            byte[] Head(string t) => [16, .. Encoding.ASCII.GetBytes(t.PadRight(16))];
+            return new ProgramFile { Program = "SAP2000", Version = "24.1.9", Version2 = "24.03", Sections = null, Data = [.. Head("SAP2000"), .. Head("24.1.9"), .. Head("24.03"), .. records.SelectMany(r => r)] };
+        }
+        yield return ("older versions: a version with no file is read by the two beside it, each changed record as the one or the other keeps it", () =>
+        {
+            var layouts = RecordLayouts.Parse(beside);
+            Check(string.Join(" ", layouts.Differing(2401, 2404).Select(c => c.Class + c.Place)) == "One Three/1 Two", string.Join(" ", layouts.Differing(2401, 2404)));
+            byte[] name = [1, (byte)'N'];
+            byte[][] one = [Rec("One", 1, I(5)), Rec("One", 1, [.. I(5), .. D(1.5)])], two = [Rec("Two", 1, [.. name, .. D(2.5), .. I(6)]), Rec("Two", 1, [.. name, .. I(6)])], three = [Rec("Three", 1, [.. I(7), .. I(8)]), Rec("Three", 1, [.. I(7), .. D(3.5), .. I(8)])];
+            for (var k = 0; k < 8; k++)
+            {
+                var (a, b, c) = (k & 1, k >> 1 & 1, k >> 2);
+                var file = Made(one[a], two[b], three[c]);
+                SafeVersions.Settle(file, 2403, [2401, 2404], of: layouts);
+                // Mix 3 is what the lines give for its own number, so it needs no other version's.
+                Check(k == 3 ? file.ReadAs is null : file.ReadAs is 2401 or 2404 && file.ReadAlsoAs is null == k is 0 or 7, $"mix {k}: read as {file.ReadAs} and {file.ReadAlsoAs}");
+                var read = ProgramModel.ReadOnly(file, file.Layouts ?? layouts).Section(1).Items!;
+                Check(read[0].Field("A")!.Number == 5 && read[1].Field("C")!.Number == 6 && read[2].Field("F")!.Number == 8 && read[2].Field("E")!.Number == 7, $"mix {k}: a value was read at another's place");
+                Check(k is 0 or 3 or 7 || SafeVersions.NotProvenSaid(file).Contains(" together", StringComparison.Ordinal) && SafeVersions.NotWritten(file) is not null, $"mix {k}: {SafeVersions.NotProvenSaid(file)}");
+            }
+        });
+
+        yield return ("older versions: a version with no file that has a record neither neighbour knows is still refused", () =>
+        {
+            var file = Made(Rec("One", 1, I(5)), Rec("Two", 1, [1, (byte)'N', .. I(6), .. I(6), .. I(6), .. I(6), .. I(6)]), Rec("Three", 1, [.. I(7), .. I(8)]));
+            var layouts = RecordLayouts.Parse(beside);
+            SafeVersions.Settle(file, 2403, [2401, 2404], of: layouts);
+            Check(file.ReadAlsoAs is null && file.Layouts is null && RecordCoverage.Check(file, layouts).Any(r => !r.Same), "it was said to be read");
+        });
+
+        yield return ("older versions: ETABS 20's floors keep their uniform load set where 21's do", () =>
+        {
+            // The byte before the load set is the area's own; the area's hinge ends with its overwrite (as SAFE 20.3's 52 loaded floors have it).
+            var layouts = RecordLayouts.Shipped("ETABS"); // ETABS itself
+            static string After(IReadOnlyList<RecordLayouts.Field> line) => string.Join(" ", line.SkipWhile(f => f.Name != "LoadSet").TakeWhile(f => f.Name != "NumMeshPoints").Select(f => f.Kind));
+            foreach (var version in new[] { 1914, 1916, 2001 })
+            {
+                Check(After(layouts.Of("Shell", 28, version)!) == After(layouts.Of("Shell", 29, 2120)!), $"{version}: the bytes after the load set are not 21's");
+                Check(layouts.Of("GenWallHingeAssign", 3, version)![^1].Name == "Overwrite", $"{version}: a byte after the hinge's overwrite, which is the area's");
+            }
+        });
+
         yield return ("older versions: only the versions a real file proves are proven, and only those a save proves are written", () =>
         {
             ProgramFile Of(string program, string first, string second) => new() { Program = program, Version = first, Version2 = second, Data = [] };
@@ -122,6 +169,22 @@ static class OlderVersionTests
                 Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(before), "the file was changed");
             });
         }
+
+        // The proof of the versions with no file: each of these files read as if there were none of its version either. All that opens
+        // must give the very model its own version gives. The oldest and the newest version have a neighbour on one side only.
+        foreach (var path in Directory.EnumerateFiles(folder).Where(ProgramModelOpen.Takes).Order(StringComparer.Ordinal))
+            yield return ($"older versions, hidden: {Path.GetFileName(path)} is read the same by the versions beside its own", () =>
+            {
+                static string Text(ProgramFile f) => string.Join("\n", (f.Program.StartsWith("SAP2000", StringComparison.Ordinal) ? SdbModel.S2k(f).Text : CsiProMax.E2k.E2kWriter.Write(EdbModel.Read(f)).ToString()!)
+                    .Split('\n').Where(l => !l.StartsWith("$ File", StringComparison.Ordinal) && !l.StartsWith("File ", StringComparison.Ordinal)));
+                var hidden = ProgramFile.Read(path);
+                SafeVersions.SettleWithoutOwn(hidden);
+                // ETABS 20.0 and SAP2000 20 are the oldest; SAP2000 21.0 keeps its materials as no other version does.
+                if (RecordCoverage.Check(hidden, RecordLayouts.For(hidden)).Any(r => !r.Same))
+                    Check(SafeVersions.Name(hidden) is var v && (v.StartsWith("20.0", StringComparison.Ordinal) || hidden.Program.StartsWith("SAP2000", StringComparison.Ordinal) && (v.StartsWith("20.", StringComparison.Ordinal) || v.StartsWith("21.0", StringComparison.Ordinal))), $"{hidden.Program} {v} is not read by its neighbours");
+                else
+                    Check(Text(hidden) == Text(ProgramFile.Read(path)), $"read as {SafeVersions.Nearest(hidden)} and {hidden.ReadAlsoAs} it gives another model");
+            });
 
         static string Why(string path)
         {

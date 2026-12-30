@@ -117,8 +117,8 @@ public static partial class EdbModel
         < InGroup => record.Items!.ElementAtOrDefault(p.At),
         < InInnerGroup => record.Items!.LastOrDefault()?.Items?.ElementAtOrDefault(p.At - InGroup),
         < SlabPattern => record.Items!.LastOrDefault()?.Items?.ElementAtOrDefault(19)?.Items?.ElementAtOrDefault(p.At - InInnerGroup),
-        // The slabs' pattern live load factor is kept with the stories picked for design (PR00 to PR28).
-        _ => section8.All("SelectedStoryList").FirstOrDefault()?.Items?.FirstOrDefault(v => v.Kind == Kind.Double),
+        // The slabs' pattern live load factor is kept with the stories picked for design (PR00 to PR28), from ETABS 21.2 on.
+        _ => section8.All("SelectedStoryList").FirstOrDefault()?.Items?.SelectMany(v => v.Kind == Kind.Group ? v.Items ?? [] : [v]).FirstOrDefault(v => v.Kind == Kind.Double),
     };
 
     /// <summary>An item as the text has it, or null when the file's value is none of the known choices.</summary>

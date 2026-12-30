@@ -33,8 +33,12 @@ public sealed class ProgramFile
     /// <summary>The header's third text. ETABS: the program version that saved the file ("23.2.0"); SAP2000 20: the
     /// format version ("20.01").</summary>
     public string Version2 { get; set; } = "";
-    /// <summary>The format version whose records this file is read by, when it is not its own (<see cref="SafeVersions.Settle"/>); null for the file's own.</summary>
+    /// <summary>The format version whose records this file is read by, when it is not its own (<see cref="SafeVersions.Settle(ProgramFile)"/>); null for the file's own.</summary>
     public int? ReadAs { get; set; }
+    /// <summary>The version on the other side, some of whose records this file has too, and the layouts put together from both
+    /// (<see cref="SafeVersions.Settle(ProgramFile)"/>); null when one version's records are enough.</summary>
+    public int? ReadAlsoAs { get; set; }
+    public RecordLayouts? Layouts { get; internal set; }
     /// <summary>The model's picture (a PNG), or null when the file has none.</summary>
     public byte[]? Picture { get; set; }
     /// <summary>Where each section starts in <see cref="Data"/>; null when the file has no section table (ETABS 16,
