@@ -295,6 +295,13 @@ static class SolvedEndsTests
             }
         });
 
+        // The PC check of 2026-12-30: O4's MODAL is set not to run, and eight calls were named as not read
+        yield return ("frame ends: a load case the program has not analysed is not asked for", () =>
+        {
+            using var link = new ComEtabs(CsiProgram.Sap2000, () => new CaseStates());
+            Check(string.Join(",", EtabsTools.CasesWithoutResults(link)) == "MODAL,LATE", "by the program's own status");
+        });
+
         // The PC check of 2026-12-30: RM run again in the SAP2000 window that had run it brought no result table
         yield return ("frame ends: an analysed model whose result tables are all listed empty has its load cases selected, and is listed again", () =>
         {
@@ -323,6 +330,12 @@ public sealed class MadeAgain
             return 0;
         }
     }
+}
+
+public sealed class CaseStates
+{
+    public sealed class Analysis { public int GetCaseStatus(ref int n, ref string[] names, ref int[] status) { names = ["DEAD", "MODAL", "LATE"]; status = [4, 1, 2]; n = 3; return 0; } }
+    public Analysis Analyze { get; } = new();
 }
 
 public sealed class NoHandles(bool gives, bool wakes)

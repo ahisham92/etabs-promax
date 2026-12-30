@@ -672,6 +672,11 @@ public static class EngineRun
             if (need > 0 && !CheckLoss && copyName is not null && stamp is not null)
             {
                 var caseNames = NumericResults.Shown(window.Link.LoadCases(), _model!.Model.LoadCases.Select(c => c.Name));
+                if (EtabsTools.CasesWithoutResults(window.Link) is { Count: > 0 } off && caseNames.Where(c => !off.Contains(c)).ToList() is { Count: > 0 } ran && ran.Count < caseNames.Count)
+                {
+                    lock (Gate) Lines.Add($"Not analysed in {program.Name}, so without results: {string.Join(", ", caseNames.Where(off.Contains))}.");
+                    caseNames = ran;
+                }
                 wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
