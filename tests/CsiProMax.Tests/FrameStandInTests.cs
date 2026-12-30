@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
@@ -19,6 +20,24 @@ static class FrameStandInTests
         var a = HandModel.Handle(link, JsonDocument.Parse(JsonSerializer.Serialize(new { tool, args })).RootElement);
         Check(a["ok"]!.GetValue<bool>(), $"{tool} failed: {a["error"]}");
     }
+
+    const string Blank = """
+        $ PROGRAM INFORMATION
+          PROGRAM  "ETABS"  VERSION "23.2.0"
+
+        $ CONTROLS
+          UNITS  "N"  "MM"  "C"
+
+        $ STORIES - IN SEQUENCE FROM TOP
+          STORY "Story1"  HEIGHT 3000
+          STORY "Base"  ELEV 0
+
+        $ MATERIAL PROPERTIES
+          MATERIAL  "4000Psi"    TYPE "Concrete"    WEIGHTPERVOLUME 2.356E-05
+          MATERIAL  "4000Psi"    SYMTYPE "Isotropic"  E 24855.58  U 0.2  A 9.9E-06
+          MATERIAL  "A992Fy50"    TYPE "Steel"    WEIGHTPERVOLUME 7.697E-05
+          MATERIAL  "A992Fy50"    SYMTYPE "Isotropic"  E 199947.98  U 0.3  A 1.17E-05
+        """;
 
     const string Steel = "A992Fy50", Concrete = "4000Psi";
 
@@ -70,23 +89,7 @@ static class FrameStandInTests
     {
         yield return ("section shapes no save shows: each goes in as a section of the same parts or properties, and comes back as itself, in other units too", () =>
         {
-            var m = E2kReader.Read("""
-                $ PROGRAM INFORMATION
-                  PROGRAM  "ETABS"  VERSION "23.2.0"
-
-                $ CONTROLS
-                  UNITS  "N"  "MM"  "C"
-
-                $ STORIES - IN SEQUENCE FROM TOP
-                  STORY "Story1"  HEIGHT 3000
-                  STORY "Base"  ELEV 0
-
-                $ MATERIAL PROPERTIES
-                  MATERIAL  "4000Psi"    TYPE "Concrete"    WEIGHTPERVOLUME 2.356E-05
-                  MATERIAL  "4000Psi"    SYMTYPE "Isotropic"  E 24855.58  U 0.2  A 9.9E-06
-                  MATERIAL  "A992Fy50"    TYPE "Steel"    WEIGHTPERVOLUME 7.697E-05
-                  MATERIAL  "A992Fy50"    SYMTYPE "Isotropic"  E 199947.98  U 0.3  A 1.17E-05
-                """);
+            var m = E2kReader.Read(Blank);
             m.Target = "etabs";
             var link = new OfflineEtabs(m);
             Define(link);
@@ -121,6 +124,37 @@ static class FrameStandInTests
             Check(rows.Count == Shapes.Length - 2 && rows.All(r => r.Kind == "Section" && !r.Values.Keys.Any(k => k.StartsWith("Sizes", StringComparison.Ordinal))), "a row for each shape ETABS has a table for: " + rows.Count);
         });
 
+        yield return ("section shapes no save shows: ETABS that does not come back from one of their tables ends the Run by name, and the next Run leaves that one out", () =>
+        {
+            var m = E2kReader.Read(Blank);
+            m.Target = "etabs";
+            var engine = new OfflineEtabs(m);
+            Define(engine);
+            var link = DispatchProxy.Create<ICsiLink, StuckOn>();
+            var stuck = (StuckOn)(object)link;
+            stuck.Names = [.. DesignKept.Rows(engine.Model).Select(r => r.Table).Distinct().Select(t => new TableName(t, t, false))];
+            stuck.Table = FrameTableShapes.Table("Steel Cellular")!;
+            var (was, said) = (EtabsDesignAtRun.TableLimit, new List<string>());
+            try
+            {
+                EtabsDesignAtRun.TableLimit = TimeSpan.FromSeconds(2);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on past a table ETABS did not come back from"); }
+                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-CELL") && ex.Message.Contains(stuck.Table) && !ex.Message.Contains("S-CAST"), ex.Message); }
+                Check(clock.Elapsed < TimeSpan.FromSeconds(60), $"it waited {clock.Elapsed}");
+                Check(said.Count > 1 && said[^1].Contains("S-CELL") && said.Exists(l => l.Contains("S-CAST")), "the Run Report's last line names the table: " + string.Join(" | ", said));
+                // The link's own limit says the same as this one.
+                stuck.Table = FrameTableShapes.Table("Steel Plate")!; stuck.Says = true; said.Clear();
+                try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on"); }
+                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-PLATE"), ex.Message); }
+                Check(!said.Exists(l => l.Contains("S-CELL")), "the next Run leaves the first one out");
+                stuck.Table = "none"; said.Clear();
+                var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
+                Check(said.Count > 10 && report[0].Contains("S-CELL") && report[0].Contains("S-PLATE"), "it says which were left out: " + string.Join(" | ", report));
+            }
+            finally { EtabsDesignAtRun.TableLimit = was; stuck.Free.Set(); }
+        });
+
         yield return ("section shapes no save shows: saved into the .EDB, read back, resized and deleted (real file)", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is not { Length: > 0 } file) return;
@@ -148,5 +182,27 @@ static class FrameStandInTests
             }
             finally { File.Delete(copy); }
         });
+    }
+
+    /// <summary>A program that stands still at one table, or whose link says it did (Says).</summary>
+    public class StuckOn : DispatchProxy
+    {
+        public string Table = "";
+        public bool Says;
+        public IReadOnlyList<TableName> Names = [];
+        public readonly ManualResetEventSlim Free = new();
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == "get_Program") return CsiProgram.Etabs;
+            if (method.Name == "Tables") return Names;
+            if (args is [string what, ..] && what.Contains($"'{Table}'", StringComparison.Ordinal))
+            {
+                if (Says) throw new EtabsException("ETABS did not come back.") { NoAnswer = true };
+                Free.Wait();
+            }
+            if (method.Name == "Raw" && args![0] is string units && units.StartsWith("read the units", StringComparison.Ordinal)) return new Dictionary<string, string>();
+            throw new EtabsException("not in this test");
+        }
     }
 }

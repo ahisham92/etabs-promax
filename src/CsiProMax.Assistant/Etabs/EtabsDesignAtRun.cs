@@ -36,24 +36,63 @@ public static class EtabsDesignAtRun
         return new JsonObject { ["result"] = said.Count == 0 ? $"{Path.GetFileName(path)} holds no design setting that {link.Program.Name} does not keep itself: nothing to put back." : string.Join(" ", said) };
     }
 
-    /// <summary>Puts them in and says what was done, for the Run Report; nothing to do says nothing.</summary>
-    public static List<string> PutInto(ICsiLink link, StructuralModel model)
+    /// <summary>How long the program may take over one table before the Run stops waiting: a file of 21 section shapes stood still at
+    /// "Initializing data and calculating section properties" for good (PC check, 2026-12-30). Longer than the link's own 3 minutes.</summary>
+    internal static TimeSpan TableLimit = TimeSpan.FromMinutes(4);
+
+    /// <summary>The section shapes the program did not come back from, "table|name": the next Run leaves them out. Their stand-ins are in the file.</summary>
+    static readonly HashSet<string> NeverCameBack = new(StringComparer.OrdinalIgnoreCase);
+
+    static string Id(DesignKept.Row row) => row.Table + "|" + row.Name;
+
+    /// <summary>
+    /// Puts them in and says what was done, for the Run Report; nothing to do says nothing. <paramref name="say"/> is told each table of
+    /// section shapes before it goes in. A program that does not come back from a table ends it with a <see cref="EtabsException.NoAnswer"/>
+    /// failure that names the table: nothing more can be asked of that window.
+    /// </summary>
+    public static List<string> PutInto(ICsiLink link, StructuralModel model, Action<string>? say = null)
     {
         try
         {
             var rows = DesignKept.Rows(model);
             force = model.Units.Force;
-            return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length);
+            return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length, say);
         }
-        catch (Exception ex) when (SapDesignAtRun.Expected(ex)) { return [SapDesignAtRun.NotIn(link, ex)]; }
+        catch (Exception ex) when (SapDesignAtRun.Expected(ex) && ex is not EtabsException { NoAnswer: true }) { return [SapDesignAtRun.NotIn(link, ex)]; }
     }
 
-    static List<string> Put(ICsiLink link, List<DesignKept.Row> rows, string length)
+    /// <summary>One table's work, for at most <see cref="TableLimit"/> whatever the link itself allows for a call.</summary>
+    static void Within(ICsiLink link, IGrouping<(string Table, string Kind), DesignKept.Row> group, Action work)
+    {
+        var (shapes, ours) = (group.Key.Kind == "Section", force);
+        string? why = null;
+        try
+        {
+            var done = Task.Run(() => { force = ours; work(); });
+            if (((IAsyncResult)done).AsyncWaitHandle.WaitOne(TableLimit)) { done.GetAwaiter().GetResult(); return; }
+        }
+        catch (EtabsException ex) when (ex.NoAnswer) { why = ex.Message; }
+        var what = shapes ? $"section{(group.Count() == 1 ? "" : "s")} {string.Join(", ", group.Select(r => r.Name))} ({group.Key.Table})" : $"the table '{group.Key.Table}'";
+        if (shapes) lock (NeverCameBack) foreach (var row in group) NeverCameBack.Add(Id(row));
+        throw new EtabsException($"{link.Program.Name} did not come back from putting in {what}." + (shapes
+            ? $" Run again: until CSI ProMax is closed, a Run leaves {(group.Count() == 1 ? "it" : "them")} as the section of the same properties that the file has, which the analysis uses."
+            : "") + (why is null ? "" : " " + why)) { NoAnswer = true };
+    }
+
+    static List<string> Put(ICsiLink link, List<DesignKept.Row> rows, string length, Action<string>? say)
     {
         var program = link.Program.Name;
+        List<DesignKept.Row> left;
+        lock (NeverCameBack) left = [.. rows.Where(r => NeverCameBack.Contains(Id(r)))];
+        rows = [.. rows.Except(left)];
         var names = link.Tables();
         var (taken, missed, why) = (new List<string>(), new List<string>(), new List<string>());
         foreach (var group in rows.GroupBy(r => (r.Table, r.Kind)))
+        {
+            if (group.Key.Kind == "Section") say?.Invoke($"Putting section{(group.Count() == 1 ? "" : "s")} {string.Join(", ", group.Select(r => r.Name))} into {program} ({group.Key.Table})");
+            Within(link, group, () => PutTable(group));
+        }
+        void PutTable(IGrouping<(string Table, string Kind), DesignKept.Row> group)
         {
             var table = names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key.Table) || Plain(t.Key) == Plain(group.Key.Table));
             if (table is null) why.Add($"{program} has no table {group.Key.Table}");
@@ -65,7 +104,8 @@ public static class EtabsDesignAtRun
                 // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
                 var fields = sent.SelectMany(s => s.Row.Values.Keys).Distinct().ToList();
                 if (Send(link, table.Key, sent, null) is { } refused)
-                    if (fields.Count == 1) why.Add(refused); else foreach (var field in fields) if (Send(link, table.Key, sent, field) is { } no) why.Add(no);
+                    // A section's fields make one shape together: one of them alone is no section, so it is not tried.
+                    if (fields.Count == 1 || group.Key.Kind == "Section") why.Add(refused); else foreach (var field in fields) if (Send(link, table.Key, sent, field) is { } no) why.Add(no);
             }
             var has = table is null ? [] : SapDesignAtRun.Rows(link, table.Key);
             foreach (var (row, key) in sent)
@@ -79,6 +119,7 @@ public static class EtabsDesignAtRun
         }
         static string List(List<string> what) => string.Join(", ", what.Take(8)) + (what.Count > 8 ? $" and {what.Count - 8} more" : "");
         var said = new List<string>();
+        if (left.Count > 0) said.Add($"{program} did not come back from {(left.Count == 1 ? "this section" : "these sections")} in an earlier Run, so {(left.Count == 1 ? "it is" : "they are")} left as the section of the same properties that the file has: {List([.. left.Select(r => r.Name)])}. The analysis is the same; a design of {(left.Count == 1 ? "it" : "them")} is of that section.");
         if (taken.Count > 0) said.Add($"{taken.Count} design setting{(taken.Count == 1 ? "" : "s")} put into {program} through its own tables: {List(taken)}.");
         if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} design setting{(missed.Count == 1 ? "" : "s")}, so its design is without {(missed.Count == 1 ? "it" : "them")}: {List(missed)}.{(why.Count > 0 ? " " + why[0] : "")}");
         return said;
@@ -150,7 +191,7 @@ public static class EtabsDesignAtRun
             return (IReadOnlyDictionary<string, string>)row;
         }).ToList();
         try { EditableTables.Put(link, table, KeyFields(table, sent[0]), rows, "put the design settings in"); return null; }
-        catch (EtabsException ex) { return ex.Message; }
+        catch (EtabsException ex) when (!ex.NoAnswer) { return ex.Message; }
     }
 
     /// <summary>The values the program's row does not show after they were sent.</summary>
