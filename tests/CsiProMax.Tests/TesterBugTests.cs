@@ -2486,8 +2486,8 @@ static class TesterBugTests
         public virtual IReadOnlyList<PointRow> Points() => inner.Points();
         public bool[] Restraint(string point) => inner.Restraint(point);
         public IReadOnlyList<(string Kind, string Name)> Selected() => inner.Selected();
-        public void ClearSelection() => inner.ClearSelection();
-        public void Select(string kind, string name) => inner.Select(kind, name);
+        public virtual void ClearSelection() => inner.ClearSelection();
+        public virtual void Select(string kind, string name) => inner.Select(kind, name);
         public IReadOnlyList<string> FrameSections() => inner.FrameSections();
         public IReadOnlyList<string> AreaSections() => inner.AreaSections();
         public IReadOnlyList<string> Materials() => inner.Materials();

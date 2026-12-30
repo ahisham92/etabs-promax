@@ -392,9 +392,19 @@ public static class SapOtherObjects
     /// Drawn in plan, each point's elevation is 0 and its S the length along the line so far, as SAP2000 wrote them.
     /// Setting a name again replaces that line; no points takes it off.
     /// </summary>
-    public static void SetReferenceLine(StructuralModel m, string name, IReadOnlyList<double[]> plan, string coordSys = "GLOBAL", double? discLength = null, double discAngle = 5, string color = "Magenta", bool visible = true)
+    public static void SetReferenceLine(StructuralModel m, string name, IReadOnlyList<double[]> plan, string coordSys = "GLOBAL", double? discLength = null, double discAngle = 5, string color = "Magenta", bool visible = true,
+        IReadOnlyList<Dictionary<string, string>>? planCurves = null, IReadOnlyList<Dictionary<string, string>>? elevation = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("A general reference line has a name.");
+        var curves = (planCurves ?? []).Select((r, i) => Curve(r, i, planCurves!, "plan")).ToList();
+        var levels = (elevation ?? []).Select((r, i) => Curve(r, i, elevation!, "elevation")).ToList();
+        if (plan.Count > 0 && curves.Count > 0 && curves.Count != plan.Count) throw new ArgumentException($"Give a curve for each of the {plan.Count} plan points (None for a plain one), not {curves.Count}.");
+        if (levels.Count == 1) throw new ArgumentException("A general reference line has two elevation points or more.");
+        for (var i = 0; i < levels.Count; i++)
+        {
+            foreach (var k in new[] { "S", "Z" }) if (!double.TryParse(levels[i].GetValueOrDefault(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v)) throw new ArgumentException($"Each elevation point has S, its distance along the line in plan, and Z: point {i + 1} has no {k}.");
+            if (i > 0 && double.Parse(levels[i]["S"], CultureInfo.InvariantCulture) <= double.Parse(levels[i - 1]["S"], CultureInfo.InvariantCulture)) throw new ArgumentException("The elevation points go in order along the line, each S more than the one before.");
+        }
         if (plan.Count == 1) throw new ArgumentException("A general reference line has two points or more.");
         if (plan.Any(p => p.Length < 2 || !double.IsFinite(p[0]) || !double.IsFinite(p[1]))) throw new ArgumentException("Each point is [x, y].");
         // SAP2000's own colour words and the model's own coordinate systems only (its General Reference Line form offers no other).
@@ -419,8 +429,45 @@ public static class SapOtherObjects
         {
             if (i > 0) along += Math.Sqrt(Math.Pow(plan[i][0] - plan[i - 1][0], 2) + Math.Pow(plan[i][1] - plan[i - 1][1], 2));
             Table(ReferenceLineTables[1]).Add(new(StringComparer.Ordinal) { ["GRLName"] = name, ["X"] = Num(plan[i][0]), ["Y"] = Num(plan[i][1]), ["CurveType"] = "None" });
-            Table(ReferenceLineTables[2]).Add(new(StringComparer.Ordinal) { ["GRLName"] = name, ["S"] = Num(Math.Round(along, 9)), ["Z"] = "0", ["CurveType"] = "None" });
+            if (curves.Count > 0) foreach (var (k, v) in curves[i]) Table(ReferenceLineTables[1])[^1][k] = v;
+            if (levels.Count == 0) Table(ReferenceLineTables[2]).Add(new(StringComparer.Ordinal) { ["GRLName"] = name, ["S"] = Num(Math.Round(along, 9)), ["Z"] = "0", ["CurveType"] = "None" });
         }
+        foreach (var r in levels)
+        {
+            var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["GRLName"] = name, ["S"] = r["S"], ["Z"] = r["Z"], ["CurveType"] = "None" };
+            foreach (var (k, v) in r) row[k] = v;
+            Table(ReferenceLineTables[2]).Add(row);
+        }
+    }
+
+    /// <summary>The curves a reference line's point can have, in SAP2000 26.3's own words, each with the fields it takes (its field list, 2026-12-30).
+    /// A child is a control point of the Bezier or BSpline curve that starts at an earlier point, whose number it gives.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> ReferenceCurves = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["None"] = [], ["Circular Curve"] = ["Radius"], ["Highway Curve"] = ["Radius", "CurveLength"], ["Parabolic Curve"] = ["AngleSym", "SlopeRate"],
+        ["Bezier Curve"] = ["NumContPts", "NumDiscPts"], ["BSpline Curve"] = ["NumContPts", "NumDiscPts", "CurveOrder"], ["Bezier Child"] = ["BezierPar"], ["BSpline Child"] = ["BSplinePar"],
+    };
+
+    /// <summary>A point's curve and its values, checked; its S and Z when it is an elevation point.</summary>
+    private static Dictionary<string, string> Curve(Dictionary<string, string> given, int at, IReadOnlyList<Dictionary<string, string>> all, string where)
+    {
+        static string Of(Dictionary<string, string> r, string k) => (r.FirstOrDefault(kv => kv.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value ?? "").Trim();
+        var word = Of(given, "CurveType") is { Length: > 0 } w ? w : "None";
+        var type = ReferenceCurves.Keys.FirstOrDefault(k => k.Equals(word, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"'{word}' is not a curve of SAP2000's reference lines: {string.Join(", ", ReferenceCurves.Keys)}.");
+        var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["CurveType"] = type };
+        foreach (var k in given.Keys.Where(k => !k.Equals("CurveType", StringComparison.OrdinalIgnoreCase) && Of(given, k).Length > 0))
+            if (ReferenceCurves[type].FirstOrDefault(f => f.Equals(k, StringComparison.OrdinalIgnoreCase)) is null && !(where == "elevation" && k.ToUpperInvariant() is "S" or "Z")) throw new ArgumentException($"A {type} at a point in {where} has no '{k}'. It takes: {(ReferenceCurves[type].Length == 0 ? "nothing more" : string.Join(", ", ReferenceCurves[type]))}.");
+        if (where == "elevation") foreach (var k in new[] { "S", "Z" }) if (Of(given, k).Length > 0) row[k] = Of(given, k);
+        foreach (var k in ReferenceCurves[type])
+        {
+            var count = k.StartsWith("Num", StringComparison.Ordinal) || k is "CurveOrder" or "BezierPar" or "BSplinePar";
+            if (!double.TryParse(Of(given, k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v) || k is "Radius" or "CurveLength" && v <= 0 || count && (v < 1 || v != Math.Floor(v)))
+                throw new ArgumentException($"A {type} (point {at + 1} in {where}) needs {k}{(count ? ", a whole number above 0" : k is "Radius" or "CurveLength" ? ", a number above 0" : ", a number")}.");
+            if (k is "BezierPar" or "BSplinePar" && !(v <= at && Of(all[(int)v - 1], "CurveType").Equals(k == "BezierPar" ? "Bezier Curve" : "BSpline Curve", StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"{k} of point {at + 1} in {where} is the number of an earlier point that starts a {(k == "BezierPar" ? "Bezier" : "BSpline")} Curve, not {(int)v}.");
+            row[k] = Num(v);
+        }
+        return row;
     }
 
     /// <summary>Gives a general reference line another name; its points, curves, colour and lengths stay.</summary>
@@ -433,6 +480,9 @@ public static class SapOtherObjects
         foreach (var t in ReferenceLineTables)
             foreach (var r in Kept(m, t).Where(r => r.GetValueOrDefault("GRLName") == old)) r["GRLName"] = name;
     }
+
+    /// <summary>A line's own rows of one of <see cref="ReferenceLineTables"/>.</summary>
+    public static List<Dictionary<string, string>> ReferenceRows(StructuralModel m, string table, string name) => Kept(m, table).Where(r => r.GetValueOrDefault("GRLName") == name).ToList();
 
     /// <summary>The general reference lines the model has, by name, with their plan points.</summary>
     public static List<(string Name, List<double[]> Plan)> ReferenceLines(StructuralModel m) =>

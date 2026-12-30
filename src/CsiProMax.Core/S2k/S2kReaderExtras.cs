@@ -250,7 +250,7 @@ public static partial class S2kReader
                 S2kWriter.LaneFields.Where(k => S(first, k).Length > 0).ToDictionary(k => k, k => S(first, k))));
         }
         foreach (var r in use("VEHICLES 1 - STANDARD VEHICLES"))
-            Try("Vehicle " + S(r, "VehName"), () => ExtrasDefs.SetVehicle(m, S(r, "VehName"), S(r, "Type"), D(r, "ScaleFactor", 1), [], 0));
+            Try("Vehicle " + S(r, "VehName"), () => ExtrasDefs.SetVehicle(m, S(r, "VehName"), S(r, "Type"), D(r, "ScaleFactor", 1), [], 0, dynAllow: S(r, "DynAllow").Length > 0 ? D(r, "DynAllow") : null));
         var stays = use("VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL").Where(r => S(r, "StayInLane").Equals("Yes", StringComparison.OrdinalIgnoreCase)).Select(r => S(r, "VehName")).ToHashSet(StringComparer.Ordinal);
         foreach (var v in use("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS").GroupBy(r => S(r, "VehName")))
         {

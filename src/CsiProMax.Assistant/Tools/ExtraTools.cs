@@ -64,14 +64,14 @@ public static class ExtraTools
                 return new JsonObject { ["lane"] = l.Name, ["frames"] = l.Frames.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the lane {a.Text("name")}"),
         new("define_vehicle",
-            "Adds, changes or deletes a vehicle (Define > Moving Loads > Vehicles): a standard one (standard: HL-93K, HL-93M, HL-93S, HS20-44, HS15-44, H20-44, H15-44, P5..P13) or a general one by its axles, front to back, each {load, spacing from the axle before}, and a uniform load along it; or by SAP2000's own loads when each has a type (Leading Load, Trailing Load, Fixed Length, Variable Length) with load, spacing (minimum distance), max and uniform. scale multiplies a standard one.",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"standard":{"type":"string"},"scale":{"type":"number"},"axles":{"type":"array","items":{"type":"object","properties":{"load":{"type":"number"},"spacing":{"type":"number"},"type":{"type":"string"},"max":{"type":"number"},"uniform":{"type":"number"}}}},"uniform":{"type":"number"},"stay_in_lane":{"type":"boolean"}""" + Del + "}}",
+            "Adds, changes or deletes a vehicle (Define > Moving Loads > Vehicles): a standard one (standard: HL-93K, HL-93M, HL-93S, HS20-44, HS15-44, H20-44, H15-44, P5..P13) or a general one by its axles, front to back, each {load, spacing from the axle before}, and a uniform load along it; or by SAP2000's own loads when each has a type (Leading Load, Trailing Load, Fixed Length, Variable Length) with load, spacing (minimum distance), max and uniform. scale multiplies a standard one. dyn_allow is the dynamic load allowance of an HL-93K, HL-93M or HL-93S in percent: its axle loads go up by it, the lane load stays.",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"standard":{"type":"string"},"scale":{"type":"number"},"dyn_allow":{"type":"number"},"axles":{"type":"array","items":{"type":"object","properties":{"load":{"type":"number"},"spacing":{"type":"number"},"type":{"type":"string"},"max":{"type":"number"},"uniform":{"type":"number"}}}},"uniform":{"type":"number"},"stay_in_lane":{"type":"boolean"}""" + Del + "}}",
             Ask.Changes, (a, e) => SapCore(e, m =>
             {
                 var name = a.Need("name");
                 if (a.Flag("delete")) { ExtrasDefs.DeleteMoving(m, "vehicle", name); return new JsonObject { ["deleted"] = name }; }
                 var axles = Has(a, "axles") ? a.Items("axles").Select(x => new Axle { Load = x.Number("load", 0), Spacing = x.Number("spacing", 0), Type = x.Text("type"), Max = x.Number("max", 0), Uniform = x.Number("uniform", 0) }).ToList() : [];
-                var v = ExtrasDefs.SetVehicle(m, name, a.Text("standard"), a.Number("scale", 1), axles, a.Number("uniform", 0), a.Flag("stay_in_lane"));
+                var v = ExtrasDefs.SetVehicle(m, name, a.Text("standard"), a.Number("scale", 1), axles, a.Number("uniform", 0), a.Flag("stay_in_lane"), Has(a, "dyn_allow") ? a.Number("dyn_allow") : null);
                 return new JsonObject { ["vehicle"] = v.Name, ["standard"] = v.Standard, ["axles"] = v.Axles.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the vehicle {a.Text("name")}"),
         new("define_vehicle_class",
@@ -352,7 +352,7 @@ public static class ExtraTools
             ["lanes"] = new JsonArray(x.Lanes.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["frames"] = Strings(l.Frames), ["offset"] = l.Offset, ["width"] = l.Width, ["data"] = new JsonObject(l.Data.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))) }).ToArray()),
             ["vehicles"] = new JsonArray(x.Vehicles.Select(v => (JsonNode)new JsonObject
             {
-                ["name"] = v.Name, ["standard"] = v.Standard, ["scale"] = v.Scale, ["uniform"] = v.Uniform, ["stay_in_lane"] = v.StayInLane,
+                ["name"] = v.Name, ["standard"] = v.Standard, ["scale"] = v.Scale, ["dyn_allow"] = v.DynAllow, ["uniform"] = v.Uniform, ["stay_in_lane"] = v.StayInLane,
                 ["axles"] = new JsonArray(v.Axles.Select(a => (JsonNode)(a.Type.Length == 0 ? new JsonObject { ["load"] = a.Load, ["spacing"] = a.Spacing }
                     : new JsonObject { ["type"] = a.Type, ["load"] = a.Load, ["spacing"] = a.Spacing, ["max"] = a.Max, ["uniform"] = a.Uniform })).ToArray()),
             }).ToArray()),
