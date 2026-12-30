@@ -554,7 +554,7 @@ Test("design: every kind of design table is sorted into its kind, and analysis t
                  ("Composite Column Design Summary - AISC 360-16", "compcol"), ("Steel Joist Design Summary", "joist"), ("Shear Wall Pier Design Summary - ACI 318-19", "pier"),
                  ("Shear Wall Spandrel Design Summary - ACI 318-19", "spandrel"), ("Pier Design Envelope - Eurocode 2-2004", "pier"), ("Concrete Slab Design Summary - Strip Based Design", "slab"),
                  ("Concrete Slab Design - Punching Shear Data", "punching"), ("Steel Design 1 - Summary Data - AISC 360-16", "steel"), ("Concrete Design 2 - Beam Summary Data - ACI 318-14", "concrete"),
-                 ("Steel Frame Design Summary (from the API)", "steel"),
+                 ("Steel Frame Design Summary (from the API)", "steel"), ("Cold-Formed Steel Frame Design Summary (from the API)", "coldformed"),
                  // SAP2000 26.3's own names: the number says it is a design, also where the name says forces.
                  ("Steel Design 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Steel Details 7 - Beam Shear Forces - AISC 360-16", "steel"), ("Concrete Shell Details 1 - Envelope Data - Eurocode 2-2004", "shell"), ("Aluminum Design 1 - Summary Data - AA 2015", "aluminum"),
                  ("Cold Formed Design 1 - Summary Data - AISI-16", "coldformed"), ("Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004", "shell"),
@@ -566,13 +566,13 @@ Test("design: every kind of design table is sorted into its kind, and analysis t
         Check(DesignResults.FamilyOf(table) is null, "not a design result: " + table);
     foreach (var table in new[] { "Steel Frame Design Lateral Displacement Targets", "Slab Rebar Object Geometry" })
         Check(DesignResults.FamilyOf(table) is null, "not a design result: " + table);
-    foreach (var field in new[] { "Ratio", "TotalRatio", "PMMRatio", "D/C Ratio", "VMajRatio", "AspectRatioCheckRatio", "DCTensTop", "DCCompBot", "NRatio" })
+    foreach (var field in new[] { "Ratio", "TotalRatio", "PMMRatio", "D/C Ratio", "VMajRatio", "AspectRatioCheckRatio", "DCTensTop", "DCCompBot", "NRatio", "VEd/VRdmax", "TotalRatio" })
         Check(DesignResults.IsRatioField(field), "a demand over capacity ratio: " + field);
-    foreach (var field in new[] { "CompRatio", "PcrRatio_y", "DCLimit", "DCRatioLim", "DCEquation", "Dc", "LRatioMajor", "LhRatioMinor", "AsRatio", "AstRatio", "MaxAspectRatio", "SpacingRatio", "p0Ratio", "StudRatio", "RatioRebar", "RatioType", "RatioCombo", "Combo" })
+    foreach (var field in new[] { "CompRatio", "PcrRatio_y", "DCLimit", "DCRatioLim", "DCEquation", "Dc", "LRatioMajor", "LhRatioMinor", "AsRatio", "AstRatio", "MaxAspectRatio", "SpacingRatio", "p0Ratio", "StudRatio", "RatioRebar", "RatioType", "RatioCombo", "Combo", "NRdcom", "VRdc", "VEd/VRdc", "SDC", "LoadCond", "CBMajRatio", "CBRatioMaj" })
         Check(!DesignResults.IsRatioField(field), "not a demand over capacity ratio: " + field);
     // The Viewer sorts and picks with the same words: a word added on one side only would show other tables or ratios than the pack holds.
     var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
-    foreach (var part in new[] { "/^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\\d/", "/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/", "\"targets\", \"objectgeometry\"" })
+    foreach (var part in new[] { "/^(steel|concreteshell|concrete|aluminum|coldformed)(?:design|details)\\d/", "/^dc|[^rs]dc$/", "!/^cb(maj|min|ratio)|combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/", "\"targets\", \"objectgeometry\"" })
         Check(page.Contains(part, StringComparison.Ordinal), "the Viewer's design rule differs from DesignResults: " + part);
     Check(DesignResults.RatioFields(["ShearRatio", "OverallRatio", "WidthCheckRatio"]).SequenceEqual([1]), "a composite beam's own overall ratio is used alone");
     Check(DesignResults.IsWallTable("Area Assignments - Pier Labels") && DesignResults.IsWallTable("Frame Assignments - Spandrel Labels") && DesignResults.IsWallTable("Pier Section Properties"), "the wall label tables");
@@ -633,6 +633,10 @@ Test("design: results ETABS has not confirmed yet say \"not proven\", the others
     Equal("", Not(5000, "Story Drifts"), "a large model with no design");
     Equal("Punching Shear", string.Join("; ", DesignResults.NotProven(CsiProgram.Safe, ["Concrete Slab Design - Punching Shear Data", "Joint Reactions"], 76)), "SAFE's design results are all still to be compared");
     Equal("Punching Shear; Shear Wall Pier Design of masonry walls; Shear Wall Spandrel Design of composite walls", Not(76, "Concrete Slab Design - Punching Shear Data", "Shear Wall Pier Design Summary - ACI 530-11 Masonry", "Shear Wall Spandrel Design Summary - AISC 360-22 Comp"), "punching and the other walls");
+    // SAP2000's columns and frames were compared with its own rows; its beams, joints, shells and the like had no row in any model of ours.
+    string Sap(params string[] tables) => string.Join("; ", DesignResults.NotProven(CsiProgram.Sap2000, tables, 76));
+    Equal("", Sap("Concrete Design 1 - Column Summary Data - ACI 318-19", "Steel Design 1 - Summary Data - AISC 360-16", "Aluminum Design 1 - Summary Data - AA 2015"), "SAP2000's compared designs");
+    Equal("Concrete Frame Design of beams; Concrete Shell Design", Sap("Concrete Design 2 - Beam Summary Data - ACI 318-19", "Concrete Shell Design 1 - Envelope Data - Eurocode 2-2004"), "SAP2000's not seen yet");
     var e = new MemoryEtabs();
     e.ResultTables["Concrete Slab Design - Punching Shear Data"] = new(["Story", "Point", "Ratio"], [["S1", "1", "0.5"]]);
     var built = Pack.Build(e, [], [], [], null, null);
@@ -1744,6 +1748,8 @@ Test("pack: SAP2000's steel design summary comes from its API, as ETABS's does",
     var steel = made.FirstOrDefault(m => m.Name.StartsWith("Steel", StringComparison.Ordinal));
     Check(steel.Data is not null, "no steel design table: " + string.Join(", ", made.Select(m => m.Name)));
     Equal("0.75", steel.Data!.Rows[0][2], "B1's ratio");
+    // Its aluminum and cold formed designs give the same call (2026-12-30).
+    foreach (var kind in new[] { "aluminum", "coldformed" }) Check(made.Any(m => DesignResults.FamilyOf(m.Name)?.Key == kind && m.Data.Rows.Count == 1), $"no {kind} summary: " + string.Join(", ", made.Select(m => m.Name)));
 });
 
 Test("link: a table the program lists reads as empty when the program refuses to read it", () =>
@@ -2588,7 +2594,7 @@ namespace CpmFakes
             n = 1; frame = ["B1"]; ratio = [0.75]; type = [1]; loc = [0]; combo = ["COMB1"]; err = [""]; warn = [""]; return 0;
         }
     }
-    public sealed class SapDesigned { public SteelDesign DesignSteel { get; } = new(); }
+    public sealed class SapDesigned { public SteelDesign DesignSteel { get; } = new(); public SteelDesign DesignAluminum { get; } = new(); public SteelDesign DesignColdFormed { get; } = new(); }
 }
 
 namespace CpmFakes

@@ -98,6 +98,15 @@ public static class DefineTables
         // SAP2000's Shell Section Data sub-forms, kept the same way: Concrete Shell Section Design Parameters and Time Dependent Properties.
         ["Area Section Property Design Parameters"] = ["Section", "RebarMat", "RebarOpt", "CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2"],
         ["Area Section Property - Time Dependent"] = ["Section", "TypeSize", "AutoSFSize", "UserValSize"],
+        // SAP2000's design inputs with a table of their own, by SAP2000 26.3's table and field names (live-bridge/program-tables/
+        // sap26-editable-fields.txt; Ahmed 2026-12-30, every design setting): where a steel member's flanges are braced, the areas and
+        // combinations of concrete shell design, and the targets of steel design. No save of SAP2000 shows their place in the .SDB, so
+        // they are kept beside it and go in at the Run (SapKept).
+        ["Frame Design Bracing - Point"] = ["Frame", "Type", "DistType", "RelDist", "AbsDist"],
+        ["Frame Design Bracing - Uniform"] = ["Frame", "Type", "DistType", "RelDistA", "RelDistB", "AbsDistA", "AbsDistB"],
+        ["Area Design Requests"] = ["Request", "Group", "LoadCombo"],
+        ["Steel Frame Design Lateral Displacement Targets"] = ["StaticCase", "PointObj", "MaxDispl", "Active"],
+        ["Steel Frame Design Time Period Targets"] = ["ModalCase", "ModeNum", "Period", "Active"],
         // A frame section's Time Dependent Properties (Notional Size, h: Auto with its factor, User-defined, None), for every
         // shape as SAP2000 26.3 has the button (pictured Define/Frame Sections Time Dependent Properties, 2026-11-27). The
         // words are SAP2000's own saves': TypeSize Auto, User or None (pc-captures sap-vars v122, x008; AutoValSize, the

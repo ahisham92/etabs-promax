@@ -25,7 +25,8 @@ public static class SapKept
         Plan = "GENERAL REFERENCE LINE 02 - PLAN POINTS", Elevations = "GENERAL REFERENCE LINE 03 - ELEVATION POINTS";
 
     /// <summary>Tables kept whole: no save or export of SAP2000 shows one with a row.</summary>
-    static bool KeptWhole(string table) => new[] { "NAMED SETS - ", "PUSHOVER PARAMETERS - ", "MATERIAL PROPERTIES 05", "MATERIAL PROPERTIES 03H - ", "MATERIAL PROPERTIES 03I - ", "FRAME FIREPROOFING ASSIGNMENTS" }
+    static bool KeptWhole(string table) => new[] { "NAMED SETS - ", "PUSHOVER PARAMETERS - ", "MATERIAL PROPERTIES 05", "MATERIAL PROPERTIES 03H - ", "MATERIAL PROPERTIES 03I - ", "FRAME FIREPROOFING ASSIGNMENTS",
+        "FRAME DESIGN BRACING - ", "AREA DESIGN REQUESTS", "STEEL FRAME DESIGN LATERAL DISPLACEMENT TARGETS", "STEEL FRAME DESIGN TIME PERIOD TARGETS" }
         .Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Fields kept of a table the file has the rest of, with the field that names the row.</summary>
@@ -71,6 +72,10 @@ public static class SapKept
             foreach (var r in Rows(table))
                 foreach (var f in fields)
                     if (r.Remove(f, out var v) && v.Length > 0) kept.Add(new(table, key, At(r, key), f, v));
+        // Of a member, joint or case that is no longer in the model a design table's row says nothing.
+        foreach (var table in tables.Keys.Where(t => KeptWhole(t) && t.Contains("DESIGN", StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (var (field, objects, name) in new[] { ("Frame", "CONNECTIVITY - FRAME", "Frame"), ("PointObj", "JOINT COORDINATES", "Joint"), ("StaticCase", "LOAD CASE DEFINITIONS", "Case"), ("ModalCase", "LOAD CASE DEFINITIONS", "Case") })
+                tables[table].RemoveAll(r => At(r, field) is { Length: > 0 } o && !Rows(objects).Exists(x => At(x, name).Equals(o, StringComparison.OrdinalIgnoreCase)));
         foreach (var table in tables.Keys.Where(KeptWhole).ToList()) { Whole(table.ToUpperInvariant(), tables[table]); tables.Remove(table); }
         // A line with such a curve stands in the file as a straight one through its points, level from its first to its last elevation.
         var curved = new[] { Plan, Elevations }.SelectMany(t => Rows(t).Where(r => CurveKept(t, At(r, "CurveType"))).Select(r => At(r, "GRLName"))).Distinct(StringComparer.Ordinal).ToList();
