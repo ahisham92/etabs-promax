@@ -20,12 +20,12 @@ public static class ProgramModelOpen
 
     public static Result Open(string path, Action<string>? say = null)
     {
-        if (ReadItself(path, say) is { } own) return own;
+        if (ReadItself(path, out var why, say) is { } own) return own;
         // A SAP2000 .SDB is read by CSI ProMax itself only (Ahmed 2026-12-05: the Engine works on the .SDB directly).
         if (Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase))
             throw new EtabsException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (a {CsiProgram.Sap2000.Name} file older than version 20, or a record it does not know yet). Open it in {CsiProgram.Sap2000.Name} and export its .s2k to open it in the Engine.");
         // SAFE's file has no hidden-window route: only CSI ProMax's own reader opens it (SAFE 20 or newer, every record known).
-        if (IsSafe(path)) throw new EtabsException($"{Path.GetFileName(path)} is not a {CsiProgram.Safe.Name} 20 or newer file whose every record CSI ProMax knows. Open its .f2k, exported from {CsiProgram.Safe.Name}, instead.");
+        if (IsSafe(path)) throw new EtabsException($"{Path.GetFileName(path)}{SafeSaid(path)} could not be read whole by CSI ProMax, so it was not opened with parts missing. {(why.Length > 0 ? $"What stopped it: {why.TrimEnd('.')}. " : "")}Open its .f2k, exported from {CsiProgram.Safe.Name}, instead.");
         return OpenInProgram(path, say);
     }
 
@@ -34,11 +34,23 @@ public static class ProgramModelOpen
     /// Engine works on the .EDB directly). Only a file of ETABS 20 or newer whose every record CSI ProMax knows (Ahmed
     /// 2026-12-05 08:47: older versions are not covered); null otherwise, and the program opens it as before.
     /// </summary>
-    internal static Result? ReadItself(string path, Action<string>? say = null)
+    internal static Result? ReadItself(string path, Action<string>? say = null) => ReadItself(path, out _, say);
+
+    /// <summary>The SAFE version a file's header names, for a refusal: " (SAFE 20.3.0)", or nothing when it cannot be read.</summary>
+    static string SafeSaid(string path)
     {
+        try { return $" ({CsiProgram.Safe.Name} {CsiProMax.ProgramFiles.SafeVersions.Name(CsiProMax.ProgramFiles.ProgramFile.Read(path))})"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException or IndexOutOfRangeException) { return ""; }
+    }
+
+    /// <param name="why">What stopped the reading, with the record's name, when the answer is null (Ahmed 2026-12-30: the refusal said only that a record is not known).</param>
+    static Result? ReadItself(string path, out string why, Action<string>? say)
+    {
+        why = "";
         try
         {
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
+            var nearest = CsiProMax.ProgramFiles.SafeVersions.Nearest(file);
             var records = CsiProMax.ProgramFiles.ProgramModel.Open(file);
             if (file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return ReadSdb(path, file, say);
             // The joints on their own too, which the program's text has no line for (SAFE 2026-12-23, then ETABS the same day).
@@ -81,12 +93,14 @@ public static class ProgramModelOpen
             var design = CsiProMax.ProgramFiles.DesignKept.Read(model, path); // design values ETABS's own file does not hold
             model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model), Rest = SafeKept.RestStamp(model) };
             say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {program.Name} window");
-            var saved = CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
+            var saved = CsiProMax.ProgramFiles.SafeVersions.NotWritten(file) is not null
+                ? $"the file is only read, never changed: a changed model is saved as its text file{(nearest is null ? "" : $". CSI ProMax has no file of this version to compare with, so it was read as {program.Name} file format {nearest}, which fits it byte for byte: check the model against {program.Name}")}"
+                : CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
             return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels, design }.Where(x => x.Length > 0)]);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or IndexOutOfRangeException or NullReferenceException) { why = ex.Message.Replace("This file cannot be changed without the program yet: ", "", StringComparison.Ordinal); return null; }
     }
 
     /// <summary>The SAFE version a .FDB's header names: the newer of its two texts (SAFE 23.01's "23.01" and "22.7.0" give
@@ -94,7 +108,9 @@ public static class ProgramModelOpen
     internal static string SafeVersion(string first, string second)
     {
         static int Major(string v) => int.TryParse(v.Trim().Split('.')[0], out var m) ? m : -1;
-        return Major(second) > Major(first) ? second.Trim() : first.Trim();
+        // SAFE 20.3's "20.01" and "20.3.0" are both 20: the text with three numbers is the program's (2026-12-30).
+        static int Parts(string v) => v.Trim().Split('.').Length;
+        return Major(second) > Major(first) || Major(second) == Major(first) && Parts(second) > Parts(first) ? second.Trim() : first.Trim();
     }
 
     /// <summary>A SAP2000 .SDB of version 20 or newer, read by CSI ProMax itself: SAP2000's own tables, kept word for word,

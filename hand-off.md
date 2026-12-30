@@ -18,6 +18,37 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.128 (2026-12-30, SAFE 20.3 files open, on Ahmed's ask): PR 1245 to 1252, and Ehab's PR 1254
+
+SAFE 20.3 files open in the Engine. Ehab wrote the reading of SAFE 20.3's records from more than 20 real models, and what else those files needed was added to it. Everything else merged since 0.4.127 is in too.
+
+**Faults of earlier versions, fixed here: please check**
+- **Options changed without being touched (ETABS and SAFE, files saved with 0.4.120 to 0.4.127).** Advanced SAPFire Options and Design and Response Recovery Options opened with default values, not the model's, and OK wrote those into the .EDB or .FDB: the solver back to Advanced, the threads and the file size back to 0. In SAFE, Cracking Analysis Options did the same: the least tension and compression ratios went back to 0.0018 and 0. If you pressed OK in one of these forms, look at those options in the program and analyse again if they changed. In ETABS, OK in Cracking Analysis Options or the nonlinear hinge model made the whole save be refused. Tolerances, Active Degrees of Freedom and the mesh options also opened without the model's values, but OK sent nothing. SAP2000 is not affected.
+- **Frame hinges (ETABS, 0.4.74 to 0.4.127).** Assign > Frame > Hinges with "Add to Existing" kept only the new hinge and dropped the ones already there. "Replace Existing" was right. Check the hinges of frames where you used "Add to Existing".
+- **SAP2000 concrete joints, column/beam capacity ratio (0.4.5 to 0.4.127): a joint could look fine when it was not.** The ratio was judged like demand over capacity, so a column weaker than its beams (a value below 1) read as passing and a strong one as failing. It is now shown by itself and not judged. Check these ratios again in SAP2000's own table. That the ratio is column over beam is read from SAP2000's field name.
+- **SAP2000 concrete frames, torsion (.sdb files saved with 0.4.120 to 0.4.127).** Torsion set on a frame in a model that already had concrete overwrites, none of them with torsion, was lost without a message. The design then followed the code's own setting, so a member could be designed without its torsion steel. Set it again, save, and design again.
+- SAP2000, Eurocode aluminum, cold formed and concrete shell (0.4.121 to 0.4.127): capacities such as NRdcom and VRdc were shown as design ratios, so good members looked as if they failed. No failure was hidden by it.
+- SAP2000 (0.4.121 to 0.4.127): a column's steel area was not shown when the model had beams.
+
+**New**
+- **SAFE 20.3 .FDB files open whole**, with thanks to Ehab. A 20.3 file is read and never changed: a changed model is saved as its text file (.f2k). A file of another SAFE version that CSI ProMax has no sample of opens by the nearest known one, only when every part of it reads, and the Engine says so.
+- Forms: ETABS's Slab Information as ETABS 23.2 shows it, and the other right-click forms on the same layout. SAP2000's Assign menu opened old general load forms; it now opens SAP2000's own. The other forms were laid beside pictures of ETABS 23.2 and SAP2000 26.3.
+- Forms that were refused or missing now work: End Length Offsets with its self weight option, wall hinges, working planes, and in SAFE uniform load sets, grid systems, reference points, dimension lines and table sets.
+- SAP2000: named sets, soil materials, more time dependence and tendon relaxation, reference line curves, a vehicle's dynamic allowance, fireproofing and shell reinforcing layers. SAP2000's own file has no known place for most of them, so they are kept beside the .sdb and put in at the Engine's Run; opening the .sdb in SAP2000 by hand does not show them.
+- Results after a Run: end releases, rigid end zones and point loads are worked out, first results of a large model show while the program is still saving, and SAFE 21 to 23's modes and SAFE's load tables are included. Each is set against the program's own values first and says "not proven yet" until then.
+- SAP2000 design: aluminum and cold formed ratios, joints, plates, crack widths and concrete shells are shown.
+
+**Not proven yet:** none of the programs has opened or run a file of this version.
+- What this version writes into ETABS, SAP2000 and SAFE files for the first time. Open such a file in the program and look at it before you analyse.
+- The new kinds of results after a Run, and every SAFE design result: no designed SAFE model has been seen. Compare with SAFE's own tables before you use one.
+
+**Known limits**
+- SAFE 21.1 and 21.2 .FDB files are still refused; there is no sample to work from.
+- Changes can't be saved into a SAFE 20.3 .FDB yet.
+- In the 20.3 model tried, SAFE's own design combinations (DConS) and five modal cases are not listed yet. They are in the file; the Engine does not show them.
+
+The list, with what would prove each, is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
+
 ### 0.4.127 (2026-12-24, the results and design release, on Ahmed's ask): PR 1236, 1237, 1238, 1240 (together in PR 1242)
 
 The results and design release Ahmed asked for, after the modelling one (0.4.126).
