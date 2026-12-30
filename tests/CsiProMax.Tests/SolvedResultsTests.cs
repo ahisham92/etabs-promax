@@ -17,7 +17,7 @@ static class SolvedResultsTests
     static readonly string[] Cases = ["Dead", "Live", "PX", "Modal", "P-DELTA"];
     static readonly string[] Worked = ["Dead", "Live", "PX"];
     static readonly string[] Members = ["FrameForce", "FrameJointForce", "AreaForceShell", "AreaStressShell", "AreaStrainShell", "AreaJointForceShell"];
-    static readonly string[] Calls = ["JointDispl", "JointReact", .. Members];
+    internal static readonly string[] Calls = ["JointDispl", "JointReact", .. Members];
 
     /// <summary>The model's own two combinations, as its .e2k has them.</summary>
     static readonly CsiProMax.Model.LoadCombo[] Combinations =
@@ -66,7 +66,7 @@ static class SolvedResultsTests
     }
 
     /// <summary>The model's files in a folder of their own, with the program that answers from what ETABS gave.</summary>
-    static void With(Action<string, ETABSv1.SolvedFake, ICsiLink> work, string sample = "m5")
+    internal static void With(Action<string, ETABSv1.SolvedFake, ICsiLink> work, string sample = "m5")
     {
         var folder = Path.Combine(Path.GetTempPath(), "cpm-solved-" + Guid.NewGuid().ToString("N")[..8]);
         try
@@ -131,7 +131,7 @@ static class SolvedResultsTests
         }
     }
 
-    static NumericResults.Writer Writer(string folder) => new(Path.Combine(folder, "results"), "S", Cases, _ => { }) { YModel = Path.Combine(folder, "m5.EDB") };
+    internal static NumericResults.Writer Writer(string folder) => new(Path.Combine(folder, "results"), "S", Cases, _ => { }) { YModel = Path.Combine(folder, "m5.EDB") };
 
     /// <summary>The same for a model said to be SAFE's.</summary>
     static NumericResults.Writer Safe(string folder, string[] cases, string name = "m5", bool write = true)
@@ -141,7 +141,7 @@ static class SolvedResultsTests
     }
 
     /// <summary>The largest difference of a load case's rows from ETABS's, each column against its largest value; angles left out.</summary>
-    static double Worst(string folder, ETABSv1.SolvedFake fake, string call, string loadCase, out bool worked, string[]? cases = null)
+    internal static double Worst(string folder, ETABSv1.SolvedFake fake, string call, string loadCase, out bool worked, string[]? cases = null)
     {
         var results = Path.Combine(folder, "results");
         var at = Array.IndexOf(cases ?? Cases, loadCase);
@@ -166,6 +166,38 @@ static class SolvedResultsTests
         all = columns.Max(c => c.Big);
         foreach (var (big, off) in columns) worst = Math.Max(worst, off / Math.Max(big, 1e-6 * all));
         return worst;
+    }
+
+    /// <summary>The load tables taken from a sent model's file, against the ones SAFE exported, value by value.</summary>
+    static void SafeLoads(string folder)
+    {
+        var file = Directory.GetFiles(folder, "*.FDB").Single();
+        var m = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(file));
+        // beside the model, or with every other table in "tables" (scripts/check-safe-results.ps1)
+        var tables = Path.Combine(folder, "tables");
+        var csv = Directory.GetFiles(Directory.Exists(tables) ? tables : folder, "* Load* Assignments*.csv").ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => File.ReadAllLines(f).Where(l => l.Length > 0).Skip(1).Select(l => l.Split(',')).ToList());
+        // the objects SAFE lists: every one of the file
+        var ids = CsiProMax.ProgramFiles.EdbObjectIds.OfFile(file).Where(x => x.Value.Name.Length > 0);
+        TableData Names(string t) => new(["UniqueName"], ids.Where(x => x.Key.Kind == (t.StartsWith("Frame") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Frame : t.StartsWith("Area") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Shell : CsiProMax.ProgramFiles.EdbObjectIds.Kind.Joint)).Select(x => new[] { x.Value.Name }).ToList());
+        var made = OwnLoads.Of(m, CsiProgram.Safe, m.Units.Force, m.Units.Length, Names, file);
+        foreach (var (name, theirs) in csv)
+        {
+            // a table CSI ProMax takes from SAFE itself is named, not a fault; the five it makes must be there
+            if (!made.TryGetValue(name, out var mine)) { Check(name is not ("Joint Loads Assignments - Force" or "Area Load Assignments - Uniform" or "Area Load Assignments - Temperature" or "Frame Loads Assignments - Distributed" or "Frame Loads Assignments - Temperature"), name + " is not made"); Console.WriteLine($"      {name}: read from SAFE"); continue; }
+            var rows = theirs.Select(r => r[..^1]).OrderBy(r => r[0]).ToList(); // without the GUID
+            var ours = mine!.Rows.OrderBy(r => r[0]).ToList();
+            Check(rows.Count == ours.Count && mine.Fields.Count == rows[0].Length, $"{name}: {ours.Count} rows of {mine.Fields.Count}, SAFE has {rows.Count} of {rows[0].Length}");
+            // SAFE exported in kN and m, the file is in N and mm: the numbers by their size only
+            for (var i = 0; i < rows.Count; i++)
+                for (var k = 0; k < rows[i].Length; k++)
+                    if (!double.TryParse(rows[i][k], System.Globalization.CultureInfo.InvariantCulture, out var a) || k == 0) Check(rows[i][k] == ours[i][k], $"{name} {mine.Fields[k]}: {ours[i][k]}, SAFE has {rows[i][k]}");
+                    else
+                    {
+                        var b = double.Parse(ours[i][k], System.Globalization.CultureInfo.InvariantCulture);
+                        Check(a == 0 ? b == 0 : Math.Log10(b / a) is var p && Math.Abs(p - Math.Round(p)) < 1e-9 && Math.Round(p) is 0 or 3 or -3, $"{name} {mine.Fields[k]}: {b}, SAFE has {a}");
+                    }
+        }
+        Console.WriteLine($"      {string.Join(", ", csv.Select(x => $"{x.Key} ({x.Value.Count})"))}");
     }
 
     /// <summary>What SAFE's API gave for a sent model, as the solver captures of ETABS and SAP2000 have it.</summary>
@@ -677,7 +709,7 @@ static class SolvedResultsTests
                     Check(w.Solved.Has(call, c) && w.Solved.Unproven(call, c) is null, $"{call} {c} is found the same");
                     Check(Worst(folder, fake, call, c, out _) < 1e-9, $"{call} {c} is the program's");
                 }
-            foreach (var call in Calls) Check(!w.Solved.Has(call, "Modal"), $"the modes of {call} are read from SAFE: its API may give one only to check");
+            foreach (var call in Calls) Check(w.Solved.Has(call, "Modal") && (call.StartsWith("Joint") ? w.Solved.Unproven(call, "Modal") is null : w.Solved.Unproven(call, "Modal")!.Contains("not proven")), $"the modes of {call} are given, and say they are not proven until the first is found the same");
             fake.Asked.Clear();
             Check(w.Probe(link, Calls).SetEquals(Calls), "every call is by numbers");
             w.Finish(link, []);
@@ -773,7 +805,10 @@ static class SolvedResultsTests
         // An analysed SAFE model, when somebody has sent one: a folder a model, with the files docs/NOT-PROVEN.md lists.
         if (Environment.GetEnvironmentVariable("CPM_SAFE_SOLVED") is { Length: > 0 } sent)
             foreach (var model in Directory.GetDirectories(sent).Append(sent).Where(d => Directory.GetFiles(d, "*.Y").Length == 1 && File.Exists(Path.Combine(d, ProgramRows))).Order())
+            {
+                yield return ($"SAFE's own analysed model {Path.GetFileName(model)}: its load tables from the model file are SAFE's", () => SafeLoads(model));
                 yield return ($"SAFE's own analysed model {Path.GetFileName(model)}: every joint, frame and shell result worked out from its files is SAFE's", () => Sent(model, say: true));
+            }
 
         yield return ("results worked out at once: SAFE's sent files are set against SAFE's own rows, with the loads of each case as the file says (CPM_SAFE_SOLVED)", () => With((folder, fake, _) =>
         {
@@ -1035,7 +1070,8 @@ static class SolvedResultsTests
 
 namespace ETABSv1
 {
-    public interface cSolvedSapModel { cSolvedResults Results { get; } cSolvedLoadCases LoadCases { get; } }
+    public interface cSolvedSapModel { cSolvedResults Results { get; } cSolvedLoadCases LoadCases { get; } cSolvedFrames FrameObj { get; } }
+    public interface cSolvedFrames { int GetReleases(string Name, ref bool[] II, ref bool[] JJ, ref double[] StartValue, ref double[] EndValue); }
     public interface cSolvedLoadCases { cSolvedStatic StaticLinear { get; } }
     public interface cSolvedStatic { int GetLoads(string Name, ref int NumberLoads, ref string[] LoadType, ref string[] LoadName, ref double[] SF); }
     /// <summary>The results calls of ETABS's API, with their fields in its order.</summary>
@@ -1054,7 +1090,7 @@ namespace ETABSv1
     }
 
     /// <summary>A program that answers each results call with the rows ETABS gave for the capture model.</summary>
-    public sealed class SolvedFake : cSolvedSapModel, cSolvedLoadCases, cSolvedStatic, cNumResultsSetup
+    public sealed class SolvedFake : cSolvedSapModel, cSolvedFrames, cSolvedLoadCases, cSolvedStatic, cNumResultsSetup
     {
         private readonly Dictionary<string, (string[] Fields, List<string[]> Rows)> _tables = new(StringComparer.Ordinal);
         private readonly List<string> _selected = [];
@@ -1093,6 +1129,12 @@ namespace ETABSv1
                 if (line.StartsWith("== ", StringComparison.Ordinal))
                     _tables[line.Split(' ')[1]] = (line[(line.IndexOf('(') + 1)..line.IndexOf(')')].Split(' '), rows = []);
                 else if (line.Length > 0) rows.Add(line.Split('\t'));
+            // what SAFE said of each frame's ends (scripts/check-safe-results.ps1): let go or not, then the spring that holds it
+            if (_tables.TryGetValue("Releases", out var ends))
+            {
+                var of = ends.Rows.Where(x => x.Length == 25).ToDictionary(x => x[0], x => Enumerable.Range(1, 12).Select(i => x[i] == "True" ? Number(x[i + 12]) : double.PositiveInfinity).ToArray());
+                Ends = n => of.GetValueOrDefault(n);
+            }
             Results = DispatchProxy.Create<cSolvedResults, Answers>();
             ((Answers)(object)Results).Of = this;
         }
@@ -1101,6 +1143,17 @@ namespace ETABSv1
         public cSolvedResults Results { get; }
         public cSolvedLoadCases LoadCases => this;
         public cSolvedStatic StaticLinear => this;
+        public cSolvedFrames FrameObj => this;
+        /// <summary>What holds the ends of a frame let go, six for each (null: it has no releases, or is not known).</summary>
+        public Func<string, double[]?> Ends = _ => null;
+
+        public int GetReleases(string Name, ref bool[] II, ref bool[] JJ, ref double[] StartValue, ref double[] EndValue)
+        {
+            if (Ends(Name) is not { } s) return 1;
+            II = s[..6].Select(double.IsFinite).ToArray(); JJ = s[6..].Select(double.IsFinite).ToArray();
+            StartValue = s[..6].Select(v => double.IsFinite(v) ? v : 0).ToArray(); EndValue = s[6..].Select(v => double.IsFinite(v) ? v : 0).ToArray();
+            return 0;
+        }
 
         public static double Number(string s) => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
 
