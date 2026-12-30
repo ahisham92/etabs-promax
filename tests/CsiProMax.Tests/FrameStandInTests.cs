@@ -58,7 +58,7 @@ static class FrameStandInTests
         ("S-CAST", "Steel Castellated", null, new() { ["TopRootISection"] = "S-I", ["BottomRootISection"] = "S-I", ["HoleSpacing"] = "400", ["HoleWidth"] = "150", ["HoleHeight"] = "250" }, 2 * 200 * 15 + 10 * (400 + 125 - 30 - 250)),
         ("S-CELL", "Steel Cellular", null, new() { ["TopRootISection"] = "S-I", ["BottomRootISection"] = "S-I", ["HoleSpacing"] = "400", ["HoleDiameter"] = "300" }, null),
         ("S-CJ", "Custom Steel Joist", null, new() { ["TopChord"] = "S-I", ["BottomChord"] = "S-I", ["WebMembers"] = "S-I", ["TrussType"] = "Warren", ["Depth"] = "1200", ["PanelWidth"] = "600" }, 2 * (2 * 200 * 15 + 370 * 10)),
-        ("S-SJ", "Standard Joist Section", Steel, new() { ["DesignType"] = "Joist", ["Depth"] = "500", ["AnalysisI33"] = "50000000" }, null),
+        ("S-SJ", "Standard Joist Section", Steel, new() { ["DesignType"] = "Uniform Load", ["Depth"] = "500", ["AnalysisI33"] = "50000000" }, null),
         ("S-BRB", "Buckling Restrained Brace", Steel, new() { ["Weight"] = "5", ["t3"] = "200", ["t2"] = "200", ["AreaYC"] = "3000" }, 3000),
         ("S-CC", "Cold Formed C", Steel, new() { ["t3"] = "200", ["t2"] = "70", ["tw"] = "2", ["Radius"] = "4", ["LipDepth"] = "15" }, null),
         ("S-CZ", "Cold Formed Z", Steel, new() { ["t3"] = "200", ["t2"] = "70", ["tw"] = "2", ["Radius"] = "4", ["LipDepth"] = "15", ["AngleOfLip"] = "90" }, null),
@@ -124,7 +124,7 @@ static class FrameStandInTests
             Check(rows.Count == Shapes.Length - 2 && rows.All(r => r.Kind == "Section" && !r.Values.Keys.Any(k => k.StartsWith("Sizes", StringComparison.Ordinal))), "a row for each shape ETABS has a table for: " + rows.Count);
         });
 
-        yield return ("section shapes no save shows: ETABS that does not come back from one of their tables ends the Run by name, and the next Run leaves that one out", () =>
+        yield return ("section shapes no save shows: ETABS that does not come back from one of their tables ends the Run by name, and the next Run leaves those out", () =>
         {
             var m = E2kReader.Read(Blank);
             m.Target = "etabs";
@@ -132,6 +132,7 @@ static class FrameStandInTests
             Define(engine);
             var link = DispatchProxy.Create<ICsiLink, StuckOn>();
             var stuck = (StuckOn)(object)link;
+            stuck.Api = new ShapeTables(DesignKept.Rows(engine.Model)) { Refuses = "every" };
             stuck.Names = [.. DesignKept.Rows(engine.Model).Select(r => r.Table).Distinct().Select(t => new TableName(t, t, false))];
             stuck.Table = FrameTableShapes.Table("Steel Cellular")!;
             var (was, said) = (EtabsDesignAtRun.TableLimit, new List<string>());
@@ -140,19 +141,52 @@ static class FrameStandInTests
                 EtabsDesignAtRun.TableLimit = TimeSpan.FromSeconds(2);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on past a table ETABS did not come back from"); }
-                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-CELL") && ex.Message.Contains(stuck.Table) && !ex.Message.Contains("S-CAST"), ex.Message); }
+                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-CELL") && ex.Message.Contains("Run again"), ex.Message); }
                 Check(clock.Elapsed < TimeSpan.FromSeconds(60), $"it waited {clock.Elapsed}");
-                Check(said.Count > 1 && said[^1].Contains("S-CELL") && said.Exists(l => l.Contains("S-CAST")), "the Run Report's last line names the table: " + string.Join(" | ", said));
-                // The link's own limit says the same as this one.
+                Check(said.Count == 1 && said[0].Contains("S-CELL"), "the Run Report's last line names the sections: " + string.Join(" | ", said));
+                said.Clear();
+                var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
+                Check(said.Count == 0 && report.Count == 1 && report[0].Contains("S-CROSS") && report[0].Contains("did not come back"), "the next Run leaves them as they are in the file: " + string.Join(" | ", report));
+
+                // One section on its own, and the link's own limit, say the same.
+                Ok(engine, "define_frame_shape", new { name = "ONE", shape = "Steel Plate", material = Steel, extras = new { t3 = "200", t2 = "10" } });
                 stuck.Table = FrameTableShapes.Table("Steel Plate")!; stuck.Says = true; said.Clear();
                 try { EtabsDesignAtRun.PutInto(link, engine.Model, said.Add); throw new Exception("it went on"); }
-                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("S-PLATE"), ex.Message); }
-                Check(!said.Exists(l => l.Contains("S-CELL")), "the next Run leaves the first one out");
-                stuck.Table = "none"; said.Clear();
-                var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
-                Check(said.Count > 10 && report[0].Contains("S-CELL") && report[0].Contains("S-PLATE"), "it says which were left out: " + string.Join(" | ", report));
+                catch (EtabsException ex) { Check(ex.NoAnswer && ex.Message.Contains("section ONE (" + stuck.Table), ex.Message); }
             }
-            finally { EtabsDesignAtRun.TableLimit = was; stuck.Free.Set(); }
+            finally { EtabsDesignAtRun.TableLimit = was; EtabsDesignAtRun.NeverCameBack.Clear(); stuck.Free.Set(); }
+        });
+
+        yield return ("section shapes no save shows: the Run puts them all into ETABS with one apply, and only one it did not take goes in again on its own", () =>
+        {
+            var m = E2kReader.Read(Blank);
+            m.Target = "etabs";
+            var engine = new OfflineEtabs(m);
+            Define(engine);
+            EtabsDesignAtRun.NeverCameBack.Clear();
+            var rows = DesignKept.Rows(engine.Model);
+            var link = DispatchProxy.Create<ICsiLink, StuckOn>();
+            var stuck = (StuckOn)(object)link;
+            stuck.Names = [.. rows.Select(r => r.Table).Distinct().Select(t => new TableName(t, t, false))];
+            stuck.Table = "none";
+            var api = stuck.Api = new ShapeTables(rows);
+            var said = new List<string>();
+            var report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
+            Check(api.Applies == 1 && said.Count == 1 && said[0].Contains("S-CELL") && said[0].Contains("S-CH"), $"{api.Applies} applies: " + string.Join(" | ", said.Concat(report)));
+            Check(api.Rows.Count == rows.Count && report.Count == 1 && !report[0].Contains("did not take"), string.Join(" | ", report));
+            // The joist's word in ETABS's table, and the castellated beam's hole that the table does not read back.
+            Check(api.Rows[FrameTableShapes.Table("Standard Joist Section")!][0]["DesignType"] == "Standard", "the joist's design type");
+            Check(EtabsDesignAtRun.NotTaken(rows.Find(r => r.Name == "S-CAST")!, new() { ["Name"] = "S-CAST" }, []).Count > 2, "a castellated beam that is not there at all is not taken");
+
+            // One apply for all is refused by one table: each goes in on its own, and that one is named.
+            api = stuck.Api = new ShapeTables(rows) { Refuses = FrameTableShapes.Table("Steel Cellular")! };
+            said.Clear();
+            report = EtabsDesignAtRun.PutInto(link, engine.Model, said.Add);
+            Check(api.Rows.Count == rows.Count - 1 && report.Count == 2 && report[1].Contains("section S-CELL HoleDiameter 300") && !report[1].Contains("S-CAST") && report[1].Contains("not this one"), string.Join(" | ", report));
+            Check(said.Exists(l => l.Contains("section S-CELL into ETABS (" + api.Refuses)), "its own line: " + string.Join(" | ", said));
+
+            const string log = "Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The UserInElast field was not found; default values will be used | Table name:  FRAME SECTION PROPERTY DEFINITIONS - BUCKLING RESTRAINED BRACE Record:  1 The FDType field was not found; default values will be used";
+            Check(EditableTables.OnlyFieldsIgnored(log, 2) && !EditableTables.OnlyFieldsIgnored(log, 3) && !EditableTables.OnlyFieldsIgnored(log + " record skipped", 2), "a field left at its default is not a refusal");
         });
 
         yield return ("section shapes no save shows: saved into the .EDB, read back, resized and deleted (real file)", () =>
@@ -189,6 +223,7 @@ static class FrameStandInTests
     {
         public string Table = "";
         public bool Says;
+        public ShapeTables? Api;
         public IReadOnlyList<TableName> Names = [];
         public readonly ManualResetEventSlim Free = new();
 
@@ -201,8 +236,38 @@ static class FrameStandInTests
                 if (Says) throw new EtabsException("ETABS did not come back.") { NoAnswer = true };
                 Free.Wait();
             }
-            if (method.Name == "Raw" && args![0] is string units && units.StartsWith("read the units", StringComparison.Ordinal)) return new Dictionary<string, string>();
+            if (method.Name == "Raw" && Api is not null) return ((Func<dynamic, object?>)args![1]!)(Api);
             throw new EtabsException("not in this test");
         }
     }
+}
+
+/// <summary>ETABS's table calls for the section shapes: rows wait until one apply puts them all in, or none when one is refused.</summary>
+public sealed class ShapeTables(List<DesignKept.Row> rows)
+{
+    public string Refuses = "";
+    public int Applies;
+    public readonly Dictionary<string, List<Dictionary<string, string>>> Rows = [];
+    readonly Dictionary<string, List<Dictionary<string, string>>> staged = [];
+    string[] Of(string key) => ["Name", .. rows.Where(r => r.Table == key).SelectMany(r => r.Values.Keys).Distinct()];
+    public ShapeTables DatabaseTables => this;
+    public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
+    { keys = names = about = Of(key); units = [.. keys.Select(_ => "")]; importable = [.. keys.Select(_ => true)]; n = keys.Length; return 0; }
+    public int GetTableForEditingArray(string key, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+    {
+        var f = fields = Of(key); var has = Rows.GetValueOrDefault(key) ?? [];
+        // As ETABS 23.2 does: the castellated beam's hole does not read back.
+        records = has.Count; data = [.. has.SelectMany(r => f.Select(k => key.EndsWith("Castellated") && k is "HoleWidth" or "HoleHeight" ? "0" : r.GetValueOrDefault(k) ?? ""))];
+        return 0;
+    }
+    public int SetTableForEditingArray(string key, ref int version, ref string[] fields, int records, ref string[] data)
+    { var f = fields; staged[key] = [.. data.Chunk(f.Length).Select(c => f.Zip(c).ToDictionary(x => x.First, x => x.Second))]; return 0; }
+    public int ApplyEditedTables(bool fill, ref int fatal, ref int errors, ref int warnings, ref int info, ref string log)
+    {
+        Applies++;
+        if (Refuses == "every" || staged.ContainsKey(Refuses)) { errors = 1; log = "not this one; record skipped"; return 1; }
+        foreach (var (k, v) in staged) if (v.Count > 0) Rows[k] = v;
+        return 0;
+    }
+    public int CancelTableEditing() { staged.Clear(); return 0; }
 }
