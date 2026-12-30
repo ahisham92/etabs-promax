@@ -351,6 +351,8 @@ public static class PropertyTools
         };
     }
 
+    private static JsonNode WithLibrary(JsonObject? library, JsonObject section) { if (library is not null) section["library"] = library; return section; }
+
     private static Dictionary<string, string>? Texts(JsonElement a)
     {
         if (!a.TryGetProperty("texts", out var t) || t.ValueKind != JsonValueKind.Object) return null;
@@ -1238,16 +1240,15 @@ public static class PropertyTools
                 ["tables"] = JsonSerializer.SerializeToNode(x.Tables ?? new()),
             }).ToArray()),
             ["shapes"] = new JsonArray(PropertyDefs.Shapes.Where(s => ProgramOptions.HasShape(m.Target, s)).Select(s => (JsonNode)new JsonObject { ["shape"] = s.Name, ["dims"] = new JsonArray(s.Dims.Select(d => (JsonNode)d).ToArray()), ["concrete"] = s.Concrete, ["about"] = s.About }).ToArray()),
-            ["frame_sections"] = new JsonArray(m.FrameSections.Select(s => (JsonNode)new JsonObject
+            ["frame_sections"] = new JsonArray(m.FrameSections.Select(s => WithLibrary(Library(m, s), new JsonObject
             {
                 ["name"] = s.Name, ["shape"] = s.Shape, ["material"] = s.Material,
                 ["dims"] = new JsonObject((PropertyDefs.Shape(s.Shape)?.Dims ?? ["D", "B"]).Where(d => s.Number(d) is not null).Select(d => KeyValuePair.Create(d, (JsonNode?)JsonValue.Create(s.Number(d)!.Value)))),
                 ["modifiers"] = Numbers_(PropertyDefs.Modifiers(s.Lines, PropertyDefs.FrameModifiers)),
-                ["library"] = Library(m, s),
                 ["extras"] = new JsonObject(PropertyDefs.FrameExtras(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
                 ["sd_lines"] = s.Shape == "SD Section" ? new JsonArray(SectionDesigner.Lines(m, s.Name).Select(l => (JsonNode)string.Join(" ", l)).ToArray()) : null,
                 ["rows"] = FrameTableShapes.Is(s.Shape) && s.Tables is not null && s.Tables.TryGetValue(s.Shape, out var fr) && fr.Count > 1 ? JsonSerializer.SerializeToNode(fr) : null,
-            }).ToArray()),
+            })).ToArray()),
             ["frame_extra_fields"] = new JsonObject(PropertyDefs.Shapes.Select(x => x.Name).Concat(FrameTableShapes.All.Keys).Select(x => KeyValuePair.Create(x, (JsonNode?)new JsonArray(PropertyDefs.FrameExtraFields(x).Select(f => (JsonNode)f).ToArray())))),
             ["shell_sections"] = new JsonArray(m.ShellSections.Select(s => (JsonNode)new JsonObject
             {
