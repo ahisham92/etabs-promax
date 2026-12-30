@@ -18,6 +18,49 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.4.129 (2026-12-30, every ETABS and SAP2000 version from 20 up opens, on Ahmed's ask): PR 1253, 1255 to 1257, 1260, 1262 to 1267
+
+ETABS and SAP2000 files of every version from 20 up open in the Engine, changes can be saved into SAFE 20.3 files, and models can be compared, cleaned up and renamed.
+
+**Fault of 0.4.108 to 0.4.128, fixed here: SAP2000 models in units other than kN, m, C or Tonf, m, C. Please check.**
+- **What went wrong.** A .sdb whose own units are Kip, in; Kip, ft; lb; kgf; N; or anything in mm or cm opened with its own numbers but labelled kN, m, C, and nothing said so. Steel of 29,000 ksi read as 29,000 kN/m². A value typed in the Engine was saved as typed, so 210,000,000 "kN/m²" went into the file as 210,000,000 kip/in².
+- **Who is at risk.** Only a model that was changed, exported or run from the Engine. Opening it did no harm, and values that were not changed stayed right. ETABS and SAFE files are not affected.
+- **How to spot it.** Open the .sdb in SAP2000, or in the Engine from this version on, and look at its units. If they are kN, m, C or Tonf, m, C, the model is fine.
+- **How to repair it.** Check every value typed in the Engine and type it again in the file's units, or go back to the file from before the change. Export any .s2k again: one saved from such a model had no units in it, or wrongly converted numbers for the whole model. Run again any model that was changed; a Run that used the .s2k text, or design settings sent at a Run, could be wrong too (read from the code, not tried in SAP2000).
+
+**Other faults of earlier versions, fixed here**
+- A drawn section's corners, radii, bar spacings and covers were not converted when the model was shown in other units. Check drawn sections in models where you changed the units.
+- SAP2000: a floor diaphragm whose joints no longer stand at one level lost its name or was cut when the model was read back.
+- ETABS: 20 section shapes were not saved into the .EDB. Change, Reset, Copy, Paste and Make Null in the design menus did not do all they said.
+- SAFE: OK on a material nobody changed rounded its values and stopped the save, a hyperstatic case made on the form stopped the save, a slab overwrite changed in a model read from a .f2k was not written back, and Automatic Tabular Output wrote no files.
+- Frames or floors given another section, with the old one deleted before the save, were refused in ETABS and SAFE files.
+
+**New**
+- **Versions.** ETABS 20.0 to 23.2 and SAP2000 20.0 to 26.3 files open, each read whole. A version we have no file of (ETABS 20.3, 21.1, 22.1, 22.3, 23.1; SAP2000 22.0, 24.1, 25.3, 26.1, 26.2) is read by the nearest known one, only when every part fits, and the Engine says it is not proven. The versions the Engine wrote before are still written; the others are only read, and a changed model is saved as its .e2k or .s2k.
+- **Three tools** under Engine Commands > Model (Ctrl+Alt+E), also in the chat, for all three programs. Compare Model Files says what was added, deleted, changed or renamed between two files. Delete Unused Sections and Materials shows the list first, and each one can be unticked. Rename Many shows old and new names first. The last two are taken back with one Undo.
+- **SAFE 20.3.** Changes are saved into the .FDB, SAFE's own design combinations are listed, and modal cases that came from ETABS are named.
+- **Run in another version** than the model's, by its text file. The Run names what the text could not hold.
+- **ETABS design.** The combinations, groups and procedure of each design, and Concrete Shell Design's preferences, are saved in the .EDB. Lateral bracing, sections with studs and a few others have no known place there, so they are kept in the model's Comments and Log and put in at a Run. The stories for slab design must still be picked in ETABS.
+- **SAP2000.** The Design and Analyze menus have the items they lacked, with Modify Undeformed Geometry, and more time dependence, tendon relaxation and soil values go into the .sdb.
+- **SAFE's forms** were laid beside pictures of SAFE 20.1 and have the options the Engine lacked.
+- **Help > Run the results check for SAFE** makes one zip that would prove SAFE's results and design. Nothing to paste.
+
+**Not proven yet:** none of the programs has opened or run a file of this version.
+- What this version writes for the first time into ETABS, SAP2000 and SAFE files, saving into SAFE 20.3 above all. Keep a copy, and open the saved file in the program before you go on with it.
+- A Run in another version than the model's, and many names renamed or deleted in one save.
+- Every SAFE design result, and the results after a Run named in 0.4.128 below. Compare with the program's own tables before you use one.
+- The results check for SAFE has never run in a real SAFE.
+
+**Known fault, still in this version:** in ETABS 20.1 and 20.2 files, a uniform load set assigned to a floor is not shown on the floor in the Engine.
+- **What it does.** The .EDB is not damaged and keeps the load set, also after other changes are saved. An .e2k saved from the Engine lacks it, with no message; a Run that goes through the .e2k probably does too (not tested). Giving a floor of a 20.2 file a load set in the Engine is refused.
+- **Versions.** ETABS 20.2 files: seen in 0.4.128 and 0.4.129; the wrong line dates from 0.4.105. ETABS 20.1 files: 0.4.129 only.
+- **What to do.** Use the .EDB, not an .e2k from the Engine, or assign the load set to the floors again in ETABS.
+
+**Known limits:** SAFE 21.1 and 21.2 .FDB files are still refused; there is no sample to work from.
+SAP2000's functions are not in Rename Many; their own form renames them one at a time. Composite beam and slab design preferences of ETABS 20 to 23.1 files are named as not shown.
+
+The list, with what would prove each, is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
+
 ### 0.4.128 (2026-12-30, SAFE 20.3 files open, on Ahmed's ask): PR 1245 to 1252, and Ehab's PR 1254
 
 SAFE 20.3 files open in the Engine. Ehab wrote the reading of SAFE 20.3's records from more than 20 real models, and what else those files needed was added to it. Everything else merged since 0.4.127 is in too.
