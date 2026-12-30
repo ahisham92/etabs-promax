@@ -13,6 +13,7 @@ public static class AssignTables
     /// <summary>Each table: which objects it is for (frame, area, joint) and its fields with the names the program shows.</summary>
     public static readonly IReadOnlyDictionary<string, (string Kind, (string Key, string Label)[] Fields)> Tables = WithOverwrites(new Dictionary<string, (string, (string, string)[])>(StringComparer.OrdinalIgnoreCase)
     {
+        [EndOffsets] = ("frame", [("OffsetOpt", "Offset Option"), ("OffsetI", "Offset I"), ("OffsetJ", "Offset J"), ("RigidFact", "Rigid Factor"), ("SelfWtOpt", "Self Weight Option")]),
         ["Frame Assignments - Additional Mass"] = ("frame", [("AddedMass", "Added Mass")]),
         ["Frame Assignments - Advanced Nonprismatic Section Parameters"] = ("frame", [("ClearLength", "Clear Length"), ("RelDist", "Relative Distance")]),
         ["Frame Assignments - Column Splice Overwrites"] = ("frame", [("SpliceOpt", "Splice Option"), ("SpliceHt", "Splice Height")]),
@@ -103,9 +104,48 @@ public static class AssignTables
         if (a.Tables?.Remove(FrameInMesh) == true && a.Tables.Count == 0) a.Tables = null;
     }
 
+    /// <summary>End length offsets: the lengths and the rigid zone factor are the .e2k's own words (LENGTHOFFI, LENGTHOFFJ,
+    /// RIGIDZONE), so only the self weight option, which has no word, is kept as a row (every-button sweep 2026-12-30: the
+    /// form was refused, as the table was missing here).</summary>
+    public const string EndOffsets = "Frame Assignments - End Length Offsets";
+    public static readonly string[] SelfWeightOptions = ["Auto", "Full Length", "Clear Length"];
+
+    /// <summary>A frame's self weight option: its place in <see cref="SelfWeightOptions"/>.</summary>
+    public static int SelfWeightOf(Assign? a) => a?.Tables?.GetValueOrDefault(EndOffsets) is [var row, ..] ? Math.Max(0, Array.IndexOf(SelfWeightOptions, row.GetValueOrDefault("SelfWtOpt"))) : 0;
+
+    static void SetEndOffsets(Assign a, Dictionary<string, string>? row)
+    {
+        var said = row?.GetValueOrDefault("SelfWtOpt") is { Length: > 0 } s ? s : "Auto";
+        var weight = Array.FindIndex(SelfWeightOptions, o => o.Equals(said, StringComparison.OrdinalIgnoreCase));
+        if (weight < 0) throw new ArgumentException($"'{EndOffsets}' has no self weight option '{said}'. Its options: {string.Join(", ", SelfWeightOptions)}.");
+        var option = row?.GetValueOrDefault("OffsetOpt");
+        if (row is null || option is { Length: > 0 } && option.StartsWith("Auto", StringComparison.OrdinalIgnoreCase))
+            foreach (var word in new[] { "LENGTHOFFI", "LENGTHOFFJ", "RIGIDZONE" }) PropertyDefs.Put(a.Extra, word, null);
+        else
+            foreach (var (field, word) in new[] { ("OffsetI", "LENGTHOFFI"), ("OffsetJ", "LENGTHOFFJ"), ("RigidFact", "RIGIDZONE") })
+                if (row.GetValueOrDefault(field) is { Length: > 0 } given)
+                    PropertyDefs.Put(a.Extra, word, E2k.E2kText.TryNumber(given, out var v) && v >= 0 ? E2k.E2kText.Number(v) : throw new ArgumentException($"'{EndOffsets}': {field} is a number, 0 or more, not '{given}'."));
+        a.Tables ??= new(StringComparer.OrdinalIgnoreCase);
+        if (weight == 0) a.Tables.Remove(EndOffsets);
+        else a.Tables[EndOffsets] = [new() { ["SelfWtOpt"] = SelfWeightOptions[weight] }];
+    }
+
+    /// <summary>The row with the lengths its words say, as the program's table has it.</summary>
+    static Dictionary<string, string> EndOffsetRow(Assign a)
+    {
+        var (i, j, rigid) = (PropertyDefs.Value(a.Extra, "LENGTHOFFI"), PropertyDefs.Value(a.Extra, "LENGTHOFFJ"), PropertyDefs.Value(a.Extra, "RIGIDZONE"));
+        return new() { ["OffsetOpt"] = (i ?? j ?? rigid) is null ? "Auto" : "User", ["OffsetI"] = i ?? "0", ["OffsetJ"] = j ?? "0", ["RigidFact"] = rigid ?? "0", ["SelfWtOpt"] = SelfWeightOptions[SelfWeightOf(a)] };
+    }
+
     /// <summary>An object's rows as the forms and tables show them, the one its word holds with them.</summary>
     public static IReadOnlyDictionary<string, List<Dictionary<string, string>>> Shown(Assign a)
     {
+        if (SelfWeightOf(a) > 0)
+        {
+            var with = new Dictionary<string, List<Dictionary<string, string>>>(a.Tables!, StringComparer.OrdinalIgnoreCase) { [EndOffsets] = [EndOffsetRow(a)] };
+            if (InFloorMesh(a) is { } meshed) with[FrameInMesh] = [new() { ["MeshOption"] = meshed ? InMesh : NotInMesh }];
+            return with;
+        }
         if (a is not LineAssign || InFloorMesh(a) is not { } include) return a.Tables ?? new(StringComparer.OrdinalIgnoreCase);
         return new Dictionary<string, List<Dictionary<string, string>>>(a.Tables ?? [], StringComparer.OrdinalIgnoreCase) { [FrameInMesh] = [new() { ["MeshOption"] = include ? InMesh : NotInMesh }] };
     }
@@ -181,6 +221,7 @@ public static class AssignTables
                 SetFloorMesh(a, InFloorMesh(option));
                 continue;
             }
+            if (name == EndOffsets) { SetEndOffsets(a, clean.FirstOrDefault()); continue; }
             if (clean.Count == 0) a.Tables.Remove(name);
             else a.Tables[name] = clean;
             // A joint has one set of springs in SAP2000: the row is all of it, in place of the spring read from the file and of the other kind.

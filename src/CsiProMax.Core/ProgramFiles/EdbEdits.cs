@@ -3789,23 +3789,36 @@ public sealed partial class EdbEdits
     /// ice 0.01 m, coefficient 1.6). The layouts read the record as b d i b b d, but the ice thickness is the eight bytes
     /// that end on the fourth field's byte (10 mm is 00 00 00 00 00 00 24 40 there), so it is written into those bytes;
     /// then 0 for the user's coefficient (1 is the program's) and the coefficient.</summary>
-    public void SetOpenStructureWind(string frame, double iceThickness, double coefficient)
+    public void SetOpenStructureWind(string frame, double iceThickness, double coefficient) => SetOpenStructureWind(frame, true, iceThickness, coefficient);
+
+    /// <summary>The same with the frame not loaded by the wind at all, or with the program's own coefficient (null): what a frame
+    /// never given any holds there.</summary>
+    public void SetOpenStructureWind(string frame, bool loaded, double iceThickness, double? coefficient)
     {
-        if (iceThickness < 0 || coefficient <= 0) throw Refused($"ice {N(iceThickness)} and a coefficient of {N(coefficient)}");
+        if (iceThickness < 0 || coefficient <= 0) throw Refused($"ice {N(iceThickness)} and a coefficient of {(coefficient is { } own ? N(own) : "the program's")}");
         var record = FindFrame(frame);
         var wind = record.Field("Wind")!;
         if (!Is(wind, "WindOverwrite", 1) || wind.Items!.Count != 6 || wind.Items[1].Kind != Kind.Double || wind.Items[2].Kind != Kind.Int32 || wind.Items[3].Kind != Kind.Byte)
             throw NoTemplate($"frame {frame}'s open structure wind record");
         var w = wind.Items;
-        if (w[0].Number != 1) throw Refused($"frame {frame}, which takes no open structure wind; the series changed a frame that did");
+        if (loaded != (w[0].Number == 1)) NotProvenInEtabs($"frame {frame} {(loaded ? "loaded" : "not loaded")} by open structure wind");
+        w[0].Number = loaded ? 1 : 0;
         var block = w[1].Bytes.Concat(BitConverter.GetBytes((int)w[2].Number)).Append((byte)w[3].Number).ToArray();
         BitConverter.GetBytes(iceThickness).CopyTo(block, 5);
         w[1].Bytes = block[..8];
         w[2].Number = BitConverter.ToInt32(block, 8);
         w[3].Number = block[12];
-        w[4].Number = 0;
-        SetDouble(w[5], coefficient);
+        w[4].Number = coefficient is null ? 1 : 0;
+        if (coefficient is { } given) SetDouble(w[5], given);
         Changed();
+    }
+
+    /// <summary>A frame's open structure wind as its record holds it, or null when it is not as known.</summary>
+    internal static (bool Loaded, double Ice, double? Coefficient)? OpenWindOf(Value frame)
+    {
+        if (frame.Field("Wind") is not { Class: "WindOverwrite", Items: { Count: 6 } w } || w[1].Kind != Kind.Double || w[2].Kind != Kind.Int32 || w[3].Kind != Kind.Byte || w[0].Number is not (0 or 1)) return null;
+        var block = w[1].Bytes.Concat(BitConverter.GetBytes((int)w[2].Number)).Append((byte)w[3].Number).ToArray();
+        return (w[0].Number == 1, BitConverter.ToDouble(block, 5), w[4].Number == 0 ? w[5].Double : null);
     }
 
     /// <summary>A frame's auto mesh with a least number of segments (134 of series 3: beam 31, meshed at joints and
@@ -3831,7 +3844,7 @@ public sealed partial class EdbEdits
         if (rigidFactor is < 0 or > 1) throw Refused($"a rigid zone factor of {rigidFactor}");
         var record = FindFrame(frame);
         var f = record.Items!;
-        if (f[FKind].Number != BeamKind && !IsSafe20 && !IsSafe227) throw Refused($"end offsets on frame {frame}, which is not a beam; the series gave them to a beam");
+        if (f[FKind].Number != BeamKind && !IsSafe20 && !IsSafe227) NotProvenInEtabs($"end offsets on frame {frame}, which is not a beam");
         var length = f[FLength].Double;
         if (offsetI < 0 || offsetJ < 0 || offsetI + offsetJ >= length) throw Refused($"end offsets of {N(offsetI)} and {N(offsetJ)} on a frame {N(length)} long");
         var auto = record.Field("AutoOffset")!;

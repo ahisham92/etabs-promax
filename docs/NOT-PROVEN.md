@@ -681,3 +681,30 @@ ETABS's Slab Information is built from pictures of its three tabs. What no pictu
 | SAP2000's Frame, Area and Joint Information: the layout is the Engine's own | | A picture of each |
 | A unique name typed over, in the .EDB | The "Name" of the object's own record | A save with one typed over |
 | A joint made special, or no longer, in the .EDB | Field 15 of the joint's record, as ETABS writes it for a joint drawn on its own | A save with it changed |
+
+## Forms pressed one by one (2026-12-30)
+
+Every form of the three programs was opened, filled and saved on real models. These are written where nothing showed the place, or a
+value no save holds:
+
+| What | Written from | What would prove it |
+| --- | --- | --- |
+| Frame Self Weight Option (Full Length, Clear Length) of End Length Offsets, ETABS and SAFE | The four bytes after the rigid zone factor, 0 in every file we have, all of them Auto | A save with one frame of each |
+| End length offsets on a column or brace (ETABS) | A beam's own | A save with a column's |
+| Named releases other than M3 at end J, named releases with springs, changed or deleted named sets and walking vibrations, their Dining and Rhythmic thresholds | The one of each that was saved | One of each |
+| Table named sets: changed, deleted, and their step options | An added one | A save with one changed |
+| ETABS and SAFE: a line or area spring's nonlinear options, colour and notes | A point spring's | A save with each |
+| SAFE: bar sizes of quick cracking, least compression ratio | ETABS 23.2's file with 16 and 20 | A SAFE save with other sizes |
+| SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
+| A frame the open structure wind does not load | The record's first number, 1 on a loaded frame | A save with one |
+| A linear link with no direction active | A link with some | A save with one |
+| A function deleted from before the end of the list | The place numbers of the ones after it, moved down in the load cases | Open such a save and look at the time history cases |
+| SAP2000: Moving Load Case Results Saved, correspondence ticks | Its own table | A save with each ticked |
+
+Not in the program's own file:
+
+| What | Where it goes |
+| --- | --- |
+| Draw > Working Planes (ETABS) | Beside the .EDB (`.EDB.panels.json`), said at the save |
+| ETABS isolated column footings and soil profiles | No place known: the save says so by name |
+| SAP2000 frame fireproofing | No place known: the save says so by name |

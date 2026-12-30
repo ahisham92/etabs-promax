@@ -70,7 +70,9 @@ public static class EdbSafeValues
     public static List<Row> Rows(ProgramModel file)
     {
         var rows = new List<Row>();
-        if (!file.File.Program.StartsWith("SAFE", StringComparison.Ordinal)) return rows;
+        // ETABS keeps its springs in the same records; the rest are SAFE's own forms (Ahmed 2026-12-30: ETABS's spring forms were refused at the save).
+        var safe = file.File.Program.StartsWith("SAFE", StringComparison.Ordinal);
+        if (!safe && !file.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) return rows; // ETABS itself
         var properties = file.Section(2);
         foreach (var s in properties.All("LineSpringProperty").Concat(properties.All("AreaSpringProperty")).Where(s => Spring(s) is not null))
         {
@@ -98,6 +100,7 @@ public static class EdbSafeValues
             Look(s, row);
             if (row.Count > 0) rows.Add(new(PointTable, s.Items![0].Text, Named(row, s.Items[0].Text)));
         }
+        if (!safe) return rows;
         foreach (var s in properties.All("ShellProperty"))
             if (Flag(s) is { } flag && s.Items![flag].Number != 0)
             {
@@ -152,6 +155,11 @@ public static class EdbSafeValues
         return rows;
     }
 
+    /// <summary>Whether everything an ETABS spring's row says is written: its options, colour and notes. A spring made of a link
+    /// property or a soil profile and footing says more, and is refused by name.</summary>
+    internal static bool SpringRowWritten(IReadOnlyDictionary<string, string> row) => row.All(kv => kv.Value.Length == 0 || kv.Key is "Name" or "Color" or "Notes" || Plastic.Contains(kv.Key)
+        || kv.Key.StartsWith("NonlinOpt", StringComparison.Ordinal) && Options.Contains(kv.Value) || kv.Key == "Stiffness Option" && kv.Value == "User" || kv.Key == "Nonlinearity Specification" && kv.Value == "Quick");
+
     static readonly string PointTable = StructureExtras.SpringTable("point");
     /// <summary>A point spring's fields when it is kept by its stiffness: the stiffnesses, two numbers, the soil profile and footing, the first period, then the option.</summary>
     internal static List<Value>? PointOption(Value spring) => spring is { Class: "PointSpringProperty", Format: 4 or 5, Items.Count: > 7 } && spring.Items[7].Items is { Count: > PointNonlinear + 4 } p
@@ -191,7 +199,7 @@ public static class EdbSafeValues
     /// <param name="beams">The beams' overwrites, which come last of all steps; false, everything else.</param>
     public static IEnumerable<(string What, Action<EdbEdits> Step)> Plan(StructuralModel target, ProgramModel file, IReadOnlyDictionary<string, string> renamed, bool beams)
     {
-        if (target.Target != ProgramOptions.Safe) yield break;
+        if (target.Target is not (ProgramOptions.Safe or ProgramOptions.Etabs)) yield break;
         // A line spring renamed in the same save has its new name when these steps run.
         var was = Rows(file).ToDictionary(r => (r.Table, r.Table == LineSprings || r.Table == StructureExtras.SpringTable("line") ? renamed.GetValueOrDefault(r.Name) ?? r.Name : r.Name), r => r.Values);
         var now = Wanted(target).ToDictionary(r => (r.Table, r.Name), r => r.Values);
@@ -227,7 +235,7 @@ public static class EdbSafeValues
     /// <summary>What a file just written lacks of them.</summary>
     public static IEnumerable<string> ReadBack(StructuralModel target, ProgramModel back)
     {
-        if (target.Target != ProgramOptions.Safe) yield break;
+        if (target.Target is not (ProgramOptions.Safe or ProgramOptions.Etabs)) yield break;
         var got = Rows(back).ToDictionary(r => (r.Table, r.Name), r => r.Values);
         foreach (var r in Wanted(target))
             if (Holds(back, r.Table) && !Same(got.GetValueOrDefault((r.Table, r.Name)), r.Values)) yield return $"read back: {(r.Name.Length > 0 ? r.Name + "'s " : "")}{r.Table.Replace(SafeKept.Prefix, "", StringComparison.Ordinal)} values are not in the file";
@@ -240,7 +248,7 @@ public static class EdbSafeValues
     /// <summary>The model's rows with only the fields the file has a place for, and none at its default.</summary>
     static IEnumerable<Row> Wanted(StructuralModel m)
     {
-        foreach (var (table, name, all) in SafeKept.All(m))
+        foreach (var (table, name, all) in m.Target == ProgramOptions.Etabs ? SafeKept.SpringRows(m) : SafeKept.All(m))
         {
             var fields = table switch
             {
@@ -452,6 +460,7 @@ public sealed partial class EdbEdits
         var s = Model.Section(PropertiesSection).All(line ? "LineSpringProperty" : "AreaSpringProperty").FirstOrDefault(p => p.Items?[0].Text == name) ?? throw NoTemplate($"spring {name}");
         var (_, at) = EdbSafeValues.Spring(s) ?? throw NoTemplate($"spring {name}'s record of a known shape");
         var f = s.Items!;
+        if (!IsSafeFile && (EdbSafeValues.Option(row.GetValueOrDefault("NonlinOpt2")) > 0 || EdbSafeValues.Option(row.GetValueOrDefault("NonlinOpt3")) > 0)) NotProvenInEtabs($"the nonlinear option of spring {name}");
         int Now() => (int)(f[5].Number >> 8 & 0xff);
         void Set(int option) => f[5].Number = f[5].Number & ~0xff00L | (long)option << 8;
         if (line && plastic) { if (row.Count > 0) Set(3); else if (Now() == 3) Set(0); }
@@ -474,6 +483,7 @@ public sealed partial class EdbEdits
         var option = EdbSafeValues.Option(row.GetValueOrDefault("NonlinOpt"));
         if (EdbSafeValues.PointOption(s) is { } p)
         {
+            if (option > 0 && !IsSafeFile) NotProvenInEtabs($"the nonlinear option of spring {name}");
             p[EdbSafeValues.PointNonlinear].Number = option;
             for (var i = 0; i < 4; i++)
                 if (E2kText.TryNumber(row.GetValueOrDefault(EdbSafeValues.PlasticFields[i]), out var v)) SetDouble(p[EdbSafeValues.PointNonlinear + 1 + i], v);

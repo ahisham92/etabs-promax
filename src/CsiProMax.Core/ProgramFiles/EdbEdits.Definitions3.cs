@@ -32,7 +32,9 @@ public sealed partial class EdbEdits
         var stories = Stories();
         var place = stories.FindIndex(s => s.Field("Name")?.Text == story);
         if (place < 0) throw new InvalidDataException($"The model has no story {story}.");
-        var option = thresholdOption switch { "User" => 4, "Office" => 1, _ => throw Refused($"threshold option {thresholdOption}; ETABS's saves showed User and Office") };
+        // The form's order: Offices, Dining, Rhythmic, User. ETABS's saves showed the first and the last.
+        var option = thresholdOption switch { "User" => 4, "Office" or "Offices" => 1, "Dining" => 2, "Rhythmic" => 3, _ => throw Refused($"threshold option {thresholdOption}; ETABS's saves showed User and Office") };
+        if (option is 2 or 3) NotProvenInEtabs($"the {thresholdOption} threshold of walking vibration {name}");
         if (points.Count < 2) throw Refused("a walking path of fewer than two points");
         var w = Blank("WalkingVibration", 3);
         var f = w.Items!;
@@ -78,7 +80,8 @@ public sealed partial class EdbEdits
 
     /// <summary>The options of a database table named set as its .e2k line gives them.</summary>
     public sealed record TableSetOptions(bool UserBaseReaction, double X, double Y, double Z, bool AllModes, int StartMode, int EndMode,
-        bool AllBucklingModes, int StartBucklingMode, int EndBucklingMode, string Multistep, string NonlinearStatic, bool Unformatted, bool ExposeAll);
+        bool AllBucklingModes, int StartBucklingMode, int EndBucklingMode, string Multistep, string NonlinearStatic, bool Unformatted, bool ExposeAll,
+        string ModalHistory = "Envelopes", string DirectHistory = "Envelopes", string Combo = "Envelopes");
 
     /// <summary>A database table named set (H18, H18b, H18c): tables by key, cases, combos and patterns by their place;
     /// multistep Envelopes (1) or Stepped (2), nonlinear static Envelopes or Last Step (3), the other three Envelopes.</summary>
@@ -87,8 +90,12 @@ public sealed partial class EdbEdits
         var sets = Model.Section(10).Field("TableSets") ?? throw NoTemplate("the table set list");
         var list = sets.Items ??= [];
         if (list.Any(r => r.Field("Name")?.Text == name)) throw Refused($"a second table set named {name}");
-        var multistep = o.Multistep switch { "Envelopes" => 1, "Stepped" => 2, _ => throw Refused($"multistep {o.Multistep}; ETABS's saves showed Envelopes and Stepped") };
-        var nonlinear = o.NonlinearStatic switch { "Envelopes" => 1, "Last Step" => 3, _ => throw Refused($"nonlinear static {o.NonlinearStatic}; ETABS's saves showed Envelopes and Last Step") };
+        // One numbering for the four step options, as the API's SetOutputOptionsForDisplay has it: 1 Envelopes, 2 step by step, 3 last step.
+        int Step(string option, string word) => word switch { "Envelopes" => 1, "Stepped" => 2, "Last Step" => 3, _ => throw Refused($"{option} {word}; it is Envelopes, Stepped or Last Step") };
+        var (modal, direct, combo) = (Step("modal history", o.ModalHistory), Step("direct history", o.DirectHistory), o.Combo switch { "Envelopes" => 1, "Multiple" => 2, _ => throw Refused($"load combinations {o.Combo}; it is Envelopes or Multiple") });
+        var multistep = Step("multistep", o.Multistep);
+        if (multistep == 3 || o.NonlinearStatic == "Stepped" || modal + direct + combo > 3) NotProvenInEtabs($"the step options of table set {name}");
+        var nonlinear = Step("nonlinear static", o.NonlinearStatic);
         var t = Blank("S_DBTableNamedSet", 2);
         var f = t.Items!;
         f[0].Number = 1;
@@ -103,7 +110,7 @@ public sealed partial class EdbEdits
         f[9].Number = o.StartMode; f[10].Number = o.EndMode;
         f[11].Number = o.AllBucklingModes ? 1 : 0;
         f[12].Number = o.StartBucklingMode; f[13].Number = o.EndBucklingMode;
-        (f[14].Number, f[15].Number, f[16].Number, f[17].Number, f[18].Number) = (1, 1, nonlinear, 1, multistep);
+        (f[14].Number, f[15].Number, f[16].Number, f[17].Number, f[18].Number) = (modal, direct, nonlinear, combo, multistep);
         f[19].Number = o.Unformatted ? 1 : 0;
         f[20].Number = o.ExposeAll ? 1 : 0;
         SetText(f[21], Guid.NewGuid().ToString("D"));

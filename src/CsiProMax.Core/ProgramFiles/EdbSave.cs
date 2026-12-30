@@ -128,6 +128,13 @@ public static partial class EdbSave
     /// that file's own objects are deleted: the file before the delete, Ehab 2026-12-07).</summary>
     public static Result Save(string source, StructuralModel target, string output, byte[]? shapes = null)
     {
+        var r = SaveInto(source, target, output, shapes);
+        // SAFE's file is a .FDB: what is not written says the file the engineer has.
+        return source.EndsWith(".fdb", StringComparison.OrdinalIgnoreCase) ? r with { Refused = [.. r.Refused.Select(x => x.Replace("the .EDB", "the .FDB", StringComparison.Ordinal))] } : r;
+    }
+
+    static Result SaveInto(string source, StructuralModel target, string output, byte[]? shapes)
+    {
         var file = ProgramFile.Read(source);
         if (!EdbEdits.Writes(file.Program))
             return new Result(false, [], [$"{file.Program.Trim()}'s own file is not written by the Engine until {file.Program.Trim()}'s own saves of single changes prove each edit"]);
@@ -158,6 +165,7 @@ public static partial class EdbSave
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
+        OpenWindToText(target);
         MomentBeamToText(target); // EdbSave.MomentBeam.cs
         AreaLocalAxesToText(target);
         AssignRowsToText(target); // EdbSave.AssignWords.cs
@@ -174,6 +182,8 @@ public static partial class EdbSave
         if (safe20 || safe227) SafeTemperatures(target);
         SpliceWords(target);
         OptionWords(target);
+        NumbersAsInFile(before, target); // EdbSave.NamedSets.cs
+        TableSetWords(target);
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) SafeTables.IntoModel(target);
         if (safe20 || safe227) Safe20OptionWords(file, before, target); // EdbSave.Safe20Preferences.cs
         var preferenceRows = file.Program.StartsWith("ETABS", StringComparison.Ordinal) ? PreferenceRows(before, target) : []; // ETABS itself, DesignPreferences.cs
@@ -467,7 +477,7 @@ public static partial class EdbSave
         MaterialRowsPlan(before, planned, file, plan, edits);
         AutoSelectPlan(planned, file, plan, edits, refused);
         RigidZonePlan(planned, file, plan, edits); // EdbSave.RigidZone.cs
-        if (safe20 || safe227) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
+        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
@@ -621,7 +631,7 @@ public static partial class EdbSave
         refused.AddRange(AssignRowsReadBack(back, target));
         refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
         if (safe20 || safe227 || file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target, frames: !safe20 && !safe227)); // ETABS itself
-        if (safe20 || safe227) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
+        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) refused.AddRange(EdbSafeValues.ReadBack(target, ProgramModel.Open(ProgramFile.Read(bytes))));
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
         // ETABS's form shows it after the change (every-button test on Ahmed's run copy, 2026-12-06).
@@ -739,7 +749,7 @@ public static partial class EdbSave
         differ.RemoveAll(d => d.StartsWith(fileOnly, StringComparison.Ordinal) && LeftAsNew(d[fileOnly.Length..], target)); // EdbSave.Labels.cs
         if (settled is not null) differ.RemoveAll(settled.Contains);
         // Nothing to write and nothing differs: the definition-table rows that changed say what the file holds (EdbSave.HeldRows.cs).
-        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union(preferenceRows).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : []).Union(RunTables.Where(t => RunItems(target, t).Count > 0))]);
+        if (nothingPlanned && differ.Count == 0) return new Result(false, edits, [], Held: [.. HeldRows(before, target).Union(preferenceRows).Union((safe20 || safe227) && target.DefinitionTables?.ContainsKey(CrackingTable) == true ? [CrackingTable] : []).Union(RunTables(target).Where(t => RunItems(target, t).Count > 0))]);
         if (nothingPlanned)
             return new Result(false, edits, differ.Select(d => d.Replace("only in the Engine: ", "the Engine's line ").Replace("only in the file: ", "the file's line ")
                 + " is a change the Engine has no step for, so it is not written into the .EDB yet").OrderBy(d => d.Contains("Engine's") ? 0 : 1).Take(12).ToList());
@@ -1251,7 +1261,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^add table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // A slab made another type or a membrane, and a deck given another type or other values: ETABS 23.2's own changes (GP5b), in
         // the same fields of SAFE 20.1's record (EdbEdits.ShellReshape.cs, 2026-12-23).
         + @"|^slab property .+ (slab type (Stiff|Mat|Footing|Ribbed|Waffle|Slab|Drop), .+|modelling type Membrane)$|^deck property .+ (changed \(.+\)|material .+|modifiers)$"
@@ -1276,9 +1286,12 @@ public static partial class EdbSave
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
         + @"|^frame .+: (auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        // Shell uniform load sets, grid systems with their place, and reference points and planes: SAFE's own forms have each
+        // (Ehab's SAFE 20.1 pictures), and its records are ETABS's class and format (every-button run, Ahmed 2026-12-30).
+        + @"|^(add )?shell uniform load set |^area .+: load set |^add (a |cartesian |cylindrical )?grid system |^grid system .+: (origin |stories )|^delete grid system |^(add|delete) (reference (plane|point)|general grid line) "
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
-        + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |end offsets back to automatic)"
+        + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |self weight option |end offsets back to automatic)"
         + @"|^area .+: (considered for floor cracking |thickness overwrites |joint offsets |edge release )|^joint .+: temperature ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -2602,6 +2615,7 @@ public static partial class EdbSave
             {
                 var key = Key(l);
                 var extra = a[key] - b.GetValueOrDefault(key);
+                if (E2kText.Value(l.Tokens, "TYPE") == OpenWind) continue; // AssignRowSteps
                 if (extra <= 0 || gone.Any(g => key.StartsWith(g, StringComparison.Ordinal)) || goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) continue;
                 if (!(kind == "frame" ? names.Frames : names.Areas).TryGetValue((l.Object, l.Story), out var holder)) continue;
                 if (LoadOff(kind, l, holder) is not { } off) continue;
@@ -2626,7 +2640,7 @@ public static partial class EdbSave
                 var pattern = l.Pattern;
                 // A strain load is SAP2000's own (ETABS 23.2 has none: request 21, 2026-12-06), kept while the model was
                 // made for SAP2000: no ETABS input, so no change to the .EDB (as SAP2000's own object tables, PR 613).
-                if (type == "STRAIN") continue;
+                if (type is "STRAIN" or OpenWind) continue; // the wind parameters: AssignRowSteps
                 if (unique is null) { No($"{label}: load {string.Join(" ", l.Tokens)}"); continue; }
                 // A slab's shell uniform load set, in place of the one it had (edits3 131: the set's place in the list).
                 if (kind == "area" && type == "UNIFLOADSET" && LoadSets.SetOf(l) is { } setName && l.Tokens.Count == 3)
@@ -2959,7 +2973,7 @@ public static partial class EdbSave
             var (wasWalk, nowWalk) = (ByName(Ordered(was, "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT")), ByName(Ordered(now, "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT")));
             foreach (var (name, lines) in nowWalk)
             {
-                if (wasWalk.TryGetValue(name, out var old)) { if (!old.Select(Joined).SequenceEqual(lines.Select(Joined))) No($"changing walking vibration {name}"); continue; }
+                if (wasWalk.TryGetValue(name, out var old)) { if (old.Select(Joined).SequenceEqual(lines.Select(Joined))) continue; }
                 var main = lines.Where(t => t[0] == "WALKINGVIBRATION").ToList();
                 var points = lines.Where(t => t[0] == "WALKINGVIBRATIONPOINT" && t.Count == 4).Select(t => (X: E2kText.TryNumber(t[2], out var x) ? x : double.NaN, Y: E2kText.TryNumber(t[3], out var y) ? y : double.NaN)).ToList();
                 var w = main.Count == 1 ? Pairs(main[0], 2) : null;
@@ -2971,9 +2985,10 @@ public static partial class EdbSave
                 var option = w.GetValueOrDefault("PEAKACCELTHRESHHOLDOPTION") ?? "Office";
                 var (story, modal, threshold) = (w["STORY"], w.GetValueOrDefault("USERMODALCASE"), option == "User" ? Num("PEAKACCELTHRESHHOLD") : 0);
                 var (damping, weight, factor, frequency, speed, duration) = (Num("MODALDAMPING"), Num("PERSONWEIGHT"), Num("PEAKLOADFACTOR"), Num("WALKINGFREQUENCY"), Num("FORWARDSPEED"), Num("DURATIONOFIMPACT"));
-                Do($"add walking vibration {name}", e => e.AddWalkingVibration(name, story, modal, damping, weight, factor, frequency, speed, duration, option, threshold, points));
+                void Add(EdbEdits e) => e.AddWalkingVibration(name, story, modal, damping, weight, factor, frequency, speed, duration, option, threshold, points);
+                Do($"{(old is null ? "add" : "change")} walking vibration {name}", old is null ? Add : e => e.ChangeNamed(EdbEdits.NamedKind.WalkingVibration, name, Add));
             }
-            foreach (var name in wasWalk.Keys.Where(k => !nowWalk.ContainsKey(k))) No($"deleting walking vibration {name}");
+            foreach (var name in wasWalk.Keys.Where(k => !nowWalk.ContainsKey(k))) Do($"delete walking vibration {name}", e => e.DeleteNamed(EdbEdits.NamedKind.WalkingVibration, name));
 
             var (wasSets, nowSets) = (ByName(Ordered(was, "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO")),
                 ByName(Ordered(now, "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO")));
@@ -2987,22 +3002,23 @@ public static partial class EdbSave
             };
             foreach (var (name, lines) in nowSets)
             {
-                if (wasSets.TryGetValue(name, out var old)) { if (!old.Where(t => !Deleted(t)).Select(Joined).OrderBy(x => x).SequenceEqual(lines.Select(Joined).OrderBy(x => x))) No($"changing table set {name}"); continue; }
+                if (wasSets.TryGetValue(name, out var old)) { if (old.Where(t => !Deleted(t)).Select(Joined).OrderBy(x => x).SequenceEqual(lines.Select(Joined).OrderBy(x => x))) continue; }
                 var main = lines.Where(t => t[0] == "DBTABLESET").ToList();
                 var o = main.Count == 1 ? Pairs(main[0], 2) : null;
                 List<string> Of(string k) => lines.Where(t => t[0] == k && t.Count == 3).Select(t => t[2].Trim('"')).ToList();
                 bool Yes(string k) => o?.GetValueOrDefault(k) is "Yes";
                 int Int(string k, int or) => o is not null && o.TryGetValue(k, out var v) && int.TryParse(v, out var n) ? n : or;
                 double Dbl(string k) => o is not null && o.TryGetValue(k, out var v) && E2kText.TryNumber(v, out var x) ? x : 0;
-                if (o is null || o.ContainsKey("?") || new[] { "MODALHIST", "DIRECTHIST", "LOADCOMBO" }.Any(k => o.GetValueOrDefault(k, "Envelopes") != "Envelopes")
-                    || lines.Any(t => t[0] != "DBTABLESET" && t.Count != 3))
+                if (o is null || o.ContainsKey("?") || lines.Any(t => t[0] != "DBTABLESET" && t.Count != 3))
                 { No($"table set {name}"); continue; }
                 var options = new EdbEdits.TableSetOptions(Yes("ISUSERBASEREAC"), Dbl("USERBASEREACX"), Dbl("USERBASEREACY"), Dbl("USERBASEREACZ"), Yes("ISALLMODES"), Int("STARTMODE", 1), Int("ENDMODE", 12),
-                    Yes("ISALLBUCKLINGMODES"), Int("STARTBUCKLINGMODE", 1), Int("ENDBUCKLINGMODE", 6), o.GetValueOrDefault("MULTISTEP", "Envelopes"), o.GetValueOrDefault("NLSTATIC", "Envelopes"), Yes("UNFORMATTED"), Yes("EXPOSEALL"));
+                    Yes("ISALLBUCKLINGMODES"), Int("STARTBUCKLINGMODE", 1), Int("ENDBUCKLINGMODE", 6), o.GetValueOrDefault("MULTISTEP", "Envelopes"), o.GetValueOrDefault("NLSTATIC", "Envelopes"), Yes("UNFORMATTED"), Yes("EXPOSEALL"),
+                    o.GetValueOrDefault("MODALHIST", "Envelopes"), o.GetValueOrDefault("DIRECTHIST", "Envelopes"), o.GetValueOrDefault("LOADCOMBO", "Envelopes"));
                 var (setTables, setCases, setCombos, setPatterns) = (Of("DBTABLESETTABLEKEY"), Of("DBTABLESETLOADCASE"), Of("DBTABLESETCOMBO"), Of("DBTABLESETLOADPATTERN"));
-                Do($"add table set {name}", e => e.AddTableSet(name, setTables, setCases, setCombos, setPatterns, options));
+                void Add(EdbEdits e) => e.AddTableSet(name, setTables, setCases, setCombos, setPatterns, options);
+                Do($"{(old is null ? "add" : "change")} table set {name}", old is null ? Add : e => e.ChangeNamed(EdbEdits.NamedKind.TableSet, name, Add));
             }
-            foreach (var name in wasSets.Keys.Where(k => !nowSets.ContainsKey(k))) No($"deleting table set {name}");
+            foreach (var name in wasSets.Keys.Where(k => !nowSets.ContainsKey(k))) Do($"delete table set {name}", e => e.DeleteNamed(EdbEdits.NamedKind.TableSet, name));
 
             var (wasSeq, nowSeq) = (Ordered(was, "AUTOCONSTRUCTIONCASE"), Ordered(now, "AUTOCONSTRUCTIONCASE"));
             if (!wasSeq.Select(Joined).SequenceEqual(nowSeq.Select(Joined)))
@@ -3063,6 +3079,7 @@ public static partial class EdbSave
         ReshapePlan(was, now, names, Do);
         AreaCurvePlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
         MeshPlan(was, now, (l, st) => names.Areas.GetValueOrDefault((l, st)) ?? newAreas.GetValueOrDefault((l, st)), Do);
+        NamedSetPlan(was, now, lineDiffs, takenLines, Do); // EdbSave.NamedSets.cs
         foreach (var (text, w) in engineOnly)
         {
             if (w.Count < 2 || takenLines.Contains(text)) continue;
@@ -3077,24 +3094,6 @@ public static partial class EdbSave
                 {
                     var semi = w[3] == "SEMIRIGID";
                     Do($"add diaphragm {name}{(semi ? " (semi-rigid)" : "")}", e => e.AddDiaphragm(name, semi)); takenLines.Add(text); break;
-                }
-                case "NAMEDFMODIFIER" or "NAMEDSHMODIFIER" when !FileHas(w[0], w[1]):
-                {
-                    var words = w[0] == "NAMEDFMODIFIER" ? new[] { "PROPMODA", "PROPMODA2", "PROPMODA3", "PROPMODT", "PROPMODI22", "PROPMODI33", "PROPMODM", "PROPMODW" }
-                        : ["PROPMODF11", "PROPMODF22", "PROPMODF12", "PROPMODM11", "PROPMODM22", "PROPMODM12", "PROPMODV13", "PROPMODV23", "PROPMODM", "PROPMODW"];
-                    if ((w.Count - 2) % 2 != 0 || Enumerable.Range(0, (w.Count - 2) / 2).Any(k => !words.Contains(w[2 + 2 * k]))) break;
-                    var values = words.Select(k => Number(w, k) ?? 1).ToList();
-                    if (w[0] == "NAMEDFMODIFIER") Do($"add named frame modifiers {name}", e => e.AddNamedFrameModifier(name, values));
-                    else Do($"add named shell modifiers {name}", e => e.AddNamedShellModifier(name, values));
-                    takenLines.Add(text); break;
-                }
-                case "NAMEDFRELEASE" when w.Count == 4 && w[2] == "RELEASE" && !FileHas("NAMEDFRELEASE", w[1]):
-                {
-                    var release = Uq(w[3]);
-                    Do($"add named frame release {name} ({release})", e => e.AddNamedFrameRelease(name, release));
-                    takenLines.Add(text);
-                    foreach (var bare in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "NAMEDFRELEASE" && x.Words[1] == w[1])) takenLines.Add(bare.Text);
-                    break;
                 }
                 case "AREASPRING" when (w.Count == 10 && Uq(E2kText.Value(w, "STIFFNESSOPTION") ?? "") == "USERDEFINED" || w.Count is 4 or 6 or 8 && E2kText.Value(w, "STIFFNESSOPTION") is null) && !FileHas("AREASPRING", w[1])
                     && (Number(w, "U1") ?? 0) is var u1 && (Number(w, "U2") ?? 0) is var u2 && (Number(w, "U3") ?? 0) is var u3:
@@ -3522,7 +3521,7 @@ public static partial class EdbSave
         copy.Target = from.Target;
         // SAFE's display colours and cracking options are rows too, and name no story or label: without them a save that renamed
         // a story wrote SAFE's default colours over the file's own (2026-12-23).
-        foreach (var table in (string[])[ DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable, .. RunTables ])
+        foreach (var table in (string[])[ DisplayColourTable, SafeTables.Prefix + DisplayColourTable, CrackingTable, .. RunTables(from) ])
             if (from.DefinitionTables?.GetValueOrDefault(table) is { } rows) (copy.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
         // The same for the design preferences ETABS's text has no word for (DesignPreferences.cs, 2026-12-24).
         if (from.Kept?.GetValueOrDefault(EdbModel.PreferencesKept) is { } preferences) (copy.Kept ??= new(StringComparer.OrdinalIgnoreCase))[EdbModel.PreferencesKept] = preferences;
@@ -3752,7 +3751,7 @@ public static partial class EdbSave
     /// CPM-RSE: "Load Case Definitions - Damping - Modal", DampType "Constant Damping", ConstDamp), or null.</summary>
     static double? RowDamping(StructuralModel m, string name) =>
         m.DefinitionTables?.FirstOrDefault(t => t.Key.Equals(DampingRows, StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault(r => r.GetValueOrDefault("Name") == name) is { } row
-            && row.GetValueOrDefault("DampType") is null or "Constant Damping" && E2kText.TryNumber(row.GetValueOrDefault("ConstDamp"), out var v) ? v : null;
+            && row.GetValueOrDefault("DampType") is null or "Constant Damping" or "Constant" && E2kText.TryNumber(row.GetValueOrDefault("ConstDamp"), out var v) ? v : null;
 
     const string DampingRows = "Load Case Definitions - Damping - Modal";
 
@@ -3777,7 +3776,8 @@ public static partial class EdbSave
             case "LOAD CASE DEFINITIONS - DAMPING - MODAL":
                 // A new case is written with it; a case the file has holds it already once saved (OfflineEtabs takes the saved cases).
                 // Written with a new case, or onto a case the file has (CasePlan, SetCaseModalDamping).
-                return d.Type is "Response Spectrum" && RowDamping(target, name) is not null;
+                // A static, modal or buckling case has no modal damping: the form's own 0.05 on it says nothing (every form's OK, 2026-12-30).
+                return RowDamping(target, name) is not null && (d.Type == "Response Spectrum" || d.Type.Contains("Static", StringComparison.Ordinal) || d.Type.StartsWith("Modal", StringComparison.Ordinal) || d.Type is "Buckling" or "Hyperstatic");
             default: return false;
         }
     }
@@ -3913,6 +3913,16 @@ public static partial class EdbSave
             if (!ProgramOptions.HasDefinitionTable(ProgramOptions.Etabs, table)) continue;
             // SAFE's line and area springs: what its .FDB has no known place for stays beside the file and is said (SafeKept).
             if (target.Target == ProgramOptions.Safe && SafeKept.Own(table)) continue;
+            // ETABS keeps a spring's options, colour and notes in its record (EdbSafeValues), and a link or soil profile's spring elsewhere.
+            // ETABS itself.
+            if (target.Target == ProgramOptions.Etabs && SafeKept.Own(table))
+            {
+                var springs = SafeKept.SpringRows(target).Where(r => r.Table == table && !EdbSafeValues.SpringRowWritten(r.Row)).ToList();
+                var held = SafeKept.SpringRows(before).Where(r => r.Table == table).Select(r => r.Row).ToList();
+                foreach (var r in springs.Where(r => Unmatched([r.Row], held).Count > 0))
+                    said.Add($"the {table} form's {string.Join(", ", r.Row.Where(kv => kv.Value.Length > 0 && !EdbSafeValues.SpringRowWritten(new Dictionary<string, string> { [kv.Key] = kv.Value })).Select(kv => $"{kv.Key} {kv.Value}"))} of spring {r.Name} is not written into the .EDB by the Engine yet");
+                continue;
+            }
             // The Engine's own Detailing drawing settings play no part in the analysis (Ahmed 2026-12-05 "ignore detailing
             // sheet setup, it doesn't matter in the analysis"): they stay with the Engine and are no change to the .EDB.
             if (EtabsDetailingTables.IsEngineOnly(table) || PanelObjects.Tables.ContainsKey(table)) continue; // the gauges: EdbSave.Gauges.cs
@@ -3933,7 +3943,7 @@ public static partial class EdbSave
                 continue;
             }
             if (safe20 && table.Equals(CrackingTable, StringComparison.OrdinalIgnoreCase)) continue; // Safe20CrackingPlan says each row
-            if (table is SapfireTable or RecoveryTable) continue; // RunOptionPlan writes or names each item
+            if (table is SapfireTable or RecoveryTable || !safe20 && table is CrackingTable or HingeModelTable) continue; // RunOptionPlan writes or names each item
             if (table == ToleranceTable) { gone = Unmatched(NoInclination(was), NoInclination(now)); added = Unmatched(NoInclination(now), NoInclination(was)); if (gone.Count + added.Count == 0) continue; }
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];

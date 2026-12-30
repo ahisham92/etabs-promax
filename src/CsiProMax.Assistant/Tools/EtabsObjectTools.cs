@@ -23,6 +23,9 @@ public static class EtabsObjectTools
         // bug 13, Ehab 2026-12-07). A quick area is a plain area, which the .SDB save writes as any other.
         if (o.Model.Target == ProgramOptions.Sap2000 && SapWords(tool) is { } why) throw new ToolInputException(why);
         if (o.Model.Target == ProgramOptions.Sap2000 && tool is "quick_area_around_point" or "set_curve") return o;
+        // SAFE's Draw menu has Dimension Lines, Reference Points and Reference Planes too (Ehab's pictures of SAFE 20.1), and its
+        // file keeps them as ETABS's does. The menu offered them and the tool said no (every-button run, Ahmed 2026-12-30).
+        if (o.Model.Target == ProgramOptions.Safe && tool is "add_dimension_lines" or "delete_dimension_lines" or "set_reference_geometry") return o;
         // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.
         if (o.Model.Target is "sap2000" or "safe")
             throw new ToolInputException($"These objects are {StructuralModel.TargetName("etabs")}'s own; this model is a {StructuralModel.TargetName(o.Model.Target)} model: use its own Draw and Assign items.");
@@ -334,7 +337,7 @@ public static class EtabsObjectTools
 
     private static JsonNode SetReference(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "set_reference_geometry");
         static bool Vis(JsonElement x) => !x.TryGetProperty("visible", out var v) || v.ValueKind != JsonValueKind.False;
         static double N(JsonElement x, string k) => x.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && double.IsFinite(v.GetDouble()) ? v.GetDouble() : throw new ToolInputException($"Each item needs '{k}'.");
         // A list of objects, checked before the model is touched: bent input is refused in words.
@@ -367,7 +370,7 @@ public static class EtabsObjectTools
 
     private static JsonNode AddDimensions(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "add_dimension_lines");
         var rows = a.Items("lines").Select(Nums).ToList();
         if (rows.Count == 0 || rows.Any(r => r.Length != 4) || !Finite(rows)) throw new ToolInputException("Each dimension line is [x1, y1, x2, y2].");
         var offset = a.TryGetProperty("offset", out var o) && o.ValueKind == JsonValueKind.Number ? o.GetDouble() : 0;
@@ -380,7 +383,7 @@ public static class EtabsObjectTools
 
     private static JsonNode DeleteDimensions(JsonElement a, ICsiLink e)
     {
-        var link = Offline(e);
+        var link = Offline(e, "delete_dimension_lines");
         var numbers = a.Items("numbers").Select(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out var n) ? n : 0).ToHashSet();
         return Core(() => link.Edit(m =>
         {

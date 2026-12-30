@@ -200,7 +200,7 @@ public static class PropertyTools
                 var table = StructureExtras.SpringTable(kind);
                 if (a.Flag("delete")) { Core(() => link.Edit(m => { PropertyDefs.DeleteSpring(m, kind, name); StructureExtras.Remove(m, table, name); if (kind == "line") SafeKept.LineSpringNow(m, name, name); return 0; })); return new JsonObject { ["deleted"] = name }; }
                 var values = Values(a, "values", false);
-                CheckExtras(a, StructureExtras.Fields[table].ToArray(), "A " + kind + " spring");
+                CheckExtras(a, StructureExtras.Fields[table].ToArray(), (kind == "area" ? "An " : "A ") + kind + " spring");
                 var elsewhere = a.TryGetProperty("extras", out var ex) && ex.ValueKind == JsonValueKind.Object
                     && ((ex.TryGetProperty("Stiffness Option", out var so) && so.ValueKind == JsonValueKind.String && !so.GetString()!.Equals("User", StringComparison.OrdinalIgnoreCase))
                         || (ex.TryGetProperty("Nonlinearity Specification", out var ns) && ns.ValueKind == JsonValueKind.String && ns.GetString()!.StartsWith("From Link", StringComparison.OrdinalIgnoreCase)));
@@ -336,6 +336,20 @@ public static class PropertyTools
                 };
             }),
     ];
+
+    /// <summary>A section taken from a section library (its shape is the size, as W14X500 of AISC14): the library it is from, which
+    /// the file says once for the sections after it too, and its sizes where they are known; null for any other section.</summary>
+    private static JsonObject? Library(StructuralModel m, FrameSection s)
+    {
+        if (m.Target == ProgramOptions.Sap2000 || s.Shape.Length == 0 || PropertyDefs.Shape(s.Shape) is not null || FrameTableShapes.Is(s.Shape)) return null;
+        var source = s.Get("FILE") ?? m.FrameSections.TakeWhile(x => x != s).Select(x => x.Get("FILE")).LastOrDefault(f => f is not null) ?? "";
+        var size = AlongWith.LibraryShape(m, s.Shape);
+        return new JsonObject
+        {
+            ["source"] = source,
+            ["dims"] = size is { } known ? new JsonObject(known.Dims.Select(d => KeyValuePair.Create(d.Key, (JsonNode?)JsonValue.Create(d.Value)))) : null, ["fillet"] = size?.Fillet,
+        };
+    }
 
     private static Dictionary<string, string>? Texts(JsonElement a)
     {
@@ -1229,6 +1243,7 @@ public static class PropertyTools
                 ["name"] = s.Name, ["shape"] = s.Shape, ["material"] = s.Material,
                 ["dims"] = new JsonObject((PropertyDefs.Shape(s.Shape)?.Dims ?? ["D", "B"]).Where(d => s.Number(d) is not null).Select(d => KeyValuePair.Create(d, (JsonNode?)JsonValue.Create(s.Number(d)!.Value)))),
                 ["modifiers"] = Numbers_(PropertyDefs.Modifiers(s.Lines, PropertyDefs.FrameModifiers)),
+                ["library"] = Library(m, s),
                 ["extras"] = new JsonObject(PropertyDefs.FrameExtras(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
                 ["sd_lines"] = s.Shape == "SD Section" ? new JsonArray(SectionDesigner.Lines(m, s.Name).Select(l => (JsonNode)string.Join(" ", l)).ToArray()) : null,
                 ["rows"] = FrameTableShapes.Is(s.Shape) && s.Tables is not null && s.Tables.TryGetValue(s.Shape, out var fr) && fr.Count > 1 ? JsonSerializer.SerializeToNode(fr) : null,
@@ -1304,6 +1319,7 @@ public static class PropertyTools
                         ["angle"] = double.TryParse(PropertyDefs.Value(l.Extra, "ANG"), System.Globalization.CultureInfo.InvariantCulture, out var ang) ? ang : 0,
                         ["cardinal"] = int.TryParse(PropertyDefs.Value(l.Extra, "CARDINALPT"), out var c) ? c : 10,
                         ["offset_i"] = Num(PropertyDefs.Value(l.Extra, "LENGTHOFFI")), ["offset_j"] = Num(PropertyDefs.Value(l.Extra, "LENGTHOFFJ")), ["rigid_zone"] = Num(PropertyDefs.Value(l.Extra, "RIGIDZONE")),
+                        ["offset_user"] = PropertyDefs.Value(l.Extra, "LENGTHOFFI") is not null || PropertyDefs.Value(l.Extra, "LENGTHOFFJ") is not null,
                         ["modifiers"] = Numbers_(PropertyDefs.Modifiers(l.Extra, PropertyDefs.FrameModifiers)), ["spring"] = PropertyDefs.Value(l.Extra, "SPRINGPROP") ?? "",
                         ["hinges"] = new JsonArray(PropertyDefs.HingesOf(m, label, story).Select(h => (JsonNode)new JsonObject { ["at"] = h.At, ["dof"] = h.Dof }).ToArray()),
                         ["hinge_lines"] = new JsonArray(PropertyDefs.HingeLinesOf(m, label, story).Select(x => (JsonNode)x).ToArray()),

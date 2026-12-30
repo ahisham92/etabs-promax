@@ -383,7 +383,8 @@ public static class HandTools
                     StoryGridOptions.SetGrid(m.Grids[^1], r.Visible ?? StoryGridOptions.Visible(m.Grids[^1]), r.Bubble ?? StoryGridOptions.Bubble(m.Grids[^1]));
             }
             m.Grids.AddRange(others);
-            if (Opt(a, "system_name") is { } sys && sys != m.GridSystem)
+            // SAP2000's Define Grid System Data shows GLOBAL as the name: naming it is no rename (every-button run, Ahmed 2026-12-30).
+            if (Opt(a, "system_name") is { } sys && sys != m.GridSystem && !(m.Target == "sap2000" && sys.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)))
             {
                 // SAP2000's grids belong to a coordinate system (GLOBAL), which has no grid system name to keep.
                 if (m.Target == "sap2000") throw new ToolInputException("SAP2000 has no grid system name: its grid lines belong to the GLOBAL coordinate system.");
@@ -428,7 +429,7 @@ public static class HandTools
     private static JsonNode DefineGridSystem(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
-        if (link.Model.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe)
+        if (link.Model.Target is ProgramOptions.Sap2000)
             throw new ToolInputException("Grid systems with an origin, rotation and story range are ETABS's (Define > Grid System Data)."); // ETABS itself
         var name = Need(a, "name");
         if (name.Contains('"')) throw new ToolInputException("A grid system's name cannot hold a double quote.");
@@ -549,11 +550,11 @@ public static class HandTools
     // ---- work planes ----
 
     /// <summary>
-    /// Why a work plane is refused on this model, or null. A model opened from a program's own file (SAP2000's .SDB,
-    /// ETABS's .EDB) is saved back into it, and neither file keeps a work plane (no Define > Work Planes in either
-    /// program): the plane stayed in the Engine and was lost at the save, which the save said as "already holds the
-    /// model" (SAP2000: 0.4.113 report bug 4, Ehab 2026-12-07; ETABS: every-option rerun 2026-12-15 on 00-base, silent
-    /// drops of define_work_plane frame, point and area).
+    /// Why a work plane is refused on this model, or null. A model opened from SAP2000's own .SDB is saved back into it,
+    /// and that file keeps no work plane: the plane stayed in the Engine and was lost at the save, which the save said as
+    /// "already holds the model" (0.4.113 report bug 4, Ehab 2026-12-07). ETABS has them (Draw > Working Planes, pictured
+    /// in 23.2), so there they are taken and kept beside the .EDB, which no save shows a place for them in (PanelsKept,
+    /// every-button sweep 2026-12-30; refused from 2026-12-15 until then).
     /// </summary>
     public static string? WorkPlaneRefusal(StructuralModel m)
     {
@@ -562,11 +563,6 @@ public static class HandTools
         {
             var sap = StructuralModel.TargetName(ProgramOptions.Sap2000);
             return $"{sap} has no work planes, and this model is saved into {sap}'s own .SDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpm). Draw on {sap}'s grids or a general reference line (general_reference_line) instead.";
-        }
-        if (m.Target is not (ProgramOptions.Sap2000 or ProgramOptions.Safe) && path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase))
-        {
-            var name = StructuralModel.TargetName(ProgramOptions.Etabs);
-            return $"{name} has no work planes, and this model is saved into {name}'s own .EDB, which keeps none: a work plane is the Modeler's own, kept only in its file (.cpme). Draw on {name}'s grids, stories or reference planes (set_reference_geometry) instead.";
         }
         return null;
     }

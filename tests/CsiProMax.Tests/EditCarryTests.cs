@@ -446,7 +446,6 @@ static class EditCarryTests
         ["safe define_link"] = "SAFE has no link properties",
         ["safe define_pier_spandrel"] = "pier and spandrel labels are ETABS's own; SAFE has none",
         ["safe define_shell_type"] = "SAFE reads a wall section back as a slab of its thickness",
-        ["safe define_table_rows>assign_shell_load_set"] = "shell uniform load sets are ETABS's own; SAFE has none",
         ["safe divide_frames"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
         ["safe join_frames"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
         ["safe replicate_objects"] = "a new point takes SAFE's next free point name, so other joints' labels can differ when the file is read back; their places and supports are the same",
