@@ -55,8 +55,8 @@ public static partial class EdbModel
 
     /// <summary>How many places later than SAFE 20.1's record (format 12) a slab preferences record keeps those items: SAFE
     /// 22.7's format 16 has five more numbers before them (4, 1.7, 0.85, 0.9, 0.65 in every file, then the items in the same
-    /// order with the same defaults; its covers 0.015 m in Ahmed's metric models for 0.75 in). Null for another format.</summary>
-    internal static int? SlabPreferenceShift(Value p) => p is { Class: "ConcreteSlabPreferences", Items.Count: > 117 } ? p.Format switch { 12 => 0, 16 => 5, _ => null } : null;
+    /// order with the same defaults; its covers 0.015 m in Ahmed's metric models for 0.75 in). SAFE 20.3's format 13 has them where format 12 does. Null for another format.</summary>
+    internal static int? SlabPreferenceShift(Value p) => p is { Class: "ConcreteSlabPreferences", Items.Count: > 117 } ? p.Format switch { 12 or 13 => 0, 16 => 5, _ => null } : null;
 
     /// <summary>Added to a place that only SAFE 22.7's record has, which is that place as it stands.</summary>
     internal const int Own227 = 1000;
