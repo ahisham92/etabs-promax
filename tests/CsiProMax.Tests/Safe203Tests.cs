@@ -127,7 +127,13 @@ static class Safe203Tests
             string Text() => CsiProMax.F2k.F2kWriter.Write(model).Text;
             int Cases() => Text().Split('\n').Count(l => l.Contains("Name=\"CPM ONLY\"", StringComparison.Ordinal) && l.Contains("Linear Static", StringComparison.Ordinal));
             model.OpenedFrom = null;
-            Check(Cases() == 1, "a pattern with no case, in a model of the Engine's own");
+            // The Engine makes a pattern and its case together, so beside other static cases one without a case had it deleted (PR 1253);
+            // only a model with no static case at all gets one for each pattern.
+            Check(Cases() == 0, "a deleted case came back, in a model of the Engine's own");
+            var cases = model.LoadCases.ToList();
+            model.LoadCases.RemoveAll(c => c.Name != "CPM MODES");
+            Check(Cases() == 1, "a pattern with no case, in a model of the Engine's own with no static case");
+            model.LoadCases.Clear(); model.LoadCases.AddRange(cases);
             model.OpenedFrom = new() { Path = "a.FDB" };
             Check(Cases() == 0, "a case the program's own file does not have was added");
             Check(CsiProMax.F2k.F2kWriter.Write(model).Notes.Any(n => n.Contains("CPM MODES", StringComparison.Ordinal)), "the case left out is not named");
