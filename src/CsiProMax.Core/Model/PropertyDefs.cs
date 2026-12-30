@@ -16,7 +16,7 @@ public sealed record SpringDef(string Kind, string Name, Dictionary<string, doub
 /// </summary>
 public static class PropertyDefs
 {
-    public static readonly string[] MaterialTypes = ["Concrete", "Steel", "Rebar", "Tendon", "Aluminum", "ColdFormed", "Masonry", "Other"];
+    public static readonly string[] MaterialTypes = ["Concrete", "Steel", "Rebar", "Tendon", "Aluminum", "ColdFormed", "Masonry", "Other", "Soil"]; // Soil: SAP2000 only (ProgramOptions.MaterialTypes)
 
     /// <summary>The e2k keyword of each material value the forms ask for.</summary>
     public static readonly (string Key, string Label)[] MaterialValues =
@@ -95,7 +95,10 @@ public static class PropertyDefs
         IReadOnlyDictionary<string, string>? texts = null, IReadOnlyDictionary<string, List<Dictionary<string, string>>>? tables = null)
     {
         type = MaterialTypes.FirstOrDefault(t => t.Equals(type, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException($"There is no material type '{type}'. Types: {string.Join(", ", MaterialTypes)}.");
+            ?? throw new ArgumentException($"There is no material type '{type}'. Types: {string.Join(", ", ProgramOptions.MaterialTypes(m.Target))}.");
+        if (type == "Soil" && m.Target != ProgramOptions.Sap2000) throw new ArgumentException($"A Soil material is SAP2000's own: {StructuralModel.TargetName(m.Target)} has none. Its types: {string.Join(", ", ProgramOptions.MaterialTypes(m.Target))}.");
+        if (m.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Value.Count > 0 && ProgramTables.IsSapOnly(t.Key)).Key is { } sapOwn)
+            throw new ArgumentException($"'{sapOwn}' is SAP2000's own material table: {StructuralModel.TargetName(m.Target)} has none.");
         Name(name, "material");
         var old = m.Materials.Find(x => x.Name == (was ?? name));
         if (was is not null && old is null) throw new ArgumentException($"There is no material '{was}'.");

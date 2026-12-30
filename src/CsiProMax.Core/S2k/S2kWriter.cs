@@ -483,6 +483,16 @@ public static class S2kWriter
         Merge("Area Stiffness Modifiers", areaMods);
         Merge("Joint Restraint Assignments", restraints);
         Merge("Frame Hinge Assigns 00 - Hinge Distribution Type", hingeTypes);
+        // The nonprismatic parameters and the target position stand in the object's row of a table written here (SapObjectTables.InRowOf).
+        void InRow(string table, List<IReadOnlyList<(string, string)>> rows)
+        {
+            if (!own.Remove(table, out var mine)) return;
+            foreach (var r in mine)
+                if (rows.FindIndex(x => x.Count > 0 && x[0].Item2 == r[0].Item2) is >= 0 and var at) rows[at] = [.. rows[at].Where(f => !r.Skip(1).Any(g => g.Item1 == f.Item1)), .. r.Skip(1)];
+                else notes.Add($"{table}: {r[0].Item1.ToLowerInvariant()} {r[0].Item2} has no row in SAP2000's table to go in; left out.");
+        }
+        InRow(SapObjectTables.Nonprismatic, frameSections);
+        InRow(SapObjectTables.TargetPosition, jointRows);
         // The kept rows of a load table the Modeler also writes go into that table, beside its own rows (below).
         foreach (var (ownTable, ownRows) in own) if (!SapObjectTables.IsNative(ownTable)) Add(tables, SapObjectTables.Name(ownTable).ToUpperInvariant(), ownRows);
         List<IReadOnlyList<(string, string)>> KeptRows(string sapTable) => own.TryGetValue(sapTable + SapObjectTables.Kept, out var k) ? k : [];
@@ -560,7 +570,7 @@ public static class S2kWriter
                 }
             Add(tables, "LANE DEFINITION DATA", lanes);
             // SAP2000 26's vehicle tables (0.4.40): standard vehicles, general vehicles and their loads, and classes.
-            Add(tables, "VEHICLES 1 - STANDARD VEHICLES", extras.Vehicles.Where(v => v.Standard.Length > 0).Select(v => Row(("VehName", v.Name), ("Type", v.Standard), ("ScaleFactor", N(v.Scale)))));
+            Add(tables, "VEHICLES 1 - STANDARD VEHICLES", extras.Vehicles.Where(v => v.Standard.Length > 0).Select(v => Row([("VehName", v.Name), ("Type", v.Standard), ("ScaleFactor", N(v.Scale)), .. v.DynAllow is { } allowance ? new[] { ("DynAllow", N(allowance)) } : []])));
             // A general vehicle as SAP2000's form has it: a leading load (the first axle), one row per further axle at its
             // distance with the uniform load over that length, and a trailing load (0.4.40's field keys).
             Add(tables, "VEHICLES 2 - GENERAL VEHICLES 1 - GENERAL", extras.Vehicles.Where(v => v.Standard.Length == 0).Select(v => Row(("VehName", v.Name),
@@ -783,7 +793,7 @@ public static class S2kWriter
             Dictionary<string, string>? Of(string table) => data.TryGetValue(table, out var r) && r.Count > 0 ? r[0] : null;
             var type = mat.Type.ToLowerInvariant() switch
             {
-                "concrete" => "Concrete", "steel" => "Steel", "rebar" => "Rebar", "tendon" => "Tendon", "aluminum" => "Aluminum", "coldformed" => "ColdFormed", _ => "Other",
+                "concrete" => "Concrete", "steel" => "Steel", "rebar" => "Rebar", "tendon" => "Tendon", "aluminum" => "Aluminum", "coldformed" => "ColdFormed", "soil" => "Soil", _ => "Other",
             };
             var uniaxial = type is "Rebar" or "Tendon";
             // Orthotropic, from SAP2000's Material Property Options (forms recount 2026-12-14): its E2 E3, G13 G23, U13 U23
@@ -858,9 +868,17 @@ public static class S2kWriter
             foreach (var (table, rows) in data)
             {
                 if (table is "General" or "Basic Mechanical Properties" or "Steel Data" or "Concrete Data" or "Rebar Data") continue;
+                if (type == "Soil" && table.Equals("Other Data", StringComparison.OrdinalIgnoreCase)) continue; // a soil has its own (SapKept puts it under Other in the file)
                 if (table.Equals("Aluminum Data", StringComparison.OrdinalIgnoreCase) || table.Equals("Coldformed Data", StringComparison.OrdinalIgnoreCase)) if ((mat.Number("FY") ?? 0) > 0) continue;
                 if (ProgramTables.SapMaterialTable(table) is not { } sap) { notes.Add($"Material {mat.Name}: SAP2000 has no table for its {table}; it stays in the .cpm."); continue; }
                 if (!more.TryGetValue(sap, out var list)) more[sap] = list = [];
+                // A tendon given only its relaxation still has its strengths and curve, as one given no table of its own has (2026-12-30).
+                if (type == "Tendon" && table.Equals("Tendon Data", StringComparison.OrdinalIgnoreCase) && (mat.Number("FY") ?? 0) > 0)
+                {
+                    (string Key, string Value)[] made = [("Fy", N(mat.Number("FY") ?? 0)), ("Fu", N(mat.Number("FU") ?? mat.Number("FY") ?? 0)), ("SSCurveOpt", "270 ksi"), ("SSHysType", "Kinematic"), ("FinalSlope", "-0.1")];
+                    list.AddRange(rows.Select(r => (IReadOnlyList<(string, string)>)ProgramTables.With(Row([("Material", mat.Name), .. r.ContainsKey("Fy") ? [] : made.Where(f => !r.ContainsKey(f.Key))]), r, ProgramTables.SapField)));
+                    continue;
+                }
                 list.AddRange(rows.Select(r => (IReadOnlyList<(string, string)>)ProgramTables.With(Row(("Material", mat.Name)), r.ToDictionary(kv => kv.Key, kv => ProgramTables.SapValue(table, kv.Key, kv.Value, toSap: true), StringComparer.Ordinal), ProgramTables.SapField)));
             }
             if (mat.Tables?.GetValueOrDefault(ProgramTables.SapTemperatures) is { Count: > 0 } temperatures) AtTemperatures(mat, temperatures);

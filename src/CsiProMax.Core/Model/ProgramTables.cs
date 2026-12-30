@@ -30,14 +30,19 @@ public static class ProgramTables
         ["Masonry Data"] = ["Fm", "SSCurveOpt", "SSHysType", "SFm", "SCap", "FinalSlope", "FAngle", "DAngle"],
         ["Other Data"] = ["SSHysType", "FAngle", "DAngle"],
         ["Rebar Data"] = ["Fy", "Fu", "Fye", "Fue", "SSCurveOpt", "SSHysType", "SHard", "SCap", "FinalSlope"],
+        // SAP2000 26.3's soil material (its Table and Field Keys, 2026-12-30): SAP2000 only, as SapOnlyTables says.
+        ["Soil Data"] = ["SSHysType", "SoilType", "Cohesion", "FAngle", "DAngle", "PWaveDamp", "SWaveDamp", "StrainOpt", "CoupModType"],
+        ["Soil User Strain Dependent Shear Data"] = ["Point", "Strain", "ModRedFact", "SWaveDamp"],
         ["Steel Data"] = ["Fy", "Fu", "Fye", "Fue", "SSCurveOpt", "SSHysType", "SHard", "SMax", "SRup", "FinalSlope", "CoupModType"], // CoupModType: P4 CPM-TD
-        ["Tendon Data"] = ["Fy", "Fu", "SSCurveOpt", "SSHysType", "FinalSlope"],
+        ["Tendon Data"] = ["Fy", "Fu", "SSCurveOpt", "SSHysType", "FinalSlope", "TimeType", "TimeRelax", "RelaxFact", "RelaxType", "RelaxTerms", "CoupModType"], // the relaxation: SAP2000's
         ["Time Dependence - ACI 209R-92"] = ["RelHumid", "ShrinkStart", "A", "Beta", "CuringType", "Slump", "FineAgg", "AirContent", "CementCont"],
         ["Time Dependence - AS 3600-2009"] = ["CompFactA", "CompFactB", "CreepCoeff", "Environment", "DryShrink"],
         ["Time Dependence - AS 3600-2018"] = ["CompFactA", "CompFactB", "CreepCoeff", "Environment", "DryShrink"],
         ["Time Dependence - CEB-FIP 2010"] = ["RelHumid", "ShrinkStart", "CementType", "LtwtGrade", "LtwtDensity"],
-        ["Time Dependence - CEB-FIP 90"] = ["CementCoeff", "RelHumid", "BetaSC", "ShrinkStart"],
+        ["Time Dependence - CEB-FIP 90"] = ["CementCoeff", "RelHumid", "NotionSize", "BetaSC", "ShrinkStart", "RelaxClass"],
         ["Time Dependence - Eurocode 2-2004"] = ["RelHumid", "ShrinkStart", "CementType", "LtwtGrade", "LtwtDensity"],
+        ["Time Dependence - Eurocode 2-2023"] = ["RelHumid", "ShrinkStart", "CementType", "LtwtGrade", "LtwtDensity"], // SAP2000's
+        ["Time Dependence - JTG D62-2004"] = ["RelHumid", "ShrinkStart", "CementCoeff"], // SAP2000's
         ["Time Dependence - GL2000"] = ["RelHumid", "ShrinkStart", "CementType", "StrDevParam", "Correction"],
         ["Time Dependence - NZS 3101-2006"] = ["DeltaF", "CementType", "RelHumid", "CreepCoeff", "AggTypeFact", "DryShrink"],
         ["Time Dependence - User Creep"] = ["A", "B", "Ho", "AgeAtLoad", "Days", "CreepCoeff"],
@@ -47,7 +52,17 @@ public static class ProgramTables
     };
 
     /// <summary>Fields only SAP2000's table has (its Expected Concrete Compressive Strength): ETABS and SAFE are not given them.</summary>
-    public static readonly IReadOnlyDictionary<string, string[]> SapOnlyFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase) { ["Concrete Data"] = ["eFc", "CoupModType"], ["Steel Data"] = ["CoupModType"] };
+    public static readonly IReadOnlyDictionary<string, string[]> SapOnlyFields = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase) { ["Concrete Data"] = ["eFc", "CoupModType"], ["Steel Data"] = ["CoupModType"],
+        ["Tendon Data"] = ["TimeType", "TimeRelax", "RelaxFact", "RelaxType", "RelaxTerms", "CoupModType"], ["Time Dependence - CEB-FIP 90"] = ["NotionSize", "RelaxClass"] };
+
+    /// <summary>Material tables only SAP2000 has (its field list, 2026-12-30): two time dependence codes and the soil material's.</summary>
+    public static readonly string[] SapOnlyTables = ["Time Dependence - JTG D62-2004", "Time Dependence - Eurocode 2-2023", "Soil Data", "Soil User Strain Dependent Shear Data"];
+
+    public static bool IsSapOnly(string table) => SapOnlyTables.Contains(table.StartsWith(MaterialGroup, StringComparison.OrdinalIgnoreCase) ? table[MaterialGroup.Length..] : table, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The material tables a program has, each with the fields it has there.</summary>
+    public static Dictionary<string, string[]> MaterialTablesOf(string target) => MaterialTables.Where(t => target == ProgramOptions.Sap2000 || !IsSapOnly(t.Key))
+        .ToDictionary(t => t.Key, t => target == ProgramOptions.Sap2000 || !SapOnlyFields.TryGetValue(t.Key, out var own) ? t.Value : t.Value.Except(own).ToArray(), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A material table row without the fields only SAP2000 has.</summary>
     public static Dictionary<string, string> WithoutSapOnly(string table, IReadOnlyDictionary<string, string> row)
@@ -57,7 +72,7 @@ public static class ProgramTables
     }
 
     /// <summary>The tables a material may hold many rows in (a curve, a time series); the others hold one.</summary>
-    public static readonly string[] ManyRows = ["User Stress-Strain Curves", "Time Dependence - User Creep", "Time Dependence - User Shrinkage", "Time Dependence - User Stiffness"];
+    public static readonly string[] ManyRows = ["User Stress-Strain Curves", "Soil User Strain Dependent Shear Data", "Time Dependence - User Creep", "Time Dependence - User Shrinkage", "Time Dependence - User Stiffness"];
 
     /// <summary>
     /// SAP2000's Material Properties are Temperature Dependent: one row per temperature, in SAP2000's own field names, with
@@ -79,6 +94,8 @@ public static class ProgramTables
         "REBAR DATA" => "MATERIAL PROPERTIES 03E - REBAR DATA",
         "TENDON DATA" => "MATERIAL PROPERTIES 03F - TENDON DATA",
         "OTHER DATA" => "MATERIAL PROPERTIES 03G - OTHER DATA",
+        "SOIL DATA" => "MATERIAL PROPERTIES 03H - SOIL DATA",
+        "SOIL USER STRAIN DEPENDENT SHEAR DATA" => "MATERIAL PROPERTIES 03I - SOIL USER STRAIN DEPENDENT SHEAR DATA",
         "USER STRESS-STRAIN CURVES" => "MATERIAL PROPERTIES 04 - USER STRESS-STRAIN CURVES",
         "TIME DEPENDENCE - CEB-FIP 90" => "MATERIAL PROPERTIES 05A - TIME DEPENDENCE - CEB-FIP 90",
         "TIME DEPENDENCE - CEB-FIP 2010" => "MATERIAL PROPERTIES 05B - TIME DEPENDENCE - CEB-FIP 2010",
@@ -86,6 +103,8 @@ public static class ProgramTables
         "TIME DEPENDENCE - USER STIFFNESS" => "MATERIAL PROPERTIES 05D - TIME DEPENDENCE - USER STIFFNESS",
         "TIME DEPENDENCE - USER CREEP" => "MATERIAL PROPERTIES 05E - TIME DEPENDENCE - USER CREEP",
         "TIME DEPENDENCE - USER SHRINKAGE" => "MATERIAL PROPERTIES 05F - TIME DEPENDENCE - USER SHRINKAGE",
+        "TIME DEPENDENCE - JTG D62-2004" => "MATERIAL PROPERTIES 05G - TIME DEPENDENCE - JTG D62-2004",
+        "TIME DEPENDENCE - EUROCODE 2-2023" => "MATERIAL PROPERTIES 05H - TIME DEPENDENCE - EUROCODE 2-2023",
         "TIME DEPENDENCE - EUROCODE 2-2004" => "MATERIAL PROPERTIES 05H - TIME DEPENDENCE - EUROCODE 2-2004",
         "TIME DEPENDENCE - AS 3600-2009" => "MATERIAL PROPERTIES 05I - TIME DEPENDENCE - AS 3600-2009",
         "TIME DEPENDENCE - AS 3600-2018" => "MATERIAL PROPERTIES 05I - TIME DEPENDENCE - AS 3600-2018",

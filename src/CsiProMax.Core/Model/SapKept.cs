@@ -8,11 +8,88 @@ namespace CsiProMax.Model;
 /// cold formed section with holes, the concrete shell overwrites of ACI 350-20. SapDesign says which. The save does not refuse them: they are kept in a file of the Engine's beside the .SDB
 /// (<see cref="FileFor"/>), shown in the Engine as the rest, and the Engine's Run puts them into SAP2000 through its own tables
 /// once it has the model open. docs/NOT-PROVEN.md lists them.
+/// Since 2026-12-30 also definitions and assignments none of SAP2000's 1,339 files at hand uses, so nothing shows where the .SDB holds them: time dependent
+/// materials, tendon relaxation, a soil material's own data, named sets, pushover parameters, fireproofing, nonprismatic parameters, target positions and
+/// the reference line curves no save has. Those go in before the analysis.
 /// </summary>
 public static class SapKept
 {
-    /// <summary>One setting: its table, the field that names the row's object ("Frame", "Area", or "" for a preference), the object, the field and the value; <c>Row</c> counts an object's rows in a table that has several (bracing points).</summary>
-    public sealed record Item(string Table, string Key, string Object, string Field, string Value, int Row = 0);
+    /// <summary>One setting: its table, the field that names the row's object ("Frame", "Area", or "" for a preference), the object, the field and the value; <c>Row</c> counts an object's rows in a table that has several (bracing points).
+    /// A whole row kept is one of these for each of its fields, its first field after "#" as the Key and the row's number as the Object.</summary>
+    public sealed record Item(string Table, string Key, string Object, string Field, string Value, int Row = 0)
+    {
+        [System.Text.Json.Serialization.JsonIgnore] public bool WholeRow => Key.StartsWith('#');
+    }
+
+    const string General = "MATERIAL PROPERTIES 01 - GENERAL", Soil = "MATERIAL PROPERTIES 03H - SOIL DATA", Other = "MATERIAL PROPERTIES 03G - OTHER DATA",
+        Plan = "GENERAL REFERENCE LINE 02 - PLAN POINTS", Elevations = "GENERAL REFERENCE LINE 03 - ELEVATION POINTS";
+
+    /// <summary>Tables kept whole: no save or export of SAP2000 shows one with a row.</summary>
+    static bool KeptWhole(string table) => new[] { "NAMED SETS - ", "PUSHOVER PARAMETERS - ", "MATERIAL PROPERTIES 05", "MATERIAL PROPERTIES 03H - ", "MATERIAL PROPERTIES 03I - ", "FRAME FIREPROOFING ASSIGNMENTS" }
+        .Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Fields kept of a table the file has the rest of, with the field that names the row.</summary>
+    static readonly (string Table, string Key, string[] Fields)[] KeptFields =
+    [
+        ("MATERIAL PROPERTIES 03B - CONCRETE DATA", "Material", ["TimeType", "TimeE", "EFact", "TimeCreep", "CreepFact", "TimeShrink", "ShrinkFact", "CreepType", "CreepTerms"]),
+        ("MATERIAL PROPERTIES 03F - TENDON DATA", "Material", ["TimeType", "TimeRelax", "RelaxFact", "RelaxType", "RelaxTerms"]),
+        ("FRAME SECTION ASSIGNMENTS", "Frame", ["NPSectType", "NPSectLen", "NPSectRD"]),
+        ("JOINT COORDINATES", "Joint", TargetFields),
+    ];
+
+    /// <summary>SAP2000's own field list says of these that they "should not be modified in the database tables", so the Run does not put them in.</summary>
+    static string[] TargetFields => ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF"];
+
+    public static bool IsTarget(Item i) => i.Key == "Joint" && TargetFields.Contains(i.Field);
+
+    /// <summary>The curves of a general reference line SAP2000's field list has beside the ones a save showed (DD2, DD3: a Circular Curve in plan, a Highway Curve in elevation).</summary>
+    static bool CurveKept(string table, string word) => word is "Parabolic Curve" or "Bezier Curve" or "BSpline Curve" or "Bezier Child" or "BSpline Child" || word == (table == Plan ? "Highway Curve" : "Circular Curve");
+
+    static void TakeOutRest(Dictionary<string, List<Dictionary<string, string>>> tables, List<Item> kept)
+    {
+        List<Dictionary<string, string>> Rows(string table) => tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+        static string At(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k) ?? "";
+        void Whole(string table, IEnumerable<Dictionary<string, string>> rows)
+        {
+            var n = 0;
+            foreach (var r in rows)
+                if (r.Count > 0) { n++; foreach (var (k, v) in r) if (v.Length > 0 && k != "GUID") kept.Add(new(table, "#" + r.Keys.First(), n.ToString(System.Globalization.CultureInfo.InvariantCulture), k, v)); }
+        }
+        // A soil material stands in the file as the Other type, whose data (hysteresis, friction and dilatational angles) is a soil's too.
+        foreach (var r in Rows(General).Where(r => At(r, "Type").Equals("Soil", StringComparison.OrdinalIgnoreCase)))
+        {
+            var name = At(r, "Material");
+            kept.Add(new(General, "Material", name, "Type", "Soil"));
+            r["Type"] = "Other";
+            if (Rows(Other).Exists(o => At(o, "Material") == name)) continue;
+            var soil = Rows(Soil).Find(s => At(s, "Material") == name) ?? [];
+            if (!tables.Keys.Any(k => k.Equals(Other, StringComparison.OrdinalIgnoreCase))) tables[Other] = [];
+            Rows(Other).Add(new(StringComparer.OrdinalIgnoreCase) { ["Material"] = name, ["SSHysType"] = Or("SSHysType", "Elastic"), ["FAngle"] = Or("FAngle", "0"), ["DAngle"] = Or("DAngle", "0") });
+            string Or(string k, string none) => At(soil, k) is { Length: > 0 } v ? v : none;
+        }
+        foreach (var (table, key, fields) in KeptFields)
+            foreach (var r in Rows(table))
+                foreach (var f in fields)
+                    if (r.Remove(f, out var v) && v.Length > 0) kept.Add(new(table, key, At(r, key), f, v));
+        foreach (var table in tables.Keys.Where(KeptWhole).ToList()) { Whole(table.ToUpperInvariant(), tables[table]); tables.Remove(table); }
+        // A line with such a curve stands in the file as a straight one through its points, level from its first to its last elevation.
+        var curved = new[] { Plan, Elevations }.SelectMany(t => Rows(t).Where(r => CurveKept(t, At(r, "CurveType"))).Select(r => At(r, "GRLName"))).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var t in new[] { Plan, Elevations }) Whole(t, Rows(t).Where(r => curved.Contains(At(r, "GRLName"))));
+        foreach (var line in curved)
+        {
+            double Number(Dictionary<string, string> r, string k) => double.TryParse(At(r, k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+            var (plan, up) = (Rows(Plan).Where(r => At(r, "GRLName") == line).ToList(), Rows(Elevations).Where(r => At(r, "GRLName") == line).ToList());
+            if (plan.Count < 2 || up.Count == 0) continue;
+            var length = plan.Zip(plan.Skip(1)).Sum(p => Math.Sqrt(Math.Pow(Number(p.Second, "X") - Number(p.First, "X"), 2) + Math.Pow(Number(p.Second, "Y") - Number(p.First, "Y"), 2)));
+            foreach (var r in plan)
+                foreach (var k in r.Keys.Where(k => k is not ("GRLName" or "X" or "Y")).ToList()) if (k == "CurveType") r[k] = "None"; else r.Remove(k);
+            Dictionary<string, string> Level(double s, Dictionary<string, string> of) => new(StringComparer.OrdinalIgnoreCase) { ["GRLName"] = line, ["S"] = E2k.E2kText.Number(Math.Round(s, 9)), ["Z"] = At(of, "Z"), ["CurveType"] = "None" };
+            var rows = Rows(Elevations);
+            var place = rows.IndexOf(up[0]);
+            rows.RemoveAll(up.Contains);
+            rows.InsertRange(place, [Level(0, up[0]), Level(length, up[^1])]);
+        }
+    }
 
     sealed record KeptFile(string Stamp, List<Item> Items);
 
@@ -63,6 +140,7 @@ public static class SapKept
                 }
                 if (tables[table].Count == 0) tables.Remove(table);
             }
+        TakeOutRest(tables, kept);
         return kept;
     }
 
@@ -77,9 +155,9 @@ public static class SapKept
             if (file.Stamp == SafeKept.FdbStamp(sdb)) return (file.Items, "");
             var at = FileFor(sdb);
             try { File.Copy(at, AsideFor(sdb), true); at = AsideFor(sdb); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            return ([], $"{Path.GetFileName(sdb)} was changed since the Engine last saved it, so the design settings the Engine kept beside it were not put back ({Names(file.Items)}). They are in {Path.GetFileName(at)}; set again those you still want.");
+            return ([], $"{Path.GetFileName(sdb)} was changed since the Engine last saved it, so the settings the Engine kept beside it were not put back ({Names(file.Items)}). They are in {Path.GetFileName(at)}; set again those you still want.");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return ([], $"The Engine's file beside {Path.GetFileName(sdb)} could not be read ({ex.Message.TrimEnd('.')}), so the design settings in it are not shown."); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return ([], $"The Engine's file beside {Path.GetFileName(sdb)} could not be read ({ex.Message.TrimEnd('.')}), so the settings in it are not shown."); }
     }
 
     /// <summary>True when the file beside the .SDB says something else than these.</summary>
@@ -97,10 +175,17 @@ public static class SapKept
 
     /// <summary>Their names in words: "frame 12 BracedMajor Yes (Concrete, Eurocode 2-2004)".</summary>
     public static string Names(IReadOnlyList<Item> items) =>
-        string.Join("; ", items.Take(6).Select(i => (i.Object.Length > 0 ? $"{(i.Key == "Frame" ? "frame" : i.Key.EndsWith("Case", StringComparison.Ordinal) ? "case" : "area")} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")))
-        + (items.Count > 6 ? $" and {items.Count - 6} more" : "");
+        All(items) is var all ? string.Join("; ", all.Take(6)) + (all.Count > 6 ? $" and {all.Count - 6} more" : "") : "";
+
+    /// <summary>A whole row is named once by its table and its name ("named sets - virtual work VW1"), the rest each.</summary>
+    static List<string> All(IReadOnlyList<Item> items) =>
+    [
+        .. items.Where(i => !i.WholeRow).Select(i => (i.Object.Length > 0 ? $"{(i.Key.EndsWith("Case", StringComparison.Ordinal) ? "case" : i.Key.ToLowerInvariant())} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")),
+        .. items.Where(i => i.WholeRow).GroupBy(i => (i.Table, i.Object)).Select(g => g.FirstOrDefault(i => i.Field == i.Key[1..]) is { } named ? $"{named.Table.ToLowerInvariant()} {named.Value}"
+            : $"{g.Key.Table.ToLowerInvariant()} row {g.Key.Object}: {string.Join(", ", g.Select(i => $"{i.Field} {i.Value}"))}").Distinct(),
+    ];
 
     /// <summary>What a save says of them.</summary>
     public static string Said(IReadOnlyList<Item> items) => items.Count == 0 ? ""
-        : $". Not in SAP2000's own file: {Names(items)}. No save of SAP2000 shows where it keeps {(items.Count == 1 ? "this" : "these")}: the Engine keeps {(items.Count == 1 ? "it" : "them")} beside the file, and its Run puts {(items.Count == 1 ? "it" : "them")} into SAP2000 through its own tables (not proven). Opening the file in SAP2000 by hand does not show {(items.Count == 1 ? "it" : "them")}";
+        : $". Not in SAP2000's own file: {Names(items)}. No save of SAP2000 shows where it keeps {(items.Count == 1 ? "this" : "these")}: the Engine keeps {(items.Count == 1 ? "it" : "them")} beside the file, and its Run puts {(items.Count == 1 ? "it" : "them")} into SAP2000 through its own tables (not proven). Opening the file in SAP2000 by hand does not show {(items.Count == 1 ? "it" : "them")}{(items.Any(IsTarget) ? ". A joint's target position is not put in by the Run either: only the .s2k has it" : "")}";
 }

@@ -29,6 +29,10 @@ public static class SapObjectTables
         ["Frame Design Bracing - Uniform"] = ("frame", true, ["Type", "DistType", "RelDistA", "RelDistB", "AbsDistA", "AbsDistB"]),
         ["Frame End Skew Angle Assignments"] = ("frame", false, ["SkewI", "SkewJ"]),
         ["Frame Fireproofing Assignments"] = ("frame", true, ["Type", "Thickness", "UserPerim", "TopFlange", "Density", "WtPerLen", "SelfWt", "GravLoad", "LoadPat"]),
+        // Fields of SAP2000's Frame Section Assignments and Joint Coordinates tables, which the Engine fills itself: kept under names of
+        // their own on the object and written into its row there (InRowOf). The target position is SAP2000's own, from Modify Undeformed Geometry.
+        [Nonprismatic] = ("frame", false, ["NPSectType", "NPSectLen", "NPSectRD"]),
+        [TargetPosition] = ("joint", false, ["TargetGX", "TargetGY", "TargetGZ", "TargetCase", "TargetStage", "TargetSF"]),
         ["Frame Load Transfer Options"] = ("frame", false, ["Transfer"]),
         ["Frame Local Axes Assignments 2 - Advanced"] = ("frame", false, ["LocalPlane", "PlOption1", "PlCoordSys", "CoordDir1", "CoordDir2", "PlVecJt1", "PlVecJt2", "PlVecX", "PlVecY", "PlVecZ"]),
         ["Frame Output Station Assignments"] = ("frame", false, ["Cable", "StationType", "MinNumSta", "MaxStaSpcg", "AddAtElmInt", "AddAtPtLoad"]),
@@ -89,6 +93,21 @@ public static class SapObjectTables
     /// <summary>The load tables the Modeler also writes from its own loads keep their other rows under the table's name
     /// with this after it, so they never mix with the Modeler's own load tables; they go into the same SAP2000 table.</summary>
     public const string Kept = " (kept)";
+
+    /// <summary>A nonprismatic section's own length and place along the frame (Default or Advanced), and a joint's target position.</summary>
+    public const string Nonprismatic = "Frame Nonprismatic Section Assignments", TargetPosition = "Joint Target Position";
+
+    /// <summary>The SAP2000 table whose row these fields stand in, null for a table of their own.</summary>
+    public static string? InRowOf(string table) => table.Equals(Nonprismatic, StringComparison.OrdinalIgnoreCase) ? "FRAME SECTION ASSIGNMENTS" : table.Equals(TargetPosition, StringComparison.OrdinalIgnoreCase) ? "JOINT COORDINATES" : null;
+
+    /// <summary>The fireproofing types in the words SAP2000's own field list gives (2026-12-30). The Engine's form wrote others before, which are read as these.</summary>
+    public static readonly string[] FireproofingTypes = ["Sprayed (Auto Perimeter)", "Sprayed (User Perimeter)", "Concrete Encased"];
+
+    public static string FireproofingType(string word) => word.Replace(" ", "").ToUpperInvariant() switch
+    {
+        "SPRAYEDAUTO" => FireproofingTypes[0], "SPRAYEDUSER" => FireproofingTypes[1], "CONCRETEBOX" => FireproofingTypes[2],
+        _ => FireproofingTypes.FirstOrDefault(t => t.Equals(word.Trim(), StringComparison.OrdinalIgnoreCase)) ?? word,
+    };
 
     public static bool IsNative(string table) => table.EndsWith(Kept, StringComparison.OrdinalIgnoreCase);
 

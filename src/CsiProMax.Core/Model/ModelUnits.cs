@@ -163,6 +163,15 @@ public static partial class ModelUnits
     /// <summary>The kind of a program table field, or none.</summary>
     public static Dim FieldDim(string field) => Fields.TryGetValue(field, out var d) ? d : Dim.None;
 
+    /// <summary>The kind of a field that means it in its own SAP2000 table alone: a general reference line's points, a soil's cohesion, fireproofing, a target position.</summary>
+    private static Dim? SapDim(string table, string key)
+    {
+        if (table.Contains("GENERAL REFERENCE LINE", StringComparison.OrdinalIgnoreCase)) return key switch { "X" or "Y" or "S" or "Z" or "Radius" or "CurveLength" or "DiscLength" => Dim.Len, "SlopeRate" => Dim.PerLength, _ => Dim.None };
+        if (table.Equals("Soil Data", StringComparison.OrdinalIgnoreCase)) return key == "Cohesion" ? Dim.Stress : Dim.None;
+        if (table.Equals("Frame Fireproofing Assignments", StringComparison.OrdinalIgnoreCase)) return key switch { "Density" => Dim.UnitWeight, "Thickness" or "UserPerim" => Dim.Len, "WtPerLen" => Dim.PerLen, _ => Dim.None };
+        return key is "NotionSize" or "NPSectLen" or "TargetGX" or "TargetGY" or "TargetGZ" ? Dim.Len : null;
+    }
+
     /// <summary>The kind of an .e2k keyword in a definition, or none.</summary>
     public static Dim KeywordDim(string key) => Keywords.TryGetValue(key, out var d) ? d : Dim.None;
 
@@ -372,7 +381,7 @@ public static partial class ModelUnits
                             double.TryParse(x, NumberStyles.Float, Inv, out var n) ? Text(n * k(Dim.Len)) : x))))));
                         continue;
                     }
-                    var d = SafeKept.Has(table) ? SafeKept.DimOf(key) : DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+                    var d = SafeKept.Has(table) ? SafeKept.DimOf(key) : SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
                     if (d.IsNone || !double.TryParse(row[key], NumberStyles.Float, Inv, out var v)) continue;
                     row[key] = Text(v * k(d));
                 }

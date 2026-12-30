@@ -24,10 +24,10 @@ public static class ProgramOptions
         ? AnalysisDefs.CaseTypes.Where(t => t is "Linear Static" or "Nonlinear Static" or "Modal - Eigen" or "Modal - Ritz" or "Response Spectrum").ToList()
         : AnalysisDefs.CaseTypes;
 
-    /// <summary>Material types. SAFE: concrete, rebar, tendon, steel and other.</summary>
+    /// <summary>Material types. SAFE: concrete, rebar, tendon, steel and other. Soil is SAP2000's alone.</summary>
     public static IReadOnlyList<string> MaterialTypes(string target) => target == Safe
         ? PropertyDefs.MaterialTypes.Where(t => t is "Concrete" or "Rebar" or "Tendon" or "Steel" or "Other").ToList()
-        : PropertyDefs.MaterialTypes;
+        : target == Sap2000 ? PropertyDefs.MaterialTypes : PropertyDefs.MaterialTypes.Where(t => t != "Soil").ToList();
 
     /// <summary>Frame section shapes. SAFE's beams and columns are concrete.</summary>
     public static bool HasShape(string target, ShapeDef shape) => target != Safe || shape.Concrete;

@@ -60,10 +60,10 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>One of SAP2000's own vehicles, new or in place of one the model has, as the general vehicle SAP2000 makes of one (P2, P17b).</summary>
-    public void SetConvertedVehicle(string name, string type, double scale, IReadOnlyList<VehicleLoad> loads)
+    public void SetConvertedVehicle(string name, string type, double scale, IReadOnlyList<VehicleLoad> loads, double allowance = 0)
     {
         SetGeneralVehicle(name, loads, false, true);
-        NotProven($"vehicle {name}: SAP2000's {type}{(scale == 1 ? "" : $" times {N(scale)}")}, kept as a general vehicle with its loads from the code");
+        NotProven($"vehicle {name}: SAP2000's {type}{(scale == 1 ? "" : $" times {N(scale)}")}{(allowance == 0 ? "" : $" with a dynamic allowance of {N(allowance)}% on its axle loads")}, kept as a general vehicle with its loads from the code");
     }
 
     /// <summary>The widths SAP2000's own vehicles have (P1 and P17a: 3, 2, 3.048 and 1.8288): a lane load of 10 ft and wheels 6 ft apart.</summary>
