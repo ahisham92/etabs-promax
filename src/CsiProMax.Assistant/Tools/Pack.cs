@@ -358,7 +358,7 @@ public static class Pack
                 try { return known.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } t ? timing.Read(e, t, cases, combos) : null; }
                 catch (EtabsException) { return null; } // asked again in its turn, and named in the notes there
             }
-            timing.Own = OwnLoads.Of(ran, e.Program, info.Force, info.Length, Read);
+            timing.Own = OwnLoads.Of(ran, e.Program, info.Force, info.Length, Read, info.File);
             var taken = known.Where(t => !t.Empty && timing.Own.ContainsKey(t.Name)).Select(t => t.Name).ToList();
             if (taken.Count > 0) notes.Add($"Taken from the model that ran, not asked of {e.Program.Name}: {string.Join(", ", taken)}.");
         }
