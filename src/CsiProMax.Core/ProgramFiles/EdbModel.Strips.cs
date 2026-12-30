@@ -76,7 +76,7 @@ public static partial class EdbModel
                 var bar = f[14].Number;
                 if (bar < 1 || bar > materials.Count) continue;
                 lines.Add(["SLABSTRIPDESIGNOVERWRITES", Q(strip.Name), Q(strip.Story), "LAYER", Q(f[2].Number == 2 ? "B" : "A"), .. f[3].Number == 0 ? [] : new[] { "DESIGNTYPE", Q(f[3].Number == 2 ? "Middle" : "Column") }, "RLLF", N(D(s, llrf)),
-                    "DESIGN", Q(design ? "Yes" : "No"), .. design ? new[] { "IGNOREPT", Q(f[ignorePT].Number == 1 ? "Yes" : "No") } : [], "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", .. !safe20 && f[15].Number == 1 ? new[] { Q("User"), "COVERTOP", N(D(s, 19)), "COVERBOT", N(D(s, 20)) } : [Q("Preferences")]]);
+                    "DESIGN", Q(design ? "Yes" : "No"), .. design ? new[] { "IGNOREPT", Q(f[ignorePT].Number == 1 ? "Yes" : "No") } : [], "REBARMAT", Q(materials[(int)bar - 1]), "COVERTYPE", .. f[15].Number == 1 ? new[] { Q("User"), "COVERTOP", N(D(s, 19)), "COVERBOT", N(D(s, 20)) } : [Q("Preferences")]]);
             }
             if (lines.Count == 0) return;
             Heading("CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED");

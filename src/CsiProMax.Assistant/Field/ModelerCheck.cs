@@ -1051,11 +1051,14 @@ public static class ModelerCheck
             if (/^m:etc:/.test(it.act) && typeof etcAct !== "function") return {ok: "steel connection design forms come with their own update"};
             // The program (23.2 Ultimate) greys View/Revise Punching Check Overwrites until a joint is selected (Design/menu-concrete-slab-design, 2026-12-14).
             if (offNow(it.act) && it.act === "m:etg:punching:slab") return {ok: "greyed out until a joint is selected, as the program greys it"};
+            // SAFE's strip overwrites need a design strip, its tendon assignments a tendon; the check's model has neither (2026-12-30).
+            if (offNow(it.act) && ["m:safeStrips", "m:safeReset:strips"].includes(it.act)) return {ok: "greyed out until the model has a design strip"};
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
             const before = dialogsOpen();
             await act(it.act); await wait(700);
             if (it.label.endsWith("...")) {
+              if (dialogsOpen() <= before && it.act.startsWith("m:safeTendon:") && /has no tendon/.test(document.getElementById("hint").textContent)) return {ok: "asks for a tendon first, as the model has none"};
               if (dialogsOpen() <= before) return {fail: "its form did not open: " + document.getElementById("hint").textContent};
               closeDialogs(); await wait(150);
               return dialogsOpen() === 0 ? {ok: "its form opened and closed"} : {fail: "its form did not close"};

@@ -41,11 +41,11 @@ public static class ProgramOptions
         : PropertyDefs.ModelingTypes;
 
     /// <summary>The assignment tables (<see cref="AssignTables"/>) each program takes: ETABS all; SAP2000 those its
-    /// .s2k or its API carries; SAFE none of them.</summary>
+    /// .s2k or its API carries; SAFE its slabs' design overwrites, the one table its forms set this way (Ahmed 2026-12-30).</summary>
     public static bool HasAssignTable(string target, string table) => target switch
     {
         Sap2000 => SapAssignTables.Contains(table) || SapOwnAssignTables.Contains(table) || ProgramForms.IsSapOverwrite(table),
-        Safe => false,
+        Safe => table.Equals(ProgramForms.SlabOverwrites, StringComparison.OrdinalIgnoreCase),
         _ => !SapOwnAssignTables.Contains(table) && !ProgramForms.IsSapOverwrite(table),
     };
 

@@ -81,6 +81,13 @@ public static partial class EdbModel
 
     internal const int SlabCoverPair = 111;
 
+    /// <summary>How far on a slab's design overwrites are from their places in ETABS 23.2's shell record (format 30), or null for a record
+    /// that has them nowhere known. SAFE 22.7's record is the same one. SAFE 20.1's (format 28) has them seven fields on: RC-PN's
+    /// slabs hold material 2, the covers 1.125 and 1.625 its preferences give, factor 1 and design 0, and SAFE's own .f2k of the
+    /// same model says A615Gr60, From Preferences, 1 and No (Ahmed 2026-12-30).</summary>
+    internal static int? SlabOverwritesShift(Value shell) => shell.Class == "Shell" && shell.Format switch { 30 => 0, 28 => 7, _ => -1 } is >= 0 and var by && shell.Items is { } f && f.Count > 119 + by
+        && Enumerable.Range(SlabCoverPair + by, 6).All(i => f[i].Kind == Kind.Double) && f[118 + by].Kind != Kind.Double && f[119 + by].Kind != Kind.Double ? by : null;
+
     static readonly DesignOverwrite[] SlabOverwrites =
     [
         new("RebarMat", SlabCoverPair, OverwriteType.Material, false), new("CoverType", SlabCoverPair, OverwriteType.CoverType), new("Dir1TopCov", 112), new("Dir1BotCov", 113), new("Dir2TopCov", 114), new("Dir2BotCov", 115),
@@ -347,19 +354,21 @@ public static partial class EdbModel
         /// <summary>A slab's design overwrites (Finite Element Based), when it has any.</summary>
         void PutSlabOverwrites(AreaAssign a, Value shell)
         {
-            if (!program.StartsWith("ETABS", StringComparison.Ordinal) || shell is not { Class: "Shell", Format: 30, Items: { Count: > 119 } f } || f[SlabCoverPair].Kind != Kind.Double) return; // ETABS itself
-            var pair = BitConverter.DoubleToInt64Bits(f[SlabCoverPair].Double);
+            var safe = program.StartsWith("SAFE", StringComparison.Ordinal);
+            if (!safe && (!program.StartsWith("ETABS", StringComparison.Ordinal) || shell.Format != 30) || SlabOverwritesShift(shell) is not { } by) return; // ETABS itself
+            var f = shell.Items!;
+            var pair = BitConverter.DoubleToInt64Bits(f[SlabCoverPair + by].Double);
             var (material, own) = ((int)(pair & 0xFFFFFFFF), (int)(pair >> 32) == 1);
             var row = new Dictionary<string, string>();
             if (material > 0 && Material(material) is { Length: > 0 } name) row["RebarMat"] = name;
             if (own)
             {
                 row["CoverType"] = "User Specified";
-                foreach (var x in SlabOverwrites.Where(x => x.Key.EndsWith("Cov", StringComparison.Ordinal))) row[x.Key] = N(f[x.At].Double);
+                foreach (var x in SlabOverwrites.Where(x => x.Key.EndsWith("Cov", StringComparison.Ordinal))) row[x.Key] = N(f[x.At + by].Double);
             }
-            if (f[116].Double is not (0 or 1)) row["LLRF"] = N(f[116].Double);
-            if (f[118].Number == 0) row["DoDesign"] = "No";
-            if (f[119].Number == 1) row["IgnorePT"] = "Yes";
+            if (f[116 + by].Double is not (0 or 1)) row["LLRF"] = N(f[116 + by].Double);
+            if (f[118 + by].Number == 0) row["DoDesign"] = "No";
+            if (f[119 + by].Number == 1) row["IgnorePT"] = "Yes";
             if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [ProgramForms.SlabOverwrites] = [row] });
         }
     }
@@ -532,10 +541,11 @@ public sealed partial class EdbEdits
     /// <summary>A new slab copied from another has none of its design overwrites either (run copy, single changes 2026-12-23).</summary>
     static void NoSlabOverwrites(Value shell)
     {
-        if (shell is not { Format: 30, Items: { Count: > 119 } f } || f[EdbModel.SlabCoverPair].Kind != Kind.Double || f[118].Kind == Kind.Double || f[119].Kind == Kind.Double) return;
-        SetDouble(f[EdbModel.SlabCoverPair], 0);
-        SetDouble(f[116], 1);
-        (f[118].Number, f[119].Number) = (1, 0);
+        if (EdbModel.SlabOverwritesShift(shell) is not { } by) return;
+        var f = shell.Items!;
+        SetDouble(f[EdbModel.SlabCoverPair + by], 0);
+        SetDouble(f[116 + by], 1);
+        (f[118 + by].Number, f[119 + by].Number) = (1, 0);
     }
 
     /// <summary>A composite frame's place (from 1) in its design's list of overwrites: the low half of the frame's field 12.</summary>
@@ -581,17 +591,19 @@ public sealed partial class EdbEdits
     /// <summary>A slab's design overwrites (PR00 to PR07: the cover type and rebar material in field 111, then the values).</summary>
     internal void SetSlabOverwrites(string area, IReadOnlyDictionary<string, double> values)
     {
-        var f = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", 30).Items!;
-        if (f.Count < 120 || Enumerable.Range(EdbModel.SlabCoverPair, 6).Any(i => f[i].Kind != Kind.Double) || f[118].Kind == Kind.Double || f[119].Kind == Kind.Double) throw NoTemplate($"area {area}'s design overwrites of the PR00 shape");
-        var pair = BitConverter.DoubleToInt64Bits(f[EdbModel.SlabCoverPair].Double);
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat);
+        var by = EdbModel.SlabOverwritesShift(shell) ?? throw NoTemplate($"area {area}'s design overwrites of the PR00 shape");
+        var f = shell.Items!;
+        if (IsSafe20) NotProven($"area {area}'s slab design overwrites"); else NotProvenIn227($"area {area}'s slab design overwrites");
+        var pair = BitConverter.DoubleToInt64Bits(f[EdbModel.SlabCoverPair + by].Double);
         var material = (long)values.GetValueOrDefault("RebarMat");
         if (material != (pair & 0xFFFFFFFF) && material > 0) NoSaveShows($"area {area}'s rebar material for design");
-        SetDouble(f[EdbModel.SlabCoverPair], BitConverter.Int64BitsToDouble(((long)values.GetValueOrDefault("CoverType") << 32) | material));
+        SetDouble(f[EdbModel.SlabCoverPair + by], BitConverter.Int64BitsToDouble(((long)values.GetValueOrDefault("CoverType") << 32) | material));
         foreach (var (key, at) in new[] { ("Dir1TopCov", 112), ("Dir1BotCov", 113), ("Dir2TopCov", 114), ("Dir2BotCov", 115) })
-            if (values.TryGetValue(key, out var cover)) SetDouble(f[at], cover);
-        SetDouble(f[116], values.TryGetValue("LLRF", out var factor) ? factor : 1);
-        f[118].Number = values.TryGetValue("DoDesign", out var design) ? (long)design : 1;
-        f[119].Number = (long)values.GetValueOrDefault("IgnorePT");
+            if (values.TryGetValue(key, out var cover)) SetDouble(f[at + by], cover);
+        SetDouble(f[116 + by], values.TryGetValue("LLRF", out var factor) ? factor : 1);
+        f[118 + by].Number = values.TryGetValue("DoDesign", out var design) ? (long)design : 1;
+        f[119 + by].Number = (long)values.GetValueOrDefault("IgnorePT");
         Changed();
     }
 }
@@ -611,7 +623,7 @@ public static partial class EdbSave
     }
 
     /// <summary>The overwrites that differ from the file's, on the frames and slabs it has and on those this save draws.</summary>
-    static void OverwritePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do, Action<string> No)
+    static void OverwritePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do, Action<string> No, bool frames = true)
     {
         var wasLines = was.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         var materials = MaterialNames(now);
@@ -621,7 +633,7 @@ public static partial class EdbSave
         foreach (var a in now.LineAssigns)
             if (Kept(a) is var rows && !rows.SequenceEqual(Kept(wasLines.GetValueOrDefault((a.Label, a.Story)))))
                 Do($"frame {a.Label} at {a.Story}: lateral bracing and stud sections ({rows.Count} rows)", e => e.SayNotInFile($"frame {a.Label} at {a.Story}: its lateral bracing and stud sections"));
-        foreach (var a in now.LineAssigns)
+        foreach (var a in frames ? now.LineAssigns : [])
             foreach (var kind in EdbModel.FrameOverwriteKinds)
             {
                 var unknown = new List<string>();
@@ -649,7 +661,7 @@ public static partial class EdbSave
     }
 
     /// <summary>The written file read back holds each object's overwrites as the Engine has them.</summary>
-    static IEnumerable<string> OverwritesReadBack(StructuralModel back, StructuralModel target)
+    static IEnumerable<string> OverwritesReadBack(StructuralModel back, StructuralModel target, bool frames = true)
     {
         var said = new List<string>();
         var materials = MaterialNames(target);
@@ -659,7 +671,7 @@ public static partial class EdbSave
             if (!EdbModel.SameOverwrites(file, ours)) said.Add($"read back: {what} {kind.TrimEnd(' ', '-')} is {string.Join(" ", file)}, the Engine's {string.Join(" ", ours)}");
         }
         var lines = back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
-        foreach (var a in target.LineAssigns) foreach (var kind in EdbModel.FrameOverwriteKinds) Check($"frame {a.Label} at {a.Story}", a, lines.GetValueOrDefault((a.Label, a.Story)), kind);
+        foreach (var a in frames ? target.LineAssigns : []) foreach (var kind in EdbModel.FrameOverwriteKinds) Check($"frame {a.Label} at {a.Story}", a, lines.GetValueOrDefault((a.Label, a.Story)), kind);
         var areas = back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in target.AreaAssigns) Check($"area {a.Label} at {a.Story}", a, areas.GetValueOrDefault((a.Label, a.Story)), ProgramForms.SlabOverwrites);
         return said.Take(10);

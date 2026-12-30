@@ -229,6 +229,15 @@ public static partial class EdbSave
         foreach (var m in model.Materials)
             foreach (var place in EdbEdits.MaterialPlaces)
             {
+                // A SAFE material's own colour, so the form shows it and its OK does not paint the material grey (RC-PN's 4000Psi is
+                // Blue and its A992Fy50 Gray8Dark, in SAFE's own form and .f2k; Ahmed 2026-12-30).
+                if (place.Kind == EdbEdits.MaterialValueKind.Colour && model.Target == ProgramOptions.Safe && EdbEdits.MaterialValueAt(records, m.Name, m.Type, place) is { } colour && double.IsFinite(colour))
+                {
+                    var all = m.Tables ??= new(StringComparer.OrdinalIgnoreCase);
+                    if (all.GetValueOrDefault(place.Table) is not [var general]) all[place.Table] = [general = []];
+                    general[place.Key] = EdbModel.ColourNames.TryGetValue((int)colour, out var word) ? word : E2kText.Number(colour);
+                    continue;
+                }
                 if (place.Start is not { } start || EdbEdits.MaterialValueAt(records, m.Name, m.Type, place) is not { } held || !double.IsFinite(held) || SameNumber(held, start)) continue;
                 if (place.Table.StartsWith("Time", StringComparison.Ordinal) && !m.IsConcrete || place.Table == "Concrete Data" && !m.IsConcrete) continue;
                 if (place.Table.StartsWith("Hysteresis", StringComparison.Ordinal) && !place.Table.EndsWith(" - " + m.Get("HYSTYPE"), StringComparison.Ordinal)) continue;

@@ -1500,6 +1500,7 @@ foreach (var (name, body) in EngineCoverageTests.All()) Test(name, body);
 foreach (var (name, body) in SafeAssignMenuTests.All()) Test(name, body);
 foreach (var (name, body) in EdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SafeFileMenuTests.All()) Test(name, body);
+foreach (var (name, body) in SafeFormOptionsTests.All()) Test(name, body);
 foreach (var (name, body) in SdbModelTests.All()) Test(name, body);
 foreach (var (name, body) in SdbTemperatureMaterialTests.All()) Test(name, body);
 foreach (var (name, body) in SapFormsRoundB.All()) Test(name, body);

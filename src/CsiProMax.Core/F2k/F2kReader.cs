@@ -249,7 +249,7 @@ public static class F2kReader
         "LOAD CASE DEFINITIONS - HYPERSTATIC", "SPRING PROPERTY DEFINITIONS - AREA SPRINGS", "AREA ASSIGNMENTS - AREA SPRINGS", "SPRING PROPERTY DEFINITIONS - LINE SPRINGS", "FRAME ASSIGNMENTS - LINE SPRINGS",
         "AREA LOAD ASSIGNMENTS - TEMPERATURE", "FRAME LOADS ASSIGNMENTS - TEMPERATURE", "TENDON SECTION PROPERTIES",
         "TENDON ASSIGNMENTS - PROPERTIES", "TENDON LOAD ASSIGNMENTS - JACKING STRESS", "TENDON LOAD ASSIGNMENTS - LOSS OPTIONS", "TENDON OBJECT CONNECTIVITY",
-        "CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED", "STRIP OBJECT CONNECTIVITY", "NULL LINE OBJECT CONNECTIVITY", "AREA ASSIGNMENTS - SLAB LINE RELEASES",
+        "CONCRETE SLAB DESIGN OVERWRITES - STRIP BASED", "CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED", "STRIP OBJECT CONNECTIVITY", "NULL LINE OBJECT CONNECTIVITY", "AREA ASSIGNMENTS - SLAB LINE RELEASES",
         "NULL AREA OBJECT CONNECTIVITY", "CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - GENERAL", "CONCRETE SLAB DESIGN OVERWRITES - PUNCHING SHEAR - PERIMETER",
         "SLAB REBAR OBJECT GEOMETRY", "SLAB REBAR PROPERTY ASSIGNMENTS", "REINFORCING BAR SIZES", "MASS SOURCE DEFINITION",
     ];
@@ -270,9 +270,12 @@ public static class F2kReader
                 "DECKRIBWIDTHBOTTOM", Num("Rib Width Bottom"), "DECKRIBSPACING", Num("Rib Spacing"), "DECKSHEARTHICKNESS", Num("Deck Shear Thickness"), "DECKUNITWEIGHT", Num("Deck Unit Weight"),
                 "SHEARSTUDDIAM", Num("Shear Stud Diameter"), "SHEARSTUDHEIGHT", Num("Shear Stud Height"), "SHEARSTUDFU", Num("Shear Stud Tensile Strength")]] });
         }
+        // Read by SAFE's own rule: its base is any linear static case (the model is not marked as SAFE's before it is read whole).
+        var target = m.Target; m.Target = ProgramOptions.Safe;
         foreach (var r in T("LOAD CASE DEFINITIONS - HYPERSTATIC"))
-            try { SlabDefs.SetHyperstatic(m, S(r, "Name"), S(r, "Base Case"), D(r, "Relative SF", 1)); }
+            try { SlabDefs.SetHyperstatic(m, S(r, "Name"), S(r, "Base Case"), D(r, "Relative SF", 1), S(r, "Support Type") is var sup && sup.Contains("Restraint", StringComparison.OrdinalIgnoreCase) ? "Restraints" : "Springs"); }
             catch (ArgumentException ex) { notes.Add($"Hyperstatic case {S(r, "Name")}: {ex.Message}"); }
+        m.Target = target;
         // SAFE keeps the combinations' order with the cases they name; one naming a hyperstatic case read now is fine.
 
         // Soil under the slabs: area springs.
@@ -283,6 +286,17 @@ public static class F2kReader
         var areaAssigns = m.AreaAssigns.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         foreach (var r in T("AREA ASSIGNMENTS - AREA SPRINGS"))
             if (areaAssigns.TryGetValue(S(r, "UniqueName", S(r, "Unique Name")), out var a)) PropertyDefs.Put(a.Extra, "SPRINGPROP", Quote(S(r, "Spring Property")));
+
+        // The slabs' design overwrites (finite element based), into the rows the form sets (Ahmed 2026-12-30).
+        foreach (var r in T("CONCRETE SLAB DESIGN OVERWRITES - FINITE ELEMENT BASED"))
+        {
+            if (!areaAssigns.TryGetValue(S(r, "Unique Name", S(r, "UniqueName")), out var a)) continue;
+            var row = new Dictionary<string, string>();
+            void Keep(string key, string label, string usual) { if (S(r, label) is { Length: > 0 } v && v != usual) row[key] = v; }
+            Keep("RebarMat", "Rebar Material", ""); Keep("CoverType", "Cover Specification Type", "From Preferences"); Keep("LLRF", "LLRF", "1"); Keep("DoDesign", "Design?", "Yes"); Keep("IgnorePT", "Ignote PT?", "No");
+            if (row.ContainsKey("CoverType")) foreach (var (key, label) in F2kSafeTables.SlabCovers) Keep(key, label, "");
+            if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [ProgramForms.SlabOverwrites] = [row] });
+        }
 
         // Shell uniform load sets and the slabs that have one, as the Engine's forms keep them.
         var sets = T("SHELL UNIFORM LOAD SETS").Select(r => new Dictionary<string, string> { ["Name"] = S(r, "Name"), ["LoadPattern"] = S(r, "Load Pattern"), ["LoadValue"] = S(r, "Load Value", "0") }).Where(r => r["Name"].Length > 0).ToList();
@@ -346,7 +360,7 @@ public static class F2kReader
 
         // Tendon sections, then the tendons with their profile, jacking and losses.
         foreach (var r in T("TENDON SECTION PROPERTIES"))
-            try { SlabDefs.SetTendonSection(m, S(r, "Name"), S(r, "Material"), D(r, "StrandArea")); }
+            try { SlabDefs.SetTendonSection(m, S(r, "Name"), S(r, "Material"), D(r, "StrandArea"), S(r, "Notes")); }
             catch (ArgumentException ex) { notes.Add($"Tendon section {S(r, "Name")}: {ex.Message}"); }
         var props = T("TENDON ASSIGNMENTS - PROPERTIES").GroupBy(r => S(r, "Name")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var jacks = T("TENDON LOAD ASSIGNMENTS - JACKING STRESS").GroupBy(r => S(r, "Name")).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -395,7 +409,8 @@ public static class F2kReader
                 SlabDefs.SetStrip(m, g.Key, floorStory, S(first, "Layer", "A") is "B" ? "B" : "A", plan, D(first, "Start Width Left"), D(first, "Start Width Right"),
                     ow is null ? "Column" : S(ow, "Strip Design Type", "Column Strip"), ow is null || S(ow, "Design?", "Yes") == "Yes", ow is not null && S(ow, "Ignote PT?", S(ow, "Ignore PT?")) == "Yes",
                     ow is null ? "" : S(ow, "Rebar Material"), ow is null ? 1 : D(ow, "LLRF", 1),
-                    S(g.Last(), "End Width Left").Length > 0 ? D(g.Last(), "End Width Left") : null, S(g.Last(), "End Width Right").Length > 0 ? D(g.Last(), "End Width Right") : null);
+                    S(g.Last(), "End Width Left").Length > 0 ? D(g.Last(), "End Width Left") : null, S(g.Last(), "End Width Right").Length > 0 ? D(g.Last(), "End Width Right") : null,
+                    ow is not null && S(ow, "Cover Specification Type") == "User Specified" ? (D(ow, "Top Cover"), D(ow, "Bottom Cover")) : null);
             }
             catch (ArgumentException ex) { notes.Add($"Design strip {g.Key}: {ex.Message}"); }
         }

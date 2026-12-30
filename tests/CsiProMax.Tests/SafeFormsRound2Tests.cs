@@ -15,8 +15,8 @@ static class SafeFormsRound2Tests
             var html = Html();
             foreach (var w in new[] { "{out: \"_FloorCrack\", l: \"Floor Cracking Analysis\", v: \"No Cracked Analysis\"}, {btn: \"Modify/Show...\", sub: \"safe-floor-cracking\"}",
                 "\"safe-floor-cracking\": {title: \"Floor Cracking Analysis Parameters\"", "{g: \"Long Term Cracking Options\", on: \"_FloorCrack=Cracked (Long Term)\"",
-                "{num: \"_CrackTol\", nofield: true, l: \"Relative Displacement Convergence Tolerance\"}", "v: \"Default - Iterative Only\"}", "x.sel === \"SolScheme\" ? {...x, o: [\"Iterative Only\"], grey: true}",
-                "y && y.chk === \"MatTimeDep\" ? []", "const crack = program === \"safe\" ? safeCrackRow(st) : null; if (typeof crack === \"string\") return formError(d, crack);" })
+                "{num: \"_CrackTol\", nofield: true, l: \"Relative Displacement Convergence Tolerance\", blankOff: \"_FloorCrack!=No Cracked Analysis\"}", "v: \"Default - Iterative Only\"}", "x.sel === \"SolScheme\" ? {...x, o: [\"Iterative Only\"], grey: true}",
+                "/^(MatTimeDep|PosOnly)$/.test(y.chk || \"\") ? []", "const crack = program === \"safe\" ? safeCrackRow(st) : null; if (typeof crack === \"string\") return formError(d, crack);" })
                 Check(html.Contains(w, StringComparison.Ordinal), "SAFE's nonlinear Load Case Data is not as pictured: " + w);
         });
         yield return ("safe forms 12-21: Define sub-forms (default design combos, section properties, import data, notional size, time dependence) are SAFE's", () =>
