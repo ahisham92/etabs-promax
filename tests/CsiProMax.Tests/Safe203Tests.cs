@@ -35,6 +35,26 @@ static class Safe203Tests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // The text files of the one SAFE check (scripts/safe-run-files.zip): small made-up models as the Run writes them for another version,
+        // each with what SAFE must hold after File > Import. CPM_SAFE_RUN_FROM = a folder of small SAFE models, CPM_SAFE_RUN_OUT = the folder to write.
+        if (Environment.GetEnvironmentVariable("CPM_SAFE_RUN_FROM") is { Length: > 0 } from && Environment.GetEnvironmentVariable("CPM_SAFE_RUN_OUT") is { Length: > 0 } made)
+            yield return ("safe run by text file: the files of the one SAFE check", () =>
+            {
+                Directory.CreateDirectory(made);
+                foreach (var file in Directory.GetFiles(from, "*.FDB"))
+                {
+                    var m = ProgramModelOpen.Open(file).Model;
+                    var first = m.LoadCases.First(c => CsiProMax.Model.AnalysisDefs.CaseType(c) == "Linear Static").Name;
+                    m.Combos.Add(new() { Name = "CPM U1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"" + first + "\"", "SF", "1.4"]] });
+                    m.Combos.Add(new() { Name = "DConS1", Auto = true, Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"" + first + "\"", "SF", "1.2"]] });
+                    var written = CsiProMax.F2k.F2kWriter.Write(m);
+                    var name = Path.Combine(made, "run " + Path.GetFileNameWithoutExtension(file));
+                    File.WriteAllText(name + ".f2k", written.Text);
+                    File.WriteAllLines(name + ".txt", [$"floors | {m.AreaAssigns.Count}", $"frames | {m.LineAssigns.Count}",
+                        .. m.LoadPatterns.Select(p => $"load pattern | {p.Name} | {p.Type}"), .. m.LoadCases.Select(c => $"load case | {c.Name} | {CsiProMax.Model.AnalysisDefs.CaseType(c)}"),
+                        .. m.Combos.Select(c => $"combination | {c.Name} | Is Auto {(c.Auto ? "Yes" : "No")}"), .. written.Notes.Select(n => $"not in the .f2k | {n}")]);
+                }
+            });
         yield return ("SAFE 20.3 .FDB: the records SAFE 20.3 writes its own way are SAFE's for file format 20.01 only", () =>
         {
             var (safe, etabs) = (RecordLayouts.Shipped("SAFE"), RecordLayouts.Shipped("ETABS")); // ETABS itself
