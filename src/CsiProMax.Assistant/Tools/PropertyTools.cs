@@ -1234,7 +1234,7 @@ public static class PropertyTools
                 ["kind"] = t.Value.Kind, ["many"] = AssignTables.ManyRows.Contains(t.Key),
                 ["fields"] = new JsonArray(t.Value.Fields.Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
                 // A design overwrite picked from a list: the list, as the program has it (2026-12-23).
-                ["choices"] = m.Target == ProgramOptions.Etabs && CsiProMax.ProgramFiles.EdbModel.OverwriteChoices(t.Key) is { Count: > 0 } picks ? JsonSerializer.SerializeToNode(picks) : null,
+                ["choices"] = m.Target != ProgramOptions.Sap2000 && CsiProMax.ProgramFiles.EdbModel.OverwriteChoices(t.Key) is { Count: > 0 } picks ? JsonSerializer.SerializeToNode(picks) : null,
             }))),
             ["materials"] = new JsonArray(m.Materials.Select(x => (JsonNode)new JsonObject
             {

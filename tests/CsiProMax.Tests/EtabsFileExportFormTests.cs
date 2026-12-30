@@ -60,7 +60,7 @@ static class EtabsFileExportFormTests
             InOrder(v, "the layer names", "[\"Grid\", \"GRID\"]", "[\"Columns\", \"COLS\"]", "[\"Beams\", \"BEAM\"]", "[\"Braces\", \"BRAC\"]", "[\"Walls\", \"WALL\"]", "[\"Floors\", \"SLAB\"]",
                 "[\"Captions\", \"TEXT\"]", "[\"Dimensions\", \"DIMENSIONS\"]", "[\"Center Lines\", \"CENTERLINES\"]", "[\"Sections\", \"SECTIONS\"]");
             var l = Fn(v, "etxLayerNames");
-            InOrder(l, "DXF Export", "dialog(\"DXF Export\"", ">ETABS</th>", ">Layer Names</th>", "id=\"xlNew\"", ">Add Layer</button>", "etxButtons(\"OK\", \"Cancel\")");
+            InOrder(l, "DXF Export", "dialog(\"DXF Export\"", ">${esc(progLabel(program))}</th>", ">Layer Names</th>", "id=\"xlNew\"", ">Add Layer</button>", "etxButtons(\"OK\", \"Cancel\")");
             Check(v.Contains("const etxObjects = [\"Beams\", \"Braces\", \"Columns\", \"Frame Sections\", \"Grid\", \"Slabs\", \"Walls\"];", StringComparison.Ordinal), "the object types are not ETABS's");
             var o = Fn(v, "etxObjectSelection");
             InOrder(o, "Object Selection", "dialog(\"Object Selection for DXF File\"", "<legend>Story Levels and Object Types  to be Included</legend>", "<span>Select Floors</span><span>Select Objects to be Included</span>",

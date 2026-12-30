@@ -523,8 +523,30 @@ public sealed partial class EdbEdits
         var strips = List(ObjectsSection, StripList, "strips");
         var strip = strips.FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no strip {name}.");
         var f = strip.Items!;
-        if (covers is not null && (IsSafe20 || IsSafe227)) throw Refused($"strip {name}'s user specified covers");
-        if (IsSafe20 && f.Count <= 42) { SetSafe20StripOverwrites(f, name, layerB, llrf, rebarMaterial, designType, design, ignorePT); return; }
+        if (IsSafe20 && f.Count <= 42)
+        {
+            // The user's own covers in the fields of the same record in ETABS (OW11): 15 the cover type, 19 and 20 the covers, which
+            // hold the preferences' in every strip of RC-PN (Ahmed 2026-12-30; no SAFE save shows a strip with its own).
+            if (f[15].Number is not (0 or 1)) throw Refused($"strip {name}, whose cover type no save showed");
+            if (covers is null && f[15].Number == 1)
+            {
+                var (top, bottom) = StripCovers();
+                SetDouble(f[19], top); SetDouble(f[20], bottom);
+                f[StripLayer].Number = 1; // layer A's covers; the step for the layer puts layer B's a bar lower
+                f[15].Number = 0;
+                NotProven($"strip {name}'s covers back to the preferences");
+            }
+            SetSafe20StripOverwrites(f, name, layerB, llrf, rebarMaterial, designType, design, ignorePT);
+            if (covers is var (t20, b20))
+            {
+                SetDouble(f[19], t20); SetDouble(f[20], b20);
+                f[15].Number = 1;
+                NotProven($"strip {name}'s user specified covers");
+                Changed();
+            }
+            return;
+        }
+        if (covers is not null) NotProvenIn227($"strip {name}'s user specified covers");
         if (f.Count <= 37 || f[2].Number is not (1 or 2)) throw Refused($"strip {name}, whose layer field no save showed");
         var materials = Model.Section(PropertiesSection).Field("Materials")?.Items ?? throw NoTemplate("the material list");
         var at = materials.FindIndex(m => m.Field("Name")?.Text == rebarMaterial);
@@ -583,9 +605,11 @@ public sealed partial class EdbEdits
     {
         var pref = Model.Section(8).Field("ConcreteSlab")?.Items ?? throw NoTemplate("the concrete slab design preferences");
         var rebars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar sizes");
-        if (pref.Count <= 114 || pref[114].Number is var bar && (bar < 1 || bar > rebars.Count)) throw NoTemplate("the slab preferences' bar size");
-        var half = (rebars[(int)pref[114].Number - 1].Field("Diameter") ?? throw NoTemplate("a rebar diameter")).Double / 2;
-        return (pref[112].Double + half, pref[113].Double + half);
+        // SAFE 20.1's bar is at 109 (RC-PN: #6, with 0.75 for each cover before it), five before ETABS's; the covers go with it.
+        var at = IsSafe20 ? Safe20PreferredBar : 114;
+        if (pref.Count <= at || pref[at].Number is var bar && (bar < 1 || bar > rebars.Count) || pref[at - 2].Kind != Kind.Double || pref[at - 1].Kind != Kind.Double) throw NoTemplate("the slab preferences' bar size");
+        var half = (rebars[(int)pref[at].Number - 1].Field("Diameter") ?? throw NoTemplate("a rebar diameter")).Double / 2;
+        return (pref[at - 2].Double + half, pref[at - 1].Double + half);
     }
 
     /// <summary>Whether the floor mesh is general (run record byte 28 = 3) rather than rectangular (1).</summary>

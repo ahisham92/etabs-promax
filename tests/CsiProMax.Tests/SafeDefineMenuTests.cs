@@ -35,7 +35,7 @@ static class SafeDefineMenuTests
                 "id=\"aOrB\"", "safeArea ? \"Subgrade Modulus\" : \"Local 3 Direction\"", "q(d, \"#mLump\").closest(\"label\").style.display = \"none\";",
                 "const safeCaseTypes = [\"Linear Static\", \"Nonlinear Static\", \"Nonlinear Staged Construction\", \"Modal\", \"Hyperstatic\"];", "if (program === \"safe\") spec = safeCaseSpec(spec);",
                 "if (program === \"safe\") { q(d, \"#lpA\").parentElement.style.display = \"none\"; q(d, \"#pLat\").style.display = \"none\"; }",
-                "if (program === \"safe\") q(d, \"#mNl\").parentElement.style.display = \"none\";" })
+                "if (program === \"safe\") { q(d, \"#mNl\").parentElement.style.display = \"none\"; d.classList.add(\"sfNum\"); }" })
                 Check(html.Contains(w, StringComparison.Ordinal), "a SAFE Define form is not as pictured: " + w);
         });
     }
