@@ -581,6 +581,7 @@ public static class RecordCoverage
     /// <summary>The file's format version times 100 (ETABS writes it second, "23.05"; SAP2000 20 third, "20.01").</summary>
     public static int FormatVersion(ProgramFile file)
     {
+        if (file.ReadAs is { } other) return other;
         foreach (var text in new[] { file.Version, file.Version2 })
         {
             var parts = text.Split('.');
