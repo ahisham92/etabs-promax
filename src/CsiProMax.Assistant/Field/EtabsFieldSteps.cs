@@ -312,6 +312,9 @@ public static class EtabsFieldSteps
         // What the Viewer needs to show every display: a spring, a link, a section cut, a pushover case.
         ScratchExtras.Add(ctx);
         NoVerdictBeforeAnalysis(ctx);
+        // The scratch model never had the Engine's design settings, so there is nothing to put back; the Modeler has its own already.
+        if (link is OfflineEtabs) ctx.Refused("put_back_design_settings", "{}", "has these settings already", "tool put_back_design_settings says the Modeler needs none");
+        else ctx.Tool("put_back_design_settings", "{}", a => FieldContext.Expect(a["result"]!.GetValue<string>().Contains("nothing to put back"), "a model with no such settings had some: " + a.ToJsonString()));
         ctx.Tool("run_analysis", "{}", _ => FieldContext.Expect(link.Info().Locked, "the analysis answered, but ETABS does not say the model is analysed (locked)"));
         var analysed = false;
         try { analysed = link.Info().Locked; }
