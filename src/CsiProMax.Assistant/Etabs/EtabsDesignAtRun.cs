@@ -37,7 +37,7 @@ public static class EtabsDesignAtRun
             if (table is null) why.Add($"{program} has no table {group.Key.Table}");
             var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
             var units = table is null ? [] : UnitsOf(link, table.Key);
-            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind != "Label" ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind is not ("Label" or "Area") ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
             if (table is not null && sent.Count > 0)
             {
                 // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
@@ -48,7 +48,9 @@ public static class EtabsDesignAtRun
             var has = table is null ? [] : SapDesignAtRun.Rows(link, table.Key);
             foreach (var (row, key) in sent)
             {
-                var gone = Missing(has, key, row.Values);
+                // A frame has a row for each point or part it is braced or studded at: this one is there when any of its rows says it whole.
+                var gone = !Model.AssignTables.IsDesignRows(row.Table) ? Missing(has, key, row.Values)
+                    : has.Exists(r => Missing([r], key, row.Values).Count == 0) ? [] : row.Values;
                 missed.AddRange(Said(row, gone));
                 taken.AddRange(Said(row, row.Values.Where(v => !gone.ContainsKey(v.Key))));
             }
@@ -68,6 +70,9 @@ public static class EtabsDesignAtRun
     {
         "" => new(),
         "Label" => unique is { Length: > 0 } ? new() { ["UniqueName"] = unique } : null,
+        "Area" => unique is { Length: > 0 } ? new() { ["AreaName"] = unique } : null,
+        "Combo" => new() { ["ComboType"] = row.Values.GetValueOrDefault("ComboType") ?? "", ["ComboName"] = row.Name },
+        "Name" => new() { ["Name"] = row.Name },
         _ => new() { [row.Kind] = row.Name, ["Story"] = row.Story },
     };
 
@@ -87,11 +92,15 @@ public static class EtabsDesignAtRun
             && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? ModelUnits.Round(number * ours / theirs).ToString(CultureInfo.InvariantCulture) : v.Value);
 
-    static string? UniqueName(ICsiLink link, DesignKept.Row row) => (string?)link.Raw($"find frame {row.Name} at {row.Story}", m =>
+    static string? UniqueName(ICsiLink link, DesignKept.Row row) => (string?)link.Raw($"find {(row.Kind == "Area" ? "area" : "frame")} {row.Name} at {row.Story}", m =>
     {
         string name = "";
-        return Convert.ToInt32(m.FrameObj.GetNameFromLabel(row.Name, row.Story, ref name)) == 0 ? name : null;
+        return Convert.ToInt32(row.Kind == "Area" ? m.AreaObj.GetNameFromLabel(row.Name, row.Story, ref name) : m.FrameObj.GetNameFromLabel(row.Name, row.Story, ref name)) == 0 ? name : null;
     });
+
+    /// <summary>What tells one row of the table from another: with many rows for a frame, all of the row.</summary>
+    static string KeyFields(string table, (DesignKept.Row Row, Dictionary<string, string> Key) sent) =>
+        string.Join("|", Model.AssignTables.IsDesignRows(sent.Row.Table) ? sent.Key.Keys.Concat(Model.AssignTables.Tables[sent.Row.Table].Fields.Select(f => f.Key)) : sent.Key.Keys);
 
     /// <summary>Null when the table took the rows (of one field, or of all), else why not.</summary>
     static string? Send(ICsiLink link, string table, List<(DesignKept.Row Row, Dictionary<string, string> Key)> sent, string? field)
@@ -102,7 +111,7 @@ public static class EtabsDesignAtRun
             foreach (var (f, v) in s.Row.Values) if (field is null || f == field) row[f] = v;
             return (IReadOnlyDictionary<string, string>)row;
         }).ToList();
-        try { EditableTables.Put(link, table, string.Join("|", sent[0].Key.Keys), rows, "put the design settings in"); return null; }
+        try { EditableTables.Put(link, table, KeyFields(table, sent[0]), rows, "put the design settings in"); return null; }
         catch (EtabsException ex) { return ex.Message; }
     }
 

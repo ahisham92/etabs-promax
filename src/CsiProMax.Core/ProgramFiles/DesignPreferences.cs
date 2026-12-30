@@ -94,7 +94,7 @@ public static partial class EdbModel
 
     /// <summary>The places are those of ETABS 23.2's records; an older file's record has others.</summary>
     static bool Whole(Value r) => (r.Class, r.Format) is ("SteelPreferences", 15) or ("ConcretePreferences", 18) or ("CompositePreferences", 26) or ("CompositeColumnPreferences", 4)
-        or ("SteelJoistPreferences", 4) or ("WallPreferences", 11) or ("ConcreteSlabPreferences", 16);
+        or ("SteelJoistPreferences", 4) or ("WallPreferences", 11) or ("ConcreteSlabPreferences", 16) or ("S_ConcreteShellPreferences", 1);
 
     internal static Value? PreferenceField(Value section8, Value record, Preference p) => p.At switch
     {
@@ -153,7 +153,7 @@ public static partial class EdbModel
     /// <summary>A design's preference lines, six items a line.</summary>
     internal static List<string[]> PreferenceLines(string keyword, string code, IEnumerable<KeyValuePair<string, string>> words)
     {
-        var lines = new List<string[]> { new[] { keyword, "CODE", Q(code) } };
+        var lines = keyword == ProgramForms.ShellWord ? [] : new List<string[]> { new[] { keyword, "CODE", Q(code) } };
         lines.AddRange(words.Where(w => w.Key != "CODE").Chunk(6).Select(c => c.SelectMany(w => new[] { w.Key, E2kText.TryNumber(w.Value, out _) && w.Key is not "BARSIZE" ? w.Value : Q(w.Value) }).Prepend(keyword).ToArray()));
         return lines;
     }
@@ -444,6 +444,9 @@ public static partial class EdbSave
     /// <summary>Each preference changed in the Engine: a step of its own.</summary>
     static void PreferencePlan(StructuralModel was, StructuralModel now, List<string> lineDiffs, HashSet<string> taken, Action<string, Action<EdbEdits>> Do, Action<string> No)
     {
+        foreach (var t in DesignChoices.ByTable)
+            if (DesignChoices.Picked(now, t.Kind, t.Item) is var picked && !picked.SequenceEqual(DesignChoices.Picked(was, t.Kind, t.Item)))
+                Do($"{PreferenceName(t.Kind)} design: {picked.Count} {t.Type} combinations", e => e.SayNotInFile($"the {PreferenceName(t.Kind)} design's {t.Type} combinations"));
         foreach (var kind in EdbModel.Preferences.Keys)
         {
             var (a, b) = (EdbModel.WordsOf(was, kind), EdbModel.WordsOf(now, kind));

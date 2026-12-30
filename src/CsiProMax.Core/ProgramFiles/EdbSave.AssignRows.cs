@@ -38,7 +38,7 @@ public static partial class EdbSave
         var view = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (table, rows) in tables)
         {
-            if (!IsEtabsAssignTable(table) || table.Equals(AssignTables.EdgeReleases, StringComparison.OrdinalIgnoreCase) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsEtabsAssignTable(table) || AssignTables.IsDesignRows(table) || table.Equals(AssignTables.EdgeReleases, StringComparison.OrdinalIgnoreCase) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
             // A design overwrite the record holds is written and read back there (DesignOverwrites.cs); any other is refused by its name.
             if (EdbModel.OverwritesOf(table).Length > 0) { if (OverwritesNotWritten(table, rows) is { } left) view[$"{table} ({string.Join(", ", left.Keys)})"] = [left]; continue; }
             view[table] = rows;

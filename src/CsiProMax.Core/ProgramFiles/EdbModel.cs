@@ -180,6 +180,7 @@ public static partial class EdbModel
             FrameSections();
             ConcreteSections();
             Tendons();
+            PierSections();
             SectionDesignerSections();
             Shells();
             Links();
@@ -632,6 +633,15 @@ public static partial class EdbModel
                     words.AddRange(["TYPE", Q("Beam"), "COVERTOP", N(D(c, 4)), "COVERBOTTOM", N(D(c, 5)), "ATI", N(D(c, 6)), "ABI", N(D(c, 7)), "ATJ", N(D(c, 8)), "ABJ", N(D(c, 9))]);
                 Line([.. words]);
             }
+        }
+
+        /// <summary>Define General Pier Sections: each one's name and base material (P0155's CORE1 and OW03's PSEC1, whose .e2k ETABS wrote beside it).
+        /// Its drawn shape stays in the program's own file. Left out until 2026-12-30.</summary>
+        void PierSections()
+        {
+            if (SafeFile || s2.Field("PierSections")?.Items is not { Count: > 0 } all) return;
+            Heading(DesignChoices.PierSections);
+            foreach (var p in all) Line("PIERSECTION", Q(p.Field("Name")!.Text), "BASEMATERIAL", Q(Material(p.Items![3].Number)));
         }
 
         void Tendons()
@@ -1897,14 +1907,13 @@ public static partial class EdbModel
         }
 
         /// <summary>Load combinations: type 0 linear add, 1 envelope; each load a case (kind 0) or a combination (1).
-        /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection); kinds seen
-        /// are 2 composite, 5 steel connection (W30e), 6 concrete, 7 wall, 8 slab. In the older record (Combo@8) the first of those numbers is not a
+        /// The design a combination is for: per design kind a combination type (1 strength, 2 deflection, 4 construction); the kinds
+        /// are DesignChoices.Combinations (5 steel connection by W30e, 1 steel and 3 composite column by ETABS's own .e2k beside its .EDB, 4 joist by DJST1). In the older record (Combo@8) the first of those numbers is not a
         /// design kind.</summary>
         void Combinations()
         {
             Heading("LOAD COMBINATIONS");
-            string[] designs = ["", "", "Composite", "", "", "Connection", "Concrete", "Wall", "Slab"];
-            string[] combos2 = ["", "Strength", "Deflection"];
+            var designs = Enumerable.Range(0, 9).Select(k => Array.Find(DesignChoices.Combinations, c => c.Place == k).Word ?? "").ToArray();
             foreach (var c in Records(s6, 5))
             {
                 // A default design combination (Is Auto Yes, field 48 = 1) is not in ETABS 23.2's own .e2k (request 13, K06).
@@ -1919,7 +1928,7 @@ public static partial class EdbModel
                 {
                     var kind = I(c, first + k);
                     if (kind == 0) continue;
-                    Line("COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), "COMBOTYPE", Q(Word(combos2, kind)));
+                    Line("COMBO", name, "DESIGN", Q(designs[k].Length > 0 ? designs[k] : "Design" + k), "COMBOTYPE", Q(Word(DesignChoices.Uses, kind)));
                 }
                 foreach (var l in Records(c, 6))
                 {

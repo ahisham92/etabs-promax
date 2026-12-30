@@ -24,13 +24,15 @@ public static partial class DesignKept
     public sealed record Row(string Table, string Kind, string Name, string Story, Dictionary<string, string> Values);
 
     /// <summary>The kept values as rows for the program's own tables, which the Engine's Run puts in (Ahmed 2026-12-24).</summary>
-    public static List<Row> Rows(StructuralModel m) => [.. Of(m).Select(k => k.Name.LastIndexOf('@') is var at && at < 0 ? new Row(k.Table, "", "", "", k.Values)
-        : new Row(k.Table, Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)).Field ?? "Label", k.Name[..at], k.Name[(at + 1)..], k.Values))];
+    public static List<Row> Rows(StructuralModel m) => [.. Of(m).Select(k => k.Name.LastIndexOf('@') is var at && at < 0 && k.Table != StructureExtras.GroupTable && !IsCombos(k.Table) ? new Row(k.Table, "", "", "", k.Values)
+        : IsCombos(k.Table) ? new Row(k.Table, "Combo", k.Name, "", k.Values) : k.Table == StructureExtras.GroupTable ? new Row(k.Table, "Name", k.Name, "", k.Values) : new Row(k.Table, Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)).Field ?? (k.Table.StartsWith(AssignTables.ShellOverwrites, StringComparison.OrdinalIgnoreCase) ? "Area" : "Label"), k.Name[..at], k.Name[(at + 1)..], k.Values))];
 
     /// <summary>The file beside the program's that 0.4.121 to 0.4.125 kept the values in.</summary>
     public static string FileFor(string path) => path + ".design.json";
 
     static readonly (string Table, string Field)[] Walls = [(EdbEdits.PierOverwriteTable, "Pier"), (EdbEdits.SpandrelOverwriteTable, "Spandrel")];
+
+    static bool IsCombos(string table) => Array.Exists(DesignChoices.ByTable, t => t.Table == table);
 
     static bool Said(string? value) => value is { Length: > 0 } && !value.Equals("Program Determined", StringComparison.OrdinalIgnoreCase);
 
@@ -39,13 +41,22 @@ public static partial class DesignKept
         if (m.Target != ProgramOptions.Etabs) yield break;
         foreach (var a in m.LineAssigns)
             foreach (var (table, rows) in a.Tables ?? [])
-                if (rows is [var row, ..] && row.Where(f => f.Key is not ("Type" or "UniqueName" or "Story" or "Label") && Said(f.Value) && EdbModel.HasNoPlace(table, f.Key)).ToDictionary() is { Count: > 0 } values)
+                if (AssignTables.IsDesignRows(table)) foreach (var each in rows) yield return new(table, a.Label + "@" + a.Story, each.Where(f => Said(f.Value)).ToDictionary());
+                else if (rows is [var row, ..] && row.Where(f => f.Key is not ("Type" or "UniqueName" or "Story" or "Label") && Said(f.Value) && EdbModel.HasNoPlace(table, f.Key)).ToDictionary() is { Count: > 0 } values)
                     yield return new(table, a.Label + "@" + a.Story, values);
+        foreach (var a in m.AreaAssigns)
+            foreach (var (table, rows) in a.Tables ?? [])
+                if (AssignTables.IsDesignRows(table) && rows is [var row, ..] && row.Where(f => Said(f.Value)).ToDictionary() is { Count: > 0 } values) yield return new(table, a.Label + "@" + a.Story, values);
         foreach (var (table, field) in Walls)
             foreach (var (name, rows) in (m.DefinitionTables ?? []).Where(t => t.Key.StartsWith(table, StringComparison.OrdinalIgnoreCase)))
                 foreach (var row in rows)
                     if (row.Where(f => f.Key != field && f.Key != "Story" && Said(f.Value) && EdbSave.HasNoWallPlace(m, field == "Pier", f.Key)).ToDictionary() is { Count: > 0 } values)
                         yield return new(name, row.GetValueOrDefault(field) + "@" + row.GetValueOrDefault("Story"), values);
+        // A composite design group: ETABS's .e2k has a word for the steel and concrete ones alone, and every group of its files has 0 beside them. // ETABS itself
+        foreach (var row in m.DefinitionTables?.GetValueOrDefault(StructureExtras.GroupTable) ?? [])
+            if (row.GetValueOrDefault("Composite") == "Yes") yield return new(StructureExtras.GroupTable, row.GetValueOrDefault("Name") ?? "", new() { ["Composite"] = "Yes" });
+        foreach (var t in DesignChoices.ByTable)
+            foreach (var combo in DesignChoices.Picked(m, t.Kind, t.Item)) yield return new(t.Table, combo, new() { ["ComboType"] = t.Type });
         foreach (var d in ProgramForms.Designs(m.Target))
         {
             var table = d.TablePrefix + ProgramForms.Code(m, d.Kind);
@@ -119,12 +130,34 @@ public static partial class DesignKept
     /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>
     public static void Carry(StructuralModel from, StructuralModel to) => PutBack(to, Of(from));
 
-    static List<string> PutBack(StructuralModel m, IEnumerable<Kept> all)
+    static List<string> PutBack(StructuralModel m, IEnumerable<Kept> read)
     {
+        var all = read.ToList();
         var codes = ProgramForms.Designs(m.Target).Select(d => ProgramForms.Code(m, d.Kind)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var back = new List<string>();
-        foreach (var k in all)
+        // The bracing and stud rows of a frame come back together, in place of those it has.
+        foreach (var rows in all.Where(k => AssignTables.IsDesignRows(k.Table)).GroupBy(k => (k.Table, k.Name)))
+            if ((rows.Key.Table.StartsWith(AssignTables.ShellOverwrites, StringComparison.OrdinalIgnoreCase) ? m.AreaAssigns.Find(a => a.Label + "@" + a.Story == rows.Key.Name) : (Assign?)m.LineAssigns.Find(a => a.Label + "@" + a.Story == rows.Key.Name)) is { } braced)
+            {
+                AssignTables.Set(braced, new Dictionary<string, List<Dictionary<string, string>>> { [rows.Key.Table] = [.. rows.Select(r => new Dictionary<string, string>(r.Values))] });
+                back.Add($"{rows.Key.Name} {rows.Key.Table} ({rows.Count()})");
+            }
+        foreach (var k in all.Where(k => !AssignTables.IsDesignRows(k.Table)))
         {
+            if (k.Table == StructureExtras.GroupTable)
+            {
+                if (!DesignChoices.HasGroup(m, k.Name)) continue;
+                StructureExtras.Set(m, k.Table, k.Name, new Dictionary<string, string>(StructureExtras.Get(m, k.Table, k.Name)) { ["Composite"] = "Yes" });
+                back.Add($"{k.Name} a composite design group");
+                continue;
+            }
+            if (IsCombos(k.Table))
+            {
+                if (Array.Find(DesignChoices.ByTable, t => t.Table == k.Table && t.Type == k.Values.GetValueOrDefault("ComboType")) is not { Kind: { } design } t || !m.Combos.Exists(c => c.Name == k.Name)) continue;
+                ProgramForms.SetPreferenceItems(m, design, new Dictionary<string, string> { ["kept:" + t.Item] = string.Join(";", DesignChoices.Picked(m, design, t.Item).Append(k.Name).Distinct()) });
+                back.Add($"{k.Name} for {t.Type}");
+                continue;
+            }
             if (!codes.Any(c => k.Table.TrimEnd().EndsWith(" - " + c.Trim(), StringComparison.OrdinalIgnoreCase))) continue;
             if (k.Name.Length == 0) ProgramForms.Set(m, k.Table, k.Values);
             else if (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } field })
