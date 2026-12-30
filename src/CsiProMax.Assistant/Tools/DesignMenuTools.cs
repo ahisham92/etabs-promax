@@ -19,7 +19,7 @@ public static class DesignMenuTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("design_menu",
-            "What the Design menu's own commands have picked in the model, for ETABS and SAP2000: each design's combinations by list (Strength, Deflection; SAP2000's concrete also Crack Width) and design groups, the frames whose design procedure is overwritten, the lateral bracing given to frames, and SAP2000's displacement and time period targets.",
+            "What the Design menu's own commands have picked in the model: each design's combinations by list (Strength, Deflection; SAP2000's concrete also Crack Width) and design groups, the frames whose design procedure is overwritten, the lateral bracing given to frames, and SAP2000's displacement and time period targets.",
             """{"type":"object","properties":{}}""",
             Ask.Never, (a, e) => Read(Offline(e).Model)),
         new("set_design_menu",
@@ -117,7 +117,7 @@ public static class DesignMenuTools
             if (Has(a, "studs"))
             {
                 NeedFrames();
-                if (m.Target != ProgramOptions.Etabs) throw new ToolInputException("Additional sections with studs are of ETABS's composite beams.");
+                if (m.Target != ProgramOptions.Etabs) throw new ToolInputException("Additional sections with studs are of ETABS's composite beams."); // ETABS itself
                 Put(DesignSelections.AddedStuds, a.GetProperty("studs"), "Additional sections with studs");
                 done.Add("stud sections");
             }
