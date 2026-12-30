@@ -476,6 +476,25 @@ The eight shapes (C, Z, L, Hat, Box, Pipe, I and T) are written with SAP2000's o
 | A new steel's strain hardening and acceptance strains | The steel record of a changed material | A new steel with values other than SAP2000's defaults |
 | The number of modes of the model's own modal case changed | The modal case's own record | MODAL saved with another Max Number of Modes |
 
+### Definitions SAP2000 has and no save uses (2026-12-30)
+
+No .SDB or export we have (1,339 and 668 files) uses any of these. Their fields and words are those of SAP2000 26.3's own field list. The .s2k from
+the Engine has them all. The .SDB does not: but for the vehicle, the Engine keeps them beside the file, and its Run puts them in through SAP2000's own
+tables before the analysis and reads them back. Opening the .SDB in SAP2000 by hand does not show them.
+
+| What | Built from | What a save would show |
+| --- | --- | --- |
+| Named Sets: Database Tables, Virtual Work, Plot Function Traces, Response Spectrum | The nine tables of the field list; the submenu's words and the forms are not pictured | One set of each kind |
+| A Soil material and its strain-dependent shear points | Kept in the file as an Other material with its hysteresis and angles | One soil material with two points |
+| Time dependence JTG D62-2004 and Eurocode 2-2023 | The field list; starting values from P01's own records | One concrete of each |
+| Tendon relaxation: type, factor, integration, terms, and the CEB-FIP 90 class | The field list; the form is not pictured | One tendon of class 2 with a Dirichlet series |
+| CEB-FIP 90 notional size of a concrete | The field list | One concrete with a size of its own |
+| Parabolic, Bezier and B-spline reference line curves, a Highway Curve in plan and a Circular Curve in elevation | The field list; the file has a straight line in its place. A Circular Curve in plan and a Highway Curve in elevation SAP2000 took before | One line of each curve |
+| Nonprismatic parameters of a frame | The field list; SAP2000's form for them is not found | One frame with Advanced |
+| Fireproofing assigned to a frame | SAP2000's own form and the field list's words | One frame of each of the three types |
+| Target position of a joint | The field list, which says it is not to be set in the tables: the Run does not put it in either, and it has a command but no form | One joint with a target |
+| An HL-93K, HL-93M or HL-93S with a dynamic allowance | A general vehicle: axle loads up by the allowance, the lane load as it is, as the field list says | One HL-93K at 33% |
+
 ## SAFE forms built without a picture or a save
 
 Ahmed 2026-12-23: the last 15 of SAFE 20.1's 127 forms are built from the best evidence, so OK works in every one, and are
@@ -628,7 +647,10 @@ loads (within 1E-11 of the largest), and in the first three modes to the same jo
 | The modes' `FrameJointForce`, `AreaForceShell`, `AreaStressShell`, `AreaStrainShell` and `AreaJointForceShell` | The same as ETABS's on m5. On the large model ETABS did not come back from the first within 3 minutes, so a Run now asks for up to 60 single elements | The timed run's version 23 with `--modes`, on the analysed large model: a line for each call |
 | Combinations built from the load cases | Linear Add and Envelope the same on m5, SAP2000's s5 too. The large model's check was made, its lines are on the PC only | The lines "Combinations (...)" of that run's `results check.txt` |
 | `Joint Drifts` and `Joint Design Reactions` made from the joint results (`JointTables.cs`), when the time limit ended them | Every row the same on m5, all 12 modes too (`samples/joint-tables-m5.txt`). ETABS needs 16 and 9 minutes for the large model's | A Run of the large model: it checks a load case, then more in 3 minutes, and says what it found. A load case it did not reach, and the modes, say "not proven" |
-| Combinations of those two tables: a linear sum's drift from its combined displacements, an envelope's from its parts' drifts with their sign | Linear Add and Envelope the same as ETABS's rows on m5. A drift with a load case of several steps in it, or of an Absolute, SRSS or Range combination, is not made | The same Run: it sets one combination of each kind against ETABS's own |
+| Combinations of those two tables: a linear sum's drift from its combined displacements, an envelope's from its parts' drifts with their sign | Linear Add and Envelope the same as ETABS's rows on m5. Absolute, SRSS and Range combinations, and those with a load case of several steps, are made since 2026-12-30 and only checked against made-up numbers | The same Run: it sets one combination of each kind, and one of each kind with steps in it, against ETABS's own |
+| The first results shown before the program answers (`EarlyResults.cs`, 2026-12-30): from the end of the analysis, by the .LOG file, while the program still writes and saves (407 s on the large model) | The joint, frame and shell rows are the same as ETABS's on m5 and SAP2000's on s5. Whether `.Y`, `.Y_` and `.Y$$` are whole when the .LOG says so is not known; without them nothing is shown early | The proof run's file times, and the time its first results were shown |
+| Base Reactions, Modal Periods And Frequencies, Modal Participating Mass Ratios, Story Drifts and Story Max Over Avg Drifts shown with them (`EarlyTables.cs`), until the program's own are read | Every row ETABS lists for the load cases, modes and a linear sum of m1 to m5. Which of two directions it lists was read from those and one more model: one whose average drift is under a tenth of the other's is left out (the tenth lies between 0.052 and 0.143). SAP2000's own tables were not there to set beside. Several steps, spectra and envelopes are not made | The proof run sets them against ETABS's and SAP2000's tables |
+| Special elements (tendon pieces, frames of a material that is not isotropic and the like) read alone, up to 60 load cases a call, when they are not more than half of the model | Built 2026-12-30, on a stand-in program | The Run of a model with such elements (the SAP2000 port model), with its time |
 | A shell result of a mode after the first few (8 of 30 on the large model), given when it is picked | The same rows as in the whole, on m5 and s5 | The timed run with `--modes`, for one of them |
 | `Modal Direction Factors` read last, for up to 7 minutes | ETABS came back with it in 134, 266 and 268 seconds | A Run of the large model that brings it |
 | A minimised ETABS window kept up while a file opens | A file opened in a minimised ETABS gave error miOpen and half a model | A Run started with the window minimised |

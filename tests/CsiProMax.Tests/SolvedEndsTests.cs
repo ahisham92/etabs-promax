@@ -163,7 +163,7 @@ static class SolvedEndsTests
             Check(m.GiveReleases(n => n == name[..^2] ? Springs((11, 0)) : null) == 0, "a release at the frame's other end is not this piece's");
             var w = SolvedResultsTests.Writer(folder);
             w.Fast(link, SolvedResultsTests.Calls);
-            Check(!w.Solved!.Calls.Contains("FrameForce") && w.SolvedNotes.Any(n => n.Contains("end releases")), string.Join("; ", w.SolvedNotes));
+            Check(w.Solved!.Calls.Contains("FrameForce") && w.Solved.OddObjects("FrameForce").Count == 1, "without its releases only that element is read from the program: " + string.Join("; ", w.SolvedNotes));
             Directory.Delete(Path.Combine(folder, "results"), true);
 
             // a spring against twist so stiff that it is as good as fixed: ETABS's own numbers of the fixed beam (one in bending would also make the offset rigid)

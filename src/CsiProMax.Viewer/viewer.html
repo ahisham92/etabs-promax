@@ -2227,7 +2227,7 @@ function defaultStorySpec() {
   const t = Object.values(P.tables).find(t => norm(t.name) === "storydrifts" && t.rows.length) || storyTables()[0];
   if (!t) return null;
   const f = t.fields.find(x => norm(x) === "drift") || numericCols(t, new Set([col(t.fields, "Story")]))[0].name;
-  return {kind: "story", table: t.name, fields: [f], case: drifts.has(res.case) ? res.case : (tableCases(t).find(c => !/mode/i.test(c)) || tableCases(t)[0] || ""), title: norm(t.name) === "storydrifts" ? "Maximum story drift" : t.name};
+  return {kind: "story", table: t.name, fields: [f], case: drifts.has(res.case) ? res.case : (tableCases(t).find(c => !/mode/i.test(c)) || tableCases(t)[0] || ""), title: (norm(t.name) === "storydrifts" ? "Maximum story drift" : t.name) + (t.said ? " (not proven yet)" : "")};
 }
 function showPlot(spec) {
   plotSpec = spec;
@@ -6913,7 +6913,7 @@ function buildTree() {
       node("mov", "Moving Loads", null, one("Paths", "m:ex:lanes") + one("Vehicles", "m:ex:vehicles") + one("Vehicle Classes", "m:ex:classes")) + one("Floor Vibration Excitation Sets", "m:sapExcite")) +
     node("named", "Named Output Items", null, (cuts.length ? defs("cuts", "Section Cuts", cuts, "m:st:cut") : one("Section Cuts", "m:st:cut")) + one("Generalized Displacements", "m:dt:Generalized Displacement Definitions") +
       node("push", "Pushover Parameter Sets", null, [["ATC 40 Capacity Spectrum", "ATC40"], ["FEMA 356 Coefficient Method", "FEMA356"], ["ASCE 41-13 NSP", "ASCE 41-13 NSP"], ["FEMA 440 Equivalent Linearization", "FEMA440 Equivalent Linearization"], ["Force Displacement", "Force Displacement"]].map(([t, a]) => one(t, "m:dt:Pushover Parameters - " + a)).join("")) +
-      node("nset", "Named Sets", null, one("Pushover Curves", "m:dt:Named Sets - Pushover"))), true);
+      node("nset", "Named Sets", null, sapNamedSets.map(([t, a]) => one(t.replace("...", ""), "m:dt:" + a)).join(""))), true);
   const model = sap && window.cpmLive ? sapModel() : node("model", "Model", null,
     node("project", "Project", null, `<div class="leaf">Program<span class="n">${esc(progLabel(program) + (man.etabs && !/modeler/i.test(man.etabs) ? " " + man.etabs : ""))}</span></div><div class="leaf">Units<span class="n">${esc(unitsText)}</span></div><div class="leaf">${esc(tw.analysed)}</div>`) +
     node("layout", sap ? "Coordinate Systems" : "Structure Layout", null,
@@ -7351,7 +7351,7 @@ function drawTable() {
   tRows = [];
   for (let i = 0; i < t.rows.length; i++) { const r = t.rows[i]; if (cv && c >= 0 && (oneMode ? caseKey(t, r, c, mst, msn) : String(r[c])) !== cv) continue; if (names && !names.has(String(r[nc]))) continue; if (tests.length && !tests.every(([k, f]) => f(r[k]))) continue; tRows.push(i); }
   if (tSort >= 0) { const k = tSort, nm = t.numeric && t.numeric[k]; tRows.sort((a, b) => { const x = t.rows[a][k], y = t.rows[b][k]; const d = nm ? (parseFloat(x) || 0) - (parseFloat(y) || 0) : String(x).localeCompare(String(y), undefined, {numeric: true}); return tDown ? -d : d; }); }
-  $("count").textContent = tRows.length.toLocaleString() + " of " + t.rows.length.toLocaleString() + " rows" + (t.left_out ? " · " + t.left_out.toLocaleString() + " more were not packed" : "");
+  $("count").textContent = tRows.length.toLocaleString() + " of " + t.rows.length.toLocaleString() + " rows" + (t.left_out ? " · " + t.left_out.toLocaleString() + " more were not packed" : "") + (t.said ? " · " + t.said : "");
   $("grid").querySelectorAll("thead th[data-i]").forEach(th => { const i = +th.dataset.i; th.textContent = t.fields[i] + (i === tSort ? (tDown ? " ▼" : " ▲") : ""); });
   paintRows();
 }
@@ -8191,7 +8191,7 @@ function modelerMenus(m) {
     m.Tools = etgToolsMenu((m.Tools || []).filter(Boolean)); }
   else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(program === "safe" && d.design === "slab" ? [["Select Design Combinations...", "m:safeCombos"]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
   // SAP2000's design inputs that have a table of their own, by the tables' names: no picture of SAP2000's Design menu shows its words for
-  // them. Kept beside the .SDB and put into SAP2000 at the Run (SapKept.Tables, 2026-12-30).
+  // them. Kept beside the .SDB and put into SAP2000 at the Run (SapKept, 2026-12-30).
   if (program === "sap2000") m.Design = [...(m.Design || []), 0, ["Design Tables", [["Frame Design Bracing - Point...", "m:dt:Frame Design Bracing - Point"], ["Frame Design Bracing - Uniform...", "m:dt:Frame Design Bracing - Uniform"],
     ["Area Design Requests...", "m:dt:Area Design Requests"], ["Steel Frame Design Lateral Displacement Targets...", "m:dt:Steel Frame Design Lateral Displacement Targets"], ["Steel Frame Design Time Period Targets...", "m:dt:Steel Frame Design Time Period Targets"]]]];
   // SAFE 20.1: a selected beam opens Beam Design Overwrites too (Design/Beam Design Overwrites).
@@ -9143,6 +9143,14 @@ function safeDefineMenu() {
     ["Load Patterns...", "m:patterns"], ["Shell Uniform Load Sets...", "m:dt:Shell Uniform Load Sets"], 0, ["Load Cases...", "m:cases"], ["Load Combinations...", "m:combos"], 0,
     ["Table Named Sets...", "m:etdTableSets"]];
 }
+// SAP2000's Define > Named Sets, each with its own tables; Bridge named sets are CSiBridge's. Its submenu is not pictured yet: only Pushover Curves'
+// words are SAP2000's, the others follow its table names.
+const sapNamedSets = [["Database Tables...", "Named Sets - Database Tables 1 - General|Named Sets - Database Tables 2 - Selections"], ["Virtual Work...", "Named Sets - Virtual Work"], ["Pushover Curves...", "Named Sets - Pushover"],
+  ["Response Spectrum...", "Named Sets - Response Spectrum 1 - General|Named Sets - Response Spectrum 2 - Joints|Named Sets - Response Spectrum 3 - Damping|Named Sets - Response Spectrum 4 - User Freq/Periods"],
+  ["Plot Function Traces...", "Named Sets - Plot Function Traces 1 - General|Named Sets - Plot Function Traces 2 - Vertical Functions"]];
+// The words SAP2000's own field list gives for these, picked from a list in the table form.
+const sapNamedWords = {SortOrder: ["Elem, Cases", "Cases, Elem"], DirectHist: ["Envelopes", "StepByStep"], ModalHist: ["Envelopes", "StepByStep"], NLStatic: ["Last Step", "StepByStep"], Combo: ["Envelopes", "Correspondence", "MultiValued"], Steady: ["Envelopes", "Frequencies"], PSD: ["RMS", "At PSD"], Multistep: ["Envelopes", "StepByStep"], SSType: ["Magnitude", "Phased"], SteadyOpt: ["Phases", "Magnitude", "All"],
+  SelectType: ["Table", "LoadPattern", "LoadCase", "Combo", "GenDispl", "SectionCut", "VWNamedSet", "RSNamedSet", "PFNamedSet"], ValueType: ["Relative", "Absolute"], LineType: ["Solid", "Dashed", "Dotted"], OrdType: ["SD", "SV", "PSV", "SA", "PSA"]};
 function hmDefineMenu() {
   const dt = label => { const x = defTables.find(t => t[0] === label); return x ? only(x[2] || ["etabs"], [program === "sap2000" && x[3] || x[0], "m:dt:" + x[1].join("|")]) : 0; };
   const springs = [["Point Springs...", "m:spr:point"], ["Line Springs...", "m:spr:line"], ["Area Springs...", "m:spr:area"], only(["etabs"], 0), only(["etabs"], ["Soil Profiles...", "m:spr:soil"]), only(["etabs"], ["Isolated Column Footings...", "m:spr:footing"])];
@@ -9166,7 +9174,7 @@ function hmDefineMenu() {
     ["Moving Loads", [["Paths...", "m:ex:lanes"], ["Vehicles...", "m:ex:vehicles"], ["Vehicles Classes...", "m:ex:classes"], ["Moving Load Case Results Saved...", "m:sapMoveSaved"]]], ["Floor Vibration", [["Excitation Sets...", "m:sapExcite"]]], 0,
     ["Named Property Sets", [["Frame Modifiers...", "m:sapNs:fmod"], ["Area Modifiers...", "m:sapNs:amod"], ["Frame Releases...", "m:sapNs:frel"]]],
     ["Pushover Parameter Sets", [tab("ATC 40 Capacity Spectrum...", "Pushover Parameters - ATC40"), tab("FEMA 356 Coefficient Method...", "Pushover Parameters - FEMA356"), tab("ASCE 41-13 NSP...", "Pushover Parameters - ASCE 41-13 NSP"),
-      tab("FEMA 440 Equivalent Linearization...", "Pushover Parameters - FEMA440 Equivalent Linearization"), tab("Force Displacement...", "Pushover Parameters - Force Displacement")]], ["Named Sets", [tab("Pushover Curves...", "Named Sets - Pushover")]]];
+      tab("FEMA 440 Equivalent Linearization...", "Pushover Parameters - FEMA440 Equivalent Linearization"), tab("Force Displacement...", "Pushover Parameters - Force Displacement")]], ["Named Sets", sapNamedSets.map(([t, a]) => [t, "m:dt:" + a])]];
   if (program === "safe") return safeDefineMenu();
   // ETABS 23.2's Define menu and its Section Properties submenu, item for item and in its order (pictured Define/00 Define
   // menu, 00 Section Properties submenu). The Engine's own extras the menu does not have follow its last separator, so
@@ -10284,7 +10292,7 @@ async function sapGrlForm() {
   let lines = (((await hmRun("general_reference_line", {}, true)) || {}).result || {}).lines || [], added = null;
   const d = dialog("General Reference Lines", `<div class="g2"><span>Gen Ref Lines</span><span></span></div><div style="display:grid;grid-template-columns:1fr auto;gap:8px">
     <div><input id="grN" style="width:100%" value="GRL1"><select id="grL" size="6" style="width:100%;margin-top:4px"></select></div>
-    <div style="display:flex;flex-direction:column;gap:4px"><button type="button" id="grAdd">Add New Gen Ref Line Name</button><button type="button" id="grChg">Change Gen Ref Line Name</button><button type="button" id="grDel">Delete Gen Ref Line</button></div></div>`,
+    <div style="display:flex;flex-direction:column;gap:4px"><button type="button" id="grAdd">Add New Gen Ref Line Name</button><button type="button" id="grChg">Change Gen Ref Line Name</button><button type="button" id="grDel">Delete Gen Ref Line</button><button type="button" id="grPts">Points and Curves...</button></div></div>`,
     [["OK", d => {
       const name = added || q(d, "#grL").value;
       if (!name) return true;
@@ -10302,7 +10310,34 @@ async function sapGrlForm() {
     lines = ((j || {}).result || {}).lines || lines; paint();
   };
   q(d, "#grDel").onclick = async () => { const n = q(d, "#grL").value; if (!n) return; if (n === added) { added = null; paint(); return; } const j = await hmRun("general_reference_line", {name: n, delete: true}); lines = ((j || {}).result || {}).lines || []; paint(); };
+  q(d, "#grPts").onclick = () => { const l = lines.find(x => x.name === q(d, "#grL").value); if (!l) return formError(d, "Pick a line that is drawn already."); formError(d, ""); sapGrlPoints(l, r => { lines = r; paint(); }); };
   paint();
+}
+// A general reference line's plan and elevation points, each with its curve and that curve's own values, by the words and fields of SAP2000's tables
+// General Reference Line 02 and 03. SAP2000's form for it is not pictured yet.
+const sapGrlCurves = {None: [], "Circular Curve": ["Radius"], "Highway Curve": ["Radius", "CurveLength"], "Parabolic Curve": ["AngleSym", "SlopeRate"], "Bezier Curve": ["NumContPts", "NumDiscPts"], "BSpline Curve": ["NumContPts", "NumDiscPts", "CurveOrder"], "Bezier Child": ["BezierPar"], "BSpline Child": ["BSplinePar"]};
+const sapGrlFields = {Radius: "Radius", CurveLength: "Curve Length", AngleSym: "Angle of Symmetry", SlopeRate: "Slope Rate", NumContPts: "Control Points", NumDiscPts: "Discretization Points", CurveOrder: "Curve Order", BezierPar: "Parent Point", BSplinePar: "Parent Point"};
+function sapGrlPoints(line, then) {
+  const g = line.general || {}, rows = {plan: (line.plan || []).map(r => ({...r})), elevation: (line.elevation || []).map(r => ({...r}))}, at = {plan: ["X", "Y"], elevation: ["S", "Z"]};
+  const d = dialog("General Reference Line " + line.name, `<div id="gpB"></div>`, [["OK", d => {
+    read();
+    const bad = ["plan", "elevation"].find(k => rows[k].length < 2 || rows[k].some(r => at[k].some(a => r[a] === "" || r[a] == null || !isFinite(+r[a]))));
+    if (bad) { formError(d, `The line has two points or more in ${bad}, each with ${at[bad].join(" and ")}.`); return false; }
+    const curve = r => Object.fromEntries(["CurveType", ...sapGrlCurves[r.CurveType || "None"]].map(k => [k, r[k] || (k === "CurveType" ? "None" : "")]));
+    return submit(d, "general_reference_line", {name: line.name, points: rows.plan.map(r => [+r.X, +r.Y]), curves: rows.plan.map(curve), elevation: rows.elevation.map(r => ({S: r.S, Z: r.Z, ...curve(r)})), coord_sys: g.CoordSys || "GLOBAL",
+      ...(+g.DiscLength > 0 ? {max_segment_length: +g.DiscLength} : {}), ...(+g.DiscAngle > 0 ? {max_angle: +g.DiscAngle} : {}), color: g.Color || "Magenta", visible: g.Visible !== "No"}, async () => then((((await hmRun("general_reference_line", {}, true)) || {}).result || {}).lines || []));
+  }, true], ["Cancel"]], {width: 640});
+  const read = () => d.querySelectorAll("#gpB [data-r]").forEach(tr => tr.querySelectorAll("[data-k]").forEach(x => rows[tr.dataset.t][+tr.dataset.r][x.dataset.k] = x.value.trim()));
+  const paint = () => {
+    q(d, "#gpB").innerHTML = ["plan", "elevation"].map(k => `<fieldset><legend>${k === "plan" ? "Plan Points" : "Elevation Points"}</legend><div style="max-height:30vh;overflow:auto"><table class="list hmgrid"><tr><th></th>${at[k].map(a => `<th>${a}</th>`).join("")}<th>Curve Type</th><th>Curve values</th><th></th></tr>
+      ${rows[k].map((r, i) => `<tr data-t="${k}" data-r="${i}"><td>${i + 1}</td>${at[k].map(a => `<td><input data-k="${a}" style="width:80px" value="${esc(r[a] ?? "")}"></td>`).join("")}<td><select data-k="CurveType">${opts(Object.keys(sapGrlCurves), r.CurveType || "None")}</select></td>
+        <td>${sapGrlCurves[r.CurveType || "None"].map(f => `<label>${sapGrlFields[f]} <input data-k="${f}" style="width:64px" value="${esc(r[f] ?? "")}"></label>`).join(" ")}</td><td><button data-x="${k}:${i}">Delete</button></td></tr>`).join("")}</table></div><button data-a="${k}">Add Point</button></fieldset>`).join("");
+    d.querySelectorAll('#gpB [data-k="CurveType"]').forEach(x => x.onchange = () => { read(); paint(); });
+    d.querySelectorAll("#gpB [data-x]").forEach(b => b.onclick = () => { read(); const [k, i] = b.dataset.x.split(":"); rows[k].splice(+i, 1); paint(); });
+    d.querySelectorAll("#gpB [data-a]").forEach(b => b.onclick = () => { read(); rows[b.dataset.a].push({CurveType: "None"}); paint(); });
+  };
+  paint();
+  return d;
 }
 // Draw Frame/Cable/Tendon draws a cable or tendon when its Line Object Type says so.
 function sapDrawK() {
@@ -13995,7 +14030,8 @@ function hmSapFrameWind() { return sapFrameOverwrites(false); }
 // Assign > Frame Loads > Fireproofing: Fireproofing Type (Sprayed On with Auto Perimeter, with User Perimeter, Encased
 // in Concrete Box), Parameters (weight per volume, thickness or cover thickness, the user perimeter or Fireproofing on
 // Top Flange), Load Options (self weight, frame gravity loads, this load pattern) and Replace or Delete.
-const sapFireTypes = [["Sprayed Auto", "Sprayed On Fireproofing with Auto Perimeter"], ["Sprayed User", "Sprayed On Fireproofing with User Perimeter"], ["Concrete Box", "Encased in Concrete Box"]];
+// The words before each are the ones SAP2000's own field list gives (2026-12-30).
+const sapFireTypes = [["Sprayed (Auto Perimeter)", "Sprayed On Fireproofing with Auto Perimeter"], ["Sprayed (User Perimeter)", "Sprayed On Fireproofing with User Perimeter"], ["Concrete Encased", "Encased in Concrete Box"]];
 async function hmSapFrameFireproofing() {
   const s = await sapLdStart("frame"); if (!s) return; const {names, defs, u} = s;
   const si = u.f === "kN" && u.l === "m", dW = si ? 2.3563 : 0, dT = si ? 0.05 : 0, dP = si ? 0.6 : 0;
@@ -14012,18 +14048,18 @@ async function hmSapFrameFireproofing() {
     sapOkCloseApply(async d => {
       const type = q(d, "[name=fpT]:checked").value, inPat = q(d, "#fpLP").checked;
       const row = {Type: type, Density: sapLdNum(d, "#fpW"), Thickness: sapLdNum(d, "#fpTh"), SelfWt: q(d, "#fpSW").checked ? "Yes" : "No", GravLoad: q(d, "#fpGL").checked ? "Yes" : "No",
-        ...(type === "Sprayed User" ? {UserPerim: sapLdNum(d, "#fpPe")} : {TopFlange: q(d, "#fpTop").checked ? "Yes" : "No"}), ...(inPat ? {LoadPat: q(d, "#fpPat").value} : {})};
+        ...(type === sapFireTypes[1][0] ? {UserPerim: sapLdNum(d, "#fpPe")} : {TopFlange: q(d, "#fpTop").checked ? "Yes" : "No"}), ...(inPat ? {LoadPat: q(d, "#fpPat").value} : {})};
       return sapLdSet(d, "Frame Fireproofing Assignments", names, null, q(d, "[name=fpO]:checked").value, [row]);
     }), {width: 560});
   const pats = defs.load_patterns.map(p => p.name);
   const sync = () => {
-    const t = q(d, "[name=fpT]:checked").value, user = t === "Sprayed User";
+    const t = q(d, "[name=fpT]:checked").value, user = t === sapFireTypes[1][0];
     d.querySelectorAll(".fpUP").forEach(x => x.style.display = user ? "" : "none"); q(d, "#fpTF").style.display = user ? "none" : "";
-    q(d, "#fpTL").textContent = t === "Concrete Box" ? "Fireproofing Cover Thickness" : "Fireproofing Thickness";
+    q(d, "#fpTL").textContent = t === sapFireTypes[2][0] ? "Fireproofing Cover Thickness" : "Fireproofing Thickness";
     const on = q(d, "#fpLP").checked, P = q(d, "#fpPat"); P.disabled = !on; P.innerHTML = on ? opts(pats, P.value || pats[0]) : "";
   };
   d.querySelectorAll("[name=fpT]").forEach(r => r.onchange = sync); q(d, "#fpLP").onchange = sync;
-  q(d, "#fpR").onclick = () => { q(d, "[name=fpT][value='Sprayed Auto']").checked = q(d, "[name=fpO][value=replace]").checked = true; q(d, "#fpW").value = dW; q(d, "#fpTh").value = dT; q(d, "#fpPe").value = dP;
+  q(d, "#fpR").onclick = () => { q(d, "[name=fpT]").checked = q(d, "[name=fpO][value=replace]").checked = true; q(d, "#fpW").value = dW; q(d, "#fpTh").value = dT; q(d, "#fpPe").value = dP;
     q(d, "#fpTop").checked = q(d, "#fpLP").checked = false; q(d, "#fpSW").checked = q(d, "#fpGL").checked = true; sync(); };
   sync();
   return d;
@@ -14592,9 +14628,26 @@ async function hmSapFrameSectionsAssign() {
   const defs = await hmDefs(), list = [...defs.frame_sections.map(s => s.name), "None"];
   const now = (objOf([...sel].find(id => (objOf(id) || {}).type === "f")) || {}).section;
   const d = dialog("Assign Frame Sections", `<select id="fsL" size="16" style="width:100%;height:330px">${opts(list, now || list[0])}</select>
-    <div style="text-align:center;margin-top:10px"><button id="fsD" style="width:220px">Define Sections...</button></div>`,
+    <div style="text-align:center;margin-top:10px"><button id="fsD" style="width:220px">Define Sections...</button></div><div style="text-align:center;margin-top:6px"><button id="fsNP" style="width:220px" title="How a nonprismatic section lies along the frame">Nonprismatic Parameters...</button></div>`,
     sapOkCloseApply(async d => { const s = q(d, "#fsL").value; return sapDone(await hmRun("set_section", {frames: names, section: s})); }), {width: 340});
   q(d, "#fsD").onclick = () => modelAct("frameSections");
+  q(d, "#fsNP").onclick = () => hmSapNonprismatic(names);
+  return d;
+}
+// A nonprismatic section's parameters on the frame, SAP2000's NPSectType, NPSectLen and NPSectRD of its Frame Section Assignments table: Default (the
+// section is as long as the frame) or Advanced. Where SAP2000 shows them is not pictured yet, so they open from the section form.
+async function hmSapNonprismatic(names) {
+  const got = await sapObjRows(names.slice(0, 1)), r = ((got ? got.by[names[0]] : {})["Frame Nonprismatic Section Assignments"] || [])[0] || {}, adv = r.NPSectType === "Advanced", u = hmU();
+  const d = dialog("Nonprismatic Section Parameters", `<fieldset><legend>Parameters</legend><label style="display:block"><input type="radio" name="npO" value="Default" ${adv ? "" : "checked"}> Default</label><label style="display:block"><input type="radio" name="npO" value="Advanced" ${adv ? "checked" : ""}> Advanced</label>
+    <div class="g2" style="margin-top:6px"><span>Total Nonprismatic Section Length, ${u.l}</span><input id="npL" type="number" step="any" value="${esc(r.NPSectLen || "")}"><span>Relative Distance along the Section to the Frame's I-End</span><input id="npR" type="number" step="any" value="${esc(r.NPSectRD || "0")}"></div></fieldset>`,
+    [["OK", async d => {
+      const on = q(d, "[name=npO]:checked").value === "Advanced", L = q(d, "#npL").value, R = q(d, "#npR").value;
+      if (on && (!(+L > 0) || R === "" || !(+R >= 0 && +R <= 1))) { formError(d, "The length is above 0 and the relative distance from 0 to 1."); return false; }
+      if (await sapLdSet(d, "Frame Nonprismatic Section Assignments", names, null, on ? "replace" : "delete", [{NPSectType: "Advanced", NPSectLen: L, NPSectRD: R}])) d.close();
+      return false;
+    }, true], ["Cancel"]], {width: 470});
+  const sync = () => { q(d, "#npL").disabled = q(d, "#npR").disabled = q(d, "[name=npO]:checked").value !== "Advanced"; };
+  d.querySelectorAll("[name=npO]").forEach(x => x.onchange = sync); sync();
   return d;
 }
 // Assign > Frame > Property Modifiers: Property Modifiers for Analysis, Reset Form.
@@ -19232,7 +19285,8 @@ async function hmDefineTable(spec) {
   let name = names[0] || "", rows = {};
   const load = n => { rows = Object.fromEntries(tables.map(t => [t, dd.tables[t].rows.filter(r => r[key(t)] === n).map(r => ({...r}))])); for (const t of tables) if (!rows[t].length) rows[t] = [{}]; };
   load(name);
-  const cell = (k, v) => wallOver && wallPicks[k] ? `<select data-k="${k}">${opts(wallPicks[k].includes(v || wallPicks[k][0]) ? wallPicks[k] : [...wallPicks[k], v], v || wallPicks[k][0])}</select>` : wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu|FrameSupportedWall|BotStrWall|ShortLimbWall|EnergyDisMem|ProtectedZone|NeglectConcTensStiff)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
+  const named = program === "sap2000" && /^Named Sets - /.test(spec);
+  const cell = (k, v) => named && sapNamedWords[k] ? `<select data-k="${k}">${opts([...new Set(["", ...sapNamedWords[k], v || ""])], v || "")}</select>` : wallOver && wallPicks[k] ? `<select data-k="${k}">${opts(wallPicks[k].includes(v || wallPicks[k][0]) ? wallPicks[k] : [...wallPicks[k], v], v || wallPicks[k][0])}</select>` : wallOver && /^(DoDesign|Seismic|ConsiderVc|IgnorePu|FrameSupportedWall|BotStrWall|ShortLimbWall|EnergyDisMem|ProtectedZone|NeglectConcTensStiff)$/.test(k) ? `<select data-k="${k}">${opts(["Program Determined", "Yes", "No"], v || "Program Determined")}</select>`
     : wallOver && /^(CheckCompBlock|NonPlanar)$/.test(k) ? `<select data-k="${k}">${opts(["No", "Yes"], v || "No")}</select>` : wallOver && k === "Story" ? `<select data-k="Story">${opts([["", ""], ...stories.slice(1).map(s => [s.name, s.name])], v || "")}</select>` : asgYesNo.test(k) || /\?$/.test(k) ? `<input data-k="${k}" type="checkbox" ${v === "Yes" ? "checked" : ""}>` : `<input data-k="${k}" value="${esc(v ?? "")}">`;
   const d = dialog(/^Hinges Def/.test(tables[0]) ? "Hinge Property Data" : tables[0].replace(/ Definitions?$/, ""), `<div class="g2"><span>Name</span><span><select id="dtN">${opts(names, name)}</select> <input id="dtNew" placeholder="new name" style="width:120px"> <button id="dtGo">New</button></span></div>
     <div id="dtB"></div><p class="kv">The fields are as the program's own table holds them, in the model's units. Leave a row empty to drop it.</p>`,
@@ -19240,7 +19294,7 @@ async function hmDefineTable(spec) {
   const read = () => d.querySelectorAll("#dtB [data-t]").forEach(tr => tr.querySelectorAll("[data-k]").forEach(x => rows[tables[+tr.dataset.t]][+tr.dataset.r][x.dataset.k] = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value.trim()));
   const fieldsOf = t => dd.tables[t].fields.slice(1);
   const paint = () => {
-    q(d, "#dtB").innerHTML = tables.map((t, ti) => `<fieldset><legend>${esc(t)}</legend><div class="scroll" style="max-height:40vh"><table class="list hmgrid"><tr>${fieldsOf(t).map(f => `<th>${esc(f[1])}</th>`).join("")}<th></th></tr>${rows[t].map((r, i) =>
+    q(d, "#dtB").innerHTML = tables.map((t, ti) => `<fieldset style="min-width:0"><legend>${esc(t)}</legend><div class="scroll" style="max-height:40vh"><table class="list hmgrid"><tr>${fieldsOf(t).map(f => `<th>${esc(f[1])}</th>`).join("")}<th></th></tr>${rows[t].map((r, i) =>
       `<tr data-t="${ti}" data-r="${i}">${fieldsOf(t).map(f => `<td>${cell(f[0], r[f[0]])}</td>`).join("")}<td><button data-del="${ti}:${i}">Delete</button></td></tr>`).join("")}</table></div><button data-add="${ti}">Add Row</button></fieldset>`).join("");
     d.querySelectorAll("#dtB [data-del]").forEach(b => b.onclick = () => { read(); const [ti, i] = b.dataset.del.split(":").map(Number); rows[tables[ti]].splice(i, 1); if (!rows[tables[ti]].length) rows[tables[ti]] = [{}]; paint(); });
     d.querySelectorAll("#dtB [data-add]").forEach(b => b.onclick = () => { read(); rows[tables[+b.dataset.add]].push({}); paint(); });
@@ -19249,6 +19303,7 @@ async function hmDefineTable(spec) {
     if (!name) return formError(d, "Give the definition a name (New).");
     if (i >= tables.length) return;
     const kept = rows[tables[i]].filter(r => Object.values(r).some(v => v !== "" && v !== "No" && v !== "Program Determined"));
+    if (named && !i && tables.length > 1 && !kept.length && tables.slice(1).some(t => rows[t].some(r => Object.values(r).some(Boolean)))) return formError(d, `Give ${tables[0]} a value too: the set's other rows belong to it.`), false;
     if (i === tables.length - 1) return submit(d, "define_table_rows", {table: tables[i], name, rows: kept});
     const j = await hmRun("define_table_rows", {table: tables[i], name, rows: kept}); if (!j.ok) return formError(d, j.error);
     return dtSave(d, i + 1);
@@ -19419,6 +19474,8 @@ const matColorCss = c => ({Gray8Dark: "#808080", Green: "#00ff00", Gray4: "#9a9a
 const matCurves = {Concrete: ["Simple", "Mander", "User"], Steel: ["Simple", "User"], Rebar: ["Simple", "Park", "User"], Tendon: ["250ksi", "270ksi", "User"], Masonry: ["Simple", "User"]};
 // In ETABS's order (Define/Materials 18 time dependent type list.jpg: ACI 209R-92 down to NZS 3101-2006; User, below the
 // picture's fold, stays last).
+// SAP2000 26.3 has two more (its Table and Field Keys, 2026-12-30): Eurocode 2-2023 and JTG D62-2004.
+const matTimeCodesNow = () => program === "sap2000" ? ["CEB-FIP 90", "CEB-FIP 2010", "ACI 209R-92", "User", "JTG D62-2004", "Eurocode 2-2004", "Eurocode 2-2023", "AS 3600-2009", "AS 3600-2018", "GL2000", "NZS 3101-2006"] : matTimeCodes;
 const matTimeCodes = ["ACI 209R-92", "AS 3600-2009", "AS 3600-2018", "CEB-FIP 90", "CEB-FIP 2010", "Eurocode 2-2004", "GL2000", "NZS 3101-2006", "User"];
 const matLabels = {STRAINATFC: "Strain at f'c", STRAINATULTIMATE: "Ultimate strain capacity", STRAINATHARDENING: "Strain at onset of strain hardening", STRAINATMAXSTRESS: "Strain at maximum stress", STRAINATRUPTURE: "Strain at rupture",
   FINALSLOPE: "Final slope (multiplier on E)", ENERGYDEGFACT: "Energy degradation factor", IOTENSION: "Immediate Occupancy, tension", LSTENSION: "Life Safety, tension", CPTENSION: "Collapse Prevention, tension",
@@ -19457,14 +19514,15 @@ const matLib = {
 // Region User: the type's usual values, for the user to change in Material Property Data.
 const matUser = {Concrete: ["4000Psi", 24855.6, 23.563, 0.2, 9.9e-6, {FC: 27.579}], Steel: ["Steel", 199948, 76.973, 0.3, 1.17e-5, {FY: 344.74, FU: 448.16, FYE: 379.21, FUE: 492.98}],
   Rebar: ["Rebar", 199948, 76.973, 0, 1.17e-5, {FY: 413.69, FU: 620.53, FYE: 455.05, FUE: 682.58}], Tendon: ["Tendon", 196501, 76.973, 0, 1.17e-5, {FY: 1675.4, FU: 1861.6}],
-  Aluminum: ["Aluminum", 69637, 26.6018, 0.33, 2.36e-5, {}], ColdFormed: ["ColdFormed", 203395, 76.973, 0.3, 1.17e-5, {FY: 344.74, FU: 448.16}], Masonry: ["Masonry", 12411, 18.85, 0.2, 8.1e-6, {}], Other: ["Other", 199948, 76.973, 0.3, 1.17e-5, {}]};
+  Aluminum: ["Aluminum", 69637, 26.6018, 0.33, 2.36e-5, {}], ColdFormed: ["ColdFormed", 203395, 76.973, 0.3, 1.17e-5, {FY: 344.74, FU: 448.16}], Masonry: ["Masonry", 12411, 18.85, 0.2, 8.1e-6, {}], Other: ["Other", 199948, 76.973, 0.3, 1.17e-5, {}],
+  Soil: ["Soil", NaN, NaN, NaN, NaN, {}]}; // no elastic values: SAP2000's own for a soil are not known, so the engineer gives them
 function matPreset(region, type, standard, grade, u, taken) {
   const lib = region !== "User" && ((matLib[region] || {})[type] || {})[standard], g = lib && (lib.find(x => x[1] === grade) || lib[0]);
   const [name, gradeName, E, W, U, A, str] = g ? g : [matUser[type][0], "", ...matUser[type].slice(1)];
   const tf = tempUnit(u) === "F" ? 1 / 1.8 : 1, values = {E: toModel(u, E * 1000, 1, 2), WEIGHTPERVOLUME: toModel(u, W, 1, 3), A: A * tf};
   if (!/Rebar|Tendon/.test(type)) values.U = U;
   for (const k in str) values[k] = toModel(u, str[k] * 1000, 1, 2);
-  for (const k in values) values[k] = +values[k].toPrecision(7);
+  for (const k in values) if (isFinite(values[k])) values[k] = +values[k].toPrecision(7); else delete values[k];
   let n = name, i = 1; while (taken.includes(n)) n = name + "-" + i++;
   return {name: n, type, grade: gradeName, values, region, standard};
 }
@@ -19714,7 +19772,7 @@ async function hmSapMaterial(m, after, copy, preset, options) {
   const box = (id, label, k, cls) => `<span>${esc(label)}</span><input id="${id}" ${cls || ""} value="${esc(fmt(getO(k)))}">`;
   const unitsBox = `<fieldset style="margin:0"><legend>Units</legend><select id="mUn">${opts(sapUnitNames, sapUnitName(mu))}</select></fieldset>`;
   const weight = `<fieldset style="margin:0;flex:1"><legend>Weight and Mass</legend><div class="g2">${box("mW", "Weight per Unit Volume", "WEIGHTPERVOLUME")}<span>Mass per Unit Volume</span><input id="mM" ${advanced ? "" : 'class="grey" readonly'}></div></fieldset>`;
-  const otherBox = st.type === "Other" ? "" : `<fieldset><legend>Other Properties For ${esc(sapMatTypeName(st.type))} Materials</legend><div class="g2">${other.map(([k, label], i) => box("mO" + i, label, k)).join("")}
+  const otherBox = st.type === "Other" || st.type === "Soil" && advanced ? "" : st.type === "Soil" ? `<fieldset><legend>Other Properties For Soil Materials</legend><button id="mSoil">Soil Data...</button></fieldset>` : `<fieldset><legend>Other Properties For ${esc(sapMatTypeName(st.type))} Materials</legend><div class="g2">${other.map(([k, label], i) => box("mO" + i, label, k)).join("")}
       ${st.type === "Concrete" ? `<label style="grid-column:1/3"><input type="checkbox" id="mLw" ${row("Concrete Data").LtWtConc === "Yes" ? "checked" : ""}> Lightweight Concrete</label><span style="padding-left:20px">Shear Strength Reduction Factor</span><input id="mLf" value="${esc(row("Concrete Data").LtWtFact || "")}">` : ""}
       ${st.type === "Aluminum" ? `<span>Aluminum Type</span><select id="mAt">${opts(["Wrought", "Cast-Mold", "Cast-Sand"], row("Aluminum Data").AlumType || "Wrought")}</select><span>Alloy</span><input id="mAl" value="${esc(row("Aluminum Data").Alloy || "")}">` : ""}</div></fieldset>`;
   const iso = uni
@@ -19769,6 +19827,7 @@ async function hmSapMaterial(m, after, copy, preset, options) {
   if (advanced) q(d, "#mM").oninput = () => { const v = parseFloat(q(d, "#mM").value); if (isFinite(v)) q(d, "#mW").value = +(v * gOf(shown)).toPrecision(8); };
   g(); w2m();
   if (q(d, "#mLw")) { const lw = () => q(d, "#mLf").disabled = !q(d, "#mLw").checked; q(d, "#mLw").onchange = lw; lw(); }
+  if (q(d, "#mSoil")) q(d, "#mSoil").onclick = () => hmSapSoil(st, row, setRow);
   if (!advanced) {
     const swatch = () => q(d, "#mCol").style.background = matColorCss(q(d, "#mC").value);
     q(d, "#mCol").onclick = () => hmColor(q(d, "#mC").value, c => { q(d, "#mC").value = c; swatch(); }); swatch();
@@ -19777,7 +19836,9 @@ async function hmSapMaterial(m, after, copy, preset, options) {
     q(d, "#mNl").disabled = !(pd.material_nonlinear[st.type] || {keys: []}).keys.length && !["Aluminum", "ColdFormed", "Masonry", "Other"].includes(st.type);
     q(d, "#mNl").onclick = () => hmMaterialNonlinear(st.type, st, V, row, setRow, pd, st.name);
     q(d, "#mDamp").onclick = () => hmTableForm("Material Damping Properties", "Damping Parameters", [["ModalRatio", "Modal Damping Ratio", "num", "Modal Damping"], ["VisMass", "Mass Coefficient", "num", "Viscous Proportional Damping"], ["VisStiff", "Stiffness Coefficient", "num", "Viscous Proportional Damping"]], row, setRow, "", st.name);
-    q(d, "#mTime").disabled = st.type !== "Concrete"; q(d, "#mTime").onclick = () => hmMaterialTime(st, row, setRow, pd, st.name);
+    q(d, "#mTime").disabled = !/^(Concrete|Tendon)$/.test(st.type); q(d, "#mTime").onclick = () => st.type === "Tendon" ? hmSapTendonTime(st, row, setRow) : hmMaterialTime(st, row, setRow, pd, st.name);
+    // A soil's own data opens from the nonlinear button, which is where the other types have their angles and hysteresis.
+    if (st.type === "Soil") { q(d, "#mNl").disabled = false; q(d, "#mNl").textContent = "Soil Data..."; q(d, "#mNl").onclick = () => hmSapSoil(st, row, setRow); }
     // Coupled Nonlinear Material Data (SAP2000 26.3, P4 2026-12-14, pictured): concrete "Modified Darwin-Pecknold Concrete" or
     // None, steel "Von Mises" or None, kept as CoupModType in the type's data row as P4 saved CPM-COUP and CPM-TD. None's word
     // is not in a save yet, so it is refused by name.
@@ -19893,7 +19954,7 @@ async function hmSapMaterials() {
 }
 // Which of the program's material tables a material type has.
 function matTableFits(t, type) {
-  const own = {Concrete: ["Concrete Data", "Time Dependence", "Hysteresis Parameters - Concrete"], Steel: ["Steel Data"], Rebar: ["Rebar Data"], Tendon: ["Tendon Data"], Aluminum: ["Aluminum Data"], ColdFormed: ["Coldformed Data"], Masonry: ["Masonry Data"], Other: ["Other Data"]};
+  const own = {Concrete: ["Concrete Data", "Time Dependence", "Hysteresis Parameters - Concrete"], Steel: ["Steel Data"], Rebar: ["Rebar Data"], Tendon: ["Tendon Data", "Time Dependence - CEB-FIP 90"], Aluminum: ["Aluminum Data"], ColdFormed: ["Coldformed Data"], Masonry: ["Masonry Data"], Other: ["Other Data"], Soil: ["Soil Data", "Soil User Strain"]};
   const shared = ["General", "Basic Mechanical Properties", "Damping Parameters", "Acceptance Criteria", "User Stress-Strain Curves", "Hysteresis Parameters - Pivot", "Hysteresis Parameters - Degrading", "Hysteresis Parameters - BRB Hardening"];
   return t === "Material Temperatures" || shared.includes(t) || (own[type] || []).some(x => t.startsWith(x));
 }
@@ -20048,7 +20109,9 @@ function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
   return t;
 }
 // The time dependence codes' parameters, by the names ETABS's Time Dependent Properties form gives them.
-const matTimeLabels = {RelHumid: "Relative Humidity, %", ShrinkStart: "Shrinkage Start Age, days", CementCoeff: "Cement Type Coefficient", BetaSC: "Shrinkage Coefficient, Bsc", CementType: "Cement Type",
+// What SAP2000 26.3 starts JTG D62 and Eurocode 2-2023 with: the values its own .SDB (P01) holds for a concrete that does not use them.
+const matTimeStart = {"JTG D62-2004": {RelHumid: "50", ShrinkStart: "0", CementCoeff: "0.25"}, "Eurocode 2-2023": {RelHumid: "50", ShrinkStart: "0"}};
+const matTimeLabels = {NotionSize: "Notional Size", RelHumid: "Relative Humidity, %", ShrinkStart: "Shrinkage Start Age, days", CementCoeff: "Cement Type Coefficient", BetaSC: "Shrinkage Coefficient, Bsc", CementType: "Cement Type",
   LtwtGrade: "Lightweight Concrete Grade", LtwtDensity: "Lightweight Concrete Density", A: "Constant, a", Beta: "Constant, β", CuringType: "Curing Type", Slump: "Concrete Slump", FineAgg: "Fine Aggregate, %", AirContent: "Air Content, %",
   CementCont: "Cement Content", CompFactA: "Compressive Strength Factor, a", CompFactB: "Compressive Strength Factor, b", CreepCoeff: "Basic Creep Coefficient", Environment: "Environment", DryShrink: "Final Drying Basic Shrinkage Strain",
   StrDevParam: "Strength Development Parameter, s", Correction: "Correction Term", DeltaF: "Maximum Strength Increase, Δf", AggTypeFact: "Aggregate Type Factor"};
@@ -20056,9 +20119,9 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
   // ETABS 23.2's Time Dependent Properties for Concrete: Material Name and Type, Time Dependence Considered For (Item,
   // Factor), Creep Analysis Type on the left; Time Dependent Type and the type's Parameters on the right; Show Plot...
   // The program has no "None": time dependence is off when no item is ticked, and its boxes are greyed then.
-  const c = row("Concrete Data"), codes = matTimeCodes.slice();
+  const c = row("Concrete Data"), codes = matTimeCodesNow().slice();
   const now = c.TimeType || (st.texts.TIMEDEPCONCCODE === "CEBFIP90" ? "CEB-FIP 90" : "") || "CEB-FIP 90";
-  const fieldsOf = code => (pd.material_tables["Time Dependence - " + code] || []);
+  const fieldsOf = code => (pd.material_tables["Time Dependence - " + code] || []).filter(k => k !== "RelaxClass"); // a tendon's
   const ct = c.CreepType || "Full Integration";
   const t = dialog("Time Dependent Properties for Concrete", `<div class="nl2 td">
     <div><fieldset><legend>Material Name and Type</legend><div class="ex ex2"><span>Material Name</span><input class="grey" readonly value="${esc(name || "")}"><span>Material Type</span><input class="grey" readonly value="${esc(typeLabel || "Concrete, Isotropic")}"></div></fieldset>
@@ -20077,7 +20140,7 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
       setRow("Concrete Data", {...row("Concrete Data"), TimeType: on ? code : "", TimeE: yes("#tE"), EFact: q(t, "#tE").checked ? q(t, "#tEf").value : "", TimeCreep: yes("#tC"), CreepFact: q(t, "#tC").checked ? q(t, "#tCf").value : "",
         TimeShrink: yes("#tS"), ShrinkFact: q(t, "#tS").checked ? q(t, "#tSf").value : "", CreepType: on ? q(t, "input[name=tCt]:checked").value : "", CreepTerms: on && q(t, "input[name=tCt]:checked").value === "Dirichlet Series" ? q(t, "#tCn").value : ""});
       st.texts.TIMEDEPCONCCODE = on && code === "CEB-FIP 90" ? "CEBFIP90" : "";
-      for (const k of matTimeCodes) if (k !== "User") st.tables["Time Dependence - " + k] = [];
+      for (const k of matTimeCodesNow()) if (k !== "User") st.tables["Time Dependence - " + k] = [];
       for (const k of users) st.tables["Time Dependence - " + k] = [];
       if (on && code !== "User") { const o = {}; t.querySelectorAll("#tP [data-k]").forEach(x => o[x.dataset.k] = x.value.trim()); setRow("Time Dependence - " + code, o); }
       if (on && code === "User") t.querySelectorAll("#tP [data-u]").forEach(x => { const f = fieldsOf(x.dataset.u); st.tables["Time Dependence - " + x.dataset.u] = x.value.split(/\n/).map(l => l.split(/[,;]+/).map(v => v.trim())).filter(v => v.some(Boolean)).map(v => Object.fromEntries(f.map((n, i) => [n, v[i] ?? ""]).filter(p => p[1] !== ""))); });
@@ -20089,7 +20152,7 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
     const code = q(t, "#tT").value, r = row("Time Dependence - " + code), on = any();
     q(t, "#tPh").textContent = code + " Parameters";
     q(t, "#tP").innerHTML = code === "User" ? users.map(k => { const f = fieldsOf(k); return `<span style="grid-column:1/-1">${esc(k)}: ${esc(f.join(", "))}</span><textarea data-u="${esc(k)}" rows="3" style="grid-column:1/-1;width:100%;box-sizing:border-box">${esc((st.tables["Time Dependence - " + k] || []).map(x => f.map(n => x[n] ?? "").join(", ")).join("\n"))}</textarea>`; }).join("")
-      : fieldsOf(code).map(k => `<span>${esc(matTimeLabels[k] || k)}</span><input data-k="${k}" value="${esc(r[k] || "")}">`).join("");
+      : fieldsOf(code).map(k => `<span>${esc(matTimeLabels[k] || k)}</span><input data-k="${k}" value="${esc(r[k] || (matTimeStart[code] || {})[k] || "")}">`).join("");
     q(t, "#tEf").disabled = !q(t, "#tE").checked; q(t, "#tCf").disabled = !q(t, "#tC").checked; q(t, "#tSf").disabled = !q(t, "#tS").checked;
     t.querySelectorAll("#tP input, #tP textarea, input[name=tCt], #tPlot").forEach(x => x.disabled = !on);
     q(t, "#tCn").disabled = !on || q(t, "input[name=tCt]:checked").value !== "Dirichlet Series";
@@ -20108,6 +20171,51 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
     for (let i = 0; i <= 40; i++) { const d = Math.pow(10, i / 10); pts.push([d, phiRH * bf * bt0 * Math.pow(d / (bH + d), 0.3)]); }
     hmCurvePlot("Creep Coefficient (CEB-FIP 90)", pts, "creep coefficient (vertical) against days after loading at 28 days");
   };
+  return t;
+}
+
+// SAP2000's Time Dependent Properties of a tendon: its relaxation, kept in Tendon Data by SAP2000's own fields (TimeType CEB-FIP 90 or ACI 209R-92,
+// TimeRelax, RelaxFact, RelaxType, RelaxTerms) and the relaxation class in the CEB-FIP 90 table. The form itself is not pictured yet.
+function hmSapTendonTime(st, row, setRow) {
+  const T = "Tendon Data", C = "Time Dependence - CEB-FIP 90", r = row(T), ds = r.RelaxType === "Dirichlet Series";
+  const t = dialog("Time Dependent Properties for Tendons", `<fieldset><legend>Material Name</legend><input class="grey" readonly style="width:100%" value="${esc(st.name)}"></fieldset>
+    <fieldset><legend>Time Dependent Type</legend><div class="g2"><span>Current Time Dependent Type</span><select id="rT">${opts(["CEB-FIP 90", "ACI 209R-92"], r.TimeType || "CEB-FIP 90")}</select><span>Relaxation Class (CEB-FIP 90)</span><select id="rC">${opts(["1", "2"], row(C).RelaxClass || "1")}</select></div></fieldset>
+    <fieldset><legend>Time Dependence Considered For</legend><div class="g2"><label><input type="checkbox" id="rR" ${r.TimeRelax === "Yes" ? "checked" : ""}> Steel Relaxation</label><span></span><span>Scale Factor</span><input id="rF" type="number" step="any" value="${esc(r.RelaxFact || "1")}"></div></fieldset>
+    <fieldset><legend>Relaxation Analysis Type</legend><label><input type="radio" name="rA" value="Full Integration" ${ds ? "" : "checked"}> Full Integration</label><br><label><input type="radio" name="rA" value="Dirichlet Series" ${ds ? "checked" : ""}> Dirichlet Series</label>
+      <div class="g2"><span>Number of Terms</span><input id="rN" type="number" step="1" min="1" value="${esc(r.RelaxTerms || "")}"></div></fieldset>`,
+    [["OK", t => {
+      const on = q(t, "#rR").checked, type = q(t, "#rT").value, series = q(t, "[name=rA]:checked").value === "Dirichlet Series", n = +q(t, "#rN").value, f = q(t, "#rF").value;
+      if (on && (f === "" || !(+f >= 0))) { formError(t, "The scale factor is a number, 0 or more."); return false; }
+      if (on && series && !(Number.isInteger(n) && n > 0)) { formError(t, "Give the series' number of terms, a whole number above 0."); return false; }
+      setRow(T, {...row(T), TimeType: on ? type : "", TimeRelax: on ? "Yes" : "", RelaxFact: on ? f : "", RelaxType: on ? q(t, "[name=rA]:checked").value : "", RelaxTerms: on && series ? String(n) : ""});
+      setRow(C, on && type === "CEB-FIP 90" ? {RelaxClass: q(t, "#rC").value} : {});
+    }], ["Cancel"]], {width: 430});
+  const sync = () => { const on = q(t, "#rR").checked; t.querySelectorAll("#rT, #rF, [name=rA]").forEach(x => x.disabled = !on); q(t, "#rC").disabled = !on || q(t, "#rT").value !== "CEB-FIP 90"; q(t, "#rN").disabled = !on || q(t, "[name=rA]:checked").value !== "Dirichlet Series"; };
+  t.querySelectorAll("#rR, #rT, [name=rA]").forEach(x => x.onchange = sync); sync();
+  return t;
+}
+// SAP2000's data of a soil material (its tables Soil Data and Soil User Strain Dependent Shear Data), by its own fields. The form is not pictured yet;
+// what it starts with is what SAP2000's own .SDB (P01) holds for a material that is no soil.
+function hmSapSoil(st, row, setRow) {
+  const T = "Soil Data", P = "Soil User Strain Dependent Shear Data", u = hmU(), si = {f: "kN", l: "m"};
+  const r = {SSHysType: "Takeda", SoilType: "Sand", Cohesion: String(sapConv(20, si, u, 1, -2, 0)), FAngle: "30", DAngle: "0", PWaveDamp: "0.05", SWaveDamp: "0.05", CoupModType: "None", ...row(T)};
+  const points = (st.tables[P] || []).map(x => [x.Strain, x.ModRedFact, x.SWaveDamp].join(", ")).join("\n"), user = r.StrainOpt === "User" || !!points;
+  const num = (k, l) => `<span>${l}</span><input data-k="${k}" type="number" step="any" value="${esc(r[k])}">`, list = (k, l, v) => `<span>${l}</span><select data-k="${k}">${opts(v, r[k])}</select>`;
+  const t = dialog("Soil Material Data", `<fieldset><legend>Material Name</legend><input class="grey" readonly style="width:100%" value="${esc(st.name)}"></fieldset>
+    <fieldset><legend>Soil Properties</legend><div class="g2" id="soV">${list("SoilType", "Soil Type", ["Rock", "Sand", "Clays"])}${num("Cohesion", `Cohesion, ${u.f}/${u.l}²`)}${num("FAngle", "Friction Angle, deg")}${num("DAngle", "Dilatational Angle, deg")}${num("PWaveDamp", "P-wave Damping Ratio")}${num("SWaveDamp", "S-wave Damping Ratio")}
+      ${list("SSHysType", "Hysteresis Type", ["Elastic", "Kinematic", "Takeda"])}${list("CoupModType", "Coupled Nonlinear Modeling Type", ["None", "Von Mises"])}</div></fieldset>
+    <fieldset><legend>Strain-Dependent Shear Properties</legend><label><input type="radio" name="soO" value="None" ${user ? "" : "checked"}> None</label> <label><input type="radio" name="soO" value="User" ${user ? "checked" : ""}> User</label>
+      <p class="kv" style="margin:4px 0">One point a line: strain, shear modulus reduction factor, S-wave damping ratio.</p><textarea id="soP" rows="5" style="width:100%;box-sizing:border-box">${esc(points || "0.01, 1, 0.05")}</textarea></fieldset>`,
+    [["OK", t => {
+      const o = {}, on = q(t, "[name=soO]:checked").value === "User", pts = q(t, "#soP").value.split(/\n/).map(l => l.split(/[,;\s]+/).filter(Boolean)).filter(l => l.length);
+      t.querySelectorAll("#soV [data-k]").forEach(x => o[x.dataset.k] = x.value.trim());
+      if (["Cohesion", "FAngle", "DAngle", "PWaveDamp", "SWaveDamp"].some(k => o[k] === "" || !(+o[k] >= 0))) { formError(t, "Each value is a number, 0 or more."); return false; }
+      if (on && (!pts.length || pts.some(p => p.length !== 3 || !p.every(v => isFinite(+v))))) { formError(t, "Each point is three numbers: strain, reduction factor, damping ratio."); return false; }
+      setRow(T, {...o, StrainOpt: on ? "User" : "None"});
+      st.tables[P] = on ? pts.map((p, i) => ({Point: String(i + 1), Strain: p[0], ModRedFact: p[1], SWaveDamp: p[2]})) : [];
+    }], ["Cancel"]], {width: 460});
+  const sync = () => { const on = q(t, "[name=soO]:checked").value === "User"; q(t, "#soP").disabled = !on; t.querySelector('[data-k="SWaveDamp"]').disabled = on; };
+  t.querySelectorAll("[name=soO]").forEach(x => x.onchange = sync); sync();
   return t;
 }
 
@@ -25789,8 +25897,25 @@ function hmSapVehicles(xd, again) {
     paint();
     return d;
   };
-  return sapNamedList("Define Vehicles", "Vehicles", names, "Vehicle", {add: () => one(null), copy: n => one(find(n), true), modify: n => one(find(n)),
-    del: n => hmRun("define_vehicle", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))}, {addLabel: "Add Vehicle..."});
+  // One of SAP2000's own vehicles (its table Vehicles 1 - Standard Vehicles): the type, the scale and, for the types that have one, the dynamic allowance.
+  const standard = (c, copy) => {
+    const name = c && !copy ? c.name : sapNextName("VEH", names), dyn = ["HL-93K", "HL-93M", "HL-93S"];
+    const d = dialog("Standard Vehicle Data", `<div class="g2"><span>Vehicle Name</span><input id="svN" value="${esc(name)}" ${c && !copy ? "disabled" : ""}><span>Vehicle Type</span><select id="svT">${opts(xd.standard_vehicles, c ? c.standard : "HL-93K")}</select>
+      <span>Scale Factor</span><input id="svK" type="number" step="any" value="${c ? c.scale : 1}"><span>Dynamic Allowance, percent</span><input id="svD" type="number" step="any" value="${esc(c && c.dyn_allow != null ? String(c.dyn_allow) : "")}"></div>
+      <p class="kv" style="margin:6px 0 0">The allowance raises the truck and tandem axle loads; the lane load stays.</p>`,
+      [["OK", dlg => {
+        const n = q(dlg, "#svN").value.trim(), D = q(dlg, "#svD").value, type = q(dlg, "#svT").value;
+        if (!n) { formError(dlg, "Give the vehicle a name."); return false; }
+        if ((!c || copy) && names.includes(n)) { formError(dlg, `'${n}' is already defined.`); return false; }
+        return submit(dlg, "define_vehicle", {name: n, standard: type, scale: fnum(dlg, "#svK"), ...(dyn.includes(type) && D !== "" ? {dyn_allow: +D} : {})}, again);
+      }, true], ["Cancel"]], {width: 380});
+    const sync = () => { q(d, "#svD").disabled = !dyn.includes(q(d, "#svT").value); }; q(d, "#svT").onchange = sync; sync();
+    return d;
+  };
+  const list = sapNamedList("Define Vehicles", "Vehicles", names, "Vehicle", {add: () => one(null), copy: n => (find(n).standard ? standard : one)(find(n), true), modify: n => (find(n).standard ? standard : one)(find(n)),
+    del: n => hmRun("define_vehicle", {name: n, delete: true}, true).then(j => j.ok ? again() : hmSay(j.error, true))}, {addLabel: "Add Vehicle...", extra: `<button id="svAdd" style="margin-top:6px">Add Standard Vehicle...</button>`});
+  q(list, "#svAdd").onclick = () => standard(null);
+  return list;
 }
 // Define > Moving Loads > Vehicles Classes... (Define Vehicle Classes: Add New Class... greyed until a vehicle is defined;
 // "Show auto classes" ticked, which lists the classes SAP2000 makes of each standard vehicle, AsExported).

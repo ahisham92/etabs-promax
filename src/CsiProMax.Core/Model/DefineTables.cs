@@ -101,7 +101,7 @@ public static class DefineTables
         // SAP2000's design inputs with a table of their own, by SAP2000 26.3's table and field names (live-bridge/program-tables/
         // sap26-editable-fields.txt; Ahmed 2026-12-30, every design setting): where a steel member's flanges are braced, the areas and
         // combinations of concrete shell design, and the targets of steel design. No save of SAP2000 shows their place in the .SDB, so
-        // they are kept beside it and go in at the Run (SapKept.Tables).
+        // they are kept beside it and go in at the Run (SapKept).
         ["Frame Design Bracing - Point"] = ["Frame", "Type", "DistType", "RelDist", "AbsDist"],
         ["Frame Design Bracing - Uniform"] = ["Frame", "Type", "DistType", "RelDistA", "RelDistB", "AbsDistA", "AbsDistB"],
         ["Area Design Requests"] = ["Request", "Group", "LoadCombo"],
@@ -133,6 +133,16 @@ public static class DefineTables
         ["Pushover Parameters - FEMA440 Equivalent Linearization"] = ["ParamName", "PlotAxes", "DemandFrom", "Function", "FuncSF", "Ca", "Cv", "IncludeSSI", "AddDamp", "UserBeff", "A", "B", "C", "D", "E", "F", "UserTeff", "G", "H", "I", "J", "K", "L", "PlotCap", "PlotDemand", "PlotLocus", "PlotPeriod", "CapColor", "DemandColor", "LocusColor", "PeriodColor", "DuctRatio1", "DuctRatio2", "DuctRatio3", "DuctRatio4", "Period1", "Period2", "Period3", "Period4"],
         ["Pushover Parameters - Force Displacement"] = ["ParamName", "CapColor"],
         ["Named Sets - Pushover"] = ["PONamedSet", "Case", "PlotType", "ParamName"],
+        // The other named sets of Define > Named Sets, every field of SAP2000 26.3's own field list (2026-12-30); the bridge ones are CSiBridge's.
+        ["Named Sets - Database Tables 1 - General"] = ["DBNamedSet", "SortOrder", "Unformatted", "ModeStart", "ModeEnd", "ModalHist", "DirectHist", "NLStatic", "BaseReacX", "BaseReacY", "BaseReacZ", "Combo", "Steady", "SteadyOpt", "PSD", "Multistep", "NumTables", "NumLoads", "NumCases", "NumGenDispl", "NumSectCuts", "NumVWSets", "NumNLSSets", "NumRSSets", "NumPFSets"],
+        ["Named Sets - Database Tables 2 - Selections"] = ["DBNamedSet", "SelectType", "Selection"],
+        ["Named Sets - Virtual Work"] = ["VWNamedSet", "ForceCase", "DisplCase", "ShowValues", "ValueType"],
+        ["Named Sets - Plot Function Traces 1 - General"] = ["PFNamedSet", "Case", "HorizFunc", "NumVertFunc", "TimeFrom", "TimeTo", "OverrideH", "OverrideV", "HorizMin", "HorizMax", "VertMin", "VertMax", "HorizLabel", "VertLabel", "GridOverlay", "SSType", "SSPhaseAng"],
+        ["Named Sets - Plot Function Traces 2 - Vertical Functions"] = ["PFNamedSet", "VertFunc", "LineType", "LineColor", "VertSF"],
+        ["Named Sets - Response Spectrum 1 - General"] = ["RSNamedSet", "Case", "CoordSys", "Dir", "AbsType", "OrdType", "SpcWidening", "OrdSF", "NumJoints", "NumDamping", "DefFreqPer", "StrFreqPer", "NumUserFP", "AbsScale", "OrdScale", "GridOverlay"],
+        ["Named Sets - Response Spectrum 2 - Joints"] = ["RSNamedSet", "Joint"],
+        ["Named Sets - Response Spectrum 3 - Damping"] = ["RSNamedSet", "Damping"],
+        ["Named Sets - Response Spectrum 4 - User Freq/Periods"] = ["RSNamedSet", "FreqOrPer", "Frequency", "Period"],
     };
 
     public const string DisplacementTargets = "Design Optimization - Lateral Displacement Targets";

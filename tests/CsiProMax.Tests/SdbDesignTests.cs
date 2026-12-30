@@ -230,8 +230,8 @@ static class SdbDesignTests
                 ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.25" }, new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.75" }, new() { ["Frame"] = "9", ["Type"] = "Top" }],
             };
             var rows = SapKept.TakeOut(braced);
-            That(SapKept.Rows(rows) is [var b1, var b2] && b1["RelDist"] == "0.25" && b2["RelDist"] == "0.75" && !braced.ContainsKey("FRAME DESIGN BRACING - POINT"), "braces kept row by row: " + SapKept.Names(rows));
-            That(SapKept.Names(rows) == "Frame Design Bracing - Point (2 rows)", SapKept.Names(rows));
+            That(rows.TrueForAll(k => k is { WholeRow: true, Key: "#Frame" }) && rows.Where(k => k.Field == "RelDist").Select(k => k.Object + " " + k.Value).SequenceEqual(["1 0.25", "2 0.75"]) && !braced.ContainsKey("FRAME DESIGN BRACING - POINT"), "braces kept row by row: " + SapKept.Names(rows));
+            That(SapKept.Names(rows) == "frame design bracing - point 7", SapKept.Names(rows));
             That(tables["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - AISC-ASD89"][0].Count == 1, "the rest stays for the file");
             var folder = Directory.CreateTempSubdirectory("cpm-kept").FullName;
             try

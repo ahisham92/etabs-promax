@@ -10,6 +10,7 @@ namespace CsiProMax.Assistant.Sap2000;
 /// - a setting whose place in the .SDB no save shows (SapKept) goes in through SAP2000's own preference or overwrite table;
 /// - a design code SAP2000 opened under another name (AASHTO Concrete 07 came up as ACI 318-08 and Chinese 2010 as ACI 318-99 from files that are
 ///   byte for byte SAP2000's own there, DOPN 2026-12-24) is set again, and that code's preferences and overwrites with it.
+/// - since 2026-12-30 the definitions and assignments of SapKept (time dependent and soil materials, named sets, fireproofing and the rest) the same way.
 /// Each value is read back; one SAP2000 did not take is named in the Run Report. Not proven on SAP2000 yet.
 /// </summary>
 public static class SapDesignAtRun
@@ -40,9 +41,28 @@ public static class SapDesignAtRun
                         if (field is not ("Frame" or "GUID") && (part == 'P' ? value.Length > 0 : !Free(value) && !SapDesign.ShowsOwn.Contains(field)))
                             items.Add(new(table, part == 'P' ? "" : "Frame", part == 'P' ? "" : row.GetValueOrDefault("Frame") ?? "", field, value));
             }
-        foreach (var k in SapKept.TakeOut(tables)) if (!items.Contains(k)) items.Add(k);
+        var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
+        foreach (var k in SapKept.TakeOut(tables))
+        {
+            if (items.Contains(k) || SapKept.IsTarget(k)) continue;
+            // SAP2000 works these two out itself (its field list has them as not importable): a concrete's code from the code's own table, a soil's
+            // option from its points. A code given with no values of its own still needs its row there.
+            if (k.Field == "StrainOpt") continue;
+            if (k is { Key: "Material", Field: "TimeType" } && k.Table.Contains("CONCRETE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ProgramTables.SapMaterialTable("Time Dependence - " + k.Value) is { } code && !(own.GetValueOrDefault(code) ?? []).Contains(k.Object)) items.Add(new(code, "#Material", "of " + k.Object, "Material", k.Object));
+                continue;
+            }
+            items.Add(k);
+            // A material made Soil there is given its elastic values again after it, in case the new type brings its own.
+            if (k is { Key: "Material", Field: "Type", Value: "Soil" })
+                items.AddRange((tables.GetValueOrDefault(Mechanical) ?? []).Where(r => r.GetValueOrDefault("Material") == k.Object)
+                    .SelectMany(r => r.Where(kv => kv.Key is "UnitWeight" or "E1" or "U12" or "A1" && kv.Value.Length > 0).Select(kv => new SapKept.Item(Mechanical, "Material", k.Object, kv.Key, kv.Value))));
+        }
         return items;
     }
+
+    const string Mechanical = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
 
     /// <summary>Puts them in and says what was done, a line each for the Run Report; nothing to do says nothing.</summary>
     public static List<string> PutInto(ICsiLink link, StructuralModel model)
@@ -64,7 +84,9 @@ public static class SapDesignAtRun
                     : $"{program} opened the {kind.ToLowerInvariant()} design code as {(has.Length > 0 ? has : "none")} and did not take {want}: set it there before you use its design results.");
                 if (!taken) again.Remove(kind);
             }
+            var targets = tables.GetValueOrDefault("JOINT COORDINATES")?.Count(r => r.GetValueOrDefault("TargetGX") is { Length: > 0 }) ?? 0;
             Put(link, ToPut(tables, again), said);
+            if (targets > 0) said.Add($"The target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")} did not go into {program}: its own field list says not to set {(targets == 1 ? "it" : "them")} through the tables. An .s2k from the Engine has {(targets == 1 ? "it" : "them")}.");
             Inferred(link, tables, again, said);
         }
         catch (Exception ex) when (Expected(ex)) { said.Add(NotIn(link, ex)); }
@@ -124,7 +146,7 @@ public static class SapDesignAtRun
     }
 
     internal static bool Expected(Exception ex) => ex is EtabsException or InvalidOperationException or ArgumentException or FormatException or KeyNotFoundException or System.Runtime.InteropServices.COMException;
-    internal static string NotIn(ICsiLink link, Exception ex) => $"The design settings kept beside the file did not go into {link.Program.Name}: {ex.Message}";
+    internal static string NotIn(ICsiLink link, Exception ex) => $"The settings kept beside the file did not go into {link.Program.Name}: {ex.Message}";
 
     static void Put(ICsiLink link, List<SapKept.Item> items, List<string> said)
     {
@@ -136,27 +158,18 @@ public static class SapDesignAtRun
         foreach (var group in items.GroupBy(i => i.Table))
         {
             if (names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table) { missed.AddRange(group); why.Add($"{program} has no table {group.Key}"); continue; }
-            // A table kept whole: every row at once, each checked as a row (a frame has one for each brace).
-            if (group.First().Key == SapKept.RowKey)
-            {
-                var rows = SapKept.Rows(group);
-                try { EditableTables.Put(link, table.Key, DefineTables.Tables.TryGetValue(group.Key, out var its) ? its[0].Key : rows[0].Keys.First(), rows, "put the design settings in"); }
-                catch (EtabsException ex) { why.Add(ex.Message); }
-                var got = Rows(link, table.Key);
-                foreach (var one in group.GroupBy(i => i.Object)) if (!got.Exists(r => Missing([r], [.. one.Select(i => i with { Key = "" })]).Count == 0)) missed.AddRange(one);
-                continue;
-            }
             // Overwrites are sent whole, preferences too; when a table is refused, each field is sent on its own, so one word SAP2000 does not know stops nothing else.
             if (Send(link, table.Key, [.. group]) is { } refused)
             {
-                if (group.Select(i => i.Field).Distinct().Count() == 1) why.Add(refused);
+                if (group.First().WholeRow || group.Select(i => i.Field).Distinct().Count() == 1) why.Add(refused);
                 else foreach (var one in group.GroupBy(i => i.Field)) if (Send(link, table.Key, [.. one]) is { } no) why.Add(no);
             }
             missed.AddRange(Missing(Rows(link, table.Key), [.. group]));
         }
         var put = items.Count - missed.Count;
-        if (put > 0) said.Add($"{put} design setting{(put == 1 ? "" : "s")} put into {program} through its own tables: {SapKept.Names(items.Except(missed).ToList())}.");
-        if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} design setting{(missed.Count == 1 ? "" : "s")}, so its design is without {(missed.Count == 1 ? "it" : "them")}: {SapKept.Names(missed)}.{(why.Count > 0 ? " " + why[0] : "")}");
+        var word = items.TrueForAll(i => SapDesign.Of(i.Table) is not null || i.Table.Contains("DESIGN", StringComparison.OrdinalIgnoreCase)) ? "design setting" : "setting";
+        if (put > 0) said.Add($"{put} {word}{(put == 1 ? "" : "s")} put into {program} through its own tables: {SapKept.Names(items.Except(missed).ToList())}.");
+        if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} {word}{(missed.Count == 1 ? "" : "s")}, so its {(word == "setting" ? "analysis and design are" : "design is")} without {(missed.Count == 1 ? "it" : "them")}: {SapKept.Names(missed)}.{(why.Count > 0 ? " " + why[0] : "")}");
     }
 
     static dynamic Design(dynamic m, string api) => api switch { "DesignSteel" => m.DesignSteel, "DesignConcrete" => m.DesignConcrete, "DesignAluminum" => m.DesignAluminum, _ => m.DesignColdFormed };
@@ -175,13 +188,15 @@ public static class SapDesignAtRun
     {
         try
         {
-            var rows = items.GroupBy(i => i.Object).Select(g =>
+            // A material given at several temperatures has a row for each, and the values go in every one: only the first would stay.
+            var there = items[0] is { WholeRow: false, Key: "Material" } ? Rows(link, key).GroupBy(r => r.GetValueOrDefault("Material") ?? "").Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.ToList()) : [];
+            var rows = items.GroupBy(i => i.Object).SelectMany(g =>
             {
                 var row = g.GroupBy(i => i.Field, StringComparer.OrdinalIgnoreCase).ToDictionary(f => f.Key, f => f.Last().Value, StringComparer.OrdinalIgnoreCase);
-                if (g.First().Key.Length > 0) row[g.First().Key] = g.Key;
-                return (IReadOnlyDictionary<string, string>)row;
+                if (g.First() is { WholeRow: false, Key.Length: > 0 }) row[g.First().Key] = g.Key;
+                return there.TryGetValue(g.Key, out var each) ? each.Select(r => (IReadOnlyDictionary<string, string>)r.Where(kv => !row.ContainsKey(kv.Key)).Concat(row).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)) : [row];
             }).ToList();
-            EditableTables.Put(link, key, items[0].Key, rows, "put the design settings in");
+            EditableTables.Put(link, key, items[0].Key.TrimStart('#'), rows, "put the Engine's settings in");
             return null;
         }
         catch (EtabsException ex) { return ex.Message; }
@@ -209,6 +224,15 @@ public static class SapDesignAtRun
         static bool Same(string a, string b) => a.Trim().Equals(b.Trim(), StringComparison.OrdinalIgnoreCase)
             || double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x)
                 && double.TryParse(b, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-5 * Math.Max(1e-3, Math.Abs(y));
-        return sent.Where(i => !rows.Exists(r => (i.Key.Length == 0 || r.GetValueOrDefault(i.Key) == i.Object) && r.TryGetValue(i.Field, out var v) && Same(v, i.Value))).ToList();
+        // A whole row is there when one row has all of it; else the values no row of its name has are missing, or all when each stands in another.
+        var whole = sent.Where(i => i.WholeRow).GroupBy(i => (i.Table, i.Key, i.Object)).SelectMany(g =>
+        {
+            bool Has(Dictionary<string, string> r, SapKept.Item i) => r.TryGetValue(i.Field, out var v) && Same(v, i.Value);
+            if (rows.Exists(r => g.All(i => Has(r, i)))) return [];
+            var named = rows.Where(r => g.Where(i => i.Field == g.Key.Key[1..]).All(i => Has(r, i))).ToList();
+            var lacking = g.Where(i => !named.Exists(r => Has(r, i))).ToList();
+            return lacking.Count > 0 && named.Count > 0 ? lacking : g.ToList();
+        });
+        return [.. whole, .. sent.Where(i => !i.WholeRow && !rows.Exists(r => (i.Key.Length == 0 || r.GetValueOrDefault(i.Key) == i.Object) && r.TryGetValue(i.Field, out var v) && Same(v, i.Value)))];
     }
 }

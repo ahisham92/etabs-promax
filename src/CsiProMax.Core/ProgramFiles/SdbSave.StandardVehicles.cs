@@ -19,9 +19,12 @@ public static partial class SdbSave
             var scale = S(r, "ScaleFactor").Length > 0 ? D(r, "ScaleFactor") : 1;
             // A vehicle the file has with this type and no scale it can tell stays the file's.
             var same = (file.GetValueOrDefault(StandardVehicleTable) ?? []).Exists(x => S(x, "VehName") == S(r, "VehName") && Row(x) == Row(r));
-            if (same || SdbEdits.KeptAsStandard(S(r, "Type"), scale) || SdbEdits.StandardVehicleLoads(S(r, "Type"), scale, units) is not { } loads) { kept.Add(r); continue; }
+            // The allowance raises the axle loads and leaves the lane load, as SAP2000's own field list says it does (2026-12-30).
+            var allowance = S(r, "DynAllow").Length > 0 ? D(r, "DynAllow") : 0;
+            if (same || allowance == 0 && SdbEdits.KeptAsStandard(S(r, "Type"), scale) || SdbEdits.StandardVehicleLoads(S(r, "Type"), scale, units) is not { } loads) { if (allowance == 0) r.Remove("DynAllow"); kept.Add(r); continue; }
+            if (allowance != 0) loads = loads.Select(l => l with { Axle = l.Axle * (1 + allowance / 100) }).ToList();
             Dictionary<string, string> Of(params (string Key, string Value)[] fields) => fields.Prepend(("VehName", S(r, "VehName"))).ToDictionary(f => f.Item1, f => f.Item2, StringComparer.OrdinalIgnoreCase);
-            general.Add(Of(("StayInLane", "No"), ("Notes", $"{S(r, "Type")}|{scale.ToString("R", CultureInfo.InvariantCulture)}")));
+            general.Add(Of(("StayInLane", "No"), ("Notes", $"{S(r, "Type")}|{scale.ToString("R", CultureInfo.InvariantCulture)}{(allowance == 0 ? "" : "|" + allowance.ToString("R", CultureInfo.InvariantCulture))}")));
             foreach (var l in loads)
             {
                 var row = Of(("LoadType", l.Type), ("InterUnif", N(l.Uniform)));
@@ -36,5 +39,6 @@ public static partial class SdbSave
     }
 
     /// <summary>The type and scale a general vehicle's row was one of SAP2000's own with, null for any other.</summary>
-    static (string Type, double Scale)? ConvertedFrom(Dictionary<string, string> row) => S(row, "Notes").Split('|') is [{ Length: > 0 } type, var scale] && double.TryParse(scale, NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? (type, s) : null;
+    static (string Type, double Scale, double Allowance)? ConvertedFrom(Dictionary<string, string> row) => S(row, "Notes").Split('|') is [{ Length: > 0 } type, var scale, .. var more] && more.Length < 2 && double.TryParse(scale, NumberStyles.Float, CultureInfo.InvariantCulture, out var s)
+        ? (type, s, more.Length == 1 && double.TryParse(more[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var a) ? a : 0) : null;
 }
