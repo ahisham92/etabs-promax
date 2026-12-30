@@ -25,7 +25,7 @@ public static class EngineRun
     /// <summary>The design kinds each program can run from the Run form, in its own words.</summary>
     public static readonly IReadOnlyDictionary<string, (string Kind, string Name)[]> Kinds = new Dictionary<string, (string Kind, string Name)[]>
     {
-        ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("composite_column", "Composite columns"), ("joist", "Steel joists"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs")],
+        ["etabs"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("composite", "Composite beams"), ("composite_column", "Composite columns"), ("joist", "Steel joists"), ("shear_wall", "Shear walls (piers and spandrels)"), ("slab", "Concrete slabs"), ("shell", "Concrete shells")],
         ["sap2000"] = [("steel", "Steel frames"), ("concrete", "Concrete frames"), ("aluminum", "Aluminum frames"), ("cold_formed", "Cold formed steel frames")],
         ["safe"] = [("slab", "Slabs, beams, strips and punching")],
     };

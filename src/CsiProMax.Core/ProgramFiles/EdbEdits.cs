@@ -3238,7 +3238,6 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var joint = Find(joints, JName, name, "joint", "Joint", 8);
         var number = joints.IndexOf(joint) + 1;
-        RefuseWithTargetJoints($"deleting joint {name}", number);
         if (joint.Items![JConnected].Number != 0) throw Refused($"deleting joint {name}, which has objects connected; the series deleted a joint with none");
         foreach (var later in joints.Skip(number))
         {
@@ -3266,6 +3265,7 @@ public sealed partial class EdbEdits
             if (areaBays.Any(b => b.Field("PanelPointI")!.Number != 0 || b.Field("PanelPointJ")!.Number != 0)) throw Refused("a floor bay with panel points, which the series did not show");
         }
 
+        TargetsLeaveJoint($"joint {name} deleted", number);
         joints.RemoveAt(number - 1);
         foreach (var r in references) if (r.Number > number) r.Number--;
         foreach (var group in groups)
@@ -3699,8 +3699,8 @@ public sealed partial class EdbEdits
     /// <summary>Adds a general pier section of a concrete material (164 of series 3: PS1 in 4000Psi) as ETABS 23.2 kept
     /// it: the material's place in the list (from 1; P0155's CORE1 names its fourth material, a concrete), the flag
     /// beside it, an empty wall designer with its one "None" part, empty section designer properties and fibre hinge,
-    /// one wall leg (1, 3, 3) and the leg materials' flag; and in section 1 the table at item 44 one column wider, of
-    /// zeros (it held one column of 0 1 0 for no pier sections, then two for one).</summary>
+    /// one wall leg (1, 3, 3) and the leg materials' flag. Section 1's table at item 44, a column wider in that save, has a column for each
+    /// pier label: 163 had just added P2, and OV01's two sections stand beside one column (2026-12-30), so it is left as it is.</summary>
     public void AddPierSection(string name, string material)
     {
         var list = Model.Section(PropertiesSection).Field("PierSections") ?? throw NoTemplate("the pier section list");
@@ -3710,10 +3710,6 @@ public sealed partial class EdbEdits
         var index = materials.FindIndex(m => m.Field("Name")?.Text == material) + 1;
         if (index == 0) throw new InvalidDataException($"The model has no material {material}.");
         if (materials[index - 1].Field("Type")?.Number != 2) throw Refused($"a pier section of {material}, which is not a concrete; the series used a concrete");
-        var table = Model.Section(1).Items is { Count: > PierTable } s1 ? s1[PierTable] : throw NoTemplate("section 1's item 44");
-        if (table.Kind != Kind.Table || table.Items is null || table.Rows != 3 || table.Columns != list.Items.Count + 1)
-            throw NoTemplate("section 1's table at item 44 with three rows and a column for each pier section and one more");
-
         var section = Blank("PierSection", 5);
         var f = section.Items!;
         SetText(f[0], Guid.NewGuid().ToString("D"));
@@ -3734,17 +3730,10 @@ public sealed partial class EdbEdits
         foreach (var (field, record) in new[] { ("WallDesigner", designer), ("SDProperties", Blank("SDProperties", 1)), ("SDFiberHinge", Blank("SDFiberHinge", 1)), ("WallLegs", legs), ("WallLegMaterials", legMaterials) })
             f[f.IndexOf(section.Field(field)!)] = Named(record, field);
         list.Items.Add(section);
-
-        var cells = table.Items;
-        var like = cells[0];
-        for (var r = table.Rows - 1; r >= 0; r--) cells.Insert((r + 1) * table.Columns, new Value { Kind = like.Kind, Name = like.Name, Number = 0 });
-        table.Columns++;
         Changed();
 
         static Value Text(string text) => new() { Kind = Kind.Text, Bytes = System.Text.Encoding.UTF8.GetBytes(text) };
     }
-
-    const int PierTable = 44;
 
     /// <summary>A concrete material's stress-strain curve of the user's (151c of series 3: C40 through (-0.0035, -40 MPa),
     /// (0, 0) and (0.0001, 3 MPa)): the curve type 0, and the points kept as parts of the strain at f'c (strain x E / f'c)
