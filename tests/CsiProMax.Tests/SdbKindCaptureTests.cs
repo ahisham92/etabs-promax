@@ -130,8 +130,7 @@ static class SdbKindCaptureTests
                 {
                     // TEN1's colour is SAP2000's pick of the session (RED in B1, another in each shape save): the base takes
                     // the save's, so the tendon alone is compared.
-                    static List<Value> Tendons(ProgramModel pm) => pm.Section(1).Items!.First(v => v.Kind == RecordLayouts.Kind.Group && v.Items?.Any(x => x.Name == "LinkProperties") == true)
-                        .Items!.Where(x => x.Kind == RecordLayouts.Kind.Present).SelectMany(p => p.Items ?? []).First(x => x.Name == "TendonSections").Items!;
+                    static List<Value> Tendons(ProgramModel pm) => SdbEdits.PlacesAfter(pm.Section(1), "LinkProperties").SelectMany(p => p.Items ?? []).First(x => x.Name == "TendonSections").Items!;
                     var baseModel = ProgramModel.Open(Path.Combine(abcmShapes, "P01-B1-tendon-section.sdb"));
                     var saved = ProgramModel.Open(Path.Combine(shapes, file + ".sdb"));
                     var (mine, theirs) = (Tendons(baseModel).First(t => t.Field("Name")?.Text == "TEN1"), Tendons(saved).First(t => t.Field("Name")?.Text == "TEN1"));
