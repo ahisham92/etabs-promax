@@ -360,6 +360,7 @@ internal static class NumericResults
                 Check(main, c, only: null);
                 // the flat elements take a call each, so they wait until the story results are shown; the view says so meanwhile
                 if (!first && (!had || !Solved.HasRest(c))) Rest(main, c);
+                Others(main, c);
                 Solved.Save();
             }
             foreach (var c in _calls.Where(c => Solved.Calls.Contains(c) == false && !InFolder(folder, c, 0)).ToList()) _calls.Remove(c);
@@ -492,6 +493,46 @@ internal static class NumericResults
             Solved!.Drop(call, why);
             SolvedNotes.Add($"{call} is read from {main.Program.Name} ({why}).");
             TraceLine(SolvedNotes[^1]);
+        }
+
+        private string? _picked;
+
+        /// <summary>
+        /// The elements of a call that are not worked out (<see cref="SolvedResults.Odd"/>), read from the program: their objects
+        /// selected there once, and each call then asked for the selection only, many load cases at a time. When the
+        /// program does not give them the whole call is read from it, so nothing is left out.
+        /// </summary>
+        private void Others(ICsiLink main, string call)
+        {
+            if (!Solved!.Calls.Contains(call) || Solved.Odd(call) is not { Count: > 0 } odd) return;
+            var at = Enumerable.Range(0, cases.Count).Where(i => Solved.Has(call, cases[i]) && !Solved.MemberModes(call, cases[i]) && !Solved.HasOdd(call, i)).ToList();
+            if (at.Count == 0) return;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            say($"reading {odd.Count:N0} elements from {main.Program.Name} ({call})");
+            try
+            {
+                var kind = IsShell(call) ? "area" : "frame";
+                if (_picked != kind)
+                {
+                    _picked = null;
+                    main.ClearSelection();
+                    foreach (var o in Solved.OddObjects(call))
+                        try { main.Select(kind, o); }
+                        catch (EtabsException) when (kind == "frame") { main.Select("tendon", o); } // a tendon modelled as elements gives frame forces too
+                    _picked = kind;
+                }
+                // as many rows a call as the shells' of ten load cases of a large model, or every load case of a few elements
+                foreach (var chunk in at.Chunk(Math.Clamp(200_000 / odd.Count, 1, 60)))
+                {
+                    var names = chunk.Select(i => cases[i]).ToList();
+                    var split = Split(Call(main, call, names, [], "", 3), names); // eItemTypeElm 3: the selected objects' elements
+                    foreach (var i in chunk) if (!Solved.KeepOdd(call, i, split[cases[i]])) throw new EtabsException($"it did not give all {odd.Count:N0} elements selected for {cases[i]}");
+                }
+                SolvedNotes.Add($"{call}: {odd.Count:N0} elements ({Solved.OddWhy(call)}) are read from {main.Program.Name}, the others are worked out.");
+                TraceLine($"{SolvedNotes[^1]} {at.Count} load cases, {watch.ElapsedMilliseconds} ms");
+            }
+            catch (Exception ex) when (ex is EtabsException or InvalidOperationException or TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException)
+            { GiveUp(main, call, $"{odd.Count:N0} elements are not worked out ({Solved.OddWhy(call)}), and {(ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message}"); }
         }
 
         /// <summary>How long the elements that differ are read for, all calls together, before the rest are only named.</summary>
