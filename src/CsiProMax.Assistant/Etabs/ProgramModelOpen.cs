@@ -69,6 +69,7 @@ public static class ProgramModelOpen
             CsiProMax.ProgramFiles.EdbSave.TakePanels(model, records); // slab panels the file itself holds
             CsiProMax.ProgramFiles.EdbSave.TakeConnection(model, records);
             CsiProMax.ProgramFiles.EdbSave.TakeJoistCode(model, records);
+            CsiProMax.ProgramFiles.EdbSave.TakeOptions(model, records); // the Analyze and Options forms' values
             CsiProMax.ProgramFiles.EdbObjectIds.Keep(path, records); // unique names and GUIDs, for the Information forms
             var keptAside = "";
             CsiProMax.ProgramFiles.EdbSafeValues.Take(model, records); // the springs' options, colours and notes of ETABS too

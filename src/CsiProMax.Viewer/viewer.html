@@ -8917,8 +8917,7 @@ function etnOptionForm(f, was) {
         <span style="padding-left:22px">Machine Override</span><input class="off" readonly value="None"><span>${info(tips.AllowDiff)}</span></div></fieldset>`,
       [["OK", d => {
         const mm = q(d, "[name=drM]:checked").value === "u" ? q(d, "#drMV").value : null;
-        if (mm === null && /^(yes|no)$/i.test(was.UseMMFiles || "")) { formError(d, "Memory-mapped files back to Program Determined: the word ETABS 23.2 keeps for it is being captured; keep User Specified for now."); return false; }
-        const v = {NumDThreads: readPdus(d, "drD"), NumRThreads: readPdus(d, "drR"), AllowDiff: q(d, "#drA").checked ? "Yes" : "No"}; if (mm !== null) v.UseMMFiles = mm;
+        const v = {NumDThreads: readPdus(d, "drD"), NumRThreads: readPdus(d, "drR"), AllowDiff: q(d, "#drA").checked ? "Yes" : "No"}; if (mm !== null || /^(yes|no)$/i.test(was.UseMMFiles || "")) v.UseMMFiles = mm || "Program Determined";
         if (!was.AllowDiff && v.AllowDiff === "No") delete v.AllowDiff;
         return send(d, v, "Design and Response Recovery Options");
       }], ["Cancel"]], {width: 420});
@@ -15906,18 +15905,18 @@ function safeTemperature(shell, defs, u) {
 // Frame Load Assignment - Open Structure Wind Parameters: Object Is Loaded by Wind, Ice Thickness, Program Calculated or
 // User Net Force Coefficient.
 async function etaOpenWind() {
-  const n0 = hmSelected("f"), got = n0.length ? await sapObjRows(n0.slice(0, 1)) : null, T = "Frame Loads Assignments - Open Structure Wind Parameters", S = hmU().l === "ft" ? "in" : hmU().l === "m" ? "mm" : hmU().l;
+  const n0 = hmSelected("f"), got = n0.length ? await sapObjRows(n0.slice(0, 1)) : null, T = "Frame Loads Assignments - Open Structure Wind Parameters", S = hmU().l === "ft" ? "in" : hmU().l === "m" ? "mm" : hmU().l, per = S === hmU().l ? 1 : S === "in" ? 12 : 1000;
   const r = got ? ((got.by[n0[0]] || {})[T] || [])[0] || {} : {}, user = /user/i.test(r.CoeffType || "");
   const d = dialog("Frame Load Assignment - Open Structure Wind Parameters", `${etaCss}<div class="etaF"><fieldset><legend>Overwrites</legend>
     <div style="display:grid;grid-template-columns:1fr 90px;gap:6px 10px;align-items:center;margin:4px 10px"><span>Object Is Loaded by Wind</span><select id="wL">${opts(["Yes", "No"], r.IsLoaded || "Yes")}</select>
-      <span>Ice Thickness</span><span style="display:flex;gap:4px"><input id="wI" value="${esc(r.IceThick || "0")}" style="width:90px"><span>${S}</span></span>
+      <span>Ice Thickness</span><span style="display:flex;gap:4px"><input id="wI" value="${+((+r.IceThick || 0) * per).toPrecision(10)}" style="width:90px"><span>${S}</span></span>
       <label><input type="radio" name="wC" value="p" ${user ? "" : "checked"}> Program Calculated Net Force Coefficient</label><span></span>
       <label><input type="radio" name="wC" value="u" ${user ? "checked" : ""}> User Net Force Coefficient</label><input id="wU" value="${esc(r.UserCoeff || "")}" style="width:90px"></div></fieldset></div>`,
     sapOkCloseApply(async d => {
       const n = hmSelected("f"); if (!etaNeed(n, "frames")) return false;
       const user = q(d, "[name=wC]:checked").value === "u", ice = q(d, "#wI").value.trim() || "0", uc = q(d, "#wU").value.trim();
       if (!isFinite(+ice) || user && (uc === "" || !isFinite(+uc))) { formError(d, "Give the ice thickness and the user coefficient as numbers."); return false; }
-      const row = {IsLoaded: q(d, "#wL").value, IceThick: String(+ice), CoeffType: user ? "User" : "Program Calculated", UserCoeff: user ? String(+uc) : ""};
+      const row = {IsLoaded: q(d, "#wL").value, IceThick: String(+(+ice / per).toPrecision(12)), CoeffType: user ? "User" : "Program Calculated", UserCoeff: user ? String(+uc) : ""};
       return etaDone(await hmRun("assign_frame_data", {objects: n, tables: {[T]: [row]}}));
     }), {width: 400});
   const sync = () => { const user = q(d, "[name=wC]:checked").value === "u"; q(d, "#wU").disabled = !user; if (user && !q(d, "#wU").value) q(d, "#wU").value = "1"; if (!user) q(d, "#wU").value = ""; };
@@ -20440,11 +20439,17 @@ async function hmFrameSection(s, after, copy, newShape) {
   let shape = newShape || (cur && cur.shape) || "Concrete Rectangular";
   if (/Section Designer/i.test(shape)) shape = "SD Section";
   const known = fsShapes.some(x => x[0] === shape);
-  if (!known) shape = "General";
+  // A section of the program's library (its shape is the size, as W14X500 of AISC14) is shown as its family with the library
+  // as its source; its sizes are the library's, so they are not typed, and OK keeps it the library's section. Before
+  // 2026-12-30 it opened as a General section of 18 by 10, and OK made it one.
+  const lib = !known && !newShape && cur && cur.library ? cur.library : null;
+  const libShape = lib && (/^2L/i.test(shape) ? "Steel Double Angle" : /^L\d/i.test(shape) ? "Steel Angle" : /^(WT|MT|ST)\d/i.test(shape) ? "Steel Tee" : /^(C|MC|PFC|UPN|UPE)\s?\d/i.test(shape) ? "Steel Channel"
+    : /^PIPE/i.test(shape) || /^HSS\d[\d.]*X[\d.]+$/i.test(shape) ? "Steel Pipe" : /^(HSS|TUBE|TS)/i.test(shape) ? "Steel Tube" : "Steel I/Wide Flange");
+  if (!known) shape = libShape || "General";
   if (program === "etabs" && shape === "SD Section") return hmEtabsSdSection(s, cur, was, copy, pd, after);
   const spec = () => fsShape(shape);
   let mods = cur ? {...cur.modifiers} : null, kind = s && s.kind === "beam" ? "beam" : "column";
-  const extras = {...((cur && cur.extras) || {})}, old = (cur && cur.dims) || {};
+  const extras = {...((cur && cur.extras) || {})}, old = (lib && lib.dims) || (cur && cur.dims) || {}, isLib = () => lib && shape === libShape;
   const mats = pd.materials || defs.materials.map(m => ({name: m.name, type: m.type}));
   const matsOf = k => mats.filter(m => k === "concrete" ? /concrete/i.test(m.type) : k === "cold" ? /coldformed|steel/i.test(m.type) : k === "steel" ? /steel|aluminum|coldformed/i.test(m.type) && !/rebar|tendon/i.test(m.type) : k === "any" ? true : !/concrete|rebar|tendon/i.test(m.type)).map(m => m.name);
   const conc = () => mats.filter(m => /concrete/i.test(m.type)).map(m => m.name);
@@ -20456,8 +20461,8 @@ async function hmFrameSection(s, after, copy, newShape) {
   const L = `<span class="un">${esc(DU.L.label)}</span>`, unitOf = k => DU[k] ? esc(DU[k].label) : ({Lm: u.l, deg: "deg", L4m: u.l + "⁴", FpL: `${u.f}/${u.l}`, FpL2: `${u.f}/${u.l}²`}[k] || "");
   // A box's value now: the .e2k dimension, else the table field, else the shape's default (inches, in model units).
   // A default in in for a box shown in in is put in the model's units exactly, so it shows as the picture's number.
-  const valOf = f => { const [k, , un, dflt, e2k] = f; if (e2k && old[e2k] != null) return old[e2k]; if (extras[k] != null && extras[k] !== "") return extras[k]; return un === "deg" ? dflt : /^L[24]?$/.test(un) && DU[un].l === "in" ? dflt / DU[un].k : usTo(dflt, un, u); };
-  const dimRow = f => `<span>${esc(f[1])}</span><input ${f[4] ? `data-k="${f[4]}"` : ""} data-t="${f[0]}" data-u="${f[2]}" type="number" step="any" value="${esc(DU[f[2]] ? DU[f[2]].show(valOf(f)) : valOf(f))}"><span class="un">${unitOf(f[2])}</span>`;
+  const valOf = f => { const [k, , un, dflt, e2k] = f; if (isLib()) return e2k && old[e2k] != null ? old[e2k] : e2k === "BBOTTOM" && old.B ? old.B : e2k === "TFBOTTOM" && old.TF ? old.TF : k === "FilletRad" && lib.fillet ? lib.fillet : ""; if (e2k && old[e2k] != null) return old[e2k]; if (extras[k] != null && extras[k] !== "") return extras[k]; return un === "deg" ? dflt : /^L[24]?$/.test(un) && DU[un].l === "in" ? dflt / DU[un].k : usTo(dflt, un, u); };
+  const dimRow = f => `<span>${esc(f[1])}</span><input ${f[4] ? `data-k="${f[4]}"` : ""} data-t="${f[0]}" data-u="${f[2]}" type="number" step="any" value="${esc(DU[f[2]] && valOf(f) !== "" ? DU[f[2]].show(valOf(f)) : valOf(f))}" ${isLib() ? 'readonly class="grey"' : ""}><span class="un">${unitOf(f[2])}</span>`;
   // A box's number back in the model's units.
   const boxV = x => { const n = parseFloat(x.value); return isFinite(n) && DU[x.dataset.u] ? DU[x.dataset.u].back(n) : n; };
   const extras0 = {...extras};
@@ -20486,7 +20491,7 @@ async function hmFrameSection(s, after, copy, newShape) {
       ${sp.special === "auto" ? "" : `<span>Display Color</span><span class="rowb"><span id="sSw" class="sw"></span><button id="sCol">Change...</button></span><span></span>`}
       <span>Notes</span><button id="sNotes">Modify/Show Notes...</button><span></span></div></fieldset>
       <fieldset><legend>Shape</legend><div class="ex fsx"><span>Section Shape</span><select id="sS">${opts(program === "safe" ? safeShapes : fsShapes.map(x => x[0]), shape)}</select><span></span></div></fieldset>
-      <fieldset><legend>Section Property Source</legend><div style="padding:2px 10px">Source:&nbsp; ${esc(extras.FromFile === "Yes" && extras.FileName ? extras.FileName : "User Defined")}</div></fieldset>`;
+      <fieldset><legend>Section Property Source</legend><div style="padding:2px 10px">Source:&nbsp; ${esc(isLib() ? lib.source || "Section library" : extras.FromFile === "Yes" && extras.FileName ? extras.FileName : "User Defined")}</div></fieldset>`;
     let own = "";
     if (sp.dims && !sp.special || sp.special === "general") own = `<fieldset><legend>Section Dimensions</legend><div class="ex" id="sDims">${sp.dims.map(dimRow).join("")}</div>
       ${sp.ignore ? `<label style="display:block;text-align:center;margin-top:30px"><input type="checkbox" data-x="IgnoreFlangeArea" ${extras.IgnoreFlangeArea === "Yes" || !cur ? "checked" : ""}> Ignore Flange for Area, Weight and Mass</label>` : ""}
@@ -20619,6 +20624,11 @@ async function hmFrameSection(s, after, copy, newShape) {
         return false;
       }
       formError(d, "");
+      if (isLib()) {
+        const own = {}; for (const k of ["Color", "Notes"]) if (ex[k]) own[k] = ex[k];
+        hmRun("define_frame_shape", {name, was, shape: cur.shape, material, dims: {}, modifiers: mods || undefined, extras: own}, true).then(j => j.ok ? rebarAfter(name, j) : formError(d, j.error));
+        return false;
+      }
       hmRun("define_frame_shape", {name, was, shape, material, dims, modifiers: mods || undefined, extras: ex, rows}, true).then(j => j.ok ? rebarAfter(name, j) : formError(d, j.error));
       return false;
     }, true], ["Cancel"]], {width: 760});
@@ -30072,7 +30082,7 @@ async function hmEtabsAutoSeq() {
 }
 
 // ---- Define > Walking Vibrations (ETABS 23.2: Walking Vibrations, Walking Vibration Data; pictured Walking 1-4) ----
-const etdThresholds = [["Offices", "Offices, Residences", 0.5], ["Dining", "Dining & Dancing, Shopping Malls", 1.5], ["Rhythmic", "Rhythmic Activities, Footbridges", 5], ["User", "User Specified", null]];
+const etdThresholds = [["Office", "Offices, Residences", 0.5], ["Dining", "Dining & Dancing, Shopping Malls", 1.5], ["Rhythmic", "Rhythmic Activities, Footbridges", 5], ["User", "User Specified", null]];
 async function hmEtabsWalking() {
   hm.defs = null;
   const it = await etdItems("WALKING VIBRATIONS"), items = etdByName(it.lines.filter(t => t[0] === "WALKINGVIBRATION" || t[0] === "WALKINGVIBRATIONPOINT"));
@@ -30108,14 +30118,14 @@ async function hmEtabsWalk(name, names, it, after, copy) {
   const w = head ? {
       name: copy ? etdNext(names, "Walk") : name, story: e2v(head, "STORY"), modalOpt: e2v(head, "USERMODALCASE") ? "User" : "Program", ritz: e2v(head, "RITZMODESPERSTEP") || "2", modalCase: e2v(head, "USERMODALCASE") || modal[0] || "",
       damp: e2v(head, "MODALDAMPING") || "0.03", weight: e2v(head, "PERSONWEIGHT"), factor: e2v(head, "PEAKLOADFACTOR") || "1.4", freq: e2v(head, "WALKINGFREQUENCY") || "2", speed: e2v(head, "FORWARDSPEED"),
-      dur: e2v(head, "DURATIONOFIMPACT") || "0.45", thr: e2v(head, "PEAKACCELTHRESHHOLDOPTION") || "Offices", user: e2v(head, "PEAKACCELTHRESHHOLD") || "",
+      dur: e2v(head, "DURATIONOFIMPACT") || "0.45", thr: (e2v(head, "PEAKACCELTHRESHHOLDOPTION") || "Office").replace(/^Offices$/, "Office"), user: e2v(head, "PEAKACCELTHRESHHOLD") || "",
       color: t0.Color || "Green", notes: t0.Notes || "", path: lines.filter(t => t[0] === "WALKINGVIBRATIONPOINT").map(t => ({x: t[2], y: t[3]}))}
     : name && tr.length ? {
       name: copy ? etdNext(names, "Walk") : name, story: t0.Story, modalOpt: /user/i.test(t0.ModalOpt || "") ? "User" : "Program", ritz: t0.ModePerStep || "2", modalCase: t0.ModalCase || modal[0] || "", damp: t0.DampRatio || "0.03",
-      weight: t0.Weight, factor: t0.LoadFactor || "1.4", freq: t0.Frequency || "2", speed: t0.Speed, dur: t0.Duration || "0.45", thr: t0.ThreshOpt || "Offices", user: t0.UserThresh || "", color: t0.Color || "Green", notes: t0.Notes || "",
+      weight: t0.Weight, factor: t0.LoadFactor || "1.4", freq: t0.Frequency || "2", speed: t0.Speed, dur: t0.Duration || "0.45", thr: (t0.ThreshOpt || "Office").replace(/^Offices$/, "Office"), user: t0.UserThresh || "", color: t0.Color || "Green", notes: t0.Notes || "",
       path: tr.map(r => ({x: r.X, y: r.Y}))}
     : {name: etdNext(names, "Walk"), story: stories[0], modalOpt: "Program", ritz: "2", modalCase: modal[0] || "", damp: "0.03", weight: String(conv(165, lb / fk)), factor: "1.4", freq: "2", speed: String(conv(60, inch / lk)), dur: "0.45",
-      thr: "Offices", user: "", color: "Green", notes: "", path: [{x: xs[0] || 0, y: ymid}, {x: xs.length > 1 ? xs[1] : 0, y: ymid}]};
+      thr: "Office", user: "", color: "Green", notes: "", path: [{x: xs[0] || 0, y: ymid}, {x: xs.length > 1 ? xs[1] : 0, y: ymid}]};
   if (w.weight == null) w.weight = String(conv(165, lb / fk)); if (w.speed == null) w.speed = String(conv(60, inch / lk));
   const rows = w.path.map(p => ({x: p.x, y: p.y}));
   const was = name && !copy ? name : null;
@@ -30147,7 +30157,7 @@ async function hmEtabsWalk(name, names, it, after, copy) {
       if (vals.some(v => !isFinite(v) || v < 0) || g.rows.some(r => !isFinite(parseFloat(r.x)) || !isFinite(parseFloat(r.y)))) { formError(d, "Every value is a number, 0 or more."); return false; }
       if (th === "User" && !(num("#wvU") > 0)) { formError(d, "Give the user specified threshold."); return false; }
       // ETABS's own lines (pictured e2k WALKING VIBRATIONS). Program Default writes RITZMODESPERSTEP and the threshold
-      // words other than "User" (Offices, Dining, Rhythmic) are UNVERIFIED.
+      // words Dining and Rhythmic are UNVERIFIED; Office and User are the ones ETABS saved (H17).
       const head = `WALKINGVIBRATION ${e2q(nm)}  STORY ${e2q(q(d, "#wvS").value)}  ${user ? `USERMODALCASE ${e2q(q(d, "#wvMC").value)}` : `RITZMODESPERSTEP ${e2n(num("#wvR"))}`}  MODALDAMPING ${e2n(vals[0])}  PERSONWEIGHT ${e2n(vals[1])}  PEAKLOADFACTOR ${e2n(vals[2])}  WALKINGFREQUENCY ${e2n(vals[3])}  FORWARDSPEED ${e2n(vals[4])}  DURATIONOFIMPACT ${e2n(vals[5])}  PEAKACCELTHRESHHOLDOPTION ${e2q(th)}${th === "User" ? `  PEAKACCELTHRESHHOLD ${e2n(num("#wvU"))}` : ""}`;
       const lines = [head, ...g.rows.map(r => `WALKINGVIBRATIONPOINT ${e2q(nm)}  ${e2n(r.x)}  ${e2n(r.y)}`)];
       (async () => {
@@ -30289,7 +30299,7 @@ function hmEtabsNamedRelease(kind, name, lines, names, after, copy) {
       const springs = on.map(r => [r, parseFloat(q(d, `[data-s="${r}"]`).value)]);
       if (springs.some(([, v]) => !(v >= 0))) { formError(d, "Each partial fixity spring is a stiffness, 0 or more."); return false; }
       const sp = springs.filter(([, v]) => v > 0).map(([r, v]) => `${r}SPRING ${e2n(v)}`).join(" ");
-      const lines = [`${k.word}  ${e2q(nm)}  ${on.length ? `RELEASE ${e2q(on.join(" "))}` : ""}`, `${k.word}  ${e2q(nm)}  ${sp}`];
+      const lines = [...(on.length ? [`${k.word}  ${e2q(nm)}  RELEASE ${e2q(on.join(" "))}`] : []), `${k.word}  ${e2q(nm)}  ${sp}`];
       hmRun("define_e2k_item", {section: k.section, name: nm, was: was || undefined, lines}, true)
         .then(j => j.ok ? (d.close(), hmSay("Done: " + nm + ". Edit > Undo steps back."), after()) : formError(d, j.error));
       return false;
@@ -30321,14 +30331,14 @@ async function hmEtabsTableSets() {
 // The second level of Define Database Table Named Sets' tree, as pictured (NamedSets/Define Database Table Named Sets 1 new.jpg).
 const etdNamedSetBranches = {"MODEL DEFINITION": ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Area Assignments", "Options and Preferences Data", "Miscellaneous Data"],
   "DESIGN DATA": ["Design Definition Data"]};
-const etdStepWords = [["Envelopes", "Envelopes"], ["Stepped", "Step-by-step"], ["Last", "Last Step"]];
+const etdStepWords = [["Envelopes", "Envelopes"], ["Stepped", "Step-by-step"], ["Last Step", "Last Step"]];
 async function hmEtabsTableSet(name, lines, names, after, copy) {
   const defs = await hmDefs(), head = (lines || []).find(t => t[0] === "DBTABLESET") || [];
   const pats = defs.load_patterns.map(p => p.name), cases = (defs.load_cases || []).map(c => c.name), combos = (defs.combinations || []).map(c => c.name);
   const of = w => (lines || []).filter(t => t[0] === w).map(t => e2u(t[2]));
   const picked = new Set(of("DBTABLESETTABLEKEY"));
   const sp = name ? new Set(of("DBTABLESETLOADPATTERN")) : new Set(pats), sc = name ? new Set(of("DBTABLESETLOADCASE")) : new Set(cases), sk = name ? new Set(of("DBTABLESETCOMBO")) : new Set(combos);
-  const o = {userBase: e2v(head, "ISUSERBASEREAC") === "Yes", bx: e2v(head, "BASEREACX") || "", by: e2v(head, "BASEREACY") || "", bz: e2v(head, "BASEREACZ") || "",
+  const o = {userBase: e2v(head, "ISUSERBASEREAC") === "Yes", bx: e2v(head, "USERBASEREACX") || "", by: e2v(head, "USERBASEREACY") || "", bz: e2v(head, "USERBASEREACZ") || "",
     allModes: e2v(head, "ISALLMODES") === "Yes", m1: e2v(head, "STARTMODE") || "1", m2: e2v(head, "ENDMODE") || "12", allBuck: e2v(head, "ISALLBUCKLINGMODES") === "Yes", b1: e2v(head, "STARTBUCKLINGMODE") || "1", b2: e2v(head, "ENDBUCKLINGMODE") || "6",
     multi: e2v(head, "MULTISTEP") || "Stepped", nl: e2v(head, "NLSTATIC") || "Envelopes", modal: e2v(head, "MODALHIST") || "Envelopes", direct: e2v(head, "DIRECTHIST") || "Envelopes", combo: e2v(head, "LOADCOMBO") || "Envelopes",
     steady: "Envelopes", steadyPart: "In and Out of Phase", psd: "RMS"};
@@ -30389,7 +30399,7 @@ async function hmEtabsTableSet(name, lines, names, after, copy) {
     if (nm !== was && names.includes(nm)) return formError(d, `'${nm}' is already defined.`);
     const yn = b => e2q(b ? "Yes" : "No");
     // ETABS's own lines (pictured e2k DATABASE TABLE NAMED SETS).
-    const lines = [`DBTABLESET ${e2q(nm)}  ISUSERBASEREAC  ${yn(o.userBase)}${o.userBase ? `  BASEREACX  ${e2n(o.bx)}  BASEREACY  ${e2n(o.by)}  BASEREACZ  ${e2n(o.bz)}` : ""}  ISALLMODES  ${yn(o.allModes)}  STARTMODE  ${e2n(o.m1)} ENDMODE  ${e2n(o.m2)} ISALLBUCKLINGMODES  ${yn(o.allBuck)}  STARTBUCKLINGMODE  ${e2n(o.b1)} ENDBUCKLINGMODE  ${e2n(o.b2)} MULTISTEP  ${e2q(o.multi)}  NLSTATIC  ${e2q(o.nl)}  MODALHIST  ${e2q(o.modal)}  DIRECTHIST  ${e2q(o.direct)}  LOADCOMBO  ${e2q(o.combo)}  UNFORMATTED  ${yn(q(d, "#nsU").checked)}  EXPOSEALL  ${yn(q(d, "#nsX").checked)}`,
+    const lines = [`DBTABLESET ${e2q(nm)}  ISUSERBASEREAC  ${yn(o.userBase)}${o.userBase ? `  USERBASEREACX  ${e2n(o.bx)}  USERBASEREACY  ${e2n(o.by)}  USERBASEREACZ  ${e2n(o.bz)}` : ""}  ISALLMODES  ${yn(o.allModes)}${o.allModes ? "" : `  STARTMODE  ${e2n(o.m1)}  ENDMODE  ${e2n(o.m2)}`}  ISALLBUCKLINGMODES  ${yn(o.allBuck)}${o.allBuck ? "" : `  STARTBUCKLINGMODE  ${e2n(o.b1)}  ENDBUCKLINGMODE  ${e2n(o.b2)}`}  MULTISTEP  ${e2q(o.multi)}  NLSTATIC  ${e2q(o.nl)}  MODALHIST  ${e2q(o.modal)}  DIRECTHIST  ${e2q(o.direct)}  LOADCOMBO  ${e2q(o.combo)}  UNFORMATTED  ${yn(q(d, "#nsU").checked)}  EXPOSEALL  ${yn(q(d, "#nsX").checked)}`,
       ...tnames.filter(n => picked.has(n)).map(n => `DBTABLESETTABLEKEY ${e2q(nm)}  ${e2q(n)}`),
       ...pats.filter(p => sp.has(p)).map(p => `DBTABLESETLOADPATTERN ${e2q(nm)}  ${e2q(p)}`),
       ...cases.filter(p => sc.has(p)).map(p => `DBTABLESETLOADCASE ${e2q(nm)}  ${e2q(p)}`),

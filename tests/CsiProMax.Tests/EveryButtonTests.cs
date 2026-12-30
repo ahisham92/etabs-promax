@@ -152,6 +152,46 @@ static class EveryButtonTests
             Check(Do(link, "define_grids", "{\"system_name\":\"G9\"," + grids + "}")["ok"]!.GetValue<bool>() == false, "SAP2000 took a grid system name");
         });
 
+        yield return ("every button: the Analyze and Options forms open on the model's own values and save what is picked (SAFE)", () =>
+        {
+            var model = ProgramModelOpen.ReadItself(safe)!.Model;
+            var held = ProgramForms.Values(model, "Analysis Options - SAPFire Options").ToDictionary(v => v.Field.Key, v => v.Value);
+            Check(held.GetValueOrDefault("SolverOpt") is { Length: > 0 } && held.GetValueOrDefault("AnalysisPro") is { Length: > 0 }, "the solver of the file");
+            Check(ProgramForms.Values(model, "Preferences - Tolerance").Any(v => v.Field.Key == "MaxInclHorzBmFlr" && v.Value.Length > 0), "the tolerance of the file");
+            var bars = EdbModel.BarNames(ProgramModel.Open(ProgramFile.Read(safe)).Section(2));
+            var (top, bottom) = (bars[1], bars[3]);
+            var back = Saved(safe, ("set_program_form", $$$"""{"table":"Analysis Options - Cracking Analysis Options","values":{"ReinfSource":"Quick","TopBarSize":{{{JsonSerializer.Serialize(top)}}},"TopSpacing":"0.2","BotBarSize":{{{JsonSerializer.Serialize(bottom)}}},"BotSpacing":"0.25","MinTenRat":"0.002","MinCompRat":"0.001"}}"""));
+            var quick = ProgramForms.Values(back, "Analysis Options - Cracking Analysis Options").ToDictionary(v => v.Field.Key, v => v.Value);
+            Check(quick["ReinfSource"] == "Quick" && quick["TopBarSize"] == top && quick["BotBarSize"] == bottom && quick["TopSpacing"] == "0.2" && quick["MinCompRat"] == "0.001", "the cracking options: " + string.Join(", ", quick));
+        });
+
+        yield return ("every button: a table named set is saved, changed and deleted (SAFE)", () =>
+        {
+            static string Set(string name, string end) => $$"""{"section":"DATABASE TABLE NAMED SETS","name":"{{name}}","lines":["DBTABLESET \"{{name}}\"  ISUSERBASEREAC  \"No\"  ISALLMODES  \"No\"  STARTMODE  1 ENDMODE  {{end}} ISALLBUCKLINGMODES  \"Yes\"  STARTBUCKLINGMODE  1 ENDBUCKLINGMODE  6 MULTISTEP  \"Envelopes\"  NLSTATIC  \"Envelopes\"  MODALHIST  \"Envelopes\"  DIRECTHIST  \"Envelopes\"  LOADCOMBO  \"Envelopes\"  UNFORMATTED  \"No\"  EXPOSEALL  \"Yes\"","DBTABLESETTABLEKEY \"{{name}}\"  \"Program Control\""]}""";
+            var work = Path.Combine(Path.GetTempPath(), "cpm-set-" + Guid.NewGuid().ToString("N") + ".FDB");
+            File.Copy(safe, work); File.SetAttributes(work, FileAttributes.Normal);
+            try
+            {
+                foreach (var (tool, args, has) in new[] { ("define_e2k_item", Set("CPM-DB", "12"), "ENDMODE  12"), ("define_e2k_item", Set("CPM-DB", "5").Replace("\"name\":", "\"was\":\"CPM-DB\",\"name\":"), "ENDMODE  5"), ("define_e2k_item", """{"section":"DATABASE TABLE NAMED SETS","name":"CPM-DB","lines":[]}""", "") })
+                {
+                    var link = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model, work);
+                    Ok(link, tool, args);
+                    var r = EdbSave.Save(work, link.Model, work);
+                    Check(r.Written, "not saved: " + string.Join("; ", r.Refused));
+                    var line = E2kWriter.Write(ProgramModelOpen.ReadItself(work)!.Model).Split('\n').FirstOrDefault(l => E2kText.Tokenize(l.Trim()) is ["DBTABLESET", "\"CPM-DB\"", ..]);
+                    Check(has.Length == 0 ? line is null : line is not null && string.Join(" ", E2kText.Tokenize(line)).Contains(string.Join(" ", E2kText.Tokenize(has)), StringComparison.Ordinal), $"after {args[..60]}: {line}");
+                }
+            }
+            finally { File.Delete(work); }
+        });
+
+        yield return ("every button: a form's OK keeps what the program's form keeps (page)", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("v.UseMMFiles = mm || \"Program Determined\"", StringComparison.Ordinal), "memory-mapped files back to Program Determined");
+            Check(page.Contains("IceThick: String(+(+ice / per)", StringComparison.Ordinal), "the ice thickness is typed in mm or in and sent in the model's own unit");
+        });
+
         yield return ("every button: a line or area spring's form sends no point spring's fields", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
@@ -173,6 +213,28 @@ static class EveryButtonTests
             Check(Of("line", "CPM-LS", "NonlinOpt2") == "Tension Only" && Of("line", "CPM-LS", "Notes") == "line note" && Of("line", "CPM-LS", "Color") == "Blue", "the line spring");
             Check(Of("area", "CPM-AS", "NonlinOpt3") == "Elasto-Plastic" && Of("area", "CPM-AS", "Tension Strength") == "6" && Of("area", "CPM-AS", "Color") == "10504778", "the area spring");
             Check(Of("point", "CPM-PS", "NonlinOpt") == "Compression Only" && Of("point", "CPM-PS", "Notes") == "p", "the point spring");
+        });
+
+        yield return ("every button: ETABS's named sets, wind parameters, damping, link and function deletes are saved (real file)", () =>
+        {
+            const string wind = "Frame Loads Assignments - Open Structure Wind Parameters";
+            static string Item(string section, string name, params string[] lines) => JsonSerializer.Serialize(new { section, name, lines });
+            var back = Saved(etabs,
+                ("assign_frame_data", $$$"""{"objects":["C1@Story1"],"tables":{"{{{wind}}}":[{"IsLoaded":"Yes","IceThick":"10","CoeffType":"User","UserCoeff":"1.4"}]}}"""),
+                ("assign_frame_data", $$$"""{"objects":["C2@Story1"],"tables":{"{{{wind}}}":[{"IsLoaded":"No","IceThick":"0","CoeffType":"Program Calculated","UserCoeff":""}]}}"""),
+                ("assign_frame_data", $$$"""{"objects":["C3@Story1"],"tables":{"{{{wind}}}":[{"IsLoaded":"Yes","IceThick":"0","CoeffType":"Program Calculated","UserCoeff":""}]}}"""),
+                ("define_table_rows", """{"table":"Load Case Definitions - Damping - Modal","name":"Live","rows":[{"DampType":"Constant","ConstDamp":"0.05"}]}"""),
+                ("define_e2k_item", Item("NAMED FRAME RELEASES", "CPM-FR", "NAMEDFRELEASE \"CPM-FR\" RELEASE \"M2I M3I M3J\"", "NAMEDFRELEASE \"CPM-FR\"")),
+                ("define_e2k_item", Item("NAMED FRAME MODIFIERS", "CPM-FM", "NAMEDFMODIFIER \"CPM-FM\" PROPMODI33 0.35")),
+                ("define_e2k_item", Item("WALKING VIBRATIONS", "CPM-W", "WALKINGVIBRATION \"CPM-W\"  STORY \"Story2\"  RITZMODESPERSTEP 2  MODALDAMPING 0.03  PERSONWEIGHT 733.957  PEAKLOADFACTOR 1.4  WALKINGFREQUENCY 2  FORWARDSPEED 1524  DURATIONOFIMPACT 0.45  PEAKACCELTHRESHHOLDOPTION \"Office\"", "WALKINGVIBRATIONPOINT \"CPM-W\"  0  3000", "WALKINGVIBRATIONPOINT \"CPM-W\"  6000  3000")),
+                ("delete_definition", """{"kind":"function","name":"UnifTH"}"""),
+                ("set_program_form", """{"table":"Analysis Options - Design and Response Recovery Options","values":{"UseMMFiles":"No"}}"""));
+            Dictionary<string, string> Wind(string label) => EdbModel.MeaningOf(back.LineAssigns.First(a => a.Label == label && a.Story == "Story1"), wind);
+            Check(Wind("C1").GetValueOrDefault("IceThick") == "10" && Wind("C1").GetValueOrDefault("UserCoeff") == "1.4", "the ice and the coefficient");
+            Check(Wind("C2").GetValueOrDefault("IsLoaded") == "No" && Wind("C3").Count == 0, "a frame not loaded, and one with the program's own");
+            var text = E2kWriter.Write(back);
+            Check(text.Contains("\"CPM-FR\"", StringComparison.Ordinal) && text.Contains("\"CPM-FM\"", StringComparison.Ordinal) && text.Contains("\"CPM-W\"", StringComparison.Ordinal), "the named sets");
+            Check(!text.Contains("FUNCTION \"UnifTH\"", StringComparison.Ordinal), "the function is gone");
         });
     }
 }

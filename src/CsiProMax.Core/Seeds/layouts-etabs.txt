@@ -477,7 +477,7 @@ Shell@26: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i
 FrameModifier@2: b b*8 d L(d)
 NamedFModifier@1: b s:Name L(d):Values   # Define > Named Property Sets > Frame Modifiers: area As2 As3 J I22 I33 mass weight (pc-captures/edb-named-sets N02, ETABS 23.2)
 NamedShModifier@1: b s:Name L(d):Values   # Shell Modifiers: f11 f22 f12 m11 m22 m12 v13 v23 mass weight (N03)
-NamedFRelease@1: b s:Name L(i):Ends L(i) x76   # Frame Releases: per P V2 V3 T M2 M3, 1 end I, 2 end J (N01: M3 at J); the rest as N01 held it
+NamedFRelease@1: b s:Name L(i):Ends M(d):Springs   # Frame Releases: per P V2 V3 T M2 M3, 1 end I, 2 end J (N01: M3 at J), 3 both; the partial fixity springs, 6 rows by I and J, as SAP2000's TYNamedFRelease (N01: all 0)
 ShellModifier@1: s:Guid b i L(d):Values   # an area object's stiffness modifiers f11 f22 f12 m11 m22 m12 v13 v23 mass weight (edits2/27, ETABS 23.2)
 S_PTStressCheckData<S_PTStressCheck@2: b*29   # inside a strip station's check (P0155); a strip of its own below
 S_PTStressCheckData<S_StripSpanResult@2: b*29   # a span result's checks (A36 saved by 23.2)
