@@ -100,7 +100,7 @@ public static class ExtraTools
                 return new JsonObject { ["moving_case"] = c.Name, ["assignments"] = c.Assignments.Count };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the moving load case {a.Text("name")}"),
         new("define_strip",
-            "Adds, changes or deletes a design strip for ETABS or SAFE slab design (Draw > Draw Design Strips, with Design > Concrete Slab Design > Strip Overwrites): on a story (default: the one with the most slab), layer A or B, through points [[x, y], ...] on the slab, with its width to the left and right (end_width_left and end_width_right at its end, when they are not the start's); design_type Column, Middle or No Design; design (default true), ignore_pt, rebar_material and llrf (live load reduction factor, default 1); cover_top and cover_bottom for user specified covers (ETABS only), cover_type From Preferences to go back; a strip that has covers of its own keeps them when none are given. It goes into the .e2k as ETABS writes strips, and into the .f2k beside the grid strips (replacing a grid strip of the same name).", // ETABS itself
+            "Adds, changes or deletes a design strip for ETABS or SAFE slab design (Draw > Draw Design Strips, with Design > Concrete Slab Design > Strip Overwrites): on a story (default: the one with the most slab), layer A or B, through points [[x, y], ...] on the slab, with its width to the left and right (end_width_left and end_width_right at its end, when they are not the start's); design_type Column, Middle or No Design; design (default true), ignore_pt, rebar_material and llrf (live load reduction factor, default 1); cover_top and cover_bottom for user specified covers, cover_type From Preferences to go back; a strip that has covers of its own keeps them when none are given. It goes into the .e2k as ETABS writes strips, and into the .f2k beside the grid strips (replacing a grid strip of the same name).", // ETABS itself
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width_left":{"type":"number"},"width_right":{"type":"number"},"end_width_left":{"type":"number"},"end_width_right":{"type":"number"},"design_type":{"type":"string","enum":["Column","Middle","No Design"]},"design":{"type":"boolean"},"ignore_pt":{"type":"boolean"},"rebar_material":{"type":"string"},"llrf":{"type":"number"},"cover_type":{"type":"string","enum":["From Preferences","User Specified"]},"cover_top":{"type":"number"},"cover_bottom":{"type":"number"}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
@@ -112,25 +112,26 @@ public static class ExtraTools
                 var had = SlabDefs.Strips(m).Find(x => x.Name == name)?.Covers;
                 var covers = a.Text("cover_type") == "From Preferences" ? null
                     : Has(a, "cover_top") || Has(a, "cover_bottom") || a.Text("cover_type") == "User Specified" ? (a.Number("cover_top", had?.Top ?? 0), a.Number("cover_bottom", had?.Bottom ?? 0)) : had;
-                if (covers is not null && m.Target != ProgramOptions.Etabs) throw new ArgumentException("User specified strip covers are for an ETABS model."); // ETABS itself
+                if (covers is not null && m.Target == ProgramOptions.Sap2000) throw new ArgumentException("User specified strip covers are for an ETABS or a SAFE model."); // ETABS itself
                 var s = SlabDefs.SetStrip(m, name, story, a.Text("layer", "A"), points, a.Number("width_left", 0), a.Number("width_right", 0),
                     a.Text("design_type", "Column"), a.Flag("design", true), a.Flag("ignore_pt"), a.Text("rebar_material"), a.Number("llrf", 1),
                     Has(a, "end_width_left") ? a.Number("end_width_left") : null, Has(a, "end_width_right") ? a.Number("end_width_right") : null, covers);
                 return new JsonObject { ["strip"] = s.Name, ["story"] = s.Story, ["layer"] = s.Layer, ["points"] = s.Plan.Count, ["design_type"] = s.DesignType };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the strip {a.Text("name")}"),
         new("define_tendon_section",
-            "Adds, changes or deletes a tendon section (Define > Section Properties > Tendon Sections): its Tendon material (define_material_data type Tendon first) and the area of one strand, in the model's units. ETABS, SAFE and SAP2000.", // ETABS itself
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"material":{"type":"string"},"strand_area":{"type":"number"}""" + Del + "}}",
+            "Adds, changes or deletes a tendon section (Define > Section Properties > Tendon Sections): its Tendon material (define_material_data type Tendon first) and the area of one strand, in the model's units; its notes; was, the name it had, to rename it. ETABS, SAFE and SAP2000.", // ETABS itself
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"material":{"type":"string"},"strand_area":{"type":"number"},"notes":{"type":"string"},"was":{"type":"string"}""" + Del + "}}",
             Ask.Changes, (a, e) => Core(e, m =>
             {
                 var name = a.Need("name");
-                if (a.Flag("delete")) { SlabDefs.DeleteTendonSection(m, name); return new JsonObject { ["deleted"] = name }; }
-                var t = SlabDefs.SetTendonSection(m, name, a.Need("material"), a.Number("strand_area"));
+                if (a.Flag("delete")) { SlabDefs.DeleteTendonSection(m, name); SafeKept.TendonSectionNow(m, name, name); return new JsonObject { ["deleted"] = name }; }
+                var t = SlabDefs.SetTendonSection(m, name, a.Need("material"), a.Number("strand_area"), Has(a, "notes") ? a.Text("notes") : null, a.Text("was"));
+                if (a.Text("was") is { Length: > 0 } was && was != name) SafeKept.TendonSectionNow(m, was, name);
                 return new JsonObject { ["tendon_section"] = t.Name, ["material"] = t.Material, ["strand_area"] = t.StrandArea };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the tendon section {a.Text("name")}"),
         new("draw_tendon",
             "Adds, changes or deletes a post-tensioning tendon in a slab (Draw > Draw Tendons, Assign > Tendon Loads), for ETABS, SAFE and SAP2000. " + // ETABS itself
-            "story: the slab's story (the tendon's datum is the slab top there). points: its plan [[x, y], ...]. spans: its vertical profile, span by span along it: " +
+            "story: the slab's story (the tendon's datum is the slab top there). points: its plan [[x, y], ...] (points and spans left out: only the other values of a tendon that is there change). spans: its vertical profile, span by span along it: " +
             "length (0 or left out: the rest of the tendon, shared out), depth_left, depth_low and depth_right (the tendon's centroid below the slab top at the span's left end, low point and right end), " +
             "and a, b, c (default 0.1, 0.1, 0.5: the inflection points from each end and the low point, as fractions of the span; a = b = 0 is a simple parabola). " +
             "section (a tendon section), strands (default 1), bonded (default false), layer (SAFE's Tendon Layer: Other, A or B; A when left out). jacking: {transfer_pattern, final_pattern (load patterns of type Prestress-Transfer and Prestress-Final), stress, end: I, J or Both}. " +
@@ -167,7 +168,10 @@ public static class ExtraTools
                 var layer = a.Text("layer");
                 if (m.Target == ProgramOptions.Safe) { if (layer.Length == 0) layer = SlabDefs.Tendons(m).Find(x => x.Name == name && x.Story == story)?.Layer ?? "A"; }
                 else if (layer is not ("" or "Other")) throw new ToolInputException("A tendon's layer is set on a SAFE model only.");
-                var t = SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss, layer);
+                // No plan and no profile: the rest of a tendon that is there (SAFE's Assign > Tendon and Tendon Loads); what is left out stays.
+                var t = points.Count == 0 && spans.Count == 0 && SlabDefs.Tendons(m).Find(x => x.Name == name && x.Story == story) is { } had
+                    ? SlabDefs.SetTendonAssigns(m, name, story, a.Text("section", had.Section), a.Whole("strands", had.Strands), Has(a, "bonded") ? a.Flag("bonded") : had.Bonded, jack ?? had.Jack, loss ?? had.Loss, layer.Length > 0 ? layer : had.Layer)
+                    : SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss, layer);
                 return new JsonObject
                 {
                     ["tendon"] = t.Name, ["story"] = t.Story, ["length"] = Math.Round(t.Length, 6), ["spans"] = t.Spans.Count, ["strands"] = t.Strands,
@@ -175,8 +179,8 @@ public static class ExtraTools
                 };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the tendon {a.Text("name")}"),
         new("define_hyperstatic_case",
-            "Adds or changes a hyperstatic load case (Define > Load Cases > Hyperstatic): the secondary forces of post-tensioning, from a linear static case that runs a prestress load pattern. Slab and beam design need it for PT. ETABS and SAFE.", // ETABS itself
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"base_case":{"type":"string"},"scale":{"type":"number"}""" + Del + """}}""",
+            "Adds or changes a hyperstatic load case (Define > Load Cases > Hyperstatic): the secondary forces of post-tensioning, from a linear static case that runs a prestress load pattern. Slab and beam design need it for PT. SAFE takes any linear static case, and support: Springs (Distributed Springs) or Restraints (Statically Determinant Restraints). was: the case's name before a rename. ETABS and SAFE.", // ETABS itself
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"base_case":{"type":"string"},"scale":{"type":"number"},"support":{"type":"string","enum":["Springs","Restraints"]},"was":{"type":"string"}""" + Del + """}}""",
             Ask.Changes, (a, e) => Core(e, m =>
             {
                 if (a.Flag("delete"))
@@ -192,7 +196,8 @@ public static class ExtraTools
                 // program has none, rather than a save that refuses it later (cloud .SDB option run on P01, 2026-12-17).
                 if (m.Target == ProgramOptions.Sap2000 && Math.Abs(a.Number("scale", 1) - 1) > 1e-12)
                     throw new ToolInputException($"{StructuralModel.TargetName(ProgramOptions.Sap2000)}'s hyperstatic case has no scale factor: leave scale out (or 1).");
-                var c = SlabDefs.SetHyperstatic(m, a.Need("name"), a.Need("base_case"), a.Number("scale", 1));
+                var c = SlabDefs.SetHyperstatic(m, a.Need("name").Trim(), a.Need("base_case"), a.Number("scale", 1), a.Text("support") is { Length: > 0 } sup ? sup : null, a.Text("was") is { Length: > 0 } was ? was : null);
+                if (a.Text("was") is { Length: > 0 } before) { SafeKept.RenameCase(m, before, c.Name); SafeRenameFollow.Now(m, "case", before, c.Name); }
                 return new JsonObject { ["load_case"] = c.Name, ["type"] = "Hyperstatic", ["base_case"] = a.Need("base_case") };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Define")} the hyperstatic case {a.Text("name")}"),
         new("set_punching_overwrite",
@@ -379,10 +384,11 @@ public static class ExtraTools
             ["hyperstatic_cases"] = new JsonArray(m.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Hyperstatic").Select(c => (JsonNode)new JsonObject
             {
                 ["name"] = c.Name, ["base_case"] = c.Lines.Select(l => E2k.E2kText.Value(l, "HYPERSTATICCASE")).FirstOrDefault(v => v is not null) ?? "",
+                ["support"] = c.Lines.Select(l => E2k.E2kText.Value(l, "HYPERSTATICSUPPORT")).FirstOrDefault(v => v is not null) is { } sup ? E2k.E2kText.Unquote(sup) : "Springs",
                 ["scale"] = c.Lines.Select(l => E2k.E2kText.TryNumber(E2k.E2kText.Value(l, "HYPERSTATICSF"), out var f) ? f : (double?)null).FirstOrDefault(v => v is not null) ?? 1,
             }).ToArray()),
             ["prestress_cases"] = Strings(m.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Linear Static" && c.Lines.Any(l => l.Count >= 2 && l[0] == "LOADPAT" && m.LoadPatterns.Find(pp => pp.Name == E2k.E2kText.Unquote(l[1]))?.Type.StartsWith("Prestress", StringComparison.OrdinalIgnoreCase) == true)).Select(c => c.Name)),
-            ["tendon_sections"] = new JsonArray(SlabDefs.TendonSectionList(m).Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["material"] = t.Material, ["strand_area"] = t.StrandArea }).ToArray()),
+            ["tendon_sections"] = new JsonArray(SlabDefs.TendonSectionList(m).Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["material"] = t.Material, ["strand_area"] = t.StrandArea, ["notes"] = t.Notes }).ToArray()),
             ["tendons"] = new JsonArray(SlabDefs.Tendons(m).Select(t => (JsonNode)new JsonObject
             {
                 ["name"] = t.Name, ["story"] = t.Story, ["section"] = t.Section, ["strands"] = t.Strands, ["bonded"] = t.Bonded, ["length"] = Math.Round(t.Length, 6),

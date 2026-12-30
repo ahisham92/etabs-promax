@@ -16,7 +16,7 @@ public static class SafeKept
 {
     public const string Prefix = "SAFE not proven | ";
     public const string BeamOverwrites = "Concrete Slab Design Overwrites - Beam Based", CrackedCase = "Load Case Definitions - Nonlinear Static",
-        Slabs = "Slab Property Definitions", Modeling = "Analysis Modeling Options", Sections = "Frame Section Property Definitions - ", LineSprings = "Spring Property Definitions - Line Springs";
+        Slabs = "Slab Property Definitions", Modeling = "Analysis Modeling Options", Sections = "Frame Section Property Definitions - ", LineSprings = "Spring Property Definitions - Line Springs", TendonSections = "Tendon Section Properties", Hyperstatic = "Load Case Definitions - Hyperstatic";
 
     static readonly string[] Drop = ["Column Drop Panel?", "Automatic Drop Panel Column 2-Axis", "Automatic Drop Panel Column 3-Axis", "Column Drop Panel Slab Property",
         "Include Column Capital?", "Column Capital 2-Axis", "Column Capital 3-Axis", "Column Capital Height"];
@@ -32,6 +32,10 @@ public static class SafeKept
         [BeamOverwrites] = ["Unique Name", "Cover Specification Type", "Cover Top", "Cover Bottom", "LLRF", "Ignore PT?"],
         [CrackedCase] = ["Name", "Cracking Analysis", "Creep and Shrinkage Option", "Age", "Creep Coefficient", "Shrinkage Strain", "Aging Coefficient", "Relative Convergence Tolerance", "Maximum Iterations"],
         [LineSprings] = ["Name", "Nonlinear Option for U2", "Compression Stiffness", "Compression Strength", "Tension Stiffness", "Tension Strength"],
+        // The display colour of a tendon section (Tendon Property Data), a field of its record in the .FDB (Ahmed 2026-12-30).
+        [TendonSections] = ["Name", "Color"],
+        // A hyperstatic case's own three points (Hyperstatic Restraints, Advanced - User Specified Point Objects): no save has them set.
+        [Hyperstatic] = ["Name", "Restraint Type", "User Point 1", "User Point 2", "User Point 3"],
         [Modeling] = ["", "Two Dimensional Only", "Rigid Diaphragm At Top", "Ignore Vertical Offsets"],
     };
 
@@ -164,6 +168,10 @@ public static class SafeKept
         Renamed(m, was, name, "Column Drop Panel Slab Property");
     }
 
+    /// <summary>A tendon section renamed or deleted: its colour goes with it.</summary>
+    public static void TendonSectionNow(StructuralModel m, string was, string name) =>
+        Move(m, t => t == TendonSections, was, SlabDefs.TendonSectionList(m).Exists(s => s.Name == name) ? TendonSections : "", name);
+
     /// <summary>A line spring renamed or deleted: its elasto-plastic values go with it.</summary>
     public static void LineSpringNow(StructuralModel m, string was, string name) =>
         Move(m, t => t == LineSprings, was, PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name) ? LineSprings : "", name);
@@ -210,6 +218,7 @@ public static class SafeKept
                     Modeling => true,
                     LineSprings => PropertyDefs.Springs(m).Exists(s => s.Kind == "line" && s.Name == name),
                     Slabs => m.ShellSections.Exists(s => s.Name == name),
+                    TendonSections => SlabDefs.TendonSectionList(m).Exists(s => s.Name == name),
                     CrackedCase => m.LoadCases.Exists(c => c.Name == name && AnalysisDefs.CaseType(c).StartsWith("Nonlinear", StringComparison.Ordinal)),
                     BeamOverwrites => m.LineAssigns.Exists(a => a.Label + "@" + a.Story == name),
                     _ => m.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == bare),
@@ -238,12 +247,16 @@ public static class SafeKept
         }
     }
 
-    /// <summary>A renamed load case keeps its floor cracking.</summary>
+    /// <summary>A renamed load case keeps its floor cracking, and a hyperstatic one its three points.</summary>
     public static void RenameCase(StructuralModel m, string was, string name)
     {
-        if (was == name || m.DefinitionTables?.GetValueOrDefault(Prefix + CrackedCase) is not { } rows) return;
-        rows.RemoveAll(r => r.GetValueOrDefault("Name") == name && rows.Exists(x => x.GetValueOrDefault("Name") == was));
-        foreach (var r in rows.Where(r => r.GetValueOrDefault("Name") == was)) r["Name"] = name;
+        if (was == name) return;
+        foreach (var table in new[] { CrackedCase, Hyperstatic })
+        {
+            if (m.DefinitionTables?.GetValueOrDefault(Prefix + table) is not { } rows) continue;
+            rows.RemoveAll(r => r.GetValueOrDefault("Name") == name && rows.Exists(x => x.GetValueOrDefault("Name") == was));
+            foreach (var r in rows.Where(r => r.GetValueOrDefault("Name") == was)) r["Name"] = name;
+        }
     }
 
     /// <summary>A spring's nonlinear option and notes; its colour alone is not worth a line in every save.</summary>
@@ -264,7 +277,7 @@ public static class SafeKept
         var all = rows.Where(x => !Own(x.Table) && !OnObjects(x.Table) && !IsPreference(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
         {
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
-            BeamOverwrites => $"{x.Name}'s beam design overwrites",
+            BeamOverwrites => $"{x.Name}'s beam design overwrites", TendonSections => $"{x.Name}'s colour",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
         }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + "'s rib locations"))
             .Concat(rows.Where(x => IsPreference(x.Table)).Select(x => $"{x.Table[SlabPreferences.Length..]}'s slab design preferences {string.Join(", ", x.Row.Select(kv => kv.Key + " " + kv.Value))}")).Where(s => s.Length > 0).ToList();

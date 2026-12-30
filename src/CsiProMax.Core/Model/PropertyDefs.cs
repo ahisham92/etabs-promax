@@ -112,7 +112,9 @@ public static class PropertyDefs
             if (!MaterialTexts.ContainsKey(k)) throw new ArgumentException($"A material has no '{k}'. It has: {string.Join(", ", MaterialTexts.Keys)}.");
             if (v.Length > 0 && MaterialTexts[k].Length > 0 && !MaterialTexts[k].Contains(v)) throw new ArgumentException($"{k} is one of {string.Join(", ", MaterialTexts[k])}, not '{v}'.");
         }
-        double Get(string k, double fallback) => values.TryGetValue(k, out var v) ? v : old?.Number(k) ?? fallback;
+        // A form shows ten digits: a value put back as it was shown is the material's own, with every digit. Rounded, OK on a material with
+        // nothing changed differed from the file, and the whole save was refused (SAFE's CSAC30, E 26667312.337931; 2026-12-30).
+        double Get(string k, double fallback) => values.TryGetValue(k, out var v) ? old?.Number(k) is { } own && Math.Abs(v - own) <= 1e-9 * Math.Abs(own) ? own : v : old?.Number(k) ?? fallback;
         var uniaxial = type is "Rebar" or "Tendon";
         var e = Get("E", 0);
         if (e <= 0) throw new ArgumentException("Give the modulus of elasticity E, above 0.");
@@ -158,7 +160,7 @@ public static class PropertyDefs
                 string Val(string k)
                 {
                     if (k is "HYSTYPE" or "SSTYPE") return Quote(texts.TryGetValue(k, out var t) && t.Length > 0 ? t : old?.Get(k) ?? defaults[k]);
-                    if (values.TryGetValue(k, out var v)) return Number(v);
+                    if (values.TryGetValue(k, out var v)) return Number(old?.Number(k) is { } own && Math.Abs(v - own) <= 1e-9 * Math.Abs(own) ? own : v);
                     var at = oldLine?.IndexOf(k) ?? -1;
                     return at >= 0 && at + 1 < oldLine!.Count ? oldLine[at + 1] : defaults[k];
                 }

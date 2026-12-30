@@ -645,8 +645,8 @@ public static class EtabsTableRows
 
         // ---- tendon sections ----
         foreach (var w in Raw(m, "TENDON SECTIONS"))
-            if (w[0] == "TENDONSECTION" && w.Count == 6 && Pairs(w) is var d && d.Count == 2 && d.TryGetValue("MATERIAL", out var mat))
-                add("Tendon Section Properties", new() { ["Name"] = E2kText.Unquote(w[1]), ["Material"] = mat, ["StrandArea"] = Val(d, "STRANDAREA"), ["Notes"] = "" });
+            if (w[0] == "TENDONSECTION" && w.Count is (6 or 8) && Pairs(w) is var d && d.Count == (w.Count - 2) / 2 && d.TryGetValue("MATERIAL", out var mat))
+                add("Tendon Section Properties", new() { ["Name"] = E2kText.Unquote(w[1]), ["Material"] = mat, ["StrandArea"] = Val(d, "STRANDAREA"), ["Notes"] = d.GetValueOrDefault("NOTES", "") });
 
         // ---- deck sections of a solid slab ----
         foreach (var s in m.ShellSections.Where(s => s.IsDeck && s.Get("DECKTYPE") == "Solid Slab"))

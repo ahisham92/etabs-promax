@@ -462,7 +462,12 @@ public static class F2kWriter
             if (tees.Count > 0) tables.Add(CsiTableText.Table("FRAME SECTION PROPERTY DEFINITIONS - CONCRETE TEE", tees));
         }
         if (tendonSections.Count > 0)
-            tables.Add(CsiTableText.Table("TENDON SECTION PROPERTIES", tendonSections.Select(s => (IReadOnlyList<(string, string)>)Row(("Name", s.Name), ("Material", s.Material), ("StrandArea", N(s.StrandArea))))));
+            tables.Add(CsiTableText.Table("TENDON SECTION PROPERTIES", tendonSections.Select(s =>
+            {
+                var row = Row(("Name", s.Name), ("Material", s.Material), ("StrandArea", N(s.StrandArea)));
+                if (s.Notes.Length > 0) row.Add(("Notes", s.Notes));
+                return (IReadOnlyList<(string, string)>)row;
+            })));
 
         // Slab and wall properties: slabs, drops, mats and footings by the slab type ETABS gives them.
         static bool IsDeck(ShellSection s) => string.Equals(s.Get("PROPTYPE"), "Deck", StringComparison.OrdinalIgnoreCase);
@@ -870,7 +875,9 @@ public static class F2kWriter
             {
                 var row = Row(("Strip Name", st.Name), ("Strip Layer", st.Layer), ("Strip Design Type", StripType(st.DesignType)), ("Design?", st.Design ? "Yes" : "No"), ("Ignote PT?", st.IgnorePT ? "Yes" : "No"));
                 if (st.RebarMaterial.Length > 0) row.Add(("Rebar Material", st.RebarMaterial));
-                row.Add(("Cover Specification Type", "From Preferences"));
+                // The covers' names are ETABS 23.2's for the same table (field/table-keys), as the rest of the table's are.
+                row.Add(("Cover Specification Type", st.Covers is null ? "From Preferences" : "User Specified"));
+                if (st.Covers is var (coverTop, coverBottom)) { row.Add(("Top Cover", N(coverTop))); row.Add(("Bottom Cover", N(coverBottom))); }
                 row.Add(("LLRF", N(st.Llrf)));
                 return (IReadOnlyList<(string, string)>)row;
             })));

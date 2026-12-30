@@ -15,7 +15,7 @@ namespace CsiProMax.ProgramFiles;
 /// - a point spring's nonlinear option and its four elasto-plastic values: the five fields after its first period, in the order
 ///   of the program's own table (soil profile, footing, period, option, the four values). Every file holds 0 there, and its
 ///   table or .e2k says None. A spring made of links has none.
-/// - a spring's colour: the Color field of its record.
+/// - a spring's colour, and a tendon section's: the Color field of its record.
 /// - a slab's effective thicknesses 1, 2 and 12: the three thicknesses after the waffle ribs (8 in or 0.2 m in every
 ///   property, whatever its own thickness), and Orthotropic the yes/no after them.
 /// - a case's floor cracking: its CrackSec record, which holds the form's own defaults (30 iterations, 0.005, creep 2,
@@ -46,6 +46,7 @@ public static class EdbSafeValues
     const string OptionU2 = "Nonlinear Option for U2", Plate = "Two Dimensional Only";
     // The forms' own tables by their whole names: SAFE's line springs have a table of the model too, of the same name.
     const string Slabs = SafeKept.Prefix + SafeKept.Slabs, CrackedCase = SafeKept.Prefix + SafeKept.CrackedCase, LineSprings = SafeKept.Prefix + SafeKept.LineSprings, Modeling = SafeKept.Prefix + SafeKept.Modeling;
+    const string Tendons = SafeKept.Prefix + SafeKept.TendonSections;
     const string Beams = SafeKept.Prefix + SafeKept.BeamOverwrites, Sections = SafeKept.Prefix + SafeKept.Sections;
     const string Rigid = "Rigid Diaphragm At Top", Offsets = "Ignore Vertical Offsets";
     internal const string DropOn = "Column Drop Panel?", DropSlab = "Column Drop Panel Slab Property", CapitalOn = "Include Column Capital?", FlangeOption = "Flange Dimension Option", CoverType = "Cover Specification Type", IgnorePt = "Ignore PT?", Llrf = "LLRF";
@@ -104,6 +105,8 @@ public static class EdbSafeValues
                 for (var i = 0; i < 3; i++) row[Thicknesses[i]] = E2kText.Number(s.Items[FirstThickness + i].Double);
                 rows.Add(new(Slabs, s.Items[0].Text, row));
             }
+        foreach (var t in properties.All("TendonProp"))
+            if (t.Field("Name")?.Text is { } name && t.Field("Color") is { Number: >= 0 } c) rows.Add(new(Tendons, name, Named(new() { ["Color"] = ColourWord((int)c.Number) }, name)));
         foreach (var c in file.Section(6).All("LoadCase"))
             if (c.Field("Name")?.Text is { } name && CrackOf(c) is { } k && k.Items![0].Number is > 0 and < 3 and var kind)
             {
@@ -211,6 +214,7 @@ public static class EdbSafeValues
                 else yield return ($"frame section {name}: drop panel and column capital", e => e.SetDropPanel(name, b));
             }
             else if (table == Slabs) { if (target.ShellSections.Exists(s => s.Name == name)) yield return ($"slab property {name}: orthotropic thicknesses", e => e.SetOrthotropic(name, b)); }
+            else if (table == Tendons) { if (b.GetValueOrDefault("Color") is { } colour && Colour(colour) is { } shown && SlabDefs.TendonSectionList(target).Exists(s => s.Name == name)) yield return ($"tendon section {name}: colour {colour}", e => e.SetTendonColour(name, shown)); }
             else if (table == CrackedCase) { if (target.LoadCases.Exists(c => c.Name == name)) yield return ($"load case {name}: floor cracking analysis{(CrackKind(b.GetValueOrDefault("Cracking Analysis")) == 2 && CreepOption(b) == 0 ? ", long term" : "")}", e => e.SetFloorCracking(name, b)); }
             else if (!PropertyDefs.Springs(target).Exists(s => s.Name == name)) continue;
             else if (table == PointTable) yield return ($"point spring {name}: nonlinear option, colour and notes", e => e.SetPointSpringOptions(name, b));
@@ -242,6 +246,7 @@ public static class EdbSafeValues
             {
                 Slabs => all.GetValueOrDefault("Orthotropic?") == "Yes" ? ["Orthotropic?", .. Thicknesses] : [],
                 CrackedCase => Array.IndexOf(Cracks, all.GetValueOrDefault("Cracking Analysis")) switch { 1 => ["Cracking Analysis", .. Crack.Take(2).Select(c => c.Field)], 2 => ["Cracking Analysis", Creep, .. all.GetValueOrDefault(Creep) == CreepFrom[0] ? [Age] : Array.Empty<string>(), .. Crack.Select(c => c.Field)], _ => [] },
+                Tendons => ["Color"],
                 LineSprings => all.GetValueOrDefault(OptionU2) == Options[3] ? [OptionU2, .. Plastic] : [],
                 Modeling => new[] { Plate, Rigid, Offsets }.Where(f => all.GetValueOrDefault(f) == "Yes").ToArray(),
                 _ when table == Beams || table.StartsWith(Sections, StringComparison.Ordinal) => Meant(table, all),
@@ -251,7 +256,7 @@ public static class EdbSafeValues
             };
             var row = fields.Where(f => all.GetValueOrDefault(f) is { Length: > 0 } v && !(f.StartsWith("NonlinOpt", StringComparison.Ordinal) && !Options.Skip(1).Contains(v))).ToDictionary(f => f, f => all[f], StringComparer.Ordinal);
             // Every colour in the file's own word.
-            if (SafeKept.Own(table) && row.TryGetValue("Color", out var colour)) { if (Colour(colour) is { } n) row["Color"] = ColourWord(n); else row.Remove("Color"); }
+            if ((SafeKept.Own(table) || table == Tendons) && row.TryGetValue("Color", out var colour)) { if (Colour(colour) is { } n) row["Color"] = ColourWord(n); else row.Remove("Color"); }
             // A value left out of a row is the form's own default; the file always says it.
             if (row.Count > 0) yield return new(table, name, row);
         }
@@ -412,6 +417,14 @@ public sealed partial class EdbEdits
     void SafeSizes(Value t, IReadOnlyDictionary<string, string> row, (string Place, string Field)[] sizes)
     {
         foreach (var (place, field) in sizes) if (E2kText.TryNumber(row.GetValueOrDefault(field), out var v)) SetDouble(t.Field(place)!, v);
+        Changed();
+    }
+
+    /// <summary>A tendon section's display colour, as SAFE 20.1 gave its own CPM-T1 yellow (tendon-prop.FDB).</summary>
+    public void SetTendonColour(string name, int colour)
+    {
+        var t = PropertyList("Tendons", "the tendon section list").FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw NoTemplate($"tendon section {name}");
+        t.Field("Color")!.Number = colour;
         Changed();
     }
 
