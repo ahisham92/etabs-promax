@@ -496,7 +496,9 @@ public static partial class SdbSave
         // Design settings with no known place in the file are kept beside it, not refused (Ahmed 2026-12-24).
         // Those whose place is known by its default go into the file, as not proven (SapPlaces, 2026-12-30).
         var (kept, placed) = SapPlaces.Split(SapKept.TakeOut(now), now);
-        var (_, placedBefore) = SapPlaces.Split(SapKept.TakeOut(was), was);
+        (kept, var braces) = SapBracing.Split(kept, now);
+        var (keptBefore, placedBefore) = SapPlaces.Split(SapKept.TakeOut(was), was);
+        var (_, bracesBefore) = SapBracing.Split(keptBefore, was);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
         // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
@@ -537,7 +539,7 @@ public static partial class SdbSave
         foreach (var (what, step, refusal) in codes ?? [])
             if (step is null) refused.Add(refusal!);
             else { plan.Add((what, step)); edits.Add(what); }
-        foreach (var step in SapPlaces.Steps(file, placedBefore, placed)) { plan.Add(step); edits.Add(step.What); }
+        foreach (var step in SapPlaces.Steps(file, placedBefore, placed).Concat(SapBracing.Steps(bracesBefore, braces, frame => (now.GetValueOrDefault("CONNECTIVITY - FRAME") ?? []).Exists(r => S(r, "Frame") == frame)))) { plan.Add(step); edits.Add(step.What); }
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
         if (plan.Count > 0 && SafeVersions.NotWritten(file) is { } notWritten) return new Result(false, edits, [notWritten]);
         if (refused.Count > 0) return new Result(false, edits, refused);

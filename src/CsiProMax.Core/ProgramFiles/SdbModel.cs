@@ -420,6 +420,17 @@ public static class SdbModel
                 for (var i = 0; i < list.Count; i++)
                 {
                     if (SdbEdits.OverwriteBlocks(list[i]) is not var (frame, blocks, raws)) { notes.Add($"{kind.Kind} overwrite {i + 1} is not the record learnt (format {list[i].Format}); its table is left out."); tables.Remove(table); break; }
+                    if (kind.Kind == "Steel")
+                    {
+                        var (braces, why) = SapBracing.Of(list[i]);
+                        var braced = Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame");
+                        if (braces is null) notes.Add($"Frame {braced}'s lateral bracing is given {why}; it stays in the file and is not shown.");
+                        foreach (var (of, fields) in SapBracing.Rows(braced ?? "", braced is null ? [] : braces ?? []))
+                        {
+                            var brace = Row(of);
+                            foreach (var (field, value) in fields) Add(brace, field, value, $"{kind.Overwrites}[{i}].Braces");
+                        }
+                    }
                     var row = Row(table);
                     string From(SapDesign.Place p) => $"{kind.Overwrites}[{i}].{raws[p.Block]} bytes {p.At}-{p.At + (p.Type is 'D' or 'U' ? 7 : 3)}";
                     Add(row, "Frame", Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame"), $"{kind.Overwrites}[{i}] -> Frames");
@@ -439,7 +450,7 @@ public static class SdbModel
                         var n = BitConverter.ToInt32(blocks[p.Block], p.At);
                         // SAP2000's own table leaves torsion out until a user has set it (Model-B's export).
                         if (n >= 0 && item.Name == "CTorsion") continue;
-                        if (n > 0 && SapDesign.ShowsOwn.Contains(item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, own[n - 1], From(p) + " (minus the number when set)");
+                        if (n > 0 && SapDesign.ShowsOwn.Contains(item.Name) && SapDesign.Words(kind.Kind, 'O', code, item.Name) is var own && n <= own.Length && own[n - 1].Length > 0) Add(row, item.Name, SapDesign.OwnWord(kind.Kind, item.Name, n) ?? own[n - 1], From(p) + " (minus the number when set)");
                         else if (n < 0 && p.Type == 'B') Add(row, item.Name, Name(rebars, -(long)n, $"{kind.Kind} overwrite {i + 1}'s bar"), From(p) + " (minus the bar's place when set)");
                         else if (n >= 0) Add(row, item.Name, "Program Determined", From(p) + " (minus the number when set)");
                         else if (p.Type == 'S') Add(row, item.Name, Name(sections, -(long)n, $"{kind.Kind} overwrite {i + 1}'s design section"), From(p) + " (minus the section's place when set)");
