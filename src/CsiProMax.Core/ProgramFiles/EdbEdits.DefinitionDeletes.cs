@@ -76,10 +76,6 @@ public sealed partial class EdbEdits
         foreach (var (record, places) in new[] { ("WallPreferences", new[] { 2, 3 }), ("S_ConcreteShellPreferences", [1]) })
             foreach (var v in Model.Section(DesignSection).All(record).Where(r => r.Class == record).Take(1).SelectMany(r => places.Where(i => i < r.Items!.Count).Select(i => r.Items![i])))
                 if (v.Number == at && record == "WallPreferences") throw Refused($"deleting material {name}, which the shear wall design preferences take for the bars"); else if (v.Number > at) later.Add(v);
-        // A slab's own rebar material for design, held with its cover type in one place.
-        var slabsOver = ItemsAt(ObjectsSection, ShellList).Where(a => a is { Class: "Shell", Format: 30, Items: { Count: > 119 } f } && f[EdbModel.SlabCoverPair].Kind == Kind.Double)
-            .Select(a => (Name: a.Items![SName].Text, Place: a.Items[EdbModel.SlabCoverPair], Pair: BitConverter.DoubleToInt64Bits(a.Items[EdbModel.SlabCoverPair].Double))).Where(a => (int)a.Pair >= at).ToList();
-        if (slabsOver.Find(a => (int)a.Pair == at) is { Name: { } slab }) throw Refused($"deleting material {name}, which area {slab}'s design overwrites take for the bars");
         var wallsOver = OverwriteMaterials();
         if (wallsOver.Exists(v => v.Number == -at)) throw Refused($"deleting material {name}, which a pier's or spandrel's design overwrites name");
         // The rebar material a slab and a design strip are designed with, by place too: every slab and strip of RC-PN names one (Ahmed 2026-12-30).
@@ -94,7 +90,6 @@ public sealed partial class EdbEdits
             foreach (var (_, v) in slabBars) if (BarMaterial(v!) > at) SetDouble(v!, BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(v!.Double) - 1));
             foreach (var f in framesOver) f.Items![FMaterialOverwrite].Bytes = [.. f.Items[FMaterialOverwrite].Bytes.Take(4), .. BitConverter.GetBytes(FrameMaterialOf(f) - 1)];
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
-            foreach (var a in slabsOver) SetDouble(a.Place, BitConverter.Int64BitsToDouble(a.Pair - 1));
             foreach (var v in wallsOver.Where(v => Math.Abs(v.Number) > at)) v.Number -= Math.Sign(v.Number);
             if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a deck, a composite wall, a tendon, a drawn section or an area's overwrite use");
         });
@@ -110,6 +105,17 @@ public sealed partial class EdbEdits
     static IEnumerable<Value> SdMaterialPlaces(Value sd) => [sd.Items![2], .. (sd.Field("Shapes")?.Items ?? [])
         .SelectMany(s => new[] { "Material", "RebarMaterial" }.SelectMany(k => s.Field(k)?.Items ?? [])).Where(m => m.Items is { Count: > 0 }).Select(m => m.Items![0])];
 
+    // The place of a drawn section's drawing in the section designer list, 0 for any other section.
+    static int DrawingPlace(Value section) => section.Items is { Count: > FsSdIndex } s && s[FsShape].Number == SdShape ? (int)s[FsSdIndex].Number : 0;
+
+    // Takes a drawing out of the section designer list; the sections with a later one follow.
+    void RemoveDrawing(int place)
+    {
+        var properties = Model.Section(PropertiesSection);
+        properties.Field("SDSections")!.Items!.RemoveAt(place - 1);
+        foreach (var f in properties.Field("FrameSections")!.Items!) if (DrawingPlace(f) > place) f.Items![FsSdIndex].Number--;
+    }
+
     /// <summary>Deletes a frame section no frame uses.</summary>
     public void DeleteFrameSection(string name)
     {
@@ -118,10 +124,10 @@ public sealed partial class EdbEdits
         // Nonprismatic segments name sections by place (V02 of the big test, 2026-12-06): how ETABS moves them on a delete
         // is not captured yet.
         if (HasNonprismaticSegments) throw Refused($"deleting frame section {name} from a model with nonprismatic sections");
-        // A section designer section with shapes has a place in the section designer list (field 57, V03); no save showed
-        // what deleting one does to that list.
-        if (list[at - 1] is { Items.Count: > 57 } sd && sd.Items[8].Number == 13 && sd.Items[57].Number > 0)
-            throw Refused($"deleting section designer section {name}, whose shapes no save showed deleted");
+        // A section designer section with shapes has a place in the section designer list (field 57, V03). Its drawing goes with it and the later
+        // places come down one, as every other list's do; no save shows one deleted, so it is said to be not proven (2026-12-30, refused until then).
+        var drawing = DrawingPlace(list[at - 1]);
+        if (drawing > (Model.Section(PropertiesSection).Field("SDSections")?.Items?.Count ?? 0)) throw Refused($"deleting section designer section {name}, whose drawing is not where its place says");
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
             if (f.Items is { Count: > FSection } fi && (fi[FSection].Number == at || AutoListOf(f) == at)) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
         if (DesignSectionNumbers().Any(d => d.Number == -at)) throw Refused($"deleting frame section {name}, which is a frame's own design section (its design overwrites)");
@@ -133,6 +139,11 @@ public sealed partial class EdbEdits
         // F2 of 2026-12-05: auto select list AUTO1 holding S2 went from 131 to 130 too.
         RemoveLast(list, at, name, "frame section", () =>
         {
+            if (drawing > 0)
+            {
+                RemoveDrawing(drawing);
+                NotProvenInEtabs($"section designer section {name} deleted with its drawing");
+            }
             foreach (var d in DesignSectionNumbers()) if (Math.Abs(d.Number) > at) d.Number -= Math.Sign(d.Number);
             foreach (var f in list)
             {
@@ -241,7 +252,6 @@ public sealed partial class EdbEdits
     /// <summary>Deletes a load case no combination takes.</summary>
     public void DeleteLoadCase(string name)
     {
-        RefuseWithTargets($"deleting load case {name}");
         var list = List(LoadsSection, LoadCaseList, "load cases");
         var at = DefinitionAt(list, d => d.Items?[0].Text, name, "load case");
         foreach (var combo in ItemsAt(LoadsSection, ComboList))
@@ -263,6 +273,7 @@ public sealed partial class EdbEdits
         // initial case 5 to 4. Every case after it was marked 10002 where it was 0 (not run), as ETABS marks a case changed.
         var unread = list.Any(c => c.Items is { Count: > 9 } ci && c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType && ci[9].Number > at);
         LeaveTableSets(3, at, "load case " + name);
+        if (!unread || at == list.Count) TargetsFollow(false, n => n == at ? 0 : n > at ? n - 1 : n, $"load case {name} deleted");
         RemoveLast(list, at, name, "load case", unread ? null : () =>
         {
             foreach (var c in list)

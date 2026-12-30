@@ -24,7 +24,7 @@ public static partial class DesignKept
     public sealed record Row(string Table, string Kind, string Name, string Story, Dictionary<string, string> Values);
 
     /// <summary>The kept values as rows for the program's own tables, which the Engine's Run puts in (Ahmed 2026-12-24).</summary>
-    public static List<Row> Rows(StructuralModel m) => [.. Of(m).Select(k => k.Name.LastIndexOf('@') is var at && at < 0 && k.Table != StructureExtras.GroupTable && !IsCombos(k.Table) ? new Row(k.Table, "", "", "", k.Values)
+    public static List<Row> Rows(StructuralModel m) => [.. Of(m).Where(k => !FrameStandIns.IsTable(k.Table) || FrameStandIns.HasOwnTable(k.Table)).Select(k => FrameStandIns.IsTable(k.Table) ? new Row(k.Table, "Section", k.Name, "", FrameStandIns.TableRow(m, k.Name, k.Values)) : k.Name.LastIndexOf('@') is var at && at < 0 && k.Table != StructureExtras.GroupTable && !IsCombos(k.Table) ? new Row(k.Table, "", "", "", k.Values)
         : IsCombos(k.Table) ? new Row(k.Table, "Combo", k.Name, "", k.Values) : k.Table == StructureExtras.GroupTable ? new Row(k.Table, "Name", k.Name, "", k.Values) : new Row(k.Table, Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)).Field ?? (k.Table.StartsWith(AssignTables.ShellOverwrites, StringComparison.OrdinalIgnoreCase) ? "Area" : "Label"), k.Name[..at], k.Name[(at + 1)..], k.Values))];
 
     /// <summary>The file beside the program's that 0.4.121 to 0.4.125 kept the values in.</summary>
@@ -39,6 +39,7 @@ public static partial class DesignKept
     static IEnumerable<Kept> Of(StructuralModel m)
     {
         if (m.Target != ProgramOptions.Etabs) yield break;
+        foreach (var (table, name, values) in FrameStandIns.Kept(m)) yield return new(table, name, values);
         foreach (var a in m.LineAssigns)
             foreach (var (table, rows) in a.Tables ?? [])
                 if (AssignTables.IsDesignRows(table)) foreach (var each in rows) yield return new(table, a.Label + "@" + a.Story, each.Where(f => Said(f.Value)).ToDictionary());
@@ -71,8 +72,14 @@ public static partial class DesignKept
     public static void IntoLog(StructuralModel m)
     {
         if (m.Target == ProgramOptions.Etabs)
-            ProjectInformation.SetKeptLines(m, [.. Of(m).Select(k => $"{ProjectInformation.KeptLine}[{m.Units.Length}]: {k.Table} | {k.Name} | {string.Join("; ", k.Values.Select(v => $"{v.Key} = {v.Value}"))}")]);
+            ProjectInformation.SetKeptLines(m, [.. Of(m).Concat(StandInsThere(m)).Select(k => $"{ProjectInformation.KeptLine}[{(FrameStandIns.IsTable(k.Table) ? m.Units.Force + " " : "")}{m.Units.Length}]: {k.Table} | {k.Name} | {string.Join("; ", k.Values.Select(v => $"{v.Key} = {v.Value}"))}")]);
     }
+
+    // A save in two halves comes here again with the sections it can write already in the shapes' place: their lines stay.
+    static List<Kept> StandInsThere(StructuralModel m) => [.. InLog(m).Where(k => FrameStandIns.IsTable(k.Table) && FrameStandIns.Stands(m, k.Table, k.Name, k.Values))];
+
+    /// <summary>Puts back only the frame section shapes a save had to write as other sections (FrameStandIns).</summary>
+    internal static void ShapesBack(StructuralModel m) => PutBack(m, InLog(m).Where(k => FrameStandIns.IsTable(k.Table)));
 
     // A story's or a frame's name may hold a bar itself, so the name is all between the first and the last one.
     [GeneratedRegex(@"^\[(?<unit>[^\]]*)\]: (?<table>.+?) \| (?<name>.*) \| (?<values>.+)$")]
@@ -89,13 +96,18 @@ public static partial class DesignKept
             var (table, values) = (said.Groups["table"].Value, new Dictionary<string, string>());
             foreach (var pair in said.Groups["values"].Value.Split("; "))
                 if (pair.Split(" = ", 2) is [var key, var value] && value.Trim().Length > 0) values[key.Trim()] = InUnits(table, key.Trim(), value.Trim(), said.Groups["unit"].Value, m.Units.Length);
+            if (FrameStandIns.IsTable(table) && said.Groups["unit"].Value.Split(' ') is [var force, var length])
+                values = FrameStandIns.InUnits(values, new Units { Force = force, Length = length, Temperature = m.Units.Temperature }, m.Units);
             if (values.Count > 0) all.Add(new(table, said.Groups["name"].Value.Trim(), values));
         }
         return all;
     }
 
+    /// <summary>True for a kept value that is a length.</summary>
+    public static bool LengthIn(string table, string field) => (AssignTables.IsDesignRows(table) && !ProgramForms.IsOverwrite(table) ? ModelUnits.FieldDim(field) : DesignUnits.FieldDim(table, field)) == ModelUnits.Dim.Len;
+
     static string InUnits(string table, string field, string value, string from, string to) =>
-        DesignUnits.FieldDim(table, field) == ModelUnits.Dim.Len && ModelUnits.LengthM(from) is { } theirs && ModelUnits.LengthM(to) is { } ours && theirs != ours
+        !FrameStandIns.IsTable(table) && LengthIn(table, field) && ModelUnits.LengthM(from) is { } theirs && ModelUnits.LengthM(to) is { } ours && theirs != ours
         && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? ModelUnits.Round(number * theirs / ours).ToString(CultureInfo.InvariantCulture) : value;
 
@@ -109,7 +121,8 @@ public static partial class DesignKept
     public static string Read(StructuralModel m, string path, bool placelessOnly = false)
     {
         if (m.Target != ProgramOptions.Etabs) return "";
-        if (InLog(m) is { Count: > 0 } held)
+        // The model a save compares with has the sections the file itself holds.
+        if (InLog(m).Where(k => !placelessOnly || !FrameStandIns.IsTable(k.Table)).ToList() is { Count: > 0 } held)
         {
             var put = PutBack(m, held);
             return put.Count == 0 ? "" : $"Design values the program itself does not keep, read from the file's Comments and Log: {string.Join(", ", put.Take(6))}{(put.Count > 6 ? $" and {put.Count - 6} more" : "")}.";
@@ -125,7 +138,7 @@ public static partial class DesignKept
     }
 
     static bool HasPlace(StructuralModel m, Kept k, string field) => k.Name.Length > 0
-        && (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } wall } ? !EdbSave.HasNoWallPlace(m, wall == "Pier", field) : !EdbModel.HasNoPlace(k.Table, field));
+        && !AssignTables.IsDesignRows(k.Table) && (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } wall } ? !EdbSave.HasNoWallPlace(m, wall == "Pier", field) : !EdbModel.HasNoPlace(k.Table, field));
 
     /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>
     public static void Carry(StructuralModel from, StructuralModel to) => PutBack(to, Of(from));
@@ -144,9 +157,10 @@ public static partial class DesignKept
             }
         foreach (var k in all.Where(k => !AssignTables.IsDesignRows(k.Table)))
         {
+            if (FrameStandIns.IsTable(k.Table)) { if (FrameStandIns.PutBack(m, k.Table, k.Name, k.Values)) back.Add($"section {k.Name}"); continue; }
             if (k.Table == StructureExtras.GroupTable)
             {
-                if (!DesignChoices.HasGroup(m, k.Name)) continue;
+                if (k.Name != "All" && !DesignChoices.HasGroup(m, k.Name)) continue;
                 StructureExtras.Set(m, k.Table, k.Name, new Dictionary<string, string>(StructureExtras.Get(m, k.Table, k.Name)) { ["Composite"] = "Yes" });
                 back.Add($"{k.Name} a composite design group");
                 continue;

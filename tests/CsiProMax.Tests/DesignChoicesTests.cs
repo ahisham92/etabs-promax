@@ -43,7 +43,7 @@ static class DesignChoicesTests
             var steel = ProgramForms.PreferenceExtras(m, "steel");
             Check(steel["Design Combinations"] == "U1" && steel["Deflection Combinations"] == "U2" && steel["Design Groups"] == "G1", string.Join("; ", steel));
             Set(m, "steel", "Design Groups", "All;G2");
-            Check(ProgramForms.PreferenceExtras(m, "steel")["Design Groups"] == "G2", "the groups");
+            Check(ProgramForms.PreferenceExtras(m, "steel")["Design Groups"] == "All;G2", "the groups");
             Set(m, "steel", "Design Combinations", "");
             Check(!ProgramForms.PreferenceExtras(m, "steel").ContainsKey("Design Combinations"), "not taken out");
             try { Set(m, "steel", "Design Combinations", "U9"); } catch (ArgumentException) { return; }

@@ -77,7 +77,7 @@ public static class DesignChoices
         if (Array.Find(Combinations, c => c.Kind == kind) is { Word: { } design })
             foreach (var (item, use) in Lists)
                 if (m.Combos.Where(c => UseOf(c, design) == use).Select(c => c.Name).ToList() is { Count: > 0 } picked) o[item] = string.Join(";", picked);
-        if (GroupUse.TryGetValue(kind, out var field) && GroupNames(m).Where(g => InDesign(m, g, field)).ToList() is { Count: > 0 } groups) o[Groups] = string.Join(";", groups);
+        if (GroupUse.TryGetValue(kind, out var field) && GroupNames(m).Prepend("All").Where(g => InDesign(m, g, field)).ToList() is { Count: > 0 } groups) o[Groups] = string.Join(";", groups);
         return o;
     }
 
@@ -99,9 +99,8 @@ public static class DesignChoices
         }
         if (item.Equals(Groups, StringComparison.OrdinalIgnoreCase) && GroupUse.TryGetValue(kind, out var field))
         {
-            var all = GroupNames(m);
-            // "All" is always there in ETABS's list, and is every design's own way of taking all: nothing to set on it.
-            names.RemoveWhere(n => n.Equals("All", StringComparison.OrdinalIgnoreCase));
+            // "All" is always there in ETABS's list; its record has the same uses as another group's (EdbSave.AllGroupPlan).
+            List<string> all = ["All", .. GroupNames(m)];
             if (names.FirstOrDefault(n => !all.Contains(n)) is { } none) throw new ArgumentException($"There is no group named '{none}'.");
             foreach (var g in all)
                 if (names.Contains(g) != InDesign(m, g, field))

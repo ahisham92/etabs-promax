@@ -3221,7 +3221,6 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var joint = Find(joints, JName, name, "joint", "Joint", 8);
         var number = joints.IndexOf(joint) + 1;
-        RefuseWithTargetJoints($"deleting joint {name}", number);
         if (joint.Items![JConnected].Number != 0) throw Refused($"deleting joint {name}, which has objects connected; the series deleted a joint with none");
         foreach (var later in joints.Skip(number))
         {
@@ -3249,6 +3248,7 @@ public sealed partial class EdbEdits
             if (areaBays.Any(b => b.Field("PanelPointI")!.Number != 0 || b.Field("PanelPointJ")!.Number != 0)) throw Refused("a floor bay with panel points, which the series did not show");
         }
 
+        TargetsLeaveJoint($"joint {name} deleted", number);
         joints.RemoveAt(number - 1);
         foreach (var r in references) if (r.Number > number) r.Number--;
         foreach (var group in groups)

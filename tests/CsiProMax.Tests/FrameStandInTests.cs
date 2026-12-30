@@ -1,0 +1,152 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.E2k;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The section shapes of ETABS's list that no ETABS file we have holds (FrameStandIns.cs, 2026-12-30): a save writes a section of the same parts or
+/// properties, and the shape itself comes back with all its values. The real file: CPM_COMMANDS_MODEL (.EDB).
+/// </summary>
+static class FrameStandInTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static void Ok(ICsiLink link, string tool, object args)
+    {
+        var a = HandModel.Handle(link, JsonDocument.Parse(JsonSerializer.Serialize(new { tool, args })).RootElement);
+        Check(a["ok"]!.GetValue<bool>(), $"{tool} failed: {a["error"]}");
+    }
+
+    const string Steel = "A992Fy50", Concrete = "4000Psi";
+
+    // In mm, with the area each section has at the material of its own.
+    static readonly (string Name, string Shape, string? Material, Dictionary<string, string> Values, double? Area)[] Shapes =
+    [
+        ("S-CROSS", "Concrete Cross", Concrete, new() { ["t3"] = "600", ["t2"] = "500", ["tf"] = "200", ["tw"] = "150" }, 600 * 150 + 500 * 200 - 200 * 150),
+        ("S-BOX", "Concrete Box", Concrete, new() { ["t3"] = "600", ["t2"] = "500", ["tf"] = "100", ["tw"] = "80" }, 600 * 500 - 400 * 340),
+        ("S-PIPE", "Concrete Pipe", Concrete, new() { ["t3"] = "600", ["tw"] = "100" }, null),
+        ("S-PREC", "Precast I", Concrete, new() { ["B1"] = "300", ["B2"] = "400", ["B3"] = "150", ["B4"] = "0", ["D1"] = "900", ["D2"] = "150", ["D3"] = "75", ["D4"] = "0", ["D5"] = "100", ["D6"] = "150" },
+            300 * 150 + 400 * 150 + 150 * (900 - 300) + 75 * (300 - 150) / 2.0 + 100 * (400 - 150) / 2.0),
+        ("S-PLATE", "Steel Plate", Steel, new() { ["t3"] = "300", ["t2"] = "20" }, 6000),
+        ("S-TUBE", "Filled Steel Tube", Steel, new() { ["t3"] = "300", ["t2"] = "250", ["tf"] = "10", ["tw"] = "12", ["FillMat"] = Concrete }, null),
+        ("S-FPIPE", "Filled Steel Pipe", Steel, new() { ["t3"] = "300", ["tw"] = "10", ["FillMat"] = Concrete }, null),
+        ("S-ENCR", "Concrete Encasement Rectangle", Concrete, new() { ["t3"] = "600", ["t2"] = "500", ["EmbedISect"] = "S-I", ["EncaseMat"] = Concrete }, null),
+        ("S-ENCC", "Concrete Encasement Circle", Concrete, new() { ["t3"] = "700", ["EmbedISect"] = "S-I", ["EncaseMat"] = Concrete }, null),
+        ("S-COVER", "BU I Cover Plate", null, new() { ["ISection"] = "S-I", ["IsTopPlate"] = "Yes", ["TPMaterial"] = Steel, ["TPWidth"] = "220", ["TPThickness"] = "12", ["IsBotPlate"] = "No" }, 2 * 200 * 15 + 370 * 10 + 220 * 12),
+        ("S-CAST", "Steel Castellated", null, new() { ["TopRootISection"] = "S-I", ["BottomRootISection"] = "S-I", ["HoleSpacing"] = "400", ["HoleWidth"] = "150", ["HoleHeight"] = "250" }, 2 * 200 * 15 + 10 * (400 + 125 - 30 - 250)),
+        ("S-CELL", "Steel Cellular", null, new() { ["TopRootISection"] = "S-I", ["BottomRootISection"] = "S-I", ["HoleSpacing"] = "400", ["HoleDiameter"] = "300" }, null),
+        ("S-CJ", "Custom Steel Joist", null, new() { ["TopChord"] = "S-I", ["BottomChord"] = "S-I", ["WebMembers"] = "S-I", ["TrussType"] = "Warren", ["Depth"] = "1200", ["PanelWidth"] = "600" }, 2 * (2 * 200 * 15 + 370 * 10)),
+        ("S-SJ", "Standard Joist Section", Steel, new() { ["DesignType"] = "Joist", ["Depth"] = "500", ["AnalysisI33"] = "50000000" }, null),
+        ("S-BRB", "Buckling Restrained Brace", Steel, new() { ["Weight"] = "5", ["t3"] = "200", ["t2"] = "200", ["AreaYC"] = "3000" }, 3000),
+        ("S-CC", "Cold Formed C", Steel, new() { ["t3"] = "200", ["t2"] = "70", ["tw"] = "2", ["Radius"] = "4", ["LipDepth"] = "15" }, null),
+        ("S-CZ", "Cold Formed Z", Steel, new() { ["t3"] = "200", ["t2"] = "70", ["tw"] = "2", ["Radius"] = "4", ["LipDepth"] = "15", ["AngleOfLip"] = "90" }, null),
+        ("S-CH", "Cold Formed Hat", Steel, new() { ["t3"] = "200", ["t2"] = "70", ["tw"] = "2", ["Radius"] = "4", ["LipDepth"] = "15" }, null),
+        ("S-CW", "Composite Shear Wall", null, new() { ["ConcMat"] = Concrete, ["SteelMat"] = Steel, ["Lw"] = "3000", ["tsc"] = "500", ["tpw"] = "12", ["tpf"] = "12" }, null),
+    ];
+
+    static void Define(ICsiLink link)
+    {
+        Ok(link, "define_frame_shape", new { name = "S-I", shape = "Steel I/Wide Flange", material = Steel, dims = new { D = 400, B = 200, TF = 15, TW = 10 } });
+        foreach (var s in Shapes) Ok(link, "define_frame_shape", new { name = s.Name, shape = s.Shape, material = s.Material, extras = s.Values });
+    }
+
+    static void Same(StructuralModel m, string where)
+    {
+        foreach (var s in Shapes)
+        {
+            var f = m.FrameSections.Find(x => x.Name == s.Name) ?? throw new Exception($"{where}: {s.Name} is not there");
+            Check(f.Shape == s.Shape, $"{where}: {s.Name} is a {f.Shape}, not a {s.Shape}");
+            var has = PropertyDefs.FrameExtras(f);
+            foreach (var (k, v) in s.Values)
+                Check(has.GetValueOrDefault(k) is { } got && (got == v || E2kText.TryNumber(got, out var a) && E2kText.TryNumber(v, out var b) && Math.Abs(a - b) <= 1e-9 * Math.Abs(b)), $"{where}: {s.Name}'s {k} is {has.GetValueOrDefault(k)}, not {v}");
+            Check(!SectionDesigner.Has(m, s.Name), $"{where}: {s.Name} still has its drawing");
+        }
+    }
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        yield return ("section shapes no save shows: each goes in as a section of the same parts or properties, and comes back as itself, in other units too", () =>
+        {
+            var m = E2kReader.Read("""
+                $ PROGRAM INFORMATION
+                  PROGRAM  "ETABS"  VERSION "23.2.0"
+
+                $ CONTROLS
+                  UNITS  "N"  "MM"  "C"
+
+                $ STORIES - IN SEQUENCE FROM TOP
+                  STORY "Story1"  HEIGHT 3000
+                  STORY "Base"  ELEV 0
+
+                $ MATERIAL PROPERTIES
+                  MATERIAL  "4000Psi"    TYPE "Concrete"    WEIGHTPERVOLUME 2.356E-05
+                  MATERIAL  "4000Psi"    SYMTYPE "Isotropic"  E 24855.58  U 0.2  A 9.9E-06
+                  MATERIAL  "A992Fy50"    TYPE "Steel"    WEIGHTPERVOLUME 7.697E-05
+                  MATERIAL  "A992Fy50"    SYMTYPE "Isotropic"  E 199947.98  U 0.3  A 1.17E-05
+                """);
+            m.Target = "etabs";
+            var link = new OfflineEtabs(m);
+            Define(link);
+            var no = new List<string>();
+            var made = FrameStandIns.Into(link.Model, [], no);
+            Check(no.Count == 0, string.Join("; ", no));
+            Check(link.Model.FrameSections.Find(f => f.Name == "S-CROSS")!.Shape == "Concrete Cross", "the Engine's own model keeps the shape");
+            foreach (var s in Shapes)
+            {
+                var f = made.FrameSections.Find(x => x.Name == s.Name)!;
+                Check(f.Shape is "SD Section" or "General", $"{s.Name} went in as a {f.Shape}");
+                if (s.Area is not { } area) continue;
+                var got = f.Shape == "General" ? double.Parse(PropertyDefs.FrameExtras(f)["Area"], System.Globalization.CultureInfo.InvariantCulture)
+                    : SdShapes.Work(SdShapes.Read(SectionDesigner.Lines(made, s.Name).Skip(1).ToList(), out _)!, _ => 1).Area;
+                Check(Math.Abs(got - area) < 1e-6 * area, $"{s.Name}'s area is {got}, not {area}");
+            }
+            // A second save of the same model (a rename makes one of two halves) keeps the lines.
+            DesignKept.IntoLog(made);
+            var back = ModelFile.FromJson(ModelFile.ToJson(made));
+            Check(DesignKept.Read(back, "none.EDB").Contains("section S-CROSS"), "it says what it read");
+            Same(back, "read back");
+            // ETABS saved the file in metres.
+            var metres = ModelUnits.Convert(made, new CsiProMax.Model.Units { Force = "KN", Length = "M", Temperature = "C" });
+            DesignKept.Read(metres, "none.EDB");
+            Same(ModelUnits.Convert(metres, new CsiProMax.Model.Units { Force = "N", Length = "MM", Temperature = "C" }), "read back in metres");
+            // Changed in ETABS since: it stays what it is there.
+            var changed = ModelFile.FromJson(ModelFile.ToJson(made));
+            SectionDesigner.Set(changed, "S-CROSS", [.. SectionDesigner.Lines(changed, "S-CROSS").Select(l => l.Select(w => w == "600" ? "700" : w).ToList())]);
+            DesignKept.Read(changed, "none.EDB");
+            Check(changed.FrameSections.Find(f => f.Name == "S-CROSS")!.Shape == "SD Section", "a section changed in ETABS stays ETABS's");
+            var rows = DesignKept.Rows(link.Model);
+            Check(rows.Count == Shapes.Length - 2 && rows.All(r => r.Kind == "Section" && !r.Values.Keys.Any(k => k.StartsWith("Sizes", StringComparison.Ordinal))), "a row for each shape ETABS has a table for: " + rows.Count);
+        });
+
+        yield return ("section shapes no save shows: saved into the .EDB, read back, resized and deleted (real file)", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is not { Length: > 0 } file) return;
+            var copy = Path.Combine(Path.GetTempPath(), $"cpm-shapes-{Guid.NewGuid():N}.EDB");
+            File.Copy(file, copy);
+            try
+            {
+                OfflineEtabs Open() => new(ProgramModelOpen.ReadItself(copy)!.Model, copy);
+                var link = Open();
+                Define(link);
+                Ok(link, "define_frame_shape", new { name = "S-GEN", shape = "General", material = Steel, extras = new { t3 = "300", t2 = "300", Area = "9000", As2 = "5000", As3 = "5000", I33 = "90000000", I22 = "80000000", J = "1000000", S33Pos = "600000", S33Neg = "600000", S22Pos = "500000", S22Neg = "500000", R33 = "100", R22 = "94", Z33 = "700000", Z22 = "600000" } });
+                Check(link.SaveIntoOpenedFile() is not null, "saved");
+                Same(link.Model, "after the save");
+                link = Open();
+                Same(link.Model, "opened again");
+                Check(link.Model.FrameSections.Find(f => f.Name == "S-GEN") is { Shape: "General" } g && PropertyDefs.FrameExtras(g)["Area"] == "9000", "the General section");
+                Ok(link, "define_frame_shape", new { name = "S-CROSS", was = "S-CROSS", shape = "Concrete Cross", material = Concrete, extras = new { t3 = "700", t2 = "500", tf = "200", tw = "150" } });
+                Ok(link, "define_frame_shape", new { name = "S-CC", was = "S-CC", shape = "Cold Formed C", material = Steel, extras = new { t3 = "220", t2 = "70", tw = "2", Radius = "4", LipDepth = "15" } });
+                Ok(link, "delete_definition", new { kind = "frame_section", name = "S-PLATE" });
+                link.SaveIntoOpenedFile();
+                link = Open();
+                Check(PropertyDefs.FrameExtras(link.Model.FrameSections.Find(f => f.Name == "S-CROSS")!)["t3"] == "700" && PropertyDefs.FrameExtras(link.Model.FrameSections.Find(f => f.Name == "S-CC")!)["t3"] == "220", "the new sizes");
+                Check(!link.Model.FrameSections.Exists(f => f.Name == "S-PLATE") && !ProjectInformation.LogLines(link.Model).Exists(l => l.Contains("S-PLATE")), "the deleted one and its line are gone");
+                Check(!ProjectInformation.Log(link.Model).Contains("S-CROSS"), "the Engine's log form does not show the lines");
+            }
+            finally { File.Delete(copy); }
+        });
+    }
+}

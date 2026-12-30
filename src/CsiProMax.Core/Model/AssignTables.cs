@@ -250,6 +250,9 @@ public static class AssignTables
         if (a.Tables is { Count: 0 }) a.Tables = null;
     }
 
+    /// <summary>An object's rows of a table; none when it has none.</summary>
+    public static IReadOnlyList<Dictionary<string, string>> Rows(Assign a, string table) => a.Tables?.GetValueOrDefault(table) ?? [];
+
     /// <summary>The first row of an object's table, or an empty one.</summary>
     public static IReadOnlyDictionary<string, string> Row(Assign a, string table) =>
         a.Tables is not null && a.Tables.TryGetValue(table, out var rows) && rows.Count > 0 ? rows[0] : new Dictionary<string, string>();
