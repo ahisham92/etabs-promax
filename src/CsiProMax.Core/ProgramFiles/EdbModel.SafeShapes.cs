@@ -25,7 +25,7 @@ public static partial class EdbModel
         /// <summary>The shape and sizes of a SAFE file's Concrete Tee or General section, or null for any other.</summary>
         List<string>? SafeShapeWords(Value f) =>
             SafeTee(f) || SafeEll(f) ? ["SHAPE", Q(SafeTee(f) ? "Concrete Tee" : "Concrete L"), "D", N(D(f, 12)), "B", N(D(f, 13)), "TF", N(D(f, 14)), "TW", N(D(f, 15)), .. SafeFile ? [] : EtabsFlangeWords(f)]
-            : SafeFile && f.Field("Shape")!.Number == EdbEdits.GeneralShape ? ["SHAPE", Q("General")] : null;
+            : TeeFile(f) && f.Field("Shape")!.Number == EdbEdits.GeneralShape ? ["SHAPE", Q("General")] : null;
 
         /// <summary>A concrete section's automatic rigid zone, in the row its form keeps it in (EdbSave.RigidZone.cs).</summary>
         internal void PutRigidZones(StructuralModel m)

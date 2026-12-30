@@ -342,7 +342,7 @@ public static partial class ModelUnits
             // One-letter keywords (D, B, E, A, J) mean a section's or material's value only on its own line, read above.
             // A Section Designer shape line is a section's own line too: its D, B and T, and where the shape sits (XC, YC),
             // are lengths (a Copy to SD Section's lines, every-button test 2026-12-06).
-            var sd = heading == SectionDesigner.Heading && mt.Groups[2].Value is "D" or "B" or "T" or "XC" or "YC";
+            var sd = heading == SectionDesigner.Heading && DrawnLengths.Contains(mt.Groups[2].Value);
             // A tendon's lines (TENDON, TENDONHL, TENDONSP, TENDONVP): its plan points, support points, span lengths and
             // heights, datum offset and least radius are lengths (every-option test of 2026-12-15: draw_tendon in m on a
             // model in mm kept GLOBALZ 6 on a story at 6000).
@@ -358,6 +358,10 @@ public static partial class ModelUnits
 
     // The tendon lines' lengths, as ETABS 23 writes them (samples/etabs-PT-SL-v23-edited.e2k).
     private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZR", "DATUMOFFSET", "MINCRADIUS" };
+
+    // A Section Designer line's lengths: a polygon's corners, an arc's radius, a line's ends and the bars' covers and spacings stayed as they were
+    // when the model was shown in other units (2026-12-30).
+    private static readonly HashSet<string> DrawnLengths = new(StringComparer.Ordinal) { "D", "B", "T", "XC", "YC", "X", "Y", "X1", "Y1", "X2", "Y2", "R", "SPACING", "EDGEBARSPACING", "EDGEBARCOVER", "DIS" };
 
     private static readonly HashSet<string> PunchingLengths = new(StringComparer.Ordinal) { "X", "Y", "USERXDIM", "USERYDIM", "USERDEPTH", "XOFFSET", "YOFFSET", "HEIGHT" };
 

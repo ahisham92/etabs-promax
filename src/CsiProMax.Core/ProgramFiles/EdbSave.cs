@@ -145,6 +145,11 @@ public static partial class EdbSave
             ? SaveWithRenames(file, target, output, shapes) : Save(file, target, output, shapes, [], source: source);
     }
 
+    /// <summary>Depth, width and thicknesses of each frame section the file has, of its library too.</summary>
+    static Dictionary<string, double[]> SectionSizes(ProgramFile file) =>
+        (ProgramModel.Open(file).Section(2).Field("FrameSections")?.Items ?? []).Where(f => f.Field("Shape")?.Number == 1 && f.Items is { Count: > 15 })
+            .GroupBy(f => f.Field("Name")!.Text).ToDictionary(g => g.Key, g => new[] { 12, 13, 14, 15 }.Select(at => g.First().Items![at].Double).ToArray());
+
     /// <summary>The save of a file already read. <paramref name="inPlace"/>: SAFE's definitions renamed in it already.
     /// <paramref name="source"/>: the file's path, given for ETABS, whose own renames read it again. <paramref name="settled"/>: given for
     /// the second half of a save (EdbSave.DrawnAssigns.cs), the differences its first half found to be the program's own.</summary>
@@ -163,7 +168,20 @@ public static partial class EdbSave
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (source.Length > 0) DesignKept.Read(before, source, placelessOnly: true); // the file has them already: no change, and nothing to say again
-        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) DesignKept.IntoLog(target); // ETABS itself
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
+        {
+            // The shapes no save shows go in as sections the file can hold (FrameStandIns.cs, 2026-12-30).
+            if (target.FrameSections.Exists(f => FrameStandIns.Is(f.Shape)))
+            {
+                var no = new List<string>();
+                var made = FrameStandIns.Into(target, SectionSizes(file), no);
+                if (no.Count > 0) return new Result(false, [], no);
+                var r = Save(file, made, output, shapes, inPlace, (text, names), source, settled);
+                if (r.Saved is not null) DesignKept.ShapesBack(r.Saved);
+                return r with { Edits = [.. r.Edits.Select(e => FrameStandIns.Said(target, e))] };
+            }
+            DesignKept.IntoLog(target);
+        }
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
@@ -3492,6 +3510,10 @@ public static partial class EdbSave
             if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 2 } ht && (E2kText.Unquote(ht[1]), E2kText.Unquote(ht[2])) is var hinged
                 && was.LineAssigns.Exists(a => (a.Label, a.Story) == hinged) && !now.LineAssigns.Exists(a => (a.Label, a.Story) == hinged))
                 followed.Add(d);
+        // So is the drawing of a Section Designer section this save deletes (2026-12-30).
+        foreach (var d in diffs.Where(d => d.StartsWith("only in the file: SDSECTION ", StringComparison.Ordinal)))
+            if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 1 } dt && E2kText.Unquote(dt[1]) is var drawnName
+                && was.FrameSections.Exists(x => x.Name == drawnName) && !now.FrameSections.Exists(x => x.Name == drawnName)) followed.Add(d);
         // The members of an auto select list this save deletes are in its own record too (A-LatCol of 00-base, 2026-12-23).
         foreach (var d in diffs.Where(d => d.StartsWith("only in the file: AUTOSECTION ", StringComparison.Ordinal)))
             if (E2kText.Tokenize(d["only in the file: ".Length..]) is { Count: > 1 } lt && E2kText.Unquote(lt[1]) is var listed

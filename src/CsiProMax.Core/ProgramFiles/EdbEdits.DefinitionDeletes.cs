@@ -88,6 +88,17 @@ public sealed partial class EdbEdits
     static IEnumerable<Value> SdMaterialPlaces(Value sd) => [sd.Items![2], .. (sd.Field("Shapes")?.Items ?? [])
         .SelectMany(s => new[] { "Material", "RebarMaterial" }.SelectMany(k => s.Field(k)?.Items ?? [])).Where(m => m.Items is { Count: > 0 }).Select(m => m.Items![0])];
 
+    // The place of a drawn section's drawing in the section designer list, 0 for any other section.
+    static int DrawingPlace(Value section) => section.Items is { Count: > FsSdIndex } s && s[FsShape].Number == SdShape ? (int)s[FsSdIndex].Number : 0;
+
+    // Takes a drawing out of the section designer list; the sections with a later one follow.
+    void RemoveDrawing(int place)
+    {
+        var properties = Model.Section(PropertiesSection);
+        properties.Field("SDSections")!.Items!.RemoveAt(place - 1);
+        foreach (var f in properties.Field("FrameSections")!.Items!) if (DrawingPlace(f) > place) f.Items![FsSdIndex].Number--;
+    }
+
     /// <summary>Deletes a frame section no frame uses.</summary>
     public void DeleteFrameSection(string name)
     {
@@ -96,10 +107,10 @@ public sealed partial class EdbEdits
         // Nonprismatic segments name sections by place (V02 of the big test, 2026-12-06): how ETABS moves them on a delete
         // is not captured yet.
         if (HasNonprismaticSegments) throw Refused($"deleting frame section {name} from a model with nonprismatic sections");
-        // A section designer section with shapes has a place in the section designer list (field 57, V03); no save showed
-        // what deleting one does to that list.
-        if (list[at - 1] is { Items.Count: > 57 } sd && sd.Items[8].Number == 13 && sd.Items[57].Number > 0)
-            throw Refused($"deleting section designer section {name}, whose shapes no save showed deleted");
+        // A section designer section with shapes has a place in the section designer list (field 57, V03). Its drawing goes with it and the later
+        // places come down one, as every other list's do; no save shows one deleted, so it is said to be not proven (2026-12-30, refused until then).
+        var drawing = DrawingPlace(list[at - 1]);
+        if (drawing > (Model.Section(PropertiesSection).Field("SDSections")?.Items?.Count ?? 0)) throw Refused($"deleting section designer section {name}, whose drawing is not where its place says");
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
             if (f.Items is { Count: > FSection } fi && (fi[FSection].Number == at || AutoListOf(f) == at)) throw Refused($"deleting frame section {name}, which frame {fi[FName].Text} uses");
         if (DesignSectionNumbers().Any(d => d.Number == -at)) throw Refused($"deleting frame section {name}, which is a frame's own design section (its design overwrites)");
@@ -111,6 +122,11 @@ public sealed partial class EdbEdits
         // F2 of 2026-12-05: auto select list AUTO1 holding S2 went from 131 to 130 too.
         RemoveLast(list, at, name, "frame section", () =>
         {
+            if (drawing > 0)
+            {
+                RemoveDrawing(drawing);
+                NotProvenInEtabs($"section designer section {name} deleted with its drawing");
+            }
             foreach (var d in DesignSectionNumbers()) if (Math.Abs(d.Number) > at) d.Number -= Math.Sign(d.Number);
             foreach (var f in list)
             {

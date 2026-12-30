@@ -21,6 +21,7 @@ public static class EtabsDesignAtRun
         try
         {
             var rows = DesignKept.Rows(model);
+            force = model.Units.Force;
             return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length);
         }
         catch (Exception ex) when (SapDesignAtRun.Expected(ex)) { return [SapDesignAtRun.NotIn(link, ex)]; }
@@ -60,13 +61,14 @@ public static class EtabsDesignAtRun
         return said;
     }
 
-    static IEnumerable<string> Said(DesignKept.Row row, IEnumerable<KeyValuePair<string, string>> values) => values.Select(v => (row.Name.Length > 0 ? $"{row.Name} at {row.Story} " : "") + $"{v.Key} {v.Value}");
+    static IEnumerable<string> Said(DesignKept.Row row, IEnumerable<KeyValuePair<string, string>> values) => values.Select(v => (row.Name.Length > 0 ? (row.Kind == "Section" ? $"section {row.Name} " : $"{row.Name} at {row.Story} ") : "") + $"{v.Key} {v.Value}");
 
     /// <summary>The fields that name the row in the program's table: a frame's unique name, a wall's label and story, none for the preferences' one row.
     /// Null for a frame the program does not know.</summary>
     internal static Dictionary<string, string>? KeyOf(DesignKept.Row row, string? unique) => row.Kind switch
     {
         "" => new(),
+        "Section" => new() { ["Name"] = row.Name },
         "Label" => unique is { Length: > 0 } ? new() { ["UniqueName"] = unique } : null,
         _ => new() { [row.Kind] = row.Name, ["Story"] = row.Story },
     };
@@ -83,9 +85,24 @@ public static class EtabsDesignAtRun
 
     /// <summary>The model's lengths in the unit the program's table is in; every other kept value has no unit.</summary>
     internal static Dictionary<string, string> InUnits(string table, Dictionary<string, string> values, string length, Dictionary<string, string> units) => values.ToDictionary(v => v.Key, v =>
+        FrameStandIns.IsTable(table) ? ShapeValue(v.Key, v.Value, values, length, units) :
         DesignKept.LengthIn(table, v.Key) && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
             && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? ModelUnits.Round(number * ours / theirs).ToString(CultureInfo.InvariantCulture) : v.Value);
+
+    // A section's form has areas, inertias and forces too: the table's own words say its length and, where it has one, its force.
+    static string ShapeValue(string field, string value, Dictionary<string, string> row, string length, Dictionary<string, string> units)
+    {
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !units.TryGetValue(field, out var said) || said.Length == 0) return value;
+        var words = System.Text.RegularExpressions.Regex.Split(said, @"[^A-Za-z]+").Where(w => w.Length > 0).ToList();
+        var (theirs, force) = (words.FirstOrDefault(w => ModelUnits.LengthM(w) is not null) ?? length, words.FirstOrDefault(w => ModelUnits.ForceKn(w) is not null) ?? Force);
+        var factor = FrameStandIns.Factor(field, row, new Units { Force = Force, Length = length }, new Units { Force = force, Length = theirs });
+        return factor == 1 ? value : ModelUnits.Round(number * factor).ToString(CultureInfo.InvariantCulture);
+    }
+
+    // The model's own force unit, for a joist's weight and capacities.
+    [ThreadStatic] static string? force;
+    static string Force => force ?? "kN";
 
     static string? UniqueName(ICsiLink link, DesignKept.Row row) => (string?)link.Raw($"find frame {row.Name} at {row.Story}", m =>
     {
