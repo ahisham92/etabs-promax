@@ -52,11 +52,18 @@ public static class DesignResults
 
     /// <summary>True for a field that holds a demand over capacity ratio. A field with "ratio" in its name is often something
     /// else: SAP2000's DCLimit (the limit itself, 0.95), LRatioMajor and LhRatioMajor (unbraced lengths), Dc (a buckling constant),
-    /// ETABS's AspectRatio, StudRatio and SpacingRatio. The Viewer's isRatioField is the same rule.</summary>
+    /// ETABS's AspectRatio, StudRatio and SpacingRatio. A field with "dc" in it is one only where the name begins or ends with it:
+    /// NRdcom of the Eurocode aluminum and cold formed tables is a capacity in kN and VRdc a concrete shell's shear capacity (both
+    /// were taken as ratios until 2026-12-30). VEd/VRdmax is one; VEd/VRdc only says that shear steel is needed. SAP2000's CBMajRatio
+    /// and CBRatioMaj are a column's capacity over the beams', where more is better, so they are no ratio to fail by.
+    /// The Viewer's isRatioField is the same rule.</summary>
     public static bool IsRatioField(string field)
     {
         var n = ResultTools.Norm(field);
-        if (!n.Contains("ratio", StringComparison.Ordinal) && !(n.Contains("dc", StringComparison.Ordinal) && n.Length is > 2 and <= 10)) return false;
+        if (n == "vedvrdmax") return true;
+        if (!n.Contains("ratio", StringComparison.Ordinal) && !(n.Length is > 2 and <= 10 && (n.StartsWith("dc", StringComparison.Ordinal)
+            || n.EndsWith("dc", StringComparison.Ordinal) && n[^3] is not ('r' or 's')))) return false;
+        if (n.StartsWith("cbmaj", StringComparison.Ordinal) || n.StartsWith("cbmin", StringComparison.Ordinal) || n.StartsWith("cbratio", StringComparison.Ordinal)) return false;
         if (NotRatio.Any(w => n.Contains(w, StringComparison.Ordinal))) return false;
         if (n.StartsWith("lratio", StringComparison.Ordinal) || n.StartsWith("lhratio", StringComparison.Ordinal) || n.StartsWith("p0", StringComparison.Ordinal) || n is "asratio" or "astratio" or "compratio" || n.StartsWith("pcrratio", StringComparison.Ordinal)) return false; // the last two: a Chinese column's compression ratio and the buckling load over the load
         return !n.Contains("aspect", StringComparison.Ordinal) || n.Contains("check", StringComparison.Ordinal);
@@ -92,10 +99,10 @@ public static class DesignResults
         if (Has("connection", "baseplate")) return Connection;
         if (Has("concreteshell")) return Shell;   // "Concrete Shell Summary - Eurocode 2-2004": ETABS has a Concrete Shell Design of its own beside the slab's
         if (Has("slab", "strip")) return Slab;
+        if (Has("coldform")) return ColdFormed;   // before steel: "Cold-Formed Steel Frame Design Summary (from the API)"
         if (Has("steel") && Has(DesignWords)) return Steel;
         if (Has("concrete") && (Has("beam", "column", "joint", "frame") || Has(DesignWords))) return Concrete;
         if (Has("aluminum")) return Aluminum;
-        if (Has("coldform")) return ColdFormed;
         // SAFE's beam design and anything else that calls itself a design summary.
         if (Has("beam", "column") && Has("design")) return Concrete;
         if (Has("design") && Has("summary")) return OtherFrame;
@@ -117,6 +124,13 @@ public static class DesignResults
         // No designed SAFE file has been seen: each kind of design SAFE shows is still to be compared with SAFE (Ahmed 2026-12-24).
         if (program.Key == CsiProgram.Safe.Key) return [.. shown.Select(FamilyOf).OfType<Family>().Select(f => f.Name).Distinct()];
         var not = new List<string>();
+        if (program.Key == CsiProgram.Sap2000.Key)
+        {
+            // SAP2000 26.3's own rows were compared on 2026-12-24 for columns and steel, aluminum and cold formed frames; the model had no beam, joint or shell of its own to design.
+            foreach (var name in shown)
+                if (NotSeen.FirstOrDefault(x => name.Contains(x.Table, StringComparison.OrdinalIgnoreCase)).What is { } what && !not.Contains(what)) not.Add(what);
+            return not;
+        }
         if (program.Key != "etabs") return not;
         var any = false;
         foreach (var name in shown)
@@ -132,6 +146,14 @@ public static class DesignResults
         if (any && objects > LargeForDesign) not.Add("every design of a model this large");
         return not;
     }
+
+    /// <summary>SAP2000's design tables no model of ours has had rows in yet (2026-12-30).</summary>
+    private static readonly (string Table, string What)[] NotSeen =
+    [
+        ("Concrete Shell Design", "Concrete Shell Design"), ("Beam Summary Data", "Concrete Frame Design of beams"), ("Joint Summary Data", "Concrete Frame Design of joints"),
+        ("Serviceability Summary", "Crack widths of concrete frames"), ("Continuity Plates", "Steel continuity plates"), ("Doubler Plates", "Steel doubler plates"),
+        ("Beam/Column Ratios", "Steel beam/column capacity ratios"), ("Brace Max Axial", "Largest axial forces of steel braces"), ("Deflection Checks", "Steel deflection checks"),
+    ];
 
     /// <summary>Tables that say which walls (and columns, beams) make each pier and spandrel, and their sections.</summary>
     public static bool IsWallTable(string table)
@@ -215,14 +237,20 @@ public static class DesignResults
         try { foreach (var f in e.Frames()) stories[f.Name] = f.Story; }
         catch (EtabsException) { }
         string StoryOf(string frame) => stories.TryGetValue(frame, out var s) ? s : "";
-        if (!have.Contains(Steel.Key) && Try(e, "read the steel design results", m =>
+        // SAP2000's aluminum and cold formed designs give the same summary as steel; the other programs have neither.
+        (Family Family, string Words, Func<dynamic, dynamic> Of)[] alike =
+        [
+            (Steel, "steel", m => m.DesignSteel), (Aluminum, "aluminum", m => m.DesignAluminum), (ColdFormed, "cold formed", m => m.DesignColdFormed),
+        ];
+        foreach (var (family, words, of) in e.Program.Key == CsiProgram.Sap2000.Key ? alike : alike[..1])
+            if (!have.Contains(family.Key) && Try(e, $"read the {words} design results", m =>
             {
                 int n = 0; string[] frame = [], combo = [], err = [], warn = []; double[] ratio = [], loc = []; int[] type = [];
-                int ret = m.DesignSteel.GetSummaryResults("ALL", ref n, ref frame, ref ratio, ref type, ref loc, ref combo, ref err, ref warn, 1);
+                int ret = of(m).GetSummaryResults("ALL", ref n, ref frame, ref ratio, ref type, ref loc, ref combo, ref err, ref warn, 1);
                 if (ret != 0 || n == 0) return null;
                 return new TableData(["Story", "UniqueName", "Ratio", "Ratio Type", "Location", "Combo", "Errors", "Warnings"],
                     Enumerable.Range(0, n).Select(i => new[] { StoryOf(frame[i]), frame[i], N(ratio[i]), RatioType(At(type, i)), N(At(loc, i)), At(combo, i) ?? "", At(err, i) ?? "", At(warn, i) ?? "" }).ToList());
-            }, notes) is { } steel) made.Add(("Steel Frame Design Summary (from the API)", steel));
+            }, notes) is { } summary) made.Add(($"{family.Name} Summary (from the API)", summary));
         if (!have.Contains(Concrete.Key))
         {
             if (Try(e, "read the concrete column design results", m =>

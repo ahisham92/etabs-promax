@@ -284,6 +284,54 @@ function Tables($folder, [string]$sub) {
   Say "  $done of $c tables written"
 }
 
+# ---- slab design settings: one small model for each design code, every item of its form changed in the file by CSI ProMax ----
+# Every slab design preference table of the open model, as SAFE reads it.
+function Preferences($file) {
+  $w = New-Object IO.StreamWriter($file, $false, [Text.Encoding]::UTF8)
+  try {
+    $c = 0; [string[]]$keys = $null; [string[]]$names = $null; [int[]]$imp = $null; [bool[]]$none = $null
+    Api "every table" { $m.DatabaseTables.GetAllTables([ref]$c, [ref]$keys, [ref]$names, [ref]$imp, [ref]$none) } | Out-Null
+    foreach ($key in @($keys | Where-Object { $_ -like "*Slab Design*Preferences*" -or $_ -like "*Slab*Design*Overwrites*" })) {
+      $v = 0; $n = 0; [string[]]$fields = $null; [string[]]$data = $null
+      $answer = try { $m.DatabaseTables.GetTableForEditingArray($key, "", [ref]$v, [ref]$fields, [ref]$n, [ref]$data) } catch { $_.Exception.Message }
+      if ("$answer" -ne "0" -or -not $fields) { $w.WriteLine("$key | no answer | $answer"); continue }
+      if (-not $data -or $data.Length -eq 0) { $w.WriteLine("$key | no rows | " + ($fields -join ",")); continue }
+      for ($i = 0; $i -lt $data.Length; $i++) { $w.WriteLine("$key | " + $fields[$i % $fields.Length] + " | " + $data[$i]) }
+    }
+  } finally { $w.Close() }
+}
+# One field of the one row of a preference table, set through SAFE's own table and applied.
+function SetPreference([string]$table, $values) {
+  $v = 0; $n = 0; [string[]]$fields = $null; [string[]]$data = $null
+  if ((Api "read $table" { $m.DatabaseTables.GetTableForEditingArray($table, "", [ref]$v, [ref]$fields, [ref]$n, [ref]$data) }) -ne 0 -or -not $fields -or -not $data) { Say "  $table has no row to change"; return }
+  foreach ($field in $values.Keys) { $at = [Array]::IndexOf($fields, $field); if ($at -ge 0) { Say "  $field was $($data[$at]), sent $($values[$field])"; $data[$at] = $values[$field] } else { Say "  $table has no field $field" } }
+  Api "set $table" { $m.DatabaseTables.SetTableForEditingArray($table, [ref]$v, [ref]$fields, $n, [ref]$data) } | Out-Null
+  $fatal = 0; $errors = 0; $warnings = 0; $infos = 0; $log = ""
+  Api "apply $table" { $m.DatabaseTables.ApplyEditedTables($true, [ref]$fatal, [ref]$errors, [ref]$warnings, [ref]$infos, [ref]$log) } | Out-Null
+  Say "  applied: $fatal fatal, $errors errors, $warnings warnings. $log"
+}
+function DesignSettings {
+  $folder = Join-Path $root "design-settings"; $files = Join-Path $folder "tables"; New-Item -ItemType Directory $files | Out-Null
+  Say "design-settings : a small model for each slab design code, with every setting changed by CSI ProMax"
+  $pack = Join-Path $folder "safe-design-files.zip"
+  try { [Net.ServicePointManager]::SecurityProtocol = "Tls12"; Invoke-WebRequest "https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/safe-design-files.zip" -OutFile $pack -UseBasicParsing; Expand-Archive $pack $files -Force }
+  catch { Say "  not downloaded: $($_.Exception.Message)"; return }
+  foreach ($one in Get-ChildItem $files -Filter "*.FDB" | Sort-Object Name) {
+    Say "  $($one.BaseName)"
+    if ((Api "open $($one.Name)" { $m.File.OpenFile($one.FullName) }) -ne 0) { continue }
+    Preferences (Join-Path $files "$($one.BaseName) read by SAFE.txt")
+    Api "save $($one.Name)" { $m.File.Save((Join-Path $files "$($one.BaseName) saved by SAFE.FDB")) } | Out-Null
+    if ($one.BaseName -eq "Chinese 2010") {
+      # The two settings no file shows a place for: set in SAFE, saved, and read again from the saved file.
+      SetPreference "Concrete Slab Design Preferences - Chinese 2010" ([ordered]@{ MinNegRRatio = "0.31"; MinPosRRatio = "0.27" })
+      Preferences (Join-Path $files "Chinese 2010 ratios set.txt")
+      $set = Join-Path $files "Chinese 2010 ratios set.FDB"
+      Api "save the ratios" { $m.File.Save($set) } | Out-Null
+      if ((Api "open the ratios again" { $m.File.OpenFile($set) }) -eq 0) { Preferences (Join-Path $files "Chinese 2010 ratios opened again.txt") }
+    }
+  }
+}
+
 # ---- the check ----
 $ours = "https://raw.githubusercontent.com/ahisham92/etabs-promax/ehab/safe20-own-saves/safe/saves/safe20/solved"
 $jobs = @(
@@ -337,6 +385,7 @@ try {
       Api "save the designed model" { $m.File.Save((Join-Path (Join-Path $folder "tables after design") "$name designed.FDB")) } | Out-Null
     }
   }
+  DesignSettings
 } catch {
   Say "STOPPED: $($_.Exception.Message)"
 } finally {

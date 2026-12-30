@@ -1363,7 +1363,8 @@ const numberedDesign = /^(steel|concreteshell|concrete|aluminum|coldformed)(?:de
 // shown, and the member's ratio stays the one the summary gives, as SAP2000 colours it.
 const designDetail = name => { const n = norm(name); return numberedDesign.test(n) && !/summary|envelope/.test(n) || /^compositecolumn(axial|moment|shear)detail/.test(n); };
 // A field that holds a demand over capacity ratio: the same rule as the pack's (DesignResults.IsRatioField).
-const isRatioField = f => { const n = norm(f); return (n.includes("ratio") || n.includes("dc") && n.length > 2 && n.length <= 10) && !/combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/.test(n) && (!n.includes("aspect") || n.includes("check")); };
+// (A name with "dc" in it only where it begins or ends with it: the Eurocodes' NRdcom and VRdc are capacities. SAP2000's CB... is a column's capacity over the beams', where more is better.)
+const isRatioField = f => { const n = norm(f); return n === "vedvrdmax" || (n.includes("ratio") || n.length > 2 && n.length <= 10 && /^dc|[^rs]dc$/.test(n)) && !/^cb(maj|min|ratio)|combo|rebar|reinf|percent|mass|lim|type|spacing|stud|equation|^lh?ratio|^p0|^ast?ratio$|^compratio$|^pcrratio/.test(n) && (!n.includes("aspect") || n.includes("check")); };
 function famOf(name) {
   // The same sorting as the pack's (DesignResults.FamilyOf).
   const own = numberedDesign.exec(norm(name)); if (own) return own[1] === "concreteshell" ? "shell" : own[1];
@@ -1380,10 +1381,10 @@ function famOf(name) {
   if (has("connection", "baseplate")) return "connection";
   if (has("concreteshell")) return "shell"; // "Concrete Shell Summary - Eurocode 2-2004": ETABS has a Concrete Shell Design of its own beside the slab's
   if (has("slab", "strip")) return "slab";
+  if (has("coldform")) return "coldformed";
   if (has("steel") && has(...dw)) return "steel";
   if (has("concrete") && (has("beam", "column", "joint", "frame") || has(...dw))) return "concrete";
   if (has("aluminum")) return "aluminum";
-  if (has("coldform")) return "coldformed";
   if (has("beam", "column") && has("design")) return "concrete";
   if (has("design") && has("summary")) return "otherframe";
   return null;
@@ -1457,7 +1458,9 @@ function readRatios() {
         else if (joint >= 0) row.at = pointXyz.get(label) || pointXyz.get(label + "@" + story);
       }
       if (!detail) f.forEach((x, i) => { if (isR(i) && isNum(r[i]) && made(r, i)) { const v = parseFloat(r[i]); if (it.ratio === undefined || v > it.ratio) { it.ratio = v; it.ratioField = x; it.combo = by[i] >= 0 ? String(r[by[i]]) : combos.length ? String(r[combos.slice().sort((a, b) => Math.abs(a - i) - Math.abs(b - i))[0]]) : ""; } } });
-      if (c.status >= 0 && r[c.status] && !/^(no message|no messages|ok|none|)$/i.test(String(r[c.status]).trim())) it.status = String(r[c.status]);
+      // SAP2000's Status says "See ErrMsg" where the reason stands in a column of its own: the reason is what is shown.
+      const see = c.status >= 0 ? /^see\s*(err|warn)/i.exec(String(r[c.status] ?? "").trim()) : null, why = see ? col(f, see[1].toLowerCase() === "err" ? "ErrMsg" : "WarnMsg") : -1, said = why >= 0 && r[why] ? r[why] : c.status >= 0 ? r[c.status] : "";
+      if (said && !/^(no message|no messages|ok|none|)$/i.test(String(said).trim())) it.status = String(said);
     }
   }
   const order = Object.keys(famInfo);
@@ -1472,29 +1475,36 @@ function readRatios() {
 // of tables), then the names an exported file or the API's summary gives. Asked for by name, so that a minimum steel, a
 // moment or a limit is never shown as the reinforcing or the ratio (AsMinTop and MomentTop were, before 2026-12-24).
 const designFields = {
-  main: {steel: ["pmmratio", "ratio"], compcol: ["pmmratio", "dcratio", "totratio", "ratio"], composite: ["overallratio", "ratio"], concrete: ["pmmratio"], pier: ["dcratio", "pmmratio"], punching: ["ratio"]},
-  axialRatio: ["pratio"], flexureRatio: ["mratio"], shearRatio: ["vratio", "vmajratio", "vminratio", "vyratio", "vxratio", "v2ratio", "v3ratio"], beamColumn: ["bcmajratio", "bcminratio", "bcmajor", "bcminor"], jointShear: ["jsmajratio", "jsminratio"],
+  main: {steel: ["pmmratio", "ratio"], compcol: ["pmmratio", "dcratio", "totratio", "ratio"], composite: ["overallratio", "ratio"], aluminum: ["totalratio", "ratio"], coldformed: ["totalratio", "ratio"], concrete: ["pmmratio"], shell: ["vedvrdmax"], pier: ["dcratio", "pmmratio"], punching: ["ratio"]},
+  axialRatio: ["pratio"], flexureRatio: ["mratio"], shearRatio: ["vratio", "vmajratio", "vminratio", "vyratio", "vxratio", "v2ratio", "v3ratio", "vmajorratio", "vminorratio", "stressratio"], beamColumn: ["bcmajratio", "bcminratio"], torsionRatio: ["torratio"], jointShear: ["jsmajratio", "jsminratio"],
   stress: ["dctenstop", "dccomptop", "dctensbot", "dccompbot"], deflection: ["defratio"],
-  top: ["astop", "ftoparea", "toprebar"], bottom: ["asbot", "asbottom", "fbotarea", "botrebar"], total: ["as", "ast"],
+  top: ["astop", "ftoparea", "toprebar"], bottom: ["asbot", "asbottom", "fbotarea", "botrebar"], total: ["as", "ast", "pmmarea"], // the last is SAP2000's own name for a column's
+  // SAP2000's own: a column's capacity over the beams' (more is better), a joint's shear steel, crack widths and stresses, plates, brace and beam forces
+  columnBeam: ["cbmajratio", "cbratiomaj"], columnBeamMinor: ["cbminratio", "cbratiomin"], jointSteel: ["jsmajav", "jsmajrebar"], jointSteelMinor: ["jsminav", "jsminrebar"], crack: ["wk", "wkcal"], concreteStress: ["sigmac"], steelStress: ["sigmas"],
+  continuity: ["contplarea"], doubler: ["dblplthick"], braceTension: ["pmaxtens"], braceCompression: ["pmaxcomp"], endShear: ["vmajorleft", "v2left"], endShearRight: ["vmajorright", "v2right"],
+  // a concrete shell's second direction and its shear steel (Eurocode 2: Asw, ACI 350: Av), and the shear over what the concrete alone takes
+  top2: ["as2top"], bottom2: ["as2bot"], shellShear: ["asws", "avs"], shellShear1: ["asw1s", "av1s"], shellShear2: ["asw2s", "av2s"], overConcrete: ["vedvrdc"],
+ 
   diagonal: ["adiag"], steelArea: ["areaofsteel"], left: ["asleft"], right: ["asright"], required: ["reinfpcent"], current: ["currpcent"], pmmRebar: ["ratiorebar"],
-  shear: ["vrebar", "vmajrebar", "shearav", "varea", "avert"], shear2: ["vminrebar", "ahorz"], torsion: ["ttrnrebar"], torsionLong: ["tlngrebar"], torsionTop: ["tlngrebartop", "torsionasltop"], torsionBottom: ["tlngrebarbottom", "torsionaslbottom"], boundary: ["bzonelength"], boundaryLeft: ["bzonel"], boundaryRight: ["bzoner"],
+  shear: ["vrebar", "vmajrebar", "shearav", "varea", "avert"], shear2: ["vminrebar", "ahorz"], torsion: ["ttrnrebar"], torsionLong: ["tlngrebar", "tlngarea"], torsionTop: ["tlngrebartop", "torsionasltop"], torsionBottom: ["tlngrebarbottom", "torsionaslbottom"], boundary: ["bzonelength"], boundaryLeft: ["bzonel"], boundaryRight: ["bzoner"],
   // Values ETABS's tables give that had no name of their own in the list (all 1,466 of its tables gone through, Ahmed 2026-12-30: "check literally everything").
   axial: ["pratio", "nratio"], moment: ["mmajratio", "mminratio", "mxratio", "myratio", "mzratio"], equivalent: ["eqstrratio", "sigmaeratio"],
-  jointSteel: ["jsmajrebar"], jointSteel2: ["jsminrebar"], totalTop: ["tottoprebar"], totalBottom: ["totbotrebar"], totalTies: ["tottrnrebar"],
+  totalTop: ["tottoprebar"], totalBottom: ["totbotrebar"], totalTies: ["tottrnrebar"],
   tensileTop: ["sttenstop"], tensileBottom: ["sttensbot"], compressiveTop: ["stcomptop"], compressiveBottom: ["stcompbot"],
-  crack: ["wk"], concreteStress: ["sigmac"], steelStress: ["sigmas"], studs: ["studlayout"], camber: ["beamcamber"], reactionLeft: ["reacleft"], reactionRight: ["reacrt", "reacright"],
+  studs: ["studlayout"], camber: ["beamcamber"], reactionLeft: ["reacleft"], reactionRight: ["reacrt", "reacright"],
   beamStrength: ["strshrrat", "strpmrat", "strshrtopteerat", "strshrbotteerat", "strtopteeinteract", "strbotteeinteract", "posthorshrrat", "postbendingrat"],
   beamConstruction: ["conshrrat", "constpmrat", "constrshrtopteerat", "constrshrbotteerat", "constrtopteeinteract", "constrbotteeinteract"],
   beamDeflection: ["pcdldfrat", "sdldfrat", "lldfrat", "totcamdfrat"], beamVibration: ["walkacclrat", "rhymacclrat", "equipvelrat", "freqrat", "mdamprat"],
-  beamStress: ["bottomflangestressratio", "concretestressratio"], continuity: ["contpl"], doubler: ["doublepl"], connectionI: ["viend", "piend"], connectionJ: ["vjend", "pjend"],
-  shellTop1: ["as1top"], shellBottom1: ["as1bot"], shellTop2: ["as2top"], shellBottom2: ["as2bot"], shellShear: ["asws"], encasedConcrete: ["avsrcmaj", "arvcy"], encasedConcrete2: ["avsrcmin", "arvcx"], encasedSteel: ["avsrsmaj", "arvsy"], encasedSteel2: ["avsrsmin", "arvsx"],
+  beamStress: ["bottomflangestressratio", "concretestressratio"], continuityPl: ["contpl"], doublerPl: ["doublepl"], connectionI: ["viend", "piend"], connectionJ: ["vjend", "pjend"],
+  shellTop1: ["as1top"], shellBottom1: ["as1bot"], encasedConcrete: ["avsrcmaj", "arvcy"], encasedConcrete2: ["avsrcmin", "arvcx"], encasedSteel: ["avsrsmaj", "arvsy"], encasedSteel2: ["avsrsmin", "arvsx"],
 };
 const famFields = {...designFields}; delete famFields.main;
 // What a design can be shown by: its ratios, and the reinforcing ETABS draws on members. "a" and "b" (the line above and the
 // line below) list fields: a row gives the first of them it has, or with "max" the largest.
 function designShows(fam) {
   const F = fam.fields, D = famFields, own = names => (names || []).map(n => (F.find(f => norm(f.name) === n) || {}).name).filter(Boolean);
-  const find = (re, not) => { const f = F.find(f => !f.ratio && re.test(norm(f.name)) && !(not || /ratio|percent|spacing|combo/).test(norm(f.name))); return f ? [f.name] : []; };
+  // Reinforcing is looked for by its name's words only where there is concrete: a cold formed member's flange stress and an aluminum web's area were taken for bars.
+  const find = (re, not) => { if (frameFam(fam.key) || fam.key === "shell") return []; const f = F.find(f => !f.ratio && re.test(norm(f.name)) && !(not || /ratio|percent|spacing|combo/).test(norm(f.name))); return f ? [f.name] : []; };
   const out = [], put = (id, name, a, more) => { if (a.length) out.push({id, name: `${name} (${a.join(", ")}${more && more.b && more.b.length ? "; " + more.b.join(", ") : ""})`, a, ...more, b: more && more.b && more.b.length ? more.b : null}); };
   const main = own(designFields.main[fam.key]), ratio = {ratio: true, max: true};
   if (main.length) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true, a: main});
@@ -1508,22 +1518,27 @@ function designShows(fam) {
   put("eq", "Equivalent stress ratio", own(D.equivalent), ratio);
   put("str", "Strength ratio", own(D.beamStrength), ratio); put("con", "Construction ratio", own(D.beamConstruction), ratio); put("bdf", "Deflection ratio", own(D.beamDeflection), ratio);
   put("vib", "Vibration ratio", own(D.beamVibration), ratio); put("bst", "Bottom flange and concrete stress ratio", own(D.beamStress), ratio);
-  put("def", "Deflection ratio", own(D.deflection), ratio); put("st", "Flexural stress ratio", own(D.stress), ratio);
+  put("tr", "Torsion ratio", own(D.torsionRatio), ratio); put("def", "Deflection ratio", own(D.deflection), ratio); put("st", "Flexural stress ratio", own(D.stress), ratio);
+  // SAP2000's deflections stand in a table of their own whose ratio has the summary's name, so it is asked of that table alone.
+  if (fam.tables.some(t => /deflectionchecks/.test(norm(t)))) put("def", "Deflection ratio", own(["ratio"]), {...ratio, table: /deflectionchecks/});
   if (!out.length && F.some(f => f.ratio)) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true});
   const notSteel = /ratio|rat$|percent|spacing|combo|cmb|min|moment|force|stress|cover|combo|depth|tee|flange|length|dir|^mu|^pu|^pa[ct]|^d[c1-9]|torsion|status|^st(tens|comp)|^sigma|^cap/;
   let top = own([...D.top, ...D.shellTop1]), bot = own([...D.bottom, ...D.shellBottom1]); const as = own(D.total);
   if (!top.length && !bot.length) { top = find(/top/, notSteel); bot = find(/bot/, notSteel); }
   if (top.length || bot.length || as.length) put("long", "Longitudinal reinforcing", top.length ? [...top, ...as] : bot.length ? bot : as, {b: top.length ? bot : null, area: true});
   else { const pmm = find(/pmmarea|longreinf|asreq|requiredreinf|reqreinf|reqdreinf|rebararea|asrequired|reinfarea|edgereinf/); put("pmm", fam.key === "pier" ? "Required reinforcing" : "Longitudinal reinforcing", pmm, {area: areaField(pmm[0] || "")}); }
-  put("l2", "Reinforcing in the second direction", own(D.shellTop2), {b: own(D.shellBottom2), area: true}); put("ssh", "Shell shear reinforcing", own(D.shellShear), {area: true});
   put("tot", "Longitudinal reinforcing with torsion", own(D.totalTop), {b: own(D.totalBottom), area: true}); put("tie", "Shear reinforcing with torsion", own(D.totalTies), {area: true});
-  put("jr", "Joint shear reinforcing", own(D.jointSteel), {b: own(D.jointSteel2), area: true});
-  put("wk", "Crack width", own(D.crack)); put("sc", "Concrete stress", own(D.concreteStress)); put("ss", "Reinforcing stress", own(D.steelStress));
   put("ft", "Tensile stress", own(D.tensileTop), {b: own(D.tensileBottom)}); put("fc", "Compressive stress", own(D.compressiveTop), {b: own(D.compressiveBottom)});
   put("stu", "Stud layout", own(D.studs)); put("cam", "Camber", own(D.camber)); put("rea", "End reactions", own(D.reactionLeft), {b: own(D.reactionRight)});
-  put("cp", "Continuity plates", own(D.continuity)); put("dp", "Doubler plates", own(D.doubler)); put("cf", "Connection forces", own(D.connectionI), {b: own(D.connectionJ)});
+  put("cp", "Continuity plates", own(D.continuityPl)); put("dp", "Doubler plates", own(D.doublerPl)); put("cf", "Connection forces", own(D.connectionI), {b: own(D.connectionJ)});
   put("avc", "Shear reinforcing, concrete", own(D.encasedConcrete), {b: own(D.encasedConcrete2)}); put("avs", "Shear reinforcing, steel", own(D.encasedSteel), {b: own(D.encasedSteel2)});
   put("ws", "Steel area", own(D.steelArea), {area: true}); put("dg", "Diagonal reinforcing", own(D.diagonal), {area: true});
+  put("l2", "Reinforcing in direction 2", own(D.top2), {b: own(D.bottom2), area: true});
+  put("ss", "Shear reinforcing, both directions", own(D.shellShear), {area: true}); put("s12", "Shear reinforcing by direction", own(D.shellShear1), {b: own(D.shellShear2), area: true}); put("vc", "Shear over the concrete's own capacity", own(D.overConcrete));
+  put("cb", "Column/beam capacity ratio", own(D.columnBeam), {b: own(D.columnBeamMinor)}); put("ja", "Joint shear reinforcing", own(D.jointSteel), {b: own(D.jointSteelMinor), area: true});
+  if (fam.key === "concrete" || fam.key === "slab") { put("wk", "Crack width", own(D.crack)); put("sc", "Concrete stress", own(D.concreteStress)); put("sg", "Reinforcing stress", own(D.steelStress)); }
+  put("cp", "Continuity plate area", own(D.continuity), {area: true}); put("dp", "Doubler plate thickness", own(D.doubler));
+  put("bf", "Largest brace forces", own(D.braceTension), {b: own(D.braceCompression)}); put("ev", "Beam end shears", own(D.endShear), {b: own(D.endShearRight)});
   put("edge", "Edge reinforcing", own(D.left), {b: own(D.right), area: true});
   put("rq", "Rebar or P-M-M ratio", own(D.pmmRebar));
   const pct = own(D.required), pctRe = /percent|rho|reinfratio|rebarratio|reinfpct|ratioreinf/;
@@ -1548,7 +1563,7 @@ function buildDesignView() {
   if (!show) return;
   const rf = new Set(fam.fields.filter(f => f.ratio).map(f => f.name));
   // A row's value: the first field asked for that it has, or the largest of them (or of every ratio when none is named). A detail table is no source for the governing ratio.
-  const valOf = (row, f) => { if (row.detail && (show.id === "dc" || show.id === "long" && fam.key === "compcol")) return undefined; if (f && !(show.max && f === fa)) { for (const k of [].concat(f)) if (row.vals[k] !== undefined) return row.vals[k]; return undefined; } let b; for (const k of f || rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
+  const valOf = (row, f) => { if (row.detail && (show.id === "dc" || show.id === "long" && fam.key === "compcol") || show.table && !show.table.test(norm(row.t))) return undefined; if (f && !(show.max && f === fa)) { for (const k of [].concat(f)) if (row.vals[k] !== undefined) return row.vals[k]; return undefined; } let b; for (const k of f || rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
   const big = (rows, f) => { let b; for (const r of rows) { const v = valOf(r, f); if (v !== undefined && (b === undefined || Math.abs(v) > Math.abs(b))) b = v; } return b; };
   // Areas of steel in square metres read better in mm², as the programs show them.
   const k = show.area && unit === "m" ? 1e6 : 1, suffix = show.area && unit === "m" ? " (mm²)" : "";
@@ -6527,7 +6542,7 @@ function designOutputName(fam, s) {
   if (s.id === "dc" && !s.a) return "Demand/Capacity Ratios"; // no ratio of its own: the largest the table has
   if (s.id === "dc") return fam.key === "composite" || fam.key === "joist" ? "Overall Ratio" : frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? "Punching Shear Capacity Ratios" : "Demand/Capacity Ratios";
   return ({long: "Longitudinal Reinforcing", pmm: fam.key === "pier" ? "Longitudinal Reinforcing" : "Longitudinal Reinforcing", edge: "Edge Reinforcing", pct: fam.key === "pier" ? "Required Reinforcing Percentage" : "Rebar Percentage", cur: "Current Reinforcing Percentage", rq: "PMM Ratio or Rebar %", shear: "Shear Reinforcing", tor: "Torsion Reinforcing", tol: "Torsion Longitudinal Reinforcing",
-    be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios", pr: "Axial Ratios", mr: fam.key === "spandrel" ? "Flexure Ratios" : "Bending Ratios", eq: "Equivalent Stress Ratios", str: "Strength Ratios", con: "Construction Ratios", bdf: "Deflection Ratios", vib: "Vibration Ratios", bst: "Bottom Flange and Concrete Stress Ratios", l2: "Longitudinal Reinforcing, Direction 2", ssh: "Shear Reinforcing", tot: "Longitudinal Reinforcing with Torsion", tie: "Shear Reinforcing with Torsion", jr: "Joint Shear Reinforcing", wk: "Crack Widths", sc: "Concrete Stresses", ss: "Reinforcing Stresses", ft: "Tensile Stresses", fc: "Compressive Stresses", stu: "Stud Layout", cam: "Camber", rea: "End Reactions", cp: "Continuity Plates", dp: "Doubler Plates", cf: "Connection Forces", avc: "Shear Reinforcing (Concrete)", avs: "Shear Reinforcing (Steel)", ws: "Steel Area", dg: "Diagonal Reinforcing"})[s.id] || s.name;
+    be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", l2: "Reinforcing in Direction 2", ss: "Shear Reinforcing in Both Directions", s12: "Shear Reinforcing by Direction", vc: "Shear over the Concrete's Own Capacity", cb: "Column/Beam Capacity Ratios", ja: "Joint Shear Reinforcing", wk: "Crack Widths", sc: "Concrete Stresses", sg: "Reinforcing Stresses", cp: "Continuity Plate Areas", dp: "Doubler Plate Thicknesses", bf: "Largest Brace Forces", ev: "Beam End Shears", tr: "Torsion Ratios", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios", pr: "Axial Ratios", mr: fam.key === "spandrel" ? "Flexure Ratios" : "Bending Ratios", ws: "Steel Area", dg: "Diagonal Reinforcing", eq: "Equivalent Stress Ratios", str: "Strength Ratios", con: "Construction Ratios", bdf: "Deflection Ratios", vib: "Vibration Ratios", bst: "Bottom Flange and Concrete Stress Ratios", tot: "Longitudinal Reinforcing with Torsion", tie: "Shear Reinforcing with Torsion", ft: "Tensile Stresses", fc: "Compressive Stresses", stu: "Stud Layout", cam: "Camber", rea: "End Reactions", cf: "Connection Forces", avc: "Shear Reinforcing (Concrete)", avs: "Shear Reinforcing (Steel)"})[s.id] || s.name;
 }
 // Its Design Output list: the named outputs, and for steel the ratio colours without values; the table fields when the design has no named output.
 function designOutputs(fam) {
@@ -8201,6 +8216,10 @@ function modelerMenus(m) {
     m.Tools = etgToolsMenu((m.Tools || []).filter(Boolean)); }
   else if (program === "sap2000" && fm.designs.length) m.Design = [...sapDesignMenu(fm), ...etnStash("Design", (m.Design || []).filter(x => x && x[1] !== "eng:design"))];
   else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(program === "safe" && d.design === "slab" ? [["Select Design Combinations...", "m:safeCombos"]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
+  // SAP2000's design inputs that have a table of their own, by the tables' names: no picture of SAP2000's Design menu shows its words for
+  // them. Kept beside the .SDB and put into SAP2000 at the Run (SapKept, 2026-12-30).
+  if (program === "sap2000") m.Design = [...(m.Design || []), 0, ["Design Tables", [["Frame Design Bracing - Point...", "m:dt:Frame Design Bracing - Point"], ["Frame Design Bracing - Uniform...", "m:dt:Frame Design Bracing - Uniform"],
+    ["Area Design Requests...", "m:dt:Area Design Requests"], ["Steel Frame Design Lateral Displacement Targets...", "m:dt:Steel Frame Design Lateral Displacement Targets"], ["Steel Frame Design Time Period Targets...", "m:dt:Steel Frame Design Time Period Targets"]]]];
   // SAFE 20.1: a selected beam opens Beam Design Overwrites too (Design/Beam Design Overwrites).
   if (program === "safe") (m.Design || []).forEach(x => x && Array.isArray(x[1]) && x[1].forEach(y => { if (y && y[1] === "m:over:slab") y[3] = !hmSelected("a").length && !hmSelected("f").length; }));
   return m;
