@@ -42,8 +42,37 @@ static class SafeDesignCodeTests
     // SAFE 22.7's record keeps the factors after place 50 five places later.
     static int EdbModelPlace(string file, int at) => at + (Record(file, "ConcreteSlab").Format == 16 ? 5 : 0);
 
+    /// <summary>Every item of a code's form with another value than the file has.</summary>
+    static Dictionary<string, string> OtherItems(string start, EdbModel.Safe20Code code)
+    {
+        var fields = ProgramForms.Fields(ProgramOptions.Safe, Table + code.Code);
+        var items = EdbModel.Safe20CodeItems(ProgramModel.Open(start), code).Where(x => fields.Exists(f => f.Key == x.Key) || EdbModel.Safe20Items.First(i => i.Key == x.Key).Label is not null);
+        var row = new Dictionary<string, string>();
+        foreach (var (key, value) in items)
+        {
+            var item = EdbModel.Safe20Items.FirstOrDefault(i => i.Key == key && i.Codes?.Contains(code.Code) != false);
+            row[key] = item?.Words is { } words ? words.Last(w => w != value) : E2kText.Number(Math.Round(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture) * (key.StartsWith("Phi", StringComparison.Ordinal) || key == "PatLLF" ? 0.9 : 1.07), 4));
+        }
+        return row;
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
+        // The files of the one SAFE check (scripts/check-safe-results.ps1, scripts/safe-design-files.zip): one small model with each code and every
+        // item of its form changed, with what SAFE should show. CPM_SAFE_DESIGN_FROM = Ehab's thin.FDB, CPM_SAFE_DESIGN_OUT = the folder to write.
+        if (Environment.GetEnvironmentVariable("CPM_SAFE_DESIGN_FROM") is { Length: > 0 } from && Environment.GetEnvironmentVariable("CPM_SAFE_DESIGN_OUT") is { Length: > 0 } made)
+            yield return ("safe design code: the files of the one SAFE check", () =>
+            {
+                Directory.CreateDirectory(made);
+                foreach (var code in EdbModel.Safe20Codes.Where(c => !c.Only227))
+                {
+                    var file = Path.Combine(made, string.Concat(code.Code.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : ' ')) + ".FDB");
+                    var row = OtherItems(from, code);
+                    var r = Save(from, file, m => { ProgramForms.SetCode(m, "slab", code.Code); Fill(m, code.Code, row); });
+                    Check(r.Written, code.Code + ": " + string.Join(" | ", r.Refused));
+                    File.WriteAllLines(Path.ChangeExtension(file, ".txt"), row.Select(x => $"{Table}{code.Code} | {x.Key} | {x.Value}").Prepend("code | " + code.Code));
+                }
+            });
         yield return ("safe design code: a new SAFE model of each code saves as .FDB with that code", () => InFolder(dir =>
         {
             foreach (var code in EdbModel.Safe20Codes.Where(c => !c.Only227)) // the start file is SAFE 20.1's
@@ -151,14 +180,7 @@ static class SafeDesignCodeTests
                 Parallel.ForEach(EdbModel.Safe20Codes.Where(c => codes is null || System.Text.RegularExpressions.Regex.IsMatch(c.Code, codes)).Where(c => !c.Only227 || Record(start, "ConcreteSlab").Format == 16).Where(c => !big || c.Code is "ACI 318-19" or "Eurocode 2-2004" or "SP 63-13330-2012"), new ParallelOptions { MaxDegreeOfParallelism = big ? 2 : 4 }, code =>
                 {
                     var file = Path.Combine(dir, code.Code.Replace(' ', '_') + ".FDB");
-                    var fields = ProgramForms.Fields(ProgramOptions.Safe, Table + code.Code);
-                    var items = EdbModel.Safe20CodeItems(ProgramModel.Open(start), code).Where(x => fields.Exists(f => f.Key == x.Key) || EdbModel.Safe20Items.First(i => i.Key == x.Key).Label is not null);
-                    var row = new Dictionary<string, string>();
-                    foreach (var (key, value) in items)
-                    {
-                        var item = EdbModel.Safe20Items.FirstOrDefault(i => i.Key == key && i.Codes?.Contains(code.Code) != false);
-                        row[key] = item?.Words is { } words ? words.Last(w => w != value) : E2kText.Number(Math.Round(double.Parse(value, System.Globalization.CultureInfo.InvariantCulture) * (key.StartsWith("Phi", StringComparison.Ordinal) || key == "PatLLF" ? 0.9 : 1.07), 4));
-                    }
+                    var row = OtherItems(start, code);
                     var r = Save(start, file, m => { ProgramForms.SetCode(m, "slab", code.Code); Fill(m, code.Code, row); });
                     var got = r.Written ? EdbModel.Safe20CodeItems(ProgramModel.Open(file), code) : [];
                     lock (left)

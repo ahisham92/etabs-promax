@@ -141,5 +141,54 @@ static class DesignShownTests
             }
             finally { File.Delete(file); }
         });
+
+        // Rows made up on SAP2000 26.3's own field names (its list of tables): no model of ours has had a designed beam, joint or shell in SAP2000.
+        yield return ("design shown: SAP2000's beams, columns, joints, aluminum, cold formed frames, shells and deflection checks, by its own field keys (2026-12-30)", () =>
+        {
+            var tables = new JsonObject();
+            foreach (var t in new[]
+            {
+                Table("Concrete Design 1 - Column Summary Data - ACI 318-19", "Frame|DesignSect|DesignType|DesignOpt|Status|Location|PMMCombo|PMMArea|PMMRatio|VMajCombo|VMajRebar|VMinCombo|VMinRebar|ErrMsg|WarnMsg",
+                    "2|C500|Column|Design|No Messages|0|U1|0.0041||U1|0.0004|U1|0.0006|No Messages|No Messages"),
+                Table("Concrete Design 2 - Beam Summary Data - ACI 318-19", "Frame|DesignSect|DesignType|Status|Location|FTopCombo|FTopArea|FBotCombo|FBotArea|VCombo|VRebar|TLngCombo|TLngArea|TTrnCombo|TTrnRebar|ErrMsg|WarnMsg",
+                    "1|B300|Beam|See ErrMsg|0.25|U1|0.0011|U1|0.0005|U1|0.00071|U1|0.0002|U1|0.0001|Shear stress exceeds maximum allowed|No Messages"),
+                Table("Concrete Design 3 - Joint Summary Data - ACI 318-19", "Frame|Status|JSMajCombo|JSMajRatio|JSMinCombo|JSMinRatio|CBMajCombo|CBMajRatio|CBMinCombo|CBMinRatio|ErrMsg|WarnMsg",
+                    "2|No Messages|U1|0.8|U1|0.2|U1|1.9|U1|1.4|No Messages|No Messages"),
+                Table("Aluminum Design 1 - Summary Data - EN 1999:2007", "Frame|DesignSect|DesignType|Status|Combo|Location|SRLimit|CombinedEq|TotalRatio|NRatio|MyRatio|MzRatio|V2Ratio|V3Ratio|NEd|NRdten|NRdcom|MyRd",
+                    "1|AL|Beam|No Messages|U1|3|0.95|6.41|0.61|0.1|0.5|0.01|0.2|0.02|-20|400|310|25"),
+                Table("Cold Formed Design 1 - Summary Data - AISI-16", "Frame|DesignSect|DesignType|Status|Combo|Location|SRLimit|CombinedEq|TotalRatio|PRatio|MMajRatio|MMinRatio|VMajRatio|VMinRatio|LhRatioMajor",
+                    "1|CF|Beam|No Messages|U1|3|1|H1.2|0.72|0.02|0.7|0|0.1|0|1"),
+                Table("Steel Design 1 - Summary Data - AISC 360-16", "Frame|DesignSect|DesignType|Status|Ratio|RatioType|Combo|Location|ErrMsg|WarnMsg", "1|W18|Beam|No Messages|0.48|PMM|U1|3|No Messages|No Messages"),
+                Table("Steel Design 10 - Deflection Checks - AISC 360-16", "Frame|DesignSect|DesignType|Status|DeflectionType|Combo|Location|Deflection|Limit|Ratio", "1|W18|Beam|No Messages|Live|D1|3|0.004|0.016|0.25"),
+                Table("Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", "Area|ShellType|AreaElem|Joint|OutputCase|As1Top|As2Top|As1Bot|As2Bot|Asw/s|VRdc|VRdmax|VEd/VRdc|VEd/VRdmax|ErrMsg|WarnMsg",
+                    "7|Shell-Thin|7|1|U1|0.0008|0.0006|0.0005|0.0004|0|150|900|0.6|0.1|No Messages|No Messages"),
+            }) tables[t["name"]!.GetValue<string>()] = t;
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, tables.ToJsonString());
+            try
+            {
+                var js = Viewer(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"))) + """
+                    readRatios();
+                    for (const fam of design) for (const s of designShows(fam)) {
+                      res.mode = "design"; res.dfam = fam.key; res.dshow = s.id; buildDesignView();
+                      console.log(`${fam.key} ${s.id}: ` + dview.labels.map(l => l.text).join(" "));
+                    }
+                    console.log("largest: " + design.map(f => f.key + " " + f.list.map(i => i.label + "=" + i.ratio).join(",")).join("; "));
+                    console.log("status: " + design.find(f => f.key === "concrete").list.map(i => i.label + "=" + i.status).join(","));
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                foreach (var want in new[]
+                {
+                    // the column's own steel beside the beam's, and the joint's column/beam ratio shown without counting as a ratio to fail by
+                    "concrete long: 4100 1100 500", "concrete js: 0.8", "concrete cb: 1.9 1.4",
+                    "aluminum dc: 0.61", "coldformed dc: 0.72", "steel dc: 0.48", "steel def: 0.25", "shell l2: 600 400", "shell vc: 0.6",
+                })
+                    Check(said.Split('\n').Any(l => l.Trim() == want), "not shown as SAP2000 has it: " + want + "\nshown:\n" + said);
+                Check(said.Contains("aluminum 1=0.61", StringComparison.Ordinal) && said.Contains("concrete 2=0.8,", StringComparison.Ordinal), "NRdcom (310 kN) or a column/beam ratio taken as the largest ratio: " + said);
+                Check(said.Contains(",1=Shear stress exceeds maximum allowed", StringComparison.Ordinal), "the reason behind See ErrMsg: " + said);
+                Check(!said.Contains("aluminum long", StringComparison.Ordinal) && !said.Contains("coldformed long", StringComparison.Ordinal), "reinforcing shown for a design that has none: " + said);
+            }
+            finally { File.Delete(file); }
+        });
     }
 }
