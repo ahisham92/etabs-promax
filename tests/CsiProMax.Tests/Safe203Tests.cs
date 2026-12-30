@@ -63,6 +63,13 @@ static class Safe203Tests
             // The same fields in the same places as SAFE 20.1's format 14, so what is read there is read here.
             Check(ProgramModelOpen.SafeVersion("20.01", "20.3.0") == "20.3.0", "SAFE 20.3 is said as another version");
             Check(safe.Of("Frame", 15, 2001)!.Count == safe.Of("Frame", 14, 1916)!.Count, "SAFE 20.3's frame is not SAFE 20.1's field for field");
+            // An area's hinge keeps the byte after its overwrite in SAFE; in a frame's that byte is the frame's own. ETABS's shared line // ETABS itself
+            // lost it for the older ETABS formats, and a real SAFE 20.3 model stopped opening (2026-12-30). // ETABS itself
+            foreach (var format in new[] { 1916, 2001 })
+            {
+                var (area, frame) = (safe.Of("FrameHingeAssign", 1, format)!, safe.Of("FrameHingeAssign<Frame", 1, format)!);
+                Check(area.Count == frame.Count + 1 && area[^2].Name == "Overwrite" && frame[^1].Name == "Overwrite", $"the hinge of an area in SAFE's format {format}: {area.Count} fields, a frame's {frame.Count}");
+            }
         });
 
         yield return ("SAFE between two known versions: read by the nearest one that fits byte for byte, and never written", () =>

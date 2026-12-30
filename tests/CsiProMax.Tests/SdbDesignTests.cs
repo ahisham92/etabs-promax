@@ -40,6 +40,28 @@ static class SdbDesignTests
             section = new RecordReader(designed, whole).ReadSection(1, 0, designed.Length);
             That(section.Items![2].Items?[0].Items?.Count == 2 && new RecordReader(designed, whole).CheckSection(1, 0, designed.Length), "designed: a record a frame, written back the same");
         });
+        // The older versions' layout of 2026-12-30 took the version blocks away, and a model's first design overwrite, cable section and
+        // tendon section were refused; only a real file showed it.
+        yield return ("sdb design: the places of a model's first design overwrites, cable and tendon sections are found, in a version block or not", () =>
+        {
+            static Value V(RecordLayouts.Kind kind, string? name = null, params Value[] items) => new() { Kind = kind, Name = name, Items = [.. items] };
+            foreach (var inBlock in new[] { false, true })
+            {
+                Value[] Block(params Value[] of) => inBlock ? [V(RecordLayouts.Kind.Group, null, of)] : of;
+                var (cables, tendons, first, results) = (V(RecordLayouts.Kind.Present), V(RecordLayouts.Kind.Present), V(RecordLayouts.Kind.Present), V(RecordLayouts.Kind.Present));
+                var model = V(RecordLayouts.Kind.Group, null, [.. Block(V(RecordLayouts.Kind.List, "LinkProperties"), V(RecordLayouts.Kind.List, "FDLinkProperties"), cables, tendons, V(RecordLayouts.Kind.List, "NamedFrameModifiers")),
+                    V(RecordLayouts.Kind.Record, "SteelPreferences"), .. Block(first, results), V(RecordLayouts.Kind.Record, "ConcretePreferences")]);
+                That(SdbEdits.PlacesAfter(model, "LinkProperties") is [var c, var t] && ReferenceEquals(c, cables) && ReferenceEquals(t, tendons), $"the sections' places, in a block: {inBlock}");
+                That(SdbEdits.PlacesAfter(model, "SteelPreferences") is [var o, _] && ReferenceEquals(o, first), $"the overwrites' place, in a block: {inBlock}");
+                That(SdbEdits.PlacesAfter(model, "ConcretePreferences").Count == 0 && SdbEdits.PlacesAfter(model, "AluminumPreferences").Count == 0, "a place the model does not have");
+            }
+            // The shipped layout has them where the code looks: right after the record, by the list's own name.
+            var fields = RecordLayouts.Shipped("SAP2000").OfSection(1)!.SelectMany(f => f.Kind is RecordLayouts.Kind.Group or RecordLayouts.Kind.Since ? f.Items! : [f]).ToList();
+            List<string?> After(string name) => [.. fields.Skip(fields.FindIndex(f => f.Name == name) + 1).SkipWhile(f => f.Name == "FDLinkProperties").TakeWhile(f => f.Name is null).Where(f => f.Kind == RecordLayouts.Kind.Present).Select(f => f.Items![0].Name)];
+            That(After("LinkProperties") is ["CableSections", "TendonSections"], "the layout's cable and tendon sections: " + string.Join(", ", After("LinkProperties")));
+            foreach (var kind in new[] { "Steel", "Concrete", "Aluminum", "ColdFormed" })
+                That(After(kind + "Preferences").FirstOrDefault() == kind + "Overwrites", $"the layout's {kind} overwrites: {string.Join(", ", After(kind + "Preferences"))}");
+        });
         // A small .sdb of our own saved after a concrete design (not in the repo): it opens, is written back the same, and a change drops the results.
         if (Environment.GetEnvironmentVariable("CPM_SAP_DESIGNED") is { Length: > 0 } after)
             yield return ("sdb design: a file saved after a concrete design opens, and a change drops the design with the analysis", () =>

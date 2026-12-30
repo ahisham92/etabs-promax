@@ -5865,9 +5865,16 @@ public sealed partial class SdbEdits
     /// that says it is there (0 in every save made before a design, 1 in the DR save after one, 2026-12-24).</summary>
     void ClearDesign()
     {
-        if (root.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).FirstOrDefault(v => v.Name == "ConcreteDesignResults") is not { Items: not null } results) return;
-        results.Items = null;
-        root.Field("ConcretePreferences")!.Items![^1].Bytes[^1] = 0;
+        Clear("ConcreteDesignResults", "ConcretePreferences", 1);
+        // The steel design's list goes the same way; its byte is the one before "has overwrites" (Records.cs, 2026-12-30).
+        Clear("SteelDesignResults", "SteelPreferences", 2);
+
+        void Clear(string list, string preferences, int fromEnd)
+        {
+            if (root.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).FirstOrDefault(v => v.Name == list) is not { Items: not null } results) return;
+            results.Items = null;
+            root.Field(preferences)!.Items![^1].Bytes[^fromEnd] = 0;
+        }
     }
 
     /// <summary>The solver's files beside a model that SAP2000 deletes when it unlocks it (the series: .K_0, .K_I, .K_J,

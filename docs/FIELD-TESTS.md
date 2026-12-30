@@ -3,6 +3,9 @@
 Checks that need a licensed CSI program, to run on a PC that has one. Each line says what to do and what should
 happen. Mark each as passed or failed, and note what you saw when it fails.
 
+SAFE has one check more, of its results and design after a Run: Help > Run the results check for SAFE. What it does and what to send
+back is in [SAFE-ONE-CHECK.md](SAFE-ONE-CHECK.md).
+
 ## Start here (ETABS, SAP2000 and SAFE)
 
 The field test is inside CSI ProMax. It checks what it can by itself and saves one report file to send back.

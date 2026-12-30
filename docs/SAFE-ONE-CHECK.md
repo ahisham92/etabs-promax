@@ -8,19 +8,18 @@ For a colleague with SAFE 20, 21, 22 or 23. It proves what CSI ProMax shows afte
 About 15 minutes of your time: 10 at the start, 5 at the end. In between SAFE works alone, we expect for one to one and a half hours (an estimate:
 the check has never run in SAFE).
 
-1. Open **Windows PowerShell** (the 5.1 that comes with Windows, not PowerShell 7). Administrator rights are not needed.
-2. Paste this line and press Enter:
+1. Update CSI ProMax as always (the button in its window), and open it from SAFE's Tools menu. The check is in the releases after 0.4.128.
+2. **Help > Run the results check for SAFE**, then Yes. A PowerShell window opens and the check starts by itself. It uses the SAFE that is open, else the
+   one on the PC. Its files come with CSI ProMax. Nothing is pasted, and administrator rights are not needed.
 
-   ```
-   irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/scripts/check-safe-results.ps1 | iex
-   ```
-
-   It takes the newest SAFE on the PC. For another version, enter for example `$safeVersion = "SAFE 21"` on a line before it.
+   SAFE 22 and newer run on .NET 8, which needs PowerShell 7. Where the PC does not have it, the window asks once whether to download Microsoft's own
+   zip of it (about 105 MB). Nothing is installed. SAFE 20 and 21 never ask this.
 3. If SAFE asks for a licence, answer it yourself.
-4. **Stay for the first 10 minutes.** The check puts four text files into SAFE. Where SAFE does not take one from a program, the window names the file
+4. **Stay for the first 10 minutes.** The check puts four text files into SAFE. The window names each file
    and waits: in the SAFE window it opened, use File > Import > SAFE .F2K file with that file, close the import log, and press Enter in PowerShell.
+   (SAFE 20 and 21 take none of them from a program; a newer SAFE may take some by itself.)
    Typing `skip` leaves that file out.
-5. After the fourth file you can leave. Leave the SAFE window alone until the script says "done".
+5. After the fourth file you can leave. Leave the PowerShell window and the SAFE window it opened alone until the script says "done".
 6. Send back `Downloads\CSI ProMax SAFE check.zip`. If a line in the window says FAILED or STOPPED, send the zip all the same: it holds the log.
 
 It starts a SAFE of its own, which takes one licence while it runs, and closes it at the end. A SAFE that is already open is not touched. It works
@@ -41,7 +40,7 @@ One PC proves its own version. A second PC with another version proves that one 
 | Folder | Model | What it shows | SAFE |
 | --- | --- | --- | --- |
 | `run-by-text` | `thick`, `thin` and `soil` as the .f2k CSI ProMax writes to run a model in another version; imported, saved, analysed | The text file brings in every floor, frame, pattern, case and combination, and gives the same results as the models themselves | any |
-| `thick`, `thin`, `soil` | The three small models made for us in SAFE 20.1, downloaded | The plain results in SAFE 20.3 to 23 | any |
+| `thick`, `thin`, `soil` | The three small models made for us in SAFE 20.1 | The plain results in SAFE 20.3 to 23 | any |
 | `ends` | Ten portals, each beam with another end: fixed, released in moment, twist, shear or axial force, on moment springs, with a rigid zone of 0.5 and 1. A load case each for a line load, point loads, a point moment, a trapezoid, a side load and temperature | End releases, partial fixity, rigid end zones, point loads | any |
 | `line-springs` | A mat on two beams with line springs | Line springs | any |
 | `slab-kinds` | Flat, drop, stiff, ribbed and waffle slabs on columns | Which kinds are worked out right, which stay with SAFE | any |

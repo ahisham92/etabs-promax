@@ -27,6 +27,13 @@ public sealed class Value
     public int Columns { get; set; }
     /// <summary>The third size of a K(...) table.</summary>
     public int Depth { get; set; }
+    /// <summary>A place an older version's record does not have ("-d"): 0 or empty here, so every later field keeps the
+    /// place it has in the newest version, and never written into the file.</summary>
+    public bool Absent { get; init; }
+    /// <summary>How many of the last <see cref="Bytes"/> an older version's block does not have ("x42/63").</summary>
+    public int Pad { get; init; }
+    /// <summary>Fields only an older version writes, right after this one ("A(...)"): kept, but in no place of their own.</summary>
+    public List<Value>? After { get; set; }
 
     public double Double => Kind == Kind.Double ? BinaryPrimitives.ReadDoubleLittleEndian(Bytes)
         : Kind == Kind.Single ? BinaryPrimitives.ReadSingleLittleEndian(Bytes) : Number;
@@ -49,6 +56,7 @@ public sealed class Value
     {
         Kind = Kind, Name = Name, Number = Number, Bytes = (byte[])Bytes.Clone(), Class = Class, Format = Format,
         Items = Items?.Select(v => v.Clone()).ToList(), Rows = Rows, Columns = Columns, Depth = Depth,
+        Absent = Absent, Pad = Pad, After = After?.Select(v => v.Clone()).ToList(),
     };
 
     /// <summary>Every record of a class anywhere under this value (lists and records included).</summary>
@@ -77,9 +85,11 @@ public static class UnknownRecord
 /// files; left out, the newest.</summary>
 public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version = int.MaxValue)
 {
-    readonly Stack<string> owners = new();
+    readonly Stack<(string Class, int Format)> owners = new();
     // The last byte named If, which an I(...) after it goes by.
     int lastIf;
+    // The last byte named Results, which a J(...) after it goes by.
+    int lastResults;
     const int MaxCount = 50_000_000;
     /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
     bool designed;
@@ -149,16 +159,47 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         return same;
     }
 
+    /// <summary>The empty value kept in the place of a field this version's record does not have.</summary>
+    public static Value NotThere(Field f) => new()
+    {
+        Kind = f.Kind, Name = f.Name, Absent = true,
+        Bytes = new byte[f.Kind switch { Kind.Double => 8, Kind.Single => 4, Kind.Raw => f.Size, _ => 0 }],
+    };
+
     int Read(Field f, int at, List<Value> output, int end)
     {
         switch (f.Kind)
         {
-            case Kind.Byte: Need(at, 1, end); if (f.Name == "If") lastIf = data[at]; output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = data[at] }); return at + 1;
+            case Kind.Byte: Need(at, 1, end); if (f.Name == "If") lastIf = data[at]; else if (f.Name == "Results") lastResults = data[at]; output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = data[at] }); return at + 1;
             case Kind.Int16: Need(at, 2, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(at)) }); return at + 2;
             case Kind.Int32: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = Int(at) }); return at + 4;
             case Kind.Int64: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(at)) }); return at + 8;
             case Kind.Single: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 4)] }); return at + 4;
             case Kind.Double: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + 8)] }); return at + 8;
+            case Kind.Absent: output.Add(NotThere(f.Items![0])); return at;
+            case Kind.Block:
+            {
+                var stop = at;
+                var parts = new List<Value>();
+                foreach (var inner in f.Items!) stop = Read(inner, stop, parts, end);
+                output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = data[at..stop] });
+                return stop;
+            }
+            case Kind.Aside:
+            {
+                var aside = new List<Value>();
+                foreach (var inner in f.Items!) at = Read(inner, at, aside, end);
+                (output[^1].After ??= []).AddRange(aside);
+                return at;
+            }
+            case Kind.Raw when f.Pad > 0:
+            {
+                Need(at, f.Size, end);
+                var padded = new byte[f.Size + f.Pad];
+                data.AsSpan(at, f.Size).CopyTo(padded);
+                output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = padded, Pad = f.Pad });
+                return at + f.Size;
+            }
             case Kind.Raw: Need(at, f.Size, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = data[at..(at + f.Size)] }); return at + f.Size;
             case Kind.RawWithLists:
             {
@@ -300,14 +341,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
                 // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
                 // S_PTStressCheck; A36 and P0155 saved by 23.2, 2026-12-04).
-                var layout = (owners.Count > 0 ? layouts.Of(cls + "<" + owners.Peek(), format, version) : null)
+                var layout = (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
                     ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
-                owners.Push(cls);
+                owners.Push((cls, format));
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
-                if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - 1] == 1;
+                // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
+                // before their own "has overwrites" byte (SAP2000 24 to 26 models with one and not the other, 2026-12-30).
+                if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - (cls == "S_SteelPreferences" ? 2 : 1)] == 1;
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields });
                 return at;
             }
@@ -362,7 +405,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             }
             case Kind.When:
                 // Read in place, as if the fields stood there by themselves, or nothing at all.
-                if (lastIf == 1) foreach (var inner in f.Items!) at = Read(inner, at, output, end);
+                if ((f.Size == 1 ? lastResults : lastIf) == 1) foreach (var inner in f.Items!) at = Read(inner, at, output, end);
                 return at;
             case Kind.Present:
             {
@@ -470,6 +513,18 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// <summary>The bytes of values read by <see cref="ReadSection"/>, written as the program writes them.</summary>
     public static void Write(Value value, Stream output)
     {
+        if (value.Absent)
+        {
+            // Nothing is dropped silently: a value put where this version has no place for one is refused.
+            if (value.Number != 0 || value.Class is not null || value.Items is { Count: > 0 } || value.Bytes.Any(b => b != 0))
+                throw new InvalidDataException($"This version's file has no place for {value.Name ?? "a value"}; it was not written.");
+        }
+        else WriteHere(value, output);
+        foreach (var v in value.After ?? []) Write(v, output);
+    }
+
+    static void WriteHere(Value value, Stream output)
+    {
         Span<byte> buffer = stackalloc byte[8];
         switch (value.Kind)
         {
@@ -490,6 +545,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Write(value.Bytes.AsSpan(from));
                 return;
             }
+            case Kind.Raw when value.Pad > 0:
+                if (value.Bytes.AsSpan(value.Bytes.Length - value.Pad).ContainsAnyExcept((byte)0)) throw new InvalidDataException($"This version's file has no place for the last part of {value.Name ?? "a block of settings"}; it was not written.");
+                output.Write(value.Bytes.AsSpan(0, value.Bytes.Length - value.Pad));
+                return;
             case Kind.Single or Kind.Double or Kind.Raw: output.Write(value.Bytes); return;
             case Kind.Text: WriteLength(value.Bytes.Length, output); output.Write(value.Bytes); return;
             case Kind.GuidRecord:
@@ -578,14 +637,15 @@ public static class RecordCoverage
 {
     public sealed record SectionResult(int Section, int Length, bool Read, bool Same, string? Stopped);
 
-    /// <summary>The file's format version times 100 (ETABS writes it second, "23.05"; SAP2000 20 third, "20.01").</summary>
+    /// <summary>The file's format version times 100 (ETABS writes it second, "23.05"; SAP2000 third, "20.01").
+    /// SAP2000 21.0 and 23.0 write theirs with one digit after the point ("21.0", which is 2100).</summary>
     public static int FormatVersion(ProgramFile file)
     {
         if (file.ReadAs is { } other) return other;
         foreach (var text in new[] { file.Version, file.Version2 })
         {
             var parts = text.Split('.');
-            if (parts.Length == 2 && parts[1].Length == 2 && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var major)
+            if (parts.Length == 2 && parts[1].Length is 1 or 2 && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var major)
                 && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var minor))
                 return major * 100 + minor;
         }
