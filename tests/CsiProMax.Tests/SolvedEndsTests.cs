@@ -295,6 +295,14 @@ static class SolvedEndsTests
             }
         });
 
+        yield return ("frame ends: a principal direction is held against a combination only where the forces have one", () =>
+        {
+            static NumericResults.Read Of(double angle, double max, double min) => new() { Rows = 2, Texts = { ("Elm", ["1", "2"]) }, Numbers = { ("FMax", [100.0, max]), ("FMin", [-50.0, min]), ("FAngle", [10.0, angle]) } };
+            double Off(double max, double min) => Combos.Compare(Of(1, max, min), Of(89.8, max, min)).First(x => x.Field == "FAngle").Diff;
+            Check(Off(1e-9, 0) == 0, "rounding has no direction");
+            Check(Off(5, 1) > 80, "a force has");
+        });
+
         // The PC check of 2026-12-30: O4's MODAL is set not to run, and eight calls were named as not read
         yield return ("frame ends: a load case the program has not analysed is not asked for", () =>
         {

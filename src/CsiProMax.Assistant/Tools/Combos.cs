@@ -350,12 +350,23 @@ public static class Combos
             var other = program.Numbers.FirstOrDefault(n => n.Name == name).Values;
             if (other is null) continue;
             double diff = 0, scale = 0;
+            // The direction of the largest value says nothing where the largest and smallest are the same but for rounding (a
+            // composite wall's slab, 2026-12-30: 88.8 degrees apart, every force the same): there it is not held against the Engine.
+            double[]? ends = null, others = null;
+            var least = 0.0;
+            if (name.Contains("Angle", StringComparison.Ordinal))
+            {
+                ends = program.Numbers.FirstOrDefault(n => n.Name == name.Replace("Angle", "Max", StringComparison.Ordinal)).Values;
+                others = program.Numbers.FirstOrDefault(n => n.Name == name.Replace("Angle", "Min", StringComparison.Ordinal)).Values;
+                if (ends is not null) least = 1e-6 * common.Select(k => Math.Max(Math.Abs(ends[b[k]]), others is null ? 0 : Math.Abs(others[b[k]]))).DefaultIfEmpty(0).Max();
+            }
             foreach (var k in common)
             {
                 var x = values[a[k]];
                 var y = other[b[k]];
                 // An angle of a principal direction is the same direction 180 degrees on.
                 var d = name.Contains("Angle", StringComparison.Ordinal) ? Math.Min(Math.Abs(x - y), Math.Abs(Math.Abs(x - y) - 180)) : Math.Abs(x - y);
+                if (ends is not null && Math.Abs(ends[b[k]] - (others?[b[k]] ?? 0)) * Math.Sin(Math.Min(d, 90) * Math.PI / 180) <= least) d = 0;
                 diff = Math.Max(diff, d);
                 scale = Math.Max(scale, Math.Abs(y));
             }
