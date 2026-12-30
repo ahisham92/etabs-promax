@@ -171,7 +171,7 @@ public static partial class ModelUnits
         if (table.Contains("GENERAL REFERENCE LINE", StringComparison.OrdinalIgnoreCase)) return key switch { "X" or "Y" or "S" or "Z" or "Radius" or "CurveLength" or "DiscLength" => Dim.Len, "SlopeRate" => Dim.PerLength, _ => Dim.None };
         if (table.Equals("Soil Data", StringComparison.OrdinalIgnoreCase)) return key == "Cohesion" ? Dim.Stress : Dim.None;
         if (table.Equals("Frame Fireproofing Assignments", StringComparison.OrdinalIgnoreCase)) return key switch { "Density" => Dim.UnitWeight, "Thickness" or "UserPerim" => Dim.Len, "WtPerLen" => Dim.PerLen, _ => Dim.None };
-        return key is "NotionSize" or "NPSectLen" or "TargetGX" or "TargetGY" or "TargetGZ" ? Dim.Len : null;
+        return key is "NotionSize" or "NPSectLen" or "TargetGX" or "TargetGY" or "TargetGZ" or "OriginalGX" or "OriginalGY" or "OriginalGZ" or "SModeDispl" ? Dim.Len : null;
     }
 
     /// <summary>The kind of an .e2k keyword in a definition, or none.</summary>

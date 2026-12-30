@@ -55,11 +55,24 @@ public static partial class S2kReader
     }
     /// <summary>The diaphragms that are no floor's: about X or Y, or in a coordinate system of their own. Read as floors, they came back about
     /// the global Z (Ahmed 2026-12-23). One with no joint in it is no floor's either: it did not show in the Engine and could not be deleted
-    /// after a save (option row on P01 and D19011, 2026-12-23).</summary>
+    /// after a save (option row on P01 and D19011, 2026-12-23). Nor is one whose joints stand at more than one level, or not at the level its
+    /// name says: read as floors it became one for each level, which cut it in two (Modify Undeformed Geometry, 2026-12-30).</summary>
     private static HashSet<string> OwnDiaphragms(Func<string, List<Dictionary<string, string>>> use)
     {
         var used = use("JOINT CONSTRAINT ASSIGNMENTS").Select(r => S(r, "Constraint")).ToHashSet(StringComparer.Ordinal);
-        return use("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(r => OwnDiaphragm(r) || !used.Contains(S(r, "Name"))).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
+        var levels = use("GRID LINES").Where(g => S(g, "AxisDir").Equals("Z", StringComparison.OrdinalIgnoreCase)).Select(g => (Name: S(g, "GridID"), Z: D(g, "XRYZCoord"))).OrderBy(l => l.Z).ToList();
+        var cut = new HashSet<string>(StringComparer.Ordinal);
+        if (levels.Count > 0 && used.Count > 0)
+        {
+            var z = use("JOINT COORDINATES").GroupBy(r => S(r, "Joint")).ToDictionary(g => g.Key, g => g.First().ContainsKey("GlobalZ") ? D(g.First(), "GlobalZ") : D(g.First(), "Z"), StringComparer.OrdinalIgnoreCase);
+            foreach (var g in use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => z.ContainsKey(S(r, "Joint"))).GroupBy(r => S(r, "Constraint")))
+            {
+                var on = g.Select(r => levels.FindIndex(l => l.Z >= z[S(r, "Joint")] - 1e-4)).Distinct().Take(2).ToList();
+                // "D1_Story2" whose joints are no longer at Story2 would come back as another story's.
+                if (on.Count > 1 || levels.FindIndex(l => l.Name.Length > 0 && g.Key.EndsWith("_" + l.Name, StringComparison.Ordinal)) is >= 0 and var named && (on[0] < 0 || Math.Abs(levels[named].Z - levels[on[0]].Z) > 1e-4)) cut.Add(g.Key);
+            }
+        }
+        return use("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(r => OwnDiaphragm(r) || !used.Contains(S(r, "Name")) || cut.Contains(S(r, "Name"))).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
     }
     private static double D(Dictionary<string, string> row, string key, double fallback = 0) =>
         row.TryGetValue(key, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;

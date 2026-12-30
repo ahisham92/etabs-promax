@@ -59,6 +59,7 @@ public static class ToolPrograms
         // General Reference Line table (run copy dump), so an ETABS model takes none (0.4.113 run bug 4, Ehab 2026-12-07).
         // Options > Save Model Settings (.sdbi) is SAP2000's.
         ["save_model_settings"] = new([Sap], "Save Model Settings"),
+        ["modify_undeformed_geometry"] = new([Sap], "Analyze > Modify Undeformed Geometry in this form"),
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
         // ETABS's own Draw items (etabs_objects) and curved objects: SAFE has no curved beams, walls or floor edges and no
