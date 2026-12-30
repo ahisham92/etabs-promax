@@ -5,7 +5,7 @@ using CsiProMax.Assistant.Etabs;
 
 /// <summary>
 /// The field test's real models: a model saved by a newer version than the program on the PC is named as not in that
-/// version, not failed (ETABS 20.0.0 could not open WSP-0070, saved by ETABS 21.2: main 8db3a65 field test, Ehab 2026-12-14).
+/// version, not failed (ETABS 20.0.0 could not open Model-D, saved by ETABS 21.2: main 8db3a65 field test, Ehab 2026-12-14).
 /// </summary>
 static class FieldNewerModelTests
 {

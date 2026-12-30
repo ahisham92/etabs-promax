@@ -452,7 +452,7 @@ public sealed partial class SdbEdits
         SetList(assign.Field("Results")!, [.. assign.Field("Results")!.Items ?? [], result]);
     }
 
-    // A frame's hinge record as every frame of P01, P15b and D19011 has it: DistType 1, no hinges, and after the absolute
+    // A frame's hinge record as every frame of P01, P15b and Model-B has it: DistType 1, no hinges, and after the absolute
     // hinge length (0.3) the bytes 0.1, 00 01, 1, 1.2, 5 and 0. P19e (pc-captures/sap-forms/P19, 2026-12-16) shows this is
     // the Nonlinear Beam Column distribution with IsHgeLenRel No.
     internal const double DefaultHingeLength = 0.3;

@@ -57,7 +57,7 @@ public static partial class EdbModel
                 var f = s.Items!;
                 // The design values of every captured strip (N07-N12 and the strip series): fields 2, 3, 7, 9-12, 31 and
                 // 35 at 1, field 8 at 0, and field 4 the number of segments (ETABS's bent strip STB1 has 2, 2026-12-23). Another value's word is not known yet, so such a strip has no line here.
-                // Field 2 is the layer, 1 A or 2 B (A36's 114 layer B strips as ETABS 23.2 saved them).
+                // Field 2 is the layer, 1 A or 2 B (Model-C's 114 layer B strips as ETABS 23.2 saved them).
                 // Field 3 is the design type (1 Column, 2 Middle: tonight's E2 CPM-ST2) and field 35 the design (0 No: E2
                 // CPM-ST3, whose line has no IGNOREPT word).
                 // Field 3 at 0 is No Design, saved with field 35 at 0 and written with no DESIGNTYPE word; field 36 is Ignore PT

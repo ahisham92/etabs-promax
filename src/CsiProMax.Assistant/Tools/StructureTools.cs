@@ -232,7 +232,7 @@ public static class StructureTools
 
     /// <summary>SAP2000 has no pier or spandrel labels (ETABS's shear wall design; SAP2000 26.3's table list has no pier or
     /// spandrel table): a label set on a SAP2000 model was kept only in the Engine and the .SDB save found nothing to write
-    /// (define_pier_spandrel spandrel on D19011, every-command test 2026-12-06). Refused by name, as define_pdelta is.</summary>
+    /// (define_pier_spandrel spandrel on Model-B, every-command test 2026-12-06). Refused by name, as define_pdelta is.</summary>
     private static void NoPiersOnSap2000(StructuralModel m)
     {
         if (m.Target == ProgramOptions.Sap2000)

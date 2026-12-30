@@ -32,7 +32,7 @@ public sealed partial class SdbEdits
     /// <summary>Adds the nonlinear static case the window's Convert makes, as N02 holds ULT-NL (the API's StaticNonlinear.SetCase
     /// gives a few other bytes, sap-kinds-am N01: <see cref="AddNonlinearStaticCase"/>). SAP2000 monitors U1 at the first joint
     /// (in the model's own joint order) at the highest Z (N02: joint 183, the first of the pile model's joints at
-    /// 20.000000000000004; N03 on D19011 the same rule). A monitored joint given (MonitorJt) must be that one. The case's design type codes follow its patterns as a linear static case's do (Dead first:
+    /// 20.000000000000004; N03 on Model-B the same rule). A monitored joint given (MonitorJt) must be that one. The case's design type codes follow its patterns as a linear static case's do (Dead first:
     /// 1 and 1 in N02), and each design limit state that lists every case gets an entry of 0 for it.</summary>
     void AddConvertedCase(string name, IReadOnlyList<(string Pattern, double Factor)> loads, string? monitor = null)
     {

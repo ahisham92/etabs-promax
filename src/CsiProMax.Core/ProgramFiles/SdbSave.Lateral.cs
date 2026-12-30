@@ -8,7 +8,7 @@ public static partial class SdbSave
 {
     // A seismic or wind code given by set_lateral_load (a pattern's LateralDef) on a SAP2000 model. The Engine's .s2k tables
     // carry no code (only the story forces it worked out, as joint loads), so the save found nothing to write and dropped
-    // the code: 54 of the 0.4.113 every-command test's failures, 24 on the pile model and 30 on D19011 (Ehab 2026-12-07).
+    // the code: 54 of the 0.4.113 every-command test's failures, 24 on the pile model and 30 on Model-B (Ehab 2026-12-07).
     // SAP2000 keeps a code as its own auto lateral record and works the forces out when it runs, so the forces are never
     // written as joint loads: the code is written as SAP2000's record where SAP2000 26.3's saves show every byte of it
     // (SdbEdits.SetAutoWindRow, SetAutoSeismicRow), and refused by name, with the reason, where they do not.

@@ -26,16 +26,16 @@ static class EdbShellReshapeTests
             Check(d.Get("DECKTYPE") == "Solid Slab" && EdbEdits.DeckTypeCode(d.Get("DECKTYPE")) == 3, "deck: " + string.Join(" ", d.Lines[0]));
         });
         const string safeModels = "/mnt/project-files/audits/safe-single-changes/models/";
-        foreach (var (file, slab, wall, deck) in new[] { ("rc-pn.FDB", "COL", "Wall1", "Deck1"), ("p0155-062530.FDB", "RC S 300 C40", "WALL1", "") })
-            if (File.Exists(safeModels + file))
+        foreach (var (file, slab, wall, deck) in new[] { ("rc-pn.FDB", "COL", "Wall1", "Deck1"), ("*-062530.FDB", "RC S 300 C40", "WALL1", "") })
+            if (RealFiles.Find(safeModels, file) is { Length: > 0 } model)
                 yield return ($"fdb save: a slab made ribbed and a mat, a deck and colours changed in {file}, each read back and said as not proven (needs the model)", () =>
                 {
                     var output = Path.Combine(Path.GetTempPath(), "cpm-reshape-" + Guid.NewGuid().ToString("N") + ".FDB");
                     void Save(string name, Action<ShellSection> change, bool proven = false)
                     {
-                        var m = EdbSave.Open(safeModels + file);
+                        var m = EdbSave.Open(model);
                         change(m.ShellSections.Single(s => s.Name == name));
-                        var r = EdbSave.Save(safeModels + file, m, output);
+                        var r = EdbSave.Save(model, m, output);
                         Check(r.Written && r.Refused.Count == 0, name + " refused: " + string.Join("; ", r.Refused));
                         Check(proven || (r.Unproven ?? []).Any(u => u.Contains(name, StringComparison.Ordinal)), name + " is not said as not proven: " + string.Join("; ", r.Unproven ?? []));
                     }

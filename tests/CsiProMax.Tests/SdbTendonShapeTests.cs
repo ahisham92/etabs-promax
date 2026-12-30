@@ -3,7 +3,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 
 /// <summary>
 /// Parabola, sloping and many-segment tendons written as SAP2000 26.3 saved them (sap-tendon-shapes P1-P3 on the pile model
-/// P01, S1-S2 on D19011; Ehab 2026-12-07, after Ahmed lifted the gap). The Engine's tendon, drawn in the same file between
+/// P01, S1-S2 on Model-B; Ehab 2026-12-07, after Ahmed lifted the gap). The Engine's tendon, drawn in the same file between
 /// the same joints along the same segments, must be SAP2000's record field by field: whole numbers exactly, numbers to a
 /// part in 10^12 (SAP2000's points on a parabola carry its own last-digit rounding). CPM_SAP_TENDON_SHAPES = that folder.
 /// </summary>

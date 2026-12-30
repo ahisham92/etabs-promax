@@ -316,10 +316,10 @@ static class SdbModelTests
             Check(!SdbModel.LeftOut.ContainsKey("FUNCTION - PLOT FUNCTIONS") && SdbModel.TablesNotWritten.Count == 0, "no table is left unwritten");
         });
 
-        yield return ("an .sdb's tendons, combinations of combinations and areas of five joints are written as Ahmed's model D19011 showed them", () =>
+        yield return ("an .sdb's tendons, combinations of combinations and areas of five joints are written as Ahmed's model Model-B showed them", () =>
         {
             var model = Model();
-            // A tendon: a frame whose tendon data has segments, its section the tendon section's place (big test D19011).
+            // A tendon: a frame whose tendon data has segments, its section the tendon section's place (big test Model-B).
             var tendon = Frame("T1", 1, 3, 1, false);
             tendon.Items![47] = Rec("S_PTTendonData", 1, 7, "PTTendon", (1, List("Segments",
                     Rec("S_TendonSegmentData", 2, 5, null, (0, Int(1, "Type")), (1, Dbl(10.8, "X")), (2, Dbl(0, "Y")), (3, Dbl(18, "Z"))),
@@ -481,7 +481,7 @@ static class SdbModelTests
             // (sap-vars y001: UDCON1); an ordinary one has an empty text there, the byte read as a flag before.
             var combo = layouts.Of("COMBOARRAY", 4)!;
             Check(combo[3] is { Kind: RecordLayouts.Kind.Text, Name: null } && combo[4].Name == "Type" && combo[5].Name == "NumCases" && layouts.Of("COMBOARRAY", 3) is { } older && older.Count == combo.Count && older[^1].Kind == RecordLayouts.Kind.Absent && combo[^1].Kind == RecordLayouts.Kind.Raw, "a combination's second name");
-            // Ahmed's real model D19011 (big test, 2026-12-05) has tendon sections, tendon objects and steel overwrites:
+            // Ahmed's real model Model-B (big test, 2026-12-05) has tendon sections, tendon objects and steel overwrites:
             // each list is a present byte and a count, with no flag of its own, and a bridge code name sits inside the
             // bridge design record ("None" there, "AASHTO LRFD" on the pile model).
             foreach (var (cls, format) in new[] { ("TENDONPROPERTYARRAY", 1), ("S_TendonSegmentData", 2), ("S_SteelData", 11) })

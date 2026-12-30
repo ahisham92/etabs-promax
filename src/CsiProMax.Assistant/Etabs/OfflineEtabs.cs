@@ -760,7 +760,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         // The joints of a design strip taken off stay in the file on their own; the Engine shows them, as it does once the file
-        // is opened again, so they can be deleted or used (P0155 061520, 2026-12-23).
+        // is opened again, so they can be deleted or used (Model-A 061520, 2026-12-23).
         if (written && own == CsiProgram.Safe && edits.Any(e => e.StartsWith("strip ", StringComparison.Ordinal) && e.EndsWith(" taken off", StringComparison.Ordinal)))
         {
             var alone = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(from.Path), loneJoints: true);
@@ -781,7 +781,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     /// <summary>True when the model says what the file says, only in another order or spacing: an insertion point or a slab
     /// design code set to the value it had already. Such a save was refused as a change the file has no place for (Ahmed's
-    /// P0155 062530, SAFE every-option rerun 2026-12-23); there is nothing to save.</summary>
+    /// Model-A 062530, SAFE every-option rerun 2026-12-23); there is nothing to save.</summary>
     private bool SaysTheSame(string path)
     {
         if (ProgramModelOpen.ReadItself(path) is not { } read) return false;

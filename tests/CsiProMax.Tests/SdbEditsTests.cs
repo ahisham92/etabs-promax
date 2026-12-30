@@ -340,7 +340,7 @@ static class SdbEditsTests
             var m = Open(Model());
             var e = new SdbEdits(m);
             var brace = e.AddFrame("1", "8", "COL400");
-            Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 3, $"brace {brace}: type 3, as SAP2000 made it (D19011 N03)");
+            Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 3, $"brace {brace}: type 3, as SAP2000 made it (Model-B N03)");
             e.AddFrame("7", "1", "COL400");
             Check(List(Open(m.Write()), "Frames")[^1].Items![51].Number == 1, "a column drawn downwards: 1");
             e.AddJoint(20, 0, 0);
@@ -455,7 +455,7 @@ static class SdbEditsTests
             Check(BinaryPrimitives.ReadInt32LittleEndian(c.Field("HystereticDamping")!.Items![0].Bytes.AsSpan(104)) == 3, "its own place, 3");
             var l = List(back, "FrameDistributedLoads")[^1];
             Check(l.Field("Frame")!.Number == 10 && l.Field("LoadPattern")!.Number == 2 && l.Field("Direction")!.Number == 10 && l.Field("ValueA")!.Double == 5 && l.Field("ValueB")!.Double == 5, "5 on frame 10, gravity");
-            // big-test D19011 D01 (2026-12-05): a first line load in a model with none is built from SAP2000's blank record.
+            // big-test Model-B D01 (2026-12-05): a first line load in a model with none is built from SAP2000's blank record.
             var first = Open(Model()); new SdbEdits(first).AddFrameLoad("10", "LIVE", 5);
             Check(List(Open(first.Write()), "FrameDistributedLoads").Count == 1, "a first line load, with no record to copy, is added");
             Refused(() => new SdbEdits(back).AddLoadPattern("LL2", "LIVE"), "a second load pattern named LL2", "a pattern name used already");
@@ -629,12 +629,13 @@ static class SdbEditsTests
         yield return ("SDB edits: Quake and Wind patterns and a global Z area load give the records SAP2000 saved (CPM_SAP_CMD)", () =>
         {
             // The sap-cmd batch (SAP2000 26.3, Ahmed's PC, 2026-12-06): each file is a fresh copy of the big-test pile model
-            // (P01) or D19011 (S00-26), one API call, saved. C02/C04 LoadPatterns.Add("CPM-WIND", 6, 0, True), C03/C05
-            // ("CPM-EQ", 5, 0, True), in a model with no Quake or Wind pattern (pile) and one with them (D19011); C10 a
-            // uniform -2 in global Z on area 62 in DEAD. D19011's window was redrawn on opening, so its Windows are left out.
+            // (P01) or Model-B (S00-26), one API call, saved. C02/C04 LoadPatterns.Add("CPM-WIND", 6, 0, True), C03/C05
+            // ("CPM-EQ", 5, 0, True), in a model with no Quake or Wind pattern (pile) and one with them (Model-B); C10 a
+            // uniform -2 in global Z on area 62 in DEAD. Model-B's window was redrawn on opening, so its Windows are left out.
             var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD");
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
             var big = Path.Combine(dir, "..", "big-test", "sap-saves");
+            var modelB = Path.ChangeExtension(RealFiles.Find(big, "S00-26.sdb"), null);
             var failures = new List<string>();
             void Same(string id, string from, Action<SdbEdits> edit)
             {
@@ -648,8 +649,8 @@ static class SdbEditsTests
             }
             Same("C02", "pile/P01", e => e.AddLoadPattern("CPM-WIND", "Ft-x", 6));
             Same("C03", "pile/P01", e => e.AddLoadPattern("CPM-EQ", "Live", 5));
-            Same("C04", "D19011/S00-26", e => e.AddLoadPattern("CPM-WIND", "T", 6));
-            Same("C05", "D19011/S00-26", e => e.AddLoadPattern("CPM-EQ", "LL", 5));
+            Same("C04", modelB, e => e.AddLoadPattern("CPM-WIND", "T", 6));
+            Same("C05", modelB, e => e.AddLoadPattern("CPM-EQ", "LL", 5));
             Same("C10", "pile/P01", e => e.AddAreaLoad("62", "DEAD", -2, 6));
             Check(failures.Count == 0, string.Join("\n", failures));
         });
@@ -657,12 +658,13 @@ static class SdbEditsTests
         yield return ("SDB edits: Live, Other, Super Dead and ASCE 7-16 auto seismic patterns give the records SAP2000 saved (CPM_SAP_CMD2)", () =>
         {
             // The sap-cmd2 batch (SAP2000 26.3, 2026-12-06): each file is a fresh copy of the big-test pile model (P01) or
-            // D19011 (S00-26), one change, saved. D01 LoadPatterns.Add CPM-LIVE type 3, D02 CPM-OTHER type 8, D03 CPM-SDL
+            // Model-B (S00-26), one change, saved. D01 LoadPatterns.Add CPM-LIVE type 3, D02 CPM-OTHER type 8, D03 CPM-SDL
             // type 2; D04 CPM-EQA (Quake) with ASCE 7-16 picked in the form, its defaults kept; D06 the same values on
-            // D19011 by AutoSeismic.SetASCE716.
+            // Model-B by AutoSeismic.SetASCE716.
             var dir = Environment.GetEnvironmentVariable("CPM_SAP_CMD2");
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
             var big = Path.Combine(dir, "..", "big-test", "sap-saves");
+            var modelB = Path.ChangeExtension(RealFiles.Find(big, "S00-26.sdb"), null);
             var failures = new List<string>();
             void Same(string id, string from, Action<SdbEdits> edit)
             {
@@ -678,7 +680,7 @@ static class SdbEditsTests
             Same("D02", "pile/P01", e => e.AddLoadPattern("CPM-OTHER", "Live", 8));
             Same("D03", "pile/P01", e => e.AddLoadPattern("CPM-SDL", "Live", 2));
             Same("D04", "pile/P01", e => { e.AddLoadPattern("CPM-EQA", "Live", 5); e.SetAutoSeismicAsce716("CPM-EQA", SdbAsce716.Captured); });
-            Same("D06", "D19011/S00-26", e => { e.AddLoadPattern("CPM-EQA", "LL", 5); e.SetAutoSeismicAsce716("CPM-EQA", SdbAsce716.Captured); });
+            Same("D06", modelB, e => { e.AddLoadPattern("CPM-EQA", "LL", 5); e.SetAutoSeismicAsce716("CPM-EQA", SdbAsce716.Captured); });
             // A value no save has shown is refused and named.
             var pile = Path.Combine(big, "pile", "P01.sdb");
             if (File.Exists(pile))
@@ -880,9 +882,9 @@ static class SdbEditsTests
                         Same("z002g", (e, _) => e.AddGridLine("GLOBAL", "X", "MID", 20, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
                         Same("z003g", (e, _) => e.AddGridLine("GLOBAL", "Y", "BTNY", 77.25, true, 8421504, true, true), folder: writerZ, from: Path.GetRelativePath(writerZ, pile));
                     }
-                    // z004g, z005g: the same on D19011, one X and one Y line and no X/Y elevation before (SAP2000 makes the
+                    // z004g, z005g: the same on Model-B, one X and one Y line and no X/Y elevation before (SAP2000 makes the
                     // first one). SAP2000 also redrew its window there (Windows: zoom), which is no part of the model.
-                    var bigD = Path.Combine(writerZ, "..", "big-test", "sap-saves", "D19011", "S00-26");
+                    var bigD = Path.ChangeExtension(RealFiles.Find(Path.Combine(writerZ, "..", "big-test", "sap-saves"), "S00-26.sdb"), null);
                     if (File.Exists(bigD + ".sdb"))
                     {
                         Same("z004g", (e, _) => e.AddGridLine("GLOBAL", "X", "BTN", 123.5, true, 8421504, true, false), folder: writerZ, from: Path.GetRelativePath(writerZ, bigD), windows: false);
@@ -992,7 +994,7 @@ static class SdbEditsTests
                 }, folder: writer);
                 Same("x011", (e, sap) => { e.AddUserMaterial("B500", 6, NewColour(sap)); e.SetRebarStrengths("B500", 500000, 550000, 455054.02070804144, 682581.0310620621); }, folder: writer);
                 Same("x012", (e, sap) => { e.AddUserMaterial("T1860", 7, NewColour(sap)); e.SetTendonStrengths("T1860", 1674000, 1860000); }, folder: writer);
-                // Every frame not turned keeps the axes FrameAxes gives, to the bit (2,837 frames of the pile model, 416 of D19011).
+                // Every frame not turned keeps the axes FrameAxes gives, to the bit (2,837 frames of the pile model, 416 of Model-B).
                 void AllFrameAxes(string file)
                 {
                     var r = ProgramModel.Open(file).Section(1);
@@ -1010,7 +1012,7 @@ static class SdbEditsTests
                 }
                 // Every area's centre, perimeter, area and axes from AreaGeometry agree with SAP2000's to the 16th digit
                 // (scaled by the model's size), warped ones included; nearly-level ones give none (2026-12-05). The axes of
-                // the 14 warped D19011 areas come from corners 0-1-2 and agree to 1.41e-14 at worst (area 111), so axes are
+                // the 14 warped Model-B areas come from corners 0-1-2 and agree to 1.41e-14 at worst (area 111), so axes are
                 // held to 2e-14; SAP2000's exact working for a warped area's normal is not yet matched bit for bit.
                 void AllAreaShapes(string file)
                 {
@@ -1107,23 +1109,23 @@ static class SdbEditsTests
                     Pile("P03", (e, _) => e.DeleteFrame("213"));    // the first frame, with its concrete overwrite
                     Pile("P12", (e, _) => e.DeleteArea("5227"));    // an area with a load
                 }
-                var d19011 = Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011");
-                if (!string.IsNullOrEmpty(d19011) && File.Exists(Path.Combine(d19011, "S00-26.sdb")))
+                var modelB = Environment.GetEnvironmentVariable("CPM_SAP_BIG_MODELB");
+                if (!string.IsNullOrEmpty(modelB) && File.Exists(Path.Combine(modelB, "S00-26.sdb")))
                 {
-                    // big-test D19011 (2026-12-05): a SAP2000 20.0 model saved in 26.3 (S00-26), then one change each in 26.3.
+                    // big-test Model-B (2026-12-05): a SAP2000 20.0 model saved in 26.3 (S00-26), then one change each in 26.3.
                     void D(string id, Action<SdbEdits> edit)
                     {
-                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
-                        var sap = ProgramModel.Open(Path.Combine(d19011, id + ".sdb"));
+                        var m = ProgramModel.Open(Path.Combine(modelB, "S00-26.sdb"));
+                        var sap = ProgramModel.Open(Path.Combine(modelB, id + ".sdb"));
                         try { edit(new SdbEdits(m)); }
                         catch (InvalidDataException ex) { failures.Add($"{id}: refused: {ex.Message}"); return; }
                         var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
                         if (diff.Length > 0) failures.Add($"{id}: {diff}");
                     }
-                    AllFrameAxes(Path.Combine(d19011, "S00-26.sdb"));
-                    AllAreaShapes(Path.Combine(d19011, "D09.sdb"));
+                    AllFrameAxes(Path.Combine(modelB, "S00-26.sdb"));
+                    AllAreaShapes(Path.Combine(modelB, "D09.sdb"));
                     // D09: joint 147 of warped area 10 moved; areas agree with SAP2000's save to the 16th digit (AllAreaShapes on D09).
-                    new SdbEdits(ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"))).MoveJoint("147", 0.1, 0, 0);
+                    new SdbEdits(ProgramModel.Open(Path.Combine(modelB, "S00-26.sdb"))).MoveJoint("147", 0.1, 0, 0);
                     D("D01", e => e.AddFrameLoad("41", "OW", 5));                              // a first line load, no template in the model
                     D("D02", e => e.AddJointForce("76", "OW", [1, 2, -3, 0, 0, 0]));           // goes to the end of the joint loads
                     D("D03", e => e.SetRestraint("76", [true, true, true, false, false, false])); // an existing restraint changed in place
@@ -1141,10 +1143,10 @@ static class SdbEditsTests
                     D("N04", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(100, 100, 0, "30", true); e.AddFrame("26", "30", "C1300D", "1"); });
                     D("N05", e => { e.AddJoint(100, 100, 3, "26", true); e.AddJoint(104, 100, 3, "30", true); e.AddJoint(104, 104, 3, "33", true); e.AddJoint(100, 104, 3, "34", true); e.AddArea(["26", "30", "33", "34"], "C50 0.600", "35"); });
                     D("N08", e => e.ReverseFrame("41"));
-                    { var m9 = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb")); new SdbEdits(m9).ReverseArea("10"); Check(Open(m9.Write()).Section(1).Field("Areas")!.Items![^1].Items![0].Text == "10", "N09: area 10 reversed goes to the end (warped, so 16 digits)"); }
+                    { var m9 = ProgramModel.Open(Path.Combine(modelB, "S00-26.sdb")); new SdbEdits(m9).ReverseArea("10"); Check(Open(m9.Write()).Section(1).Field("Areas")!.Items![^1].Items![0].Text == "10", "N09: area 10 reversed goes to the end (warped, so 16 digits)"); }
                     D("N10", e => e.DeleteArea("117"));
                     // sdb-buttons-2 (2026-12-05): new sections of a material no section of the model has, beside 20.0 sections.
-                    var q = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(d19011))!, "..", "..", "sdb-buttons-2");
+                    var q = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(modelB))!, "..", "..", "sdb-buttons-2");
                     if (File.Exists(Path.Combine(q, "Q09.sdb")))
                         foreach (var (id, edit) in new (string, Action<SdbEdits, ProgramModel>)[]
                         {
@@ -1153,7 +1155,7 @@ static class SdbEditsTests
                             ("Q11", (e, w) => e.AddShellSection("BTN SLAB250", "C50 0.600", 0.25, w.Section(1).Field("ShellSections")!.Items![^1].Field("Color")!.Number, "4000Psi")),
                         })
                         {
-                            var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                            var m = ProgramModel.Open(Path.Combine(modelB, "S00-26.sdb"));
                             var sap = ProgramModel.Open(Path.Combine(q, id + ".sdb"));
                             edit(new SdbEdits(m), sap);
                             var diff = Differences(Flatten(sap.Section(1)).Where(l => !Noise(l)).ToList(), Flatten(Open(m.Write()).Section(1)).Where(l => !Noise(l)).ToList());
@@ -1165,12 +1167,12 @@ static class SdbEditsTests
                     // Every-button gaps (2026-12-05, no refusals): a new static case with its loads, a concrete in a Tonf model,
                     // an area whose corners go with it.
                     {
-                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var m = ProgramModel.Open(Path.Combine(modelB, "S00-26.sdb"));
                         var n = m.Section(1).Field("LoadCases")!.Items!.Count;
                         new SdbEdits(m).AddStaticCase("BT-CASE", [("OW", 1), ("LL", 0.5)]);
                         var back = ProgramModel.Open(ProgramFile.Read(m.Write())).Section(1).Field("LoadCases")!.Items!;
                         Check(back.Count == n + 1 && back[^1].Field("Name")!.Text == "BT-CASE" && back[^1].Field("Loads")!.Items!.Count == 2, "a new static case with two loads");
-                        var used = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var used = ProgramModel.Open(Path.Combine(modelB, "S00-26.sdb"));
                         var combos = used.Section(1).Field("Combinations")!.Items!.Count;
                         new SdbEdits(used).DeleteCombination("Total Dead");
                         var left = ProgramModel.Open(ProgramFile.Read(used.Write())).Section(1).Field("Combinations")!.Items!;
@@ -1191,7 +1193,7 @@ static class SdbEditsTests
                     }
                     // E01: a pattern added in a model with generated wind steps goes second, and every load keeps its pattern's name.
                     {
-                        var m = ProgramModel.Open(Path.Combine(d19011, "S00-26.sdb"));
+                        var m = ProgramModel.Open(Path.Combine(modelB, "S00-26.sdb"));
                         var r = m.Section(1);
                         List<string> Names()
                         {

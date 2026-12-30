@@ -97,7 +97,7 @@ public static class SlabDefs
     /// <summary>Every tendon section of the model: the Engine's own and, in a SAP2000 model, the ones SAP2000's table
     /// holds. A section the Engine made and saved into the .SDB comes back in that table when the model is read again, so
     /// the next step that named it said "There is no tendon section 'CPM-T15'" (SAP2000 every-command test on P01 and
-    /// D19011, 2026-12-14: define_tendon_section, save, then draw_tendon or a delete of it).</summary>
+    /// Model-B, 2026-12-14: define_tendon_section, save, then draw_tendon or a delete of it).</summary>
     public static List<TendonSection> TendonSectionList(StructuralModel m)
     {
         var own = OwnTendonSections(m);

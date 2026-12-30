@@ -91,7 +91,7 @@ public sealed partial class SdbEdits
         g.Items[19].Number = visible ? 1 : 0;
         if (bubbleAtStart is { } start) g.Items[15].Number = start ? 1 : 0;
         // As the form leaves a new line: 1 and 2 at 0, 16 at 2, and 17 as the system's plan lines have it (2 on the pile
-        // model, 3 on D19011; z001g, z004g).
+        // model, 3 on Model-B; z001g, z004g).
         g.Items[1].Number = 0;
         g.Items[2].Number = 0;
         g.Items[16].Number = a == 0 && g.Items[15].Number == 1 ? 1 : 2; // an X line's end is read from here (NP5, 2026-12-24)
@@ -295,7 +295,7 @@ public sealed partial class SdbEdits
     }
 
     /// <summary>Moves a Z grid line to a new ordinate, as SAP2000 26.3's Grids form does with Glue to Grid Lines off
-    /// (sap-kind-fg F03, D19011 2026-12-06: Z 18.4 to 18.9): the line's Coordinate and the Z developed elevation at that
+    /// (sap-kind-fg F03, Model-B 2026-12-06: Z 18.4 to 18.9): the line's Coordinate and the Z developed elevation at that
     /// level (Axis 3) take the new value; nothing else in the file changes. An X or Y line moved was not in the saves.</summary>
     public void MoveZGridLine(string system, string id, double from, double to)
     {
@@ -316,7 +316,7 @@ public sealed partial class SdbEdits
     static List<Value> GridLines(Value cs, int k) => (cs.Field(k switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!.Items ?? []).Where(g => g.Class is not null).ToList();
 
     /// <summary>The X and Y developed elevations SAP2000 builds from a system's lines. It keeps an elevation for a line
-    /// only where the other axis spans something (D19011, one X and one Y line, has only its Z elevations).</summary>
+    /// only where the other axis spans something (Model-B, one X and one Y line, has only its Z elevations).</summary>
     static string[] GridElevations(Value cs)
     {
         var xs = GridLines(cs, 0).Select(l => l.Field("Coordinate")!.Double).ToList(); var ys = GridLines(cs, 1).Select(l => l.Field("Coordinate")!.Double).ToList();
@@ -360,7 +360,7 @@ public sealed partial class SdbEdits
             var generalTemplate = oldGeneral.First(x => x.Items![2].Number == k + 1);
             var elevationTemplate = oldElevations.FirstOrDefault(x => x.Field("Axis")!.Number == k + 1);
             var (lo, hi) = k == 0 ? (ys.Min(), ys.Max()) : (xs.Min(), xs.Max());
-            // Across a single line SAP2000 draws the plan line 0.125 each side (D19011, z004g, z005g; C06).
+            // Across a single line SAP2000 draws the plan line 0.125 each side (Model-B, z004g, z005g; C06).
             var (plo, phi) = lo == hi ? (lo - 0.125, hi + 0.125) : (lo, hi);
             for (var i = 0; i < own.Count; i++)
             {
@@ -461,7 +461,7 @@ public sealed partial class SdbEdits
         NotProven($"Z grid line {id} at {N(coordinate)} deleted");
     }
 
-    /// <summary>The first elevation along X (k 0) or Y (k 1) of a system that had none, as SAP2000 made it in D19011
+    /// <summary>The first elevation along X (k 0) or Y (k 1) of a system that had none, as SAP2000 made it in Model-B
     /// (z004g "Y=0", z005g "X=0"): a copy of a Z elevation with two end points (field 7), the axis and the normal
     /// (field 11: 0 1 1 for X, 1 0 1 for Y).</summary>
     static Value FirstElevation(List<Value> elevations, int k)

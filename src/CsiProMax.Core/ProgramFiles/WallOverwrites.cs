@@ -16,7 +16,7 @@ public static partial class EdbModel
     internal const string GeneralPier = "General Reinforcing Section", UniformPier = "Uniform Reinforcing Section";
     static readonly string[] PierSectionTypes = [GeneralPier, "Simplified C and T", UniformPier, "NEHRP Wall Section"], DuctilityGrades = ["Super I", "Grade I", "Grade II", "Grade III", "Grade IV", "Non Seismic"];
 
-    /// <summary>A pier's items. The section type, the bars, their spacing and cover and Design come from A36-Part4 (2026-12-23), whose
+    /// <summary>A pier's items. The section type, the bars, their spacing and cover and Design come from Model-C (2026-12-23), whose
     /// .EDB, .e2k and tables ETABS wrote together: 34 piers with bars 20 and 14 at 0.15 have -8, -5 and -0.15 (the bar's place in the size
     /// list) and -3 for Uniform, and the 3 with Design have -1. The sizes, the material and Simplified C and T are OV01's (2026-12-24),
     /// the two limits OV01b's, and a general section's bottom and top pier sections OV00's: two numbers in one place, each turned.

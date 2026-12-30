@@ -255,7 +255,7 @@ public static class ProgramTables
         var changed = false;
         // SAP2000's expected concrete strength (eFc) is Fc's own value unless the engineer set it apart: a concrete whose
         // Fc changed in the Engine (define_material CPM-C40 -> CPM-C45) kept the old eFc, and SAP2000's save has the new
-        // one (every-command test on P01 and D19011, Ahmed 2026-12-06). An eFc set apart from Fc stays as it was.
+        // one (every-command test on P01 and Model-B, Ahmed 2026-12-06). An eFc set apart from Fc stays as it was.
         if (table.Equals("Concrete Data", StringComparison.OrdinalIgnoreCase) && mat.Get("FC") is { } fc && row.TryGetValue("Fc", out var oldFc)
             && !SameNumber(oldFc, fc) && row.TryGetValue("eFc", out var efc) && SameNumber(efc, oldFc))
             row["eFc"] = fc;

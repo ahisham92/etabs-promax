@@ -7,7 +7,7 @@ public static partial class EdbModel
     /// <summary>Rows of the program's settings tables that its text file has no place for, read from the .edb itself, by
     /// table, keyed as the program's own tables are: SAPFire, cracking and design threads (the run record), the
     /// miscellaneous options and the graphic font sizes. Learnt from ETABS 23.2's edit series 3 (edits3, 105 to 112) and tables-b
-    /// (b6), one changed setting per save, Ahmed 2026-12-04, and checked against ETABS's own table dump of A36-Part4, P0155, ao-1,
+    /// (b6), one changed setting per save, Ahmed 2026-12-04, and checked against ETABS's own table dump of Model-C, Model-A, ao-1,
     /// ao-2 and tables-a. A field only gets a value every capture has shown; the others are left out, not guessed.</summary>
     public static Dictionary<string, List<Dictionary<string, string>>> OptionRows(ProgramFile file)
     {
@@ -21,9 +21,9 @@ public static partial class EdbModel
     }
 
     /// <summary>What the .edb holds about its objects that ETABS's own .e2k does not write: each opening's diaphragm (the
-    /// Shell record's "Diaphragm", a 1-based place in section 1's diaphragm names, 0 for None; P0155's 42 on D1 and 9 on
-    /// None, A36-Part4's 68 on their floors' diaphragms, as ETABS 23.2's "Area Assignments - Diaphragms" holds them) and
-    /// each joint's own coordinates (the Joint record's X, Y and Z: P0155's 2206 stands 0.7 mm off its point label, as
+    /// Shell record's "Diaphragm", a 1-based place in section 1's diaphragm names, 0 for None; Model-A's 42 on D1 and 9 on
+    /// None, Model-C's 68 on their floors' diaphragms, as ETABS 23.2's "Area Assignments - Diaphragms" holds them) and
+    /// each joint's own coordinates (the Joint record's X, Y and Z: Model-A's 2206 stands 0.7 mm off its point label, as
     /// ETABS's "Point Object Connectivity" holds it). Found with the reader thread, 2026-12-04.</summary>
     public static CsiTables.EtabsTableRows.FileFacts Facts(ProgramFile file)
     {
@@ -114,7 +114,7 @@ public static partial class EdbModel
             // Design and response recovery: the design threads are the whole number at 174 (edits3/107), the recovery threads
             // at 178 (tables-b b6: 3 and 5). Memory-mapped files (0 Program Determined, 1 Yes, -1 No: b6, b10) and allow
             // model differences (b10: 1 Yes) are the whole number 10 bytes and the byte 6 bytes from the end: a 23.2 model's
-            // run holds 192 bytes, with them at 182 and 186, and A36-Part4, first made in an older version, one byte fewer
+            // run holds 192 bytes, with them at 182 and 186, and Model-C, first made in an older version, one byte fewer
             // before them (its 1 one place early, showing No).
             var recovery = new Dictionary<string, string> { ["NumDThreads"] = N(BitConverter.ToInt32(b, 174)), ["NumRThreads"] = N(BitConverter.ToInt32(b, 178)) };
             if (BitConverter.ToInt32(b, b.Length - 10) switch { 0 => "Program Determined", 1 => "Yes", -1 => "No", _ => null } is { } mapped) recovery["UseMMFiles"] = mapped;
@@ -123,15 +123,15 @@ public static partial class EdbModel
         }
         string YesNo(long v) => v == 1 ? "Yes" : "No";
         // Miscellaneous options: field 17 is the crosshairs (edits3/110, tables-b b8); 3 the moments on the tension side and
-        // the low byte of 18 the model explorer (A36-Part4 against ao-1 and P0155, and b8, where each differs). The rest
-        // are left out: b8 flipped them all at once, and its animation sound shows Yes with the byte A36-Part4 and P0155
+        // the low byte of 18 the model explorer (Model-C against ao-1 and Model-A, and b8, where each differs). The rest
+        // are left out: b8 flipped them all at once, and its animation sound shows Yes with the byte Model-C and Model-A
         // tie to it unchanged, so those options look to be the program's own, not the model's.
         if (s1.Items?.FirstOrDefault(v => v.Class == "MiscOptions") is { Items.Count: >= 19 } misc && misc.Items!.Take(19).All(v => v.Items is null))
             yield return ("Miscellaneous Options", new()
             {
                 ["MomentTens"] = YesNo(misc.Items[3].Number), ["Crosshairs"] = YesNo(misc.Items[17].Number), ["ModelExp"] = YesNo(misc.Items[18].Number & 0xFF),
             });
-        // Graphics, fields of the dimension record: 14 and 15 the largest and smallest font sizes (edits3/112, A36-Part4 3
+        // Graphics, fields of the dimension record: 14 and 15 the largest and smallest font sizes (edits3/112, Model-C 3
         // and 6), 11 the smallest printer line thickness, 13 the auto zoom step and 16 the shrink factor (b8: 5, 15, 60).
         // b8's screen line thickness and on/off options are not in the file.
         if (s1.Items?.FirstOrDefault(v => v.Class == "DimensionData") is { Items.Count: >= 17 } dims)
@@ -144,7 +144,7 @@ public static partial class EdbModel
     }
 
     /// <summary>The colour a whole number stands for where ETABS 23.2's tables show a name for it: every name its colour
-    /// tables of A36-Part4, P0155, tables-a, b8, b14 and b15 showed, at the number the file held there (2026-12-04). Any
+    /// tables of Model-C, Model-A, tables-a, b8, b14 and b15 showed, at the number the file held there (2026-12-04). Any
     /// other number is shown as the number.</summary>
     internal static readonly Dictionary<int, string> ColourNames = new()
     {
@@ -157,7 +157,7 @@ public static partial class EdbModel
     /// <summary>"Options - Colors - Display" and "Options - Colors - Output", one row per device, from the four Colors,
     /// ContourColors and SteelColors records (one per device, in the order screen, screen grey scale, printer, colour
     /// printer). Where each field is was found by tables-b b14 and b15 (ETABS 23.2, Ahmed's PC 2026-12-04: every cell
-    /// given its own number through ETABS's tables, then saved) and checked on the defaults of A36-Part4, P0155, tables-a
+    /// given its own number through ETABS's tables, then saved) and checked on the defaults of Model-C, Model-A, tables-a
     /// and b8. The places are byte offsets in the record as the file writes it.</summary>
     static IEnumerable<(string Table, Dictionary<string, string> Row)> ColourRows(Value s1)
     {
@@ -276,7 +276,7 @@ public static partial class EdbModel
             switch (bytes[28])
             {
                 case 3: Line("AUTOMESHOPTIONS", "MESHTYPE", Q("GENERAL"), "FLOORMESHMAXSIZE", N(floor), "WALLMESHMAXSIZE", N(wall)); break;
-                // Rectangular: whether floor meshing is localized and joints merged. Merging is byte 72 or byte 188 (A36-Part4
+                // Rectangular: whether floor meshing is localized and joints merged. Merging is byte 72 or byte 188 (Model-C
                 // has both 0 with "No", ao-1 both 1 with "Yes"); localizing is "Yes" in every file seen, with byte 187 1.
                 // Written only while the two agree. No save turned localizing off. (Bytes 24 and 121, also 1 in each, are
                 // the SAPFire parallel solvers and the cracking reinforcement source: tables-a and tables-b b9 hold 2.)
@@ -289,7 +289,7 @@ public static partial class EdbModel
 
         /// <summary>How a staged construction case saves results and is solved, kept in its SolutionControl. Learnt from
         /// ETABS 23.2's staged capture (pc-captures/etabs-tables-a, tables-a-SC-C: four cases differing only in these,
-        /// Ahmed 2026-12-04) and checked on A36-Part4 and ao-2: the whole number in the low bytes of field 44 is the
+        /// Ahmed 2026-12-04) and checked on Model-C and ao-2: the whole number in the low bytes of field 44 is the
         /// results saved (0 end of the final stage, 1 end of each stage, 2 start and end of each stage), field 48 the
         /// scheme (1 iterative and events, the default; 0 events only), fields 13, 12 and 47 the largest total and null
         /// steps and events per step. A value no capture has shown (multiple states each stage, iterative only) leaves

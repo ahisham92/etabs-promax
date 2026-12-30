@@ -4,7 +4,7 @@ namespace CsiProMax.ProgramFiles;
 
 public sealed partial class SdbEdits
 {
-    /// <summary>The design codes two real files hold (D19011 the older of each pair, P01 the newer, both saved by SAP2000 26.3): one
+    /// <summary>The design codes two real files hold (Model-B the older of each pair, P01 the newer, both saved by SAP2000 26.3): one
     /// record keeps every code's settings at the same places, and only these bytes differ. AISC 360-16 has 0.95 at 458 where
     /// 360-10 has 0.9. No save shows one file before and after its code is changed, so a change is named not proven.</summary>
     static readonly (string Record, string Code, int Length, (int At, string Hex)[] Bytes)[] DesignCodeBytes =

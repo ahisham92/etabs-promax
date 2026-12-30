@@ -4,7 +4,7 @@ using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>Every design code of SAP2000 26.3 in a .SDB: the code changed, its preferences and overwrites changed, the file saved and read
-/// again (Ahmed 2026-12-24). CPM_SAP_DESIGN = the .sdb to try them on (D19011 has steel and concrete frames with overwrites); without it only the list of codes and items is checked.
+/// again (Ahmed 2026-12-24). CPM_SAP_DESIGN = the .sdb to try them on (Model-B has steel and concrete frames with overwrites); without it only the list of codes and items is checked.
 /// CPM_SAP_DESIGN_ONLY = a regular expression on the kind and code (a large model); CPM_SAP_DESIGN_LIST = a file for the count of what is written and what is refused.</summary>
 static class SdbDesignTests
 {
@@ -76,7 +76,7 @@ static class SdbDesignTests
                 var (before, now) = (CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(after)).Text), CsiTableText.Parse(SdbModel.S2k(cleared).Text));
                 That(before.Count > 20 && before.Keys.Any(k => k.Contains("ALUMINUM DESIGN - AA 2015", StringComparison.OrdinalIgnoreCase)) && before.Keys.Any(k => k.Contains("COLD FORMED DESIGN - AISI-16", StringComparison.OrdinalIgnoreCase)) && before.Keys.All(k => now.TryGetValue(k, out var rows) && rows.Count == before[k].Count), "every table is still there");
             });
-        if (Environment.GetEnvironmentVariable("CPM_SAP_BIG_D19011") is { Length: > 0 } designed)
+        if (Environment.GetEnvironmentVariable("CPM_SAP_BIG_MODELB") is { Length: > 0 } designed)
             yield return ("sdb design: a frame added to a model with design overwrites gets its record, or SAP2000 drops them all", () =>
             {
                 var model = ProgramModel.Open(ProgramFile.Read(designed));

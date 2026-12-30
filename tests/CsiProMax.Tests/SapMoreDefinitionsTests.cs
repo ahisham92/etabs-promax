@@ -102,7 +102,7 @@ static class SapMoreDefinitionsTests
         yield return new("nonprismatic parameters", e => Call(e, "assign_sap_loads", new { table = "Frame Nonprismatic Section Assignments", objects = new[] { Frame(e) }, rows = new[] { new { NPSectType = "Advanced", NPSectLen = "1.7", NPSectRD = "0.23" } } }),
             [("FRAME SECTION ASSIGNMENTS", "NPSectType=Advanced|NPSectLen=1.7|NPSectRD=0.23")]);
         yield return new("a vehicle's dynamic allowance", e => Call(e, "define_vehicle", new { name = "VDA", standard = "HL-93K", scale = 1, dyn_allow = 33 }), [("VEHICLES 1 - STANDARD VEHICLES", "VehName=VDA|DynAllow=33")], Kept: false,
-            // In the .SDB it is a general vehicle, as a scaled one is: the truck's 32 kip axles times 1.33 (AASHTO LRFD 3.6.1.2.3 and 3.6.2.1), in kN (P01) or tonnes (D19011).
+            // In the .SDB it is a general vehicle, as a scaled one is: the truck's 32 kip axles times 1.33 (AASHTO LRFD 3.6.1.2.3 and 3.6.2.1), in kN (P01) or tonnes (Model-B).
             InFile: [("VEHICLES 3 - GENERAL VEHICLES 2 - LOADS", "VehName=VDA|InterAxle=189.31631~19.30489")]);
         yield return new("fireproofing", e => Call(e, "assign_sap_loads", new { table = "Frame Fireproofing Assignments", objects = new[] { Frame(e) }, rows = new[] { new { Type = "Sprayed Auto", Density = "2.5", Thickness = "0.05", TopFlange = "No", SelfWt = "Yes", GravLoad = "Yes" } } }),
             [("FRAME FIREPROOFING ASSIGNMENTS", "Type=Sprayed (Auto Perimeter)|Density=2.5|Thickness=0.05")]);

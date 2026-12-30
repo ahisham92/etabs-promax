@@ -7,7 +7,7 @@ using CsiProMax.ProgramFiles;
 /// SAP2000 26.3's Assign > Copy Assigns and Paste Assigns (Joint, Frame/Cable/Tendon, Area) as pictured on Ahmed's PC
 /// 2026-12-17 (field/reference-forms/sap2000/Assign: Assign menu (Copy Assigns enabled), Paste Assigns submenu, Joint
 /// and Area Assigns Paste Options). The page is checked in CI; each paste is run on copies of the real models named by
-/// CPM_SAP_BUTTONS (P01 and D19011), saved into the .SDB and read back, as the form's OK runs it.
+/// CPM_SAP_BUTTONS (P01 and Model-B), saved into the .SDB and read back, as the form's OK runs it.
 /// </summary>
 static class SapPasteAssignsTests
 {

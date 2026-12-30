@@ -6,7 +6,7 @@ using CsiProMax.ProgramFiles;
 /// The 0.4.113 SAP2000 report's bugs 2, 3, 5, 11, 12 (Ehab 2026-12-07), on Ahmed's real SAP2000 models: each case runs
 /// its commands on a fresh copy of the .SDB and saves once. A case that a SAP2000 26.3 save proves must be written; a
 /// case no save proves must be refused by its name and menu, once, never row by row ("the Engine's row ... is not
-/// written") and never dropped. CPM_SAP_ROWS = the .SDB files, separated by '|' (the pile model and D19011, not in the
+/// written") and never dropped. CPM_SAP_ROWS = the .SDB files, separated by '|' (the pile model and Model-B, not in the
 /// public repo), so CI skips it.
 /// </summary>
 static class SdbRowsTests

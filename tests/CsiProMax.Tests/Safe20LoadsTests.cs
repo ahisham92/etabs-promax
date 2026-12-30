@@ -18,7 +18,7 @@ static class Safe20LoadsTests
             foreach (var step in new[] { "add rebar CPM-R1", "add tendon CPM-A416", "add steel CPM-S355", "delete tendon section CPM-TD", "delete rebar size CPM17",
                          "live load reduction ASCE7-10", "load pattern CPM-LP5: type Super Dead (was Live)", "load pattern Dead: self weight 0.5", "material 4000Psi: values changed" })
                 Check(EdbSave.Safe20Derived(step), $"'{step}' is not a SAFE 20.1 step");
-            // SAFE 22.7's own files (s1, s2 of the P0155 project) take the definitions too, read back whole; a concrete's changed
+            // SAFE 22.7's own files (s1, s2 of the Model-A project) take the definitions too, read back whole; a concrete's changed
             // strength and a frame section's rebar (which read back short on them) are not taken there.
             foreach (var step in new[] { "add rebar CPM-R1", "add tendon CPM-A416", "add rebar size CPM-25", "add tendon section CPM-TM1", "delete load pattern CPM-DEL", "delete load case CPM-DEL",
                          "delete material CPM-DELM", "live load reduction ASCE7-10", "load pattern CPM-LP5: type Super Dead (was Live)" })

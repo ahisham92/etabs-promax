@@ -64,7 +64,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>A frame just drawn is made from one of the file's own, so it had that one's longest mesh length (1.2 m on P0155) and the save
+    /// <summary>A frame just drawn is made from one of the file's own, so it had that one's longest mesh length (1.2 m on Model-A) and the save
     /// was refused, as the Engine shows none for it (2026-12-23). The flag goes off and the length stays, as in SAFE 20.1's own
     /// new frames; a length the Engine gives is written after it.</summary>
     public string OwnMesh(string frame)
@@ -159,7 +159,7 @@ public sealed partial class EdbEdits
     const int SEdgeRestraints = 52;
 
     /// <summary>A floor's fields for its mesh. A slab of SAFE's holds -2 in the wall mesh field whatever its own option is (RC-PN,
-    /// P0155), and is read as automatic by it; given an option of its own the field goes to 0, as ETABS's floors have it, so the
+    /// Model-A), and is read as automatic by it; given an option of its own the field goes to 0, as ETABS's floors have it, so the
     /// option is the one that is read.</summary>
     List<Value> FloorMeshOf(string area)
     {

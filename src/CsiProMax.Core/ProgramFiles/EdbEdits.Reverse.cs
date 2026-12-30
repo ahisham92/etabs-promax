@@ -46,7 +46,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A frame whose bay number counts in the beam bay list. A null line's record is a beam's too, but its bay is in the
-    /// null lines' own list: P0155's null line 22 on null line 1 was taken for a second beam on plan line B1, so B1 could not be
+    /// null lines' own list: Model-A's null line 22 on null line 1 was taken for a second beam on plan line B1, so B1 could not be
     /// reversed or reshaped, and a beam bay taken away would have moved the null lines' numbers with the beams' (2026-12-24).</summary>
     static bool OnBeamBays(Value frame) => frame.Items![FKind].Number == BeamKind && frame.Field("Kind2")?.Number != NullLineKind2;
 

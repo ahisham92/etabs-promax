@@ -124,12 +124,12 @@ public static class S2kWriter
                 var spot = SapOtherObjects.PlaceholderAt(ph)!;
                 // Within the 1e-5 SourceTables matches joints by: a placeholder nearer than that to a file joint became a new
                 // D joint whose row was then given the file joint's name while the solid kept "D13" (add_solids_between_areas
-                // on D19011, 2026-12-06).
+                // on Model-B, 2026-12-06).
                 if (SapOtherObjects.FileJointAt(fileJoints, spot, 1e-5) is { } fileJoint) { drawnJoints[ph] = fileJoint; continue; }
                 var key = (Key(spot[0]), Key(spot[1]), Key(spot[2]));
                 if (joints.TryGetValue(key, out var had)) { drawnJoints[ph] = had; continue; }
                 // And a joint drawn before within that 1e-5 is the same joint: SourceTables kept one row of the two (D9 and
-                // D14, 1.25e-6 apart, add_solids_between_areas on D19011, 2026-12-06).
+                // D14, 1.25e-6 apart, add_solids_between_areas on Model-B, 2026-12-06).
                 if (drawnAt.FirstOrDefault(x => Math.Max(Math.Abs(x.At[0] - spot[0]), Math.Max(Math.Abs(x.At[1] - spot[1]), Math.Abs(x.At[2] - spot[2]))) <= 1e-5).Name is { } near)
                 { drawnJoints[ph] = near; continue; }
                 string name;
@@ -640,7 +640,7 @@ public static class S2kWriter
                 {
                     var rel = T("RDIST", 0.5);
                     // A point moment's value is in SAP2000's Moment field, not Force (its Frame Loads - Point table has both:
-                    // D19011 dump; 0.4.113 SAP2000 report bug 3, Ehab 2026-12-07).
+                    // Model-B dump; 0.4.113 SAP2000 report bug 3, Ehab 2026-12-07).
                     var isMoment = type.Equals("POINTM", StringComparison.OrdinalIgnoreCase);
                     framePoints.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("CoordSys", CoordSys(dir)), ("Type", isMoment ? "Moment" : "Force"),
                         ("Dir", Direction(dir)), ("DistType", "RelDist"), ("RelDist", N(rel)), ("AbsDist", N(rel * lengths[frame])), (isMoment ? "Moment" : "Force", N(E2kText.Value(load.Tokens, "MVAL") is null ? T("FVAL") : T("MVAL")))));

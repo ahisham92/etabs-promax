@@ -46,7 +46,7 @@ public sealed partial class EdbEdits
 
     /// <summary>A frame section's colour number (null when the file has no such section of the proven format).</summary>
     /// <summary>A slab, wall or deck property's colour: the record's own Color, the same number in ETABS and SAFE (RC-PN's Wall1 red,
-    /// P0155's walls), or null where the file has no such property.</summary>
+    /// Model-A's walls), or null where the file has no such property.</summary>
     public static int? ShellColourOf(ProgramModel model, string name) =>
         model.Section(PropertiesSection).Field("Shells")?.Items?.FirstOrDefault(s => s.Field("Name")?.Text == name)?.Field("Color") is { } c ? (int)c.Number : null;
 

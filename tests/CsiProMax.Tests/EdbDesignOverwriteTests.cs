@@ -307,13 +307,13 @@ static class EdbDesignOverwriteTests
                 yield return ($"edb save: every {prefix.TrimEnd(' ', '-').ToLowerInvariant()} item no save shows is written under {code}, read back and taken off", () => NotSeen(source, kind, code, prefix, count));
         }
 
-        // A36-Part4's piers: 34 with bars 20 and 14 left to be checked and 3 with bars 12 designed, as ETABS's own table and .e2k of them say.
+        // Model-C's piers: 34 with bars 20 and 14 left to be checked and 3 with bars 12 designed, as ETABS's own table and .e2k of them say.
         var samples = Path.GetFullPath(Path.Combine(folder, "..", "..", "edb-older-versions", "samples"));
         var a36 = Path.Combine(samples, "edits4", "a36", "421-EQZ-ASCE710.EDB");
         static List<Dictionary<string, string>> Piers(StructuralModel m) => m.DefinitionTables!.Single(t => t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.Ordinal)).Value;
         static string Line(Dictionary<string, string> r) => string.Join("; ", r.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value));
         if (File.Exists(a36))
-            yield return ("edb save: a pier's section type, bars and Design or Check are read as ETABS shows them (A36-Part4)", () =>
+            yield return ("edb save: a pier's section type, bars and Design or Check are read as ETABS shows them (Model-C)", () =>
             {
                 var rows = Piers(EdbSave.Open(a36));
                 Check(rows.Count == 37 && rows.All(r => r["PierSecType"] == "Uniform Reinforcing Section" && r["ClearCover"] == "0.025"), $"{rows.Count} rows: {Line(rows[0])}");

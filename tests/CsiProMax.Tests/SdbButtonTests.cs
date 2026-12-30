@@ -6,7 +6,7 @@ using CsiProMax.ProgramFiles;
 /// Every Engine command that changes the model, run on Ahmed's real SAP2000 models (Ahmed 2026-12-05: "it is revised
 /// button by button"): the model is read from the .SDB, the command is run as the panel runs it, and Save must write
 /// the change into the .SDB (no refusal, no .s2k), read back as the Engine has it. CPM_SAP_BUTTONS = the .SDB files,
-/// separated by '|' (the pile model and D19011, not in the public repo).
+/// separated by '|' (the pile model and Model-B, not in the public repo).
 /// </summary>
 static class SdbButtonTests
 {
@@ -28,7 +28,7 @@ static class SdbButtonTests
                     yield return ($"sdb button: {tool} on {Path.GetFileName(model)} is saved into the .SDB", () => Run(model, tool, args));
         }
         // Several commands, then one save (every-command test 2026-12-06: a save that adds a material, a section of it and
-        // frames drawn with it; a plain re-save writes nothing, D19011's end offsets with their rigid zone factor kept).
+        // frames drawn with it; a plain re-save writes nothing, Model-B's end offsets with their rigid zone factor kept).
         foreach (var model in (Environment.GetEnvironmentVariable("CPM_SAP_BUTTONS") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
         {
             if (ModelReadable.Why(model) is { } unread)
@@ -283,7 +283,7 @@ static class SdbButtonTests
             }
             catch (Exception ex)
             {
-                // The save itself may stop on the model (two cases named alike on D19011, 2026-12-23): that is a row too, not the end of the run.
+                // The save itself may stop on the model (two cases named alike on Model-B, 2026-12-23): that is a row too, not the end of the run.
                 IReadOnlyList<string> all;
                 try { all = SdbSave.Save(work, engine.ForSave, Path.ChangeExtension(work, ".refused.sdb")).Refused; }
                 catch (Exception stopped) { all = ["the save stopped: " + stopped.Message]; }
@@ -406,7 +406,7 @@ static class SdbButtonTests
         var m = e.Model;
         var frame = m.LineAssigns.First(a => a.Section is not null);
         var f = $"\"{frame.Label}@{frame.Story}\"";
-        // A frame that is not a column (the Modeler keeps a column running upward; D19011's first frame is one).
+        // A frame that is not a column (the Modeler keeps a column running upward; Model-B's first frame is one).
         var beamAssign = m.LineAssigns.FirstOrDefault(x => x.Section is not null && m.Lines.FirstOrDefault(l => l.Label == x.Label) is { } ln && ln.Kind != CsiProMax.Model.LineKind.Column) ?? frame;
         var beam = $"\"{beamAssign.Label}@{beamAssign.Story}\"";
         var otherSection = m.LineAssigns.Select(a => a.Section).First(s => s is not null && s != frame.Section);
@@ -499,7 +499,7 @@ static class SdbButtonTests
             if (otherShell is not null) calls.Add(("set_section", $$$"""{"areas":[{{{a}}}],"section":"{{{shell}}}"}"""));
             calls.Add(("set_loads", $$$"""{"areas":[{{{a}}}],"pattern":"{{{pattern}}}","value":1.5,"add":true}"""));
             calls.Add(("assign_shell_data", $$$"""{"objects":[{{{a}}}],"modifiers":{"F11MOD":0.25,"F22MOD":0.25,"M11MOD":0.25,"M22MOD":0.25}}"""));
-            // A diaphragm goes on a floor (D19011's first area is a wall).
+            // A diaphragm goes on a floor (Model-B's first area is a wall).
             if (m.AreaAssigns.FirstOrDefault(x => m.Area(x.Label)?.Kind == CsiProMax.Model.AreaKind.Floor) is { } floor)
                 calls.Add(("assign_diaphragm_data", $$$"""{"objects":["{{{floor.Label}}}@{{{floor.Story}}}"],"diaphragm":"BTN D1"}"""));
             calls.Add(("reverse_objects", $$$"""{"kind":"area","objects":[{{{a}}}]}"""));

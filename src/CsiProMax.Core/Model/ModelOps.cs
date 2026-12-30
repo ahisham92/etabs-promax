@@ -275,7 +275,7 @@ public static class ModelOps
     }
 
     /// <summary>A part of a cut frame keeps an end offset only at the frame's own end. The programs give both ends or neither, so
-    /// the new end of the first and last part is 0 where the frame had lengths of its own: B1 of P0155 cut in two read back
+    /// the new end of the first and last part is 0 where the frame had lengths of its own: B1 of Model-A cut in two read back
     /// LENGTHOFFI 0 LENGTHOFFJ 0 where the Engine had one of them (2026-12-24).</summary>
     private static void PartOffsets(List<List<string>> extra, bool first, bool last)
     {
@@ -341,7 +341,7 @@ public static class ModelOps
     }
 
     /// <summary>A load that lies on the whole length, so each part of a divided frame takes it as it is: a uniform one, or a
-    /// temperature, which the program's text calls TEMP (P0155's beam B1 could not be divided for it, 2026-12-24).</summary>
+    /// temperature, which the program's text calls TEMP (Model-A's beam B1 could not be divided for it, 2026-12-24).</summary>
     static bool WholeLength(ObjectLoad l) => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? "").ToUpperInvariant() is "UNIFF" or "TEMP" or "TEMPERATURE";
 
     /// <summary>
@@ -771,7 +771,7 @@ public static class ModelOps
             var objs = At(m, story, x, y);
             // A place with no object: only a joint the model has there moves. The plan point is looked for, not made: a
             // point made at a place with no joint was a change to the model that SAP2000's file has no place for (0.4.115
-            // every-command test, align_joints on P01 and D19011: silent drop).
+            // every-command test, align_joints on P01 and Model-B: silent drop).
             if (objs.Count == 0)
             {
                 var p = m.Points.Find(pp => pp.Below == 0 && Math.Abs(pp.X - x) <= ModelEdit.Tolerance && Math.Abs(pp.Y - y) <= ModelEdit.Tolerance);

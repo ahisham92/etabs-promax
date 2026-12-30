@@ -7,7 +7,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 /// <summary>
 /// The model of an .edb read without the program (Ahmed 2026-12-04): the records of sections 1, 2 and 5 to 8 turned
 /// into the lines of the program's text file. The records here are built by the test with the field places learnt
-/// from real files (P0155, A36-Part4, 2222 on Ahmed's PC, each compared with the program's own export by
+/// from real files (Model-A, Model-C, 2222 on Ahmed's PC, each compared with the program's own export by
 /// <c>cpm file-model --compare</c>); CSI's and Ahmed's files are not put in the public repo.
 /// </summary>
 static class EdbModelTests
@@ -273,7 +273,7 @@ static class EdbModelTests
         });
         yield return ("an .edb's staged construction case gives its stages: structure added by story, loads by pattern", () =>
         {
-            // Field places learnt from A36-Part4 (saved by 19.1) against the program's own .e2k (Ahmed 2026-12-04).
+            // Field places learnt from Model-C (saved by 19.1) against the program's own .e2k (Ahmed 2026-12-04).
             var tower = Blank("Tower", 3);
             tower.Items![10] = List(Blank("Story", 3, ("Name", Txt("Story2")), ("Height", Dbl(3))), Blank("Story", 3, ("Name", Txt("Story1")), ("Height", Dbl(3))),
                 Blank("Story", 3, ("Name", Txt("Base")), ("Elevation", Dbl(0))));
@@ -385,7 +385,7 @@ static class EdbModelTests
             Check(nine["Analysis Options - Cracking Analysis Options"] is { } quick && quick["ReinfSource"] == "Quick" && quick["TopSpacing"] == "200" && quick["BotSpacing"] == "250" && quick["TopBarSize"] == "16" && quick["BotBarSize"] == "20", "quick cracking rebar");
             var ten = Rows("00000000000100000001400000000100000000010000000001000000030000000300000006000000010000000000000000000000008893400000000000889340000000000000e03f01002d431cebe2361a3f00000000000000000000000000000000000000000000000000000102000000000000000000000001000000060000000000000000c07240060000000000000000c0724092cb7f48bf7d5d3f00000000000000000000000000000000000000000000000000ffffffff010101000000", 1, 0, 1, 1, 1, 0, 196865, 0, 0, 1, 1, 65793, 0, 0, 131072, 0, 0, 0, 65793)["Analysis Options - Design and Response Recovery Options"];
             Check(ten["UseMMFiles"] == "No" && ten["AllowDiff"] == "Yes" && ten["NumDThreads"] == "0", "memory-mapped files no, model differences allowed");
-            Check(b["Miscellaneous Options"]["MomentTens"] == "No" && b["Miscellaneous Options"]["ModelExp"] == "No", "A36-Part4's options");
+            Check(b["Miscellaneous Options"]["MomentTens"] == "No" && b["Miscellaneous Options"]["ModelExp"] == "No", "Model-C's options");
         });
         yield return ("an .edb floor's auto mesh and Add Restraints tick give the program's own words (tables-b b1, ao-1, edits3/123)", () =>
         {
@@ -406,7 +406,7 @@ static class EdbModelTests
                 Head + "OBJMESHTYPE \"AUTOMESH\" MESHAT \"BEAMS\" MESHAT \"WALLS\" MAXMESHSIZE 0.37 ADDRESTRAINT \"Yes\"" + Tail), "auto at beams and walls with a largest size");
             Check(Has(Floor(-4, 0, f => { f.Items![41] = Int(1); f.Items[42] = Int(1); f.Items[45] = Dbl(0.37); }),
                 Head + "OBJMESHTYPE \"AUTOMESH\" MESHAT \"BEAMS\" MESHAT \"WALLS\" ADDRESTRAINT \"No\"" + Tail), "the size only when its tick is on");
-            // Format 26 (A36, first made in ETABS 19.1) has no Add Restraints byte: field 52 there is the next byte, and
+            // Format 26 (Model-C, first made in ETABS 19.1) has no Add Restraints byte: field 52 there is the next byte, and
             // ETABS reads every such floor as "Yes" (table-reading thread 2026-12-04).
             Check(Has(Floor(5, 0, format: 26), Head + "ADDRESTRAINT \"Yes\"" + Tail), "a floor of format 26 is always Yes");
         });

@@ -343,7 +343,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var format = Int(after + length);
                 // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
                 // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
-                // S_PTStressCheck; A36 and P0155 saved by 23.2, 2026-12-04).
+                // S_PTStressCheck; Model-C and Model-A saved by 23.2, 2026-12-04).
                 var layout = (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
                     ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
                 Reached = Math.Max(Reached, start);
@@ -384,7 +384,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             }
             case Kind.Otherwise:
             {
-                // Read only when the Z(...) just before it held 0 (edits2/28 and A36 saved by ETABS 23.2: a spring
+                // Read only when the Z(...) just before it held 0 (edits2/28 and Model-C saved by ETABS 23.2: a spring
                 // property keeps either a list of links or one spring's numbers inline). After a whole number, read only
                 // when that number is not 0: a beam's web openings, whose list is there only when it has some (OW01,
                 // ETABS 23.2, 2026-12-23). After a list, read only when the byte just before that list is 1: the design envelopes

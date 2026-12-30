@@ -376,7 +376,7 @@ public static class CaseTools
         return link.Edit(m => Core(() =>
         {
             // "Modal" on a model whose case is MODAL is that case, not a second one: with both, the SAP2000 save stopped
-            // on the two names (every-command run on D19011, 2026-12-23).
+            // on the two names (every-command run on Model-B, 2026-12-23).
             string Same(string name) => m.LoadCases.Exists(x => x.Name == name) ? name : m.LoadCases.Find(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name ?? name;
             c = c with { Name = was is null ? Same(c.Name) : c.Name, ModalCase = Same(c.ModalCase), InitialCase = c.InitialCase is { } from ? Same(from) : null };
             var wasOff = was is not null && was != c.Name && !RunCases.Runs(m, was);
@@ -509,7 +509,7 @@ public static class CaseTools
         // 21 on Ahmed's PC, 2026-12-06). An ETABS model takes only ETABS's input (Ahmed 2026-12-05), so a strain load is
         // SAP2000's only: a model made for it (set_model_program) takes it. SAFE has none either: its Assign menu's loads are
         // Point, Distributed and Temperature on frames, Uniform, Non-uniform and Temperature on shells (Ehab's pictures of
-        // every form, issue 784), and a strain load given to a SAFE model was in no save (RC-PN and P0155, 2026-12-24).
+        // every form, issue 784), and a strain load given to a SAFE model was in no save (RC-PN and Model-A, 2026-12-24).
         if (kind.EndsWith("strain", StringComparison.Ordinal) && link.Model.Target is ProgramOptions.Etabs or ProgramOptions.Safe or "")
             throw new ToolInputException($"{StructuralModel.TargetName(link.Model.Target is ProgramOptions.Safe ? ProgramOptions.Safe : ProgramOptions.Etabs)} has no strain loads: they are {StructuralModel.TargetName(ProgramOptions.Sap2000)}'s. Make the model for it first (set_model_program).");
         var pattern = a.Need("pattern");

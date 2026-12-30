@@ -15,7 +15,7 @@ public static partial class SdbSave
 
     /// <summary>A design code the Engine changed. The rest of the save goes on from the file with that code in it: the old code's
     /// preferences are gone from both sides, and the new code's are what the record then holds, with the Engine's own values
-    /// over them (D19011, AISC 360-10 to 360-16 with PatLLF 0.7, was refused as a row not written, 2026-12-23).</summary>
+    /// over them (Model-B, AISC 360-10 to 360-16 with PatLLF 0.7, was refused as a row not written, 2026-12-23).</summary>
     static List<(string What, Action<SdbEdits> Step)> DesignCodes(ProgramFile file, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, List<string> refused)
     {
         var steps = new List<(string, Action<SdbEdits>)>();

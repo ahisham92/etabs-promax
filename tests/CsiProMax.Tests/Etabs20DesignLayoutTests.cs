@@ -23,7 +23,7 @@ static class Etabs20DesignLayoutTests
             Check(layouts.Of("SteelEnvelopes", 2) is { Count: 2 } env && env[^1].Kind == RecordLayouts.Kind.RawToRecord, "an envelope is its GUID and its checks kept as read");
             var slab = layouts.Of("SlabDesign", 2, 1914)!;
             var data = layouts.Of("ConcreteEnvelopeData", 9)!;
-            Check(data[^1].Kind == RecordLayouts.Kind.List && data[^7].Kind == RecordLayouts.Kind.Text, "a concrete envelope station keeps a text before its last numbers (\"~NothingString~\" in WSP-0001)");
+            Check(data[^1].Kind == RecordLayouts.Kind.List && data[^7].Kind == RecordLayouts.Kind.Text, "a concrete envelope station keeps a text before its last numbers (\"~NothingString~\" in Model-H)");
             Check(slab.Count(f => f.Kind == RecordLayouts.Kind.List) >= 4 && slab[^1].Kind == RecordLayouts.Kind.List && slab[^6].Kind == RecordLayouts.Kind.List && slab[^5].Kind == RecordLayouts.Kind.Byte, "the reaction tables list, four bytes, then the design tables");
         });
     }

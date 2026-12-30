@@ -1,6 +1,6 @@
 using CsiProMax.ProgramFiles;
 
-/// <summary>A new I/Wide Flange in a file with no I to copy (D19011, define_frame_shape and the steel templates, 2026-12-16):
+/// <summary>A new I/Wide Flange in a file with no I to copy (Model-B, define_frame_shape and the steel templates, 2026-12-16):
 /// the writer starts from SAP2000 26.3's own I record (SdbEdits.ISectionSeed, P19c's CPM-W10, PropFrame.SetISection
 /// 0.247/0.202/0.011/0.0074 of A992Fy50). Made again in P19c under another name, from the row's sizes through
 /// SdbSave.ShapedFields, it must be P19c's record byte for byte but the name. CPM_SAP_P19 = the P19 folder.</summary>

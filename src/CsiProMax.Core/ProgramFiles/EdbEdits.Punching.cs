@@ -223,7 +223,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>A new joint in a SAFE file has no punching overwrite, whatever the joint it was copied from has: on P0155
+    /// <summary>A new joint in a SAFE file has no punching overwrite, whatever the joint it was copied from has: on Model-A
     /// 061520 (SAFE 22.7) every strip end and opening corner came in with rebar ties, and the save was refused
     /// (every-command test, 2026-12-23). An ETABS joint keeps its punching record elsewhere and is left as it is.</summary>
     static void NoSafePunching(Value joint)

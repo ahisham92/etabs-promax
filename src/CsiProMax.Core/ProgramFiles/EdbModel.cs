@@ -15,7 +15,7 @@ namespace CsiProMax.ProgramFiles;
 /// groups, functions, load patterns, cases, combinations, mass source) into the lines of an ETABS text file, in the
 /// program's own order and words, and reads those with <see cref="E2kReader"/>: the model it gives is the same one an
 /// .e2k export of the same file gives. Every rule here was learnt by comparing a file's records with the .e2k the
-/// program exported from the same file (P0155 saved by 22.7, A36-Part4 by 19.1, 2222 by 23.2), never from program code.
+/// program exported from the same file (Model-A saved by 22.7, Model-C by 19.1, 2222 by 23.2), never from program code.
 /// Sections 3 and 4 (point names, objects and their assignments) are not read yet: a model read from a file holds no
 /// objects until they are.
 /// </summary>
@@ -39,7 +39,7 @@ public static partial class EdbModel
 
     /// <summary>Puts the joints that stand on their own in the file just written into the model it was saved from, as opening
     /// it does: the two joints of a deleted design strip stay in the file, as ETABS leaves them, and the Engine had taken
-    /// their plan points out with the strip (P0155 061520, 2026-12-23).</summary>
+    /// their plan points out with the strip (Model-A 061520, 2026-12-23).</summary>
     /// <param name="file">The file read back with its joints on their own, in the units of <paramref name="model"/>.</param>
     public static void TakeLoneJoints(StructuralModel model, StructuralModel file)
     {
@@ -544,7 +544,7 @@ public static partial class EdbModel
                 }
                 var words = new List<string> { "FRAMESECTION", name, "MATERIAL", Q(Material(I(f, 6))) };
                 string[] notional = f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1 ? ["NOTIONALUSERVALUE", N(td.Items[1].Double)] : [];
-                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe, .. notional]); continue; } // a tee's too (P0155, 2026-12-23)
+                if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe, .. notional]); continue; } // a tee's too (Model-A, 2026-12-23)
                 if (Text(f.Field("FileSection")) is { } fromFile)
                 {
                     words.AddRange(["SHAPE", Q(fromFile)]);
@@ -656,7 +656,7 @@ public static partial class EdbModel
             }
         }
 
-        /// <summary>Define General Pier Sections: each one's name and base material (P0155's CORE1 and OW03's PSEC1, whose .e2k ETABS wrote beside it).
+        /// <summary>Define General Pier Sections: each one's name and base material (Model-A's CORE1 and OW03's PSEC1, whose .e2k ETABS wrote beside it).
         /// Its drawn shape stays in the program's own file. Left out until 2026-12-30.</summary>
         void PierSections()
         {
@@ -1403,7 +1403,7 @@ public static partial class EdbModel
         // Only the definitions are read (Ahmed 2026-12-04: "we just need the definition and etabs will handle the
         // generation"): one record per pattern, field 4 its pattern; the parts ETABS generates (EQX(1/2), WIND(n/12)) have
         // records of their own, carried byte for byte and not written. A record holds every code's values; field 1 picks the
-        // code. Fields learnt from ETABS 23.2 files whose values differ (tables-a, edits3/168b-171b, A36, P0155, FIXED05 and
+        // code. Fields learnt from ETABS 23.2 files whose values differ (tables-a, edits3/168b-171b, Model-C, Model-A, FIXED05 and
         // capture b11 that sets each value once, 2026-12-04). A code, period type or option not in those files writes no
         // line (see Unread).
 
@@ -1903,7 +1903,7 @@ public static partial class EdbModel
         }
 
         /// <summary>The stages of a staged construction case, kept in its displacement control record (Stage: a duration,
-        /// the user's comment, whether it gives output, the name, then one list per operation field). Learnt from A36-Part4
+        /// the user's comment, whether it gives output, the name, then one list per operation field). Learnt from Model-C
         /// (saved by 19.1) and ao-2 (ETABS 23.2) against the program's own .e2k (Ahmed 2026-12-04): operation 1 adds
         /// structure and 4 loads objects; object type 9 is a story named 10000 + its place from the top, type 0 a group
         /// by its 1-based place in the group list ("All" first); load type 1 a load pattern. An operation, object or load

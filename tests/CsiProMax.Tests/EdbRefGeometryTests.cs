@@ -4,7 +4,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 
 /// <summary>
 /// Developed elevations and link objects written into the .EDB, and dimension lines, reference points and planes refused
-/// by name (ETABS bugs 2, 3 and 4 of the 0.4.113 every-command report, Ehab 2026-12-07). The record is A36's, as ETABS
+/// by name (ETABS bugs 2, 3 and 4 of the 0.4.113 every-command report, Ehab 2026-12-07). The record is Model-C's, as ETABS
 /// 23.2 saved it in edits4 a36 424 (CPM_EDB_SAMPLES, not in the public repo); the plain tests run on the test model.
 /// </summary>
 static class EdbRefGeometryTests
@@ -35,22 +35,22 @@ static class EdbRefGeometryTests
         // The link objects against tonight's saves (CPM_TONIGHT), run with these.
         foreach (var t in EdbLinkObjectsTests.All()) yield return t;
         foreach (var t in EdbLinkMovesTests.All()) yield return t;
-        yield return ("EDB edits: a developed elevation of two points is A36's record; added, moved and deleted, the list goes with the last", () =>
+        yield return ("EDB edits: a developed elevation of two points is Model-C's record; added, moved and deleted, the list goes with the last", () =>
         {
             var m = Open(EdbEditsTests.Model());
             Check(Elevations(m) is null, "the test model has no elevation list, as the small sample and the run copy");
             new EdbEdits(m).AddDevelopedElevation("G1 @ X=4.4 m", [[4.4, 8.25], [4.4, 124.5]]);
             m = Open(m.Write());
             var e = Elevations(m)!.Single();
-            Check(EdbDevelopedElevations.Proven(e), "A36's shape");
+            Check(EdbDevelopedElevations.Proven(e), "Model-C's shape");
             var f = e.Items!;
             Check(f[2].Text == "G1 @ X=4.4 m" && string.Join(" ", f[6].Items!.Select(x => x.Double)) == "4.4 4.4" && string.Join(" ", f[7].Items!.Select(x => x.Double)) == "8.25 124.5", "name and points");
-            // The fields every A36 record has: 1, 0, 3, 0, then 2, 1, 0, 0, 0.0, three 0.0 and ten 0 bytes.
-            Check($"{f[1].Number} {f[3].Number} {f[4].Number} {f[5].Number} {f[8].Number} {f[9].Number} {f[10].Number} {f[11].Number}" == "1 0 3 0 2 1 0 0", "A36's numbers");
+            // The fields every Model-C record has: 1, 0, 3, 0, then 2, 1, 0, 0, 0.0, three 0.0 and ten 0 bytes.
+            Check($"{f[1].Number} {f[3].Number} {f[4].Number} {f[5].Number} {f[8].Number} {f[9].Number} {f[10].Number} {f[11].Number}" == "1 0 3 0 2 1 0 0", "Model-C's numbers");
             Check(Guid.TryParse(f[0].Text, out _), "a GUID");
             Refused(() => new EdbEdits(m).AddDevelopedElevation("G1 @ X=4.4 m", [[0, 0], [1, 0]]), "second developed elevation", "a second of one name");
             Refused(() => new EdbEdits(m).AddDevelopedElevation("E1", [[0, 0]]), "of 1 points", "one point named");
-            // Three points: field 8 holds the count (2 in A36's records, the length of their point lists).
+            // Three points: field 8 holds the count (2 in Model-C's records, the length of their point lists).
             new EdbEdits(m).AddDevelopedElevation("E3", [[0, 0], [10, 0], [10, 10]]);
             m = Open(m.Write());
             var e3 = Elevations(m)!.Single(x => x.Items![2].Text == "E3");
@@ -142,13 +142,13 @@ static class EdbRefGeometryTests
             });
         var a36 = Path.Combine(samples, "edits4", "a36", "424-SECOND-plus05.EDB");
         if (!File.Exists(a36)) yield break;
-        yield return ("EDB edits: A36's three developed elevations deleted and drawn again are ETABS 23.2's records (edits4 a36 424)", () =>
+        yield return ("EDB edits: Model-C's three developed elevations deleted and drawn again are ETABS 23.2's records (edits4 a36 424)", () =>
         {
             // Read only (the 5 MB save is read whole only by a big machine): section 9 changed in memory, and its values
             // against ETABS's own, field by field but the GUID.
             ProgramModel Read() => ProgramModel.ReadOnly(ProgramFile.Read(a36));
             var them = Elevations(Read())!;
-            Check(them.Count == 3 && them.All(EdbDevelopedElevations.Proven), "A36 has three elevations of the proven shape");
+            Check(them.Count == 3 && them.All(EdbDevelopedElevations.Proven), "Model-C has three elevations of the proven shape");
             var ours = Read();
             var edits = new EdbEdits(ours);
             var kept = them.Select(e => (e.Items![2].Text, e.Items[6].Items!.Zip(e.Items[7].Items!, (x, y) => new[] { x.Double, y.Double }).ToList())).ToList();

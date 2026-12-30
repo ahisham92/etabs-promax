@@ -19,7 +19,7 @@ public static class EtabsObjectTools
     {
         var o = e as OfflineEtabs ?? throw new ToolInputException("This is the Engine's own Draw, Assign or Edit item (no CSI program behind it). In a live program use its own menus.");
         // SAP2000 26.3 has links, curved frames and Quick Draw Area of its own: each answers in SAP2000's words, not as
-        // another program's objects (add_links, set_curve, quick_area_around_point on P01 and D19011, 0.4.113 SAP2000 report
+        // another program's objects (add_links, set_curve, quick_area_around_point on P01 and Model-B, 0.4.113 SAP2000 report
         // bug 13, Ehab 2026-12-07). A quick area is a plain area, which the .SDB save writes as any other.
         if (o.Model.Target == ProgramOptions.Sap2000 && SapWords(tool) is { } why) throw new ToolInputException(why);
         if (o.Model.Target == ProgramOptions.Sap2000 && tool is "quick_area_around_point" or "set_curve") return o;

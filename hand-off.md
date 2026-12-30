@@ -308,7 +308,7 @@ Keep the `.json` files beside the model when you move it. A model opened in the 
 - Known gaps: ETABS trapezoid sections are still refused by name (PR 993); SAP2000 fillet I sections are written with a named shear-area gap (PR 997).
 
 ### 0.4.117 (2026-12-17, SAP2000 round finalized, everything on main, on Ahmed's ask 2026-12-16 15:34 Cairo to publish after the SAP2000 round): PR 922, 923, 924, 925, 926, 927, 928, 929, 930, 931, 932, 933, 934, 935, 936, 937, 938, 939, 940, 941, 942, 943, 944, 945, 946, 947, 948, 949, 950, 951, 952, 953, 954, 955, 956, 957, 958, 959, 960, 961, 963
-- SAP2000: option rows pass 110 of 110 on P01 and 112 of 112 on D19011 (recount on main e1c89488 plus PR 963); SAP2000 24 fixes PR 925, 927, 928, 929; D19011 grid rows PR 963.
+- SAP2000: option rows pass 110 of 110 on P01 and 112 of 112 on Model-B (recount on main e1c89488 plus PR 963); SAP2000 24 fixes PR 925, 927, 928, 929; Model-B grid rows PR 963.
 
 ### 0.4.116 (2026-12-16, everything on main, on Ahmed's approval 2026-12-16 01:34 Cairo "then do one publish" and Publish now 12:10 Cairo): PR 756, 757, 758, 759, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781, 782, 783, 786, 787, 788, 789, 790, 791, 792, 794, 795, 796, 797, 798, 799, 800, 801, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 834, 836, 837, 838, 839, 840, 841, 842, 843, 844, 845, 846, 847, 848, 849, 850, 851, 852, 853, 854, 855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 865, 866, 868, 869, 870, 871, 872, 873, 874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 899, 900, 901, 902, 903, 904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917, 918, 919, 920
 - SAFE 20.1: middle-group rename test (PR 917); hyperstatic Springs = 0 (PR 918).
@@ -368,7 +368,7 @@ Keep the `.json` files beside the model when you move it. A model opened in the 
 - SAP2000 .SDB: load pattern and group deletes written; no story groups SAP2000 never makes (PR 659).
 - SAP2000 .SDB: a new Dead load pattern's design limit state entries (PR 661).
 - SAP2000 .SDB: delete a frame or area section that is not the last (PR 662).
-- SAP2000 .SDB: lateral joint loads land on the file's joints (D19011 rounding) (PR 663).
+- SAP2000 .SDB: lateral joint loads land on the file's joints (Model-B rounding) (PR 663).
 - ETABS .EDB: strip with no column under an end is written (CPM-STRIP) (PR 664).
 - SAFE 20.1 .FDB: moved points, patterns in use, footings and mats, concrete mass (PR 665).
 - ETABS .EDB: steel angles with unequal legs and thicknesses (V04-V06) (PR 666).
@@ -512,7 +512,7 @@ Keep the `.json` files beside the model when you move it. A model opened in the 
 - Known gap: SAP2000: moving a joint on a warped area is refused.
 
 ### 0.4.107 (2026-12-05, ETABS release: the Engine works on the .EDB directly, no .cpme; on Ahmed's ask 2026-12-05 11:10 Cairo): PR 511, 513
-- SAP2000 .sdb: Ahmed's model D19011, 66 of 73 tables as SAP2000 exports them (PR 511).
+- SAP2000 .sdb: Ahmed's model Model-B, 66 of 73 tables as SAP2000 exports them (PR 511).
 - Engine works on the .EDB directly: open, save and same-version run (PR 513).
 
 ### 0.4.106 (2026-12-05, interim release for a colleague's test, with Help > Run modelling field test for all programs; on Ahmed's urgent ask 2026-12-05 09:31 Cairo): PR 505, 506, 507, 508, 509
@@ -520,7 +520,7 @@ Keep the `.json` files beside the model when you move it. A model opened in the 
 - EDB writer: design strips with their stations and cuts (add-strip) (PR 506).
 - ETABS tables from Ahmed's run copy: 13 tables the samples never had (PR 507).
 - SAFE modelling test: save each kind of change the real ETABS model showed (PR 508).
-- SAP2000 .sdb: Ahmed's real model D19011 reads byte for byte (tendons, steel overwrites) (PR 509).
+- SAP2000 .sdb: Ahmed's real model Model-B reads byte for byte (tendons, steel overwrites) (PR 509).
 
 ### 0.4.105 (2026-12-04, what is on main for the modelling field test, with Help > Run modelling field test for SAFE; on Ahmed's ask to publish what we have now and publish again once step 1 is finished): PR 426, 427, 429, 430, 431, 432, 433, 434, 435, 436, 437, 439, 440, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 501, 502, 503
 - Engine tools on the open ETABS/SAP2000/SAFE model: the change goes into its own tables, no second window (PR 426).

@@ -41,7 +41,7 @@ static class SafeCaseChangeTests
         ProgramModel File_ => ProgramModel.Open(ProgramFile.Read(Path));
         public List<Value> Cases => File_.Section(6).All("LoadCase").ToList();
         public List<Value> Record(string name) => Cases.Single(c => c.Field("Name")!.Text == name).Items!;
-        /// <summary>A load pattern's place in the file, from 1: a real file may hold one of the program's own before the first the Engine shows (P0155 061520, 2026-12-23).</summary>
+        /// <summary>A load pattern's place in the file, from 1: a real file may hold one of the program's own before the first the Engine shows (Model-A 061520, 2026-12-23).</summary>
         public int PatternPlace(string name) => File_.Section(6).All("LoadPattern").ToList().FindIndex(p => p.Items![0].Text == name) + 1;
         /// <summary>How many different gaps there are between a case's number and its place: as many as the program's own file had.</summary>
         public int CaseIndexKinds => caseIndexKinds ??= ProgramModel.Open(ProgramFile.Read(start)).Section(6).All("LoadCase").Select((c, k) => c.Field("CaseIndex")!.Number - k).Distinct().Count();

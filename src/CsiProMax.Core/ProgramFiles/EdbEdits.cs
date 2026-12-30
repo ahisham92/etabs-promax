@@ -1381,7 +1381,7 @@ public sealed partial class EdbEdits
         Unique(cases, 0, name, "load case");
         // A pattern of a type the model has none of is a copy of one added later, with the type set: ETABS 23.2's own
         // first seismic pattern (401 of series 4) was LL2's records but for the type and the case's kind.
-        // The pattern copied is one with a linear static case of its own: generated patterns (EQX(1/2) on A36-Part4) have none.
+        // The pattern copied is one with a linear static case of its own: generated patterns (EQX(1/2) on Model-C) have none.
         Value? CaseOf(Value p)
         {
             var at = patterns.IndexOf(p) + 1;
@@ -2083,7 +2083,7 @@ public sealed partial class EdbEdits
         foreach (var field in new[] { "MembraneThickness", "BendingThickness", "SlabThickness" }) SetDouble(copy.Field(field)!, thickness);
         copy.Field("Color")!.Number = safe20 ? 16776960 : 16711935; // the program's colour for SLAB250 (series 2, 19); SAFE 20.1's for CPM-S300
         copy.Items![safe20 ? 43 : ShellFilledLater].Number = 0;
-        // The slab copied may be orthotropic (P0155's stiff slabs, 2026-12-23); the new one is only when its own row says so (SetOrthotropic).
+        // The slab copied may be orthotropic (Model-A's stiff slabs, 2026-12-23); the new one is only when its own row says so (SetOrthotropic).
         if ((IsSafe20 || IsSafe227) && EdbSafeValues.Flag(copy) is { } orthotropic) copy.Items[orthotropic].Number = 0;
         if (copy.Field("TimeDependent") is { Items: { Count: > 1 } time } && time[1].Kind == Kind.Double) SetDouble(time[1], 1);
         shells.Add(copy);
@@ -2154,7 +2154,7 @@ public sealed partial class EdbEdits
         var loads = record.Items![ShellField(record, STemperatureLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of temperature loads");
         // A second record after the first, as a frame's: ETABS 23.2 keeps both (AddFrameTemperatureLoad). AS1a has two and three
-        // on an area (F13; P0155 061520: floor F32 has a temperature load already, 2026-12-23).
+        // on an area (F13; Model-A 061520: floor F32 has a temperature load already, 2026-12-23).
         if (loads.Items?.Count > 0) NotProven($"second temperature load on area {area}");
         var load = Blank("ShellTemperatureLoad", 2);
         load.Items![0].Number = 1;
@@ -3575,7 +3575,7 @@ public sealed partial class EdbEdits
     Value NewAutoRecord(bool wind, List<Value> records)
     {
         // The first one in a model: the record ETABS 23.2 made for a new pattern with every default (402 of series 4, the
-        // same on 168b, a model of other stories), with the model's own top story and base (A36-Part4, b12: fields 20 and 22).
+        // same on 168b, a model of other stories), with the model's own top story and base (Model-C, b12: fields 20 and 22).
         var stories = Stories();
         var bottom = stories.FindLastIndex(st => st.Field("Name") is { } n && n.Text != "~NothingString~");
         if (wind)
@@ -3584,7 +3584,7 @@ public sealed partial class EdbEdits
             // The exposure widths come from the diaphragms, so the record keeps one empty exposure set at angle 0 and ETABS
             // works the widths out when it analyses (Ahmed 2026-12-04: the writer keeps the definition, ETABS generates the
             // rest; PC 2026-12-05: ETABS 23.2 opened such a file with no message, filled the widths on 404's model and on
-            // A36-Part4 when it analysed, and gave the story forces).
+            // Model-C when it analysed, and gave the story forces).
             if (records.FirstOrDefault(r => !Is(r, "AutoWindLoad", 11)) is { } olderWind)
                 throw Refused($"a new automatic wind load beside ones of format {olderWind.Format}; the program's own save of this file turns them to format 11 first");
             var record = Seeded("AutoWindLoad", 11);
@@ -3604,7 +3604,7 @@ public sealed partial class EdbEdits
         if (records.FirstOrDefault(r => !Is(r, "AutoSeismicLoad", 10)) is { } older)
             throw Refused($"a new automatic seismic load beside ones of format {older.Format}; the program's own save of this file turns them to format 10 first");
         var seismic = Seeded("AutoSeismicLoad", 10);
-        // The base is the last story with a name: a file first made in ETABS 19.1 keeps an empty one after it (A36-Part4).
+        // The base is the last story with a name: a file first made in ETABS 19.1 keeps an empty one after it (Model-C).
         seismic.Items![SeismicTopStory].Number = 1;
         seismic.Items[SeismicBottomStory].Number = bottom + 1;
         return seismic;
@@ -3697,7 +3697,7 @@ public sealed partial class EdbEdits
 
 
     /// <summary>Adds a general pier section of a concrete material (164 of series 3: PS1 in 4000Psi) as ETABS 23.2 kept
-    /// it: the material's place in the list (from 1; P0155's CORE1 names its fourth material, a concrete), the flag
+    /// it: the material's place in the list (from 1; Model-A's CORE1 names its fourth material, a concrete), the flag
     /// beside it, an empty wall designer with its one "None" part, empty section designer properties and fibre hinge,
     /// one wall leg (1, 3, 3) and the leg materials' flag. Section 1's table at item 44, a column wider in that save, has a column for each
     /// pier label: 163 had just added P2, and OV01's two sections stand beside one column (2026-12-30), so it is left as it is.</summary>
@@ -4350,7 +4350,7 @@ public sealed partial class EdbEdits
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
     }
 
-    /// <summary>In a SAFE 22.7 model whose every beam has something assigned (P0155: temperature on all): the last beam
+    /// <summary>In a SAFE 22.7 model whose every beam has something assigned (Model-A: temperature on all): the last beam
     /// without it, each of those fields as ETABS keeps it on a beam with nothing assigned.</summary>
     static Value? BareBeam(List<Value> frames)
     {
@@ -4401,7 +4401,7 @@ public sealed partial class EdbEdits
         var stories = Stories();
         int bottom = StoryAt(stories, zBottom), top = StoryAt(stories, zTop);
         if (top != bottom - 1) throw Refused("a column over more or less than one story; SAFE 20.1's save added one from a level to the next");
-        // A column on a plan point the file has already (a slab's corner): SAFE 23.01's own files hold such columns (P0155
+        // A column on a plan point the file has already (a slab's corner): SAFE 23.01's own files hold such columns (Model-A
         // ...062530: 7 of its 13 columns stand on floor corners), the point and the joint on it shared, the joint's lists of
         // connected objects holding the column too, as a floor drawn on joints the file has takes them (Ahmed 2026-12-17).
         var existing = PointAt(points, x, y);

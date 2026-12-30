@@ -6,7 +6,7 @@ using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
 /// <summary>
-/// The assignments and edits still refused on Ehab's RC-PN and Ahmed's P0155 on 2026-12-24, each saved into SAFE 20.1's own
+/// The assignments and edits still refused on Ehab's RC-PN and Ahmed's Model-A on 2026-12-24, each saved into SAFE 20.1's own
 /// file and read back: the rigid diaphragm mesh, edge restraints and constraint, thickness by corner, a wall's local axes,
 /// a beam turned round, reshaped and divided beside a null line, a column's top moved; and what stays beside the file.
 /// </summary>

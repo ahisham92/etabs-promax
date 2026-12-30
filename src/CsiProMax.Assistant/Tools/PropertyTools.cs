@@ -470,7 +470,7 @@ public static class PropertyTools
                 if (m0.LineAssigns.Count(y => y.Label == label) > 1) throw new ToolInputException($"{label} is on more than one story: reversing it would reverse every one of them. Select it on every story, or give it its own label first.");
             }
         if (tables is not null) Core(() => { AssignTables.Set(new LineAssign(), tables); return 0; });
-        // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (P0155's B1, 2026-12-24).
+        // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (Model-A's B1, 2026-12-24).
         if (m0.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Key.Equals("Frame Assignments - Rebar Ratio For Creep Analysis", StringComparison.OrdinalIgnoreCase)).Value is [var creep]
             && (creep.GetValueOrDefault("RebarOpt") ?? "").StartsWith("User", StringComparison.OrdinalIgnoreCase) && objects.FirstOrDefault(o => m0.Line(o.Item1)?.Kind != LineKind.Column) is { Item1: { } other })
             throw new ToolInputException($"{other} is not a column: the rebar ratio for creep analysis is a column's only.");
@@ -510,7 +510,7 @@ public static class PropertyTools
                         if (PropertyDefs.Value(x.Extra, w) is null) PropertyDefs.Put(x.Extra, w, "0");
                 // SAP2000's own end offset row kept from the file is written in place of the one made from the model
                 // (SapObjectTables.AlsoNative): an end offset assigned here goes in the model's row, so the kept one goes
-                // (assign_frame_data on D19011 frame 41 wrote nothing, every-command test 2026-12-06).
+                // (assign_frame_data on Model-B frame 41 wrote nothing, every-command test 2026-12-06).
                 if ((oi ?? oj ?? rz) is not null && x.Tables?.Remove("Frame Offset Along Length Assignments") == true && x.Tables.Count == 0) x.Tables = null;
                 if (mods.Count > 0) PropertyDefs.SetModifiers(x.Extra, PropertyDefs.FrameModifiers, mods);
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
@@ -862,7 +862,7 @@ public static class PropertyTools
         var del = a.Text("delete");
         if (!a.TryGetProperty("set", out var set) && del.Length == 0) return List(link.Model);
         // A model opened from a .SDB is saved straight into it (in 0.4.115 these properties were lost there with no word,
-        // the every-command test on P01 and D19011). The save writes a new property and a delete as SAP2000 26.3 saved
+        // the every-command test on P01 and Model-B). The save writes a new property and a delete as SAP2000 26.3 saved
         // them (SdbEdits.Foundations, sap2000-objects part 3); what those saves do not show is refused here, named.
         var sdb = link.Model.OpenedFrom?.Path is { } opened && System.IO.Path.GetExtension(opened).Equals(".sdb", StringComparison.OrdinalIgnoreCase) ? System.IO.Path.GetFileName(opened) : null;
         return Core(() => link.Edit(m =>

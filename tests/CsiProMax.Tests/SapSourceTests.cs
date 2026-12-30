@@ -101,14 +101,14 @@ static class SapSourceTests
             }
         });
 
-        // Every-command test on P01 and D19011 (2026-12-06): a concrete whose Fc changed takes the new eFc unless eFc was set apart.
+        // Every-command test on P01 and Model-B (2026-12-06): a concrete whose Fc changed takes the new eFc unless eFc was set apart.
         yield return ("SAP2000 material: a changed Fc moves eFc with it, an eFc set apart stays", () =>
         {
             Material Concrete(string efc) => new() { Name = "C", Lines = [["TYPE", "Concrete", "FC", "45000"]], Tables = new() { ["Concrete Data"] = [new() { ["Fc"] = "40000", ["eFc"] = efc }] } };
             Check(ProgramTables.MaterialData(Concrete("40000"))["Concrete Data"][0]["eFc"] == "45000", "eFc did not follow Fc");
             Check(ProgramTables.MaterialData(Concrete("48000"))["Concrete Data"][0]["eFc"] == "48000", "an eFc set apart changed");
         });
-        // add_walls on D19011 (2026-12-06): a new corner at the file's joint 12942 within rounding is that joint, one row.
+        // add_walls on Model-B (2026-12-06): a new corner at the file's joint 12942 within rounding is that joint, one row.
         yield return ("SAP2000 .SDB save: one joint at the file's place within rounding is one row; two places stay two", () =>
         {
             Dictionary<string, string> J(string n, string y) => new() { ["Joint"] = n, ["XorR"] = "12", ["Y"] = y, ["Z"] = "11.6" };
@@ -269,11 +269,11 @@ static class SapSourceTests
             Check(lost.Count == 1 && lost[0] == "CONNECTIVITY - CABLE: 2 rows, not 1", "only the cable table: " + string.Join(" | ", lost.Take(10)));
         });
 
-        yield return ("SAP2000 file: a joint load lands on the file's joint where its place rounds the other way (D19011, 19.524395000000002)", () =>
+        yield return ("SAP2000 file: a joint load lands on the file's joint where its place rounds the other way (Model-B, 19.524395000000002)", () =>
         {
             // SAP2000 keeps 19.524395000000002; the Engine writes 19.524395, which rounds to 19.52439 where the file's rounds
             // to 19.5244. The load must still name the file's joint, never a new joint SAP2000 does not have
-            // (set_lateral_load on D19011, every-command test 2026-12-06).
+            // (set_lateral_load on Model-B, every-command test 2026-12-06).
             var odd = Regex.Replace(sap, @"(?<=\s(Y|GlobalY)=)5(?=\s)", "19.524395000000002");
             var m = S2kReader.Read(odd, "Odd").Model;
             var p = m.Points.First(q => Math.Abs(q.Y - 19.524395000000002) < 1e-9);

@@ -22,7 +22,7 @@ public static partial class EdbSave
     {
         var found = new List<WallReversal>();
         // SAFE 22.7's records are ETABS 22.7's: a wall is reversed the same way there, said as not proven at the save (wall W2 of
-        // Ahmed's P0155 061520, 2026-12-23). SAFE 20.1's are not, so it stays refused by name there.
+        // Ahmed's Model-A 061520, 2026-12-23). SAFE 20.1's are not, so it stays refused by name there.
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && !Safe227Records.Is(file.Program, RecordCoverage.FormatVersion(file))) return found;
         foreach (var a in target.Areas)
         {

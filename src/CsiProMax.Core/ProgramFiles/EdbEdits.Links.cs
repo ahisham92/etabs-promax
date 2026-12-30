@@ -189,7 +189,7 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>The program's own Link1, for a SAFE file that has no link property: SAFE 20.1's example and P0155 061520
+    /// <summary>The program's own Link1, for a SAFE file that has no link property: SAFE 20.1's example and Model-A 061520
     /// (SAFE 22.7) both hold it, alike but for the values the rows give (2026-12-23).</summary>
     Value FirstSafeLink(List<Value> list, string name)
     {

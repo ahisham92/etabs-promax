@@ -10,7 +10,7 @@ namespace CsiProMax.CsiTables;
 /// (Ahmed 2026-12-04, step 1: the Engine reads and writes the programs' own models, every table checked).
 ///
 /// Every table key, field key and value word here was learnt by laying ETABS 23.2's own table dump of two real models
-/// (A36-Part4 and P0155, live-bridge/program-tables, 2026-12-04) beside the .e2k ETABS 23.2 exported from the same
+/// (Model-C and Model-A, live-bridge/program-tables, 2026-12-04) beside the .e2k ETABS 23.2 exported from the same
 /// files, never from memory. A value word not seen in those pairs is not guessed: its field is left out, so the program
 /// keeps its own. A design code not seen there gives no rows. Fields the .e2k does not carry (GUIDs, values the program
 /// holds as defaults and writes no line for) are left out too.
@@ -22,7 +22,7 @@ public static class EtabsDesignRows
 
     private sealed record Field(string Key, As How = As.Number);
 
-    /// <summary>The .e2k's words as ETABS 23.2's tables show them, each seen in the A36-Part4 and P0155 pairs.</summary>
+    /// <summary>The .e2k's words as ETABS 23.2's tables show them, each seen in the Model-C and Model-A pairs.</summary>
     private static readonly Dictionary<string, string> Words = new(StringComparer.OrdinalIgnoreCase)
     {
         ["YES"] = "Yes", ["NO"] = "No",
@@ -112,7 +112,7 @@ public static class EtabsDesignRows
     /// <summary>Words of a single field, where they differ from <see cref="Words"/> (each seen in the pairs).</summary>
     private static readonly Dictionary<(string Table, string Key), Dictionary<string, string>> FieldWords = new()
     {
-        // CONCRETESLABPREFERENCE INNERLAYER "B" is "Layer B" (A36-Part4, P0155).
+        // CONCRETESLABPREFERENCE INNERLAYER "B" is "Layer B" (Model-C, Model-A).
         [("Concrete Slab Design Preferences - ", "InnerLayer")] = new(StringComparer.OrdinalIgnoreCase) { ["B"] = "Layer B" },
     };
 
@@ -157,7 +157,7 @@ public static class EtabsDesignRows
                 Add("Pier Section Definitions - General Pier", new() { ["Name"] = E2kText.Unquote(w[1]), ["Material"] = baseMaterial });
 
         // ---- section designer shapes: a polygon a row per corner, its material and order on the first; a single bar a row,
-        // its area from the bar's REBARDEFINITION (P0155's pier section CORE1: 1 polygon, 65 bars) ----
+        // its area from the bar's REBARDEFINITION (Model-A's pier section CORE1: 1 polygon, 65 bars) ----
         var barArea = Section(m, "REBAR DEFINITIONS").Where(w => w.Count >= 4 && w[0] == "REBARDEFINITION")
             .GroupBy(w => E2kText.Unquote(w[1])).ToDictionary(g => g.Key, g => Number(g, "AREA"));
         var sdTypes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -193,7 +193,7 @@ public static class EtabsDesignRows
 
         // ---- frame hinges of axial P, symmetric, force-displacement: HINGE "Default-P" BEHAVIOR "Deformation Controlled" DOF "P"
         // TYPE "Force-Displacement", its points "B" 0 1 (displacement, force) and their mirror "-B" 0 -1, then IO LS CP. The
-        // table gives point A at 0 0 and the positive points (P0155's 4 hinges) ----
+        // table gives point A at 0 0 and the positive points (Model-A's 4 hinges) ----
         foreach (var g in Section(m, "FRAME HINGE PROPERTIES").Where(w => w.Count >= 3 && w[0] == "HINGE").GroupBy(w => E2kText.Unquote(w[1])))
         {
             var lines = g.ToList();
@@ -204,7 +204,7 @@ public static class EtabsDesignRows
             var positive = new[] { "B", "C", "D", "E" };
             if (!positive.All(points.ContainsKey) || positive.Any(k => !points.TryGetValue("-" + k, out var n) || n.D != -points[k].D || n.F != -points[k].F)) continue;
             var a = new Dictionary<string, string> { ["Name"] = g.Key, ["IsSymmetric"] = "Yes", ["FDType"] = "Force-Displacement", ["Point"] = "A", ["Force"] = "0", ["Displ"] = "0",
-                // The .e2k writes no line for these; every one of P0155's hinges shows them so.
+                // The .e2k writes no line for these; every one of Model-A's hinges shows them so.
                 ["AddBC"] = "No", ["AddCD"] = "No", ["UseYldForce"] = "Yes", ["UseYldDispl"] = "Yes", ["BeyondE"] = "Drops to Zero", ["HysType"] = "Isotropic" };
             foreach (var (word, key) in new[] { ("IO", "IOPos"), ("LS", "LSPos"), ("CP", "CPPos") })
                 if (Number(lines, word) is { } v) a[key] = v;
@@ -263,8 +263,8 @@ public static class EtabsDesignRows
         if (names is null) return t;
 
         // ---- concrete frame overwrites, under the concrete frame code: a row for every beam and column of a concrete section,
-        // as ETABS 23.2 lists them (P0155: 757 beams and 355 columns with no CONCRETEDATA line, all at the defaults below;
-        // A36-Part4: 201, each with CONCRETEDATA "C18" "GROUND" TYPE "INTERMEDIATE") ----
+        // as ETABS 23.2 lists them (Model-A: 757 beams and 355 columns with no CONCRETEDATA line, all at the defaults below;
+        // Model-C: 201, each with CONCRETEDATA "C18" "GROUND" TYPE "INTERMEDIATE") ----
         if (Value(Section(m, "CONCRETE DESIGN PREFERENCES").Where(w => w.Count > 0 && w[0] == "CONCRETEPREFERENCE"), "CODE") is { } concreteCode
             && PreferenceTables.First(p => p.Keyword == "CONCRETEPREFERENCE").ByCode.ContainsKey(concreteCode))
         {
@@ -296,7 +296,7 @@ public static class EtabsDesignRows
             }
         }
 
-        // ---- column splice overwrites: LINEASSIGN ... COLSPLICEOVERWRITE "None", or "At Height" COLSPLICEHEIGHT 0 (A36-Part4: 120 and 43) ----
+        // ---- column splice overwrites: LINEASSIGN ... COLSPLICEOVERWRITE "None", or "At Height" COLSPLICEHEIGHT 0 (Model-C: 120 and 43) ----
         foreach (var a in m.LineAssigns)
         {
             if (Value(a.Extra, "COLSPLICEOVERWRITE") is not { } splice || !names.Frames.TryGetValue((a.Label, a.Story), out var u)) continue;
@@ -308,7 +308,7 @@ public static class EtabsDesignRows
         }
 
         // ---- finite element slab overwrites: a row for every floor of a slab section, at the values every row of both models
-        // shows (A36-Part4: 71, P0155: 326; the rebar material the program picks is left out: FY=520 on one, none on the other) ----
+        // shows (Model-C: 71, Model-A: 326; the rebar material the program picks is left out: FY=520 on one, none on the other) ----
         var floorLabels = m.Areas.Where(x => x.Kind == AreaKind.Floor).Select(x => x.Label).ToHashSet(StringComparer.Ordinal);
         var slabSections = m.ShellSections.Where(x => !x.IsWall && !x.IsDeck).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var a in m.AreaAssigns)
@@ -321,7 +321,7 @@ public static class EtabsDesignRows
             if (w.Count < 3 || w[0] != "PUNCHINGSHEAROVERWRITES") continue;
             if (!names.Points.TryGetValue((E2kText.Unquote(w[1]), E2kText.Unquote(w[2])), out var u)) continue;
             // ETABS lists a punching overwrite only at a point it checks for punching; the .e2k keeps the overwrite of a
-            // point that is no longer one (A36-Part4: 19 lines, 17 rows). The open model's table says which points those are.
+            // point that is no longer one (Model-C: 19 lines, 17 rows). The open model's table says which points those are.
             if (Listed(names, "Concrete Slab Design Overwrites - Punching Shear - General") is { } listed && !listed.Contains(u)) continue;
             var rest = new List<string>(w.Skip(3));
             var r = new Dictionary<string, string> { ["UniqueName"] = u };
@@ -362,7 +362,7 @@ public static class EtabsDesignRows
         names.Open?.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value is { } rows
             ? rows.Select(r => r.GetValueOrDefault("UniqueName", "")).ToHashSet(StringComparer.Ordinal) : null;
 
-    /// <summary>ETABS 23.2's design kinds of a combination as its design combination tables (A36-Part4, P0155).</summary>
+    /// <summary>ETABS 23.2's design kinds of a combination as its design combination tables (Model-C, Model-A).</summary>
     private static readonly Dictionary<string, string> ComboTables = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Concrete"] = "Concrete Frame Design Load Combination Data",
@@ -375,7 +375,7 @@ public static class EtabsDesignRows
 
     private static readonly Dictionary<string, string> SdTypes = new(StringComparer.OrdinalIgnoreCase) { ["PIER"] = "Pier" };
 
-    // Words of the overwrite tables, each seen in the A36-Part4 and P0155 pairs.
+    // Words of the overwrite tables, each seen in the Model-C and Model-A pairs.
     private static readonly Dictionary<string, string> PierTypes = new(StringComparer.OrdinalIgnoreCase) { ["UNIFORM"] = "Uniform Reinforcing Section" };
     /// <summary>PIERDATA DESIGNCHECK: "DESIGN" shows as Design; "CHECK" shows as Program Determined in both models' tables.</summary>
     private static readonly Dictionary<string, string> DesignCheck = new(StringComparer.OrdinalIgnoreCase) { ["DESIGN"] = "Design", ["CHECK"] = "Program Determined" };

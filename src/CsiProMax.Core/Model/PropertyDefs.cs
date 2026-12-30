@@ -210,7 +210,7 @@ public static class PropertyDefs
     }
 
     /// <summary>SAP2000's own rows the model keeps (solid, cable and tendon sections, loads on solids and links) name a material or pattern
-    /// too: a material renamed left its solid property on the old name, and the save was refused (D19011, 2026-12-24).</summary>
+    /// too: a material renamed left its solid property on the old name, and the save was refused (Model-B, 2026-12-24).</summary>
     static void FollowInTables(StructuralModel m, string kind, string was, string name)
     {
         if (m.Target != ProgramOptions.Sap2000 || was == name) return;

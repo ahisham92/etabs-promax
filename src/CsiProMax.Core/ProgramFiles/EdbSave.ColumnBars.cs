@@ -39,7 +39,7 @@ public static partial class EdbSave
     /// <summary>
     /// Puts the file's own bar sizes by name on the model's concrete columns. The text the model is read from has the bars'
     /// areas only, so a bar picked by name (CPM20 beside a "20" of nearly the same area, or a corner bar of its own) was gone
-    /// when the file was opened again (define_frame_rebar sizes on P0155 061520, SAFE 22.7, 2026-12-23).
+    /// when the file was opened again (define_frame_rebar sizes on Model-A 061520, SAFE 22.7, 2026-12-23).
     /// </summary>
     public static void TakeColumnBars(StructuralModel model, Dictionary<string, string?[]> bars)
     {

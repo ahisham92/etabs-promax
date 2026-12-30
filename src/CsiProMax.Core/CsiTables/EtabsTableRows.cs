@@ -99,7 +99,7 @@ public static class EtabsTableRows
                 names.Frames.TryAdd((f.Label, f.Story), u);
 
         // An area with more than four corners takes more rows: the program repeats its unique name with the next four
-        // corners and no GUID (A36-Part4's floor 117 has 42 corners over 11 rows), so the rows of a name are joined first.
+        // corners and no GUID (Model-C's floor 117 has 42 corners over 11 rows), so the rows of a name are joined first.
         var areaAt = new Dictionary<string, string>();
         var nullAt = new Dictionary<string, string>();
         foreach (var table in new[] { "Floor Object Connectivity", "Wall Object Connectivity", "Null Area Object Connectivity" })
@@ -192,7 +192,7 @@ public static class EtabsTableRows
                     if (x.Number(k) is { } v) s[f] = N(v);
                 if (s.Count > 1) Add(type.Equals("Steel", StringComparison.OrdinalIgnoreCase) ? "Material Properties - Steel Data" : "Material Properties - Rebar Data", s);
             }
-            // A user stress-strain curve: ETABS's .e2k writes each point normalised, the table as typed (tables-b b13 and P0155,
+            // A user stress-strain curve: ETABS's .e2k writes each point normalised, the table as typed (tables-b b13 and Model-A,
             // ETABS 23.2, 2026-12-04): steel strain over Fy/E and stress over Fy, concrete strain over fc/E and stress over fc,
             // and an Other material strain times E with the stress as typed. A rebar or other type has not been seen.
             var curve = x.Lines.Where(l => l.Count >= 4 && l[0] == "STRAIN" && l[2] == "STRESS").ToList();
@@ -240,8 +240,8 @@ public static class EtabsTableRows
             Add("Frame Section Property Definitions - Concrete Circle", r);
         }
 
-        // ---- slab and wall sections of a plain thickness, with their modifiers (ETABS 23.2's tables of A36-Part4 and
-        // P0155 hold "Shell-Thin" and the slab types "Slab" and "Drop"; another modelling or slab type is not given, as
+        // ---- slab and wall sections of a plain thickness, with their modifiers (ETABS 23.2's tables of Model-C and
+        // Model-A hold "Shell-Thin" and the slab types "Slab" and "Drop"; another modelling or slab type is not given, as
         // its table form has not been seen) ----
         foreach (var s in m.ShellSections)
         {
@@ -272,11 +272,11 @@ public static class EtabsTableRows
 
         // ---- load patterns ----
         foreach (var p in m.LoadPatterns)
-            // "Is Auto Load" is Yes for the program's own patterns (named "~...", A36-Part4) and No for the user's, auto lateral
-            // loads included (tables-a, P0155, 2026-12-04).
+            // "Is Auto Load" is Yes for the program's own patterns (named "~...", Model-C) and No for the user's, auto lateral
+            // loads included (tables-a, Model-A, 2026-12-04).
             Add("Load Pattern Definitions", new() { ["Name"] = p.Name, ["IsAuto"] = p.Name.StartsWith('~') ? "Yes" : "No", ["Type"] = p.Type, ["SelfWtMult"] = N(p.SelfWeight) });
 
-        // ---- automatic seismic and wind loads: the definition's own row, as ETABS 23.2's auto load tables hold it (A36-Part4,
+        // ---- automatic seismic and wind loads: the definition's own row, as ETABS 23.2's auto load tables hold it (Model-C,
         // tables-a, tables-b b11, 2026-12-04). Only what the definition stores is given (Ahmed 2026-12-04: ETABS generates
         // the rest): values ETABS works out from the code (Fa, Fv, S, Tb, Tc, Td, Beta), the rows it generates for each
         // direction or wind case (EQX(1/2), WIND(1/12)...) and the exposure widths it measures are left out.
@@ -306,7 +306,7 @@ public static class EtabsTableRows
                 if (code == "ASCE 7-10" && d.GetValueOrDefault("OPTION") == "USER")
                 {
                     // Ct and x by the structure type ETABS stores (ASCE 7-10 Table 12.8-2): type 0 steel moment frames 0.028 and 0.8
-                    // (tables-a), type 3 all other structural systems 0.02 and 0.75 (A36-Part4); blank for a user period (b11).
+                    // (tables-a), type 3 all other structural systems 0.02 and 0.75 (Model-C); blank for a user period (b11).
                     // Other types are left out.
                     if (period == "User Defined") r["CtAndX"] = "";
                     else if (d.GetValueOrDefault("CTTYPE") switch { "0" => "0.028; 0.8", "3" => "0.02; 0.75", _ => null } is { } ct) r["CtAndX"] = ct;
@@ -338,7 +338,7 @@ public static class EtabsTableRows
                 continue;
             }
             // Wind: exposure from diaphragms or from shell objects (b11 WAREA: EXPOSUREFROM "AREAS" shows Shells, with no
-            // Cp, case or eccentricities); a parapet when PARAPETHEIGHT is given (A36-Part4 3); user Cp when the line gives
+            // Cp, case or eccentricities); a parapet when PARAPETHEIGHT is given (Model-C 3); user Cp when the line gives
             // WINDWARDCP / LEEWARDCP (b11), else USERCP "No".
             var areas = d.GetValueOrDefault("EXPOSUREFROM") == "AREAS";
             if (d.GetValueOrDefault("EXPOSUREFROM") is not ("DIAPHRAGMS" or "AREAS")) continue;
@@ -363,7 +363,7 @@ public static class EtabsTableRows
         }
 
         // ---- load combinations: a row for each case or combination in it, the combination's type on the first, as
-        // ETABS 23.2's "Load Combination Definitions" holds them (A36-Part4, P0155) ----
+        // ETABS 23.2's "Load Combination Definitions" holds them (Model-C, Model-A) ----
         foreach (var c in m.Combos)
         {
             var type = c.Lines.Select(l => Token([l], "TYPE")).FirstOrDefault(x => x is not null);
@@ -390,7 +390,7 @@ public static class EtabsTableRows
         }
 
         // ---- mass source: its switches on the first row, then a row for each load pattern, as ETABS 23.2's "Mass
-        // Source Definition" holds them (A36-Part4) ----
+        // Source Definition" holds them (Model-C) ----
         if (m.Passthrough.Find(x => x.Heading.Equals("MASS SOURCE", StringComparison.OrdinalIgnoreCase)) is { } mass)
         {
             var first = new HashSet<string>(StringComparer.Ordinal);
@@ -454,7 +454,7 @@ public static class EtabsTableRows
         foreach (var a in m.AreaAssigns)
         {
             if (!names.Areas.TryGetValue((a.Label, a.Story), out var u)) continue;
-            // An opening has no section: ETABS 23.2 lists it as "None" (P0155's 51 openings, A36-Part4's 68).
+            // An opening has no section: ETABS 23.2 lists it as "None" (Model-A's 51 openings, Model-C's 68).
             var opening = Token(a.Extra, "OPENING") is { } o && o.Equals("Yes", StringComparison.OrdinalIgnoreCase);
             if (a.Section is { Length: > 0 } section) Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = section });
             else if (opening) Add("Area Assignments - Section Properties", new() { ["UniqueName"] = u, ["SectProp"] = "None" });
@@ -590,7 +590,7 @@ public static class EtabsTableRows
     /// <summary>
     /// Definitions the .e2k carries in sections of their own: labels, groups, rebar sizes, tendon and deck sections,
     /// concrete reinforcing, springs, functions, shell load sets, materials' other data, analysis options and project
-    /// information, in the forms ETABS 23.2's tables of A36-Part4 and P0155 hold them (2026-12-04). A definition with
+    /// information, in the forms ETABS 23.2's tables of Model-C and Model-A hold them (2026-12-04). A definition with
     /// a word whose table form has not been seen is not given.
     /// </summary>
     private static void Definitions(StructuralModel m, Action<string, Dictionary<string, string>> add)
@@ -630,7 +630,7 @@ public static class EtabsTableRows
                     ["TopCover"] = Val(d, "COVERTOP"), ["BotCover"] = Val(d, "COVERBOTTOM"), ["TopIEndArea"] = Val(d, "ATI"), ["TopJEndArea"] = Val(d, "ATJ"), ["BotIEndArea"] = Val(d, "ABI"), ["BotJEndArea"] = Val(d, "ABJ") });
             else if (type == "Column" && d.Count == 12 && d.GetValueOrDefault("PATTERN") is { } pattern && pattern.Split('-') is ["R", var n2, var n3]
                      && d.GetValueOrDefault("TRANSREINF") == "TIES" && d.GetValueOrDefault("DESIGNCHECK") is "CHECK" or "DESIGN" && Bar(d.GetValueOrDefault("LONGBARAREA")) is { } longBar && Bar(d.GetValueOrDefault("CONFINEBARAREA")) is { } tie)
-                // PATTERN "R-6-3": 6 bars along the 2 direction, 3 along the 3 direction (A36-Part4's C300X600 (14T20) has Number Bars 3-Dir 3, 2-Dir 6).
+                // PATTERN "R-6-3": 6 bars along the 2 direction, 3 along the 3 direction (Model-C's C300X600 (14T20) has Number Bars 3-Dir 3, 2-Dir 6).
                 // DESIGN shows Is Designed Yes (Ahmed's run copy, C1100x1100, 2026-12-05).
                 add("Frame Section Property Definitions - Concrete Column Reinforcing", new() { ["Name"] = name, ["RebarMatL"] = d.GetValueOrDefault("LONGBARMATERIAL", ""), ["RebarMatC"] = d.GetValueOrDefault("CONFINEBARMATERIAL", ""),
                     ["ReinfConfig"] = "Rectangular", ["IsSpiral"] = "", ["IsDesigned"] = d["DESIGNCHECK"] == "DESIGN" ? "Yes" : "No", ["Cover"] = Val(d, "COVER"), ["NumBars3Dir"] = n3, ["NumBars2Dir"] = n2, ["NumBarsCirc"] = "",
@@ -795,8 +795,8 @@ public static class EtabsTableRows
                     break;
             }
         }
-        // P-delta: the method and tolerance on the first row, then a row for each load pattern (A36-Part4); none when the
-        // method is not by loads (P0155 has a row with the tolerance only).
+        // P-delta: the method and tolerance on the first row, then a row for each load pattern (Model-C); none when the
+        // method is not by loads (Model-A has a row with the tolerance only).
         if (method == "ITERATIVE")
         {
             if (pdelta.Count == 0) pdelta.Add(new() { ["LoadPattern"] = "", ["ScaleFactor"] = "" });
@@ -841,7 +841,7 @@ public static class EtabsTableRows
 
     /// <summary>
     /// Load cases other than linear static, link and panel zone properties, in the forms ETABS 23.2's tables of
-    /// A36-Part4 and P0155 hold them (2026-12-04). A field the .e2k leaves out is the value those tables show for it
+    /// Model-C and Model-A hold them (2026-12-04). A field the .e2k leaves out is the value those tables show for it
     /// (the .e2k writes only what differs from it); a case or property with a word whose table form has not been seen
     /// is not given.
     /// </summary>
@@ -1028,7 +1028,7 @@ public static class EtabsTableRows
 
     /// <summary>
     /// The objects' own tables: connectivity, and the assignments every frame, area and joint has, as ETABS 23.2's
-    /// tables of A36-Part4 and P0155 hold them (live-bridge/program-tables, 2026-12-04). A value is given only in the
+    /// tables of Model-C and Model-A hold them (live-bridge/program-tables, 2026-12-04). A value is given only in the
     /// forms those tables show; an object whose .e2k line holds a word whose table form has not been seen gets no row
     /// in that table, so the program keeps its own.
     /// </summary>
@@ -1063,14 +1063,14 @@ public static class EtabsTableRows
         foreach (var (point, s) in used.OrderBy(x => x.Item2).ThenBy(x => x.Item1, StringComparer.Ordinal))
         {
             if (Pt(point, s) is not { } u || !points.TryGetValue(point, out var p) || !done.Add(u)) continue;
-            // A joint the .edb places off its point label (P0155's 2206, 0.7 mm off label 825 on one story, which ETABS's
+            // A joint the .edb places off its point label (Model-A's 2206, 0.7 mm off label 825 on one story, which ETABS's
             // own .e2k cannot write) takes the .edb's own coordinates.
             var at = names.File?.Joints.TryGetValue((point, m.Stories[s].Name), out var own) == true ? own : Physical.At(m, p, s);
             // A special joint (the Joint record's field 15 is 1: three in Ahmed's run copy, 2026-12-05) shows IsSpecial Yes.
             var special = names.File?.Special?.Contains((point, m.Stories[s].Name)) == true ? "Yes" : "No";
             add("Point Object Connectivity", new() { ["UniqueName"] = u, ["IsAuto"] = "No", ["IsSpecial"] = special, ["X"] = N(at.X), ["Y"] = N(at.Y), ["Z"] = N(at.Z) });
             // A joint takes its diaphragm from the floors it is in. ETABS 23.2 lists every joint so only in a model with a
-            // semi-rigid diaphragm (A36-Part4, P0155, whose special joints hold one of their own) or a joint with its own; a
+            // semi-rigid diaphragm (Model-C, Model-A, whose special joints hold one of their own) or a joint with its own; a
             // model with rigid diaphragms only has no rows (ao-1, ao-2, tables-a, 2026-12-04).
             if (ownDiaphragm) add("Joint Assignments - Diaphragms", new() { ["UniqueName"] = u, ["Diaphragm"] = "From Shell Object" });
         }
@@ -1109,7 +1109,7 @@ public static class EtabsTableRows
                 add("Frame Assignments - Frame Auto Mesh Options", new() { ["UniqueName"] = u, ["AutoMesh"] = "Yes", ["AtIntJoints"] = "Yes", ["AtIntersect"] = "Yes",
                     ["MinNumber"] = Yes(Token(a.Extra, "MESHMINSEGMENTS")) ? "Yes" : "No", ["NumSegments"] = Yes(Token(a.Extra, "MESHMINSEGMENTS")) ? Token(a.Extra, "MINMESHSEGMENTS") ?? "" : "",
                     ["MaxLength"] = "No", ["SegLength"] = "" });
-            // ETABS lists the frames whose option is given and no other (no rows in A36-Part4 and P0155, 2026-12-05).
+            // ETABS lists the frames whose option is given and no other (no rows in Model-C and Model-A, 2026-12-05).
             if (AssignTables.InFloorMesh(a) is { } inMesh) add(AssignTables.FrameInMesh, new() { ["UniqueName"] = u, ["MeshOption"] = inMesh ? AssignTables.InMesh : AssignTables.NotInMesh });
             // Releases (RELEASE "M3I M3J"): Yes for each named end, no partial fixity springs.
             if (Token(a.Extra, "RELEASE") is { Length: > 0 } released)
@@ -1133,7 +1133,7 @@ public static class EtabsTableRows
             }
             // Rebar ratio for creep: a user ratio on any frame (tables-b b3: beam B1, REBARRATIOUSER 0.0137 shows "User
             // Specified"); otherwise a row "From Design" only for a column whose concrete section's rebar is to be checked.
-            // A36-Part4 and P0155 (sections CHECK) list every column; ao-1, ao-2, tables-a and 00-base (sections DESIGN) none.
+            // Model-C and Model-A (sections CHECK) list every column; ao-1, ao-2, tables-a and 00-base (sections DESIGN) none.
             if (names.File?.CreepRatios is { } creeps)
             {
                 if (creeps.TryGetValue((a.Label, a.Story), out var given))
@@ -1191,7 +1191,7 @@ public static class EtabsTableRows
                     for (var c = 0; c < 4; c++) r["UniquePt" + (c + 1)] = k + c < corners.Count ? corners[k + c]! : "";
                     add(table, r);
                 }
-            // An opening sits in the middle, as ETABS 23.2 lists all of A36-Part4's 68 and P0155's 51.
+            // An opening sits in the middle, as ETABS 23.2 lists all of Model-C's 68 and Model-A's 51.
             if (table == "Null Area Object Connectivity" && Token(a.Extra, "OPENING") is { } o && Yes(o) && a.Extra.Sum(x => x.Count) == 2)
                 add("Area Assignments - Insertion Point", new() { ["UniqueName"] = u, ["CardinalPt"] = "Middle", ["CoordSys"] = "", ["PointNumber"] = "", ["Offset1"] = "", ["Offset2"] = "", ["Offset3"] = "", ["Transform"] = "No" });
             if (table == "Null Area Object Connectivity" || a.Section is not { Length: > 0 }) continue;
@@ -1282,7 +1282,7 @@ public static class EtabsTableRows
         }
     }
 
-    /// <summary>A uniform temperature change, TYPE "TEMP" LC "TEMP" T 20, as ETABS 23.2 writes it (A36-Part4, P0155). A
+    /// <summary>A uniform temperature change, TYPE "TEMP" LC "TEMP" T 20, as ETABS 23.2 writes it (Model-C, Model-A). A
     /// line with more than that (a gradient) is not given, as its table form has not been seen.</summary>
     private static (string Pattern, double T)? Temperature(ObjectLoad l)
     {

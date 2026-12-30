@@ -59,7 +59,7 @@ public static partial class EdbModel
     public sealed record Safe20Item(string Key, char How, int At, string Default, string[]? Codes = null, string[]? Words = null, int First = 1, bool Only227 = false, string? Label = null);
 
     /// <summary>The form's other items, which its text line has no word for (Ahmed 2026-12-24, all not proven). The seven stresses stand
-    /// between the user's own yes or no and the live load fraction, with the form's defaults in that order in P0155 (3, 3, 0.6, 6, 6, 0.6,
+    /// between the user's own yes or no and the live load fraction, with the form's defaults in that order in Model-A (3, 3, 0.6, 6, 6, 0.6,
     /// 0.45). The pattern factor is the frame preferences' one, before the limit, as in ETABS. The last three are ETABS 23.2's own places
     /// in the same record and format (EdbModel.Preferences). // ETABS itself</summary>
     public static readonly Safe20Item[] Safe20Items =

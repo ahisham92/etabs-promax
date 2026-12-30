@@ -159,7 +159,7 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>A wall's or sloped area's local axes turned about axis 3 (Assign > Shell > Local Axes), its angle with them. The
-    /// record holds the three axes as columns: P0155's walls have axis 1 along the wall, axis 2 up and axis 3 across, at angle 0,
+    /// record holds the three axes as columns: Model-A's walls have axis 1 along the wall, axis 2 up and axis 3 across, at angle 0,
     /// and its slab at -11.74 has the same columns turned. No save shows a wall turned, so it is said as not proven.</summary>
     public void SetAreaAngle(string area, double degrees)
     {

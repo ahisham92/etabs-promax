@@ -10,7 +10,7 @@ using static CsiProMax.ProgramFiles.RecordLayouts;
 
 /// <summary>Column rebar on every shape SAP2000 gives it to, beam rebar and steel joists, against SAP2000 26.3's own saves of
 /// 2026-12-23 (DC, DC2: PropFrame.SetRebarColumn on a rectangle, a circle, a trapezoid, a tube, a pipe and a tee; DJ: joist type
-/// words by table; C1b holds P1's beam rebar and Standard joist). CPM_SAP_SAVES26 = a folder with P01.sdb (and D19011 as
+/// words by table; C1b holds P1's beam rebar and Standard joist). CPM_SAP_SAVES26 = a folder with P01.sdb (and Model-B as
 /// S00-26.sdb) and those files; no .sdb is in the repo, so without it nothing here runs.</summary>
 static class SdbConcreteRebarTests
 {

@@ -9,7 +9,7 @@ using CsiProMax.ProgramFiles;
 using CsiProMax.CsiTables;
 
 /// <summary>
-/// Fixes for the SAP2000 failures of the 0.4.115 every-command test on the pile model P01 and D19011 (Ahmed 2026-12-14
+/// Fixes for the SAP2000 failures of the 0.4.115 every-command test on the pile model P01 and Model-B (Ahmed 2026-12-14
 /// "Yes"): ETABS's and SAFE's slab objects hidden on a SAP2000 model, a changed mass source written into the .SDB, a
 /// foundation property written where SAP2000's saves show it and refused by name where not, and align_joints no longer making a point where no joint was.
 /// The .SDB tests run on the real model named by CPM_SAP_BUTTONS (first file), and are skipped without it.
@@ -205,7 +205,7 @@ static class SdbCommandFixTests
             var file = ProgramFile.Read(model);
             if (SapFoundations.Properties(SdbModel.Read(file)) is { Count: > 0 }) return;
             var target = SdbSave.Open(model);
-            // P7's 35/45 where the model has it, else its first concrete (D19011: 4000Psi, its 35th material; P22a showed a
+            // P7's 35/45 where the model has it, else its first concrete (Model-B: 4000Psi, its 35th material; P22a showed a
             // footing on any material differs by the material's GUID alone).
             var concrete = target.Materials.Any(q => q.Name == "35/45") ? "35/45" : target.Materials.First(q => q.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
             ((target.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = []).Add(new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = "CPM-FOOT", ["Type"] = "Isolated Footing", ["Material"] = concrete,
