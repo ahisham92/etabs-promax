@@ -28,11 +28,11 @@ public static class DesignChoices
     static readonly Dictionary<string, string> GroupUse = new(StringComparer.Ordinal) { ["steel"] = "Steel", ["concrete"] = "Concrete", ["composite"] = "Composite" };
 
     /// <summary>ETABS's procedures by the number a frame's record has (design-small.EDB designed by ETABS: 4 its joists, 7 an encased column, 13 a filled one).
-    /// The word is null where no .e2k of ETABS's shows it.</summary>
+    /// The words of No Design and Composite Column Design are from an .e2k of ETABS Ultimate 23.2 (ULT4, 2026-12-30); concrete's and the joists' are not shown by any yet.</summary>
     public static readonly (string Name, int Number, string Word, bool InText)[] Procedures =
     [
         ("Steel Frame Design", 1, "STEEL", true), ("Concrete Frame Design", 2, "CONCRETE", false), ("Composite Beam Design", 3, "COMPOSITE", true),
-        ("Steel Joist Design", 4, "STEEL JOIST", false), ("No Design", 7, "NONE", false), ("Composite Column Design", 13, "COMPOSITE COLUMN", false),
+        ("Steel Joist Design", 4, "STEEL JOIST", false), ("No Design", 7, "NODESIGN", true), ("Composite Column Design", 13, "COMPOSITECOLUMN", true),
     ];
 
     public const string ProcedureWord = "DESIGN", PierSections = "PIER SECTIONS";

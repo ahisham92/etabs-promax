@@ -659,7 +659,7 @@ slab|MinPosRRatio|MinPosRRatio|-1|Number|no|Chinese 2010||1|beside||
 shell|PATTERNLLF||5|Number|no|||1|text||
 shell|UFLIMIT||6|Number|no|||1|text||
 shell|COUNTRY|Country|1000|Choice|no||OTHER=Other~CEN_DEFAULT=CEN Default~UNITED_KINGDOM=United Kingdom~SLOVENIA=Slovenia~BULGARIA=Bulgaria~NORWAY=Norway~SINGAPORE=Singapore~SWEDEN=Sweden~FINLAND=Finland~DENMARK=Denmark~PORTUGAL=Portugal~GERMANY=Germany~POLAND=Poland~IRELAND=Ireland~ITALY=Italy~MALAYSIA=Malaysia~KYRGYZTAN=Kyrgyztan|0|text||
-shell|COMBOSFROM|CombEqn|1002|Choice|no||EQ6.10=Eq. 6.10~MAX EQ6.10A/6.10B=Max of Eq. 6.10a/6.10b|1|text||
+shell|COMBOSFROM|CombEqn|1002|Choice|no||EQ6.10=Eq. 6.10~MAXEQ6.10A/6.10B=Max of Eq. 6.10a/6.10b|1|text||
 shell|RELCLASS|RelClass|1001|Choice|no||CLASS_1=Class 1~CLASS_2=Class 2~CLASS_3=Class 3|1|text||
 shell|EUROGAMMAS04|GammaS|1004|Number|no|||1|text||
 shell|EUROGAMMAC04|GammaC|1003|Number|no|||1|text||

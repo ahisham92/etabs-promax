@@ -312,8 +312,8 @@ public static class DesignResults
         ("joist", "", "Design > Steel Joist Design > Start Design/Check"),
         ("shear_wall", "DesignShearWall", "Design > Shear Wall Design > Start Design/Check"),
         ("slab", "DesignConcreteSlab", "Design > Concrete Slab Design > Start Design"), // no "/Check" there (picture of ETABS 23.2's own menu, 2026-12-14)
-        // ETABS 23.2's own Concrete Shell Design submenu, whose result is the table "Concrete Shell Summary" (Ahmed 2026-12-30: every design). Not run in ETABS yet.
-        ("shell", "", "Design > Concrete Shell Design > Start Design"),
+        // ETABS 23.2's own Concrete Shell Design submenu, whose result is the table "Concrete Shell Summary" (Ahmed 2026-12-30: every design). The item's words are from ETABS Ultimate's own menu (2026-12-30).
+        ("shell", "", "Design > Concrete Shell Design > Start Concrete Shell Design"),
     ];
 
     /// <summary>
@@ -350,7 +350,9 @@ public static class DesignResults
             // An ETABS with no Concrete Shell Design menu (before 23, or a smaller licence level) has nothing of it to design.
             if (kind == "shell" && outcome.Contains("the menu has no \"Concrete Shell Design\"", StringComparison.Ordinal)) outcome = "nothing";
             if (outcome == "ran") ran.Add(kind);
-            else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = $"{e.Program.Name} did not design (no members of this kind, or no design code set). If there are, run {menu} there." });
+            else if (outcome == "nothing") nothing.Add(new JsonObject { ["kind"] = kind, ["note"] = kind == "shell"
+                ? $"{e.Program.Name} did not design (its Start is grey: the model has no design request). Add one in Design > Concrete Shell Design > Define Design Requests there (a group and its strength combinations), then run {menu}."
+                : $"{e.Program.Name} did not design (no members of this kind, or no design code set). If there are, run {menu} there." });
             else manual.Add(new JsonObject { ["kind"] = kind, ["menu"] = menu, ["why"] = outcome == "no api" ? $"{e.Program.Name}'s API has no call to start this design" : outcome.StartsWith("no api; ", StringComparison.Ordinal) ? $"{e.Program.Name}'s API has no call to start this design, and " + outcome["no api; ".Length..] : outcome });
         }
         var result = new JsonObject { ["ran"] = ran, ["not_designed"] = nothing };

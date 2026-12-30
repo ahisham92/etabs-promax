@@ -393,18 +393,23 @@ public static partial class EdbSave
             foreach (var (label, value) in ProgramForms.PreferenceExtras(target, kind))
                 if (EdbModel.Preferences[kind].FirstOrDefault(p => p.Label == label && p.Of(EdbModel.WordsOf(target, kind).GetValueOrDefault("CODE") ?? "")) is { } p && EdbModel.WordText(p, value) is { } word)
                     PutWords(target, kind, new(EdbModel.WordsOf(target, kind), StringComparer.OrdinalIgnoreCase) { [p.Word] = word });
-        var tables = target.DefinitionTables ?? [];
-        foreach (var table in tables.Keys.ToList())
+        // The file's own model too: a value its Comments and Log keep came into it as a row (the concrete shells' MultiMethod), and
+        // was written again at every save of a file ETABS had saved since (ULT2 to ULT5, 2026-12-30).
+        foreach (var m in new[] { before, target })
         {
-            var (kind, items) = EdbModel.PreferencesOf(target, table);
-            if (items.Length == 0 || tables[table] is not [var row]) continue;
-            var words = EdbModel.WordsOf(target, kind);
-            var (changed, not) = EdbModel.RowWords(target, kind, items, words, row);
-            foreach (var (word, value) in changed) words[word] = value;
-            var left = row.Where(x => not.Contains(x.Key)).ToDictionary();
-            if (left.Count < row.Count) said.Add(table);
-            if (left.Count == 0) tables.Remove(table); else tables[table] = [left];
-            PutWords(target, kind, words);
+            var tables = m.DefinitionTables ?? [];
+            foreach (var table in tables.Keys.ToList())
+            {
+                var (kind, items) = EdbModel.PreferencesOf(m, table);
+                if (items.Length == 0 || tables[table] is not [var row]) continue;
+                var words = EdbModel.WordsOf(m, kind);
+                var (changed, not) = EdbModel.RowWords(m, kind, items, words, row);
+                foreach (var (word, value) in changed) words[word] = value;
+                var left = row.Where(x => not.Contains(x.Key)).ToDictionary();
+                if (left.Count < row.Count && m == target) said.Add(table);
+                if (left.Count == 0) tables.Remove(table); else tables[table] = [left];
+                PutWords(m, kind, words);
+            }
         }
         // The lines in the reader's own order and spelling, so that only a value can differ.
         foreach (var d in ProgramForms.Designs(ProgramOptions.Etabs).Where(d => d.E2kHeading is not null))

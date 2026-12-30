@@ -280,7 +280,8 @@ DisplacementOptimization@2: s:Guid i i:LoadCase i:Joint d:MaxDisplacement b:Acti
 SteelPreferences@14: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*20 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i -b -b -L:DisplacementTargets -L:TimePeriodTargets   # format 15 before its design targets (ETABS 22.5 to 23.1, CSI's own verification examples, 2026-12-30)
 SteelPreferences@13: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*12 -d*4 d*4 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i A(W2004(b)) -b -b -L:DisplacementTargets -L:TimePeriodTargets   # format 14 with four numbers fewer. The byte after it is not there from ETABS 21.2 on (models saved by ETABS 21.2, format 21.20, Ehab 2026-12-14)
 SteelPreferences@12: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*8 -d*8 d*4 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit i A(b) -b -b -L:DisplacementTargets -L:TimePeriodTargets   # format 13 with four numbers fewer (ETABS 20.0)
-SteelJoistPreferences@4: s*2 i b d*2 b*3
+SteelJoistPreferences@4: s*2 i b d*2 b*2 L(o):Overwrites   # the last was read as a byte until ETABS saved a model whose joists it knows as such (DL1, DL2 of 2026-12-30)
+SteelJoistOverwrite@3: s:Guid i:Frame i b d d:1.0
 SteelJoistPreferences@1: s*2 i b*3
 ConcretePreferences@16: s:Code i i i i:NumInterCurves i:NumInterPoints d d i*5 d*8 d:SDS i d:Omega0 d:PhiTensionCtrl d:PhiCompressionCtrlTied d:PhiCompressionCtrlSpiral d:PhiShearTorsion d:PhiShearSeismic d:PhiShearJoint d*23 i*4 d*8 i d*3 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*17 i*2 b*3
 ConcretePreferences@18: s:Code i i i i:NumInterCurves i:NumInterPoints d d i*5 d*8 d:SDS i d:Omega0 d:PhiTensionCtrl d:PhiCompressionCtrlTied d:PhiCompressionCtrlSpiral d:PhiShearTorsion d:PhiShearSeismic d:PhiShearJoint d*23 i*4 d*8 i d*3 i*2 d*33 i*2 d*2 i*3 d*3 i*5 d i d*2 i*2 d*17 i*2 b*3
@@ -449,7 +450,7 @@ Section@4: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
 # elevations. Request W2 (W04-W11, 2026-12-06): Bonding 1 bonded, 2 unbonded (W04, W10); Section is the tendon section's place
 # (W01-W10 all CPM-T15 = 2); NumPoints the joints (W09: 3); one CurveData a straight plan segment (W09); a middle support
 # of type 5 (W08, ETABS's "ColumnStripSpine"); 20 drawing steps a span (W08: 41 points for two spans).
-SlabRebar@3: b s:Name i i i L(d):X L(d):Y L(d):Z i i i i d d d d d:VertOffset b b L(b) L(b) s:Guid i   # as SAFE 20.1 writes it (layouts-safe.txt); not proven in an ETABS save, 2026-12-23
+SlabRebar@3: b s:Name i i i L(d):X L(d):Y L(d):Z i i i i d d d d d:VertOffset b b L(b) L(b) s:Guid i   # as SAFE 20.1 writes it (layouts-safe.txt); ETABS 23.2's own two are the same (ULT4, ULT5, 2026-12-30)
 S_TendonObject@4: s:Name b i:Story i b L(b) L(b) s:Guid d:Length i:Section i:Strands i:Bonding i:NumPoints L(i):Joints L(o):Curves b i:NumSupports L(o):Supports L(o):Spans i:NumDrawing L(o):Drawing o:Load i b d:MinRadius L(o) L(o)
 S_TendonSupport@1: i:Type d:RD
 S_TendonSpan@2: i:Type d:L d:A d:B d:C d d:ZL d:ZC d d:ZR d d d d
@@ -536,8 +537,13 @@ Internal Mesh@1: i i i i
 Gauge@1: b s:Name i:Type i:Direction i:Colour s:Guid s:Notes b:Enable L(d):Positive L(d):Negative
 LineStrinGauge@5: s:Guid s:Name i i:Story i L(i):Joints i:Property d:Angle i:Kind i:Kind2 x10 M(d):Axes d:Length b b L(b) L(b)
 QuadStrainGauge@4: s:Guid s:Name i i:Story i i:NumPoints L(i):Joints i:Property i:Kind i:Kind2 i x16 M(d):Axes L(d) d:Area d:Perimeter d:X d:Y d:Inertia b b b L(i) L(b) L(b)
+# A slab panel and a support line as ETABS 23.2 Ultimate saves them (ULT2 to ULT5 of 2026-12-30, drawn in its own window): the corners are
+# joints, so the story is theirs; three counts with their lists (the areas and joints of the analysis mesh, none before a run), then a panel's
+# axes, perimeter, area, centre and inertia, worked out by ETABS.
+Slab Panel@3: s:Guid s:Name i:NumPoints L(i):Corners i:NumAreas L(i):Areas i:NumJoints L(i):Joints i:NumOther L(i):Other b:On b i:On2 i:On3 L(b):Shown L(b):Shown2 M(d):Axes d d:Perimeter d:Area d:X d:Y d:Inertia b:On4 b b L(i)
+Support Line@4: s:Guid s:Name i:NumPoints L(i):Corners b:On b i:On2 i:On3 L(b):Shown L(b):Shown2 i:On4 i:On5
 # A slab panel as SAFE 16 kept it (all 18 records of the three SAFE 16.02 files in pc-captures/safe-samples; EdbEdits.Panels.cs,
-# 2026-12-23). Not seen in an ETABS or SAFE 20+ file yet: a record of another class or format there needs a line of its own here.
+# 2026-12-23). Not seen in a SAFE 20+ file; kept for the files the Engine wrote before 2026-12-30.
 S_PanelObject@2: s:Name i:Story i i:NumPoints L(d):X L(d):Y i:NumAreas L(i):Areas i:NumJoints L(i):Joints b:On b:On2
 # A support line: no file of any version shows one. A GUESS (Ahmed 2026-12-24: "i don't want anything to wait"): the slab panel's
 # fields less its mesh, under a name of the newer files' kind. Put right from the first real save.

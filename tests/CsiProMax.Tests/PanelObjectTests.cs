@@ -237,7 +237,7 @@ static class PanelObjectTests
                 }
                 finally { File.Delete(output); }
             });
-            yield return ("panel objects: slab panels and support lines go into the .EDB itself, not proven, with a copy without them and the Engine's own file beside it", () =>
+            yield return ("panel objects: slab panels and support lines go into the .EDB itself as ETABS keeps them, with no file beside it", () =>
             {
                 var folder = Directory.CreateTempSubdirectory("cpm-panels-").FullName;
                 try
@@ -258,39 +258,34 @@ static class PanelObjectTests
                     PanelObjects.Set(link.Model, panel, "SP2", link.Model.Stories[2].Name, [[0, 0], [6000, 0], [6000, 2000], [0, 2000]], "", 0);
                     PanelObjects.Set(link.Model, line, "SL1", link.Model.Stories[1].Name, [[0, 0], [6000, 0]], "", 0);
                     var said = link.SaveIntoOpenedFile() ?? "";
-                    Check(said.Contains("Not proven") && said.Contains("In a.EDB as a guess: slab panels SP1, SP2; support line SL1") && said.Contains("it may refuse to open a.EDB: then open a (no slab panels).EDB"), said);
-                    Check(Files() == "a (no slab panels).EDB, a.EDB, a.EDB.panels.json", Files());
-                    Check(List(path, 7).Select(r => $"{r.Class}@{r.Format} {r.Field("Name")!.Text} {r.Field("Story")!.Number}").SequenceEqual(["S_PanelObject@2 SP1 2", "S_PanelObject@2 SP2 1"])
-                        && List(path, 8) is [{ Class: "SupportLine" } sl] && sl.Field("X")!.Items!.Select(v => v.Double).SequenceEqual([0, 6000]), "the records, their stories counted from the top");
-                    // The copy is the same file less those records: here the model had no other change, so its data is the file's own of before.
-                    var clean = ProgramFile.Read(PanelsKept.CleanCopy(path)).Data;
-                    Check(clean.AsSpan().IndexOf("S_PanelObject"u8) < 0 && clean.AsSpan().IndexOf("\u000bSupportLine"u8) < 0 && clean.Length == plain.Length, $"the copy without them: {clean.Length} / {plain.Length}");
+                    Check(!said.Contains("Not proven") && !said.Contains("guess"), said);
+                    Check(Files() == "a.EDB", Files());
+                    Check(List(path, 7).Select(r => $"{r.Class}@{r.Format} {r.Field("Name")!.Text} {r.Field("NumPoints")!.Number}").SequenceEqual(["Slab Panel@3 SP1 3", "Slab Panel@3 SP2 4"])
+                        && List(path, 8) is [{ Class: "Support Line", Format: 4 } sl] && sl.Field("Corners")!.Items!.Count == 2, "ETABS's own records, on joints of the model");
                     Check(Kept(link.ForText()) == Kept(link.Model), "the .e2k exported from it lost them: " + Kept(link.ForText()));
                     var back = Open(path);
                     Check(Kept(back.Model) == Kept(link.Model) && Said(back.Model) == gauges, Kept(back.Model));
                     Check((back.SaveIntoOpenedFile() ?? "").Contains("nothing to save", StringComparison.Ordinal), "a second save: " + back.LastSave);
-                    File.Delete(PanelsKept.FileFor(path));
-                    Check(Kept(Open(path).Model) == Kept(link.Model), "read from the .EDB alone");
                     back.SaveAsProgramFile(other);
-                    Check(Files() == "a (no slab panels).EDB, a.EDB, b (no slab panels).EDB, b.EDB, b.EDB.panels.json", Files());
+                    Check(Files() == "a.EDB, b.EDB", Files());
                     Check(Kept(Open(other).Model) == Kept(link.Model), "the Save As has them");
-                    // A run's copy goes without them, changed since it was saved or not.
+                    // A run's copy has them, as ETABS's own file would, changed since it was saved or not.
                     var run = Path.Combine(folder, "run.EDB");
-                    Check(EngineRun.SeedCopy(other, run) == run && Kept(EdbSave.Open(run)) == "", "the run's copy of an unchanged model");
+                    Check(EngineRun.SeedCopy(other, run) == run && Kept(EdbSave.Open(run)) == Kept(link.Model), "the run's copy of an unchanged model");
                     var again = Open(other);
                     PanelObjects.Set(again.Model, line, "SL2", again.Model.Stories[1].Name, [[0, 4000], [6000, 4000]], "", 0);
-                    Check(EngineRun.EditIntoCopy(CsiProgram.Etabs, other, again.Model, run).Path == run && Kept(EdbSave.Open(run)) == "" && Said(EdbSave.Open(run)) == gauges, "the run's copy of a changed one");
+                    Check(EngineRun.EditIntoCopy(CsiProgram.Etabs, other, again.Model, run).Path == run && Kept(EdbSave.Open(run)) == Kept(again.Model) && Said(EdbSave.Open(run)) == gauges, "the run's copy of a changed one");
                     File.Delete(run);
                     // A story put in at the top.
                     Run(again, "define_stories", """{"stories":[{"name":"Story1","height":3000,"was":"Story1"},{"name":"Story2","height":3000,"was":"Story2"},{"name":"Story3","height":3000}]}""");
                     said = again.SaveIntoOpenedFile() ?? "";
-                    Check(Kept(Open(other).Model) == Kept(again.Model) && Kept(again.Model).Contains("SL2") && List(other, 7)[0].Field("Story")!.Number == 3, "a story added: " + said);
+                    Check(Kept(Open(other).Model) == Kept(again.Model) && Kept(again.Model).Contains("SL2"), "a story added: " + said);
                     var whole = RecordCoverage.Check(ProgramFile.Read(other), RecordLayouts.Shipped("ETABS")).Where(r => !r.Same).ToList();
                     Check(whole.Count == 0, "the file does not read back whole");
                     foreach (var name in new[] { "SP1", "SP2" }) PanelObjects.Delete(link.Model, panel, name);
                     PanelObjects.Delete(link.Model, line, "SL1");
                     said = link.SaveIntoOpenedFile() ?? "";
-                    Check(!File.Exists(PanelsKept.CleanCopy(path)) && !File.Exists(PanelsKept.FileFor(path)) && List(path, 7).Count + List(path, 8).Count == 0 && ProgramFile.Read(path).Data.Length == plain.Length && !said.Contains("guess"), "all deleted: " + said + " " + Files());
+                    Check(Files() == "a.EDB, b.EDB" && List(path, 7).Count + List(path, 8).Count == 0 && ProgramFile.Read(path).Data.Length == plain.Length && !said.Contains("guess"), "all deleted: " + said + " " + Files());
                 }
                 finally { Directory.Delete(folder, true); }
             });
@@ -317,6 +312,40 @@ static class PanelObjectTests
                     Check(r.Written, string.Join("; ", r.Refused));
                     var last = EdbSave.Open(output);
                     Check(Said(last) == Said(back) && PanelObjects.All(last, line).Count == 2 && last.DefinitionTables![PanelObjects.QuadGaugeProperties].Count == 1, Said(last) + " / " + Said(back));
+                }
+                finally { File.Delete(output); }
+            });
+        }
+        // The saves of ETABS Ultimate 23.2 of 2026-12-30 (one-check/results: ULT with a slab panel, a support line, slab rebar and strips, DSL with
+        // the design settings), not in the public repo. CPM_ETABS_ULT is that results folder.
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_ULT") is { Length: > 0 } ultimate && Directory.Exists(Path.Combine(ultimate, "ULT")))
+        {
+            yield return ("panel objects: ETABS Ultimate's own files are read whole and written back byte for byte", () =>
+            {
+                foreach (var f in new[] { "ULT", "DSL/DL1", "DSL/DL2" }.Select(d => Path.Combine(ultimate, d)).Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.EDB")))
+                {
+                    var whole = RecordCoverage.Check(ProgramFile.Read(f), RecordLayouts.Shipped("ETABS")).Where(r => !r.Same).ToList();
+                    Check(whole.Count == 0, $"{Path.GetFileName(f)} does not read back whole");
+                    var own = CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(f)!.Model;
+                    var r = EdbSave.Save(f, own, Temp());
+                    Check(r is { Edits.Count: 0, Refused.Count: 0 }, $"{Path.GetFileName(f)} untouched: {string.Join("; ", r.Refused.Concat(r.Edits))}");
+                }
+            });
+            yield return ("panel objects: a slab panel and a support line drawn in the Engine are ETABS's own records", () =>
+            {
+                var output = Temp();
+                try
+                {
+                    var (source, drawn) = (Path.Combine(ultimate, "DSL", "DL2", "DL2.EDB"), Path.Combine(ultimate, "ULT", "ULT3-line.EDB"));
+                    var (m, own) = (EdbSave.Open(source), EdbSave.Open(drawn));
+                    foreach (var kind in new[] { PanelObjects.Of("slab_panel"), PanelObjects.Of("support_line") })
+                        foreach (var o in PanelObjects.All(own, kind)) PanelObjects.Set(m, kind, o.Name, o.Story, o.Points, "", 0);
+                    var r = EdbSave.Save(source, m, output);
+                    Check(r.Written && r.Refused.Count == 0, string.Join("; ", r.Refused));
+                    // Everything but the first item, the object's own GUID.
+                    string Said(Value v) => v.Class + v.Text + (v.Items is null ? v.Double.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "/" + v.Number : "[" + string.Join(" ", v.Items.Select(Said)) + "]");
+                    string All(string f) => string.Join("\n", new[] { 7, 8 }.SelectMany(i => ProgramModel.Open(f).Section(4).Items![i].Items!).Select(o => string.Join(" ", o.Items!.Skip(1).Select(Said))));
+                    Check(All(output) == All(drawn), All(output) + "\n/\n" + All(drawn));
                 }
                 finally { File.Delete(output); }
             });

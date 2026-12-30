@@ -55,10 +55,13 @@ static class DesignChoicesTests
             var m = Small();
             Set(m, "procedure", "B1@Story1", "Composite Beam Design");
             Check(Said(E2kWriter.Write(m).Split('\n')).Contains("\"B1\" \"STORY1\" DESIGN \"COMPOSITE\""), "the word");
+            // The word ETABS Ultimate writes (ULT4, 2026-12-30).
             Set(m, "procedure", "B2@Story1", "No Design");
+            Check(Said(E2kWriter.Write(m).Split('\n')).Contains("\"B2\" \"STORY1\" DESIGN \"NODESIGN\""), "ETABS's word for no design");
+            Set(m, "procedure", "B2@Story1", "Concrete Frame Design");
             var left = new List<string>();
             var text = E2kWriter.Write(m, null, left);
-            Check(text.Contains("\"COMPOSITE\"", StringComparison.Ordinal) && !text.Contains("\"NONE\"", StringComparison.Ordinal) && left.Count == 1 && left[0].StartsWith("B2@Story1", StringComparison.Ordinal), string.Join("; ", left));
+            Check(text.Contains("\"COMPOSITE\"", StringComparison.Ordinal) && !text.Contains("\"CONCRETE\"", StringComparison.Ordinal) && left.Count == 1 && left[0].StartsWith("B2@Story1", StringComparison.Ordinal), string.Join("; ", left));
             Set(m, "procedure", "B1@Story1", "");
             Check(ProgramForms.PreferenceExtras(m, "procedure").Count == 1, "not put back");
             foreach (var (frame, to) in new[] { ("B1@Story1", "Concrete Frame Design"), ("B2@Story1", "Steel Frame Design") })
@@ -95,7 +98,7 @@ static class DesignChoicesTests
             Check(!CsiProMax.Assistant.Tools.ProgramTools.Chat(CsiProMax.Assistant.Etabs.CsiProgram.Safe).Any(t => t.Name == tool.Name), "offered in SAFE, whose file is another");
         });
 
-        yield return ("design choices: the Design menu has ETABS's slab and concrete shell items, and none of them only sends to ETABS but the stories", () =>
+        yield return ("design choices: the Design menu has ETABS's slab and concrete shell items, and none of them only sends to ETABS but the slab stories and the shell design requests", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "[\"Concrete Shell Design\", shell]", "\"m:etg:stories:slab\"", "async function etgRows(", "case \"resetOver\"", "case \"stripOver\"" })
