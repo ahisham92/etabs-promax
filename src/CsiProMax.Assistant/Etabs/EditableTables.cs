@@ -141,6 +141,13 @@ public static class EditableTables
         return PatternsNotShown = note;
     }
 
+    /// <summary>Stops before a table that damages SAP2000's open model is sent (SapKept.IsDesignTarget, 2026-12-30).</summary>
+    internal static void NoDesignTargets(ICsiLink e, string key)
+    {
+        if (e.Program.Key == CsiProgram.Sap2000.Key && CsiProMax.Model.SapKept.IsDesignTarget(key))
+            throw new EtabsException($"{e.Program.Name}'s table '{key}' was not sent, and nothing was changed: {CsiProMax.Model.SapKept.DesignTargetsWhy}. Set the targets in {e.Program.Name}'s own form.");
+    }
+
     /// <summary>What the last <see cref="ShowEveryPattern"/> could not select for display: empty when every pattern shows.</summary>
     public static string PatternsNotShown { get; private set; } = "";
 
@@ -166,6 +173,7 @@ public static class EditableTables
         // and putting them back is refused too (0.4.22 and 0.4.34 field tests): it is never written here.
         if (e.Program.Key == CsiProgram.Sap2000.Key && string.Equals(key, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase))
             throw new EtabsException($"{program} does not take its 'Load Pattern Definitions' table back (every import is refused and leaves no load patterns), so it cannot {what}. Use add_load_pattern, or Define > Load Patterns in {program}.");
+        NoDesignTargets(e, key);
         // Worked out before the program's thread is entered: an older version leaves out fields it does not have.
         var version = OlderProgram.VersionOf(e);
         // ETABS only: the forms were copied from ETABS 23.2, and SAP2000 and SAFE have versions of their own.

@@ -44,7 +44,9 @@ public static class SapDesignAtRun
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
         foreach (var k in SapKept.TakeOut(tables))
         {
-            if (items.Contains(k) || SapKept.IsTarget(k)) continue;
+            if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
+            // Bracing chosen in the Engine's form until 2026-12-30 has ETABS's words; SAP2000's are RelDist and AbsDist.
+            if (k.Field == "DistType" && DesignSelections.SapDistance(k.Value) is var word && word != k.Value) { items.Add(k with { Value = word }); continue; }
             // SAP2000 works these two out itself (its field list has them as not importable): a concrete's code from the code's own table, a soil's
             // option from its points. A code given with no values of its own still needs its row there.
             if (k.Field == "StrainOpt") continue;
@@ -61,6 +63,11 @@ public static class SapDesignAtRun
         }
         return items;
     }
+
+    /// <summary>The steel design targets of the model, which are never sent (SapKept.IsDesignTarget); null when it has none.</summary>
+    internal static string? DesignTargetsSaid(Dictionary<string, List<Dictionary<string, string>>> tables) =>
+        SapKept.TakeOut(tables.ToDictionary(t => t.Key, t => t.Value.Select(r => new Dictionary<string, string>(r, r.Comparer)).ToList(), StringComparer.OrdinalIgnoreCase)).Where(k => SapKept.IsDesignTarget(k.Table)).ToList() is { Count: > 0 } targets
+            ? $"Not put into SAP2000, as {SapKept.DesignTargetsWhy}: {SapKept.Names(targets)}. Type them in SAP2000's own form if its steel design needs them; the analysis results do not depend on them." : null;
 
     const string Mechanical = "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES";
 
@@ -85,7 +92,9 @@ public static class SapDesignAtRun
                 if (!taken) again.Remove(kind);
             }
             var targets = tables.GetValueOrDefault("JOINT COORDINATES")?.Count(r => r.GetValueOrDefault("TargetGX") is { Length: > 0 }) ?? 0;
+            var typed = DesignTargetsSaid(tables); // before ToPut, which takes the rows out
             Put(link, ToPut(tables, again), said);
+            if (typed is not null) said.Add(typed);
 // The Engine's own Analyze > Modify Undeformed Geometry has moved the joints towards them, and the moved joints are in the file (2026-12-30).
             var shaped = tables.GetValueOrDefault("JOINT COORDINATES")?.Exists(r => r.GetValueOrDefault("TargetCase") is { Length: > 0 } && r.GetValueOrDefault("OriginalGX") is { Length: > 0 }) == true;
             if (targets > 0) said.Add(shaped ? $"The model was run in the shape Analyze > Modify Undeformed Geometry gave it for the target position{(targets == 1 ? "" : "s")} of {targets} joint{(targets == 1 ? "" : "s")}. Use it again if the loaded shape is not close enough yet."
@@ -105,11 +114,19 @@ public static class SapDesignAtRun
         {
             if (names.Value.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table || Rows(link, table.Key) is not { Count: > 0 } rows) continue;
             // An item SAP2000's table does not show says nothing.
-            var other = Missing(rows, [.. group.Where(i => rows.Exists(r => (i.Key.Length == 0 || r.GetValueOrDefault(i.Key) == i.Object) && r.GetValueOrDefault(i.Field) is { Length: > 0 }))]);
+            // Nor does the same choice under SAP2000's other name for it: nobody had set it, and the Run made it the user's in 74 steel frames (RMEC, 2026-12-30).
+            var other = Missing(rows, [.. group.Where(i => rows.Exists(r => (i.Key.Length == 0 || r.GetValueOrDefault(i.Key) == i.Object) && r.GetValueOrDefault(i.Field) is { Length: > 0 } shown && !SameChoice(shown, i.Value)))]);
             if (other.Count == 0) continue;
             if (other[0].Key.Length > 0) Put(link, other, said);
             else said.Add($"{link.Program.Name} did not read {(other.Count == 1 ? "a preference" : "preferences")} as the Engine wrote {(other.Count == 1 ? "it" : "them")}: {SapKept.Names(other)}. Check {(other.Count == 1 ? "it" : "them")} in its form.");
         }
+    }
+
+    /// <summary>"Method 1 - EC3", "Method 1 - ENV 1993-1-1:1992" and "Method 1": one choice, which SAP2000 names the first way while it is its own and the second once it is set.</summary>
+    internal static bool SameChoice(string a, string b)
+    {
+        static string First(string x) => x.Split(" - ")[0].Trim();
+        return !double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _) && First(a).Equals(First(b), StringComparison.OrdinalIgnoreCase);
     }
 
     internal static List<SapKept.Item> InferredItems(Dictionary<string, List<Dictionary<string, string>>> tables, IReadOnlySet<string> again) =>
@@ -161,11 +178,17 @@ public static class SapDesignAtRun
         foreach (var group in items.GroupBy(i => i.Table))
         {
             if (names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table) { missed.AddRange(group); why.Add($"{program} has no table {group.Key}"); continue; }
+            // SAP2000 stops in a box of its own after 20 errors, and nobody may be there to answer it (RMEC, 2026-12-30: 3 minutes lost, 60 times one word
+            // it did not know). So each word meant for many frames is tried once first, and one it refuses is not sent for the others.
+            var send = group.ToList();
+            if (!send[0].WholeRow && send.Select(i => i.Object).Distinct().Count() >= 20 && Words(send) is { Count: > 0 } words && Send(link, table.Key, words) is not null)
+                foreach (var one in words)
+                    if (Send(link, table.Key, [one]) is { } no) { why.Add(no); send.RemoveAll(i => i.Field == one.Field && i.Value == one.Value); }
             // Overwrites are sent whole, preferences too; when a table is refused, each field is sent on its own, so one word SAP2000 does not know stops nothing else.
-            if (Send(link, table.Key, [.. group]) is { } refused)
+            if (send.Count > 0 && Send(link, table.Key, send) is { } refused)
             {
-                if (group.First().WholeRow || group.Select(i => i.Field).Distinct().Count() == 1) why.Add(refused);
-                else foreach (var one in group.GroupBy(i => i.Field)) if (Send(link, table.Key, [.. one]) is { } no) why.Add(no);
+                if (send[0].WholeRow || send.Select(i => i.Field).Distinct().Count() == 1) why.Add(refused);
+                else foreach (var one in send.GroupBy(i => i.Field)) if (Send(link, table.Key, [.. one]) is { } no) why.Add(no);
             }
             missed.AddRange(Missing(Rows(link, table.Key), [.. group]));
         }
@@ -174,6 +197,10 @@ public static class SapDesignAtRun
         if (put > 0) said.Add($"{put} {word}{(put == 1 ? "" : "s")} put into {program} through its own tables: {SapKept.Names(items.Except(missed).ToList())}.");
         if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} {word}{(missed.Count == 1 ? "" : "s")}, so its {(word == "setting" ? "analysis and design are" : "design is")} without {(missed.Count == 1 ? "it" : "them")}: {SapKept.Names(missed)}.{(why.Count > 0 ? " " + why[0] : "")}");
     }
+
+    /// <summary>One item for each word of a choice in them; a number is taken as it is.</summary>
+    internal static List<SapKept.Item> Words(List<SapKept.Item> items) =>
+        [.. items.Where(i => !double.TryParse(i.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)).DistinctBy(i => (i.Field, i.Value))];
 
     static dynamic Design(dynamic m, string api) => api switch { "DesignSteel" => m.DesignSteel, "DesignConcrete" => m.DesignConcrete, "DesignAluminum" => m.DesignAluminum, _ => m.DesignColdFormed };
 

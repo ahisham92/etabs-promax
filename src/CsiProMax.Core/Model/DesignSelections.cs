@@ -135,10 +135,13 @@ public static class DesignSelections
     /// <summary>The fields of such a table, without the frame's.</summary>
     public static string[] AlongFields(StructuralModel m, string table) => Sap(m) ? [.. DefineTables.SapHinges[table].Where(f => f != "Frame")] : [.. AssignTables.Tables[table].Fields.Select(f => f.Key)];
 
+    /// <summary>SAP2000's own word for a distance's kind along a frame: its bracing tables took RelDist and gave it back (SAP2000 26.3, 2026-12-30).</summary>
+    public static string SapDistance(string word) => word.StartsWith("Rel", StringComparison.OrdinalIgnoreCase) ? "RelDist" : word.StartsWith("Abs", StringComparison.OrdinalIgnoreCase) ? "AbsDist" : word;
+
     public static void SetAlong(StructuralModel m, LineAssign a, string table, IEnumerable<Dictionary<string, string>> rows)
     {
         if (!Sap(m)) { AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [.. rows.Select(r => new Dictionary<string, string>(r))] }); return; }
-        SetTable(m, table, r => r.GetValueOrDefault("Frame") == a.Label, rows.Select(r => new Dictionary<string, string>(r.Prepend(KeyValuePair.Create("Frame", a.Label)), StringComparer.OrdinalIgnoreCase)));
+        SetTable(m, table, r => r.GetValueOrDefault("Frame") == a.Label, rows.Select(r => new Dictionary<string, string>(r.Select(f => f.Key == "DistType" ? KeyValuePair.Create(f.Key, SapDistance(f.Value)) : f).Prepend(KeyValuePair.Create("Frame", a.Label)), StringComparer.OrdinalIgnoreCase)));
     }
 
     static void SetTable(StructuralModel m, string table, Predicate<Dictionary<string, string>> old, IEnumerable<Dictionary<string, string>> rows)
