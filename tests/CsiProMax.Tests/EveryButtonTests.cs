@@ -189,6 +189,14 @@ static class EveryButtonTests
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("v.UseMMFiles = mm || \"Program Determined\"", StringComparison.Ordinal), "memory-mapped files back to Program Determined");
+            Check(page.Contains("o.name = names[i]", StringComparison.Ordinal), "an object's rows are found by its name: a wall hinge, added frame hinges, turned shells");
+            var link = Frame("etabs");
+            var one = link.Model.LineAssigns[0];
+            Ok(link, "assign_frame_data", $$$"""{"objects":["{{{one.Label}}}@{{{one.Story}}}"],"offset_i":0.2,"offset_j":0.1,"rigid_zone":0.5,"tables":{"Frame Assignments - End Length Offsets":[{"OffsetOpt":"User","OffsetI":"0.2","OffsetJ":"0.1","RigidFact":"0.5","SelfWtOpt":"Clear Length"}]}}""");
+            var shown = AssignTables.Shown(one)[AssignTables.EndOffsets][0];
+            Check(PropertyDefs.Value(one.Extra, "LENGTHOFFI") == "0.2" && shown["SelfWtOpt"] == "Clear Length" && shown["RigidFact"] == "0.5", "the end length offsets form's row");
+            Ok(link, "assign_frame_data", $$$"""{"objects":["{{{one.Label}}}@{{{one.Story}}}"],"tables":{"Frame Assignments - End Length Offsets":[{"OffsetOpt":"Auto","OffsetI":"0","OffsetJ":"0","RigidFact":"0","SelfWtOpt":"Auto"}]}}""");
+            Check(PropertyDefs.Value(one.Extra, "LENGTHOFFI") is null && one.Tables?.ContainsKey(AssignTables.EndOffsets) != true, "back to automatic");
             Check(page.Contains("IceThick: String(+(+ice / per)", StringComparison.Ordinal), "the ice thickness is typed in mm or in and sent in the model's own unit");
         });
 
@@ -223,6 +231,8 @@ static class EveryButtonTests
                 ("assign_frame_data", $$$"""{"objects":["C1@Story1"],"tables":{"{{{wind}}}":[{"IsLoaded":"Yes","IceThick":"10","CoeffType":"User","UserCoeff":"1.4"}]}}"""),
                 ("assign_frame_data", $$$"""{"objects":["C2@Story1"],"tables":{"{{{wind}}}":[{"IsLoaded":"No","IceThick":"0","CoeffType":"Program Calculated","UserCoeff":""}]}}"""),
                 ("assign_frame_data", $$$"""{"objects":["C3@Story1"],"tables":{"{{{wind}}}":[{"IsLoaded":"Yes","IceThick":"0","CoeffType":"Program Calculated","UserCoeff":""}]}}"""),
+                ("assign_frame_data", """{"objects":["C4@Story1"],"tables":{"Frame Assignments - End Length Offsets":[{"OffsetOpt":"User","OffsetI":"0.2","OffsetJ":"0.1","RigidFact":"0.5","SelfWtOpt":"Clear Length"}]}}"""),
+                ("assign_frame_data", """{"objects":["B1@Story1"],"tables":{"Frame Assignments - End Length Offsets":[{"OffsetOpt":"Auto","OffsetI":"0","OffsetJ":"0","RigidFact":"0","SelfWtOpt":"Full Length"}]}}"""),
                 ("define_table_rows", """{"table":"Load Case Definitions - Damping - Modal","name":"Live","rows":[{"DampType":"Constant","ConstDamp":"0.05"}]}"""),
                 ("define_e2k_item", Item("NAMED FRAME RELEASES", "CPM-FR", "NAMEDFRELEASE \"CPM-FR\" RELEASE \"M2I M3I M3J\"", "NAMEDFRELEASE \"CPM-FR\"")),
                 ("define_e2k_item", Item("NAMED FRAME MODIFIERS", "CPM-FM", "NAMEDFMODIFIER \"CPM-FM\" PROPMODI33 0.35")),
@@ -230,6 +240,9 @@ static class EveryButtonTests
                 ("delete_definition", """{"kind":"function","name":"UnifTH"}"""),
                 ("set_program_form", """{"table":"Analysis Options - Design and Response Recovery Options","values":{"UseMMFiles":"No"}}"""));
             Dictionary<string, string> Wind(string label) => EdbModel.MeaningOf(back.LineAssigns.First(a => a.Label == label && a.Story == "Story1"), wind);
+            Dictionary<string, string> Ends(string label) => AssignTables.Shown(back.LineAssigns.First(a => a.Label == label && a.Story == "Story1"))[AssignTables.EndOffsets][0];
+            Check(Ends("C4")["SelfWtOpt"] == "Clear Length" && Ends("C4")["OffsetI"] == "0.2" && Ends("C4")["RigidFact"] == "0.5", "a column's end length offsets");
+            Check(Ends("B1") is { } b1 && b1["SelfWtOpt"] == "Full Length" && b1["OffsetOpt"] == "Auto", "a beam's self weight option alone");
             Check(Wind("C1").GetValueOrDefault("IceThick") == "10" && Wind("C1").GetValueOrDefault("UserCoeff") == "1.4", "the ice and the coefficient");
             Check(Wind("C2").GetValueOrDefault("IsLoaded") == "No" && Wind("C3").Count == 0, "a frame not loaded, and one with the program's own");
             var text = E2kWriter.Write(back);

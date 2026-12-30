@@ -19,7 +19,7 @@ public static partial class EdbModel
 
     /// <summary>The tables the file's records hold and the Engine writes: the rows are compared by what they mean.</summary>
     public static readonly string[] RecordTables = [FrameMassTable, AreaMassTable, JointMassTable, AssignTables.PartialFixity, AssignTables.Insertion, AreaMaterialTable, AutoEdgeTable, FrameMeshTable, FloorMeshTable,
-        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, OpenWindTable];
+        FrameLimitsTable, FrameMaterialTable, FrameCrackingTable, AreaCrackingTable, AreaThicknessTable, AreaInsertionTable, OpenWindTable, AssignTables.EndOffsets];
 
     /// <summary>A frame's open structure wind: whether the wind loads it, its ice thickness and a net force coefficient of the user's
     /// (138 of series 3). Its LINELOAD line says the last two.</summary>
@@ -120,6 +120,8 @@ public static partial class EdbModel
                 if (EdbEdits.FrameMaterialOf(f) is var over and > 0) Put(a, FrameMaterialTable, new() { ["Material"] = Material(over) });
                 if (EdbEdits.OpenWindOf(f) is var (loaded, ice, coefficient) && (!loaded || ice != 0 || coefficient is not null))
                     Put(a, OpenWindTable, new() { ["IsLoaded"] = loaded ? "Yes" : "No", ["IceThick"] = N(ice), ["CoeffType"] = coefficient is null ? "Program Calculated" : "User", ["UserCoeff"] = coefficient is { } own ? N(own) : "" });
+                // The words hold the offsets themselves; the row's option is left out of Set's reading of them by giving none.
+                if (EdbEdits.SelfWeightOf(f) is var weight and > 0) Put(a, AssignTables.EndOffsets, new() { ["SelfWtOpt"] = AssignTables.SelfWeightOptions[weight] });
                 if (EdbEdits.CrackingOf(f)) Put(a, FrameCrackingTable, new() { ["Consider"] = "Yes" });
             }
             var areas = model.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => g.First());
@@ -260,6 +262,11 @@ public static partial class EdbModel
             if ((row.GetValueOrDefault("IsLoaded") ?? "").Trim().Equals("No", StringComparison.OrdinalIgnoreCase)) o["IsLoaded"] = "No";
             if (Num(row.GetValueOrDefault("IceThick"), out var ice) && ice != 0) o["IceThick"] = N(ice);
             if ((row.GetValueOrDefault("CoeffType") ?? "").Trim().StartsWith("User", StringComparison.OrdinalIgnoreCase)) o["UserCoeff"] = Num(row.GetValueOrDefault("UserCoeff"), out var own) ? N(own) : "0";
+            return o;
+        }
+        if (table.Equals(AssignTables.EndOffsets, StringComparison.OrdinalIgnoreCase))
+        {
+            if (row.GetValueOrDefault("SelfWtOpt") is { Length: > 0 } weight && weight != "Auto") o["SelfWtOpt"] = weight;
             return o;
         }
         if (table.Equals(FrameLimitsTable, StringComparison.OrdinalIgnoreCase))

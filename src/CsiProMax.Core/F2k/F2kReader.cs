@@ -284,6 +284,16 @@ public static class F2kReader
         foreach (var r in T("AREA ASSIGNMENTS - AREA SPRINGS"))
             if (areaAssigns.TryGetValue(S(r, "UniqueName", S(r, "Unique Name")), out var a)) PropertyDefs.Put(a.Extra, "SPRINGPROP", Quote(S(r, "Spring Property")));
 
+        // Shell uniform load sets and the slabs that have one, as the Engine's forms keep them.
+        var sets = T("SHELL UNIFORM LOAD SETS").Select(r => new Dictionary<string, string> { ["Name"] = S(r, "Name"), ["LoadPattern"] = S(r, "Load Pattern"), ["LoadValue"] = S(r, "Load Value", "0") }).Where(r => r["Name"].Length > 0).ToList();
+        if (sets.Count > 0)
+        {
+            (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Shell Uniform Load Sets"] = sets;
+            foreach (var r in T("AREA LOAD ASSIGNMENTS - UNIFORM LOAD SETS"))
+                if (areaAssigns.TryGetValue(S(r, "UniqueName", S(r, "Unique Name")), out var a))
+                    AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.AreaLoadSet] = [new() { ["LoadSet"] = S(r, "Load Set") }] });
+        }
+
         // The size of each point load for punching (F2kWriter's X and Y Dimension).
         foreach (var r in T("JOINT LOADS ASSIGNMENTS - FORCE").Where(r => D(r, "X Dimension") > 0 || D(r, "Y Dimension") > 0))
         {

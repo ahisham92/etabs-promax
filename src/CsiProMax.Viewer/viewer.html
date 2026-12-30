@@ -13753,7 +13753,8 @@ async function sapSetEach(tool, names, tablesOf, extra) {
 // Every selected joint's rows by table.
 async function sapObjRows(names) {
   const pd = (await hmRun("property_definitions", {objects: names}, true)).result; if (!pd) return null;
-  const by = {}; (pd.objects || []).forEach((o, i) => by[names[i]] = o.tables || {}); return {pd, by};
+  // Each object under its own name too: the forms that add to what is there look it up by it (without it a wall hinge went to "undefined", and Add took a frame's hinges off).
+  const by = {}; (pd.objects || []).forEach((o, i) => { o.name = names[i]; by[names[i]] = o.tables || {}; }); return {pd, by};
 }
 
 // ---- SAP2000 26.3's Assign > Joint Loads and Frame Loads forms, each built from SAP2000's own form (pictures in
@@ -16073,7 +16074,7 @@ async function etaFrameReleases() {
 // Frame Assignment - End Length Offsets: Automatic from Connectivity or Define Lengths (End-I, End-J), Rigid-zone factor,
 // and the Frame Self Weight Option (Auto, Full Length, Clear Length).
 async function etaFrameOffsets() {
-  const f = await etaFirst("f"), s = etaSmall(), T = "Frame Assignments - End Length Offsets", r = (f.t[T] || [])[0] || {}, user = !!(+f.o.offset_i || +f.o.offset_j) || /user|define/i.test(r.OffsetOpt || "");
+  const f = await etaFirst("f"), s = etaSmall(), T = "Frame Assignments - End Length Offsets", r = (f.t[T] || [])[0] || {}, user = !!(+f.o.offset_i || +f.o.offset_j) || f.o.offset_user || /user|define/i.test(r.OffsetOpt || "");
   const sw = /full/i.test(r.SelfWtOpt || "") ? "full" : /clear/i.test(r.SelfWtOpt || "") ? "clear" : "auto";
   const d = dialog("Frame Assignment - End Length Offsets", `${etaCss}<div class="etaF"><fieldset><legend>End Offset Along Length</legend><label><input type="radio" name="oA" value="auto" ${user ? "" : "checked"}> Automatic from Connectivity</label><label><input type="radio" name="oA" value="user" ${user ? "checked" : ""}> Define Lengths</label>
     <div style="display:grid;grid-template-columns:70px 110px 30px;gap:6px;align-items:center;margin-left:30px"><span>End-I</span><input id="oI" value="${s.out(f.o.offset_i || 0)}"><span>${s.unit}</span><span>End-J</span><input id="oJ" value="${s.out(f.o.offset_j || 0)}"><span>${s.unit}</span></div>
@@ -16084,8 +16085,8 @@ async function etaFrameOffsets() {
       const user = q(d, "[name=oA]:checked").value === "user", i = user ? s.in(q(d, "#oI").value.trim() || 0) : 0, j = user ? s.in(q(d, "#oJ").value.trim() || 0) : 0, rz = +(q(d, "#oR").value.trim() || 0), w = q(d, "[name=oW]:checked").value;
       if (![i, j, rz].every(isFinite) || i < 0 || j < 0) { formError(d, "The lengths are numbers, 0 or more."); return false; }
       if (rz < 0 || rz > 1) { formError(d, "The rigid-zone factor is from 0 to 1."); return false; }
-      const row = user || w !== "auto" ? [{OffsetOpt: user ? "User" : "Auto", OffsetI: String(i), OffsetJ: String(j), RigidFact: String(rz), SelfWtOpt: w === "full" ? "Full Length" : w === "clear" ? "Clear Length" : "Auto"}] : [];
-      return etaDone(await hmRun("assign_frame_data", {objects: n, offset_i: i, offset_j: j, rigid_zone: rz, tables: {[T]: row}}));
+      const row = [{OffsetOpt: user ? "User" : "Auto", OffsetI: String(i), OffsetJ: String(j), RigidFact: String(rz), SelfWtOpt: w === "full" ? "Full Length" : w === "clear" ? "Clear Length" : "Auto"}];
+      return etaDone(await hmRun("assign_frame_data", {objects: n, ...(user ? {offset_i: i, offset_j: j, rigid_zone: rz} : {}), tables: {[T]: row}}));
     }), {width: 290});
   const sync = () => { const user = q(d, "[name=oA]:checked").value === "user"; ["#oI", "#oJ"].forEach(id => { q(d, id).disabled = !user; if (!user) q(d, id).value = ""; else if (q(d, id).value === "") q(d, id).value = "0"; }); };
   d.querySelectorAll("[name=oA]").forEach(x => x.onchange = sync); sync();

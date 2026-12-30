@@ -3844,7 +3844,7 @@ public sealed partial class EdbEdits
         if (rigidFactor is < 0 or > 1) throw Refused($"a rigid zone factor of {rigidFactor}");
         var record = FindFrame(frame);
         var f = record.Items!;
-        if (f[FKind].Number != BeamKind && !IsSafe20 && !IsSafe227) throw Refused($"end offsets on frame {frame}, which is not a beam; the series gave them to a beam");
+        if (f[FKind].Number != BeamKind && !IsSafe20 && !IsSafe227) NotProvenInEtabs($"end offsets on frame {frame}, which is not a beam");
         var length = f[FLength].Double;
         if (offsetI < 0 || offsetJ < 0 || offsetI + offsetJ >= length) throw Refused($"end offsets of {N(offsetI)} and {N(offsetJ)} on a frame {N(length)} long");
         var auto = record.Field("AutoOffset")!;

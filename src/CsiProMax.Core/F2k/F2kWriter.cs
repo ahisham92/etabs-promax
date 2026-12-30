@@ -802,6 +802,15 @@ public static class F2kWriter
         if (surface.Count > 0)
             tables.Add(CsiTableText.Table("AREA LOAD ASSIGNMENTS - UNIFORM", surface.Select(l => (IReadOnlyList<(string, string)>)Row(("UniqueName", l.Area), ("Load Pattern", l.Pattern), ("Direction", "Gravity"), ("Load", N(l.Value!.Value))))));
         loads += surface.Count;
+        // Shell uniform load sets defined in SAFE's own form, and the slabs that have one, in the tables of the same name as ETABS's.
+        if (m.DefinitionTables?.GetValueOrDefault("Shell Uniform Load Sets") is { Count: > 0 } sets)
+        {
+            tables.Add(CsiTableText.Table("SHELL UNIFORM LOAD SETS", sets.Select(r => (IReadOnlyList<(string, string)>)Row(("Name", r.GetValueOrDefault("Name") ?? ""), ("Load Pattern", r.GetValueOrDefault("LoadPattern") ?? ""), ("Load Value", r.GetValueOrDefault("LoadValue") ?? "0")))));
+            var given = m.AreaAssigns.Where(a => string.Equals(a.Story, story, StringComparison.OrdinalIgnoreCase) && areaOf.ContainsKey(a.Label) && AssignTables.Row(a, AssignTables.AreaLoadSet).GetValueOrDefault("LoadSet") is { Length: > 0 } and not "None")
+                .Select(a => (IReadOnlyList<(string, string)>)Row(("UniqueName", areaOf[a.Label]), ("Load Set", AssignTables.Row(a, AssignTables.AreaLoadSet)["LoadSet"]))).ToList();
+            if (given.Count > 0) tables.Add(CsiTableText.Table("AREA LOAD ASSIGNMENTS - UNIFORM LOAD SETS", given));
+            loads += given.Count;
+        }
         var beamOf = lineRows.Where(l => l.Type == "Beam").ToDictionary(l => l.Source.Label, l => l.Label, StringComparer.Ordinal);
         var lineLoads = m.LineLoads.Where(l => string.Equals(l.Story, story, StringComparison.OrdinalIgnoreCase) && beamOf.ContainsKey(l.Object))
             .Select(l => (Beam: beamOf[l.Object], l.Pattern, Value: Gravity(l.Tokens), Type: E2kText.Value(l.Tokens, "TYPE") ?? "")).Where(l => l.Value is not null && l.Type.Equals("UNIFF", StringComparison.OrdinalIgnoreCase)).ToList();

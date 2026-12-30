@@ -183,6 +183,8 @@ public static partial class EdbSave
                     var on = row.ContainsKey("Consider");
                     Do($"{label}: considered for floor cracking {(on ? "Yes" : "No")}", e => e.SetFloorCracking(U(), true, on));
                 }
+                else if (table == AssignTables.EndOffsets)
+                    Do($"{label}: self weight option {AssignTables.SelfWeightOptions[AssignTables.SelfWeightOf(a)]}", e => e.SetSelfWeightOption(U(), AssignTables.SelfWeightOf(a)));
                 else if (table == EdbModel.OpenWindTable)
                 {
                     var loaded = !row.ContainsKey("IsLoaded");
@@ -329,7 +331,7 @@ public static partial class EdbSave
                 }
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
-            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable]);
+            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable, AssignTables.EndOffsets]);
         Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
