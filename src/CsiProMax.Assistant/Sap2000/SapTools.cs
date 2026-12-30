@@ -173,7 +173,7 @@ public static class SapTools
             """, Ask.Never, CheckDisplacement),
 
         new("run_design",
-            "Runs SAP2000's steel, concrete, aluminum and cold formed steel frame design (its own codes, as the model is set) on the analysed model. A kind the model has no frames of is named in notes. Concrete shell design has no start in SAP2000's API: Design > Concrete Shell Design starts it. The engineer is always asked first.",
+            "Runs SAP2000's steel, concrete, aluminum and cold formed steel frame design (its own codes, as the model is set) on the analysed model. A kind the model has no frames of is named in notes. Concrete shell design needs no start: SAP2000 gives its tables once the model is analysed. The engineer is always asked first.",
             """{"type":"object","properties":{"steel":{"type":"boolean","description":"Default true."},"concrete":{"type":"boolean","description":"Default true."},"aluminum":{"type":"boolean","description":"Default true."},"cold_formed":{"type":"boolean","description":"Default true."}}}""",
             Ask.Always, RunDesign, _ => "Run the frame design"),
 

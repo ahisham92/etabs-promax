@@ -1407,6 +1407,23 @@ public static partial class SdbSave
             foreach (var table in new[] { "AREA SECTION PROPERTY DESIGN PARAMETERS", "AREA SECTION PROPERTY - TIME DEPENDENT" })
                 if (engine.TryGetValue(table, out var per)) engine[table] = per.Where(r => names.Contains(S(r, "Section"))).ToList();
         }
+        // SAP2000 has a design row for every shell section: None and Default where the Engine's form leaves a word out, and covers only
+        // for the layers the section has (form Concrete Shell Section Design Parameters; 2026-12-30: a section put back to Default was
+        // refused as "left out", and its row taken away).
+        const string shellDesign = "AREA SECTION PROPERTY DESIGN PARAMETERS";
+        foreach (var had in file.GetValueOrDefault(shellDesign) ?? [])
+        {
+            if (!(engine.GetValueOrDefault("AREA SECTION PROPERTIES") ?? []).Any(r => S(r, "Section") == S(had, "Section"))) continue;
+            if (!engine.TryGetValue(shellDesign, out var rows)) engine[shellDesign] = rows = [];
+            var at = rows.FindIndex(r => S(r, "Section") == S(had, "Section"));
+            var row = at < 0 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Section"] = S(had, "Section") } : new(rows[at], StringComparer.OrdinalIgnoreCase);
+            foreach (var (field, word) in new[] { ("RebarMat", "None"), ("RebarOpt", "Default") }) if (S(row, field).Length == 0) row[field] = word;
+            var layers = S(row, "RebarOpt").Equals("One Layer", StringComparison.OrdinalIgnoreCase) ? 1 : S(row, "RebarOpt").Equals("Two Layers", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+            foreach (var (cover, from) in new[] { ("CoverTop1", 1), ("CoverTop2", 1), ("CoverBot1", 2), ("CoverBot2", 2) })
+                if (layers < from) row.Remove(cover);
+                else if (S(row, cover).Length == 0) row[cover] = "0";
+            if (at < 0) rows.Add(row); else rows[at] = row;
+        }
         // A frame section the Engine deleted takes its concrete column or beam rebar row with it, as SAP2000 deletes it
         // (every-command test 2026-12-06, delete_definition).
         if (engine.TryGetValue("FRAME SECTION PROPERTIES 01 - GENERAL", out var general))
@@ -1958,6 +1975,7 @@ public static partial class SdbSave
         [SdbEdits.MassTable] = ["AutoBridge", "BridgeObj"], [SdbEdits.MassByWeightTable] = ["AutoBridge", "BridgeObj"],
         // An area's mesh and overwrites have only the columns their own kind uses (Q1m2, Q1j, Q1k, 2026-12-23).
         [SdbEdits.AreaMeshTable] = ["Number1", "Number2", "Max1", "Max2", "PtsFromLine", "PtsFromPt", "RotAngle", "GenMaxSize", "SubMeshSize"],
+        ["AREA SECTION PROPERTY DESIGN PARAMETERS"] = ["CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2"], ["AREA SECTION PROPERTY - TIME DEPENDENT"] = ["UserValSize"],
         [SdbEdits.AreaThickTable] = ["ThickPat", "ThickPatSF", "Thick1", "Thick2", "Thick3", "Thick4"], [SdbEdits.AreaOffsetTable] = ["OffsetPat", "OffsetPatSF", "Offset1", "Offset2", "Offset3", "Offset4"],
         ["AREA SECTION PROPERTIES"] = ["Arc", "InComp", "CoordSys", "Type", "DrillDOF", "BendThick", "Thickness"],
         ["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"] = ["Temp"], ["MATERIAL PROPERTIES 03A - STEEL DATA"] = ["Temp"], ["MATERIAL PROPERTIES 03B - CONCRETE DATA"] = ["Temp"],
@@ -2023,6 +2041,9 @@ public static partial class SdbSave
         void Change(string table, Dictionary<string, string> old, Dictionary<string, string> r, string what)
         {
             var to = old.Keys.Union(r.Keys, StringComparer.OrdinalIgnoreCase).Where(k => k != "GUID" && Value(S(old, k)) != Value(S(r, k))).ToDictionary(k => k, k => S(r, k), StringComparer.OrdinalIgnoreCase);
+            // A cover SAP2000 no longer lists goes with its layer of bars, and stays unused in the record; the option goes in before the covers.
+            if (table.Equals("AREA SECTION PROPERTY DESIGN PARAMETERS", StringComparison.OrdinalIgnoreCase))
+                to = to.Where(k => k.Value.Length > 0 || !k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Key.StartsWith("Cover", StringComparison.OrdinalIgnoreCase)).ToDictionary(k => k.Key, k => k.Value, StringComparer.OrdinalIgnoreCase);
             // A note typed with another change goes in by its own step (NotesTyped), as the file may have no place for one in this row.
             if (WithNotes.Any(x => x.Table.Equals(table, StringComparison.OrdinalIgnoreCase))) to.Remove("Notes");
             if (to.Count == 0) return;
@@ -3447,6 +3468,10 @@ public static partial class SdbSave
             DoSection($"add shell section {name}{(type is null ? "" : " " + type)} {N(t)}{(bend == t ? "" : "/" + N(bend))} like {from}{(material is null ? "" : " in " + material)}", e =>
             {
                 e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material, drill);
+                // Its reinforcement for concrete shell design and its time-dependent size (2026-12-30).
+                // Twice: a cover and a user's own size have a place in the row only once the choice before them is in.
+                for (var pass = 0; pass < 2; pass++)
+                    FillNew(e, now, name, "Section", t => t.ToUpperInvariant() is "AREA SECTION PROPERTY DESIGN PARAMETERS" or "AREA SECTION PROPERTY - TIME DEPENDENT", k => k is not ("Section" or "GUID"));
                 AreaMods(e, name, r);
             });
         }

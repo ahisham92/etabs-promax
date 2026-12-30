@@ -136,6 +136,16 @@ public static class SapDesignAtRun
         foreach (var group in items.GroupBy(i => i.Table))
         {
             if (names.FirstOrDefault(t => Plain(t.Name) == Plain(group.Key) || Plain(t.Key) == Plain(group.Key)) is not { } table) { missed.AddRange(group); why.Add($"{program} has no table {group.Key}"); continue; }
+            // A table kept whole: every row at once, each checked as a row (a frame has one for each brace).
+            if (group.First().Key == SapKept.RowKey)
+            {
+                var rows = SapKept.Rows(group);
+                try { EditableTables.Put(link, table.Key, DefineTables.Tables.TryGetValue(group.Key, out var its) ? its[0].Key : rows[0].Keys.First(), rows, "put the design settings in"); }
+                catch (EtabsException ex) { why.Add(ex.Message); }
+                var got = Rows(link, table.Key);
+                foreach (var one in group.GroupBy(i => i.Object)) if (!got.Exists(r => Missing([r], [.. one.Select(i => i with { Key = "" })]).Count == 0)) missed.AddRange(one);
+                continue;
+            }
             // Overwrites are sent whole, preferences too; when a table is refused, each field is sent on its own, so one word SAP2000 does not know stops nothing else.
             if (Send(link, table.Key, [.. group]) is { } refused)
             {

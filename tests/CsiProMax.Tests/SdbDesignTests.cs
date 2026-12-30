@@ -115,6 +115,48 @@ static class SdbDesignTests
                 Console.WriteLine($"      {right} settings read as SAP2000 said, {faults.Count} differ, {unread} not read");
                 if (faults.Count > 0) throw new Exception(string.Join("\n", faults.Take(40)));
             });
+        // A shell section's reinforcement for concrete shell design (2026-12-30). CPM_SAP_SHELL = a .sdb with a shell section and a rebar
+        // material (pc-captures/sap-vars/v021.sdb): two layers with four covers, back to Default, and a new section with one layer.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SHELL") is { Length: > 0 } shells)
+            yield return ("sdb design: a shell section's reinforcing layers and covers go into the .sdb", () =>
+            {
+                const string table = "AREA SECTION PROPERTY DESIGN PARAMETERS", sections = "AREA SECTION PROPERTIES";
+                var folder = Directory.CreateTempSubdirectory("cpm-shell").FullName;
+                try
+                {
+                    string At(string n) => Path.Combine(folder, n + ".sdb");
+                    var now = Rows(shells);
+                    var name = now[table][0]["Section"];
+                    foreach (var (k, v) in new[] { ("RebarOpt", "Two Layers"), ("CoverTop1", "0.041"), ("CoverTop2", "0.052"), ("CoverBot1", "0.063"), ("CoverBot2", "0.074") }) now[table][0][k] = v;
+                    var saved = SdbSave.Save(shells, now, At("a"));
+                    That(saved.Refused.Count == 0, "two layers: " + string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                    That(saved.NotProven.Any(x => x.Contains("Two Layers", StringComparison.Ordinal)), "two layers are said not proven: " + string.Join("; ", saved.NotProven));
+                    var a = Rows(At("a"));
+                    var row = a[table].First(r => r["Section"] == name);
+                    That(row["RebarOpt"] == "Two Layers" && row["CoverTop1"] == "0.041" && row["CoverTop2"] == "0.052" && row["CoverBot1"] == "0.063" && row["CoverBot2"] == "0.074", "two layers read back: " + string.Join(" ", row));
+                    // Back to Default as the Engine's form leaves it: no row at all.
+                    a[table].RemoveAll(r => r["Section"] == name);
+                    saved = SdbSave.Save(At("a"), a, At("b"));
+                    That(saved.Refused.Count == 0, "back to Default: " + string.Join("; ", saved.Refused));
+                    var b = Rows(At("b"));
+                    row = b[table].First(r => r["Section"] == name);
+                    That(row["RebarOpt"] == "Default" && row["RebarMat"] == "None" && !row.ContainsKey("CoverTop1"), "Default read back: " + string.Join(" ", row));
+                    // A new section with one layer.
+                    b[sections].Add(new(b[sections].First(r => r["Section"] == name), StringComparer.OrdinalIgnoreCase) { ["Section"] = "CPM-SH" });
+                    b[table].Add(new(StringComparer.OrdinalIgnoreCase) { ["Section"] = "CPM-SH", ["RebarOpt"] = "One Layer", ["CoverTop1"] = "0.05", ["CoverTop2"] = "0.06" });
+                    saved = SdbSave.Save(At("b"), b, At("c"));
+                    That(saved.Refused.Count == 0, "a new section: " + string.Join("; ", saved.Refused));
+                    row = Rows(At("c"))[table].First(r => r["Section"] == "CPM-SH");
+                    // A brace and a target: beside the file, shown again when it is opened.
+                    var c = Rows(At("c"));
+                    c["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = c["CONNECTIVITY - FRAME"][0]["Frame"], ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.5" }];
+                    saved = SdbSave.Save(At("c"), c, At("d"));
+                    That(saved.Refused.Count == 0 && saved.Kept.Count == 4, "a brace kept: " + string.Join("; ", saved.Refused) + " " + SapKept.Names(saved.Kept));
+                    That(SdbModel.Read(ProgramFile.Read(At("c")), "c", saved.Kept).DefinitionTables?.GetValueOrDefault("Frame Design Bracing - Point") is [var brace] && brace["RelDist"] == "0.5", "a brace shown again");
+                    That(row["RebarOpt"] == "One Layer" && row["CoverTop1"] == "0.05" && row["CoverTop2"] == "0.06" && !row.ContainsKey("CoverBot1"), "a new section read back: " + string.Join(" ", row));
+                }
+                finally { Directory.Delete(folder, true); }
+            });
         yield return ("sdb design: a setting SAP2000's file has no known place for is kept beside it and shown again (Ahmed 2026-12-24)", () =>
         {
             Dictionary<string, List<Dictionary<string, string>>> tables = new(StringComparer.OrdinalIgnoreCase)
@@ -126,6 +168,15 @@ static class SdbDesignTests
             };
             var kept = SapKept.TakeOut(tables);
             That(string.Join("; ", kept.Select(k => $"{k.Object} {k.Field} {k.Value}").Order()) == " CmTol 0.2; 3 CoverTop1 0.05; 7 Phief 0.5; 8 Phief 0.5", "kept: " + SapKept.Names(kept));
+            // A table kept whole: every brace of a frame a row, one of a frame that is gone left out, and shown again beside the file's own tables.
+            Dictionary<string, List<Dictionary<string, string>>> braced = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["CONNECTIVITY - FRAME"] = [new() { ["Frame"] = "7" }],
+                ["FRAME DESIGN BRACING - POINT"] = [new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.25" }, new() { ["Frame"] = "7", ["Type"] = "Top", ["DistType"] = "RelDist", ["RelDist"] = "0.75" }, new() { ["Frame"] = "9", ["Type"] = "Top" }],
+            };
+            var rows = SapKept.TakeOut(braced);
+            That(SapKept.Rows(rows) is [var b1, var b2] && b1["RelDist"] == "0.25" && b2["RelDist"] == "0.75" && !braced.ContainsKey("FRAME DESIGN BRACING - POINT"), "braces kept row by row: " + SapKept.Names(rows));
+            That(SapKept.Names(rows) == "Frame Design Bracing - Point (2 rows)", SapKept.Names(rows));
             That(tables["OVERWRITES - CONCRETE DESIGN - INDIAN IRC 112-2020"].Count == 1 && !tables.ContainsKey("OVERWRITES - CONCRETE SHELL DESIGN - ACI 350-20") && tables["PREFERENCES - STEEL DESIGN - AISC-ASD89"][0].Count == 1, "the rest stays for the file");
             var folder = Directory.CreateTempSubdirectory("cpm-kept").FullName;
             try

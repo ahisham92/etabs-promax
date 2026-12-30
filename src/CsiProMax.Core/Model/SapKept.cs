@@ -21,6 +21,11 @@ public static class SapKept
     /// <summary>Where they go when the .SDB was saved by something else since.</summary>
     public static string AsideFor(string sdb) => sdb + ".not-proven.aside.json";
 
+    /// <summary>The design tables no save shows a place for at all, kept row by row (DefineTables has their fields): an item of theirs has the
+    /// row's number as its object under <see cref="RowKey"/>, as a frame has a row for each brace.</summary>
+    public static readonly string[] Tables = ["Frame Design Bracing - Point", "Frame Design Bracing - Uniform", "Area Design Requests", "Steel Frame Design Lateral Displacement Targets", "Steel Frame Design Time Period Targets"];
+    public const string RowKey = "#";
+
     static bool Free(string v) => v.Length == 0 || v.StartsWith("Prog", StringComparison.OrdinalIgnoreCase) || double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && n == 0;
 
     /// <summary>The model's code of each design kind, as its Program Control row gives it.</summary>
@@ -55,8 +60,26 @@ public static class SapKept
                 }
                 if (tables[table].Count == 0) tables.Remove(table);
             }
+        foreach (var own in Tables)
+        {
+            if (tables.Keys.FirstOrDefault(t => t.Equals(own, StringComparison.OrdinalIgnoreCase)) is not { } table) continue;
+            var n = 0;
+            foreach (var row in tables[table])
+            {
+                // Of a member, joint or case that is no longer in the model there is nothing to keep.
+                if (Of("Frame", "CONNECTIVITY - FRAME", "Frame") || Of("PointObj", "JOINT COORDINATES", "Joint") || Of("StaticCase", "LOAD CASE DEFINITIONS", "Case") || Of("ModalCase", "LOAD CASE DEFINITIONS", "Case")) continue;
+                bool Of(string field, string objects, string name) => row.GetValueOrDefault(field) is { Length: > 0 } o && !(tables.GetValueOrDefault(objects) ?? []).Exists(r => o.Equals(r.GetValueOrDefault(name), StringComparison.OrdinalIgnoreCase));
+                n++;
+                foreach (var (field, value) in row) if (value.Length > 0 && field != "GUID") kept.Add(new Item(own, RowKey, n.ToString(System.Globalization.CultureInfo.InvariantCulture), field, value));
+            }
+            tables.Remove(table);
+        }
         return kept;
     }
+
+    /// <summary>The rows of a table kept whole.</summary>
+    public static List<Dictionary<string, string>> Rows(IEnumerable<Item> items) =>
+        [.. items.GroupBy(i => i.Object).Select(g => g.ToDictionary(i => i.Field, i => i.Value, StringComparer.OrdinalIgnoreCase))];
 
     static KeptFile? Load(string sdb) => File.Exists(FileFor(sdb)) ? JsonSerializer.Deserialize<KeptFile>(File.ReadAllText(FileFor(sdb))) : null;
 
@@ -88,7 +111,10 @@ public static class SapKept
     }
 
     /// <summary>Their names in words: "frame 12 BracedMajor Yes (Concrete, Eurocode 2-2004)".</summary>
-    public static string Names(IReadOnlyList<Item> items) =>
+    public static string Names(IReadOnlyList<Item> items) => string.Join("; ", items.Where(i => i.Key == RowKey).GroupBy(i => i.Table)
+        .Select(g => $"{g.Key} ({g.Select(i => i.Object).Distinct().Count()} row{(g.Select(i => i.Object).Distinct().Count() == 1 ? "" : "s")})").Append(NamesOf([.. items.Where(i => i.Key != RowKey)])).Where(x => x.Length > 0));
+
+    static string NamesOf(IReadOnlyList<Item> items) =>
         string.Join("; ", items.Take(6).Select(i => (i.Object.Length > 0 ? $"{(i.Key == "Frame" ? "frame" : "area")} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")))
         + (items.Count > 6 ? $" and {items.Count - 6} more" : "");
 

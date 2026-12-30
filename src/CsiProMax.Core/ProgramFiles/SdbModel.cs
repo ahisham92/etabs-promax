@@ -212,7 +212,9 @@ public static class SdbModel
 
         void TakeBeside()
         {
-            foreach (var k in Beside)
+            foreach (var whole in Beside.Where(k => k.Key == SapKept.RowKey).GroupBy(k => k.Table))
+                foreach (var kept in SapKept.Rows(whole)) Row(whole.Key).AddRange(kept.Select(c => (c.Key, c.Value, "beside the file")));
+            foreach (var k in Beside.Where(k => k.Key != SapKept.RowKey))
             {
                 var name = tables.Keys.FirstOrDefault(t => t.Equals(k.Table, StringComparison.OrdinalIgnoreCase)) ?? k.Table;
                 var row = tables.GetValueOrDefault(name)?.Rows.Find(r => k.Key.Length == 0 || r.Exists(c => c.Key == k.Key && c.Value == k.Object));
@@ -1408,7 +1410,13 @@ public static class SdbModel
                 Add(p, "Section", name, from + ".Name");
                 var rebar = s.Field("RebarMaterial")!.Number;
                 Add(p, "RebarMat", rebar == 0 ? "None" : Name(materials, rebar, $"Area section {name}'s rebar material"), from + ".RebarMaterial -> Materials");
-                Add(p, "RebarOpt", Word($"Area section {name} rebar option", s.Field("RebarOpt")!.Number, (0, "Default"), (1, "One Layer")), from + ".RebarOpt");
+                Add(p, "RebarOpt", Word($"Area section {name} rebar option", s.Field("RebarOpt")!.Number, (0, "Default"), (1, "One Layer"), (2, "Two Layers")), from + ".RebarOpt");
+                // Two Layers and the covers are not proven (2026-12-30): 2 follows the order of SAP2000's form, and the four doubles between
+                // the option and the material (0 in every save so far) are taken as the covers in the order of SAP2000's table. SAP2000 lists
+                // Top 1 and Top 2 for one layer (sap-vars v022), and its form greys all of them for Default.
+                if (s.Field("RebarOpt")!.Number is var layersOfBars and (1 or 2))
+                    foreach (var cover in layersOfBars == 1 ? new[] { "CoverTop1", "CoverTop2" } : ["CoverTop1", "CoverTop2", "CoverBot1", "CoverBot2"])
+                        Add(p, cover, N(s.Field(cover)!.Double), from + "." + cover);
                 if (s.Field("TimeDependent") is { Items: not null } td)
                 {
                     var r = Row("AREA SECTION PROPERTY - TIME DEPENDENT");
