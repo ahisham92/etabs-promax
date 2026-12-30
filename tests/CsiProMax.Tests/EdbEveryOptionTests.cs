@@ -460,6 +460,7 @@ static class EdbEveryOptionTests
 
     private static string Fill(string args, StructuralModel m, Dictionary<string, string> vars)
     {
+        args = EngineCases.OwnFile(args, m);
         foreach (var (k, v) in vars) args = args.Replace("{" + k + ":point}", v.Split('@')[0]).Replace("{" + k + "}", v);
         return System.Text.RegularExpressions.Regex.Replace(args, @"""?\{([A-Z]+2?|[A-Z]+):?([^}]*)\}""?", match =>
         {

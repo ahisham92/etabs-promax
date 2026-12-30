@@ -785,3 +785,16 @@ shows them:
 | A concrete L or tee, a channel, a Ritz case drawn new | ETABS's records | A save with one of each |
 | "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?" is Yes in a new model | The picture of ACI 318-19 | A new model's preferences |
 | Modify/Show Options of the result tables in Choose Tables | Not built: the button says so | A picture of the form |
+
+## Many definitions renamed or deleted at once (2026-12-30)
+
+Engine Commands > Rename Many and Delete Unused Sections and Materials (Ahmed: "add them yes"). Saved and read back on real models of the three
+programs with nothing lost; no program has opened one of these files yet. One definition at a time is proven in ETABS 23.2 (RN1 to RN5) and SAP2000 (NP5).
+
+| What | What the Engine goes by | What would prove it |
+| --- | --- | --- |
+| ETABS: every section, material, pattern, case, combination, group and pier renamed in one save | One renamed (RN1, RN5): the name alone, everything else names it by place | One save of the large model with all of them renamed, opened and run |
+| ETABS: a tendon section, a section from a library file and an area spring renamed | The other definitions' records | One of each renamed, opened |
+| SAP2000: load combinations, tendon and cable sections and solid properties renamed, and many names of any kind in one save | A frame section and a group renamed (NP5): the name alone | One save with all of them renamed, opened and run |
+| SAFE 20.1 and 22.7: many names in one save | One renamed, as above | One save, opened and run |
+| Over a hundred unused sections and materials deleted in one save, in each program | One deleted at a time (E1, RN3, RN9, D4): later places come down one | One save of each program, opened and run |

@@ -62,6 +62,24 @@ public static partial class EdbSave
         catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>
+    /// A material the connection design names by its default (A992Fy50, 4000Psi) takes a new name: the default is no name of
+    /// the model any more, so the preference is kept with the new name, as the renamed file reads (many renames, 2026-12-30:
+    /// the unused materials then listed the plates' steel).
+    /// </summary>
+    internal static void ConnectionRenamed(StructuralModel m, IReadOnlyDictionary<string, string> names)
+    {
+        if (m.OpenedFrom?.Path is not { } path || !path.EndsWith(".edb", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)
+            || !EdbEdits.ConnectionDefaults.Any(d => names.ContainsKey(d.Value))) return;
+        List<(string Group, string Item, string Value)> file;
+        try { file = EdbEdits.ConnectionDefaultMaterials(ProgramModel.ReadOnly(ProgramFile.Read(path))); }
+        catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException) { return; }
+        var kept = m.Kept?.GetValueOrDefault(ConnectionKept) ?? [];
+        var rows = file.Where(r => names.ContainsKey(r.Value) && !kept.Exists(k => k.GetValueOrDefault("Group") == r.Group && k.GetValueOrDefault("Item") == r.Item))
+            .Select(r => new Dictionary<string, string>(StringComparer.Ordinal) { ["Group"] = r.Group, ["Item"] = r.Item, ["Value"] = names[r.Value] }).ToList();
+        if (rows.Count > 0) (m.Kept ??= new(StringComparer.OrdinalIgnoreCase))[ConnectionKept] = [.. kept, .. rows];
+    }
+
     /// <summary>The changed rows the file has no known place for, as the form names them.</summary>
     static List<string> ConnectionUnwritten(StructuralModel was, StructuralModel now) =>
         [.. ConnectionChanges(was, now).Where(c => !EdbEdits.ConnectionKnown(c.Group, c.Item, c.Value)).Select(c => $"{c.Group} {c.Item} \"{c.Value}\"".Trim())];
