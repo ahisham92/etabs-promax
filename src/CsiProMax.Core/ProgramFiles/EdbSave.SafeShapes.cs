@@ -6,8 +6,8 @@ namespace CsiProMax.ProgramFiles;
 public static partial class EdbSave
 {
     static bool SafeShape(string shape) => shape is "Concrete Tee" or "Concrete L" or "General";
-    /// <summary>The shapes this file writes in a program's own file: ETABS keeps its General sections another way.</summary>
-    static bool SafeShape(string shape, bool safe) => SafeShape(shape) && (safe || shape != "General");
+    /// <summary>The shapes this file writes in a program's own file: the same for both since 2026-12-30, when ETABS got General too (its record is the one AddSafeGeneral is made from).</summary>
+    static bool SafeShape(string shape, bool safe) => SafeShape(shape);
     static double? Typed(IReadOnlyDictionary<string, string> row, string field) => E2kText.TryNumber(row.GetValueOrDefault(field), out var v) ? v : null;
 
     /// <summary>

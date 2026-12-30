@@ -278,7 +278,7 @@ static class SafeTests
             Check(CsiProgram.Safe.Ready, "SAFE is switched on");
             Equal(CsiProgram.Safe, CsiProgram.Find("SAFE"), "found by its key");
             Check(ProgramTools.For(CsiProgram.Safe).Any(t => t.Name == "check_punching"), "SAFE's tools");
-            Check(ProgramTools.For(CsiProgram.Etabs).SequenceEqual(GeoProMaxTools.All) && GeoProMaxTools.All.All(t => ProgramTools.For(CsiProgram.Safe).Contains(t)), "ETABS adds only the link with GeoProMax, and SAFE has it too");
+            Check(ProgramTools.For(CsiProgram.Etabs).SequenceEqual([.. GeoProMaxTools.All, CsiProMax.Assistant.Etabs.EtabsDesignAtRun.PutBack]) && GeoProMaxTools.All.All(t => ProgramTools.For(CsiProgram.Safe).Contains(t)), "ETABS adds only the link with GeoProMax and the design settings its file loses, and SAFE has the first too");
             Check(!ProgramTools.For(CsiProgram.Sap2000).Any(t => t.Name == "apply_geopromax_springs"), "not in SAP2000");
             var names = ProgramTools.For(CsiProgram.Safe).Select(t => t.Name).Concat(SafeModelerTools.All.Select(t => t.Name)).ToList();
             Check(names.Distinct().Count() == names.Count, "no tool named twice");

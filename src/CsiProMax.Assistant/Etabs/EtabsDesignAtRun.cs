@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Sap2000;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 
@@ -15,12 +17,32 @@ public static class EtabsDesignAtRun
 {
     static string Plain(string x) => new(x.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
+    /// <summary>
+    /// The same without an Engine Run (Ahmed 2026-12-30, "literally everything"): the model the engineer opened in the program has these
+    /// settings in its Comments and Log only, so they are read from its saved file and put into the program's tables, where the design
+    /// uses them until the program is closed. It is the engineer's to ask for: what they changed in the program since would be put back.
+    /// </summary>
+    public static readonly Tool PutBack = new("put_back_design_settings",
+        $"Puts the design settings that {CsiProgram.Etabs.Name}'s own file does not keep (saved by the Engine in the model's Comments and Log: slab Phi factors of CSA A23.3-19, a composite beam's slab widths, Concrete Shell Design overwrites, bracing...) into the open model through its design tables, reads each back and says which ones the program did not take. For a model edited in the Engine and then opened in {CsiProgram.Etabs.Name} itself; an Engine Run does it by itself. Use it before run_design. It overwrites those settings where the engineer changed them in {CsiProgram.Etabs.Name} since.",
+        """{"type":"object","properties":{}}""", Ask.Changes, (_, e) => Back(e), _ => "Put the Engine's design settings into the model");
+
+    static JsonNode Back(ICsiLink link)
+    {
+        if (link is OfflineEtabs) throw new ToolInputException("The Engine's model has these settings already; its Run puts them into the program.");
+        var path = link.Info().File;
+        if (!File.Exists(path) || !Path.GetExtension(path).Equals(".edb", StringComparison.OrdinalIgnoreCase)) throw new ToolInputException($"The open model has no saved {link.Program.Name} file to read the settings from. Save it first.");
+        if (ProgramModelOpen.ReadItself(path) is not { } read) throw new ToolInputException($"{Path.GetFileName(path)} could not be read by CSI ProMax itself (saved by a version before 20?), so its kept design settings are not known.");
+        var said = PutInto(link, read.Model);
+        return new JsonObject { ["result"] = said.Count == 0 ? $"{Path.GetFileName(path)} holds no design setting that {link.Program.Name} does not keep itself: nothing to put back." : string.Join(" ", said) };
+    }
+
     /// <summary>Puts them in and says what was done, for the Run Report; nothing to do says nothing.</summary>
     public static List<string> PutInto(ICsiLink link, StructuralModel model)
     {
         try
         {
             var rows = DesignKept.Rows(model);
+            force = model.Units.Force;
             return rows.Count == 0 ? [] : Put(link, rows, model.Units.Length);
         }
         catch (Exception ex) when (SapDesignAtRun.Expected(ex)) { return [SapDesignAtRun.NotIn(link, ex)]; }
@@ -37,7 +59,7 @@ public static class EtabsDesignAtRun
             if (table is null) why.Add($"{program} has no table {group.Key.Table}");
             var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
             var units = table is null ? [] : UnitsOf(link, table.Key);
-            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind != "Label" ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) })) if (KeyOf(row, table is null || row.Kind is not ("Label" or "Area") ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
             if (table is not null && sent.Count > 0)
             {
                 // All of a table at once; when it is refused, each field on its own, so one value ETABS does not take stops no other. // ETABS itself
@@ -48,7 +70,9 @@ public static class EtabsDesignAtRun
             var has = table is null ? [] : SapDesignAtRun.Rows(link, table.Key);
             foreach (var (row, key) in sent)
             {
-                var gone = Missing(has, key, row.Values);
+                // A frame has a row for each point or part it is braced or studded at: this one is there when any of its rows says it whole.
+                var gone = !Model.AssignTables.IsDesignRows(row.Table) ? Missing(has, key, row.Values)
+                    : has.Exists(r => Missing([r], key, row.Values).Count == 0) ? [] : row.Values;
                 missed.AddRange(Said(row, gone));
                 taken.AddRange(Said(row, row.Values.Where(v => !gone.ContainsKey(v.Key))));
             }
@@ -60,14 +84,18 @@ public static class EtabsDesignAtRun
         return said;
     }
 
-    static IEnumerable<string> Said(DesignKept.Row row, IEnumerable<KeyValuePair<string, string>> values) => values.Select(v => (row.Name.Length > 0 ? $"{row.Name} at {row.Story} " : "") + $"{v.Key} {v.Value}");
+    static IEnumerable<string> Said(DesignKept.Row row, IEnumerable<KeyValuePair<string, string>> values) => values.Select(v => (row.Name.Length > 0 ? (row.Kind == "Section" ? $"section {row.Name} " : $"{row.Name} at {row.Story} ") : "") + $"{v.Key} {v.Value}");
 
     /// <summary>The fields that name the row in the program's table: a frame's unique name, a wall's label and story, none for the preferences' one row.
     /// Null for a frame the program does not know.</summary>
     internal static Dictionary<string, string>? KeyOf(DesignKept.Row row, string? unique) => row.Kind switch
     {
         "" => new(),
+        "Section" => new() { ["Name"] = row.Name },
         "Label" => unique is { Length: > 0 } ? new() { ["UniqueName"] = unique } : null,
+        "Area" => unique is { Length: > 0 } ? new() { ["AreaName"] = unique } : null,
+        "Combo" => new() { ["ComboType"] = row.Values.GetValueOrDefault("ComboType") ?? "", ["ComboName"] = row.Name },
+        "Name" => new() { ["Name"] = row.Name },
         _ => new() { [row.Kind] = row.Name, ["Story"] = row.Story },
     };
 
@@ -83,15 +111,34 @@ public static class EtabsDesignAtRun
 
     /// <summary>The model's lengths in the unit the program's table is in; every other kept value has no unit.</summary>
     internal static Dictionary<string, string> InUnits(string table, Dictionary<string, string> values, string length, Dictionary<string, string> units) => values.ToDictionary(v => v.Key, v =>
-        DesignUnits.FieldDim(table, v.Key) == ModelUnits.Dim.Len && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
+        FrameStandIns.IsTable(table) ? ShapeValue(v.Key, v.Value, values, length, units) :
+        DesignKept.LengthIn(table, v.Key) && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
             && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? ModelUnits.Round(number * ours / theirs).ToString(CultureInfo.InvariantCulture) : v.Value);
 
-    static string? UniqueName(ICsiLink link, DesignKept.Row row) => (string?)link.Raw($"find frame {row.Name} at {row.Story}", m =>
+    // A section's form has areas, inertias and forces too: the table's own words say its length and, where it has one, its force.
+    static string ShapeValue(string field, string value, Dictionary<string, string> row, string length, Dictionary<string, string> units)
+    {
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !units.TryGetValue(field, out var said) || said.Length == 0) return value;
+        var words = System.Text.RegularExpressions.Regex.Split(said, @"[^A-Za-z]+").Where(w => w.Length > 0).ToList();
+        var (theirs, force) = (words.FirstOrDefault(w => ModelUnits.LengthM(w) is not null) ?? length, words.FirstOrDefault(w => ModelUnits.ForceKn(w) is not null) ?? Force);
+        var factor = FrameStandIns.Factor(field, row, new CsiProMax.Model.Units { Force = Force, Length = length }, new CsiProMax.Model.Units { Force = force, Length = theirs });
+        return factor == 1 ? value : ModelUnits.Round(number * factor).ToString(CultureInfo.InvariantCulture);
+    }
+
+    // The model's own force unit, for a joist's weight and capacities.
+    [ThreadStatic] static string? force;
+    static string Force => force ?? "kN";
+
+    static string? UniqueName(ICsiLink link, DesignKept.Row row) => (string?)link.Raw($"find {(row.Kind == "Area" ? "area" : "frame")} {row.Name} at {row.Story}", m =>
     {
         string name = "";
-        return Convert.ToInt32(m.FrameObj.GetNameFromLabel(row.Name, row.Story, ref name)) == 0 ? name : null;
+        return Convert.ToInt32(row.Kind == "Area" ? m.AreaObj.GetNameFromLabel(row.Name, row.Story, ref name) : m.FrameObj.GetNameFromLabel(row.Name, row.Story, ref name)) == 0 ? name : null;
     });
+
+    /// <summary>What tells one row of the table from another: with many rows for a frame, all of the row.</summary>
+    static string KeyFields(string table, (DesignKept.Row Row, Dictionary<string, string> Key) sent) =>
+        string.Join("|", Model.AssignTables.IsDesignRows(sent.Row.Table) ? sent.Key.Keys.Concat(Model.AssignTables.Tables[sent.Row.Table].Fields.Select(f => f.Key)) : sent.Key.Keys);
 
     /// <summary>Null when the table took the rows (of one field, or of all), else why not.</summary>
     static string? Send(ICsiLink link, string table, List<(DesignKept.Row Row, Dictionary<string, string> Key)> sent, string? field)
@@ -102,14 +149,16 @@ public static class EtabsDesignAtRun
             foreach (var (f, v) in s.Row.Values) if (field is null || f == field) row[f] = v;
             return (IReadOnlyDictionary<string, string>)row;
         }).ToList();
-        try { EditableTables.Put(link, table, string.Join("|", sent[0].Key.Keys), rows, "put the design settings in"); return null; }
+        try { EditableTables.Put(link, table, KeyFields(table, sent[0]), rows, "put the design settings in"); return null; }
         catch (EtabsException ex) { return ex.Message; }
     }
 
     /// <summary>The values the program's row does not show after they were sent.</summary>
     internal static Dictionary<string, string> Missing(List<Dictionary<string, string>> rows, Dictionary<string, string> key, Dictionary<string, string> values)
     {
-        var row = rows.Find(r => key.All(k => r.TryGetValue(k.Key, out var v) && v.Equals(k.Value, StringComparison.OrdinalIgnoreCase)));
+        var of = rows.Where(r => key.All(k => r.TryGetValue(k.Key, out var v) && v.Equals(k.Value, StringComparison.OrdinalIgnoreCase))).ToList();
+        // A frame has several bracing points: the row that shows the most of these values is theirs.
+        var row = of.MinBy(r => SapDesignAtRun.Missing([r], [.. values.Select(v => new SapKept.Item("", "", "", v.Key, v.Value))]).Count);
         return values.Where(v => row is null || SapDesignAtRun.Missing([row], [new("", "", "", v.Key, v.Value)]).Count > 0).ToDictionary();
     }
 }

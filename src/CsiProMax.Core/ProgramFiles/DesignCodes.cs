@@ -21,7 +21,7 @@ public static partial class EdbModel
     [
         ("steel", "SteelPreferences", 1, "steel frame"), ("concrete", "ConcretePreferences", 0, "concrete frame"), ("composite", "CompositePreferences", 0, "composite beam"),
         ("composite_column", "CompositeColumnPreferences", 1, "composite column"), ("joist", "SteelJoistPreferences", 1, "steel joist"),
-        ("shear_wall", "WallPreferences", 1, "shear wall"), ("slab", "ConcreteSlabPreferences", 0, "concrete slab"),
+        ("shear_wall", "WallPreferences", 1, "shear wall"), ("slab", "ConcreteSlabPreferences", 0, "concrete slab"), ("shell", "S_ConcreteShellPreferences", 0, "concrete shell"),
     ];
 
     /// <summary>A design's preferences record. The walls have three of one class: the concrete walls' comes first, then the

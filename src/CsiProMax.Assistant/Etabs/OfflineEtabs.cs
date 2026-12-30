@@ -987,7 +987,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             // rows, what the program's model held that its text file does not carry) goes in from it once the program
             // has opened the file. Without it a run lost all of that.
             ModelFile.Save(Model, ModelFile.PathFor(e2k, Model.Target));
-            var own = WriteProgramFile(e2k, Model);
+            var left = new List<string>();
+            var own = WriteProgramFile(e2k, Model, left);
+            NotInText = left;
             if (Model.Target is not ("sap2000" or "safe")) return e2k;
             if (own.Length == 0) throw new EtabsException("SAFE takes one floor, and this model has no floor SAFE can take (slabs on one story).");
             return own;
@@ -999,14 +1001,18 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// .f2k (the floor with the most slab) for SAFE; "" for ETABS, whose file is the .e2k.</summary>
     public string ProgramFile { get; private set; } = "";
 
-    private static string WriteProgramFile(string e2k, StructuralModel model)
+    /// <summary>What the last text file written for a run does not hold of the model, in the writer's words; the run says it (2026-12-30).</summary>
+    public IReadOnlyList<string> NotInText { get; private set; } = [];
+
+    private static string WriteProgramFile(string e2k, StructuralModel model, List<string>? left = null)
     {
         switch (model.Target)
         {
             case "sap2000":
             {
                 var s2k = System.IO.Path.ChangeExtension(e2k, ".s2k");
-                CsiProMax.S2k.S2kWriter.WriteFile(model, s2k);
+                var written = CsiProMax.S2k.S2kWriter.WriteFile(model, s2k);
+                left?.AddRange(written.Notes);
                 return s2k;
             }
             case "safe":
@@ -1018,6 +1024,8 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                     // SAFE takes one floor to a file: the busiest floor is the model's .f2k, and every other floor
                     // with slabs goes beside it as "<model> <story>.f2k", so no floor is left out.
                     var floors = CsiProMax.F2k.F2kWriter.WriteEveryFloor(model, new CsiProMax.F2k.F2kOptions());
+                    left?.AddRange(floors[0].Notes);
+                    if (floors.Count > 1) left?.Add($"only the floor {floors[0].Story} goes in; {floors.Count - 1} other floor(s) are in files of their own beside it.");
                     // Each floor's file carries the whole model, so opening any of them in the Modeler loses nothing.
                     File.WriteAllText(f2k, CsiProMax.CsiTables.EmbeddedModel.Attach(floors[0].Text, model), new System.Text.UTF8Encoding(false));
                     foreach (var floor in floors.Skip(1))

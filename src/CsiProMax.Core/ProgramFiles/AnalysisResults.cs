@@ -89,7 +89,7 @@ public static class AnalysisResults
     }
 
     /// <summary>A SAFE 20.1 file (format 19.16), whose results are cleared as SAFE 20.1 clears them.</summary>
-    static bool IsSafe20(ProgramModel model) => model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) && model.Version == 1916;
+    static bool IsSafe20(ProgramModel model) => SafeVersions.Is20(model.File.Program, model.Version);
 
     /// <summary>Clears the results as SAFE 20.1 does when an analysed file is opened and changed: each case is marked not
     /// run, each combination's and combination item's run marks go back to 0, and the plan points' flags, the slab design

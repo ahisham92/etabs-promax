@@ -51,7 +51,8 @@ public static partial class DesignUnits
 
     /// <summary>The kind of a field of a design preference or overwrite table; null for another table, or a field with no unit of its own there.</summary>
     public static Dim? FieldDim(string table, string field) =>
-        !DesignTable().IsMatch(table) || table.StartsWith("Bridge", StringComparison.OrdinalIgnoreCase) ? null
+        AssignTables.IsDesignRows(table) ? field.StartsWith("AbsDist", StringComparison.Ordinal) || field.StartsWith("Cover", StringComparison.Ordinal) ? Dim.Len : null
+        : !DesignTable().IsMatch(table) || table.StartsWith("Bridge", StringComparison.OrdinalIgnoreCase) ? null
         // Ry is a strength in SP 16 and a plain factor in every other code.
         : field == "Ry" ? table.Contains("SP 16", StringComparison.OrdinalIgnoreCase) ? Dim.Stress : null
         : Fields.TryGetValue(field, out var dim) ? dim : null;
