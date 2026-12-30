@@ -54,7 +54,7 @@ public static class ModelerTables
     private static (List<string> Done, List<string> Refused) ApplyEtabs(ICsiLink e, StructuralModel model)
     {
         var done = new List<string>(); var refused = new List<string>();
-        foreach (var (table, rows) in ProgramTables.MaterialRows(model).OrderBy(t => t.Key, StringComparer.Ordinal))
+        foreach (var (table, rows) in ProgramTables.MaterialRows(model).Where(t => !ProgramTables.IsSapOnly(t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal))
         {
             try
             {

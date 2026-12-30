@@ -56,6 +56,8 @@ public sealed class Vehicle
     /// <summary>The standard vehicle it is (one of <see cref="ExtrasDefs.StandardVehicles"/>), or "" for a general vehicle.</summary>
     public string Standard { get; set; } = "";
     public double Scale { get; set; } = 1;
+    /// <summary>A standard vehicle's dynamic load allowance: the percentage its truck and tandem axle loads go up by, the lane load staying (SAP2000's DynAllow). Null: not given.</summary>
+    public double? DynAllow { get; set; }
     /// <summary>A general vehicle's axles, front to back: each its load and its distance from the axle before it.</summary>
     public List<Axle> Axles { get; set; } = [];
     /// <summary>A general vehicle's uniform load along its length (force per length), 0 for none.</summary>
@@ -126,6 +128,9 @@ public static class ExtrasDefs
     public static readonly string[] GlobalDofs = ["UX", "UY", "UZ", "RX", "RY", "RZ"];
     public static readonly string[] LocalDofs = ["U1", "U2", "U3", "R1", "R2", "R3"];
     public static readonly string[] StandardVehicles = ["HL-93K", "HL-93M", "HL-93S", "HS20-44", "HS15-44", "H20-44", "H15-44", "P5", "P7", "P9", "P11", "P13"];
+
+    /// <summary>Those of them SAP2000 gives a dynamic allowance (its field list, 2026-12-30: also HL-93LB, HL-93F, P9-F and P15, which are not in the list above).</summary>
+    public static readonly string[] DynamicVehicles = ["HL-93K", "HL-93M", "HL-93S"];
 
     public static ProgramExtras Of(StructuralModel m) => m.Extras ??= new ProgramExtras();
 
@@ -290,11 +295,17 @@ public static class ExtrasDefs
         return v;
     }
 
-    public static Vehicle SetVehicle(StructuralModel m, string name, string standard, double scale, IReadOnlyList<Axle> axles, double uniform, bool stay = false)
+    public static Vehicle SetVehicle(StructuralModel m, string name, string standard, double scale, IReadOnlyList<Axle> axles, double uniform, bool stay = false, double? dynAllow = null)
     {
         Name(name, "vehicle");
         var v = new Vehicle { Name = name, Scale = scale };
         Positive(scale, "vehicle's scale factor", false);
+        if (dynAllow is { } allowance)
+        {
+            Positive(allowance, "dynamic allowance (a percentage)");
+            if (!DynamicVehicles.Contains(standard, StringComparer.OrdinalIgnoreCase)) throw new ArgumentException($"SAP2000 has a dynamic allowance for {string.Join(", ", DynamicVehicles)} only.");
+            v.DynAllow = allowance;
+        }
         if (standard.Length > 0) v.Standard = Pick(StandardVehicles, standard, "standard vehicle");
         else
         {
