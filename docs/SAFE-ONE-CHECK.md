@@ -29,6 +29,7 @@ on new models and copies only, so no project model is opened or sent. One PC is 
 | `slab-kinds` | Flat, drop, stiff, ribbed and waffle slabs on columns | Which kinds are worked out right, which stay with SAFE |
 | `RC-PN` | SAFE's own flat slab example (ACI 318), analysed and designed | Slab, strip and punching design |
 | `PT-SL` | SAFE's own post-tensioned slab example, analysed and designed | Prestress, and its design |
+| `design-settings` | One small model for each of 17 slab design codes, written by CSI ProMax with every setting changed | That SAFE opens our files, reads each setting where we wrote it, and where it keeps the two it has no known place for (Chinese 2010, MinNegRRatio and MinPosRRatio) |
 | `large` | A 200 x 200 m slab on 676 columns | Only how long SAFE takes to give each result |
 
 For each: the model, the solver's result files, `numeric results.txt` (SAFE's own answers with every digit), every table of SAFE as CSV with the
@@ -39,4 +40,6 @@ names of its columns, and for the two examples `design results.txt`, the tables 
 - Results: `CPM_SAFE_SOLVED=<the unzipped folder> CPM_TESTS="SAFE's own analysed model"` with the tests sets every load case of every call and the load
   tables against SAFE's, and names what differs and by which elements.
 - Design: the design tables the Engine shows for the designed models against the CSV files beside them (`tables after design`) and `design results.txt`.
+- Design settings: each `<code> read by SAFE.txt` against `<code>.txt`, which has what CSI ProMax wrote; `Chinese 2010 ratios set.FDB` beside
+  `Chinese 2010 saved by SAFE.FDB` for the place of the two ratios. The files are made again by the test "the files of the one SAFE check".
 - What agrees is then taken off [NOT-PROVEN.md](NOT-PROVEN.md) for that version of SAFE.
