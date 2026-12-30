@@ -707,6 +707,12 @@ value no save holds:
 | A linear link with no direction active | A link with some | A save with one |
 | A function deleted from before the end of the list | The place numbers of the ones after it, moved down in the load cases | Open such a save and look at the time history cases |
 | SAP2000: Moving Load Case Results Saved, correspondence ticks | Its own table | A save with each ticked |
+| SAP2000's Design menu: its order and words, Lateral Bracing, Overwrite Frame Design Procedure, the two target forms | ETABS's own menu and forms, and the fields of SAP2000's own tables | Pictures of SAP2000's Design menu, its submenus and those forms |
+| SAP2000's Analyze menu: the items beside Set Load Cases to Run | ETABS's own, and CSI's help | A picture of the menu |
+| SAP2000's design combinations, groups, bracing and targets picked in the Engine | SAP2000's own tables. Bracing and targets have no known place in the .SDB: they are kept beside it and put in at the Run | One Run with each |
+| ETABS: group All as a steel or concrete design group | The record of another group (GP10a) | A save with All picked |
+| ETABS: General frame sections made or changed by the Engine | SAFE's General section and ETABS's section records | One opened in ETABS, its properties beside the form's |
+| ETABS: a Section Designer section deleted, drawn anew, or a section of another kind made drawn | The records ETABS leaves when it has none | Each opened in ETABS |
 
 Not in the program's own file:
 
@@ -715,3 +721,4 @@ Not in the program's own file:
 | Draw > Working Planes (ETABS) | Beside the .EDB (`.EDB.panels.json`), said at the save |
 | ETABS isolated column footings and soil profiles | No place known: the save says so by name |
 | SAP2000 frame fireproofing | No place known: the save says so by name |
+| ETABS section shapes no save shows (castellated and cellular beams, cover plated, built-up and hybrid sections, joists, braces with restrained buckling, cold formed, precast and encased shapes, composite walls: 20 in all) | In the .EDB as a Section Designer section of the same parts or a General section of the same properties, so the analysis is right. The form's own sizes are lines of File > Comments and Log; the Engine shows the shape again from them, and its Run puts the shape itself in through ETABS's own table (not tried). ETABS has no table for a custom steel joist and a composite shear wall: those stay as they are in the file. A composite wall's EA and EI factors and a restrained brace's weight are not in the stand-in |
