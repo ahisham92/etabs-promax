@@ -72,8 +72,8 @@ public sealed class SolvedFrames
 
     private static double Dot(ReadOnlySpan<double> a, ReadOnlySpan<double> b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-    /// <summary>A load along part of the element: forces and moment about axis 1 per length, in its axes, from fraction A to B; at one point, whole, when A is B.</summary>
-    private readonly record struct Piece(double A, double B, double V0, double V1, double F1, double F2, double F3, double M1);
+    /// <summary>A load along part of the element: forces and moment about axis 1 per length, in its axes, from fraction A to B; at one point, whole, with moments about axes 2 and 3 too, when A is B.</summary>
+    private readonly record struct Piece(double A, double B, double V0, double V1, double F1, double F2, double F3, double M1, double M2 = 0, double M3 = 0);
 
     /// <summary>
     /// An element between its two flexible ends: its forces come from twelve movements in pairs, along and about axis 1
@@ -145,6 +145,8 @@ public sealed class SolvedFrames
         var (index, el) = _m.Frames[at];
         if (el.Why is not null) return false;
         var s = _m.Sections[el.Section];
+        // SAP2000 writes the modifiers of an aluminum or cold formed member on the member (model RM, 2026-12-30)
+        if (el.Modifiers is { } f8) s = s with { A = s.A * f8[0], As2 = s.As2 * f8[1], As3 = s.As3 * f8[2], J = s.J * f8[3], I22 = s.I22 * f8[4], I33 = s.I33 * f8[5], WeightPerLength = s.WeightPerLength * f8[7] };
         var mat = _m.Materials[s.Material];
         Span<double> r = stackalloc double[9];
         var l = Axes(_m, el, r);
@@ -206,6 +208,13 @@ public sealed class SolvedFrames
                     break;
                 default:
                     double f1 = 0, f2 = 0, f3 = 0, m1 = 0;
+                    if (load.Kind == SolvedMembers.LoadKind.PointMoment)
+                    {
+                        double About(int axis, Span<double> axes) => load.Global ? axes[3 * axis + load.Axis] : axis == load.Axis ? 1 : 0;
+                        for (var k = 0; k < load.At.Length; k++)
+                            if (load.Values[k] != 0) (pieces ??= []).Add(new(load.At[k], load.At[k], load.Values[k] * z, load.Values[k] * z, 0, 0, 0, About(0, r), About(1, r), About(2, r)));
+                        break;
+                    }
                     if (load.Kind == SolvedMembers.LoadKind.Moment) m1 = z;
                     else if (load.Global) { f1 = r[load.Axis] * z; f2 = r[3 + load.Axis] * z; f3 = r[6 + load.Axis] * z; }
                     else if (load.Axis == 0) f1 = z;
@@ -233,6 +242,9 @@ public sealed class SolvedFrames
                 }
                 Across(c, c.F2, l, stiff[0], stiff[1], phi2, fv, onV, h);
                 Across(c, c.F3, l, stiff[2], stiff[3], phi3, fw, onW, h);
+                // a slope in the 1-3 plane is a turn about axis 2 the other way
+                Turn(c, c.M3, l, stiff[0], stiff[1], phi2, fv, onV);
+                Turn(c, -c.M2, l, stiff[2], stiff[3], phi3, fw, onW);
             }
         fixedEnds[0] = p0; fixedEnds[1] = p1; fixedEnds[2] = t0; fixedEnds[3] = t1;
         if (el.Springs is { } springs) Release(flex, springs, fixedEnds, d);
@@ -266,9 +278,9 @@ public sealed class SolvedFrames
                         // a point load counts from its own station on; where that is listed twice, only at the second
                         var on = c.A * l;
                         if (on > x + 1e-9 * l || Math.Abs(on - x) <= 1e-9 * l && k + 1 < stations.Length && Math.Abs(stations[k + 1] - stations[k]) <= 1e-9 * l) continue;
-                        p -= c.F1 * c.V0;
-                        if (on >= stiff[0]) { v2 -= c.F2 * c.V0; m3 += c.F2 * c.V0 * (x - on); }
-                        if (on >= stiff[2]) { v3 -= c.F3 * c.V0; m2 += c.F3 * c.V0 * (x - on); }
+                        p -= c.F1 * c.V0; t -= c.M1 * c.V0;
+                        if (on >= stiff[0]) { v2 -= c.F2 * c.V0; m3 += c.F2 * c.V0 * (x - on) - c.M3 * c.V0; }
+                        if (on >= stiff[2]) { v3 -= c.F3 * c.V0; m2 += c.F3 * c.V0 * (x - on) + c.M2 * c.V0; }
                         continue;
                     }
                     var (sum, _) = Before(c, 0, x, l);
@@ -323,6 +335,21 @@ public sealed class SolvedFrames
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// What a moment at a point gives with the ends held, in one plane: it works on the turn of the section there, which is not
+    /// the slope of the deflection once the element deforms in shear. On a rigid end it goes straight to the joint.
+    /// </summary>
+    private static void Turn(in Piece c, double size, double l, double stiffI, double stiffJ, double phi, Span<double> held, Span<double> onJoints)
+    {
+        if (c.A != c.B || size == 0) return;
+        double m = size * c.V0, flexible = l - stiffI - stiffJ;
+        if (c.A < stiffI / l) { onJoints[1] -= m; return; }
+        if (c.A > 1 - stiffJ / l) { onJoints[3] -= m; return; }
+        double x = (c.A * l - stiffI) / flexible, k = m / (1 + phi);
+        held[0] -= k * 6 / flexible * (x * x - x); held[2] += k * 6 / flexible * (x * x - x);
+        held[1] -= k * (1 - 4 * x + 3 * x * x + phi * (1 - x)); held[3] -= k * (3 * x * x - 2 * x + phi * x);
     }
 
     /// <summary>A load's sum between two distances along the element, and its moment about the second.</summary>

@@ -50,6 +50,30 @@ public static class Combos
         return defs;
     }
 
+    /// <summary>
+    /// The combinations of the model that ran. SAP2000 makes its design combinations again when a design starts, under new
+    /// names (model RM, 2026-12-30: DCON1 and DCON2 became DCON3 and DCON4), so when it has one the model's file did not,
+    /// they are all read from the program: an old name may stand for another combination now.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, Def> AsRan(ICsiLink link, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos)
+    {
+        if (combos.All(defs.ContainsKey)) return defs;
+        var read = new Dictionary<string, Def>(StringComparer.Ordinal);
+        foreach (var name in combos)
+        {
+            var type = CsiTools.Try(link, "read a combination's type", "RespCombo.GetTypeOAPI", CsiTools.D(("Name", name))) is { } t ? ApiCall.Value(t, "ComboType")?.ToString() : null;
+            var kind = type switch { "0" => "linear", "1" => "envelope", "2" => "absolute", "3" => "srss", "4" => "range", _ => null };
+            if (kind is null || CsiTools.Try(link, "read a combination's cases", "RespCombo.GetCaseList", CsiTools.D(("Name", name))) is not { } list
+                || ApiCall.Value(list, "SF") is not System.Text.Json.Nodes.JsonArray factors) continue;
+            var names = CsiTools.Names(list, "CName");
+            var kinds = ApiCall.Value(list, "CNameType") as System.Text.Json.Nodes.JsonArray;
+            if (names.Count == 0 || factors.Count < names.Count) continue;
+            // CNameType 1 is a combination, 0 a load case
+            read[name] = new Def(name, kind, names.Select((n, i) => (n, kinds is not null && i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo", double.Parse(factors[i]!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture))).ToList());
+        }
+        return read.Count > 0 ? read : defs;
+    }
+
     /// <summary>The kind of a combination by its TYPE: linear, envelope, absolute, srss or range.</summary>
     internal static string Kind(string type) => ResultTools.Norm(type) switch
     {

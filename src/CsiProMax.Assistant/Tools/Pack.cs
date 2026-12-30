@@ -349,6 +349,7 @@ public static class Pack
             else wanted.Add(t);
         }
         if (cases.Count == 0 && combos.Count == 0) { cases = e.LoadCases(); combos = e.Combos(); }
+        if (buildCombos is not null) buildCombos = Combos.AsRan(e, buildCombos, combos);
         // A large Engine run: the load assignments are the engineer's input, held by the model that ran (ran), and took ETABS
         // 10 minutes to list. Only those the program lists are taken, so none is shown that it does not have.
         if (ran is not null)
