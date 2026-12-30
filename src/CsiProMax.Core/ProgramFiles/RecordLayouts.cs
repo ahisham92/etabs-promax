@@ -18,7 +18,8 @@ namespace CsiProMax.ProgramFiles;
 /// only when a byte before them is 1. <c>Y(...)</c> right after a <c>Z(...)</c>: fields that are there only when
 /// that byte is 0, with no byte of their own (a record that holds either a list or one item written inline); right after
 /// an <c>i</c>: fields that are there only when that number is not 0 (a beam's web openings after their count).
-/// <c>I(...)</c> fields that are there only when the last byte named <c>If</c> before them was 1, also from inside a <c>Z(...)</c>.
+/// <c>I(...)</c> fields that are there only when the last byte named <c>If</c> before them was 1, also from inside a <c>Z(...)</c>;
+/// <c>J(...)</c> the same by the last byte named <c>Results</c> (a designed wall keeps its results after its overwrites).
 /// Right after a <c>b L(...)</c>: fields that are there only when that byte is 1 (composite beams' design envelopes).
 /// <c>Q(...)</c> a value the user may have overwritten: the 4-byte number -1 when not, 0 and then the fields when so
 /// (a composite beam's design overwrites). <c>Q()</c> is one no save has shown filled: a file that has it is refused.</item>
@@ -30,7 +31,8 @@ namespace CsiProMax.ProgramFiles;
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
 /// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
 /// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section). <c>Class&lt;Owner@2</c> is a line for a record
-/// read inside a record of class Owner; it wins over <c>Class@2</c> there.</item>
+/// read inside a record of class Owner; it wins over <c>Class@2</c> there. <c>Class&lt;Owner.3@2</c> is the same for
+/// owners of format 3 only (a composite column's Eurocode items before its format 4).</item>
 /// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
 /// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
 /// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
@@ -161,7 +163,7 @@ public sealed class RecordLayouts
                 tokens.Add(")"); tokens.Add(spec[(i + 1)..stop]); i = stop; continue;
             }
             if (c is '(' or ')') { tokens.Add(c.ToString()); i++; continue; }
-            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' or 'Q' or 'D' or 'I' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
+            if (c is 'L' or 'N' or 'M' or 'Z' or 'Y' or 'K' or 'T' or 'F' or 'E' or 'R' or 'Q' or 'D' or 'I' or 'J' && i + 1 < spec.Length && spec[i + 1] == '(') { tokens.Add(spec.Substring(i, 2)); i += 2; continue; }
             if (c is 'V' or 'W' && i + 1 < spec.Length && char.IsAsciiDigit(spec[i + 1]))
             {
                 var open = spec.IndexOf('(', i);
@@ -206,7 +208,7 @@ public sealed class RecordLayouts
                 fields.Add(new Field(Kind.Named, t[1..]));
                 continue;
             }
-            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(" or "Q(" or "D(" or "I(")
+            if (t is "(" or "L(" or "N(" or "M(" or "Z(" or "Y(" or "K(" or "T(" or "F(" or "E(" or "R(" or "Q(" or "D(" or "I(" or "J(")
             {
                 var inner = Sequence(tokens, ref at, ")");
                 if (at >= tokens.Count) throw new FormatException($"'{t}' has no ')'.");
@@ -215,8 +217,8 @@ public sealed class RecordLayouts
                 if (at < tokens.Count && tokens[at].StartsWith(':')) groupName = tokens[at++][1..];
                 fields.Add(new Field(t switch
                 {
-                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "D(" => Kind.WhenDesigned, "I(" => Kind.When, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "Q(" => Kind.Overwritten, "E(" => Kind.RestOfList, _ => Kind.Group,
-                }, groupName, Items: inner, Size: t == "R(" ? inner.Sum(BlockSize) : 0));
+                    "L(" => Kind.List, "N(" => Kind.ListNoFlag, "M(" => Kind.Table, "Z(" => Kind.Present, "Y(" => Kind.Otherwise, "D(" => Kind.WhenDesigned, "I(" or "J(" => Kind.When, "K(" => Kind.Cube, "T(" => Kind.Tail, "F(" => Kind.FirstOfList, "R(" => Kind.RawWithLists, "Q(" => Kind.Overwritten, "E(" => Kind.RestOfList, _ => Kind.Group,
+                }, groupName, Items: inner, Size: t == "R(" ? inner.Sum(BlockSize) : t == "J(" ? 1 : 0));
                 continue;
             }
             if (t.Length > 1 && t[0] == 'x' && int.TryParse(t.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var size))

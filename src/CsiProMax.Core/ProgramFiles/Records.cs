@@ -77,9 +77,11 @@ public static class UnknownRecord
 /// files; left out, the newest.</summary>
 public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version = int.MaxValue)
 {
-    readonly Stack<string> owners = new();
+    readonly Stack<(string Class, int Format)> owners = new();
     // The last byte named If, which an I(...) after it goes by.
     int lastIf;
+    // The last byte named Results, which a J(...) after it goes by.
+    int lastResults;
     const int MaxCount = 50_000_000;
     /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
     bool designed;
@@ -153,7 +155,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     {
         switch (f.Kind)
         {
-            case Kind.Byte: Need(at, 1, end); if (f.Name == "If") lastIf = data[at]; output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = data[at] }); return at + 1;
+            case Kind.Byte: Need(at, 1, end); if (f.Name == "If") lastIf = data[at]; else if (f.Name == "Results") lastResults = data[at]; output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = data[at] }); return at + 1;
             case Kind.Int16: Need(at, 2, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(at)) }); return at + 2;
             case Kind.Int32: Need(at, 4, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = Int(at) }); return at + 4;
             case Kind.Int64: Need(at, 8, end); output.Add(new Value { Kind = f.Kind, Name = f.Name, Number = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(at)) }); return at + 8;
@@ -300,14 +302,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
                 // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
                 // S_PTStressCheck; A36 and P0155 saved by 23.2, 2026-12-04).
-                var layout = (owners.Count > 0 ? layouts.Of(cls + "<" + owners.Peek(), format, version) : null)
+                var layout = (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
                     ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
-                owners.Push(cls);
+                owners.Push((cls, format));
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
-                if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - 1] == 1;
+                // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
+                // before their own "has overwrites" byte (SAP2000 24 to 26 models with one and not the other, 2026-12-30).
+                if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - (cls == "S_SteelPreferences" ? 2 : 1)] == 1;
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = cls, Format = format, Items = fields });
                 return at;
             }
@@ -362,7 +366,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             }
             case Kind.When:
                 // Read in place, as if the fields stood there by themselves, or nothing at all.
-                if (lastIf == 1) foreach (var inner in f.Items!) at = Read(inner, at, output, end);
+                if ((f.Size == 1 ? lastResults : lastIf) == 1) foreach (var inner in f.Items!) at = Read(inner, at, output, end);
                 return at;
             case Kind.Present:
             {
@@ -578,14 +582,15 @@ public static class RecordCoverage
 {
     public sealed record SectionResult(int Section, int Length, bool Read, bool Same, string? Stopped);
 
-    /// <summary>The file's format version times 100 (ETABS writes it second, "23.05"; SAP2000 20 third, "20.01").</summary>
+    /// <summary>The file's format version times 100 (ETABS writes it second, "23.05"; SAP2000 third, "20.01").
+    /// SAP2000 21.0 and 23.0 write theirs with one digit after the point ("21.0", which is 2100).</summary>
     public static int FormatVersion(ProgramFile file)
     {
         if (file.ReadAs is { } other) return other;
         foreach (var text in new[] { file.Version, file.Version2 })
         {
             var parts = text.Split('.');
-            if (parts.Length == 2 && parts[1].Length == 2 && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var major)
+            if (parts.Length == 2 && parts[1].Length is 1 or 2 && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var major)
                 && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var minor))
                 return major * 100 + minor;
         }
