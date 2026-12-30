@@ -32,7 +32,9 @@ public static partial class EdbSave
         {
             if (a.Replace(from, to) == b) return true;
             var (p, q) = (E2kText.Tokenize(a.Replace('\n', ' ')), E2kText.Tokenize(b.Replace('\n', ' ')));
-            return p.Count == q.Count && !p.Where((w, i) => w != q[i] && !(w == from && q[i] == to)).Any();
+            // A number that went through other units and back is the same number (1.1699999999999998E-05 and 1.17E-05).
+            static bool Number(string x, string y) => E2kText.TryNumber(x, out var u) && E2kText.TryNumber(y, out var v) && Math.Abs(u - v) <= 1e-12 * Math.Max(Math.Abs(u), Math.Abs(v));
+            return p.Count == q.Count && !p.Where((w, i) => w != q[i] && !(w == from && q[i] == to) && !Number(w, q[i])).Any();
         }
         void Kind(string kind, List<(string Name, string Words)> a, List<(string Name, string Words)> b)
         {
