@@ -225,7 +225,7 @@ public static class SapDesignAtRun
                     .Select(r => { var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); for (var c = 0; c < fields.Length; c++) row[fields[c]] = data[r * fields.Length + c] ?? ""; return row; }).ToList();
             })!;
         }
-        catch (EtabsException) { return []; }
+        catch (EtabsException ex) when (!ex.NoAnswer) { return []; }
     }
 
     /// <summary>The settings the program's rows do not show after they were sent.</summary>

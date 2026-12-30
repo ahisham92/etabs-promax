@@ -146,7 +146,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         var app = Program.Name;
         if (_stuck is { Length: > 0 } stuck && !Renew())
             throw new EtabsException($"{app} has still not come back from the last call ({stuck}). A message may be waiting in {app}'s window " +
-                "(such as \"Analysis Complete\" or a licence notice): answer or close it there, then try again." + _stuckSeen);
+                "(such as \"Analysis Complete\" or a licence notice): answer or close it there, then try again." + _stuckSeen) { NoAnswer = true };
         // A call made from inside another call (a tool's Raw work that asks the link for the load cases) is already on
         // the program's thread: it runs at once. Queued, it would wait for the call it is part of, which never ends.
         if (Thread.CurrentThread == _thread) return body(Model());
@@ -178,7 +178,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             _stuckSeen = Seen();
             // The call may still come back later; the next call works again from then on.
             throw new EtabsException($"{app} did not come back from \"{what}\" within {Span(limit)}. A message may be waiting in {app}'s window " +
-                "(such as \"Analysis Complete\" or a licence notice): answer or close it there, then try again." + _stuckSeen);
+                "(such as \"Analysis Complete\" or a licence notice): answer or close it there, then try again." + _stuckSeen) { NoAnswer = true };
         }
         _renewed = false;
         try { return done.Task.GetAwaiter().GetResult(); }
