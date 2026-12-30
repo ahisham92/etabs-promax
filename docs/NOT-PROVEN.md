@@ -642,7 +642,7 @@ check once"). The first three are shared by the three programs:
 | SAFE's five load tables of a larger Run (joint force, area uniform, area and frame temperature, frame distributed) | The same as SAFE 20.1's own rows on the three models, value by value. The names SAFE's API gives their columns are known for the joint force only (SAFE 23.1) | Made only when the model's units are the ones shown; the others are read from SAFE |
 | A large model | Forces of 60,000 thick shells in 0.2 s a load case, 60,000 frames in under 0.1 s, on made-up elements; how long SAFE itself takes to give them is not known | |
 
-**What would prove all of it, in one visit:** one PowerShell line on any PC with SAFE 20 to 23, `scripts/check-safe-results.ps1`, with the design results in the
+**What would prove all of it, in one visit:** Help > Run the results check for SAFE, on any PC with SAFE 20 to 23 (`scripts/check-safe-results.ps1`), with the design results in the
 same run. What it builds, keeps and sends back, and how each part is checked here, is in [SAFE-ONE-CHECK.md](SAFE-ONE-CHECK.md).
 
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
