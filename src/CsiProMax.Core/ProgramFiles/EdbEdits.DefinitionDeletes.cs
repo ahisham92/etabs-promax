@@ -67,12 +67,26 @@ public sealed partial class EdbEdits
         if (areasOver.Find(a => a.Place.Number == at) is { Name: { } area }) throw Refused($"deleting material {name}, which area {area} is overwritten with");
         if (framesOver.Find(f => FrameMaterialOf(f) == at) is { } over) throw Refused($"deleting material {name}, which frame {over.Items![FName].Text} is overwritten with");
         later.AddRange(areasOver.Select(a => a.Place).Where(v => v.Number > at));
+        // The base material of a general pier section and the bars the wall and concrete shell preferences name (2026-12-30: a
+        // material deleted before one of these left them on the next one of the list). The other wall records, of masonry and composite
+        // walls, are left alone: ETABS itself leaves them on places of another list (OW03's is on the
+        // material OTHER), and so it does the shells' in a model whose text file had none: that one is no reason to refuse.
+        foreach (var section in Model.Section(PropertiesSection).Field("PierSections")?.Items ?? [])
+            if (section.Items is { Count: > 3 } pi) if (pi[3].Number == at) throw Refused($"deleting material {name}, which pier section {section.Field("Name")?.Text} uses"); else if (pi[3].Number > at) later.Add(pi[3]);
+        foreach (var (record, places) in new[] { ("WallPreferences", new[] { 2, 3 }), ("S_ConcreteShellPreferences", [1]) })
+            foreach (var v in Model.Section(DesignSection).All(record).Where(r => r.Class == record).Take(1).SelectMany(r => places.Where(i => i < r.Items!.Count).Select(i => r.Items![i])))
+                if (v.Number == at && record == "WallPreferences") throw Refused($"deleting material {name}, which the shear wall design preferences take for the bars"); else if (v.Number > at) later.Add(v);
+        // A slab's own rebar material for design, held with its cover type in one place.
+        var slabsOver = ItemsAt(ObjectsSection, ShellList).Where(a => a is { Class: "Shell", Format: 30, Items: { Count: > 119 } f } && f[EdbModel.SlabCoverPair].Kind == Kind.Double)
+            .Select(a => (Name: a.Items![SName].Text, Place: a.Items[EdbModel.SlabCoverPair], Pair: BitConverter.DoubleToInt64Bits(a.Items[EdbModel.SlabCoverPair].Double))).Where(a => (int)a.Pair >= at).ToList();
+        if (slabsOver.Find(a => (int)a.Pair == at) is { Name: { } slab }) throw Refused($"deleting material {name}, which area {slab}'s design overwrites take for the bars");
         var wallsOver = OverwriteMaterials();
         if (wallsOver.Exists(v => v.Number == -at)) throw Refused($"deleting material {name}, which a pier's or spandrel's design overwrites name");
         RemoveLast(list, at, name, "material", () =>
         {
             foreach (var f in framesOver) f.Items![FMaterialOverwrite].Bytes = [.. f.Items[FMaterialOverwrite].Bytes.Take(4), .. BitConverter.GetBytes(FrameMaterialOf(f) - 1)];
             foreach (var v in seen.Where(v => v.Number > at).Concat(later)) v.Number--;
+            foreach (var a in slabsOver) SetDouble(a.Place, BitConverter.Int64BitsToDouble(a.Pair - 1));
             foreach (var v in wallsOver.Where(v => Math.Abs(v.Number) > at)) v.Number -= Math.Sign(v.Number);
             if (later.Count > 0) NotProvenInEtabs($"material {name} deleted before one that bars, a deck, a composite wall, a tendon, a drawn section or an area's overwrite use");
         });
