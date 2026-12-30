@@ -102,6 +102,8 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(model, records);
         TakeSafeCodeFactors(model, records);
         if (HoldsGauges(file)) TakeGauges(model, records);
+        TakeTargets(model, records);
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeAllGroup(model, records); // ETABS itself
         EtabsFunctionRecords.IntoModel(model, records);
         TakePanels(model, records);
         TakeConnection(model, records);
@@ -157,7 +159,7 @@ public static partial class EdbSave
         if (HoldsSlabRebar(file)) TakeSlabRebars(before, ProgramModel.Open(file));
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal)) TakeSafeCodeFactors(before, ProgramModel.Open(file));
         if (HoldsGauges(file)) TakeGauges(before, ProgramModel.Open(file));
-        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeJoistCode(before, ProgramModel.Open(file)); // ETABS itself
+        if (file.Program.StartsWith("ETABS", StringComparison.Ordinal) && ProgramModel.Open(file) is var own) { TakeJoistCode(before, own); TakeTargets(before, own); TakeAllGroup(before, own); } // ETABS itself
         if (HoldsCodeFunctions(before)) EtabsFunctionRecords.IntoModel(before, ProgramModel.Open(file));
         if (HoldsPanels(file)) TakePanels(before, ProgramModel.Open(file));
         if (source.Length > 0) DesignKept.Read(before, source, placelessOnly: true); // the file has them already: no change, and nothing to say again
@@ -1466,7 +1468,7 @@ public static partial class EdbSave
                 }
                 // The connection design is below; the other designs a combination the file has is picked for stay in its record, and
                 // a change to one is a line the read back names (P0155's strength combinations, refused for theirs until 2026-12-23).
-                if (E2kText.Value(l, "DESIGN") is { } design && (inFile || E2kText.Unquote(design) == "Connection")) continue;
+                if (E2kText.Value(l, "DESIGN") is { } design && (inFile || DesignSelections.Kinds.Any(k => k.Place > 0 && k.Word.Equals(E2kText.Unquote(design), StringComparison.OrdinalIgnoreCase)))) continue;
                 var combo = E2kText.Value(l, "LOADCOMBO");
                 if ((E2kText.Value(l, "LOADCASE") ?? combo) is { } name && E2kText.Value(l, "SF") is { } sf && E2kText.TryNumber(sf, out var scale) && l.Count == 4) loads.Add((name, combo is not null, scale));
                 else ok = false;
@@ -1512,6 +1514,15 @@ public static partial class EdbSave
                 var cn = c.Name;
                 Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
                 pick($"combination {cn}: {(picked ? "in" : "out of")} the steel connection design", e => e.SetCombinationConnection(cn, picked));
+            }
+        // Picked for another design, or taken out of it (Select Design Combinations, 2026-12-30).
+        foreach (var c in now.Combos)
+            foreach (var k in DesignSelections.Kinds.Where(k => k.Place > 0 && k.Key != "connection"))
+            {
+                var (cn, type, had) = (c.Name, DesignSelections.TypeOf(now, c, k), was.Combos.Find(w => w.Name == c.Name) is { } old ? DesignSelections.TypeOf(was, old, k) : "");
+                if (type == had) continue;
+                Action<string, Action<EdbEdits>> pick = lateCombos.Contains(cn) ? Late : Do;
+                pick($"combination {cn}: {(type.Length > 0 ? type : "out")} of the {k.Word.ToLowerInvariant()} design", e => e.SetCombinationDesign(cn, k.Place, type switch { "" => 0, "Deflection" => 2, _ => 1 }));
             }
         // Notes given to, or taken from, a combination the file has.
         foreach (var c in now.Combos.Where(c => was.Combos.Any(w => w.Name == c.Name)))
@@ -3164,10 +3175,11 @@ public static partial class EdbSave
             }
         }
         // A group the file has, made a steel or concrete design group or no longer one.
+        AllGroupPlan(was, now, Do);
         foreach (var change in GroupUseChanges(was, now))
         {
-            Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete));
-            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN"));
+            Do($"group {change.Name}: {(change.Steel ? "a" : "no")} steel design group, {(change.Concrete ? "a" : "no")} concrete design group{(change.Composite ? ", a composite design group" : "")}", e => e.SetGroupUses(change.Name, change.Steel, change.Concrete, change.Composite));
+            takenLines.UnionWith(lineDiffs.Where(d => E2kText.Tokenize(d.Split(": ", 2)[1]) is { Count: 3 } t && t[0] == "GROUP" && Uq(t[1]) == change.Name && t[2] is "STEELDESIGN" or "CONCRETEDESIGN" or "COMPOSITEDESIGN"));
         }
         // A new group: its members by the file's own names (joints and frames; areas in a group are not proven yet).
         foreach (var g in engineOnly.Where(x => x.Words.Count == 2 && x.Words[0] == "GROUP" && !FileHas("GROUP", x.Words[1])).ToList())
@@ -4027,6 +4039,8 @@ public static partial class EdbSave
                 said.Add($"a change to the {table} rows ({string.Join(", ", orphans)}) is not written into the .EDB: the model has no {kind} of that name, so the rows are for nothing (was it made by a change that was not saved?)");
                 shown = shown.Where(r => !orphans.Contains(RowItem(table, r))).ToList();
             }
+            // The program's own group All is written from its row (AllGroupPlan).
+            if (table.Equals(StructureExtras.GroupTable, StringComparison.OrdinalIgnoreCase)) shown = shown.Where(r => r.GetValueOrDefault("Name") != "All").ToList();
             if (shown.Count == 0) continue;
             var names = shown.Select(r => (table.Equals(NotionalTable, StringComparison.OrdinalIgnoreCase) ? r.GetValueOrDefault("LoadPattern") : null) ?? r.GetValueOrDefault("Name") ?? r.Values.FirstOrDefault() ?? "").Where(n => n.Length > 0).Distinct().Take(4).ToList();
             // A hinge whose rows the program would not take either is refused with what is wrong in them, not as a writer still to come.

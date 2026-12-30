@@ -215,7 +215,7 @@ public static class SdbModel
             foreach (var k in Beside)
             {
                 var name = tables.Keys.FirstOrDefault(t => t.Equals(k.Table, StringComparison.OrdinalIgnoreCase)) ?? k.Table;
-                var row = tables.GetValueOrDefault(name)?.Rows.Find(r => k.Key.Length == 0 || r.Exists(c => c.Key == k.Key && c.Value == k.Object));
+                var row = tables.GetValueOrDefault(name)?.Rows.Where(r => k.Key.Length == 0 || r.Exists(c => c.Key == k.Key && c.Value == k.Object)).ElementAtOrDefault(k.Row);
                 if (row is null) { row = Row(name); if (k.Key.Length > 0) row.Add((k.Key, k.Object, "beside the file")); }
                 row.RemoveAll(c => c.Key.Equals(k.Field, StringComparison.OrdinalIgnoreCase));
                 row.Add((k.Field, k.Value, "beside the file"));

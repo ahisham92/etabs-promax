@@ -40,6 +40,9 @@ public static class ToolPrograms
         ["add_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
         ["delete_dimension_lines"] = new([Etabs, Safe], "dimension lines"),
         ["set_connection_preferences"] = new([Etabs], "Steel Connection Design"),
+        // The Design menu's own commands; SAFE picks its combinations in its own form (safeCombos) and has no design groups.
+        ["design_menu"] = new([Etabs, Sap], "Design menu of frame designs"),
+        ["set_design_menu"] = new([Etabs, Sap], "Design menu of frame designs"),
         // Pier and spandrel labels are for ETABS's shear wall design; SAP2000 and SAFE have none (edit-carry test).
         ["define_pier_spandrel"] = new([Etabs], "pier or spandrel labels"),
         ["assign_pier_spandrel_data"] = new([Etabs], "pier or spandrel labels"),

@@ -165,10 +165,10 @@ public static class SapDesignAtRun
     {
         try
         {
-            var rows = items.GroupBy(i => i.Object).Select(g =>
+            var rows = items.GroupBy(i => (i.Object, i.Row)).Select(g =>
             {
                 var row = g.GroupBy(i => i.Field, StringComparer.OrdinalIgnoreCase).ToDictionary(f => f.Key, f => f.Last().Value, StringComparer.OrdinalIgnoreCase);
-                if (g.First().Key.Length > 0) row[g.First().Key] = g.Key;
+                if (g.First().Key.Length > 0) row[g.First().Key] = g.Key.Object;
                 return (IReadOnlyDictionary<string, string>)row;
             }).ToList();
             EditableTables.Put(link, key, items[0].Key, rows, "put the design settings in");

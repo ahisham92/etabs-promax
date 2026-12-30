@@ -582,7 +582,7 @@ public static class S2kWriter
             string Use(string name, string key, bool fallback) => StructureExtras.Yes(StructureExtras.Get(m, StructureExtras.GroupTable, name), key, fallback) ? "Yes" : "No";
             Add(tables, "GROUPS 1 - DEFINITIONS", groups.Keys.Select(name => Row(("GroupName", name), ("Selection", Use(name, "Selection", true)), ("Color", colors.GetValueOrDefault(name, "Yellow")),
                 ("SectionCut", Use(name, "SectionCut", true)), ("Steel", Use(name, "Steel", true)), ("Concrete", Use(name, "Concrete", true)), ("Aluminum", Use(name, "Aluminum", true)), ("ColdFormed", Use(name, "ColdFormed", true)), ("Stage", Use(name, "Stage", true)), ("Bridge", Use(name, "Bridge", true)),
-                ("AutoSeismic", Use(name, "AutoSeismic", false)), ("AutoWind", Use(name, "AutoWind", false)), ("SelDesSteel", "No"), ("SelDesAlum", "No"), ("SelDesCold", "No"), ("MassWeight", Use(name, "MassWeight", true)))));
+                ("AutoSeismic", Use(name, "AutoSeismic", false)), ("AutoWind", Use(name, "AutoWind", false)), ("SelDesSteel", Use(name, "SelDesSteel", false)), ("SelDesAlum", Use(name, "SelDesAlum", false)), ("SelDesCold", Use(name, "SelDesCold", false)), ("MassWeight", Use(name, "MassWeight", true)))));
             Add(tables, "GROUPS 2 - ASSIGNMENTS", groups.SelectMany(g => g.Value.Distinct().Select(o => Row(("GroupName", g.Key), ("ObjectType", o.Type), ("ObjectLabel", o.Label)))));
         }
 
@@ -1188,6 +1188,7 @@ public static class S2kWriter
 
     private static void Combinations(StructuralModel m, List<string> tables, List<string> notes)
     {
+        string Design(LoadCombo c, string kind) => DesignSelections.TypeOf(m, c, DesignSelections.Of(kind)) is { Length: > 0 } type ? type : "None";
         var combos = m.Combos.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var cases = m.LoadCases.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => Get(g.First().Lines, "TYPE") ?? "", StringComparer.OrdinalIgnoreCase);
         var rows = new List<IReadOnlyList<(string, string)>>();
@@ -1204,7 +1205,7 @@ public static class S2kWriter
                 var sf = E2kText.Unquote(E2kText.Value(l, "SF") ?? "1");
                 rows.Add(first
                     ? Row(("ComboName", c.Name), ("ComboType", type.Equals("Absolute Add", StringComparison.OrdinalIgnoreCase) ? "Abs Add" : type), ("AutoDesign", "No"), ("CaseType", caseType), ("CaseName", item), ("ScaleFactor", sf),
-                        ("SteelDesign", "None"), ("ConcDesign", "None"), ("AlumDesign", "None"), ("ColdDesign", "None"))
+                        ("SteelDesign", Design(c, "steel")), ("ConcDesign", Design(c, "concrete")), ("AlumDesign", Design(c, "aluminum")), ("ColdDesign", Design(c, "cold_formed")))
                     : Row(("ComboName", c.Name), ("CaseType", caseType), ("CaseName", item), ("ScaleFactor", sf)));
                 first = false;
             }

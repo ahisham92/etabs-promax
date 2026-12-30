@@ -83,7 +83,7 @@ public static class EtabsDesignAtRun
 
     /// <summary>The model's lengths in the unit the program's table is in; every other kept value has no unit.</summary>
     internal static Dictionary<string, string> InUnits(string table, Dictionary<string, string> values, string length, Dictionary<string, string> units) => values.ToDictionary(v => v.Key, v =>
-        DesignUnits.FieldDim(table, v.Key) == ModelUnits.Dim.Len && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
+        DesignKept.LengthIn(table, v.Key) && units.TryGetValue(v.Key, out var unit) && ModelUnits.LengthM(unit) is { } theirs && ModelUnits.LengthM(length) is { } ours && theirs != ours
             && double.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? ModelUnits.Round(number * ours / theirs).ToString(CultureInfo.InvariantCulture) : v.Value);
 
@@ -109,7 +109,9 @@ public static class EtabsDesignAtRun
     /// <summary>The values the program's row does not show after they were sent.</summary>
     internal static Dictionary<string, string> Missing(List<Dictionary<string, string>> rows, Dictionary<string, string> key, Dictionary<string, string> values)
     {
-        var row = rows.Find(r => key.All(k => r.TryGetValue(k.Key, out var v) && v.Equals(k.Value, StringComparison.OrdinalIgnoreCase)));
+        var of = rows.Where(r => key.All(k => r.TryGetValue(k.Key, out var v) && v.Equals(k.Value, StringComparison.OrdinalIgnoreCase))).ToList();
+        // A frame has several bracing points: the row that shows the most of these values is theirs.
+        var row = of.MinBy(r => SapDesignAtRun.Missing([r], [.. values.Select(v => new SapKept.Item("", "", "", v.Key, v.Value))]).Count);
         return values.Where(v => row is null || SapDesignAtRun.Missing([row], [new("", "", "", v.Key, v.Value)]).Count > 0).ToDictionary();
     }
 }

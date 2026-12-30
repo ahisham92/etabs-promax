@@ -11,8 +11,8 @@ namespace CsiProMax.Model;
 /// </summary>
 public static class SapKept
 {
-    /// <summary>One setting: its table, the field that names the row's object ("Frame", "Area", or "" for a preference), the object, the field and the value.</summary>
-    public sealed record Item(string Table, string Key, string Object, string Field, string Value);
+    /// <summary>One setting: its table, the field that names the row's object ("Frame", "Area", or "" for a preference), the object, the field and the value; <c>Row</c> counts an object's rows in a table that has several (bracing points).</summary>
+    public sealed record Item(string Table, string Key, string Object, string Field, string Value, int Row = 0);
 
     sealed record KeptFile(string Stamp, List<Item> Items);
 
@@ -35,6 +35,14 @@ public static class SapKept
     public static List<Item> TakeOut(Dictionary<string, List<Dictionary<string, string>>> tables)
     {
         var kept = new List<Item>();
+        // Bracing and the targets of a steel design: the whole table, for no save shows a place for any of it.
+        foreach (var (whole, key) in DesignSelections.SapWhole)
+        {
+            if (tables.Keys.FirstOrDefault(t => t.Equals(whole, StringComparison.OrdinalIgnoreCase)) is not { } table) continue;
+            foreach (var of in tables[table].GroupBy(r => r.GetValueOrDefault(key) ?? ""))
+                kept.AddRange(of.SelectMany((r, i) => r.Where(f => f.Key != key && f.Key != "GUID" && f.Value.Length > 0).Select(f => new Item(whole, key, of.Key, f.Key, f.Value, i))));
+            tables.Remove(table);
+        }
         foreach (var (kind, code) in CodesOf(tables).ToList())
             foreach (var part in new[] { 'P', 'O' })
             {
@@ -89,7 +97,7 @@ public static class SapKept
 
     /// <summary>Their names in words: "frame 12 BracedMajor Yes (Concrete, Eurocode 2-2004)".</summary>
     public static string Names(IReadOnlyList<Item> items) =>
-        string.Join("; ", items.Take(6).Select(i => (i.Object.Length > 0 ? $"{(i.Key == "Frame" ? "frame" : "area")} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")))
+        string.Join("; ", items.Take(6).Select(i => (i.Object.Length > 0 ? $"{(i.Key == "Frame" ? "frame" : i.Key.EndsWith("Case", StringComparison.Ordinal) ? "case" : "area")} {i.Object} " : "") + $"{i.Field} {i.Value}" + (SapDesign.Of(i.Table) is var (kind, code) ? $" ({kind.ToLowerInvariant()}, {code})" : "")))
         + (items.Count > 6 ? $" and {items.Count - 6} more" : "");
 
     /// <summary>What a save says of them.</summary>

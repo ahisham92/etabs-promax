@@ -121,6 +121,7 @@ public static partial class ModelUnits
         ["TieSpacing"] = Dim.Len, ["SlabDepth"] = Dim.Len, ["RibDepth"] = Dim.Len, ["RibWidthTop"] = Dim.Len, ["RibWidthBot"] = Dim.Len,
         ["RibSpacing"] = Dim.Len, ["RibSpacing1"] = Dim.Len, ["RibSpacing2"] = Dim.Len, ["DeckShrThk"] = Dim.Len, ["StudDiam"] = Dim.Len,
         ["StudHeight"] = Dim.Len, ["Radius"] = Dim.Len, ["Diameter"] = Dim.Len, ["BarDiam"] = Dim.Len, ["Length"] = Dim.Len, ["AbsDist"] = Dim.Len,
+        ["AbsDistS"] = Dim.Len, ["AbsDistE"] = Dim.Len, ["AbsDistA"] = Dim.Len, ["AbsDistB"] = Dim.Len, ["MaxDispl"] = Dim.Len,
         ["DefLength"] = Dim.Len, ["MaxMeshSize"] = Dim.Len, ["MaxSize"] = Dim.Len, ["Tolerance"] = Dim.Len, ["Spacing"] = Dim.Len, ["Width1"] = Dim.Len,
         ["Width2"] = Dim.Len, ["WidthLeft"] = Dim.Len, ["WidthRight"] = Dim.Len, ["Offset1"] = Dim.Len, ["Offset2"] = Dim.Len, ["Offset3"] = Dim.Len,
         ["EndOffI"] = Dim.Len, ["EndOffJ"] = Dim.Len, ["Area"] = Dim.Area, ["AS2"] = Dim.Area, ["AS3"] = Dim.Area, ["BarArea"] = Dim.Area,

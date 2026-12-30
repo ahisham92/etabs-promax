@@ -13,6 +13,7 @@ public static class AssignTables
     /// <summary>Each table: which objects it is for (frame, area, joint) and its fields with the names the program shows.</summary>
     public static readonly IReadOnlyDictionary<string, (string Kind, (string Key, string Label)[] Fields)> Tables = WithOverwrites(new Dictionary<string, (string, (string, string)[])>(StringComparer.OrdinalIgnoreCase)
     {
+        [DesignSelections.ProcedureTable] = ("frame", [("DesignProc", "Design Procedure")]),
         [EndOffsets] = ("frame", [("OffsetOpt", "Offset Option"), ("OffsetI", "Offset I"), ("OffsetJ", "Offset J"), ("RigidFact", "Rigid Factor"), ("SelfWtOpt", "Self Weight Option")]),
         ["Frame Assignments - Additional Mass"] = ("frame", [("AddedMass", "Added Mass")]),
         ["Frame Assignments - Advanced Nonprismatic Section Parameters"] = ("frame", [("ClearLength", "Clear Length"), ("RelDist", "Relative Distance")]),
@@ -79,6 +80,7 @@ public static class AssignTables
             foreach (var (table, fields) in ProgramForms.OverwriteCatalog(target))
                 tables[table] = (table == ProgramForms.SlabOverwrites ? "area" : "frame", fields.Select(f => (f.Key, f.Label)).ToArray());
         // SAP2000's own per-object tables (SapObjectTables), each field by SAP2000's own name.
+        foreach (var (table, fields) in DesignSelections.AlongFrame) tables[table] = ("frame", fields);
         foreach (var (table, t) in SapObjectTables.Tables) tables[table] = (t.Kind, t.Fields.Select(f => (f, f)).ToArray());
         return tables;
     }
@@ -162,7 +164,7 @@ public static class AssignTables
 
     /// <summary>The tables with a row per edge or corner of the object, not one row.</summary>
     public static readonly string[] ManyRows = [JointForceSize, FrameTemperature, AreaTemperature, "Area Load Assignments - Non-uniform", "Area Load Assignments - Wind Pressure Coefficients", "Area Edge Release Assignments", "Area Assignments - Edge Releases", "Area Assignments - Thickness Overwrites", "Area Assignments - Insertion Point", "Area Assignments - Wall Hinge - Auto Fiber PM3", "Area Assignments - Slab Rib Locations",
-        .. SapObjectTables.Tables.Where(t => t.Value.Many).Select(t => t.Key)];
+        .. DesignSelections.AlongFrame.Select(t => t.Table), .. SapObjectTables.Tables.Where(t => t.Value.Many).Select(t => t.Key)];
 
     /// <summary>An area's edge releases: ETABS's and SAFE's table (a row per edge), and SAP2000's (a row per released direction).</summary>
     public const string EdgeReleases = "Area Assignments - Edge Releases", SapEdgeReleases = "Area Edge Release Assignments";
@@ -233,6 +235,9 @@ public static class AssignTables
         }
         if (a.Tables is { Count: 0 }) a.Tables = null;
     }
+
+    /// <summary>An object's rows of a table; none when it has none.</summary>
+    public static IReadOnlyList<Dictionary<string, string>> Rows(Assign a, string table) => a.Tables?.GetValueOrDefault(table) ?? [];
 
     /// <summary>The first row of an object's table, or an empty one.</summary>
     public static IReadOnlyDictionary<string, string> Row(Assign a, string table) =>

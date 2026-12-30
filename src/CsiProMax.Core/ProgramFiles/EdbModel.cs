@@ -1904,7 +1904,7 @@ public static partial class EdbModel
         void Combinations()
         {
             Heading("LOAD COMBINATIONS");
-            string[] designs = ["", "", "Composite", "", "", "Connection", "Concrete", "Wall", "Slab"];
+            string[] designs = ["", "Steel", "Composite", "Steel Joist", "Composite Column", "Connection", "Concrete", "Wall", "Slab"]; // DesignSelections.Kinds
             string[] combos2 = ["", "Strength", "Deflection"];
             foreach (var c in Records(s6, 5))
             {

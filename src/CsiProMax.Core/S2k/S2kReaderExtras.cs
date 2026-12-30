@@ -117,6 +117,12 @@ public static partial class S2kReader
         {
             var c = defs.Find(r => S(r, "GroupName") == g) is { } r0 ? S(r0, "Color") : "";
             lines.Add("  " + Line(["GROUP", Quote(g), "COLOR", Quote(GroupColor(c))]));
+            // Design > Select Design Groups: the designs it is picked for.
+            var picked = defs.Find(r => S(r, "GroupName") == g)?.Where(kv => kv.Key.StartsWith("SelDes", StringComparison.OrdinalIgnoreCase) && kv.Value.Equals("Yes", StringComparison.OrdinalIgnoreCase)).ToList() ?? [];
+            if (picked.Count == 0) continue;
+            m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+            if (!m.DefinitionTables.TryGetValue(StructureExtras.GroupTable, out var uses)) m.DefinitionTables[StructureExtras.GroupTable] = uses = [];
+            uses.Add(new(picked.Select(kv => KeyValuePair.Create(kv.Key, "Yes")).Prepend(KeyValuePair.Create("Name", g)), StringComparer.OrdinalIgnoreCase));
         }
         foreach (var r in members)
         {

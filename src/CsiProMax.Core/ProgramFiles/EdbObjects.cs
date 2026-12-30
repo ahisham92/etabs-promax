@@ -270,6 +270,7 @@ public static partial class EdbModel
                 Line("GROUP", name);
                 if (g.Field("SteelDesign")!.Number != 0) Line("GROUP", name, "STEELDESIGN");
                 if (g.Field("ConcreteDesign")!.Number != 0) Line("GROUP", name, "CONCRETEDESIGN");
+                if (g.Items![g.Items.IndexOf(g.Field("ConcreteDesign")!) + 1] is { Kind: Kind.Int32, Number: not 0 }) Line("GROUP", name, "COMPOSITEDESIGN");
                 if (joints.Count == 0) continue;
                 var at = g.Items!.IndexOf(g.Field("NPoints")!);
                 foreach (var j in List(g, at + 1))

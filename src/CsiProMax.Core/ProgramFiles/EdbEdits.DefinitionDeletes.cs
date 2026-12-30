@@ -219,7 +219,6 @@ public sealed partial class EdbEdits
     /// <summary>Deletes a load case no combination takes.</summary>
     public void DeleteLoadCase(string name)
     {
-        RefuseWithTargets($"deleting load case {name}");
         var list = List(LoadsSection, LoadCaseList, "load cases");
         var at = DefinitionAt(list, d => d.Items?[0].Text, name, "load case");
         foreach (var combo in ItemsAt(LoadsSection, ComboList))
@@ -241,6 +240,7 @@ public sealed partial class EdbEdits
         // initial case 5 to 4. Every case after it was marked 10002 where it was 0 (not run), as ETABS marks a case changed.
         var unread = list.Any(c => c.Items is { Count: > 9 } ci && c.Field("Type")?.Number is NonlinearStaticType or ResponseSpectrumType && ci[9].Number > at);
         LeaveTableSets(3, at, "load case " + name);
+        if (!unread || at == list.Count) TargetsFollow(false, n => n == at ? 0 : n > at ? n - 1 : n, $"load case {name} deleted");
         RemoveLast(list, at, name, "load case", unread ? null : () =>
         {
             foreach (var c in list)

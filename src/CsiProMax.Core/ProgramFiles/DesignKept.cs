@@ -39,7 +39,8 @@ public static partial class DesignKept
         if (m.Target != ProgramOptions.Etabs) yield break;
         foreach (var a in m.LineAssigns)
             foreach (var (table, rows) in a.Tables ?? [])
-                if (rows is [var row, ..] && row.Where(f => f.Key is not ("Type" or "UniqueName" or "Story" or "Label") && Said(f.Value) && EdbModel.HasNoPlace(table, f.Key)).ToDictionary() is { Count: > 0 } values)
+                if (DesignSelections.IsAlongFrame(table)) { foreach (var row in rows) if (row.Where(f => f.Value.Length > 0).ToDictionary() is { Count: > 0 } said) yield return new(table, a.Label + "@" + a.Story, said); }
+                else if (rows is [var row, ..] && row.Where(f => f.Key is not ("Type" or "UniqueName" or "Story" or "Label") && Said(f.Value) && EdbModel.HasNoPlace(table, f.Key)).ToDictionary() is { Count: > 0 } values)
                     yield return new(table, a.Label + "@" + a.Story, values);
         foreach (var (table, field) in Walls)
             foreach (var (name, rows) in (m.DefinitionTables ?? []).Where(t => t.Key.StartsWith(table, StringComparison.OrdinalIgnoreCase)))
@@ -83,8 +84,11 @@ public static partial class DesignKept
         return all;
     }
 
+    /// <summary>True for a kept value that is a length.</summary>
+    public static bool LengthIn(string table, string field) => (DesignSelections.IsAlongFrame(table) ? ModelUnits.FieldDim(field) : DesignUnits.FieldDim(table, field)) == ModelUnits.Dim.Len;
+
     static string InUnits(string table, string field, string value, string from, string to) =>
-        DesignUnits.FieldDim(table, field) == ModelUnits.Dim.Len && ModelUnits.LengthM(from) is { } theirs && ModelUnits.LengthM(to) is { } ours && theirs != ours
+        LengthIn(table, field) && ModelUnits.LengthM(from) is { } theirs && ModelUnits.LengthM(to) is { } ours && theirs != ours
         && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? ModelUnits.Round(number * theirs / ours).ToString(CultureInfo.InvariantCulture) : value;
 
@@ -114,7 +118,7 @@ public static partial class DesignKept
     }
 
     static bool HasPlace(StructuralModel m, Kept k, string field) => k.Name.Length > 0
-        && (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } wall } ? !EdbSave.HasNoWallPlace(m, wall == "Pier", field) : !EdbModel.HasNoPlace(k.Table, field));
+        && !DesignSelections.IsAlongFrame(k.Table) && (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } wall } ? !EdbSave.HasNoWallPlace(m, wall == "Pier", field) : !EdbModel.HasNoPlace(k.Table, field));
 
     /// <summary>Gives a model just read from the .EDB the values another model of the same file has beside it, both in the same units.</summary>
     public static void Carry(StructuralModel from, StructuralModel to) => PutBack(to, Of(from));
@@ -122,9 +126,19 @@ public static partial class DesignKept
     static List<string> PutBack(StructuralModel m, IEnumerable<Kept> all)
     {
         var codes = ProgramForms.Designs(m.Target).Select(d => ProgramForms.Code(m, d.Kind)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var back = new List<string>();
+        var (back, fresh) = (new List<string>(), new HashSet<string>());
         foreach (var k in all)
         {
+            // Bracing and extra studs are no code's: every line of the file is a row of its own.
+            if (DesignSelections.IsAlongFrame(k.Table))
+            {
+                if (m.LineAssigns.Find(a => a.Label + "@" + a.Story == k.Name) is not { } beam) continue;
+                if (fresh.Add(k.Table + "|" + k.Name)) beam.Tables?.Remove(k.Table);
+                (beam.Tables ??= new(StringComparer.OrdinalIgnoreCase)).TryAdd(k.Table, []);
+                beam.Tables[k.Table].Add(new(k.Values));
+                back.Add($"{k.Name} {k.Table}");
+                continue;
+            }
             if (!codes.Any(c => k.Table.TrimEnd().EndsWith(" - " + c.Trim(), StringComparison.OrdinalIgnoreCase))) continue;
             if (k.Name.Length == 0) ProgramForms.Set(m, k.Table, k.Values);
             else if (Array.Find(Walls, w => k.Table.StartsWith(w.Table, StringComparison.OrdinalIgnoreCase)) is { Field: { } field })

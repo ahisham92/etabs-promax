@@ -24,6 +24,9 @@ public static class SapObjectTables
         ["Joint Spring Assignments 2 - Coupled"] = ("joint", true, ["CoordSys", "U1", "U1U2", "U2", "U1U3", "U2U3", "U3", "U1R1", "U2R1", "U3R1", "R1", "U1R2", "U2R2", "U3R2", "R1R2", "R2", "U1R3", "U2R3", "U3R3", "R1R3", "R2R3", "R3"]),
         ["Joint Punching Load Assignments"] = ("joint", false, ["JtActive", "Frame", "FrmActive", "UserFType", "FType", "UserSection", "Section", "Class", "Gap", "UserAngle", "Angle", "QqAxial", "QqMomIn", "QqMomOut", "QuAxial", "QuMomIn", "QuMomOut", "QfAxial", "QfMomIn", "QfMomOut", "PhiJAxial", "PhiJMomIn", "PhiJMomOut", "WeldThick", "Vwa", "PhiWeld", "L1OverL", "L2"]),
         ["Frame Auto Mesh Assignments"] = ("frame", false, ["AutoMesh", "AtJoints", "AtFrames", "NumSegments", "MaxLength", "MaxDegrees"]),
+        // Design > Lateral Bracing: no save shows its place in the .SDB, so SapKept keeps the rows beside it.
+        ["Frame Design Bracing - Point"] = ("frame", true, ["Type", "DistType", "RelDist", "AbsDist"]),
+        ["Frame Design Bracing - Uniform"] = ("frame", true, ["Type", "DistType", "RelDistA", "RelDistB", "AbsDistA", "AbsDistB"]),
         ["Frame End Skew Angle Assignments"] = ("frame", false, ["SkewI", "SkewJ"]),
         ["Frame Fireproofing Assignments"] = ("frame", true, ["Type", "Thickness", "UserPerim", "TopFlange", "Density", "WtPerLen", "SelfWt", "GravLoad", "LoadPat"]),
         ["Frame Load Transfer Options"] = ("frame", false, ["Transfer"]),
