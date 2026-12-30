@@ -117,7 +117,8 @@ public static class DesignResults
     /// <summary>
     /// The design results shown that have not yet been held value by value against a running ETABS (Ahmed 2026-12-24: what
     /// ETABS has not confirmed says "not proven"; docs/NOT-PROVEN.md). They are ETABS's own tables all the same. Proven on
-    /// a small model that day: steel, concrete, composite beams, filled composite columns, joists, piers and spandrels.
+    /// a small model that day: steel, concrete, composite beams, filled composite columns, joists, piers and spandrels;
+    /// punching shear on 2026-12-30 (40 rows of 25 fields, none different).
     /// </summary>
     internal static List<string> NotProven(CsiProgram program, IEnumerable<string> shown, int objects)
     {
@@ -137,7 +138,7 @@ public static class DesignResults
         {
             if (FamilyOf(name) is not { } f) continue;
             any = true;
-            var what = f == Slab || f == Punching || f == Connection || f == Shell ? f.Name
+            var what = f == Slab || f == Connection || f == Shell ? f.Name
                 : f == CompositeColumn && name.Contains("Encased", StringComparison.OrdinalIgnoreCase) ? "Composite Column Design of encased columns"
                 : (f == Pier || f == Spandrel) && name.Contains("Masonry", StringComparison.OrdinalIgnoreCase) ? f.Name + " of masonry walls"
                 : (f == Pier || f == Spandrel) && name.Contains(" Comp", StringComparison.OrdinalIgnoreCase) ? f.Name + " of composite walls" : null;
