@@ -1322,8 +1322,8 @@ list|Steel|EN 1993-1-1:2005|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2~M
 list|Steel|EN 1993-1-1:2022|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2~Method 3
 list|Steel|Italian NTC 2008|C1C2C3Option|Method 1 - EC3~Method 2~Method 3
 list|Steel|Italian NTC 2018|C1C2C3Option|Method 1 - EC3~Method 2~Method 3
-list|Aluminum|EN 1999:2007|C1C2C3Option|Method 1~Method 2~Method 3
-list|Cold Formed|Eurocode 3 1-3 2006|C1C2C3Option|Method 1~Method 2~Method 3
+list|Aluminum|EN 1999:2007|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2~Method 3
+list|Cold Formed|Eurocode 3 1-3 2006|C1C2C3Option|Method 1 - ENV 1993-1-1:1992~Method 2~Method 3
 list|Steel|EN 1993-1-1:2022|CombinedBendingShearAxial|No~Yes
 list|Cold Formed|AISI-16|FastToDeck|No~Yes
 list|Cold Formed|AISI-ASD96|FastToDeck|No~Yes
@@ -1371,3 +1371,5 @@ list|Concrete|Eurocode 2-2023|BracedMinor|No~Yes
 list|Concrete|Italian NTC 2008|BracedMajor|No~Yes
 list|Concrete|Italian NTC 2008|BracedMinor|No~Yes
 list|Cold Formed|Eurocode 3 1-3 2006|PDelta|No~Yes
+# C1C2C3Option (2026-12-30, RMEC, SAP2000 26.3): 1 is SAP2000's own, shown as Method 1 - EC3 on a steel frame and Method 1 - ENV 1993-1-1:1992 on the others; set through its table to Method 1 - ENV 1993-1-1:1992
+#   it is -1 at steel 857, aluminum 576 and cold formed 668, so those places are right for EN 1993-1-1:2005, EN 1999:2007 and Eurocode 3 1-3 2006. The words of methods 2 and 3 are still not known.
