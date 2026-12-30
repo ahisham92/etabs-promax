@@ -263,10 +263,36 @@ static class SolvedEndsTests
             var link = new SafeMemory(new MemoryEtabs(), new MadeAgain());
             var file = Combos.Of([new() { Name = "LIN", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.2"]] }, new() { Name = "DCON1", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"DEAD\"", "SF", "1.4"]] }]);
             Check(ReferenceEquals(Combos.AsRan(link, file, ["LIN", "DCON1"]), file), "none is new: the file's");
+            var after = Combos.AsRan(link, file, ["LIN", "DCON1"], designed: true);
+            Check(after["DCON1"] is { Type: "envelope" } && after["LIN"].Parts.SequenceEqual([("DEAD", false, 1.2)]), "after a design the program's, though the names are the same");
+            var at = Directory.CreateTempSubdirectory("cpm-combos-").FullName;
+            try
+            {
+                Combos.Keep(at, "copy", "S", after);
+                var kept = Combos.Kept(at, "copy", "S")!;
+                Check(kept.Count == 2 && kept["DCON1"].Type == "envelope" && kept["DCON1"].Parts.SequenceEqual(after["DCON1"].Parts), "kept beside the copy");
+                Check(Combos.Kept(at, "copy", "T") is null && Combos.Kept(at, "other", "S") is null, "only for the run it is of");
+            }
+            finally { Directory.Delete(at, true); }
             var ran = Combos.AsRan(link, file, ["LIN", "DCON3"]);
             Check(ran.Count == 2 && ran["LIN"].Parts.SequenceEqual([("DEAD", false, 1.2)]) && ran["DCON3"] is { Type: "envelope" } made && made.Parts.SequenceEqual([("DEAD", false, 1.4), ("LIN", true, 0.5)]), "read from the program: " + string.Join("; ", ran.Values.Select(d => d.Name + " " + d.Type + " " + string.Join(",", d.Parts))));
             var built = Combos.WithCombos(new TableData(["OutputCase", "CaseType", "StepType", "GlobalFZ"], [["DEAD", "LinStatic", "", "10"]]), ran, ["DCON3"], [], "Base Reactions");
             Check(built.Rows.Count == 3 && built.Rows[1][3] == "14", "built: " + string.Join(" / ", built.Rows.Select(r => string.Join(",", r))));
+        });
+
+        // The large model's check of 2026-12-30: ETABS answered 1, held no results, and crashed an hour later
+        yield return ("frame ends: a program that answers the analysis with an error and gives no results has its copy saved and opened again, or the run stops", () =>
+        {
+            foreach (var (gives, wakes) in new[] { (true, true), (false, true), (false, false) })
+            {
+                var model = new NoHandles(gives, wakes);
+                using var link = new ComEtabs(CsiProgram.Etabs, () => model);
+                var said = new List<string>();
+                if (gives) Check(NumericResults.Call(link, "JointDispl", "DEAD").Rows == 1, "rows");
+                var lost = EngineRun.ResultsHeld(link, ["DEAD"], "copy.EDB", said.Add);
+                Check((lost is null) == (gives || wakes), $"gives {gives}, wakes {wakes}: {lost}");
+                Check(string.Join(",", model.File.Asked) == (gives ? "" : "save,open copy.EDB") && said.Count == (gives ? 0 : 1), string.Join(",", model.File.Asked));
+            }
         });
 
         // The PC check of 2026-12-30: RM run again in the SAP2000 window that had run it brought no result table
@@ -297,6 +323,27 @@ public sealed class MadeAgain
             return 0;
         }
     }
+}
+
+public sealed class NoHandles(bool gives, bool wakes)
+{
+    public sealed class Files { public List<string> Asked { get; } = []; public int Save(string FileName) { Asked.Add("save"); return 0; } public int OpenFile(string FileName) { Asked.Add("open " + FileName); return 0; } }
+    public sealed class SetupApi { public int DeselectAllCasesAndCombosForOutput() => 0; public int SetCaseSelectedForOutput(string Name, bool Selected) => 0; public int SetOptionMultiStepStatic(int Value) => 0; }
+    public interface cAnalysisResults { int JointDispl(string Name, int ItemTypeElm, ref int NumberResults, ref string[] Obj, ref double[] U1); }
+    public sealed class ResultsApi(NoHandles of) : cAnalysisResults
+    {
+        public SetupApi Setup { get; } = new();
+        public int JointDispl(string Name, int ItemTypeElm, ref int NumberResults, ref string[] Obj, ref double[] U1)
+        {
+            NumberResults = of.Now ? 1 : 0; Obj = of.Now ? ["1"] : []; U1 = of.Now ? [0.5] : [];
+            return 0;
+        }
+    }
+    internal bool Now => gives || wakes && File.Asked.Count == 2;
+    public Files File { get; } = new();
+    public ResultsApi Results => new(this);
+    public bool GetModelIsLocked() => true;
+    public string GetModelFilename(bool IncludePath = true) => "copy.EDB";
 }
 
 public sealed class StaleSelection(bool locked, bool wakes)

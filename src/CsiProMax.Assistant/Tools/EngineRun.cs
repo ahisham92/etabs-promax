@@ -527,6 +527,7 @@ public static class EngineRun
                 tail.Restart();
                 Say("Running the analysis");
                 var runStarted = DateTime.UtcNow;
+                _answered = false;
                 early = Early(mon, runStarted, program, folder, copyName, stamp);
                 var ran = ctx.Tool("run_analysis");
                 if (copyName is not null && stamp is not null && window is ScratchProgram kept) KeepMeshStamp(folder, copyName, stamp, kept.ModelPath, runStarted);
@@ -540,7 +541,18 @@ public static class EngineRun
                     return;
                 }
                 tail.Read(mon);
-                if (ran["answered"] is { } answered) lock (Gate) Lines.Add(answered.GetValue<string>());
+                if (ran["answered"] is { } answered)
+                {
+                    lock (Gate) Lines.Add(answered.GetValue<string>());
+                    if (!_cancel && ResultsHeld(window.Link, _model!.Model.LoadCases.Select(c => c.Name).Where(n => casesNotRun?.Contains(n) != true).ToList(), window.ModelPath, Say) is { } lost)
+                    {
+                        early?.Dispose();
+                        if (copyName is not null) ForgetAnalysed(folder, copyName);
+                        Fail(lost);
+                        return;
+                    }
+                }
+                _answered = true;
                 if (copyName is not null && stamp is not null && !_cancel) KeepAnalysedStamp(folder, copyName, stamp);
                 var trouble = RunLog.Trouble(mon.LogLines);
                 mon.End("analysis", trouble.Any(t => t?["level"]?.GetValue<string>() is "error" or "warning") ? "warning" : "done",
@@ -616,6 +628,12 @@ public static class EngineRun
             // the program answers again: what was not ready before it is shown the usual way
             early?.Dispose();
             mon.Begin("results");
+            // A design makes its own combinations again, some under the same name with other factors (SAP2000 26.3, model K1 of
+            // the check of 2026-12-30: DSTL1 went from 1.4 to 1.0 with the code), so they are taken as the program has them now.
+            IReadOnlyDictionary<string, Combos.Def> ranCombos = Combos.Of(_model!.Model.Combos);
+            try { if (!CheckLoss) ranCombos = Combos.AsRan(window.Link, ranCombos, window.Link.Combos(), designed: kinds.Count > 0 || !mustAnalyse); }
+            catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) Lines.Add("The combinations could not be read again after the design: " + ex.Message); }
+            if (copyName is not null && stamp is not null) Combos.Keep(folder, copyName, stamp, ranCombos);
             var sinceResults = System.Diagnostics.Stopwatch.StartNew();
             Say("Reading every result and design table");
             // The pack beside the model (the same file every run, as the pack written after a run in the program), with
@@ -697,7 +715,7 @@ public static class EngineRun
                     // comes into the results folder, while the rest are read (Ahmed 2026-12-02: "see things fast").
                     var first = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp,
                         later: !CheckLoss && copyName is not null && stamp is not null ? t => Pack.Later(t) && NumericResults.CallFor(t.Name) is not null : null,
-                        buildCombos: CheckLoss ? null : Combos.Of(_model!.Model.Combos), quick: true);
+                        buildCombos: CheckLoss ? null : ranCombos, quick: true);
                     try { Packs.PackLife.Write(packFile, pageFile, first.Zip, first.Content); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The first results could not be saved to {packFile}: {ex.Message}"); }
                     back = first;
@@ -743,7 +761,7 @@ public static class EngineRun
             // 2026-12-01, "it is 94 and still same thing").
             var budgetWas = Pack.ResultsBudget;
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? Combos.Of(_model!.Model.Combos) : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? ranCombos : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
             {
@@ -784,8 +802,8 @@ public static class EngineRun
                     try
                     {
                         Say("Checking the combinations built from the load cases against " + program.Name);
-                        comboLines = Combos.Check(window.Link, NumericResults.Folder(folder, copyName), Combos.Of(_model!.Model.Combos), numericCalls, window.Link.Areas().FirstOrDefault(a => a.Kind is "floor" or "wall")?.Name ?? window.Link.Areas().FirstOrDefault()?.Name);
-                        comboLines.AddRange(Combos.CheckTables(window.Link, built.Content, Combos.Of(_model!.Model.Combos), known));
+                        comboLines = Combos.Check(window.Link, NumericResults.Folder(folder, copyName), ranCombos, numericCalls, window.Link.Areas().FirstOrDefault(a => a.Kind is "floor" or "wall")?.Name ?? window.Link.Areas().FirstOrDefault()?.Name);
+                        comboLines.AddRange(Combos.CheckTables(window.Link, built.Content, ranCombos, known));
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) { Lines.Add("The combinations could not be checked: " + ex.Message); _short.Add("The combinations could not be checked: " + ex.Message); } }
                 // The members' modes after them: ETABS did not come back from them on the large model, and the check above was lost (2026-12-23).
@@ -797,7 +815,7 @@ public static class EngineRun
                     try
                     {
                         using var steps = PackTables.MultistepEnvelopes(window.Link, null);
-                        var said = JointTables.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, Combos.Of(_model!.Model.Combos));
+                        var said = JointTables.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, ranCombos);
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
                         jointTables = said.Count > 0;
                     }
@@ -948,7 +966,7 @@ public static class EngineRun
     }
 
     /// <summary>
-    /// A large model's joint and member results made ready while the program saves and answers after its analysis, or designs
+    /// A large model's joint and member results made ready once the program has answered its analysis, while it designs
     /// (<see cref="EarlyResults"/>); null when they come the usual way: a small model, SAFE (nothing of it is shown before it is proven).
     /// </summary>
     private static EarlyResults? Early(RunMonitor mon, DateTime started, CsiProgram program, string folder, string? copyName, string? stamp)
@@ -958,7 +976,7 @@ public static class EngineRun
         try { if (Packs.PackHelpers.Wanted < 1 || Packs.PackHelpers.ForSize(model.Frames().Count, model.Areas().Count, model.Model.LoadCases.Count + model.Model.Combos.Count) < 1) return null; }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
         var comments = Packs.PackLife.Comments(PackFiles(model).Item1);
-        return new EarlyResults(() => RunLog.Complete(mon.LogLines), started, model, program, folder, copyName, stamp, _startStamp ?? "", comments, pack =>
+        return new EarlyResults(() => _answered && RunLog.Complete(mon.LogLines), started, model, program, folder, copyName, stamp, _startStamp ?? "", comments, pack =>
         {
             lock (Gate)
             {
@@ -967,6 +985,40 @@ public static class EngineRun
                 Lines.Add($"The joint and member results are shown {(DateTime.UtcNow - started).TotalSeconds:0} s after the analysis started, while {program.Name} is still busy: they are worked out from its result files and say that they are not proven yet.");
             }
         }, why => { lock (Gate) Lines.Add(why); });
+    }
+
+    /// <summary>The program has answered the analysis: its result files may be read beside it (<see cref="Early"/>).</summary>
+    private static volatile bool _answered;
+
+    /// <summary>
+    /// Whether a program that answered the analysis with an error still gives results; null when it does, else what to say.
+    /// The large check of 2026-12-30: ETABS 23.2 answered 1, called every load case finished and the model locked, gave no
+    /// row of any joint, wrote "Handle not found" in its log through the designs, and crashed at the first frame forces an
+    /// hour later. The model is then saved and opened again, which has the program open its own result files anew; without
+    /// results even so the Run stops there, before a design is made from nothing.
+    /// </summary>
+    internal static string? ResultsHeld(ICsiLink link, IReadOnlyList<string> cases, string modelPath, Action<string> say)
+    {
+        bool Gives()
+        {
+            foreach (var c in cases.Take(3))
+                try { if (NumericResults.Call(link, "JointDispl", c).Rows > 0) return true; }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { }
+            return false;
+        }
+        if (cases.Count == 0 || Gives()) return null;
+        var name = link.Program.Name;
+        var no = $"{name} finished the analysis but answered with an error, and gives no results for it";
+        if (modelPath.Length == 0) return no + ". Run it again.";
+        say($"{name} gives no results after its analysis: its copy is saved and opened again");
+        try
+        {
+            link.Save();
+            CsiTools.OpenFile(link, "open the analysed copy again", modelPath);
+            if (link.Info().Locked && Gives()) return null;
+        }
+        catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { return $"{no}, also after its copy was opened again ({ex.Message}). Run it again."; }
+        return no + ", also after its copy was saved and opened again. Run it again.";
     }
 
     /// <summary>The program's analysis log read as it grows.</summary>
@@ -1228,8 +1280,8 @@ public static class EngineRun
         // What a results folder has of the tables asked; null when it has them not.
         JsonObject? Kept(string from, string stamp, List<string> every)
         {
-            // The combinations are built from the load cases (Ahmed 2026-11-29), with the model's own definitions.
-            var defs = Combos.Of(model.Model.Combos);
+            // The combinations are built from the load cases (Ahmed 2026-11-29), as the model defines them, or as the program had them after its designs.
+            var defs = Combos.Kept(folder, copyName, stamp) ?? Combos.Of(model.Model.Combos);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var notes = new List<string>();
             JsonObject? tables;

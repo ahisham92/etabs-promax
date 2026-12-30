@@ -53,11 +53,12 @@ public static class Combos
     /// <summary>
     /// The combinations of the model that ran. SAP2000 makes its design combinations again when a design starts, under new
     /// names (model RM, 2026-12-30: DCON1 and DCON2 became DCON3 and DCON4), so when it has one the model's file did not,
-    /// they are all read from the program: an old name may stand for another combination now.
+    /// they are all read from the program: an old name may stand for another combination now. After a design
+    /// (<paramref name="designed"/>) they are read whatever their names: K1's DSTL1 kept its name and got other factors.
     /// </summary>
-    internal static IReadOnlyDictionary<string, Def> AsRan(ICsiLink link, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos)
+    internal static IReadOnlyDictionary<string, Def> AsRan(ICsiLink link, IReadOnlyDictionary<string, Def> defs, IReadOnlyList<string> combos, bool designed = false)
     {
-        if (combos.All(defs.ContainsKey)) return defs;
+        if (!designed && combos.All(defs.ContainsKey)) return defs;
         var read = new Dictionary<string, Def>(StringComparer.Ordinal);
         foreach (var name in combos)
         {
@@ -71,7 +72,42 @@ public static class Combos
             // CNameType 1 is a combination, 0 a load case
             read[name] = new Def(name, kind, names.Select((n, i) => (n, kinds is not null && i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo", double.Parse(factors[i]!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture))).ToList());
         }
-        return read.Count > 0 ? read : defs;
+        if (read.Count == 0) return defs;
+        // one the program would not tell of stays as the file has it
+        foreach (var name in combos) if (!read.ContainsKey(name) && defs.TryGetValue(name, out var own)) read[name] = own;
+        return read;
+    }
+
+    private static string KeptFile(string folder, string copyName) => System.IO.Path.Combine(folder, copyName + " combinations.json");
+
+    /// <summary>Keeps the combinations of the model that ran beside its copy, for the results built when they are shown (<see cref="Kept"/>).</summary>
+    internal static void Keep(string folder, string copyName, string stamp, IReadOnlyDictionary<string, Def> defs)
+    {
+        try
+        {
+            System.IO.File.WriteAllText(KeptFile(folder, copyName), new System.Text.Json.Nodes.JsonObject
+            {
+                ["stamp"] = stamp,
+                ["combinations"] = new System.Text.Json.Nodes.JsonArray(defs.Values.Select(d => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                {
+                    ["name"] = d.Name, ["type"] = d.Type,
+                    ["parts"] = new System.Text.Json.Nodes.JsonArray(d.Parts.Select(p => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray(p.Name, p.IsCombo, p.Factor)).ToArray()),
+                }).ToArray()),
+            }.ToJsonString());
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The combinations <see cref="Keep"/> kept for the run with this stamp; null when there are none of it.</summary>
+    internal static Dictionary<string, Def>? Kept(string folder, string copyName, string stamp)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(KeptFile(folder, copyName)) || System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(KeptFile(folder, copyName))) is not { } o || o["stamp"]?.ToString() != stamp) return null;
+            return o["combinations"]!.AsArray().Select(d => new Def(d!["name"]!.ToString(), d["type"]!.ToString(),
+                d["parts"]!.AsArray().Select(p => (p![0]!.ToString(), p[1]!.GetValue<bool>(), p[2]!.GetValue<double>())).ToList())).ToDictionary(d => d.Name, StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or NullReferenceException or ArgumentException or FormatException) { return null; }
     }
 
     /// <summary>The kind of a combination by its TYPE: linear, envelope, absolute, srss or range.</summary>

@@ -7,12 +7,14 @@ using CsiProMax.Model;
 namespace CsiProMax.Assistant.Tools;
 
 /// <summary>
-/// The joint and member results of a large model shown while the program is still busy after its analysis.
+/// The joint and member results of a large model shown while the program is still busy with its designs after the analysis.
 ///
 /// Why (Ahmed 2026-12-30: "check things for remaining results"): on the large timed run of 2026-12-23 ETABS had every
 /// result file whole at 21:57:58 and wrote "ANALYSIS COMPLETE" in its .LOG, then saved its model for three and a half
 /// minutes more before it answered (22:01:30), and a design ticked in the Run comes after that. The results are worked
-/// out from those files anyway (<see cref="SolvedResults"/>), so they are shown from that moment. Nothing is asked of
+/// out from those files anyway (<see cref="SolvedResults"/>). The Run lets this start only once the program has answered:
+/// read from the moment the .LOG said complete, on the large check of 2026-12-30, ETABS was still writing its .Y files,
+/// answered with an error, and lost its own results. That our reading was the cause is not proven. Nothing is asked of
 /// the program: the load cases, their loads and the units are the model's own, and every value says it is not proven
 /// yet. When the program answers, the Run proves the results as before and shows those instead.
 ///
