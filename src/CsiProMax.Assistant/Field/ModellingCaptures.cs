@@ -555,6 +555,7 @@ internal static class ModellingCaptures
         // SAP2000 loses its patterns on its import of this table (0.4.22 and 0.4.34 field tests): never written here.
         if (g.Program.Key == CsiProgram.Sap2000.Key && string.Equals(key, "Load Pattern Definitions", StringComparison.OrdinalIgnoreCase))
             return (false, "not written: SAP2000 empties its load patterns on an import of this table");
+        if (g.Program.Key == CsiProgram.Sap2000.Key && CsiProMax.Model.SapKept.IsDesignTarget(key)) return (false, "not written: " + CsiProMax.Model.SapKept.DesignTargetsWhy);
         return ((bool, string))g.Link.Raw("apply " + key, m =>
         {
             int version = 0;
