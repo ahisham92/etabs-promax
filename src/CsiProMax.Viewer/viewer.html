@@ -8171,6 +8171,7 @@ function modelerMenus(m) {
   // (Ctrl+Alt+E, etnCommands), as ETABS has no Engine Extras menu (Ahmed 2026-12-15).
   if (etnOn()) { const seen = (m.Design || []).filter(x => x && x[1] !== "eng:design"); m.Design = [...etgDesignMenu(), ...etnStash("Design", seen)];
     m.Tools = etgToolsMenu((m.Tools || []).filter(Boolean)); }
+  else if (program === "sap2000" && fm.designs.length) m.Design = [...sapDesignMenu(fm), ...etnStash("Design", (m.Design || []).filter(x => x && x[1] !== "eng:design"))];
   else if (fm.designs.length) m.Design = [...fm.designs.map(d => [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ...(d.design === "shear_wall" ? (d.overwrites || []).map(t => [/Spandrel/.test(t) ? "View/Revise Spandrel Overwrites..." : "View/Revise Pier Overwrites...", "m:dt:" + t]) : (d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !hmSelected(d.design === "slab" ? "a" : "f").length]] : []), ...(program === "safe" && d.design === "slab" ? [["Select Design Combinations...", "m:safeCombos"]] : []), ...(window.cpmLive ? [["Start Design/Check...", "eng:design"]] : [])]]), 0, ...(m.Design || [])];
   // SAFE 20.1: a selected beam opens Beam Design Overwrites too (Design/Beam Design Overwrites).
   if (program === "safe") (m.Design || []).forEach(x => x && Array.isArray(x[1]) && x[1].forEach(y => { if (y && y[1] === "m:over:slab") y[3] = !hmSelected("a").length && !hmSelected("f").length; }));
@@ -8188,7 +8189,7 @@ function modelerMenus(m) {
 // Steel Connection Design, Live Load Reduction Factors and the two target forms are the steel connection thread's
 // (etc*): wired here when its code is in the page.
 const etg = {changed: new Set(), groups: {}};
-const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", composite_column: "compcol", joist: "joist", shear_wall: "pier", slab: "slab"};
+const etgFam = {steel: "steel", concrete: "concrete", composite: "composite", composite_column: "compcol", joist: "joist", shear_wall: "pier", slab: "slab", aluminum: "aluminum", cold_formed: "coldformed"};
 const etgHas = fam => (typeof design !== "undefined" ? design : []).some(f => f.key === fam || (fam === "pier" && f.key === "spandrel"));
 function etgDesignMenu() {
   const fr = hmSelected("f").length > 0, live = !!window.cpmLive, ran = !!engine.res;
@@ -8620,9 +8621,132 @@ async function etgPunching() {
   q(d, "#ppPs").onclick = () => q(d, "#ppP").value === "Specified Perimeter" ? etgPunchPerimeter(per, U, v => { per = v; }) : etgPunchSize(size, U, v => { size = v; });
   sync(); return d;
 }
+// ---- What the Design menu's own commands pick, kept where the program keeps it (tools design_menu and set_design_menu; Ahmed
+// 2026-12-30: until then these forms said "set" and the save lost it). No picture of the bracing, studs, procedure and SAP2000 target
+// forms yet: they have the program's own table fields, and are not proven. ----
+const dmRead = async () => (await hmRun("design_menu", {}, true)).result || {};
+const dmGiven = (kind, now, name) => program === "sap2000" ? ["Lateral Bracing"] : kind === "composite" ? ["Construction Bracing", "Strength Bracing"] : ["Lateral Bracing"];
+// Point and uniform bracing of the selected frames: for a composite beam a tab for construction and one for the final strength.
+async function dmBracing(kind) {
+  const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
+  const now = ((await dmRead()).bracing || {})[names[0]] || {}, titles = dmGiven(kind), L = esc(hmU().l), sap = program === "sap2000";
+  const kinds = ["Top", "Bottom", "All"], dist = ["Relative", "Absolute"], S = sap ? "A" : "S", E = sap ? "B" : "E";
+  const st = titles.map(t => { const g = now[t] || {point: [], uniform: []}, abs = r => /^abs/i.test(r.DistType || "");
+    return {t, type: g.point.length || g.uniform.length ? "User" : "", point: g.point.map(r => ({k: r.Type || "Top", d: abs(r) ? "Absolute" : "Relative", a: abs(r) ? r.AbsDist : r.RelDist})),
+      uniform: g.uniform.map(r => ({k: r.Type || "Top", d: abs(r) ? "Absolute" : "Relative", a: abs(r) ? r["AbsDist" + S] : r["RelDist" + S], b: abs(r) ? r["AbsDist" + E] : r["RelDist" + E]}))}; });
+  const grid = (id, i, legend) => `<fieldset><legend>${legend}</legend><div style="display:flex;gap:10px"><div id="${id}${i}" style="flex:1;height:130px;overflow:auto;border:1px solid #444;background:#fff"></div><div style="display:flex;flex-direction:column;gap:6px;width:66px"><button type="button" data-ad="${id}${i}">Add</button><button type="button" data-de="${id}${i}">Delete</button></div></div></fieldset>`;
+  const d = dialog(titles.length > 1 ? "Beam Bracing" : "Lateral Bracing", `${titles.length > 1 ? `<div class="etdTabs itabs" style="margin:0 0 6px">${titles.map((t, i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}
+    ${st.map((g, i) => `<div class="etdPg" data-pg="${i}" ${i ? "hidden" : ""}><fieldset><legend>Bracing Type</legend><label style="margin-right:18px"><input type="radio" name="dmT${i}" value="" ${g.type ? "" : "checked"}> Program Determined</label><label><input type="radio" name="dmT${i}" value="User" ${g.type ? "checked" : ""}> User Specified</label></fieldset>${grid("dmP", i, "Point Braces")}${grid("dmU", i, "Uniform Braces")}</div>`).join("")}
+    <p class="kv">${names.length} selected. Relative distances are from 0 to 1 along the frame, absolute ones in ${L}.</p>`,
+    [["OK", x => {
+      const rows = st.map((g, i) => {
+        if (!q(x, `input[name=dmT${i}]:checked`).value) return [g.t, {point: [], uniform: []}];
+        const at = (r, ends) => Object.assign({Type: r.k, DistType: r.d}, ...ends.map(([k, v]) => ({[(r.d === "Absolute" ? "Abs" : "Rel") + k]: String(r[v])})));
+        return [g.t, {point: g.point.map(r => at(r, [["Dist", "a"]])), uniform: g.uniform.map(r => at(r, [["Dist" + S, "a"], ["Dist" + E, "b"]]))}];
+      });
+      if (rows.some(([, g], i) => q(x, `input[name=dmT${i}]:checked`).value && !g.point.length && !g.uniform.length)) return formError(x, "Add a brace, or choose Program Determined."), false;
+      return submit(x, "set_design_menu", {frames: names, bracing: Object.fromEntries(rows)});
+    }], ["Cancel"]], {width: 560});
+  const g = {};
+  st.forEach((x, i) => {
+    g["dmP" + i] = etdGrid(d, "#dmP" + i, [{head: "Flange", key: "k", list: () => kinds}, {head: "Distance", key: "d", list: () => dist}, {head: "At", key: "a"}], x.point, () => ({k: "Top", d: "Relative", a: 0.5}));
+    g["dmU" + i] = etdGrid(d, "#dmU" + i, [{head: "Flange", key: "k", list: () => kinds}, {head: "Distance", key: "d", list: () => dist}, {head: "Start", key: "a"}, {head: "End", key: "b"}], x.uniform, () => ({k: "Top", d: "Relative", a: 0, b: 1}));
+  });
+  d.querySelectorAll("[data-ad]").forEach(b => b.onclick = () => { g[b.dataset.ad].add(); q(d, `input[name=dmT${b.dataset.ad.slice(3)}][value=User]`).checked = true; });
+  d.querySelectorAll("[data-de]").forEach(b => b.onclick = () => g[b.dataset.de].del());
+  d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { d.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); d.querySelectorAll(".etdPg").forEach(p => p.hidden = p.dataset.pg !== b.dataset.tab); });
+  return d;
+}
+// A composite beam's additional sections with studs: a length along the beam and its number of studs.
+async function dmStuds() {
+  const names = hmSelected("f"); if (!names.length) return hmSay("Select the beams first.", true);
+  const now = ((await dmRead()).studs || {})[names[0]] || [], L = esc(hmU().l);
+  const rows = now.map(r => { const abs = /^abs/i.test(r.DistType || ""); return {d: abs ? "Absolute" : "Relative", a: abs ? r.AbsDistS : r.RelDistS, b: abs ? r.AbsDistE : r.RelDistE, n: r.NumStuds}; });
+  const d = dialog("Additional Sections With Studs", `<div style="display:flex;gap:10px"><div id="dmS" style="flex:1;height:170px;overflow:auto;border:1px solid #444;background:#fff"></div><div style="display:flex;flex-direction:column;gap:6px;width:66px"><button type="button" id="dmSa">Add</button><button type="button" id="dmSd">Delete</button></div></div>
+    <p class="kv">${names.length} selected. Relative distances are from 0 to 1 along the beam, absolute ones in ${L}.</p>`,
+    [["OK", x => submit(x, "set_design_menu", {frames: names, studs: rows.map(r => { const k = r.d === "Absolute" ? "Abs" : "Rel"; return {DistType: r.d, [k + "DistS"]: String(r.a), [k + "DistE"]: String(r.b), NumStuds: String(r.n)}; })})], ["Cancel"]], {width: 520});
+  const g = etdGrid(d, "#dmS", [{head: "Distance", key: "d", list: () => ["Relative", "Absolute"]}, {head: "Start", key: "a"}, {head: "End", key: "b"}, {head: "Number of Studs", key: "n"}], rows, () => ({d: "Relative", a: 0, b: 1, n: 10}));
+  q(d, "#dmSa").onclick = g.add; q(d, "#dmSd").onclick = g.del;
+  return d;
+}
+// SAP2000's Design > Steel Frame Design > Set Displacement Targets and Set Time Period Targets, by the fields of SAP2000's own tables.
+async function dmSapTargets(period) {
+  hm.defs = null;
+  const defs = await hmDefs(), now = await dmRead(), L = esc(hmU().l), modal = c => /^modal/i.test(c.type || "");
+  const cases = (defs.load_cases || []).filter(c => modal(c) === period).map(c => c.name), joints = [...pointXyz.keys()].map(n => String(n).split("@")[0]);
+  if (!cases.length) return hmSay(period ? "The model has no modal load case." : "The model has no load case.", true);
+  const was = (period ? now.period_targets : now.displacement_targets) || [];
+  const rows = was.map(r => period ? {c: r.ModalCase, n: r.ModeNum, v: r.Period} : {c: r.StaticCase, j: r.PointObj, v: r.MaxDispl});
+  const d = dialog(period ? "Time Period Targets" : "Lateral Displacement Targets", `<fieldset style="margin:0"><legend>Targets</legend><div style="display:flex;gap:16px"><div id="dmG" style="flex:1;height:200px;overflow:auto;border:1px solid #444;background:#fff"></div>
+      <div style="display:flex;flex-direction:column;gap:6px;width:66px"><button type="button" id="dmA">Add</button><button type="button" id="dmD">Delete</button></div></div>
+      <label style="display:block;margin-top:10px"><input type="checkbox" id="dmI" ${was.length && was.every(r => r.Active === "No") ? "checked" : ""}> Ignore Specified ${period ? "Time Period" : "Displacement"} Targets</label></fieldset>`,
+    [["OK", x => { const on = q(x, "#dmI").checked ? "No" : "Yes"; return submit(x, "set_design_menu", {[period ? "period_targets" : "displacement_targets"]: rows.map(r => period ? {ModalCase: r.c, ModeNum: String(r.n), Period: String(r.v), Active: on} : {StaticCase: r.c, PointObj: r.j, MaxDispl: String(r.v), Active: on})}); }], ["Cancel"]], {width: 620});
+  const first = [...selJ].map(n => String(n).split("@")[0]).find(n => joints.includes(n)) || joints[0] || "1";
+  const g = etdGrid(d, "#dmG", period ? [{head: "Modal Case", key: "c", list: () => cases}, {head: "Mode Number", key: "n"}, {head: "Target Period (sec)", key: "v"}]
+    : [{head: "Load Case", key: "c", list: () => cases}, {head: "Joint", key: "j", list: () => joints}, {head: `Maximum Displacement (${L})`, key: "v"}], rows, () => period ? {c: cases[0], n: 1, v: 1} : {c: cases[0], j: first, v: +(0.0381 / (lenM(hmU().l) || 1)).toPrecision(6)});
+  q(d, "#dmA").onclick = g.add; q(d, "#dmD").onclick = g.del;
+  return d;
+}
+// Make Auto Select Section Null, Change Design Section, Reset Design Section to Last Analysis, and a composite beam's Copy and Paste
+// Design. The design section is the one the last design's own results name; the Engine keeps no other. What changes is the frame's
+// section, so the next run analyses with it, as the program does after its Analysis vs Design check.
+let dmCopied = null;
+function dmDesigned(fam) {
+  const out = new Map(), f = (typeof design !== "undefined" ? design : []).find(x => x.key === fam);
+  for (const it of f ? f.list : []) for (const r of it.rows) { const i = r.fields.findIndex(x => /^(design)?sect(ion)?$/.test(norm(x))); if (i >= 0 && r.raw[i] && it.objs[0]) { out.set(it.objs[0].name, String(r.raw[i])); break; } }
+  return out;
+}
+async function dmSection(what, name, fam) {
+  const members = name.replace(/ Design$/, "").toLowerCase(), picked = hmSelected("f"), defs = await hmDefs(), of = n => (frames.find(f => f.name === n) || {}).section || "";
+  const lists = new Set((defs.frame_sections || []).filter(s => /auto ?select/i.test(s.shape || "")).map(s => s.name)), sections = (defs.frame_sections || []).map(s => s.name), designed = dmDesigned(fam);
+  const give = async (d, by, done) => { // by: section -> frames
+    for (const [section, list] of by) { const j = await hmRun("set_section", {frames: list, section}, true); if (!j.ok) return formError(d, j.error); }
+    d.close(); hmSay(done); };
+  const box = (text, ok, body) => dialog(progLabel(program), `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>${body || ""}`, ok ? [["OK", ok], ["Cancel"]] : [["OK"]], {width: 420});
+  if (what === "reset") return box(`Reset the design section of every ${members} member to its last analysis section? The members keep their sections, and the ${name.toLowerCase()} results are deleted, as they are of the design sections.`, () => { for (const t of dmTables(fam)) delete engine.res.tables[t]; hmSay(`${name}: design sections reset to the last analysis.`); });
+  if (!picked.length) return hmSay(`Select the ${members} members first.`, true);
+  if (what === "null") {
+    const auto = picked.filter(n => lists.has(of(n))), left = auto.filter(n => !sections.includes(designed.get(n)));
+    if (!auto.length) return box("None of the selected members has an auto select section.");
+    if (left.length === auto.length) return box("The last design names no section for the selected members: design them first.");
+    const by = new Map(); auto.filter(n => !left.includes(n)).forEach(n => by.set(designed.get(n), [...(by.get(designed.get(n)) || []), n]));
+    return box(`Make the auto select section of ${auto.length - left.length} selected members null? Each keeps the section of its last design.`, d => { give(d, by, `${name}: auto select section made null on ${auto.length - left.length} members${left.length ? `; ${left.length} have no design section and keep their list` : ""}.`); return false; });
+  }
+  if (what === "change") {
+    const own = picked.filter(n => sections.includes(designed.get(n)) && designed.get(n) !== of(n));
+    return box(`New section of the ${picked.length} selected members. The analysis results no longer hold, so run the analysis again.`, d => {
+      const v = q(d, "#dmC").value, by = new Map(); if (v) by.set(v, picked); else own.forEach(n => by.set(designed.get(n), [...(by.get(designed.get(n)) || []), n]));
+      give(d, by, v ? `${name}: ${picked.length} members changed to ${v}.` : `${name}: ${own.length} members took the section of their last design.`); return false; },
+      `<div class="g2"><span>Section</span><select id="dmC">${own.length ? `<option value="">Each member's own design section (${own.length} differ)</option>` : ""}${opts(sections, own.length ? "" : of(picked[0]))}</select></div>`);
+  }
+  const tables = async n => { const j = await hmRun("property_definitions", {objects: [n]}, true), t = j.ok ? (j.result.objects[0] || {}).tables || {} : {}, own = j.ok ? Object.keys(j.result.assign_tables || {}) : []; return Object.fromEntries(own.filter(k => /^Composite Beam/i.test(k)).map(k => [k, t[k] || []])); };
+  if (what === "copy") { if (picked.length !== 1) return hmSay("Select the one beam to copy the design of.", true); dmCopied = {from: picked[0], section: designed.get(picked[0]) || of(picked[0]), tables: await tables(picked[0])}; return hmSay(`The design of ${picked[0]} is copied: section ${dmCopied.section}, overwrites, bracing and studs. Select the beams and choose Paste Design.`); }
+  if (!dmCopied) return hmSay("Copy a beam's design first.", true);
+  return box(`Give ${dmCopied.from}'s design (section ${dmCopied.section}, overwrites, bracing and studs) to the ${picked.length} selected beams?`, d => { (async () => {
+    const j = await hmRun("assign_frame_data", {objects: picked, tables: dmCopied.tables}, true); if (!j.ok) return formError(d, j.error);
+    give(d, new Map([[dmCopied.section, picked]]), `Design pasted on ${picked.length} beam${picked.length === 1 ? "" : "s"}.`); })(); return false; });
+}
+const dmTables = fam => Object.keys((engine.res || {}).tables || {}).filter(t => famOf(t) === fam);
+// SAP2000's Design menu. No picture of it is among the captures, so its items follow ETABS's own (the same platform) and SAP2000's own
+// tables, and its order and words are not proven (docs/NOT-PROVEN.md).
+function sapDesignMenu(fm) {
+  const fr = hmSelected("f").length > 0, live = !!window.cpmLive, ran = !!engine.res, key = {steel: "steel", concrete: "concrete", aluminum: "aluminum", cold_formed: "coldformed"};
+  const sub = d => {
+    const pref = [["View/Revise Preferences...", "m:pref:" + d.design], ...((d.overwrites || []).length ? [["View/Revise Overwrites...", "m:over:" + d.design, "", !fr]] : [])], start = live ? [["Start Design/Check of Structure", "eng:design", "", !ran]] : [];
+    if (!key[d.design]) return [d.name, [...pref, ...start]];
+    const has = etgHas(key[d.design]), a = s => "m:etg:" + s + ":" + d.design, short = d.name.replace(/ Frame Design$/, "");
+    return [d.name, [...pref, 0, ...(d.design === "concrete" ? [] : [["Select Design Groups...", a("groups")]]), ["Select Design Combos...", a("combos")],
+      ...(d.design === "steel" ? [["Set Displacement Targets...", a("dispTargets")], ["Set Time Period Targets...", a("periodTargets")]] : []), 0,
+      ...start, ["Interactive " + d.name, a("interactive"), "", !has], ["Display Design Info...", a("info"), "", !has], 0,
+      ...(d.design === "concrete" ? [] : [["Make Auto Select Section Null...", a("null"), "", !has]]), ["Change Design Section...", a("change"), "", !has], ["Reset Design Section to Last Analysis", a("reset"), "", !has], 0,
+      ["Verify Analysis vs Design Section...", a("verify"), "", !has], ["Verify all Members Passed...", a("passed"), "", !has], 0,
+      [`Reset All ${short} Overwrites...`, a("resetOver")], [`Delete ${short} Design Results...`, a("delete"), "", !has]]];
+  };
+  return [...fm.designs.map(sub), 0, ["Lateral Bracing...", "m:etg:bracing:", "", !fr], ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr]];
+}
 async function etgAct(s) {
   const [what, kind] = s.split(":"), d = ((hm.forms || {}).designs || []).find(x => x.design === kind), name = d ? d.name : "Frame Design", fam = etgFam[kind] || "";
-  const box = (text, buttons) => dialog("ETABS", `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>`, buttons || [["OK"]], {width: 420});
+  const box = (text, buttons) => dialog(progLabel(program), `<p style="max-width:380px;white-space:pre-wrap">${esc(text)}</p>`, buttons || [["OK"]], {width: 420});
   const famResults = () => Object.values(((engine.res || {}).tables) || (P ? P.tables : {}) || {}).filter(t => t && t.name && new RegExp(({steel: "^Steel (Frame )?Design", concrete: "^Concrete (Beam|Column|Frame)", composite: "^Composite Beam", compcol: "^Composite Column", joist: "^Steel Joist", pier: "^Shear Wall|^Pier|^Spandrel"})[fam] || "^$", "i").test(t.name));
   switch (what) {
     case "pref": return etgPrefs(kind);
@@ -8635,15 +8759,8 @@ async function etgAct(s) {
     case "plugins": return etgPlugins();
     case "plugin": { const p = etgPlugLoad()[+kind]; return p ? hmSay(`${p.name} runs inside ETABS (${p.path}): open the model in ETABS to use it.`) : null; }
     case "pierOver": case "spandrelOver": { await hmDefs(); const t = ((d || {}).overwrites || []).find(x => what === "pierOver" ? /Pier/.test(x) : /Spandrel/.test(x)); return t ? hmDefineTable(t) : hmSay("No overwrites table for this code.", true); }
-    case "bracing": {
-      // Not pictured yet: the selected frames' lateral bracing (Program Determined, or user points/uniform), kept by frame.
-      const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
-      const j = await hmPost({tool: "program_forms", args: {design: "bracing"}}).catch(() => null), now = String(((j && j.ok && j.result.kept) || {})[names[0]] || "");
-      const [type, at, top] = now ? now.split("|") : ["", "", ""];
-      return dialog("Lateral Bracing", `<fieldset><legend>Choose Bracing Type</legend><label style="display:block"><input type="radio" name="egB" value="" ${type ? "" : "checked"}> Program Determined</label><label style="display:block"><input type="radio" name="egB" value="Point" ${type === "Point" ? "checked" : ""}> User Specified Point Bracing</label><label style="display:block"><input type="radio" name="egB" value="Uniform" ${type === "Uniform" ? "checked" : ""}> User Specified Uniform Bracing</label></fieldset>
-        <fieldset><legend>Bracing</legend><div class="g2"><span>Relative distances (e.g. 0.25 0.5)</span><input id="egBd" value="${esc(at || "")}"><span>Braced flange</span><select id="egBf">${opts(["Top Flange", "Bottom Flange", "All"], top || "Top Flange")}</select></div></fieldset>`,
-        [["OK", x => { const t = q(x, "input[name=egB]:checked").value, v = t ? [t, q(x, "#egBd").value.trim(), q(x, "#egBf").value].join("|") : ""; hmRun("set_program_form", {design: "bracing", items: Object.fromEntries(names.map(n => ["kept:" + n, v]))}).then(r => { if (r.ok) hmSay(`Lateral bracing of ${names.length} frame(s): ${t || "Program Determined"}.`); }); }], ["Cancel"]], {width: 420});
-    }
+    case "bracing": return dmBracing(kind);
+    case "studs": return dmStuds();
     case "groups": case "combos": {
       // ETABS 23.2 as pictured (Design 14-16): Select Design Groups is titled by the family ("Steel Frame") with Choose
       // Groups / List of Groups (All among them); Select Design Combinations is "Design Load Combinations Selection -
@@ -8652,17 +8769,18 @@ async function etgAct(s) {
       await hmDefs();
       const groupsAll = ["All", ...((hm.defs || {}).groups || (P && P.model.groups) || []).map(g => g.name || g).filter(g => !/^all$/i.test(g))];
       const combos = ((hm.defs || {}).combinations || []).map(c => c.name || c);
-      const j = await hmPost({tool: "program_forms", args: {design: kind}}).catch(() => null), kept = j && j.ok ? j.result.kept || {} : {};
-      const tabs = what === "groups" ? [["Design Groups", ""]] : kind === "steel" ? [["Design Combinations", "Strength"], ["Deflection Combinations", "Deflection"]] : [["Design Combinations", "Strength"]];
-      const chosen = tabs.map(([label]) => new Set(String(kept[label] || "").split(";").filter(Boolean)));
-      const all = what === "groups" ? groupsAll : combos;
+      const now = ((await dmRead()).designs || {})[kind] || {combinations: {Strength: []}, groups: []};
+      const tabs = what === "groups" ? [["Design Groups", ""]] : Object.keys(now.combinations).map(t => ["Design Combinations", t]);
+      const chosen = what === "groups" ? [new Set(now.groups || [])] : tabs.map(([, t]) => new Set(now.combinations[t]));
+      // SAP2000 refuses any change to its group ALL, so its list has the model's own groups only.
+      const all = what === "groups" ? (program === "sap2000" ? groupsAll.slice(1) : groupsAll) : combos;
       const list = (id, xs) => `<select id="${id}" multiple size="13" style="width:100%">${xs.map(x => `<option>${esc(x)}</option>`).join("")}</select>`;
       const page = i => `<div class="etdPg" data-pg="${i}" ${i ? "hidden" : ""}><fieldset><legend>${what === "groups" ? "Choose Groups" : "Choose Combinations"}</legend><div style="display:grid;grid-template-columns:1fr 90px 1fr;gap:8px;align-items:center;padding:4px 14px">
         <div><div>${what === "groups" ? "List of Groups" : "List of Combinations"}</div>${list("eL" + i, all.filter(x => !chosen[i].has(x)))}</div>
         <div style="display:grid;gap:8px">${what === "groups" ? `<button type="button" data-add="${i}">Add -&gt;</button><button type="button" data-rem="${i}">&lt;- Remove</button>` : `<button type="button" data-add="${i}">&raquo;</button><button type="button" data-rem="${i}">&laquo;</button><button type="button" data-show="${i}" disabled>Show...</button>`}</div>
         <div><div>${what === "groups" ? "Design Groups" : "Design Combinations"}</div>${list("eR" + i, all.filter(x => chosen[i].has(x)))}</div></div></fieldset></div>`;
       const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}`, `${tabs.length > 1 ? `<div class="etdTabs itabs" style="margin:0 0 6px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
-        [["OK", x => { const items = Object.fromEntries(tabs.map(([label], i) => ["kept:" + label, [...q(x, "#eR" + i).options].map(o => o.value).join(";")])); hmRun("set_program_form", {design: kind, items}).then(r => { if (r.ok) hmSay(`${name}: ${tabs.map(t => t[0]).join(" and ")} set.`); }); }], ["Cancel"]], {width: 620});
+        [["OK", x => { const picked = i => [...q(x, "#eR" + i).options].map(o => o.value); return submit(x, "set_design_menu", what === "groups" ? {design: kind, groups: picked(0)} : {design: kind, combinations: Object.fromEntries(tabs.map(([, t], i) => [t, picked(i)]))}); }], ["Cancel"]], {width: 620});
       dl.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { dl.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); dl.querySelectorAll(".etdPg").forEach(p => p.hidden = p.dataset.pg !== b.dataset.tab); });
       const mv = (a, b) => [...q(dl, a).selectedOptions].forEach(o => q(dl, b).appendChild(o));
       dl.querySelectorAll("[data-add]").forEach(b => b.onclick = () => mv("#eL" + b.dataset.add, "#eR" + b.dataset.add));
@@ -8682,16 +8800,15 @@ async function etgAct(s) {
     case "delete": return box(`Delete all ${name.toLowerCase()} results?`, [["OK", () => { if (engine.res && engine.res.tables) for (const t of famResults()) delete engine.res.tables[t.name]; hmSay(`${name} results deleted.`); }], ["Cancel"]]);
     case "resetOver": return box(`Reset all ${name.toLowerCase()} overwrites to their default values?`, [["OK", async () => { await hmDefs(); const tables = ((d || {}).overwrites || []).filter(t => !/^Shear Wall (Pier|Spandrel)/.test(t)), names = (typeof frames !== "undefined" ? frames : []).map(f => f.name);
       if (tables.length && names.length) await hmRun("assign_frame_data", {objects: names, tables: Object.fromEntries(tables.map(t => [t, []]))}, true); hmSay(`${name}: all overwrites reset.`); }], ["Cancel"]]);
-    case "null": return box(`Make the auto select section of the selected ${name.replace(/ Design$/, "").toLowerCase()} members null? Their analysis sections stay.`, [["OK", () => hmSay(`${name}: auto select section made null.`)], ["Cancel"]]);
-    case "change": return box(`Change the analysis section of every ${name.replace(/ Design$/, "").toLowerCase()} member to its last design section? The analysis results will be deleted.`, [["OK", () => hmSay(`${name}: design sections become the analysis sections at the next run.`)], ["Cancel"]]);
-    case "reset": return box(`Reset the design section of every ${name.replace(/ Design$/, "").toLowerCase()} member to its last analysis section?`, [["OK", () => hmSay(`${name}: design sections reset to the last analysis.`)], ["Cancel"]]);
-    case "copy": case "paste": return box(what === "copy" ? "Copy the selected beam's design (section, studs and camber)." : "Paste the copied design onto the selected beams.", [["OK", () => hmSay(what === "copy" ? "Design copied." : "Design pasted.")], ["Cancel"]]);
+    case "null": case "change": case "reset": case "copy": case "paste": return dmSection(what, name, fam);
+    case "dispTargets": return dmSapTargets(false);
+    case "periodTargets": return dmSapTargets(true);
     case "procedure": {
-      // Not pictured yet (greyed with no frame selected): the frames' design procedure, kept in the .cpm by frame.
+      // Not pictured yet (greyed with no frame selected). The frames' own procedure goes where the program keeps it.
       const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
-      const procs = ["Program Determined", "Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "No Design"];
-      return dialog("Overwrite Frame Design Procedure", `<fieldset><legend>Design Procedure</legend>${procs.map((p, i) => `<label style="display:block"><input type="radio" name="edP" value="${esc(p)}" ${i ? "" : "checked"}> ${esc(p)}</label>`).join("")}</fieldset>`,
-        [["OK", x => { const v = q(x, "input[name=edP]:checked").value; hmRun("set_program_form", {design: "procedure", items: Object.fromEntries(names.map(n => ["kept:" + n, v === "Program Determined" ? "" : v]))}).then(r => { if (r.ok) hmSay(`Design procedure of ${names.length} frame(s): ${v}.`); }); }], ["Cancel"]], {width: 340});
+      const now = await dmRead(), was = (now.procedure_of || {})[names[0]] || "Program Determined";
+      return dialog("Overwrite Frame Design Procedure", `<fieldset><legend>Design Procedure</legend>${(now.procedures || []).map(p => `<label style="display:block"><input type="radio" name="edP" value="${esc(p)}" ${p === was ? "checked" : ""}> ${esc(p)}</label>`).join("")}</fieldset>`,
+        [["OK", x => submit(x, "set_design_menu", {procedure: q(x, "input[name=edP]:checked").value, frames: names})], ["Cancel"]], {width: 340});
     }
     case "pierSections": {
       // Not pictured yet: the general pier sections by name with their base material, kept by section.
@@ -13653,6 +13770,12 @@ async function hmAssignTable(table, as, title0) {
   };
   if (def.many) q(d, "#atAdd").onclick = () => { read(); rows.push({}); paint(); };
   paint();
+  // A composite beam's bracing points and extra stud sections are lists of their own, opened from its overwrites (their
+  // counts in the form are ETABS's own).
+  if (etnOn() && /^Composite Beam Design Overwrites/i.test(table)) {
+    q(d, "#atB").insertAdjacentHTML("afterend", `<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-more="bracing">Bracing...</button><button type="button" data-more="studs">Additional Sections With Studs...</button></div>`);
+    d.querySelectorAll("[data-more]").forEach(b => b.onclick = () => b.dataset.more === "studs" ? dmStuds() : dmBracing("composite"));
+  }
 }
 
 // ---- SAP2000 26.3's own Assign forms (Ahmed 2026-11-27: identical to SAP2000, every option there and working). Each form
