@@ -42,7 +42,7 @@ public static class SapDesignAtRun
                             items.Add(new(table, part == 'P' ? "" : "Frame", part == 'P' ? "" : row.GetValueOrDefault("Frame") ?? "", field, value));
             }
         var own = tables.Where(t => t.Key.StartsWith("MATERIAL PROPERTIES 05", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Value.Select(r => r.GetValueOrDefault("Material") ?? "").ToList(), StringComparer.OrdinalIgnoreCase);
-        foreach (var k in SapKept.TakeOut(tables))
+        foreach (var k in SapBracing.InWords(SapKept.TakeOut(tables), tables))
         {
             if (items.Contains(k) || SapKept.IsTarget(k) || SapKept.IsDesignTarget(k.Table)) continue;
             // Bracing chosen in the Engine's form until 2026-12-30 has ETABS's words; SAP2000's are RelDist and AbsDist.
@@ -183,6 +183,10 @@ public static class SapDesignAtRun
             // SAP2000 stops in a box of its own after 20 errors, and nobody may be there to answer it (RMEC, 2026-12-30: 3 minutes lost, 60 times one word
             // it did not know). So each word meant for many frames is tried once first, and one it refuses is not sent for the others.
             var send = group.ToList();
+            // Bracing is in the .sdb the Engine wrote (SapBracing, 2026-12-30), so only a row SAP2000 does not have goes in: sent again it could stand there twice.
+            if (group.Key.StartsWith("FRAME DESIGN BRACING", StringComparison.OrdinalIgnoreCase) && Rows(link, table.Key) is { Count: > 0 } there)
+                send = [.. group.GroupBy(i => i.Object).Where(g => Missing(there, [.. g]).Count > 0).SelectMany(g => g)];
+            if (send.Count == 0) continue;
             if (!send[0].WholeRow && send.Select(i => i.Object).Distinct().Count() >= 20 && Words(send) is { Count: > 0 } words && Send(link, table.Key, words) is not null)
                 foreach (var one in words)
                     if (Send(link, table.Key, [one]) is { } no) { why.Add(no); send.RemoveAll(i => i.Field == one.Field && i.Value == one.Value); }

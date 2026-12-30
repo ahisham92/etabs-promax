@@ -248,7 +248,7 @@ TYShULoad@1: b i i:Area i:LoadPattern i i:Direction d:Value i
 S_SteelData@10: i:Frame x264 i:Braces b i:Number L(s) L(d) b i:Number2 L(s) L(d) L(d) b x640 L(d) L(i) x24
 S_SteelData@8: i:Frame x264 i:Braces b i:Number L(s) L(d) b i:Number2 L(s) L(d) L(d) b x636 L(d) L(i) x20
 S_SteelData@3: i:Frame x264 i:Braces b i:Number L(s) L(d) b i:Number2 L(s) L(d) L(d) b x516 L(d) L(i)
-S_SteelData@11: i:Frame x297 s x865   # SAP2000 26: a frame's steel design overwrites (big test Model-B, 2026-12-05)
+S_SteelData@11: i:Frame x264 i:Braces b i:Number L(s) L(d) b i:Number2 L(s) L(d) L(d) b x838   # SAP2000 26: a frame's steel design overwrites (big test Model-B, 2026-12-05); its braces, as in the older formats (K1, 2026-12-30)
 S_ConcreteData@12: x830   # SAP2000 26: a frame's concrete design overwrites
 S_ConcreteData@10: i:Frame x320 L(d) L(i) x316
 S_ConcreteData@8: i:Frame x320 L(d) L(i) x260
