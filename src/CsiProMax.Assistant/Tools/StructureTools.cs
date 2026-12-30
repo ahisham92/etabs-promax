@@ -309,7 +309,11 @@ public static class StructureTools
                 return 0;
             });
         }
-        var color = Colors.FirstOrDefault(c => c.Equals(a.Text("color", "Red"), StringComparison.OrdinalIgnoreCase)) ?? throw new ToolInputException($"The color is one of {string.Join(", ", Colors)}.");
+        // Every colour the program's file knows is a group's too: the form's own palette starts at Black, which was refused
+        // (every-button run, Ahmed 2026-12-30). A colour the user mixed is a whole number.
+        var asked = a.Text("color", "Red");
+        var color = Colors.Concat(ProgramFiles.EdbEdits.ColourWords).FirstOrDefault(c => c.Equals(asked, StringComparison.OrdinalIgnoreCase))
+            ?? (ProgramFiles.EdbEdits.ColourNumber(asked) is not null ? asked.Trim() : throw new ToolInputException($"The color is one of {string.Join(", ", Colors.Concat(ProgramFiles.EdbEdits.ColourWords).Distinct())}, or a whole number."));
         var uses = new Dictionary<string, string>();
         if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("uses", out var u) && u.ValueKind == JsonValueKind.Object)
             foreach (var p in u.EnumerateObject())

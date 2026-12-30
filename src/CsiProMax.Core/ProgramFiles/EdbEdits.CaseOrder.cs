@@ -15,8 +15,8 @@ public sealed partial class EdbEdits
     /// Engine keeps only as table rows) stay where they are, and the named ones fill the places that are left.
     /// Wherever a case is named by its place, the place moves with it, as DeleteLoadCase renumbers them. That covers a
     /// case's initial case (field 8), a modal case (field 9 of nonlinear static, response spectrum and linear modal
-    /// history cases), a hyperstatic case's base case (field 10) and a combination's cases. A model where walking
-    /// vibrations, table named sets or optimization targets name cases by place is refused: no save of that is read.
+    /// history cases), a hyperstatic case's base case (field 10) and a combination's cases and a table set's. A model where walking
+    /// vibrations or optimization targets name cases by place is refused: no save of that is read.
     /// </summary>
     public void OrderLoadCases(IReadOnlyList<string> order)
     {
@@ -29,8 +29,6 @@ public sealed partial class EdbEdits
         RefuseWithTargets("changing the order of the load cases");
         if (Model.Section(LoadsSection).All("WalkingVibration").Any(w => w.Items is { Count: > 19 } wi && wi[17].Number == 0))
             throw Refused("changing the order of the load cases in a model with walking vibrations, which name their modal case by its place (not captured yet)");
-        if (Model.SectionCount >= 10 && Model.Section(10).All("S_DBTableNamedSet").Any(t => t.Items is { Count: > 3 } ti && ti[3].Items is { Count: > 0 }))
-            throw Refused("changing the order of the load cases in a model with database table named sets of load cases, which name them by place (not captured yet)");
         foreach (var c in list)
             if (c.Field("CaseIndex") is { } index && index.Number != list.IndexOf(c)) throw NoTemplate("a load case whose index is its place in the list");
         // Old place (from 1) to new place (from 1).
@@ -55,6 +53,13 @@ public sealed partial class EdbEdits
             foreach (var load in combo.Items is { Count: > 6 } ci && ci[6].Items is { } loads ? loads : new List<Value>())
                 if (load.Field("Kind")?.Number == 0 && load.Field("Case") is { } place) place.Number = Place(place.Number);
         foreach (var (_, place) in PerformanceCheckCases()) place.Number = Place(place.Number);
+        // The table sets of Show Tables name their cases by place too, and are renumbered as a case delete renumbers them
+        // (LeaveTableSets). It was refused until 2026-12-30: Ehab's RC-PN has one, so its arrows never worked.
+        foreach (var shown in TableSetPlaces(3))
+        {
+            if (shown.Any(v => Place(v.Number) != v.Number)) NotProvenInEtabs("the order of the load cases changed while a table set shows one");
+            foreach (var v in shown) v.Number = Place(v.Number);
+        }
         list.Clear();
         list.AddRange(now);
         Changed();

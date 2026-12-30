@@ -3591,7 +3591,7 @@ public static class SdbModel
                 foreach (var (key, at) in new[] { ("SelDesSteel", 0), ("SelDesAlum", 8), ("SelDesCold", 12) })
                     Add(row, key, Yes(BitConverter.ToInt32(design, at)), $"{from}.5 bytes {at}-{at + 3}");
                 Add(row, "MassWeight", Yes(At(g, 12).Number), from + ".12");
-                Add(row, "Color", Color($"Group {name}", g.Field("Color")!.Number), from + ".Color");
+                Add(row, "Color", ColorOrNumber(g.Field("Color")!.Number), from + ".Color");
                 // Ten (count, list) pairs from field 18 on, one per kind of object: the second holds joints, the
                 // third frames, the fourth areas (by their 1-based place in their lists: sap-writer x004, area 1 in G2).
                 // The others are not learnt yet.

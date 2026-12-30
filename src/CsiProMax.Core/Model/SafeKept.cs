@@ -69,9 +69,12 @@ public static class SafeKept
         return rest.Count > 0 ? rest : null;
     }
 
-    static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> OwnRows(StructuralModel m)
+    static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> OwnRows(StructuralModel m) => m.Target == ProgramOptions.Safe ? SpringRows(m) : [];
+
+    /// <summary>The rows of the springs the model has, in ETABS as in SAFE.</summary>
+    internal static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> SpringRows(StructuralModel m)
     {
-        if (m.Target != ProgramOptions.Safe || m.DefinitionTables is null) yield break;
+        if (m.DefinitionTables is null) yield break;
         var springs = PropertyDefs.Springs(m);
         foreach (var t in OwnTables)
             foreach (var row in m.DefinitionTables.GetValueOrDefault(t) ?? [])

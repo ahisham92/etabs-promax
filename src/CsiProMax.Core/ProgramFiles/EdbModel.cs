@@ -1105,7 +1105,8 @@ public static partial class EdbModel
                     if ((ends[k].Number & 2) != 0) released.Add(dofs[k] + "J");
                 }
                 if (released.Count > 0) Line("NAMEDFRELEASE", name, "RELEASE", Q(string.Join(" ", released)));
-                Line("NAMEDFRELEASE", name);
+                var springs = r.Field("Springs")?.Items ?? [];
+                Line(["NAMEDFRELEASE", name, .. Enumerable.Range(0, Math.Min(12, springs.Count)).Where(k => springs[k].Double != 0).SelectMany(k => new[] { dofs[k / 2] + "IJ"[k % 2] + "SPRING", N(springs[k].Double) })]);
             }
         }
 
@@ -1156,7 +1157,7 @@ public static partial class EdbModel
                 words.AddRange(["MODALDAMPING", N(D(w, 21)), "PERSONWEIGHT", N(D(w, 10)), "PEAKLOADFACTOR", N(D(w, 11)), "WALKINGFREQUENCY", N(D(w, 12)),
                     "FORWARDSPEED", N(D(w, 13)), "DURATIONOFIMPACT", N(D(w, 14))]);
                 var option = I(w, 15);
-                words.AddRange(["PEAKACCELTHRESHHOLDOPTION", Q(option switch { 4 => "User", 1 => "Office", _ => "#" + option })]);
+                words.AddRange(["PEAKACCELTHRESHHOLDOPTION", Q(option switch { 4 => "User", 1 => "Office", 2 => "Dining", 3 => "Rhythmic", _ => "#" + option })]);
                 if (option == 4) words.AddRange(["PEAKACCELTHRESHHOLD", N(D(w, 16))]);
                 Line([.. words]);
                 var (x, y) = (List(w, 8), List(w, 9));
@@ -1230,9 +1231,9 @@ public static partial class EdbModel
                 if (I(t, 8) == 0) words.AddRange(["STARTMODE", N(I(t, 9)), "ENDMODE", N(I(t, 10))]);
                 words.AddRange(["ISALLBUCKLINGMODES", Q(YesNo(I(t, 11)))]);
                 if (I(t, 11) == 0) words.AddRange(["STARTBUCKLINGMODE", N(I(t, 12)), "ENDBUCKLINGMODE", N(I(t, 13))]);
-                string Show(long v, string other) => v == 1 ? "Envelopes" : v == 2 && other == "Stepped" ? "Stepped" : v == 3 && other == "Last Step" ? "Last Step" : "#" + v;
-                words.AddRange(["MULTISTEP", Q(Show(I(t, 18), "Stepped")), "NLSTATIC", Q(Show(I(t, 16), "Last Step")), "MODALHIST", Q(Show(I(t, 14), "")),
-                    "DIRECTHIST", Q(Show(I(t, 15), "")), "LOADCOMBO", Q(Show(I(t, 17), "")), "UNFORMATTED", Q(YesNo(I(t, 19))), "EXPOSEALL", Q(YesNo(I(t, 20)))]);
+                static string Show(long v) => v switch { 1 => "Envelopes", 2 => "Stepped", 3 => "Last Step", _ => "#" + v };
+                words.AddRange(["MULTISTEP", Q(Show(I(t, 18))), "NLSTATIC", Q(Show(I(t, 16))), "MODALHIST", Q(Show(I(t, 14))),
+                    "DIRECTHIST", Q(Show(I(t, 15))), "LOADCOMBO", Q(I(t, 17) == 2 ? "Multiple" : Show(I(t, 17))), "UNFORMATTED", Q(YesNo(I(t, 19))), "EXPOSEALL", Q(YesNo(I(t, 20)))]);
                 Line([.. words]);
                 foreach (var key in List(t, 2)) Line("DBTABLESETTABLEKEY", name, Q(key.Text));
                 foreach (var p in List(t, 5)) Line("DBTABLESETLOADPATTERN", name, Q(Name(patterns, p.Number)));

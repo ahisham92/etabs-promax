@@ -41,6 +41,8 @@ public static partial class EdbSave
             if (!IsEtabsAssignTable(table) || AssignTables.IsDesignRows(table) || table.Equals(AssignTables.EdgeReleases, StringComparison.OrdinalIgnoreCase) || EdbModel.RecordTables.Contains(table, StringComparer.OrdinalIgnoreCase) || table.Equals(AssignTables.JointForceSize, StringComparison.OrdinalIgnoreCase) || table.Equals(EdbModel.OutputStationsTable, StringComparison.OrdinalIgnoreCase)) continue;
             // A design overwrite the record holds is written and read back there (DesignOverwrites.cs); any other is refused by its name.
             if (EdbModel.OverwritesOf(table).Length > 0) { if (OverwritesNotWritten(table, rows) is { } left) view[$"{table} ({string.Join(", ", left.Keys)})"] = [left]; continue; }
+            // A wind pressure coefficient of 0, the form's own to start with, is no load.
+            if (table.Equals("Area Load Assignments - Wind Pressure Coefficients", StringComparison.OrdinalIgnoreCase) && rows.TrueForAll(r => !E2kText.TryNumber(r.GetValueOrDefault("Cp") ?? "0", out var cp) || cp == 0)) continue;
             view[table] = rows;
         }
         return view.Count > 0 ? view : null;
@@ -67,6 +69,24 @@ public static partial class EdbSave
             if (!placed) a.Extra.Add([word, E2kText.Number(number)]);
             a.Tables!.Remove(key);
             if (a.Tables.Count == 0) a.Tables = null;
+        }
+    }
+
+    const string OpenWind = "OPENSTRUCTWIND";
+
+    /// <summary>A frame's open structure wind row said on its LINELOAD line too, in place of the one it had.</summary>
+    static void OpenWindToText(StructuralModel m)
+    {
+        foreach (var a in m.LineAssigns)
+        {
+            if (a.Tables?.Keys.Any(k => k.Equals(EdbModel.OpenWindTable, StringComparison.OrdinalIgnoreCase)) != true) continue;
+            var row = EdbModel.MeaningOf(a, EdbModel.OpenWindTable);
+            m.LineLoads.RemoveAll(l => l.Object == a.Label && l.Story == a.Story && E2kText.Value(l.Tokens, "TYPE") == OpenWind);
+            if (row.ContainsKey("IsLoaded") || row.Count == 0) continue;
+            List<string> words = ["TYPE", E2kText.Quote(OpenWind)];
+            if (row.TryGetValue("IceThick", out var ice)) words.AddRange(["ICETHICKNESS", ice]);
+            if (row.TryGetValue("UserCoeff", out var own)) words.AddRange(["CF", own]);
+            m.LineLoads.Add(new LineLoad { Object = a.Label, Story = a.Story, Tokens = words });
         }
     }
 
@@ -162,6 +182,16 @@ public static partial class EdbSave
                 {
                     var on = row.ContainsKey("Consider");
                     Do($"{label}: considered for floor cracking {(on ? "Yes" : "No")}", e => e.SetFloorCracking(U(), true, on));
+                }
+                else if (table == AssignTables.EndOffsets)
+                    Do($"{label}: self weight option {AssignTables.SelfWeightOptions[AssignTables.SelfWeightOf(a)]}", e => e.SetSelfWeightOption(U(), AssignTables.SelfWeightOf(a)));
+                else if (table == EdbModel.OpenWindTable)
+                {
+                    var loaded = !row.ContainsKey("IsLoaded");
+                    Value(row, "IceThick", out var ice);
+                    double? own = Value(row, "UserCoeff", out var c) ? c : null;
+                    if (ice < 0 || own is <= 0) { No($"{label}: open structure wind {string.Join(" ", row)}"); continue; }
+                    Do($"{label}: open structure wind {(loaded ? "Yes" : "No")}, ice {EdbModel.N(ice)}, coefficient {(own is { } k ? EdbModel.N(k) : "Program Calculated")}", e => e.SetOpenStructureWind(U(), loaded, ice, own));
                 }
             }
         }
@@ -301,7 +331,7 @@ public static partial class EdbSave
                 }
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
-            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable]);
+            [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable, AssignTables.EndOffsets]);
         Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());

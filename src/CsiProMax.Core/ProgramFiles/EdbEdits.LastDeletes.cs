@@ -33,7 +33,22 @@ public sealed partial class EdbEdits
 
     public void DeleteLinkProperty(string name) => DeleteLastOf(PropertyList("Links", "the link property list"), name, "link property");
 
-    public void DeleteFunction(string name) => DeleteLastOf(FunctionRecords(), name, "function");
+    /// <summary>One before the end of its list brings the place of every later one down by one in the cases that name them (a
+    /// spectrum's and a time history's loads, field 5), as ETABS does with a deleted pattern or material; no save of its own
+    /// deleted a function, so that is said not proven.</summary>
+    public void DeleteFunction(string name)
+    {
+        var list = FunctionRecords();
+        var at = DefinitionAt(list, d => d.Field("Name")?.Text, name, "function");
+        var uses = List(LoadsSection, LoadCaseList, "load cases").Where(c => c.Field("Type")!.Number is >= 8 and <= 12)
+            .SelectMany(c => (c.Items![18].Items ?? []).Where(l => l.Items is { Count: > 5 }).Select(l => l.Items![5])).ToList();
+        if (uses.Any(v => v.Number == at)) throw Refused($"deleting function {name}, which a load case uses");
+        RemoveLast(list, at, name, "function", () =>
+        {
+            foreach (var v in uses.Where(v => v.Number > at)) v.Number--;
+            NotProvenInEtabs($"function {name} deleted before others in the list");
+        });
+    }
 
     /// <summary>A function renamed (define_function with "was"): its record keeps its place, so every load case naming it by
     /// its place still does; only the name changes.</summary>

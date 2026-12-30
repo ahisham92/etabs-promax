@@ -6,8 +6,7 @@ using CsiProMax.Model;
 
 /// <summary>
 /// What SAFE has not is hidden on a SAFE model, not built (Ahmed 2026-12-17): functions, response spectrum, time history
-/// and buckling cases, nonlinear hinges, nonlinear links and their acceptance criteria, auto lateral loads, shell uniform
-/// load sets and master or similar stories. ETABS and SAP2000 keep them.
+/// and buckling cases, nonlinear hinges, nonlinear links and their acceptance criteria, auto lateral loads and master or similar stories. ETABS and SAP2000 keep them.
 /// </summary>
 static class SafeHiddenTests
 {
@@ -51,12 +50,12 @@ static class SafeHiddenTests
         {
             foreach (var t in new[] { "Hinge Definitions - Moment M3", "Frame Hinge Assignments - Auto Hinges", "Link Property Definitions - MultiLinear Elastic",
                 "Link Property Definitions - Acceptance Criteria", "Functions - Response Spectrum - User", "Load Pattern Definitions - Auto Seismic - ASCE 7-16",
-                "Load Case Definitions - Response Spectrum", "Load Case Definitions - Buckling", "Shell Uniform Load Sets" })
+                "Load Case Definitions - Response Spectrum", "Load Case Definitions - Buckling" })
             {
                 Check(ToolPrograms.SafeTableRefusal("safe", t)?.StartsWith("SAFE has no") == true, "SAFE refuses " + t);
                 Check(ToolPrograms.SafeTableRefusal("etabs", t) is null && ToolPrograms.SafeTableRefusal("sap2000", t) is null, "ETABS and SAP2000 take " + t);
             }
-            foreach (var t in new[] { "Link Property Definitions - Linear", "Link Property Definitions - Summary", "Load Case Definitions - Linear Static", "Load Pattern Definitions" })
+            foreach (var t in new[] { "Link Property Definitions - Linear", "Link Property Definitions - Summary", "Load Case Definitions - Linear Static", "Load Pattern Definitions", "Shell Uniform Load Sets" })
                 Check(ToolPrograms.SafeTableRefusal("safe", t) is null, "SAFE keeps " + t);
             foreach (var type in new[] { "Response Spectrum", "Linear Modal History", "Nonlinear Direct History", "Buckling" })
             {

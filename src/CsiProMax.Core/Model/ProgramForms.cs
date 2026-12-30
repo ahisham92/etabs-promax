@@ -322,7 +322,9 @@ public static class ProgramForms
     {
         var fields = Fields(m.Target, table);
         var row = m.DefinitionTables?.GetValueOrDefault(table)?.FirstOrDefault() ?? [];
-        var held = ProgramFiles.EdbModel.HeldValues(m, table); // what an ETABS file holds, where the engineer set nothing
+        // What an ETABS or SAFE file holds, where the engineer set nothing.
+        var held = ProgramFiles.EdbModel.HeldValues(m, table);
+        foreach (var (key, value) in ProgramFiles.EdbSave.HeldOptions(m, table)) held[key] = value;
         return fields.Select(f => (f, row.GetValueOrDefault(f.Key) ?? held.GetValueOrDefault(f.Key) ?? "")).ToList();
     }
 
