@@ -102,8 +102,29 @@ public static class EditableTables
         // Record: 1 Item SSC1 not recognized; default value assumed") and keeps SSC1, its default: the fiber hinge forms'
         // rows were taken as refused although ETABS held them (0.4.114 rerun on Ehab's PC, 2026-12-13, edits 80 and 81).
         ignored += System.Text.RegularExpressions.Regex.Matches(log, @"Field name:\s*MATERIAL STRESS-STRAIN CURVE\s+Record:\s*\d+\s+Item SSC1 not recognized; default value assumed", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
+        // ETABS 23.2 counts a field the row did not give as an error too and reads the record ("The UserInElast field was not found; default
+        // values will be used", 3 errors for a buckling restrained brace it took whole; PC check, 2026-12-30).
+        ignored += System.Text.RegularExpressions.Regex.Matches(log, @"Record:\s*\d+\s+The \w+ field was not found; default values will be used", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
         return errors > 0 && ignored >= errors;
     }
+
+    /// <summary>Applies every table that <see cref="Put"/> staged, at once. ETABS works all its sections out again at every apply, 10 to 50 s
+    /// each on a small model (PC check, 2026-12-30). Null when it said nothing against it; what was taken is for the caller to read back.</summary>
+    public static string? ApplyStaged(ICsiLink e, string what) => (string?)e.Raw(what, m =>
+    {
+        try
+        {
+            int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
+            var units = PresentUnits(m);
+            int applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
+            KeepUnits(m, units);
+            return applied == 0 && fatal == 0 && errors == 0 ? null : $"{e.Program.Name} answered {applied} ({fatal} fatal, {errors} errors). Its import log: {LogCut(log ?? "")}";
+        }
+        finally { try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ } }
+    });
+
+    /// <summary>Nothing staged by an earlier call goes in with the next <see cref="ApplyStaged"/>.</summary>
+    public static void ClearStaged(ICsiLink e, string what) => e.Raw(what, m => { try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ } return null; });
 
     /// <summary>
     /// Selects every load pattern for display before a table is read. SAP2000 26 shows only the patterns selected for
@@ -165,8 +186,9 @@ public static class EditableTables
     /// <summary>
     /// Puts <paramref name="rows"/> into the table <paramref name="key"/>: a row already there with the same <paramref name="keyField"/>
     /// takes the given fields and keeps its others; the table's other rows are kept. Throws with the program's import log when it does not take them.
+    /// With <paramref name="stageOnly"/> the rows wait for <see cref="ApplyStaged"/>.
     /// </summary>
-    public static string Put(ICsiLink e, string key, string keyField, IReadOnlyList<IReadOnlyDictionary<string, string>> rows, string what)
+    public static string Put(ICsiLink e, string key, string keyField, IReadOnlyList<IReadOnlyDictionary<string, string>> rows, string what, bool stageOnly = false)
     {
         var program = e.Program.Name;
         // SAP2000 26 refuses every import of this table for a model with loads and is left with almost no load patterns,
@@ -357,9 +379,10 @@ public static class EditableTables
             var f2 = fields.ToArray();
             try
             {
-                try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ } // a table left staged by an earlier call would be applied instead (SAP2000, 2026-11-26)
+                if (!stageOnly) try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing staged */ } // a table left staged by an earlier call would be applied instead (SAP2000, 2026-11-26)
                 if (Convert.ToInt32(m.DatabaseTables.SetTableForEditingArray(key, ref tableVersion, ref f2, kept.Count, ref all)) != 0)
                     throw new EtabsException($"{program} did not take the rows for '{key}', so it cannot {what}.");
+                if (stageOnly) return "";
                 int fatal = 0, errors = 0, warnings = 0, info = 0; string log = "";
                 var units = PresentUnits(m);
                 int applied = Convert.ToInt32(m.DatabaseTables.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log));
@@ -376,7 +399,7 @@ public static class EditableTables
             }
             catch
             {
-                try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
+                if (!stageOnly) try { m.DatabaseTables.CancelTableEditing(); } catch { /* nothing more to undo */ }
                 throw;
             }
         })!;
