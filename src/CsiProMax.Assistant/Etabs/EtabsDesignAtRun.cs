@@ -126,8 +126,19 @@ public static class EtabsDesignAtRun
         {
             var sent = new List<(DesignKept.Row Row, Dictionary<string, string> Key)>();
             var units = table is null ? [] : UnitsOf(link, table.Key);
-            foreach (var row in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) }))
+            foreach (var whole in group.Select(g => g with { Values = InUnits(group.Key.Table, g.Values, length, units) }))
+            {
+                var row = whole;
+                // ETABS's joist table has no property modifiers, and one field it does not know refuses the section whole (PC check, 2026-12-30). // ETABS itself
+                // A modifier of 1 changes nothing; another one is named as not taken.
+                // A precast girder's sketch type only picks which picture the form draws, and its table has no such field either.
+                if (row.Kind == "Section" && units.Count > 0 && row.Values.Where(v => Model.FrameTableShapes.IsModifier(v.Key) || v.Key == "SketchType").Where(v => !units.ContainsKey(v.Key)).ToDictionary() is { Count: > 0 } none)
+                {
+                    row = row with { Values = row.Values.Where(v => !none.ContainsKey(v.Key)).ToDictionary() };
+                    if (Said(row, none.Where(v => v.Value != "1" && v.Key != "SketchType")).Except(missed).ToList() is { Count: > 0 } lost) { missed.AddRange(lost); why.Add($"{program}'s table '{group.Key.Table}' has no property modifiers."); }
+                }
                 if (KeyOf(row, table is null || row.Kind is not ("Label" or "Area") ? null : UniqueName(link, row)) is { } key) sent.Add((row, key)); else missed.AddRange(Said(row, row.Values));
+            }
             return sent;
         }
         void PutTable(IGrouping<(string Table, string Kind), DesignKept.Row> group)
@@ -159,7 +170,7 @@ public static class EtabsDesignAtRun
         var said = new List<string>();
         if (left.Count > 0) said.Add($"{program} did not come back from {(left.Count == 1 ? "this section" : "these sections")} in an earlier Run, so {(left.Count == 1 ? "it is" : "they are")} left as the section of the same properties that the file has: {List([.. left.Select(r => r.Name)])}. The analysis is the same; a design of {(left.Count == 1 ? "it" : "them")} is of that section.");
         if (taken.Count > 0) said.Add($"{taken.Count} design setting{(taken.Count == 1 ? "" : "s")} put into {program} through its own tables: {List(taken)}.");
-        if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} design setting{(missed.Count == 1 ? "" : "s")}, so its design is without {(missed.Count == 1 ? "it" : "them")}: {List(missed)}.{(why.Count > 0 ? " " + why[0] : "")}");
+        if (missed.Count > 0) said.Add($"{program} did not take {missed.Count} design setting{(missed.Count == 1 ? "" : "s")}, so its design is without {(missed.Count == 1 ? "it" : "them")}: {List(missed)}.{string.Concat(why.Distinct().Take(3).Select(w => " " + w))}");
         return said;
     }
 
